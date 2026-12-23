@@ -5,7 +5,7 @@
 // is needed and the real ~/.senpi/agent is never read or written.
 //
 // Usage: node isolation-e2e.mjs [--evidence-dir <d>] [--plugin-root <p>] [--senpi-cli <p>]
-//                               [--only applied,conflict,control] [--keep-sandbox] [--self-test]
+//                               [--only applied,conflict,submodule,control] [--keep-sandbox] [--self-test]
 import { spawnSync } from "node:child_process"
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs"
 import { delimiter, dirname, join, resolve } from "node:path"
@@ -16,9 +16,11 @@ import {
   APPLIED_SCRIPT,
   CONFLICT_SCRIPT,
   OMO_CONFIG,
+  SUBMODULE_SCRIPT,
   assertApplied,
   assertIsolatedRejected,
   assertNotApplied,
+  assertSubmoduleApplied,
 } from "./isolation-e2e-scenarios.mjs"
 import { isolatedChildEnv } from "./sandbox-child-env.mjs"
 
@@ -47,7 +49,7 @@ function git(cwd, ...args) {
   return result.stdout
 }
 
-function seed(sandbox, pluginRoot, script) {
+function seed(sandbox, pluginRoot, script, submodule) {
   for (const dir of [
     sandbox.cwd,
     sandbox.agentDir,
@@ -70,6 +72,13 @@ function seed(sandbox, pluginRoot, script) {
   writeFileSync(join(sandbox.cwd, "README.md"), "isolation e2e fixture\n")
   git(sandbox.cwd, "add", "README.md")
   git(sandbox.cwd, "commit", "-q", "-m", "seed")
+  if (submodule !== undefined) {
+    // Any repository serves as the source; a clone of the seed commit is one.
+    const source = join(sandbox.root, "submodule-source")
+    git(sandbox.root, "clone", "-q", sandbox.cwd, source)
+    git(sandbox.cwd, "-c", "protocol.file.allow=always", "submodule", "--quiet", "add", source, submodule)
+    git(sandbox.cwd, "commit", "-q", "-m", "submodule")
+  }
   mkdirSync(join(sandbox.cwd, ".omo"), { recursive: true })
   writeFileSync(join(sandbox.cwd, ".omo", "omo.json"), `${JSON.stringify(OMO_CONFIG, null, 2)}\n`)
   writeFileSync(join(sandbox.cwd, "mock-script.json"), `${JSON.stringify(script, null, 2)}\n`)
@@ -97,11 +106,11 @@ function runSenpi(senpiBin, sandbox, prompt) {
   })
 }
 
-function scenario({ name, script, assert, senpiBin, pluginRoot, keepSandbox }) {
+function scenario({ name, script, submodule, assert, senpiBin, pluginRoot, keepSandbox }) {
   const sandbox = createSandbox()
   const started = Date.now()
   try {
-    seed(sandbox, pluginRoot, script)
+    seed(sandbox, pluginRoot, script, submodule)
     const run = runSenpi(senpiBin, sandbox, "spawn the isolated child now")
     const checks = assert(sandbox, run)
     return {
@@ -139,7 +148,7 @@ function main() {
   const pluginRoot = resolve(arg("--plugin-root", defaultPluginRoot))
   const controlPluginRoot = arg("--control-plugin-root")
   const keepSandbox = process.argv.includes("--keep-sandbox")
-  const only = String(arg("--only", "applied,conflict,control")).split(",")
+  const only = String(arg("--only", "applied,conflict,submodule,control")).split(",")
 
   const results = []
   if (only.includes("applied")) {
@@ -153,6 +162,19 @@ function main() {
         name: "conflict-not-applied",
         script: CONFLICT_SCRIPT,
         assert: assertNotApplied,
+        senpiBin,
+        pluginRoot,
+        keepSandbox,
+      }),
+    )
+  }
+  if (only.includes("submodule")) {
+    results.push(
+      scenario({
+        name: "submodule-applied",
+        script: SUBMODULE_SCRIPT,
+        submodule: "libs/sub",
+        assert: assertSubmoduleApplied,
         senpiBin,
         pluginRoot,
         keepSandbox,

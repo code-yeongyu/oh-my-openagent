@@ -1,17 +1,18 @@
 import { afterEach, describe, expect, test } from "bun:test"
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { hostname } from "node:os"
 import { join } from "node:path"
 
 import type { OwnerProbe, OwnerStatus } from "@oh-my-opencode/isolation-core"
 
 import { createIsolationRuntime } from "../isolation"
+import { writeBaseline } from "../isolation/baseline-store"
 import type { TaskRecord } from "../state"
 import type { TaskRecordStore } from "../store"
 import { createTaskLifecycle } from "./create"
 import type { ProcessSignaller } from "./port"
 import { FakeRegistry, cleanupProjects, seedRecord, settings, tempStore } from "./__fixtures__/lifecycle-fakes"
-import { cleanupIsolationProjects, tempGitRepo } from "../manager/__fixtures__/isolation-fakes"
+import { addSubmodule, cleanupIsolationProjects, tempGitRepo } from "../manager/__fixtures__/isolation-fakes"
 import { NO_HOST_ENDPOINT } from "./host-session"
 
 afterEach(() => {
@@ -187,4 +188,51 @@ describe("startup isolation reclamation", () => {
     expect(readFileSync(patchPath, "utf8")).toContain("crashed.txt")
     expect(existsSync(join(fixture.repoRoot, "crashed.txt"))).toBe(false)
   })
+
+  for (const [damage, damageClone] of [
+    ["edited a submodule", (clone: string) => writeFileSync(join(clone, "libs/sub/crashed.txt"), "work in flight\n")],
+    ["left a clone no delta can be read from", (clone: string) => rmSync(join(clone, ".git/HEAD"), { force: true })],
+  ] as const)
+    test(`#given a crashed host whose child ${damage} #when the next session starts #then the sweep leaves the clone in place`, async () => {
+      const fixture = tempGitRepo()
+      addSubmodule(fixture, "libs/sub")
+      const store = tempStore()
+      const runtime = createIsolationRuntime({ homeDir: fixture.homeDir })
+      const captured = await runtime.captureBaseline(fixture.repoRoot)
+      const handle = await runtime.ensure({
+        repoRoot: fixture.repoRoot,
+        id: "st_30000002",
+        preferred: "auto",
+        owner: { host: { pid: 9999 } },
+      })
+      writeBaseline(store.stateDir, "st_30000002", await runtime.recordSubmodules(captured, handle.mergedDir))
+      writeFileSync(join(handle.mergedDir, "crashed.txt"), "work in flight\n")
+      damageClone(handle.mergedDir)
+      const seeded = seedRecord(store, {
+        task_id: "st_30000002",
+        status: "running",
+        residency_state: "resident",
+        host_pid: 9999,
+      })
+      store.replace({
+        ...seeded,
+        isolation: {
+          backend: handle.backend,
+          merged_dir: handle.mergedDir,
+          base_dir: handle.baseDir,
+          mode: "patch",
+          apply: true,
+        },
+      })
+      const lifecycle = makeLifecycle(store, {
+        homeDir: fixture.homeDir,
+        probe: fakeProbe({ pids: new Map<number, OwnerStatus>([[9999, "dead"]]) }),
+      })
+
+      await lifecycle.reconcileOnSessionStart("session-resumed")
+
+      const merge = store.load("st_30000002")?.isolation?.merge_result
+      expect(merge?.kind).toBe("retained")
+      expect(readFileSync(join(merge?.retainedDir ?? "", "crashed.txt"), "utf8")).toBe("work in flight\n")
+    })
 })

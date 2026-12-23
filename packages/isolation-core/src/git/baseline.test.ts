@@ -180,9 +180,18 @@ test("ignored child files never enter the delta", async () => {
 test("submodules are excluded from nested discovery", async () => {
   const { repoRoot } = await setup()
   const sub = await repo()
-  await git(repoRoot, "-c", "protocol.file.allow=always", "submodule", "add", sub.repoRoot, "libs/sub")
+  await git(repoRoot, "-c", "protocol.file.allow=always", "submodule", "add", sub.repoRoot, "libs/sub (old)")
   await git(repoRoot, "commit", "-am", "submodule")
   expect((await captureBaseline(repoRoot)).nested).toEqual([])
+})
+test("a repository recorded in the index without a .gitmodules entry is refused, so no child work in it is lost", async () => {
+  const { repoRoot } = await setup()
+  await cp((await repo()).repoRoot, join(repoRoot, "libs", "embedded"), { recursive: true })
+  await git(repoRoot, "add", "libs")
+  await git(repoRoot, "commit", "-m", "embedded")
+  await expect(captureBaseline(repoRoot)).rejects.toThrow(
+    "no submodule mapping found in .gitmodules for path 'libs/embedded'",
+  )
 })
 test("Git failures retain command, exit code and stderr", async () => {
   const { repoRoot } = await setup()

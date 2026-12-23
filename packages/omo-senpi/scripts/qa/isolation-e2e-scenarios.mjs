@@ -45,6 +45,16 @@ export const APPLIED_SCRIPT = {
   ],
 }
 
+// The child edits the checkout and a submodule, and both come back.
+export const SUBMODULE_SCRIPT = {
+  parentSteps: parentSteps("isosubmodule"),
+  childSteps: [
+    { type: "tool_call", name: "write", arguments: { path: "hello.txt", content: "hi\n" } },
+    { type: "tool_call", name: "write", arguments: { path: "libs/sub/inside.txt", content: "inside\n" } },
+    { type: "text", text: CHILD_FINAL },
+  ],
+}
+
 // The conflict case: the child writes hello.txt inside its clone AND, standing in for a concurrent
 // human edit, writes a different hello.txt into the parent checkout while it still runs. Merge-back
 // therefore replays "create hello.txt" onto a tree that already has a different hello.txt.
@@ -190,6 +200,20 @@ export function assertNotApplied(sandbox) {
       typeof merge?.manualCommand === "string" && merge.manualCommand.includes("git apply"),
     ),
     check("the clone was retained aside for recovery", 1, retainedSiblings(record?.isolation?.base_dir).length),
+  ]
+}
+
+export function assertSubmoduleApplied(sandbox) {
+  const record = latestIsolation(sandbox)
+  const inside = join(sandbox.cwd, "libs", "sub", "inside.txt")
+  return [
+    ...assertApplied(sandbox),
+    check("nothing was left out", undefined, record?.isolation?.merge_result?.omittedSubmodules),
+    check(
+      "the parent's submodule gained the edit",
+      "inside\n",
+      existsSync(inside) ? readFileSync(inside, "utf8") : null,
+    ),
   ]
 }
 

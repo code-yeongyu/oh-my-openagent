@@ -17,6 +17,7 @@ import {
   retainIsolation,
   runGit,
   sweepStaleIsolations,
+  withSubmoduleStates,
   writeOwnerMarker,
   type DeltaPatchResult,
   type IsolationBackend,
@@ -39,6 +40,9 @@ export type EnsureInput = {
   readonly owner?: IsolationOwner
 }
 
+/** What it takes to find a clone again; a handle has both, and so does a task record. */
+export type IsolationWorkspace = { readonly baseDir: string; readonly backend: IsolationBackendKind }
+
 /**
  * The isolation capability the task manager consumes, as a port. The production object below is the
  * real isolation-core; tests inject the same object with a temp `homeDir` so a clone never lands in
@@ -49,10 +53,12 @@ export type IsolationRuntime = {
   resolveRepoRoot(cwd: string): Promise<string | null>
   captureBaseline(repoRoot: string): Promise<WorktreeBaseline>
   ensure(input: EnsureInput): Promise<IsolationHandle>
+  /** Adds the state of the clone's submodules, so that the delta can name the ones the child changed. */
+  recordSubmodules(baseline: WorktreeBaseline, mergedDir: string): Promise<WorktreeBaseline>
   captureDelta(mergedDir: string, baseline: WorktreeBaseline): Promise<DeltaPatchResult>
   merge(options: IsolationMergeOptions): Promise<CoreMergeResult>
   cleanup(handle: IsolationHandle): Promise<void>
-  retain(handle: IsolationHandle, reason: string): Promise<string>
+  retain(workspace: IsolationWorkspace, reason: string): Promise<string>
   /** Re-stamp ownership once the child's identity (pid or host session) is known. */
   writeOwner(baseDir: string, id: string, owner: IsolationOwner): Promise<void>
   sweep(roots: readonly string[], probe: OwnerProbe): Promise<SweepResult>
@@ -96,10 +102,14 @@ export function createIsolationRuntime(options: { readonly homeDir?: string } = 
         homeDir,
         ...(input.owner === undefined ? {} : { owner: input.owner }),
       }),
+    recordSubmodules: (baseline, mergedDir) => withSubmoduleStates(baseline, mergedDir),
     captureDelta: (mergedDir, baseline) => captureDeltaPatch(mergedDir, baseline),
     merge: (mergeOptions) => mergeIsolatedChanges(mergeOptions),
     cleanup: (handle) => cleanupIsolation(handle),
-    retain: (handle, reason) => retainIsolation(handle, reason),
+    retain: ({ baseDir, backend: kind }, reason) => {
+      const backend = backends.find((candidate) => candidate.kind === kind)
+      return retainIsolation({ baseDir, relocate: backend?.relocate?.bind(backend) }, reason)
+    },
     writeOwner: (baseDir, id, owner) => writeOwnerMarker(baseDir, id, owner),
     sweep: (roots, probe) => sweepStaleIsolations(roots, { backends, probe }),
     sweepRoots: [join(omoHomeDir(process.env, homeDir), "wt")],

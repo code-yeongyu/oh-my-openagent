@@ -10,6 +10,7 @@ import { ownedTaskState } from "../store/__fixtures__/owned-task-state"
 import { recordDetails } from "../tools/task/result-details"
 import {
   WritingRunner,
+  addSubmodule,
   cleanupIsolationProjects,
   isolatedSpec,
   isolationSettings,
@@ -91,6 +92,63 @@ describe("isolated child spawn", () => {
     const base = record.isolation?.base_dir ?? ""
     const siblings = readdirSync(dirname(base))
     expect(siblings.some((entry) => entry.startsWith(`${basename(base)}.retained-`))).toBe(true)
+  })
+
+  test("#given a child that also edits a submodule #when it completes #then the edit lands in the parent's submodule and the clone is gone", async () => {
+    const fixture = tempGitRepo()
+    addSubmodule(fixture, "libs/sub")
+    const runner = new WritingRunner([{ path: "libs/sub/b.txt", content: "child in the submodule\n" }])
+    const { manager } = makeIsolationManager({ fixture, runner })
+    const started = await startAndSettle(manager)
+    const terminal = manager.waitFor(started.task_id)
+    runner.settle(started.task_id, { status: "completed", finalResponse: "done" })
+    const record = await terminal
+
+    expect(record.isolation?.merge_result?.kind).toBe("applied")
+    expect(record.isolation?.merge_result?.omittedSubmodules).toBeUndefined()
+    expect(readFileSync(join(fixture.repoRoot, "libs/sub/b.txt"), "utf8")).toBe("child in the submodule\n")
+    expect(existsSync(record.isolation?.base_dir ?? "")).toBe(false)
+  })
+
+  test("#given a submodule edit that conflicts with the parent's #when the child completes #then the rest is merged, the submodule is named and its edit is kept", async () => {
+    const fixture = tempGitRepo()
+    addSubmodule(fixture, "libs/sub")
+    const runner = new WritingRunner([
+      { path: "a.txt", content: "child\n" },
+      { path: "libs/sub/b.txt", content: "child in the submodule\n" },
+    ])
+    const { manager, store } = makeIsolationManager({ fixture, runner })
+    const started = await startAndSettle(manager)
+    writeFileSync(join(fixture.repoRoot, "libs/sub/b.txt"), "the parent's\n")
+    const terminal = manager.waitFor(started.task_id)
+    runner.settle(started.task_id, { status: "completed", finalResponse: "done" })
+    await terminal
+
+    const record = store.load(started.task_id)
+    if (record === null) throw new Error("the record is gone")
+    expect(readFileSync(join(fixture.repoRoot, "a.txt"), "utf8")).toBe("child\n")
+    expect(record.isolation?.merge_result?.kind).toBe("applied")
+    expect(record.isolation?.merge_result?.omittedSubmodules).toEqual(["libs/sub"])
+    const kept = record.isolation?.merge_result?.retainedDir ?? ""
+    expect(readFileSync(join(kept, "libs/sub/b.txt"), "utf8")).toBe("child in the submodule\n")
+    expect(readFileSync(join(fixture.repoRoot, "libs/sub/b.txt"), "utf8")).toBe("the parent's\n")
+    const lines = completionMessageLines([buildCompletionDetails(record)]).join("\n")
+    expect(lines).toContain("libs/sub")
+    expect(lines).toContain(kept)
+  })
+
+  test("#given a repository with a submodule #when the child leaves it alone #then nothing is named and the clone is gone", async () => {
+    const fixture = tempGitRepo()
+    addSubmodule(fixture, "libs/sub")
+    const runner = new WritingRunner([{ path: "a.txt", content: "child\n" }])
+    const { manager } = makeIsolationManager({ fixture, runner })
+    const started = await startAndSettle(manager)
+    const terminal = manager.waitFor(started.task_id)
+    runner.settle(started.task_id, { status: "completed", finalResponse: "done" })
+    const record = await terminal
+
+    expect(record.isolation?.merge_result?.omittedSubmodules).toBeUndefined()
+    expect(existsSync(record.isolation?.base_dir ?? "")).toBe(false)
   })
 
   test("#given an isolated child that is cancelled #when it settles #then the delta is retained as artifacts and nothing is merged", async () => {

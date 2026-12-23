@@ -2,9 +2,11 @@ import { randomUUID } from "node:crypto"
 import { readFile, rename, stat, writeFile } from "node:fs/promises"
 import { hostname } from "node:os"
 import { basename, join } from "node:path"
+import { exists } from "./git/command"
 import { getProcessStartIdentity } from "./process-identity"
 
 export const OWNER_FILE = ".omo-isolation-owner.json"
+export const RETAINED_FILE = ".omo-isolation-retained.json"
 export type OwnerStatus = "alive" | "dead" | "unknown"
 export type OwnerLiveness = "live" | "dead" | "reclaimable" | "foreign" | "retained" | "creating" | "unknown"
 export interface OwnerProbe {
@@ -103,7 +105,8 @@ function isOwnerMarker(value: unknown): value is OwnerMarker {
 
 export async function readOwnerLiveness(baseDir: string, probe: OwnerProbe, now = Date.now()): Promise<OwnerLiveness> {
   const name = basename(baseDir)
-  if (name.includes(".retained-")) return "retained"
+  // The marker is written before the rename, so a copy whose rename failed is kept too.
+  if (name.includes(".retained-") || (await exists(join(baseDir, RETAINED_FILE)))) return "retained"
   let marker: unknown
   try {
     marker = JSON.parse(await readFile(join(baseDir, OWNER_FILE), "utf8"))
