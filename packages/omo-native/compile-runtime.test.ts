@@ -182,8 +182,19 @@ describe("bundled shell provisioning", () => {
   })
 
   test("two starts sharing one empty directory both finish with one good bash.exe", async () => {
-    await Promise.all([provision(payload()), provision(payload())])
+    const written: string[] = []
+    const recorded: typeof realWrites = {
+      writeFileSync: (path, data, options) => {
+        if (isBash(String(path))) written.push(String(path))
+        writeFileSync(path, data, options)
+      },
+      renameSync,
+    }
 
+    await Promise.all([provision(payload(), recorded), provision(payload(), recorded)])
+
+    expect(written).toHaveLength(2)
+    expect(new Set(written).size).toBe(2)
     expect(sha256(readFileSync(at(`${SHELL}/bash.exe`)))).toBe(sha256(BASH))
     expect(readdirSync(at(SHELL)).sort()).toEqual([".provisioned", "bash.exe", "sh.exe", "tools"])
     expect([mainMarker(), shellMarker()]).toEqual(["build-a", "build-a"])
@@ -222,6 +233,20 @@ describe("bundled shell provisioning", () => {
     await provision(payload())
     expect(shellMarker()).toBe("build-a")
   })
+
+  for (const name of ["bash.exe", "sh.exe", "tools/timeout.exe"]) {
+    test(`a ${name} removed or cut short after provisioning is put back on the next start`, async () => {
+      await provision(payload())
+      const intact = readFileSync(at(`${SHELL}/${name}`))
+
+      for (const damage of [() => rmSync(at(`${SHELL}/${name}`)), () => writeFileSync(at(`${SHELL}/${name}`), "MZ")]) {
+        damage()
+        await provision(payload())
+        expect(readFileSync(at(`${SHELL}/${name}`))).toEqual(intact)
+        expect(shellMarker()).toBe("build-a")
+      }
+    })
+  }
 
   test("a second start writes nothing", async () => {
     await provision(payload())

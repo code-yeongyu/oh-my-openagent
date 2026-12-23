@@ -18,8 +18,8 @@ const faults = {
     ['if (ok) shellMarker = "none"', "if (ok) shellMarker = build", "shellMarkerMeansEveryFile", "clearShellMarker"],
     ['if (ok) shellMarker = "none"', "", "shellMarkerMeansEveryFile", "renameBash"],
     [
-      '  if (ok) bash = embedded === "intact" ? build : "corrupt"\n  phase[id] = bash === build ?',
-      '  if (ok) bash = embedded === "intact" ? build : "corrupt"\n  phase[id] = bash !== "none" ?',
+      "  if (ok) removed = false\n  phase[id] = bash === build ?",
+      '  if (ok) removed = false\n  phase[id] = bash !== "none" ?',
       "shellMarkerMeansEveryFile",
       "markShell",
     ],
@@ -28,6 +28,12 @@ const faults = {
       'phase[id] = mainMarker === build ? "running" : "main"',
       "incompleteShellIsRetried",
       "start",
+    ],
+    [
+      "phase[id] = shellMarker === build && bash === build && rest === build",
+      "phase[id] = shellMarker === build",
+      "incompleteShellIsRetried",
+      "checkShellMarker",
     ],
     ['embedded === "intact" ? "temp" : "refused"', '"temp"', "corruptBytesNeverInstalled", "renameBash"],
     [

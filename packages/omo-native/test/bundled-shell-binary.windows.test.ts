@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test"
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs"
+import { mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { buildReleaseBinary, RELEASE_BINARY_TARGETS } from "../../../script/build-omo-binary"
@@ -14,7 +14,7 @@ const promised = process.platform === "win32" && bundledShellRelPaths(target).le
 
 const MOCK_PROVIDER = join(import.meta.dir, "../../omo-senpi/scripts/qa/task-e2e-mock-provider.ts")
 const RUN_TIMEOUT_MS = 120_000
-// The build, when CI did not hand over a binary, and three runs.
+// The build, when CI did not hand over a binary, and four runs.
 const SETUP_TIMEOUT_MS = 960_000
 
 const PROCESS_IMAGES = join(import.meta.dir, "../../../script/windows-process-images.ts")
@@ -37,7 +37,8 @@ describe.skipIf(!promised)("bundled shell of a built Windows binary", () => {
   let root = ""
   let binary = ""
   let found: BashResult & { readonly shell: string }
-  let missing: BashResult & { readonly shell: string }
+  let restored: BashResult & { readonly shell: string }
+  let blocked: BashResult & { readonly shell: string }
 
   beforeAll(async () => {
     // The long spelling: the binary reports its own paths that way, tmpdir() may not (RUNNER~1).
@@ -47,33 +48,40 @@ describe.skipIf(!promised)("bundled shell of a built Windows binary", () => {
     const intact = sandbox(join(root, "found"))
     found = { ...(await callBash(intact)), shell: shellDir(intact.home) }
 
-    const damaged = sandbox(join(root, "missing"))
+    const damaged = sandbox(join(root, "damaged"))
     const provisioned = await runOmo(damaged, ["--version"])
     if (provisioned.status !== 0) throw new Error(`omo --version exited ${provisioned.status}\n${provisioned.stderr}`)
     const shell = shellDir(damaged.home)
-    // Provisioning trusts the shell's own .provisioned marker, so it does not put back a single deleted file.
-    rmSync(join(shell, "bash.exe"), { force: true })
-    missing = { ...(await callBash(damaged)), shell }
+    rmSync(join(shell, "bash.exe"))
+    restored = { ...(await callBash(damaged)), shell }
 
-    console.log(`[${target}] tool results: ${JSON.stringify({ found, missing }, null, 2)}`)
+    // No start can replace a folder with the file.
+    rmSync(join(shell, "bash.exe"))
+    mkdirSync(join(shell, "bash.exe"))
+    blocked = { ...(await callBash(damaged)), shell }
+
+    console.log(`[${target}] tool results: ${JSON.stringify({ found, restored, blocked }, null, 2)}`)
   }, SETUP_TIMEOUT_MS)
 
   afterAll(() => removeTreeSync(root))
 
-  test("one bash tool call runs in the provisioned bash.exe", () => {
-    const [marker, ...shells] = found.text.split(/\r?\n/)
-    expect(found.isError).toBe(false)
-    expect(marker).toMatch(/^omo-shell-marker \d+\.\d+\.\d+/)
-    expect(shells).toContain(join(found.shell, "bash.exe"))
+  test("one bash tool call runs in the provisioned bash.exe", () => expectBundledBash(found))
+
+  test("a bash.exe deleted after provisioning is put back for the next start", () => expectBundledBash(restored))
+
+  test("a bash.exe that cannot be put back gives the no-shell message", () => {
+    expect(blocked.isError).toBe(true)
+    expect(blocked.text).toContain("No bash shell found.")
+    expect(blocked.text).toContain("Searched Git Bash in:")
+    expect(blocked.text).toContain(`Bundled shell invalid at ${blocked.shell}: bash.exe: `)
   })
 
-  test("a missing bash.exe gives the no-shell message", () => {
-    expect(missing.isError).toBe(true)
-    expect(missing.text).toContain("No bash shell found.")
-    expect(missing.text).toContain("Searched Git Bash in:")
-    expect(missing.text).toContain(`Bundled shell invalid at ${missing.shell}: Missing bash.exe`)
-    expect(existsSync(join(missing.shell, "bash.exe"))).toBe(false)
-  })
+  function expectBundledBash(result: typeof found): void {
+    const [marker, ...shells] = result.text.split(/\r?\n/)
+    expect(result.isError).toBe(false)
+    expect(marker).toMatch(/^omo-shell-marker \d+\.\d+\.\d+/)
+    expect(shells).toContain(join(result.shell, "bash.exe"))
+  }
 
   type Sandbox = ReturnType<typeof sandbox>
 

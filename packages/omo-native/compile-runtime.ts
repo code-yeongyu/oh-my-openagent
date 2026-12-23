@@ -202,7 +202,8 @@ function isBundledShellEntry(entry: EmbeddedManifestEntry): boolean {
 
 /**
  * Unpacks the bundled shell (#17368), which omo can start without: a file the disk or the operating system refuses is
- * reported and retried on the next start. Embedded bytes that differ from the manifest mean a corrupt binary and throw.
+ * reported and retried on the next start, and so is a file that antivirus software removed later. Embedded bytes that
+ * differ from the manifest mean a corrupt binary and throw.
  */
 export async function provisionBundledShell(
   manifest: EmbeddedManifest,
@@ -215,7 +216,8 @@ export async function provisionBundledShell(
   if (first === undefined) return
   const shellDir = join(runtimeDir, ...first.relPath.split("/").slice(0, 3))
   const marker = join(shellDir, ".provisioned")
-  if (readFileIfExists(marker)?.trim() === manifest.manifestSha) return
+  const complete = entries.every((entry) => fileSize(join(runtimeDir, entry.relPath)) === entry.size)
+  if (complete && readFileIfExists(marker)?.trim() === manifest.manifestSha) return
   if (existsSync(shellDir)) attemptShellWrite(shellDir, () => removeAbandonedTemporaries(shellDir))
   // Another build's marker must not vouch for the files replaced below.
   if (!attemptShellWrite(marker, () => rmSync(marker, { force: true }))) return
@@ -285,6 +287,14 @@ function requireDigest(bytes: Uint8Array, expected: FileDigest & { readonly relP
 
 function matchesDigest(bytes: Uint8Array, expected: FileDigest): boolean {
   return bytes.byteLength === expected.size && createHash("sha256").update(bytes).digest("hex") === expected.sha256
+}
+
+function fileSize(path: string): number | undefined {
+  try {
+    return statSync(path).size
+  } catch {
+    return undefined
+  }
 }
 
 function readFileIfExists(path: string): string | undefined {

@@ -10,6 +10,7 @@ let embedded: "intact" | "corrupt" = "intact" // the stored bash.exe bytes insid
 let mainMarker: "none" | Build = "none"
 let shellMarker: "none" | Build = "none"
 let bash: "none" | "damaged" | "corrupt" | Build = "none"
+let removed = false // bash.exe was taken away and no start has put it back yet
 let rest: "none" | Build = "none" // sh.exe, tools/timeout.exe and the notices
 let phase: Record<
   Proc,
@@ -32,6 +33,7 @@ let phase: Record<
 let temp = { p1: false, p2: false }
 let leftover = { p1: false, p2: false } // the temporary file of an earlier, killed run
 let attempted = { p1: false, p2: false }
+let sawGap = { p1: false, p2: false } // a shell file was missing or wrong when this start looked
 let executable = false
 let room: 1 | 3 = 1 // how many files as large as the executable or bash.exe fit beside the main payload
 
@@ -54,6 +56,13 @@ export function damageUnmarkedFile() {
   bash = "damaged"
 }
 
+// Antivirus software or a person deletes bash.exe at any time, also under a valid marker.
+export function removeBash() {
+  if (bash === "none") return
+  bash = "none"
+  removed = true
+}
+
 // A different build of the same version starts in the same directory once nothing runs from it.
 export function replaceBuild(next: Build, bytes: "intact" | "corrupt") {
   if (phase.p1 !== "idle" || phase.p2 !== "idle") return
@@ -63,7 +72,6 @@ export function replaceBuild(next: Build, bytes: "intact" | "corrupt") {
 
 export function start(id: Proc) {
   if (phase[id] !== "idle") return
-  attempted[id] = false
   phase[id] = mainMarker === build ? AFTER_MAIN : "main"
 }
 
@@ -83,7 +91,8 @@ export function copyExecutable(id: Proc) {
 
 export function checkShellMarker(id: Proc) {
   if (phase[id] !== "check") return
-  phase[id] = shellMarker === build ? AFTER_SHELL : "sweep"
+  sawGap[id] = bash !== build || rest !== build
+  phase[id] = shellMarker === build && bash === build && rest === build ? AFTER_SHELL : "sweep"
 }
 
 // Removes the files of killed runs only. A refused removal is left out: the pass goes on as if nothing was swept.
@@ -118,6 +127,7 @@ export function renameBash(id: Proc, ok: boolean) {
   if (phase[id] !== "rename") return
   temp[id] = false
   if (ok) bash = embedded === "intact" ? build : "corrupt"
+  if (ok) removed = false
   phase[id] = bash === build ? "rest" : AFTER_SHELL
 }
 
@@ -138,15 +148,20 @@ export function exit(id: Proc) {
   if (phase[id] === "idle") return
   if (temp[id]) leftover[id] = true
   temp[id] = false
+  attempted[id] = false
+  sawGap[id] = false
   phase[id] = "idle"
 }
 
 const startsWithIntactMain = (id: Proc) => phase[id] !== "refused" || (mainMarker === build && embedded === "corrupt")
 export const intactPayloadAlwaysStarts = () => startsWithIntactMain("p1") && startsWithIntactMain("p2")
 
-export const shellMarkerMeansEveryFile = () => shellMarker === "none" || (bash === shellMarker && rest === shellMarker)
+export const shellMarkerMeansEveryFile = () =>
+  shellMarker === "none" || ((bash === shellMarker || removed) && rest === shellMarker)
 
-const retried = (id: Proc) => phase[id] !== "running" || (bash === build && rest === build) || attempted[id]
+// Only a file removed after this start had looked may stay missing.
+const retried = (id: Proc) =>
+  phase[id] !== "running" || (bash === build && rest === build) || attempted[id] || (removed && !sawGap[id])
 export const incompleteShellIsRetried = () => retried("p1") && retried("p2")
 
 export const corruptBytesNeverInstalled = () => bash !== "corrupt"
