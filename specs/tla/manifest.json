@@ -446,6 +446,16 @@
       "description": "Host-owned eval admission validates replay sequence and target resolution before committing or releasing a foreground lease"
     },
     {
+      "id": "computer-macos-background-pointer",
+      "spec": "specs/tla/computer-macos-background-pointer.tla.ts",
+      "watch": [
+        "crates/omo-computer-backend-macos/src/pointer/route.rs",
+        "crates/omo-computer-backend-macos/src/pointer/tests/admission.rs",
+        "crates/omo-computer-backend-macos/src/pointer/tests/holds.rs"
+      ],
+      "description": "macOS background pointer: a press needs a live aim on an unchanged window and owes exactly one release, which a stop pays"
+    },
+    {
       "id": "ulw-loop-continuation-steer",
       "spec": "specs/tla/ulw-loop-continuation-steer.tla.ts",
       "watch": [
