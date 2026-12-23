@@ -3,8 +3,8 @@ import { NOT_SENT } from "@oh-my-opencode/omo-computer-sdk"
 import type { UserQuestion } from "./confirm-question"
 import type { CellLifetimes } from "./desktop-users"
 import type { ComputerRules } from "./permission-rules"
-import { type Refusal, RunQuestion } from "./run-question"
-import { STOPPED_BY_USER } from "./user-stop"
+import { type Refusal, RunQuestion, type Stop } from "./run-question"
+import { STOP_EXPLAINED } from "./user-stop"
 
 type Tier = keyof ComputerRules
 
@@ -22,7 +22,7 @@ const QUESTIONS: Readonly<Record<Tier, UserQuestion>> = {
 const REFUSED: Readonly<Record<Refusal | "denied_by_rule", string>> = {
   denied_by_rule: "The user's permission rules do not allow this. Nothing was sent. Do not try again.",
   declined: "The user did not allow this for the current task. Nothing was sent. Say what is left to do.",
-  user_stopped: STOPPED_BY_USER,
+  ...STOP_EXPLAINED,
 }
 
 /** The user's rules or answer keep a call from the engine. */
@@ -41,6 +41,13 @@ export class ComputerNotAllowed extends Error {
 /** The ends of a cell or a turn after which the task goes on. */
 const TASK_GOES_ON: ReadonlySet<unknown> = new Set(["cell_end", "cell_error", "turn_end"])
 
+/** The ends of the approvals that their owner does not cause. */
+export interface ApprovalEnds {
+  readonly ruleChanged: () => void
+  /** A cell, a turn or the session ended before its work did; an open question is still open. */
+  readonly cutShort: () => void
+}
+
 /**
  * What the user allows the agent now: their rules and, where a rule says `ask`, their answer. The answer covers the
  * current run and no more. It ends with the run, an interrupt, the user's stop and a changed rule.
@@ -52,16 +59,15 @@ export class RunApprovals {
   /** The rules the answers were given under. */
   #under: string | undefined
 
-  readonly #onEnd: () => void
+  readonly #ends: ApprovalEnds
 
-  /** `onEnd` hears of the ends that the owner does not cause: an interrupt and a changed rule. */
   constructor(
     rules: () => ComputerRules,
     ask: (question: UserQuestion, signal: AbortSignal) => Promise<boolean>,
-    onEnd: () => void,
+    ends: ApprovalEnds,
   ) {
     this.#rules = rules
-    this.#onEnd = onEnd
+    this.#ends = ends
     this.#questions = {
       read: new RunQuestion((signal) => ask(QUESTIONS.read, signal)),
       exec: new RunQuestion((signal) => ask(QUESTIONS.exec, signal)),
@@ -76,7 +82,7 @@ export class RunApprovals {
     this.#under = under
     if (isChanged) {
       this.end()
-      this.#onEnd()
+      this.#ends.ruleChanged()
     }
     const { read, exec } = this.#questions
     // Who may click and type has to look, so the answer for input covers both.
@@ -87,8 +93,7 @@ export class RunApprovals {
   }
 
   /** Resolves when the user allows a call of this tier, now or earlier in the run. */
-  async admit(tier: Tier, signal: AbortSignal, { cell, turn }: CellLifetimes): Promise<void> {
-    for (const lifetime of [cell, turn]) this.#watch(lifetime)
+  async admit(tier: Tier, signal: AbortSignal): Promise<void> {
     const decision = this.permissions()[tier]
     switch (decision) {
       case "allow":
@@ -108,13 +113,18 @@ export class RunApprovals {
     }
   }
 
+  /** Follows the cell of a call. To be asked first: what else ends with the cell may close the question. */
+  watch({ cell, turn }: CellLifetimes): void {
+    for (const lifetime of [cell, turn]) this.#watch(lifetime)
+  }
+
   #watch(lifetime: AbortSignal): void {
     if (this.#watched.has(lifetime)) return
     this.#watched.add(lifetime)
     const ended = () => {
       if (TASK_GOES_ON.has(lifetime.reason)) return
+      this.#ends.cutShort()
       this.end()
-      this.#onEnd()
     }
     lifetime.addEventListener("abort", ended, { once: true })
   }
@@ -123,8 +133,12 @@ export class RunApprovals {
     for (const question of Object.values(this.#questions)) question.end()
   }
 
-  stop(): void {
-    for (const question of Object.values(this.#questions)) question.stop()
+  get isAsking(): boolean {
+    return Object.values(this.#questions).some(({ isOpen }) => isOpen)
+  }
+
+  stop(why: Stop): void {
+    for (const question of Object.values(this.#questions)) question.stop(why)
   }
 
   reopen(): void {

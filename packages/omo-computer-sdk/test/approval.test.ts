@@ -67,6 +67,20 @@ test("the app in front is the one whose window has the keyboard", async () => {
   expect(await bare.engine.appInFront()).toBeUndefined()
 })
 
+test("the engine says when the user pressed the stop key, and a message does not undo it", async () => {
+  const extra = { consent: { stopHotkey: null }, stop_timeline: [{ t_ms: 0 }] }
+  const { engine, dispose } = await realEngine(binary, { extra })
+  cleanups.push(dispose)
+  const text = { method: "typeText", params: { target: "101", text: "a" } } as const
+  // The key goes down after the last look of this call, so no call has met the stop yet.
+  await engine.request(text)
+  expect(await engine.isStopped()).toBe(true)
+  await engine.userMessage()
+  expect(await engine.isStopped()).toBe(true)
+  await expect(engine.request(text)).rejects.toMatchObject({ code: "Suspended" })
+  expect(await (await desktop()).engine.isStopped()).toBe(false)
+})
+
 test("the user's message approves nothing by itself", async () => {
   const { engine, delivered } = await desktop()
   await engine.userMessage()
@@ -86,6 +100,11 @@ test("a message written while a call runs is not passed on", async () => {
   await engine.userMessage()
   await typing
   expect(await engine.request(type("messages"))).toMatchObject({ note: "0" })
-  await engine.userMessage()
+  // A look at the stop key is no work the user could stop.
+  await Promise.all([engine.isStopped(), engine.userMessage()])
+  expect(await engine.request(type("messages"))).toMatchObject({ note: "1" })
+  const behind = engine.isStopped()
+  const queued = engine.request(type("ok"))
+  await Promise.all([behind, queued, engine.userMessage()])
   expect(await engine.request(type("messages"))).toMatchObject({ note: "1" })
 })

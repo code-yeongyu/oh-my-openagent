@@ -22,7 +22,9 @@ import { EngineConsent } from "./engine-consent"
 import { ForegroundApproval } from "./foreground-approval"
 import { computerRules, type PermissionSource } from "./permission-rules"
 import { RunApprovals } from "./run-approvals"
-import { type CallReceipt, explained, RefusalNotices, tookScreenBack, userStopped } from "./user-stop"
+import type { Stop } from "./run-question"
+import { watchForStop } from "./stop-watch"
+import { type CallReceipt, explained, RefusalNotices, stopOf, tookScreenBack } from "./user-stop"
 
 /** What one binding call may return, less the bridge's own envelope: it refuses more, and the receipt with it. */
 const MAX_RESULT_BYTES = 1024 * 1024 - 4096
@@ -142,24 +144,53 @@ export function createComputerEvalRuntime(
     await current?.engine.releaseDesktop()
   }
 
-  /** Without a screen, an answer or in time it is a no. */
+  /** An engine that is gone says so to the call that needs it. */
+  async function isStopKeyPressed(): Promise<boolean> {
+    return (await current?.engine.isStopped().catch(() => false)) ?? false
+  }
+
+  /** Without a screen, an answer or in time it is a no. The stop key closes the question, or keeps it from opening. */
   async function ask(question: UserQuestion, signal: AbortSignal): Promise<boolean> {
     const { hasUI, ui } = context() ?? {}
     if (hasUI === false || ui?.confirm === undefined) return false
-    return askUser(ui.confirm, question, { signal, timeoutMs: CONTROL_CONFIRM_TIMEOUT_MS })
+    if (await isStopKeyPressed()) {
+      stopAll("stop_key")
+      return false
+    }
+    const open = new AbortController()
+    void watchForStop(isStopKeyPressed, () => stopAll("stop_key"), AbortSignal.any([open.signal, signal]))
+    const isYes = await askUser(ui.confirm, question, { signal, timeoutMs: CONTROL_CONFIRM_TIMEOUT_MS })
+    open.abort()
+    return isYes
   }
 
-  const approvals = new RunApprovals(
-    () => computerRules(permissions),
-    ask,
-    () => {
+  /** The user stopped the agent: every answer is gone and nothing asks before they write. */
+  function stopAll(why: Stop): void {
+    approvals.stop(why)
+    dropScreen()
+    screen.stop(why)
+    void tellEngine()
+  }
+
+  /** The kernels that used the screen still count: what they left goes back as well when they end. */
+  function dropScreen(): void {
+    const wasGiven = screen.isGiven
+    screen.end()
+    if (wasGiven) void current?.engine.releaseDesktop()
+  }
+
+  const approvals = new RunApprovals(() => computerRules(permissions), ask, {
+    ruleChanged: () => {
       void tellEngine()
-      const wasGiven = screen.isGiven
-      screen.end()
-      // The kernels that used the screen still count: what they left goes back as well when they end.
-      if (wasGiven) void current?.engine.releaseDesktop()
+      dropScreen()
     },
-  )
+    cutShort: () => {
+      if (approvals.isAsking || screen.isAsking) return stopAll("user_stopped")
+      approvals.end()
+      void tellEngine()
+      dropScreen()
+    },
+  })
   const screen = new ForegroundApproval(ask)
   const notices = new RefusalNotices(warnUser)
 
@@ -223,25 +254,23 @@ export function createComputerEvalRuntime(
     /** Always answers with a receipt; what a kernel error would lose is in it. */
     async dispatch(toolCallId: string, input: unknown, cell: AbortSignal, lifetimes: CellLifetimes): Promise<unknown> {
       const signal = AbortSignal.any([cell, work.signal])
+      approvals.watch(lifetimes)
       const ended = users.begin(lifetimes)
       let usedForeground = false
       try {
         // A rule the user took back also ends what an earlier call left, whatever becomes of this one.
         await tellEngine()
         const needs = callNeeds(input)
-        await approvals.admit(needs.tier, signal, lifetimes)
+        await approvals.admit(needs.tier, signal)
         const { engine, tools } = await session(signal)
         await tellEngine()
         if (needs.foreground) await screen.take(engine, signal)
         usedForeground = true
         const receipt = await tools.dispatch(toolCallId, input, signal)
         usedForeground = mayUseForeground(receipt)
-        const isStopped = userStopped(receipt)
-        if (isStopped || (needs.foreground && tookScreenBack(receipt))) screen.stop()
-        if (isStopped) {
-          approvals.stop()
-          await tellEngine()
-        }
+        const stop = stopOf(receipt)
+        if (stop !== undefined) stopAll(stop)
+        else if (needs.foreground && tookScreenBack(receipt)) screen.stop("user_stopped")
         return answered(receipt)
       } catch (error) {
         return answered(failedReceipt(error))
@@ -275,8 +304,10 @@ export function createComputerEvalRuntime(
     /** Cancels what runs, then ends the engine. The next call starts another. */
     async close(): Promise<void> {
       cancelRunning("Computer use was turned off")
-      approvals.end()
-      screen.end()
+      for (const answers of [approvals, screen]) {
+        answers.end()
+        answers.reopen()
+      }
       await starting?.catch(() => undefined)
       users.clear()
       // The engine gives the desktop back before it exits, and its exit says when it could not.

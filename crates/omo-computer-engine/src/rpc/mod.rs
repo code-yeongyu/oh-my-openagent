@@ -137,7 +137,7 @@ fn dispatch(session: &mut Session, name: &str, mut params: Value) -> Result<Valu
         Method::StopPathStop => json!(session.stop_path_stop(parse(params)?)),
         Method::StopPathStatus => {
             parse::<omo_computer_core::params::EmptyParams>(params)?;
-            json!(session.stop_path_status())
+            json!(session.stop_path_status_now())
         }
         Method::StopPathHeartbeat => {
             parse::<omo_computer_core::params::EmptyParams>(params)?;

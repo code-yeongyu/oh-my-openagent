@@ -38,6 +38,7 @@ function subject({ app = "Notes", rule = "allow", hasUI = true }: Script = {}) {
   let exit = () => {}
   let onGrant = async () => {}
   let onInput = async () => {}
+  let isStopKeyPressed = false
   let onNaming = async (): Promise<string | undefined> => app
   const runtime = createComputerEvalRuntime(
     resolveComputerSettings({ enginePath: "/engine" }),
@@ -79,6 +80,7 @@ function subject({ app = "Notes", rule = "allow", hasUI = true }: Script = {}) {
           const disposition = { delivery: "delivered_unverified", retry: "unsafe" }
           return JSON.parse(JSON.stringify({ auditIds: ["a"], disposition, effect: "unverifiable", route }))
         },
+        isStopped: async () => isStopKeyPressed,
         async grantForeground(approval, signal) {
           await onGrant()
           if (signal?.aborted) throw cancelled(signal, NOT_SENT)
@@ -105,6 +107,7 @@ function subject({ app = "Notes", rule = "allow", hasUI = true }: Script = {}) {
     question,
     exit: () => exit(),
     refuses: (with_: object | undefined) => (refusal = with_),
+    pressStopKey: () => void (isStopKeyPressed = true),
     /** What happens while the engine still works on an input. */
     during: (step: () => Promise<void>) => (onInput = step),
     naming: (step: typeof onNaming) => (onNaming = step),
@@ -272,6 +275,48 @@ describe("the approval of the screen ends", () => {
     await user.answered(true)
     expect(user.asked).toHaveLength(2)
   })
+})
+
+describe("a question for the screen that is open", () => {
+  test("closes with an interrupt and is not asked again before the user writes", async () => {
+    const user = subject()
+    const cell = cellOf()
+    const shown = user.question()
+    const call = user.runtime.dispatch("k", desktop, cell.cell.signal, cell.lifetimes)
+    await shown
+    cell.cell.abort("interrupt")
+    user.asked[0]?.answer(true)
+    await call
+    await user.runtime.endWork()
+    expect(await user.call()).toMatchObject({ failure: { code: "COMPUTER_NOT_ALLOWED", reason: "user_stopped" } })
+    expect([user.asked.length, user.log.includes("grant")]).toEqual([1, false])
+    // Work in a window has the user's rule and was not what they stopped.
+    expect(user.told).toHaveLength(1)
+    await user.runtime.userMessage()
+    await user.answered(true)
+    expect(user.log.at(-1)).toBe("type desktop")
+  })
+
+  test("closes with the stop key, and the user reads what a message cannot do", async () => {
+    const user = subject()
+    const shown = user.question()
+    const call = user.call()
+    await shown
+    user.pressStopKey()
+    expect(await call).toMatchObject({ failure: { code: "COMPUTER_NOT_ALLOWED", reason: "stop_key" } })
+    expect(user.told).toHaveLength(1)
+    user.refuses({ code: "ControlRequired", reason: "user_stopped" })
+    await user.call(type("1"))
+    expect(new Set(user.told).size).toBe(2)
+  })
+})
+
+test("an engine that says it is stopped by its key is explained, also when it will not even start", async () => {
+  const user = subject()
+  user.refuses({ code: "Suspended", reason: "hotkey" })
+  const first = await user.call(type("1"))
+  expect(Reflect.get(Object(first), "failure").message).toMatch(/stop key/)
+  expect(user.told).toHaveLength(1)
 })
 
 test("the user reads a stop and an app whose code changed as two different things, each once in a run", async () => {

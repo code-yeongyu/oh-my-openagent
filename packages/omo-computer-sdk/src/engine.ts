@@ -4,6 +4,7 @@ import {
   encodeCancel,
   type ControlGrantParams,
   encodeRequest,
+  isFields,
   type Limits,
   type MethodName,
   type MethodParams,
@@ -65,6 +66,8 @@ export interface ChildEngine {
    * the user's stop. A signal that is aborted before it is sent withholds it.
    */
   grantForeground(approval: ControlGrantParams, signal?: AbortSignal): Promise<void>
+  /** Whether the user pressed the stop key. The engine then takes no input, whatever else they do. */
+  isStopped(): Promise<boolean>
   /**
    * The user wrote to the agent, so what they stopped before may be asked for again. Nothing is sent while a call runs:
    * the user may stop that call after they wrote, and the later word counts.
@@ -90,6 +93,8 @@ interface Call {
   /** Set when the engine has to answer soon: the caller gave up on the call, or it is the release. */
   grace: ReturnType<typeof setTimeout> | undefined
 }
+
+const STOP_STATUS = "stopPath.status"
 
 /** The handshake is small. Until the engine states its limits, nothing longer is read or sent. */
 const HANDSHAKE_LIMITS = { maxRequestBytes: 65_536, maxResponseBytes: 65_536 }
@@ -141,6 +146,12 @@ export async function launchEngine({ signal, ...options }: LaunchOptions): Promi
     },
     async grantForeground(approval, signal) {
       await connection.call(GRANT, approval, signal)
+    },
+    async isStopped() {
+      const status = await connection.call(STOP_STATUS, {})
+      if (isFields(status) && typeof status.suspended === "boolean") return status.suspended
+      connection.fail("COMPUTER_PROTOCOL_ERROR", "The engine answered stopPath.status with another shape")
+      throw new EngineTransportError("COMPUTER_PROTOCOL_ERROR", "The engine answered stopPath.status badly", NOT_SENT)
     },
     async userMessage() {
       if (connection.isIdle) await connection.call("control.userMessage", {})
@@ -203,8 +214,9 @@ class Connection {
     return this.#process.exited
   }
 
+  /** No call is under way that the user could stop. Asking whether they did is none. */
   get isIdle(): boolean {
-    return this.#active === undefined
+    return [this.#active, ...this.#queue].every((call) => call === undefined || call.method === STOP_STATUS)
   }
 
   call<M extends MethodName>(method: M, params: Readonly<MethodParams[M]>, signal?: AbortSignal): Promise<unknown> {

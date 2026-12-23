@@ -3,7 +3,7 @@ import type { ChildEngine } from "@oh-my-opencode/omo-computer-sdk"
 
 import type { UserQuestion } from "./confirm-question"
 import { ComputerNotAllowed } from "./run-approvals"
-import { RunQuestion } from "./run-question"
+import { RunQuestion, type Stop } from "./run-question"
 
 type Engine = Pick<ChildEngine, "appInFront" | "grantForeground">
 
@@ -69,10 +69,14 @@ export class ForegroundApproval {
     this.#granting = undefined
   }
 
-  /** The user took the screen back. The engine keeps its own stop; nothing asks before the run ends or they write. */
-  stop(): void {
+  get isAsking(): boolean {
+    return this.#question.isOpen
+  }
+
+  /** The user took the screen back, or stopped the agent. Nothing asks before they write. */
+  stop(why: Stop): void {
     this.end()
-    this.#question.stop()
+    this.#question.stop(why)
   }
 
   reopen(): void {

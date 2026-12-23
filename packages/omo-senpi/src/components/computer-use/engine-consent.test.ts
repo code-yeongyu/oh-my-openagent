@@ -49,6 +49,7 @@ async function subject({ failsToStart = false, runtimeDir = "" } = {}) {
         return []
       },
       appInFront: async () => undefined,
+      isStopped: async () => false,
       grantForeground: async () => {},
       userMessage: async () => {},
       releaseDesktop: async () => {},

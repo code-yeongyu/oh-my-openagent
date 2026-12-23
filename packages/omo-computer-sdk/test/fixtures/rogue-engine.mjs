@@ -65,6 +65,7 @@ createInterface({ input: process.stdin }).on("line", (line) => {
     if (mode === "loses-desktop") return send({ id, error: { code: -32000, message: "FocusRestoreFailed", data: {} } })
   }
   if (method === "control.userMessage") messages += 1
+  if (method === "stopPath.status") return send({ id, result: { suspended: false } })
   if (method !== "typeText") return id === undefined || send({ id, result: null })
   const act = text[params.text]
   if (act) act(id)

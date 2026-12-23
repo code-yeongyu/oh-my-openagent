@@ -52,6 +52,7 @@ describe("the desktop goes back", () => {
         exited: new Promise(() => {}),
         request: async () => JSON.parse(JSON.stringify({ ...foreground, route: routes[calls++] ?? "foreground_hid" })),
         appInFront: async () => undefined,
+        isStopped: async () => false,
         grantForeground: async () => {},
         userMessage: async () => {},
         releaseDesktop: async () => void (releases += 1),

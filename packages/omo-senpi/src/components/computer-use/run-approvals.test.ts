@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test"
+import { once } from "node:events"
 import type { ChildEngine } from "@oh-my-opencode/omo-computer-sdk"
 import { resolveComputerSettings } from "@oh-my-opencode/senpi-desktop-tool"
 
@@ -35,6 +36,7 @@ function subject(rule: string | object | undefined = undefined, preset = "full-a
   const inputs: string[] = []
   let refusal: object | undefined
   let starts = 0
+  let isStopKeyPressed = false
   const runtime = createComputerEvalRuntime(
     resolveComputerSettings({ enginePath: "/engine" }),
     {
@@ -72,6 +74,7 @@ function subject(rule: string | object | undefined = undefined, preset = "full-a
           return JSON.parse(JSON.stringify(report))
         },
         appInFront: async () => undefined,
+        isStopped: async () => isStopKeyPressed,
         grantForeground: async () => {},
         userMessage: async () => {},
         releaseDesktop: async () => {},
@@ -91,6 +94,7 @@ function subject(rule: string | object | undefined = undefined, preset = "full-a
     inputs,
     starts: () => starts,
     allowed: () => allowed?.exec,
+    pressStopKey: () => void (isStopKeyPressed = true),
     refuses: (with_: object) => (refusal = with_),
     /** Resolves when the next question is on the screen. */
     question: () => new Promise<void>((resolve) => (onAsked = resolve)),
@@ -256,6 +260,71 @@ test("a call that gives up leaves the question to one that still waits, and the 
   await calls[1]
   expect(user.asked[0]?.signal.aborted).toBe(true)
   expect(user.inputs).toEqual([])
+})
+
+describe("a question that is open", () => {
+  test.each([
+    ["the run is interrupted", "turn", "interrupt"],
+    ["the cell is stopped", "cell", "interrupt"],
+  ] as const)(
+    "closes when %s, and nothing asks before the user writes, not even in the next run",
+    async (_name, which, reason) => {
+      const user = subject()
+      const cell = cellOf()
+      const shown = user.question()
+      const call = user.call(type, cell, cell.lifetimes[which])
+      await shown
+      cell[which].abort(reason)
+      expect(user.asked[0]?.signal.aborted).toBe(true)
+      user.asked[0]?.answer(true)
+      expect(await call).toMatchObject({ failure: { code: "COMPUTER_CANCELLED" } })
+      expect(await user.call()).toMatchObject(refused("user_stopped"))
+      await user.runtime.endWork()
+      expect(await user.call()).toMatchObject(refused("user_stopped"))
+      expect([user.asked.length, user.starts()]).toEqual([1, 0])
+      await user.runtime.userMessage()
+      await user.answered(true)
+      expect(user.inputs).toEqual(["allow"])
+    },
+  )
+
+  test("closes when the user presses the stop key, which a message does not undo", async () => {
+    const user = subject()
+    await user.call(look)
+    const shown = user.question()
+    const call = user.call()
+    await shown
+    const closed = once(user.asked[0]?.signal ?? never, "abort")
+    user.pressStopKey()
+    await closed
+    expect(await call).toMatchObject(refused("stop_key"))
+    await user.runtime.userMessage()
+    // The engine still says that it is stopped, so there is nothing to ask for.
+    expect(await user.call()).toMatchObject(refused("stop_key"))
+    expect([user.asked.length, user.inputs]).toEqual([1, []])
+  })
+
+  test("closes with the cell that failed, and the next call may ask", async () => {
+    const user = subject()
+    const cell = cellOf()
+    const shown = user.question()
+    const call = user.call(type, cell, cell.lifetimes.cell)
+    await shown
+    cell.cell.abort("cell_error")
+    await call
+    await user.answered(true)
+    expect(user.asked).toHaveLength(2)
+  })
+})
+
+test("a stop outlives the run it was made in", async () => {
+  const user = subject()
+  await user.answered(true)
+  user.refuses({ code: "ControlRequired", reason: "user_stopped" })
+  await user.call()
+  await user.runtime.endWork()
+  expect(await user.call()).toMatchObject(refused("user_stopped"))
+  expect(user.asked).toHaveLength(1)
 })
 
 describe("where looking and input both ask", () => {

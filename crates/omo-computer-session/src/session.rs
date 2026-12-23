@@ -202,6 +202,12 @@ impl Session {
         self.reconcile_stop();
     }
 
+    /// `stopPath.status` as the engine answers it: a press that no call has met yet counts.
+    pub fn stop_path_status_now(&mut self) -> StopPathStatus {
+        self.reconcile_stop();
+        self.stop_path_status()
+    }
+
     #[must_use]
     pub fn stop_path_status(&self) -> StopPathStatus {
         self.guard.status()

@@ -446,6 +446,7 @@
         "packages/omo-senpi/src/components/computer-use/foreground-approval.ts",
         "packages/omo-senpi/src/components/computer-use/run-approvals.ts",
         "packages/omo-senpi/src/components/computer-use/run-question.ts",
+        "packages/omo-senpi/src/components/computer-use/stop-watch.ts",
         "packages/omo-senpi/src/components/computer-use/user-stop.ts"
       ],
       "description": "One question to the user per run: shared by the calls that wait for it, taken back by every end, and never asked again after a stop"

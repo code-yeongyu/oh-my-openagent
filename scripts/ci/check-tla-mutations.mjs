@@ -68,6 +68,8 @@ const faults = {
       "callEnds",
     ],
     ['  answer = "stopped"\n  isSilenced', "  isSilenced", "nothingIsAskedAfterAStop", "firstCalls"],
+    ['  if (wasStopped) answer = "stopped"\n', "", "nothingIsAskedAfterAStop", "firstCalls"],
+    ['  isSilenced = true\n  answer = "stopped"\n', "  isSilenced = true\n", "nothingIsAskedAfterAStop", "firstCalls"],
     [
       "  if (!first) return\n  first = false\n  if (!first && !second) withdraw()\n",
       "  if (!first) return\n  first = false\n  withdraw()\n",

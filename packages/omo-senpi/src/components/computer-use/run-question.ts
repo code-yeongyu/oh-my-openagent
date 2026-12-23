@@ -1,7 +1,9 @@
 import { cancelled, NOT_SENT } from "@oh-my-opencode/omo-computer-sdk"
 
+/** How the user stopped the agent. Only the first ends with a message of theirs; the engine keeps the stop key. */
+export type Stop = "user_stopped" | "stop_key"
 /** Why the user's answer is a no: they said it, or gave no answer, or they stopped the agent. */
-export type Refusal = "declined" | "user_stopped"
+export type Refusal = "declined" | Stop
 export type Answer = "approved" | Refusal
 
 interface Asked {
@@ -15,7 +17,9 @@ interface Asked {
 export class RunQuestion {
   readonly #ask: (signal: AbortSignal) => Promise<boolean>
   #asked: Asked | undefined
-  #answer: Answer | undefined
+  #answer: Exclude<Answer, Stop> | undefined
+  /** Outlives the run: nothing asks before the user writes. */
+  #stop: Stop | undefined
 
   constructor(ask: (signal: AbortSignal) => Promise<boolean>) {
     this.#ask = ask
@@ -33,7 +37,8 @@ export class RunQuestion {
   /** The answer of this run, asked for when there is none. A caller that gives up rejects as cancelled. */
   async answer(caller: AbortSignal): Promise<Answer> {
     if (caller.aborted) throw cancelled(caller, NOT_SENT)
-    if (this.#answer !== undefined) return this.#answer
+    const known = this.#stop ?? this.#answer
+    if (known !== undefined) return known
     const asked = (this.#asked ??= this.#begin())
     const gaveUp = Promise.withResolvers<never>()
     const onAbort = () => gaveUp.reject(cancelled(caller, NOT_SENT))
@@ -52,7 +57,7 @@ export class RunQuestion {
     const withdraw = new AbortController()
     const answer = this.#ask(withdraw.signal).then((isYes): Answer => {
       // An answer to a question that is no longer asked approves nothing.
-      if (this.#asked !== asked) return "declined"
+      if (this.#asked !== asked) return this.#stop ?? "declined"
       this.#asked = undefined
       return (this.#answer = isYes ? "approved" : "declined")
     })
@@ -69,14 +74,14 @@ export class RunQuestion {
     this.#asked = undefined
   }
 
-  /** The user stopped the agent. Nothing asks again before the run ends or the user writes. */
-  stop(): void {
+  stop(why: Stop): void {
+    this.#stop = why
     this.end()
-    this.#answer = "user_stopped"
   }
 
   /** The user wrote: what they refused may be asked again. What they approved stays. */
   reopen(): void {
+    this.#stop = undefined
     if (!this.isApproved) this.#answer = undefined
   }
 }

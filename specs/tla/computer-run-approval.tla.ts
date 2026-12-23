@@ -150,16 +150,27 @@ export function useScreen(): void {
   if (!yes) usedScreenWithoutAYes = true
 }
 
-/** The run's end, an interrupt, a changed rule and the end of the session. */
+/** The run's end. A stop outlives it: only a message ends one. */
 export function runEnds(): void {
   if (run === 2) return
   run = 2
+  const wasStopped = answer === "stopped"
   forget()
-  isSilenced = false
+  if (wasStopped) answer = "stopped"
   isNoticed = false
 }
 
-/** Escape, or the stop of one app. */
+/** The user who interrupts while a question is open has answered it, and wants no other. */
+export function userInterrupts(): void {
+  if (answer === "stopped") return
+  const wasAsked = isAsked
+  forget()
+  if (!wasAsked) return
+  isSilenced = true
+  answer = "stopped"
+}
+
+/** Escape, or the stop of one app. The stop key does the same, and no message lifts it. */
 export function userStops(): void {
   forget()
   answer = "stopped"

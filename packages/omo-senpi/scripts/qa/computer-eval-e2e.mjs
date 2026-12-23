@@ -14,6 +14,8 @@
 //   engine-killed  the same with an engine that hangs: it is killed, and the user's screen says once what that may mean
 //   approval     input is asked for once per run and the screen on its own, by the name of the app in front; the next run
 //                asks again, and a no sends nothing
+//   open-question  the run is aborted while the question is on the screen: a yes that comes after it sends nothing, and
+//                the user's next message brings the question back
 //   flag         --permission still reaches Senpi's own rules and this component, and --help lists it once, whichever of
 //                the two loads first
 //   run-end      the desktop stays in use from cell to cell and goes back once when the run ends
@@ -64,6 +66,7 @@ function openSession(options) {
     permission = "computer=allow",
     answers = () => true,
     loadsFirst = false,
+    isPerson = true,
   } = options
   const sandbox = createSandbox()
   seedSandbox(sandbox)
@@ -122,6 +125,8 @@ function openSession(options) {
     stdio: ["pipe", "pipe", "pipe"],
     detached: true,
   })
+  const answer = (id, confirmed) =>
+    child.stdin.write(`${JSON.stringify({ type: "extension_ui_response", id, confirmed })}\n`)
   const events = []
   const waiters = new Set()
   let stderr = ""
@@ -133,7 +138,7 @@ function openSession(options) {
     events.push(event)
     if (event.type === "extension_ui_request" && event.method === "confirm") {
       const confirmed = answers(event.title)
-      child.stdin.write(`${JSON.stringify({ type: "extension_ui_response", id: event.id, confirmed })}\n`)
+      if (confirmed !== undefined) answer(event.id, confirmed)
     }
     for (const waiter of [...waiters]) waiter()
   })
@@ -170,6 +175,10 @@ function openSession(options) {
   return {
     runtime,
     send,
+    answer,
+    /** The next question on the user's screen. */
+    question: () =>
+      from(events.length, ({ type, method }) => type === "extension_ui_request" && method === "confirm", "question"),
     /** What the same command line prints with --help. */
     help: () =>
       execFileSync(script ? "bun" : senpiBin, [...(script ? [senpiBin] : []), ...args, "--help"], {
@@ -180,6 +189,8 @@ function openSession(options) {
     events,
     /** Runs one cell in a new turn and returns its printed text and whether it failed. */
     async cell(language, code) {
+      // Only then are its prompts the user's own. Any other client may be an agent.
+      if (isPerson) await send({ type: "set_client_info", width: 80, capabilities: ["interactive_user"] })
       const message = `RUN-CELL ${JSON.stringify({ language, code, summary: "computer eval QA" })}`
       const { events: turn } = await send({ type: "prompt", message }, "agent_end")
       return outputOf(turn)
@@ -353,7 +364,46 @@ async function flagIn(loadsFirst) {
   }
 }
 
+/** Aborts the run while the question is on the screen. The yes that follows is too late. */
+async function abortedAtTheQuestion(isPerson) {
+  let isAway = true
+  const answers = () => (isAway ? undefined : true)
+  const permission = "computer:read=allow"
+  const session = openSession({ desktop: "v3-space-visit-restored.json", permission, answers, isPerson })
+  try {
+    const code = 'await computer.window("1").type("one")'
+    const shown = session.question()
+    const cell = session.cell("js", code)
+    const { id } = await shown
+    await session.send({ type: "abort" })
+    session.answer(id, true)
+    const aborted = await cell
+    const isUnstarted = session.enginePid() === undefined
+    isAway = false
+    const again = await session.cell("js", code)
+    const texts = session.effects().filter((line) => line.includes(" text ")).length
+    return { aborted, isUnstarted, again, asked: asked(session).length, texts }
+  } finally {
+    await session.close()
+    session.remove()
+  }
+}
+
 const scenarios = {
+  async "open-question"() {
+    const person = await abortedAtTheQuestion(true)
+    const agent = await abortedAtTheQuestion(false)
+    return {
+      detail: { person, agent },
+      checks: [
+        ["the cell failed and no engine was started for it", person.aborted.failed && person.isUnstarted],
+        ["the user's next message brings the question back", !person.again.failed && person.asked === 2],
+        ["the text went out once", person.texts === 1],
+        ["an agent's next prompt does not", agent.again.failed && agent.asked === 1 && agent.texts === 0],
+        ["and the agent reads why", agent.again.text.includes("until they write a new message")],
+      ],
+    }
+  },
   async flag() {
     const orders = [await flagIn(false), await flagIn(true)]
     return { detail: orders.map(({ detail }) => detail), checks: orders.flatMap(({ checks }) => checks) }
