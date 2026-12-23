@@ -13,6 +13,7 @@
         "test/cells.ts",
         "test/corpus.ts",
         "test/fake-engine.ts",
+        "test/fixtures/diagnosed-engine.mjs",
         "test/fixtures/held-engine.mjs",
         "test/fixtures/host.mjs",
         "test/fixtures/rogue-engine.mjs",
