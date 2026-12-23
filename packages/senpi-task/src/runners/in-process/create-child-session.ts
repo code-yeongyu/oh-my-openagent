@@ -26,7 +26,14 @@ export const defaultCreateChildSession: CreateChildSession = async (options, dia
     dialogs === undefined
       ? undefined
       : createForwardingUIContext(session.extensionRunner.getUIContext(), dialogs.forwarder, dialogs.taskId)
-  // Not "print": there the engine wakes no session, so a child whose background command finishes would never answer (#17774).
-  await session.bindExtensions({ mode: "rpc", ...(uiContext === undefined ? {} : { uiContext }) })
+  // Bound as "print", so the child opens like the one-shot run it is: no forced first to-do call, no watchers. From its
+  // first turn on it is "rpc", because in "print" the engine wakes no session, and a child whose background command
+  // finishes would never answer (#17774).
+  await session.bindExtensions({ mode: "print", ...(uiContext === undefined ? {} : { uiContext }) })
+  const unsubscribe = session.subscribe((event) => {
+    if (event.type !== "agent_start") return
+    unsubscribe()
+    session.extensionRunner.setUIContext(uiContext, "rpc")
+  })
   return session
 }

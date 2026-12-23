@@ -89,11 +89,11 @@ export async function createBuiltinChildMachine(reply?: ChildReply): Promise<Bui
   }
 }
 
-/** The session the in-process runner's default seam opens: builtins reloaded, then bound for rpc mode. */
+/** The session the in-process runner's default seam opens: builtins reloaded, then bound for print mode. */
 export async function openBoundSession(options: CreateAgentSessionOptions): Promise<AgentSession> {
   await options.resourceLoader?.reload()
   const { session } = await (await loadSenpiBarrel()).createAgentSession(options)
-  await session.bindExtensions({ mode: "rpc" })
+  await session.bindExtensions({ mode: "print" })
   return session
 }
 

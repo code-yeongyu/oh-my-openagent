@@ -19,10 +19,12 @@ describe("in-process child whose turn ends on a background command (#17774)", ()
   test("#given a real background command still running at turn end #when it finishes #then the engine wakes the child and its answer is the outcome", async () => {
     // given - a child that starts a command the test releases, and ends its turn with a progress note
     let requests = 0
+    let firstRequest = ""
     const turnEnded = Promise.withResolvers<void>()
     machine = await createBuiltinChildMachine((messages) => {
       requests += 1
-      if (requests === 1)
+      if (requests === 1) {
+        firstRequest = JSON.stringify(messages)
         return {
           ...assistant("child-succeeds", "toolUse", ""),
           content: [
@@ -38,6 +40,7 @@ describe("in-process child whose turn ends on a background command (#17774)", ()
             },
           ],
         }
+      }
       if (requests === 2) return assistant("child-succeeds", "stop", "I started it and will report when it finishes")
       return assistant("child-succeeds", "stop", `woken: ${JSON.stringify(messages.at(-1)).includes("finished")}`)
     })
@@ -62,5 +65,7 @@ describe("in-process child whose turn ends on a background command (#17774)", ()
 
     // then
     expect(outcome).toMatchObject({ status: "completed", finalResponse: "woken: true" })
+    expect(firstRequest).toContain("reply with done")
+    expect(firstRequest).not.toContain("first request of the session")
   })
 })
