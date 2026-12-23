@@ -47,7 +47,11 @@ test("foreground refusal or an occluded button cannot fall through to cursor mov
 test("cursor drift, focus loss or a new overlay blocks the only input batch; delivery still needs UIA", () => {
   expect(smoke).toMatch(/if \(!GetCursorPos\(out cursor\) \|\| cursor\.X != aim\.X \|\| cursor\.Y != aim\.Y\) throw/)
   expect(smoke).toMatch(/RequireReady\("before click"\);\s*return SendInput\(2,/)
-  expect(smoke.match(/SendInput\(/g)).toHaveLength(2) // declaration and call
+  // declaration, the click, and the move by nothing that lets Windows raise the window
+  expect(smoke.match(/SendInput\(/g)).toHaveLength(3)
+  expect(smoke.match(/dwFlags = 0x000[24]/g)).toHaveLength(2)
+  expect(smoke).toMatch(/INPUT\[\] still = \{ new INPUT \{ mi = new MOUSEINPUT \{ dwFlags = 0x0001 \} \} \};/)
+  expect(smoke).toMatch(/TakeInputTurn\(\) -ne 1\) \{ throw [^}]*\}\s*\$raised = \[SmokeInput\]::SetForegroundWindow/)
   expect(smoke).toContain("if ($sent -ne 2)")
   expect(smoke).toContain("Read-ChildLine $child 'clicked'")
   expect(smoke).toContain("if ($after -ne 'clicked')")
