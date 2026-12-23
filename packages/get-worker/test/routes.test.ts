@@ -69,6 +69,26 @@ describe("channel pointers", () => {
     expect(response.headers.get("X-Omo-Source")).toBe("npm")
   })
 
+  test.each([
+    ["latest", "is unreachable", () => Promise.reject(new TypeError("network error"))],
+    ["beta", "returns invalid JSON", async () => new Response("{")],
+  ])("returns 503 for %s when npm %s", async (channel, _failure, fetchTags) => {
+    // given
+    const h = harness()
+    globalThis.fetch = fetchTags as unknown as typeof fetch
+
+    // when
+    const response = await route(get(`/channels/${channel}`), h.ctx)
+    await h.settle()
+
+    // then
+    expect(response.status).toBe(503)
+    expect(response.headers.get("Cache-Control")).toBe("no-store")
+    expect(await response.text()).toBe("channel unavailable\n")
+    expect(h.cache.entries.size).toBe(0)
+    expect(h.points).toEqual([])
+  })
+
   test("rejects an unknown channel", async () => {
     expect((await route(get("/channels/nightly"), harness().ctx)).status).toBe(404)
   })
