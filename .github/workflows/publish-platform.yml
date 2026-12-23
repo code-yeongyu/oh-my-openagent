@@ -709,7 +709,7 @@ jobs:
             mkdir -p ".omo/out/desktop-engine-${host}/computer-engine-${host}"
             install -m 0755 ".omo/desktop-engine-assets/computer-engine-${host}"/omo-computer-* \
               ".omo/out/desktop-engine-${host}/computer-engine-${host}/"
-            # An npm install downloads these three on first use. publish.yml puts the archive's sha256 into omo-ai and
+            # omo-ai downloads these three on first use when it came from npm. publish.yml puts the archive's sha256 into omo-ai and
             # uploads the same archive, so it is packed here, once.
             tar -czf ".omo/out/desktop-engine-${host}/omo-computer-engine-${host}.tar.gz" \
               -C ".omo/out/desktop-engine-${host}/computer-engine-${host}" \
