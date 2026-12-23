@@ -35,6 +35,8 @@
   // file's binaries stay checked.
   "ignoreIssues": {
     "packages/omo-senpi/plugin/runtime/omo-sdk/*.js": ["binaries"],
+    // minified: a local named like the bundle's alias of spawnSync makes knip read its arguments as commands
+    "packages/omo-senpi/plugin/extensions/*.js": ["binaries"],
     "script/sdk-parity/runs/*.ts": ["files"],
     "script/qa/computer/conformance/fixtures/electron/main.cjs": ["unlisted"],
     "script/qa/computer/conformance/fixtures/electron/preload.cjs": ["unlisted"],
