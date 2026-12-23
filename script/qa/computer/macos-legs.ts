@@ -8,6 +8,7 @@ import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 
+import { withTelemetryOptOut } from "../../../packages/omo-senpi/scripts/qa/telemetry-opt-out-env.mjs"
 import type { Image, RunName } from "./pool/macos-live-set.ts"
 import { runSet } from "./pool/macos-live-runner.ts"
 import { buildNative } from "./presence/macos-cursor-glide.ts"
@@ -23,7 +24,13 @@ const PROBES = join(HERE, "probes")
 const CONSOLE_MS = 15_000
 
 async function output(command: readonly string[]): Promise<string> {
-  const child = Bun.spawn([...command], { cwd: ROOT, stdin: "ignore", stdout: "pipe", stderr: "inherit" })
+  const child = Bun.spawn([...command], {
+    cwd: ROOT,
+    env: withTelemetryOptOut(process.env),
+    stdin: "ignore",
+    stdout: "pipe",
+    stderr: "inherit",
+  })
   const [text, code] = await Promise.all([new Response(child.stdout).text(), child.exited])
   if (code !== 0) throw new Error(`${command.join(" ")} exited ${code}`)
   return text
