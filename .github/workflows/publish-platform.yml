@@ -571,13 +571,25 @@ jobs:
             bun script/engine-trust-helper-smoke.ts < "${RUNNER_TEMP}/trust-helper-${host}.json"
           done
 
+      # The engine of the eval binding starts its capture and presence helpers from its own directory, so all three are
+      # separate files that travel together; the script refuses a missing one or one of the wrong architecture.
+      - name: Build Darwin computer engines and their helpers
+        run: |
+          set -euo pipefail
+          for host in darwin-arm64 darwin-x64; do
+            bun script/computer-engine-build.ts "$host" .omo/desktop-engine-assets
+          done
+          .omo/desktop-engine-assets/computer-engine-darwin-arm64/omo-computer-engine --selftest
+          arch -x86_64 .omo/desktop-engine-assets/computer-engine-darwin-x64/omo-computer-engine --selftest
+
       - name: Pack unsigned engines
         id: pack
         run: |
           set -euo pipefail
           tar -cf desktop-engine-darwin-unsigned.tar -C .omo/desktop-engine-assets \
             senpi-desktop-engine-darwin-arm64 senpi-desktop-engine-darwin-x64 \
-            engine-trust-helper-darwin-arm64 engine-trust-helper-darwin-x64
+            engine-trust-helper-darwin-arm64 engine-trust-helper-darwin-x64 \
+            computer-engine-darwin-arm64 computer-engine-darwin-x64
           echo "sha256=$(shasum -a 256 desktop-engine-darwin-unsigned.tar | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
 
       - name: Upload unsigned engines
@@ -659,6 +671,31 @@ jobs:
           "${verify[@]}" --identifier ai.sisyphuslabs.omo-engine-trust-helper engine-trust-helper-darwin-*/omo-engine-trust-helper
           "${verify[@]}" --notarized --identifier ai.sisyphuslabs.senpi-desktop-engine senpi-desktop-engine-darwin-*
 
+      # All three files are notarized, unlike the embedded capture helper of the engine above: they stay on disk beside
+      # each other, and a package that was downloaded and unpacked by hand carries the quarantine attribute.
+      - name: Sign and notarize computer engines and their helpers
+        env:
+          CSC_LINK: ${{ secrets.CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          MACOS_SIGNING_REQUIRED: ${{ vars.MACOS_SIGNING_REQUIRED }}
+        run: |
+          set -euo pipefail
+          cd .omo/desktop-engine-assets
+          bash "$GITHUB_WORKSPACE/.github/scripts/rcodesign-sign-and-notarize.sh" \
+            --identifier ai.sisyphuslabs.omo-computer-engine \
+            computer-engine-darwin-arm64/omo-computer-* computer-engine-darwin-x64/omo-computer-*
+
+      - name: Verify computer engine signatures and notarization
+        if: vars.MACOS_SIGNING_REQUIRED == 'true'
+        run: |
+          set -euo pipefail
+          cd .omo/desktop-engine-assets
+          bun "$GITHUB_WORKSPACE/.github/scripts/darwin-signature-verify.ts" --summary "$GITHUB_STEP_SUMMARY" \
+            --notarized --identifier ai.sisyphuslabs.omo-computer-engine computer-engine-darwin-*/omo-computer-*
+
       # Same artifact names and layout as the other desktop-engine legs and operator-darwin, so the build legs and
       # publish.yml consume them unchanged.
       - name: Stage per-host artifacts
@@ -669,8 +706,17 @@ jobs:
             install -m 0755 ".omo/desktop-engine-assets/senpi-desktop-engine-${host}" ".omo/out/desktop-engine-${host}/"
             install -m 0755 ".omo/desktop-engine-assets/engine-trust-helper-${host}/omo-engine-trust-helper" \
               ".omo/out/desktop-engine-${host}/engine-trust-helper-${host}/omo-engine-trust-helper"
+            mkdir -p ".omo/out/desktop-engine-${host}/computer-engine-${host}"
+            install -m 0755 ".omo/desktop-engine-assets/computer-engine-${host}"/omo-computer-* \
+              ".omo/out/desktop-engine-${host}/computer-engine-${host}/"
+            # An npm install downloads these three on first use. publish.yml puts the archive's sha256 into omo-ai and
+            # uploads the same archive, so it is packed here, once.
+            tar -czf ".omo/out/desktop-engine-${host}/omo-computer-engine-${host}.tar.gz" \
+              -C ".omo/out/desktop-engine-${host}/computer-engine-${host}" \
+              omo-computer-engine omo-computer-capture-helper omo-computer-presence-helper
           done
-          (cd .omo/out && sha256sum desktop-engine-*/senpi-desktop-engine-* desktop-engine-*/engine-trust-helper-*/omo-engine-trust-helper)
+          (cd .omo/out && sha256sum desktop-engine-*/senpi-desktop-engine-* desktop-engine-*/engine-trust-helper-*/omo-engine-trust-helper \
+            desktop-engine-*/computer-engine-*/omo-computer-* desktop-engine-*/omo-computer-engine-*.tar.gz)
 
       - name: Upload desktop-engine-darwin-arm64
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
@@ -848,6 +894,13 @@ jobs:
             mkdir -p ".omo/operator-darwin/desktop-engine-${HOST}/engine-trust-helper-${HOST}"
             install -m 0755 "$D/senpi-desktop-engine-${HOST}" ".omo/operator-darwin/desktop-engine-${HOST}/"
             install -m 0755 "$D/omo-engine-trust-helper-${HOST}" ".omo/operator-darwin/desktop-engine-${HOST}/engine-trust-helper-${HOST}/omo-engine-trust-helper"
+            mkdir -p ".omo/operator-darwin/desktop-engine-${HOST}/computer-engine-${HOST}"
+            for FILE in omo-computer-engine omo-computer-capture-helper omo-computer-presence-helper; do
+              install -m 0755 "$D/${FILE}-${HOST}" ".omo/operator-darwin/desktop-engine-${HOST}/computer-engine-${HOST}/${FILE}"
+            done
+            tar -czf ".omo/operator-darwin/desktop-engine-${HOST}/omo-computer-engine-${HOST}.tar.gz" \
+              -C ".omo/operator-darwin/desktop-engine-${HOST}/computer-engine-${HOST}" \
+              omo-computer-engine omo-computer-capture-helper omo-computer-presence-helper
           done
           for PLATFORM in darwin-arm64 darwin-x64 darwin-x64-baseline; do
             mkdir -p ".omo/operator-darwin/release-binary-${PLATFORM}"
@@ -1181,6 +1234,15 @@ jobs:
           mkdir -p "$(dirname "$ENGINE_SOURCE")"
           cp ".omo/desktop-engine-assets/$ENGINE_ASSET" "$ENGINE_SOURCE"
           chmod +x "$ENGINE_SOURCE"
+
+      # The engine and its two helpers travel in the desktop-engine artifact as well. Only the darwin binaries embed them.
+      - name: Stage computer engine for compiled payload
+        if: steps.release-assets.outputs.binary_exists != 'true' && startsWith(matrix.platform, 'darwin-')
+        env:
+          PLATFORM: ${{ matrix.platform }}
+        run: |
+          set -euo pipefail
+          bun script/computer-engine-release.ts adopt "$PLATFORM" .omo/desktop-engine-assets
 
       - name: Download keychain helper
         if: startsWith(matrix.platform, 'darwin-') && (steps.release-assets.outputs.binary_exists != 'true' || steps.check.outputs.skip != 'true')
@@ -1666,13 +1728,15 @@ jobs:
           fi
           # upload-artifact drops the mode bits.
           chmod +x .omo/release-binaries/omo-darwin-* .omo/desktop-engine-assets/senpi-desktop-engine-* \
-            .omo/desktop-engine-assets/engine-trust-helper-*/omo-engine-trust-helper 2>/dev/null || true
+            .omo/desktop-engine-assets/engine-trust-helper-*/omo-engine-trust-helper \
+            .omo/desktop-engine-assets/computer-engine-*/omo-computer-* 2>/dev/null || true
 
       - name: Check signatures and Gatekeeper
         run: |
           set -euo pipefail
           shopt -s nullglob
-          for file in .omo/release-binaries/omo-darwin-* .omo/desktop-engine-assets/senpi-desktop-engine-*; do
+          for file in .omo/release-binaries/omo-darwin-* .omo/desktop-engine-assets/senpi-desktop-engine-* \
+            .omo/desktop-engine-assets/computer-engine-*/omo-computer-*; do
             codesign --verify --strict --verbose=2 "$file"
             codesign -dv --verbose=2 "$file" 2>&1 | grep -E '^(Identifier|TeamIdentifier|Timestamp|Runtime Version)='
             if [ "${MACOS_SIGNING_REQUIRED:-}" = true ]; then
@@ -1702,6 +1766,12 @@ jobs:
             fi
             bun script/engine-trust-helper-smoke.ts < "${RUNNER_TEMP}/trust-helper-${host}.json"
           done
+
+      - name: Smoke the signed computer engines
+        run: |
+          set -euo pipefail
+          .omo/desktop-engine-assets/computer-engine-darwin-arm64/omo-computer-engine --selftest
+          arch -x86_64 .omo/desktop-engine-assets/computer-engine-darwin-x64/omo-computer-engine --selftest
 
       - name: Smoke the signed darwin-arm64 release binary
         if: hashFiles('.omo/release-binaries/omo-darwin-arm64') != ''

@@ -9,6 +9,7 @@ use crate::capture::helper::{HelperOutput, LineHelper};
 use crate::capture::seam::CaptureHelper;
 use crate::capture::types::CaptureFault;
 use crate::guard::GuardView;
+use crate::helper_path::helper_path;
 
 pub const HELPER_NAME: &str = "omo-computer-capture-helper";
 pub const HELPER_ENV: &str = "OMO_COMPUTER_CAPTURE_HELPER";
@@ -23,11 +24,7 @@ pub struct HelperProcess {
 }
 
 pub(crate) fn path() -> Option<PathBuf> {
-    if let Some(path) = std::env::var_os(HELPER_ENV) {
-        return Some(PathBuf::from(path));
-    }
-    let engine = std::env::current_exe().ok()?;
-    Some(engine.parent()?.join(HELPER_NAME))
+    helper_path(HELPER_NAME, HELPER_ENV)
 }
 
 impl HelperProcess {

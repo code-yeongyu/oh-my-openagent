@@ -36,7 +36,7 @@ const ALLOWED: readonly { readonly prefix: string; readonly reason: string }[] =
       "omo remote CLI file under architecture rule G2 (remote-cli-imports.test.ts), which admits node:* and the remote module only",
   },
   {
-    prefix: "packages/senpi-desktop-engine/src/acquire.ts",
+    prefix: "packages/senpi-desktop-engine/src/release-download.ts",
     reason:
       "desktop package boundary (scripts/desktop-package-boundaries.test.mjs) admits senpi-desktop-* edges only; omo's caller passes cacheDir resolved with userHomeDir",
   },

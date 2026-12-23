@@ -41,6 +41,9 @@
         "script/ci-web-doc-tests.ts",
         // imported by path from the github-script steps of cla.yml and pr-automation.yml (#16404)
         "script/cla-signatures.mjs",
+        // run by path by publish-platform.yml and darwin-operator-build.sh; ci.yml runs the build as well
+        "script/computer-engine-build.ts",
+        "script/computer-engine-release.ts",
         "script/desktop-engine-ci-proof.ts",
         "script/desktop-engine-release.ts",
         "script/emergency.ts",

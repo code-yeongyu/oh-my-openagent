@@ -52,6 +52,8 @@ const REQUIRED_ARTIFACTS = [
 // (publish.yml passes --release); PR CI packs omo-ai on Linux without it. npm pack lists paths
 // only, so its execute bit is read from the file system.
 const RELEASE_EXECUTABLE_ARTIFACTS = ["bin/darwin/omo-keychain"]
+// The checksums of the macOS computer engine's archives, without which an npm install cannot download one.
+const RELEASE_ARTIFACTS = ["bin/computer-engine.json"]
 const releaseMode = process.argv.slice(2).includes("--release")
 
 // A bundle that reads `join(dirname(fileURLToPath(import.meta.url)), "<file>")` needs <file> packed
@@ -143,6 +145,11 @@ if (pathSet.has(SDK_STAMP)) {
     else if (!pathSet.has(chunk)) errors.push(`missing artifact: ${chunk}`)
     else if (sizes.get(chunk) === 0) errors.push(`empty artifact: ${chunk}`)
   }
+}
+
+for (const artifact of releaseMode ? RELEASE_ARTIFACTS : []) {
+  if (!pathSet.has(artifact)) errors.push(`missing artifact: ${artifact}`)
+  else if (sizes.get(artifact) === 0) errors.push(`empty artifact: ${artifact}`)
 }
 
 for (const artifact of releaseMode ? RELEASE_EXECUTABLE_ARTIFACTS : []) {

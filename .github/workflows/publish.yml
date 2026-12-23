@@ -2364,6 +2364,35 @@ jobs:
           mkdir -p packages/omo-native/bin/darwin
           install -m 0755 "$dir/omo-keychain-darwin-universal" packages/omo-native/bin/darwin/omo-keychain
 
+      # omo-ai is too small for the macOS computer engine, so it carries the sha256 of the release's archives and
+      # downloads one on first use. Like the keychain helper, a skip_platform run takes them from the existing release.
+      - name: Download computer engine archives
+        if: inputs.skip_platform != true && inputs.lazycodex_only != true && inputs.skip_omo_ai != true && needs.release-metadata.outputs.already_published != 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: desktop-engine-darwin-*
+          path: .omo/computer-engine
+          merge-multiple: true
+
+      - name: Restore computer engine archives from the existing release
+        if: inputs.skip_platform == true && inputs.lazycodex_only != true && inputs.skip_omo_ai != true && needs.release-metadata.outputs.already_published != 'true'
+        env:
+          VERSION: ${{ needs.release-metadata.outputs.version }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          mkdir -p .omo/computer-engine
+          gh release download "v${VERSION}" --pattern omo-computer-engine-darwin-arm64.tar.gz \
+            --pattern omo-computer-engine-darwin-x64.tar.gz --pattern SHA256SUMS --dir .omo/computer-engine
+          (cd .omo/computer-engine && shasum -a 256 -c --ignore-missing SHA256SUMS)
+
+      - name: Name the computer engine archives in the omo-ai payload
+        if: inputs.lazycodex_only != true && inputs.skip_omo_ai != true && needs.release-metadata.outputs.already_published != 'true'
+        env:
+          VERSION: ${{ needs.release-metadata.outputs.version }}
+        run: |
+          bun script/computer-engine-release.ts pin "$VERSION" .omo/computer-engine packages/omo-native/bin/computer-engine.json
+
       - name: Verify omo-ai payload
         if: needs.release-metadata.outputs.already_published != 'true' && inputs.lazycodex_only != true && inputs.skip_omo_ai != true
         run: node script/verify-omo-ai-payload.mjs --release
@@ -3109,6 +3138,34 @@ jobs:
           merge-multiple: true
 
 
+      # The published omo-ai trusts one archive per host. A rerun signs again and gets other bytes, which every npm
+      # install of this version would refuse, so the archive it names is kept, or the release stops here.
+      - name: Keep the computer engine archives the published omo-ai names
+        if: inputs.skip_platform != true && inputs.lazycodex_only != true && needs.release-metadata.outputs.already_published == 'true'
+        env:
+          VERSION: ${{ needs.release-metadata.outputs.version }}
+          OMO_AI_VERSION: ${{ needs.release-metadata.outputs.omo_ai_version }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          DIR="$(mktemp -d)"
+          trap 'rm -rf "$DIR"' EXIT
+          (cd "$DIR" && npm pack "omo-ai@${OMO_AI_VERSION}" --silent >/dev/null && tar -xzf omo-ai-*.tgz)
+          PINS="$DIR/package/bin/computer-engine.json"
+          if [ ! -f "$PINS" ]; then echo "omo-ai@${OMO_AI_VERSION} names no computer engine archive"; exit 0; fi
+          for HOST in darwin-arm64 darwin-x64; do
+            NAME="omo-computer-engine-${HOST}.tar.gz"
+            PINNED="$(jq -er --arg host "$HOST" '.hosts[$host].sha256' "$PINS")  $NAME"
+            if (cd .omo/release-binaries && shasum -a 256 -c - <<<"$PINNED"); then continue; fi
+            if gh release download "v${VERSION}" --pattern "$NAME" --dir "$DIR" &&
+               (cd "$DIR" && shasum -a 256 -c - <<<"$PINNED"); then
+              cp "$DIR/$NAME" ".omo/release-binaries/$NAME"
+            else
+              echo "::error::omo-ai@${OMO_AI_VERSION} is published and names another ${NAME} than this run built, and v${VERSION} does not have it. npm installs of this version cannot start computer use; release a new version."
+              exit 1
+            fi
+          done
+
       - name: Upload release assets
         # Runs for both stable and dist-tagged releases: the compiled binaries
         # and SHA256SUMS are part of the release contract on every channel.
@@ -3145,8 +3202,8 @@ jobs:
             echo "v${VERSION} has no SHA256SUMS yet: nothing beyond the canonical assets to restore"
           fi
           ls -la .omo/release-binaries/
-          # The release owns two checksum assets: one for 12 omo launchers plus the
-          # keychain helper, and one for the six separately downloadable desktop engines.
+          # The release owns two checksum assets: one for 12 omo launchers, the keychain
+          # helper and the two computer engine archives, and one for the six separately downloadable desktop engines.
           (cd .omo/release-binaries && shasum -a 256 omo-* > SHA256SUMS)
           bun script/desktop-engine-release.ts checksums .omo/release-binaries
           gh release upload "v${VERSION}" .omo/release-binaries/omo-* \
@@ -3183,6 +3240,9 @@ jobs:
           done
           for HOST in darwin-arm64 darwin-x64 linux-x64 linux-arm64; do
             FLOOR+=("senpi-desktop-engine-${HOST}")
+          done
+          for HOST in darwin-arm64 darwin-x64; do
+            FLOOR+=("omo-computer-engine-${HOST}.tar.gz")
           done
           for NAME in "${FLOOR[@]}"; do
             grep -qxF -- "$NAME" <<<"$RELEASED" || { echo "::error::v${VERSION} lacks the release asset ${NAME}"; exit 1; }

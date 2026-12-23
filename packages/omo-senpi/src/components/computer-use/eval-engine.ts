@@ -19,6 +19,7 @@ import { type ConsentDecisions, handOverConsent } from "./consent-file"
 import { CONTROL_CONFIRM_TIMEOUT_MS } from "./control-confirm"
 import { type CellLifetimes, DesktopUsers } from "./desktop-users"
 import { EngineConsent } from "./engine-consent"
+import { startEngine } from "./engine-launch"
 import { ForegroundApproval } from "./foreground-approval"
 import { computerRules, type PermissionSource } from "./permission-rules"
 import { RunApprovals } from "./run-approvals"
@@ -49,15 +50,6 @@ interface EvalSession {
   readonly tools: ReturnType<typeof createComputerTools>
 }
 
-class ComputerEngineUnavailable extends Error {
-  readonly code = "COMPUTER_ENGINE_UNAVAILABLE"
-
-  constructor() {
-    super("No omo-computer-engine is configured. Set computer.engine_path in omo.json.")
-    this.name = "ComputerEngineUnavailable"
-  }
-}
-
 /**
  * The desktop engine of the `computer` tool reads the same `computer.engine_path`, so the setting may name that one.
  * It is told by its handshake, before anything else is sent.
@@ -75,12 +67,10 @@ function namingTheSetting(error: unknown, enginePath: string): unknown {
 /** The safety choices of the user's settings. The stop chord comes from the engine's own consent file. */
 function launchOptions(
   settings: ComputerSettings,
-  command: string,
   signal: AbortSignal,
   onDesktopLeft: (message: string) => void,
-): LaunchOptions {
+): Omit<LaunchOptions, "command"> {
   return {
-    command,
     session: {
       showCursor: settings.showCursor,
       allowHostRelayOnlyStop: settings.allowHostRelayOnlyStop,
@@ -214,12 +204,14 @@ export function createComputerEvalRuntime(
 
   async function start(signal: AbortSignal): Promise<EvalSession> {
     const { enginePath } = settings
-    if (enginePath === undefined) throw new ComputerEngineUnavailable()
+    // The engine is told the user's decisions and which helpers are its own.
     const consent = await EngineConsent.handOver(decisions(), handOver, log)
-    const options = { ...launchOptions(settings, enginePath, signal, warnUser), env: consent.env }
-    const engine = await launch(options).catch(async (error: unknown) => {
+    const options = { ...launchOptions(settings, signal, warnUser), env: consent.env }
+    const engine = await startEngine(enginePath, { signal, env: consent.env }, (engine) =>
+      launch({ ...options, ...engine }),
+    ).catch(async (error: unknown) => {
       await consent.remove()
-      throw namingTheSetting(error, enginePath)
+      throw enginePath === undefined ? error : namingTheSetting(error, enginePath)
     })
     const tools = createComputerTools(engine, {
       maxResultBytes: MAX_RESULT_BYTES,

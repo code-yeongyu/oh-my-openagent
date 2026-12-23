@@ -57,6 +57,7 @@ const MINIFIED_SIBLING_READ = 'const a=t(i(o(import.meta.url)),"assets.generated
 const PACKED_SKILL_COUNT = 23
 
 const KEYCHAIN_HELPER = "bin/darwin/omo-keychain"
+const ENGINE_CHECKSUMS = "bin/computer-engine.json"
 
 interface VerifierRun {
   readonly exitCode: number
@@ -185,12 +186,23 @@ describe("omo-ai payload verifier", () => {
 
     test.skipIf(process.platform === "win32")("#when the helper is packed with mode 0755 #then it passes", () => {
       const run = runVerifierOnPayload(
-        [...complete, KEYCHAIN_HELPER],
+        [...complete, KEYCHAIN_HELPER, ENGINE_CHECKSUMS],
         {},
         { args: ["--release"], modes: { [KEYCHAIN_HELPER]: 0o755 } },
       )
       expect(run.output).not.toContain(KEYCHAIN_HELPER)
       expect(run.exitCode).toBe(0)
+    })
+
+    test("#when the checksums of the computer engine are absent or empty #then it fails naming them", () => {
+      for (const [paths, contents, fault] of [
+        [complete, {}, "missing"],
+        [[...complete, ENGINE_CHECKSUMS], { [ENGINE_CHECKSUMS]: "" }, "empty"],
+      ] as const) {
+        const run = runVerifierOnPayload([...paths], contents, { args: ["--release"] })
+        expect(run.output).toContain(`${fault} artifact: ${ENGINE_CHECKSUMS}`)
+        expect(run.exitCode).toBe(1)
+      }
     })
 
     test.skipIf(process.platform === "win32")(

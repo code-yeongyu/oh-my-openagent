@@ -12,6 +12,7 @@ pub mod capture;
 pub mod displays;
 pub mod foreground;
 pub mod guard;
+mod helper_path;
 pub mod hid;
 pub mod keys;
 pub mod permissions;

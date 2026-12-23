@@ -12,6 +12,7 @@ import type { Subprocess } from "bun"
 import { mkdirSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import look from "../../../../crates/omo-computer-session/src/presence/cursor-look.json"
+import { clangArgs, MACOS_BACKEND_CRATE, MACOS_HELPERS } from "../../../computer-engine-build.ts"
 import { run } from "../probes/hosted-macos-live-host.ts"
 import { formatRow, LEDGER_HEADER, unsupportedHostReason } from "../probes/hosted-macos-live-ledger.ts"
 import {
@@ -25,22 +26,17 @@ import {
 } from "./cursor-glide-judge.ts"
 
 const ROOT = join(import.meta.dir, "../../../..")
-const CRATE = join(ROOT, "crates/omo-computer-backend-macos")
+const CRATE = join(ROOT, MACOS_BACKEND_CRATE)
 // The renderer and the capturer look for their helpers beside the engine, here the example binary.
 const BIN = join(ROOT, "target/debug/examples")
 // Preferred first: the palette ends with the colours a desktop is least likely to show.
 const COLOURS = look.sessionColours.toReversed()
 const SELF = "bun script/qa/computer/presence/macos-cursor-glide.ts"
 
-const CAPTURE = ["Foundation", "CoreGraphics", "CoreMedia", "CoreVideo", "ScreenCaptureKit"]
-const NATIVE = [
-  { source: "native/omo-computer-presence-helper.m", frameworks: ["AppKit", "QuartzCore"] },
-  {
-    source: "native/omo-computer-capture-helper.m",
-    frameworks: [...CAPTURE, "CoreImage", "ImageIO", "UniformTypeIdentifiers", "AVFoundation"],
-  },
-  { source: "probes/presence-observer.m", frameworks: ["AppKit", ...CAPTURE] },
-]
+const OBSERVER = {
+  source: "probes/presence-observer.m",
+  frameworks: ["AppKit", "Foundation", "CoreGraphics", "CoreMedia", "CoreVideo", "ScreenCaptureKit"],
+}
 
 function must(command: string, args: readonly string[]): void {
   const ran = run(command, args, 1_200_000)
@@ -53,10 +49,8 @@ function binary(source: string, dir = BIN): string {
 
 /** Compiles the engine's two helpers and this leg's observer into `dir`: an engine looks for its helpers beside itself. */
 export function buildNative(dir: string): void {
-  for (const { source, frameworks } of NATIVE) {
-    const link = frameworks.flatMap((name) => ["-framework", name])
-    const flags = ["-fobjc-arc", "-O2", "-Wall", "-mmacosx-version-min=14.0"]
-    must("/usr/bin/xcrun", ["clang", ...flags, ...link, join(CRATE, source), "-o", binary(source, dir)])
+  for (const { source, frameworks } of [...MACOS_HELPERS, OBSERVER]) {
+    must("/usr/bin/xcrun", ["clang", ...clangArgs(join(CRATE, source), frameworks, binary(source, dir))])
   }
 }
 

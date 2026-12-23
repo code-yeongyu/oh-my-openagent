@@ -404,6 +404,7 @@
         "@oh-my-opencode/device-service-core": "workspace:*",
         "@oh-my-opencode/lsp-core": "workspace:*",
         "@oh-my-opencode/model-core": "workspace:*",
+        "@oh-my-opencode/omo-computer-engine": "workspace:*",
         "@oh-my-opencode/omo-computer-prelude": "workspace:*",
         "@oh-my-opencode/omo-computer-sdk": "workspace:*",
         "@oh-my-opencode/omo-computer-tool": "workspace:*",
