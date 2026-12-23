@@ -7,6 +7,8 @@ import { exists, GitCommandError } from "./command"
 
 export interface SubmoduleState {
   readonly path: string
+  /** The commit the repository above it records in its index. */
+  readonly commit: string
   /** Changes with the recorded commit and with all work in the submodule. Null when git or the disk refused to tell. */
   readonly state: string | null
 }
@@ -16,7 +18,7 @@ export interface SubmoduleState {
  * `git submodule`, a shell script that starts well over a dozen processes even when there are none and hung on
  * Windows (#17710).
  */
-async function indexSubmodules(repoRoot: string): Promise<Map<string, string>> {
+export async function indexSubmodules(repoRoot: string): Promise<Map<string, string>> {
   const index = (await runBaselineRead(["ls-files", "--stage", "-z"], { cwd: repoRoot })).stdout.toString()
   const commits = new Map<string, string>()
   for (const entry of index.split("\0")) {
@@ -58,12 +60,12 @@ export async function captureSubmoduleStates(root: string, nested: readonly stri
       const path = posix.join(repo, name)
       const dir = join(root, path)
       try {
-        states.push({ path, state: await submoduleState(dir, commit) })
+        states.push({ path, commit, state: await submoduleState(dir, commit) })
         if (await exists(join(dir, ".git"))) await visit(path)
       } catch (error) {
         // One damaged submodule must not cost the child the rest of its work.
-        if (!(error instanceof GitCommandError) && !isSystemError(error)) throw error
-        states.push({ path, state: null })
+        if (!isUnreadable(error)) throw error
+        states.push({ path, commit, state: null })
       }
     }
   }
@@ -99,7 +101,7 @@ async function submoduleState(dir: string, commit: string): Promise<string> {
     return hash.digest("hex")
   }
   const { head, entries } = await readStatus(dir)
-  const parked = await parkedCommits(dir, commit)
+  const parked = (await parkedCommits(dir, commit.split(" "))).join("\n")
   if (head === commit && entries.length === 0 && parked === "") return `${UNTOUCHED}${commit}`
   hash.update(`${head}\0${parked}\0`)
   for (const { entry, path } of entries) {
@@ -109,15 +111,16 @@ async function submoduleState(dir: string, commit: string): Promise<string> {
   return hash.digest("hex")
 }
 
-/** Commits on other branches, in the stash or only in a reflog that neither a remote nor the recorded commit has. */
-async function parkedCommits(dir: string, commit: string): Promise<string> {
+/** Commits on any branch, in the stash or only in a reflog that neither a remote nor one of the `known` commits has. */
+export async function parkedCommits(dir: string, known: readonly string[]): Promise<string[]> {
   const local = ["--exclude=refs/remotes/*", "--exclude=refs/tags/*", "--all", "--reflog"]
-  const args = ["rev-list", "--ignore-missing", ...local, "--not", "--remotes", ...commit.split(" ")]
-  return (await runBaselineRead(args, { cwd: dir })).stdout.toString()
+  const args = ["rev-list", "--ignore-missing", ...local, "--not", "--remotes", ...known]
+  return (await runBaselineRead(args, { cwd: dir })).stdout.toString().split("\n").filter(Boolean)
 }
 
-function isSystemError(error: unknown): boolean {
-  return error instanceof Error && "code" in error && "syscall" in error
+/** Git or the file system refused; anything else is a defect of ours. */
+export function isUnreadable(error: unknown): boolean {
+  return error instanceof GitCommandError || (error instanceof Error && "code" in error && "syscall" in error)
 }
 
 /** Fields before the path in one `git status --porcelain=v2` entry, by its first character. */

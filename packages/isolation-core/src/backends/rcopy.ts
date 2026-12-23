@@ -2,6 +2,8 @@ import { chmod, copyFile, cp, lstat, mkdir, readFile, readlink, rm, symlink, uti
 import { dirname, join } from "node:path"
 import { IsolationUnavailableError, type IsolationBackend, type IsolationContext } from "../backend"
 import { exists, git, gitResult } from "../git/command"
+import { detachGitDir } from "../git/detach-git-dir"
+import { indexSubmodules } from "../git/submodules"
 import { markStarted } from "../backend-marker"
 import { copyBudget, copyTree } from "./copy-tree"
 
@@ -49,6 +51,26 @@ export async function seedDirtyState(
   }
 }
 
+/** A worktree leaves its submodules empty, so each one that is checked out in the source gets a worktree of its own. */
+async function seedSubmodules(lower: string, merged: string, consume: (size: number) => void): Promise<void> {
+  for (const path of (await indexSubmodules(merged)).keys()) {
+    const from = join(lower, path)
+    const to = join(merged, path)
+    if (!(await exists(join(from, ".git")))) continue
+    const common = (await git(from, ["rev-parse", "--path-format=absolute", "--git-common-dir"])).toString().trim()
+    await git(from, ["worktree", "add", "--detach", to, "HEAD"])
+    try {
+      await seedDirtyState(from, to, consume)
+      await seedSubmodules(from, to, consume)
+      await detachGitDir(to, common)
+    } catch (error) {
+      // While it is registered, the source would keep listing a worktree that is about to be deleted.
+      await gitResult(from, ["worktree", "remove", "--force", to])
+      throw error
+    }
+  }
+}
+
 export class RcopyBackend implements IsolationBackend {
   readonly kind = "rcopy" as const
   readonly clonesTree = false
@@ -62,7 +84,9 @@ export class RcopyBackend implements IsolationBackend {
     if (await exists(join(lower, ".git"))) {
       // Missing git is unavailable, not permission to copy shared git metadata blindly.
       await git(lower, ["worktree", "add", "--detach", merged, "HEAD"])
-      await seedDirtyState(lower, merged, await copyBudget(ctx.baseDir, ctx.maxCopyBytes))
+      const consume = await copyBudget(ctx.baseDir, ctx.maxCopyBytes)
+      await seedDirtyState(lower, merged, consume)
+      await seedSubmodules(lower, merged, consume)
       await markStarted(ctx.baseDir, this.kind)
       return
     }

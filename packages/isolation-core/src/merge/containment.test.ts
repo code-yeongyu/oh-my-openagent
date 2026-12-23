@@ -26,6 +26,7 @@ test("writeArtifacts refuses artifact destinations redirected by a pre-existing 
   const delta = {
     rootPatch: "diff --git a/x b/x\n--- a/x\n+++ b/x\n@@ -1 +1 @@\n-a\n+b\n",
     nestedPatches: [],
+    submoduleChanges: [],
     omittedSubmodules: [],
   }
   await expect(writeArtifacts(delta, { id: "test", artifactsDir })).rejects.toThrow()

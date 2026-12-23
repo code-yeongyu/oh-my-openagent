@@ -20,7 +20,7 @@ import {
   assertApplied,
   assertIsolatedRejected,
   assertNotApplied,
-  assertSubmoduleKept,
+  assertSubmoduleApplied,
 } from "./isolation-e2e-scenarios.mjs"
 import { isolatedChildEnv } from "./sandbox-child-env.mjs"
 
@@ -171,10 +171,10 @@ function main() {
   if (only.includes("submodule")) {
     results.push(
       scenario({
-        name: "submodule-kept",
+        name: "submodule-applied",
         script: SUBMODULE_SCRIPT,
         submodule: "libs/sub",
-        assert: assertSubmoduleKept,
+        assert: assertSubmoduleApplied,
         senpiBin,
         pluginRoot,
         keepSandbox,
