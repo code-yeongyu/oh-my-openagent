@@ -66,16 +66,39 @@ async function runBaselineRead(
   }
 }
 
-export async function discoverNestedRepos(repoRoot: string): Promise<string[]> {
-  // `git submodule` is a shell script that starts well over a dozen processes even without submodules, which hung on
-  // Windows (#17710). The index names the same paths: a submodule is an entry with mode 160000.
+/**
+ * Lists submodules without `git submodule`, a shell script that starts well over a dozen processes even when there are
+ * none and hung on Windows (#17710). A submodule is an index entry with mode 160000 that `.gitmodules` maps. An entry
+ * without a mapping is refused: the delta leaves submodules out, so a child's work in it would be lost silently.
+ */
+async function submodulePaths(repoRoot: string): Promise<Set<string>> {
   const index = (await runBaselineRead(["ls-files", "--stage", "-z"], { cwd: repoRoot })).stdout.toString()
-  const submodules = new Set(
+  const paths = new Set(
     index
       .split("\0")
       .filter((entry) => entry.startsWith("160000 "))
       .map((entry) => entry.slice(entry.indexOf("\t") + 1)),
   )
+  if (paths.size === 0) return paths
+  const config = await runBaselineRead(
+    ["config", "--file", ".gitmodules", "-z", "--get-regexp", "^submodule\\..*\\.path$"],
+    { cwd: repoRoot, allowedExitCodes: [0, 1] },
+  )
+  const mapped = new Set(
+    config.stdout
+      .toString()
+      .split("\0")
+      .map((entry) => entry.slice(entry.indexOf("\n") + 1)),
+  )
+  for (const path of paths) {
+    if (!mapped.has(path))
+      throw new Error(`cannot isolate ${repoRoot}: no submodule mapping found in .gitmodules for path '${path}'`)
+  }
+  return paths
+}
+
+export async function discoverNestedRepos(repoRoot: string): Promise<string[]> {
+  const submodules = await submodulePaths(repoRoot)
   const result: string[] = []
   const walk = async (dir: string): Promise<void> => {
     for (const entry of await readdir(dir, { withFileTypes: true })) {
