@@ -3,6 +3,8 @@
 //! `preview.subscribe`, and the host's consent events (a denied prompt, the per-app stop, a newer
 //! user message, a re-approval). None of them is model-callable.
 
+use std::time::Duration;
+
 use omo_computer_core::backend::Refusal;
 use omo_computer_core::methods::Method;
 use omo_computer_core::params::ControlGrantParams;
@@ -17,9 +19,7 @@ use crate::lease::{Holder, SessionToken};
 use crate::mutate::Refused;
 use crate::mutate::LOCAL_HAND;
 use crate::presence::LeaseEnd;
-use crate::preview::{Dropped, PreviewFrame};
 use crate::{Session, NOT_OPEN};
-use omo_computer_core::backend::FrameBytes;
 
 impl Session {
     /// Every session of a test machine reads `clock` for reservations.
@@ -114,23 +114,9 @@ impl Session {
         if let Some(holder) = self.funnel.control.slot.holder(&self.funnel.control.token) {
             return Err(busy(&holder));
         }
-        // Review L10's second site: a record lock that cannot be taken is TransactionFailed with
-        // nothing taken, never InputBusy naming this session.
         self.funnel
             .control
-            .slot
-            .acquire(&self.funnel.control.token)
-            .map_err(|refused| match refused {
-                crate::lease::SlotRefusal::Held(holder) => busy(&holder),
-                crate::lease::SlotRefusal::LockUnavailable => {
-                    crate::mutate::TRANSACTION_FAILED.into()
-                }
-            })?;
-        if let Err(refusal) = self.funnel.control.presence.begin(self.backend.as_mut()) {
-            self.funnel.control.slot.release(&self.funnel.control.token);
-            return Err(refusal.refusal().into());
-        }
-        self.funnel.control.lease_epoch = Some(epoch);
+            .begin_lease(self.backend.as_mut(), epoch)?;
         Ok(ControlState {
             active: true,
             reason: None,
@@ -159,22 +145,28 @@ impl Session {
         if self
             .funnel
             .control
-            .lease_epoch
-            .is_some_and(|taken| taken != epoch)
+            .lease
+            .as_ref()
+            .is_some_and(|lease| lease.epoch != epoch)
         {
             self.end_lease(LeaseEnd::Stop);
+        } else {
+            self.expire_idle_lease();
         }
     }
 
-    /// The lease ends under the user (the next report reads `user_moved_on`, no `Suspended`).
+    /// End a due lease and return the maximum wait until the next idle check, if any.
+    pub fn expire_idle_lease(&mut self) -> Option<Duration> {
+        let remaining = self.funnel.control.idle_remaining(self.backend.as_ref())?;
+        if remaining.is_zero() {
+            self.end_lease(LeaseEnd::Idle);
+            return None;
+        }
+        Some(remaining)
+    }
+
     pub(crate) fn end_lease(&mut self, why: LeaseEnd) {
-        self.funnel.control.presence.end(why);
-        self.funnel.control.slot.release(&self.funnel.control.token);
-        self.funnel.control.lease_epoch = None;
-        self.funnel
-            .control
-            .lease_hook
-            .lease_ended(self.backend.as_mut(), why);
+        self.funnel.control.finish_lease(self.backend.as_mut(), why);
     }
 
     /// Installs the lease-end hook a later row's state lives in (R45).
@@ -202,28 +194,10 @@ impl Session {
         self.funnel.control.display_released
     }
 
-    pub fn preview_subscribe(&mut self) {
-        self.funnel.control.preview.subscribe();
-    }
-
-    /// A captured frame for the preview lane; emitted only to a subscriber during a lease.
-    ///
-    /// # Errors
-    /// Why the frame was dropped.
-    pub fn offer_preview(&mut self, frame: FrameBytes) -> Result<(), Dropped> {
-        let now = self.funnel.control.now_ms();
-        let lease = self.holds_lease();
-        self.funnel.control.preview.offer(now, lease, frame)
-    }
-
-    /// The frames for the host's `preview.frame` notifications.
-    pub fn take_preview_frames(&mut self) -> Vec<PreviewFrame> {
-        self.funnel.control.preview.drain()
-    }
-
     /// Whether this session holds the machine's foreground lease.
     #[must_use]
-    pub fn holds_lease(&self) -> bool {
+    pub fn holds_lease(&mut self) -> bool {
+        self.expire_idle_lease();
         self.funnel.control.slot.is_mine(&self.funnel.control.token)
     }
 
@@ -399,6 +373,9 @@ impl Session {
     /// Session close: the lease, the reservations and the presence surface end.
     pub(crate) fn close_control(&mut self) {
         self.control_release();
+        self.preview_unsubscribe();
+        self.funnel.control.restoration = super::Restoration::default();
+        self.funnel.control.presence.take_ended();
         self.funnel
             .control
             .reservations

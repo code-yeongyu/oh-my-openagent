@@ -57,7 +57,12 @@ export function sendToThreads(
   options?: BatchOptions & ThreadSendOptions,
 ): Promise<BatchResult<string, PortOk<ThreadSendValue>>> {
   const sendOptions: ThreadSendOptions = {
+    ...(options?.deadline_ms === undefined ? {} : { deadline_ms: options.deadline_ms }),
     ...(options?.delivery === undefined ? {} : { delivery: options.delivery }),
+    ...(options?.expected_turn_id === undefined ? {} : { expected_turn_id: options.expected_turn_id }),
+    ...(options?.summary === undefined ? {} : { summary: options.summary }),
+    ...(options?.idempotency_key === undefined ? {} : { idempotency_key: options.idempotency_key }),
+    ...(options?.collapse_key === undefined ? {} : { collapse_key: options.collapse_key }),
     ...(options?.all_scope === undefined ? {} : { all_scope: options.all_scope }),
   }
   return onThreads(targets, (thread) => threads.send(thread, message, sendOptions), options)
@@ -69,9 +74,15 @@ export function readThreads(
   options?: BatchOptions & ThreadReadOptions,
 ): Promise<BatchResult<string, PortOk<ThreadReadValue>>> {
   const readOptions: ThreadReadOptions = {
-    ...(options?.wait_ms === undefined ? {} : { wait_ms: options.wait_ms }),
+    ...(options?.deadline_ms === undefined ? {} : { deadline_ms: options.deadline_ms }),
+    ...(options?.delivery_id === undefined ? {} : { delivery_id: options.delivery_id }),
+    ...(options?.cursor === undefined ? {} : { cursor: options.cursor }),
     ...(options?.max_bytes === undefined ? {} : { max_bytes: options.max_bytes }),
+    ...(options?.limit === undefined ? {} : { limit: options.limit }),
+    ...(options?.from_start === undefined ? {} : { from_start: options.from_start }),
+    ...(options?.wait_ms === undefined ? {} : { wait_ms: options.wait_ms }),
     ...(options?.all_scope === undefined ? {} : { all_scope: options.all_scope }),
+    ...(options?.idempotency_key === undefined ? {} : { idempotency_key: options.idempotency_key }),
   }
   return onThreads(targets, (thread) => threads.read(thread, readOptions), options)
 }
@@ -79,11 +90,18 @@ export function readThreads(
 export class ThreadListError extends Error {
   readonly code: string
   readonly next_action: string
+  readonly details?: Readonly<Record<string, unknown>>
 
-  constructor(error: { readonly code: string; readonly message: string; readonly next_action: string }) {
+  constructor(error: {
+    readonly code: string
+    readonly message: string
+    readonly next_action: string
+    readonly details?: Readonly<Record<string, unknown>>
+  }) {
     super(error.message)
     this.name = "ThreadListError"
     this.code = error.code
     this.next_action = error.next_action
+    if (error.details !== undefined) this.details = error.details
   }
 }

@@ -34,7 +34,7 @@ env:
 jobs:
   desktop-bench:
     name: Computer-use bench (base vs head)
-    runs-on: ${{ github.repository == 'code-yeongyu/oh-my-openagent' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'instabox-large' || 'ubuntu-26.04' }}
+    runs-on: ubuntu-26.04
     timeout-minutes: 60
     steps:
       - name: Resolve base ref
@@ -71,7 +71,7 @@ jobs:
 
       - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: "1.4.4"
+          bun-version: "1.5.0"
 
       - name: Setup Rust
         shell: bash

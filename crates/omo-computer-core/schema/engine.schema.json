@@ -1130,6 +1130,17 @@
         "route": {
           "$ref": "#/$defs/Route"
         },
+        "escalation": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Escalation"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "hit": {
           "anyOf": [
             {
@@ -1142,6 +1153,17 @@
           "default": null
         },
         "focusRestoration": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FocusRestoration"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "spaceRestoration": {
           "anyOf": [
             {
               "$ref": "#/$defs/FocusRestoration"
@@ -2192,6 +2214,11 @@
     "CaptureRoute": {
       "type": "string",
       "enum": [
+        "skylight",
+        "sck_window",
+        "sck_display",
+        "wgc",
+        "print_window",
         "composite",
         "root_crop",
         "screencast",
@@ -3383,6 +3410,23 @@
         "reason"
       ],
       "description": "`epoch.changed`: the frames and refs of an older epoch are stale."
+    },
+    "Escalation": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "from": {
+          "$ref": "#/$defs/Route"
+        },
+        "reason": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "from",
+        "reason"
+      ],
+      "description": "A background refusal resolved before the first input was sent."
     },
     "EventKind": {
       "type": "string",
@@ -4737,6 +4781,16 @@
             "null"
           ]
         },
+        "delivery": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Delivery"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "callId": {
           "type": [
             "string",
@@ -5413,6 +5467,15 @@
         "Denied",
         "Unknown"
       ]
+    },
+    "Placement": {
+      "type": "string",
+      "enum": [
+        "current",
+        "other",
+        "unknown"
+      ],
+      "description": "A window's Space or virtual desktop relative to the current one."
     },
     "Point": {
       "type": "object",
@@ -7503,6 +7566,13 @@
             "null"
           ]
         },
+        "placement": {
+          "$ref": "#/$defs/Placement"
+        },
+        "inUse": {
+          "type": "boolean",
+          "description": "Another live session holds a reservation on this window."
+        },
         "minimized": {
           "type": "boolean"
         },
@@ -7529,6 +7599,8 @@
         "display",
         "focused",
         "isOnScreen",
+        "placement",
+        "inUse",
         "minimized",
         "elevated",
         "z",

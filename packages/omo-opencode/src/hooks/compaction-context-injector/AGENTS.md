@@ -1,45 +1,20 @@
-# src/hooks/compaction-context-injector/ -- Post-Compaction Context Recovery
+# Compaction context injector
 
-**Generated:** 2026-05-18
+Continuation tier hook that carries session context across compaction and restores the agent, model and tools afterwards.
 
-## OVERVIEW
+## Lifecycle
 
-Continuation Tier hook. Fires on `session.compacted` to re-inject critical context lost during context-window compaction. Prevents the agent from losing its bearings after OpenCode trims session history.
+`src/plugin/session-compacting.ts` calls `capture`, `inject` and `restore` directly. The hook's own `event` handler covers the rest.
 
-## TIER + EVENT
+1. **Capture**, before compaction: save the session's current agent, model and tools as a checkpoint.
+2. **Inject**, before compaction: add `COMPACTION_CONTEXT_PROMPT` and the delegated-task history to the summarizer's context.
+3. **Restore**, on autocontinue and again on `session.compacted`: if the latest prompt config differs from the checkpoint, dispatch a no-reply internal prompt that sets it again (`recovery.ts`).
+4. **Tail monitor**, on message events and `session.idle`: after 5 consecutive assistant messages without output, within 10 minutes of a compaction, run the restore again. Reasoning and tool parts count as output (`tail-monitor.ts`).
 
-- **Tier:** Continuation
-- **Event:** `session.compacted` (primary), `session.idle`, `session.deleted`, `message.updated`, `message.part.delta`, `message.part.updated`
+## Rules
 
-## KEY FILES
+- Restores have a 60 s cooldown per session. A dispatch that failed ambiguously also starts the cooldown, because the prompt may have been accepted.
+- A checkpoint model that disagrees with the session's current model is dropped, not restored (`validated-model.ts`).
+- Keep the constraints section of `compaction-context-prompt.ts` verbatim-only. The summary must not add or reword user constraints.
 
-| File | Purpose |
-|------|---------|
-| `hook.ts` | `createCompactionContextInjector()` -- composes capture, restore, inject, event |
-| `recovery.ts` | `createRecoveryLogic()` -- rebuilds agent/model/tools after compaction |
-| `tail-monitor.ts` | Tracks assistant output to detect no-text tails |
-| `session-prompt-config-resolver.ts` | Walks session messages to resolve current agent/model/tools |
-| `validated-model.ts` | `validateCheckpointModel()` -- model validation |
-| `session-id.ts` | `resolveSessionID()`, `isCompactionAgent()` |
-| `recovery-prompt-config.ts` | `createExpectedRecoveryPromptConfig()`, `isPromptConfigRecovered()` |
-| `constants.ts` | `RECOVERY_COOLDOWN_MS`, `NO_TEXT_TAIL_THRESHOLD`, `RECENT_COMPACTION_WINDOW_MS` |
-| `types.ts` | `CompactionContextInjector` interface |
-| `compaction-context-prompt.ts` | `COMPACTION_CONTEXT_PROMPT` -- 8-section summary template |
-| `index.ts` / `index.test.ts` | Barrel export + tests |
-| `recovery.test.ts` / `session-prompt-config-resolver.test.ts` | Unit tests |
-
-## HOW IT WORKS
-
-1. **Capture:** Before compaction, saves agent/model/tools checkpoint via `setCompactionAgentConfigCheckpoint()`
-2. **Inject:** Returns `COMPACTION_CONTEXT_PROMPT` with active delegated session history
-3. **Recover:** On `session.compacted`, dispatches internal prompt to restore checkpointed config
-4. **Tail monitor:** Detects consecutive assistant messages with no text output; triggers recovery if recent compaction
-
-## INTEGRATION
-
-Registered in `create-continuation-hooks.ts` as `compactionContextInjector`.
-
-## DISTINCTION
-
-- **`compactionTodoPreserver`:** Preserves todos only (sibling Continuation hook)
-- **`anthropicContextWindowLimitRecovery`:** Prevents the limit preemptively (Session Tier)
+`../compaction-todo-preserver/` is the matching hook for todos.

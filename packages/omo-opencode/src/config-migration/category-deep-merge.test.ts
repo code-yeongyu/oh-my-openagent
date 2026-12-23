@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 
-import { CATEGORY_DEEP_MERGE_MIGRATION_ID, transformCategoryDeepMerge } from "./category-deep-merge"
+import { CATEGORY_RETIREMENT_MIGRATION_ID, transformCategoryDeepMerge } from "./category-deep-merge"
 
 describe("transformCategoryDeepMerge", () => {
   test("#given a config naming deep-low and deep-high as keys and values #when transformed #then every reference becomes deep and is reported", () => {
@@ -67,6 +67,6 @@ describe("transformCategoryDeepMerge", () => {
   })
 
   test("#given the migration id #then it differs from the shipped deep-split id whose marker would skip it", () => {
-    expect(CATEGORY_DEEP_MERGE_MIGRATION_ID).toBe("2026-12-category-deep-merge")
+    expect(CATEGORY_RETIREMENT_MIGRATION_ID).toBe("2026-12-category-retirement")
   })
 })

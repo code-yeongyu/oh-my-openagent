@@ -11,6 +11,7 @@
 
 import { existsSync, readdirSync } from "node:fs"
 import { isAbsolute, join, relative, resolve } from "node:path"
+import { omoHomeDir } from "./agent-dir.js"
 import providerMap from "./provider-map.json" with { type: "json" }
 import { opencodeConfigSources, readOpencodeConfig } from "./setup-opencode-assets.js"
 
@@ -22,7 +23,6 @@ const EDITION_FILES = ["oh-my-openagent.jsonc", "oh-my-openagent.json", "oh-my-o
 // other name would become a new promptless agent there, not the OpenCode agent the user tuned.
 export const NATIVE_AGENT_NAMES = [
   "explore",
-  "librarian",
   "omo-native-code-reviewer",
   "omo-native-gate-reviewer",
   "omo-native-qa-executor",
@@ -37,7 +37,14 @@ const OPENCODE_PRIMARY_AGENTS = new Set(["build", "plan"])
 const AGENT_ALIASES = { metis: "plan-consultant", momus: "plan-reviewer" }
 
 // omo-config-core schema/legacy-category-names.ts: the loader renames these and reports it.
-const CATEGORY_ALIASES = { "deep-low": "deep", "deep-high": "deep" }
+const CATEGORY_ALIASES = {
+  artistry: "visual-engineering",
+  "deep-low": "deep",
+  "deep-high": "deep",
+  git: "quick",
+  ultrabrain: "deep",
+  writing: "unspecified-low",
+}
 
 // omo-config-core schema/reasoning-vocabulary.ts levels, plus the `none` and `auto` spellings it accepts.
 const REASONING = new Set(["off", "minimal", "low", "medium", "high", "xhigh", "max", "auto", "none"])
@@ -58,7 +65,7 @@ function record(value) {
 function editionFile(path, home, notices) {
   if (existsSync(path)) return path
   const inHome = relative(home, path)
-  const root = join(home, ".omo")
+  const root = omoHomeDir(process.env, home)
   if (inHome.startsWith("..") || isAbsolute(inHome) || !existsSync(root)) return path
   const moved = readdirSync(root)
     .filter((name) => /^migration-backup-.+-opencode-config$/.test(name))

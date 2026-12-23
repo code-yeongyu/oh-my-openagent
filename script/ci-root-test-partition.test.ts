@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import { existsSync, readFileSync } from "node:fs"
-import { trustedRunner } from "./ci-trusted-runner"
+import { releaseRunner } from "./ci-trusted-runner"
 import { ROOT_TEST_SERIAL_QUARANTINE_PATHS, serialQuarantineCommand } from "./root-test-serial-quarantine.ts"
 
 const workflow = readFileSync(new URL("../.github/workflows/ci.yml", import.meta.url), "utf8")
@@ -140,13 +140,13 @@ describe("root test CI partition", () => {
         name: "test",
         needs: ["ci-mode", parts],
         if: "${{ always() && !cancelled() }}",
-        "runs-on": trustedRunner("small"),
+        "runs-on": releaseRunner("small"),
       })
       expect(workflowJobs[statusId]?.strategy?.matrix?.include).toEqual([{ os: "windows-latest", shard }])
     }
 
     const linux = linuxTestJobs()
-    expect(linux).toContain("name: test\n    needs: [ci-mode, test-linux]")
+    expect(linux).toContain("name: test\n    needs: [ci-mode, test-linux, web-doc-tests, web-doc-guard]")
     expect(linux).toContain('- os: ubuntu-latest\n            shard: "1/2"')
     expect(linux).toContain('- os: ubuntu-latest\n            shard: "2/2"')
     expect(linux).toContain("LEG_JOB_STATUS: ${{ needs.test-linux.result }}")
@@ -379,7 +379,7 @@ describe("root test CI partition", () => {
     )
     expect(uploadStep).toContain("if: always()")
     expect(uploadStep).toContain("continue-on-error: true")
-    expect(uploadStep).toContain("uses: actions/upload-artifact@v6")
+    expect(uploadStep).toMatch(/uses: actions\/upload-artifact@[0-9a-f]{40} # v7\./)
   })
 
   test("#given Windows telemetry files #when a matrix leg finishes #then immutable artifacts always upload without gating", () => {
@@ -391,7 +391,7 @@ describe("root test CI partition", () => {
 
     expect(uploadStep).toContain("if: always()\n")
     expect(uploadStep).toContain("continue-on-error: true")
-    expect(uploadStep).toContain("uses: actions/upload-artifact@v6")
+    expect(uploadStep).toMatch(/uses: actions\/upload-artifact@[0-9a-f]{40} # v7\./)
     expect(uploadStep).toContain("${{ github.run_id }}-${{ github.run_attempt }}")
     expect(uploadStep).toContain("if-no-files-found: warn")
     expect(uploadStep).toContain("overwrite: false")

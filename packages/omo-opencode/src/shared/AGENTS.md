@@ -1,54 +1,23 @@
-# src/shared/ — Shared Adapter Utilities
+# src/shared/ - Shared Adapter Utilities
 
-**Generated:** 2026-05-20
+Cross-cutting helpers for the plugin. Many files only re-export a Core package (`utils`, `model-core`, `tmux-core`, `skills-loader-core`) or bind its dependencies. Check for that before you edit, and change behavior in the Core package.
 
-## OVERVIEW
+## Where to look
 
-Cross-cutting adapter utilities used throughout the plugin. Barrel-exported from `index.ts`. Logger writes `oh-my-opencode.log` to the OS temp dir (Node's `os.tmpdir()` — `/tmp` on Linux, `%TEMP%` on Windows, etc.); rotated at 50 MB; up to 2 backups at `.1` / `.2`. Includes runtime shims for `Bun.file`, `Bun.write`, `Bun.hash`, `Bun.which`, `Bun.spawn` to support non-Bun runtimes (Electron-hosted OpenCode). Many former utility implementations are now extracted to Core packages such as `utils`, `model-core`, `tmux-core`, `telemetry-core`, and `skills-loader-core`; keep local files as stable OpenCode import shims when existing wiring depends on their paths.
+| Task | Location |
+|------|----------|
+| Model resolution | `model-resolver.ts`, `model-resolution-pipeline.ts`. The logic is in `packages/model-core`. |
+| Fallback chains | `model-requirements.ts` re-exports `packages/model-core/src/agent-model-requirements.ts` and the category chains |
+| Agent names, order, permissions | `agent-display-names.ts`, `agent-ordering.ts`, `agent-sort-shim.ts`, `agent-tool-restrictions.ts`. Read [`plugin-handlers/AGENTS.md`](../plugin-handlers/AGENTS.md) first. |
+| Internal prompts to a session | `prompt-async-gate.ts`, `live-server-route.ts` |
+| Tmux | `tmux/`, see [`tmux/tmux-utils/AGENTS.md`](tmux/tmux-utils/AGENTS.md) |
+| Legacy names (agents, hooks, models) | `migration.ts`. The maps are in `packages/utils/src/migration/`. Config file migration is in [`src/config-migration/`](../config-migration/AGENTS.md). |
+| Move `.sisyphus/` state to `.omo/` | `legacy-workspace-migration.ts` |
+| Logging | `logger.ts` writes `oh-my-opencode.log` in the OS temp directory |
 
-## CATEGORY MAP
+Model resolution picks the first match: UI or user override, category default, provider fallback chain, system default.
 
-| Category | Files | Key Exports |
-|----------|-------|-------------|
-| **Model Resolution** | ~22 | `resolveModel()`, `checkModelAvailability()`, `AGENT_MODEL_REQUIREMENTS` |
-| **Tmux Integration** | 8 + `tmux/tmux-utils/` | `createTmuxSession()`, `spawnPane()`, `closePane()`, server health; pane/session/layout/sweep primitives live in [`tmux/tmux-utils/`](tmux/tmux-utils/AGENTS.md) (33 files, runner/injectable-spawn pattern) |
-| **Configuration & Paths** | 10 | `resolveOpenCodeConfigDir()`, `getDataPath()`, `parseJSONC()` |
-| **Session Management** | 8 | `SessionCursor`, `trackInjectedPath()`, `SessionToolsStore` |
-| **Git Worktree** | 7 | `parseGitStatusPorcelain()`, `collectGitDiffStats()`, `formatFileChanges()` |
-| **Command Execution** | 7 | `executeCommand()`, `executeHookCommand()`, embedded command registry |
-| **Migration** | 6 | `migrateConfigFile()`, AGENT_NAME_MAP, HOOK_NAME_MAP, MODEL_VERSION_MAP |
-| **String & Tool Utils** | 6 | `toSnakeCase()`, `normalizeToolName()`, `parseFrontmatter()` |
-| **Agent Configuration** | 5 | `getAgentVariant()`, `AGENT_DISPLAY_NAMES`, `AGENT_TOOL_RESTRICTIONS` |
-| **OpenCode Integration** | 5 | `injectServerAuth()`, `detectExternalPlugins()`, client accessors |
-| **Type Helpers** | 4 | `deepMerge()`, `DynamicTruncator`, `matchPattern()`, `isRecord()` |
-| **Misc** | 8 | `log()`, `readFile()`, `extractZip()`, `downloadBinary()`, `findAvailablePort()` |
+## Rules
 
-## MODEL RESOLUTION PIPELINE
-
-```
-resolveModel(input)
-  1. Override: UI-selected model (primary agents only)
-  2. Category default: From category config
-  3. Provider fallback: AGENT_MODEL_REQUIREMENTS chains
-  4. System default: Ultimate fallback
-```
-
-Key files: `model-resolver.ts` (entry), `model-resolution-pipeline.ts` (orchestration), `model-requirements.ts` (fallback chains), `model-availability.ts` (fuzzy matching).
-
-## MIGRATION SYSTEM
-
-Automatically transforms legacy config on load:
-- `agent-names.ts`: Old agent names → new (e.g., `junior` → `sisyphus-junior`)
-- `hook-names.ts`: Old hook names → new
-- `model-versions.ts`: Old model IDs → current
-- `agent-category.ts`: Legacy agent configs → category system
-
-## MOST IMPORTED
-
-| Utility | Import Count | Purpose |
-|---------|-------------|---------|
-| `logger.ts` | 62 | `oh-my-opencode.log` in `os.tmpdir()` (50 MB cap, rotates to `.1`/`.2`) |
-| `data-path.ts` | 11 | XDG storage resolution |
-| `model-requirements.ts` | 11 | Agent fallback chains |
-| `system-directive.ts` | 11 | System message filtering |
-| `frontmatter.ts` | 10 | YAML metadata extraction |
+- OpenCode can host the plugin outside Bun, for example in Electron. Use `bun-file-shim.ts`, `bun-spawn-shim.ts` and `bun-which-shim.ts` instead of the `Bun` global. `opencode-adapter-bun-runtime-audit.test.ts` and `dist-bundle-bun-globals.test.ts` check this.
+- Send internal prompts through the prompt gate (`dispatchInternalPrompt`), not through `session.promptAsync`. `prompt-async-route-audit.test.ts` fails on a raw call.

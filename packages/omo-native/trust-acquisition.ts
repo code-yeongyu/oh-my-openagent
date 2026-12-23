@@ -18,6 +18,7 @@ import {
   encodeBundledRootsForHelper,
   windowsTrustHelperEnvironment,
 } from "./windows-trust-helper"
+import type { trustLaunchKind } from "./compile-args"
 import type { DefaultFileDropEntry, FallbackReason, TrustDiagnosticEntry } from "./trust-diagnostics"
 
 /** 4.4 item 6: the one OpenSSL default-file drop of a generation, as `trust ensure --json` reports it. */
@@ -43,6 +44,16 @@ export interface TrustAcquisitionOptions {
   }
   readonly deadline?: (expire: () => void, milliseconds: number) => () => void
 }
+/** Also enforced independently by the native helper's watchdog. */
+const TRUST_ACQUISITION_CAP_MS = 20_000
+
+/** Windows chain building can take seconds. Give a fresh selection time rather than caching roots across launches. */
+export function trustAcquisitionBudgetMs(kind: ReturnType<typeof trustLaunchKind>, platform: NodeJS.Platform): number {
+  return kind === "one-shot-network" || (kind === "long-lived" && platform === "win32")
+    ? TRUST_ACQUISITION_CAP_MS
+    : 1500
+}
+
 const MAX_BYTES = 8 * 1024 * 1024
 const linuxPaths = [
   "/etc/ssl/certs/ca-certificates.crt",
@@ -282,6 +293,7 @@ async function native(options: TrustAcquisitionOptions, signal: AbortSignal): Pr
 /** A timeout discards all automatic output; a late source can never publish a partial generation. */
 export async function acquireEngineTrust(options: TrustAcquisitionOptions): Promise<TrustAcquisition> {
   const controller = new AbortController()
+  const deadlineMs = Math.min(options.deadlineMs, TRUST_ACQUISITION_CAP_MS)
   let cancel = () => {}
   const timeout = new Promise<TrustAcquisition>((resolve) => {
     const expire = () => {
@@ -289,9 +301,9 @@ export async function acquireEngineTrust(options: TrustAcquisitionOptions): Prom
       resolve(fallback("helper-timeout"))
     }
     cancel = options.deadline
-      ? options.deadline(expire, Math.min(options.deadlineMs, 20_000))
+      ? options.deadline(expire, deadlineMs)
       : (() => {
-          const timer = setTimeout(expire, Math.min(options.deadlineMs, 20_000))
+          const timer = setTimeout(expire, deadlineMs)
           return () => clearTimeout(timer)
         })()
   })

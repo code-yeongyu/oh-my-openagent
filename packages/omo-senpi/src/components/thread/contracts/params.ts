@@ -105,6 +105,18 @@ export const ThreadInterruptParams = Type.Object({
   idempotency_key: IdempotencyKey,
 })
 
+export const ThreadRestartParams = Type.Object({
+  thread: ThreadAddress,
+  interrupt: Type.Optional(
+    Type.Boolean({
+      description:
+        "Stop a running turn first and restart then; without it a thread mid-turn is refused turn_active (reason busy) and nothing changes.",
+    }),
+  ),
+  all_scope: AllScope,
+  idempotency_key: IdempotencyKey,
+})
+
 const SelfOrThread = Type.Optional(
   Type.String({
     minLength: 1,
@@ -197,6 +209,12 @@ export const ThreadRenameParams = Type.Object({
         'New account-wide alias for the thread; an alias another thread holds returns alias_taken naming the holder, and the old alias is freed. With no signed-in account it becomes the thread\'s local name instead (unless name is set) and the result carries alias_scope "local".',
     }),
   ),
+  move_alias: Type.Optional(
+    Type.Boolean({
+      description:
+        "With alias: take the alias from the thread that holds it now, in one step (no other thread can take it in between). The holder read first must still hold it, else alias_taken names the new holder.",
+    }),
+  ),
   all_scope: AllScope,
   idempotency_key: IdempotencyKey,
 })
@@ -264,6 +282,7 @@ export type {
   ThreadListInput,
   ThreadReadInput,
   ThreadRenameInput,
+  ThreadRestartInput,
   ThreadRetractInput,
   ThreadSendInput,
   ThreadSetModelInput,
@@ -277,6 +296,7 @@ export const threadToolParamSchemas = {
   thread_read: ThreadReadParams,
   thread_send: ThreadSendParams,
   thread_interrupt: ThreadInterruptParams,
+  thread_restart: ThreadRestartParams,
   thread_retract: ThreadRetractParams,
   thread_close: ThreadCloseParams,
   thread_handoff: ThreadHandoffParams,

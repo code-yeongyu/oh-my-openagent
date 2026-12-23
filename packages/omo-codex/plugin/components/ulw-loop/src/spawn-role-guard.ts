@@ -9,7 +9,6 @@ export const LAZYCODEX_SPAWN_ROLES: ReadonlySet<string> = new Set([
 	"lazycodex-worker-high",
 	"lazycodex-worker-low",
 	"lazycodex-worker-medium",
-	"librarian",
 	"metis",
 	"momus",
 	"plan",

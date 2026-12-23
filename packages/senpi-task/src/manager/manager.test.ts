@@ -4,7 +4,6 @@ import { afterEach, describe, expect, test } from "bun:test"
 
 import type { Theme, ThemeColor } from "@code-yeongyu/senpi"
 
-import "./residency-unlimited.test"
 import { createTaskLifecycle } from "../lifecycle"
 import type { ResidentHandle, ResidencyRegistry } from "../lifecycle"
 import type { ResolvedModelRecord } from "../state"
@@ -418,7 +417,7 @@ describe("TaskManager.start", () => {
     expect(result.effective_model).toMatchObject({ provider: "anthropic", model_id: "model-b" })
   })
 
-  test("#given a resolved ultrabrain plan whose runner throws #when the real task mapping renders start_failed #then resolved context reaches the error row without the prompt", async () => {
+  test("#given a resolved unspecified-low plan whose runner throws #when the real task mapping renders start_failed #then resolved context reaches the error row without the prompt", async () => {
     // given
     const resolvedModel: ResolvedModelRecord = {
       provider: "openai",
@@ -429,7 +428,7 @@ describe("TaskManager.start", () => {
     }
     const planner: ChildPlanner = () => ({
       kind: "resolved",
-      plan: { model: "openai/gpt-5.6-sol", resolved_model: resolvedModel, category: "ultrabrain" },
+      plan: { model: "openai/gpt-5.6-sol", resolved_model: resolvedModel, category: "unspecified-low" },
     })
     const runner = new FakeRunner()
     runner.throwOnStart = true
@@ -439,7 +438,7 @@ describe("TaskManager.start", () => {
     // when
     const result = await buildTaskExecute(makeDeps(manager))(
       "call-start-failed",
-      { prompt: privatePrompt, category: "ultrabrain", run_in_background: true },
+      { prompt: privatePrompt, category: "unspecified-low", run_in_background: true },
       undefined,
       undefined,
       CTX,
@@ -452,7 +451,7 @@ describe("TaskManager.start", () => {
       status: "error",
       mode: "spawn",
       name: result.details.task_id,
-      category: "ultrabrain",
+      category: "unspecified-low",
       execution_mode: "in-process",
       model: "openai/gpt-5.6-sol",
       resolved_model: resolvedModel,
@@ -460,7 +459,7 @@ describe("TaskManager.start", () => {
       reason: "Task runner failed to start.",
     })
     expect(row).toBe(
-      `task category:ultrabrain(openai/gpt-5.6-sol:xhigh) <i>background</i> error id:${result.details.task_id} reason:Task runner failed to start.`,
+      `task category:unspecified-low(openai/gpt-5.6-sol:xhigh) <i>background</i> error id:${result.details.task_id} reason:Task runner failed to start.`,
     )
     expect(JSON.stringify({ result, row })).not.toContain(privatePrompt)
   })

@@ -98,7 +98,7 @@ Each refused item is named in the summary with its reason and the fix.
 
 - `small_model`: omo has no small-model setting.
 - OpenCode's own primary agents `build` and `plan`: omo's main session has no per-mode agent, it runs the default model.
-- An agent name omo doesn't have (for example `oracle`): omo's agents are `explore`, `librarian`, `plan-consultant`, `plan-reviewer` and the three `omo-native-*` reviewers. Route that work through a category instead. Setup names each dropped one rather than creating a promptless agent of that name.
+- An agent name omo doesn't have (for example `oracle`): omo's agents are `explore`, `plan-consultant`, `plan-reviewer` and the three `omo-native-*` reviewers. Route that work through a category instead. Setup names each dropped one rather than creating a promptless agent of that name.
 - Overrides on a provider omo already serves (a custom `baseURL` for `openai`, say): set them in `models.json` by hand if you need them.
 - OpenCode UI settings (`theme`, `share`, `autoupdate`, keybinds), tool permissions and OpenCode plugin hooks: these belong to OpenCode's TUI and plugin system and have no counterpart in the engine.
 

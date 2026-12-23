@@ -1,0 +1,62 @@
+{
+  "displays": [
+    {
+      "id": "1",
+      "name": "Built-in Display",
+      "x": 0,
+      "y": 0,
+      "width": 1920,
+      "height": 1080,
+      "scale": 1.0,
+      "pixelX": 0,
+      "pixelY": 0,
+      "pixelWidth": 1920,
+      "pixelHeight": 1080,
+      "isPrimary": true
+    }
+  ],
+  "windows": [
+    {
+      "id": "1",
+      "title": "t",
+      "app": "Notes",
+      "pid": 4242,
+      "x": 0,
+      "y": 0,
+      "width": 100,
+      "height": 100,
+      "focused": true,
+      "elevated": null
+    },
+    {
+      "id": "2",
+      "title": "u",
+      "app": "Mail",
+      "pid": 4343,
+      "x": 200,
+      "y": 0,
+      "width": 100,
+      "height": 100,
+      "focused": false,
+      "elevated": null
+    }
+  ],
+  "cursor": {
+    "x": 10,
+    "y": 10
+  },
+  "foreground": {
+    "spaces": {
+      "1": "A"
+    },
+    "window_spaces": {
+      "1": "A",
+      "2": "B"
+    },
+    "user_move": {
+      "t_ms": 5000,
+      "display": "1",
+      "space": "C"
+    }
+  }
+}

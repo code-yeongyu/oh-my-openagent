@@ -167,11 +167,16 @@ impl Session {
                 }
                 continue;
             }
-            match self
-                .backend
-                .post_input(&TaggedInput { event, tag }, route.clone())
-            {
-                Ok(_) => count = count.saturating_add(1),
+            let input = TaggedInput { event, tag };
+            match self.backend.post_input(&input, route.clone()) {
+                Ok(_) => {
+                    count = count.saturating_add(1);
+                    if let (Route::ForegroundHid, InputEvent::PointerMove(point)) =
+                        (&route, &input.event)
+                    {
+                        self.funnel.control.pointer_sent(*point);
+                    }
+                }
                 Err(refusal) => {
                     return Outcome {
                         count,

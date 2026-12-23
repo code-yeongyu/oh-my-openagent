@@ -5,8 +5,7 @@ import { join } from "node:path"
 import { containsSecretLikeMaterial, type TranscriptEntry } from "@oh-my-opencode/memory-core"
 import type { ChildSpec } from "@oh-my-opencode/senpi-task"
 
-import { FactsExtractorRunner } from "./facts-runner"
-import { fixture, runnerOptions } from "./facts-runner.test-support"
+import { fixture, runnerOptions, FactsExtractorRunner } from "./facts-runner.test-support"
 
 const NOW = new Date("2026-08-16T12:00:00.000Z")
 const SECRET_SPAN = "t o k e n: abcd1234efgh"
@@ -44,7 +43,7 @@ describe("facts payload secret-like spans (#10116)", () => {
         const real = create(options)
         return {
           start: async (spec: ChildSpec) => {
-            filePayloads.push(await readFile(join(spec.cwd, "facts-payload.json"), "utf8"))
+            filePayloads.push(await readFile(join(spec.sessionDir, "facts-payload.json"), "utf8"))
             prompts.push(spec.prompt)
             return real.start(spec)
           },

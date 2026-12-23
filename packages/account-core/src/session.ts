@@ -28,6 +28,10 @@ import {
   tokenSchema,
 } from "./protocol"
 import { requestApi } from "./protocol-request"
+import { RecoveryPending } from "./owned-refresh"
+import { readRecoveryClock, type RecoveryClock } from "./recovery-clock"
+import { eligibleLegacyAttempt, newLegacyAttempt, LOOKUP_TIMEOUT_MS } from "./refresh-attempt"
+import { randomBytes } from "node:crypto"
 import { accountOfCredentials, owedRevokePath, oweRevoke, settleOwedRevokes } from "./owed-revoke"
 import {
   DEVICE_FIXUP_BUDGET_MS,
@@ -94,6 +98,12 @@ export type DeviceServiceHandoff = {
    * `held` includes a parked device (sign_in_required); `unknown` is a service that exists but could not be read.
    */
   readonly machineDevice?: () => Promise<MachineDeviceState>
+  /**
+   * omo#14471: why the last `adopt` did not reach the installed device service, as the line that names the cause and the
+   * step that clears it; undefined when it reached one or none is installed. `omo login` fails on it instead of saying it
+   * signed in.
+   */
+  readonly notHanded?: () => string | undefined
 }
 
 const discardedOf = (
@@ -113,6 +123,7 @@ export function createSession(options: {
   readonly home?: string
   readonly signal?: AbortSignal
   readonly now?: () => number
+  readonly recoveryClock?: RecoveryClock
   /** Runs inside the credential lock immediately before a stored principal's keys are discarded. */
   readonly beforeKeysDiscarded: BeforeKeysDiscarded
   /** This machine's device service; absent, no device service is told anything. */
@@ -193,60 +204,113 @@ export function createSession(options: {
     await beforeKeysDiscarded(discardedOf(account === undefined ? current : { ...current, accountId: account }, cause))
   }
   async function refreshed(current: Credentials): Promise<Credentials> {
-    // Legacy state cannot prove the original key, identity and age. Only protocol-2's owned
-    // transaction can recover; neither a draft key nor a new key authorizes a legacy resend.
-    if (current.refreshState === "uncertain" || current.refreshAttempt !== undefined) {
-      throw new SessionEnded(
+    const recovering = current.refreshState === "uncertain" || current.refreshAttempt !== undefined
+    if (!recovering && Date.parse(current.accessTokenExpiresAt) > now() + 30_000) return current
+    const expired = () =>
+      new SessionEnded(
         `Refresh recovery can no longer be proved safe. ${signInHint("again")}`,
         false,
         "refresh_recovery_expired",
       )
-    }
-    if (Date.parse(current.accessTokenExpiresAt) > now() + 30_000) return current
+    const clock = options.recoveryClock ?? readRecoveryClock
+    const first = await clock()
+    if (first === null) throw expired()
+    const attempt = recovering
+      ? eligibleLegacyAttempt(current.refreshAttempt, api, current, first)
+      : newLegacyAttempt(api, current, first)
+    if (attempt === null) throw expired()
     refuseIfLocalOnly("service-auth/session.ts refresh")
-    // A legacy credential has no owner, so this fence cannot carry a refreshAttempt. That absence is terminal:
-    // the next token call ends the session, and `omo account show` reports refreshState "expired". An in-progress
-    // protocol-2 journal always includes refreshAttempt; this write is not one.
-    await store.write({ ...current, refreshState: "uncertain" })
-    try {
-      const tokens = parseReply(
-        tokenSchema,
-        await request("/v1/session/refresh", jsonRequest({ refreshToken: current.refreshToken })),
-      )
-      const successor = { ...current, ...tokens }
-      await store.write(successor)
-      return successor
-    } catch (error) {
-      if (error instanceof CredentialStoreError) throw error
-      if (
-        error instanceof ApiRefusal &&
-        error.status < 500 &&
-        ["unauthorized", "account_deleted", "reauth_required", "invalid_grant", "device_revoked"].includes(error.code)
-      ) {
-        await discard(current, "refused")
-        await store.clear()
-        await deviceService?.forget()
-        throw new SessionEnded(
-          error.code === "reauth_required"
-            ? `This session was ended because its refresh token was reused. ${signInHint("again")}`
-            : refusalMessage(refusalGuidance(error.code, error.status)),
-          DEVICE_REVOKING_REFUSALS.has(error.code),
-          error.code,
-        )
-      }
-      if (
-        (error instanceof RequestFailure && error.notSent) ||
-        (error instanceof ApiRefusal && error.status === 429 && error.code === "rate_limited")
-      ) {
-        await store.write(current)
-        throw error
-      }
-      throw new SessionEnded(
-        `The refresh outcome is unknown. Saved credentials and keys were retained. ${signInHint("again")}`,
-        false,
-        "refresh_recovery_expired",
-      )
+    if (!recovering) await store.write({ ...current, refreshState: "uncertain", refreshAttempt: attempt })
+    const init = jsonRequest({ refreshToken: current.refreshToken })
+    const headers = new Headers(init.headers)
+    headers.set("Idempotency-Key", attempt.idempotencyKey)
+    const check = async (operation: "rotate" | "lookup" = "lookup") => {
+      if (!eligibleLegacyAttempt(attempt, api, current, await clock(), operation)) throw expired()
+      signal?.throwIfAborted()
     }
+    const unsupported = async (): Promise<never> => {
+      await store.write({ ...current, refreshState: "uncertain", refreshAttempt: { ...attempt, state: "exhausted" } })
+      throw expired()
+    }
+    const lookup = async () => {
+      // Never send the credential to probe support. TLS authenticates the configured origin;
+      // the fresh challenge rejects cached answers. requestApi refuses redirects on both calls.
+      if (!api.startsWith("https://")) return unsupported()
+      const path = "/v1/session/refresh-recovery"
+      const challenge = randomBytes(32).toString("base64url")
+      await check()
+      try {
+        const answer = await request(path, { ...jsonRequest({ challenge }), signal: AbortSignal.timeout(3000) })
+        if (
+          typeof answer !== "object" ||
+          answer === null ||
+          !("origin" in answer) ||
+          answer.origin !== api ||
+          !("challenge" in answer) ||
+          answer.challenge !== challenge ||
+          !("recovery" in answer) ||
+          answer.recovery !== "lookup-v1"
+        )
+          return unsupported()
+        await check()
+        return parseReply(
+          tokenSchema,
+          await request(path, {
+            ...jsonRequest({ predecessor: current.refreshToken }),
+            headers,
+            signal: AbortSignal.timeout(LOOKUP_TIMEOUT_MS),
+          }),
+        )
+      } catch (error) {
+        if (error instanceof SessionEnded || !(error instanceof SignInError)) throw error
+        // terms_not_accepted (#16992) refuses this lookup and says nothing about the earlier send: the journal stays as
+        // it is, so the same attempt resumes once the account accepts the current Terms.
+        if (error instanceof ApiRefusal && error.status === 403 && error.code === "terms_not_accepted") throw error
+        if (error instanceof ApiRefusal && error.status < 500 && error.status !== 429) return unsupported()
+        await check()
+        throw new RecoveryPending(attempt.deadline)
+      }
+    }
+    const rotate = async () => {
+      await check("rotate")
+      try {
+        return parseReply(tokenSchema, await request("/v1/session/refresh", { ...init, headers }))
+      } catch (error) {
+        if (!(error instanceof SignInError)) throw error
+        if (
+          error instanceof ApiRefusal &&
+          error.status < 500 &&
+          ["unauthorized", "account_deleted", "reauth_required", "invalid_grant", "device_revoked"].includes(error.code)
+        ) {
+          await discard(current, "refused")
+          await store.clear()
+          await deviceService?.forget()
+          throw new SessionEnded(
+            error.code === "reauth_required"
+              ? `This session was ended because its refresh token was reused. ${signInHint("again")}`
+              : refusalMessage(refusalGuidance(error.code, error.status)),
+            DEVICE_REVOKING_REFUSALS.has(error.code),
+            error.code,
+          )
+        }
+        // Only the initial transmission can prove the credential was never spent. terms_not_accepted (#16992) is such a
+        // proof: it holds until the account accepts the current Terms, and the same token works after that.
+        if (
+          (error instanceof RequestFailure && error.notSent) ||
+          (error instanceof ApiRefusal && error.status === 429 && error.code === "rate_limited") ||
+          (error instanceof ApiRefusal && error.status === 403 && error.code === "terms_not_accepted")
+        ) {
+          await store.write(current)
+          throw error
+        }
+        return lookup()
+      }
+    }
+    const tokens = recovering ? await lookup() : await rotate()
+    const { refreshState: _state, refreshAttempt: _attempt, ...credential } = current
+    const successor = { ...credential, ...tokens }
+    await store.write(successor)
+    return successor
   }
   /**
    * One refresh point for every caller (login, whoami, token, memory sync): after a rotation, outside the lock, the
@@ -425,6 +489,33 @@ export function createSession(options: {
         await store.clear()
       })
       await deviceService?.forget()
+    },
+    /**
+     * Owner-confirmed local start-over (#13858): under the credential lock, forgets ONLY an item whose authoritative
+     * state is still `refreshState === "uncertain"`, and NEVER calls `deviceService.forget()`. If another writer (such
+     * as a concurrent `omo account adopt`) replaced it with a usable credential or unreadable data in the meantime,
+     * leaves it intact and reports that state so the caller refuses instead of wiping it.
+     */
+    async forgetUncertainLocal(): Promise<
+      | { readonly kind: "forgotten" }
+      | { readonly kind: "absent" }
+      | { readonly kind: "usable"; readonly device: { readonly id: string; readonly name: string } }
+      | { readonly kind: "unreadable" }
+    > {
+      return locked(async () => {
+        let current: Credentials | null
+        try {
+          current = await store.readAuthoritative()
+        } catch (error) {
+          if (error instanceof InvalidCredentialState) return { kind: "unreadable" }
+          throw error
+        }
+        if (current === null) return { kind: "absent" }
+        if (current.refreshState !== "uncertain") return { kind: "usable", device: current.device }
+        await discard(current, "forget")
+        await store.clear()
+        return { kind: "forgotten" }
+      })
     },
     accessSnapshot: snapshot,
     // #13265: the signed-in account's email. accessTokenImpl, not the sibling property, so the same session reads it.

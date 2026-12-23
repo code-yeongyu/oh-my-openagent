@@ -23,7 +23,7 @@ export async function withQueuedTurns(
 ): Promise<ThreadToolResult> {
   if (read.kind !== "ok" || !("thread" in read) || typeof read.thread !== "string") return read
   try {
-    const queued = queuedTurnsOf(await store.list({ target_durable_id: read.thread }))
+    const queued = queuedTurnsOf(await store.list({ target_durable_id: read.thread, states: ["queued", "admitting"] }))
     return (queued.length === 0 ? read : { ...read, queued_turns: queued }) as ThreadToolResult
   } catch (error) {
     return { ...read, queued_turns_error: error instanceof Error ? error.message : String(error) } as ThreadToolResult

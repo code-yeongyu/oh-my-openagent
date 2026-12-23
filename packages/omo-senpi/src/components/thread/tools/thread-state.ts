@@ -3,9 +3,9 @@ import {
   THREAD_STATES,
   type ThreadActivity,
   type ThreadModel,
-  type ThreadRetryWait,
   type ThreadState,
-} from "../contracts"
+} from "../contracts/state"
+import type { ThreadRetryWait } from "../contracts/results"
 import type { RemoteSessionRow } from "../remote/ports"
 
 /**

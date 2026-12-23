@@ -10,6 +10,7 @@ use omo_computer_core::listing::Rect;
 use crate::capture::helper::{
     FilterKind, FrameSource, HelperFrame, HelperReply, HelperRequest, ShotTarget,
 };
+use crate::capture::placement::{ManagedDisplay, SpaceFault, SpaceReader};
 use crate::capture::seam::{CaptureHelper, CaptureOs, SkylightCapture};
 use crate::capture::types::{AxWindowFacts, CaptureFault, CgWindow, DisplayRecord, RawFrame};
 
@@ -49,6 +50,7 @@ pub struct FakeHelper {
     pub requests: Vec<HelperRequest>,
     /// Display stills echo no exclusions (the helper could not remove them).
     pub drop_exclusions: bool,
+    pub omit_exclusion: Option<u32>,
     /// Stills come back marked as stream frames.
     pub stills_from_stream: bool,
     pub frame: Option<(u32, u32)>,
@@ -105,7 +107,11 @@ impl CaptureHelper for FakeHelper {
                 });
                 let mut frame = Self::reply(*id, source, filter, png(w, h, 255));
                 if !self.drop_exclusions {
-                    frame.reply.excluded.clone_from(exclude);
+                    frame.reply.excluded = exclude
+                        .iter()
+                        .copied()
+                        .filter(|number| Some(*number) != self.omit_exclusion)
+                        .collect();
                 }
                 frame
             }
@@ -144,10 +150,16 @@ pub struct FakeOs {
     pub start_reads: BTreeMap<u32, u32>,
     pub ax: BTreeMap<u32, AxWindowFacts>,
     pub frontmost: Option<u32>,
-    pub spaces: BTreeMap<u32, String>,
+    /// Unscripted windows and displays read as a missing SkyLight symbol.
+    pub spaces: BTreeMap<u32, Vec<u64>>,
+    pub managed: Option<Vec<ManagedDisplay>>,
+    /// What the displays read after the next window's memberships: the person changes Space.
+    pub switch: Option<Vec<ManagedDisplay>>,
     pub displays: Vec<DisplayRecord>,
     pub skylight: Option<FakeSkylight>,
     pub helper: FakeHelper,
+    pub children: Vec<u32>,
+    pub replacement: Option<Vec<u32>>,
 }
 
 impl FakeOs {
@@ -168,6 +180,20 @@ impl FakeOs {
             }],
             ..Self::default()
         }
+    }
+}
+
+impl SpaceReader for FakeOs {
+    fn window_spaces(&mut self, number: u32) -> Result<Vec<u64>, SpaceFault> {
+        if let Some(displays) = self.switch.take() {
+            self.managed = Some(displays);
+        }
+        let ids = self.spaces.get(&number).cloned();
+        ids.ok_or(SpaceFault::SymbolMissing)
+    }
+
+    fn managed_displays(&mut self) -> Result<Vec<ManagedDisplay>, SpaceFault> {
+        self.managed.clone().ok_or(SpaceFault::SymbolMissing)
     }
 }
 
@@ -193,10 +219,6 @@ impl CaptureOs for FakeOs {
         self.ax.get(&window.number).cloned()
     }
 
-    fn space_of(&mut self, number: u32) -> Option<String> {
-        self.spaces.get(&number).cloned()
-    }
-
     fn displays(&mut self) -> Result<Vec<DisplayRecord>, Refusal> {
         Ok(self.displays.clone())
     }
@@ -205,6 +227,15 @@ impl CaptureOs for FakeOs {
         self.skylight
             .as_mut()
             .map(|s| s as &mut dyn SkylightCapture)
+    }
+
+    fn helper_pids(&mut self) -> Result<std::collections::BTreeSet<u32>, Refusal> {
+        if self.helper.requests.len() == 1 {
+            if let Some(children) = self.replacement.take() {
+                self.children = children;
+            }
+        }
+        Ok(self.children.iter().copied().collect())
     }
 
     fn helper(&mut self) -> Result<&mut dyn CaptureHelper, CaptureFault> {

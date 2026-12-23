@@ -22,13 +22,13 @@ export const REMINDER_MESSAGE = `
 
 You called a search/fetch tool directly without leveraging specialized agents.
 
-RECOMMENDED: Use task with explore/librarian agents for better results:
+Use explore for codebase and documentation searches:
 
 \`\`\`
-// Parallel exploration - fire multiple agents simultaneously
+// Parallel read-only exploration - fire independent agents simultaneously
 task(subagent_type="explore", load_skills=[], prompt="Find all files matching pattern X")
 task(subagent_type="explore", load_skills=[], prompt="Search for implementation of Y")
-task(subagent_type="librarian", load_skills=[], prompt="Lookup documentation for Z")
+task(subagent_type="explore", load_skills=[], prompt="Find official docs for Z")
 
 // Then continue your work while they run in background
 // System will notify you when each completes
@@ -36,9 +36,10 @@ task(subagent_type="librarian", load_skills=[], prompt="Lookup documentation for
 
 WHY:
 - Agents can perform deeper, more thorough searches
-- Background tasks run in parallel, saving time
+- Independent read-only background tasks can run in parallel, saving time
 - Specialized agents have domain expertise
 - Reduces context window usage in main session
 
-ALWAYS prefer: Multiple parallel task calls > Direct tool calls
+Prefer parallel task calls for independent read-only exploration.
+For mutation-capable work, serialize write agents unless each agent has an isolated worktree/branch and clearly scoped ownership.
 `

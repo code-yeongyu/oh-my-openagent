@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto"
 import { closeSync, fstatSync, openSync, readSync, statSync, type Stats } from "node:fs"
-import { THREAD_READ_MAX_BYTES } from "./contracts"
+import { THREAD_READ_MAX_BYTES } from "./contracts/constants"
 import type { FileScanCursor } from "../../../../omo-native/bin/lib/thread-read-cursor.js"
 import type { ThreadTranscriptEntry } from "./reader"
 

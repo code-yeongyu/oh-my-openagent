@@ -137,6 +137,8 @@ export function liveParentFixture(
       respawnStarted.resolve()
       if (respawnGate !== undefined) await respawnGate.promise
       const resumed = makeHandle(record.task_id)
+      if (mode === "host-session" && record.host_session !== undefined)
+        Object.assign(resumed.handle, host.daemon.attachedStop(record.host_session))
       resumedHandles.set(record.task_id, resumed)
       return state.revivable
         ? { ok: true, handle: resumed.handle }

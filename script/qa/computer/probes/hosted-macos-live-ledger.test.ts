@@ -12,6 +12,7 @@ import {
   unsupportedHostReason,
   type Verdict,
 } from "./hosted-macos-live-ledger.ts"
+import { compareLedgers, type SpaceRow } from "./hosted-macos-spaces-grade.ts"
 
 function fullLedger(verdictFor: (question: string, image: string) => Verdict): LedgerRow[] {
   return IMAGES.flatMap((image) =>
@@ -79,6 +80,29 @@ describe("HOSTED_MACOS_LIVE decision", () => {
       question === "q4" && image === "macos-26" ? "UNMEASURED" : question === "q3" ? "CONTRADICTS" : "CONFIRMS",
     )
     expect(decideHostedMacosLive(rows)).toBe("unmeasured")
+  })
+})
+
+describe("committed Spaces ledger compare", () => {
+  const row = (question: SpaceRow, image: string, verdict: Verdict) =>
+    formatRow({ question, image, verdict, evidence: "e", rerun: "r" })
+  const ledger = (...rows: string[]) => `${[LEDGER_HEADER, ...rows].join("\n")}\n`
+
+  test("a duplicate row cannot overwrite an unmeasured verdict", () => {
+    const first = row("copy-spaces", "macos-15", "UNMEASURED")
+    const last = row("copy-spaces", "macos-15", "CONFIRMS")
+    expect(() => compareLedgers(ledger(last), ledger(first, last))).toThrow("duplicate ledger row")
+  })
+
+  test("a verdict that differs from the committed one, or a row missing on either side, is a mismatch", () => {
+    const committed = ledger(row("hwcapture", "macos-15", "CONFIRMS"), row("copy-spaces", "macos-15", "CONFIRMS"))
+    const fresh = ledger(row("hwcapture", "macos-15", "CONTRADICTS"), row("sck-off-space", "macos-15", "UNMEASURED"))
+    expect(compareLedgers(committed, fresh)).toEqual([
+      "hwcapture@macos-15: committed CONFIRMS, measured CONTRADICTS",
+      "copy-spaces@macos-15: committed CONFIRMS, measured nothing",
+      "sck-off-space@macos-15: committed nothing, measured UNMEASURED",
+    ])
+    expect(compareLedgers(committed, committed)).toEqual([])
   })
 })
 

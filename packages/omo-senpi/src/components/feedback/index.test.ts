@@ -8,7 +8,12 @@ import { grant, memorySecrets, privateKeys } from "@oh-my-opencode/account-core/
 import { type CredentialStore, KeychainLockedError } from "@oh-my-opencode/account-core/keystore"
 import type { SenpiExtensionAPI } from "../../extension/types"
 import type { FeedbackDraft } from "./draft"
-import { createFeedbackComponent, FEEDBACK_PREPARE_RPC_METHOD, FEEDBACK_SUBMIT_RPC_METHOD } from "./index"
+import {
+  createFeedbackComponent,
+  FEEDBACK_PREPARE_RPC_METHOD,
+  FEEDBACK_SUBMIT_RPC_METHOD,
+  type FeedbackComponentOptions,
+} from "./index"
 import { noticeFor } from "./runtime"
 import { expectUserOnly } from "./report-file.test-support"
 
@@ -25,6 +30,8 @@ function host(options: {
   noStateDir?: boolean
   response?: () => Response | Promise<Response>
   credentialStore?: CredentialStore
+  stateDir?: string
+  component?: Partial<FeedbackComponentOptions>
 }) {
   const pi = new FakeExtensionAPI()
   const handlers = new Map<string, Handler>()
@@ -44,8 +51,8 @@ function host(options: {
         }
       : {}),
   })
-  const stateDir = mkdtempSync(join(tmpdir(), "omo-feedback-component-"))
-  dirs.push(stateDir)
+  const stateDir = options.stateDir ?? mkdtempSync(join(tmpdir(), "omo-feedback-component-"))
+  if (options.stateDir === undefined) dirs.push(stateDir)
   const homeDir = mkdtempSync(join(tmpdir(), "omo-feedback-home-"))
   dirs.push(homeDir)
   const sent: string[] = []
@@ -64,6 +71,7 @@ function host(options: {
       if (options.response !== undefined) return options.response()
       return new Response(JSON.stringify({ id: "rpt_9" }), { status: 201 })
     },
+    ...options.component,
   })
   return { pi, api, handlers, component, sent, requests, stateDir, homeDir, store }
 }
@@ -191,14 +199,17 @@ describe("feedback component", () => {
     },
   )
 
-  test.each([401, 403, "network"] as const)(
+  test.each([401, 403, 503, "network"] as const)(
     "#given a %s failure #when /bug sends #then authentication and network actions stay distinct",
     async (failure) => {
-      const { pi, api, component } = host({
+      const { pi, api, component, stateDir, requests, sent, store } = host({
         withRedactor: true,
         response: async () => {
           if (failure === "network") throw new Error("connection refused")
-          return Response.json({ error: { code: "unauthorized" } }, { status: failure })
+          return Response.json(
+            { error: { code: failure === 503 ? "reports_disabled" : "unauthorized" } },
+            { status: failure },
+          )
         },
       })
       await component.register(api, { logger: console, config: { getFlag: () => undefined } })
@@ -213,11 +224,20 @@ describe("feedback component", () => {
       }
       const command = pi.commands.find((entry) => entry.name === "bug")
       await (command?.options.handler as (args: string, ctx: unknown) => Promise<void>)("it broke", ctx)
-      expect(notices).toEqual([
-        failure === "network"
-          ? "The report could not be sent right now. Check your connection and try again."
-          : "Sign in to send a report: run omo login",
-      ])
+      const message = notices.at(-1) ?? ""
+      expect(message).toContain(failure === "network" ? "connection" : failure === 503 ? "Anonymous" : "omo login")
+      const key = new Headers(requests[0]?.headers).get("idempotency-key")
+      expect(message).toContain(`/bug retry ${key}`)
+      const path = join(stateDir, "feedback", `${key}.json`)
+      expectUserOnly(path, stateDir)
+      expect(await Bun.file(path).text()).not.toContain("sk-abcdefghijkl")
+      const next = host({ withRedactor: true, stateDir, credentialStore: store })
+      await next.component.register(next.api, { logger: console, config: { getFlag: () => undefined } })
+      const retry = next.pi.commands.find((entry) => entry.name === "bug")
+      await (retry?.options.handler as (args: string, ctx: unknown) => Promise<void>)(`retry ${key}`, ctx)
+      expect(next.sent).toEqual(sent)
+      expect(new Headers(next.requests[0]?.headers).get("idempotency-key")).toBe(key)
+      expect(existsSync(path)).toBe(false)
     },
   )
 
@@ -670,5 +690,257 @@ describe("feedback component", () => {
 
     expect(new Headers(sent[0]?.headers).get("idempotency-key")).toBe("feedback-drf_kept-1")
     expect(new Headers(sent[1]?.headers).get("idempotency-key")).toBe(`feedback-${second.draftId}`)
+  })
+})
+
+describe("report prompt after OmO stopped unexpectedly", () => {
+  const leaveMarker = (stateDir: string, pid: number, startedAt = "2026-10-20T01:00:00.000Z") => {
+    mkdirSync(join(stateDir, "feedback", "running"), { recursive: true })
+    writeFileSync(join(stateDir, "feedback", "running", `${pid}.json`), JSON.stringify({ pid, startedAt }))
+  }
+  const markers = (stateDir: string) => {
+    try {
+      return readdirSync(join(stateDir, "feedback", "running")).sort()
+    } catch {
+      return []
+    }
+  }
+  const launch = async (options: {
+    stateDir?: string
+    pid: number
+    response?: () => Response
+    alive?: (pid: number) => boolean
+    choices?: string[]
+    hasUI?: boolean
+    mode?: string
+    extraEnv?: Record<string, string>
+  }) => {
+    const stops: (() => void)[] = []
+    const made = host({
+      withRedactor: true,
+      ...(options.response ? { response: options.response } : {}),
+      ...(options.stateDir === undefined ? {} : { stateDir: options.stateDir }),
+      ...(options.extraEnv === undefined ? {} : { extraEnv: options.extraEnv }),
+      component: {
+        crashMarker: { pid: options.pid, isAlive: options.alive ?? (() => false) },
+        watchStopSignals: (stop) => stops.push(stop),
+      },
+    })
+    const deferred: (() => void | Promise<void>)[] = []
+    await made.component.register(made.api, {
+      logger: console,
+      config: { getFlag: () => undefined },
+      deferStartupWork: (_label, work) => deferred.push(work),
+    })
+    const selects: string[][] = []
+    const notices: string[] = []
+    const choices = [...(options.choices ?? [])]
+    const ctx = {
+      ...sessionCtx,
+      hasUI: options.hasUI ?? true,
+      mode: options.mode ?? "tui",
+      ui: {
+        input: async () => "it stopped while answering",
+        select: async (_title: string, offered: string[]) => {
+          selects.push(offered)
+          return choices.shift()
+        },
+        notify: (message: string) => notices.push(message),
+      },
+    }
+    await made.pi.dispatch("session_start", {}, ctx)
+    return { ...made, ctx, deferred, selects, notices, stops }
+  }
+  const bugCommand = (launched: Awaited<ReturnType<typeof launch>>) =>
+    launched.pi.commands.find((entry) => entry.name === "bug")?.options.handler as (
+      args: string,
+      ctx: unknown,
+    ) => Promise<void>
+
+  // oh-my-openagent#17092: a terminal started by an orchestrator gets its task typed in right after start; a dialog
+  // opened at first paint took that input, so the agent began with no task.
+  test("#given disabled intake #when retrying a crash #then opt-out blocks replay and retry preserves the original crash", async () => {
+    const { stateDir } = await launch({ pid: 1100 })
+    leaveMarker(stateDir, 4242, "2026-10-20T01:00:00.000Z")
+    const failed = await launch({
+      stateDir,
+      pid: 1101,
+      choices: ["Send report"],
+      response: () => Response.json({ error: { code: "reports_disabled" } }, { status: 503 }),
+    })
+    await failed.deferred[0]?.()
+    await bugCommand(failed)("", failed.ctx)
+    expect(failed.sent[0]).toContain("2026-10-20T01:00:00.000Z")
+    const args = `retry ${new Headers(failed.requests[0]?.headers).get("idempotency-key")}`
+    const off = await launch({ stateDir, pid: 1102, choices: ["Send report"], extraEnv: { OMO_DISABLE_FEEDBACK: "1" } })
+    await bugCommand(off)(args, off.ctx)
+    expect(off.sent).toHaveLength(0)
+    const next = await launch({ stateDir, pid: 1103, choices: ["Send report"] })
+    await bugCommand(next)(args, next.ctx)
+    expect(next.sent).toEqual(failed.sent)
+  })
+
+  test("#given an earlier OmO process left its marker #when the next interactive session starts #then the report offer is a notice and no dialog claims the first input", async () => {
+    const seeded = await launch({ pid: 1500 })
+    leaveMarker(seeded.stateDir, 4141)
+    const next = await launch({ stateDir: seeded.stateDir, pid: 1501, alive: (pid) => pid === 1500 })
+
+    expect(next.deferred).toHaveLength(1)
+    await next.deferred[0]?.()
+
+    expect(next.selects).toEqual([])
+    expect(next.notices).toHaveLength(1)
+    expect(next.sent).toHaveLength(0)
+  })
+
+  test("#given the crash notice was shown and the report already sent once #when /bug runs again #then the later report has no crash section", async () => {
+    const seeded = await launch({ pid: 1600 })
+    leaveMarker(seeded.stateDir, 4646)
+    const next = await launch({
+      stateDir: seeded.stateDir,
+      pid: 1601,
+      alive: (pid) => pid === 1600,
+      choices: ["Send report", "Send report"],
+    })
+    await next.deferred[0]?.()
+    await bugCommand(next)("", next.ctx)
+    await bugCommand(next)("again", next.ctx)
+
+    const crashSections = next.sent.map(
+      (body) => JSON.parse(body).sections.filter((section: { id: string }) => section.id === "crash").length,
+    )
+    expect(crashSections).toEqual([1, 0])
+  })
+
+  test("#given an earlier OmO process left its marker #when the next interactive session starts and the user runs /bug #then the report carries the crash section and goes through the usual preview", async () => {
+    const first = await launch({ pid: 1000, choices: [] })
+    leaveMarker(first.stateDir, 4242, "2026-10-20T01:00:00.000Z")
+    const next = await launch({
+      stateDir: first.stateDir,
+      pid: 1001,
+      alive: (pid) => pid === 1000,
+      choices: ["Send report"],
+    })
+
+    expect(next.deferred).toHaveLength(1)
+    await next.deferred[0]?.()
+    expect(next.notices).toEqual([expect.stringContaining("/bug")])
+    await bugCommand(next)("", next.ctx)
+
+    expect(next.selects[0]).toEqual(["Send report", "See exactly what is sent", "Cancel"])
+    expect(next.sent).toHaveLength(1)
+    const crash = JSON.parse(next.sent[0] ?? "{}").sections.find((section: { id: string }) => section.id === "crash")
+    expect(crash.text).toContain("2026-10-20T01:00:00.000Z")
+    expect(markers(next.stateDir)).toEqual(["1000.json", "1001.json"])
+  })
+
+  test("#given the notice was shown once #when OmO launches again #then the same stopped run is never offered twice", async () => {
+    const seeded = await launch({ pid: 2000 })
+    leaveMarker(seeded.stateDir, 4343)
+    const asked = await launch({
+      stateDir: seeded.stateDir,
+      pid: 2001,
+      alive: (pid) => pid === 2000,
+    })
+    expect(asked.deferred).toHaveLength(1)
+    await asked.deferred[0]?.()
+    expect(asked.notices).toHaveLength(1)
+    expect(asked.sent).toHaveLength(0)
+
+    const again = await launch({ stateDir: seeded.stateDir, pid: 2002, alive: (pid) => pid === 2000 || pid === 2001 })
+    expect(again.deferred).toHaveLength(0)
+  })
+
+  test("#given the user chose Don't ask again under the earlier prompt #when a later run also stops unexpectedly #then OmO does not offer", async () => {
+    const seeded = await launch({ pid: 3000 })
+    mkdirSync(join(seeded.stateDir, "feedback"), { recursive: true })
+    writeFileSync(join(seeded.stateDir, "feedback", "crash-prompt.json"), JSON.stringify({ dontAsk: true }))
+
+    leaveMarker(seeded.stateDir, 4545)
+    const later = await launch({ stateDir: seeded.stateDir, pid: 3002, alive: (pid) => pid === 3000 || pid === 3001 })
+    expect(later.deferred).toHaveLength(0)
+  })
+
+  test("#given a session that quits cleanly or is stopped by a signal #when it ends #then it leaves no marker, while a reload keeps it", async () => {
+    const quitting = await launch({ pid: 5000 })
+    expect(markers(quitting.stateDir)).toEqual(["5000.json"])
+    await quitting.pi.dispatch("session_shutdown", { type: "session_shutdown", reason: "reload" }, quitting.ctx)
+    expect(markers(quitting.stateDir)).toEqual(["5000.json"])
+    await quitting.pi.dispatch("session_shutdown", { type: "session_shutdown", reason: "quit" }, quitting.ctx)
+    expect(markers(quitting.stateDir)).toEqual([])
+
+    const signalled = await launch({ pid: 6000 })
+    expect(signalled.stops).toHaveLength(1)
+    signalled.stops[0]?.()
+    expect(markers(signalled.stateDir)).toEqual([])
+  })
+
+  test("#given another OmO is still running #when a session starts #then its marker is neither reported nor removed", async () => {
+    const seeded = await launch({ pid: 7000 })
+    leaveMarker(seeded.stateDir, 7777)
+    const next = await launch({ stateDir: seeded.stateDir, pid: 7001, alive: (pid) => pid === 7000 || pid === 7777 })
+    expect(next.deferred).toHaveLength(0)
+    expect(markers(seeded.stateDir)).toEqual(["7000.json", "7001.json", "7777.json"])
+  })
+
+  test("#given a session without an interactive UI or inside the desktop app #when it starts #then it neither records a marker nor asks", async () => {
+    const seeded = await launch({ pid: 8000, hasUI: false })
+    expect(markers(seeded.stateDir)).toEqual([])
+    leaveMarker(seeded.stateDir, 8888)
+
+    const headless = await launch({ stateDir: seeded.stateDir, pid: 8001, hasUI: false })
+    const desktop = await launch({ stateDir: seeded.stateDir, pid: 8002, extraEnv: { OMO_NATIVE_SURFACE: "desktop" } })
+    expect(headless.deferred).toHaveLength(0)
+    expect(desktop.deferred).toHaveLength(0)
+    expect(markers(seeded.stateDir)).toEqual(["8888.json"])
+
+    const interactive = await launch({ stateDir: seeded.stateDir, pid: 8003 })
+    expect(interactive.deferred).toHaveLength(1)
+    expect(markers(seeded.stateDir)).toEqual(["8003.json"])
+  })
+
+  test("#given three interactive extension generations in one process #when each starts a session #then one SIGTERM listener stays installed and it stops the latest marker", async () => {
+    const before = new Set(process.listeners("SIGTERM"))
+    const added = () => process.listeners("SIGTERM").filter((listener) => !before.has(listener))
+    const generations: ReturnType<typeof host>[] = []
+    try {
+      for (let generation = 0; generation < 3; generation++) {
+        const made = host({
+          withRedactor: true,
+          ...(generations[0] === undefined ? {} : { stateDir: generations[0].stateDir }),
+          component: { crashMarker: { pid: 9500, isAlive: () => false } },
+        })
+        await made.component.register(made.api, { logger: console, config: { getFlag: () => undefined } })
+        await made.pi.dispatch("session_start", {}, { ...sessionCtx, hasUI: true, mode: "tui" })
+        generations.push(made)
+      }
+      expect(added()).toHaveLength(1)
+      expect(markers(generations[0]?.stateDir ?? "")).toEqual(["9500.json"])
+      added()[0]?.("SIGTERM")
+      expect(markers(generations[0]?.stateDir ?? "")).toEqual([])
+    } finally {
+      for (const signal of ["SIGHUP", "SIGTERM"] as const)
+        for (const listener of process.listeners(signal)) if (!before.has(listener)) process.off(signal, listener)
+    }
+  })
+
+  // Review 4874601407: senpi's RPC mode binds a real UI context (hasUI: true) with no person to answer it.
+  test("#given an RPC engine starts after a crash and before the next TUI #when both start #then only the TUI is offered the report and the RPC engine leaves the marker alone", async () => {
+    const seeded = await launch({ pid: 9000 })
+    leaveMarker(seeded.stateDir, 9999)
+
+    const rpc = await launch({ stateDir: seeded.stateDir, pid: 9001, mode: "rpc", alive: (pid) => pid === 9000 })
+    expect(rpc.deferred).toHaveLength(0)
+    expect(markers(seeded.stateDir)).toEqual(["9000.json", "9999.json"])
+
+    const tui = await launch({
+      stateDir: seeded.stateDir,
+      pid: 9002,
+      alive: (pid) => pid === 9000 || pid === 9001,
+    })
+    expect(tui.deferred).toHaveLength(1)
+    await tui.deferred[0]?.()
+    expect(tui.notices).toHaveLength(1)
+    expect(markers(seeded.stateDir)).toEqual(["9000.json", "9002.json"])
   })
 })

@@ -8,7 +8,8 @@ import { createOnboardingHarness } from "./test-harness"
 import * as state from "./state"
 
 const roots: string[] = []
-const SECRET = "SK-SENTINEL-TUI-MIGRATION"
+// Imported as a real key: the product refuses fixed fixture markers (#16885), so each run draws its own.
+const SECRET = `sk-${crypto.randomUUID()}`
 
 // Architecture contract this file pins (#10478): the TUI onboarding's migration help obtains
 // sign-ins, providers, skills and MCP from the one shared scan module `omo setup` uses - never

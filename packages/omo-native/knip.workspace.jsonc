@@ -49,6 +49,8 @@
         // plugin lists it as an exports-unchecked entry and its exports would go unchecked without this row
         "test/doctor-golden.test-support.ts",
         "test/keychain-helper.test-support.ts",
+        // Compiled by path for both sides of the macOS account upgrade test.
+        "test/fixtures/keychain-upgrade/entry.ts",
         // the SDK root and member devices the memory-sync definition-of-done SDK cases drive (#10178): a test-support module, so
         // knip's test plugin lists it as an exports-unchecked entry and its exports would go unchecked without this row
         "test/sdk-sync-dod.test-support.ts",
@@ -104,6 +106,16 @@
       "adoptLegacyFlatState",
       // userHomeDir (#15529): consumed by bin/lib/legacy-bun-global-migration.js and test/home-dir-twin.test.ts through agent-dir.js; knip does not link the .d.ts twin to those .js callers
       "userHomeDir",
+      // the real agent dir test guard (#16911): consumed by test-hermetic-home.ts and test/real-agent-dir-guard.test.ts through
+      // agent-dir.js; knip does not link the .d.ts twin to those .js callers
+      "TEST_AGENT_DIR_GUARD_ENV",
+      "TEST_USE_REAL_AGENT_DIR_ENV",
+      "RealAgentDirInTestError",
+      // OMO_HOME (#17049): consumed by bin/omo.js, compile-entry.ts and the bin/lib callers through agent-dir.js; knip does
+      // not link the .d.ts twin to those .js callers
+      "omoHomeDir",
+      "OmoHomeFlagError",
+      "applyOmoHomeFlag",
     ],
     // pre-existing at origin dev 4686e425b5: unused export(s) AGENT_DIR_ENV_NAMES, ADOPTED_STATE_FILES, defaultAgentDir
     "packages/omo-native/bin/lib/agent-dir.js": ["AGENT_DIR_ENV_NAMES", "ADOPTED_STATE_FILES", "defaultAgentDir"],

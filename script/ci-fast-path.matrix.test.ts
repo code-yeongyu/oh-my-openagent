@@ -1,8 +1,5 @@
 /// <reference types="bun-types" />
 
-// One CI rule (#16077): a pull request runs the Linux legs; every push and dispatch runs Linux, macOS and Windows. No
-// label, PR body line or branch name changes that, so the classifier takes none of them. The exception (#16456): a
-// pull request touching a platform-sensitive path runs the full matrix, because #16435 broke Windows only on dev.
 import { describe, expect, test } from "bun:test"
 import { spawnSync } from "node:child_process"
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
@@ -23,10 +20,24 @@ const base = {
 }
 
 describe("ci-mode OS matrix", () => {
-  // The light set per dev commit (#16412): a dev push runs no Linux test job; the newest commit's ci-platform.yml run
-  // does, as do pull requests, dispatches (release CI) and master pushes.
   test.each([
-    { name: "a light dev push", eventName: "push", ref: "refs/heads/dev", platformRun: false, runTests: false },
+    { name: "a docs-only push", changedPaths: ["docs/install.md"], diffAvailable: true, runTests: false },
+    { name: "a mixed push", changedPaths: ["README.md", "bun.lock"], diffAvailable: true, runTests: true },
+    { name: "an unavailable diff", changedPaths: [], diffAvailable: false, runTests: true },
+  ])("#given $name on dev #then Linux tests are $runTests without scheduling other platforms", (change) => {
+    const { changedPaths, diffAvailable, runTests } = change
+    expect(
+      classifyCiMode({ ...base, eventName: "push", ref: "refs/heads/dev", changedPaths, diffAvailable }),
+    ).toMatchObject({
+      runtimeTouching: runTests,
+      runHeavy: true,
+      runTests,
+      fullMatrix: false,
+    })
+  })
+
+  test.each([
+    { name: "a runtime dev push", eventName: "push", ref: "refs/heads/dev", platformRun: false, runTests: true },
     { name: "the platform run on dev", eventName: "push", ref: "refs/heads/dev", platformRun: true, runTests: true },
     { name: "a master push", eventName: "push", ref: "refs/heads/master", platformRun: false, runTests: true },
     {
@@ -121,6 +132,7 @@ describe("ci-mode OS matrix", () => {
       windowsMatrix: false,
       osReasons: { macos: "no changed path needs macOS", windows: "no changed path needs Windows" },
       runtimeTouching: false,
+      webDocTests: false,
     })
   })
 })

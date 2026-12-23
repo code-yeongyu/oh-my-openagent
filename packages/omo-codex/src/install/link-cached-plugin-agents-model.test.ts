@@ -19,12 +19,12 @@ describe("managed agent model across re-sync", () => {
   test("#given an installed model LazyCodex bundled earlier #when agents are re-linked #then it upgrades to the new bundled model", async () => {
     const { codexHome, pluginRoot } = await makeAgentFixture()
     await writeInstalled(codexHome, "explorer", agentToml("explorer", "gpt-5.6-luna", "low"))
-    await writeInstalled(codexHome, "librarian", agentToml("librarian", "gpt-5.6-terra", "low"))
+    await writeInstalled(codexHome, "metis", agentToml("metis", "gpt-5.6-terra", "high"))
 
     await linkCachedPluginAgents({ codexHome, pluginRoot })
 
     expect(await readAgentSetting(codexHome, "explorer", "model")).toBe("gpt-6-astra")
-    expect(await readAgentSetting(codexHome, "librarian", "model")).toBe("gpt-6-astra")
+    expect(await readAgentSetting(codexHome, "metis", "model")).toBe("gpt-6-astra")
   })
 
   test("#given a receipt from a previous sync #when the user hand-sets a model LazyCodex once bundled #then that choice survives", async () => {
@@ -35,7 +35,7 @@ describe("managed agent model across re-sync", () => {
     await linkCachedPluginAgents({ codexHome, pluginRoot })
 
     expect(await readAgentSetting(codexHome, "explorer", "model")).toBe("gpt-5.5")
-    expect(await readAgentSetting(codexHome, "librarian", "model")).toBe("gpt-6-astra")
+    expect(await readAgentSetting(codexHome, "metis", "model")).toBe("gpt-6-astra")
   })
 
   test("#given an omo.jsonc override for a role #when agents are re-linked twice #then the override is applied both times", async () => {
@@ -48,7 +48,7 @@ describe("managed agent model across re-sync", () => {
 
     expect(await readAgentSetting(codexHome, "explorer", "model")).toBe("gpt-6-luna")
     expect(await readAgentSetting(codexHome, "explorer", "model_reasoning_effort")).toBe("medium")
-    expect(await readAgentSetting(codexHome, "librarian", "model")).toBe("gpt-6-astra")
+    expect(await readAgentSetting(codexHome, "metis", "model")).toBe("gpt-6-astra")
   })
 
   test("#given an override was applied #when the user removes it and agents are re-linked #then the bundled defaults return", async () => {
@@ -69,7 +69,7 @@ describe("managed agent model across re-sync", () => {
 
     const linked = await linkCachedPluginAgents({ codexHome, pluginRoot, agentOverrides })
 
-    expect(linked.map((entry) => entry.name).sort()).toEqual(["explorer.toml", "librarian.toml"])
+    expect(linked.map((entry) => entry.name).sort()).toEqual(["explorer.toml", "metis.toml"])
   })
 })
 
@@ -80,7 +80,7 @@ async function makeAgentFixture(): Promise<{ readonly codexHome: string; readonl
   const agentsDir = join(pluginRoot, "components", "ultrawork", "agents")
   await mkdir(agentsDir, { recursive: true })
   await writeFile(join(agentsDir, "explorer.toml"), agentToml("explorer", "gpt-6-astra", "low"))
-  await writeFile(join(agentsDir, "librarian.toml"), agentToml("librarian", "gpt-6-astra", "low"))
+  await writeFile(join(agentsDir, "metis.toml"), agentToml("metis", "gpt-6-astra", "high"))
   return { codexHome, pluginRoot }
 }
 

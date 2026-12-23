@@ -4,6 +4,7 @@ import { spawn } from "node:child_process"
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { FakeExtensionAPI } from "../../../test-support/fake-extension-api"
 import { createThreadComponent } from "./component"
 import { createGatewayEngine, resolveFromEntries, type GatewayAddressEntry } from "./gateway/engine"
 import { gatewayDatabasePath, gatewayInboxDirectory, gatewayRootDirectory } from "./gateway/paths"
@@ -549,6 +550,59 @@ describe("thread component startup and shutdown touch no store they do not need"
     }
   })
 
+  test.each([
+    { mode: "print", hosted: false, reachable: false },
+    { mode: "json", hosted: false, reachable: false },
+    { mode: "rpc", hosted: false, reachable: false },
+    { mode: "rpc", hosted: true, reachable: true },
+    { mode: "tui", hosted: false, reachable: true },
+  ])(
+    "#given %o #when an unused session closes during startup #then only reachable sessions persist a header and register",
+    async ({ mode, hosted, reachable }) => {
+      const agentDir = mkdtempSync(join(tmpdir(), "thr-component-mode-"))
+      try {
+        const path = join(agentDir, "unused.jsonl")
+        const socket = join(agentDir, "host.sock")
+        const calls: string[] = []
+        const pi = Object.assign(new FakeExtensionAPI(), {
+          sessionContext: hosted ? { host_socket: socket } : {},
+          session: {
+            persistHeaderNow: async () => {
+              writeFileSync(path, '{"type":"session","id":"unused"}\n', { flag: "wx" })
+            },
+            registerControlEndpoint: async () => {
+              calls.push(existsSync(path) ? "registered" : "missing header")
+              return {
+                status: "registered",
+                socket,
+                dispose: async () => {
+                  calls.push("disposed")
+                },
+              }
+            },
+            admissionGate: () => ({ can_admit: true, editor_revision: 0, turn_epoch: 0 }),
+            admitExternalMessage: () => ({ kind: "started", turn_epoch: 1 }),
+            listAdmittedDeliveries: () => ({ pending: [], emitted: [] }),
+          },
+        })
+        const warnings: string[] = []
+        await createThreadComponent({
+          host: host(),
+          stateDirectory: join(agentDir, "state"),
+          agentDir: () => agentDir,
+        }).register(pi, context(warnings))
+        const ctx = { mode, sessionManager: { getSessionId: () => "unused", getSessionFile: () => path } }
+        await pi.dispatch("session_start", {}, ctx)
+        await pi.dispatch("session_shutdown", {}, ctx)
+        expect(existsSync(path)).toBe(reachable)
+        expect(calls).toEqual(reachable ? ["registered", "disposed"] : [])
+        expect(warnings).toEqual([])
+      } finally {
+        rmSync(agentDir, { recursive: true, force: true })
+      }
+    },
+  )
+
   test("#given a terminal senpi cannot register (Windows answers unsupported_platform) #when session_start runs and the session shuts down #then no gateway database, no inbox and no incarnation row exist, and nothing is logged", async () => {
     const agentDir = mkdtempSync(join(tmpdir(), "thr-component-unsupported-"))
     try {
@@ -675,6 +729,7 @@ const THREAD_TOOLS = [
   "thread_read",
   "thread_send",
   "thread_interrupt",
+  "thread_restart",
   "thread_retract",
   "thread_close",
   "thread_handoff",

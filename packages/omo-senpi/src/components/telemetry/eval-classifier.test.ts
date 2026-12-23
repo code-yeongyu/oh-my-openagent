@@ -95,6 +95,8 @@ describe("eval tool bucket classification", () => {
 
     expect(summary.nonEval.waveSizeHistogram).toBe("1:1:1:1:1:1:1:1")
     expect(summary.nonEval.waveSizeHistogram).not.toContain("=")
+    // The wire carries the same buckets as integers; the collector joins them back into this string.
+    expect(summary.nonEval.waveSizeBuckets.join(":")).toBe(summary.nonEval.waveSizeHistogram)
   })
 
   test("#given malformed waves #when classified #then no throw and no misclassification", () => {

@@ -3,9 +3,8 @@ import { join } from "node:path"
 
 import { FactsFailureStore } from "@oh-my-opencode/memory-core"
 
-import { FactsExtractorRunner } from "./facts-runner"
 import { createFactsRecordTool } from "./facts-record-tool"
-import { fixture, runnerOptions } from "./facts-runner.test-support"
+import { fixture, runnerOptions, FactsExtractorRunner } from "./facts-runner.test-support"
 
 describe("facts secret screening", () => {
   test("#given a batch whose planned content carries a vendor token #when the apply is refused #then the endpoint parks after one failure with the secret reason", async () => {
@@ -14,7 +13,7 @@ describe("facts secret screening", () => {
     const runner = new FactsExtractorRunner(runnerOptions(root, identity, queue, "fact", {
       createRunner: () => ({
         start: async (spec) => {
-          const tool = createFactsRecordTool({ exchanges: [], extractionPath: join(spec.cwd, "extraction.jsonl") })
+          const tool = createFactsRecordTool({ exchanges: [], extractionPath: join(spec.sessionDir, "extraction.jsonl") })
           await tool.execute("fact-1", {
             scope: "project",
             text: "the token is ghp_Ab3dEf5hJ7kL9mN1pQ3rS5tU7vW9xY1zB3C5",
