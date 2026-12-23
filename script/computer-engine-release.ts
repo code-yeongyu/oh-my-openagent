@@ -22,7 +22,7 @@ import {
 import { desktopEngineTarget } from "./release-desktop-engine-target"
 
 /** macOS only. The binaries of Windows and Linux carry the previous engine alone. */
-export function computerEngineHost(target: string): ComputerEngineReleaseHost | null {
+function computerEngineHost(target: string): ComputerEngineReleaseHost | null {
   const { host } = desktopEngineTarget(target)
   return isReleaseHost(host) ? host : null
 }
@@ -48,7 +48,7 @@ export function stageCompiledComputerEngine(
 }
 
 /** What an npm install of this release may download, read from the archives themselves. */
-export function pinComputerEngines(release: string, archivesDir: string): ComputerEnginePins {
+function pinComputerEngines(release: string, archivesDir: string): ComputerEnginePins {
   const hosts = COMPUTER_ENGINE_RELEASE_HOSTS.map((host) => {
     const unpacked = mkdtempSync(join(tmpdir(), "omo-computer-engine-pin-"))
     try {

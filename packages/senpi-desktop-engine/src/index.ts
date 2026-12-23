@@ -45,7 +45,6 @@ export {
   placeGeneration,
   type ReleaseAssetRequest,
   releaseCacheDir,
-  ReleaseDownloadError,
   type ReleaseDownloadFault,
 } from "./release-download"
 export {
