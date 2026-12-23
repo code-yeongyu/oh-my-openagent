@@ -15,6 +15,7 @@ import {
   isUnreadable,
   parkedCommits,
   type SubmoduleState,
+  hiddenFiles,
 } from "./submodules"
 import { writeSyntheticTree } from "./synthetic-tree"
 
@@ -115,7 +116,7 @@ async function captureSubmodule(
     const parked = await parkedCommits(dir, [...start.commit.split(" "), start.baseline.headCommit, after])
     const patch = await captureRepoDeltaPatch(dir, { ...start.baseline, repoRoot: dir })
     const before = start.baseline.headCommit
-    const complete = parked.every((commit) => known.has(commit))
+    const complete = parked.every((commit) => known.has(commit)) && (await hiddenFiles(dir)) === start.hidden
     return patch.trim() || after !== before
       ? { change: { path: end.path, patch, before, after }, complete }
       : { complete }

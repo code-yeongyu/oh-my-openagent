@@ -74,6 +74,20 @@ for (const [where, park] of [
     expect(await git(dir, "status", "--porcelain")).toBe("")
     expect(await changed(isolated)).toEqual(["libs/a"])
   })
+test("a commit is noticed after the child removes the checkout that made it", async () => {
+  const isolated = await isolatedCopy()
+  for (const path of ["libs/a", "libs/b"])
+    await git(join(isolated.copy, path), ...identity, "commit", "--allow-empty", "-m", "child")
+  await git(isolated.copy, "submodule", "deinit", "--force", "libs/a")
+  await rm(join(isolated.copy, "libs/b"), { recursive: true })
+  expect((await captureDeltaPatch(isolated.copy, isolated.baseline)).omittedSubmodules).toEqual(["libs/a", "libs/b"])
+})
+test("an edit to a file git was told to ignore is noticed", async () => {
+  const isolated = await isolatedCopy()
+  await git(join(isolated.copy, "libs/a"), "update-index", "--assume-unchanged", "tracked")
+  await writeFile(join(isolated.copy, "libs/a/tracked"), "child\n")
+  expect((await captureDeltaPatch(isolated.copy, isolated.baseline)).omittedSubmodules).toEqual(["libs/a"])
+})
 test("a submodule git cannot read is named and the child's other changes are still captured", async () => {
   const isolated = await isolatedCopy()
   await rm(join(isolated.copy, ".git/modules/libs/b"), { recursive: true })
