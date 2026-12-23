@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { parseAxSnapshot } from "../src/validate"
+import { parseAxNode, parseAxSnapshot } from "../src/validate"
 
 describe("parseAxSnapshot", () => {
   const validBase = {
@@ -151,5 +151,30 @@ describe("parseAxSnapshot", () => {
       expect(result?.complete).toBe(false)
       expect(result?.cuts).toEqual([{ ref: "e1", childCount: 5 }])
     })
+  })
+
+  describe("false in a node", () => {
+    const node = {
+      ref: "e1",
+      role: "button",
+      nativeRole: "AXButton",
+      enabled: true,
+      focused: false,
+      childCount: 0,
+    }
+
+    it.each(["secure", "subtreeTruncated"] as const)(
+      "#given %s: false #when parsing #then the node is valid",
+      (field) => {
+        expect(parseAxNode({ ...node, [field]: false })?.[field]).toBe(false)
+      },
+    )
+
+    it.each(["secure", "subtreeTruncated"] as const)(
+      "#given %s that is no boolean #when parsing #then the node is malformed",
+      (field) => {
+        expect(parseAxNode({ ...node, [field]: "no" })).toBeUndefined()
+      },
+    )
   })
 })
