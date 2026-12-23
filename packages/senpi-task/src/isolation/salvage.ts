@@ -1,4 +1,4 @@
-import { dirname } from "node:path"
+import { dirname, resolve } from "node:path"
 
 import type { TaskRecord } from "../state"
 import { settleIsolation } from "./settle"
@@ -12,6 +12,19 @@ export type SalvagePorts = {
 
 export function needsCrashSalvage(record: TaskRecord, terminal: (record: TaskRecord) => boolean): boolean {
   return record.isolation !== undefined && record.isolation.merge_result === undefined && terminal(record)
+}
+
+// The merge kinds whose changes did not land: their clone is renamed aside, or still here if that failed.
+const UNLANDED_KINDS = new Set(["not-applied", "branch-merge-failed"])
+
+/**
+ * Whether a clone may still be the only copy of the child's work. An unfinished task's always is. A finished
+ * one's is until its delta reached the artifacts (which always write a summary) and its merge did not fail.
+ */
+export function owesIsolatedWork(record: TaskRecord, terminal: (record: TaskRecord) => boolean): boolean {
+  if (record.isolation === undefined) return false
+  const merge = record.isolation.merge_result
+  return !terminal(record) || merge?.summaryPath === undefined || UNLANDED_KINDS.has(merge.kind)
 }
 
 /**
@@ -46,6 +59,12 @@ export function sweepIsolations(
   runtime: IsolationRuntime,
   records: readonly TaskRecord[],
   probe: OwnerProbe,
+  terminal: (record: TaskRecord) => boolean,
 ): Promise<SweepResult> {
-  return runtime.sweep(sweepRootsFor(runtime, records), probe)
+  const owed = new Set(
+    records.flatMap((record) =>
+      record.isolation !== undefined && owesIsolatedWork(record, terminal) ? [resolve(record.isolation.base_dir)] : [],
+    ),
+  )
+  return runtime.sweep(sweepRootsFor(runtime, records), probe, owed)
 }
