@@ -7,8 +7,8 @@ import { bundledShellRelPaths, stageBundledShell } from "../../../script/bundled
 import { removeTreeSync } from "../../../test-support/remove-tree"
 import { provisionBundledShell, type EmbeddedFile } from "../compile-runtime"
 
-// The promise is read from the pinned senpi, not from what is installed: once senpi depends on the shell packages
-// this runs on every Windows host, and a missing fixture or package fails it instead of skipping it.
+// The promise is the fixture and the pinned senpi, not what is installed: while either names the shell packages this
+// runs on every Windows host, and a missing counterpart or package fails it instead of skipping it.
 const target = `windows-${process.arch}`
 const promised = process.platform === "win32" && bundledShellRelPaths(target).length > 0
 

@@ -22,12 +22,11 @@ const FILES = {
   LICENSE: "MIT\n",
   "THIRD-PARTY-NOTICES.txt": "notices\n",
 }
-const EXECUTABLES = ["bash.exe", "sh.exe", "tools/timeout.exe"] as const
 const sha256 = (text: string) => createHash("sha256").update(text).digest("hex")
 
 function fixture(version = "1.0.0") {
   const files = Object.fromEntries(
-    EXECUTABLES.map((name) => [name, { sha256: sha256(FILES[name]), size: FILES[name].length }]),
+    Object.entries(FILES).map(([name, text]) => [name, { sha256: sha256(text), size: text.length }]),
   )
   return {
     version,
@@ -90,7 +89,7 @@ describe("bundled shell sidecar", () => {
     })
   })
 
-  test("a senpi without the shell dependency leaves every target's payload unchanged", () => {
+  test("neither a shell dependency nor a fixture leaves every target's payload unchanged", () => {
     const before = inputs({ senpiManifest: { version: "2026.12.22-5" }, fixture: undefined })
 
     for (const { target } of RELEASE_BINARY_TARGETS) {
@@ -152,17 +151,19 @@ describe("bundled shell sidecar", () => {
     expect(packed).toEqual(["pack @code-yeongyu/senpi-shell-win32-x64@1.0.0"])
   })
 
-  test("an executable that differs from the fixture is refused naming both digests", () => {
-    const other = "MZ BASH ".repeat(4096)
-    const tampered = inputs({
-      resolvePackageDir: () => writePackage(join(root, "installed"), { ...FILES, "bash.exe": other }),
+  for (const name of ["bash.exe", "manifest.json", "LICENSE", "THIRD-PARTY-NOTICES.txt"] as const) {
+    test(`a ${name} that differs from the fixture is refused naming both digests`, () => {
+      const other = FILES[name].replace(/^./, "#")
+      const tampered = inputs({
+        resolvePackageDir: () => writePackage(join(root, "installed"), { ...FILES, [name]: other }),
+      })
+
+      const stage = () => stageBundledShell("windows-x64", join(root, "stage"), tampered)
+
+      expect(stage).toThrow(sha256(other))
+      expect(stage).toThrow(sha256(FILES[name]))
     })
-
-    const stage = () => stageBundledShell("windows-x64", join(root, "stage"), tampered)
-
-    expect(stage).toThrow(sha256(other))
-    expect(stage).toThrow(sha256(FILES["bash.exe"]))
-  })
+  }
 
   test("a package without its notices is refused", () => {
     const { "THIRD-PARTY-NOTICES.txt": _notices, ...incomplete } = FILES
@@ -173,6 +174,11 @@ describe("bundled shell sidecar", () => {
 
   for (const [problem, overrides, message] of [
     ["names another version", { fixture: fixture("1.0.1") }, /1\.0\.1.*1\.0\.0/],
+    [
+      "is present although senpi names no shell package",
+      { senpiManifest: { version: "2026.12.22-5" } },
+      /1\.0\.0.*no version of it/,
+    ],
     ["is missing", { fixture: undefined }, /release-binary-shell-fixture\.json is missing/],
     [
       "covers an architecture senpi does not depend on",

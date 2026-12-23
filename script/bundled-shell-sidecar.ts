@@ -1,6 +1,7 @@
 // script/bundled-shell-sidecar.ts
 // The bash shell a Windows release binary carries (#17368), taken from the package the pinned senpi depends on and
-// checked against release-binary-shell-fixture.json. Until senpi names those packages no target carries a shell.
+// checked against release-binary-shell-fixture.json. The fixture is the promise: while it exists, a senpi that does not
+// name those packages at its version fails the build. Without the fixture and the packages no target carries a shell.
 
 import { spawnSync } from "node:child_process"
 import { createHash } from "node:crypto"
@@ -29,11 +30,17 @@ const COMPRESSED_FILE = "bash.exe"
 const COMPRESSED_SUFFIX = ".zst"
 const ZSTD_LEVEL = 19
 
-const EXECUTABLES = ["bash.exe", "sh.exe", "tools/timeout.exe"] as const
-const DOCUMENTS = ["manifest.json", "LICENSE", "THIRD-PARTY-NOTICES.txt"] as const
+const FILES = [
+  "bash.exe",
+  "sh.exe",
+  "tools/timeout.exe",
+  "manifest.json",
+  "LICENSE",
+  "THIRD-PARTY-NOTICES.txt",
+] as const
 
 const digestSchema = z.object({ sha256: z.string().regex(/^[0-9a-f]{64}$/), size: z.number().int().positive() })
-const filesSchema = z.object({ "bash.exe": digestSchema, "sh.exe": digestSchema, "tools/timeout.exe": digestSchema })
+const filesSchema = z.record(z.enum(FILES), digestSchema)
 const x64Schema = z.object({ host: z.literal("win32-x64"), files: filesSchema })
 const fixtureSchema = z.object({
   version: z.string().min(1),
@@ -73,8 +80,8 @@ function installedBundledShellInputs(): BundledShellInputs {
 function promisedShell(target: string, inputs: BundledShellInputs) {
   if (target !== "windows-x64" && target !== "windows-x64-baseline" && target !== "windows-arm64") return undefined
   const dependencies = senpiSchema.parse(inputs.senpiManifest).optionalDependencies ?? {}
-  if (!Object.keys(dependencies).some((name) => name.startsWith(PACKAGE_PREFIX))) return undefined
   if (inputs.fixture === undefined) {
+    if (!Object.keys(dependencies).some((name) => name.startsWith(PACKAGE_PREFIX))) return undefined
     throw new Error(`script/${FIXTURE_NAME} is missing, but the pinned senpi depends on the bundled shell packages`)
   }
   const fixture = fixtureSchema.parse(inputs.fixture)
@@ -110,7 +117,7 @@ export function bundledShellSidecarSources(
   const shell = promisedShell(target, inputs)
   if (shell === undefined) return []
   const packageDir = inputs.resolvePackageDir(shell.packageName) ?? packPackage(shell.packageSpec, packRoot, inputs)
-  for (const name of EXECUTABLES) {
+  for (const name of FILES) {
     const expected = shell.files[name]
     const actual = digestOf(readFileSync(join(packageDir, name)))
     if (actual.sha256 !== expected.sha256 || actual.size !== expected.size) {
@@ -119,7 +126,7 @@ export function bundledShellSidecarSources(
       )
     }
   }
-  return [...EXECUTABLES, ...DOCUMENTS].map((name) => ({
+  return FILES.map((name) => ({
     from: join(packageDir, name),
     to: `${shell.payload}/${name}`,
     required: true,
@@ -137,7 +144,7 @@ export function bundledShellRelPaths(
 ): readonly string[] {
   const shell = promisedShell(target, inputs)
   if (shell === undefined) return []
-  return [...EXECUTABLES, ...DOCUMENTS].map((name) => embeddedShellPath(`${shell.payload}/${name}`))
+  return FILES.map((name) => embeddedShellPath(`${shell.payload}/${name}`))
 }
 
 export function stageBundledShell(

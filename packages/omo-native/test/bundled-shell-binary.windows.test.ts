@@ -8,7 +8,7 @@ import { runProcessTree } from "../../../test-support/process-tree"
 import { removeTreeSync } from "../../../test-support/remove-tree"
 import { isolatedChildEnv } from "../../omo-senpi/scripts/qa/sandbox-child-env.mjs"
 
-// As in bundled-shell.windows.test.ts, the promise is read from the pinned senpi, so a missing shell fails this file.
+// As in bundled-shell.windows.test.ts, the promise is the fixture and the pinned senpi, so a missing shell fails this file.
 const target = `windows-${process.arch}`
 const promised = process.platform === "win32" && bundledShellRelPaths(target).length > 0
 
