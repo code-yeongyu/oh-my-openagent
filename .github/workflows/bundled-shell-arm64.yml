@@ -7,8 +7,12 @@ on:
     branches: [dev]
     paths:
       - ".github/workflows/bundled-shell-arm64.yml"
+      - "bun.lock"
+      - "package.json"
       - "packages/omo-native/compile-runtime.ts"
+      - "packages/omo-native/launcher-provision.ts"
       - "packages/omo-native/test/bundled-shell*.windows.test.ts"
+      - "script/build-omo-binary.ts"
       - "script/bundled-shell-sidecar.ts"
       - "script/release-binary-shell-fixture.json"
   workflow_dispatch:
