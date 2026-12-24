@@ -664,6 +664,31 @@ await runLauncher(["say", "hi"])
       }
     })
 
+    describe("#when the words for signing in are typed on their own", () => {
+      for (const args of [["signin"], ["sign-in"], ["sign", "in"], ["sign in"], ["sign", "in", "--no-browser"]]) {
+        test(`#then ${JSON.stringify(args)} names omo login and never reaches the engine (#17659)`, () => {
+          const fixture = createFixture()
+          const result = run(fixture, args)
+          expect(result.status).toBe(2)
+          expect(result.stderr).toContain("omo login")
+          expect(existsSync(fixture.captureFile)).toBe(false)
+        })
+      }
+
+      for (const args of [
+        ["sign", "in", "to", "staging"],
+        ["signin", "page", "is", "blank"],
+        ["-p", "sign in"],
+      ]) {
+        test(`#then ${JSON.stringify(args)} is still a prompt (#17659)`, () => {
+          const fixture = createFixture()
+          const result = run(fixture, args)
+          expect(result.status).toBe(0)
+          expect(capture(fixture).argv.slice(-args.length)).toEqual(args)
+        })
+      }
+    })
+
     describe("#when bare update is requested", () => {
       test("#then --dry-run prints the pinned npm command without spawning senpi or the package manager", () => {
         const fixture = createFixture()
