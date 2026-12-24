@@ -456,6 +456,54 @@ describe("startup isolation reclamation", () => {
     expect(readFileSync(join(only, "m", "work.txt"), "utf8")).toBe("child work\n")
   })
 
+  test("#given another omo died while it expired the record of uncaptured work #when TTL cleans #then the record and the clone, the only copy, stay", async () => {
+    const fixture = tempGitRepo()
+    const store = tempStore()
+    const only = seedSettledClone(store, fixture.homeDir, "t0000000034", "st_00000034", failedCapture)
+    const begun = store.tombstoneIfExpired("st_00000034", () => false, { pid: 2_147_483_646, token: "died" })
+    expect(begun.kind).toBe("tombstoned")
+    const lifecycle = makeLifecycle(store, { homeDir: fixture.homeDir, probe: fakeProbe({}), ttlMs: 1 })
+
+    expect((await lifecycle.cleanupExpiredRecords()).retained).toContain("st_00000034")
+
+    expect(readFileSync(join(only, "m", "work.txt"), "utf8")).toBe("child work\n")
+    expect(store.load("st_00000034")?.status).toBe("completed")
+  })
+
+  for (const [state, status] of [
+    ["still runs", "alive"],
+    ["may still run", "unknown"],
+  ] as const)
+    test(`#given a stopped task whose child ${state} #when a session starts #then its work is captured only once the child has ended`, async () => {
+      const fixture = tempGitRepo()
+      const store = tempStore()
+      const id = "st_30000005"
+      const runtime = createIsolationRuntime({ homeDir: fixture.homeDir })
+      const handle = await runtime.ensure({ repoRoot: fixture.repoRoot, id, preferred: "auto" })
+      writeBaseline(store.stateDir, id, await runtime.captureBaseline(fixture.repoRoot))
+      await runtime.writeOwner(handle.baseDir, id, { host: { pid: 9999 }, child: { kind: "process", pid: 777 } })
+      store.replace({
+        ...seedRecord(store, { task_id: id, status: "cancelled" }),
+        isolation: {
+          backend: handle.backend,
+          merged_dir: handle.mergedDir,
+          base_dir: handle.baseDir,
+          mode: "patch",
+          apply: true,
+        },
+      })
+      const start = (pids: ReadonlyMap<number, OwnerStatus>) =>
+        makeLifecycle(store, { homeDir: fixture.homeDir, probe: fakeProbe({ pids }) }).reconcileOnSessionStart("later")
+
+      await start(new Map([[777, status]]))
+      writeFileSync(join(handle.mergedDir, "late.txt"), "written after the stop\n")
+      await start(new Map())
+
+      const patch = store.load(id)?.isolation?.merge_result?.patchPath
+      expect(readFileSync(patch ?? "", "utf8")).toContain("+written after the stop")
+      expect(existsSync(handle.baseDir)).toBe(false)
+    })
+
   test("#given expired records that still have clones #when TTL cleans #then a captured clone goes with its record and an uncaptured one keeps it", async () => {
     const fixture = tempGitRepo()
     const store = tempStore()

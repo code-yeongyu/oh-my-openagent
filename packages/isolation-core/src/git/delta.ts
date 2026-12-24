@@ -1,4 +1,4 @@
-import { join } from "node:path"
+import { join, posix } from "node:path"
 import { captureRepoBaseline, nestedPaths, type RepoBaseline, type WorktreeBaseline } from "./baseline"
 import { nestedPath } from "../merge/shared"
 import { exists, runGit } from "./command"
@@ -8,7 +8,7 @@ import { writeSyntheticTree } from "./synthetic-tree"
 export interface DeltaPatchResult {
   rootPatch: string
   nestedPatches: { relativePath: string; patch: string }[]
-  /** Submodules the child changed. No patch carries them, so the caller keeps the child's copy. */
+  /** Submodules the child changed and repositories it made. No patch carries them, so the caller keeps the copy. */
   omittedSubmodules: string[]
 }
 async function diffTrees(repoRoot: string, base: string, head: string): Promise<string> {
@@ -40,6 +40,24 @@ async function captureRepoDeltaPatch(repoDir: string, baseline: RepoBaseline): P
   ])
   return diffTrees(baseline.repoRoot, baselineTree, currentTree)
 }
+/**
+ * Repositories the child made itself. Git lists each as one untracked directory, so no patch carries them. Those in
+ * node_modules are left out, as they are when a baseline is taken.
+ */
+async function ownRepos(isolationDir: string, baseline: WorktreeBaseline): Promise<string[]> {
+  const known = nestedPaths(baseline)
+  const found: string[] = []
+  for (const repo of ["", ...known]) {
+    const { stdout } = await runGit(["ls-files", "--others", "--exclude-standard", "-z"], {
+      cwd: join(isolationDir, repo),
+    })
+    for (const entry of stdout.toString().split("\0")) {
+      const path = posix.join(repo, entry.replace(/\/$/, ""))
+      if (entry.endsWith("/") && !known.includes(path) && !path.split("/").includes("node_modules")) found.push(path)
+    }
+  }
+  return found
+}
 export async function captureDeltaPatch(isolationDir: string, baseline: WorktreeBaseline): Promise<DeltaPatchResult> {
   const rootPatch = await captureRepoDeltaPatch(isolationDir, baseline.root)
   const nestedPatches: DeltaPatchResult["nestedPatches"] = []
@@ -57,5 +75,9 @@ export async function captureDeltaPatch(isolationDir: string, baseline: Worktree
     if (patch.trim()) nestedPatches.push({ relativePath, patch })
   }
   const submodules = await captureSubmoduleStates(isolationDir, nestedPaths(baseline))
-  return { rootPatch, nestedPatches, omittedSubmodules: changedSubmodules(baseline.submodules ?? [], submodules) }
+  const omitted = [
+    ...changedSubmodules(baseline.submodules ?? [], submodules),
+    ...(await ownRepos(isolationDir, baseline)),
+  ]
+  return { rootPatch, nestedPatches, omittedSubmodules: [...new Set(omitted)].sort() }
 }

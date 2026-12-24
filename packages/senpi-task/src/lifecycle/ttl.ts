@@ -199,6 +199,11 @@ async function completeExpiredRecord(context: LifecycleContext, taskId: string, 
   // The record is the only proof that its clone is finished: once it is gone the startup sweep reads a
   // daemon-hosted owner as unknown forever. The child has ended, so the clone goes first or the record stays.
   if (record?.isolation !== undefined) {
+    // A sweep that died, or an older omo, may have begun to expire a record that must stay.
+    if (holdsOnlyCopy(record)) {
+      context.store.restoreExpunging(taskId, owner)
+      return false
+    }
     try {
       await context.isolation?.reclaim(record.isolation.base_dir, taskId)
     } catch (error) {

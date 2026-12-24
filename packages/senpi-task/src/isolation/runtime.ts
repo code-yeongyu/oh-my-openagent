@@ -1,4 +1,5 @@
 import { omoHomeDir, userHomeDir } from "@oh-my-opencode/utils/home-directory"
+import { existsSync } from "node:fs"
 import { join } from "node:path"
 
 import {
@@ -18,6 +19,7 @@ import {
   mergeIsolatedChanges,
   retainIsolation,
   runGit,
+  readOwnerLiveness,
   reclaimIsolation,
   sweepStaleIsolations,
   withSubmoduleStates,
@@ -66,6 +68,8 @@ export type IsolationRuntime = {
   retain(workspace: IsolationWorkspace, reason: string): Promise<string>
   /** Re-stamp ownership once the child's identity (pid or host session) is known. */
   writeOwner(baseDir: string, id: string, owner: IsolationOwner): Promise<void>
+  /** Whether an owner stamped on a clone still runs, or nobody can tell. */
+  mayStillWrite(baseDir: string, probe: OwnerProbe): Promise<boolean>
   /** Records in a clone that its work is saved, so that the sweep of any project may remove it. */
   markSaved(baseDir: string): Promise<void>
   /** Removes abandoned clones whose work is proven saved: by their own mark, or by the caller's records in `saved`. */
@@ -122,6 +126,8 @@ export function createIsolationRuntime(options: { readonly homeDir?: string } = 
       return retainIsolation({ baseDir, relocate: backend?.relocate?.bind(backend) }, reason)
     },
     writeOwner: (baseDir, id, owner) => writeOwnerMarker(baseDir, id, owner),
+    mayStillWrite: async (baseDir, probe) =>
+      existsSync(baseDir) && ["live", "unknown"].includes(await readOwnerLiveness(baseDir, probe)),
     markSaved: (baseDir) => markIsolationSaved(baseDir),
     sweep: (roots, probe, saved) => sweepStaleIsolations(roots, { backends, probe, ...(saved ? { saved } : {}) }),
     reclaim: (baseDir, id) => reclaimIsolation(baseDir, id, backends),
