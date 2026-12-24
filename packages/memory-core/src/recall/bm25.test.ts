@@ -386,6 +386,21 @@ describe("rankRecallDocumentsBm25 with expansions", () => {
     expect(widened).toEqual(["notes/short.md", "notes/long.md", "notes/warm.md"])
   })
 
+  it("#given a query mixing a Han run, a lone Han character and an inflected word #when widened #then only a note holding each one is a full match", () => {
+    // given
+    const documents = [
+      doc("notes/all.md", "Runbook", "東京 鍵 deploy"),
+      doc("notes/no-lone-han.md", "Runbook", "東京 deploy"),
+      doc("notes/no-word.md", "Runbook", "東京 鍵"),
+    ]
+
+    // when
+    const ranked = rankRecallDocumentsBm25(documents, ["東京 鍵 deploying"], { synonyms: ["fallback"] })
+
+    // then
+    expect(ranked.filter((entry) => entry.fullMatch).map((entry) => entry.document.path)).toEqual(["notes/all.md"])
+  })
+
   it("#given an added term the query already holds #when ranked #then the word is not counted twice", () => {
     // given
     const documents = [
