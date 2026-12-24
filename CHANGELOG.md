@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [5.1.190] - 2026-12-24
+
+Pin Senpi `2026.12.23-12` (carrying `senpi#9538`, `senpi#9533`, `senpi#9534`, `senpi#6283`, `senpi#9537`, `senpi#9545`, `senpi#9549`, `senpi#9556`, `senpi#9563` and `senpi#5635`): tool and agent calls from a Python `eval` cell no longer fail after 60 seconds; on a Claude subscription, tool results are no longer sent to the model twice when a request fails and a reminder or message is added before the retry; stopping a Python `eval` cell, or its time limit, also stops the programs that cell started, on macOS and Linux; a required question with several parts that is answered only in part no longer counts as answered: the action it guards is refused, and the open parts are named; a run that a planned restart cuts goes on once at the next start; a run you stopped yourself does not; branch summaries and automatic session titles use your fallback models when the session's model fails; exiting while the terminal does not keep up no longer leaves the cursor hidden; commands of a session on an engine host no longer see that host's internal variables; ordinary commands that name many paths are no longer refused on a slow disk; on macOS a command may name its own `/dev/stdin`; `/mcp` reconnects without a stale-extension error. ([#17830](https://github.com/code-yeongyu/oh-my-openagent/pull/17830))
+
+### Fixed
+
+- A plan file written from an `eval` cell now counts as one touch in a live session, not two, when OmO ranks the plan files a session worked on ([#17822](https://github.com/code-yeongyu/oh-my-openagent/pull/17822), follow-up to [#17628](https://github.com/code-yeongyu/oh-my-openagent/pull/17628))
+- **An isolated task no longer loses finished work.** When a task's changes could not be captured, its copy of the checkout was the only place that had them, and the next session start deleted it, in any project. Now a copy is deleted only when its work is proven saved. When a finished task's record expires, its copy goes with it instead of staying behind forever. Thanks to @alexbouvb ([#16592](https://github.com/code-yeongyu/oh-my-openagent/pull/16592)). ([#17821](https://github.com/code-yeongyu/oh-my-openagent/pull/17821))
+- An isolated task in a repository that contains a gitignored nested Git repository now lands its work. Before, on the `rcopy` backend, it ended with "baseline nested repository missing from isolation". Thanks to @alexbouvb ([#17818](https://github.com/code-yeongyu/oh-my-openagent/pull/17818)). ([#17821](https://github.com/code-yeongyu/oh-my-openagent/pull/17821))
+- Changes an isolated task makes inside a git submodule are no longer lost silently. The task result names the submodule, and the task's copy of the checkout is kept, with its path in the notification. ([#17810](https://github.com/code-yeongyu/oh-my-openagent/pull/17810)) ([#17821](https://github.com/code-yeongyu/oh-my-openagent/pull/17821))
+- Starting an isolated task on a busy Windows machine no longer fails because listing the repository's submodules takes too long. A submodule whose folder name contains ` (` is recognized as one. ([#17805](https://github.com/code-yeongyu/oh-my-openagent/pull/17805)) ([#17821](https://github.com/code-yeongyu/oh-my-openagent/pull/17821))
+
+### Changed
+
+- The omo Windows binaries carry a bundled bash shell and use it when no Git Bash or other bash is installed. It is
+  unpacked last, after everything omo needs to start. A full disk or a Windows error while writing it is reported and
+  retried on the next start instead of stopping omo. If antivirus software removes a shell file, the next
+  start puts it back once. When it is removed again, omo names the folder to delete after allowing the file. ([#17729](https://github.com/code-yeongyu/oh-my-openagent/pull/17729))
+
 ## [5.1.189] - 2026-12-24
 
 Pin Senpi `2026.12.23-7` (carrying `senpi#9496`, `senpi#2883`, `senpi#9521`, `senpi#9522`, `senpi#6825`, `senpi#9526`, `senpi#9525`, `senpi#6700` and `senpi#9535`): when a provider names a waiting time on a 503 or inside a stream, the turn waits that long, up to 30 minutes, instead of failing; on a Claude subscription, a tool call that ran is no longer reported to the model as missing; on macOS, an open session no longer costs `fseventsd` CPU for every write below its folder; a command with a long quoted text is no longer refused with `ENAMETOOLONG`; with full access, a path in an unreadable folder no longer raises a question; `curl` and similar tools started by the bundled `bun` can use HTTPS; `completion()` in `eval` reaches models an extension registered. ([#17789](https://github.com/code-yeongyu/oh-my-openagent/pull/17789))
