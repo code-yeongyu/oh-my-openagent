@@ -261,7 +261,6 @@
     "packages/memory-core/src/receipts/receipts.ts",
     "packages/memory-core/src/reflection/assets/assets.ts",
     "packages/memory-core/src/reflection/completion-repair.ts",
-    "packages/memory-core/src/reflection/completion-secret-scan.ts",
     "packages/memory-core/src/reflection/completion-validation.ts",
     "packages/memory-core/src/reflection/description-preflight.ts",
     "packages/memory-core/src/reflection/host-sweep.ts",
