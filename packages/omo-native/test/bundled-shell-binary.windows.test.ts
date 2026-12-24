@@ -76,6 +76,8 @@ describe.skipIf(!promised)("bundled shell of a built Windows binary", () => {
     expect(lostAgain.text).toContain("No bash shell found.")
     expect(lostAgain.text).toContain("Searched Git Bash in:")
     expect(lostAgain.text).toContain(`Bundled shell invalid at ${lostAgain.shell}: Missing bash.exe`)
+    // The npm recovery: a user of the single binary has no install to repeat (#17717).
+    expect(lostAgain.text).not.toContain("optional dependencies")
   })
 
   test("deleting the shell folder asks for a fresh copy", () => expectBundledBash(fresh))
