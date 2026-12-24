@@ -118,7 +118,12 @@ export const SEAM_SKIPS_STARTS_INSIDE_MATCH: Readonly<Record<ScannedPatternClass
  */
 const SPLIT_CREDENTIAL_ASSIGNMENT_SOURCE = `(?:a\\s*u\\s*t\\s*h\\s*o\\s*r\\s*i\\s*z\\s*a\\s*t\\s*i\\s*o\\s*n|p\\s*a\\s*s\\s*s\\s*w\\s*(?:o\\s*r\\s*)?d|s\\s*e\\s*c\\s*r\\s*e\\s*t|t\\s*o\\s*k\\s*e\\s*n|a\\s*p\\s*i\\s*[_-]?\\s*k\\s*e\\s*y)${KEY_CLOSING_QUOTE}\\s*[:=]\\s*${assignedValue(6)}`
 
-const FORMAT_CHARACTER = /\p{Cf}/u
+/**
+ * The characters a scan shadow does not copy as they are: C0 controls other than LF/TAB, NBSP, and Unicode format
+ * characters. The walk and the check that skips the walk read this one class, so neither can miss a character that
+ * the other normalises.
+ */
+const NORMALIZED_CHARACTER = /[\0-\x08\x0b-\x1f\xa0\p{Cf}]/u
 
 type FormatCharacterHandling = "drop" | "separate"
 
@@ -126,44 +131,49 @@ type FormatCharacterHandling = "drop" | "separate"
  * Build a scan shadow of `text`: NBSP folds to a plain space, and C0 controls other than LF/TAB and
  * Unicode format characters (zero-width codepoints, bidi controls, BOM, tag characters) are either
  * dropped, which rejoins a secret split inside a word, or turned into a space, which keeps
- * the word boundary the patterns anchor on when one glues a word character to a secret. `map[i]` is
+ * the word boundary the patterns anchor on when one glues a word character to a secret. `at(i)` is
  * the original string index of shadow unit `i`, so a span found in the shadow maps back to the exact
  * original bytes to mask.
+ *
+ * Most text holds no such character and is its own shadow. Returning it at once saves a slice and a regex test per
+ * character, which froze a session for up to a second when a facts launch measured its queue.
  */
 function normalizeForSecretScan(text: string, formatCharacters: FormatCharacterHandling): Shadow {
+  if (!NORMALIZED_CHARACTER.test(text)) return { shadow: text, at: (index) => index, seams: new Set() }
   let shadow = ""
   const map: number[] = []
   const seams = new Set<number>()
   let dropped = false
-  for (let index = 0; index < text.length;) {
-    // Walk by code point: a format character above U+FFFF (the tag block) is two UTF-16 units, and
-    // neither lone surrogate matches \p{Cf}, so a per-unit walk would keep it in the shadow.
-    const code = text.codePointAt(index) ?? 0
-    const width = code > 0xffff ? 2 : 1
-    const char = text.slice(index, index + width)
-    const control = code < 0x20 && code !== 0x0a && code !== 0x09
-    if (code === 0x00a0 || (formatCharacters === "separate" && (control || FORMAT_CHARACTER.test(char)))) {
-      shadow += " "
-      map.push(index)
-    } else if (!control && !FORMAT_CHARACTER.test(char)) {
+  let index = 0
+  // Walk by code point: a format character above U+FFFF (the tag block) is two UTF-16 units, and
+  // neither lone surrogate matches \p{Cf}, so a per-unit walk would keep it in the shadow.
+  for (const char of text) {
+    if (!NORMALIZED_CHARACTER.test(char)) {
       if (dropped) seams.add(shadow.length)
       dropped = false
       shadow += char
-      for (let unit = 0; unit < width; unit += 1) map.push(index + unit)
+      for (let unit = 0; unit < char.length; unit += 1) map.push(index + unit)
+    } else if (char === "\u00a0" || formatCharacters === "separate") {
+      shadow += " "
+      map.push(index)
     } else {
       dropped = true
     }
-    index += width
+    index += char.length
   }
-  return { shadow, map, seams }
+  return { shadow, at: (index) => map[index], seams }
 }
 
 /** `seams` are the shadow indices where a dropped character used to sit, i.e. where a word boundary may be hidden. */
-type Shadow = { readonly shadow: string; readonly map: readonly number[]; readonly seams: ReadonlySet<number> }
+type Shadow = {
+  readonly shadow: string
+  readonly at: (index: number) => number | undefined
+  readonly seams: ReadonlySet<number>
+}
 
-function originalSpan({ map }: Shadow, start: number, end: number): { start: number; end: number } | undefined {
-  const originalStart = map[start]
-  const originalLast = map[end - 1]
+function originalSpan({ at }: Shadow, start: number, end: number): { start: number; end: number } | undefined {
+  const originalStart = at(start)
+  const originalLast = at(end - 1)
   if (originalStart === undefined || originalLast === undefined) return undefined
   return { start: originalStart, end: originalLast + 1 }
 }
