@@ -138,10 +138,7 @@ export function createTaskStatusUi(deps: TaskStatusUiDeps): TaskStatusUi {
       return
     }
     const records = cachedRecords
-    const background =
-      deps.manager.wasBackground === undefined
-        ? []
-        : records.filter((record) => deps.manager.wasBackground?.(record.task_id) === true)
+    const background = deps.manager.wasBackground === undefined ? [] : records.filter(recordIsBackground)
     const renderedAt = now()
     const liveStats = deps.manager.runStatsSnapshot?.bind(deps.manager)
     const terminalWidth = deps.terminalWidth?.() ?? process.stdout.columns
@@ -189,11 +186,11 @@ export function createTaskStatusUi(deps: TaskStatusUiDeps): TaskStatusUi {
     }, debounceMs)
   }
 
-  // Subscription sync runs synchronously on the records refreshCachedRecords just listed, so a
-  // persisted background flag on the record already answers for that record: reloading it through
-  // wasBackground would only repeat the store read list() just performed. A record without the
-  // flag still goes through wasBackground, preserving promotion (including a promotion another
-  // process persisted after this record was listed) and any in-memory-only background intent.
+  // A task never loses its persisted background flag while it runs, so a listed record that has it
+  // already answers: wasBackground would only read the store again, once per child on every spinner
+  // frame. A record without the flag still goes through wasBackground, preserving promotion
+  // (including a promotion another process persisted after this record was listed) and any
+  // in-memory-only background intent.
   function recordIsBackground(record: TaskRecord): boolean {
     return record.notify_on_terminal === true || deps.manager.wasBackground?.(record.task_id) === true
   }

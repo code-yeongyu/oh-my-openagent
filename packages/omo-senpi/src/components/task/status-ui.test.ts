@@ -265,13 +265,17 @@ describe("createTaskStatusUi.scheduleSync", () => {
     const second = record({ task_id: "st_second", status: "running", notify_on_terminal: true })
     let records = [first]
     let listCalls = 0
+    let recordReads = 0
     const listeners = new Map<string, (event: ManagedChildEvent) => void>()
     const manager: StatusUiManager = {
       list: () => {
         listCalls += 1
         return listed(records)
       },
-      wasBackground: () => true,
+      wasBackground: () => {
+        recordReads += 1
+        return true
+      },
       subscribeChild: (taskId, listener) => {
         listeners.set(taskId, listener)
         return () => listeners.delete(taskId)
@@ -297,6 +301,7 @@ describe("createTaskStatusUi.scheduleSync", () => {
       expect(listCalls).toBe(3)
       paint() // A spinner-only frame must not read the store.
       expect(listCalls).toBe(3)
+      expect(recordReads).toBe(0)
 
       records = [first, second]
       statusUi.scheduleSync() // Lifecycle/store changes must still subscribe immediately.
