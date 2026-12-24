@@ -134,7 +134,7 @@ test("a worktree added from a submodule is noticed", async () => {
   const { root, sub, omitted } = await isolatedCopy()
   await git(sub, "worktree", "add", "--detach", join(root, "child/outside"))
   await writeFile(join(root, "child/outside/tracked"), "child\n")
-  expect(await omitted()).toEqual(["sub"])
+  expect(await omitted()).toEqual(["outside", "sub"])
 })
 test("fetching new tags and branches is not a child's work", async () => {
   const { source, sub, omitted } = await isolatedCopy()
