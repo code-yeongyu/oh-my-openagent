@@ -201,7 +201,8 @@ export function createRpcChildHandle(options: CreateRpcChildHandleOptions): Trac
   const inputEffects = createInputEffects({
     taskId,
     store: options.inputStore,
-    send: (command) => writeCommand(command, command.type),
+    send: (command) =>
+      writeCommand(command.type === "steer" ? { ...command, type: "steer", whenIdle: "start" } : command, command.type),
     read: (ids) => readStdioAdmissions(client, ids),
   })
 
@@ -220,6 +221,7 @@ export function createRpcChildHandle(options: CreateRpcChildHandleOptions): Trac
   const delivery = createInputDelivery({
     effects: inputEffects,
     beginTurn,
+    turnSettled: () => turnOutcome !== undefined,
     promptFailed: (error) => {
       // A broken pipe can reject the command before close supplies the process-exit facts.
       // Let close settle that outcome so the manager can confirm it instead of publishing ERROR.

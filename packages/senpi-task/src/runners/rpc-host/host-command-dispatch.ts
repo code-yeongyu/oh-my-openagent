@@ -20,7 +20,7 @@ export function dispatchHostCommand(
         .then(ignoreHostDisposition)
     case "steer":
       return client
-        .steer(command.message, undefined, { clientMessageId: command.clientMessageId })
+        .steer(command.message, undefined, { clientMessageId: command.clientMessageId, whenIdle: "start" })
         .then(ignoreHostDisposition)
     case "followUp":
       return client
