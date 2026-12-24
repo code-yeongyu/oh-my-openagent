@@ -106,7 +106,13 @@ describe("the reasoning level after a hop to the next model of the chain", () =>
       const resolved = store.load(id)?.resolved_model
       return { model: resolved?.model_id, level: resolved === undefined ? undefined : readResolvedReasoning(resolved) }
     }
-    return { manager, id, next, recorded }
+    /** The level the next `task_send` would bring the child back at. */
+    const rebuilt = () => {
+      const record = store.load(id)
+      const spec = record === null ? undefined : buildRespawnManagedSpec(record, store.stateDir)
+      return spec?.ok ? inProcessLevel(spec.spec) : "not rebuilt"
+    }
+    return { manager, id, next, recorded, rebuilt }
   }
 
   for (const [name, levels, level] of [
@@ -158,4 +164,42 @@ describe("the reasoning level after a hop to the next model of the chain", () =>
       expect(recorded()).toEqual({ model: "mock-1", level: "high" })
     })
   }
+
+  // The engine names the model and level in force first, then the hop without a level.
+  const changed = (source: string, modelId: string, thinkingLevel?: string) => ({
+    type: "model_changed",
+    source,
+    model: { provider: "omo-mock", id: modelId },
+    ...(thinkingLevel === undefined ? {} : { thinkingLevel }),
+  })
+  const hopped = (type: string, modelId: string) => ({ type, to: `omo-mock/${modelId}` })
+
+  test("#given the engine lowers the level for the next model #when the child moves on by itself and back #then the record names what it runs at", async () => {
+    const runner = new FakeRunner()
+    const { id, recorded, rebuilt } = await start({}, runner)
+    const child = runner.handles.get(id)
+    child?.emit(changed("fallback", "mock-2", "medium"))
+    child?.emit(hopped("retry_fallback_applied", "mock-2"))
+    expect(recorded()).toEqual({ model: "mock-2", level: "medium" })
+    child?.emit(changed("fallback", "mock-1", "low"))
+    child?.emit(hopped("retry_fallback_applied", "mock-1"))
+    expect(recorded()).toEqual({ model: "mock-1", level: "low" })
+    expect(rebuilt()).toBe("low")
+    child?.emit(changed("fallback-revert", "mock-1", "high"))
+    child?.emit(hopped("retry_fallback_reverted", "mock-1"))
+    expect(recorded()).toEqual({ model: "mock-1", level: "high" })
+  })
+
+  for (const [name, before] of [
+    ["another model", changed("set", "mock-3", "minimal")],
+    ["the next model without its level", changed("fallback", "mock-2")],
+  ] as const)
+    test(`#given the engine last named ${name} #when the child moves on by itself #then the record takes the chain's level`, async () => {
+      const runner = new FakeRunner()
+      const { id, recorded } = await start({ reasoning_effort: "low" }, runner)
+      const child = runner.handles.get(id)
+      child?.emit(before)
+      child?.emit(hopped("retry_fallback_applied", "mock-2"))
+      expect(recorded()).toEqual({ model: "mock-2", level: "low" })
+    })
 })

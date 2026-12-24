@@ -57,9 +57,12 @@ function applyFallbackApplied(store: ResolvedModelEventStore, taskId: string, ev
   if (selector === undefined || record == null) return
   const applied = parseModelSelector(selector, record.resolved_model?.source ?? "category")
   if (applied === undefined) return
-  // The engine names the model without its level: that is the chain entry's own, else the one it kept running at.
+  // The event names the model without its level. Without a reported one it is the chain entry's own, else the running one.
   const entry = record.fallback_models?.find((model) => sameModel(model, applied))
-  const resolvedModel = inheritReasoning(inheritReasoning(applied, entry), record.resolved_model)
+  const resolvedModel = inheritReasoning(
+    inheritReasoning(atReportedLevel(applied, record), entry),
+    record.resolved_model,
+  )
   const fallbackModels = remainingFallbacks(record.fallback_models, resolvedModel)
   const fallbackAttempts = appendFallbackAttempts(record.fallback_attempts, record.resolved_model, resolvedModel)
   store.replace({
@@ -84,7 +87,7 @@ function applyFallbackReverted(store: ResolvedModelEventStore, taskId: string, e
     record.fallback_attempts?.[0]
   if (original === undefined) return
   const restored = inheritReasoning(
-    original,
+    atReportedLevel(original, record),
     record.fallback_attempts?.find((model) => sameModel(model, original)),
   )
   store.replace({
@@ -159,7 +162,17 @@ function parseModelSelector(selector: string, source: ResolvedModelRecord["sourc
   }
 }
 
-function sameModel(left: ResolvedModelRecord, right: ResolvedModelRecord): boolean {
+/** `model` at the level the engine named for it in `model_changed` just before: only the engine knows what it lowered it to. */
+function atReportedLevel(model: ResolvedModelRecord, record: TaskRecord): ResolvedModelRecord {
+  const running = record.effective_model
+  return running?.reasoning !== undefined && sameModel(running, model)
+    ? { ...model, reasoning: running.reasoning }
+    : model
+}
+
+type ModelId = Pick<ResolvedModelRecord, "provider" | "model_id">
+
+function sameModel(left: ModelId, right: ModelId): boolean {
   return left.provider === right.provider && left.model_id === right.model_id
 }
 
