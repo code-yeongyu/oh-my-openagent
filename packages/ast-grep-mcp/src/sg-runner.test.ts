@@ -3,7 +3,6 @@ import { existsSync, mkdtempSync, readFileSync, watch, writeFileSync } from "nod
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { removeTree } from "../../../test-support/remove-tree"
-import { awaitWithinTestBudget, remainingTestTime } from "../../../test-support/test-deadline"
 import {
   MAX_JSON_RECORD_BYTES,
   MAX_MCP_PAYLOAD_BYTES,
@@ -103,7 +102,23 @@ if (mode === "hang") {
   return { directory, executable: process.execPath, fixture }
 }
 
-function waitForFile(directory: string, filename: string): Promise<void> {
+function withTimeout<T>(promise: Promise<T>, label: string, timeoutMs = 4_000): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const timeout = setTimeout(() => reject(new Error(`Timed out waiting for ${label}`)), timeoutMs)
+    promise.then(
+      (value) => {
+        clearTimeout(timeout)
+        resolve(value)
+      },
+      (error: unknown) => {
+        clearTimeout(timeout)
+        reject(error)
+      },
+    )
+  })
+}
+
+function waitForFile(directory: string, filename: string, timeoutMs = 2_000): Promise<void> {
   return new Promise((resolve, reject) => {
     const path = join(directory, filename)
     const watcher = watch(directory, () => {
@@ -114,8 +129,8 @@ function waitForFile(directory: string, filename: string): Promise<void> {
     })
     const timeout = setTimeout(() => {
       watcher.close()
-      reject(new Error(`waited out the test budget for ${filename}`))
-    }, remainingTestTime())
+      reject(new Error(`Timed out waiting for ${filename}`))
+    }, timeoutMs)
   })
 }
 
@@ -131,7 +146,7 @@ async function runControlledExitOne(
     (value) => ({ status: "resolved" as const, value }),
     (error: unknown) => ({ status: "rejected" as const, error }),
   )
-  return await awaitWithinTestBudget(outcome, name)
+  return await withTimeout(outcome, name)
 }
 
 // The runner settles on the child's close, after the process exits; only then is its directory removed.
@@ -226,7 +241,7 @@ describe("bounded sg NDJSON runner", () => {
         durationMs: expect.any(Number),
       },
     })
-  })
+  }, 4_000)
 
   it("#given an ERROR line after the retained stderr cap #when sg exits 1 #then the call rejects as SG_FAILED", async () => {
     const { directory, executable, fixture } = fixtureRunner()
@@ -239,7 +254,7 @@ describe("bounded sg NDJSON runner", () => {
     )
 
     expect(outcome).toMatchObject({ status: "rejected", error: { code: "SG_FAILED", durationMs: expect.any(Number) } })
-  })
+  }, 4_000)
 
   it("#given an ERROR prefix split across stderr writes after the cap #when sg exits 1 #then the call rejects as SG_FAILED", async () => {
     const { directory, executable, fixture } = fixtureRunner()
@@ -252,7 +267,7 @@ describe("bounded sg NDJSON runner", () => {
     )
 
     expect(outcome).toMatchObject({ status: "rejected", error: { code: "SG_FAILED" } })
-  })
+  }, 4_000)
 
   it("#given sg run exit 1 with a warning only #when stdout is empty #then it remains a valid no-match", async () => {
     const { directory, executable, fixture } = fixtureRunner()
@@ -286,7 +301,7 @@ describe("bounded sg NDJSON runner", () => {
     })
     await ready
 
-    const result = await awaitWithinTestBudget(running, "payload-capped child exit")
+    const result = await withTimeout(running, "payload-capped child exit")
 
     expect(result).toMatchObject({
       truncated: true,
@@ -296,7 +311,7 @@ describe("bounded sg NDJSON runner", () => {
     })
     expect(Buffer.byteLength(JSON.stringify(result.records), "utf8")).toBeLessThanOrEqual(MAX_MCP_PAYLOAD_BYTES)
     expectRecordedChildDead(marker)
-  })
+  }, 4_000)
 
   it("#given excessive stderr #when sg exits #then stderr is capped by UTF-8 bytes", async () => {
     const { directory, executable, fixture } = fixtureRunner()
@@ -337,13 +352,14 @@ describe("bounded sg NDJSON runner", () => {
       controller.abort()
 
       await terminated
-      expect(await awaitWithinTestBudget(outcome, "aborted child exit")).toMatchObject({
+      expect(await withTimeout(outcome, "aborted child exit")).toMatchObject({
         status: "rejected",
         error: { code: "ABORTED" },
       })
       expect(readFileSync(`${marker}.term`, "utf8")).toBe("SIGTERM")
       expectRecordedChildDead(marker)
     },
+    4_000,
   )
 
   it.skipIf(process.platform !== "win32")(
@@ -367,13 +383,14 @@ describe("bounded sg NDJSON runner", () => {
       await ready
       controller.abort()
 
-      expect(await awaitWithinTestBudget(outcome, "Windows aborted child exit")).toMatchObject({
+      expect(await withTimeout(outcome, "Windows aborted child exit")).toMatchObject({
         status: "rejected",
         error: { code: "ABORTED" },
       })
       expect(existsSync(`${marker}.term`)).toBe(false)
       expectRecordedChildDead(marker)
     },
+    4_000,
   )
 
   it("#given a hung child still running #when the fixtures are released #then the child ends before its directory is removed", async () => {
@@ -398,7 +415,7 @@ describe("bounded sg NDJSON runner", () => {
 
     expect(existsSync(directory)).toBe(false)
     if (recorded.kind === "recorded") expect(isRecordedChildAlive(recorded.child)).toBe(false)
-    await awaitWithinTestBudget(settled, "released child settlement")
+    await withTimeout(settled, "released child settlement")
   })
 
   it.skipIf(process.platform === "win32")(
@@ -421,12 +438,13 @@ describe("bounded sg NDJSON runner", () => {
       await ready
 
       await terminated
-      expect(await awaitWithinTestBudget(outcome, "timed-out child exit")).toMatchObject({
+      expect(await withTimeout(outcome, "timed-out child exit")).toMatchObject({
         status: "rejected",
         error: { code: "TIMEOUT" },
       })
       expectRecordedChildDead(marker)
     },
+    4_000,
   )
 
   it.skipIf(process.platform !== "win32")(
@@ -446,7 +464,7 @@ describe("bounded sg NDJSON runner", () => {
       )
       // The budget runs from spawn, so on a loaded runner it can end the child before the child writes any
       // marker; the outcome is awaited directly instead of waiting for a ready marker that may never come.
-      expect(await awaitWithinTestBudget(outcome, "Windows timed-out child exit")).toMatchObject({
+      expect(await withTimeout(outcome, "Windows timed-out child exit")).toMatchObject({
         status: "rejected",
         error: { code: "TIMEOUT" },
       })
@@ -465,5 +483,6 @@ describe("bounded sg NDJSON runner", () => {
           break
       }
     },
+    4_000,
   )
 })
