@@ -6,6 +6,7 @@ import {
   getPidLiveness,
   getProcessStartIdentity,
   type MemoryIdentity,
+  type StrandedWorktreeSwapError,
 } from "@oh-my-opencode/memory-core"
 
 import type { ComponentLogger } from "../../extension/types"
@@ -24,7 +25,8 @@ import { readRunJson } from "./worker/run-artifacts"
  * the extractor runs' rules: a live owner is left alone, a malformed envelope is invisible, an
  * envelope that never planned wrote nothing and is pruned, and a planned one is finished through
  * `applyFactsWithRetries` (the batch receipt makes it idempotent) and then removed, whatever its
- * terminal outcome. A busy memory-write lock keeps it for the next maintenance pass.
+ * terminal outcome. A busy memory-write lock, or another process still working in the repository, keeps it for the
+ * next maintenance pass.
  * Returns true while any envelope is still owned or pending.
  */
 export async function reconcileAppliedFactsBatches(options: {
@@ -67,6 +69,10 @@ export async function reconcileAppliedFactsBatches(options: {
       }
       outcome = applied.outcome
     } catch (error) {
+      if ((error as Partial<StrandedWorktreeSwapError>).waiting) {
+        active = true
+        continue
+      }
       outcome = `failed: ${describe(error)}`
     }
     if (outcome !== "committed")

@@ -58,7 +58,8 @@ interface WorktreeSwapRecovery {
   readonly kept: readonly KeptWorktreeSwapArtifact[]
 }
 
-const WAITING_REASONS = new Set<KeptWorktreeSwapReason>(["owner-alive", "repo-in-use"])
+const waitsForProcess = ({ reason }: KeptWorktreeSwapArtifact): boolean =>
+  reason === "owner-alive" || reason === "repo-in-use"
 
 const KEPT_REASON_TEXT: Record<KeptWorktreeSwapReason, string> = {
   "owner-alive": "the memory write that made it may still be running",
@@ -71,35 +72,38 @@ const KEPT_REASON_TEXT: Record<KeptWorktreeSwapReason, string> = {
 }
 
 function describeKept({ path, reason, pids }: KeptWorktreeSwapArtifact): string {
-  const processes = pids === undefined || pids.length === 0 ? "" : ` (pid ${pids.join(", ")})`
+  const processes = pids?.length ? ` (pid ${pids.join(", ")})` : ""
   return `- ${path}: ${KEPT_REASON_TEXT[reason]}${processes}`
 }
 
 export class StrandedWorktreeSwapError extends GitError {
   readonly paths: readonly string[]
+  /** Every kept file waits for a process that may still own it: the same attempt can succeed once that process exits. */
+  readonly waiting: boolean
 
   constructor(readonly kept: readonly KeptWorktreeSwapArtifact[]) {
-    const waiting = kept.filter(({ reason }) => WAITING_REASONS.has(reason))
-    const manual = kept.filter(({ reason }) => !WAITING_REASONS.has(reason))
+    const waiting = kept.filter(waitsForProcess)
+    const manual = kept.filter((artifact) => !waitsForProcess(artifact))
     super(
       [
         "An interrupted memory write left file(s) in the memory repository, kept so that no memory content is lost.",
-        ...(waiting.length === 0
-          ? []
-          : [
+        ...(waiting.length
+          ? [
               "Left for the process that may still own them; the next memory write settles them once it exits:",
               ...waiting.map(describeKept),
-            ]),
-        ...(manual.length === 0
-          ? []
-          : [
+            ]
+          : []),
+        ...(manual.length
+          ? [
               "Need a person to decide: move each back to the file it was renamed from if that file is missing,",
               "or delete it if it is a copy you do not need, then retry the memory write:",
               ...manual.map(describeKept),
-            ]),
+            ]
+          : []),
       ].join("\n"),
     )
     this.paths = kept.map(({ path }) => path)
+    this.waiting = !manual.length
   }
 }
 
