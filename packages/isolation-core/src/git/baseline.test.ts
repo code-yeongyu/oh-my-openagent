@@ -2,9 +2,11 @@ import { expect, test } from "bun:test"
 import { cp, mkdir, readFile, rm, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import { repo, git } from "../backends/git-fixture"
+import { RcopyBackend } from "../backends/rcopy"
 import {
   captureBaseline,
   captureRepoBaseline,
+  dropUnclonedIgnoredRepos,
   ISOLATION_BASELINE_MAX_CONTENT_BYTES,
   IsolationBaselineTooLargeError,
   type BaselineReadRetryDetails,
@@ -180,9 +182,18 @@ test("ignored child files never enter the delta", async () => {
 test("submodules are excluded from nested discovery", async () => {
   const { repoRoot } = await setup()
   const sub = await repo()
-  await git(repoRoot, "-c", "protocol.file.allow=always", "submodule", "add", sub.repoRoot, "libs/sub")
+  await git(repoRoot, "-c", "protocol.file.allow=always", "submodule", "add", sub.repoRoot, "libs/sub (old)")
   await git(repoRoot, "commit", "-am", "submodule")
   expect((await captureBaseline(repoRoot)).nested).toEqual([])
+})
+test("a repository recorded in the index without a .gitmodules entry is refused, so no child work in it is lost", async () => {
+  const { repoRoot } = await setup()
+  await cp((await repo()).repoRoot, join(repoRoot, "libs", "embedded"), { recursive: true })
+  await git(repoRoot, "add", "libs")
+  await git(repoRoot, "commit", "-m", "embedded")
+  await expect(captureBaseline(repoRoot)).rejects.toThrow(
+    "no submodule mapping found in .gitmodules for path 'libs/embedded'",
+  )
 })
 test("Git failures retain command, exit code and stderr", async () => {
   const { repoRoot } = await setup()
@@ -195,3 +206,54 @@ test("Git failures retain command, exit code and stderr", async () => {
     expect((error as GitCommandError).stderr).toContain("fatal")
   }
 })
+
+async function parentWithNested(relativePath: string, options: { ignored: boolean; trackedFile?: boolean }) {
+  const { repoRoot, root } = await setup()
+  const inner = join(repoRoot, relativePath)
+  await mkdir(inner, { recursive: true })
+  if (options.trackedFile) {
+    await writeFile(join(inner, "keep.txt"), "tracked by the parent\n")
+    await git(repoRoot, "add", "-f", `${relativePath}/keep.txt`)
+    await git(repoRoot, "commit", "-m", "track a file")
+  }
+  if (options.ignored) await writeFile(join(repoRoot, ".git/info/exclude"), `/${relativePath}/\n`)
+  const nested = await repo()
+  await cp(join(nested.repoRoot, ".git"), join(inner, ".git"), { recursive: true })
+  const baseline = await captureBaseline(repoRoot)
+  expect(baseline.nested.map((n) => n.relativePath)).toEqual([relativePath])
+  return { repoRoot, root, baseline }
+}
+
+test("a nested repository missing from the clone but not ignored stays and still fails the delta", async () => {
+  const { repoRoot, root, baseline } = await parentWithNested("inner", { ignored: false })
+  const isolated = await child(repoRoot, root)
+  await rm(join(isolated, "inner"), { recursive: true })
+  const kept = await dropUnclonedIgnoredRepos(isolated, baseline)
+  expect(kept.nested.map((n) => n.relativePath)).toEqual(["inner"])
+  await expect(captureDeltaPatch(isolated, kept)).rejects.toThrow(
+    "baseline nested repository missing from isolation: inner",
+  )
+})
+
+test("an ignored nested repository the clone did receive stays in the baseline", async () => {
+  const { repoRoot, root, baseline } = await parentWithNested("inner", { ignored: true })
+  const isolated = await child(repoRoot, root)
+  const kept = await dropUnclonedIgnoredRepos(isolated, baseline)
+  expect(kept.nested.map((n) => n.relativePath)).toEqual(["inner"])
+  await writeFile(join(isolated, "inner/new"), "nested\n")
+  expect((await captureDeltaPatch(isolated, kept)).nestedPatches.map((n) => n.relativePath)).toEqual(["inner"])
+})
+
+for (const trackedFile of [false, true]) {
+  test(`an ignored nested repository rcopy leaves out is dropped${trackedFile ? ", also when the parent tracks a file in it" : ""}`, async () => {
+    const { repoRoot, root, baseline } = await parentWithNested("inner", { ignored: true, trackedFile })
+    const isolated = join(root, "clone")
+    await new RcopyBackend().start(repoRoot, isolated, { id: "clone", baseDir: root, crossDevice: false })
+    const kept = await dropUnclonedIgnoredRepos(isolated, baseline)
+    expect(kept.nested).toEqual([])
+    await writeFile(join(isolated, trackedFile ? "inner/keep.txt" : "modify"), "after\n")
+    const result = await captureDeltaPatch(isolated, kept)
+    expect(paths(result.rootPatch)).toEqual([trackedFile ? "inner/keep.txt" : "modify"])
+    expect(result.nestedPatches).toEqual([])
+  })
+}
