@@ -2,6 +2,7 @@ import type { SettingsManager } from "@code-yeongyu/senpi"
 
 import { senpiBarrel } from "../../lazy/senpi-barrel"
 import type { ResolvedModelRecord } from "../../state"
+import { readResolvedReasoning } from "../../state/resolved-reasoning"
 import { designatedFallbackProfile } from "../designated-fallback-profile"
 
 /** Same-model retry budget merged over the engine defaults for one child. */
@@ -102,7 +103,7 @@ class SnapshotSettingsStorage implements SettingsStorage {
 
 /** `provider/model[:thinking]`: how a fallback rung is named in a retry fallback chain. */
 export function modelSelector(model: ResolvedModelRecord): string {
-  const thinking = model.reasoning ?? model.reasoning_effort ?? model.variant
+  const thinking = readResolvedReasoning(model)
   return thinking === undefined
     ? `${model.provider}/${model.model_id}`
     : `${model.provider}/${model.model_id}:${thinking}`

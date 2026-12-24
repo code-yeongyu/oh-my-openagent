@@ -6,10 +6,11 @@ export function readResolvedReasoning(model: ResolvedModelRecord): string | unde
   return model.reasoning ?? model.reasoning_effort ?? model.variant
 }
 
-export function resolvedReasoningFields(model: ResolvedModelRecord): {
+/** The level a child on this model is launched with. Every launch reads it here: first start, rebuild and fallback. */
+export function resolvedReasoningFields(model: ResolvedModelRecord | undefined): {
   readonly reasoning?: string
   readonly variant?: string
 } {
-  const reasoning = readResolvedReasoning(model)
+  const reasoning = model === undefined ? undefined : readResolvedReasoning(model)
   return reasoning === undefined ? {} : { reasoning, variant: reasoning }
 }
