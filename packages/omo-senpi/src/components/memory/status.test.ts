@@ -80,12 +80,18 @@ function contextFor(repoPath: string, identity = "agent-test-id") {
   })
 }
 
+function committedFiles(files: Readonly<Record<string, string>>): Pick<GitRepoForStatus, "lsTreeBlobs" | "readBlobs"> {
+  return {
+    lsTreeBlobs: async () => Object.keys(files).map((path) => ({ path, oid: `oid:${path}` })),
+    readBlobs: async (oids) => new Map(oids.map((oid) => [oid, files[oid.slice("oid:".length)] ?? ""])),
+  }
+}
+
 function segmentRepo(overrides: Partial<GitRepoForStatus> = {}): GitRepoForStatus {
   return {
     head: async () => "abcdef1234567890",
     headCommitTimestamp: async () => Date.parse("2026-08-10T00:00:00.000Z") / 1000,
-    lsTree: async () => [],
-    show: async () => "",
+    ...committedFiles({}),
     status: async () => "",
     ...overrides,
   }
@@ -695,8 +701,7 @@ describe("refreshMemoryStatus", () => {
     const fakeRepo: GitRepoForStatus = {
       head: async () => "abcdef1234567890",
       headCommitTimestamp: async () => Date.parse("2026-08-10T00:00:00.000Z") / 1000,
-      lsTree: async () => [],
-      show: async () => "",
+      ...committedFiles({}),
       status: async () => "",
     }
     const context = createMemoryIdentityContext({
@@ -728,8 +733,7 @@ describe("refreshMemoryStatus", () => {
       const fakeRepo: GitRepoForStatus = {
         head: async () => "abcdef1234567890",
         headCommitTimestamp: async () => (now - ageMs) / 1000,
-        lsTree: async () => [],
-        show: async () => "",
+        ...committedFiles({}),
         status: async () => "",
       }
       const context = createMemoryIdentityContext({
@@ -757,8 +761,7 @@ describe("refreshMemoryStatus", () => {
     const fakeRepo: GitRepoForStatus = {
       head: async () => "abcdef1234567890",
       headCommitTimestamp: async () => null,
-      lsTree: async () => ["system/persona.md"],
-      show: async () => "P".repeat(320),
+      ...committedFiles({ "system/persona.md": "P".repeat(320) }),
       status: async () => "",
     }
     const context = createMemoryIdentityContext({
@@ -788,8 +791,7 @@ describe("refreshMemoryStatus", () => {
     const fakeRepo: GitRepoForStatus = {
       head: async () => "abcdef1234567890",
       headCommitTimestamp: async () => null,
-      lsTree: async () => ["system/persona.md"],
-      show: async () => "P".repeat(316),
+      ...committedFiles({ "system/persona.md": "P".repeat(316) }),
       status: async () => "",
     }
     const context = createMemoryIdentityContext({
@@ -817,11 +819,11 @@ describe("refreshMemoryStatus", () => {
     const fakeRepo: GitRepoForStatus = {
       head: async () => "abcdef1234567890",
       headCommitTimestamp: async () => null,
-      lsTree: async () => {
+      ...committedFiles({ "system/persona.md": "P".repeat(400) }),
+      lsTreeBlobs: async () => {
         calls.tree += 1
-        return ["system/persona.md"]
+        return []
       },
-      show: async () => "P".repeat(400),
       status: async () => "",
     }
     const context = createMemoryIdentityContext({
@@ -892,8 +894,7 @@ describe("refreshMemoryStatus", () => {
     const fakeRepo: GitRepoForStatus = {
       head: async () => "abcdef1234567890",
       headCommitTimestamp: async () => Date.parse("2026-08-10T00:00:00.000Z") / 1000,
-      lsTree: async () => ["system/persona.md"],
-      show: async () => "oversized memory body",
+      ...committedFiles({ "system/persona.md": "oversized memory body" }),
       status: async () => "",
     }
     const context = createMemoryIdentityContext({
@@ -921,8 +922,7 @@ describe("refreshMemoryStatus", () => {
     const fakeRepo: GitRepoForStatus = {
       head: async () => "abcdef1234567890",
       headCommitTimestamp: async () => Date.parse("2026-08-10T00:00:00.000Z") / 1000,
-      lsTree: async () => ["system/persona.md"],
-      show: async () => "oversized memory body",
+      ...committedFiles({ "system/persona.md": "oversized memory body" }),
       status: async () => "",
     }
     const context = createMemoryIdentityContext({
@@ -990,8 +990,7 @@ describe("refreshMemoryStatus", () => {
     const fakeRepo: GitRepoForStatus = {
       head: async () => "abcdef1234567890",
       headCommitTimestamp: async () => null,
-      lsTree: async () => ["system/persona.md"],
-      show: async () => "persona body",
+      ...committedFiles({ "system/persona.md": "persona body" }),
       status: async () => "",
     }
     const context = createMemoryIdentityContext({
@@ -1017,8 +1016,7 @@ describe("refreshMemoryStatus", () => {
     const fakeRepo: GitRepoForStatus = {
       head: async () => "abcdef1234567890",
       headCommitTimestamp: async () => Date.parse("2026-08-10T00:02:00.000Z") / 1000,
-      lsTree: async () => [],
-      show: async () => "",
+      ...committedFiles({}),
       status: async () => "",
     }
     const context = createMemoryIdentityContext({
@@ -1068,15 +1066,16 @@ describe("refreshMemoryStatus", () => {
 
 describe("estimateSystemTokensCached", () => {
   function countingRepo(overrides: Partial<GitRepoForStatus> = {}): GitRepoForStatus & { calls: number } {
+    const files = committedFiles({ "system/persona.md": "x".repeat(400), "system/notes.txt": "", "docs/readme.md": "" })
     const repo = {
       calls: 0,
-      async lsTree(): Promise<string[]> {
+      async lsTreeBlobs() {
         repo.calls += 1
-        return ["system/persona.md", "system/notes.txt", "docs/readme.md"]
+        return files.lsTreeBlobs()
       },
-      async show(_revision: string, path: string): Promise<string> {
+      async readBlobs(oids: readonly string[]) {
         repo.calls += 1
-        return path === "system/persona.md" ? "x".repeat(400) : ""
+        return files.readBlobs(oids)
       },
       ...overrides,
     } as GitRepoForStatus & { calls: number }
@@ -1118,7 +1117,7 @@ describe("estimateSystemTokensCached", () => {
     // silencing the advisory exactly when it cannot be trusted
     let attempts = 0
     const repo = countingRepo({
-      async lsTree(): Promise<string[]> {
+      async lsTreeBlobs(): Promise<never> {
         attempts += 1
         throw new Error("tree unreadable")
       },
@@ -1134,14 +1133,9 @@ describe("estimateSystemTokensCached", () => {
 
   test("#given a system file holding invalid UTF-8 #when the estimate is requested #then it counts the decoded text the model is shown", async () => {
     // given - three invalid bytes decode to three U+FFFD, nine bytes, not the three git stored
-    const repo = countingRepo({
-      async lsTree(): Promise<string[]> {
-        return ["system/raw.md"]
-      },
-      async show(): Promise<string> {
-        return new TextDecoder().decode(new Uint8Array([0xff, 0xfe, 0x80]))
-      },
-    })
+    const repo = countingRepo(
+      committedFiles({ "system/raw.md": new TextDecoder().decode(new Uint8Array([0xff, 0xfe, 0x80])) }),
+    )
 
     // when
     const estimate = await estimateSystemTokensCached(repo, "head-1", new Map())
