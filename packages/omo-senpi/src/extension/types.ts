@@ -24,6 +24,11 @@ export interface BeforeAgentStartHandlerOptions {
   settleDelivery?: boolean
 }
 
+/** senpi's `context` registration option: `false` declares that the handler never edits a message it is given in place. */
+export interface ContextHandlerOptions {
+  mutatesMessages?: boolean
+}
+
 export interface SettleObserver {
   readonly signal: AbortSignal
   /** Names the current await and refuses to begin another phase after retirement. */
@@ -102,7 +107,7 @@ export interface SenpiExtensionAPI {
   on(
     event: string,
     handler: (payload: unknown, ctx?: unknown, observer?: SettleObserver) => unknown | Promise<unknown>,
-    options?: BeforeAgentStartHandlerOptions,
+    options?: BeforeAgentStartHandlerOptions & ContextHandlerOptions,
   ): void
   rpc?: {
     emit(name: string, data: unknown): void

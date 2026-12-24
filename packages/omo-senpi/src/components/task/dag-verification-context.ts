@@ -6,7 +6,7 @@ import {
 } from "@oh-my-opencode/senpi-task"
 
 import type { SenpiExtensionAPI } from "../../extension/types"
-import { transformContextText } from "../../extension/context-text-transform"
+import { onSharedContext, transformContextText } from "../../extension/context-text-transform"
 import type { TaskRuntimeContext } from "./runtime-context"
 
 type DagVerificationScope = "node" | "run"
@@ -20,7 +20,7 @@ const DIRECTIVES = [
 // A delivered wake can remain in the transcript after the session switches model or falls back.
 // Select again at the model-call boundary, using custom-message metadata to preserve node/run scope.
 export function wireDagVerificationContext(pi: SenpiExtensionAPI, runtime: TaskRuntimeContext): void {
-  pi.on("context", (payload, eventCtx) => {
+  onSharedContext(pi, (payload, eventCtx) => {
     if (!isRecord(payload) || !Array.isArray(payload["messages"])) return
     runtime.captureFrom(isRecord(eventCtx) ? eventCtx : {})
     const astra = isGpt6AstraModel(runtime.parentModel())

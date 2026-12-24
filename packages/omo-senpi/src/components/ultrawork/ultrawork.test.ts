@@ -4,6 +4,7 @@ import { describe, expect, it } from "bun:test"
 import { readFileSync, writeFileSync } from "node:fs"
 import { resolve } from "node:path"
 
+import { deepFreeze } from "../../../test-support/deep-freeze"
 import { FakeExtensionAPI } from "../../../test-support/fake-extension-api"
 import { ULTRAWORK_DIRECTIVES } from "./directive-variants"
 import {
@@ -108,7 +109,7 @@ describe("omo-senpi ultrawork component", () => {
       model: { id: "claude-fable-5" },
     })
     if (queued.action !== "transform") throw new Error("expected atomic queued prompt")
-    const messages = [
+    const messages = deepFreeze([
       {
         role: "user",
         content: [
@@ -116,7 +117,7 @@ describe("omo-senpi ultrawork component", () => {
           { type: "image", data: "opaque" },
         ],
       },
-    ]
+    ])
     for (const [id, directive] of [
       ["gpt-6.2-astra-ultrafast", SENPI_GPT_ULTRAWORK_DIRECTIVE],
       ["claude-fable-5", SENPI_ULTRAWORK_DIRECTIVE],
