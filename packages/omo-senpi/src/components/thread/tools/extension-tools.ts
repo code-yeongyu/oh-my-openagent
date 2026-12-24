@@ -17,6 +17,7 @@ import type { StoreExtensionResult } from "../gateway/store"
 import type { OutsideSend } from "../subsession-notice"
 import type { AnyTool } from "./internals"
 import type { ThreadToolSurfaceOptions } from "./ports"
+import { errorText } from "../error-text"
 
 type ExtensionCallResult = StoreExtensionResult<unknown>
 type ExtensionToolOutput = AgentToolResult<{ readonly result: ExtensionCallResult }>
@@ -78,7 +79,7 @@ export async function buildExtensionTools(
       if (outside !== undefined && originate !== undefined)
         await originate(outside).catch((error: unknown) =>
           log(
-            `thread gateway: the sub-session notice of delivery ${escapeForDisplay(outside.delivery_id)} stopped: ${error instanceof Error ? error.message : String(error)}`,
+            `thread gateway: the sub-session notice of delivery ${escapeForDisplay(outside.delivery_id)} stopped: ${errorText(error)}`,
           ),
         )
     }).extensions
@@ -138,10 +139,7 @@ export function registerExtensionTools(
           }
         }
       },
-      (error: unknown) =>
-        log(
-          `thread gateway: extension session tools were not registered: ${error instanceof Error ? error.message : String(error)}`,
-        ),
+      (error: unknown) => log(`thread gateway: extension session tools were not registered: ${errorText(error)}`),
     )
   })
 }

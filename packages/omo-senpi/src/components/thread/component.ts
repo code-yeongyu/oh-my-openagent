@@ -40,6 +40,7 @@ import type { ThreadWakeOptions } from "./wake/runtime"
 import type { HostEnsure } from "./wake/host-ensure"
 import { ledgerDevice } from "./delivery-ledger"
 import { isTuiControlSocket } from "./endpoint-registry"
+import { errorText } from "./error-text"
 
 /**
  * The wake's process-level async scope, captured while senpi imports omo.js. The wake sidecar is first imported
@@ -288,9 +289,7 @@ function registerControlEndpoint(
             (outcome.status !== "registered" || isTuiControlSocket(outcome.socket)),
         ),
       (error: unknown) => {
-        ctx.logger.warn(
-          `thread gateway: control endpoint registration failed: ${error instanceof Error ? error.message : String(error)}`,
-        )
+        ctx.logger.warn(`thread gateway: control endpoint registration failed: ${errorText(error)}`)
         registrationRace.end(session.durableId, false)
       },
     )
@@ -329,6 +328,8 @@ export function createThreadComponent(options: ThreadComponentOptions = {}): Omo
   return {
     name: "thread",
     register(pi: SenpiExtensionAPI, ctx: ComponentContext): void {
+      const logFailure = (what: string) => (error: unknown) =>
+        ctx.logger.warn(`thread gateway: ${what}: ${errorText(error)}`)
       const host =
         options.host ?? createLazyLiveThreadSurface(pi, { onTuiFailure: (message) => ctx.logger.warn(message) })
       const stateDirectory = options.stateDirectory ?? defaultThreadStateDirectory(pi)
@@ -510,9 +511,7 @@ export function createThreadComponent(options: ThreadComponentOptions = {}): Omo
               `thread gateway: imported ${imported} undelivered message(s) from the legacy thread mailbox ${legacyMailbox}`,
             )
         } catch (error) {
-          ctx.logger.warn(
-            `thread gateway: the legacy thread mailbox was not imported: ${error instanceof Error ? error.message : String(error)}`,
-          )
+          ctx.logger.warn(`thread gateway: the legacy thread mailbox was not imported: ${errorText(error)}`)
         }
       }
       const startWake = (eventCtx: unknown): void => {
@@ -529,11 +528,7 @@ export function createThreadComponent(options: ThreadComponentOptions = {}): Omo
               scope: wakeProcessScope,
             }),
           )
-          .catch((error: unknown) =>
-            warn(
-              `thread gateway: the session wake runtime could not be loaded: ${error instanceof Error ? error.message : String(error)}`,
-            ),
-          )
+          .catch(logFailure("the session wake runtime could not be loaded"))
       }
       // The operator daemon is the device's session host: it starts the wake, and with it the delivery consumer, as
       // soon as it loads omo - a `warm` (`omo daemon run` sends one after its ensure) or its first open - so a host the
@@ -555,10 +550,8 @@ export function createThreadComponent(options: ThreadComponentOptions = {}): Omo
         const receiver = durableIdOf(eventCtx)
         const text = (event as { readonly text?: unknown } | undefined)?.text
         if (receiver === undefined || typeof text !== "string") return
-        return forwardReceivedNotice(tools.notices, { receiver, text }).catch((error: unknown) =>
-          ctx.logger.warn(
-            `thread gateway: a sub-session notice was not passed on: ${error instanceof Error ? error.message : String(error)}`,
-          ),
+        return forwardReceivedNotice(tools.notices, { receiver, text }).catch(
+          logFailure("a sub-session notice was not passed on"),
         )
       })
       pi.on("message_start", (event) => {
@@ -589,22 +582,12 @@ export function createThreadComponent(options: ThreadComponentOptions = {}): Omo
           foregroundRegistered.delete(endedId)
         }
         tools.dispose()
-        await registrant
-          ?.stop()
-          .catch((error: unknown) =>
-            ctx.logger.warn(
-              `thread gateway: control endpoint teardown failed: ${error instanceof Error ? error.message : String(error)}`,
-            ),
-          )
+        await registrant?.stop().catch(logFailure("control endpoint teardown failed"))
         const durableId = durableIdOf(eventCtx)
         if (closedOnRequest(event) && durableId !== undefined)
           await returnedAtClose(eventCtx)
             .then((returned) => settleGracefulClose(store, durableId, returned))
-            .catch((error: unknown) =>
-              ctx.logger.warn(
-                `thread gateway: the graceful close's unread messages were not answered: ${error instanceof Error ? error.message : String(error)}`,
-              ),
-            )
+            .catch(logFailure("the graceful close's unread messages were not answered"))
         if (options.store === undefined) await store.dispose().catch(() => undefined)
         // The surface this component built holds the device-service connection a thread tool opened; left open it keeps
         // the engine alive after its last session ends (#14054: `omo -p` never exited). A later call reconnects lazily.

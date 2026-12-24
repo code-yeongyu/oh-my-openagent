@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto"
 import { tuiTurnPublisher } from "../tui-turn"
 import { endpointKindOf, isTuiControlSocket } from "../endpoint-registry"
+import { errorText } from "../error-text"
 import {
   toSessionControlDrainResult,
   type AdmitExternalMessageInput,
@@ -247,7 +248,7 @@ export function createControlEndpointRegistrant(options: ControlEndpointRegistra
     try {
       await control.persistHeaderNow()
     } catch (error) {
-      const reason = error instanceof Error ? error.message : String(error)
+      const reason = errorText(error)
       log(`thread gateway: the session header could not be persisted, so the session is not registered: ${reason}`)
       return { status: "failed", reason }
     }
@@ -327,16 +328,14 @@ export function createControlEndpointRegistrant(options: ControlEndpointRegistra
     } catch (error) {
       retire()
       recorded(false)
-      const reason = error instanceof Error ? error.message : String(error)
+      const reason = errorText(error)
       log(
         `thread gateway: the session incarnation for ${session.durableId} could not be recorded, so the session is not registered: ${reason}`,
       )
       await reply
         .dispose()
         .catch((disposal: unknown) =>
-          log(
-            `thread gateway: the control endpoint for ${session.durableId} was not disposed: ${disposal instanceof Error ? disposal.message : String(disposal)}`,
-          ),
+          log(`thread gateway: the control endpoint for ${session.durableId} was not disposed: ${errorText(disposal)}`),
         )
       return { status: "failed", reason }
     }
