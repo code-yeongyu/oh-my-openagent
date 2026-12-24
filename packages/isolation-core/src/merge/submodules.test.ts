@@ -99,6 +99,16 @@ test("a commit the child dropped after an amend is still named", async () => {
   await git(copy, "reset", "--hard", "HEAD~1")
   expect((await f.merge()).omitted_submodules).toEqual(["libs/b"])
 })
+test("a repository the child makes inside a submodule is not lost", async () => {
+  const f = await child()
+  const own = join(f.copy, "libs/a/own")
+  await mkdir(own)
+  await git(own, "init")
+  await writeFile(join(own, "work"), "child\n")
+  await writeFile(join(f.copy, "libs/a/tracked"), "child\n")
+  expect(await f.merge()).toMatchObject({ kind: "applied", omitted_submodules: ["libs/a"] })
+  expect(await f.inParent("libs/a/tracked")).toBe("child\n")
+})
 test("a stash the child leaves is named, and what it has checked out still comes back", async () => {
   const f = await child()
   const copy = join(f.copy, "libs/a")

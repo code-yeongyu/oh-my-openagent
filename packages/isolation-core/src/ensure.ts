@@ -5,7 +5,7 @@ import { dirname, join } from "node:path"
 import { IsolationUnavailableError, resolveCandidates, type BackendKind, type IsolationBackend } from "./backend"
 import { chooseBaseDir } from "./base-dir"
 import { markStarted } from "./backend-marker"
-import { RETAINED_FILE, writeOwnerMarker, type IsolationOwner } from "./owner"
+import { RETAINED_FILE, SAVED_FILE, writeOwnerMarker, type IsolationOwner } from "./owner"
 import { detachGitDir, scanNestedGitDirs, type NestedGitResult } from "./git/detach-git-dir"
 import { exists, git, gitResult } from "./git/command"
 
@@ -144,6 +144,14 @@ export async function ensureIsolation(options: EnsureIsolationOptions): Promise<
 export async function cleanupIsolation(handle: IsolationHandle): Promise<void> {
   await handle.stop(handle.mergedDir)
   await rm(handle.baseDir, { recursive: true, force: true })
+}
+
+/**
+ * Records in the clone itself that the child's work reached the artifacts and nothing was left behind. The clone root is
+ * shared by every project, and only the project that ran the child has its record, so any other sweep goes by this.
+ */
+export async function markIsolationSaved(baseDir: string): Promise<void> {
+  await writeFile(join(baseDir, SAVED_FILE), JSON.stringify({ saved_at: Date.now() }))
 }
 
 export async function retainIsolation(

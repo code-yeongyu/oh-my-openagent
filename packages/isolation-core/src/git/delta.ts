@@ -1,4 +1,4 @@
-import { join } from "node:path"
+import { join, posix } from "node:path"
 import {
   captureRepoBaseline,
   IsolationBaselineTooLargeError,
@@ -24,7 +24,10 @@ export interface DeltaPatchResult {
   rootPatch: string
   nestedPatches: { relativePath: string; patch: string }[]
   submoduleChanges: SubmoduleChange[]
-  /** Submodules the child changed in a way that cannot be carried back, so the caller keeps the child's copy. */
+  /**
+   * Submodules the child changed in a way that cannot be carried back, and repositories it made. The caller keeps the
+   * child's copy for them.
+   */
   omittedSubmodules: string[]
 }
 /** `patch` leads from the child's start to its end, commits included; `before` and `after` are the checked-out commits. */
@@ -62,6 +65,24 @@ async function captureRepoDeltaPatch(repoDir: string, baseline: RepoBaseline): P
     current.untrackedPatch,
   ])
   return diffTrees(baseline.repoRoot, baselineTree, currentTree)
+}
+/**
+ * Repositories the child made itself. Git lists each as one untracked directory, so no patch carries them. Those in
+ * node_modules are left out, as they are when a baseline is taken.
+ */
+async function ownRepos(isolationDir: string, baseline: Pick<WorktreeBaseline, "nested">): Promise<string[]> {
+  const known = nestedPaths(baseline)
+  const found: string[] = []
+  for (const repo of ["", ...known]) {
+    const { stdout } = await runGit(["ls-files", "--others", "--exclude-standard", "-z"], {
+      cwd: join(isolationDir, repo),
+    })
+    for (const entry of stdout.toString().split("\0")) {
+      const path = posix.join(repo, entry.replace(/\/$/, ""))
+      if (entry.endsWith("/") && !known.includes(path) && !path.split("/").includes("node_modules")) found.push(path)
+    }
+  }
+  return found
 }
 export async function captureDeltaPatch(isolationDir: string, baseline: WorktreeBaseline): Promise<DeltaPatchResult> {
   const rootPatch = await captureRepoDeltaPatch(isolationDir, baseline.root)
@@ -109,7 +130,8 @@ async function captureSubmoduleChanges(
       omittedSubmodules.push(submodule.path)
     }
   }
-  return { submoduleChanges, omittedSubmodules }
+  omittedSubmodules.push(...(await ownRepos(isolationDir, baseline)))
+  return { submoduleChanges, omittedSubmodules: [...new Set(omittedSubmodules)].sort() }
 }
 
 /** What the child has checked out comes back. `complete` is false when it also left work that is not checked out. */
@@ -128,7 +150,10 @@ async function captureSubmodule(
     const parked = await parkedCommits(dir, [...start.commit.split(" "), start.baseline.headCommit, after])
     const patch = await captureRepoDeltaPatch(dir, { ...start.baseline, repoRoot: dir })
     const before = start.baseline.headCommit
-    const complete = parked.every((commit) => known.has(commit)) && (await hiddenFiles(dir)) === start.hidden
+    const complete =
+      parked.every((commit) => known.has(commit)) &&
+      (await hiddenFiles(dir)) === start.hidden &&
+      (await ownRepos(dir, { nested: [] })).length === 0
     return patch.trim() || after !== before
       ? { change: { path: end.path, patch, before, after }, complete }
       : { complete }

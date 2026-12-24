@@ -55,6 +55,28 @@ export const SUBMODULE_SCRIPT = {
   ],
 }
 
+// The checkout has a gitignored repository of its own, which a plain copy does not contain (#17819).
+export const NESTED_SCRIPT = {
+  parentSteps: parentSteps("isonested"),
+  childSteps: [
+    { type: "tool_call", name: "write", arguments: { path: "hello.txt", content: "hi\n" } },
+    { type: "text", text: CHILD_FINAL },
+  ],
+}
+
+// The child leaves a checkout whose changes git cannot read, so its copy is all there is of the work (#17820).
+export const ONLY_COPY_SCRIPT = {
+  parentSteps: parentSteps("isoonlycopy"),
+  childSteps: [
+    { type: "tool_call", name: "write", arguments: { path: "hello.txt", content: "hi\n" } },
+    { type: "tool_call", name: "write", arguments: { path: ".git/HEAD", content: "damaged\n" } },
+    { type: "text", text: CHILD_FINAL },
+  ],
+}
+
+/** The second session: another project, on the same machine, with nothing to do. */
+export const IDLE_SCRIPT = { parentSteps: [{ type: "text", text: PARENT_FINAL }], childSteps: [] }
+
 // The conflict case: the child writes hello.txt inside its clone AND, standing in for a concurrent
 // human edit, writes a different hello.txt into the parent checkout while it still runs. Merge-back
 // therefore replays "create hello.txt" onto a tree that already has a different hello.txt.
@@ -156,6 +178,24 @@ export function assertApplied(sandbox) {
       "the clone directory is gone",
       false,
       typeof record?.isolation?.merged_dir === "string" ? existsSync(record.isolation.merged_dir) : true,
+    ),
+  ]
+}
+
+/** Every copy of the child's hello.txt below the clone root, after the other project's session has started. */
+export function assertOnlyCopyKept(sandbox) {
+  const isolation = latestIsolation(sandbox)?.isolation
+  const root = typeof isolation?.base_dir === "string" ? dirname(isolation.base_dir) : undefined
+  const names = root !== undefined && existsSync(root) ? readdirSync(root) : []
+  const copies = names.map((name) => join(root, name, "m", "hello.txt")).filter((file) => existsSync(file))
+  return [
+    check("merge_result.kind", "retained", isolation?.merge_result?.kind),
+    check("nothing reached the parent checkout", false, existsSync(join(sandbox.cwd, "hello.txt"))),
+    check("the other project's session ended normally", 0, sandbox.secondExit),
+    check(
+      "the child's work is still there",
+      ["hi\n"],
+      copies.map((file) => readFileSync(file, "utf8")),
     ),
   ]
 }
