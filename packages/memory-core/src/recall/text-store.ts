@@ -181,7 +181,9 @@ export class RecallTextStore {
       try {
         await fill(add)
         // Only a write that has something new also compacts; otherwise there is nothing to carry the text into.
-        if (writer !== undefined) for (const text of this.sparseTexts(live)) await add(text.input())
+        if (writer !== undefined)
+          for (const { segment, texts } of this.sparseTexts(live, written))
+            for await (const input of segment.inputs(texts)) await add(input)
         if (isRecallTermSaveExcluded(this.repoDir)) return false
         await writer?.finish()
         writer = undefined
@@ -196,20 +198,31 @@ export class RecallTextStore {
   }
 
   /**
-   * The live texts of every segment that serves less than half of the text it holds, without the ones a fuller segment
-   * holds too: an earlier write carried those over, and the sparse file only waits for its grace period to end.
+   * The live texts of every segment that serves less than half of the text it holds, without the ones this write or a
+   * fuller segment holds too: an earlier write carried those over, and the sparse file only waits for its grace period to
+   * end. Each text is taken from one segment: until that period ends, every earlier write left a file with the same notes.
    */
-  private sparseTexts(live: ReadonlySet<string>): SegmentText[] {
+  private sparseTexts(
+    live: ReadonlySet<string>,
+    written: ReadonlySet<string>,
+  ): { readonly segment: RecallTextSegment; readonly texts: readonly SegmentText[] }[] {
     const bytes = (list: readonly SegmentText[]): number => list.reduce((sum, text) => sum + text.bytes, 0)
-    const sparse: SegmentText[] = []
-    const full = new Set<string>()
+    const sparse: { readonly segment: RecallTextSegment; readonly kept: readonly SegmentText[] }[] = []
+    const held = new Set(written)
     for (const segment of this.segments.values()) {
       const texts = [...segment.texts.values()]
       const kept = texts.filter((text) => live.has(text.oid))
-      if (bytes(kept) * 2 < bytes(texts)) sparse.push(...kept)
-      else for (const { oid } of kept) full.add(oid)
+      if (bytes(kept) * 2 < bytes(texts)) sparse.push({ segment, kept })
+      else for (const { oid } of kept) held.add(oid)
     }
-    return sparse.filter(({ oid }) => !full.has(oid))
+    // The segment that serves the most comes first, so that few files are read.
+    return sparse
+      .sort((left, right) => bytes(right.kept) - bytes(left.kept))
+      .flatMap(({ segment, kept }) => {
+        const texts = kept.filter(({ oid }) => !held.has(oid))
+        for (const { oid } of texts) held.add(oid)
+        return texts.length === 0 ? [] : [{ segment, texts }]
+      })
   }
 
   /** Removes the temp files of dead writes, and segments whose live notes newer segments have held for a while. */

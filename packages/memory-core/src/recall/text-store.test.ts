@@ -1,9 +1,10 @@
-import { afterAll, afterEach, describe, expect, it } from "bun:test"
+import { afterAll, afterEach, describe, expect, it, spyOn } from "bun:test"
 import { realpathSync } from "node:fs"
 import { cp, mkdir, mkdtemp, open, readdir, rename, rm, truncate, utimes, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
-import { join } from "node:path"
+import { basename, join } from "node:path"
 import { removeTree } from "../../../../test-support/remove-tree"
+import * as resilient from "../fs/resilient"
 import { GitMemoryRepo } from "../git"
 import { acquireLock, createLockRecord, releaseLock } from "../locks"
 import { RecallTermPersistence } from "./bm25-persist"
@@ -374,6 +375,65 @@ describe("recall text store", () => {
     expect(kept).toContain(first)
     expect(await segments(texts)).not.toContain(first)
     expect(rankAll(documents)).toEqual(rankAll((await loadRecallCorpus(repo)).documents))
+  })
+
+  async function sparseSegments(rounds: number) {
+    const { dir, repo, texts } = await createRepo()
+    const errors: unknown[] = []
+    const cache = newCache((error) => errors.push(error))
+    const rewrite = async (round: number): Promise<void> => {
+      for (const path of LARGE_PATHS)
+        await writeFile(join(dir, path), `---\ndescription: round ${round}\n---\n${path} ${LARGE}`)
+      await repo.commitWrite(LARGE_PATHS, `round ${round}`, AUTHOR)
+    }
+    await cache.load(repo)
+    for (let round = 1; round < rounds; round += 1) {
+      await rewrite(round)
+      await cache.load(repo)
+    }
+    await rewrite(rounds)
+    return { repo, texts, cache, errors }
+  }
+
+  it("#given several segments that hold the same live notes #when the next one is written #then one of them is read, and without blocking the process", async () => {
+    const { repo, texts, cache, errors } = await sparseSegments(2)
+    const earlier = await segments(texts)
+    const blocking = spyOn(resilient, "openSync")
+    const opening = spyOn(resilient, "open")
+    let opened: string[] = []
+    let blocked: string[] = []
+    try {
+      await cache.load(repo)
+      const names = (calls: readonly (readonly unknown[])[]): string[] => calls.map(([path]) => basename(String(path)))
+      opened = names(opening.mock.calls).filter((name) => earlier.includes(name))
+      blocked = names(blocking.mock.calls).filter((name) => name.endsWith(".seg"))
+    } finally {
+      blocking.mockRestore()
+      opening.mockRestore()
+    }
+
+    expect(earlier).toHaveLength(2)
+    expect(await segments(texts)).toHaveLength(3)
+    expect(blocked).toEqual([])
+    expect(opened).toHaveLength(1)
+    expect(errors).toEqual([])
+    expect(rankAll((await newCache().load(repo)).documents)).toEqual(rankAll((await loadRecallCorpus(repo)).documents))
+  })
+
+  it("#given a segment that ends early #when its live notes are carried over #then no partial file is left and the notes come from git", async () => {
+    const { repo, texts, cache, errors } = await sparseSegments(1)
+    const [only = ""] = await segments(texts)
+    await truncate(join(texts, only), 9_000)
+
+    const { documents } = await cache.load(repo)
+
+    expect(errors.some(isRecallTextLost)).toBe(true)
+    expect((await readdir(texts)).filter((name) => name.endsWith(".tmp"))).toEqual([])
+    expect(await segments(texts)).not.toContain(only)
+    expect(await retryLostRecallText(async () => rankAll((await cache.load(repo)).documents))).toEqual(
+      rankAll((await loadRecallCorpus(repo)).documents),
+    )
+    expect(documents).toHaveLength(26)
   })
 
   it("#given HEAD moves while the first load runs #when the corpus is loaded again #then the second load reuses the notes of the first", async () => {
