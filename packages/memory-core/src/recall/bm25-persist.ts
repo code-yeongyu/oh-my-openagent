@@ -34,6 +34,8 @@ export interface RecallTermIndex {
   readonly onEncoded: typeof onRecallDocumentsEncoded
   readonly access: RecallTermAccess
   readonly terms: typeof recallDocumentTerms
+  /** Tokenizes one document into the index's cache. */
+  readonly encode: (document: RecallDocument) => void
 }
 /** Bump with any change to how recall turns text into terms; the probes below may not exercise it. */
 const TOKENIZER_VERSION = 1
@@ -47,10 +49,6 @@ const STALE_TEMP_MS = 10 * 60_000
 const MAX_UNSAVED_SHARE = 1 / 100
 /** How long tokenizing may hold the event loop before other work gets a turn. */
 const PREPARE_SLICE_MS = 20
-/** How much of one note is tokenized before the clock is read; a facts ledger can be several MB (#10884). */
-const PREPARE_PART_UNITS = 64 * 1024
-/** No term crosses one of these, and neither NFKC nor lower-casing (a final sigma) looks past one. */
-const PART_END = /[ \t\n\r\u3000\u3001\u3002\uff0c]/g
 /** After this many passes the ranking tokenizes what is still missing itself. */
 const MAX_PREPARE_PASSES = 3
 
@@ -85,19 +83,6 @@ function documentKey(document: RecallDocument): string {
     KEYS.set(document, key)
   }
   return key
-}
-
-/** `text` cut after a PART_END, so that the parts hold exactly its terms. Text without one stays in one part. */
-function* noteParts(text: string): Generator<string> {
-  let start = 0
-  while (text.length - start > PREPARE_PART_UNITS) {
-    PART_END.lastIndex = start + PREPARE_PART_UNITS
-    if (!PART_END.test(text)) break
-    const end = PART_END.lastIndex
-    yield text.slice(start, end)
-    start = end
-  }
-  yield text.slice(start)
 }
 
 function isMissing(error: unknown): boolean {
@@ -188,29 +173,16 @@ export class RecallTermPersistence {
   private async encodeAll(documents: readonly RecallDocument[]): Promise<void> {
     let encoded = 0
     let sliceEnd = performance.now() + PREPARE_SLICE_MS
-    const { access, terms } = this.index
-    const isMissing = (document: RecallDocument): boolean => access.current(document) === undefined
-    const giveTurn = async (): Promise<void> => {
-      if (performance.now() < sliceEnd) return
-      await new Promise<void>((resolve) => setImmediate(resolve))
-      sliceEnd = performance.now() + PREPARE_SLICE_MS
-    }
+    const isMissing = (document: RecallDocument): boolean => this.index.access.current(document) === undefined
     // Ranking another corpus in between can replace the dictionary, which voids every document's terms at once.
     for (let pass = 0; pass < MAX_PREPARE_PASSES && documents.some(isMissing); pass += 1) {
       for (const document of documents) {
         if (!isMissing(document)) continue
-        const collector = access.collect(document)
-        let { description } = document
-        for (const body of noteParts(document.body)) {
-          await giveTurn()
-          // A ranking in that turn tokenized the note itself.
-          if (!isMissing(document)) break
-          collector.add(terms({ path: document.path, description, body }))
-          description = ""
-        }
-        if (!isMissing(document)) continue
-        collector.finish()
+        this.index.encode(document)
         encoded += 1
+        if (performance.now() < sliceEnd) continue
+        await new Promise<void>((resolve) => setImmediate(resolve))
+        sliceEnd = performance.now() + PREPARE_SLICE_MS
       }
     }
     if (encoded > 0) this.save(documents)

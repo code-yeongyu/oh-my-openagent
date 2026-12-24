@@ -15,7 +15,7 @@ import { realpathSync } from "../fs/resilient"
 import type { GitMemoryRepo } from "../git"
 import { parseMemoryFile } from "../memfs"
 import { recallDocumentTerms } from "./bm25"
-import { onRecallDocumentsEncoded, recallTermAccess, recallTermFigures } from "./bm25-index"
+import { encodeRecallDocument, onRecallDocumentsEncoded, recallTermAccess, recallTermFigures } from "./bm25-index"
 import type { RecallTermIndex, RecallTermPersistence } from "./bm25-persist"
 import { headSignature } from "./head-signature"
 import { RecallNote } from "./note"
@@ -146,6 +146,7 @@ export const recallTermIndex: RecallTermIndex = {
   onEncoded: onRecallDocumentsEncoded,
   access: recallTermAccess,
   terms: recallDocumentTerms,
+  encode: (document) => void encodeRecallDocument(document, recallDocumentTerms),
 }
 
 const sharedCaches = new Map<string, WeakRef<RecallCorpusCache>>()
