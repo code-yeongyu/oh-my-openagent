@@ -274,7 +274,7 @@ describe("parent watchdog", () => {
     }
   })
 
-  test("#given a stdio server child with the parent watchdog #when the watched parent is killed #then the child exits within the poll interval plus two seconds", async () => {
+  test("#given a stdio server child with the parent watchdog #when the watched parent is killed #then the watchdog sees the dead parent and the child exits by itself", async () => {
     const victim = Bun.spawn([process.execPath, "-e", "setInterval(() => {}, 1_000)"], {
       stdout: "ignore",
       stderr: "ignore",
@@ -282,19 +282,21 @@ describe("parent watchdog", () => {
     const pollIntervalMs = 500
     const child = spawnWatchdogChild(victim.pid, pollIntervalMs)
     try {
-      await waitForStderrEvent(createLineReader(child.stderr), "stdio_started")
+      const events = createLineReader(child.stderr)
+      await waitForStderrEvent(events, "stdio_started")
 
       process.kill(victim.pid, "SIGKILL")
       // Reap the victim so its pid leaves the process table; a zombie would still
       // answer kill(pid, 0) and the watchdog would correctly keep seeing it as alive.
       await victim.exited
 
-      const exited = await Promise.race([
-        child.exited.then(() => true),
-        Bun.sleep(pollIntervalMs + 2_000).then(() => false),
-      ])
+      // Each step is awaited by its own event, so a loaded runner only delays them and a stuck one is named: a margin on
+      // the clock failed on Windows and could not say which step was late (#16634). The test holds the child's stdin
+      // open and the idle timer is off, so nothing but the watchdog can end this child.
+      await waitForStderrEvent(events, "parent_exit")
+      const exitCode = await withTimeout(child.exited, CHILD_EVENT_TIMEOUT_MS, "the child's exit after parent_exit")
 
-      expect(exited).toBe(true)
+      expect({ exitCode, signalCode: child.signalCode }).toEqual({ exitCode: 0, signalCode: null })
     } finally {
       killQuietly(victim.pid)
       killQuietly(child.pid)
