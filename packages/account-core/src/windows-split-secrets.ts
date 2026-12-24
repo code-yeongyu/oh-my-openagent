@@ -1,0 +1,104 @@
+import { createHash } from "node:crypto"
+import type { SecretApi } from "./keystore"
+
+/** CRED_MAX_CREDENTIAL_BLOB_SIZE: Windows Credential Manager refuses a longer entry with error 1783 (#17817). */
+export const WINDOWS_ENTRY_BYTES = 2560
+
+type Slot = "a" | "b"
+type Manifest = { readonly omoSplit: 1; readonly slot: Slot; readonly count: number; readonly sha256: string }
+type Key = { readonly service: string; readonly name: string }
+
+const SLOTS = ["a", "b"] as const
+const MOVED_READS = 5
+const wrapped = new WeakMap<SecretApi, SecretApi>()
+
+/**
+ * Stores a value that is too long for one Windows entry in several. The parts are written to the slot not in use, then
+ * the main entry is switched to them in a single write, so a crash leaves the old value or the new one, never a mix. A
+ * value that fits stays one plain entry, which every older omo reads.
+ */
+export function splitWindowsSecrets(entries: SecretApi): SecretApi {
+  const known = wrapped.get(entries)
+  if (known !== undefined) return known
+
+  const part = (key: Key, slot: Slot, index: number): Key => ({ ...key, name: `${key.name}.${slot}.${index}` })
+  // Parts are written from the first and removed from the last, so whatever an interruption leaves starts at 0.
+  const clearSlot = async (key: Key, slot: Slot): Promise<void> => {
+    let count = 0
+    while ((await entries.get(part(key, slot, count))) !== null) count += 1
+    while (count > 0) await entries.delete(part(key, slot, --count))
+  }
+  const join = async (key: Key, manifest: Manifest): Promise<string | null> => {
+    const parts: string[] = []
+    for (let index = 0; index < manifest.count; index += 1) {
+      const value = await entries.get(part(key, manifest.slot, index))
+      if (value === null) return null
+      parts.push(value)
+    }
+    const value = Buffer.from(parts.join(""), "base64").toString("utf8")
+    return digest(value) === manifest.sha256 ? value : null
+  }
+
+  const split: SecretApi = {
+    async get(key) {
+      let main = await entries.get(key)
+      for (let read = 0; read < MOVED_READS; read += 1) {
+        const manifest = manifestOf(main)
+        if (manifest === null) return main
+        const value = await join(key, manifest)
+        if (value !== null) return value
+        // A writer may have switched the main entry and removed these parts in the meantime.
+        const current = await entries.get(key)
+        // Still the same entry: the parts are damaged. The caller finds no sign-in in this text and says so.
+        if (current === main) return main
+        main = current
+      }
+      throw new Error("The stored sign-in kept changing while it was read.")
+    },
+    async set({ value, ...key }) {
+      if (Buffer.byteLength(value) <= WINDOWS_ENTRY_BYTES) {
+        await entries.set({ ...key, value })
+        return removeUnused(key, undefined)
+      }
+      const slot = manifestOf(await entries.get(key))?.slot === "a" ? "b" : "a"
+      await clearSlot(key, slot)
+      const encoded = Buffer.from(value).toString("base64")
+      const count = Math.ceil(encoded.length / WINDOWS_ENTRY_BYTES)
+      for (let index = 0; index < count; index += 1) {
+        const start = index * WINDOWS_ENTRY_BYTES
+        await entries.set({ ...part(key, slot, index), value: encoded.slice(start, start + WINDOWS_ENTRY_BYTES) })
+      }
+      const manifest: Manifest = { omoSplit: 1, slot, count, sha256: digest(value) }
+      await entries.set({ ...key, value: JSON.stringify(manifest) })
+      return removeUnused(key, slot)
+    },
+    async delete(key) {
+      const deleted = await entries.delete(key)
+      // Signed out from here on. A part that stays behind holds a secret, so its failure is the caller's to report.
+      for (const slot of SLOTS) await clearSlot(key, slot)
+      return deleted
+    },
+  }
+  const removeUnused = async (key: Key, inUse: Slot | undefined): Promise<void> => {
+    try {
+      for (const slot of SLOTS) if (slot !== inUse) await clearSlot(key, slot)
+    } catch {
+      // The new value is already stored, so this write succeeded. The next write or a sign-out removes the rest.
+    }
+  }
+  wrapped.set(entries, split)
+  return split
+}
+
+const digest = (value: string): string => createHash("sha256").update(value).digest("hex")
+
+function manifestOf(main: string | null): Manifest | null {
+  if (main === null || !main.startsWith('{"omoSplit":1,')) return null
+  try {
+    const { slot, count, sha256 } = JSON.parse(main) as Partial<Manifest>
+    if ((slot !== "a" && slot !== "b") || !Number.isSafeInteger(count) || typeof sha256 !== "string") return null
+    return { omoSplit: 1, slot, count: count as number, sha256 }
+  } catch {
+    return null
+  }
+}

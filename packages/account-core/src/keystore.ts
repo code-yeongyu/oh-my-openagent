@@ -20,6 +20,7 @@ import { probeSecretServiceLock, type SecretServiceLockProbe } from "./secret-se
 import { heldCredentialLease, withCredentialLock } from "./credential-lock"
 import { type KeyringRelation, type OpenKeyringState, routeLinuxStore } from "./linux-store-route"
 import { createStateFileStore } from "./state-file-store"
+import { splitWindowsSecrets } from "./windows-split-secrets"
 
 type SecretKey = { readonly service: string; readonly name: string }
 export type SecretApi = {
@@ -128,6 +129,12 @@ const osStatusOf = (error: unknown): number | undefined => {
   if (typeof status === "number") return status
   const found = /\(code: (-?\d+)\)/.exec(error.message) ?? /\((-\d+)\)/.exec(error.message)
   return found?.[1] === undefined ? undefined : Number(found[1])
+}
+/** The store's own code and number, never its text, which could repeat a secret. */
+const reasonOf = (error: unknown): string => {
+  const code = error instanceof Error ? String((error as { code?: unknown }).code ?? "") : ""
+  const parts = [/^ERR_SECRETS_[A-Z_]+$/.test(code) ? code : "", osStatusOf(error) ?? ""].filter((part) => part !== "")
+  return parts.length === 0 ? "" : ` (${parts.join(", ")})`
 }
 const isRefusal = (error: unknown): boolean =>
   osStatusOf(error) !== undefined ||
@@ -330,7 +337,7 @@ export function createSealedStore<T>(
     pending: (message) => new KeychainApprovalPendingError(message),
     ...(keychainHelper === undefined ? {} : { options: keychainHelper }),
   })
-  secrets = helper.secrets
+  secrets = platform === "win32" ? splitWindowsSecrets(helper.secrets) : helper.secrets
   const readsOf = (api: SecretApi): Map<string, Promise<string | null>> => {
     const known = processReads.get(api)
     if (known !== undefined) return known
@@ -388,7 +395,7 @@ export function createSealedStore<T>(
     isLocked(error)
       ? new KeychainLockedError(`${platformName} is locked. Unlock it, then try again.${neverInAFile}${lockedHint}`)
       : new CredentialStoreError(
-          `Cannot access ${platformName}. Unlock or enable the OS credential store and try again.${neverInAFile}`,
+          `Cannot access ${platformName}${reasonOf(error)}. Unlock or enable the OS credential store and try again.${neverInAFile}`,
         )
   // libsecret answers a locked collection by asking the keyring to show its unlock prompt, so on Linux the
   // Locked property is read over D-Bus BEFORE any secret call and a locked collection is never touched (it never falls
