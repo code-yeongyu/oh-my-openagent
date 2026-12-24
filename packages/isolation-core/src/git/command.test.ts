@@ -20,6 +20,13 @@ const killOnSpawn = (signal: NodeJS.Signals) => (child: ChildProcess) => {
 // the win32 orphan tail — TerminateProcess leaves the alias shell alive —
 // inside the fixture teardown's EBUSY retry window below.
 
+test("a missing folder is named and never read as a missing git", async () => {
+  const { root } = await fixture()
+  const missing = join(root, "missing")
+  const failure = await runGit(["status"], { cwd: missing }).catch((error: unknown) => error)
+  expect(failure).toBeInstanceOf(GitCommandError)
+  expect(String(failure)).toContain(missing)
+})
 test("a missing git binary is typed unavailable, not a generic spawn failure", async () => {
   const f = await fixture()
   let failure: unknown
