@@ -24,6 +24,10 @@ export type IsolationMergeResult = {
   readonly summaryPath?: string
   readonly filesChanged?: number
   readonly nestedPatchPaths?: readonly string[]
+  /** Submodules the child changed whose changes were not carried back. */
+  readonly omittedSubmodules?: readonly string[]
+  /** The child's checkout, when it was kept. */
+  readonly retainedDir?: string
   readonly branchName?: string
   readonly partial?: boolean
   readonly conflict?: string

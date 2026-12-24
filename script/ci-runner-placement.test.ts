@@ -412,6 +412,7 @@ const HOSTED_ALLOWED: Readonly<Record<string, string>> = {
   "isolation-linux-fs.yml/linux-fs ubuntu-26.04": REAL_FILESYSTEMS,
   "get-worker-deploy.yml/deploy-dry-run ubuntu-24.04": DEPLOY_DRY_RUN,
   "web-deploy.yml/deploy-dry-run ubuntu-24.04": DEPLOY_DRY_RUN,
+  "bundled-shell-arm64.yml/bundled-shell windows-11-arm": WINDOWS,
   "ci.yml/codex-compatibility windows-latest": WINDOWS_CI,
   "ci.yml/macos-combined-1 macos-latest": MACOS_CI,
   "ci.yml/macos-combined-2 macos-latest": MACOS_CI,
