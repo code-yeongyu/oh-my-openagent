@@ -190,6 +190,26 @@ describe("backgroundWidgetRows", () => {
     expect(row).toContain("running")
     expect(row).toEndWith("1m 0s")
   })
+
+  it("#given a child that waited in the queue #when the live row renders #then its clock counts from the start", () => {
+    // given a child created a minute ago that left the queue 3 s ago, and one whose record has no start time
+    const queued = record({ task_id: "st_queued", status: "running", started_at: "2026-07-07T00:00:57.000Z" })
+    const unstarted = record({ task_id: "st_unstarted", status: "running" })
+
+    // when both rows render
+    const rows = backgroundWidgetRows([queued, unstarted], new Map(), now, undefined, 220)
+
+    // then queue time is not run time, and a record without a start time still counts from its creation
+    expect(rows.map((row) => row.split(" · ").at(-1))).toEqual(["3s", "1m 0s"])
+  })
+
+  it("#given a child still waiting for a slot #when the live row renders #then it reads queued with the time it has waited", () => {
+    const waiting = record({ task_id: "st_waiting", status: "pending" })
+
+    const row = backgroundWidgetRows([waiting], new Map(), now, undefined, 220)[0] ?? ""
+
+    expect(row).toEndWith(" · queued · 1m 0s")
+  })
 })
 
 describe("run-paused children", () => {
