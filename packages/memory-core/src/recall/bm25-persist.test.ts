@@ -5,7 +5,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { removeTree } from "../../../../test-support/remove-tree"
 import { GitMemoryRepo } from "../git"
-import { recallDocumentTerms } from "./bm25"
+import { rankRecallDocumentsBm25, recallDocumentTerms } from "./bm25"
 import { encodeRecallDocument } from "./bm25-index"
 import { RECALL_TERM_STORE_NAME, RecallTermPersistence } from "./bm25-persist"
 import { withRecallTermSavesExcluded } from "./bm25-persist-gate"
@@ -144,6 +144,54 @@ async function persisted(dir: string, documents: readonly RecallDocument[]): Pro
   )
   await persistence.attach(documents)
   return persistence
+}
+
+/** A month of facts as one note, many parts long. The lower case of its Greek words depends on where a word ends. */
+function largeNote(): RecallDocument {
+  const lines = Array.from(
+    { length: 20_000 },
+    (_, line) => `${WORDS[line % WORDS.length]} ${WORDS[(line * 5 + 1) % WORDS.length]} ΟΔΟΣ fact${line}`,
+  )
+  return { path: "notes/facts.md", description: "ΟΔΟΣ of a month", body: lines.join("\n") }
+}
+
+/** Prepares `note` with a clock that ends the slice after every part. `otherTurn` gets each turn in between. */
+async function prepareInParts(
+  note: RecallDocument,
+  otherTurn: (parts: number) => void = () => undefined,
+): Promise<readonly string[]> {
+  const events: string[] = []
+  const persistence = new RecallTermPersistence(
+    join(tmpdir(), "recall-terms-no-repository"),
+    (error) => {
+      throw error
+    },
+    {
+      ...recallTermIndex,
+      terms: (document) => {
+        events.push("part")
+        return recallTermIndex.terms(document)
+      },
+    },
+  )
+  let isDone = false
+  const takeTurn = (): void => {
+    if (isDone) return
+    otherTurn(events.filter((event) => event === "part").length)
+    events.push("other")
+    setImmediate(takeTurn)
+  }
+  let clock = 0
+  const now = spyOn(performance, "now").mockImplementation(() => (clock += 1_000))
+  try {
+    setImmediate(takeTurn)
+    await persistence.prepare([note])
+  } finally {
+    isDone = true
+    now.mockRestore()
+  }
+  await persistence.settled()
+  return events
 }
 
 describe("persisted recall terms", () => {
@@ -328,47 +376,52 @@ describe("persisted recall terms", () => {
 
   it("#given one very large note #when its terms are prepared #then other work runs between its parts and the terms are those of the whole note", async () => {
     // given
-    const lines = Array.from(
-      { length: 20_000 },
-      (_, line) => `${WORDS[line % WORDS.length]} ${WORDS[(line * 5 + 1) % WORDS.length]} ΟΔΟΣ fact${line}`,
-    )
-    const note: RecallDocument = { path: "notes/facts.md", description: "ΟΔΟΣ of a month", body: lines.join("\n") }
-    const whole = encodeRecallDocument({ ...note }, recallDocumentTerms)
-    const events: string[] = []
-    const persistence = new RecallTermPersistence(
-      join(tmpdir(), "recall-terms-no-repository"),
-      (error) => {
-        throw error
-      },
-      {
-        ...recallTermIndex,
-        terms: (document) => {
-          events.push("part")
-          return recallTermIndex.terms(document)
-        },
-      },
-    )
-    let isDone = false
-    const otherWork = (): void => {
-      events.push("other")
-      if (!isDone) setImmediate(otherWork)
-    }
-    let clock = 0
-    const now = spyOn(performance, "now").mockImplementation(() => (clock += 1_000))
+    const note = largeNote()
 
     // when
-    try {
-      setImmediate(otherWork)
-      await persistence.prepare([note])
-    } finally {
-      isDone = true
-      now.mockRestore()
-    }
-    await persistence.settled()
+    const events = await prepareInParts(note)
 
     // then
     expect(events.filter((event) => event === "part").length).toBeGreaterThan(5)
     expect(events.join(" ")).not.toContain("part part")
-    expect(recallTermIndex.access.current(note)).toEqual(whole)
+    expect(recallTermIndex.access.current(note)).toEqual(encodeRecallDocument({ ...note }, recallDocumentTerms))
+  })
+
+  it("#given a large note half prepared #when another turn ranks it #then the ranking uses the terms of the whole note", async () => {
+    // given
+    const note = largeNote()
+    const query = ["fact19999 rollback 記憶"]
+    let ranked: readonly number[] = []
+
+    // when
+    await prepareInParts(note, (parts) => {
+      if (parts === 3) ranked = rankRecallDocumentsBm25([note], query).map(({ score }) => score)
+    })
+
+    // then
+    expect(ranked).toHaveLength(1)
+    expect(ranked).toEqual(rankRecallDocumentsBm25([{ ...note }], query).map(({ score }) => score))
+    expect(recallTermIndex.access.current(note)).toEqual(encodeRecallDocument({ ...note }, recallDocumentTerms))
+  })
+
+  it("#given a large note half prepared #when other turns replace the term dictionary #then the note ends with terms of the new one", async () => {
+    // given
+    const note = largeNote()
+    const wideWords = Array.from({ length: 70_000 }, (_, index) => `qz${index.toString(36)}`)
+    const wide: RecallDocument = { path: "wide.md", description: "wide", body: wideWords.join(" ") }
+    rankRecallDocumentsBm25([wide], ["qz0"])
+    let isReplaced = false
+
+    // when: the wide note stays out of enough later builds for the dictionary to be replaced
+    await prepareInParts(note, (parts) => {
+      if (parts !== 3 || isReplaced) return
+      for (let build = 0; build < 10; build += 1)
+        rankRecallDocumentsBm25([{ path: "small.md", description: "small", body: "heap retainer" }], ["heap"])
+      isReplaced = recallTermIndex.access.current(wide) === undefined
+    })
+
+    // then
+    expect(isReplaced).toBe(true)
+    expect(recallTermIndex.access.current(note)).toEqual(encodeRecallDocument({ ...note }, recallDocumentTerms))
   })
 })
