@@ -107,6 +107,49 @@ describe("isolated child spawn", () => {
     expect((await terminal).isolation?.merge_result?.kind).toBe("applied")
   })
 
+  for (const [end, outcome, merged] of [
+    ["finished", { status: "completed", finalResponse: "done" }, "applied"],
+    ["failed", { status: "error", failure: { kind: "child_error", message: "boom" } }, "retained"],
+  ] as const)
+    test(`#given an isolated task that has ${end} #when its child starts a run by itself #then the run is refused and the task stays as it ended`, async () => {
+      const fixture = tempGitRepo()
+      const runner = new WritingRunner([{ path: "a.txt", content: "from the child\n" }])
+      const store = createTaskRecordStore(ownedTaskState(fixture.projectDir))
+      const answered = Promise.withResolvers<string>()
+      const { manager } = makeIsolationManager({
+        fixture,
+        runner,
+        store: {
+          ...store,
+          appendEvent(id, event) {
+            const written = store.appendEvent(id, event)
+            if (event.type.startsWith("task_self_resume")) answered.resolve(event.type)
+            return written
+          },
+        },
+      })
+      const { task_id } = await startAndSettle(manager)
+      const terminal = manager.waitFor(task_id)
+      runner.settle(task_id, outcome as RunnerOutcome)
+      const ended = await terminal
+      expect(ended.isolation?.merge_result?.kind).toBe(merged)
+
+      runner.handles.get(task_id)?.selfResume()
+
+      expect(await answered.promise).toBe("task_self_resume_refused")
+      const after = store.load(task_id)
+      expect(after?.status).toBe(ended.status)
+      expect(after?.notification.run_epoch).toBe(ended.notification.run_epoch)
+    })
+
+  test("#given a paused isolated task #when it gets a message #then its checkout is not called closed", async () => {
+    const { manager, store } = makeIsolationManager({ fixture: tempGitRepo(), runner: new WritingRunner() })
+    const { task_id } = await startAndSettle(manager)
+    expect(store.transition(task_id, { type: "pause", timestamp: new Date().toISOString() }).applied).toBe(true)
+    const sent = await manager.sendToTask({ idOrName: task_id, message: "one more file" })
+    expect(sent.kind).toBe("not_continuable")
+  })
+
   test("#given an isolated task that still works #when it gets a message #then the child receives it", async () => {
     const runner = new WritingRunner()
     const { manager } = makeIsolationManager({ fixture: tempGitRepo(), runner })

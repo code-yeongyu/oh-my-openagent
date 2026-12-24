@@ -125,7 +125,7 @@ export function buildRevived(record: TaskRecord, timestamp: string): TaskRecord 
  */
 export function closedIsolationDenial(record: TaskRecord, settling: boolean): SendOutcome | undefined {
   if (record.isolation === undefined) return undefined
-  const open = record.status === "pending" || record.status === "running"
+  const open = record.status === "pending" || record.status === "running" || record.status === "paused"
   if (open && !settling && record.isolation.merge_result === undefined) return undefined
   return {
     kind: "admission_refused",
