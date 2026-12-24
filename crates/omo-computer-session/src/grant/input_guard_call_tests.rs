@@ -418,16 +418,22 @@ fn escape_while_a_lease_cannot_begin_is_kept() {
 /// The typing interrupt reads the guard while the backend still types. The lease then ends for
 /// another reason, for example because the backend failed the text by itself.
 #[test]
-fn an_escape_the_session_has_read_outlives_another_end() {
-    for why in [LeaseEnd::Takeover, LeaseEnd::Release, LeaseEnd::Idle] {
-        let mut rig = Rig::scripted(json!({"input_tap_timeline":[{"t_ms":50,"kind":"escape"}]}));
-        rig.s.control_acquire().expect("lease");
-        rig.fake.clock().advance(50);
-        rig.s.funnel.control.observe_guard();
-        rig.s.end_lease(why);
-        assert_eq!(rig.ended(), Some(LeaseEnd::Escape), "{why:?}");
-        assert_eq!(reason(&visit(&mut rig.s)), STOPPED, "{why:?}");
-        assert_eq!(rig.count("presence show"), 1, "not taken back");
+fn input_the_session_has_read_outlives_another_end() {
+    for (kind, end, next) in [
+        ("escape", LeaseEnd::Escape, STOPPED),
+        ("key", LeaseEnd::Takeover, None),
+    ] {
+        for why in [LeaseEnd::Takeover, LeaseEnd::Release, LeaseEnd::Idle] {
+            let mut rig = Rig::scripted(json!({"input_tap_timeline":[{"t_ms":50,"kind":kind}]}));
+            rig.s.control_acquire().expect("lease");
+            rig.fake.clock().advance(50);
+            rig.s.funnel.control.observe_guard();
+            rig.s.end_lease(why);
+            assert_eq!(rig.ended(), Some(end), "{kind}, {why:?}");
+            let shown = rig.count("presence show");
+            assert_eq!(reason(&visit(&mut rig.s)), next, "{kind}, {why:?}");
+            assert_eq!(rig.count("presence show") > shown, next.is_none(), "{kind}");
+        }
     }
 }
 
