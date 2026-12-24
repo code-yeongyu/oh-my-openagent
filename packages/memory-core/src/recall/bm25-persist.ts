@@ -49,6 +49,8 @@ const MAX_UNSAVED_SHARE = 1 / 100
 const PREPARE_SLICE_MS = 20
 /** How much of one note is tokenized before the clock is read; a facts ledger can be several MB (#10884). */
 const PREPARE_PART_UNITS = 64 * 1024
+/** No term crosses one of these, and neither NFKC nor lower-casing (a final sigma) looks past one. */
+const PART_END = /[ \t\n\r\u3000\u3001\u3002\uff0c]/g
 /** After this many passes the ranking tokenizes what is still missing itself. */
 const MAX_PREPARE_PASSES = 3
 
@@ -85,15 +87,13 @@ function documentKey(document: RecallDocument): string {
   return key
 }
 
-/**
- * `text` cut after line breaks. No term crosses one, and neither NFKC nor lower-casing looks past one, so the parts
- * hold exactly the terms of the whole text.
- */
-function* lineParts(text: string): Generator<string> {
+/** `text` cut after a PART_END, so that the parts hold exactly its terms. Text without one stays in one part. */
+function* noteParts(text: string): Generator<string> {
   let start = 0
   while (text.length - start > PREPARE_PART_UNITS) {
-    const end = text.indexOf("\n", start + PREPARE_PART_UNITS) + 1
-    if (end === 0) break
+    PART_END.lastIndex = start + PREPARE_PART_UNITS
+    if (!PART_END.test(text)) break
+    const end = PART_END.lastIndex
     yield text.slice(start, end)
     start = end
   }
@@ -190,19 +190,25 @@ export class RecallTermPersistence {
     let sliceEnd = performance.now() + PREPARE_SLICE_MS
     const { access, terms } = this.index
     const isMissing = (document: RecallDocument): boolean => access.current(document) === undefined
+    const giveTurn = async (): Promise<void> => {
+      if (performance.now() < sliceEnd) return
+      await new Promise<void>((resolve) => setImmediate(resolve))
+      sliceEnd = performance.now() + PREPARE_SLICE_MS
+    }
     // Ranking another corpus in between can replace the dictionary, which voids every document's terms at once.
     for (let pass = 0; pass < MAX_PREPARE_PASSES && documents.some(isMissing); pass += 1) {
       for (const document of documents) {
         if (!isMissing(document)) continue
         const collector = access.collect(document)
         let { description } = document
-        for (const body of lineParts(document.body)) {
+        for (const body of noteParts(document.body)) {
+          await giveTurn()
+          // A ranking in that turn tokenized the note itself.
+          if (!isMissing(document)) break
           collector.add(terms({ path: document.path, description, body }))
           description = ""
-          if (performance.now() < sliceEnd) continue
-          await new Promise<void>((resolve) => setImmediate(resolve))
-          sliceEnd = performance.now() + PREPARE_SLICE_MS
         }
+        if (!isMissing(document)) continue
         collector.finish()
         encoded += 1
       }

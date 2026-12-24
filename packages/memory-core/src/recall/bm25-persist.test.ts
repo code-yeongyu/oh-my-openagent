@@ -159,8 +159,9 @@ function largeNote(): RecallDocument {
 async function prepareInParts(
   note: RecallDocument,
   otherTurn: (parts: number) => void = () => undefined,
-): Promise<readonly string[]> {
+): Promise<{ readonly events: readonly string[]; readonly parts: readonly string[] }> {
   const events: string[] = []
+  const parts: string[] = []
   const persistence = new RecallTermPersistence(
     join(tmpdir(), "recall-terms-no-repository"),
     (error) => {
@@ -170,6 +171,7 @@ async function prepareInParts(
       ...recallTermIndex,
       terms: (document) => {
         events.push("part")
+        parts.push(document.body)
         return recallTermIndex.terms(document)
       },
     },
@@ -177,7 +179,7 @@ async function prepareInParts(
   let isDone = false
   const takeTurn = (): void => {
     if (isDone) return
-    otherTurn(events.filter((event) => event === "part").length)
+    otherTurn(parts.length)
     events.push("other")
     setImmediate(takeTurn)
   }
@@ -191,7 +193,7 @@ async function prepareInParts(
     now.mockRestore()
   }
   await persistence.settled()
-  return events
+  return { events, parts }
 }
 
 describe("persisted recall terms", () => {
@@ -379,26 +381,46 @@ describe("persisted recall terms", () => {
     const note = largeNote()
 
     // when
-    const events = await prepareInParts(note)
+    const { events, parts } = await prepareInParts(note)
 
-    // then
-    expect(events.filter((event) => event === "part").length).toBeGreaterThan(5)
+    // then: no turn comes between the last part and the finished terms, or a ranking in it would start over
+    expect(parts.length).toBeGreaterThan(5)
     expect(events.join(" ")).not.toContain("part part")
+    expect(events.at(-1)).toBe("part")
     expect(recallTermIndex.access.current(note)).toEqual(encodeRecallDocument({ ...note }, recallDocumentTerms))
   })
 
-  it("#given a large note half prepared #when another turn ranks it #then the ranking uses the terms of the whole note", async () => {
+  it.each([
+    ["spaces", " "],
+    ["ideographic full stops", "。"],
+  ])(
+    "#given a large note on one line with only %s #when its terms are prepared #then every part stays small",
+    async (_, separator) => {
+      // given
+      const note = { ...largeNote(), body: largeNote().body.replaceAll(/[ \n]/g, separator) }
+
+      // when
+      const { parts } = await prepareInParts(note)
+
+      // then
+      expect(Math.max(...parts.map((part) => part.length))).toBeLessThan(66_000)
+      expect(recallTermIndex.access.current(note)).toEqual(encodeRecallDocument({ ...note }, recallDocumentTerms))
+    },
+  )
+
+  it("#given a large note half prepared #when another turn ranks it #then the ranking uses the terms of the whole note and nothing is prepared twice", async () => {
     // given
     const note = largeNote()
     const query = ["fact19999 rollback 記憶"]
     let ranked: readonly number[] = []
 
     // when
-    await prepareInParts(note, (parts) => {
-      if (parts === 3) ranked = rankRecallDocumentsBm25([note], query).map(({ score }) => score)
+    const { parts } = await prepareInParts(note, (done) => {
+      if (done === 3) ranked = rankRecallDocumentsBm25([note], query).map(({ score }) => score)
     })
 
     // then
+    expect(parts).toHaveLength(3)
     expect(ranked).toHaveLength(1)
     expect(ranked).toEqual(rankRecallDocumentsBm25([{ ...note }], query).map(({ score }) => score))
     expect(recallTermIndex.access.current(note)).toEqual(encodeRecallDocument({ ...note }, recallDocumentTerms))
@@ -413,8 +435,8 @@ describe("persisted recall terms", () => {
     let isReplaced = false
 
     // when: the wide note stays out of enough later builds for the dictionary to be replaced
-    await prepareInParts(note, (parts) => {
-      if (parts !== 3 || isReplaced) return
+    await prepareInParts(note, (done) => {
+      if (done !== 3 || isReplaced) return
       for (let build = 0; build < 10; build += 1)
         rankRecallDocumentsBm25([{ path: "small.md", description: "small", body: "heap retainer" }], ["heap"])
       isReplaced = recallTermIndex.access.current(wide) === undefined
