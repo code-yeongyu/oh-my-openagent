@@ -242,7 +242,7 @@ describe("watch (#16569)", () => {
 // so its start deadline is longer than InstaBox's; the instabox-macos deadline and the default label do not change.
 describe("caller-named labels (#16806)", () => {
   const HOSTED = ["macos-latest", "macos-15"]
-  const HOSTED_DEADLINE_MINUTES = 30
+  const HOSTED_DEADLINE_MINUTES = 60
 
   test("#given a macos-latest leg still queued past the hosted deadline #then the run is cancelled and the log and summary name the leg and its label", async () => {
     const result = await runWatch(
