@@ -35,45 +35,28 @@ export interface RankedRecallDocument {
   readonly fullMatch?: true
 }
 
-interface RecallTokens {
-  readonly tokens: string[]
-  /** How many of the tokens are Han characters emitted next to the run that contains them. */
-  readonly standaloneHanCharacters: number
-}
-
-interface RecallRun {
-  /** The run itself, plus its character bigrams when it is a CJK run longer than two characters. */
-  readonly pieces: string[]
-  /** The Han characters of a CJK run longer than one character; they repeat text the pieces hold. */
-  readonly hanCharacters: string[]
-}
-
-function splitRun(token: string): RecallRun {
-  const pieces = [token]
-  const characters = Array.from(token)
-  if (characters.length < 2 || !CJK_RUN.test(token)) return { pieces, hanCharacters: [] }
-  if (characters.length > 2) {
-    for (let index = 0; index + 1 < characters.length; index += 1) {
-      pieces.push(`${characters[index]}${characters[index + 1]}`)
+function tokenize(text: string, mode: "tokens" | "terms" | "units"): { terms: string[]; length: number } {
+  const terms: string[] = []
+  let standaloneHanCharacters = 0
+  for (const [token] of text.normalize("NFKC").toLowerCase().matchAll(TOKEN_PATTERN)) {
+    terms.push(mode === "tokens" ? token : stemEnglishToken(token))
+    if (!CJK_RUN.test(token)) continue
+    const characters = Array.from(token)
+    if (characters.length < 2) continue
+    if (characters.length > 2) {
+      for (let index = 0; index + 1 < characters.length; index += 1) {
+        terms.push(`${characters[index]}${characters[index + 1]}`)
+      }
+    }
+    if (mode === "units") continue
+    for (const character of characters) {
+      if (!isHanCharacter(character)) continue
+      terms.push(character)
+      standaloneHanCharacters += 1
     }
   }
-  return { pieces, hanCharacters: characters.filter(isHanCharacter) }
-}
-
-function runs(text: string): RecallRun[] {
-  return Array.from(text.normalize("NFKC").toLowerCase().matchAll(TOKEN_PATTERN), (match) => splitRun(match[0]))
-}
-
-function tokenize(text: string): RecallTokens {
-  const tokens: string[] = []
-  let standaloneHanCharacters = 0
-  for (const { pieces, hanCharacters } of runs(text)) {
-    // One push per token: a spread would pass a very long unbroken run as that many call arguments.
-    for (const piece of pieces) tokens.push(piece)
-    for (const character of hanCharacters) tokens.push(character)
-    standaloneHanCharacters += hanCharacters.length
-  }
-  return { tokens, standaloneHanCharacters }
+  // Stand-alone Han characters repeat text already counted in the run and its bigrams.
+  return { terms, length: terms.length - standaloneHanCharacters }
 }
 
 /**
@@ -86,21 +69,17 @@ function tokenize(text: string): RecallTokens {
  * token, never a longer word.
  */
 export function tokenizeRecallText(text: string): string[] {
-  return tokenize(text).tokens
+  return tokenize(text, "tokens").terms
 }
 
 /** Index and query terms: the tokens with English suffixes folded, so both sides meet on one form. */
 export function recallTerms(text: string): string[] {
-  return tokenizeRecallText(text).map(stemEnglishToken)
+  return tokenize(text, "terms").terms
 }
 
 /** A document's index terms and BM25 length: what the index and the persisted term store hold. */
 export function recallDocumentTerms(document: RecallDocument): DocumentTermsInput {
-  const { tokens, standaloneHanCharacters } = tokenize(`${document.description}\n${document.body}`)
-  // The stand-alone Han characters repeat text the run and its bigrams already count. Leaving them out
-  // keeps every length as it was, so planned queries that hold no Han character after NFKC rank and
-  // score exactly as before.
-  return { terms: tokens.map(stemEnglishToken), length: tokens.length - standaloneHanCharacters }
+  return tokenize(`${document.description}\n${document.body}`, "terms")
 }
 
 /**
@@ -153,7 +132,7 @@ export function recallExpansionWeights(
  * Han characters of a longer run are derived from it and do not count; one that stands alone does.
  */
 function queryUnits(queries: readonly string[]): string[] {
-  return [...new Set(queries.flatMap((query) => runs(query).flatMap((run) => run.pieces)).map(stemEnglishToken))]
+  return [...new Set(queries.flatMap((query) => tokenize(query, "units").terms))]
 }
 
 /**
