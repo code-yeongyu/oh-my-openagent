@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [5.1.191] - 2026-12-24
+
+### Fixed
+
+- A message to an isolated task that has already ended is refused, with a hint to start a new task. Before, the task worked on in its removed checkout, and that work was lost although the task said its changes were applied. A run that such a task starts by itself, for example when its background job ends, is stopped for the same reason. ([#17835](https://github.com/code-yeongyu/oh-my-openagent/pull/17835))
+- The `programming` skill's TypeScript no-excuse checker no longer crashes in a folder without `node_modules`. It says that the project needs `typescript`, and Bun no longer downloads a copy into its global cache. ([#17800](https://github.com/code-yeongyu/oh-my-openagent/issues/17800), [#17801](https://github.com/code-yeongyu/oh-my-openagent/pull/17801))
+
 ## [5.1.190] - 2026-12-24
 
 Pin Senpi `2026.12.23-12` (carrying `senpi#9538`, `senpi#9533`, `senpi#9534`, `senpi#6283`, `senpi#9537`, `senpi#9545`, `senpi#9549`, `senpi#9556`, `senpi#9563` and `senpi#5635`): tool and agent calls from a Python `eval` cell no longer fail after 60 seconds; on a Claude subscription, tool results are no longer sent to the model twice when a request fails and a reminder or message is added before the retry; stopping a Python `eval` cell, or its time limit, also stops the programs that cell started, on macOS and Linux; a required question with several parts that is answered only in part no longer counts as answered: the action it guards is refused, and the open parts are named; a run that a planned restart cuts goes on once at the next start; a run you stopped yourself does not; branch summaries and automatic session titles use your fallback models when the session's model fails; exiting while the terminal does not keep up no longer leaves the cursor hidden; commands of a session on an engine host no longer see that host's internal variables; ordinary commands that name many paths are no longer refused on a slow disk; on macOS a command may name its own `/dev/stdin`; `/mcp` reconnects without a stale-extension error. ([#17830](https://github.com/code-yeongyu/oh-my-openagent/pull/17830))
