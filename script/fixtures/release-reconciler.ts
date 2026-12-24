@@ -9,6 +9,7 @@ import { remainingTestTime } from "../../test-support/test-deadline"
 import { readFragments } from "../changelog-fragments"
 import { renderReleaseLogs } from "../stamp-release-changelog"
 import { resetFakeGhState, writeFakeGhShim } from "./release-reconciler-gh"
+import type { StoredPr } from "./release-reconciler-gh-state"
 import { hermeticGitEnv, writeHermeticGitConfig } from "./workflow-shell"
 
 const script = (name: string) => fileURLToPath(new URL(`../${name}`, import.meta.url))
@@ -140,7 +141,7 @@ export function releaseRepo(initial = "1.0.0") {
       sha: g("rev-parse", `origin/release/${tag}-source-state`),
     },
   })
-  function wake(tags: string[], prs: ReturnType<typeof open>[] = []) {
+  function wake(tags: string[], prs: (ReturnType<typeof open> & Pick<StoredPr, "checks">)[] = []) {
     const jobs = mkdtempSync(join(root, "jobs-"))
     const output = join(jobs, "artifact")
     mkdirSync(output)

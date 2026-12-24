@@ -22,8 +22,10 @@ jobs:
     timeout-minutes: 45
     permissions:
       actions: read
+      checks: read
       contents: read
       pull-requests: read
+      statuses: read
     outputs:
       work: ${{ steps.generate.outputs.work }}
       stale: ${{ steps.generate.outputs.stale }}
@@ -119,8 +121,10 @@ jobs:
     timeout-minutes: 15
     permissions:
       actions: write
+      checks: read
       contents: read
       pull-requests: read
+      statuses: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: needs.generate.outputs.work == 'true'

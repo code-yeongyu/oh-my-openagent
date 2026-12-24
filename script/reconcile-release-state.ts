@@ -123,7 +123,11 @@ function verify(dir: string, output: string): void {
         return stale()
       }
     }
-    if (head && (input.proof.remaining.length || resolve(`${head}^1`) === base)) {
+    const headOnBase = head !== "" && resolve(`${head}^1`) === base
+    // A head with a failed required check cannot merge. Once dev has moved, the new landing gets its own CI run (#17615).
+    if (selected.requiredCheckFailed && !headOnBase) {
+      console.log(`Replacing ${head} of ${tag}: a required check failed and dev moved to ${base}.`)
+    } else if (head && (input.proof.remaining.length || headOnBase)) {
       try {
         if (
           git("merge-tree", "--write-tree", "--no-messages", base, head).trim() ===
