@@ -27,7 +27,10 @@ export type BuiltinChildMachine = {
   cleanup(): void
 }
 
-export async function createBuiltinChildMachine(): Promise<BuiltinChildMachine> {
+/** Answers one provider request of the "succeeds" child from the messages it was sent. */
+export type ChildReply = (messages: readonly { readonly role: string }[]) => ReturnType<typeof assistant>
+
+export async function createBuiltinChildMachine(reply?: ChildReply): Promise<BuiltinChildMachine> {
   const senpi = await loadSenpiBarrel()
   const root = mkdtempSync(join(tmpdir(), "senpi-task-9413-"))
   const agentDir = join(root, "agent")
@@ -41,7 +44,8 @@ export async function createBuiltinChildMachine(): Promise<BuiltinChildMachine> 
     baseUrl: "file://runtime-fallback-test",
     apiKey: "test-key",
     models: [testModel("child-succeeds"), testModel("child-fails")],
-    streamSimple(model: { readonly id: string }) {
+    streamSimple(model: { readonly id: string }, context: { readonly messages: readonly { readonly role: string }[] }) {
+      if (reply !== undefined && model.id === "child-succeeds") return streamMessage(reply(context.messages))
       return streamMessage(
         model.id === "child-fails"
           ? assistant(model.id, "error", "", "the provider rejected the child turn")
