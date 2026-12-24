@@ -126,6 +126,19 @@ async function segments(texts: string): Promise<string[]> {
   return (await readdir(texts).catch(() => [])).filter((name) => name.endsWith(".seg")).sort()
 }
 
+async function rewriteLargeNotes(dir: string, repo: GitMemoryRepo, round: number): Promise<void> {
+  for (const path of LARGE_PATHS)
+    await writeFile(join(dir, path), `---\ndescription: round ${round}\n---\n${path} ${LARGE}`)
+  await repo.commitWrite(LARGE_PATHS, `round ${round}`, AUTHOR)
+}
+
+/** Makes every file older than the grace period, `first` the oldest. */
+async function passGracePeriod(texts: string, first: string): Promise<void> {
+  const old = new Date(Date.now() - SEGMENT_GRACE_MS - 60_000)
+  for (const name of await segments(texts))
+    await utimes(join(texts, name), old, new Date(old.getTime() - (name === first ? 1000 : 0)))
+}
+
 const isStored = (document: RecallDocument): boolean => document instanceof RecallNote && document.stored !== undefined
 
 describe("recall text store", () => {
@@ -357,23 +370,58 @@ describe("recall text store", () => {
     const cache = newCache()
     await cache.load(repo)
     const [first = ""] = await segments(texts)
-    const rewrite = async (round: number): Promise<void> => {
-      for (const path of LARGE_PATHS)
-        await writeFile(join(dir, path), `---\ndescription: round ${round}\n---\n${path} ${LARGE}`)
-      await repo.commitWrite(LARGE_PATHS, `round ${round}`, AUTHOR)
-    }
 
-    await rewrite(1)
+    await rewriteLargeNotes(dir, repo, 1)
     await cache.load(repo)
     const kept = await segments(texts)
-    const old = new Date(Date.now() - SEGMENT_GRACE_MS - 60_000)
-    for (const name of kept) await utimes(join(texts, name), old, new Date(old.getTime() - (name === first ? 1000 : 0)))
-    await rewrite(2)
+    await passGracePeriod(texts, first)
+    await rewriteLargeNotes(dir, repo, 2)
     const { documents } = await cache.load(repo)
 
     expect(kept).toContain(first)
     expect(await segments(texts)).not.toContain(first)
     expect(rankAll(documents)).toEqual(rankAll((await loadRecallCorpus(repo)).documents))
+  })
+
+  it("#given a covered segment past its grace period #when a session loads and has nothing to write #then the file goes and a session still reading it answers the same", async () => {
+    const { dir, repo, texts } = await createRepo()
+    const reader = newCache()
+    await reader.load(repo)
+    const [first = ""] = await segments(texts)
+    await rewriteLargeNotes(dir, repo, 1)
+    await reader.load(repo)
+    await newCache().load(repo)
+    const withinGrace = await segments(texts)
+    await passGracePeriod(texts, first)
+
+    const { documents } = await newCache().load(repo)
+
+    const expected = rankAll((await loadRecallCorpus(repo)).documents)
+    expect(withinGrace).toHaveLength(2)
+    expect(await segments(texts)).toEqual(withinGrace.filter((name) => name !== first))
+    expect(rankAll(documents)).toEqual(expected)
+    expect(await retryLostRecallText(async () => rankAll((await reader.load(repo)).documents))).toEqual(expected)
+  })
+
+  it("#given a covered segment past its grace period #when another session holds the lock #then the load removes nothing and still answers", async () => {
+    const { dir, repo, texts } = await createRepo()
+    const cache = newCache()
+    await cache.load(repo)
+    const [first = ""] = await segments(texts)
+    await rewriteLargeNotes(dir, repo, 1)
+    await cache.load(repo)
+    await passGracePeriod(texts, first)
+    const kept = await segments(texts)
+    const lock = join(texts, "write.lock")
+    const holder = await createLockRecord("test-holder")
+    await acquireLock(lock, holder)
+
+    const { documents } = await newCache().load(repo)
+    const held = await segments(texts)
+    await releaseLock(lock, holder)
+
+    expect(held).toEqual(kept)
+    expect(documents.every(isStored)).toBe(true)
   })
 
   it("#given HEAD moves while the first load runs #when the corpus is loaded again #then the second load reuses the notes of the first", async () => {
