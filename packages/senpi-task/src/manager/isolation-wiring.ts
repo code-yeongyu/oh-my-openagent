@@ -32,6 +32,7 @@ export type IsolationWiring = {
   /** Stamp the child's own identity onto the clone so a sweep can tell a live child from a dead host. */
   stamp(taskId: string, handle: ManagedChildHandle): Promise<void>
   settle(taskId: string, merge: boolean): Promise<void>
+  settling(taskId: string): boolean
   applying(taskId: string): boolean
   releaseApply(taskId: string): void
 }
@@ -41,6 +42,7 @@ type Binding = { readonly handle: IsolationHandle; readonly baseline: WorktreeBa
 export function createIsolationWiring(ports: IsolationWiringPorts): IsolationWiring {
   const bindings = new Map<string, Binding>()
   const applying = new Set<string>()
+  const settling = new Set<string>()
 
   const childOwner = (handle: ManagedChildHandle): IsolationOwner["child"] => {
     const hostSession = handle.hostSession
@@ -90,6 +92,7 @@ export function createIsolationWiring(ports: IsolationWiringPorts): IsolationWir
     },
 
     applying: (taskId) => applying.has(taskId),
+    settling: (taskId) => settling.has(taskId),
     releaseApply: (taskId) => applying.delete(taskId),
 
     async settle(taskId, merge) {
@@ -107,17 +110,22 @@ export function createIsolationWiring(ports: IsolationWiringPorts): IsolationWir
         applying.add(taskId)
         return true
       }
-      const merge_result = await settleIsolation({
-        runtime,
-        stateDir: ports.store.stateDir,
-        taskId,
-        isolation,
-        ...(merge ? { claimApply } : { reason: "child did not complete" }),
-        ...(binding === undefined ? {} : { baseline: binding.baseline, handle: binding.handle }),
-      })
-      ports.store.mutate(taskId, (fresh) =>
-        fresh.isolation === undefined ? fresh : { ...fresh, isolation: { ...fresh.isolation, merge_result } },
-      )
+      settling.add(taskId)
+      try {
+        const merge_result = await settleIsolation({
+          runtime,
+          stateDir: ports.store.stateDir,
+          taskId,
+          isolation,
+          ...(merge ? { claimApply } : { reason: "child did not complete" }),
+          ...(binding === undefined ? {} : { baseline: binding.baseline, handle: binding.handle }),
+        })
+        ports.store.mutate(taskId, (fresh) =>
+          fresh.isolation === undefined ? fresh : { ...fresh, isolation: { ...fresh.isolation, merge_result } },
+        )
+      } finally {
+        settling.delete(taskId)
+      }
     },
   }
 }
