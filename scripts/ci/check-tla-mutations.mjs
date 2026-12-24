@@ -8,6 +8,73 @@ import { autoModeMutations } from "./auto-mode-mutations.mjs"
 
 // #17383: Change one transition at a time. Require both the property and the action that exposes the fault.
 const faults = {
+  "omo-native-bundled-shell": [
+    [
+      '  } else phase[id] = bash === build ? "rest" : AFTER_SHELL',
+      '  } else phase[id] = bash === build ? "rest" : "refused"',
+      "intactPayloadAlwaysStarts",
+      "writeTemp",
+    ],
+    ['if (ok) shellMarker = "none"', "if (ok) shellMarker = build", "shellMarkerMeansEveryFile", "clearShellMarker"],
+    ['if (ok) shellMarker = "none"', "", "shellMarkerMeansEveryFile", "renameBash"],
+    [
+      "  if (ok) removed = false\n  phase[id] = bash === build ?",
+      '  if (ok) removed = false\n  phase[id] = bash !== "none" ?',
+      "shellMarkerMeansEveryFile",
+      "markShell",
+    ],
+    [
+      'phase[id] = mainMarker === build ? AFTER_MAIN : "main"',
+      'phase[id] = mainMarker === build ? "running" : "main"',
+      "incompleteShellIsRetried",
+      "start",
+    ],
+    [
+      '(whole && shellMarker === build) || saw[id] === "again"',
+      "shellMarker === build",
+      "incompleteShellIsRetried",
+      "checkShellMarker",
+    ],
+    [
+      '(whole && shellMarker === build) || saw[id] === "again"',
+      "whole && shellMarker === build",
+      "secondLossIsNotUnpackedAgain",
+      "checkShellMarker",
+    ],
+    [
+      'ok ? (saw[id] === "lost" ? "note" : "load") : AFTER_SHELL',
+      'ok ? "load" : AFTER_SHELL',
+      "repairIsRecordedFirst",
+      "clearShellMarker",
+    ],
+    [
+      'restoredMarker === build ? "again"',
+      'restoredMarker !== "none" ? "again"',
+      "incompleteShellIsRetried",
+      "checkShellMarker",
+    ],
+    ['embedded === "intact" ? "temp" : "refused"', '"temp"', "corruptBytesNeverInstalled", "renameBash"],
+    [
+      "temp[id] = false\n  if (ok) bash",
+      "if (ok) temp[id] = false\n  if (ok) bash",
+      "settledPassLeavesNoTemp",
+      "renameBash",
+    ],
+    // The order before #17729's review: the shell pass ahead of the copy of the executable.
+    [
+      'AFTER_MAIN = "copy"\nconst AFTER_COPY = "check"\nconst AFTER_SHELL = "running"',
+      'AFTER_MAIN = "check"\nconst AFTER_COPY = "running"\nconst AFTER_SHELL = "copy"',
+      "shellNeverTakesTheExecutablesSpace",
+      "copyExecutable",
+    ],
+    [
+      "  leftover = { p1: false, p2: false }\n",
+      "  leftover = { p1: false, p2: false }\n  temp = { p1: false, p2: false }\n",
+      "sweepSparesLiveWriters",
+      "sweepLeftovers",
+    ],
+    ["  leftover = { p1: false, p2: false }\n", "", "sweepRemovesOwnLeftover", "sweepLeftovers"],
+  ],
   "recall-text-store": [
     ["  if (lock === (second ? 2 : 1)) return\n", "", "writeEmptiesHeap", "release"],
     [
