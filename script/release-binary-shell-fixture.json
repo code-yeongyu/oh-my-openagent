@@ -1,0 +1,92 @@
+{
+  "version": "1.0.0",
+  "targets": {
+    "windows-x64": {
+      "host": "win32-x64",
+      "files": {
+        "bash.exe": {
+          "sha256": "faecbb4a0cf051ae2f0010d64405e5e03c2be12e4549dedf0ccf8b6078e37e95",
+          "size": 75696640
+        },
+        "sh.exe": {
+          "sha256": "90e01dd49ab1e89c00ed7417dddc4b9ff281481ed1db67b1b88ebae4d97d6201",
+          "size": 328192
+        },
+        "tools/timeout.exe": {
+          "sha256": "0d749c7908f9b2eb90abf0d1d27848aa50f082c57ae790f73fb63aac89a6211b",
+          "size": 425472
+        },
+        "manifest.json": {
+          "sha256": "1618771e09604651f4a71bc62a07c6dc6ab43f80081a47f7fda88e060596c82e",
+          "size": 665
+        },
+        "LICENSE": {
+          "sha256": "16c45f9d667442781f03fa198914cc39abcaa48ec5ed8f644643e554ca2fbf63",
+          "size": 1144
+        },
+        "THIRD-PARTY-NOTICES.txt": {
+          "sha256": "f490528dd10e3f5cb7e7dd2de9a60a42bc69455e08810d75f8857fe0e679650b",
+          "size": 282254
+        }
+      }
+    },
+    "windows-x64-baseline": {
+      "host": "win32-x64",
+      "files": {
+        "bash.exe": {
+          "sha256": "faecbb4a0cf051ae2f0010d64405e5e03c2be12e4549dedf0ccf8b6078e37e95",
+          "size": 75696640
+        },
+        "sh.exe": {
+          "sha256": "90e01dd49ab1e89c00ed7417dddc4b9ff281481ed1db67b1b88ebae4d97d6201",
+          "size": 328192
+        },
+        "tools/timeout.exe": {
+          "sha256": "0d749c7908f9b2eb90abf0d1d27848aa50f082c57ae790f73fb63aac89a6211b",
+          "size": 425472
+        },
+        "manifest.json": {
+          "sha256": "1618771e09604651f4a71bc62a07c6dc6ab43f80081a47f7fda88e060596c82e",
+          "size": 665
+        },
+        "LICENSE": {
+          "sha256": "16c45f9d667442781f03fa198914cc39abcaa48ec5ed8f644643e554ca2fbf63",
+          "size": 1144
+        },
+        "THIRD-PARTY-NOTICES.txt": {
+          "sha256": "f490528dd10e3f5cb7e7dd2de9a60a42bc69455e08810d75f8857fe0e679650b",
+          "size": 282254
+        }
+      }
+    },
+    "windows-arm64": {
+      "host": "win32-arm64",
+      "files": {
+        "bash.exe": {
+          "sha256": "241ed2aac78d28d2676eaa1e28c3cec6aa3ad51998ff9962283d7e9bd2fc9ed9",
+          "size": 67956736
+        },
+        "sh.exe": {
+          "sha256": "7d790d5b3568988bfd2fbc84f22fa2a96caba2c0a44ccbba9b0093d5adf23ccc",
+          "size": 318464
+        },
+        "tools/timeout.exe": {
+          "sha256": "39b3a8b952696689ad991290c877b403564046bf5449a2a0a912d81bed80ba13",
+          "size": 411648
+        },
+        "manifest.json": {
+          "sha256": "1eefe7c0faab19ae63cf20b803193ef994dce2b9206541988cdc4be29e9f2e00",
+          "size": 667
+        },
+        "LICENSE": {
+          "sha256": "16c45f9d667442781f03fa198914cc39abcaa48ec5ed8f644643e554ca2fbf63",
+          "size": 1144
+        },
+        "THIRD-PARTY-NOTICES.txt": {
+          "sha256": "5ea240209ef582bd214d7a2946d165b0723edd05ec9298b5d348dfa08497f4fb",
+          "size": 281135
+        }
+      }
+    }
+  }
+}

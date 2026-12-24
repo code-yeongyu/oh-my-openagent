@@ -25,6 +25,12 @@ import { dirname, join, relative, resolve, sep } from "node:path"
 import { fileURLToPath } from "node:url"
 import { z } from "zod"
 import { engineSidecarSources, resolvePackageDir, senpiPackageDir, type SidecarSource } from "./engine-sidecar-sources"
+import {
+  bundledShellRelPaths,
+  compressedShellEntry,
+  stageBundledShell,
+  type BundledShellInputs,
+} from "./bundled-shell-sidecar"
 import { CLAUDE_CODE_PIN_REL_PATH, claudeCodePinFor } from "./claude-code-pin"
 import nativeFixture from "./release-binary-native-fixture.json"
 import { RELEASE_COMPILE_ARGS, senpiWorkerCompileArgs } from "./senpi-worker-compile"
@@ -40,6 +46,7 @@ import {
   readSenpiPackageJson,
   releaseEngineBuildStamp,
 } from "./engine-build-defines"
+import type { EmbeddedManifestEntry } from "../packages/omo-native/compile-runtime"
 import { keychainHelperPayload, stageKeychainHelper } from "./release-keychain-helper-target"
 import {
   desktopEngineTarget,
@@ -248,12 +255,7 @@ export function collectStagedFiles(stageDir: string): string[] {
   return collected.sort()
 }
 
-export interface RuntimeManifestEntry {
-  readonly relPath: string
-  readonly sha256: string
-  readonly mode: number
-  readonly size: number
-}
+export type RuntimeManifestEntry = Readonly<EmbeddedManifestEntry>
 
 export interface RuntimeManifest {
   readonly omoAiVersion: string
@@ -290,6 +292,7 @@ export async function buildRuntimeManifest(
         // archives or build hosts that do not expose POSIX permission bits.
         mode: relPath.startsWith("native/prebuilds/") ? 0o755 : stats.mode & 0o777,
         size: stats.size,
+        ...(relPath.endsWith(".zst") ? compressedShellEntry(relPath, readFileSync(absolutePath)) : undefined),
       }
     })
   const releaseEngineBuild =
@@ -437,7 +440,7 @@ function stageSource(source: SidecarSource, stageDir: string, staged: Set<string
  * engine sidecars UNION plugin payload UNION native prebuilds UNION stamped package.json.
  * Native files come from the fixture, even when they must be fetched at staging time.
  */
-export function resolveExpectedSidecarRelPaths(target: ReleaseBinaryTarget): string[] {
+export function resolveExpectedSidecarRelPaths(target: ReleaseBinaryTarget, shell?: BundledShellInputs): string[] {
   const relPaths = new Set<string>(["package.json"])
   const collectFrom = (from: string, to: string): void => {
     if (!existsSync(from)) return
@@ -472,6 +475,7 @@ export function resolveExpectedSidecarRelPaths(target: ReleaseBinaryTarget): str
   if (trustHelper !== null) relPaths.add(trustHelper)
   const gitJobHelper = gitJobHelperTarget(target.target).payload
   if (gitJobHelper !== null) relPaths.add(gitJobHelper)
+  for (const relPath of bundledShellRelPaths(target.target, shell)) relPaths.add(relPath)
   return [...relPaths].sort()
 }
 
@@ -608,6 +612,7 @@ export function stageSidecarPayload(
   if (trustHelper !== null) staged.add(trustHelper)
   const gitJobHelper = stageCompiledGitJobHelper(target.target, stageDir, desktopEngineSourceRoot)
   if (gitJobHelper !== null) staged.add(gitJobHelper)
+  for (const relPath of stageBundledShell(target.target, stageDir)) staged.add(relPath)
   const releaseEngineBuild = releaseEngineBuildStamp(omoBinaryEngineStamp(buildInfo, senpiPackageDir))
   writeFileSync(
     join(stageDir, "package.json"),
