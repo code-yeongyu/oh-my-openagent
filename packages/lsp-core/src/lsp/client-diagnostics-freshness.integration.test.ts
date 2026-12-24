@@ -40,6 +40,23 @@ async function resolveThroughFreshnessWindow<T>(clock: ControlledClock, start: (
 const FRESHNESS_WINDOW_MS = 500
 
 describe("LspClient diagnostics freshness", () => {
+  it("#given an unchanged file whose errors another file may have fixed #when diagnostics are asked to recompute #then the server gets the file again and its new answer replaces the stored one", async () => {
+    const context = await harness.makeClient(
+      {
+        publishDiagnostics: [
+          { trigger: "didOpen", diagnostics: [diagnostic("before")] },
+          { trigger: "didChange", diagnostics: [diagnostic("after")] },
+        ],
+      },
+      { versionlessPublishQuiescenceMs: 5 },
+    )
+
+    expect((await context.client.diagnostics(context.source)).items).toEqual([diagnostic("before")])
+    expect((await context.client.diagnostics(context.source)).items).toEqual([diagnostic("before")])
+    const recomputed = await context.client.diagnostics(context.source, undefined, { recompute: true })
+    expect(recomputed.items).toEqual([diagnostic("after")])
+  })
+
   it("#given a versionless publish that arrives after the current change #when no newer eligible publish arrives before quiescence #then diagnostics wait for that quiescence window and return the versionless payload", async () => {
     const clock = new ControlledClock()
     const context = await harness.makeClient(

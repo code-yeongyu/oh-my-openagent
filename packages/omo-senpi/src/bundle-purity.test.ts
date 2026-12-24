@@ -29,6 +29,7 @@ const builtSessionHistoryExtensionPath = join(packageRoot, "plugin", "extensions
 const builtRecallStoreExtensionPath = join(packageRoot, "plugin", "extensions", "omo-recall-store.js")
 const builtDeviceServiceExtensionPath = join(packageRoot, "plugin", "extensions", "omo-device-service.js")
 const builtClaudeCodeExtensionPath = join(packageRoot, "plugin", "extensions", "omo-claude-code.js")
+const builtPostEditExtensionPath = join(packageRoot, "plugin", "extensions", "omo-post-edit.js")
 const builtTelemetryPosthogExtensionPath = join(packageRoot, "plugin", "extensions", "omo-telemetry-posthog.js")
 const builtTelemetryOtlpExtensionPath = join(packageRoot, "plugin", "extensions", "omo-telemetry-otlp.js")
 const builtComputerUseExtensionPath = join(packageRoot, "plugin", "extensions", "omo-computer-use.js")
@@ -134,6 +135,7 @@ describe("omo-senpi bundle purity", () => {
       builtRecallStoreExtensionPath,
       builtDeviceServiceExtensionPath,
       builtClaudeCodeExtensionPath,
+      builtPostEditExtensionPath,
       builtTelemetryPosthogExtensionPath,
       builtTelemetryOtlpExtensionPath,
       builtThreadClientExtensionPath,

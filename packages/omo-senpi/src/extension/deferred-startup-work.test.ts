@@ -72,10 +72,12 @@ describe("deferred startup construction", () => {
     expect(createFormatterStep).not.toHaveBeenCalled()
     expect(toolNames(pi)).toEqual([...LSP_TOOL_NAMES])
     expect([...new Set(pi.handlers.map((handler) => handler.event))].sort()).toEqual([
+      "agent_settled",
+      "agent_start",
       "session_compact",
       "session_shutdown",
-      "session_start",
       "tool_result",
+      "turn_end",
     ])
   })
 

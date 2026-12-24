@@ -39,6 +39,7 @@ const {
   recallStoreOutputPath,
   deviceServiceOutputPath,
   claudeCodeOutputPath,
+  postEditOutputPath,
   telemetryPosthogOutputPath,
   telemetryOtlpOutputPath,
   memorySyncOutputPath,
@@ -104,6 +105,7 @@ export function resolveOutputs(options) {
     recallStoreOutput: sibling(options.recallStoreOutputPath, recallStoreOutputPath, "omo-recall-store.js"),
     deviceServiceOutput: sibling(options.deviceServiceOutputPath, deviceServiceOutputPath, "omo-device-service.js"),
     claudeCodeOutput: sibling(options.claudeCodeOutputPath, claudeCodeOutputPath, "omo-claude-code.js"),
+    postEditOutput: sibling(options.postEditOutputPath, postEditOutputPath, "omo-post-edit.js"),
     telemetryPosthogOutput: sibling(
       options.telemetryPosthogOutputPath,
       telemetryPosthogOutputPath,

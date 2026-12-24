@@ -27,6 +27,7 @@ const BUNDLE_FILES = [
   "omo-recall-store.js",
   "omo-device-service.js",
   "omo-claude-code.js",
+  "omo-post-edit.js",
   "omo-telemetry-posthog.js",
   "omo-telemetry-otlp.js",
   "omo-memory-sync.js",

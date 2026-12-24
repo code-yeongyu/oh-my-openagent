@@ -53,6 +53,8 @@ export interface LspDiagnosticsDetails {
   errorKind?: "freshness_timeout" | "missing_dependency" | "no_files" | "invalid_path"
   /** The server did not republish for the current edit; `diagnostics` are its last publish for an earlier state (#9271). */
   unconfirmed?: string
+  /** The server has not published for this file at all, so an empty list is not a confirmed clean result. */
+  unpublished?: true
   unconfirmedFiles?: DirectoryDiagnosticsResult["unconfirmedFiles"]
   fileFailures?: Array<{ file: string; error: string }>
   projectCommands?: string[]

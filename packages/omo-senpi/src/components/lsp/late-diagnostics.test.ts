@@ -1,0 +1,252 @@
+import { describe, expect, it } from "bun:test"
+import type { PostEditDiagnosticsOutcome } from "@oh-my-opencode/lsp-core/post-edit"
+
+import { FakeExtensionAPI } from "../../../test-support/fake-extension-api"
+import { createLspComponent } from "./index"
+
+const CLEAN = "No diagnostics found"
+const errorText = (path: string, detail: string) => `LSP errors detected in ${path}, please fix:\n${detail}`
+
+function setup(mode = "rpc") {
+  const pi = new FakeExtensionAPI()
+  const checks: {
+    readonly path: string
+    readonly recompute: boolean | undefined
+    readonly finish: (outcome: PostEditDiagnosticsOutcome) => void
+  }[] = []
+  let onCheck: (() => void) | undefined
+  createLspComponent({
+    postEdit: {
+      runDiagnostics: (path, recompute) => {
+        const { promise, resolve } = Promise.withResolvers<PostEditDiagnosticsOutcome>()
+        checks.push({ path, recompute, finish: resolve })
+        onCheck?.()
+        return promise
+      },
+    },
+  }).register(pi, {
+    logger: { info() {}, warn() {}, error() {} },
+    config: { getFlag: (name) => pi.getFlag(name) },
+  })
+  const controller = new AbortController()
+  const notices: string[] = []
+  const ui = { notify: (text: string) => notices.push(text) }
+  const ctx = { sessionManager: { getSessionId: () => "s1" }, signal: controller.signal, mode, ui }
+  return {
+    pi,
+    notices,
+    checks,
+    finish: async (index: number, text: string) => {
+      checks[index]?.finish(text)
+      await new Promise((resolve) => setImmediate(resolve))
+    },
+    abort: () => controller.abort(),
+    checkStarted: (index: number) =>
+      new Promise<void>((resolve) => {
+        onCheck = () => {
+          if (checks.length > index) resolve()
+        }
+        onCheck()
+      }),
+    edit: async (path: string) => {
+      const [result] = await pi.dispatch(
+        "tool_result",
+        {
+          type: "tool_result",
+          toolCallId: `write-${path}`,
+          toolName: "write",
+          input: { path },
+          content: [{ type: "text", text: "Wrote file successfully." }],
+          isError: false,
+        },
+        ctx,
+      )
+      return result
+    },
+    turnEnd: async (kind: "tools" | "answer") => {
+      const [result] = await pi.dispatch(
+        "turn_end",
+        {
+          type: "turn_end",
+          outcome: "completed",
+          entries: [],
+          continue: false,
+          toolResults: kind === "tools" ? [{ role: "toolResult" }] : [],
+        },
+        ctx,
+      )
+      return result
+    },
+    runStarts: () => pi.dispatch("agent_start", { type: "agent_start" }, ctx),
+    runSettles: () => pi.dispatch("agent_settled", { type: "agent_settled" }, ctx),
+    nextMessage: () =>
+      new Promise<{ message: Record<string, unknown>; options?: Record<string, unknown> }>((resolve) => {
+        pi.sendMessage = (message, options) => resolve({ message, options })
+      }),
+  }
+}
+
+const delivered = (text: string, asksForAnswer: boolean) => ({
+  entries: [expect.objectContaining({ type: "custom_message", content: text, display: true })],
+  continue: asksForAnswer,
+})
+
+describe("omo-senpi lsp late post-edit diagnostics", () => {
+  it("#given a check that outlives the edit #when it finds an error #then the edit returns without it and the next turn end delivers it once", async () => {
+    const t = setup()
+
+    expect(await t.edit("a.ts")).toBeUndefined()
+    expect(await t.turnEnd("tools")).toBeUndefined()
+    await t.finish(0, "broken a")
+
+    expect(await t.turnEnd("tools")).toEqual(delivered(errorText("a.ts", "broken a"), false))
+    expect(await t.turnEnd("answer")).toBeUndefined()
+  })
+
+  it("#given a check that is already done #when the edit returns #then its error stays in the result and is not repeated", async () => {
+    const t = setup()
+    const edit = t.edit("a.ts")
+    await t.checkStarted(0)
+    t.checks[0]?.finish("broken a")
+
+    expect(JSON.stringify(await edit)).toContain("broken a")
+    expect(await t.turnEnd("answer")).toBeUndefined()
+  })
+
+  it("#given a newer edit of the same file #when both checks report an error #then the newer check starts after the older answer and only its error is delivered", async () => {
+    const t = setup()
+    await t.edit("a.ts")
+    await t.edit("a.ts")
+    expect(t.checks).toHaveLength(1)
+    t.checks[0]?.finish("old error")
+    await t.checkStarted(1)
+    await t.finish(1, "new error")
+
+    expect(await t.turnEnd("tools")).toEqual(delivered(errorText("a.ts", "new error"), false))
+  })
+
+  for (const [recheck, laterEdit, expected] of [
+    [CLEAN, CLEAN, undefined],
+    ["still broken", CLEAN, delivered(errorText("a.ts", "still broken"), false)],
+    [CLEAN, "broken b", delivered(errorText("b.ts", "broken b"), false)],
+  ] as const) {
+    it(`#given an error found before another file was edited #when the later edit gives "${laterEdit}" and the recheck "${recheck}" #then exactly what still holds is delivered`, async () => {
+      const t = setup()
+      await t.edit("a.ts")
+      t.checks[0]?.finish("broken a")
+      await t.edit("b.ts")
+
+      const turnEnd = t.turnEnd("tools")
+      await new Promise((resolve) => setImmediate(resolve))
+      expect(t.checks).toHaveLength(2)
+      t.checks[1]?.finish(laterEdit)
+      await t.checkStarted(2)
+      expect(t.checks[2]).toMatchObject({ path: "a.ts", recompute: true })
+      t.checks[2]?.finish(recheck)
+
+      expect(await turnEnd).toEqual(expected)
+    })
+  }
+
+  it("#given a run that would end #when a check is still running #then the turn end waits and asks for one more answer", async () => {
+    const t = setup()
+    await t.edit("a.ts")
+    const turnEnd = t.turnEnd("answer")
+    t.checks[0]?.finish("broken a")
+
+    expect(await turnEnd).toEqual(delivered(errorText("a.ts", "broken a"), true))
+  })
+
+  for (const silence of [{ kind: "unpublished" }, { kind: "freshness_timeout", text: "Timed out" }] as const) {
+    it(`#given a server that is still busy #when its first answer is ${silence.kind} #then the file is checked again and only the error is delivered`, async () => {
+      const t = setup()
+      await t.edit("a.ts")
+      t.checks[0]?.finish(silence)
+      await t.checkStarted(1)
+      t.checks[1]?.finish("broken a")
+
+      expect(await t.turnEnd("answer")).toEqual(delivered(errorText("a.ts", "broken a"), true))
+    })
+  }
+
+  it("#given a run that would end #when the server stays silent #then the turn end does not wait for the repeats and the session gets the error later", async () => {
+    const t = setup()
+    await t.edit("a.ts")
+    const turnEnd = t.turnEnd("answer")
+    t.checks[0]?.finish({ kind: "unpublished" })
+
+    expect(await turnEnd).toBeUndefined()
+    const message = t.nextMessage()
+    await t.runSettles()
+    t.checks[1]?.finish("broken a")
+    expect((await message).message["content"]).toBe(errorText("a.ts", "broken a"))
+  })
+
+  for (const [mode, notices] of [
+    ["tui", [errorText("a.ts", "broken a")]],
+    ["rpc", []],
+  ] as const) {
+    it(`#given a session in ${mode} mode #when a late error is handed over #then ${notices.length} live notice is shown beside the entry`, async () => {
+      const t = setup(mode)
+      await t.edit("a.ts")
+      await t.finish(0, "broken a")
+
+      expect(await t.turnEnd("tools")).toEqual(delivered(errorText("a.ts", "broken a"), false))
+      expect(t.notices).toEqual([...notices])
+    })
+  }
+
+  it("#given an aborted run #when its check finds an error later #then the session gets it without a new turn", async () => {
+    const t = setup()
+    await t.edit("a.ts")
+    const message = t.nextMessage()
+    await t.runSettles()
+    t.checks[0]?.finish("broken a")
+
+    expect(await message).toEqual({
+      message: expect.objectContaining({ content: errorText("a.ts", "broken a"), display: true }),
+      options: { triggerTurn: false },
+    })
+    expect(await t.turnEnd("answer")).toBeUndefined()
+  })
+
+  it("#given a stop while the turn end waits #when the check finds an error #then it is kept for the settled session", async () => {
+    const t = setup()
+    await t.edit("a.ts")
+    const turnEnd = t.turnEnd("answer")
+    t.abort()
+    t.checks[0]?.finish("broken a")
+    expect(await turnEnd).toBeUndefined()
+
+    const message = t.nextMessage()
+    await t.runSettles()
+    expect((await message).message["content"]).toBe(errorText("a.ts", "broken a"))
+  })
+
+  it("#given one error found and another check awaited #when the person stops the run #then the found error is kept too", async () => {
+    const t = setup()
+    await t.edit("a.ts")
+    await t.edit("b.ts")
+    await t.finish(1, "broken b")
+    const turnEnd = t.turnEnd("answer")
+    await new Promise((resolve) => setImmediate(resolve))
+    t.abort()
+    t.checks[0]?.finish(CLEAN)
+    expect(await turnEnd).toBeUndefined()
+
+    const message = t.nextMessage()
+    await t.runSettles()
+    expect((await message).message["content"]).toBe(errorText("b.ts", "broken b"))
+  })
+
+  it("#given a new run right after an aborted one #when the old check finds an error #then no message enters the running turn and its turn end delivers it", async () => {
+    const t = setup()
+    await t.edit("a.ts")
+    await t.runSettles()
+    await t.runStarts()
+    await t.finish(0, "broken a")
+
+    expect(t.pi.messages).toEqual([])
+    expect(await t.turnEnd("tools")).toEqual(delivered(errorText("a.ts", "broken a"), false))
+  })
+})

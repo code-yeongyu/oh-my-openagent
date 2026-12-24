@@ -669,6 +669,14 @@ describe("checkExtensionCurrent", () => {
     expect(await readFile(deviceServiceOutputPath, "utf8")).not.toContain("#omo-device-service-runtime")
   })
 
+  test("#given the split extension build #when post-edit inputs are inspected #then the after-edit checks load only from their lazy entry", async () => {
+    const { mainInputs, postEditInputs, outputPath } = await sharedOutputs()
+    const late = "packages/omo-senpi/src/components/lsp/late-diagnostics.ts"
+    expect(mainInputs.some((input) => toPortableBuildPath(input).endsWith(late))).toBe(false)
+    expect(postEditInputs.some((input) => toPortableBuildPath(input).endsWith(late))).toBe(true)
+    expect(await readFile(outputPath, "utf8")).toContain('import("#omo-post-edit-runtime")')
+  })
+
   test("#given the split extension build #when claude-code inputs are inspected #then the executable download path loads only from its lazy entry", async () => {
     const { mainInputs, claudeCodeInputs, claudeCodeOutputPath, outputPath } = await sharedOutputs()
     const acquire = "packages/omo-senpi/src/components/claude-code/acquire.ts"
@@ -917,6 +925,7 @@ describe("checkExtensionCurrent", () => {
       "#memory-external-projection": "./extensions/omo-recall-store.js",
       "#omo-device-service-runtime": "./extensions/omo-device-service.js",
       "#omo-claude-code-runtime": "./extensions/omo-claude-code.js",
+      "#omo-post-edit-runtime": "./extensions/omo-post-edit.js",
       "#omo-telemetry-posthog-runtime": "./extensions/omo-telemetry-posthog.js",
       "#omo-telemetry-otlp-runtime": "./extensions/omo-telemetry-otlp.js",
       "#omo-memory-sync-runtime": "./extensions/omo-memory-sync.js",

@@ -624,8 +624,6 @@
     "packages/omo-senpi/src/components/lsp/adapter/language-mappings.ts": ["SEVERITY_MAP", "EXT_TO_LANG", "getLanguageId"],
     // pre-existing at origin dev 4686e425b5: unused export(s) matchesKey
     "packages/omo-senpi/src/components/lsp/adapter/rendering.ts": ["matchesKey"],
-    // pre-existing at origin dev 4686e425b5: unused export(s) createLspDiagnosticsRunner
-    "packages/omo-senpi/src/components/lsp/index.ts": ["createLspDiagnosticsRunner"],
     // pre-existing at origin dev 4686e425b5: unused export(s) extractMutatedFilePaths
     "packages/omo-senpi/src/components/lsp/post-edit-diagnostics.ts": ["extractMutatedFilePaths"],
     // pre-existing at origin dev 4686e425b5: unused export(s) BACKUP_PREFIX

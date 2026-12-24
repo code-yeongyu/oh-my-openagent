@@ -88,7 +88,8 @@ export async function executeLspDiagnostics(
 
     const result = await withLspClient(
       filePath,
-      async (client, _workspaceRoot, resolvedFilePath) => client.diagnostics(resolvedFilePath, signal),
+      async (client, _workspaceRoot, resolvedFilePath) =>
+        client.diagnostics(resolvedFilePath, signal, { recompute: params["recompute"] === true }),
       "diagnostics",
       clientOptions(signal),
     )
@@ -127,6 +128,7 @@ export async function executeLspDiagnostics(
       totalDiagnostics: total,
       truncated,
       ...(result.unconfirmed === undefined ? {} : { unconfirmed: result.unconfirmed.message }),
+      ...(result.unpublished === undefined ? {} : { unpublished: result.unpublished }),
     }
     return text(output, details)
   } catch (error) {
