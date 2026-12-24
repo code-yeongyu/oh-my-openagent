@@ -28,9 +28,13 @@ const file = process.env.FAKE_PR
 const pr = JSON.parse(readFileSync(file, "utf8"))
 const args = process.argv.slice(2)
 const call = args.join(" ")
-if (pr.unreachable) { console.error("HTTP 502"); process.exit(1) }
+if (pr.unreachable !== undefined && call.includes(pr.unreachable)) { console.error("HTTP 502"); process.exit(1) }
 const value = (flag) => args[args.indexOf(flag) + 1]
-const event = (name, label) => pr.events.push({ event: name, ...(label ? { label: { name: label } } : {}) })
+const event = (name, label) => {
+  pr.clock += 1
+  const created_at = new Date(pr.clock * 1000).toISOString().replace(".000", "")
+  pr.events.push({ event: name, created_at, actor: { login: process.env.FAKE_ACTOR }, ...(label ? { label: { name: label } } : {}) })
+}
 if (call.startsWith("pr view ")) console.log(JSON.stringify({ isDraft: pr.draft, labels: pr.labels.map((name) => ({ name })) }))
 else if (call.startsWith("pr ready ")) {
   const draft = args.includes("--undo")
@@ -42,12 +46,24 @@ else if (call.startsWith("pr ready ")) {
 } else if (call.includes("--remove-label")) {
   const label = value("--remove-label")
   if (pr.labels.includes(label)) { pr.labels = pr.labels.filter((name) => name !== label); event("unlabeled", label) }
-} else if (/^api .*issues\\/7\\/events/.test(call)) console.log(JSON.stringify(pr.events.filter((entry) => entry.event !== pr.missing)))
+} else if (/^api .*issues\\/7\\/events/.test(call)) {
+  console.log(JSON.stringify(pr.events.filter((entry) => entry.event !== pr.missing)))
+  if (pr.holdDuringRelease) pr.labels.push("hold")
+}
 else if (!call.startsWith("label create ")) { console.error("unexpected gh " + call); process.exit(1) }
 writeFileSync(file, JSON.stringify(pr))
 `
 
-type State = { draft: boolean; labels: string[]; events: unknown[]; unreachable?: boolean; missing?: string }
+type State = {
+  draft: boolean
+  labels: string[]
+  events: unknown[]
+  clock: number
+  /** gh commands that contain this text fail. */
+  unreachable?: string
+  missing?: string
+  holdDuringRelease?: boolean
+}
 type Action = "hold" | "draft" | "ready"
 
 describe.skipIf(POSIX_WORKFLOW_ONLY)("pin-bump draft and hold, against a fake gh (#17879)", () => {
@@ -63,13 +79,14 @@ describe.skipIf(POSIX_WORKFLOW_ONLY)("pin-bump draft and hold, against a fake gh
     const file = join(mkdtempSync(join(dir, "pr-")), "pr.json")
     const write = (state: State) => writeFileSync(file, JSON.stringify(state))
     const read = () => JSON.parse(readFileSync(file, "utf8")) as State
-    write({ draft: false, labels: [], events: [] })
-    const run = async (script: string) => {
+    write({ draft: false, labels: [], events: [], clock: 0 })
+    const run = async (script: string, actor: string) => {
       const env = {
         ...process.env,
         ...workflowEnv,
         PATH: `${dir}:${process.env["PATH"] ?? ""}`,
         FAKE_PR: file,
+        FAKE_ACTOR: actor,
         GH_REPO: "acme/widgets",
         PR_NUMBER: "7",
         GITHUB_STEP_SUMMARY: join(dir, "summary"),
@@ -80,14 +97,15 @@ describe.skipIf(POSIX_WORKFLOW_ONLY)("pin-bump draft and hold, against a fake gh
     }
     return {
       workflow: async (job: "hold" | "release") => {
-        for (const step of jobs[job].steps) if (step.run?.includes("gh pr ")) await run(step.run)
+        for (const step of jobs[job].steps) if (step.run?.includes("gh pr ")) await run(step.run, "bot")
       },
-      person: (action: Action) =>
+      person: (action: Action, actor = "person") =>
         run(
           action === "hold" ? "gh pr edit 7 --add-label hold" : `gh pr ready 7 ${action === "draft" ? "--undo" : ""}`,
+          actor,
         ),
-      unreachable: () => write({ ...read(), unreachable: true }),
-      withoutEvents: (missing: string) => write({ ...read(), missing }),
+      set: (change: Partial<State>) => write({ ...read(), ...change }),
+      later: (seconds: number) => write({ ...read(), clock: read().clock + seconds }),
       state: () => {
         const { draft, labels } = read()
         return { draft, labels }
@@ -106,16 +124,40 @@ describe.skipIf(POSIX_WORKFLOW_ONLY)("pin-bump draft and hold, against a fake gh
 
   test("#given GitHub does not answer #when the goldens are to be recorded #then the job fails instead of going on unprotected", async () => {
     const pr = pullRequest()
-    pr.unreachable()
+    pr.set({ unreachable: "pr view" })
     await expect(pr.workflow("hold")).rejects.toThrow("HTTP 502")
   })
 
   test("#given GitHub does not list when the label was added #when the goldens are recorded #then the draft is not taken for the workflow's own", async () => {
     const pr = pullRequest()
     await pr.workflow("hold")
-    pr.withoutEvents("labeled")
+    pr.set({ missing: "labeled" })
     await pr.workflow("release")
     expect(pr.state()).toEqual({ draft: true, labels: [] })
+  })
+
+  for (const [name, actor, seconds] of [
+    ["another person makes it a draft at once", "person", 0],
+    ["somebody with the same account makes it a draft later", "bot", 3600],
+  ] as const)
+    test(`#given a run ended between its label and its draft #when ${name} #then the next run leaves that draft alone`, async () => {
+      const pr = pullRequest()
+      pr.set({ unreachable: "pr ready" })
+      await expect(pr.workflow("hold")).rejects.toThrow("HTTP 502")
+      pr.set({ unreachable: undefined })
+      pr.later(seconds)
+      await pr.person("draft", actor)
+      await pr.workflow("hold")
+      await pr.workflow("release")
+      expect(pr.state()).toEqual({ draft: true, labels: [] })
+    })
+
+  test("#given hold is set while the release job reads the events #when it decides #then the draft stays", async () => {
+    const pr = pullRequest()
+    await pr.workflow("hold")
+    pr.set({ holdDuringRelease: true })
+    await pr.workflow("release")
+    expect(pr.state()).toEqual({ draft: true, labels: ["hold"] })
   })
 
   // A held pull request stays a draft too: a label alone does not keep auto-merge from merging it.

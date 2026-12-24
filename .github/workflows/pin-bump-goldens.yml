@@ -250,7 +250,8 @@ jobs:
     needs: [hold, record, push]
     # Not after a push of new goldens: that head is unchecked, and the run it starts releases it. Also when the pull
     # request no longer changes the pin: an earlier run may have left its draft behind.
-    if: always() && ((needs.push.result == 'success' && needs.record.outputs.stale == 'false') || needs.hold.outputs.changed == 'false')
+    # A cancelled run leaves the decision to the run that cancelled it.
+    if: ${{ !cancelled() && ((needs.push.result == 'success' && needs.record.outputs.stale == 'false') || needs.hold.outputs.changed == 'false') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -265,16 +266,21 @@ jobs:
           PR_NUMBER: ${{ github.event.pull_request.number }}
         run: |
           set -euo pipefail
-          pr=$(gh pr view "$PR_NUMBER" --json isDraft,labels)
+          # The draft is this workflow's if it is the only one made since the label was added, by the same account and within
+          # a minute. A person who marked the pull request ready and made it a draft again made a second one, and a run
+          # that was cancelled between label and draft left the first one to anybody.
+          own_draft=$(gh api --paginate "repos/$GH_REPO/issues/$PR_NUMBER/events?per_page=100" | jq -s --arg name "$RECORDING_LABEL" '
+            add | (map(.event == "labeled" and .label.name == $name) | rindex(true)) as $added
+            | if $added == null then false else .[$added] as $label
+              | .[$added + 1:] | map(select(.event == "convert_to_draft"))
+              | length == 1 and .[0].actor.login == $label.actor.login
+                and (.[0].created_at | fromdate) - ($label.created_at | fromdate) <= 60 end')
+          # Read last, so that a "hold" set meanwhile still counts.
+          pr=$(gh pr view "$PR_NUMBER" --json labels)
           has_label() { jq -e --arg name "$1" 'any(.labels[]; .name == $name)' <<< "$pr" > /dev/null; }
           has_label "$RECORDING_LABEL" || exit 0
-          # The draft is this workflow's if it is the only one made since the label was added. A person who marked the
-          # pull request ready and made it a draft again made a second one.
-          drafts=$(gh api --paginate "repos/$GH_REPO/issues/$PR_NUMBER/events?per_page=100" | jq -s --arg name "$RECORDING_LABEL" '
-            add | (map(.event == "labeled" and .label.name == $name) | rindex(true)) as $added
-            | if $added == null then 0 else .[$added + 1:] | map(select(.event == "convert_to_draft")) | length end')
           # With "hold" on, the draft stays as well: a label alone does not keep auto-merge from merging.
-          if [ "$drafts" = 1 ] && ! has_label hold; then gh pr ready "$PR_NUMBER"; fi
+          if [ "$own_draft" = true ] && ! has_label hold; then gh pr ready "$PR_NUMBER"; fi
           gh pr edit "$PR_NUMBER" --remove-label "$RECORDING_LABEL"
 
       # Inline, not .github/scripts/write-job-summary.sh: this guard job does not check out the branch.
