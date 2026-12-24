@@ -10,7 +10,7 @@ import { createHash, randomUUID } from "node:crypto"
 import { join } from "node:path"
 import { crc32 } from "node:zlib"
 
-import { closeSync, fstatSync, open, openSync, readSync, rename, rm } from "../fs/resilient"
+import { closeSync, fstatSync, open, openSync, readSync, rename, retryOnEintr, rm } from "../fs/resilient"
 import type { FileHandle } from "../fs/resilient"
 import type { StoredNoteText, StoredTextSource } from "./note"
 
@@ -250,7 +250,10 @@ export class RecallTextSegment implements StoredTextSource {
             start = position
             ahead = bytes
           }
-          return ahead.subarray(position - start, position - start + length)
+          // The writer holds many texts at a time, and a view of a small one would hold everything read with it.
+          return length === ahead.length
+            ? ahead
+            : Buffer.from(ahead.subarray(position - start, position - start + length))
         }
       }
       const readHaystack = reader()
@@ -358,7 +361,8 @@ async function readIndex(handle: FileHandle): Promise<SegmentIndex | undefined> 
 async function readRange(handle: FileHandle, position: number, length: number): Promise<Buffer | undefined> {
   const target = Buffer.allocUnsafe(length)
   for (let done = 0; done < length;) {
-    const { bytesRead } = await handle.read(target, done, length - done, position + done)
+    const at = done
+    const { bytesRead } = await retryOnEintr(() => handle.read(target, at, length - at, position + at))
     if (bytesRead === 0) return undefined
     done += bytesRead
   }

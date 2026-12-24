@@ -420,20 +420,64 @@ describe("recall text store", () => {
     expect(rankAll((await newCache().load(repo)).documents)).toEqual(rankAll((await loadRecallCorpus(repo)).documents))
   })
 
-  it("#given a segment that ends early #when its live notes are carried over #then no partial file is left and the notes come from git", async () => {
+  // Every normalized text of a chunk lies before the bodies, so a word of one note is found there first and in its body last.
+  const overwrite = async (path: string, find: (bytes: Buffer) => number): Promise<void> => {
+    const file = await open(path, "r+")
+    await file.write(Buffer.from("altered!"), 0, 8, find(await file.readFile()))
+    await file.close()
+  }
+  const damages: Record<string, (path: string) => Promise<void>> = {
+    "that ends early": (path) => truncate(path, 9_000),
+    "with an altered normalized text": (path) => overwrite(path, (bytes) => bytes.indexOf("needle10")),
+    "with an altered body": (path) => overwrite(path, (bytes) => bytes.lastIndexOf("needle10")),
+  }
+  it.each(Object.keys(damages))(
+    "#given a segment %s #when its live notes are carried over #then no partial file is left and the notes come from git",
+    async (damage) => {
+      const { repo, texts, cache, errors } = await sparseSegments(1)
+      const [only = ""] = await segments(texts)
+      await damages[damage]?.(join(texts, only))
+
+      const { documents } = await cache.load(repo)
+
+      expect(errors.some(isRecallTextLost)).toBe(true)
+      expect((await readdir(texts)).filter((name) => name.endsWith(".tmp"))).toEqual([])
+      expect(await segments(texts)).not.toContain(only)
+      expect(await retryLostRecallText(async () => rankAll((await cache.load(repo)).documents))).toEqual(
+        rankAll((await loadRecallCorpus(repo)).documents),
+      )
+      expect(documents).toHaveLength(26)
+    },
+  )
+
+  it("#given a read that a signal interrupts #when live notes are carried over #then it is tried again", async () => {
     const { repo, texts, cache, errors } = await sparseSegments(1)
     const [only = ""] = await segments(texts)
-    await truncate(join(texts, only), 9_000)
+    const openFile = resilient.open
+    let interruptions = 0
+    const opening = spyOn(resilient, "open").mockImplementation(async (...args) => {
+      const handle = await openFile(...args)
+      if (basename(String(args[0])) !== only) return handle
+      const read = handle.read.bind(handle)
+      return Object.assign(Object.create(handle), {
+        stat: handle.stat.bind(handle),
+        close: handle.close.bind(handle),
+        read: async (...range: Parameters<typeof read>) => {
+          interruptions += 1
+          if (interruptions === 1) throw Object.assign(new Error("interrupted"), { code: "EINTR" })
+          return read(...range)
+        },
+      })
+    })
+    try {
+      await cache.load(repo)
+    } finally {
+      opening.mockRestore()
+    }
 
-    const { documents } = await cache.load(repo)
-
-    expect(errors.some(isRecallTextLost)).toBe(true)
-    expect((await readdir(texts)).filter((name) => name.endsWith(".tmp"))).toEqual([])
-    expect(await segments(texts)).not.toContain(only)
-    expect(await retryLostRecallText(async () => rankAll((await cache.load(repo)).documents))).toEqual(
-      rankAll((await loadRecallCorpus(repo)).documents),
-    )
-    expect(documents).toHaveLength(26)
+    expect(interruptions).toBeGreaterThan(1)
+    expect(errors).toEqual([])
+    expect(await segments(texts)).toHaveLength(2)
   })
 
   it("#given HEAD moves while the first load runs #when the corpus is loaded again #then the second load reuses the notes of the first", async () => {
