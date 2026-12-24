@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [5.1.189] - 2026-12-24
+
+Pin Senpi `2026.12.23-7` (carrying `senpi#9496`, `senpi#2883`, `senpi#9521`, `senpi#9522`, `senpi#6825`, `senpi#9526`, `senpi#9525`, `senpi#6700` and `senpi#9535`): when a provider names a waiting time on a 503 or inside a stream, the turn waits that long, up to 30 minutes, instead of failing; on a Claude subscription, a tool call that ran is no longer reported to the model as missing; on macOS, an open session no longer costs `fseventsd` CPU for every write below its folder; a command with a long quoted text is no longer refused with `ENAMETOOLONG`; with full access, a path in an unreadable folder no longer raises a question; `curl` and similar tools started by the bundled `bun` can use HTTPS; `completion()` in `eval` reaches models an extension registered. ([#17789](https://github.com/code-yeongyu/oh-my-openagent/pull/17789))
+
+### Fixed
+
+- On Windows, `omo update` no longer ends with an `EFAULT` error after the new version is already installed. An update is done by the version you have, so the message can appear once more when updating from 5.1.188 ([#17778](https://github.com/code-yeongyu/oh-my-openagent/issues/17778), first reported by [@matheusmendes720](https://github.com/matheusmendes720) in [#14858](https://github.com/code-yeongyu/oh-my-openagent/pull/14858)) ([#17786](https://github.com/code-yeongyu/oh-my-openagent/pull/17786))
+- On Windows, an update that is rejected because the new version does not start now reports that reason, instead of an error about a file that could not be deleted. ([#17786](https://github.com/code-yeongyu/oh-my-openagent/pull/17786))
+- A task child that runs inside the parent process is now woken when its background terminal command, monitor or detached `eval` cell finishes. Before, the task waited 60 seconds and ended as an error although the command had succeeded (fixes [#17774](https://github.com/code-yeongyu/oh-my-openagent/issues/17774)) ([#17785](https://github.com/code-yeongyu/oh-my-openagent/pull/17785))
+- When such a child ends its turn with an open to-do, it is now asked up to twice to continue, like other task children, and its last answer is the result the parent sees. ([#17785](https://github.com/code-yeongyu/oh-my-openagent/pull/17785))
+- An answer in a session with memory enabled no longer rereads every reflection completion record four times, so its CPU cost no longer grows with the 30 days of records kept. A record is read again only when its file changes, and a terminal session no longer builds the memory snapshot that only RPC clients receive. A client that subscribes to an open session now gets the full snapshot at once. ([#17776](https://github.com/code-yeongyu/oh-my-openagent/pull/17776), fixes [#17775](https://github.com/code-yeongyu/oh-my-openagent/issues/17775))
+
+### Changed
+
+- Tests now protect the Windows shell lookups that stay when OmO Native brings its own bash: Git Bash and PowerShell in the Codex and OpenCode editions, and the Git for Windows locations used for memory. Behavior is unchanged (refs [#17398](https://github.com/code-yeongyu/oh-my-openagent/issues/17398)) ([#17736](https://github.com/code-yeongyu/oh-my-openagent/pull/17736))
+
 ## [5.1.188] - 2026-12-23
 
 Pin Senpi `2026.12.23-4` (carrying `senpi#1631`, `senpi#9497`, `senpi#8493`, `senpi#3549`, `senpi#9420`, `senpi#9505` and `senpi#9516`): a reopened session answers again after a refusal; a session with pictures no longer fails every turn after another process opened it; on Windows without Git Bash, commands run in the bundled shell even when WSL has no distribution; Ctrl+V attaches a clipboard image in Windows Terminal; queued messages show their delivery status and survive closing the session; when a provider stays silent, the wait before the fallback model is bounded (`retry.maxSameModelWaitMs`, 5 minutes by default); Claude Opus 5.6 no longer looks for extra work while it waits on CI or a review. ([#17770](https://github.com/code-yeongyu/oh-my-openagent/pull/17770))

@@ -586,6 +586,17 @@
       "description": "macOS input guard tap: withheld, repeated and released keys, Escape, a busy session, engine input after the end and a tap the system turned off"
     },
     {
+      "id": "omo-native-bundled-shell",
+      "spec": "specs/tla/omo-native-bundled-shell.tla.ts",
+      "watch": [
+        "packages/omo-native/compile-runtime.ts",
+        "packages/omo-native/compile-runtime.test.ts",
+        "packages/omo-native/launcher-provision.ts",
+        "packages/omo-native/launcher-provision.test.ts"
+      ],
+      "description": "The optional bundled shell is provisioned last, never blocks a start and is marked only when complete"
+    },
+    {
       "id": "recall-text-store",
       "spec": "specs/tla/recall-text-store.tla.ts",
       "watch": [
