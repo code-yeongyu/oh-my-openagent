@@ -1,4 +1,5 @@
 import { omoHomeDir, userHomeDir } from "@oh-my-opencode/utils/home-directory"
+import { existsSync } from "node:fs"
 import { join } from "node:path"
 
 import {
@@ -12,10 +13,14 @@ import {
   captureBaseline,
   captureDeltaPatch,
   cleanupIsolation,
+  dropUnclonedIgnoredRepos,
   ensureIsolation,
+  markIsolationSaved,
   mergeIsolatedChanges,
   retainIsolation,
   runGit,
+  readOwnerLiveness,
+  reclaimIsolation,
   sweepStaleIsolations,
   withSubmoduleStates,
   writeOwnerMarker,
@@ -53,6 +58,8 @@ export type IsolationRuntime = {
   resolveRepoRoot(cwd: string): Promise<string | null>
   captureBaseline(repoRoot: string): Promise<WorktreeBaseline>
   ensure(input: EnsureInput): Promise<IsolationHandle>
+  /** Drop ignored nested repositories the clone never received; run before the child starts. */
+  dropUnclonedIgnoredRepos(isolationDir: string, baseline: WorktreeBaseline): Promise<WorktreeBaseline>
   /** Adds the state of the clone's submodules, so that the delta can name the ones the child changed. */
   recordSubmodules(baseline: WorktreeBaseline, mergedDir: string): Promise<WorktreeBaseline>
   captureDelta(mergedDir: string, baseline: WorktreeBaseline): Promise<DeltaPatchResult>
@@ -61,7 +68,14 @@ export type IsolationRuntime = {
   retain(workspace: IsolationWorkspace, reason: string): Promise<string>
   /** Re-stamp ownership once the child's identity (pid or host session) is known. */
   writeOwner(baseDir: string, id: string, owner: IsolationOwner): Promise<void>
-  sweep(roots: readonly string[], probe: OwnerProbe): Promise<SweepResult>
+  /** Whether an owner stamped on a clone still runs, or nobody can tell. */
+  mayStillWrite(baseDir: string, probe: OwnerProbe): Promise<boolean>
+  /** Records in a clone that its work is saved, so that the sweep of any project may remove it. */
+  markSaved(baseDir: string): Promise<void>
+  /** Removes abandoned clones whose work is proven saved: by their own mark, or by the caller's records in `saved`. */
+  sweep(roots: readonly string[], probe: OwnerProbe, saved?: ReadonlySet<string>): Promise<SweepResult>
+  /** Remove one clone stamped for `id` whose owner the caller has proven finished; any other path is left alone. */
+  reclaim(baseDir: string, id: string): Promise<void>
   /** Where THIS runtime places clones; the startup sweep scans these plus any root seen on a record. */
   readonly sweepRoots: readonly string[]
 }
@@ -102,6 +116,7 @@ export function createIsolationRuntime(options: { readonly homeDir?: string } = 
         homeDir,
         ...(input.owner === undefined ? {} : { owner: input.owner }),
       }),
+    dropUnclonedIgnoredRepos: (dir, baseline) => dropUnclonedIgnoredRepos(dir, baseline),
     recordSubmodules: (baseline, mergedDir) => withSubmoduleStates(baseline, mergedDir),
     captureDelta: (mergedDir, baseline) => captureDeltaPatch(mergedDir, baseline),
     merge: (mergeOptions) => mergeIsolatedChanges(mergeOptions),
@@ -111,7 +126,11 @@ export function createIsolationRuntime(options: { readonly homeDir?: string } = 
       return retainIsolation({ baseDir, relocate: backend?.relocate?.bind(backend) }, reason)
     },
     writeOwner: (baseDir, id, owner) => writeOwnerMarker(baseDir, id, owner),
-    sweep: (roots, probe) => sweepStaleIsolations(roots, { backends, probe }),
+    mayStillWrite: async (baseDir, probe) =>
+      existsSync(baseDir) && ["live", "unknown"].includes(await readOwnerLiveness(baseDir, probe)),
+    markSaved: (baseDir) => markIsolationSaved(baseDir),
+    sweep: (roots, probe, saved) => sweepStaleIsolations(roots, { backends, probe, ...(saved ? { saved } : {}) }),
+    reclaim: (baseDir, id) => reclaimIsolation(baseDir, id, backends),
     sweepRoots: [join(omoHomeDir(process.env, homeDir), "wt")],
   }
 }
