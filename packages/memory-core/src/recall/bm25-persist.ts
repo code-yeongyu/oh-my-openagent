@@ -34,8 +34,6 @@ export interface RecallTermIndex {
   readonly onEncoded: typeof onRecallDocumentsEncoded
   readonly access: RecallTermAccess
   readonly terms: typeof recallDocumentTerms
-  /** Tokenizes one document into the index's cache. */
-  readonly encode: (document: RecallDocument) => void
 }
 /** Bump with any change to how recall turns text into terms; the probes below may not exercise it. */
 const TOKENIZER_VERSION = 1
@@ -49,6 +47,8 @@ const STALE_TEMP_MS = 10 * 60_000
 const MAX_UNSAVED_SHARE = 1 / 100
 /** How long tokenizing may hold the event loop before other work gets a turn. */
 const PREPARE_SLICE_MS = 20
+/** How much of one note is tokenized before the clock is read; a facts ledger can be several MB (#10884). */
+const PREPARE_PART_UNITS = 64 * 1024
 /** After this many passes the ranking tokenizes what is still missing itself. */
 const MAX_PREPARE_PASSES = 3
 
@@ -83,6 +83,21 @@ function documentKey(document: RecallDocument): string {
     KEYS.set(document, key)
   }
   return key
+}
+
+/**
+ * `text` cut after line breaks. No term crosses one, and neither NFKC nor lower-casing looks past one, so the parts
+ * hold exactly the terms of the whole text.
+ */
+function* lineParts(text: string): Generator<string> {
+  let start = 0
+  while (text.length - start > PREPARE_PART_UNITS) {
+    const end = text.indexOf("\n", start + PREPARE_PART_UNITS) + 1
+    if (end === 0) break
+    yield text.slice(start, end)
+    start = end
+  }
+  yield text.slice(start)
 }
 
 function isMissing(error: unknown): boolean {
@@ -173,16 +188,23 @@ export class RecallTermPersistence {
   private async encodeAll(documents: readonly RecallDocument[]): Promise<void> {
     let encoded = 0
     let sliceEnd = performance.now() + PREPARE_SLICE_MS
-    const isMissing = (document: RecallDocument): boolean => this.index.access.current(document) === undefined
+    const { access, terms } = this.index
+    const isMissing = (document: RecallDocument): boolean => access.current(document) === undefined
     // Ranking another corpus in between can replace the dictionary, which voids every document's terms at once.
     for (let pass = 0; pass < MAX_PREPARE_PASSES && documents.some(isMissing); pass += 1) {
       for (const document of documents) {
         if (!isMissing(document)) continue
-        this.index.encode(document)
+        const collector = access.collect(document)
+        let { description } = document
+        for (const body of lineParts(document.body)) {
+          collector.add(terms({ path: document.path, description, body }))
+          description = ""
+          if (performance.now() < sliceEnd) continue
+          await new Promise<void>((resolve) => setImmediate(resolve))
+          sliceEnd = performance.now() + PREPARE_SLICE_MS
+        }
+        collector.finish()
         encoded += 1
-        if (performance.now() < sliceEnd) continue
-        await new Promise<void>((resolve) => setImmediate(resolve))
-        sliceEnd = performance.now() + PREPARE_SLICE_MS
       }
     }
     if (encoded > 0) this.save(documents)

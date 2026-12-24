@@ -1,10 +1,12 @@
-import { afterAll, afterEach, describe, expect, it } from "bun:test"
+import { afterAll, afterEach, describe, expect, it, spyOn } from "bun:test"
 import { realpathSync } from "node:fs"
 import { cp, mkdtemp, readFile, readdir, stat, utimes, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { removeTree } from "../../../../test-support/remove-tree"
 import { GitMemoryRepo } from "../git"
+import { recallDocumentTerms } from "./bm25"
+import { encodeRecallDocument } from "./bm25-index"
 import { RECALL_TERM_STORE_NAME, RecallTermPersistence } from "./bm25-persist"
 import { withRecallTermSavesExcluded } from "./bm25-persist-gate"
 import { decodeRecallTermStore, encodeRecallTermStore } from "./bm25-store"
@@ -323,4 +325,50 @@ describe("persisted recall terms", () => {
     },
     TIMEOUT,
   )
+
+  it("#given one very large note #when its terms are prepared #then other work runs between its parts and the terms are those of the whole note", async () => {
+    // given
+    const lines = Array.from(
+      { length: 20_000 },
+      (_, line) => `${WORDS[line % WORDS.length]} ${WORDS[(line * 5 + 1) % WORDS.length]} ΟΔΟΣ fact${line}`,
+    )
+    const note: RecallDocument = { path: "notes/facts.md", description: "ΟΔΟΣ of a month", body: lines.join("\n") }
+    const whole = encodeRecallDocument({ ...note }, recallDocumentTerms)
+    const events: string[] = []
+    const persistence = new RecallTermPersistence(
+      join(tmpdir(), "recall-terms-no-repository"),
+      (error) => {
+        throw error
+      },
+      {
+        ...recallTermIndex,
+        terms: (document) => {
+          events.push("part")
+          return recallTermIndex.terms(document)
+        },
+      },
+    )
+    let isDone = false
+    const otherWork = (): void => {
+      events.push("other")
+      if (!isDone) setImmediate(otherWork)
+    }
+    let clock = 0
+    const now = spyOn(performance, "now").mockImplementation(() => (clock += 1_000))
+
+    // when
+    try {
+      setImmediate(otherWork)
+      await persistence.prepare([note])
+    } finally {
+      isDone = true
+      now.mockRestore()
+    }
+    await persistence.settled()
+
+    // then
+    expect(events.filter((event) => event === "part").length).toBeGreaterThan(5)
+    expect(events.join(" ")).not.toContain("part part")
+    expect(recallTermIndex.access.current(note)).toEqual(whole)
+  })
 })

@@ -69,18 +69,36 @@ function intern(term: string): number {
   return id
 }
 
-function encode(input: DocumentTermsInput): DocumentTerms {
+/** Counts one document's terms, which may arrive in parts. */
+export interface DocumentTermsCollector {
+  add(part: DocumentTermsInput): void
+  finish(): DocumentTerms
+}
+
+/** The terms carry the generation they started in, so a dictionary replaced between two parts voids them. */
+function collectTerms(document: RecallDocument): DocumentTermsCollector {
   const counts = new Map<number, number>()
-  for (const term of input.terms) {
-    const id = intern(term)
-    counts.set(id, (counts.get(id) ?? 0) + 1)
+  const started = generation
+  let length = 0
+  return {
+    add(part) {
+      for (const term of part.terms) {
+        const id = intern(term)
+        counts.set(id, (counts.get(id) ?? 0) + 1)
+      }
+      length += part.length
+    },
+    finish() {
+      const ids = Uint32Array.from(counts.keys()).sort()
+      const ordered = new Uint32Array(ids.length)
+      ids.forEach((id, position) => {
+        ordered[position] = counts.get(id) ?? 0
+      })
+      const terms = { generation: started, ids, counts: ordered, length }
+      if (currentTerms(document) === undefined) DOCUMENT_TERMS.set(document, terms)
+      return terms
+    },
   }
-  const ids = Uint32Array.from(counts.keys()).sort()
-  const ordered = new Uint32Array(ids.length)
-  ids.forEach((id, position) => {
-    ordered[position] = counts.get(id) ?? 0
-  })
-  return { generation, ids, counts: ordered, length: input.length }
 }
 
 function currentTerms(document: RecallDocument): DocumentTerms | undefined {
@@ -93,9 +111,9 @@ export function encodeRecallDocument(
   document: RecallDocument,
   read: (document: RecallDocument) => DocumentTermsInput,
 ): DocumentTerms {
-  const terms = encode(read(document))
-  DOCUMENT_TERMS.set(document, terms)
-  return terms
+  const collector = collectTerms(document)
+  collector.add(read(document))
+  return collector.finish()
 }
 
 function build(
@@ -200,6 +218,7 @@ export interface RecallTermAccess {
   current(document: RecallDocument): DocumentTerms | undefined
   /** Sets `document`'s terms from a store when it has none in the current generation. */
   adopt(document: RecallDocument, stored: StoredDocumentTerms): void
+  collect(document: RecallDocument): DocumentTermsCollector
   intern(term: string): number
   term(id: number): string | undefined
   readonly vocabularySize: number
@@ -210,6 +229,7 @@ export const recallTermAccess: RecallTermAccess = {
   adopt(document, stored) {
     if (currentTerms(document) === undefined) DOCUMENT_TERMS.set(document, { generation, ...stored })
   },
+  collect: collectTerms,
   intern,
   term: (id) => vocabulary[id],
   get vocabularySize() {
