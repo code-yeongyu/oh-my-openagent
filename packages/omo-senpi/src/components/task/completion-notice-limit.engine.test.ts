@@ -212,6 +212,8 @@ async function parent(root: string, model: Provider, store: ReturnType<typeof re
     session,
     retries,
     close,
+    /** What session_shutdown does on a reload: the engine session goes on. */
+    retire: () => coordinator.retire(),
     finish: (taskId: string) => {
       const record = store.load(taskId)
       if (record === null) throw new Error(`no record ${taskId}`)
@@ -285,6 +287,40 @@ describe("a finished task's notice at the usage limit (#17834)", () => {
       for (let round = 0; round < retries; round += 1) await first.retries.fire()
       first.session.clearQueue()
       if (answered) await settle()
+      await first.close()
+
+      model.limited = false
+      const second = await parent(root, model, store)
+      second.reconcile()
+      await settle()
+      await second.session.prompt("back again")
+      await second.session.waitForIdle()
+
+      expect(copies(model.requests.at(-1), "st_1")).toBe(1)
+    },
+  )
+
+  test.each([
+    ["a second time, after the retry met the limit again", false],
+    ["after a reload took the batch from the runtime that sent it", true],
+  ])(
+    "#given the limit refuses the notice's turn #when the queue is cleared %s and the session is opened again #then the notice still comes once",
+    async (_when, reloaded) => {
+      const model = provider()
+      const root = newRoot()
+      const store = recordStore([completed("st_1")])
+      const first = await parent(root, model, store)
+      await reachLimit(first, model)
+      first.finish("st_1")
+      await settle()
+      if (reloaded) await first.retire()
+      else {
+        first.session.clearQueue()
+        await settle()
+        await first.retries.fire()
+      }
+      first.session.clearQueue()
+      await settle()
       await first.close()
 
       model.limited = false

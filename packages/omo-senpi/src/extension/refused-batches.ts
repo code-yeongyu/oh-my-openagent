@@ -39,6 +39,8 @@ function readRefusal(error: unknown): "delivered" | "retry" | "failed" {
 
 const engineKeeps = (error: unknown): boolean => error instanceof Error && error.name === "AccountUsageLimitError"
 
+const isCleared = (error: unknown): boolean => error instanceof Error && error.name === "QueuedDeliveryCleared"
+
 /**
  * Sends a batch the engine refused again, as a whole and under its own ticket, before its producers hear anything: other
  * items under that ticket would be refused, and another ticket would be one more copy. That is what filled conversations
@@ -77,14 +79,15 @@ export function createRefusedBatches(
   }
 
   function refuse(refused: RefusedBatch, error: unknown): void {
+    // Newly queued by the engine: only a send that waits on the queued message hears that it was cleared.
+    const queuedNow = engineKeeps(error) && (refused.attempts === 0 || !engineKeeps(refused.error))
     refused.error = error
     const meaning = readRefusal(error)
     if (meaning === "delivered") return deliver(refused, undefined)
     if (meaning === "failed" || retired || refused.attempts >= MAX_BATCH_RETRIES) return giveUp(refused)
     refused.attempts += 1
     waiting.add(refused)
-    // At once when the engine queued the batch: only a send that waits on the queued message hears that it was cleared.
-    if (refused.attempts === 1 && engineKeeps(error)) return sendAgain(refused)
+    if (queuedNow) return sendAgain(refused)
     refused.cancelRetry = scheduleRetry(() => sendAgain(refused), retryDelay(refused.attempts))
   }
 
@@ -98,6 +101,8 @@ export function createRefusedBatches(
         },
         (error: unknown) => {
           if (waiting.has(refused)) refuse(refused, error)
+          // After a reload the engine still holds what this runtime handed over; cleared there, it is owed again.
+          else if (retired && isCleared(error)) refused.report(failItems(refused.injections, error))
         },
       )
   }
