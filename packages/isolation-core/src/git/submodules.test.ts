@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { cp, rm, writeFile } from "node:fs/promises"
+import { cp, mkdir, rm, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import { git, repo } from "../backends/git-fixture"
 import { captureBaseline, withSubmoduleStates } from "./baseline"
@@ -34,6 +34,24 @@ test("a child that leaves submodules alone names none, edits from before it ran 
   const isolated = await isolatedCopy()
   await writeFile(join(isolated.copy, "tracked"), "child\n")
   expect(await changed(isolated)).toEqual([])
+})
+test("a repository the child makes itself is named, one in node_modules from before it ran is not", async () => {
+  const parent = await repo()
+  const make = async (dir: string) => {
+    await mkdir(dir, { recursive: true })
+    await git(dir, "init")
+    await writeFile(join(dir, "work"), "child\n")
+  }
+  await make(join(parent.repoRoot, "node_modules/dependency"))
+  const copy = join(parent.root, "child")
+  await cp(parent.repoRoot, copy, { recursive: true })
+  const isolated = { copy, baseline: await withSubmoduleStates(await captureBaseline(parent.repoRoot), copy) }
+  expect(await changed(isolated)).toEqual([])
+  await make(join(copy, "tools/own tool"))
+  await make(join(copy, "committed"))
+  await git(join(copy, "committed"), "add", ".")
+  await git(join(copy, "committed"), ...identity, "commit", "-m", "child")
+  expect(await changed(isolated)).toEqual(["committed", "tools/own tool"])
 })
 test("a further edit to a file that was already edited is noticed", async () => {
   const isolated = await isolatedCopy()

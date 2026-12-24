@@ -158,6 +158,32 @@ export async function withSubmoduleStates(baseline: WorktreeBaseline, isolationD
   return { ...baseline, submodules }
 }
 
-export function nestedPaths(baseline: WorktreeBaseline): string[] {
+export function nestedPaths(baseline: Pick<WorktreeBaseline, "nested">): string[] {
   return baseline.nested.map((nested) => nested.relativePath)
+}
+
+/**
+ * Drop the nested repositories a fresh clone never received because the parent ignores them. A backend that
+ * seeds only tracked and untracked files leaves those out, so the child has no copy to change; kept in the
+ * baseline they would fail every delta capture. A missing repository Git does not ignore stays, and still fails.
+ */
+export async function dropUnclonedIgnoredRepos(
+  isolationDir: string,
+  baseline: WorktreeBaseline,
+): Promise<WorktreeBaseline> {
+  const nested: WorktreeBaseline["nested"] = []
+  for (const repo of baseline.nested) {
+    if (
+      (await exists(join(isolationDir, repo.relativePath, ".git"))) ||
+      !(await isIgnored(baseline.root.repoRoot, repo.relativePath))
+    )
+      nested.push(repo)
+  }
+  return nested.length === baseline.nested.length ? baseline : { ...baseline, nested }
+}
+
+async function isIgnored(repoRoot: string, relativePath: string): Promise<boolean> {
+  // Without --no-index, a file the parent tracks inside the ignored directory makes Git report it as not ignored.
+  const args = ["check-ignore", "-q", "--no-index", "--", relativePath]
+  return (await runBaselineRead(args, { cwd: repoRoot, allowedExitCodes: [0, 1] })).code === 0
 }

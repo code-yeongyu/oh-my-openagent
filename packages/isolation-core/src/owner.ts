@@ -7,6 +7,8 @@ import { getProcessStartIdentity } from "./process-identity"
 
 export const OWNER_FILE = ".omo-isolation-owner.json"
 export const RETAINED_FILE = ".omo-isolation-retained.json"
+/** Written into a clone once nothing in it is unique any more; see `markIsolationSaved`. */
+export const SAVED_FILE = ".omo-isolation-saved.json"
 export type OwnerStatus = "alive" | "dead" | "unknown"
 export type OwnerLiveness = "live" | "dead" | "reclaimable" | "foreign" | "retained" | "creating" | "unknown"
 export interface OwnerProbe {
@@ -100,6 +102,21 @@ function isOwnerMarker(value: unknown): value is OwnerMarker {
       )
     default:
       return false
+  }
+}
+
+/** Who a clone is stamped for; undefined when it has no readable, well-formed marker. */
+export async function readOwnerId(
+  baseDir: string,
+): Promise<{ readonly id: string; readonly hostname: string } | undefined> {
+  try {
+    const marker: unknown = JSON.parse(await readFile(join(baseDir, OWNER_FILE), "utf8"))
+    return isOwnerMarker(marker) ? { id: marker.id, hostname: marker.hostname } : undefined
+  } catch (error) {
+    if (error instanceof SyntaxError) return undefined
+    if (error instanceof Error && "code" in error && (error.code === "ENOENT" || error.code === "ENOTDIR"))
+      return undefined
+    throw error
   }
 }
 

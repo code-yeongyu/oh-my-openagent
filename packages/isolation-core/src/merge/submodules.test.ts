@@ -79,6 +79,16 @@ test("a commit inside a submodule comes back as that commit, with later edits on
   expect(await git(target, "status", "--porcelain")).toBe("?? later\n?? wip")
   expect(await git(f.repoRoot, "diff", "--submodule=short", "--", "libs/b")).toContain(`+Subproject commit ${commit}`)
 })
+test("a repository the child makes inside a submodule is not lost", async () => {
+  const f = await child()
+  const own = join(f.copy, "libs/a/own")
+  await mkdir(own)
+  await git(own, "init")
+  await writeFile(join(own, "work"), "child\n")
+  await writeFile(join(f.copy, "libs/a/tracked"), "child\n")
+  expect(await f.merge()).toMatchObject({ kind: "applied", omitted_submodules: ["libs/a"] })
+  expect(await f.inParent("libs/a/tracked")).toBe("child\n")
+})
 test("a stash the child leaves is named, and what it has checked out still comes back", async () => {
   const f = await child()
   const copy = join(f.copy, "libs/a")
