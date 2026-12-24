@@ -10,6 +10,7 @@ import {
 } from "./completion-contracts"
 import { readCompletionRecord, writeCompletionRecord } from "./completion-records"
 import { failureFingerprint } from "./failure-detail"
+import { readCachedRecords } from "./health"
 import { readReflectionRecap } from "./reflection-recap"
 
 const DETAILED_DRAIN_LIMIT = 5
@@ -30,7 +31,10 @@ export async function consumePendingReflectionCompletions(
   }
 
   const pending: ReflectionCompletionRecord[] = []
-  for (const name of names) {
+  const scanned = await readCachedRecords(completionsDir, names)
+  for (const [index, name] of names.entries()) {
+    // One the health reader cannot read is still tried here, such as an outcome a newer version wrote.
+    if (scanned[index]?.record?.pending === false) continue
     const record = await readCompletionRecord(join(completionsDir, name))
     if (record?.identity === identity && record.delivery.status === "pending") pending.push(record)
   }
