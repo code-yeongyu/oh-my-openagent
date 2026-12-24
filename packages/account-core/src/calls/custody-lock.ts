@@ -47,7 +47,12 @@ function holderOf(text: string): NamedProcess | undefined {
 }
 
 const readHolder = (path: string) => readFile(path, "utf8").catch(() => undefined)
-const drop = (path: string) => unlink(path).catch(() => undefined)
+/** Whether `path` is gone: removed here, or already absent. */
+const drop = (path: string) =>
+  unlink(path).then(
+    () => true,
+    (error: NodeJS.ErrnoException) => error.code === "ENOENT",
+  )
 
 async function breakable(path: string, text: string | undefined): Promise<boolean> {
   if (text === undefined) return false
@@ -75,8 +80,8 @@ async function breakIfBreakable(lockPath: string, seen: string | undefined): Pro
   }
   try {
     if (!(await breakable(lockPath, await readHolder(lockPath)))) return false
-    await drop(lockPath)
-    return true
+    // A lock that cannot be removed is still held: the waiter counts a retry instead of starting over.
+    return await drop(lockPath)
   } finally {
     await drop(breakPath)
   }
