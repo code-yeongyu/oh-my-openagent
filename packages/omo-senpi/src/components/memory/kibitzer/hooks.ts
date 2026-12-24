@@ -6,6 +6,7 @@
 // `tool_call` / `tool_result` / `turn_end` also tell delivery which tool calls are executing: a
 // verdict accepted while none is steers nothing and waits for the next tool boundary or prompt.
 
+import { describe } from "./describe-error"
 import type { ComponentLogger, SenpiExtensionAPI } from "../../../extension/types"
 import type { MemoryIdentityContext } from "../context"
 import type { KibitzerDelivery } from "./delivery"
@@ -130,8 +131,4 @@ function toolCallIdOf(payload: unknown): string | undefined {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value)
-}
-
-function describe(error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
 }
