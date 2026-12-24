@@ -506,6 +506,14 @@ const faults = {
       "input",
     ],
     ['  if (pending === "escape") return\n', "", "observedEscapeIsFinal", "observe"],
+    ["  if (!held) return\n  read()\n", "  if (!held) return\n", "escapeIsNeverLost", "otherEnd"],
+    ['  if (pending !== "none") interrupted = true\n', "", "callNeverTakesBackALease", "acquire"],
+    [
+      "  if (!held) return\n  read()\n",
+      '  if (!held) return\n  pending = "none"\n  read()\n',
+      "observedEscapeIsFinal",
+      "otherEnd",
+    ],
   ],
   "computer-windows-capture-lifecycle": [
     [

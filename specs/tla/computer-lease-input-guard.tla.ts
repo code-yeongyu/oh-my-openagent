@@ -3,7 +3,7 @@
 // later poll ends the lease, restores once and lets input pass again.
 // Escape ends the lease under yield and hold, and input tagged by the engine never counts.
 type Signal = "none" | "human" | "escape"
-type End = "none" | "human" | "escape" | "blind" | "idle"
+type End = "none" | "human" | "escape" | "blind" | "other"
 type Pending = "none" | "human" | "escape" | "blind"
 
 let held = false
@@ -98,9 +98,14 @@ export function poll() {
   finish(pending)
 }
 
-export function idlePasses() {
-  if (!held || signal !== "none" || pending !== "none" || lost) return
-  finish("idle")
+// An end that is not the user's: a release, an idle lease, an activation that failed. It can come
+// before anything polled, so the guard is read once more before it is disarmed.
+export function otherEnd() {
+  if (!held) return
+  read()
+  if (pending === "escape") userStopped = true
+  if (pending !== "none") interrupted = true
+  finish(pending === "none" ? "other" : pending)
 }
 
 export function userMessage() {
@@ -123,6 +128,8 @@ export const escapeOutranksInput = () => !held || lost || !escapeSeen || escapeO
 
 export const observedEscapeIsFinal = () =>
   !escapeObserved || (held ? pending === "escape" : end === "escape" || end === "none")
+
+export const escapeIsNeverLost = () => held || lost || !escapeSeen || end === "escape" || end === "none"
 
 export const callNeverTakesBackALease = () => !tookBack
 
