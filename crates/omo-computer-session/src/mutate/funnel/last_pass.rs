@@ -38,7 +38,13 @@ impl Session {
         let mut may_pause = pausing.is_some();
         loop {
             let foreground = call.route == Route::ForegroundHid;
-            let lock = self.interaction_lock(foreground)?;
+            let lock = match self.interaction_lock(foreground) {
+                Ok(lock) => lock,
+                Err(refused) => {
+                    let (stage, out) = *refused;
+                    return Err(Box::new((stage, self.stamp(out, object))));
+                }
+            };
             // Row 21 on #13391's re-admit (R70bg(2)): the stop is reconciled through the funnel,
             // the epoch is read fresh and the gate runs on a fresh plan's stages.
             let (plan, epoch) = match self.readmit(&call.mutation, &call.route) {

@@ -102,13 +102,15 @@ impl Control {
         Ok(())
     }
 
-    pub(super) fn finish_lease(&mut self, backend: &mut dyn Backend, mut why: LeaseEnd) {
+    /// Ends the lease for `asked`, unless the user's input ended it already.
+    pub(super) fn finish_lease(&mut self, backend: &mut dyn Backend, asked: LeaseEnd) {
+        let mut why = asked;
         self.preview.discard_pending();
         if let Some(lease) = self.lease.take() {
-            let app = lease.app.clone();
+            let (app, seen) = (lease.app.clone(), lease.guard_end);
             self.restoration = lease.restore(backend);
-            let end = self.last_word(why);
-            if end != why {
+            let end = self.last_word(asked, seen);
+            if end != asked {
                 // The running call hears of it too, or it would take the lease again.
                 self.interrupted = Some(end);
                 why = end;
@@ -120,7 +122,12 @@ impl Control {
             self.presence.end(why);
             self.slot.release(&self.token);
         }
-        self.lease_hook.lease_ended(backend, why);
+        // `display.release` parks the display whatever the user pressed meanwhile.
+        let cause = match asked {
+            LeaseEnd::DisplayRelease => asked,
+            _ => why,
+        };
+        self.lease_hook.lease_ended(backend, cause);
     }
 
     pub(crate) fn pointer_sent(&mut self, point: omo_computer_core::params::Point) {

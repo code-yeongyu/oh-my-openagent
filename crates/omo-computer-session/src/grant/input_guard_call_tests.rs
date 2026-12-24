@@ -3,7 +3,7 @@ use std::sync::atomic::Ordering;
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::time::Duration;
 
-use omo_computer_backend_fake::{FakeBackend, FakeClock};
+use omo_computer_backend_fake::FakeBackend;
 use omo_computer_core::backend::foreground::Foreground;
 use omo_computer_core::backend::input_guard::{GuardPolicy, GuardSignal, InputGuard};
 use omo_computer_core::backend::{Backend, BackendResult};
@@ -14,6 +14,7 @@ use super::input_guard_rig::{Rig, STOPPED};
 use super::origin_tests::visit;
 use super::session_tests::{capture, params, reason, scenario};
 use super::Control;
+use crate::consent::{AppTarget, BoundIdentity};
 use crate::lock::InteractionLock;
 use crate::presence::LeaseEnd;
 use crate::Session;
@@ -243,12 +244,28 @@ fn escape_right_before_a_release_is_kept() {
     assert_eq!(rig.count("presence show"), 1, "not taken back");
 }
 
-/// Reports one input once a call does nothing but wait: no call polls this often at one time.
+enum Due {
+    Input(GuardSignal),
+    StopChord,
+}
+
+/// The user acts once a call does nothing but wait: no call polls this often at one time.
 struct WhileWaiting {
-    clock: FakeClock,
+    fake: FakeBackend,
     at: u64,
     polls: u32,
-    signal: Option<GuardSignal>,
+    due: Option<Due>,
+}
+
+impl WhileWaiting {
+    fn new(fake: FakeBackend, due: Due) -> Self {
+        Self {
+            fake,
+            at: 0,
+            polls: 0,
+            due: Some(due),
+        }
+    }
 }
 
 impl InputGuard for WhileWaiting {
@@ -257,13 +274,19 @@ impl InputGuard for WhileWaiting {
     }
 
     fn poll(&mut self) -> BackendResult<Option<GuardSignal>> {
-        let now = self.clock.now_ms();
+        let now = self.fake.clock().now_ms();
         self.polls = if now == self.at { self.polls + 1 } else { 1 };
         self.at = now;
-        Ok(if self.polls >= 40 {
-            self.signal.take()
-        } else {
-            None
+        if self.polls < 40 {
+            return Ok(None);
+        }
+        Ok(match self.due.take() {
+            Some(Due::Input(signal)) => Some(signal),
+            Some(Due::StopChord) => {
+                self.fake.press_stop_chord();
+                None
+            }
+            None => None,
         })
     }
 
@@ -271,13 +294,18 @@ impl InputGuard for WhileWaiting {
 }
 
 /// Another engine types a long text and keeps the lock. It lets go after `BOUND`, so a wait that
-/// hears nothing sends and fails here instead of hanging.
+/// hears nothing fails here instead of hanging. A stop has to be heard like the user's input.
 #[test]
-fn input_ends_the_wait_for_another_engines_lock() {
+fn the_user_ends_the_wait_for_another_engines_lock() {
     const BOUND: Duration = Duration::from_secs(5);
-    for (signal, refused) in [
-        (GuardSignal::Escape, STOPPED),
-        (GuardSignal::Human, Some(("UserIntervened", None))),
+    for (name, due, refused) in [
+        ("Escape", Due::Input(GuardSignal::Escape), STOPPED),
+        (
+            "key",
+            Due::Input(GuardSignal::Human),
+            Some(("UserIntervened", None)),
+        ),
+        ("stop", Due::StopChord, Some(("Suspended", Some("hotkey")))),
     ] {
         let dir = tempfile::tempdir().expect("tempdir");
         let roots = Roots {
@@ -292,12 +320,8 @@ fn input_ends_the_wait_for_another_engines_lock() {
             json!({"reportMode":"object"}),
             |backend| Session::for_roots(backend, &roots),
         );
-        rig.s.set_input_guard(Box::new(WhileWaiting {
-            clock: rig.fake.clock(),
-            at: 0,
-            polls: 0,
-            signal: Some(signal),
-        }));
+        let guard = WhileWaiting::new(rig.fake.handle(), due);
+        rig.s.set_input_guard(Box::new(guard));
         rig.s.control_acquire().expect("lease");
         let (over, wait) = mpsc::channel::<()>();
         let engine = std::thread::spawn(move || {
@@ -307,10 +331,11 @@ fn input_ends_the_wait_for_another_engines_lock() {
         });
         let reply = visit(&mut rig.s);
         drop(over);
-        assert!(engine.join().expect("engine"), "{signal:?}: heard nothing");
-        assert_eq!(reason(&reply), refused, "{signal:?}");
-        assert!(!rig.s.holds_lease());
-        assert_eq!(rig.count("post_input"), 0);
+        assert!(engine.join().expect("engine"), "{name}: heard nothing");
+        assert_eq!(reason(&reply), refused, "{name}");
+        assert!(reply.expect_err("refused").stamps.session.is_some());
+        assert!(!rig.s.holds_lease(), "{name}");
+        assert_eq!(rig.count("post_input"), 0, "{name}");
     }
 }
 
@@ -359,22 +384,73 @@ fn input_while_an_idle_lease_is_given_back_keeps_the_call_from_taking_it_again()
     assert_eq!(rig.count("post_input"), 0);
 }
 
-/// The host has no foreground to lease, and the user pressed Escape while the lease was asked for.
+/// The host has no foreground to lease, and the user pressed Escape while the lease was asked for. The
+/// stop covers the app of the call, or every app when the call named none.
 #[test]
 fn escape_while_a_lease_cannot_begin_is_kept() {
     struct NoForeground;
     impl Backend for NoForeground {}
-    let mut control = Control {
-        input_guard: Some(Box::new(WhileWaiting {
-            clock: FakeClock::default(),
-            at: 0,
-            polls: 39,
-            signal: Some(GuardSignal::Escape),
-        })),
-        ..Control::default()
+    let app = |key: &str| AppTarget {
+        app_key: key.to_owned(),
+        bound: BoundIdentity::new(None, None),
     };
-    let refused = control.begin_lease(&mut NoForeground, 0, None);
-    assert_eq!(reason(&refused), STOPPED);
-    assert!(control.consent.is_foreground_stopped());
-    assert!(control.lease.is_none());
+    for (named, other_stopped) in [(Some(app("Notes")), false), (None, true)] {
+        let fake = FakeBackend::new(scenario(&json!({})));
+        let mut control = Control {
+            input_guard: Some(Box::new(WhileWaiting {
+                polls: 39,
+                ..WhileWaiting::new(fake, Due::Input(GuardSignal::Escape))
+            })),
+            ..Control::default()
+        };
+        let refused = control.begin_lease(&mut NoForeground, 0, named.as_ref());
+        assert_eq!(reason(&refused), STOPPED);
+        assert!(control.lease.is_none());
+        let consent = &control.consent;
+        assert!(consent.foreground_stopped(Some(&app("Notes"))));
+        assert_eq!(
+            consent.foreground_stopped(Some(&app("Mail"))),
+            other_stopped
+        );
+    }
+}
+
+/// The typing interrupt reads the guard while the backend still types. The lease then ends for
+/// another reason, for example because the backend failed the text by itself.
+#[test]
+fn an_escape_the_session_has_read_outlives_another_end() {
+    for why in [LeaseEnd::Takeover, LeaseEnd::Release, LeaseEnd::Idle] {
+        let mut rig = Rig::scripted(json!({"input_tap_timeline":[{"t_ms":50,"kind":"escape"}]}));
+        rig.s.control_acquire().expect("lease");
+        rig.fake.clock().advance(50);
+        rig.s.funnel.control.observe_guard();
+        rig.s.end_lease(why);
+        assert_eq!(rig.ended(), Some(LeaseEnd::Escape), "{why:?}");
+        assert_eq!(reason(&visit(&mut rig.s)), STOPPED, "{why:?}");
+        assert_eq!(rig.count("presence show"), 1, "not taken back");
+    }
+}
+
+/// A stop revokes the approval by itself and stays the reason, whatever the user pressed with it.
+#[test]
+fn a_stop_outranks_an_escape() {
+    let mut rig = Rig::scripted(json!({"input_tap_timeline":[{"t_ms":50,"kind":"escape"}]}));
+    rig.s.control_acquire().expect("lease");
+    rig.fake.clock().advance(50);
+    rig.s.end_lease(LeaseEnd::Stop);
+    assert_eq!(rig.ended(), Some(LeaseEnd::Stop));
+}
+
+/// `display.release` parks the display-awake hold, also when the user presses a key meanwhile.
+#[test]
+fn a_key_during_a_display_release_still_parks_the_hold() {
+    let mut rig = Rig::scripted(json!({"input_tap_timeline":[{"t_ms":50,"kind":"key"}]}));
+    rig.s.control_acquire().expect("lease");
+    rig.fake.clock().advance(50);
+    rig.s.display_release();
+    capture(&mut rig.s, "1");
+    rig.s
+        .click(params(json!({"target":"1","x":5,"y":5})))
+        .expect("a background click");
+    assert!(!rig.s.display_awake.get().holds_display_awake());
 }

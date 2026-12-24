@@ -16,7 +16,7 @@ const TRY_EVERY: Duration = Duration::from_millis(20);
 impl Session {
     /// The interaction lock for this exec. A session with no RUNTIME root has none; only the
     /// fake acts without it, and any other backend is refused (A-IS-65 L10(b)). Another engine may
-    /// hold it for a long text, so the user's input is heard during the wait.
+    /// hold it for a long text, so a stop and the user's input are heard during the wait.
     ///
     /// # Errors
     /// The lock cannot be taken, or the call may no longer send.
@@ -42,7 +42,10 @@ impl Session {
                     return Err(Box::new(("Lock".to_owned(), refused)));
                 }
             }
-            self.poll_guard();
+            self.reconcile_stop();
+            if let Some(reason) = self.guard.latch() {
+                return Err(Box::new(("Latch".to_owned(), reason.refusal().into())));
+            }
             if let Some(refusal) = self.funnel.control.guard_refusal(foreground) {
                 return Err(Box::new(("Lease".to_owned(), refusal.into())));
             }
