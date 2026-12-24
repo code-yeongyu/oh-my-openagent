@@ -446,4 +446,45 @@ describe("recall terms and note text", () => {
     expect(await child.exited).toBe(0)
     expect(grown).toBeLessThan(4 * 1024 * 1024)
   })
+
+  it("#given a corpus with the text store #when each commit changes another note #then the tree listings of old revisions can be collected", async () => {
+    const dir = realpathSync.native(await mkdtemp(join(tmpdir(), "recall-path-")))
+    tempDirs.push(dir)
+    await mkdir(join(dir, ".git"))
+    const script = `
+      const { heapStats } = await import("bun:jsc")
+      const { GitMemoryRepo } = await import(${JSON.stringify(join(import.meta.dir, "../git/index.ts"))})
+      const { RecallCorpusCache } = await import(${JSON.stringify(join(import.meta.dir, "provider.ts"))})
+      const collect = () => { for (let round = 0; round < 3; round += 1) Bun.gc(true); return heapStats().heapSize }
+      const notes = Array.from({ length: 600 }, (_, note) => note)
+      let revision = 0
+      const oid = (note) => (note < revision ? "b" : "a") + String(note).padStart(39, "0")
+      const run = async (argv, { stdin }) => {
+        const content = "---\\ndescription: a note\\n---\\nbody\\n"
+        const output = argv.includes("ls-tree")
+          ? notes.map((note) => "100644 blob " + oid(note) + "\\tpeople/" + "기억노트".repeat(15) + note + ".md\\0").join("")
+          : stdin.trim().split("\\n").map((id) => id + " blob " + content.length + "\\n" + content + "\\n").join("")
+        const stdoutBytes = Buffer.from(output)
+        return { code: 0, stdout: stdoutBytes.toString("utf8"), stderr: "", stdoutBytes }
+      }
+      const cache = new RecallCorpusCache({
+        head: async () => String(revision),
+        onTermStoreError: (error) => { throw error },
+        termStore: () => import(${JSON.stringify(join(import.meta.dir, "bm25-persist.ts"))}),
+      })
+      const repo = new GitMemoryRepo({ dir: ${JSON.stringify(dir)}, agentId: "recall-agent", exec: { run } })
+      await cache.load(repo)
+      const before = collect()
+      for (revision = 1; revision <= 100; revision += 1) await cache.load(repo)
+      const grown = collect() - before
+      if ((await cache.load(repo)).documents.length !== notes.length) throw new Error("the corpus lost notes")
+      console.log(grown)
+    `
+    const child = Bun.spawn([process.execPath, "-e", script], { stdout: "pipe", stderr: "inherit" })
+    const grown = Number(await new Response(child.stdout).text())
+
+    // One listing is about 150 KB: a note whose path is still a slice of the listing it was read from keeps all of it.
+    expect(await child.exited).toBe(0)
+    expect(grown).toBeLessThan(2 * 1024 * 1024)
+  })
 })
