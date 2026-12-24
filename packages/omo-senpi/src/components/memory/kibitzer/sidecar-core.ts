@@ -3,6 +3,7 @@
 // `sidecar-recovery`, `sidecar-wake`) can read and advance it. The record adds no locking of its
 // own: every transition still runs under the per-session mutex `serialized`.
 
+import { describe } from "./describe-error"
 import type { RecallCandidate, RecallNudge } from "@oh-my-opencode/memory-core"
 import type { ChildHandle } from "@oh-my-opencode/senpi-task"
 
@@ -204,8 +205,4 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
 
 export function numberOf(value: unknown): number | undefined {
   return typeof value === "number" && Number.isFinite(value) ? value : undefined
-}
-
-export function describe(error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
 }
