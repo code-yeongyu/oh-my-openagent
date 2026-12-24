@@ -55,7 +55,7 @@ test("#given a dream that condenses a long note to a summary #when its recorded 
   // then
   expect(result?.outcome).toBe("merged")
   expect(await readFile(join(item.identity.paths.repo, TARGET), "utf8")).toBe(note("Target", "- summary\n"))
-}, 30_000)
+})
 
 describe("targeted dream finalization scope (#12642)", () => {
   test("#given a targeted dream that removes its linked target #when its recorded outcome finalizes #then it merges with the gate's link repair", async () => {
