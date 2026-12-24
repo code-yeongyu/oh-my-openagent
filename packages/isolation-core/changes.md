@@ -1,5 +1,26 @@
 # isolation-core changes
 
+## 2026-12-24 - The sweep needs proof that a clone's work is saved (#17821)
+
+`sweepStaleIsolations` removes a published clone only when its owner is gone and its work is proven saved: by the
+mark `markIsolationSaved` writes into the clone, or by the caller's records in `saved`. The clone root is shared by
+every project, so no other owner's clone is judged by its dead process alone (#17820). `reclaimIsolation` removes one
+finished clone (#16592), and `dropUnclonedIgnoredRepos` drops ignored repositories a clone never received (#17818).
+`omittedSubmodules` also names repositories the child made itself, so the caller keeps the copy.
+
+## 2026-12-24 - The delta names changed submodules (#17810)
+
+`withSubmoduleStates` records the submodules of the child's copy before it runs, and `captureDeltaPatch`
+returns the ones that differ as `omittedSubmodules`. No patch carries them, so the caller keeps the copy.
+A copy with the retained marker is spared by the sweep even when it was not renamed (#17808).
+
+## 2026-12-24 - Submodule paths come from the index (#17805)
+
+`discoverNestedRepos` reads the entries with mode `160000` from `git ls-files --stage -z` and their mapping
+from `.gitmodules` instead of running `git submodule status`, a shell script that starts many processes and
+ran into its 10 s limit on Windows (#17710). An embedded repository without a `.gitmodules` entry is still
+refused. A submodule path that contains ` (` is no longer cut off there.
+
 ## The isolation PAL
 
 Harness-neutral copy-on-write task isolation with patch and branch merge-back,
