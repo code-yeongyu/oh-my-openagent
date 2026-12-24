@@ -65,7 +65,7 @@ describe.skipIf(process.platform === "win32")("a facts commit that was interrupt
     )
 
     expect(await queue.listPending()).toHaveLength(0)
-  }, 30_000)
+  })
 
   test("#given another process still works in the repository #when an onboarding apply is reconciled #then its batch lands once that process exits", async () => {
     const { identity, runDir } = await interruptedCommit()
@@ -88,5 +88,5 @@ describe.skipIf(process.platform === "win32")("a facts commit that was interrupt
     )
 
     expect(existsSync(envelope)).toBe(false)
-  }, 30_000)
+  })
 })
