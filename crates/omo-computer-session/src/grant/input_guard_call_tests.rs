@@ -1,13 +1,22 @@
 //! User input while a call is running under a guarded lease.
 use std::sync::atomic::Ordering;
+use std::sync::mpsc::{self, RecvTimeoutError};
+use std::time::Duration;
 
+use omo_computer_backend_fake::{FakeBackend, FakeClock};
 use omo_computer_core::backend::foreground::Foreground;
+use omo_computer_core::backend::input_guard::{GuardPolicy, GuardSignal, InputGuard};
+use omo_computer_core::backend::{Backend, BackendResult};
+use omo_computer_core::paths::Roots;
 use serde_json::json;
 
 use super::input_guard_rig::{Rig, STOPPED};
 use super::origin_tests::visit;
 use super::session_tests::{capture, params, reason, scenario};
+use super::Control;
+use crate::lock::InteractionLock;
 use crate::presence::LeaseEnd;
+use crate::Session;
 
 #[test]
 fn input_during_a_call_ends_the_lease_and_the_call_does_not_take_it_back() {
@@ -170,4 +179,202 @@ fn a_guard_lost_after_an_observed_escape_still_ends_as_escape() {
     assert!(!rig.s.holds_lease());
     assert_eq!(rig.ended(), Some(LeaseEnd::Escape));
     assert!(rig.s.consent().is_foreground_stopped());
+}
+
+/// The activation succeeded and the user's input came while it was still under way: the visit is the
+/// lease's own, so its end takes the desktop back, and only once.
+#[test]
+fn input_during_an_activation_that_succeeds_brings_the_desktop_back_once() {
+    for (kind, refused, end) in [
+        ("key", Some(("UserIntervened", None)), LeaseEnd::Takeover),
+        ("escape", STOPPED, LeaseEnd::Escape),
+    ] {
+        let mut rig = Rig::new(
+            scenario(&json!({
+                "foreground": {
+                    "spaces": {"1":"A"}, "window_spaces": {"1":"A","2":"B"},
+                    "enter_delay_ms": [300]
+                },
+                "input_tap_timeline": [{"t_ms":250,"kind":kind}]
+            })),
+            json!({"reportMode":"object"}),
+        );
+        let original = rig.fake.origin().expect("origin");
+        rig.s.control_acquire().expect("lease");
+        assert_eq!(reason(&visit(&mut rig.s)), refused, "{kind}");
+        assert_eq!(rig.ended(), Some(end));
+        assert_eq!(rig.fake.origin().expect("after"), original, "{kind}");
+        rig.s.control_release();
+        assert_eq!(rig.count("restore_space"), 1, "{kind}");
+        assert_eq!(rig.count("post_input"), 0);
+    }
+}
+
+/// The activation failed as well: Escape is still the answer, and no later call takes the desktop.
+#[test]
+fn escape_during_an_activation_that_fails_is_kept() {
+    let mut rig = Rig::new(
+        scenario(&json!({
+            "foreground": {
+                "spaces": {"1":"A"}, "window_spaces": {"1":"A","2":"B"},
+                "ignore_space_switch": true, "enter_delay_ms": [300]
+            },
+            "input_tap_timeline": [{"t_ms":250,"kind":"escape"}]
+        })),
+        json!({"reportMode":"object"}),
+    );
+    rig.s.control_acquire().expect("lease");
+    assert_eq!(reason(&visit(&mut rig.s)), STOPPED);
+    assert_eq!(rig.ended(), Some(LeaseEnd::Escape));
+    let mut rig = rig.next_cell("next");
+    assert_eq!(reason(&visit(&mut rig.s)), STOPPED);
+    assert_eq!(rig.count("presence show"), 1, "not taken back");
+}
+
+/// Nothing polls between the user's key and an end the host asks for.
+#[test]
+fn escape_right_before_a_release_is_kept() {
+    let mut rig = Rig::scripted(json!({"input_tap_timeline":[{"t_ms":50,"kind":"escape"}]}));
+    rig.s.control_acquire().expect("lease");
+    rig.fake.clock().advance(50);
+    rig.s.control_release();
+    assert_eq!(rig.ended(), Some(LeaseEnd::Escape));
+    assert_eq!(reason(&visit(&mut rig.s)), STOPPED);
+    assert_eq!(rig.count("presence show"), 1, "not taken back");
+}
+
+/// Reports one input once a call does nothing but wait: no call polls this often at one time.
+struct WhileWaiting {
+    clock: FakeClock,
+    at: u64,
+    polls: u32,
+    signal: Option<GuardSignal>,
+}
+
+impl InputGuard for WhileWaiting {
+    fn arm(&mut self, _policy: GuardPolicy) -> BackendResult<()> {
+        Ok(())
+    }
+
+    fn poll(&mut self) -> BackendResult<Option<GuardSignal>> {
+        let now = self.clock.now_ms();
+        self.polls = if now == self.at { self.polls + 1 } else { 1 };
+        self.at = now;
+        Ok(if self.polls >= 40 {
+            self.signal.take()
+        } else {
+            None
+        })
+    }
+
+    fn disarm(&mut self) {}
+}
+
+/// Another engine types a long text and keeps the lock. It lets go after `BOUND`, so a wait that
+/// hears nothing sends and fails here instead of hanging.
+#[test]
+fn input_ends_the_wait_for_another_engines_lock() {
+    const BOUND: Duration = Duration::from_secs(5);
+    for (signal, refused) in [
+        (GuardSignal::Escape, STOPPED),
+        (GuardSignal::Human, Some(("UserIntervened", None))),
+    ] {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let roots = Roots {
+            state: dir.path().join("state"),
+            runtime: dir.path().join("run"),
+        };
+        let lock = InteractionLock::under(&roots.runtime);
+        let other = lock.acquire().expect("the other engine");
+        let spaces = json!({"foreground":{"spaces":{"1":"A"},"window_spaces":{"1":"A","2":"B"}}});
+        let mut rig = Rig::build(
+            scenario(&spaces),
+            json!({"reportMode":"object"}),
+            |backend| Session::for_roots(backend, &roots),
+        );
+        rig.s.set_input_guard(Box::new(WhileWaiting {
+            clock: rig.fake.clock(),
+            at: 0,
+            polls: 0,
+            signal: Some(signal),
+        }));
+        rig.s.control_acquire().expect("lease");
+        let (over, wait) = mpsc::channel::<()>();
+        let engine = std::thread::spawn(move || {
+            let heard = wait.recv_timeout(BOUND) != Err(RecvTimeoutError::Timeout);
+            drop(other);
+            heard
+        });
+        let reply = visit(&mut rig.s);
+        drop(over);
+        assert!(engine.join().expect("engine"), "{signal:?}: heard nothing");
+        assert_eq!(reason(&reply), refused, "{signal:?}");
+        assert!(!rig.s.holds_lease());
+        assert_eq!(rig.count("post_input"), 0);
+    }
+}
+
+/// Reports a key once the lease has given window 2 back.
+struct AfterTheRestore {
+    fake: FakeBackend,
+    visited: bool,
+    told: bool,
+}
+
+impl InputGuard for AfterTheRestore {
+    fn arm(&mut self, _policy: GuardPolicy) -> BackendResult<()> {
+        Ok(())
+    }
+
+    fn poll(&mut self) -> BackendResult<Option<GuardSignal>> {
+        let is_front = self.fake.origin()?.front_window.as_deref() == Some("2");
+        self.visited |= is_front;
+        let is_due = self.visited && !is_front && !self.told;
+        self.told |= is_due;
+        Ok(is_due.then_some(GuardSignal::Human))
+    }
+
+    fn disarm(&mut self) {}
+}
+
+/// The idle window ends the lease under a slow activation, and the call would visit again. The user
+/// pressed a key while the desktop went back, so it doesn't.
+#[test]
+fn input_while_an_idle_lease_is_given_back_keeps_the_call_from_taking_it_again() {
+    let mut rig = Rig::new(
+        scenario(&json!({"foreground": {
+            "spaces": {"1":"A"}, "window_spaces": {"1":"A","2":"B"}, "enter_delay_ms": [11_000]
+        }})),
+        json!({"reportMode":"object"}),
+    );
+    rig.s.set_input_guard(Box::new(AfterTheRestore {
+        fake: rig.fake.handle(),
+        visited: false,
+        told: false,
+    }));
+    rig.s.control_acquire().expect("lease");
+    assert_eq!(reason(&visit(&mut rig.s)), Some(("UserIntervened", None)));
+    assert_eq!(rig.ended(), Some(LeaseEnd::Takeover));
+    assert_eq!(rig.count("presence show"), 1, "not taken back");
+    assert_eq!(rig.count("post_input"), 0);
+}
+
+/// The host has no foreground to lease, and the user pressed Escape while the lease was asked for.
+#[test]
+fn escape_while_a_lease_cannot_begin_is_kept() {
+    struct NoForeground;
+    impl Backend for NoForeground {}
+    let mut control = Control {
+        input_guard: Some(Box::new(WhileWaiting {
+            clock: FakeClock::default(),
+            at: 0,
+            polls: 39,
+            signal: Some(GuardSignal::Escape),
+        })),
+        ..Control::default()
+    };
+    let refused = control.begin_lease(&mut NoForeground, 0, None);
+    assert_eq!(reason(&refused), STOPPED);
+    assert!(control.consent.is_foreground_stopped());
+    assert!(control.lease.is_none());
 }

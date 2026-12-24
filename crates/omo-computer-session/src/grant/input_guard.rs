@@ -14,6 +14,7 @@ use omo_computer_core::env::FAKE_BACKEND;
 use omo_computer_core::error::{EngineCode, Reason};
 
 use super::Control;
+use crate::consent::AppTarget;
 use crate::presence::LeaseEnd;
 use crate::Session;
 
@@ -50,23 +51,29 @@ impl Control {
         let (Some(lease), Some(guard)) = (self.lease.as_mut(), self.input_guard.as_mut()) else {
             return;
         };
-        if lease.guard_end == Some(LeaseEnd::Escape) {
-            return;
+        lease.guard_end = read(guard.as_mut(), lease.guard_end);
+    }
+
+    /// The user's input while the lease was still being set up: it ends the lease all the same, so
+    /// it is read before the guard is disarmed. Answers the refusal of the lease.
+    pub(super) fn ended_before_it_began(&mut self, app: Option<&AppTarget>) -> Option<Refusal> {
+        let end = read(self.input_guard.as_mut()?.as_mut(), None)?;
+        if end == LeaseEnd::Escape {
+            self.consent.stop_foreground(app);
         }
-        loop {
-            match guard.poll() {
-                Ok(None) => return,
-                Ok(Some(GuardSignal::Escape)) => {
-                    lease.guard_end = Some(LeaseEnd::Escape);
-                    return;
-                }
-                Ok(Some(GuardSignal::Human)) => lease.guard_end = Some(LeaseEnd::Takeover),
-                Err(_) => {
-                    lease.guard_end.get_or_insert(LeaseEnd::GuardBlind);
-                    return;
-                }
-            }
+        self.interrupted = Some(end);
+        self.guard_refusal(true)
+    }
+
+    /// The user's input up to the moment the guard is disarmed, on top of `why`. A stop outranks it.
+    pub(super) fn last_word(&mut self, why: LeaseEnd) -> LeaseEnd {
+        if why == LeaseEnd::Stop {
+            return why;
         }
+        self.input_guard
+            .as_mut()
+            .and_then(|guard| read(guard.as_mut(), Some(why)))
+            .unwrap_or(why)
     }
 
     /// Polls the guard and ends the lease it no longer allows.
@@ -78,9 +85,6 @@ impl Control {
         let Some(end) = lease.guard_end else {
             return;
         };
-        if end == LeaseEnd::Escape {
-            self.consent.stop_foreground(lease.app.as_ref());
-        }
         self.interrupted = Some(end);
         self.finish_lease(backend, end);
     }
@@ -100,6 +104,19 @@ impl Control {
             _ => foreground.then_some(Refusal::bare(EngineCode::UserIntervened)),
         }
     }
+}
+
+/// What the guard saw since the last read, on top of `end`. Escape is never replaced.
+fn read(guard: &mut dyn InputGuard, mut end: Option<LeaseEnd>) -> Option<LeaseEnd> {
+    while end != Some(LeaseEnd::Escape) {
+        match guard.poll() {
+            Ok(None) => return end,
+            Ok(Some(GuardSignal::Escape)) => end = Some(LeaseEnd::Escape),
+            Ok(Some(GuardSignal::Human)) => end = Some(LeaseEnd::Takeover),
+            Err(_) => return end.or(Some(LeaseEnd::GuardBlind)),
+        }
+    }
+    end
 }
 
 impl Session {

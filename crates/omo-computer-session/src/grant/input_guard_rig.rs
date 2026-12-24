@@ -10,7 +10,7 @@ use omo_computer_backend_fake::{
 use omo_computer_core::backend::input_guard::{
     GuardInput, GuardPolicy, GuardSignal, GuardVerdict, InputGuard, InputKind,
 };
-use omo_computer_core::backend::{BackendResult, Refusal};
+use omo_computer_core::backend::{Backend, BackendResult, Refusal};
 use omo_computer_core::error::{EngineCode, Reason};
 use serde_json::{json, Value};
 
@@ -88,6 +88,14 @@ pub(super) struct Rig {
 
 impl Rig {
     pub(super) fn new(script: FakeScenario, open: Value) -> Self {
+        Self::build(script, open, Session::new)
+    }
+
+    pub(super) fn build(
+        script: FakeScenario,
+        open: Value,
+        session: impl FnOnce(Box<dyn Backend>) -> Session,
+    ) -> Self {
         let sink = RecordingSink::default();
         let backend = FakeBackend::with_parts(script, FakeClock::default(), sink.clone())
             .with_stop_path(StopPathScript::Live);
@@ -101,7 +109,7 @@ impl Rig {
             clock: fake.clock(),
             disarmed_ms: Arc::clone(&disarmed_ms),
         };
-        let mut s = Session::new(Box::new(backend));
+        let mut s = session(Box::new(backend));
         s.set_input_guard(Box::new(guard));
         s.open(params(open)).expect("open");
         s.stop_path_start(params(json!({})));
