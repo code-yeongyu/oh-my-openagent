@@ -14,6 +14,9 @@ import {
 } from "@oh-my-opencode/senpi-task"
 import { loadingSpinnerFrame } from "@oh-my-opencode/utils/loading-spinner"
 
+import type { PulseTheme } from "../pulse-mark"
+import { HOST_PADDING, paintLiveRow, paintMark } from "./status-row-paint"
+
 const MAX_WIDGET_ROWS = 5
 const WIDGET_LINE_MAX = 70
 const LIVE_WIDGET_LINE_MAX = 220
@@ -126,33 +129,52 @@ function defaultLiveActivity(stats: TaskRunStats | undefined): string {
   return selectLiveActivityVerb({ turns: stats.turns, failedTurns: stats.failed_turns })
 }
 
-function formatLiveBackgroundRow(
+/** What one live row says, before a layout fits it to the terminal. */
+export interface LiveRowCells {
+  readonly mark: string
+  /** Parked or paused: nothing runs, so there is no elapsed time. */
+  readonly still: boolean
+  readonly identity: string
+  readonly target: string
+  readonly stats: readonly string[]
+  readonly activity: string
+  readonly elapsed: string | undefined
+}
+
+function liveRowCells(
   record: TaskRecord,
   activity: string | undefined,
   now: number,
-  maxWidth: number,
-  stats?: TaskRunStats,
-): string {
+  stats: TaskRunStats | undefined,
+): LiveRowCells {
   const suspended = isSuspended(record)
   // A child its run's Stop paused is not working either: a resident paused child has no recovery
   // presentation, so without this it read "running"/"starting" with a clock from its creation.
   const still = suspended || record.status === "paused"
   // A parked child shows no running time: the record has no park timestamp (`updated_at` moves with
   // every revival attempt), and a climbing timer is what made the row look alive.
-  const elapsed = still ? undefined : formatElapsed(record.created_at, now)
-  const frame = still ? SUSPENDED_MARK : loadingSpinnerFrame(now)
-  const fullIdentity = liveTaskIdentity(record)
-  const fullTarget = recordStatusTarget(record)
-  const fullActivity = still
-    ? normalizeRendererText(recoveryPresentation(record)?.text ?? statusLabel(record))
-    : activity === undefined
-      ? defaultLiveActivity(stats)
-      : normalizeRendererText(activity)
+  return {
+    mark: still ? SUSPENDED_MARK : loadingSpinnerFrame(now),
+    still,
+    identity: liveTaskIdentity(record),
+    target: recordStatusTarget(record),
+    stats: liveStatsTokens(stats),
+    activity: still
+      ? normalizeRendererText(recoveryPresentation(record)?.text ?? statusLabel(record))
+      : activity === undefined
+        ? defaultLiveActivity(stats)
+        : normalizeRendererText(activity),
+    elapsed: still ? undefined : formatElapsed(record.created_at, now),
+  }
+}
+
+function formatLiveBackgroundRow(cells: LiveRowCells, maxWidth: number): string {
+  const { mark: frame, still, identity: fullIdentity, target: fullTarget, activity: fullActivity, elapsed } = cells
   const minimumPartsWidth = rendererVisibleWidth(
     `${frame} ${excerptRendererText(fullIdentity, LIVE_IDENTITY_MIN)} · ${excerptRendererText(fullTarget, LIVE_TARGET_MIN)} · ${excerptRendererText(fullActivity, LIVE_ACTIVITY_MIN)}${elapsed === undefined ? "" : ` · ${elapsed}`}`,
   )
   let remainingWidth = Math.max(0, maxWidth - minimumPartsWidth)
-  const statsTokens = liveStatsTokens(stats).filter((token) => {
+  const statsTokens = cells.stats.filter((token) => {
     const tokenWidth = rendererVisibleWidth(token) + LIVE_SEPARATOR_WIDTH
     if (tokenWidth > remainingWidth) return false
     remainingWidth -= tokenWidth
@@ -210,18 +232,23 @@ export function backgroundWidgetRows(
   now: number,
   liveStats?: (taskId: string) => TaskRunStats | undefined,
   maxWidth = LIVE_WIDGET_LINE_MAX,
+  theme?: PulseTheme,
 ): string[] {
   const selected = selectWidgetRecords(records)
   if (selected.length === 0) return []
-  const boundedWidth =
-    Number.isFinite(maxWidth) && maxWidth > 0
-      ? Math.min(LIVE_WIDGET_LINE_MAX, Math.floor(maxWidth))
-      : LIVE_WIDGET_LINE_MAX
-  const shown = selected
+  const width = Number.isFinite(maxWidth) && maxWidth > 0 ? Math.floor(maxWidth) : LIVE_WIDGET_LINE_MAX
+  const boundedWidth = Math.min(LIVE_WIDGET_LINE_MAX, width)
+  const cells = selected
     .slice(0, MAX_WIDGET_ROWS)
-    .map((record) =>
-      formatLiveBackgroundRow(record, activity.get(record.task_id), now, boundedWidth, liveStats?.(record.task_id)),
-    )
+    .map((record) => liveRowCells(record, activity.get(record.task_id), now, liveStats?.(record.task_id)))
+  const nameWidth = Math.max(...cells.map((row) => rendererVisibleWidth(row.identity)))
+  const shown = cells.map((row) => {
+    if (theme === undefined) return formatLiveBackgroundRow(row, boundedWidth)
+    const painted = paintLiveRow(row, { width, nameWidth, now, theme })
+    if (painted !== undefined) return painted
+    const line = formatLiveBackgroundRow(row, boundedWidth - HOST_PADDING)
+    return line.startsWith(row.mark) ? paintMark(row, now, theme) + line.slice(row.mark.length) : line
+  })
   const overflow = selected.length - MAX_WIDGET_ROWS
   if (overflow > 0) shown.push(`+${overflow} more`)
   return shown

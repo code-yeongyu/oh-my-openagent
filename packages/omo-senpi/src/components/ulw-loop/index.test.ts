@@ -307,7 +307,7 @@ describe("omo-senpi ulw-loop continuation", () => {
         { cwd: "/repo", sessionId: TEST_SESSION_ID },
         { cwd: "/repo", sessionId: TEST_SESSION_ID },
       ])
-      expect(footerCalls).toEqual([{ key: "ulw-loop", text: "⚡ ⠋ ultraworking" }])
+      expect(footerCalls).toEqual([{ key: "ulw-loop", text: "⚡ ultraworking" }])
     }
   })
 

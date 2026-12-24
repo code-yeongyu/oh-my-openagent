@@ -1,6 +1,7 @@
 import type { EntryRenderer } from "@code-yeongyu/senpi"
 import type { GitMemoryRepo, MemoryToolProvenance } from "@oh-my-opencode/memory-core"
 
+import { isPlainRecord } from "@oh-my-opencode/utils/record-type-guard"
 import type { MemoryExtensionAPI } from "./capabilities"
 import type { MemoryIdentityContext } from "./context"
 import { activeBranchEntries, memoryToolProvenance } from "./memory-tool-provenance"
@@ -141,14 +142,14 @@ export function createMemoryNudgeWiring(options: MemoryNudgeWiringOptions): Memo
       })
 
       pi.on("input", (payload, eventCtx) => {
-        if (!isRecord(payload) || payload.type !== "input" || payload.source === "extension") return
+        if (!isPlainRecord(payload) || payload.type !== "input" || payload.source === "extension") return
         if (typeof payload.inputId !== "string" || payload.inputId.length === 0) return
         const sessionId = readSessionId(eventCtx)
         if (sessionId !== undefined) pendingInputs.set(payload.inputId, sessionId)
       })
 
       pi.on("input_disposition", (payload) => {
-        if (!isRecord(payload) || payload.type !== "input_disposition") return
+        if (!isPlainRecord(payload) || payload.type !== "input_disposition") return
         if (typeof payload.inputId !== "string") return
         const sessionId = pendingInputs.get(payload.inputId)
         if (sessionId === undefined) return
@@ -164,7 +165,7 @@ export function createMemoryNudgeWiring(options: MemoryNudgeWiringOptions): Memo
       })
 
       pi.on("tool_call", async (payload, eventCtx) => {
-        if (!isRecord(payload) || !isMemoryToolName(payload.toolName) || !isRecord(payload.input)) return
+        if (!isPlainRecord(payload) || !isMemoryToolName(payload.toolName) || !isPlainRecord(payload.input)) return
         const input = payload.input
         delete input.provenance
         const sessionId = readSessionId(eventCtx)
@@ -208,7 +209,7 @@ export function createMemoryNudgeWiring(options: MemoryNudgeWiringOptions): Memo
 function findLatestAcceptedTurns(entries: readonly unknown[], sessionId: string): AcceptedTurnsRecord | undefined {
   for (let index = entries.length - 1; index >= 0; index -= 1) {
     const entry = entries[index]
-    if (!isRecord(entry) || entry.type !== "custom" || entry.customType !== ACCEPTED_TURNS_ENTRY_TYPE) continue
+    if (!isPlainRecord(entry) || entry.type !== "custom" || entry.customType !== ACCEPTED_TURNS_ENTRY_TYPE) continue
     if (isAcceptedTurnsRecord(entry.data) && entry.data.sessionId === sessionId) return entry.data
   }
   return undefined
@@ -216,7 +217,7 @@ function findLatestAcceptedTurns(entries: readonly unknown[], sessionId: string)
 
 function isAcceptedTurnsRecord(value: unknown): value is AcceptedTurnsRecord {
   return (
-    isRecord(value) &&
+    isPlainRecord(value) &&
     value.version === 1 &&
     typeof value.sessionId === "string" &&
     isTurn(value.priorUserTurns) &&
@@ -226,7 +227,7 @@ function isAcceptedTurnsRecord(value: unknown): value is AcceptedTurnsRecord {
 }
 
 async function readSession(eventCtx: unknown): Promise<{ id: string; entries: readonly unknown[] } | undefined> {
-  if (!isRecord(eventCtx) || !isRecord(eventCtx.sessionManager)) return undefined
+  if (!isPlainRecord(eventCtx) || !isPlainRecord(eventCtx.sessionManager)) return undefined
   const manager = eventCtx.sessionManager
   const getSessionId = manager.getSessionId
   const getEntries = manager.getEntries
@@ -238,12 +239,13 @@ async function readSession(eventCtx: unknown): Promise<{ id: string; entries: re
 
 /** When the session began: its header, else its oldest entry. Undefined when neither carries a time. */
 function sessionStartedAt(eventCtx: unknown, entries: readonly unknown[]): Date | undefined {
-  const manager = isRecord(eventCtx) && isRecord(eventCtx.sessionManager) ? eventCtx.sessionManager : undefined
+  const manager =
+    isPlainRecord(eventCtx) && isPlainRecord(eventCtx.sessionManager) ? eventCtx.sessionManager : undefined
   const getHeader = manager?.getHeader
   const header = typeof getHeader === "function" ? Reflect.apply(getHeader, manager, []) : undefined
   const stamps = [
-    isRecord(header) ? header.timestamp : undefined,
-    ...entries.map((entry) => (isRecord(entry) ? entry.timestamp : undefined)),
+    isPlainRecord(header) ? header.timestamp : undefined,
+    ...entries.map((entry) => (isPlainRecord(entry) ? entry.timestamp : undefined)),
   ]
   let earliest: number | undefined
   for (const stamp of stamps) {
@@ -254,7 +256,7 @@ function sessionStartedAt(eventCtx: unknown, entries: readonly unknown[]): Date 
 }
 
 function readSessionId(eventCtx: unknown): string | undefined {
-  if (!isRecord(eventCtx) || !isRecord(eventCtx.sessionManager)) return undefined
+  if (!isPlainRecord(eventCtx) || !isPlainRecord(eventCtx.sessionManager)) return undefined
   const manager = eventCtx.sessionManager
   const getter = manager.getSessionId
   if (typeof getter !== "function") return undefined
@@ -276,8 +278,4 @@ function isMemoryToolName(value: unknown): boolean {
   // The MCP surface exposes the same tools under senpi's catalog names (mcp_<server>_<tool>);
   // matching only the bare names would skip provenance injection on the search exposure.
   return value === MEMORY_TOOL_NAME
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value)
 }

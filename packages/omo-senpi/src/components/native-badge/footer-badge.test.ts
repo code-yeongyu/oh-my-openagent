@@ -47,7 +47,7 @@ describe("createNativeBadgeStatus", () => {
     test("#when the session publishes #then the badge text is set under a leading status key", () => {
       const { calls, ctx } = uiSpy()
       createNativeBadgeStatus(NATIVE_BADGE_TEXT).publish(ctx)
-      expect(calls).toEqual([{ key: NATIVE_BADGE_STATUS_KEY, text: "(😺 OmO Native by Q Kim)" }])
+      expect(calls).toEqual([{ key: NATIVE_BADGE_STATUS_KEY, text: "😺 OmO Native by Q Kim" }])
     })
 
     test("#when publish runs repeatedly #then the badge is written once per call without duplication", () => {
@@ -83,13 +83,13 @@ describe("resolveNativeBadgeText", () => {
       version: "0.0.0-omob.412e7fd.abcdc6d",
       omoBuild: { command: "omob", omo: {}, engine: {} },
     })
-    expect(resolveNativeBadgeText({ OMO_PACKAGE_DIR: dir })).toBe("(☕ OmO Native by Q Kim)")
-    expect(NATIVE_BADGE_DEV_BUILD_TEXT).toBe("(☕ OmO Native by Q Kim)")
+    expect(resolveNativeBadgeText({ OMO_PACKAGE_DIR: dir })).toBe("☕ OmO Native by Q Kim")
+    expect(NATIVE_BADGE_DEV_BUILD_TEXT).toBe("☕ OmO Native by Q Kim")
   })
 
   test("#given a release runtime package.json without a build stamp #then the badge shows the cat", () => {
     const dir = runtimePackageDir({ version: "5.0.0-beta.88" })
-    expect(resolveNativeBadgeText({ OMO_PACKAGE_DIR: dir })).toBe("(😺 OmO Native by Q Kim)")
+    expect(resolveNativeBadgeText({ OMO_PACKAGE_DIR: dir })).toBe("😺 OmO Native by Q Kim")
   })
 
   test("#given no runtime package dir, a missing manifest, or a malformed stamp #then the badge falls back to the cat", () => {

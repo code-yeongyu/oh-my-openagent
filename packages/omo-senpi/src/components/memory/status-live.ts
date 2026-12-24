@@ -1,5 +1,6 @@
 import { delayToNextLoadingSpinnerFrame, loadingSpinnerFrame } from "@oh-my-opencode/utils/loading-spinner"
 
+import { type PulseTheme, pulseMark } from "../pulse-mark"
 import { MEMORY_STATUS_KEY } from "./status"
 import { sequencedStatus } from "./wiring-context"
 
@@ -11,6 +12,8 @@ export interface MemoryFooterTimers {
 }
 
 export interface MemoryFooterUi {
+  /** Absent outside the TUI, where the line stays plain text and a text spinner moves instead. */
+  readonly theme?: PulseTheme
   setStatus(key: string, text: string | undefined): void
 }
 
@@ -60,7 +63,13 @@ export function createMemoryFooterLive(options: MemoryFooterLiveOptions = {}): M
 
   function publishFrame(): void {
     if (disposed || activeIdentity === undefined || activeUi === undefined) return
-    activeUi.setStatus(MEMORY_STATUS_KEY, `mem:${activeIdentity} ${loadingSpinnerFrame(now())} reflecting`)
+    const { theme } = activeUi
+    // The mark's color ends the footer's own, so the words after it are colored again.
+    const progress =
+      theme === undefined
+        ? `${loadingSpinnerFrame(now())} reflecting`
+        : pulseMark(now(), theme, "muted") + theme.fg("muted", " reflecting")
+    activeUi.setStatus(MEMORY_STATUS_KEY, `mem:${activeIdentity} ${progress}`)
   }
 
   function stopTimer(): void {

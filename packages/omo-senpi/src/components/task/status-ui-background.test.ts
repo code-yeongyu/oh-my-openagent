@@ -9,7 +9,6 @@ import {
 } from "@oh-my-opencode/senpi-task"
 
 import { createMemoryFooterLive } from "../memory/status-live"
-import { createUlwLoopFooterStatus } from "../ulw-loop/footer-status"
 import type { CapturedUi } from "./runtime-context"
 import { createTaskStatusUi, type StatusUiManager, type StatusUiTimers } from "./status-ui"
 
@@ -228,10 +227,9 @@ describe("createTaskStatusUi.background progress", () => {
       wallTime = target
     }
 
-    const frames: Record<"task" | "memory" | "loop", Array<[number, string | undefined]>> = {
+    const frames: Record<"task" | "memory", Array<[number, string | undefined]>> = {
       task: [],
       memory: [],
-      loop: [],
     }
     const taskUi: CapturedUi = {
       ...fakeUi(),
@@ -245,7 +243,6 @@ describe("createTaskStatusUi.background progress", () => {
       now,
     })
     const footer = createMemoryFooterLive({ timers, now })
-    const loop = createUlwLoopFooterStatus({ timers, now, isGoalActive: () => true })
 
     advanceTo(20)
     widget.syncNow()
@@ -253,11 +250,6 @@ describe("createTaskStatusUi.background progress", () => {
     footer.setActive("phase", true, {
       setStatus: (_key, text) => frames.memory.push([now(), text?.split(" ")[1]]),
     })
-    advanceTo(150)
-    loop.sync(
-      { ui: { setStatus: (_key: string, text?: string) => frames.loop.push([now(), text?.split(" ")[1]]) } },
-      true,
-    )
     advanceTo(359)
 
     const shared: typeof frames.task = [
@@ -267,11 +259,32 @@ describe("createTaskStatusUi.background progress", () => {
     expect(frames).toEqual({
       task: [[20, "⠋"], [90, "⠙"], ...shared],
       memory: [[100, "⠙"], ...shared],
-      loop: [[150, "⠙"], ...shared],
     })
     widget.dispose()
     footer.dispose()
-    loop.dispose()
+  })
+
+  it("#given a host theme without the parts a pulse needs #when a running child renders #then the widget keeps its plain rows", () => {
+    const task = record({ task_id: "st_old", name: "Old host", status: "running" })
+    const rowsWith = (theme?: unknown) => {
+      const ui = { ...fakeUi(), theme }
+      const widget = createTaskStatusUi({
+        manager: { list: () => listed([task]), wasBackground: () => true },
+        runtime: { ui: () => ui, sessionId: () => "session-a", mode: () => "tui" },
+        timers: { set: () => 1, clear: () => undefined },
+        terminalWidth: () => 220,
+        now: () => Date.parse("2026-07-07T00:01:05.000Z"),
+      })
+      widget.syncNow()
+      widget.dispose()
+      return ui.widgetCalls.at(-1)?.content
+    }
+    const paint = (text: string) => text
+
+    const plain = rowsWith()
+    expect(plain?.[0]).toContain("Old host")
+    expect(rowsWith({ fg: paint, bg: paint })).toEqual(plain)
+    expect(rowsWith({ fg: paint, style: paint, colors: null })).toEqual(plain)
   })
 
   it("#given a child before its first turn #when a host reattach resumes its turn #then both the footer progress line and the status row read running instead of starting", () => {

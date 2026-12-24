@@ -12,6 +12,7 @@ import {
 } from "@oh-my-opencode/senpi-task"
 import { delayToNextLoadingSpinnerFrame } from "@oh-my-opencode/utils/loading-spinner"
 
+import { isPulseTheme } from "../pulse-mark"
 import type { CapturedUi } from "./runtime-context"
 import { backgroundWidgetRows, buildWidgetRows, isSuspended, isTerminal } from "./status-row-format"
 import { createTreeCostFeed } from "./subagent-cost-feed"
@@ -145,10 +146,11 @@ export function createTaskStatusUi(deps: TaskStatusUiDeps): TaskStatusUi {
     const renderedAt = now()
     const liveStats = deps.manager.runStatsSnapshot?.bind(deps.manager)
     const terminalWidth = deps.terminalWidth?.() ?? process.stdout.columns
+    const theme = isPulseTheme(ui.theme) ? ui.theme : undefined
     const rows =
       deps.manager.wasBackground === undefined
         ? buildWidgetRows(records)
-        : backgroundWidgetRows(background, liveActivity, renderedAt, liveStats, terminalWidth)
+        : backgroundWidgetRows(background, liveActivity, renderedAt, liveStats, terminalWidth, theme)
     if (rows.length === 0) {
       clearLiveRefresh()
       ui.setWidget(UI_KEY, undefined)

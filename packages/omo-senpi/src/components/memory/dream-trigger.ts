@@ -18,6 +18,7 @@ import type {
   TranscriptJournal,
 } from "@oh-my-opencode/memory-core"
 
+import { isPlainRecord } from "@oh-my-opencode/utils/record-type-guard"
 import type { ComponentLogger, SenpiExtensionAPI } from "../../extension/types"
 import { fireDream } from "./dream-trigger-fire"
 import type { DreamGateRejection, DreamTriggerSettings } from "./dream-trigger-gates"
@@ -228,15 +229,11 @@ export function createDreamTriggerWiring(options: DreamTriggerWiringOptions): Dr
 
 /** Fail-closed idle probe: a context without both probes can never report idle. */
 function isIdleNow(eventCtx: unknown): boolean {
-  if (!isRecord(eventCtx)) return false
+  if (!isPlainRecord(eventCtx)) return false
   const isIdle = eventCtx.isIdle
   const hasPending = eventCtx.hasPendingMessages
   if (typeof isIdle !== "function" || typeof hasPending !== "function") return false
   return Reflect.apply(isIdle, eventCtx, []) === true && Reflect.apply(hasPending, eventCtx, []) === false
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value)
 }
 
 function describe(error: unknown): string {

@@ -60,7 +60,7 @@ async function createFooterScenario(sessionId: string): Promise<FooterScenario> 
   const timers = fakeTimers()
   const calls: StatusCall[] = []
   const pi = new FakeExtensionAPI()
-  const footerStatus = { timers, now: () => 180 }
+  const footerStatus = { timers }
   await createUlwLoopComponent({
     readStatus: async () => ({ code: 0, stdout: activeStatus() }),
     footerStatus,
@@ -109,7 +109,7 @@ describe("omo-senpi ulw-loop footer real filesystem plan lookup", () => {
         { type: "session_start" },
         eventContext(scenario.cwd, sessionId, scenario.ui),
       )
-      expect(footerFrames(scenario.ui)).toEqual(["⚡ ⠹ ultraworking"])
+      expect(footerFrames(scenario.ui)).toEqual(["⚡ ultraworking"])
     } finally {
       scenario.cleanup()
     }

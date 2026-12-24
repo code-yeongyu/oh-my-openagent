@@ -1,8 +1,10 @@
+import { isPlainRecord } from "@oh-my-opencode/utils/record-type-guard"
+import { isPulseTheme } from "../pulse-mark"
 import type { StatusUi } from "./wiring-types"
 
 export function sessionIdFrom(eventCtx: unknown): string | undefined {
-  if (!isRecord(eventCtx)) return undefined
-  const manager = isRecord(eventCtx.sessionManager) ? eventCtx.sessionManager : undefined
+  if (!isPlainRecord(eventCtx)) return undefined
+  const manager = isPlainRecord(eventCtx.sessionManager) ? eventCtx.sessionManager : undefined
   const getter = manager?.getSessionId
   if (typeof getter !== "function") return undefined
   const id = Reflect.apply(getter, manager, [])
@@ -10,8 +12,8 @@ export function sessionIdFrom(eventCtx: unknown): string | undefined {
 }
 
 export function branchEntryCount(eventCtx: unknown): number {
-  if (!isRecord(eventCtx)) return 0
-  const manager = isRecord(eventCtx.sessionManager) ? eventCtx.sessionManager : undefined
+  if (!isPlainRecord(eventCtx)) return 0
+  const manager = isPlainRecord(eventCtx.sessionManager) ? eventCtx.sessionManager : undefined
   const getEntryCount = manager?.getEntryCount
   if (typeof getEntryCount !== "function") return 0
   const count = Reflect.apply(getEntryCount, manager, [])
@@ -101,9 +103,9 @@ function bindingOf(ui: StatusSetter): StatusBinding | undefined {
 }
 
 export function readUi(eventCtx: unknown): StatusUi | undefined {
-  if (!isRecord(eventCtx)) return undefined
+  if (!isPlainRecord(eventCtx)) return undefined
   const ui = eventCtx.ui
-  if (!isRecord(ui)) return undefined
+  if (!isPlainRecord(ui)) return undefined
   if (typeof ui.setStatus !== "function" || typeof ui.notify !== "function") return undefined
   const binding: StatusBinding = {
     host: ui,
@@ -113,6 +115,7 @@ export function readUi(eventCtx: unknown): StatusUi | undefined {
     allow: () => true,
   }
   return {
+    ...(eventCtx.mode === "tui" && isPulseTheme(ui.theme) ? { theme: ui.theme } : {}),
     setStatus: (key, text) => publishStatus(binding, key, text, undefined),
     notify: (message, level) => Reflect.apply(ui.notify as (...args: unknown[]) => unknown, ui, [message, level]),
     [STATUS_HOST]: binding,
@@ -150,6 +153,4 @@ export function sequencedStatus(ui: StatusSetter): StatusSetter {
   return { setStatus: (key, text) => publishStatus(binding, key, text, request) }
 }
 
-export function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value)
-}
+export { isPlainRecord as isRecord }

@@ -1,3 +1,4 @@
+import type { PulseTheme } from "../pulse-mark"
 import type { InFlightReads, RecallCorpusCache } from "@oh-my-opencode/memory-core"
 import type { ActiveHolderSeams } from "./reflection-stale-active"
 
@@ -64,6 +65,8 @@ export interface MemoryWiring {
 }
 
 export type StatusUi = {
+  /** The host theme, only in the TUI. */
+  readonly theme?: PulseTheme
   setStatus(key: string, text?: string): void
   notify(message: string, level: "info" | "warning" | "error"): void
 }

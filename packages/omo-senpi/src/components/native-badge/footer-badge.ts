@@ -1,8 +1,8 @@
 import { isDevBuildRuntime } from "../agent-home/dev-build-runtime"
 
 const NATIVE_BADGE_STATUS_KEY = "  omo-native"
-const NATIVE_BADGE_TEXT = "(😺 OmO Native by Q Kim)"
-const NATIVE_BADGE_DEV_BUILD_TEXT = "(☕ OmO Native by Q Kim)"
+const NATIVE_BADGE_TEXT = "😺 OmO Native by Q Kim"
+const NATIVE_BADGE_DEV_BUILD_TEXT = "☕ OmO Native by Q Kim"
 
 interface NativeBadgeUi {
   setStatus(key: string, text: string | undefined): void

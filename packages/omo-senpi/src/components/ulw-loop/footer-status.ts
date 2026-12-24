@@ -1,9 +1,10 @@
+import { isPlainRecord } from "@oh-my-opencode/utils/record-type-guard"
 import { readFileSync, statSync } from "node:fs"
 import { join } from "node:path"
 
-import { delayToNextLoadingSpinnerFrame, loadingSpinnerFrame } from "@oh-my-opencode/utils/loading-spinner"
-
 const STATUS_KEY = "ulw-loop"
+/** How often an active footer checks that its goal is still active. */
+const GOAL_CHECK_INTERVAL_MS = 1_000
 
 type TimerHandle = ReturnType<typeof setTimeout> | number
 
@@ -15,7 +16,6 @@ export interface UlwLoopFooterTimers {
 export interface UlwLoopFooterStatusOptions {
   readonly isGoalActive?: (runtime: UlwLoopFooterRuntime) => boolean
   readonly timers?: UlwLoopFooterTimers
-  readonly now?: () => number
 }
 
 export interface UlwLoopFooterUi {
@@ -37,7 +37,6 @@ export function createUlwLoopFooterStatus(options: UlwLoopFooterStatusOptions = 
   const isGoalActive =
     options.isGoalActive ?? ((runtime: UlwLoopFooterRuntime) => goalActiveFromContext(runtime, goalCache))
   const timers = options.timers ?? defaultTimers
-  const now = options.now ?? Date.now
   let timer: TimerHandle | undefined
   let runtime: UlwLoopFooterRuntime | undefined
   let published = false
@@ -45,7 +44,7 @@ export function createUlwLoopFooterStatus(options: UlwLoopFooterStatusOptions = 
 
   function publish(): void {
     if (runtime === undefined) return
-    runtime.ui.setStatus(STATUS_KEY, `⚡ ${loadingSpinnerFrame(now())} ultraworking`)
+    runtime.ui.setStatus(STATUS_KEY, "⚡ ultraworking")
     published = true
   }
 
@@ -67,7 +66,7 @@ export function createUlwLoopFooterStatus(options: UlwLoopFooterStatusOptions = 
   }
 
   function paintAndSchedule(): void {
-    timer = timers.set(tick, delayToNextLoadingSpinnerFrame(now()))
+    timer = timers.set(tick, GOAL_CHECK_INTERVAL_MS)
     publish()
   }
 
@@ -104,9 +103,9 @@ const defaultTimers: UlwLoopFooterTimers = {
 }
 
 function runtimeFromContext(value: unknown): UlwLoopFooterRuntime | undefined {
-  if (!isRecord(value)) return undefined
+  if (!isPlainRecord(value)) return undefined
   const ui = value["ui"]
-  if (!isRecord(ui)) return undefined
+  if (!isPlainRecord(ui)) return undefined
   const setStatus = ui["setStatus"]
   if (typeof setStatus !== "function") return undefined
   return {
@@ -172,7 +171,7 @@ export function createGoalJsonCache(): GoalJsonCache {
 function parseGoalJson(raw: string): Record<string, unknown> | undefined {
   try {
     const value: unknown = JSON.parse(raw)
-    return isRecord(value) ? value : undefined
+    return isPlainRecord(value) ? value : undefined
   } catch {
     return undefined
   }
@@ -192,7 +191,7 @@ function goalActiveFromContext(runtime: UlwLoopFooterRuntime, cache?: GoalJsonCa
     if (
       parsed !== undefined &&
       parsed["version"] === 1 &&
-      isRecord(parsed["goal"]) &&
+      isPlainRecord(parsed["goal"]) &&
       typeof parsed["goal"]["status"] === "string"
     ) {
       return parsed["goal"]["status"] === "active"
@@ -202,9 +201,9 @@ function goalActiveFromContext(runtime: UlwLoopFooterRuntime, cache?: GoalJsonCa
 }
 
 export function goalPathsFromContext(value: unknown): readonly string[] {
-  if (!isRecord(value)) return []
+  if (!isPlainRecord(value)) return []
   const manager = value["sessionManager"]
-  if (!isRecord(manager)) return []
+  if (!isPlainRecord(manager)) return []
   const getSessionFile = manager["getSessionFile"]
   const getSessionDir = manager["getSessionDir"]
   const getSessionId = manager["getSessionId"]
@@ -224,8 +223,4 @@ export function goalPathsFromContext(value: unknown): readonly string[] {
   const cwd = value["cwd"]
   if (typeof cwd === "string") paths.push(join(cwd, ".omo", "goal", goalFile))
   return paths
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value)
 }

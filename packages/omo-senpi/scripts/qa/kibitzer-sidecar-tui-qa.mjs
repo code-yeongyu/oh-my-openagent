@@ -870,8 +870,8 @@ function runSelfTest() {
   if (isReady(booting) !== undefined)
     throw new Error("self-test: the editor glyph and model footer alone are not ready - submission is still gated")
   const busy = {
-    viewport: `❯ ask\n… mock-1 • Working (0s • ${WORKING_MARKER})\n(😺 OmO Native by Q Kim) mem:project-3bf12e4b just now`,
-    buffer: `${PARENT_ANSWERS[0]}\n❯ ask\n… mock-1 • Working (0s • ${WORKING_MARKER})\n(😺 OmO Native by Q Kim) mem:project-3bf12e4b just now`,
+    viewport: `❯ ask\n… mock-1 • Working (0s • ${WORKING_MARKER})\n😺 OmO Native by Q Kim mem:project-3bf12e4b just now`,
+    buffer: `${PARENT_ANSWERS[0]}\n❯ ask\n… mock-1 • Working (0s • ${WORKING_MARKER})\n😺 OmO Native by Q Kim mem:project-3bf12e4b just now`,
   }
   if (isReady(busy) === undefined || isIdleWith(PARENT_ANSWERS[0])(busy) !== undefined)
     throw new Error("self-test: a working turn is ready but not idle")

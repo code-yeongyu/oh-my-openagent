@@ -6554,14 +6554,14 @@
         "id": "<uuid:33>",
         "method": "setStatus",
         "statusKey": "  omo-native",
-        "statusText": "(😺 OmO Native by Q Kim)"
+        "statusText": "😺 OmO Native by Q Kim"
        },
        {
         "type": "extension_ui_request",
         "id": "<uuid:34>",
         "method": "setStatus",
         "statusKey": "  omo-native",
-        "statusText": "(😺 OmO Native by Q Kim)"
+        "statusText": "😺 OmO Native by Q Kim"
        }
       ]
      },
@@ -6892,7 +6892,7 @@
         "id": "<uuid:60>",
         "method": "setStatus",
         "statusKey": "  omo-native",
-        "statusText": "(😺 OmO Native by Q Kim)"
+        "statusText": "😺 OmO Native by Q Kim"
        }
       ]
      },

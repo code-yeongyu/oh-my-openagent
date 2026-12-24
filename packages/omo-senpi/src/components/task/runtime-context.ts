@@ -37,6 +37,8 @@ export interface LiveTaskContext extends EngineRunHoldContext {
 // footer + below-editor widget, select/confirm power /task-kill, notify powers headless-safe warnings).
 // senpi's real ExtensionUIContext satisfies this structurally.
 export interface CapturedUi extends DialogUi {
+  // Read through isPulseTheme: an older engine hands over a theme without the parts the task rows need.
+  readonly theme?: unknown
   notify(message: string, type?: "info" | "warning" | "error"): void
   setStatus(key: string, text: string | undefined): void
   // senpi#2471: absent on engines before it, so the footer simply shows no subagent figure there.
