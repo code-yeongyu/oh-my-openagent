@@ -2,16 +2,21 @@ import { afterEach, describe, expect, test } from "bun:test"
 import { ModelRegistry, ModelRuntime } from "@code-yeongyu/senpi"
 
 import { cleanupProjects, seedRecord, tempStore } from "../lifecycle/__fixtures__/lifecycle-fakes"
+import { RunnerError } from "../runners/in-process"
 import { buildChildArgs } from "../runners/rpc/spawn"
 import type { RpcRunnerSpec } from "../runners/types"
 import type { ResolvedModelRecord } from "../state"
-import { buildRespawnManagedSpec, nextRungManagedSpec } from "./manager-helpers"
+import { readResolvedReasoning } from "../state/resolved-reasoning"
+import { FakeRunner, baseSpec, makeManager, cleanupProjects as cleanupManagers } from "./__fixtures__/manager-fakes"
+import { buildRespawnManagedSpec } from "./manager-helpers"
 import { resolveResumeContext } from "./parent-registry-context"
 import { respawnLaunchFacts } from "./respawn-rpc-spec"
-import { createRpcManagedRunner } from "./runner"
 import type { ManagedStartSpec } from "./types"
 
-afterEach(cleanupProjects)
+afterEach(() => {
+  cleanupProjects()
+  cleanupManagers()
+})
 
 type Levels = Pick<ResolvedModelRecord, "reasoning" | "reasoning_effort" | "variant">
 
@@ -78,26 +83,79 @@ describe("the reasoning level of a revived child", () => {
   }
 })
 
-describe("the reasoning level of the next model in a fallback chain", () => {
+describe("the reasoning level after a hop to the next model of the chain", () => {
+  const hop = (levels: Levels) => {
+    const next = { ...model(levels), model_id: "mock-2", display: "omo-mock/mock-2" }
+    const first = model({ reasoning: "high" })
+    const plan = {
+      model: first.display,
+      resolved_model: first,
+      variant: "high",
+      fallback_models: [next],
+      category: "quick",
+    }
+    return { next, planner: () => ({ kind: "resolved", plan }) as const }
+  }
+  const start = async (levels: Levels, inProcess: FakeRunner) => {
+    const { next, planner } = hop(levels)
+    const { manager, store } = makeManager({ planner, inProcess })
+    const started = await manager.start(baseSpec({ execution_mode: "in-process" }))
+    if (started.kind !== "started") throw new Error(started.kind)
+    const id = started.task_id
+    const recorded = () => {
+      const resolved = store.load(id)?.resolved_model
+      return { model: resolved?.model_id, level: resolved === undefined ? undefined : readResolvedReasoning(resolved) }
+    }
+    return { manager, id, next, recorded }
+  }
+
   for (const [name, levels, level] of [
     ["a level of its own", { reasoning_effort: "low" }, "low"],
-    ["no level", {}, undefined],
-  ] as const)
-    test(`#given a failed model at high and a next one with ${name} #when the child moves on #then only the next model's level counts`, async () => {
-      const next = nextRungManagedSpec(revived({ reasoning: "high", variant: "high" }).spec, model(levels), {
-        fallbackModels: [],
-      })
-      const started = Promise.withResolvers<RpcRunnerSpec>()
-      const runner = createRpcManagedRunner({
-        start: (spec) => {
-          started.resolve(spec)
-          return Promise.reject(new Error("only the spec matters here"))
-        },
-      })
-
-      await expect(runner.start(next)).rejects.toThrow("only the spec matters here")
-
-      expect(processLevel(await started.promise)).toBe(level)
-      expect(inProcessLevel(next)).toBe(level)
+    ["no level", {}, "high"],
+  ] as const) {
+    test(`#given the first model is refused and the next one has ${name} #when the task starts #then child and record agree on ${level}`, async () => {
+      class RefusingRunner extends FakeRunner {
+        override start(spec: ManagedStartSpec) {
+          if (spec.model === "omo-mock/mock-2") return super.start(spec)
+          throw new RunnerError({ kind: "model_unavailable", reason: "model_not_in_child_profile", message: "refused" })
+        }
+      }
+      const runner = new RefusingRunner()
+      const { recorded } = await start(levels, runner)
+      expect(runner.startedSpecs.map((spec) => spec.reasoning ?? spec.variant)).toEqual([level])
+      expect(recorded()).toEqual({ model: "mock-2", level })
     })
+
+    test(`#given the first model fails and the next one has ${name} #when the task moves on #then child and record agree on ${level}`, async () => {
+      const second = Promise.withResolvers<ManagedStartSpec>()
+      class WatchedRunner extends FakeRunner {
+        override start(spec: ManagedStartSpec) {
+          const handle = super.start(spec)
+          if (spec.model === "omo-mock/mock-2") second.resolve(spec)
+          return handle
+        }
+      }
+      const runner = new WatchedRunner()
+      const { id, recorded } = await start(levels, runner)
+      runner.handles
+        .get(id)
+        ?.settle({ status: "error", failure: { kind: "child-turn-failed", message: "provider capacity exhausted" } })
+      const spec = await second.promise
+      expect(spec.reasoning ?? spec.variant).toBe(level)
+      expect(recorded()).toEqual({ model: "mock-2", level })
+    })
+
+    test(`#given the next model has ${name} #when the child moves on by itself and back #then the record names the level of each`, async () => {
+      const runner = new FakeRunner()
+      const { id, recorded } = await start(levels, runner)
+      const child = runner.handles.get(id)
+      // The engine names the models of a hop without their levels.
+      const applied = { type: "retry_fallback_applied", from: "omo-mock/mock-1", to: "omo-mock/mock-2" }
+      child?.emit(applied)
+      expect(recorded()).toEqual({ model: "mock-2", level })
+      const reverted = { type: "retry_fallback_reverted", from: "omo-mock/mock-2", to: "omo-mock/mock-1" }
+      child?.emit(reverted)
+      expect(recorded()).toEqual({ model: "mock-1", level: "high" })
+    })
+  }
 })

@@ -19,10 +19,8 @@ export function nextRungManagedSpec(
     readonly requestedModel?: ResolvedModelRecord
   },
 ): ManagedStartSpec {
-  // The failed rung's level goes too: a rung without one of its own runs at its model's default.
-  const { reasoning: _reasoning, variant: _variant, ...launch } = spec
   return {
-    ...launch,
+    ...spec,
     model: rung.display,
     ...(options.requestedModel === undefined ? {} : { requestedModel: options.requestedModel }),
     resolvedModel: rung,
