@@ -7,7 +7,7 @@ import { failItems, settleItemReceipts } from "./idle-injection-items"
 import type { SenpiExtensionAPI } from "./types"
 
 /** How often a refused batch is sent again. The engine keeps one it could not start a turn for, so this ends soon. */
-export const MAX_BATCH_RETRIES = 8
+const MAX_BATCH_RETRIES = 8
 
 type Take = Parameters<RefusedBatchKeeper["take"]>
 type RefusedBatch = Take[0] & {
