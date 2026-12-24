@@ -22,30 +22,37 @@ async function git(dir: string, ...argv: string[]): Promise<string> {
   return output.trim()
 }
 
-/** A session that ended while its facts commit ran: the batch is staged and one file is still renamed aside. */
+/**
+ * A facts commit that stopped half way: the batch is staged and one file is still renamed aside by `writer`, which runs.
+ * The live writer makes the reconcile wait on every host. A process that only works in the repository would not: the scan
+ * for those has no answer where a same-uid process hides its cwd (ssh-agent, gpg-agent).
+ */
 async function interruptedCommit() {
   const { root, identity, queue } = await fixture()
   const dir = identity.paths.repo
   const crashing = new CrashingQueue({ identityPaths: identity.paths })
-  const writer = new FactsExtractorRunner(runnerOptions(root, identity, crashing, "fact"))
-  await expect(writer.launchPending()).rejects.toThrow("injected crash")
+  const extractor = new FactsExtractorRunner(runnerOptions(root, identity, crashing, "fact"))
+  await expect(extractor.launchPending()).rejects.toThrow("injected crash")
   const note = await git(dir, "show", "--name-only", "--format=", "HEAD")
   await git(dir, "reset", "--soft", "HEAD~1")
-  const dead = Bun.spawn(["true"])
-  await dead.exited
-  await rename(join(dir, note), join(dir, dirname(note), `.${basename(note)}.omo-moved-${dead.pid}-${randomUUID()}`))
-  return { root, identity, queue, runDir: await onlyRunDir(identity) }
+  const writer = Bun.spawn(["sleep", "60"])
+  await rename(join(dir, note), join(dir, dirname(note), `.${basename(note)}.omo-moved-${writer.pid}-${randomUUID()}`))
+  return { root, identity, queue, writer, runDir: await onlyRunDir(identity) }
 }
 
-/** Reconciles once while another process works in the repository, and once after it exited. */
-async function reconcileAround(dir: string, reconcile: () => Promise<unknown>, whileWaiting: () => void) {
-  const orphan = Bun.spawn(["sleep", "60"], { cwd: dir })
+/** Reconciles once while the writer runs, and once after it exited. */
+async function reconcileAround(
+  dir: string,
+  writer: Bun.Subprocess,
+  reconcile: () => Promise<unknown>,
+  whileWaiting: () => void,
+) {
   try {
     await reconcile()
     whileWaiting()
   } finally {
-    orphan.kill()
-    await orphan.exited
+    writer.kill()
+    await writer.exited
   }
   await reconcile()
   const repo = new GitMemoryRepo({ dir, agentId: "facts-agent" })
@@ -53,13 +60,14 @@ async function reconcileAround(dir: string, reconcile: () => Promise<unknown>, w
   expect(await repo.status()).toBe("")
 }
 
-// win32 cannot list the processes that work in a repository, so it never waits for one.
+// The writer is a POSIX `sleep`.
 describe.skipIf(process.platform === "win32")("a facts commit that was interrupted", () => {
-  test("#given another process still works in the repository #when the extractor run is reconciled #then its batch lands once that process exits", async () => {
-    const { root, identity, queue, runDir } = await interruptedCommit()
+  test("#given the writer of the commit still runs #when the extractor run is reconciled #then its batch lands once the writer exits", async () => {
+    const { root, identity, queue, writer, runDir } = await interruptedCommit()
 
     await reconcileAround(
       identity.paths.repo,
+      writer,
       () => new FactsExtractorRunner(runnerOptions(root, identity, queue, "fact")).reconcilePending(),
       () => expect(existsSync(join(runDir, "final.json"))).toBe(false),
     )
@@ -67,8 +75,8 @@ describe.skipIf(process.platform === "win32")("a facts commit that was interrupt
     expect(await queue.listPending()).toHaveLength(0)
   })
 
-  test("#given another process still works in the repository #when an onboarding apply is reconciled #then its batch lands once that process exits", async () => {
-    const { identity, runDir } = await interruptedCommit()
+  test("#given the writer of the commit still runs #when an onboarding apply is reconciled #then its batch lands once the writer exits", async () => {
+    const { identity, writer, runDir } = await interruptedCommit()
     const {
       pid: _pid,
       processStart: _start,
@@ -83,6 +91,7 @@ describe.skipIf(process.platform === "win32")("a facts commit that was interrupt
 
     await reconcileAround(
       identity.paths.repo,
+      writer,
       () => reconcileAppliedFactsBatches({ identity, withWriterLock: (operation) => operation() }),
       () => expect(existsSync(envelope)).toBe(true),
     )
