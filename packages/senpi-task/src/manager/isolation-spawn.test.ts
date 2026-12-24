@@ -5,6 +5,7 @@ import { basename, dirname, join } from "node:path"
 import { buildCompletionDetails, completionMessageLines } from "../completion"
 import type { DagNodeId, DagRunId } from "../dag/types"
 import { createIsolationRuntime } from "../isolation"
+import type { RunnerOutcome } from "../runners/in-process/child-handle"
 import { createTaskRecordStore } from "../store"
 import { ownedTaskState } from "../store/__fixtures__/owned-task-state"
 import { recordDetails } from "../tools/task/result-details"
@@ -49,6 +50,69 @@ describe("isolated child spawn", () => {
     expect(typeof record.isolation?.merge_result?.duration_ms).toBe("number")
     expect(existsSync(record.isolation?.base_dir ?? "")).toBe(false)
     expect(store.load(started.task_id)?.isolation?.merge_result?.kind).toBe("applied")
+  })
+
+  for (const [end, outcome, merged] of [
+    ["finished", { status: "completed", finalResponse: "done" }, "applied"],
+    ["failed", { status: "error", failure: { kind: "child_error", message: "boom" } }, "retained"],
+  ] as const)
+    test(`#given an isolated task that has ${end} #when it gets another message #then the send is refused and says what to do`, async () => {
+      const runner = new WritingRunner([{ path: "a.txt", content: "from the child\n" }])
+      const { manager, store } = makeIsolationManager({ fixture: tempGitRepo(), runner })
+      const { task_id } = await startAndSettle(manager)
+      const terminal = manager.waitFor(task_id)
+      runner.settle(task_id, outcome as RunnerOutcome)
+      expect((await terminal).isolation?.merge_result?.kind).toBe(merged)
+      const before = store.load(task_id)
+
+      const sent = await manager.sendToTask({ idOrName: task_id, message: "one more file" })
+
+      expect(sent).toMatchObject({
+        kind: "admission_refused",
+        reason: expect.stringMatching(/^isolated_not_revivable: /),
+      })
+      expect(sent).toMatchObject({ reason: expect.stringContaining("new task") })
+      expect(store.load(task_id)).toEqual(before)
+    })
+
+  test("#given an isolated task whose changes are being captured #when it gets a message #then the send is refused", async () => {
+    const fixture = tempGitRepo()
+    const runner = new WritingRunner([{ path: "a.txt", content: "from the child\n" }])
+    const runtime = createIsolationRuntime({ homeDir: fixture.homeDir })
+    const entered = Promise.withResolvers<void>()
+    const resume = Promise.withResolvers<void>()
+    const isolation = {
+      ...runtime,
+      async captureDelta(...args: Parameters<typeof runtime.captureDelta>) {
+        const delta = await runtime.captureDelta(...args)
+        entered.resolve()
+        await resume.promise
+        return delta
+      },
+    }
+    const { manager } = makeIsolationManager({ fixture, runner, isolation })
+    const { task_id } = await startAndSettle(manager)
+    const terminal = manager.waitFor(task_id)
+    runner.settle(task_id, { status: "completed", finalResponse: "done" })
+    await entered.promise
+    try {
+      const sent = await manager.sendToTask({ idOrName: task_id, message: "one more file", deliverAs: "steer" })
+      expect(sent).toMatchObject({
+        kind: "admission_refused",
+        reason: expect.stringMatching(/^isolated_not_revivable: /),
+      })
+    } finally {
+      resume.resolve()
+    }
+    expect((await terminal).isolation?.merge_result?.kind).toBe("applied")
+  })
+
+  test("#given an isolated task that still works #when it gets a message #then the child receives it", async () => {
+    const runner = new WritingRunner()
+    const { manager } = makeIsolationManager({ fixture: tempGitRepo(), runner })
+    const { task_id } = await startAndSettle(manager)
+    const sent = await manager.sendToTask({ idOrName: task_id, message: "one more file", deliverAs: "steer" })
+    expect(sent.kind).toBe("steered")
   })
 
   test("#given a parent with a gitignored nested repository #when an isolated child completes #then its work lands and the clone is gone", async () => {
