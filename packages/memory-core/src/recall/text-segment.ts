@@ -10,7 +10,7 @@ import { createHash, randomUUID } from "node:crypto"
 import { join } from "node:path"
 import { crc32 } from "node:zlib"
 
-import { closeSync, fstatSync, open, openSync, readSync, rename, rm } from "../fs/resilient"
+import { closeSync, fstatSync, open, openSync, readSync, rename, retryOnEintr, rm } from "../fs/resilient"
 import type { FileHandle } from "../fs/resilient"
 import type { StoredNoteText, StoredTextSource } from "./note"
 
@@ -20,6 +20,8 @@ const HEADER_BYTES = 8
 const FOOTER_BYTES = 40
 /** Text buffered before a chunk is written, and the largest single read of a scan that holds more than one note. */
 const CHUNK_BYTES = 4 * 1024 * 1024
+/** The least that is read at once while notes are carried over: the notes of one write lie next to each other. */
+const READ_AHEAD_BYTES = 256 * 1024
 export const SEGMENT_SUFFIX = ".seg"
 
 /** The file behind a note is gone or no longer holds it; the corpus has to be loaded again. */
@@ -81,26 +83,11 @@ export class SegmentText implements StoredNoteText {
   haystack(): string {
     return this.source.readHaystack(this).toString("utf8")
   }
-
-  /** The record as the writer takes it, to carry a live note into a new segment. */
-  input(): SegmentInput {
-    const { oid, description, textKey, singleByte } = this
-    // Checked, so that a damaged text is never carried on as a good one.
-    const body = description === undefined ? "" : this.body()
-    return {
-      oid,
-      description,
-      textKey,
-      singleByte,
-      body: Buffer.from(body, "utf8"),
-      haystack: this.source.readHaystack(this),
-    }
-  }
 }
 
 /** The key of the text a note's BM25 terms are made from. */
-export function recallTextKey(description: string, body: string): string {
-  return createHash("sha1").update(`${description}\n${body}`).digest("hex")
+export function recallTextKey(description: string, body: string | Buffer): string {
+  return createHash("sha1").update(`${description}\n`).update(body).digest("hex")
 }
 
 export class RecallTextSegment implements StoredTextSource {
@@ -190,15 +177,17 @@ export class RecallTextSegment implements StoredTextSource {
       throw this.unreadable(error)
     }
     try {
-      const identity = fileIdentity(this.attempt(() => fstatSync(fd)))
-      if (identity !== this.identity) {
-        this.identity = identity
-        this.verified.clear()
-      }
+      this.follow(fileIdentity(this.attempt(() => fstatSync(fd))))
       return use(fd)
     } finally {
       closeSync(fd)
     }
+  }
+
+  private follow(identity: string): void {
+    if (identity === this.identity) return
+    this.identity = identity
+    this.verified.clear()
   }
 
   private attempt<T>(call: () => T): T {
@@ -236,6 +225,52 @@ export class RecallTextSegment implements StoredTextSource {
     if (this.verified.has(text)) return
     if (crc32(haystack) !== text.haystackChecksum) throw this.changed("a normalized text does not match")
     this.verified.add(text)
+  }
+
+  /**
+   * The records of `texts` as the writer takes them, to carry live notes into a new segment. A write can carry most of a
+   * memory, so it reads without blocking the process and opens the file once.
+   */
+  async *inputs(texts: readonly SegmentText[]): AsyncGenerator<SegmentInput> {
+    const refuse = (error: unknown): never => {
+      throw this.unreadable(error)
+    }
+    const handle = await open(this.path, "r").catch(refuse)
+    try {
+      const info = await handle.stat().catch(refuse)
+      this.follow(fileIdentity(info))
+      const reader = (): ((position: number, length: number) => Promise<Buffer>) => {
+        let start = 0
+        let ahead: Buffer = Buffer.alloc(0)
+        return async (position, length) => {
+          if (position < start || position + length > start + ahead.length) {
+            const wanted = Math.max(length, Math.min(READ_AHEAD_BYTES, info.size - position))
+            const bytes = await readRange(handle, position, wanted).catch(refuse)
+            if (bytes === undefined) throw this.changed("it ends early")
+            start = position
+            ahead = bytes
+          }
+          // The writer holds many texts at a time, and a view of a small one would hold everything read with it.
+          return length === ahead.length
+            ? ahead
+            : Buffer.from(ahead.subarray(position - start, position - start + length))
+        }
+      }
+      const readHaystack = reader()
+      const readBody = reader()
+      for (const text of texts) {
+        const { oid, description, textKey, singleByte } = text
+        const haystack = await readHaystack(text.haystackOffset, text.haystackBytes)
+        const body = await readBody(text.bodyOffset, text.bodyBytes)
+        // Checked, so that a damaged text is never carried on as a good one.
+        this.verify(text, haystack)
+        if (description !== undefined && recallTextKey(description, body) !== textKey)
+          throw this.changed("a body does not match")
+        yield { oid, description, textKey, singleByte, body, haystack }
+      }
+    } finally {
+      await handle.close()
+    }
   }
 
   /** Visits must not start another scan: they share one read buffer. */
@@ -326,7 +361,8 @@ async function readIndex(handle: FileHandle): Promise<SegmentIndex | undefined> 
 async function readRange(handle: FileHandle, position: number, length: number): Promise<Buffer | undefined> {
   const target = Buffer.allocUnsafe(length)
   for (let done = 0; done < length;) {
-    const { bytesRead } = await handle.read(target, done, length - done, position + done)
+    const at = done
+    const { bytesRead } = await retryOnEintr(() => handle.read(target, at, length - at, position + at))
     if (bytesRead === 0) return undefined
     done += bytesRead
   }
