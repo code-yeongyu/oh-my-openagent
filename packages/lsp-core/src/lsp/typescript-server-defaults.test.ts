@@ -98,11 +98,21 @@ describe("TypeScript language server defaults", () => {
     })
   })
 
-  it("#given a user entry whose tsserver is null or an array #then it replaces the builtin object whole", () => {
-    for (const tsserver of [null, ["custom"]]) {
+  it("#given a user entry whose tsserver is null, an array or a scalar #then it replaces the builtin object whole", () => {
+    for (const tsserver of [null, ["custom"], false, 0, ""]) {
       const server = mergedTypescript({ user: { lsp: { typescript: { initialization: { tsserver } } } } })
       expect(server?.initialization).toEqual({ tsserver, disableAutomaticTypingAcquisition: true })
     }
+  })
+
+  it("#given a user entry that turns typing acquisition back on #then false wins and the syntax server stays off", () => {
+    const server = mergedTypescript({
+      user: { lsp: { typescript: { initialization: { disableAutomaticTypingAcquisition: false } } } },
+    })
+    expect(server?.initialization).toEqual({
+      tsserver: { useSyntaxServer: "never" },
+      disableAutomaticTypingAcquisition: false,
+    })
   })
 
   it("#given a project entry with a __proto__ option #then the key stays data and no prototype changes", () => {
@@ -111,9 +121,11 @@ describe("TypeScript language server defaults", () => {
     )
     const initialization = mergedTypescript({ project })?.initialization ?? {}
     const tsserver = initialization["tsserver"]
+    if (typeof tsserver !== "object" || tsserver === null) throw new Error("the merged tsserver options are missing")
     expect(Object.getPrototypeOf(initialization)).toBe(Object.prototype)
-    expect(Object.hasOwn(initialization, "__proto__")).toBe(true)
+    expect(Object.getOwnPropertyDescriptor(initialization, "__proto__")?.value).toEqual({ polluted: true })
     expect(Object.getPrototypeOf(tsserver)).toBe(Object.prototype)
+    expect(Object.getOwnPropertyDescriptor(tsserver, "__proto__")?.value).toEqual({ polluted: true })
     expect(tsserver).toMatchObject({ useSyntaxServer: "never" })
     expect(Reflect.get({}, "polluted")).toBeUndefined()
   })
