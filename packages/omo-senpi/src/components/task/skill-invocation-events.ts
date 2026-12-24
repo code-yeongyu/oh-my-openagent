@@ -128,13 +128,16 @@ export function toolCalls(
   )
 }
 
-function writtenFilesFromDetails(details: unknown): readonly string[] {
+export function writtenFilesFromDetails(details: unknown): readonly string[] {
   if (!isRecord(details)) return []
   const written = details["writtenFiles"]
   if (!isRecord(written) || !Array.isArray(written["files"])) return []
   return written["files"].filter((file): file is string => typeof file === "string")
 }
 
+// Leaves `writtenFiles` empty: during a live eval cell each written file already arrives as its own
+// `write` tool_result, so reading the cell's details too would count the touch twice. Only the
+// session_start replay, whose transcript holds no nested results, fills it in.
 export function asToolResultEvent(payload: unknown): ToolResultEvent | undefined {
   if (!isRecord(payload) || payload["type"] !== "tool_result") return undefined
   const toolName = payload["toolName"]
@@ -142,13 +145,12 @@ export function asToolResultEvent(payload: unknown): ToolResultEvent | undefined
   const input = payload["input"]
   const path = isRecord(input) && typeof input["path"] === "string" ? input["path"] : undefined
   const patchText = isRecord(input) && typeof input["input"] === "string" ? input["input"] : undefined
-  const writtenFiles = writtenFilesFromDetails(payload["details"])
-  return { toolName, path, patchText, writtenFiles, isError: payload["isError"] === true }
+  return { toolName, path, patchText, writtenFiles: [], isError: payload["isError"] === true }
 }
 
 // Returns the distinct normalized plan paths touched by one tool event: the single tool path for
 // read/write/edit, every distinct .omo/plans/*.md match in an apply_patch body, or every matching
-// path in an eval result's details.writtenFiles.files (each counted once per event no matter how
+// path in a replayed eval result's details.writtenFiles.files (each counted once per event no matter how
 // often it repeats). Keys normalize backslashes to forward slashes but otherwise keep the observed
 // path, so different worktree roots never collapse.
 export function planArtifactPathsTouched(event: ToolResultEvent): readonly string[] {
