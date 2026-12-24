@@ -20,6 +20,7 @@ interface WorkflowJob {
     readonly if?: string
     readonly "continue-on-error"?: boolean
     readonly "timeout-minutes"?: number
+    readonly env?: Readonly<Record<string, string>>
   }>
 }
 
@@ -129,6 +130,20 @@ describe("root test CI partition", () => {
     expect(step?.if).toBeUndefined()
     expect(step?.["continue-on-error"] ?? false).toBe(false)
     expect(step?.["timeout-minutes"]).toBeGreaterThan(0)
+  })
+
+  // #17710: rustc inside the parallel workers, and temporary files on the jamming system drive, starved the tests.
+  test("#given Windows shard 2a #when its tests start #then Rust is already built and temporary files are on the work drive", () => {
+    const steps = workflowJobs["test-windows-2"]?.steps ?? []
+    const tests = steps.findIndex((step) => step.id === "root-tests-windows-2a")
+    const build = steps.findIndex((step) => step.run?.includes("cargo build --locked -p omo-computer-engine"))
+
+    expect(build).toBeGreaterThanOrEqual(0)
+    expect(build).toBeLessThan(tests)
+    expect(steps[build]?.if).toBe(steps[tests]?.if)
+    expect(steps[build]?.run).toContain("cargo test --locked -p omo-computer-session --lib --no-run")
+    expect(steps[build]?.run).toContain('"RUSTUP_HOME=$env:RUSTUP_HOME" >> $env:GITHUB_ENV')
+    expect(steps[tests]?.env).toMatchObject({ TEMP: "${{ runner.temp }}", TMP: "${{ runner.temp }}" })
   })
 
   test("#given required status check names #when the root matrix is declared #then only os and shard appear", () => {

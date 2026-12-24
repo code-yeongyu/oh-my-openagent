@@ -387,6 +387,41 @@ jobs:
         if: matrix.part == 'a'
         run: bun script/qa/python-kernel-warmup.mjs
 
+      # Two script tests compile Rust. Inside the four parallel workers that kept rustc on the CPU for two to three
+      # minutes, and each run's hermetic HOME made rustup install a second toolchain (#17710). Build both targets here
+      # with the runner's own toolchain, so the tests find them up to date.
+      - name: Build the Rust targets the script tests use
+        if: matrix.part == 'a'
+        shell: pwsh
+        run: |
+          $env:RUSTUP_HOME = (rustup show home).Trim()
+          $env:CARGO_HOME = Join-Path $env:USERPROFILE ".cargo"
+          "RUSTUP_HOME=$env:RUSTUP_HOME" >> $env:GITHUB_ENV
+          "CARGO_HOME=$env:CARGO_HOME" >> $env:GITHUB_ENV
+          cargo test --locked -p omo-computer-session --lib --no-run
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo build --locked -p omo-computer-engine
+          exit $LASTEXITCODE
+
+      # bundled-shell-binary.windows.test.ts drives this binary (#17368). Its build takes minutes of every core, so it
+      # runs here and not in a worker beside the parallel tests of shard 2b.
+      - name: Build the binary for the bundled shell test
+        if: matrix.part == 'b'
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $toolchain = [regex]::Match((Get-Content -Raw rust-toolchain.toml), 'channel *= *"(.*)"').Groups[1].Value
+          rustup toolchain install $toolchain --profile minimal
+          rustup target add x86_64-pc-windows-msvc --toolchain $toolchain
+          # The same three calls as native-binary-parity: the binary embeds these executables and does not build without them.
+          cargo build --release -p senpi-desktop-engine --locked --target x86_64-pc-windows-msvc
+          cargo build --release -p omo-engine-trust-helper --locked --target x86_64-pc-windows-msvc
+          $env:RUSTFLAGS = "-C target-feature=+crt-static"
+          cargo build --release -p omo-git-job-helper --locked --target x86_64-pc-windows-msvc
+          $out = Join-Path $env:RUNNER_TEMP "bundled-shell-binary"
+          bun script/build-omo-binary.ts --target windows-x64 --omo-version 0.0.0-test --omo-ai-version 0.0.0-test --out-dir $out
+          "OMO_SHELL_TEST_BINARY=$(Join-Path $out "omo-windows-x64.exe")" >> $env:GITHUB_ENV
+
       # Git Bash sets SHELL/MSYSTEM on Windows, which makes process-platform tests observe sh instead of the native
       # PowerShell/cmd execution path, so both parts run under pwsh.
       - name: Run root test shard 2a with Windows telemetry
@@ -395,6 +430,10 @@ jobs:
         shell: pwsh
         env:
           WINDOWS_TEST_SHARD: 2/2
+          # Drive C: jams for up to a minute when Windows maintenance reads it, and a 4 KB write then takes over a
+          # second (#17710). The tests keep their temporary files on the runner's work drive instead.
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
         run: |
           $telemetryDirectory = Join-Path $env:RUNNER_TEMP "windows-root-test-telemetry"
           # Bun 1.4.2 and 1.4.3-canary.1 intermittently segfault a test worker in the rpc-host suite
