@@ -1,7 +1,8 @@
 import { expect, test } from "bun:test"
-import { copyFile, link, mkdtemp, mkdir, rm, writeFile } from "node:fs/promises"
+import { copyFile, link, mkdtemp, mkdir, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
+import { removeTree } from "../../../../test-support/remove-tree"
 import { linkCachedPluginBins, linkRootRuntimeBin } from "./codex-cache-bins"
 
 // #11230: "bang-node-path" names a Node path containing `!` and removes node from PATH, so only the configured
@@ -85,7 +86,7 @@ for (const config of ["quoted-node-path", "without-node-path", "missing-config",
         expect(stdout.trim()).toBe(sentinel + argument)
       }
     } finally {
-      await rm(root, { recursive: true, force: true })
+      await removeTree(root)
     }
   }, 30_000)
 }
@@ -144,7 +145,7 @@ for (const [label, args] of [
         stderr: "",
       })
     } finally {
-      await rm(root, { recursive: true, force: true })
+      await removeTree(root)
     }
   })
 }
@@ -207,7 +208,7 @@ for (const branch of ["OMO_RUNTIME=node", "no bun on PATH"] as const) {
         stderr: "",
       })
     } finally {
-      await rm(root, { recursive: true, force: true })
+      await removeTree(root)
     }
   })
 }

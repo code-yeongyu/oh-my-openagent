@@ -1,3 +1,9 @@
+## 2026-12-24 - An isolated task takes no message once it ends (#17835)
+
+`sendToTask` answers `admission_refused` with `isolated_not_revivable` for an isolated task that has ended, or whose
+changes are being captured and merged. A resident task was revived there in a checkout that was gone (#17825). A run such a
+child starts by itself is refused like one of a settled DAG child.
+
 ## 2026-12-24 - A clone goes only when its work is saved (#17821)
 
 Settling marks a clone before it is removed, and the startup sweep passes the clones its own records prove saved.
