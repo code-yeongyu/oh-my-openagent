@@ -85,6 +85,37 @@ export async function captureSubmoduleStates(root: string, nested: readonly stri
   return states
 }
 
+/** State by path of repositories no patch carries. Null when git or the disk refused to tell. */
+export type UncarriedRepos = Readonly<Record<string, string | null>>
+
+/**
+ * Repositories git lists as one untracked directory: those the child made, and those that lay inside a nested repository
+ * or a submodule before it ran. The ones in node_modules are left out, as they are when a baseline is taken.
+ */
+export async function captureUncarriedRepos(root: string, nested: readonly string[]): Promise<UncarriedRepos> {
+  const repos: Record<string, string | null> = {}
+  for (const repo of ["", ...nested]) {
+    const args = ["ls-files", "--others", "--exclude-standard", "-z"]
+    const listed = (await runBaselineRead(args, { cwd: join(root, repo) })).stdout.toString()
+    for (const entry of listed.split("\0")) {
+      const path = posix.join(repo, entry.replace(/\/$/, ""))
+      if (!entry.endsWith("/") || nested.includes(path) || path.split("/").includes("node_modules")) continue
+      try {
+        repos[path] = await submoduleState(join(root, path), "")
+      } catch (error) {
+        if (!isUnreadable(error)) throw error
+        repos[path] = null
+      }
+    }
+  }
+  return repos
+}
+
+export function changedRepos(before: UncarriedRepos = {}, after: UncarriedRepos): string[] {
+  const same = (path: string) => typeof before[path] === "string" && before[path] === after[path]
+  return [...new Set([...Object.keys(before), ...Object.keys(after)])].filter((path) => !same(path)).sort()
+}
+
 /** Submodules that differ from `before`. Without a recorded state every submodule counts, so none is passed over. */
 export function changedSubmodules(before: readonly SubmoduleState[], after: readonly SubmoduleState[]): string[] {
   const from = new Map(before.map(({ path, state }) => [path, state]))
@@ -106,7 +137,7 @@ const UNTOUCHED = "untouched "
 
 async function submoduleState(dir: string, commit: string): Promise<string> {
   const { head, entries } = await readStatus(dir)
-  const parked = (await parkedCommits(dir, commit.split(" "))).join("\n")
+  const parked = (await parkedCommits(dir, commit.split(" ").filter(Boolean))).join("\n")
   const hidden = await hiddenFiles(dir)
   if (head === commit && entries.length === 0 && parked === "" && hidden === "") return `${UNTOUCHED}${commit}`
   const hash = createHash("sha256").update(`${commit}\0${head}\0${parked}\0${hidden}\0`)

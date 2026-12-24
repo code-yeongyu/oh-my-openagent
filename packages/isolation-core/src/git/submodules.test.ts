@@ -53,6 +53,25 @@ test("a repository the child makes itself is named, one in node_modules from bef
   await git(join(copy, "committed"), ...identity, "commit", "-m", "child")
   expect(await changed(isolated)).toEqual(["committed", "tools/own tool"])
 })
+test("a repository that lay inside a nested one or a submodule before the child ran is named only once the child changes it", async () => {
+  const parent = await repo()
+  await add(parent.repoRoot, (await repo()).repoRoot, "sub")
+  await git(parent.repoRoot, "commit", "-m", "submodule")
+  for (const dir of ["inner", "inner/deep", "sub/deep"]) {
+    await mkdir(join(parent.repoRoot, dir), { recursive: true })
+    await git(join(parent.repoRoot, dir), "init")
+    await writeFile(join(parent.repoRoot, dir, "file"), "user\n")
+  }
+  const copy = join(parent.root, "child")
+  await cp(parent.repoRoot, copy, { recursive: true })
+  const isolated = { copy, baseline: await withSubmoduleStates(await captureBaseline(parent.repoRoot), copy) }
+  expect(await changed(isolated)).toEqual([])
+  await writeFile(join(copy, "sub/tracked"), "child\n")
+  expect((await captureDeltaPatch(copy, isolated.baseline)).omittedSubmodules).toEqual([])
+  await writeFile(join(copy, "inner/deep/file"), "child\n")
+  await writeFile(join(copy, "sub/deep/file"), "child\n")
+  expect((await captureDeltaPatch(copy, isolated.baseline)).omittedSubmodules).toEqual(["inner/deep", "sub"])
+})
 test("a further edit to a file that was already edited is noticed", async () => {
   const isolated = await isolatedCopy()
   await writeFile(join(isolated.copy, "libs/b/tracked"), "edited by the child too\n")

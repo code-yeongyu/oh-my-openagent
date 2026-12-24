@@ -9,6 +9,8 @@ import {
   submodulePaths,
   type SubmoduleState,
   hiddenFiles,
+  captureUncarriedRepos,
+  type UncarriedRepos,
 } from "./submodules"
 
 import { captureSubmoduleTraces, type SubmoduleTraces } from "./submodule-traces"
@@ -42,6 +44,7 @@ export interface WorktreeBaseline {
   /** The submodules of the child's own copy before it ran (`withSubmoduleStates`). */
   submodules?: SubmoduleBaseline[]
   submoduleTraces?: SubmoduleTraces[]
+  uncarried?: UncarriedRepos
 }
 /** The other fields are absent for a submodule that is not checked out, cannot be read or is too large to compare. */
 export interface SubmoduleBaseline extends SubmoduleState {
@@ -50,6 +53,7 @@ export interface SubmoduleBaseline extends SubmoduleState {
   parked?: string[]
   /** `hiddenFiles` before the child. */
   hidden?: string
+  uncarried?: UncarriedRepos
 }
 export async function discoverNestedRepos(repoRoot: string): Promise<string[]> {
   const submodules = await submodulePaths(repoRoot)
@@ -152,13 +156,20 @@ export async function withSubmoduleStates(baseline: WorktreeBaseline, isolationD
     }
     try {
       const parked = await parkedCommits(dir, state.commit.split(" "))
-      submodules.push({ ...state, baseline: await captureRepoBaseline(dir), parked, hidden: await hiddenFiles(dir) })
+      submodules.push({
+        ...state,
+        baseline: await captureRepoBaseline(dir),
+        parked,
+        hidden: await hiddenFiles(dir),
+        uncarried: await captureUncarriedRepos(dir, []),
+      })
     } catch (error) {
       if (!(error instanceof IsolationBaselineTooLargeError) && !isUnreadable(error)) throw error
       submodules.push(state)
     }
   }
-  return { ...baseline, submodules, submoduleTraces: await captureSubmoduleTraces(submodules) }
+  const uncarried = await captureUncarriedRepos(isolationDir, nestedPaths(baseline))
+  return { ...baseline, submodules, uncarried, submoduleTraces: await captureSubmoduleTraces(submodules) }
 }
 
 export function nestedPaths(baseline: Pick<WorktreeBaseline, "nested">): string[] {
