@@ -250,7 +250,7 @@ export class RecallTextStore {
     return stale
   }
 
-  /** Windows refuses while a reader has the file open, and a read-only disk always; the next write tries again. */
+  /** Windows refuses while a reader has the file open, and a read-only disk always; the next load tries again. */
   private async remove(name: string): Promise<void> {
     await rm(join(this.dir, name), { force: true }).catch(this.onError)
   }
