@@ -117,7 +117,7 @@ function addIgnoredRepo(sandbox) {
   git(inner, "init", "-q", "-b", "main")
   writeFileSync(join(inner, "note.txt"), "the user's\n")
   git(inner, "add", ".")
-  git(inner, "-c", "user.name=omo qa", "-c", "user.email=qa@example.invalid", "commit", "-q", "-m", "inner")
+  git(inner, "-c", "user.name=QA", "-c", "user.email=qa@example.invalid", "commit", "-q", "-m", "inner")
   writeFileSync(join(sandbox.cwd, ".gitignore"), ".scratch/\n")
   git(sandbox.cwd, "add", ".gitignore")
   git(sandbox.cwd, "commit", "-q", "-m", "ignore")
