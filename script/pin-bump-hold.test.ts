@@ -12,6 +12,15 @@ const { env: workflowEnv, jobs } = Bun.YAML.parse(
   readFileSync(new URL("../.github/workflows/pin-bump-goldens.yml", import.meta.url), "utf8"),
 ) as { readonly env: Readonly<Record<string, string>>; readonly jobs: Readonly<Record<"hold" | "release", Job>> }
 
+/** Whether the release job of a run starts. */
+const releases = (changed: string, stale: string, push: string) =>
+  Boolean(
+    evaluate(jobs.release.if, {
+      github: {},
+      needs: { hold: { outputs: { changed } }, record: { outputs: { stale } }, push: { result: push } },
+    }),
+  )
+
 // Like GitHub, it writes an event only when something changes.
 const FAKE_GH = `#!${process.execPath}
 import { readFileSync, writeFileSync } from "node:fs"
@@ -141,6 +150,19 @@ describe.skipIf(POSIX_WORKFLOW_ONLY)("pin-bump draft and hold, against a fake gh
     expect(pr.state()).toEqual({ draft: false, labels: [] })
   })
 
+  test("#given a run pushes new goldens #when the next run finds them fresh #then only that one takes the draft off", async () => {
+    const pr = pullRequest()
+    for (const [stale, draft] of [
+      ["true", true],
+      ["false", false],
+    ] as const) {
+      await pr.workflow("hold")
+      if (releases("true", stale, "success")) await pr.workflow("release")
+      expect(pr.state().draft).toBe(draft)
+    }
+    expect(pr.state().labels).toEqual([])
+  })
+
   test("#given a person marked it ready after a failed run #when the next one succeeds #then it is ready again", async () => {
     const pr = pullRequest()
     await pr.workflow("hold")
@@ -163,11 +185,11 @@ describe.skipIf(POSIX_WORKFLOW_ONLY)("pin-bump draft and hold, against a fake gh
 })
 
 test.each([
-  ["the goldens are recorded", "true", "success", true],
-  ["recording failed", "true", "skipped", false],
-  ["the pull request no longer changes the pin", "false", "skipped", true],
-  ["the pin could not be read", "", "skipped", false],
-] as const)("#given %s #then the release job decides whether it runs", (_name, changed, push, runs) => {
-  const needs = { hold: { outputs: { changed } }, push: { result: push } }
-  expect(Boolean(evaluate(jobs.release.if, { github: {}, needs }))).toBe(runs)
+  ["the goldens were fresh", "true", "false", "success", true],
+  ["the run has just pushed new goldens", "true", "true", "success", false],
+  ["recording failed", "true", "", "skipped", false],
+  ["the pull request no longer changes the pin", "false", "", "skipped", true],
+  ["the pin could not be read", "", "", "skipped", false],
+] as const)("#given %s #then the release job decides whether it runs", (_name, changed, stale, push, runs) => {
+  expect(releases(changed, stale, push)).toBe(runs)
 })

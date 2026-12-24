@@ -248,8 +248,9 @@ jobs:
   release:
     name: release pin-bump pull request
     needs: [hold, record, push]
-    # Also when the pull request no longer changes the pin: an earlier run may have left its draft behind.
-    if: always() && (needs.push.result == 'success' || needs.hold.outputs.changed == 'false')
+    # Not after a push of new goldens: that head is unchecked, and the run it starts releases it. Also when the pull
+    # request no longer changes the pin: an earlier run may have left its draft behind.
+    if: always() && ((needs.push.result == 'success' && needs.record.outputs.stale == 'false') || needs.hold.outputs.changed == 'false')
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
