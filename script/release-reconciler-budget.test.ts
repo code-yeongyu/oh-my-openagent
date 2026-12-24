@@ -24,11 +24,13 @@ describe.skipIf(POSIX_WORKFLOW_ONLY)("release-reconciler fixture budget and macO
   test("#given a landing generated on the current dev #when generate and verify run #then each proves the cut on that base once (#17697)", () => {
     const f = releaseRepo("1.0.0")
     f.add(1)
-    const stamp = f.cut("1.0.1")
+    f.cut("1.0.1")
+    f.add(2)
     f.sync(f.start)
     const wake = f.wake(["v1.0.1"])
     const gitCalls = recordCommand(join(f.root, "bin"), "git")
-    const proofs = () => gitCalls().filter((call) => call === `rev-list --parents -n 1 ${stamp}`).length
+    // Each proof replays dev's release notes since the cut with one git log.
+    const proofs = () => gitCalls().filter((call) => call.startsWith("log --first-parent --reverse ")).length
 
     wake.step("generate")
     expect(proofs()).toBe(1)
