@@ -259,7 +259,10 @@ test("dirty baseline overlapping commit fails with typed commit identity and ret
 
 test("malformed patch reports not-applied without touching parent", async () => {
   const f = await setup()
-  const result = await mergeIsolatedChanges({ ...f, delta: { rootPatch: "invalid patch\n", nestedPatches: [] } })
+  const result = await mergeIsolatedChanges({
+    ...f,
+    delta: { rootPatch: "invalid patch\n", nestedPatches: [], omittedSubmodules: [] },
+  })
   expect(result.kind).toBe("not-applied")
   expect(result.changes_applied).toBe(false)
   expect(result.conflict).toBeTruthy()

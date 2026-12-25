@@ -40,7 +40,7 @@ export type HostSessionProbe = {
   daemonAlive(hostSession: HostSessionIdentity): Promise<boolean>
   /** True only for a session the daemon listed; a failed listing reads false. */
   sessionLive(hostSession: HostSessionIdentity): Promise<boolean>
-  sessionLiveness(hostSession: HostSessionIdentity): Promise<HostSessionLiveness>
+  sessionLiveness(hostSession: Pick<HostSessionIdentity, "socket" | "session_path">): Promise<HostSessionLiveness>
   sessionLivenessWithHost?(hostSession: HostSessionIdentity): Promise<HostSessionLivenessReport>
   /** Refresh one recorded endpoint, or all snapshots when starting a reconcile/TTL pass. */
   refresh(socket?: string): void
@@ -115,7 +115,9 @@ export function createHostSessionProbe(ports: HostSessionProbePorts): HostSessio
     passes.set(socket, taken)
     return taken
   }
-  const report = async (hostSession: HostSessionIdentity): Promise<HostSessionLivenessReport> => {
+  const report = async (
+    hostSession: Pick<HostSessionIdentity, "socket" | "session_path">,
+  ): Promise<HostSessionLivenessReport> => {
     const taken = await snapshot(hostSession.socket)
     const liveness: HostSessionLiveness = !taken.listed
       ? taken.daemonAlive

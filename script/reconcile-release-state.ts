@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process"
 import { appendFileSync, readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { generateLanding, git, inspectStamp, resolve, verifyLanding } from "./release-state-generation.ts"
+import { commitAt } from "./release-state-paths.mjs"
 import {
   buildPlanLeaseKey,
   clearLeaseState,
@@ -72,15 +73,15 @@ function generate(dir: string, output: string): void {
       env: process.env,
     })
   }
-  const { plan } = result
-  const { selected, base } = plan
-  if (!selected && !plan.close.length) {
+  const { plan, input } = result
+  const { base } = plan
+  if (!input && !plan.close.length) {
     clearLeaseState(statePath, buildPlanLeaseKey(plan))
     return console.log(`No outstanding release state on ${base}.`)
   }
-  if (selected) {
-    const { tag, stamp } = selected
-    const landing = generateLanding(inspectStamp(base, stamp, tag))
+  if (input) {
+    const { tag, stamp } = input
+    const landing = generateLanding(input)
     git("update-ref", "refs/heads/generated-landing", landing)
     git("bundle", "create", join(output, "landing.bundle"), "refs/heads/generated-landing", `^${base}`, `^${stamp}`)
     console.log(`Generated ${tag} landing ${landing} on ${base}.`)
@@ -100,7 +101,7 @@ function verify(dir: string, output: string): void {
       env: process.env,
     })
   }
-  const { plan } = result
+  const { plan, input } = result
   const generatedPlan: Plan = JSON.parse(readFileSync(join(output, "plan.json"), "utf8"))
   if (structuralPlanKey(plan) !== structuralPlanKey(generatedPlan)) {
     clearLeaseState(statePath, buildPlanLeaseKey(plan))
@@ -108,12 +109,12 @@ function verify(dir: string, output: string): void {
   }
   const { base, selected } = plan
   let landing: string | undefined
-  if (selected) {
+  if (selected && input) {
     git("fetch", "--quiet", "--no-tags", join(output, "landing.bundle"), "refs/heads/generated-landing")
     const bundledLanding = resolve("FETCH_HEAD")
     const { tag, stamp, head } = selected
     if (generatedPlan.base === base) {
-      verifyLanding(inspectStamp(base, stamp, tag), bundledLanding)
+      verifyLanding(input, bundledLanding)
       landing = bundledLanding
     } else {
       verifyLanding(inspectStamp(generatedPlan.base, stamp, tag), bundledLanding)
@@ -123,13 +124,9 @@ function verify(dir: string, output: string): void {
         return stale()
       }
     }
-    const input = inspectStamp(base, stamp, tag)
-    if (head && (input.proof.remaining.length || resolve(`${head}^1`) === base)) {
+    if (head && (input.proof.remaining.length || commitAt(head).parents[0] === base)) {
       try {
-        if (
-          git("merge-tree", "--write-tree", "--no-messages", base, head).trim() ===
-          git("rev-parse", `${landing}^{tree}`).trim()
-        )
+        if (git("merge-tree", "--write-tree", "--no-messages", base, head).trim() === commitAt(landing).tree)
           landing = head
       } catch (error) {
         if (!(error instanceof Error && "status" in error && error.status === 1)) throw error
@@ -208,12 +205,15 @@ export async function write(dir: string, options: WriteOptions = {}): Promise<vo
       throw error
     }
   }
-  if (!checkLease(item, landing)) return leaseMovedStale()
 
   const prNumber =
     item.number !== undefined
       ? item.number
       : await (async () => {
+          if (!checkLease(item, landing)) {
+            leaseMovedStale()
+            return undefined
+          }
           const prRes = await ensurePrExists({ ...opCtx(item, landing), branch, tag })
           if (prRes.kind === "stale") {
             leaseMovedStale()

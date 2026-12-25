@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url"
 
 // omo-ai's SDK subpaths, `omo-ai/remote` (omo#13413) and `omo-ai/sdk` (#15641): each entry bundled for node plus its
 // declaration tree. TypeScript 7 has no
-// JS compiler API, so no d.ts bundler runs here: tsgo emits the tree each public surface (its `*-api.ts`) reaches,
+// JS compiler API, so no d.ts bundler runs here: tsc emits the tree each public surface (its `*-api.ts`) reaches,
 // with every workspace package's exports mapped to their sources so the files it reaches are emitted too. Every specifier
 // is then rewritten to the emitted file it names, with the `.js` a node ESM consumer needs, and a tree that still
 // imports anything but `node:` built-ins (an npm dependency, the engine) is refused: the published types must resolve
@@ -180,7 +180,7 @@ export async function emitDeclarations(entries: readonly string[]): Promise<Map<
           moduleResolution: "bundler",
           target: "esnext",
           resolveJsonModule: true,
-          // Without it tsgo realpaths workspace links concurrently and, depending on which resolution wins, treats part of
+          // Without it tsc realpaths workspace links concurrently and, depending on which resolution wins, treats part of
           // device-service-core as an external library and skips its declarations: a different tree on every run.
           preserveSymlinks: true,
           types: ["bun-types"],
@@ -192,17 +192,17 @@ export async function emitDeclarations(entries: readonly string[]): Promise<Map<
         files: entries,
       }),
     )
-    const tsgo = Bun.spawn([join(root, "node_modules", ".bin", "tsgo"), "-p", config], {
+    const tsc = Bun.spawn([join(root, "node_modules", ".bin", "tsc"), "-p", config], {
       cwd: root,
       stdout: "pipe",
       stderr: "pipe",
     })
     const [stdout, stderr, code] = await Promise.all([
-      new Response(tsgo.stdout).text(),
-      new Response(tsgo.stderr).text(),
-      tsgo.exited,
+      new Response(tsc.stdout).text(),
+      new Response(tsc.stderr).text(),
+      tsc.exited,
     ])
-    if (code !== 0) throw new Error(`tsgo declaration emit failed (${code}):\n${stdout}${stderr}`)
+    if (code !== 0) throw new Error(`tsc declaration emit failed (${code}):\n${stdout}${stderr}`)
     return new Map(walk(out).map((file) => [relative(out, file), relink(out, file, readFileSync(file, "utf8"), core)]))
   } finally {
     rmSync(scratch, { recursive: true, force: true })
