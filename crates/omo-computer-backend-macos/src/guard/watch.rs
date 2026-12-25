@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 use omo_computer_core::backend::input_guard::{GuardPolicy, GuardVerdict, InputKind};
 
 use super::chord::StopLatch;
-use super::event::{read, Act, RawEvent, Tapped};
+use super::event::{read, Act, Held, RawEvent, Tapped};
 use super::held::{HeldSet, Source};
 use super::report::Report;
 
@@ -29,6 +29,10 @@ pub(crate) enum Step {
     AfterRecord,
 }
 
+/// What a test does between two steps of the judge.
+#[cfg(test)]
+pub(crate) type Hook = Box<dyn FnMut(Step, &Report) + Send>;
+
 /// One lease's judge, owned by the tap's thread.
 pub struct Watch {
     policy: GuardPolicy,
@@ -36,7 +40,7 @@ pub struct Watch {
     stop: Arc<StopLatch>,
     ended: Option<Instant>,
     #[cfg(test)]
-    pub(crate) hook: Option<Box<dyn FnMut(Step, &Report) + Send>>,
+    pub(crate) hook: Option<Hook>,
 }
 
 impl Watch {
@@ -73,96 +77,92 @@ impl Watch {
             GuardVerdict::Pass => Source::Engine,
             GuardVerdict::Discard | GuardVerdict::End(_) => Source::User,
         };
-        if let Act::Release(key) = act {
-            // A release of a key no app saw pressed stays withheld until it is up or the limit.
-            if !HeldSet::fits(source, key) || !self.report.held().remove(source, key) {
-                return Fate::Pass;
+        let held = self.report.held();
+        match act {
+            // A release of a key no app saw go down stays withheld until the limit.
+            Act::Release(key) => {
+                return match held.holding(source, key) {
+                    Some(set) if set.remove(source, key) && !set.expired(now) => Fate::Withhold,
+                    _ => Fate::Pass,
+                };
             }
-            return if self.report.held().expired(now) {
-                Fate::Pass
-            } else {
-                Fate::Withhold
-            };
+            // A key whose code does not fit the held set is never withheld: it passes.
+            Act::Press { held: key, .. } if !HeldSet::fits(source, key) => return Fate::Pass,
+            // A repeat of a key that is still withheld is no new act: it records no signal.
+            Act::Press {
+                held: key,
+                repeats: true,
+            } => {
+                if let Some(set) = held.holding(source, key) {
+                    return self.repeat((source, key), &set, now);
+                }
+            }
+            Act::Press { repeats: false, .. } | Act::Scroll | Act::Move => {}
         }
-        let press = match act {
-            Act::Press { held, repeats } => Some((held, repeats)),
+        // An app may have seen the press a repeat goes with, so only a first press is held.
+        let first = match act {
+            Act::Press {
+                held,
+                repeats: false,
+            } => Some(held),
             _ => None,
         };
-        if let Some((key, _)) = press {
-            // A key whose code does not fit the held set is never withheld: it passes.
-            if !HeldSet::fits(source, key) {
-                return Fate::Pass;
-            }
+        // (a) the key goes into the lease's set before the word is read: disarm swaps the word and
+        // looks at the set after it.
+        if let Some(key) = first {
+            held.press(source, key);
         }
-        // A first press ends the drain of its key and is judged as this user's input.
-        if let Some((key, false)) = press {
-            self.report.held().remove(source, key);
-        }
-        // A repeat of a key that is still withheld is the drain's: no new act, no signal.
-        let drain_repeat = matches!(press, Some((key, true)) if self.report.held().contains(source, key));
-        // (a) the key goes into the shared set before the word is read: disarm swaps the word
-        // and looks at the set after it. A repeat of a press the apps saw is no press of its own.
-        let inserted = match press {
-            Some((key, false)) => self.report.held().insert(source, key),
-            Some((key, true)) if drain_repeat => self.report.held().insert(source, key),
-            _ => false,
-        };
         #[cfg(test)]
         self.interleave(Step::AfterInsert);
         // (b) record the signal; a withhold without a signal only reads whether the word is open.
         let open = match verdict {
-            GuardVerdict::End(signal) if !drain_repeat => self.report.record(signal, now),
-            _ => !self.report.is_closed(),
+            GuardVerdict::End(signal) => self.report.record(signal, now),
+            GuardVerdict::Pass | GuardVerdict::Discard => !self.report.is_closed(),
         };
-        if !open {
-            if inserted {
-                if let Some((key, _)) = press {
-                    self.report.held().remove(source, key);
-                }
-                return Fate::Pass;
-            }
-            if drain_repeat {
-                return if self.report.held().expired(now) {
-                    Fate::Pass
-                } else {
-                    Fate::Withhold
-                };
-            }
-            return Fate::Pass;
-        }
         #[cfg(test)]
-        self.interleave(Step::AfterRecord);
-        if let GuardVerdict::End(_) = verdict {
-            if !drain_repeat {
-                if is_chord {
-                    self.stop.press(raw.at);
-                }
-                self.ended.get_or_insert(now);
-            }
+        if open {
+            self.interleave(Step::AfterRecord);
         }
-        // (c) the verdict.
-        let fate = if drain_repeat {
-            let pass = if self.report.is_closed() {
-                self.report.held().expired(now)
-            } else {
-                self.report.held().expired(now) || self.is_over(now)
-            };
-            if pass { Fate::Pass } else { Fate::Withhold }
-        } else {
-            match source {
-                // A busy session goes on sending after its lease ended; none of it may act.
-                Source::Engine if self.ended.is_some() && act != Act::Move => Fate::Withhold,
-                Source::Engine => Fate::Pass,
-                Source::User if self.is_over(now) => Fate::Pass,
-                Source::User => Fate::Withhold,
+        if open && matches!(verdict, GuardVerdict::End(_)) {
+            if is_chord {
+                self.stop.press(raw.at);
             }
+            self.ended.get_or_insert(now);
+        }
+        // (c) the verdict. An event whose record failed came after the lease and passes.
+        let fate = match source {
+            _ if !open => Fate::Pass,
+            // A busy session goes on sending after its lease ended; none of it may act.
+            Source::Engine if self.ended.is_some() && act != Act::Move => Fate::Withhold,
+            Source::Engine => Fate::Pass,
+            Source::User if self.is_over(now) => Fate::Pass,
+            Source::User => Fate::Withhold,
         };
-        if fate == Fate::Pass {
-            if let Some((key, _)) = press {
-                self.report.held().remove(source, key);
-            }
+        if let Some(key) = first.filter(|_| fate == Fate::Pass) {
+            self.report.held().own().remove(source, key);
         }
         fate
+    }
+
+    /// A repeat of the key that `set` has. Past the limit it passes, and the key stays in its set, so
+    /// that the next repeat is not taken for the user's input to this lease. What the engine goes on
+    /// sending after its lease ended has no limit: none of it may act.
+    fn repeat(&mut self, (source, key): (Source, Held), set: &HeldSet, now: Instant) -> Fate {
+        #[cfg(test)]
+        self.interleave(Step::AfterInsert);
+        let is_open = !self.report.is_closed();
+        if source == Source::Engine && is_open && self.ended.is_some() {
+            return Fate::Withhold;
+        }
+        if set.expired(now) {
+            return Fate::Pass;
+        }
+        if is_open && self.is_over(now) {
+            // An app sees the key from here on, so it gets the release too.
+            set.remove(source, key);
+            return Fate::Pass;
+        }
+        Fate::Withhold
     }
 
     /// Whether the tap can go: the guard is closed with nothing left withheld or past the limit,
@@ -174,8 +174,7 @@ impl Watch {
         if !self.report.is_closed() {
             return false;
         }
-        let held = self.report.held();
-        held.is_empty() || held.expired(now)
+        self.report.held().is_over(now)
     }
 
     fn is_over(&self, now: Instant) -> bool {
