@@ -1,10 +1,15 @@
 #!/usr/bin/env node
 import assert from "node:assert/strict"
+import { once } from "node:events"
 import { readFileSync } from "node:fs"
-import { isAbsolute } from "node:path"
-import { flatAdoptionMutations } from "./flat-adoption-mutations.mjs"
-import { pathToFileURL } from "node:url"
+import { availableParallelism } from "node:os"
+import { Worker } from "node:worker_threads"
 import { autoModeMutations } from "./auto-mode-mutations.mjs"
+import { configMigrationLockMutations } from "./config-migration-lock-mutations.mjs"
+import { flatAdoptionMutations } from "./flat-adoption-mutations.mjs"
+import { postMutationFormatterMutations } from "./post-mutation-formatter-mutations.mjs"
+import { evaluateModels } from "./review-evidence.mjs"
+import { continuationSteerMutations } from "./ulw-loop-continuation-steer-mutations.mjs"
 
 // #17383: Change one transition at a time. Require both the property and the action that exposes the fault.
 const faults = {
@@ -545,6 +550,9 @@ const faults = {
       "lateEnd",
     ],
   ],
+  "post-mutation-formatter": postMutationFormatterMutations,
+  "config-migration-lock": configMigrationLockMutations,
+  "ulw-loop-continuation-steer": continuationSteerMutations,
   "computer-win32-presence": [
     ["  if (monitors === placedFor) {", "  if (true) {", "followedMarksMatchTheMonitors", "answer"],
     [
@@ -570,33 +578,45 @@ assert.deepEqual(
   "Expected controls for every registered model and no extras",
 )
 
-const modulePath = process.env.TLA_PACKAGE_PATH ?? "tla"
-const tla = await import(isAbsolute(modulePath) ? pathToFileURL(modulePath).href : modulePath)
-
-async function check(source, fileName, checkDeadlock) {
-  const compiled = await tla.compile({ source, fileName })
-  const options = { ...compiled, workers: 1 }
-  if (checkDeadlock === true) {
-    options.config = { ...tla.parseConfig(compiled.config), checkDeadlock: true }
-  }
-  return tla.check(options)
-}
-
-for (const { id, spec, checkDeadlock } of models) {
+const checks = models.flatMap(({ id, spec, checkDeadlock }) => {
   assert.ok(faults[id].length > 0, `${id}: no mutations`)
   const source = readFileSync(spec, "utf8")
-  const baseline = await check(source, spec, checkDeadlock)
-  assert.equal(baseline.status, "success", `${id}: baseline failed: ${baseline.failure?.message ?? baseline.status}`)
-  for (const [before, after, property, action, kind = "invariant-violation"] of faults[id]) {
+  const baseline = { id, spec, checkDeadlock, source, label: `${id}: baseline`, expected: { status: "success" } }
+  const mutants = faults[id].map(([before, after, property, action, status = "invariant-violation"]) => {
     const label = `${id}: ${before} -> ${after}`
     const parts = source.split(before)
     assert.equal(parts.length, 2, `${label}: expected exactly one mutation target`)
-    const result = await check(parts.join(after), spec, checkDeadlock)
-    assert.equal(result.status, kind, `${label}: expected ${property}, got ${result.status}`)
-    const { name, trace } = result.violation
-    assert.equal(name, property, `${label}: unexpected property`)
-    const actions = trace.slice(1).map((step) => step.action)
-    assert.equal(actions.at(-1), action, `${label}: unexpected counterexample`)
-    console.log(`${id}: ${kind} ${name} via ${actions.join(" -> ")}`)
+    return { id, spec, checkDeadlock, source: parts.join(after), label, expected: { status, property, action } }
+  })
+  return [baseline, ...mutants]
+})
+
+// A model with many states outlasts all the small ones, so the slots are shared by checks, not by models.
+const MAX_WORKERS = 4
+const idle = []
+
+async function run({ id, spec, checkDeadlock, source, label, expected }) {
+  const worker = idle.pop() ?? new Worker(new URL("./tla-mutation-worker.mjs", import.meta.url))
+  worker.postMessage({ source, spec, checkDeadlock })
+  const [{ status, property, actions, error, distinctStates, seconds }] = await once(worker, "message")
+  idle.push(worker)
+  const found = status === "success" ? { status } : { status, property, action: actions?.at(-1) }
+  try {
+    assert.deepEqual(found, expected, `${label}: ${error ?? "unexpected result"}`)
+  } catch (failure) {
+    return failure.message
   }
+  const answer = status === "success" ? "baseline holds" : `${status} ${property} via ${actions.join(" -> ")}`
+  console.log(`${id}: ${answer} (${distinctStates} states, ${seconds.toFixed(1)} s)`)
+  return undefined
 }
+
+const startedAt = performance.now()
+const slots = Math.min(MAX_WORKERS, availableParallelism())
+const failures = (await evaluateModels(checks, run, slots)).filter((failure) => failure !== undefined)
+await Promise.all(idle.map((worker) => worker.terminate()))
+const seconds = Math.round((performance.now() - startedAt) / 1000)
+console.log(
+  `${models.length} models, ${checks.length - models.length} faults, ${failures.length} failures, ${slots} workers, ${seconds} s`,
+)
+assert.equal(failures.length, 0, failures.join("\n\n"))

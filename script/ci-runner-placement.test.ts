@@ -401,6 +401,7 @@ const HOSTED_ALLOWED: Readonly<Record<string, string>> = {
   "refresh-release-state.yml/alert ubuntu-26.04": PUBLIC_CI,
   "refresh-release-state.yml/generate ubuntu-26.04": PUBLIC_CI,
   "review-evidence.yml/review-evidence ubuntu-26.04": PUBLIC_CI,
+  "review-evidence.yml/tla-mutations ubuntu-26.04": PUBLIC_CI,
   "sdk-parity.yml/sdk-parity ubuntu-26.04": PUBLIC_CI,
   "stats.yml/stats ubuntu-26.04": PUBLIC_CI,
   "trust-mutations.yml/mutations ubuntu-26.04": PUBLIC_CI,

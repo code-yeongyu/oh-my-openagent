@@ -11,7 +11,7 @@ Small Node ESM helpers, kept apart from the Bun/TypeScript automation in singula
 | `desktop-package-boundaries.test.mjs` | The allowed import edges between the `senpi-desktop-*` packages; run by `bun run test:desktop` |
 | `ci/review-evidence.mjs` | Compare watched sources or run all registered TLA-ts models. A missing base or no match selects all; zero executed checks fail. |
 | `ci/check-tla-deadlock.mjs` | Verify the opt-in deadlock flag with a real checker and a terminal fixture. |
-| `ci/check-tla-mutations.mjs` | Check the clean graphs and reproduce named counterexamples in memory, with rows from `ci/auto-mode-mutations.mjs` and `ci/flat-adoption-mutations.mjs`. Setup and bounds: `specs/tla/MUTATIONS.md`. |
+| `ci/check-tla-mutations.mjs` | Check the clean graphs and reproduce named counterexamples in memory, in up to four worker threads (`ci/tla-mutation-worker.mjs`), with some models' rows in `ci/<name>-mutations.mjs`. The `tla-mutations` job of `review-evidence.yml` runs it. Setup and bounds: `specs/tla/MUTATIONS.md`. |
 
 ## COMMANDS
 
