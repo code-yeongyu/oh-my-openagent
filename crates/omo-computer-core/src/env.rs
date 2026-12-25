@@ -1,12 +1,17 @@
 //! The enumerated environment seam list (design row C17, amendment A9).
 //!
-//! Exactly eleven `OMO_COMPUTER_*` variables exist. Every behaviour switch that is not a
-//! seam lives in the `computer.*` settings table passed in `session.open`.
+//! No other `OMO_COMPUTER_*` variable exists. Every behaviour switch that is not a seam lives in
+//! the `computer.*` settings table passed in `session.open`.
 
 use serde::Serialize;
 
 /// The backend value that admits the fake-only seams.
 pub const FAKE_BACKEND: &str = "fake";
+
+/// Name the engine's own helpers of a macOS release. The engine starts what they name, so only the host
+/// sets them and never passes on one it inherited.
+pub const CAPTURE_HELPER_SEAM: &str = "OMO_COMPUTER_CAPTURE_HELPER";
+pub const PRESENCE_HELPER_SEAM: &str = "OMO_COMPUTER_PRESENCE_HELPER";
 
 /// When a seam is read.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -64,6 +69,18 @@ pub const ENV_SEAMS: &[EnvSeam] = &[
         SeamPhase::Launch,
         false,
         "the key of this launch that seals the consent file, 64 hex digits; read by the session",
+    ),
+    seam(
+        CAPTURE_HELPER_SEAM,
+        SeamPhase::Launch,
+        false,
+        "the capture helper of this engine's release; without it the one beside the engine",
+    ),
+    seam(
+        PRESENCE_HELPER_SEAM,
+        SeamPhase::Launch,
+        false,
+        "the overlay helper of this engine's release; without it the one beside the engine",
     ),
     seam(
         "OMO_COMPUTER_FAKE_CLOCK",

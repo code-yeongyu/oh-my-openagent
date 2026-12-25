@@ -2,7 +2,7 @@
 // Do not edit by hand; run `bun run --cwd packages/omo-computer-protocol generate`.
 
 /** sha256 of the schema file this module was generated from; the schema-drift test compares it. */
-export const SCHEMA_SHA256 = "7687bae65463791faa681adce3b09ef942ce9972affcd0c71e13d8bfc5260e80" as const
+export const SCHEMA_SHA256 = "bf3fef37d85899e8b36aca4edfc1f12b59f58ec14b8ebbee898009059d7bfd1e" as const
 
 /** The wire protocol version `engine.hello` reports. */
 export const PROTOCOL_VERSION = "1" as const
@@ -95,7 +95,7 @@ export const NOTIFICATIONS = ["audit","stopPath.changed","epoch.changed","contro
 export const ONESHOT = {"prefix":"desktop.","aliases":{"desktop.stop":"stopPath.stop"}} as const
 
 /** The environment seams; no other OMO_COMPUTER_* variable is read. */
-export const ENV_SEAMS = ["OMO_COMPUTER_BACKEND","OMO_COMPUTER_CONSENT_FILE","OMO_COMPUTER_CONSENT_KEY","OMO_COMPUTER_FAKE_CLOCK","OMO_COMPUTER_FAKE_STOP_PATH","OMO_COMPUTER_FAKE_SCENARIO","OMO_COMPUTER_RUNTIME_DIR","OMO_COMPUTER_DISABLE_SKYLIGHT","OMO_COMPUTER_UPDATE_SCHEMA","OMO_COMPUTER_CONFORMANCE_DIR","OMO_COMPUTER_BUILD_SHA"] as const
+export const ENV_SEAMS = ["OMO_COMPUTER_BACKEND","OMO_COMPUTER_CONSENT_FILE","OMO_COMPUTER_CONSENT_KEY","OMO_COMPUTER_CAPTURE_HELPER","OMO_COMPUTER_PRESENCE_HELPER","OMO_COMPUTER_FAKE_CLOCK","OMO_COMPUTER_FAKE_STOP_PATH","OMO_COMPUTER_FAKE_SCENARIO","OMO_COMPUTER_RUNTIME_DIR","OMO_COMPUTER_DISABLE_SKYLIGHT","OMO_COMPUTER_UPDATE_SCHEMA","OMO_COMPUTER_CONFORMANCE_DIR","OMO_COMPUTER_BUILD_SHA"] as const
 
 /** The computer.* settings table: key, reader and whether it is a fingerprinted admission key. */
 export const SETTINGS_TABLE = [

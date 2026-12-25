@@ -189,6 +189,19 @@ describe.skipIf(process.platform === "win32")("the fixed place of the macOS engi
     expect(existsSync(fixed())).toBe(false)
   })
 
+  test("a helper that the user's environment names is never the engine's", async () => {
+    const { options, dir } = release("5.2.0")
+    const names = ["OMO_COMPUTER_CAPTURE_HELPER", "OMO_COMPUTER_PRESENCE_HELPER"]
+    const env = { ...options.env, ...Object.fromEntries(names.map((name) => [name, "/somebody/elses"])) }
+    const helpers = (engine: EngineStart) => names.map((name) => engine.env[name])
+    const started = (path: string | undefined, more: object = {}) =>
+      startEngine(path, { ...options, env, ...more }, helpers)
+
+    expect((await started(undefined)).map((path) => dirname(path ?? ""))).toEqual([fixed(), fixed()])
+    expect(await started(undefined, { isSigned: () => false })).toEqual([undefined, undefined])
+    expect(await started(join(dir, "omo-computer-engine"))).toEqual([undefined, undefined])
+  })
+
   test.each([
     ["a call", (runtime: ComputerEvalRuntime) => runtime.dispatch("k", DISPLAYS, never, idle)],
     ["a diagnosis", (runtime: ComputerEvalRuntime) => runtime.dispatch("k", { action: "diagnose" }, never, idle)],
