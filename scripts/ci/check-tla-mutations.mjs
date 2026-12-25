@@ -549,7 +549,13 @@ const faults = {
       "enginePresses",
     ],
     ['  if (lossRead) {\n    session = "ending"\n    return\n  }\n', "", "aLostGuardIsNeverHealthy", "pollTakes"],
-    ['  thread = "answers"\n  closed = true\n}', '  thread = "answers"\n}', "noUserKeyStaysDown", "settle"],
+    [
+      '  thread = "answers"\n  closed = true\n}',
+      '  thread = "answers"\n}',
+      "awayThreadLosesItsHooks",
+      "timeIsOver",
+      "liveness-violation",
+    ],
     [
       '  if (down && kind !== "escape" && !closed && !limit) {\n',
       '  if (down && kind === "press" && !closed && !limit) {\n',
@@ -566,24 +572,25 @@ const faults = {
       '  if (thread === "answers" && !closed && !(',
       '  if (thread !== "ended" && !closed && !(',
       "awayThreadLosesItsHooks",
-      "sessionLetsGo",
+      "userPressesTheKey",
       "liveness-violation",
     ],
-    [" && !(ended && (limit || !down))) return", ") return", "aDrainEnds", "theKeyRepeats", "liveness-violation"],
+    [" && !(ended && (limit || !down))) return", ") return", "aDrainEnds", "settle", "liveness-violation"],
     [
       '(phase === "guarding" && !ended)) return\n  limit',
       "!ended) return\n  limit",
       "aBusySessionCannotKeepTheInput",
-      "settle",
+      "theKeyRepeats",
       "liveness-violation",
     ],
     [
       '(kind !== "press" || !down || limit)',
       '(kind !== "press" || !down)',
       "aHeldKeyComesBack",
-      "theKeyRepeats",
+      "settle",
       "liveness-violation",
     ],
+    ["    const keep = down && !before\n", "    const keep = down || before\n", "noUserKeyStaysDown", "settle"],
   ],
   "computer-eval-admission-replay": [
     [
@@ -699,7 +706,7 @@ const faults = {
       "onlyItsOwnKeyIsTakenOut",
       "record",
     ],
-    ["!(limit || isEmpty())", "!isEmpty()", "theHooksGo", "answer", "liveness-violation"],
+    ["!(limit || isEmpty())", "!isEmpty()", "theHooksGo", "nextLeaseBegins", "liveness-violation"],
   ],
   "computer-win32-presence": [
     ["  if (monitors === placedFor) {", "  if (true) {", "followedMarksMatchTheMonitors", "answer"],
@@ -740,7 +747,7 @@ const faults = {
       '  readBack = desktop\n  readFront = front\n  phase = "done"\n}\n\n/** A desktop',
       '  readFront = front\n  phase = "done"\n}\n\n/** A desktop',
       "anEndedLeaseGivesEverythingBack",
-      "tryOnceMore",
+      "checkTheFront",
     ],
     [
       '  if (phase !== "waiting" || settling) return',

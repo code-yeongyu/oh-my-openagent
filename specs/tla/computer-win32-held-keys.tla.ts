@@ -133,7 +133,7 @@ export const aWithheldKeyKeepsTheHooks = () => hooked || limit || lost || (!firs
 
 export const onlyItsOwnKeyIsTakenOut = () => !secondIsKept || second || press === "refused"
 
-export const aPressThatPassedIsNotKept = () => !secondIsSeen || !second || press !== "none"
+export const aPressThatPassedIsNotKept = () => !secondIsSeen || !second
 
 const _hooksAreOut = () => !hooked
 

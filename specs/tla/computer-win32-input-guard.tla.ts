@@ -299,8 +299,7 @@ export const hooksOutliveALeaseOnlyToDrain = () => session !== "idle" || !hooked
 // Every Escape was withheld and is told, or it reached the app: `unread` is set by nothing else.
 export const everyEscapeIsToldOrPasses = () => !lost && (session !== "idle" || !unread)
 
-export const aClosedGuardKeepsNothing = () =>
-  (watcher === "watching" || closed) && (!closed || !hooked || watcher !== "done")
+export const aClosedGuardKeepsNothing = () => (watcher === "watching" || closed) && (!hooked || watcher !== "done")
 
 export const theEngineStopsWithTheLease = () => !engineActedAfterEnd
 
@@ -310,8 +309,7 @@ export const noUserKeyStaysDown = () => keyDown || !appDown || event === "releas
 
 export const aDrainedKeyIsNotSeen = () => !leaked
 
-// A new lease has hooks of its own.
-const _hooksAreOut = () => !hooked || (thread === "answers" && !closed && !ended)
+const _hooksAreOut = () => !hooked
 
 /** @leadsTo _hooksAreOut */
 export const awayThreadLosesItsHooks = () => hooked && (thread === "away" || closed)

@@ -10,6 +10,8 @@ node scripts/ci/review-evidence.mjs --all
 node scripts/ci/check-tla-mutations.mjs
 ```
 
+Check with one worker, as CI does: tla 0.0.24 has stopped on `computer-win32-foreground-lease` with an internal error in some runs with four.
+
 For each registered graph the second command checks the original, then replaces one transition fragment at a time in memory. Keep `faults` in sync with the manifest. The flat adoption cases live in `scripts/ci/flat-adoption-mutations.mjs`. Each row specifies a unique source fragment, its replacement, the property name, the last action in the trace and optionally a violation kind (default: invariant). Never change the property to provoke a failure. Missing controls, ambiguous edits, compile errors, surviving faults and different counterexamples fail the run.
 
 These checks show which faults the finite graphs detect. They do not prove source equivalence, OS behavior or deadlock freedom. No current model opts into deadlock checking. A refusal, a settled child or a released worker can be terminal. Other schedules can stabilize at their event bound or wait for external input. The liveness controls assume fairness for the annotated actions; the remaining controls check safety, not eventual progress.

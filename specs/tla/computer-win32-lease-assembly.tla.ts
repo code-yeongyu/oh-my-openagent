@@ -174,7 +174,7 @@ export const nothingIsSentAfterTheLossIsSeen = () => !sentAfterSeen
 
 export const onlyOneUnitIsSentUnseen = () => sentUnseen < 2
 
-export const anEscapeIsNeverReportedAsALoss = () => !(escaped && lease === "none" && end === "lost")
+export const anEscapeIsNeverReportedAsALoss = () => !(escaped && end === "lost")
 
 export const escapeIsRecorded = () => lease !== "none" || !escaped || end === "escape"
 
