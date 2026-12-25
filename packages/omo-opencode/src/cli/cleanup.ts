@@ -58,6 +58,7 @@ export async function cleanup(options: CleanupOptions): Promise<number> {
   for (const artifact of result.projectCleanup.artifacts) {
     console.log(`- Left project-local artifact in place ${artifact.path}`)
   }
+  for (const notice of result.legacyClaudeNotices) console.log(`- ${notice}`)
 
   return 0
 }
