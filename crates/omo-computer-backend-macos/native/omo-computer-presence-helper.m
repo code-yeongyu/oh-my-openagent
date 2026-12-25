@@ -11,7 +11,6 @@
 
 #import <AppKit/AppKit.h>
 #import <QuartzCore/QuartzCore.h>
-#include <unistd.h>
 
 // The mark keeps one layer tree per panel and only its position moves, so a sample costs no
 // drawing. Layer coordinates have their origin at the bottom left; samples come from the top left.
@@ -280,11 +279,8 @@ int main(void) {
       }
       // The engine is gone. What it asked for is still answered, but a request that hangs does not
       // keep the overlay on the screen. _exit, because an exit handler could wait for that request.
-      dispatch_semaphore_t answered = dispatch_semaphore_create(0);
-      dispatch_async(dispatch_get_main_queue(), ^{
-        dispatch_semaphore_signal(answered);
-      });
-      dispatch_semaphore_wait(answered, dispatch_time(DISPATCH_TIME_NOW, 500 * NSEC_PER_MSEC));
+      dispatch_async(dispatch_get_main_queue(), ^{ _exit(0); });
+      usleep(500 * 1000);
       _exit(0);
     });
     [NSApp run];
