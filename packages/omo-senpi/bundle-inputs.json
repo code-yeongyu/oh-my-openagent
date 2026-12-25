@@ -2168,6 +2168,7 @@
     "packages/omo-senpi/src/components/thread/disk-list.ts",
     "packages/omo-senpi/src/components/thread/endpoint-controls.ts",
     "packages/omo-senpi/src/components/thread/endpoint-registry.ts",
+    "packages/omo-senpi/src/components/thread/error-reason.ts",
     "packages/omo-senpi/src/components/thread/errors.ts",
     "packages/omo-senpi/src/components/thread/gateway-replies.ts",
     "packages/omo-senpi/src/components/thread/gateway/adapter.ts",
