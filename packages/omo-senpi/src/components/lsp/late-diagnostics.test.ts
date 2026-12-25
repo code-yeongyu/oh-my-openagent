@@ -1,4 +1,7 @@
-import { describe, expect, it } from "bun:test"
+import { afterEach, describe, expect, it } from "bun:test"
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 import type { PostEditDiagnosticsOutcome } from "@oh-my-opencode/lsp-core/post-edit"
 
 import { FakeExtensionAPI } from "../../../test-support/fake-extension-api"
@@ -36,8 +39,8 @@ function setup(mode = "rpc") {
     pi,
     notices,
     checks,
-    finish: async (index: number, text: string) => {
-      checks[index]?.finish(text)
+    finish: async (index: number, outcome: PostEditDiagnosticsOutcome) => {
+      checks[index]?.finish(outcome)
       await new Promise((resolve) => setImmediate(resolve))
     },
     abort: () => controller.abort(),
@@ -92,6 +95,48 @@ const delivered = (text: string, asksForAnswer: boolean) => ({
 })
 
 describe("omo-senpi lsp late post-edit diagnostics", () => {
+  const folders: string[] = []
+  afterEach(() => {
+    for (const folder of folders.splice(0)) rmSync(folder, { recursive: true, force: true })
+  })
+  const realFile = () => {
+    const folder = mkdtempSync(join(tmpdir(), "late-diagnostics-"))
+    folders.push(folder)
+    const path = join(folder, "scratch.ts")
+    writeFileSync(path, "export {}\n")
+    return path
+  }
+
+  for (const [answer, outcome] of [
+    ["an error", "broken scratch"],
+    ["an unavailability note", { kind: "unconfirmed", text: "Not confirmed", totalDiagnostics: 0 }],
+    ["no report yet", { kind: "unpublished" }],
+  ] as const) {
+    it(`#given an edited file whose check gave ${answer} #when a command removes the file #then nothing about it is delivered or asked again`, async () => {
+      const t = setup()
+      const path = realFile()
+      await t.edit(path)
+      if (answer === "no report yet") rmSync(path)
+      await t.finish(0, outcome)
+      rmSync(path, { force: true })
+
+      expect(await t.turnEnd("answer")).toBeUndefined()
+      expect(t.checks).toHaveLength(1)
+    })
+  }
+
+  it("#given a newer check that waits for the older answer #when the file is removed meanwhile #then the newer check does not run", async () => {
+    const t = setup()
+    const path = realFile()
+    await t.edit(path)
+    await t.edit(path)
+    rmSync(path)
+    await t.finish(0, "old error")
+
+    expect(await t.turnEnd("answer")).toBeUndefined()
+    expect(t.checks).toHaveLength(1)
+  })
+
   it("#given a check that outlives the edit #when it finds an error #then the edit returns without it and the next turn end delivers it once", async () => {
     const t = setup()
 

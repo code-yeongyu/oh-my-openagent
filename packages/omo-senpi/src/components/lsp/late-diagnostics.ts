@@ -7,6 +7,7 @@ import type { PostEditDiagnosticsBlock, PostEditDiagnosticsResult } from "@oh-my
 const READY_GRACE_MS = 50
 /** A server that is still loading answers each check with silence after its 3 s window; about 30 s in all. */
 const MAX_SILENT_ANSWERS = 10
+const MISSING = "missing"
 
 type Blocks = readonly PostEditDiagnosticsBlock[]
 type RunCheck = (filePaths: readonly string[], recompute: boolean) => Promise<PostEditDiagnosticsResult>
@@ -46,12 +47,19 @@ export function createLateDiagnostics(cwd: string): LateDiagnostics {
 
   const stampOf = (path: string) => {
     const stat = statSync(path, { throwIfNoEntry: false })
-    return stat === undefined ? "missing" : `${stat.mtimeMs}:${stat.size}`
+    return stat === undefined ? MISSING : `${stat.mtimeMs}:${stat.size}`
+  }
+
+  // The edit no longer holds the run, so a later command can remove its file. That is not an error to report.
+  function forgetRemoved(check: Check): void {
+    for (const path of check.files.keys())
+      if (check.stamps.get(path) !== MISSING && stampOf(path) === MISSING) check.files.delete(path)
   }
 
   // Servers may answer without a version, so a check starts only after the answers it must not be confused with.
   async function ask(check: Check, after: Promise<unknown>, recompute: boolean): Promise<PostEditDiagnosticsResult> {
     await after
+    forgetRemoved(check)
     if (check.files.size === 0) return { blocks: [], observations: [] }
     return check.run([...check.files.values()], recompute)
   }
@@ -61,6 +69,7 @@ export function createLateDiagnostics(cwd: string): LateDiagnostics {
       const answer = ask(check, after, recompute && answers === 1)
       check.answer = answer
       const { blocks, observations } = await answer
+      forgetRemoved(check)
       const silent = observations
         .filter((observation) => observation.kind === "unreported")
         .map((observation) => resolve(cwd, observation.filePath))
@@ -101,6 +110,7 @@ export function createLateDiagnostics(cwd: string): LateDiagnostics {
         if (untilReported) continue
         return undefined
       }
+      forgetRemoved(check)
       const blocks = check.found.filter((block) => check.files.has(resolve(cwd, block.filePath)))
       const unchanged = [...check.files.keys()].every((path) => check.stamps.get(path) === stampOf(path))
       const current = check.editCount === editCount && unchanged
