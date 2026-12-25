@@ -50,6 +50,7 @@
     "packages/account-core/src/credential-lock.ts",
     "packages/account-core/src/credential-owner.ts",
     "packages/account-core/src/devices.ts",
+    "packages/account-core/src/hand-over-sign-in.ts",
     "packages/account-core/src/keychain-helper/access.ts",
     "packages/account-core/src/keychain-helper/client.ts",
     "packages/account-core/src/keychain-helper/creator-handoff.ts",
