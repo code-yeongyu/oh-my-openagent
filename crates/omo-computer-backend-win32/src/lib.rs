@@ -9,6 +9,7 @@
 
 #![cfg_attr(not(test), deny(clippy::print_stderr))]
 
+pub mod arch;
 pub mod backend;
 pub mod capture;
 pub mod desktop;
