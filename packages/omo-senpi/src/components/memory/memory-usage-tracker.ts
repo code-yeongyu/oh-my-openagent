@@ -57,19 +57,29 @@ export class MemoryUsageTracker {
 
   /** Flushes pending increments immediately. Never throws. */
   async flush(signal?: AbortSignal): Promise<void> {
-    if (signal?.aborted === true) return
-    if (this.flushPromise !== undefined) return this.flushPromise
-    if (this.timer !== undefined) {
-      clearTimeout(this.timer)
-      this.timer = undefined
+    const isAborted = (): boolean => signal?.aborted === true
+    if (isAborted()) return
+    for (;;) {
+      if (this.timer !== undefined) {
+        clearTimeout(this.timer)
+        this.timer = undefined
+      }
+      // Another flush owns the ledger lock: wait for it, then drain increments that landed meanwhile
+      // so a shutdown flush never returns with reads still buffered.
+      if (this.flushPromise !== undefined) {
+        await this.flushPromise
+        if (isAborted()) return
+        continue
+      }
+      if (this.pending.size === 0) return
+      const batch = new Map(this.pending)
+      this.pending.clear()
+      this.flushPromise = this.flushBatch(batch, signal).finally(() => {
+        this.flushPromise = undefined
+      })
+      await this.flushPromise
+      if (isAborted()) return
     }
-    if (this.pending.size === 0) return
-    const batch = new Map(this.pending)
-    this.pending.clear()
-    this.flushPromise = this.flushBatch(batch, signal).finally(() => {
-      this.flushPromise = undefined
-    })
-    return this.flushPromise
   }
 
   private scheduleFlush(): void {

@@ -318,6 +318,33 @@ const faults = {
       "writeUpdate",
     ],
   ],
+  "session-window": [
+    [
+      "  if (added === 1 && codeAt(length - 1) === 3) return -1\n  if (added === 2 && (codeAt(length - 2) === 3 || codeAt(length - 1) === 3)) return -1\n",
+      "",
+      "factsMatchPresent",
+      "hookReadFinish",
+    ],
+    [
+      "      // same position: the newest leaf may still be streaming and is re-read\n      readHead = knownHead\n      readTail = expectedTail()",
+      "      // same position: the newest leaf may still be streaming and is re-read\n      readHead = knownHead\n      readTail = knownTail",
+      "factsMatchPresent",
+      "hookReadFinish",
+    ],
+    [
+      "          const knownLength = (knownHead >= 0 ? 1 : 0) + 1\n          settledHead = codeAt(knownLength - 1)",
+      "          const knownLength = (knownHead >= 0 ? 1 : 0) + 1\n          settledHead = knownTail",
+      "factsMatchPresent",
+      "hookReadFinish",
+    ],
+    ["    if (presentLeaf() !== leaf) return -1", "    if (false) return -1", "factsMatchPresent", "hookReadFinish"],
+    [
+      "  if (readLeaf !== presentLeaf() || readCount !== count) {",
+      "  if (false) {",
+      "factsMatchPresent",
+      "hookReadFinish",
+    ],
+  ],
   "memory-subscription-stream": [
     [
       "need || !connected || advertised > applied",
