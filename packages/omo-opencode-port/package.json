@@ -1,0 +1,51 @@
+{
+  "name": "@oh-my-opencode/omo-opencode-port",
+  "version": "0.1.0",
+  "type": "module",
+  "private": true,
+  "description": "All OMO features plus the Dori lane/messenger/term substrate as microlithic modules in one dual V1+V2 OpenCode plugin. Host-owned app/window/VT/webview surfaces (39 of 162 mapped Dori rows) stay out by design; see WHATS-NOT-DONE.md.",
+  "exports": {
+    ".": {
+      "import": "./dist/index.js"
+    },
+    "./cli": {
+      "import": "./dist/cli.js"
+    },
+    "./tui": {
+      "import": "./dist/tui.js"
+    }
+  },
+  "bin": {
+    "omo-port": "./dist/cli.js"
+  },
+  "scripts": {
+    "test": "bun test",
+    "typecheck": "bunx tsc --noEmit -p ./tsconfig.json",
+    "build:assets": "bun run ./script/build-assets.ts",
+    "check-assets": "bun run ./script/build-assets.ts --check",
+    "build:cli": "bun build src/cli/main.ts --outfile dist/cli.js --target bun --format esm",
+    "build:mcp": "bun build src/mcp/doriterm-server.ts --outdir dist --target bun --format esm"
+  },
+  "dependencies": {
+    "@oh-my-opencode/account-core": "workspace:*",
+    "@oh-my-opencode/device-service-core": "workspace:*",
+    "@oh-my-opencode/isolation-core": "workspace:*",
+    "@oh-my-opencode/memory-core": "workspace:*",
+    "@oh-my-opencode/senpi-desktop-service": "workspace:*",
+    "@opentui/core": "^0.9.17",
+    "@opentui/solid": "^0.9.17",
+    "@opencode/plugin": "^2.5.1"
+  },
+  "peerDependencies": {
+    "@opencode-ai/plugin": ">=1.18.29",
+    "@opencode/plugin": ">=2.5.1"
+  },
+  "peerDependenciesMeta": {
+    "@opencode-ai/plugin": {
+      "optional": true
+    },
+    "@opencode/plugin": {
+      "optional": true
+    }
+  }
+}
