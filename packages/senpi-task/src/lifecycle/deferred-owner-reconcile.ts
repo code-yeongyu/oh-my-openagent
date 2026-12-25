@@ -102,8 +102,11 @@ async function retryOwner(
     )
       return
     const fresh = context.store.load(observed.task_id)
+    // A hosted child's session starts before its parent records the host session, so the record can
+    // become daemon-owned during the wait. Claiming it then lets the child adopt its own task (#16960).
     if (
       fresh === null ||
+      isHostSessionRecord(fresh) ||
       TERMINAL_STATUSES.has(fresh.status) ||
       fresh.residency_state !== "resident" ||
       fresh.host_pid !== observed.host_pid ||
