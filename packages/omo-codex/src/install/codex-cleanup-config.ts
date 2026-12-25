@@ -1,6 +1,6 @@
 import { lstat, mkdir, readFile, writeFile } from "node:fs/promises"
 import { dirname } from "node:path"
-import { CODEX_CONFIG_MODE, writeCodexConfig } from "./codex-config-atomic-write"
+import { CODEX_CONFIG_MODE, keepOwnerAsRoot, writeCodexConfig } from "./codex-config-atomic-write"
 import { parseAgentHeaderName, parseHookStateHeaderKey, parsePluginHeaderKey } from "./codex-config-toml-sections"
 
 const MANAGED_MARKETPLACES = ["sisyphuslabs", "lazycodex", "code-yeongyu-codex-plugins"] as const
@@ -49,6 +49,7 @@ export async function cleanupCodexConfig(
   const backupPath = `${configPath}.backup-${formatBackupTimestamp(now?.() ?? new Date())}`
   await mkdir(dirname(configPath), { recursive: true })
   await writeFile(backupPath, original, { mode: CODEX_CONFIG_MODE })
+  await keepOwnerAsRoot(backupPath, configPath)
   await writeCodexConfig(configPath, `${next.trimEnd()}\n`)
   return { changed: true, backupPath }
 }

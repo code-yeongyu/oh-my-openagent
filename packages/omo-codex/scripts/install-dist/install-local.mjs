@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// omo-codex-install:8f7f42cd0c20c8f5ed60ef74b63ece39b199daad9c661f48c5fe97c524cb7080:ab956def3a7b2c57fb993a6fcb56c14c7eb914bdf3fb233a7118a26ea77c9ac4
+// omo-codex-install:64f3f4938695ec9f8a8675f92f31ff3c3397d8f978056eb5d79303fb7e51a93f:1810253fa454c3b870bfb183aa5c65be0b2abcc218a4f97e819a79b60315f666
 var __defProp = Object.defineProperty;
 var __getOwnPropNames = Object.getOwnPropertyNames;
 var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
@@ -25088,32 +25088,43 @@ function tomlKeySegment(value) {
 }
 
 // packages/omo-codex/src/install/codex-config-atomic-write.ts
-import { chmod as chmod2, lstat as lstat7, readFile as readFile10, readlink as readlink4, realpath, rename as rename4, stat as stat7, unlink, writeFile as writeFile5 } from "node:fs/promises";
+import { chmod as chmod2, chown, lstat as lstat7, readFile as readFile10, readlink as readlink4, realpath, rename as rename4, stat as stat7, unlink, writeFile as writeFile5 } from "node:fs/promises";
 import { basename as basename3, dirname as dirname5, isAbsolute as isAbsolute5, join as join16, resolve as resolve7 } from "node:path";
 var RENAME_RETRY_DELAYS_MS = [10, 25, 50];
 var RETRIABLE_RENAME_CODES = new Set(["EPERM", "EBUSY"]);
 var CODEX_CONFIG_MODE = 384;
 async function writeCodexConfig(configPath, content) {
   const target = await resolveSymlinkTarget(configPath);
-  const mode = await stat7(target).then((stats) => stats.mode, missingAsUndefined);
+  const mode = await stat7(target).then((stats) => stats.mode, unless("ENOENT"));
   if (mode === undefined || await readFile10(target, "utf8") !== content) {
-    await writeFileAtomic(target, content, CODEX_CONFIG_MODE);
+    const ownedLike = mode === undefined ? dirname5(target) : target;
+    await writeFileAtomic(target, content, CODEX_CONFIG_MODE, ownedLike);
   } else if ((mode & 63) !== 0) {
-    await chmod2(target, CODEX_CONFIG_MODE);
+    await chmod2(target, CODEX_CONFIG_MODE).catch(unless("EPERM", "EROFS"));
   }
 }
-function missingAsUndefined(error) {
-  if (error instanceof Error && "code" in error && error.code === "ENOENT")
+async function keepOwnerAsRoot(path, like) {
+  if (process.getuid?.() !== 0)
     return;
-  throw error;
+  const { uid, gid } = await stat7(like);
+  await chown(path, uid, gid);
 }
-async function writeFileAtomic(targetPath, data, mode) {
+function unless(...codes) {
+  return (error) => {
+    if (error instanceof Error && "code" in error && codes.includes(String(error.code)))
+      return;
+    throw error;
+  };
+}
+async function writeFileAtomic(targetPath, data, mode, ownedLike) {
   const writeTarget = await resolveSymlinkTarget(targetPath);
   const temporaryPath = join16(dirname5(writeTarget), `.tmp-${basename3(writeTarget)}-${process.pid}-${Date.now()}`);
   await writeFile5(temporaryPath, data, { mode });
   try {
     if (mode !== undefined)
       await chmod2(temporaryPath, mode);
+    if (ownedLike !== undefined)
+      await keepOwnerAsRoot(temporaryPath, ownedLike);
     await renameWithRetry(temporaryPath, writeTarget);
   } catch (error) {
     await unlink(temporaryPath).catch((unlinkError) => {

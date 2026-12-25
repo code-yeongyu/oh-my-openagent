@@ -2,7 +2,9 @@
 
 import assert from "node:assert/strict"
 import { spawnSync } from "node:child_process"
-import { chmod, mkdir, mkdtemp, readdir, readFile, rm, stat, symlink, writeFile } from "node:fs/promises"
+import fsPromises from "node:fs/promises"
+import { chmod, lstat, mkdir, mkdtemp, readdir, readFile, rm, stat, symlink, writeFile } from "node:fs/promises"
+import { syncBuiltinESMExports } from "node:module"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import test from "node:test"
@@ -1333,6 +1335,73 @@ test(
     } finally {
       await rm(home.root, { recursive: true, force: true })
     }
+  },
+)
+
+// Named imports of a built-in follow a mocked method only after a sync.
+function mockFs(t, method, implementation) {
+  t.mock.method(fsPromises, method, implementation)
+  syncBuiltinESMExports()
+  t.after(() => {
+    t.mock.restoreAll()
+    syncBuiltinESMExports()
+  })
+}
+
+const NEEDS_CHANGE = 'model = "gpt-5.5"\n\n[features.multi_agent_v2]\nenabled = true\n'
+
+test(
+  "#given a config that needs a change #when the superuser migrates #then the owner is set before the new file takes its place",
+  POSIX_MODES,
+  async (t) => {
+    const home = await migrateHome({ content: 'model = "gpt-5.5"\n', mode: 0o600 })
+    t.after(() => rm(home.root, { recursive: true, force: true }))
+    await writeFile(home.configPath, NEEDS_CHANGE)
+    const { uid, gid } = await stat(home.configPath)
+    const owned = []
+    t.mock.method(process, "getuid", () => 0)
+    mockFs(t, "chown", async (path, ...owner) => {
+      owned.push([path.startsWith(join(dirname(home.configPath), ".tmp-config.toml")), ...owner])
+    })
+
+    await home.migrate()
+
+    assert.deepEqual(owned, [[true, uid, gid]])
+  },
+)
+
+test("#given a config that cannot be replaced #when migrating #then it is written in place", async (t) => {
+  const home = await migrateHome({ content: 'model = "gpt-5.5"\n', mode: 0o600 })
+  t.after(() => rm(home.root, { recursive: true, force: true }))
+  await writeFile(home.configPath, NEEDS_CHANGE)
+  mockFs(t, "rename", async () => {
+    throw Object.assign(new Error("EBUSY"), { code: "EBUSY" })
+  })
+
+  await home.migrate()
+
+  assert.doesNotMatch(await readFile(home.configPath, "utf8"), /^enabled = true$/m)
+  assert.deepEqual(await readdir(dirname(home.configPath)), ["config.toml"])
+})
+
+test(
+  "#given a link whose target does not exist yet #when migrating #then the target is created and the link stays",
+  POSIX_MODES,
+  async (t) => {
+    const root = await mkdtemp(join(tmpdir(), "omo-codex-config-link-"))
+    t.after(() => rm(root, { recursive: true, force: true }))
+    const codexHome = join(root, "codex-home")
+    const target = join(root, "dotfiles.toml")
+    await mkdir(codexHome)
+    await symlink(target, join(codexHome, "config.toml"))
+
+    await migrateCodexConfig({
+      env: { CODEX_HOME: codexHome, LAZYCODEX_MODEL_CATALOG_STATE_PATH: join(root, "model-state.json") },
+      cwd: root,
+    })
+
+    assert.equal((await lstat(join(codexHome, "config.toml"))).isSymbolicLink(), true)
+    assert.equal((await stat(target)).mode & 0o777, 0o600)
   },
 )
 

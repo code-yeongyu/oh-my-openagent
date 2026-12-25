@@ -1,4 +1,4 @@
-import { chmod, lstat, readFile, readlink, realpath, rename, stat, unlink, writeFile } from "node:fs/promises"
+import { chmod, chown, lstat, readFile, readlink, realpath, rename, stat, unlink, writeFile } from "node:fs/promises"
 import { basename, dirname, isAbsolute, join, resolve } from "node:path"
 
 const RENAME_RETRY_DELAYS_MS = [10, 25, 50] as const
@@ -12,25 +12,42 @@ export const CODEX_CONFIG_MODE = 0o600
  */
 export async function writeCodexConfig(configPath: string, content: string): Promise<void> {
   const target = await resolveSymlinkTarget(configPath)
-  const mode = await stat(target).then((stats) => stats.mode, missingAsUndefined)
+  const mode = await stat(target).then((stats) => stats.mode, unless("ENOENT"))
   if (mode === undefined || (await readFile(target, "utf8")) !== content) {
-    await writeFileAtomic(target, content, CODEX_CONFIG_MODE)
+    const ownedLike = mode === undefined ? dirname(target) : target
+    await writeFileAtomic(target, content, CODEX_CONFIG_MODE, ownedLike)
   } else if ((mode & 0o077) !== 0) {
-    await chmod(target, CODEX_CONFIG_MODE)
+    // Only its owner can change the mode, and nobody can on a read-only disk; the content is right either way.
+    await chmod(target, CODEX_CONFIG_MODE).catch(unless("EPERM", "EROFS"))
   }
 }
 
-function missingAsUndefined(error: unknown): undefined {
-  if (error instanceof Error && "code" in error && error.code === "ENOENT") return undefined
-  throw error
+/** Under sudo, gives `path` the owner of `like`, who could not open an owner-only file of the superuser. */
+export async function keepOwnerAsRoot(path: string, like: string): Promise<void> {
+  if (process.getuid?.() !== 0) return
+  const { uid, gid } = await stat(like)
+  await chown(path, uid, gid)
 }
 
-export async function writeFileAtomic(targetPath: string, data: string, mode?: number): Promise<void> {
+function unless(...codes: readonly string[]): (error: unknown) => undefined {
+  return (error) => {
+    if (error instanceof Error && "code" in error && codes.includes(String(error.code))) return undefined
+    throw error
+  }
+}
+
+export async function writeFileAtomic(
+  targetPath: string,
+  data: string,
+  mode?: number,
+  ownedLike?: string,
+): Promise<void> {
   const writeTarget = await resolveSymlinkTarget(targetPath)
   const temporaryPath = join(dirname(writeTarget), `.tmp-${basename(writeTarget)}-${process.pid}-${Date.now()}`)
   await writeFile(temporaryPath, data, { mode })
   try {
     if (mode !== undefined) await chmod(temporaryPath, mode)
+    if (ownedLike !== undefined) await keepOwnerAsRoot(temporaryPath, ownedLike)
     await renameWithRetry(temporaryPath, writeTarget)
   } catch (error) {
     await unlink(temporaryPath).catch((unlinkError: unknown) => {

@@ -124,6 +124,44 @@ describe.skipIf(process.platform === "win32")("config.toml file mode", () => {
     expect(await modeOf(target)).toBe(0o600)
   })
 
+  test.each([
+    ["an existing file", true],
+    ["no file yet", false],
+  ])("#given %s #when the superuser updates it #then the owner is set before it takes its place", async (_, exists) => {
+    const root = await codexHome()
+    const configPath = join(root, "config.toml")
+    if (exists) await writeFile(configPath, 'model = "gpt-5"\n')
+    const { uid, gid } = await stat(exists ? configPath : root)
+    const owned: unknown[] = []
+    const getuid = spyOn(process, "getuid").mockReturnValue(0)
+    const chown = spyOn(fsPromises, "chown").mockImplementation(async (path, ...owner) => {
+      owned.push([String(path).startsWith(join(root, ".tmp-config.toml")), ...owner])
+    })
+
+    try {
+      await update(configPath)
+    } finally {
+      getuid.mockRestore()
+      chown.mockRestore()
+    }
+
+    expect(owned).toEqual([[true, uid, gid]])
+  })
+
+  test("#given an up-to-date file whose mode cannot be changed #when it is updated #then the update still succeeds", async () => {
+    const configPath = join(await codexHome(), "config.toml")
+    await update(configPath)
+    await chmod(configPath, 0o644)
+    const refused = spyOn(fsPromises, "chmod").mockRejectedValue(Object.assign(new Error("EPERM"), { code: "EPERM" }))
+
+    try {
+      await update(configPath)
+      expect(refused).toHaveBeenCalledTimes(1)
+    } finally {
+      refused.mockRestore()
+    }
+  })
+
   test("#given a managed file #when it is cleaned up #then the file and its backup are owner-only", async () => {
     const configPath = join(await codexHome(), "config.toml")
     await writeFile(configPath, 'model = "gpt-5"\n\n[marketplaces.sisyphuslabs]\nsource = "x"\n')
