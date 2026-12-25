@@ -181,6 +181,11 @@ describe("plugin payload allowlist parity", () => {
   test("#given the wake runtime sidecar #when checking the payload #then it is required", () => {
     expect(REQUIRED_PLUGIN_ARTIFACTS).toContain(join("extensions", "omo-wake.js"))
   })
+
+  test("#given the builtin MCP runtime and seed catalog sidecars #when checking the payload #then both are required", () => {
+    expect(REQUIRED_PLUGIN_ARTIFACTS).toContain(join("extensions", "omo-builtin-mcps.js"))
+    expect(REQUIRED_PLUGIN_ARTIFACTS).toContain(join("extensions", "mcp-seed-catalogs.json"))
+  })
 })
 
 describe("payload completeness gate", () => {

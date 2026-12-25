@@ -1,10 +1,13 @@
 /// <reference types="bun-types" />
 
 import { createHash } from "node:crypto"
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 import { describe, expect, it } from "bun:test"
 
 import { canonicalJson, canonicalToolList, type SeedTool } from "../../../../../script/mcp-seed-catalog.ts"
-import seedCatalogData from "./seed-catalogs.generated.json"
+import { loadBuiltinMcpSeedCatalogs, MCP_SEED_CATALOGS_FILE, resolveBuiltinMcpSeedCatalogPath } from "./seed-catalogs"
 
 interface ShippedEntry {
   readonly url: string
@@ -14,7 +17,9 @@ interface ShippedEntry {
   readonly tools: readonly SeedTool[]
 }
 
-const shipped: Readonly<Record<string, ShippedEntry>> = seedCatalogData
+const SOURCE_SEED_FILE = new URL("./seed-catalogs.generated.json", import.meta.url)
+const BUILT_SEED_FILE = new URL("../../../plugin/extensions/mcp-seed-catalogs.json", import.meta.url)
+const shipped: Readonly<Record<string, ShippedEntry>> = JSON.parse(readFileSync(SOURCE_SEED_FILE, "utf8"))
 const ALLOWED_TOOL_FIELDS = ["annotations", "description", "inputSchema", "name", "outputSchema"]
 
 function sha256(text: string): string {
@@ -60,6 +65,88 @@ describe("builtin-mcps shipped seed catalogs", () => {
       expect(entry.toolListSha256).toBe(
         sha256(canonicalJson([...entry.tools].sort((a, b) => (a.name < b.name ? -1 : 1)))),
       )
+    }
+  })
+
+  it("#given the built plugin #when the sidecar beside omo.js is compared with the source capture #then they are byte-identical", () => {
+    expect(MCP_SEED_CATALOGS_FILE).toBe("mcp-seed-catalogs.json")
+    expect(readFileSync(BUILT_SEED_FILE).equals(readFileSync(SOURCE_SEED_FILE))).toBe(true)
+  })
+})
+
+describe("builtin-mcps seed catalog loader", () => {
+  it("#given the shipped list #when loaded from the source tree #then both servers come back with only the engine's seed fields", () => {
+    const loaded = loadBuiltinMcpSeedCatalogs()
+    expect(loaded.ok).toBe(true)
+    if (!loaded.ok) throw new Error(loaded.reason)
+    expect(Object.keys(loaded.catalogs).sort()).toEqual(["context7", "grep_app"])
+    for (const catalog of Object.values(loaded.catalogs)) {
+      expect(Object.keys(catalog).sort()).toEqual(["fetchedAt", "serverVersion", "tools"])
+    }
+    expect(loaded.catalogs.context7?.tools.map((tool) => tool.name).sort()).toEqual([
+      "query-docs",
+      "resolve-library-id",
+    ])
+    expect(loaded.catalogs.grep_app?.tools.map((tool) => tool.name)).toEqual(["searchGitHub"])
+  })
+
+  it("#given a bundled and a source importer #when resolved #then the bundled one reads the sidecar beside omo.js and the source one the generated capture", () => {
+    expect(resolveBuiltinMcpSeedCatalogPath({ importerUrl: "file:///plugin/extensions/omo.js", bundled: true })).toBe(
+      join("/plugin/extensions", "mcp-seed-catalogs.json"),
+    )
+    expect(
+      resolveBuiltinMcpSeedCatalogPath({
+        importerUrl: "file:///repo/packages/omo-senpi/src/components/builtin-mcps/seed-catalogs.ts",
+        bundled: false,
+      }),
+    ).toBe(join("/repo/packages/omo-senpi/src/components/builtin-mcps", "seed-catalogs.generated.json"))
+  })
+
+  it("#given a missing file #when loaded #then the failure is reported and nothing throws", () => {
+    const dir = mkdtempSync(join(tmpdir(), "omo-seed-catalogs-"))
+    try {
+      const loaded = loadBuiltinMcpSeedCatalogs({ filePath: join(dir, "missing.json") })
+      expect(loaded.ok).toBe(false)
+      if (loaded.ok) throw new Error("expected a missing-file failure")
+      expect(loaded.reason).toContain("ENOENT")
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it("#given a corrupt or incomplete file #when loaded #then each shape problem is reported as a failure", () => {
+    const dir = mkdtempSync(join(tmpdir(), "omo-seed-catalogs-"))
+    try {
+      const invalid = join(dir, "invalid.json")
+      writeFileSync(invalid, "{ not json")
+      expect(loadBuiltinMcpSeedCatalogs({ filePath: invalid }).ok).toBe(false)
+
+      const partial = join(dir, "partial.json")
+      writeFileSync(
+        partial,
+        JSON.stringify({
+          context7: { serverVersion: "1", fetchedAt: 1, tools: [{ name: "lookup", inputSchema: { type: "object" } }] },
+        }),
+      )
+      const partialResult = loadBuiltinMcpSeedCatalogs({ filePath: partial })
+      expect(partialResult.ok).toBe(false)
+      if (partialResult.ok) throw new Error("expected a partial-file failure")
+      expect(partialResult.reason).toBe('missing "grep_app"')
+
+      const badTool = join(dir, "bad-tool.json")
+      writeFileSync(
+        badTool,
+        JSON.stringify({
+          context7: { serverVersion: "1", fetchedAt: 1, tools: [{ name: "lookup" }] },
+          grep_app: { serverVersion: "1", fetchedAt: 1, tools: [{ name: "search", inputSchema: { type: "object" } }] },
+        }),
+      )
+      const badToolResult = loadBuiltinMcpSeedCatalogs({ filePath: badTool })
+      expect(badToolResult.ok).toBe(false)
+      if (badToolResult.ok) throw new Error("expected a bad-tool failure")
+      expect(badToolResult.reason).toContain("inputSchema must be a JSON Schema object")
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
     }
   })
 })

@@ -24,6 +24,7 @@
         "scripts/omo-sdk-built-boundary.child.mjs",
         "**/*.{test,spec}.{js,cjs,mjs,jsx,ts,cts,mts,tsx}",
         "**/*.test-d.ts",
+        "extensions/omo-builtin-mcps.js",
         "extensions/omo-claim-receipt.js",
         "extensions/omo-computer-use.js",
         "extensions/omo-desktop-toolkit.js",

@@ -9,6 +9,7 @@
     "#omo-telemetry-posthog-runtime": "./extensions/omo-telemetry-posthog.js",
     "#omo-telemetry-otlp-runtime": "./extensions/omo-telemetry-otlp.js",
     "#omo-task-runtime": "./extensions/omo-task.js",
+    "#omo-builtin-mcps-runtime": "./extensions/omo-builtin-mcps.js",
     "#omo-computer-use-runtime": "./extensions/omo-computer-use.js",
     "#omo-memory-doctor-runtime": "./extensions/omo-memory-doctor.js",
     "#omo-thread-client-runtime": "./extensions/omo-thread-client.js",

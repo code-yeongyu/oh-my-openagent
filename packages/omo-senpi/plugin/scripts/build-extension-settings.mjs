@@ -38,6 +38,7 @@ const externalSpecifiers = [
   "#memory-completion-links",
   "#omo-session-history-runtime",
   "#omo-recall-store-runtime",
+  "#omo-builtin-mcps-runtime",
   "#omo-device-service-runtime",
   "#omo-claude-code-runtime",
   // memory-core's lazy <external_projection> renderer; the plugin manifest maps it to the recall-store sidecar.

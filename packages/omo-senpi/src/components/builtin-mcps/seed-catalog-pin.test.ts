@@ -18,9 +18,11 @@ const silentLogger: ComponentLogger = {
   error: () => undefined,
 }
 
-function registered(env: Record<string, string | undefined>): Array<{ name: string; config: Record<string, unknown> }> {
+async function registered(
+  env: Record<string, string | undefined>,
+): Promise<Array<{ name: string; config: Record<string, unknown> }>> {
   const pi = new FakeExtensionAPI()
-  createBuiltinMcpsComponent({ env }).register(pi, { logger: silentLogger, config: { getFlag: () => undefined } })
+  await createBuiltinMcpsComponent({ env }).register(pi, { logger: silentLogger, config: { getFlag: () => undefined } })
   return pi.mcpServers
 }
 
@@ -51,8 +53,8 @@ describe("builtin-mcps seed catalog pin guard", () => {
     { label: "bearer", env: { CONTEXT7_API_KEY: "ctx7sk-live-secret" } },
   ])(
     "#given the $label declarations #when the installed senpi validator runs #then both shipped seed lists pass engine validation",
-    ({ env }) => {
-      const declared = registered(env)
+    async ({ env }) => {
+      const declared = await registered(env)
       const errors = declared.map(({ name, config }) => validateMcpServerDeclaration(name, config))
       expect(declared.map(({ name }) => name)).toEqual(["context7", "grep_app"])
       expect(errors).toEqual([null, null])

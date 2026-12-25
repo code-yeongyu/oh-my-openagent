@@ -10,6 +10,7 @@ import { PERSONA_ASSET_FILES } from "@oh-my-opencode/memory-core/personas"
 import {
   checkExtensionCurrent,
   loroWasmSourcePath,
+  MCP_SEED_CATALOGS_FILE_NAME,
   MEMORY_SYNC_ASSET_NAMES,
   MEMORY_SYNC_WASM_NAME,
   resolveBunExecutable,
@@ -773,6 +774,23 @@ describe("checkExtensionCurrent", () => {
     expect(await readFile(telemetryOtlpOutputPath, "utf8")).not.toContain("#omo-telemetry-otlp-runtime")
   })
 
+  test("#given the split extension build #when the MCP seed lists are inspected #then they ship only as the sidecar beside omo.js", async () => {
+    const { mainInputs, outputPath } = await sharedOutputs()
+    const main = await readFile(outputPath, "utf8")
+    expect(mainInputs.some((input) => toPortableBuildPath(input).endsWith("seed-catalogs.generated.json"))).toBe(false)
+    for (const text of ["searchGitHub", "Context7-compatible library ID"]) {
+      expect(main).not.toContain(text)
+    }
+    expect(main).not.toContain("omo-senpi builtin-mcps skipped")
+    const builtinRuntime = await readFile(join(dirname(outputPath), "omo-builtin-mcps.js"), "utf8")
+    expect(builtinRuntime).toContain("createBuiltinMcpsComponent")
+    const sidecar = join(dirname(outputPath), MCP_SEED_CATALOGS_FILE_NAME)
+    const source = await readFile(
+      join(repoRoot, "packages", "omo-senpi", "src", "components", "builtin-mcps", "seed-catalogs.generated.json"),
+    )
+    expect(Buffer.compare(await readFile(sidecar), source)).toBe(0)
+  })
+
   test("#given the split extension build #when sync inputs are inspected #then the Loro engine and its wasm live only in the sync sidecar", async () => {
     const { mainInputs, memorySyncInputs, memorySyncOutputPath, outputPath } = await sharedOutputs()
     for (const suffix of [
@@ -872,6 +890,7 @@ describe("checkExtensionCurrent", () => {
     const manifest = JSON.parse(await readFile(join(pluginRoot, "package.json"), "utf8"))
 
     expect(main).toContain('import("#omo-task-runtime")')
+    expect(main).toContain('import("#omo-builtin-mcps-runtime")')
     expect(main).toContain('import("#omo-memory-memfs-runtime")')
     expect(main).toContain('import("#omo-memory-palace-runtime")')
     expect(main).toContain('import("#omo-memory-commands-runtime")')
@@ -905,6 +924,7 @@ describe("checkExtensionCurrent", () => {
     expect(manifest.imports).not.toHaveProperty("#omo-agent-toolkit-runtime")
     expect(manifest.imports).toEqual({
       "#omo-task-runtime": "./extensions/omo-task.js",
+      "#omo-builtin-mcps-runtime": "./extensions/omo-builtin-mcps.js",
       "#omo-computer-use-runtime": "./extensions/omo-computer-use.js",
       "#omo-memory-doctor-runtime": "./extensions/omo-memory-doctor.js",
       "#omo-memory-memfs-runtime": "./extensions/omo-memory-memfs.js",
