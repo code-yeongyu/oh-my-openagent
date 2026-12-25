@@ -12,6 +12,7 @@ use omo_computer_core::backend::input_guard::{GuardSignal, InputGuard};
 use omo_computer_core::backend::{Backend, Refusal};
 use omo_computer_core::env::FAKE_BACKEND;
 use omo_computer_core::error::{EngineCode, Reason};
+use omo_computer_safety::gate::verdicts::LeaseRefusal;
 
 use super::Control;
 use crate::consent::AppTarget;
@@ -22,16 +23,23 @@ use crate::Session;
 pub(crate) const GUARD_POLL_MS: u64 = 100;
 
 /// A host that cannot withhold input takes no foreground lease.
-const NO_GUARD: Refusal = Refusal::new(EngineCode::StopPathUnavailable, Reason::NoListener);
+const NO_GUARD: Refusal = LeaseRefusal::NoInputGuard.refusal();
 
 impl Control {
+    /// Nothing withholds the user's input here. As the interaction lock: only the fake acts
+    /// without the host's half.
+    pub(super) fn lacks_guard(&self, backend: &dyn Backend) -> bool {
+        self.input_guard.is_none() && backend.capabilities().backend != FAKE_BACKEND
+    }
+
     pub(super) fn arm_guard(&mut self, backend: &dyn Backend) -> Result<(), Refusal> {
-        match self.input_guard.as_mut() {
-            Some(guard) => guard.arm(self.guard_policy),
-            // As the interaction lock: only the fake acts without the host's half.
-            None if backend.capabilities().backend == FAKE_BACKEND => Ok(()),
-            None => Err(NO_GUARD),
+        if self.lacks_guard(backend) {
+            return Err(NO_GUARD);
         }
+        let policy = self.guard_policy;
+        self.input_guard
+            .as_mut()
+            .map_or(Ok(()), |guard| guard.arm(policy))
     }
 
     pub(super) fn disarm_guard(&mut self) {
