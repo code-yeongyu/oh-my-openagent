@@ -61,8 +61,8 @@ export async function fixture(personaBody = "first"): Promise<{ repo: CountingRe
 export async function fixtureAtSystemTokens(
   tokens: number,
 ): Promise<{ repo: CountingRepo; context: MemoryIdentityContext }> {
-  const header = "---\ndescription: Persona\n---\n"
-  return fixture("A".repeat(tokens * 4 - Buffer.byteLength(header, "utf8") - 1))
+  const wrapper = "<self>\n<projection>$MEMORY_DIR/system/persona.md</projection>\n\n</self>"
+  return fixture("A".repeat(tokens * 4 - Buffer.byteLength(wrapper)))
 }
 
 export function messageEntry(id: string): Record<string, unknown> {

@@ -8,6 +8,7 @@ import {
   stripMemoryBlock,
   type AgreementItem,
   type ExternalProjectionLimits,
+  type MemoryExpiry,
 } from "@oh-my-opencode/memory-core"
 import { existsSync } from "@oh-my-opencode/memory-core/fs"
 
@@ -21,7 +22,7 @@ import {
   type ProjectionTurn,
 } from "./projection-pin"
 import { renderMemoryNotice } from "./prompt-notice"
-import { estimateSystemTokensCached, MEMORY_PRESSURE_SOFT_RATIO } from "./status"
+import { estimateSystemTokens, MEMORY_PRESSURE_SOFT_RATIO } from "./status"
 import { readUi } from "./wiring-context"
 
 export {
@@ -89,31 +90,35 @@ export function createMemoryPromptHandler(options: MemoryPromptInjectionOptions)
   const recordPin = options.recordPin ?? (() => undefined)
   const createRepo = options.createRepo ?? defaultCreateRepo
   const repositoryNoticeSessions = new Set<string>()
-  // The pressure estimate is a pure function of the commit, like the compiled block above it. Without
+  // The pressure estimate follows the compiled block's revision and expiry slot. Without
   // this memo every prompt listed the tree and read every system blob again (one git process each):
   // 45 git spawns between Enter and the provider request in a 2.7k-commit identity.
-  const pressureEstimates = new Map<string, number>()
-  const pressureInFlight = new Map<string, Promise<number>>()
+  const pressureEstimates = new Map<string, Promise<number>>()
   // Persisted with the compiled block: a relaunch reads the estimate of a commit instead of listing its tree again.
-  // One estimate per revision is in flight at a time, so a prompt and a prebuild share it.
-  const estimatePressure = (repo: GitMemoryRepo, revision: string): Promise<number> => {
-    const known = pressureEstimates.get(revision)
-    if (known !== undefined) return Promise.resolve(known)
-    let pending = pressureInFlight.get(revision)
+  // A prompt and a prebuild share the estimate of a revision, also while it is still being read.
+  const estimatePressure = (
+    repo: GitMemoryRepo,
+    revision: string,
+    expiries: readonly MemoryExpiry[],
+    asOfMs: number,
+    degraded: readonly string[],
+  ): Promise<number> => {
+    // A degraded compile may have dropped an unreadable file from the expiry catalogue, so the slot derived
+    // now could be an earlier slot of a complete compile. Estimate for this moment without the shared cache.
+    if (degraded.length > 0) return cache.track(() => estimateSystemTokens(repo, revision, asOfMs))
+    const slot = expiries.filter(({ expiresAtMs }) => expiresAtMs <= asOfMs).length
+    const key = `system-projection:${revision}:${slot}`
+    let pending = pressureEstimates.get(key)
     if (pending === undefined) {
       // estimateSystemTokens throws on a failed read, so a stored estimate is always the commit's own.
       pending = cache
-        .remember(repo, "system-token-estimate", revision, async () => ({
-          value: String(await estimateSystemTokensCached(repo, revision, pressureEstimates)),
+        .remember(repo, key, revision, async () => ({
+          value: String(await estimateSystemTokens(repo, revision, asOfMs)),
           persist: true,
         }))
-        .then((stored) => {
-          const tokens = Number(stored)
-          pressureEstimates.set(revision, tokens)
-          return tokens
-        })
-      pressureInFlight.set(revision, pending)
-      void pending.finally(() => pressureInFlight.delete(revision)).catch(() => undefined)
+        .then(Number)
+      pressureEstimates.set(key, pending)
+      pending.catch(() => pressureEstimates.delete(key))
     }
     return pending
   }
@@ -144,7 +149,7 @@ export function createMemoryPromptHandler(options: MemoryPromptInjectionOptions)
     if (head === null && existsSync(join(repo.dir, ".git"))) return undefined
     const pinInput = { repo, sessionId: session.id, branch: session.branch, head }
     const turn = preview ? await previewTurn(pins, pinInput) : await pins.advance({ ...pinInput, record: recordPin })
-    const { block, expiries } = await cache.compileWithExpiries(
+    const { block, expiries, degraded } = await cache.compileWithExpiries(
       repo,
       `${MEMORY_PROMPT_TEMPLATE}:${context.identity}`,
       blockOptions(context),
@@ -155,7 +160,7 @@ export function createMemoryPromptHandler(options: MemoryPromptInjectionOptions)
       block,
       turn.revision,
       options.resolveCompileWarnTokens?.(context.identity),
-      (revision) => estimatePressure(repo, revision),
+      (revision) => estimatePressure(repo, revision, expiries, turn.asOfMs, degraded),
     )
     return { turn, expiries, pressureBlock }
   }
@@ -234,8 +239,16 @@ export function createMemoryPromptHandler(options: MemoryPromptInjectionOptions)
         const repo = createRepo(context)
         const head = await repo.head()
         if (head === null) return
-        await cache.compile(repo, `${MEMORY_PROMPT_TEMPLATE}:${context.identity}`, blockOptions(context), head)
-        if (options.resolveCompileWarnTokens?.(context.identity) !== undefined) await estimatePressure(repo, head)
+        const at = Date.now()
+        const { expiries, degraded } = await cache.compileWithExpiries(
+          repo,
+          `${MEMORY_PROMPT_TEMPLATE}:${context.identity}`,
+          blockOptions(context),
+          head,
+          at,
+        )
+        if (options.resolveCompileWarnTokens?.(context.identity) !== undefined)
+          await estimatePressure(repo, head, expiries, at, degraded)
       })
     },
   })
