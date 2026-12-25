@@ -170,8 +170,9 @@ export async function scanNestedGitDirs(merged: string): Promise<NestedGitResult
         if (meta.isDirectory()) await sanitizeStandaloneGitDir(entry)
         if (meta.isFile()) {
           const target = await gitdir(entry)
-          const resolved = await canonical(target)
-          if (!inside(resolved)) {
+          // A linked worktree keeps its submodules' Git directories in the main
+          // repository, so in a tree clone the relative pointer can name nothing.
+          if (!(await exists(target)) || !inside(await canonical(target))) {
             const path = relative(merged, dir).split(sep).join("/")
             const replacement = join(merged, ".git/modules", path)
             if (!(await exists(replacement)) || !inside(await canonical(replacement))) {
