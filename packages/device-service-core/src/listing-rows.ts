@@ -14,13 +14,15 @@ const OLDER: Record<NonNullable<RowsVersion>, RowsVersion> = { 7: 6, 6: 5, 5: 4,
 
 export function newestRowsListing(client: LocalApiClient) {
   let rows: RowsVersion = 7
+  // `signal` passes to the client so a listing the caller stops waiting for (its deadline fired) drops its watch.
   return async function list(
     filter?: SessionFilter,
     onRevision?: (revision: ListingRevision) => void,
+    signal?: AbortSignal,
   ): Promise<ListingResult> {
     for (;;) {
       try {
-        return await client.list(filter, onRevision, rows)
+        return await client.list(filter, onRevision, rows, undefined, signal)
       } catch (error) {
         if (rows === undefined || !(error instanceof LocalApiError) || error.code !== "invalid_request") throw error
         rows = OLDER[rows]

@@ -2,4 +2,4 @@
 import type { LocalApiClient } from "./local-api/client.js";
 import type { ListingResult, ListingRevision } from "./local-api/client-assembly.js";
 import type { SessionFilter } from "./local-api/protocol.js";
-export declare function newestRowsListing(client: LocalApiClient): (filter?: SessionFilter, onRevision?: (revision: ListingRevision) => void) => Promise<ListingResult>;
+export declare function newestRowsListing(client: LocalApiClient): (filter?: SessionFilter, onRevision?: (revision: ListingRevision) => void, signal?: AbortSignal) => Promise<ListingResult>;
