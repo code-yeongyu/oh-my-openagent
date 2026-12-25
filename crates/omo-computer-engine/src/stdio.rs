@@ -133,7 +133,8 @@ pub fn serve(
     })
 }
 
-/// Reads to the end of the input, whether or not anybody has taken the lines yet.
+/// Reads to the end of the input, whether or not anybody has taken the lines yet. They wait in memory
+/// without a bound: the host is trusted and sends one request at a time.
 fn read_lines(mut input: impl BufRead, lines: &Sender<io::Result<Vec<u8>>>) -> io::Result<()> {
     let limit = Limits::local().max_request_bytes as usize;
     loop {

@@ -94,6 +94,9 @@ fn a_non_utf8_line_answers_a_parse_error_and_the_loop_goes_on() {
     );
 }
 
+/// A hang guard, far above what a step takes on a loaded machine.
+const WITHIN: Duration = Duration::from_secs(20);
+
 /// Says when it was asked, and never answers.
 struct Stuck(Sender<()>);
 
@@ -123,7 +126,7 @@ fn a_call_that_never_ends_keeps_the_process_only_until_the_bound() {
                 end_overdue(
                     |limit| {
                         asked.send(limit).expect("bound");
-                        passed.recv().expect("the clock");
+                        passed.recv_timeout(WITHIN).expect("the clock");
                     },
                     |code| ended.send(code).expect("exit"),
                 );
@@ -131,11 +134,11 @@ fn a_call_that_never_ends_keeps_the_process_only_until_the_bound() {
         )
     });
     writeln!(host, r#"{{"jsonrpc":"2.0","id":1,"method":"diagnose"}}"#).expect("request");
-    stuck.recv().expect("the call runs");
+    stuck.recv_timeout(WITHIN).expect("the call runs");
     assert!(bound.try_recv().is_err(), "the host is there");
     drop(host);
-    assert_eq!(bound.recv(), Ok(OUTLIVES_HOST));
+    assert_eq!(bound.recv_timeout(WITHIN), Ok(OUTLIVES_HOST));
     assert!(exit.try_recv().is_err(), "it still has time");
     clock.send(()).expect("the clock runs");
-    assert_eq!(exit.recv(), Ok(1));
+    assert_eq!(exit.recv_timeout(WITHIN), Ok(1));
 }
