@@ -297,14 +297,14 @@ export const theUsersWindowStaysInFront = () => !userChose || front === "user"
 export const theUsersPointerStays = () => !userPointed || pointer === "user"
 
 export const aRefusedEntryLeavesNothingBehind = () =>
-  phase !== "refused" || (front !== "target" && (userChose || desktop === "home" || pending === "home" || settling))
+  phase !== "refused" || (front !== "target" && (userChose || desktop === "home"))
 
 export const anEndedLeaseGivesEverythingBack = () =>
   phase !== "done" ||
   (!down &&
     pointer !== "target" &&
     (front !== "target" || (isShort && readFront === "target")) &&
-    (userChose || desktop === "home" || readBack === "away"))
+    (desktop === "home" || readBack === "away"))
 
 export const aLeaseTheUserLeftAloneComesHome = () =>
   phase !== "done" || userChose || userPointed || wasElsewhere || isShort || desktop === "home"
@@ -314,7 +314,7 @@ export const anEntryTheUserLeftAloneSucceeds = () =>
 
 export const nothingIsDraggedBack = () => !draggedAway
 
-export const inputWaitsForTheTargetsDesktop = () => !down || userChose || desktop === "away"
+export const inputWaitsForTheTargetsDesktop = () => !down || desktop === "away"
 
 export const thereIsOneRetry = () => tries < 3
 

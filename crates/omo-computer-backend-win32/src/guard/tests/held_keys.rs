@@ -32,6 +32,34 @@ fn a_lease_that_ends_between_the_key_and_its_record_withholds_neither() {
     thread.wait_for_removal();
 }
 
+/// Another thread takes the hooks out while the press is judged. The input goes back at once.
+#[test]
+fn a_guard_that_goes_away_during_a_press_withholds_neither_it_nor_its_release() {
+    // A drop or a lost thread, while the lease lives and while its drain does.
+    for (is_lost, is_ended) in [(false, false), (false, true), (true, false), (true, true)] {
+        for is_repeat in [false, true] {
+            let (mut guard, started) = guard(NEVER);
+            guard.arm(HOLD).expect("arms");
+            let mut thread = started.recv().expect("hooks");
+            if is_repeat {
+                assert_eq!(thread.sees(KEY), Withhold);
+            }
+            let press = put(&mut thread);
+            if is_ended {
+                assert_eq!(guard.disarm(), None);
+            }
+            if is_lost {
+                thread.beats = None;
+            } else {
+                drop(guard);
+            }
+            thread.wait_for_removal();
+            assert_eq!(conclude(&mut thread, press), Pass);
+            assert_eq!(thread.sees(KEY_UP), Pass);
+        }
+    }
+}
+
 #[test]
 fn a_lease_that_ends_right_after_the_record_finds_the_key() {
     let (mut guard, started) = guard(NEVER);
