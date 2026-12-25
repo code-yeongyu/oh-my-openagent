@@ -459,6 +459,10 @@ jobs:
         shell: pwsh
         env:
           WINDOWS_TEST_SHARD: 2/2
+          # As in part a. Here a stall of drive C: held one compile in omob-refresh.test.ts for 16 s; on the work drive the
+          # slowest of 676 took 0.8 s (#12918).
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
         run: |
           $telemetryDirectory = Join-Path $env:RUNNER_TEMP "windows-root-test-telemetry"
           & .github/scripts/windows-ci-telemetry.ps1 `
