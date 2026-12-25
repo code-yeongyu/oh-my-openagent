@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "bun:test"
 import { existsSync, readdirSync, realpathSync } from "node:fs"
-import { mkdtemp, writeFile } from "node:fs/promises"
+import { cp, mkdtemp, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { GitMemoryRepo } from "../git"
@@ -37,6 +37,26 @@ describe("MemoryBlockCache", () => {
     // then
     expect(second).toBe(first)
     expect(cache.size).toBe(1)
+  })
+
+  it("#given two repositories of one identity at one revision #when compiled through one cache #then each block names its own directory", async () => {
+    // given
+    const { dir, repo } = await createRepo()
+    const other = `${dir}-other`
+    tempDirs.push(other)
+    await cp(dir, other, { recursive: true })
+    const repos = [repo, new GitMemoryRepo({ dir: other, agentId: "cache-agent" })]
+    const cache = new MemoryBlockCache()
+
+    for (const revision of [await repo.head(), null]) {
+      // when
+      const blocks = await Promise.all(
+        repos.map((each) => cache.compile(each, "template", { agentId: "cache-agent" }, revision)),
+      )
+
+      // then
+      expect(blocks.map((block) => /^- MEMORY_DIR: (.+) \(/m.exec(block)?.[1])).toEqual([dir, other])
+    }
   })
 
   it("#given either template content or HEAD changes #when compiled #then each stable key retains only its latest revision", async () => {

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "bun:test"
 import { realpathSync } from "node:fs"
-import { mkdtemp, readdir, writeFile } from "node:fs/promises"
+import { mkdtemp, readdir, rename, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { GitMemoryRepo, GitTimeoutError } from "../git"
@@ -8,8 +8,8 @@ import { withRecallTermSavesExcluded } from "../recall/bm25-persist-gate"
 import { MemoryBlockCache } from "./cache"
 import { removeTree } from "../../../../test-support/remove-tree"
 
-// Contract: a compiled memory block is a pure function of (revision, template, identity, projection limits), so a
-// new process must not list the tree, read blobs or walk history again for a block an earlier process compiled.
+// Contract: a compiled memory block is a pure function of (directory, revision, template, identity, projection limits),
+// so a new process must not list the tree, read blobs or walk history again for a block an earlier process compiled.
 // That work is the relaunch cost of the prompt path (about 94 ms warm and 3.5 s on a cold pack, 6.9k notes).
 
 const TEMPLATE = "omo-senpi:before_agent_start:v3:cache-agent"
@@ -103,6 +103,27 @@ describe("MemoryBlockCache persisted blocks", () => {
     // then
     expect(reread).toBe(compiled)
     expect(next.work).toEqual({ lsTree: 0, show: 0, pathCommitTimes: 0 })
+  })
+
+  it("#given a stored block #when its repository moves to another directory #then the new process names the new directory", async () => {
+    // given
+    const { dir, repo } = await createRepo()
+    const first = persistedCache()
+    await first.compile(repo, TEMPLATE, OPTIONS)
+    await settle(first)
+    const moved = `${dir}-moved`
+    tempDirs.push(moved)
+    await rename(dir, moved)
+
+    // when
+    const block = await persistedCache().compile(
+      new GitMemoryRepo({ dir: moved, agentId: "cache-agent" }),
+      TEMPLATE,
+      OPTIONS,
+    )
+
+    // then
+    expect(block).toContain(`- MEMORY_DIR: ${moved} `)
   })
 
   it("#given a stored block #when the projection limits differ or the revision moved #then the new process compiles and its bytes match an uncached compile", async () => {

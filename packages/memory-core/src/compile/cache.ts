@@ -121,7 +121,13 @@ export class MemoryBlockCache {
     const revision = pinnedRevision === undefined ? await repo.head() : pinnedRevision
     const at = asOfMs ?? (this.options.now ?? Date.now)()
     const limits = options.projection ?? DEFAULT_EXTERNAL_PROJECTION_LIMITS
-    const key = `${hashMemoryTemplate(template)}:${options.agentId}:${limits.maxEntriesPerDirectory}:${limits.maxBytes}`
+    const key = JSON.stringify([
+      repo.dir,
+      hashMemoryTemplate(template),
+      options.agentId,
+      limits.maxEntriesPerDirectory,
+      limits.maxBytes,
+    ])
     const entry = this.entryFor(key, revision ?? "no-head")
     if (entry.expiries === undefined && entry.first !== undefined) await entry.first.catch(() => undefined)
     const slot = entry.expiries === undefined ? undefined : expirySlot(entry.expiries, at)
