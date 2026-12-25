@@ -15,7 +15,7 @@ const app = {
 }
 
 /** The binding over the real runtime and SDK. `onApp` runs once the engine has answered getApp. */
-function bound(onApp: () => void, release: () => Promise<void> = async () => {}) {
+function bound(onApp: () => void, release: () => Promise<void> = async () => {}, signal?: AbortSignal) {
   const sent: string[] = []
   const state = { enabled: true, context: HOST_CONTEXT as ComputerHostContext }
   const engine: ChildEngine = {
@@ -37,7 +37,7 @@ function bound(onApp: () => void, release: () => Promise<void> = async () => {})
     { load: async () => runtime },
     () => state.context,
     () => state.enabled,
-    async () => ({ release }),
+    async () => ({ release, ...(signal && { signal }) }),
   )
   const current = scope()
   const getApp = { action: "call", chain: [{ method: "getApp", args: ["Notes"] }] }
@@ -76,4 +76,15 @@ describe("an app the binding cannot hand to the kernel", () => {
     expect(await subject.call()).toMatchObject({ value: null, failure: { message: "release failed" } })
     expect(subject.sent).toEqual(["apps.get", "apps.release"])
   })
+})
+
+test("a host that ends its admission signal with the release does not take the app back", async () => {
+  const admitted = new AbortController()
+  const subject = bound(
+    () => {},
+    async () => admitted.abort(new Error("admission over")),
+    admitted.signal,
+  )
+  expect(await subject.call()).toMatchObject({ value: { id: "app:1" } })
+  expect(subject.sent).toEqual(["apps.get"])
 })
