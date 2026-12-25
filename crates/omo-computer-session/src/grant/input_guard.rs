@@ -55,10 +55,15 @@ impl Control {
         lease.guard_end = read(guard.as_mut(), lease.guard_end);
     }
 
-    /// The user's input while the lease was still being set up: it ends the lease all the same. The
-    /// guard is disarmed here, and its answer is the input it saw. Answers the refusal of the lease.
+    /// The user's input while the lease was still being set up, or a guard that was lost then: it ends the
+    /// lease all the same. The guard is polled for its loss, which its last answer does not name, and
+    /// disarmed here. Answers the refusal of the lease.
     pub(super) fn ended_before_it_began(&mut self, app: Option<&AppTarget>) -> Option<Refusal> {
-        let end = self.disarm_guard().map(signal_end)?;
+        let seen = read(self.input_guard.as_mut()?.as_mut(), None);
+        let end = match (seen, self.disarm_guard()) {
+            (Some(seen), heard) => outranking(seen, None, heard),
+            (None, heard) => signal_end(heard?),
+        };
         if end == LeaseEnd::Escape {
             self.consent.stop_foreground(app);
         }
