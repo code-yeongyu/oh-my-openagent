@@ -188,17 +188,46 @@ export const forgetDeviceService = async (options: {
   readonly stateDir: string
   readonly connect: () => Promise<DeviceService>
   readonly log?: (line: string) => void
+  readonly platform?: NodeJS.Platform
+  readonly ownerRuns?: () => boolean
 }): Promise<"forgotten" | "not_running"> => {
-  if (!existsSync(deviceServiceEndpointPath(options.stateDir))) {
-    rmSync(join(options.stateDir, DEVICE_IDENTITY_FILE), { force: true })
-    options.log?.("OmO device service: it was not running during logout; cleared the local device identity")
+  const platform = options.platform ?? process.platform
+  const ownerRunsFn = options.ownerRuns ?? (() => deviceServiceOwnerRuns(options.stateDir, platform))
+  const endpointExists = existsSync(deviceServiceEndpointPath(options.stateDir))
+
+  // If no endpoint file exists, check if there's anything to clear
+  if (!endpointExists) {
+    if (existsSync(join(options.stateDir, DEVICE_IDENTITY_FILE))) {
+      try {
+        rmSync(join(options.stateDir, DEVICE_IDENTITY_FILE), { force: true })
+        options.log?.("OmO device service: it was not running during logout; cleared the local device identity")
+      } catch {
+        // Ignore filesystem errors to maintain non-throwing contract
+      }
+    }
     return "not_running"
   }
+
+  // Endpoint exists - check if we can connect
   const service = await connectOrNotRunning(options.connect, options.log)
   if (service === "not_running") {
-    rmSync(join(options.stateDir, DEVICE_IDENTITY_FILE), { force: true })
+    // Endpoint exists but service is not running (dead endpoint or stopped service)
+    // Check if the service daemon process is actually alive via owner.info
+    if (ownerRunsFn()) {
+      // Service appears to be running (PID in owner.info is alive and matches service binary)
+      // This is an edge case where we can't safely delete state
+      options.log?.("OmO device service: it is not running but another process may be using the state; try again later")
+      return "not_running"
+    }
+    // Safe to clear - owner is not running (service is truly stopped/crashed)
+    try {
+      rmSync(join(options.stateDir, DEVICE_IDENTITY_FILE), { force: true })
+    } catch {
+      // Ignore filesystem errors to maintain non-throwing contract
+    }
     return "not_running"
   }
+
   try {
     await service.forget()
   } finally {
@@ -206,3 +235,4 @@ export const forgetDeviceService = async (options: {
   }
   return "forgotten"
 }
+
