@@ -31,6 +31,7 @@ import {
 } from "@oh-my-opencode/senpi-task"
 
 import type { IdleInjectionCoordinator } from "../../extension/idle-injection-coordinator"
+import { createRefusedBatches } from "../../extension/refused-batches"
 import type { SenpiExtensionAPI } from "../../extension/types"
 import { resolveAgentHome } from "../agent-home/resolve-agent-home"
 import type { EngineHostRuntime } from "./host-execution-mode"
@@ -177,6 +178,7 @@ export function composeTaskEngine(deps: ComposeTaskEngineDeps): TaskEngine {
   // accepted but never delivered (failed flush, or a batch window dropped when /reload retires it)
   // rolls notified_epoch back and stamps the failure, so the post-reload session_start reconcile
   // redelivers it instead of skipping the record forever.
+  if (deps.coordinator !== undefined) deps.coordinator.refusedBatches = createRefusedBatches(deps.pi)
   const parentNotifier = createParentNotifier(
     deps.pi,
     deps.coordinator,

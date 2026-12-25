@@ -7,7 +7,8 @@ import { validateNudges, type RecallCandidate, type RecallNudge } from "@oh-my-o
 import type { ChildHandle, ChildSessionEvent } from "@oh-my-opencode/senpi-task"
 
 import { KIBITZER_WAKE_MAX_TOTAL_MS } from "./sidecar-contract"
-import { describe, isRecord, numberOf, textOf, type Child, type SidecarCore, type Turn } from "./sidecar-core"
+import { describe } from "./describe-error"
+import { isRecord, numberOf, textOf, type Child, type SidecarCore, type Turn } from "./sidecar-core"
 import {
   isDiagnosticWakeEnd,
   type KibitzerWakeAbort,

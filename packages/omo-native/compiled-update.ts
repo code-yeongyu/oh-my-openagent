@@ -3,6 +3,7 @@ import { realpathSync } from "node:fs"
 import { exitOf, INSTALL_UPDATE_EXITS } from "./bin/lib/install-calls.js"
 import { isPrintOnlyUpdate, updateUsageAnswer } from "./bin/lib/update-args.js"
 import { isProvisionedExecutable } from "./compile-runtime"
+import type { UpdateChannel } from "./compiled-update-channel"
 import { githubAuthHeaders } from "./github-auth-headers"
 import {
   BinaryUpdateError,
@@ -54,21 +55,18 @@ function readRelease(release: unknown): { readonly version: string; readonly ass
 }
 
 /**
- * The newest release on the running build's channel that ships `asset`, or undefined when the running
- * version is already the newest. A stable build only moves to stable releases; a beta build follows
- * the newest release of either kind. GitHub's Latest badge is not used: it goes to betas too.
+ * The newest release of either kind that ships `asset`, or undefined when the running version is already the
+ * newest. This is what the beta channel follows; the stable channel asks which version was promoted instead.
  */
 export function pickUpdateVersion(currentVersion: string, releases: unknown, asset: string): string | undefined {
   if (!Array.isArray(releases)) throw new Error("GitHub releases payload is not an array")
-  const stableOnly = !currentVersion.includes("-")
   let newest: string | undefined
   for (const entry of releases) {
     const release = readRelease(entry)
     if (release === undefined || !release.assets.includes(asset)) continue
-    if (stableOnly && release.version.includes("-")) continue
     if (newest === undefined || Bun.semver.order(release.version, newest) > 0) newest = release.version
   }
-  if (newest === undefined) throw new Error(`no ${stableOnly ? "stable " : ""}release ships ${asset}`)
+  if (newest === undefined) throw new Error(`no release ships ${asset}`)
   return Bun.semver.order(newest, currentVersion) > 0 ? newest : undefined
 }
 
@@ -173,12 +171,17 @@ type CompiledUpdatePorts = {
   readonly provisioned?: string
   readonly platform: NodeJS.Platform
   readonly arch: string
+  readonly channel: UpdateChannel
   readonly fetchReleases: FetchReleases
+  readonly fetchStableVersion: () => Promise<string>
   readonly probeOwner?: ProbeOwner
   readonly install?: (request: BinaryInstallRequest) => Promise<void>
 }
 
-/** install.update's value in the compiled edition: the release it moved to, or would move to with dry_run. */
+/**
+ * install.update's value in the compiled edition: the release it moved to, or would move to with dry_run. When
+ * up_to_date, `version` is the channel's newest release, which is older than `before` on an unpromoted build.
+ */
 export type CompiledInstallUpdate = {
   readonly state: "printed" | "up_to_date" | "updated"
   readonly before: string
@@ -236,8 +239,13 @@ async function compiledInstallUpdate(
   const asset = releaseAssetName(ports.releaseTarget, ports.platform, ports.arch)
   const before = releaseVersionOf(ports.omoAiVersion)
   let target: string | undefined
+  let newest = before
   try {
-    target = pickUpdateVersion(before, await ports.fetchReleases(), asset)
+    if (ports.channel === "beta") target = pickUpdateVersion(before, await ports.fetchReleases(), asset)
+    else {
+      newest = await ports.fetchStableVersion()
+      if (Bun.semver.order(newest, before) > 0) target = newest
+    }
   } catch (error) {
     return {
       kind: "error",
@@ -251,7 +259,7 @@ async function compiledInstallUpdate(
   }
   const answer = (state: CompiledInstallUpdate["state"], version: string, command: string, ran: boolean) =>
     ({ kind: "ok", value: { state, before, version, asset, destination: ports.destination, command, ran } }) as const
-  if (target === undefined) return answer("up_to_date", before, "", false)
+  if (target === undefined) return answer("up_to_date", newest, "", false)
   // The launcher rewrites its runtime copy on every launch, so a replace command aimed there is undone
   // by the next run. Reached only when the runtime copy was started directly, without a launcher.
   if (ports.provisioned !== undefined && isProvisionedExecutable(ports.destination, ports.provisioned)) {
@@ -309,8 +317,13 @@ export async function compiledUpdate(
   const answer = await compiledInstallUpdate({ dry_run: isPrintOnlyUpdate(options.args ?? []) }, options)
   if (answer.kind === "ok") {
     const { state, before, version, command } = answer.value
-    if (state === "up_to_date")
-      return { output: `omo ${before} is the newest ${before.includes("-") ? "beta" : "stable"} release`, exitCode: 0 }
+    if (state === "up_to_date") {
+      const output =
+        version === before
+          ? `omo ${before} is the newest ${options.channel === "beta" ? "beta" : "stable"} release`
+          : `omo ${before} is newer than the newest stable release, ${version}`
+      return { output, exitCode: 0 }
+    }
     if (state === "printed")
       return {
         output: `omo ${version} is available (running ${before}). Replace this binary with:\n${command}`,

@@ -30,13 +30,12 @@
 		"test": "vitest --run",
 		"test:watch": "vitest",
 		"typecheck": "tsc --noEmit",
-		"lint": "biome format .",
-		"lint:fix": "biome format --write .",
-		"check": "tsc --noEmit && biome format . && npm run build"
+		"lint": "bun fmt --check \"src/**/*.ts\" \"test/**/*.ts\" vitest.config.ts",
+		"lint:fix": "bun fmt \"src/**/*.ts\" \"test/**/*.ts\" vitest.config.ts",
+		"check": "tsc --noEmit && bun fmt --check \"src/**/*.ts\" \"test/**/*.ts\" vitest.config.ts && npm run build"
 	},
 	"devDependencies": {
 		"@vitest/coverage-v8": "5.1.2",
-		"@biomejs/biome": "2.6.11",
 		"@oh-my-opencode/lsp-core": "file:../lsp-core",
 		"@oh-my-opencode/mcp-stdio-core": "file:../mcp-stdio-core",
 		"@types/node": "^26.6.12",

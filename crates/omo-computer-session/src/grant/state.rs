@@ -260,7 +260,7 @@ impl Control {
         }
         let taking = plan.foreground && !self.slot.is_mine(&self.token);
         if taking {
-            self.begin_lease(backend, stop_epoch)?;
+            self.begin_lease(backend, stop_epoch, plan.app.as_ref())?;
         }
         if let Some(lease) = self.lease.as_mut().filter(|_| plan.foreground) {
             lease.app.clone_from(&plan.app);

@@ -27,6 +27,14 @@ afterEach(async () => {
   cleanupProjects()
 })
 
+/**
+ * Resolves once both connections have listed sessions: the old one while its close is unanswered (#17695), and the
+ * fresh one after closeGraceMs. With listing replies held, neither lists twice. Call it before the cancel.
+ */
+function bothConnectionsListed(world: RealHostRecoveryWorld): Promise<void> {
+  return world.proxy.nextCommand("list_sessions").then(() => world.proxy.nextCommand("list_sessions"))
+}
+
 async function enterHeldStateRecovery(options: RealHostRecoveryWorldOptions = {}) {
   const recoveryEnded = Promise.withResolvers<ReattachOutcomeInfo>()
   const world = await startRealHostRecoveryWorld({ onReattachOutcome: (info) => recoveryEnded.resolve(info) }, options)
@@ -47,15 +55,14 @@ describe.skipIf(process.platform === "win32")("late cancel confirmation on a rea
     const releaseClose = world.proxy.holdReplies("close_session")
     const releaseList = world.proxy.holdReplies("list_sessions")
     const closeReplyHeld = world.proxy.nextHeldReply("close_session")
-    const freshListReplyHeld = world.proxy.nextHeldReply("list_sessions")
+    const bothListed = bothConnectionsListed(world)
 
     // when
     await within(runTaskCancel(world.manager, { task_id: taskId }, PARENT_SESSION), "task_cancel")
     await within(recoveryEnded, "recovery end")
-    // Causally proves close_session replied at proxy AND closeGraceMs (50ms) expired so the fresh
-    // connection's list_sessions also reached the host and is held at the proxy.
+    // Proves the host answered close_session AND closeGraceMs (50ms) expired, so the fresh connection asked too.
     await within(closeReplyHeld, "close_session reply held at proxy")
-    await within(freshListReplyHeld, "fresh-connection list_sessions reply held after 50ms grace")
+    await within(bothListed, "list_sessions from both connections after 50ms grace")
 
     // Rule (a): neither path has delivered proof yet -> cancelled is forbidden
     expect(world.manager.get(taskId)?.status).not.toBe("cancelled")
@@ -76,14 +83,14 @@ describe.skipIf(process.platform === "win32")("late cancel confirmation on a rea
     const releaseClose = world.proxy.holdReplies("close_session")
     const releaseList = world.proxy.holdReplies("list_sessions")
     const closeReplyHeld = world.proxy.nextHeldReply("close_session")
-    const freshListReplyHeld = world.proxy.nextHeldReply("list_sessions")
+    const bothListed = bothConnectionsListed(world)
 
     // when
     await within(runTaskCancel(world.manager, { task_id: taskId }, PARENT_SESSION), "task_cancel")
     await within(recoveryEnded, "recovery end")
     await within(closeReplyHeld, "close_session reply held at proxy")
-    // Fires only after the full 5_000ms product grace expires and fresh-connection fallback queries list_sessions.
-    await within(freshListReplyHeld, "fresh-connection list_sessions held after 5s product grace", 10_000)
+    // The second listing comes only after the full 5_000ms product grace, from the fresh connection.
+    await within(bothListed, "list_sessions from both connections after 5s product grace", 10_000)
 
     expect(world.manager.get(taskId)?.status).not.toBe("cancelled")
 
@@ -100,15 +107,12 @@ describe.skipIf(process.platform === "win32")("late cancel confirmation on a rea
     // given
     const { world, taskId, recoveryEnded, releaseState } = await enterHeldStateRecovery()
     const releaseList = world.proxy.holdReplies("list_sessions")
-    const firstListReplyHeld = world.proxy.nextHeldReply("list_sessions")
+    const bothListed = bothConnectionsListed(world)
 
     // when
     await within(runTaskCancel(world.manager, { task_id: taskId }, PARENT_SESSION), "task_cancel")
     await within(recoveryEnded, "recovery end")
-    await within(firstListReplyHeld, "old-connection list_sessions reply held")
-    // Second list_sessions command proves 50ms closeGraceMs expired and fresh-connection fallback started.
-    const secondListAsked = world.proxy.nextCommand("list_sessions")
-    await within(secondListAsked, "fresh-connection list_sessions sent after 50ms grace")
+    await within(bothListed, "list_sessions from both connections after 50ms grace")
 
     expect(world.manager.get(taskId)?.status).not.toBe("cancelled")
 
@@ -136,8 +140,8 @@ describe.skipIf(process.platform === "win32")("late cancel confirmation on a rea
     await within(recoveryEnded, "recovery end")
     await within(closeReplyHeld, "close_session reply held")
 
-    // Rule (b): fresh-connection retry proves absence immediately even while old close_session reply is held
-    const stopped = await within(waiter, "cancelled immediately on first valid proof", 5_000)
+    // Rule (b): the first listing without the session settles it, from either connection, while the reply is held
+    const stopped = await waiter
     expect(stopped.status).toBe("cancelled")
 
     // Release the old connection's late close_session reply afterward: must be a strict no-op
@@ -152,19 +156,42 @@ describe.skipIf(process.platform === "win32")("late cancel confirmation on a rea
     expect(cancelledEvents).toHaveLength(1)
   })
 
+  test("#given a host lists the session before the first close reaches it #when that close ends the session and no close is ever answered #then the listing settles the cancel (#17695)", async () => {
+    // given
+    const { world, taskId, recoveryEnded, releaseState } = await enterHeldStateRecovery()
+    const releaseCloseReplies = world.proxy.holdReplies("close_session")
+    const releaseFirstClose = world.proxy.holdNextCommand("close_session")
+    const sessionStillListed = world.proxy.nextReply("list_sessions")
+    const firstCloseEndedOnHost = world.proxy.nextHeldReply("close_session")
+
+    // when
+    await within(runTaskCancel(world.manager, { task_id: taskId }, PARENT_SESSION), "task_cancel")
+    await within(recoveryEnded, "recovery end")
+    await within(sessionStillListed, "a listing answered before the close reached the host")
+    expect(world.manager.get(taskId)?.status).not.toBe("cancelled")
+    releaseFirstClose()
+    await within(firstCloseEndedOnHost, "the host's answer to the first close")
+
+    // then: only the host's own listing can settle this; the limit is a hang guard below the 30 s request timeout
+    const stopped = await within(world.manager.waitFor(taskId), "cancelled from a listing alone")
+    expect(stopped.status).toBe("cancelled")
+    releaseCloseReplies()
+    releaseState()
+  })
+
   test("#given owner identity changes mid-flight while close_session and list_sessions replies are held #when old replies arrive #then stale replies are ignored and the new owner stays running", async () => {
     // given
     const { world, taskId, recoveryEnded, releaseState } = await enterHeldStateRecovery()
     const releaseClose = world.proxy.holdReplies("close_session")
     const releaseList = world.proxy.holdReplies("list_sessions")
     const closeReplyHeld = world.proxy.nextHeldReply("close_session")
-    const freshListReplyHeld = world.proxy.nextHeldReply("list_sessions")
+    const bothListed = bothConnectionsListed(world)
 
     // when
     await within(runTaskCancel(world.manager, { task_id: taskId }, PARENT_SESSION), "task_cancel")
     await within(recoveryEnded, "recovery end")
     await within(closeReplyHeld, "close_session reply held")
-    await within(freshListReplyHeld, "fresh-connection list_sessions reply held")
+    await within(bothListed, "list_sessions from both connections")
 
     // Mutate residency_claim (changing stopOwnerKey) before releasing either reply
     const mutated = world.store.mutate(taskId, (current) => ({

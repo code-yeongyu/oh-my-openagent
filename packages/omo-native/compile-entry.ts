@@ -25,6 +25,9 @@ import {
   RELEASES_URL,
 } from "./compiled-update"
 import { startCompiledAutoUpdate } from "./compiled-auto-update"
+import { fetchStableVersion } from "./compiled-update-channel"
+import { releaseVersionOf } from "./compiled-update-install"
+import { installUpdateChannel } from "./install-receipt"
 import { migrateLegacyBunGlobalManifest } from "./bin/lib/legacy-bun-global-migration.js"
 import { cleanupLegacyServiceCredentials } from "./bin/lib/legacy-service-credentials.js"
 import { adoptLegacyFlatState, applyOmoHomeFlag, canonicalAgentDir, OmoHomeFlagError } from "./bin/lib/agent-dir.js"
@@ -576,15 +579,22 @@ async function main(): Promise<void> {
     return
   }
   if (isSelfUpdate(process.argv.slice(2)) && parseBuildInfo(manifest.buildInfo) === undefined) {
+    // The handed-off runtime copy answers here; the binary to replace is the one the user launched.
+    const destination = launch.launcher ?? runningExecutable
     const result = await compiledUpdate({
       omoAiVersion: manifest.omoAiVersion,
       releaseTarget: manifest.releaseTarget,
-      // The handed-off runtime copy answers here; the binary to replace is the one the user launched.
-      destination: launch.launcher ?? runningExecutable,
+      destination,
       provisioned: expected,
       platform: process.platform,
       arch: process.arch,
+      channel: installUpdateChannel({
+        launcher: destination,
+        omoHome: omoHomeDir(),
+        version: releaseVersionOf(manifest.omoAiVersion),
+      }),
       fetchReleases: fetchGitHubReleases,
+      fetchStableVersion,
       args: process.argv.slice(2),
       probeOwner: probePackageOwner,
     })
