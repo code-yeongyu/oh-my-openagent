@@ -69,7 +69,7 @@ export const backgroundRefusals: Scenario = {
       checks: {
         keys_need_a_proven_route: refused.keys === "BackgroundUnavailable{key_route_unproven}",
         a_hover_needs_the_real_pointer: refused.hover === "BackgroundUnavailable{pointer_hw}",
-        there_is_no_foreground_route: refused.foreground !== "answered",
+        there_is_no_foreground_route: refused.foreground === "ControlRequired{}",
         gtk_ignores_sent_events: refused.gtk === "BackgroundUnavailable{toolkit}",
         the_user_is_in_the_same_application: sibling === "BackgroundUnavailable{user_active_in_target}",
         a_minimized_window_is_refused: refused.minimized === "BackgroundUnavailable{toolkit}",
