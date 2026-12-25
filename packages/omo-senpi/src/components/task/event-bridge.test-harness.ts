@@ -35,6 +35,8 @@ type HarnessOptions = {
   readonly stateDir?: string
   // The run-pause bridge the event bridge drives (absent: run-pause wiring is off).
   readonly runPause?: Parameters<typeof wireEventBridge>[5]["runPause"]
+  // The real transition bridge, for a test that follows a buffered completion through the session's events.
+  readonly transitions?: SessionTransitionBridge
   // Runs after the recorded capture, so a test can read the event ctx the way the real runtime does.
   readonly captureFrom?: (ctx: unknown) => void
 }
@@ -183,7 +185,7 @@ export function wireHarness(sessionId?: string, options: HarnessOptions = {}) {
     },
   } as unknown as TaskStatusUi
 
-  const transitions = {
+  const recordedTransitions = {
     onBeforeSwitch: () => {},
     onBeforeCompact: () => {},
     onCompact: () => {},
@@ -194,6 +196,7 @@ export function wireHarness(sessionId?: string, options: HarnessOptions = {}) {
       order.push("onSessionStart")
     },
   } as unknown as SessionTransitionBridge
+  const transitions = options.transitions ?? recordedTransitions
 
   const forgottenTaskOutputSessions: string[] = []
   const state = {
