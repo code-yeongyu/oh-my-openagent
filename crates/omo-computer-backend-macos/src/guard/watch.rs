@@ -29,6 +29,10 @@ pub(crate) enum Step {
     AfterRecord,
 }
 
+/// What a test does between two steps of the judge.
+#[cfg(test)]
+pub(crate) type Hook = Box<dyn FnMut(Step, &Report) + Send>;
+
 /// One lease's judge, owned by the tap's thread.
 pub struct Watch {
     policy: GuardPolicy,
@@ -36,7 +40,7 @@ pub struct Watch {
     stop: Arc<StopLatch>,
     ended: Option<Instant>,
     #[cfg(test)]
-    pub(crate) hook: Option<Box<dyn FnMut(Step, &Report) + Send>>,
+    pub(crate) hook: Option<Hook>,
 }
 
 impl Watch {
@@ -141,14 +145,19 @@ impl Watch {
     }
 
     /// A repeat of the key that `set` has. Past the limit it passes, and the key stays in its set, so
-    /// that the next repeat is not taken for the user's input to this lease.
+    /// that the next repeat is not taken for the user's input to this lease. What the engine goes on
+    /// sending after its lease ended has no limit: none of it may act.
     fn repeat(&mut self, (source, key): (Source, Held), set: &HeldSet, now: Instant) -> Fate {
         #[cfg(test)]
         self.interleave(Step::AfterInsert);
+        let is_open = !self.report.is_closed();
+        if source == Source::Engine && is_open && self.ended.is_some() {
+            return Fate::Withhold;
+        }
         if set.expired(now) {
             return Fate::Pass;
         }
-        if !self.report.is_closed() && self.is_over(now) {
+        if is_open && self.is_over(now) {
             // An app sees the key from here on, so it gets the release too.
             set.remove(source, key);
             return Fate::Pass;
