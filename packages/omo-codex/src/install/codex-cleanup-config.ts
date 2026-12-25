@@ -2,6 +2,7 @@ import { lstat, mkdir, readFile, writeFile } from "node:fs/promises"
 import { dirname } from "node:path"
 import { CODEX_CONFIG_MODE, keepOwnerAsRoot, writeCodexConfig } from "./codex-config-atomic-write"
 import { parseAgentHeaderName, parseHookStateHeaderKey, parsePluginHeaderKey } from "./codex-config-toml-sections"
+import { isOwnedDefaultAgentRole } from "./default-agent-role"
 
 const MANAGED_MARKETPLACES = ["sisyphuslabs", "lazycodex", "code-yeongyu-codex-plugins"] as const
 
@@ -22,14 +23,17 @@ export const MANAGED_CODEX_AGENT_NAMES = [
   ...CURRENT_MANAGED_CODEX_AGENT_NAMES,
 ] as const
 
-export function cleanupCodexLightConfigText(config: string): string {
+export function cleanupCodexLightConfigText(
+  config: string,
+  options: { readonly removeDefaultAgent?: boolean } = {},
+): string {
   let nextConfig = config
   for (const marketplace of MANAGED_MARKETPLACES) {
     nextConfig = removeTomlSections(nextConfig, (header) => header === `marketplaces.${marketplace}`)
     nextConfig = removeTomlSections(nextConfig, (header) => isManagedPluginHeader(header, marketplace))
     nextConfig = removeTomlSections(nextConfig, (header) => isManagedHookStateHeader(header, marketplace))
   }
-  nextConfig = removeManagedAgentBlocks(nextConfig)
+  nextConfig = removeManagedAgentBlocks(nextConfig, options.removeDefaultAgent === true)
   return nextConfig.replace(/\n{3,}/g, "\n\n")
 }
 
@@ -43,7 +47,11 @@ export async function cleanupCodexConfig(
   if (!(await configExists(configPath))) return { changed: false }
 
   const original = await readFile(configPath, "utf8")
-  const next = cleanupCodexLightConfigText(original)
+  // The fallback default role belongs to LazyCodex only while its receipt still matches the file; a user-owned
+  // default.toml keeps its registration.
+  const next = cleanupCodexLightConfigText(original, {
+    removeDefaultAgent: await isOwnedDefaultAgentRole(dirname(configPath)),
+  })
   if (next === original) return { changed: false }
 
   const backupPath = `${configPath}.backup-${formatBackupTimestamp(now?.() ?? new Date())}`
@@ -54,8 +62,9 @@ export async function cleanupCodexConfig(
   return { changed: true, backupPath }
 }
 
-function removeManagedAgentBlocks(config: string): string {
+function removeManagedAgentBlocks(config: string, removeDefaultAgent: boolean): string {
   const managedAgentNames = new Set<string>(MANAGED_CODEX_AGENT_NAMES)
+  if (removeDefaultAgent) managedAgentNames.add("default")
   return splitTomlSections(config)
     .filter((section) => {
       if (section.header === null) return true

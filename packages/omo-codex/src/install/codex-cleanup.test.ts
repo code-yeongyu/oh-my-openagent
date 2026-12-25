@@ -8,6 +8,7 @@ import { dirname, join } from "node:path"
 import { COMMAND_SHIM_MARKER } from "./codex-cache-command-shim"
 import { RUNTIME_WRAPPER_MARKER } from "./codex-cache-runtime-wrapper"
 import { cleanupCodexLight, cleanupCodexLightConfigText, removeManagedPathBestEffort } from "./codex-cleanup"
+import { linkCachedPluginAgents } from "./link-cached-plugin-agents"
 import { createCodexInstallSandbox, disposeCodexInstallSandboxes } from "../../scripts/codex-install-sandbox"
 
 afterEach(disposeCodexInstallSandboxes)
@@ -853,6 +854,54 @@ trusted_hash = "sha256:user"
       expect(await pathExists(userSymlink)).toBe(true)
     },
   )
+
+  test("cleanup removes an owned default agent role, its receipt and its config block", async () => {
+    // given
+    const sandbox = createCodexInstallSandbox("cleanup-owned-default")
+    const pluginRoot = join(sandbox.root, "plugin")
+    const agents = join(pluginRoot, "components", "ultrawork", "agents")
+    await mkdir(agents, { recursive: true })
+    await writeFile(join(agents, "lazycodex-worker-medium.toml"), 'name = "lazycodex-worker-medium"\nmodel = "m"\n')
+    const links = await linkCachedPluginAgents({ codexHome: sandbox.codexHome, pluginRoot, platform: "linux" })
+    expect(links.some((link) => link.name === "default.toml")).toBe(true)
+    const defaultPath = join(sandbox.codexHome, "agents", "default.toml")
+    const receiptPath = join(sandbox.codexHome, "agents", ".lazycodex-default.sha256")
+    await writeFile(join(sandbox.codexHome, "config.toml"), '[agents.default]\nconfig_file = "./agents/default.toml"\n')
+
+    // when
+    const result = await cleanupCodexLight(sandbox.options())
+
+    // then
+    expect(result.removedAgentLinks).toContain(defaultPath)
+    expect(await pathExists(defaultPath)).toBe(false)
+    expect(await pathExists(receiptPath)).toBe(false)
+    expect(await readFile(join(sandbox.codexHome, "config.toml"), "utf8")).not.toContain("[agents.default]")
+  })
+
+  test("cleanup keeps a user-owned default agent file, its receipt and its config block", async () => {
+    // given
+    const sandbox = createCodexInstallSandbox("cleanup-user-default")
+    const agentsDir = join(sandbox.codexHome, "agents")
+    const snapshotRoot = join(sandbox.codexHome, ".tmp", "marketplaces", "sisyphuslabs", "plugins", "omo")
+    await mkdir(agentsDir, { recursive: true })
+    await mkdir(snapshotRoot, { recursive: true })
+    const defaultPath = join(agentsDir, "default.toml")
+    const receiptPath = join(agentsDir, ".lazycodex-default.sha256")
+    await writeFile(defaultPath, 'name = "default"\nmodel = "custom"\n')
+    await writeFile(receiptPath, "stale-receipt\n")
+    await writeFile(join(sandbox.codexHome, "config.toml"), '[agents.default]\nconfig_file = "./agents/default.toml"\n')
+    await writeFile(join(snapshotRoot, ".installed-agents.json"), JSON.stringify({ agents: [defaultPath] }))
+
+    // when
+    const result = await cleanupCodexLight(sandbox.options())
+
+    // then
+    expect(result.removedAgentLinks).not.toContain(defaultPath)
+    expect(result.skippedAgentLinks).toContain(defaultPath)
+    expect(await pathExists(defaultPath)).toBe(true)
+    expect(await pathExists(receiptPath)).toBe(true)
+    expect(await readFile(join(sandbox.codexHome, "config.toml"), "utf8")).toContain("[agents.default]")
+  })
 })
 
 async function writeFixtureFile(path: string, contents: string): Promise<void> {

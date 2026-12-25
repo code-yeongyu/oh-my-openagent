@@ -5,6 +5,7 @@ import { isAbsolute, join, relative, resolve } from "node:path"
 import { removeManagedCodexBins } from "./codex-cleanup-bins"
 import { cleanupCodexConfig, MANAGED_CODEX_AGENT_NAMES } from "./codex-cleanup-config"
 import { codexHomeResolvesToFilesystemRoot, validateManagedCleanupTarget } from "./codex-cleanup-safety"
+import { defaultAgentRolePaths, isOwnedDefaultAgentRole } from "./default-agent-role"
 import { resolveCodexInstallerBinDir } from "./codex-installer-bin-dir"
 import { readInstalledCodexBinDir } from "./codex-installed-bin-dir"
 import { repairProjectLocalCodexArtifactsBestEffort } from "./codex-project-local-cleanup-best-effort"
@@ -228,6 +229,7 @@ async function collectInstalledAgentPaths(codexHome: string, configPath: string)
       paths.add(path)
     }
   }
+  if (await isOwnedDefaultAgentRole(codexHome)) paths.add(defaultAgentRolePaths(codexHome).target)
   return [...paths].sort()
 }
 
@@ -253,9 +255,18 @@ async function removeManifestListedAgentLinks(
   const agentsDir = join(codexHome, "agents")
   const removed: string[] = []
   const skipped: string[] = []
+  const defaultRole = defaultAgentRolePaths(codexHome)
+  const defaultPath = resolve(defaultRole.target)
+  const ownedDefault = await isOwnedDefaultAgentRole(codexHome)
+  let removedDefault = false
 
   for (const path of paths) {
     if (!isSafeManagedAgentPath(agentsDir, path)) {
+      skipped.push(path)
+      continue
+    }
+    // The default role is ours only while its receipt matches; a hand-edited or foreign default.toml stays.
+    if (resolve(path) === defaultPath && !ownedDefault) {
       skipped.push(path)
       continue
     }
@@ -269,8 +280,10 @@ async function removeManifestListedAgentLinks(
 
     await rm(path, { force: true })
     removed.push(path)
+    if (resolve(path) === defaultPath) removedDefault = true
   }
 
+  if (removedDefault) await rm(defaultRole.receipt, { force: true })
   return { removed, skipped }
 }
 
@@ -280,7 +293,7 @@ function isSafeManagedAgentPath(agentsDir: string, path: string): boolean {
   if (relativePath === "" || relativePath.startsWith("..") || isAbsolute(relativePath)) return false
   const fileName = relativePath.split(/[\\/]/).pop()
   if (fileName === undefined) return false
-  return MANAGED_CODEX_AGENT_NAMES.some((agentName) => fileName === `${agentName}.toml`)
+  return fileName === "default.toml" || MANAGED_CODEX_AGENT_NAMES.some((agentName) => fileName === `${agentName}.toml`)
 }
 
 async function exists(path: string): Promise<boolean> {

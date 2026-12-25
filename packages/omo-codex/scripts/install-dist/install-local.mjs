@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// omo-codex-install:9fda8b6ef70132e48b1c8e5d5a5374e01c7dcfe49be8622e0c451b4ed2c0cb91:0a509dc8186a0db6cf15e89c215cd8fc2bf8905294d4d22ee57c23764cef8d12
+// omo-codex-install:b8e8501f34503a97888891359f8c0f673fcf27cd5abf9a2d6d752643c3cb8657:cd1bfd557474bbf42b4a6e1a70fcbcff292b19a5d0590055ff4cbdfd4fda5973
 var __defProp = Object.defineProperty;
 var __getOwnPropNames = Object.getOwnPropertyNames;
 var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
@@ -26882,9 +26882,19 @@ import { createHash as createHash4 } from "node:crypto";
 import { lstat as lstat10, readFile as readFile17, rm as rm13 } from "node:fs/promises";
 import { join as join28 } from "node:path";
 var REGISTRATION = { name: "default", configFile: "./agents/default.toml" };
+function defaultAgentRolePaths(codexHome) {
+  return {
+    target: join28(codexHome, "agents", "default.toml"),
+    receipt: join28(codexHome, "agents", ".lazycodex-default.sha256")
+  };
+}
+async function isOwnedDefaultAgentRole(codexHome) {
+  const { target, receipt } = defaultAgentRolePaths(codexHome);
+  const existing = await readIfPresent(target);
+  return existing !== null && await readIfPresent(receipt) === hash(existing);
+}
 async function installDefaultAgentRole(input) {
-  const target = join28(input.codexHome, "agents", "default.toml");
-  const receipt = join28(input.codexHome, "agents", ".lazycodex-default.sha256");
+  const { target, receipt } = defaultAgentRolePaths(input.codexHome);
   const configPath = join28(input.codexHome, "config.toml");
   const config = await readIfPresent(configPath);
   const entry = await lstat10(target).catch((error) => {
@@ -26898,8 +26908,7 @@ async function installDefaultAgentRole(input) {
     throw new Error("Preserved user-owned agents/default.toml: refusing to replace a symlink or directory");
   }
   const existing = await readIfPresent(target);
-  const digest = await readIfPresent(receipt);
-  const owned = existing !== null && digest === hash(existing);
+  const owned = await isOwnedDefaultAgentRole(input.codexHome);
   const foreign = hasForeignAgentRegistration(config ?? "", REGISTRATION);
   if (!input.enabled) {
     if (owned) {
