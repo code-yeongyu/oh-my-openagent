@@ -117,6 +117,29 @@ describe("createCompletionNotifier - async delivery failure receipts", () => {
     expect(parent.calls).toHaveLength(2)
   })
 
+  // A returned enqueue only means QUEUED. Starting the count over there sent the same notice about every second (#17834).
+  test("#given every queued attempt fails later #when the retries are used up #then no further copy is sent", () => {
+    const { store } = fakeStore([baseRecord()])
+    const parent = capturingNotifier()
+    const scheduler = fakeScheduler()
+    const completion = createCompletionNotifier({
+      notifier: parent.notifier,
+      store,
+      schedule: scheduler.schedule,
+      getCurrentSessionId: () => "session-a",
+    })
+    completion.notifyTerminal({ record: baseRecord(), parentState: { kind: "idle" }, runInBackground: true })
+
+    for (let attempt = 0; attempt < 30; attempt += 1) {
+      const armed = scheduler.calls.length
+      completion.recordDeliveryFailure({ taskIds: ["st_dropped"], error: new Error("usage limit") })
+      if (scheduler.calls.length === armed) break
+      scheduler.calls.at(-1)?.run()
+    }
+
+    expect(parent.calls).toHaveLength(9)
+  })
+
   test("#given a stale receipt for a task that already started a new run #when it is recorded #then the epoch bookkeeping is untouched", () => {
     // given a record that went back to running (a later run owns the notification now)
     const { store, records, events } = fakeStore([
