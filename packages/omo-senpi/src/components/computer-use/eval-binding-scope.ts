@@ -23,6 +23,8 @@ export interface ComputerEvalAdmission {
 export interface ComposedSignal {
   readonly signal: AbortSignal
   dispose(): void
+  /** Stops listening to the admission, and to nothing else. */
+  readonly dropAdmission: () => void
 }
 
 const LIFECYCLE_KEYS = ["cell", "turn", "kernel", "context", "session"] as const
@@ -98,7 +100,12 @@ export function composedSignal(scope: ComputerEvalBindingScope, admission?: Comp
     signal.addEventListener("abort", listener, { once: true })
     attached.push({ signal, listener })
   }
-  return { signal: controller.signal, dispose }
+  const dropAdmission = () => {
+    // It was attached last. A host may pass one of the scope's own signals, which stays attached for the scope.
+    const last = attached.findLast(({ signal }) => signal === admission?.signal)
+    last?.signal.removeEventListener("abort", last.listener)
+  }
+  return { signal: controller.signal, dispose, dropAdmission }
 }
 
 export function abortError(scope: ComputerEvalBindingScope): unknown {
