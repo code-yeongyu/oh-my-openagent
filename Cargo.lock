@@ -1977,7 +1977,10 @@ dependencies = [
 name = "omo-computer-backend-atspi"
 version = "0.0.0"
 dependencies = [
+ "atspi",
  "omo-computer-core",
+ "serde",
+ "zbus",
 ]
 
 [[package]]
