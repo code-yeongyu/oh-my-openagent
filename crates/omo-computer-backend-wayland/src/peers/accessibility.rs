@@ -25,8 +25,8 @@ pub struct Text {
 }
 
 pub struct Accessibility {
-    session: Connection,
-    bus: Bus,
+    _session: Connection,
+    _bus: Bus,
     application: Connection,
     pub text: Arc<Watched<Text>>,
 }
@@ -43,22 +43,11 @@ impl Accessibility {
             .expect("the session bus");
         let application = application(&bus, &text);
         Self {
-            session,
-            bus,
+            _session: session,
+            _bus: bus,
             application,
             text,
         }
-    }
-
-    /// The bus ends with every connection to it, and another one takes its place.
-    pub fn restart(&mut self) {
-        self.bus = Bus::start();
-        self.application = application(&self.bus, &self.text);
-        let launcher = self.session.object_server();
-        let launcher = launcher.interface::<_, Launcher>("/org/a11y/bus");
-        self.bus
-            .address
-            .clone_into(&mut launcher.expect("served").get_mut().0);
     }
 
     /// The application's connection on the accessibility bus.
