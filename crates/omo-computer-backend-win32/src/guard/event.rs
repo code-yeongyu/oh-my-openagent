@@ -44,6 +44,22 @@ pub enum Held {
     Extra(u32),
 }
 
+impl Held {
+    /// How many bits [`Self::bit`] needs.
+    pub const COUNT: usize = 0x105;
+
+    /// A number of its own: virtual keys fit a byte, and Windows knows two extra buttons.
+    pub const fn bit(self) -> usize {
+        match self {
+            Self::Key(code) => (code & 0xFF) as usize,
+            Self::Left => 0x100,
+            Self::Right => 0x101,
+            Self::Middle => 0x102,
+            Self::Extra(button) => 0x103 + (button & 1) as usize,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Act {
     Press(Held),

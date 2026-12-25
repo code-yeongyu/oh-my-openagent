@@ -6,7 +6,8 @@ use std::time::{Duration, Instant};
 use omo_computer_core::backend::input_guard::{GuardPolicy, GuardSignal};
 
 use crate::guard::event::{Held, RawEvent};
-use crate::guard::judge::{Fate, Judge, Report, RESTORE_WITHIN};
+use crate::guard::judge::{Fate, Judge, DRAIN_WITHIN, RESTORE_WITHIN};
+use crate::guard::report::{Record, Report};
 use Fate::{Pass, Withhold};
 
 const TAG: u64 = 0x9E37_79B9_7F4A_7C15;
@@ -19,6 +20,9 @@ const KEY: u32 = 0x50;
 const LBUTTONDOWN: u32 = 0x201;
 const LBUTTONUP: u32 = 0x202;
 const BOTH: [bool; 2] = [false, true];
+/// Longer than any time these tests let pass between two events.
+const LOST_AFTER: Duration = Duration::from_secs(3600);
+const AWAY: Duration = Duration::from_secs(7200);
 
 struct Rig {
     judge: Judge,
@@ -38,7 +42,7 @@ impl Rig {
             hold,
         };
         Self {
-            judge: Judge::new(policy, Arc::clone(&report)),
+            judge: Judge::new(policy, Arc::clone(&report), LOST_AFTER),
             report,
             now: Instant::now(),
         }
@@ -293,6 +297,60 @@ fn the_users_release_is_not_the_engines() {
     assert_eq!(rig.sees(down(SHIFT, USER)), Withhold);
     assert_eq!(rig.sees(up(SHIFT, TAG)), Pass);
     assert_eq!(rig.sees(up(SHIFT, USER)), Withhold);
+}
+
+#[test]
+fn a_closed_report_takes_no_record_and_keeps_the_signal_it_has() {
+    for signal in [GuardSignal::Escape, GuardSignal::Human] {
+        let report = Report::default();
+        assert!(report.record(Record(Some(signal))));
+        report.close();
+        for late in [None, Some(GuardSignal::Escape), Some(GuardSignal::Human)] {
+            assert!(!report.record(Record(late)), "{late:?}");
+        }
+        assert_eq!(report.take(), Some(signal), "closing consumes nothing");
+        assert!(report.is_closed(), "and reading opens nothing");
+        assert_eq!(report.take(), None);
+    }
+}
+
+/// The keyboard repeats an Escape that is held while the session still puts the desktop back.
+#[test]
+fn a_held_escape_does_not_reach_the_apps_as_its_own_repeats() {
+    let mut rig = Rig::new(true);
+    assert_eq!(rig.sees(down(ESCAPE, USER)), Withhold);
+    rig.now += DRAIN_WITHIN - Duration::from_millis(1);
+    assert_eq!(rig.sees(down(ESCAPE, USER)), Withhold);
+    assert_eq!(rig.sees(down(KEY, USER)), Pass, "the desktop is the user's");
+    rig.now += Duration::from_millis(1);
+    assert_eq!(rig.sees(down(ESCAPE, USER)), Pass);
+    assert_eq!(rig.sees(up(ESCAPE, USER)), Pass);
+}
+
+/// Windows passes events on while the hooks' thread is away for too long. A key withheld before that
+/// may have come up and gone down again in an app by the time the thread is back.
+#[test]
+fn a_release_after_the_thread_was_away_is_never_withheld() {
+    let mut rig = Rig::new(true);
+    assert_eq!(rig.sees(down(KEY, USER)), Withhold);
+    rig.now += AWAY;
+    assert_eq!(rig.sees(up(KEY, USER)), Pass);
+
+    // An app saw the press while the thread was away, and what the thread sees first is a repeat.
+    let mut rig = Rig::new(true);
+    rig.judge.wakes(rig.now);
+    rig.now += AWAY;
+    assert_eq!(rig.sees(down(KEY, USER)), Pass, "the guard is lost");
+    assert_eq!(rig.sees(up(KEY, USER)), Pass);
+
+    // A quiet keyboard is no sign of it: the thread runs between the events.
+    let mut rig = Rig::new(true);
+    assert_eq!(rig.sees(down(KEY, USER)), Withhold);
+    for _ in 0..8 {
+        rig.now += LOST_AFTER / 2;
+        rig.judge.wakes(rig.now);
+    }
+    assert_eq!(rig.sees(up(KEY, USER)), Withhold);
 }
 
 #[test]
