@@ -25,7 +25,6 @@
 go install github.com/bufbuild/buf/cmd/buf@latest
 go install google.golang.org/protobuf/cmd/protoc-gen-go@latest
 go install connectrpc.com/connect/cmd/protoc-gen-connect-go@latest
-go install github.com/bufbuild/protovalidate/cmd/protoc-gen-go-vtproto@latest
 ```
 
 Buf replaces `protoc` for everything: linting, breaking-change detection, codegen, formatting. The `protoc` toolchain is dead-letter walking — every modern proto project uses Buf.
@@ -171,10 +170,7 @@ import (
     "net/http"
 
     "connectrpc.com/connect"
-    "buf.build/go/protovalidate"
-    validateinterceptor "connectrpc.com/validate"
-    "golang.org/x/net/http2"
-    "golang.org/x/net/http2/h2c"
+    validate "connectrpc.com/validate"
 
     myservicev1 "github.com/your-org/myservice/gen/myservice/v1"
     "github.com/your-org/myservice/gen/myservice/v1/myservicev1connect"
@@ -202,10 +198,9 @@ func (s *UserServer) CreateUser(
 }
 
 func main() {
-    validator, _ := protovalidate.New()
     interceptors := connect.WithInterceptors(
         loggingInterceptor(),
-        validateinterceptor.NewInterceptor(validator),
+        validate.NewInterceptor(),
     )
 
     mux := http.NewServeMux()
@@ -214,10 +209,13 @@ func main() {
         interceptors,
     ))
 
-    // h2c lets the server speak HTTP/2 cleartext for gRPC clients.
+    protocols := new(http.Protocols)
+    protocols.SetHTTP1(true)
+    protocols.SetUnencryptedHTTP2(true)
     srv := &http.Server{
-        Addr:    ":8080",
-        Handler: h2c.NewHandler(mux, &http2.Server{}),
+        Addr:     ":8080",
+        Handler:  mux,
+        Protocols: protocols,
     }
     slog.Info("rpc server listening", slog.String("addr", srv.Addr))
     if err := srv.ListenAndServe(); err != nil { slog.Error("rpc", slog.Any("err", err)) }

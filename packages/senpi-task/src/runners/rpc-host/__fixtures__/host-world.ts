@@ -19,7 +19,6 @@ import type { RpcRunnerSpec } from "../../types"
 import { closeHostSession } from "../close"
 import { HostSessionClient } from "../session-client"
 import { startFakeHost, type FakeHost, type FakeHostOptions } from "./fake-host"
-import { FAKE_HOST_KEY_ROOT } from "./fake-host-key-root"
 import { listFakeHostSessions, probeFakeHost } from "./fake-host-probe"
 import { fakeCloseChannel, fakeFallbackRunner } from "./host-world-ports"
 import type { ManualRecoveryClock } from "./manual-recovery-clock"
@@ -111,6 +110,9 @@ export async function startHostWorld(options: FakeHostOptions = {}): Promise<Hos
       // Detach every live child BEFORE the daemon goes away, so no late outcome writes into a
       // store directory this cleanup is about to delete.
       for (const parent of parents.splice(0)) {
+        // As in the session shutdown bridge, stop admissions before suspension releases a
+        // lane. Otherwise a queued sibling can create its transcript after this world is gone.
+        await parent.manager.settleLaunchesForShutdown?.(0)
         await parent.lifecycle.suspendOnSessionShutdown({ parentSessionId: parent.sessionId, reason: "suite_cleanup" })
         parent.lifecycle.dispose?.()
       }
@@ -126,7 +128,13 @@ export async function startHostWorld(options: FakeHostOptions = {}): Promise<Hos
     host,
     projectDir,
     connect: (sessionId, parentOptions = {}) => {
-      const parent = connectParent({ sessionId, projectDir, socketPath: host.socketPath, options: parentOptions })
+      const parent = connectParent({
+        sessionId,
+        projectDir,
+        socketPath: host.socketPath,
+        keyRoot: host.keyRoot,
+        options: parentOptions,
+      })
       parents.push(parent)
       return parent
     },
@@ -143,11 +151,12 @@ interface ConnectParentInput {
   readonly sessionId: string
   readonly projectDir: string
   readonly socketPath: string
+  readonly keyRoot: string
   readonly options: ParentOptions
 }
 
 function connectParent(input: ConnectParentInput): ParentSession {
-  const { sessionId, projectDir, socketPath } = input
+  const { sessionId, projectDir, socketPath, keyRoot } = input
   const backing = createTaskRecordStore(ownedTaskState(projectDir))
   const recovery = input.options.liveRecovery?.attach(backing, sessionId)
   const store = recovery?.store ?? backing
@@ -181,7 +190,7 @@ function connectParent(input: ConnectParentInput): ParentSession {
       }),
     createClient: (socket) =>
       new HostSessionClient({
-        keyRoot: FAKE_HOST_KEY_ROOT,
+        keyRoot,
         socketPath: socket,
         ports: { probeProtocolInfo: () => probeFakeHost(socket) },
       }),
@@ -232,13 +241,14 @@ function connectParent(input: ConnectParentInput): ParentSession {
     ...(input.options.hostPid === undefined ? {} : { hostPid: input.options.hostPid }),
     hostSessionProbe:
       input.options.productionProbe === true
-        ? defaultHostSessionProbe(FAKE_HOST_KEY_ROOT)
+        ? defaultHostSessionProbe(keyRoot)
         : createHostSessionProbe({
             daemonReachable: async (socket) => (await probeFakeHost(socket)) !== undefined,
             liveSessionPaths: (socket) => listFakeHostSessions(socket, { includeWorkers: true }),
           }),
     hostSessionClose: async (request) => {
-      await closeHostSession(request, { createChannel: fakeCloseChannel })
+      const result = await closeHostSession(request, { createChannel: (socket) => fakeCloseChannel(socket, keyRoot) })
+      if (result !== "closed") throw new Error("The host did not confirm the session close")
     },
     hostRetry: {
       maxDrainAttempts: input.options.maxDrainAttempts ?? 3,

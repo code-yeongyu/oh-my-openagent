@@ -13,10 +13,18 @@ concurrency:
 permissions:
   contents: read
 
+env:
+  # A stalled download fails within a minute and the caller's retry runs, instead of holding the job until its
+  # timeout: git (actions/checkout, the shared-skill submodules) and npm otherwise wait on a dead connection for
+  # 10 minutes or more (dev push run 49275308210, #16412). script/ci-job-timeouts.test.ts requires these keys.
+  GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+  GIT_HTTP_LOW_SPEED_TIME: "60"
+  npm_config_fetch_timeout: "60000"
+  npm_config_fetch_retries: "3"
+
 jobs:
   sdk-parity:
-    # Every sdk-parity job, for a same-repo PR or a fork PR alike, runs on a GitHub-hosted ubuntu-26.04 runner and
-    # shares the account's hosted-runner concurrency with the other workflows (#15900).
+    # All pull requests use the same pinned GitHub-hosted image.
     runs-on: ubuntu-26.04
     timeout-minutes: 30
     steps:
@@ -26,18 +34,18 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha }}
           fetch-depth: 0
 
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
-          bun-version: "1.4.4"
+          bun-version: "1.5.0"
 
       - uses: actions/cache@v6
         with:
           path: ~/.bun/install/cache
-          key: ${{ runner.os }}-bun-1.4.4-${{ hashFiles('bun.lock') }}
+          key: ${{ runner.os }}-bun-1.5.0-${{ hashFiles('bun.lock') }}
 
       - name: Install dependencies
         run: bun install --frozen-lockfile

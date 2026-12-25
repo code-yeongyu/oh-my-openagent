@@ -22,6 +22,8 @@ export type WokenSessionRow = {
 
 export type WokenSessionKey = { readonly durable_id: string }
 export type WokenSessionFence = WokenSessionKey & { readonly generation: number }
+/** Only a caller acting on a queued request may defer or end a row without a lease. */
+export type WokenRowFence = WokenSessionFence & { readonly requested?: true }
 export type LostLease = { readonly kind: "lost_lease" }
 
 export type WakeRequestOutcome = {
@@ -75,11 +77,11 @@ export type WokenSessionStore = {
    * carrier's sweep wakes it for its queued rows once the wait clears.
    */
   readonly waitForPerson: (
-    request: WokenSessionFence,
+    request: WokenRowFence,
   ) => Promise<{ readonly kind: "ok"; readonly row: WokenSessionRow } | LostLease>
   /** The person's wait ended before its 30 minutes (A3.2.6): the first time it was seen is forgotten. */
   readonly clearWaiting: (request: WokenSessionFence) => Promise<{ readonly kind: "ok" } | LostLease>
-  readonly end: (request: WokenSessionFence) => Promise<{ readonly kind: "ended" } | LostLease>
+  readonly end: (request: WokenRowFence) => Promise<{ readonly kind: "ended" } | LostLease>
   /** True only for an `opening` row whose lease is live: the later drain admits nothing for such a session (A3.1.5). */
   readonly gated: (request: WokenSessionKey) => Promise<boolean>
   readonly list: () => Promise<readonly WokenSessionRow[]>

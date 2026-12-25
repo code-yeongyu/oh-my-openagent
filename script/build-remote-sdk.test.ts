@@ -10,7 +10,7 @@ const lib = join(root, "packages/omo-native/bin/lib")
 
 // A script outside the repo: omo-ai installed in node_modules with only what the package ships for ./remote.
 // Each @ts-expect-error must be a real error and nothing else may fail, with the shipped declarations checked
-// (skipLibCheck off): an `any` leak or a declaration that does not resolve makes tsgo exit non-zero.
+// (skipLibCheck off): an `any` leak or a declaration that does not resolve makes tsc exit non-zero.
 const PROBE = `import { handleOf, openRemote, REMOTE_CODES, type Remote, type RemoteFailure } from "omo-ai/remote"
 const remote: Remote = openRemote({ stateDir: "/nonexistent" })
 // @ts-expect-error not a member of the client
@@ -80,7 +80,7 @@ const consumerTypecheck = (subpath: keyof typeof SUBPATHS, moduleResolution: "no
         files: ["probe.ts"],
       }),
     )
-    const run = Bun.spawnSync([join(root, "node_modules/.bin/tsgo"), "-p", join(dir, "tsconfig.json")], {
+    const run = Bun.spawnSync([join(root, "node_modules/.bin/tsc"), "-p", join(dir, "tsconfig.json")], {
       cwd: dir,
       stdout: "pipe",
       stderr: "pipe",
@@ -148,6 +148,19 @@ describe("omo-ai SDK builds", () => {
     expect(thread.filter((path) => !THREAD_CONTRACT.test(path))).toEqual([])
     // The engine package is the runtime the launcher spawns, never a library a script bundles (~8.9 MB of dist chunks).
     expect(inputs.filter((path) => /@code-yeongyu[/+]senpi/.test(path))).toEqual([])
+  })
+
+  test("#given the omo-ai/remote entry #when it is bundled #then no typebox module is in it", async () => {
+    const built = await Bun.build({
+      entrypoints: [join(root, "packages/omo-native/remote-sdk.ts")],
+      target: "node",
+      format: "esm",
+      metafile: true,
+    })
+    expect(built.success).toBe(true)
+    const inputs = Object.keys(built.metafile?.inputs ?? {})
+    expect(inputs.length).toBeGreaterThan(0)
+    expect(inputs.filter((path) => /(?:^|[/\\])typebox(?:[@/\\]|$)/.test(path))).toEqual([])
   })
 
   test("every bundle and its declarations match their source", async () => {

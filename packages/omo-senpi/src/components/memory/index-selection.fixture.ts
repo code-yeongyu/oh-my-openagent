@@ -6,7 +6,7 @@ import { isMainThread, parentPort, Worker, workerData } from "node:worker_thread
 import type { DeviceAccountSource } from "./device-session/account-source"
 import { createDeviceSessionResolver } from "./device-session/resolver"
 import { wireSyncRpc } from "./sync-rpc-wiring"
-import { MEMORY_SYNC_WORKER_DATA } from "./desktop-sync/hostSelection"
+import { type BootstrapTimer, MEMORY_SYNC_WORKER_DATA } from "./desktop-sync/hostSelection"
 import { MemoryFakeExtensionAPI, componentContext, loadedMemoryConfig, memorySettings } from "./memory.test-support"
 
 const scenario = isMainThread ? process.argv[2] : Reflect.get(Object(workerData), "scenario")
@@ -47,6 +47,8 @@ mock.module("./sync-rpc-wiring", () => ({
 }))
 
 const { createMemoryComponent } = await import("./index")
+// No bootstrap bound fires here, so no case depends on how fast the runner loads the sidecar (#17724).
+const bootstrapTimer: BootstrapTimer = { after: () => () => {} }
 class RegistrationApi extends MemoryFakeExtensionAPI {
   override rpc = { emit() {}, handle() {} }
 }
@@ -55,6 +57,7 @@ function register(override = false): void {
   const source: DeviceAccountSource = async () => ({ kind: "unavailable", reason: "selection_failed" })
   createMemoryComponent({
     env: { OMO_MEMORY_HOME: process.env.TMPDIR },
+    memorySyncBootstrapTimer: bootstrapTimer,
     loadConfig: () => loadedMemoryConfig(memorySettings()),
     sweepTransientRuns: async () => ({ removedRuns: 0, removedIdentities: 0, promoted: 0, stranded: 0, kept: 0 }),
     ...(override ? { deviceAccount: source } : {}),

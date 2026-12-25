@@ -1,4 +1,4 @@
-import { OmoReasoningSchema } from "@oh-my-opencode/omo-config-core"
+import { OmoReasoningSchema, unwrapLazySchema } from "@oh-my-opencode/omo-config-core"
 import { z } from "zod"
 import { FallbackModelObjectSchema, FallbackModelsSchema } from "./fallback-models"
 import { AgentPermissionSchema } from "./internal/permission"
@@ -10,7 +10,7 @@ export const AgentOverrideConfigSchema = z.object({
   models: z.array(z.union([z.string(), FallbackModelObjectSchema])).optional(),
   models_distribution: z.enum(["sequential", "round_robin"]).optional(),
   fallback_models: FallbackModelsSchema.optional(),
-  reasoning: OmoReasoningSchema.optional(),
+  reasoning: unwrapLazySchema(OmoReasoningSchema).optional(),
   /** @deprecated Use `reasoning` instead. */
   variant: z.string().optional(),
   /** Category name to inherit model and other settings from CategoryConfig */
@@ -52,7 +52,7 @@ export const AgentOverrideConfigSchema = z.object({
   ultrawork: z
     .object({
       model: z.string().optional(),
-      reasoning: OmoReasoningSchema.optional(),
+      reasoning: unwrapLazySchema(OmoReasoningSchema).optional(),
       /** @deprecated Use `reasoning` instead. */
       variant: z.string().optional(),
     })
@@ -60,7 +60,7 @@ export const AgentOverrideConfigSchema = z.object({
   compaction: z
     .object({
       model: z.string().optional(),
-      reasoning: OmoReasoningSchema.optional(),
+      reasoning: unwrapLazySchema(OmoReasoningSchema).optional(),
       /** @deprecated Use `reasoning` instead. */
       variant: z.string().optional(),
     })
@@ -81,7 +81,6 @@ export const AgentOverridesSchema = z
     metis: AgentOverrideConfigSchema.optional(),
     momus: AgentOverrideConfigSchema.optional(),
     oracle: AgentOverrideConfigSchema.optional(),
-    librarian: AgentOverrideConfigSchema.optional(),
     explore: AgentOverrideConfigSchema.optional(),
     "multimodal-looker": AgentOverrideConfigSchema.optional(),
     atlas: AgentOverrideConfigSchema.optional(),

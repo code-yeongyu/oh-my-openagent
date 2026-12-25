@@ -41,8 +41,28 @@ export function MobileMenu({
       setOpen(false)
       if (inside) toggle.current?.focus()
     }
+    const dismissOutside = (event: Event): void => {
+      const target = event.target
+      if (
+        target instanceof Node &&
+        !toggle.current?.contains(target) &&
+        !sheet.current?.contains(target)
+      ) {
+        setOpen(false)
+      }
+    }
+    const desktop = window.matchMedia("(min-width: 1000px)")
+    const close = (): void => setOpen(false)
+    desktop.addEventListener("change", close)
     document.addEventListener("keydown", onKey)
-    return () => document.removeEventListener("keydown", onKey)
+    document.addEventListener("focusin", dismissOutside)
+    document.addEventListener("pointerdown", dismissOutside)
+    return () => {
+      desktop.removeEventListener("change", close)
+      document.removeEventListener("keydown", onKey)
+      document.removeEventListener("focusin", dismissOutside)
+      document.removeEventListener("pointerdown", dismissOutside)
+    }
   }, [open])
 
   const item = (entry: MenuItem, className: string): JSX.Element =>

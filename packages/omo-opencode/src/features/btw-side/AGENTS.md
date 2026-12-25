@@ -1,37 +1,26 @@
-# btw-side — Ephemeral Side Conversations (TUI)
+# src/features/btw-side/ - Side Conversations
 
-**Generated:** 2026-08-24
+A "btw" side conversation is a temporary session opened from the OpenCode TUI. It sees a bounded copy of the parent conversation and is deleted when it closes. The `tui-*` files run in the TUI process; `context-injector.ts` and `server-session-registry.ts` run in the server plugin process.
 
-**Score:** 16 (32 files, ~6k LOC, distinct domain; parent `features/AGENTS.md` carries one line)
-
-## OVERVIEW
-
-Codex-aligned ephemeral "btw" side conversations launched from the OpenCode TUI: a side session spawned off the parent with bounded parent-context injection, its own keymap/picker/prompt queue, adoption guards, and full lifecycle cleanup. Server-side state is separated from TUI state.
-
-## WHERE TO LOOK
+## Where to look
 
 | Task | Location |
 |------|----------|
-| Controller state machine | `tui-controller.ts` + `tui-controller-types.ts` (`BtwSideState`, phase machine, generation counter) |
-| Parent-context injection | `context-injector.ts` (`BTW_BOUNDARY_SENTINEL`, `createBtwSideContextInjectorHook`) + `parent-context-budget.ts` (bounded injection) |
-| Session identity/metadata | `metadata.ts` (`BTW_SIDE_METADATA_KEY`/`_VERSION`, `createBtwSideMetadata`/`parse`) |
-| Server session tracking | `server-session-registry.ts` (`trackBtwSideSession`, `forgetBtwSideSession`, `isTrackedBtwSideSession`) |
-| Adoption protection | `tui-adoption-guard.ts` + `tui-adoption-cache.ts` |
-| Keymap / escape | `tui-keymap.ts`, `tui-escape-return.ts` |
-| Session picking / bridging | `tui-picker.ts` + `tui-picker-options.ts`, `tui-session-bridge.ts`, `tui-session-catalog.ts` |
-| Prompt queueing | `tui-prompt-queue.ts` (`createBtwPromptQueue`) |
-| Start / removal lifecycle | `tui-side-start.ts`, `tui-side-removal.ts` (`abortBtwSide`, `deleteBtwSide`) |
-| Draft preservation | `btw-command-draft.ts` (`isBtwCommandDraft`) |
-| TUI registration | `tui-wiring.ts` (`registerBtwSideTui`) |
+| Controller state machine | `tui-controller.ts`, `tui-controller-types.ts` |
+| Parent context and the boundary message | `context-injector.ts`, `parent-context-budget.ts` |
+| Session identity | `metadata.ts` |
+| Server-side tracking | `server-session-registry.ts` |
+| Adopting an existing side session | `tui-adoption-guard.ts`, `tui-adoption-cache.ts`, `tui-parent-validator.ts` |
+| Create, abort and delete calls | `tui-session-bridge.ts`, `tui-side-start.ts`, `tui-side-removal.ts` |
+| Session picker | `tui-picker.ts`, `tui-picker-options.ts`, `tui-session-catalog.ts` |
+| Keys, escape, prompt queue, command draft | `tui-keymap.ts`, `tui-escape-return.ts`, `tui-prompt-queue.ts`, `btw-command-draft.ts` |
+| Registration | `tui-wiring.ts` |
 
-## CONVENTIONS
+## Invariants
 
-- Controller holds a monotonically increasing `stateGeneration`; async completions must belong to the current generation or be discarded.
-- Deleted-session tombstones are bounded (`MAX_DELETED_SESSION_TOMBSTONES = 512`, FIFO eviction).
-- TUI files talk to server sessions only through the bridge/registry, never directly.
-
-## ANTI-PATTERNS
-
-- NEVER inject the full parent transcript — parent context goes through `parent-context-budget.ts` only.
-- NEVER let a side session mutate parent-scoped state; the adoption guard exists to prevent exactly this.
-- Do not track side-session state outside `server-session-registry.ts`.
+- Never inject the full parent transcript. Parent context goes through `boundBtwParentContext`, which caps bytes and message count.
+- A side session must not change the parent. The boundary message tells the model to treat parent messages as read-only, and `src/plugin/tool-execute-before.ts` blocks the tools in `BTW_DELEGATION_TOOLS` (delegation, and team tools that change state) in tracked side sessions.
+- If the injector cannot tell whether a session is a side session, it throws and the request stops. Keep that failure fatal, because continuing would drop the isolation.
+- Track server-side side sessions only in `server-session-registry.ts`. Other plugin code uses it to skip main-session tracking, OpenClaw and tmux handling.
+- Async work in the controller captures `stateGeneration` and discards its result if the generation has changed.
+- Create, abort and delete side sessions through the controller, which reaches the server through `tui-session-bridge.ts`. Calling the client directly skips the ownership and generation checks.

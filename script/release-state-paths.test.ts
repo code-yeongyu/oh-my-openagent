@@ -4,13 +4,13 @@
 
 import { afterAll, describe, expect, test } from "bun:test"
 import { spawnSync } from "node:child_process"
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { load } from "js-yaml"
 import { SDK_RUNTIME_CHUNK_FILE, SDK_RUNTIME_FILES } from "../packages/omo-senpi/plugin/scripts/runtime-files.mjs"
-import { wrapperPinRefusals } from "./release-state-paths.mjs"
+import { RELEASE_SCHEMA_FILES, wrapperPinRefusals } from "./release-state-paths.mjs"
 
 const checker = fileURLToPath(new URL("./release-state-paths.mjs", import.meta.url))
 const root = mkdtempSync(join(tmpdir(), "release-state-paths-"))
@@ -19,6 +19,46 @@ afterAll(() => rmSync(root, { recursive: true, force: true }))
 function check(paths: readonly string[]) {
   return spawnSync("node", [checker, "--check"], { encoding: "utf8", input: `${paths.join("\0")}\0` })
 }
+
+describe("#given a stamp that also renames a file whose name is not valid UTF-8", () => {
+  // Both names decode to the same text, and the file's content does not change, so only git's bytes tell them apart.
+  test("#then the proof refuses it although old and new name read alike", () => {
+    const repo = mkdtempSync(join(root, "names-"))
+    const git = (args: string[], input?: Uint8Array | string) => {
+      const run = spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.invalid", ...args], {
+        cwd: repo,
+        input,
+      })
+      expect(run.status, String(run.stderr)).toBe(0)
+      return run.stdout.toString().trim()
+    }
+    git(["init", "-q"])
+    const manifest = (version: string) => git(["hash-object", "-w", "--stdin"], `{"version":"${version}"}\n`)
+    const note = git(["hash-object", "-w", "--stdin"], "same text\n")
+    const commit = (version: string, lastByte: number, parents: string[]) => {
+      const native = git(["mktree"], `100644 blob ${manifest(version)}\tpackage.json\n`)
+      const packages = git(["mktree"], `040000 tree ${native}\tomo-native\n`)
+      const entries = [
+        Buffer.from(`100644 blob ${note}\ta`),
+        Buffer.from([lastByte, 0]),
+        Buffer.from(`100644 blob ${manifest(version)}\tpackage.json`),
+        Buffer.from([0]),
+        Buffer.from(`040000 tree ${packages}\tpackages`),
+        Buffer.from([0]),
+      ]
+      const tree = git(["mktree", "-z"], Buffer.concat(entries))
+      return git(["commit-tree", tree, ...parents.flatMap((parent) => ["-p", parent]), "-m", version])
+    }
+    const pin = commit("1.0.0", 0xfe, [])
+    const proof = (stamp: string) =>
+      spawnSync("node", [checker, "--check-stamp", pin, stamp], { cwd: repo, encoding: "utf8" })
+
+    expect(proof(commit("1.0.1", 0xfe, [pin])).status).toBe(0)
+    const renamed = proof(commit("1.0.1", 0xfd, [pin]))
+    expect(renamed.status).toBe(1)
+    expect(renamed.stderr.match(/outside RELEASE_STATE_PATHS/g)).toHaveLength(2)
+  })
+})
 
 describe("#given the release stamp's path check", () => {
   test("#then a stamp of manifests, changelog and regenerated bundles passes", () => {
@@ -71,11 +111,47 @@ describe("#given the release stamp's path check", () => {
     expect(run.stderr).toContain("packages/omo-senpi/plugin/runtime/omo-sdk/stray.js")
   })
 
+  // #13256: only the release writes the two committed config schemas, so its stamp carries them, and a landing on a
+  // newer base rebuilds them there instead of merging the stamp's copy.
+  test("#then the release-written config schemas are inside the stamp and rebuilt by a landing", () => {
+    expect(RELEASE_SCHEMA_FILES).toEqual(["assets/omo.schema.json", "assets/oh-my-opencode.schema.json"])
+    expect(check(["package.json", ...RELEASE_SCHEMA_FILES]).status).toBe(0)
+    const selected = spawnSync("node", [checker, "--select-regenerated"], {
+      encoding: "utf8",
+      input: `CHANGELOG.md\0${RELEASE_SCHEMA_FILES.join("\0")}\0assets/help/acp.schema.json\0`,
+    })
+    expect(selected.stdout.split("\0").filter(Boolean)).toEqual([...RELEASE_SCHEMA_FILES])
+  })
+
+  test("#then the stamp procedure regenerates the release-written schemas into assets and stages exactly them", () => {
+    const procedure = readFileSync(new URL("../.github/scripts/release-state-stamp.sh", import.meta.url), "utf8")
+      .split("\n")
+      .map((line) => line.trim())
+    const generate = procedure.indexOf("bun script/build-schema.ts assets")
+    const stage = procedure.findIndex((line) => line.startsWith("git add assets/"))
+    expect(generate).toBeGreaterThan(-1)
+    expect(stage).toBeGreaterThan(generate)
+    expect(procedure[stage]?.split(" ").slice(2)).toEqual([...RELEASE_SCHEMA_FILES])
+  })
+
+  // Release contract: the stamp procedure is the one write path to the committed schemas (no auto-commit job).
+  test("#then no workflow or CI script but the stamp procedure stages a release-written schema", () => {
+    const github = fileURLToPath(new URL("../.github/", import.meta.url))
+    const writers = ["workflows", "scripts"]
+      .flatMap((dir) => readdirSync(join(github, dir)).map((name) => `${dir}/${name}`))
+      .filter((path) =>
+        readFileSync(join(github, path), "utf8")
+          .split("\n")
+          .some((line) => /\bgit add\b/.test(line) && RELEASE_SCHEMA_FILES.some((file) => line.includes(file))),
+      )
+    expect(writers).toEqual(["scripts/release-state-stamp.sh"])
+  })
+
   test("#then prepare-release-state pipes its staged stamp through the check before committing", () => {
     const workflow = load(readFileSync(new URL("../.github/workflows/publish.yml", import.meta.url), "utf8")) as {
-      jobs: { "prepare-release-state": { steps: { id?: string; run?: string }[] } }
+      jobs: { "generate-release-state": { steps: { id?: string; run?: string }[] } }
     }
-    const run = workflow.jobs["prepare-release-state"].steps.find((step) => step.id === "prepare")?.run ?? ""
+    const run = workflow.jobs["generate-release-state"].steps.find((step) => step.id === "prepare")?.run ?? ""
     const checkAt = run.indexOf(
       "git diff --cached --no-renames --name-only -z | node script/release-state-paths.mjs --check",
     )

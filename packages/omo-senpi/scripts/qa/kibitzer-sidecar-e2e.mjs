@@ -40,6 +40,10 @@
 //                  with the four added-term fields, a search whose own words match no memory finds one
 //                  through its synonyms, and that memory - never offered as a candidate - is nudged and
 //                  reaches the parent.
+//   excerpt-coverage
+//                  a stored note repeats a planned query word in an early decoy sentence and answers it
+//                  with a later sentence and caveat: the candidate excerpt the JUDGE receives carries the
+//                  whole answer, and the nudge reaches the parent with the note's body.
 //
 // Every wait is an RPC event, a filesystem change or a process exit with a bounded timeout. Evidence
 // is structured: the mock's request log, the parent session JSONL and every child transcript.
@@ -101,13 +105,14 @@ export const SCENARIOS = [
   "fast-alias-config",
   "cjk-auto",
   "query-expansion",
+  "excerpt-coverage",
 ]
 /**
  * #10536: a priority alias declared only in models.json on an openai-codex-responses provider. senpi's
  * service-tier extension starts such an alias on its base model at session_start, before any request,
  * so the post-start pin check is exercised without the mock speaking that API.
  */
-const FAST_ALIAS = { provider: "omo-codex-mock", base: "luna", alias: "luna-fast" }
+const FAST_ALIAS = { provider: "omo-codex-mock", base: "luna", alias: "luna-fast", upstream: "wire-luna" }
 /** The pinned model the refused-pinned-model provider refuses, and the builtin quick rung it falls back to. */
 const REFUSED_MODEL = "refused-1"
 const BUILTIN_RUNG = { provider: "deepseek", id: "deepseek-flash" }
@@ -150,8 +155,19 @@ const KOREAN_PUBLISH = {
   prompt: "퍼블리시할 때 막히면 어디서 꺼내 써",
 }
 /** Scenario-specific seed corpus; every other scenario seeds the two disjoint English memories. */
+const ORCHARD_ANSWER = "Orchard lantern calibration: use mode two except in winter."
+/** The nudge tool states one fact of at most 200 characters, so the judge's hint is not the body. */
+const ORCHARD_HINT = "The note records that orchard lantern calibration uses mode two except in winter."
+const ORCHARD = {
+  path: "reference/orchard-lantern.md",
+  description: "Seasonal trial log",
+  body: `Orchard history: This trial ended. ${Array.from({ length: 6 }, () => "A seasonal background note.").join(" ")} ${ORCHARD_ANSWER}`,
+  prompt: "orchard lantern calibration",
+  answer: ORCHARD_ANSWER,
+}
 const SEEDS = {
   "cjk-auto": [MEMORIES.rollout, MEMORIES.helm, KOREAN_PUBLISH],
+  "excerpt-coverage": [ORCHARD],
 }
 /** A non-transient refusal: Devin's Connect trailer surfaces as `permission_denied`; an HTTP provider answers 403. */
 const PERMISSION_DENIED_STEP = {
@@ -171,6 +187,26 @@ const ROUTER_LANES = {
     { name: "refused", matches: (body) => body?.model === REFUSED_MODEL, step: () => PERMISSION_DENIED_STEP },
   ],
 }
+
+function fastAliasProvider(template, baseUrl) {
+  return {
+    name: "mock codex responses provider",
+    api: "openai-codex-responses",
+    baseUrl,
+    apiKey: "mock",
+    models: [
+      { ...template, id: FAST_ALIAS.base, name: "Mock Luna", upstreamModelId: FAST_ALIAS.upstream },
+      {
+        ...template,
+        id: FAST_ALIAS.alias,
+        name: "Mock Luna Fast",
+        serviceTier: "priority",
+        upstreamModelId: FAST_ALIAS.upstream,
+      },
+    ],
+  }
+}
+
 /** Scenario-specific provider wiring on top of the lane's `omo-mock/mock-1`, every provider served by the mock. */
 const SANDBOX = {
   "refused-pinned-model": (sandbox, baseUrl) => {
@@ -195,22 +231,7 @@ const SANDBOX = {
     const modelsFile = join(sandbox.agentDir, "models.json")
     const models = JSON.parse(readFileSync(modelsFile, "utf8"))
     const template = { ...models.providers["omo-mock"].models[0], contextWindow: 400_000 }
-    models.providers[FAST_ALIAS.provider] = {
-      name: "mock codex responses provider",
-      api: "openai-codex-responses",
-      baseUrl,
-      apiKey: "mock",
-      models: [
-        { ...template, id: FAST_ALIAS.base, name: "Mock Luna" },
-        {
-          ...template,
-          id: FAST_ALIAS.alias,
-          name: "Mock Luna Fast",
-          serviceTier: "priority",
-          upstreamModelId: FAST_ALIAS.base,
-        },
-      ],
-    }
+    models.providers[FAST_ALIAS.provider] = fastAliasProvider(template, baseUrl)
     writeFileSync(modelsFile, `${JSON.stringify(models, null, 2)}\n`)
   },
 }
@@ -888,7 +909,21 @@ async function runRefusedPinnedModel({ session, state, identity, router, facts, 
 
 // ---- fast-alias-config ---------------------------------------------------------------------------------------
 
-async function runFastAliasConfig({ session, state, identity, router, facts, parentTurns, record }) {
+function startedFastAliasOnBase(wake, children) {
+  if (wake === undefined || wake.cause === "start_failed" || children.length !== 1) return false
+  const { entries } = children[0]
+  const inputIndex = entries.findIndex(
+    (entry) =>
+      entry.type === "message" &&
+      entry.message?.role === "user" &&
+      /^<kibitzer-(?:seed|wake)\b/u.test(messageText(entry.message)),
+  )
+  if (inputIndex === -1) return false
+  const started = entries.slice(0, inputIndex).findLast((entry) => entry.type === "model_change")
+  return started?.provider === FAST_ALIAS.provider && started.modelId === FAST_ALIAS.base
+}
+
+async function runFastAliasConfig({ session, identity, router, facts, parentTurns, record }) {
   const recallDir = join(identity, "runtime", "recall")
   router.setParentSteps([
     { type: "text", text: "Checking." },
@@ -906,8 +941,6 @@ async function runFastAliasConfig({ session, state, identity, router, facts, par
     { timeoutMs: WAKE_TIMEOUT_MS, description: "fast-alias-config wake 1: the wake settled" },
   )
   const wake = settled.records[0]
-  const refusedAsSubstitution =
-    wake?.cause === "start_failed" && String(wake?.reason ?? "").includes("refusing the substitution")
   const children = childTranscripts(settled.lineage.dir)
   const childModels = children
     .flatMap((transcript) => transcript.entries)
@@ -915,7 +948,7 @@ async function runFastAliasConfig({ session, state, identity, router, facts, par
     .map((entry) => `${entry.provider}/${entry.modelId}`)
   record(
     "pin-accepted-alias-on-base",
-    !refusedAsSubstitution && children.length >= 1,
+    startedFastAliasOnBase(wake, children),
     `wake=${JSON.stringify({ status: wake?.status, cause: wake?.cause, model: wake?.model, reason: wake?.reason })} childSessions=${children.length} childModelChanges=[${childModels.join(",")}]`,
   )
   facts.result = {
@@ -1046,6 +1079,57 @@ async function runQueryExpansion({ session, state, identity, router, facts, pare
   }
 }
 
+// ---- excerpt-coverage ----------------------------------------------------------------------------------------------
+
+async function runExcerptCoverage({ session, state, identity, router, facts, parentTurns, record }) {
+  router.setParentSteps([
+    { type: "text", text: "Checking." },
+    { type: "text", text: "Done." },
+  ])
+  router.setSidecarSteps([nudgeStep({ path: ORCHARD.path, body: ORCHARD_HINT })])
+
+  await prompt(session, ORCHARD.prompt)
+  const held = await waitForAccepted(identity, state, ORCHARD, {
+    description: "excerpt-coverage: the note's nudge was accepted",
+  })
+  const lineage = sidecarDirs(identity)[0]
+  const seedText = lineage === undefined ? "" : messageText(childTranscripts(lineage.dir)[0]?.users[0])
+  const excerpt = /<excerpt>([\s\S]*?)<\/excerpt>/u.exec(seedText)?.[1] ?? ""
+  record(
+    "judge-sees-answer-and-caveat",
+    excerpt.includes(ORCHARD.answer) && excerpt.includes("except in winter"),
+    `excerpt=${JSON.stringify(excerpt)}`,
+  )
+  record(
+    "judge-window-leads-with-the-answer-passage",
+    !excerpt.startsWith("Orchard history"),
+    `head=${JSON.stringify(excerpt.slice(0, 60))}`,
+  )
+  record(
+    "nudge-accepted",
+    held.nudges.some((nudge) => nudge.path === ORCHARD.path),
+    `held=${JSON.stringify(held)}`,
+  )
+
+  await prompt(session, ORCHARD.prompt)
+  const entries = readEntries(state.sessionFile)
+  record(
+    "nudge-reached-parent",
+    nudgedPaths(entries).includes(ORCHARD.path) &&
+      entries.filter(isRecall).some((entry) => (entry.content ?? "").includes(ORCHARD_HINT)),
+    `paths=${nudgedPaths(entries).join(",")} recallMessages=${entries.filter(isRecall).length}`,
+  )
+  facts.result = {
+    resident: sidecarDirs(identity).length === 1,
+    candidates: candidatePathsOf(seedText),
+    judgeExcerpt: excerpt,
+    nudged: nudgedPaths(entries).length,
+    nudgedPaths: nudgedPaths(entries),
+    sidecarRequests: router.state.sidecar,
+    parentRequests: parentTurns(),
+  }
+}
+
 const RUNNERS = {
   happy: runHappy,
   "provider-429": runProvider429,
@@ -1055,6 +1139,7 @@ const RUNNERS = {
   "fast-alias-config": runFastAliasConfig,
   "cjk-auto": runCjkAuto,
   "query-expansion": runQueryExpansion,
+  "excerpt-coverage": runExcerptCoverage,
 }
 
 // ---- main --------------------------------------------------------------------------------------------------------
@@ -1105,7 +1190,51 @@ async function main() {
   process.exit(summary.ok ? 0 : 1)
 }
 
-function runSelfTest() {
+async function verifyFastAliasRpcFixture() {
+  // The live driver exercises in-process startup. Use the same config at the RPC boundary to
+  // verify both a registry-only mapping and a wire-protocol mismatch without a provider turn.
+  const { openTaskHostSession } = await import("../../../senpi-task/src/runners/rpc-host/open-session.ts")
+  const fixture = fastAliasProvider({}, "file://fast-alias-config")
+  const [base, alias] = fixture.models.map((entry) => ({
+    ...entry,
+    provider: FAST_ALIAS.provider,
+    api: fixture.api,
+  }))
+  const { upstreamModelId: _registryOnly, ...rawBase } = base
+  const literalAlias = { ...alias, upstreamModelId: rawBase.id }
+  const results = []
+  for (const [catalogBase, pinned] of [
+    [base, alias],
+    [rawBase, literalAlias],
+    [rawBase, { ...literalAlias, api: "openai-completions" }],
+  ]) {
+    const result = await openTaskHostSession({
+      client: {
+        open: async () => ({ sessionId: "route", attached: false, instanceId: "host", engineVersion: "test" }),
+        getState: async () => ({ sessionId: "synthetic", model: rawBase }),
+        getAvailableModels: async () => [catalogBase, pinned],
+      },
+      spec: {
+        task_id: "st_fast_alias",
+        cwd: process.cwd(),
+        state_dir: process.cwd(),
+        prompt: "not sent during verification",
+        model: `${pinned.provider}/${pinned.id}`,
+      },
+      sessionPath: "unused.jsonl",
+    }).then(
+      (opened) => opened.reportedModel?.id,
+      (error) => error?.failure?.kind,
+    )
+    results.push(result)
+  }
+  if (!isDeepStrictEqual(results, [FAST_ALIAS.base, FAST_ALIAS.base, "model_unavailable"]))
+    throw new Error(
+      `self-test: expected mapped and literal base accepts, then an API refusal, got ${JSON.stringify(results)}`,
+    )
+}
+
+async function runSelfTest() {
   const sidecarBody = {
     tools: SIDECAR_TOOL_NAMES.map((name) => ({ type: "function", function: { name } })),
     messages: [{ role: "system", content: "# Kibitzer — resident memory advisor" }],
@@ -1171,6 +1300,20 @@ function runSelfTest() {
   if (settledAfter(transcript, (text) => text.startsWith("<kibitzer-seed ")) !== undefined)
     throw new Error("self-test: settledAfter without the user message is undefined")
 
+  const aliasChange = { type: "model_change", provider: FAST_ALIAS.provider, modelId: FAST_ALIAS.alias }
+  const baseChange = { ...aliasChange, modelId: FAST_ALIAS.base }
+  const input = transcript.entries[0]
+  for (const [wake, entries, expected] of [
+    [{ status: "completed" }, [aliasChange, baseChange, input], true],
+    [{ status: "completed" }, [aliasChange, input], false],
+    [{ status: "completed" }, [aliasChange, input, baseChange], false],
+    [{ cause: "start_failed" }, [aliasChange, baseChange], false],
+  ]) {
+    if (startedFastAliasOnBase(wake, [{ entries }]) !== expected)
+      throw new Error(`self-test: require a Kibitzer input on the mapped base: ${JSON.stringify({ wake, entries })}`)
+  }
+  await verifyFastAliasRpcFixture()
+
   const sandbox = { root: "/tmp/x", agentDir: "/tmp/x/agent", memoryHome: "/tmp/x/memory", homeDir: "/tmp/x/home" }
   const lanes = {
     OMO_CODING_AGENT_DIR: "/tmp/x/agent",
@@ -1199,6 +1342,6 @@ function runSelfTest() {
 }
 
 if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  if (process.argv.includes("--self-test")) runSelfTest()
+  if (process.argv.includes("--self-test")) await runSelfTest()
   else await main()
 }

@@ -4,6 +4,7 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use omo_computer_core::backend::input_guard::{GuardPolicy, InputGuard};
 use omo_computer_core::backend::{Backend, Route};
 use omo_computer_core::methods::Method;
 use omo_computer_safety::gate::verdicts::{ConsentRefusal, LeaseRefusal};
@@ -13,7 +14,7 @@ use serde_json::{json, Value};
 
 use super::{is_global_target, ForegroundGrant, LeaseHook, NoLeaseHook};
 use crate::consent::{AppTarget, BoundIdentity, Consent, Part};
-use crate::lease::{ControlSlot, Holder, SessionToken, SlotRefusal};
+use crate::lease::{ControlSlot, Holder, SessionToken};
 use crate::mutate::{Refused, TRANSACTION_FAILED};
 use crate::presence::PresenceState;
 use crate::preview::Preview;
@@ -38,7 +39,13 @@ pub struct Control {
     pub(crate) preview: Preview,
     pub(crate) runtime: Option<PathBuf>,
     pub(crate) display_released: bool,
-    pub(crate) lease_epoch: Option<u64>,
+    pub(super) lease: Option<super::origin::Lease>,
+    pub(crate) lease_generation: u64,
+    pub(super) input_guard: Option<Box<dyn InputGuard>>,
+    pub(crate) guard_policy: GuardPolicy,
+    /// How the guard ended a lease during the running call; cleared when a call starts.
+    pub(crate) interrupted: Option<crate::presence::LeaseEnd>,
+    pub(crate) restoration: super::Restoration,
     pub(crate) clock: MachineClock,
     pub(crate) lease_hook: Box<dyn LeaseHook>,
     /// A-IS-62 rev 5 (R70an C): the hand reads tampered after a refused chord.
@@ -88,7 +95,12 @@ impl Default for Control {
             preview: Preview::default(),
             runtime: None,
             display_released: false,
-            lease_epoch: None,
+            lease: None,
+            lease_generation: 0,
+            input_guard: None,
+            guard_policy: GuardPolicy::default(),
+            interrupted: None,
+            restoration: super::Restoration::default(),
             clock: wall_clock(),
             lease_hook: Box::new(NoLeaseHook),
             chord_tamper: ChordTamper::default(),
@@ -105,6 +117,8 @@ pub struct Plan {
     pub lease_detail: Option<Value>,
     /// The call needs the foreground lease.
     pub foreground: bool,
+    /// The app the call lands in; `None` for a desktop or display target.
+    pub app: Option<AppTarget>,
     /// The windows the call reserves.
     pub windows: Vec<String>,
     /// The app entry has no readable identity: the reason rides the report.
@@ -146,10 +160,14 @@ impl Control {
         };
         match self.consent.admit_exec(app.as_ref()) {
             Ok(admission) => {
-                plan.identity_unavailable = app.is_some()
-                    && admission.binding == Some(crate::consent::Binding::PathOnly);
+                plan.identity_unavailable =
+                    app.is_some() && admission.binding == Some(crate::consent::Binding::PathOnly);
                 plan.audit_binding = admission.binding.zip(app.as_ref()).map(|(binding, app)| {
-                    let observed = app.bound.identity.as_ref().and_then(|id| serde_json::to_vec(id).ok());
+                    let observed = app
+                        .bound
+                        .identity
+                        .as_ref()
+                        .and_then(|id| serde_json::to_vec(id).ok());
                     (binding == crate::consent::Binding::Identity, observed)
                 });
             }
@@ -164,6 +182,12 @@ impl Control {
         let global = super::GLOBAL_INPUT.contains(&method)
             && (matches!(target, TargetRef::Desktop) || is_global_target(target_str));
         plan.foreground = route == Route::ForegroundHid || global;
+        if plan.foreground && self.consent.foreground_stopped(app.as_ref()) {
+            plan.stages
+                .consent
+                .get_or_insert(ConsentRefusal::UserStopped);
+        }
+        plan.app = app;
         plan.windows = match target {
             TargetRef::Window(id) if !is_global_target(Some(id)) => vec![(*id).to_owned()],
             _ if global => windows.iter().map(|w| w.id.clone()).collect(),
@@ -183,7 +207,9 @@ impl Control {
         });
         match lease {
             Err((LeaseRefusal::Grant, _)) if self.consent.is_denied(Part::Foreground, None) => {
-                plan.stages.consent.get_or_insert(ConsentRefusal::DeniedThisTurn);
+                plan.stages
+                    .consent
+                    .get_or_insert(ConsentRefusal::DeniedThisTurn);
             }
             Err((refusal, detail)) => {
                 plan.stages.lease = Some(refusal);
@@ -219,7 +245,8 @@ impl Control {
     ///
     /// # Errors
     /// Another session took the slot or a window between the plan and now (`InputBusy`); the
-    /// record lock cannot be taken (`TransactionFailed`, review L10); nothing is sent.
+    /// record lock cannot be taken (`TransactionFailed`, review L10); the guard ended the lease
+    /// during this call; nothing is sent.
     pub(crate) fn commit(
         &mut self,
         backend: &mut dyn Backend,
@@ -230,24 +257,28 @@ impl Control {
             detail: detail.map(Box::new),
             ..refusal.refusal().into()
         };
-        if plan.foreground && !self.slot.is_mine(&self.token) {
-            self.slot.acquire(&self.token).map_err(|refused| match refused {
-                SlotRefusal::Held(holder) => lease(LeaseRefusal::InputBusy, Some(holder_detail(&holder))),
-                SlotRefusal::LockUnavailable => TRANSACTION_FAILED.into(),
-            })?;
-            if let Err(refusal) = self.presence.begin(backend) {
-                self.slot.release(&self.token);
-                return Err(lease(refusal, None));
-            }
-            self.lease_epoch = Some(stop_epoch);
+        if let Some(refusal) = self.guard_refusal(plan.foreground) {
+            return Err(refusal.into());
+        }
+        let taking = plan.foreground && !self.slot.is_mine(&self.token);
+        if taking {
+            self.begin_lease(backend, stop_epoch, plan.app.as_ref())?;
+        }
+        if let Some(lease) = self.lease.as_mut().filter(|_| plan.foreground) {
+            lease.app.clone_from(&plan.app);
         }
         let now = self.now_ms();
-        self.reservations
+        let result = self
+            .reservations
             .admit(&self.token, &plan.windows, now)
             .map_err(|refused| match refused {
                 AdmitRefusal::Busy(busy) => lease(LeaseRefusal::Window, Some(busy.detail())),
                 AdmitRefusal::LockUnavailable => TRANSACTION_FAILED.into(),
-            })
+            });
+        if taking && result.is_err() {
+            self.finish_lease(backend, crate::presence::LeaseEnd::Release);
+        }
+        result
     }
 
     /// The call's report went out.

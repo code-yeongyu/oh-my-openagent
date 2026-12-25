@@ -1,4 +1,4 @@
-import { readFile, readdir } from "@oh-my-opencode/memory-core/fs"
+import { readFile, readdir, stat } from "@oh-my-opencode/memory-core/fs"
 import { join } from "node:path"
 
 import type { ReflectionOutcome } from "@oh-my-opencode/memory-core"
@@ -20,6 +20,8 @@ export const REFLECTION_HEALTH_STALE_MS = 7 * 24 * 60 * 60_000
  */
 export interface ReflectionHealth {
   readonly streak: number
+  readonly allDroppedStreak: number
+  readonly allDroppedRunIds?: readonly string[]
   readonly fingerprint: string
   readonly lastFailure?: {
     readonly runId?: string
@@ -49,14 +51,44 @@ export interface ReflectionHealth {
   readonly streakRuntimes?: readonly string[]
 }
 
-type HealthRecord = {
+export type HealthRecord = {
   readonly runId?: string
   readonly outcome: ReflectionOutcome
+  readonly droppedCount: number
   readonly reason?: string
   readonly detail?: string
   readonly finishedAt: string
   readonly pending: boolean
   readonly launcher?: ReflectionLauncher
+}
+
+type CachedRecord = { readonly version?: string; readonly record?: HealthRecord }
+
+/**
+ * Parsed records per completions directory. Retention keeps 30 days of them and status surfaces read them on every
+ * answer, so only a new or rewritten file is parsed. Writers replace the whole file, which changes its inode.
+ */
+const recordsByDir = new Map<string, ReadonlyMap<string, CachedRecord>>()
+
+/** Every readable completion record, unordered; none when the directory cannot be listed. */
+export async function readHealthRecords(completionsDir: string): Promise<HealthRecord[]> {
+  const names = (await readdir(completionsDir).catch(() => [])).filter((name) => name.endsWith(".json"))
+  const known = recordsByDir.get(completionsDir)
+  const current = new Map(
+    await Promise.all(
+      names.map(async (name) => [name, await readCachedRecord(join(completionsDir, name), known?.get(name))] as const),
+    ),
+  )
+  recordsByDir.set(completionsDir, current)
+  return [...current.values()].flatMap(({ record }) => record ?? [])
+}
+
+async function readCachedRecord(path: string, known: CachedRecord | undefined): Promise<CachedRecord> {
+  // Taken before the read: a record replaced in between is stored under the old version and read again next time.
+  const file = await stat(path, { bigint: true }).catch(() => undefined)
+  const version = file && `${file.ino}:${file.mtimeNs}:${file.ctimeNs}`
+  // A record that could not be read is never reused, so a passing read error does not hide it for good.
+  return known?.record && known.version === version ? known : { version, record: await readHealthRecord(path) }
 }
 
 export async function readReflectionHealth(
@@ -67,18 +99,7 @@ export async function readReflectionHealth(
     readonly includeStreakRunIds?: boolean
   } = {},
 ): Promise<ReflectionHealth> {
-  let names: string[]
-  try {
-    names = (await readdir(completionsDir)).filter((name) => name.endsWith(".json"))
-  } catch {
-    return emptyHealth()
-  }
-
-  const records: HealthRecord[] = []
-  for (const name of names) {
-    const record = await readHealthRecord(join(completionsDir, name))
-    if (record !== undefined) records.push(record)
-  }
+  const records = await readHealthRecords(completionsDir)
   records.sort((left, right) => Date.parse(right.finishedAt) - Date.parse(left.finishedAt))
   const bounded = records.slice(0, Math.max(0, options.limit ?? 100))
   const counts = { merged: 0, no_changes: 0, failed: 0, timed_out: 0 }
@@ -88,7 +109,7 @@ export async function readReflectionHealth(
 
   const failuresBeforeSuccess: HealthRecord[] = []
   for (const record of bounded) {
-    if (record.outcome === "merged" || record.outcome === "no_changes") break
+    if (isSuccess(record)) break
     if (record.outcome === "failed") failuresBeforeSuccess.push(record)
   }
   const now = options.now ?? Date.now()
@@ -101,7 +122,7 @@ export async function readReflectionHealth(
   const recent = (stale ? [] : failuresBeforeSuccess.slice(0, 3)).map(fingerprintOf)
   const dominant = dominantFingerprint(recent)
   const lastFailure = bounded.find((record) => record.outcome === "failed")
-  const lastSuccess = bounded.find((record) => record.outcome === "merged" || record.outcome === "no_changes")
+  const lastSuccess = bounded.find(isSuccess)
   const streakSinceISO = stale ? undefined : failuresBeforeSuccess.at(-1)?.finishedAt
   const streakRunIds = failuresBeforeSuccess.flatMap((record) => (record.runId === undefined ? [] : [record.runId]))
   const streakRuntimes = [
@@ -110,9 +131,20 @@ export async function readReflectionHealth(
     ),
   ]
   const newest = bounded[0]
+  const allDropped: HealthRecord[] = []
+  if (newest !== undefined && now - Date.parse(newest.finishedAt) <= REFLECTION_HEALTH_STALE_MS) {
+    for (const record of bounded) {
+      if (!isAllDropped(record)) break
+      allDropped.push(record)
+    }
+  }
 
   return {
     streak: stale ? 0 : failuresBeforeSuccess.length,
+    allDroppedStreak: allDropped.length,
+    ...(options.includeStreakRunIds === true
+      ? { allDroppedRunIds: allDropped.flatMap((record) => (record.runId === undefined ? [] : [record.runId])) }
+      : {}),
     fingerprint: dominant,
     ...(lastFailure === undefined
       ? {}
@@ -145,6 +177,14 @@ export async function readReflectionHealth(
   }
 }
 
+function isAllDropped(record: HealthRecord): boolean {
+  return record.outcome === "no_changes" && record.droppedCount > 0
+}
+
+function isSuccess(record: HealthRecord): boolean {
+  return record.outcome === "merged" || (record.outcome === "no_changes" && !isAllDropped(record))
+}
+
 function fingerprintOf(record: HealthRecord): string {
   return failureFingerprint(record.reason, record.detail)
 }
@@ -163,6 +203,7 @@ async function readHealthRecord(path: string): Promise<HealthRecord | undefined>
     return {
       ...(typeof parsed.runId === "string" ? { runId: parsed.runId } : {}),
       outcome: parsed.outcome,
+      droppedCount: Number.isSafeInteger(parsed.droppedCount) ? Number(parsed.droppedCount) : 0,
       ...(typeof parsed.reason === "string" ? { reason: parsed.reason } : {}),
       ...(typeof parsed.detail === "string" ? { detail: parsed.detail } : {}),
       finishedAt: parsed.finishedAt,
@@ -171,16 +212,6 @@ async function readHealthRecord(path: string): Promise<HealthRecord | undefined>
     }
   } catch {
     return undefined
-  }
-}
-
-function emptyHealth(): ReflectionHealth {
-  return {
-    streak: 0,
-    fingerprint: "",
-    counts: { merged: 0, no_changes: 0, failed: 0, timed_out: 0 },
-    pendingCount: 0,
-    recentFailureFingerprints: [],
   }
 }
 

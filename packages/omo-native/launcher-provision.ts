@@ -1,6 +1,7 @@
 import { dirname } from "node:path"
 import {
   materializeProvisionedExecutable,
+  provisionBundledShell,
   provisionEmbeddedRuntime,
   type EmbeddedFile,
   type EmbeddedManifest,
@@ -12,21 +13,22 @@ import { reconcileInstallReceipts } from "./install-receipt"
 /**
  * What a start from an installed launcher leaves on disk before it answers anything, the informational
  * `--version` / `-v` included: the runtime this build embeds, unpacked; the runtime's own copy of the
- * executable; and install receipts that state this build.
+ * executable; install receipts that state this build; and last the bundled shell. The shell is optional and large, so
+ * nothing the start needs may come after it: on a full disk it would take the space (#17729).
  *
  * It runs before the fast path on purpose. The release smoke test asserts the provisioned binary exists after
  * `--version`, and the installers and `omo update` all end with `<launcher> --version`: that one start is what
  * makes the runtime ready and the receipt true before any of them returns. An already-provisioned install pays
- * a marker read, two stats and at most two small receipt reads.
+ * two marker reads, two stats and at most two small receipt reads.
  */
 export async function provisionLauncher(input: {
   readonly manifest: EmbeddedManifest
   readonly embedded: EmbeddedFile[]
   /** The installed binary this process was started as. */
   readonly launcher: string
-  /** The runtime's copy of the executable, under `<home>/.omo/binary-runtime/<version>/`. */
+  /** The runtime's copy of the executable, under `<omo home>/binary-runtime/<version>/`. */
   readonly runtime: string
-  readonly home: string
+  readonly omoHome: string
 }): Promise<void> {
   await provisionEmbeddedRuntime(input.manifest, input.embedded, dirname(input.runtime))
   materializeProvisionedExecutable(input.launcher, input.runtime)
@@ -34,6 +36,7 @@ export async function provisionLauncher(input: {
     launcher: input.launcher,
     version: releaseVersionOf(input.manifest.omoAiVersion),
     asset: releaseAssetName(input.manifest.releaseTarget, process.platform, process.arch),
-    home: input.home,
+    omoHome: input.omoHome,
   })
+  await provisionBundledShell(input.manifest, input.embedded, dirname(input.runtime))
 }

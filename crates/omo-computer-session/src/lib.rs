@@ -12,6 +12,7 @@ pub mod frames;
 pub mod grant;
 pub mod intervention;
 pub mod lease;
+mod listing;
 pub mod liveness;
 pub mod lock;
 pub mod marker;
@@ -25,6 +26,7 @@ pub mod reservation;
 mod session;
 pub mod session_state;
 pub mod settle;
+pub mod telemetry;
 #[cfg(test)]
 mod test_process;
 pub mod trace;

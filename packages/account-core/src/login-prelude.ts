@@ -1,4 +1,4 @@
-import { refuseSecondMachineDevice } from "./machine-device"
+import { type MachineDeviceOptions, refuseSecondMachineDevice } from "./machine-device"
 import { RequestFailure, SignInError } from "./protocol"
 import type { DeviceServiceHandoff, Session } from "./session"
 
@@ -28,10 +28,11 @@ async function ensureServiceAvailable(session: Pick<Session, "request">, api: st
  * `/v1/health`. A logged-out computer is the one that waits on accounts being reachable.
  */
 export async function beginLogin(
-  session: Pick<Session, "accessSnapshot" | "request">,
+  session: Pick<Session, "accessSnapshot" | "request" | "forgetUncertainLocal">,
   deviceService: DeviceServiceHandoff | undefined,
   api: string,
+  options: MachineDeviceOptions = {},
 ): Promise<unknown> {
-  await refuseSecondMachineDevice(session, deviceService)
+  await refuseSecondMachineDevice(session, deviceService, options)
   return ensureServiceAvailable(session, api)
 }

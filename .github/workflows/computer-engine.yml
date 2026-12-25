@@ -13,6 +13,7 @@ on:
       - "package.json"
       - "bun.lock"
       - "script/check-cargo-pinned-deps.mjs"
+      - "script/qa/computer/telemetry/**"
   pull_request:
     branches: [master, dev]
     paths:
@@ -25,10 +26,23 @@ on:
       - "package.json"
       - "bun.lock"
       - "script/check-cargo-pinned-deps.mjs"
+      - "script/qa/computer/telemetry/**"
+  # A dispatch on a branch runs the full OS matrix below, so a fix aimed at a macOS/Windows-only
+  # failure can be proved on that platform before it merges (pull requests run Linux, #16077).
+  workflow_dispatch:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  # A stalled download fails within a minute and the caller's retry runs, instead of holding the job until its
+  # timeout: git (actions/checkout, the shared-skill submodules) and npm otherwise wait on a dead connection for
+  # 10 minutes or more (dev push run 49275308210, #16412). script/ci-job-timeouts.test.ts requires these keys.
+  GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+  GIT_HTTP_LOW_SPEED_TIME: "60"
+  npm_config_fetch_timeout: "60000"
+  npm_config_fetch_retries: "3"
 
 jobs:
   native-contract:
@@ -52,7 +66,7 @@ jobs:
 
       - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: "1.4.4"
+          bun-version: "1.5.0"
 
       - name: Setup Rust
         shell: bash
@@ -80,6 +94,14 @@ jobs:
           cargo clippy -p omo-computer-backend-win32 --all-targets --locked -- -D warnings
           cargo clippy -p omo-computer-engine --all-targets --locked -- -D warnings
 
+
+      - name: Cross-target Windows clippy (omo-computer-backend-win32, warnings are errors)
+        if: matrix.os == 'ubuntu-22.04'
+        shell: bash
+        run: |
+          set -euo pipefail
+          rustup target add x86_64-pc-windows-msvc
+          cargo clippy -p omo-computer-backend-win32 --all-targets --target x86_64-pc-windows-msvc --locked -- -D warnings
       - name: Crate tests (every omo-computer crate)
         shell: bash
         run: |
@@ -100,6 +122,15 @@ jobs:
       - name: Package tests
         shell: bash
         run: bun run test:computer
+
+      - name: T3 computer telemetry QA
+        shell: bash
+        run: |
+          set -euo pipefail
+          bun --no-install test --config=/dev/null script/qa/computer/telemetry/schema.test.ts
+          # Waits out the lease's real 10 s idle limit, so these are programs and not timed tests.
+          bun --no-install script/qa/computer/telemetry/t3-telemetry.ts
+          bun --no-install script/qa/computer/telemetry/t3-telemetry.ts --negative=window-title
 
       - name: Write job summary
         if: always()

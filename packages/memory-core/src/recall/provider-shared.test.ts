@@ -25,6 +25,8 @@ afterEach(async () => {
 
 // Contract: on a multi-session host every session builds its own cache, so a shared cache is what
 // keeps one parsed corpus (and the BM25 index keyed by its document array) per memory repository.
+// The registry holds weak references. Check the first session's holdings after the other load so
+// the session, not just the returned corpus, stays live across the comparison (#17464).
 describe("RecallCorpusCache shared mode", () => {
   it("#given two sessions' shared caches #when both load one repository #then they hold the same corpus", async () => {
     // given
@@ -39,6 +41,7 @@ describe("RecallCorpusCache shared mode", () => {
     // then
     expect(b).toBe(a)
     expect(b.documents).toBe(a.documents)
+    expect([...first.heldCaches()]).toHaveLength(1)
   })
 
   it("#given shared caches over two repositories #when each loads #then each repository keeps its own corpus", async () => {
@@ -56,6 +59,7 @@ describe("RecallCorpusCache shared mode", () => {
     expect(leftCorpus.documents.map((document) => document.description)).toEqual(["Left topic"])
     expect(rightCorpus.documents.map((document) => document.description)).toEqual(["Right topic"])
     expect(leftAgain).toBe(leftCorpus)
+    expect([...cache.heldCaches()]).toHaveLength(2)
   })
 
   it("#given a memory write by one session #when another session's shared cache reloads #then it sees the new revision", async () => {
@@ -84,21 +88,24 @@ describe("RecallCorpusCache shared mode", () => {
     tempDirs.push(linkParent)
     const linked = join(linkParent, "memory")
     symlinkSync(dir, linked, "dir")
+    const first = new RecallCorpusCache({ shared: true })
 
     // when
-    const direct = await new RecallCorpusCache({ shared: true }).load(new GitMemoryRepo({ dir, agentId: "session-a" }))
+    const direct = await first.load(new GitMemoryRepo({ dir, agentId: "session-a" }))
     const viaLink = await new RecallCorpusCache({ shared: true }).load(
       new GitMemoryRepo({ dir: linked, agentId: "session-b" }),
     )
 
     // then
     expect(viaLink).toBe(direct)
+    expect([...first.heldCaches()]).toHaveLength(1)
   })
 
   it("#given an unshared cache #when it loads a repository a shared cache already holds #then it keeps a private corpus", async () => {
     // given
     const { repo } = await createRepo("Private")
-    const shared = await new RecallCorpusCache({ shared: true }).load(repo)
+    const session = new RecallCorpusCache({ shared: true })
+    const shared = await session.load(repo)
 
     // when
     const own = await new RecallCorpusCache().load(repo)
@@ -106,5 +113,6 @@ describe("RecallCorpusCache shared mode", () => {
     // then
     expect(own).not.toBe(shared)
     expect(own.revision).toBe(shared.revision)
+    expect([...session.heldCaches()]).toHaveLength(1)
   })
 })

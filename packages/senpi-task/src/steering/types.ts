@@ -37,6 +37,8 @@ export type SteeringPort = {
   isLaunching?(taskId: string): boolean
   // The child's run admission is stopped: the send is held in the child (no turn). Undefined: send normally.
   sendWhileRunHeld?(record: TaskRecord, message: string): Promise<SendOutcome> | undefined
+  // True while an isolated child's changes are captured and merged: the task still counts as running then.
+  isSettlingIsolation?(taskId: string): boolean
   liveHandle(taskId: string): ManagedChildHandle | undefined
   prepareRevival?(record: TaskRecord, handle: ManagedChildHandle): Promise<PreparedLimitRevival>
   dequeuePending(taskId: string): boolean
@@ -55,7 +57,7 @@ export type SteeringPort = {
   // A cancel that must wait for the child's lost connection: until `stopSettled`, only the cancel ends
   // that run, so no failure the stop itself causes is written over it.
   stopRequested?(taskId: string): void
-  stopSettled?(taskId: string): void
+  stopSettled?(taskId: string, confirmedOwner: string | undefined): void
   // A reopened child handed back parked runs nowhere: no epoch of it keeps a lane slot.
   releaseTaskLeases?(taskId: string): void
   // How long a running child's abort may hold a cancel or interrupt before it moves on (omo#9791).

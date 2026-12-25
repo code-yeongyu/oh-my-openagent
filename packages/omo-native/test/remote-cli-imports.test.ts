@@ -25,7 +25,6 @@ const OFFENDERS: readonly string[] = [
   "remote-attach-presentation.ts -> ../omo-senpi/src/components/thread/remote/outcome",
   "remote-opt-out.ts -> ./bin/lib/agent-dir.js",
   "remote-permission-preset.ts -> ../omo-senpi/src/components/thread/contracts/permission-presets",
-  "remote-session-args.ts -> ../omo-senpi/src/components/thread/contracts/fields",
   // The bootstrap body the internal entry hands the service client (service.bootstrap runs it; design B4).
   "remote-bootstrap.ts -> ./package.json",
   // omo#15032 moves these onto the omo SDK's deviceService.* (remote/admin.ts would only re-export the same dependency).

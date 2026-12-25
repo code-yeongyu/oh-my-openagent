@@ -1,0 +1,10 @@
+question	image	verdict	evidence	rerun
+second-space-fullscreen	macos-15	CONFIRMS	MEASURED_CONFIRM	https://github.com/code-yeongyu/oh-my-openagent/actions/runs/50691347772/attempts/1
+copy-spaces	macos-15	CONFIRMS	MEASURED_CONFIRM	https://github.com/code-yeongyu/oh-my-openagent/actions/runs/50691347772/attempts/1
+display-spaces	macos-15	CONFIRMS	MEASURED_CONFIRM	https://github.com/code-yeongyu/oh-my-openagent/actions/runs/50691347772/attempts/1
+hwcapture	macos-15	CONFIRMS	MEASURED_CONFIRM	https://github.com/code-yeongyu/oh-my-openagent/actions/runs/50691347772/attempts/1
+hwcapture-off-space	macos-15	CONFIRMS	MEASURED_CONFIRM	https://github.com/code-yeongyu/oh-my-openagent/actions/runs/50691347772/attempts/1
+sck-off-space	macos-15	CONFIRMS	MEASURED_CONFIRM	https://github.com/code-yeongyu/oh-my-openagent/actions/runs/50691347772/attempts/1
+ax-windows-off-space	macos-15	CONTRADICTS	MEASURED_CONTRADICT	https://github.com/code-yeongyu/oh-my-openagent/actions/runs/50691347772/attempts/1
+ax-press-off-space	macos-15	CONTRADICTS	MEASURED_CONTRADICT	https://github.com/code-yeongyu/oh-my-openagent/actions/runs/50691347772/attempts/1
+space-visit-activate	macos-15	CONTRADICTS	MEASURED_CONTRADICT	https://github.com/code-yeongyu/oh-my-openagent/actions/runs/50691347772/attempts/1

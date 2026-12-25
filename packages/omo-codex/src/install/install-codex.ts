@@ -28,8 +28,10 @@ import { reapLspDaemons } from "./lsp-daemon-reaper"
 import { resolveCodexInstallerBinDir } from "./codex-installer-bin-dir"
 import { writeInstalledCodexBinDir } from "./codex-installed-bin-dir"
 import { removeGitBashHooksOffWindows } from "./codex-git-bash-hooks"
+import { pinWindowsPowerShellInHooks } from "./codex-windows-powershell"
 import { installAstGrepForCodex } from "./install-ast-grep-sg"
 import { trackCodexInstallTelemetry } from "./codex-install-telemetry"
+import { cleanLegacyClaudeInstall } from "./legacy-claude-install"
 import type { CodexInstallOptions, CodexInstallResult, CodexMarketplaceSource, InstalledPlugin } from "./types"
 
 const SISYPHUS_LEGACY_CACHE_MARKETPLACES = ["lazycodex", "code-yeongyu-codex-plugins"] as const
@@ -102,6 +104,12 @@ export async function runCodexInstaller(options: CodexInstallOptions = {}): Prom
       // location from the environment later; record it while it is known.
       await writeInstalledCodexBinDir({ pluginRoot: plugin.path, binDir })
       await removeGitBashHooksOffWindows({ platform, pluginRoot: plugin.path })
+      await pinWindowsPowerShellInHooks({
+        env,
+        platform,
+        pluginRoot: plugin.path,
+        ...(options.windowsPathFacts === undefined ? {} : { facts: options.windowsPathFacts }),
+      })
     }
 
     const links = await linkCachedPluginBins({ binDir, pluginRoot: plugin.path, platform })
@@ -210,6 +218,8 @@ export async function runCodexInstaller(options: CodexInstallOptions = {}): Prom
     log(`Found project-local legacy artifact ${artifact.path}; left in place`)
   }
 
+  const legacyClaudeNotices = await cleanLegacyClaudeInstall(codexHome, env)
+
   await trackCodexInstallTelemetry(env)
 
   return {
@@ -219,6 +229,7 @@ export async function runCodexInstaller(options: CodexInstallOptions = {}): Prom
     codexHome,
     gitBashPath: gitBashResolution.path,
     projectCleanup,
+    legacyClaudeNotices,
   }
 }
 

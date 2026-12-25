@@ -15,16 +15,11 @@ const registry = {
 }
 
 describe("GPT-5.6 Sol category routing", () => {
-  for (const category of ["ultrabrain", "deep-low", "deep-high"] as const) {
-    test(`#given only OpenCode Sol #when ${category} resolves #then the exact-model lane is unavailable`, () => {
-      // given / when
-      const result = resolveCategory(category, {}, registry)
-
-      // then
-      expect(result.kind).toBe("model_unavailable")
-      expect(result.availableCategories).not.toContain(category)
-    })
-  }
+  test("#given only OpenCode Sol #when deep resolves #then the exact-model lane is unavailable", () => {
+    const result = resolveCategory("deep", {}, registry)
+    expect(result.kind).toBe("model_unavailable")
+    expect(result.availableCategories).not.toContain("deep")
+  })
 
   test("#given only OpenCode Sol #when unspecified-low resolves #then it runs OpenCode GPT-5.6 Sol at medium", () => {
     // given / when

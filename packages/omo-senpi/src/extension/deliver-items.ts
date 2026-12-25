@@ -15,6 +15,7 @@ type NativeSender = (
     readonly triggerTurn: true
     readonly deliverAs: "steer" | "followUp"
     readonly items: readonly NativeAdmissionItem[]
+    readonly ticket?: string
   },
 ) => unknown
 
@@ -27,11 +28,13 @@ export async function deliverItems(
     readonly message: IdleInjectionMessage
     readonly items: readonly AdmissionItem[]
     readonly deliverAs: "steer" | "followUp"
+    readonly ticket?: string
   },
 ): Promise<readonly ItemReceipt[] | undefined> {
   const result = await send(options.message, {
     triggerTurn: true,
     deliverAs: options.deliverAs,
+    ...(options.ticket === undefined ? {} : { ticket: options.ticket }),
     items: options.items.map((item) => ({
       itemId: item.itemId,
       producer: item.producer,

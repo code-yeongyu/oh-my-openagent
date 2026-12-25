@@ -10,15 +10,44 @@ const QUOTA_ERROR =
 const REFUSAL_ERROR =
   "400: This request was flagged as a possible cybersecurity risk and refused under the content policy."
 const AUTH_ERROR = "401: Unauthorized - invalid api key"
+// The route does not serve the model, carried on a 401 so a provider-wide credential reading would also match.
+// A route that does not serve the model. Not the proxy's empty-pool wording ("unknown provider for model"), which
+// senpi retries once on the same model first (senpi#8865); UNKNOWN_PROVIDER_ERROR below is that case.
+const MODEL_NOT_FOUND_ERROR = '401 {"code":"model_not_found","message":"model primary is not served by this route"}'
+// The same answer carried on a 503, which a transient-retry reading would retry on the same model.
+const MODEL_NOT_FOUND_UNAVAILABLE_ERROR = '503 {"code":"model_not_found","message":"model primary not found"}'
 
 // A limit whose wording names neither a model family nor the account (#11383).
 const WEEKLY_LIMIT_ERROR =
   '{"type":"error","error":{"type":"rate_limit_error","message":"Weekly usage limit reached. Resets at 2099-10-29T04:27:07Z."}}'
 
-const ERRORS = { quota: QUOTA_ERROR, refusal: REFUSAL_ERROR, auth: AUTH_ERROR, weekly: WEEKLY_LIMIT_ERROR } as const
+// A gateway that still routes the model but has no account with capacity for it (#10832).
+const UNKNOWN_PROVIDER_ERROR =
+  '400 {"error":{"message":"unknown provider for model gpt-5.6-sol","type":"invalid_request_error"}}'
+
+const ERRORS = {
+  quota: QUOTA_ERROR,
+  refusal: REFUSAL_ERROR,
+  auth: AUTH_ERROR,
+  missing: MODEL_NOT_FOUND_ERROR,
+  missingUnavailable: MODEL_NOT_FOUND_UNAVAILABLE_ERROR,
+  weekly: WEEKLY_LIMIT_ERROR,
+  unknownProvider: UNKNOWN_PROVIDER_ERROR,
+} as const
 
 export type Step =
-  keyof typeof ERRORS | "complete" | "silent" | { readonly tool: string } | { readonly partialTool: string }
+  | keyof typeof ERRORS
+  | "complete"
+  | "silent"
+  | { readonly tool: string }
+  | { readonly partialTool: string }
+  | { readonly quotaMessage: string }
+
+/** One provider request: the model it named and how many tool results its context carried. */
+export type ProviderCall = {
+  readonly model: string
+  readonly toolResults: number
+}
 
 // `claude-opus-5-5` and `claude-fable-5-2` are the ids senpi's shipped default chain names
 // (`claude-opus-5-5` -> `claude-fable-5-2:medium`, senpi 2026.11.15-2). The rung lives on another account, so a usage limit on the
@@ -75,6 +104,8 @@ export function answer(provider: string, model: string, step: Step) {
       stopReason: "stop" as const,
     })
   }
+  if ("quotaMessage" in step)
+    return stream([], { ...base, content: [], stopReason: "error" as const, errorMessage: step.quotaMessage })
   if ("tool" in step) return stream([], { ...base, content: [toolCall(step.tool)], stopReason: "toolUse" as const })
   // The limit lands while the call is still streaming: the provider had opened it, then errored.
   const partial = { ...base, content: [toolCall(step.partialTool)], stopReason: "toolUse" as const }

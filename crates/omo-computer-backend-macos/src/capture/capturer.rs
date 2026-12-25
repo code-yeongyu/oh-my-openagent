@@ -5,21 +5,22 @@ use image::RgbaImage;
 use omo_computer_core::backend::{
     BackendResult, CaptureOptions, FrameBytes, Refusal, Target, WindowFilter, WindowList,
 };
+use omo_computer_core::capabilities::CaptureRoute;
 use omo_computer_core::error::{EngineCode, Reason};
 use omo_computer_core::observation::{CursorMode, ImageMime};
 use omo_computer_core::results::DisplayInfo;
+use std::collections::BTreeSet;
 
 use super::enumerate;
 use super::pixels::{composite, crop, draw_crosshair, encode_png, Tile};
-use super::route::{self, refusal, CaptureRouteTaken};
+use super::route::{self, refusal, CaptureRouteTaken, WindowShot};
 use super::seam::CaptureOs;
 use crate::displays::{infos, scale};
 
 /// Capture over one OS seam.
 pub struct Capturer<O> {
     os: O,
-    own_pid: u32,
-    skylight_opt_in: bool,
+    engine_pid: u32,
     next_id: u64,
     last_route: Option<CaptureRouteTaken>,
 }
@@ -27,21 +28,13 @@ pub struct Capturer<O> {
 impl<O: CaptureOs> Capturer<O> {
     /// `own_pid` is the engine's pid: its windows (overlay, receipt) are never listed and are
     /// excluded from every still.
-    pub const fn new(os: O, own_pid: u32) -> Self {
+    pub fn new(os: O, own_pid: u32) -> Self {
         Self {
             os,
-            own_pid,
-            skylight_opt_in: false,
+            engine_pid: own_pid,
             next_id: 0,
             last_route: None,
         }
-    }
-
-    /// Lets the SkyLight window route run when its symbol resolved.
-    #[must_use]
-    pub const fn with_skylight_opt_in(mut self, opt_in: bool) -> Self {
-        self.skylight_opt_in = opt_in;
-        self
     }
 
     pub const fn os(&self) -> &O {
@@ -60,7 +53,8 @@ impl<O: CaptureOs> Capturer<O> {
     /// # Errors
     /// The window server answered no list.
     pub fn windows(&mut self, filter: &WindowFilter) -> BackendResult<WindowList> {
-        enumerate::list(&mut self.os, self.own_pid, filter)
+        let owners = self.owners()?;
+        enumerate::list(&mut self.os, &owners, filter)
     }
 
     /// # Errors
@@ -72,8 +66,8 @@ impl<O: CaptureOs> Capturer<O> {
     /// One model-bound frame: a still, never a stream frame.
     ///
     /// # Errors
-    /// `WindowNotFound`, `CaptureUnavailable{minimized}` with nothing captured, `InvalidTarget`
-    /// for an unknown display, or the route's refusal.
+    /// `WindowNotFound`, `CaptureUnavailable{minimized}` or `CaptureUnavailable{other_desktop}`,
+    /// `InvalidTarget` for an unknown display, or the route's refusal.
     pub fn capture(
         &mut self,
         target: &Target,
@@ -92,22 +86,55 @@ impl<O: CaptureOs> Capturer<O> {
             draw_crosshair(&mut image, point, scale);
         }
         let bytes = encode_png(&image).map_err(refusal)?;
+        let helper_cursor = if options.cursor {
+            CursorMode::Os
+        } else {
+            CursorMode::None
+        };
+        let (route, cursor) = match (self.last_route, target) {
+            // SkyLight draws no pointer, whatever was asked.
+            (Some(CaptureRouteTaken::SkyLight), _) => (CaptureRoute::SkyLight, CursorMode::None),
+            (Some(CaptureRouteTaken::Helper), Target::Window(_)) => {
+                (CaptureRoute::SckWindow, helper_cursor)
+            }
+            (Some(CaptureRouteTaken::Helper), Target::Display(_) | Target::Desktop) => {
+                (CaptureRoute::SckDisplay, helper_cursor)
+            }
+            (None, _) => return Err(Refusal::bare(EngineCode::CaptureFailed)),
+        };
         Ok(FrameBytes {
             width: image.width(),
             height: image.height(),
             mime: ImageMime::Png,
             bytes,
-            // No macOS route has a `CaptureRoute` name and no macOS tier crops a root window, so both
-            // stay unreported. The cursor flag reaches the capture request itself: the OS draws its own
-            // pointer into the still when asked, and the SkyLight route is taken only when it is not.
-            route: None,
+            route: Some(route),
             occluders_visible: None,
-            cursor: Some(if options.cursor {
-                CursorMode::Os
-            } else {
-                CursorMode::None
-            }),
+            cursor: Some(cursor),
         })
+    }
+
+    fn owners(&mut self) -> BackendResult<BTreeSet<u32>> {
+        let mut owners = self.os.helper_pids()?;
+        owners.insert(self.engine_pid);
+        Ok(owners)
+    }
+
+    fn display_image(&mut self, display: u32, cursor: bool) -> BackendResult<RgbaImage> {
+        // Start the helper before enumeration. A restart or a new overlay during a
+        // still invalidates its exclusion proof, even between tiles of a desktop.
+        self.os.helper().map_err(refusal)?;
+        let owners = self.owners()?;
+        let exclude = enumerate::own_on_screen(&mut self.os, &owners)?;
+        let request = self.id();
+        let image = route::display_still(&mut self.os, request, display, cursor, &exclude)?;
+        if owners != self.owners()?
+            || enumerate::own_on_screen(&mut self.os, &owners)?
+                .iter()
+                .any(|id| !exclude.contains(id))
+        {
+            return Err(super::exclusion::UNTRUSTED);
+        }
+        Ok(image)
     }
 
     fn id(&mut self) -> u64 {
@@ -116,7 +143,8 @@ impl<O: CaptureOs> Capturer<O> {
     }
 
     fn window(&mut self, id: &str, cursor: bool) -> BackendResult<(RgbaImage, f64)> {
-        let listed = enumerate::find(&mut self.os, self.own_pid, id)?;
+        let owners = self.owners()?;
+        let listed = enumerate::find(&mut self.os, &owners, id)?;
         if listed.minimized {
             return Err(Refusal::new(
                 EngineCode::CaptureUnavailable,
@@ -130,8 +158,12 @@ impl<O: CaptureOs> Capturer<O> {
             .and_then(|n| u32::try_from(n).ok());
         let number = number.ok_or(Refusal::bare(EngineCode::WindowNotFound))?;
         let request = self.id();
-        let (image, taken) =
-            route::window_still(&mut self.os, request, number, cursor, self.skylight_opt_in)?;
+        let shot = WindowShot {
+            number,
+            placement: listed.info.placement,
+            cursor,
+        };
+        let (image, taken) = route::window_still(&mut self.os, request, shot)?;
         self.last_route = Some(taken);
         let points = listed.info.bounds.width;
         let scale = if points > 0.0 {
@@ -148,9 +180,7 @@ impl<O: CaptureOs> Capturer<O> {
             .iter()
             .find(|d| d.id.to_string() == id)
             .ok_or(Refusal::bare(EngineCode::InvalidTarget))?;
-        let exclude = enumerate::own_on_screen(&mut self.os, self.own_pid)?;
-        let request = self.id();
-        let image = route::display_still(&mut self.os, request, record.id, cursor, &exclude)?;
+        let image = self.display_image(record.id, cursor)?;
         self.last_route = Some(CaptureRouteTaken::Helper);
         Ok((image, scale(record)))
     }
@@ -160,11 +190,9 @@ impl<O: CaptureOs> Capturer<O> {
         if records.is_empty() {
             return Err(Refusal::bare(EngineCode::InvalidTarget));
         }
-        let exclude = enumerate::own_on_screen(&mut self.os, self.own_pid)?;
         let mut tiles = Vec::with_capacity(records.len());
         for record in &records {
-            let request = self.id();
-            let image = route::display_still(&mut self.os, request, record.id, cursor, &exclude)?;
+            let image = self.display_image(record.id, cursor)?;
             tiles.push(Tile {
                 bounds: record.bounds,
                 image,

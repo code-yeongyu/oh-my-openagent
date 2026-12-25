@@ -49,7 +49,7 @@ describe("agent plans carrying configured effort", () => {
     // given
     const config = {
       agents: {
-        librarian: {
+        explore: {
           models: [{ model: "openai/tuned", variant: "high", reasoningEffort: "minimal" as const }],
         },
       },
@@ -59,7 +59,7 @@ describe("agent plans carrying configured effort", () => {
     const planner = createTaskChildPlanner(config, agents, () => models)
 
     // when
-    const plan = resolvedPlan(planner({ subagent_type: "librarian", prompt: "go", parent_session_id: "p", depth: 1 }))
+    const plan = resolvedPlan(planner({ subagent_type: "explore", prompt: "go", parent_session_id: "p", depth: 1 }))
 
     // then
     expect(plan.variant).toBe("minimal")

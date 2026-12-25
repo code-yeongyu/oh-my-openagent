@@ -9,7 +9,12 @@ import {
   HelperMissingForOwnedItem,
   type KeychainHelperOptions,
 } from "./keychain-helper/darwin-backend"
-import { HelperItemNotOwned, HelperOldSlotsFull, type WriteIntent } from "./keychain-helper/darwin-store"
+import {
+  HelperDeleteRefused,
+  HelperItemNotOwned,
+  HelperOldSlotsFull,
+  type WriteIntent,
+} from "./keychain-helper/darwin-store"
 import { bindKeychainHelper, type LockedStore, lockedStoreView } from "./keychain-helper/store-binding"
 import { probeSecretServiceLock, type SecretServiceLockProbe } from "./secret-service-lock"
 import { heldCredentialLease, withCredentialLock } from "./credential-lock"
@@ -48,8 +53,20 @@ export type CredentialStore = SealedStore<Credentials>
 
 export class CredentialStoreError extends SignInError {}
 export class KeychainLockedError extends CredentialStoreError {}
+/**
+ * The OS store refused to delete the sign-in while it was not locked (macOS errSecAuthFailed, a canceled or denied
+ * access check): unlocking cannot help, so the message names the item to remove by hand. `osStatus` is the store's
+ * status code when it reported one (non-secret; it tells locked, denied, canceled and timed-out apart in a log).
+ */
+export class KeychainDeleteRefusedError extends CredentialStoreError {
+  readonly osStatus: number | undefined
+  constructor(message: string, osStatus?: number) {
+    super(message)
+    this.osStatus = osStatus
+  }
+}
 /** The keychain item's access list belongs to another program: unlocking does not help (#13757). */
-export class KeychainItemNotOwnedError extends CredentialStoreError {}
+export class KeychainItemNotOwnedError extends KeychainDeleteRefusedError {}
 export class SecretServiceUnavailableError extends CredentialStoreError {}
 /** OmO's own keychain (#13116) refused or cannot be reached; its message names the fix and is never generalized. */
 export class DedicatedStoreError extends CredentialStoreError {}
@@ -102,6 +119,19 @@ export const quietNotice = (_message: string): void => {}
 const isLocked = (error: unknown): boolean =>
   error instanceof Error &&
   (LOCKED.test(error.message) || LOCKED.test(String((error as { code?: unknown }).code ?? "")))
+// Bun.secrets names a refused access check with its own code and ends the message with "(code: <OSStatus>)"; the
+// keychain helper's reply carries `status`.
+const REFUSED = /^ERR_SECRETS_(AUTH_FAILED|USER_CANCELED|ACCESS_DENIED|INTERACTION_REQUIRED)$/
+const osStatusOf = (error: unknown): number | undefined => {
+  if (!(error instanceof Error)) return undefined
+  const status = (error as { status?: unknown }).status
+  if (typeof status === "number") return status
+  const found = /\(code: (-?\d+)\)/.exec(error.message) ?? /\((-\d+)\)/.exec(error.message)
+  return found?.[1] === undefined ? undefined : Number(found[1])
+}
+const isRefusal = (error: unknown): boolean =>
+  osStatusOf(error) !== undefined ||
+  (error instanceof Error && REFUSED.test(String((error as { code?: unknown }).code ?? "")))
 
 /** One device and key pair (and account, when both name one): the same sign-in, whatever its tokens. */
 const sameCredentialIdentity = (current: Credentials, value: Credentials): boolean =>
@@ -391,11 +421,27 @@ export function createSealedStore<T>(
     const value = await rawRead(fresh)
     return value === null ? null : parseStored(value)
   }
+  // A delete the store refused while unlocked: retrying or unlocking cannot help, removing the item by hand can.
+  const deleteRefused = (error: unknown): KeychainDeleteRefusedError => {
+    const status = osStatusOf(error)
+    const code = status === undefined ? "" : ` (${platform === "darwin" ? "OSStatus" : "status"} ${status})`
+    return new KeychainDeleteRefusedError(
+      platform === "darwin"
+        ? `macOS Keychain refused to remove the OmO sign-in${code}. The keychain is not locked, so unlocking it does not help: open Keychain Access, delete the "${namespace}" item for OmO, then try again.`
+        : `${platformName} refused to remove the OmO sign-in${code}. Remove the "${namespace}" entry with your system's credential manager, then try again.`,
+      status,
+    )
+  }
+  const clearFailure = (error: unknown) =>
+    !isLocked(error) && isRefusal(error) ? deleteRefused(error) : unavailable(error)
   const lockedFailure = (error: unknown): unknown => {
     const mapped = asKeystoreError(error, (message) => new KeychainApprovalPendingError(message))
     if (error instanceof HelperOldSlotsFull) return new CredentialStoreError(error.message)
     if (error instanceof HelperItemNotOwned)
-      return isLocked(error.cause) ? unavailable(error.cause) : new KeychainItemNotOwnedError(error.message)
+      return isLocked(error.cause)
+        ? unavailable(error.cause)
+        : new KeychainItemNotOwnedError(error.message, osStatusOf(error.cause))
+    if (error instanceof HelperDeleteRefused) return deleteRefused(error)
     if (mapped instanceof KeychainApprovalPendingError || mapped instanceof SignInError) return mapped
     if (mapped instanceof Error && mapped.name === "LockLeaseLostError") return mapped
     return unavailable(mapped)
@@ -433,7 +479,7 @@ export function createSealedStore<T>(
       try {
         await secrets.delete(key)
       } catch (error) {
-        throw unavailable(error)
+        throw clearFailure(error)
       }
       forget(secrets)
     },

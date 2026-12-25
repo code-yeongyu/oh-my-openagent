@@ -95,7 +95,7 @@ export async function destroyResidentTask(
       // gave up) may still hold its session there: the cancel ends it once the host answers.
       // A close the host answered over the handle's own connection already ended the session (omo#11765).
       if (handle.kind !== "in-process" && cause === "cancel" && handle.hostEndAnswered?.() !== true) {
-        await closeParkedSession(context, taskId)
+        if (!(await closeParkedSession(context, taskId))) return
       }
     } else if (cause === "reconcile_lost" || cause === "ttl" || cause === "revive_failure" || cause === "target_gone") {
       await terminateOrphan(context, taskId, orphan)
@@ -119,7 +119,7 @@ export async function destroyResidentTask(
       }
       if (cause !== "revive_failure") context.registry.forget(taskId, { path: "end", reason: "target_gone" })
     } else if (cause === "cancel") {
-      await closeParkedSession(context, taskId)
+      if (!(await closeParkedSession(context, taskId))) return
       context.registry.forget(taskId, { path: "end" })
     }
     // Runtime fallback starts the next model only once the failed rung's child is confirmed gone: the
@@ -152,7 +152,7 @@ async function tearDownForRedispatch(context: LifecycleContext, taskId: string):
 
 async function confirmClosingChildGone(context: LifecycleContext, taskId: string): Promise<void> {
   const record = context.store.load(taskId)
-  if (record === null || (await endClosingFallbackChild(context, record))) return
+  if (record === null || (await endClosingFallbackChild(context, record, { waitForLateClose: true }))) return
   throw new Error("the failed model's child could not be confirmed closed")
 }
 
@@ -226,10 +226,9 @@ function forgetConsumedPid(context: LifecycleContext, taskId: string, pid: numbe
 // A cancelled child this process holds no handle for (it parked, or its connection was let go) may
 // still run on its host and keep committing: the cancel ends that session there (omo#9403). An end that
 // is not confirmed leaves the session on the record, where the TTL sweep retries it.
-async function closeParkedSession(context: LifecycleContext, taskId: string): Promise<void> {
+async function closeParkedSession(context: LifecycleContext, taskId: string): Promise<boolean> {
   const record = context.store.load(taskId)
-  if (!isHostSessionRecord(record)) return
-  await endHostSessionChild(context, record)
+  return !isHostSessionRecord(record) || (await endHostSessionChild(context, record)).kind === "ended"
 }
 
 function recordRevivalFailure(context: LifecycleContext, taskId: string): void {

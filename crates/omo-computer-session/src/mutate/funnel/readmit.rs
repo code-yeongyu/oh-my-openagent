@@ -41,7 +41,14 @@ impl Session {
             .guard
             .admit_on_with(self.backend.as_mut(), &mutation.call, plan.stages)
         {
-            Ok(_) => Ok((plan, epoch)),
+            Ok(_) => {
+                // The call is active and passed the gate: work done for it (a plan, a gate
+                // read) must not let the idle window end the foreground lease under it.
+                if plan.foreground {
+                    self.funnel.control.renew(self.backend.as_ref());
+                }
+                Ok((plan, epoch))
+            }
             Err(refused) => Err(Box::new(gate_refused(refused, &plan))),
         }
     }
@@ -49,9 +56,9 @@ impl Session {
 
 #[cfg(test)]
 mod tests {
-    use omo_computer_core::error::Reason;
     use omo_computer_backend_fake::{fixtures_dir, FakeBackend, FakeScenario, StopPathScript};
     use omo_computer_core::backend::Route;
+    use omo_computer_core::error::Reason;
     use omo_computer_core::methods::Method;
     use omo_computer_core::requests::CallAuthority;
     use omo_computer_safety::{Call, TargetRef, VerbKind};
@@ -80,7 +87,9 @@ mod tests {
             chord: None,
             force: false,
         };
-        let route = Route::BackgroundWindow { window: "101".to_owned() };
+        let route = Route::BackgroundWindow {
+            window: "101".to_owned(),
+        };
         let mutation = Mutation::exec(
             Method::Click,
             call,

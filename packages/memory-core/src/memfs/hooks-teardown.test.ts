@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from "bun:test"
-import { existsSync } from "node:fs"
-import { readFile, writeFile } from "node:fs/promises"
-import { join } from "node:path"
+import { existsSync, watch } from "node:fs"
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises"
+import { dirname, join } from "node:path"
 
 import { commit, createRepo, removeTempDirs, run, tempDir } from "./hooks.test-support"
 
@@ -19,6 +19,51 @@ const timer = setInterval(() => {
   writeFileSync(root + "/late/file", "written after the test ended")
 }, 10)
 `
+
+// Simulates git.exe -> sh.exe on Windows (or any grandchild inheriting stdout/stderr pipes): killing only the direct
+// child leaves the grandchild holding the pipe open until it exits, which stalled removeTempDirs until afterEach timed
+// out and then deleted the next test's repository mid-commit (#17638).
+const PIPE_HOLDING_GRANDCHILD = `
+const { spawn } = require("node:child_process")
+const [readyPath, releasePath] = process.argv.slice(1)
+const grandchildScript = [
+  'const { existsSync, writeFileSync } = require("node:fs")',
+  'const [ready, release] = process.argv.slice(1)',
+  'writeFileSync(ready, String(process.pid))',
+  'const timer = setInterval(() => { if (existsSync(release)) { clearInterval(timer); process.exit(0) } }, 15)',
+].join(";")
+const grandchild = spawn(process.execPath, ["-e", grandchildScript, readyPath, releasePath], {
+  stdio: ["ignore", "inherit", "inherit"],
+})
+grandchild.on("close", () => process.exit(0))
+`
+
+function watchForFile(path: string, timeoutMs = 10_000): { readonly ready: Promise<void>; readonly close: () => void } {
+  let watcher: ReturnType<typeof watch> | undefined
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const close = (): void => {
+    if (timer !== undefined) clearTimeout(timer)
+    watcher?.close()
+  }
+  const ready = new Promise<void>((resolve, reject) => {
+    const finish = (): void => {
+      if (!existsSync(path)) return
+      close()
+      resolve()
+    }
+    watcher = watch(dirname(path), finish)
+    watcher.on("error", (error) => {
+      close()
+      reject(error)
+    })
+    timer = setTimeout(() => {
+      close()
+      reject(new Error(`waited ${timeoutMs}ms for ${path}`))
+    }, timeoutMs)
+    finish()
+  })
+  return { ready, close }
+}
 
 afterEach(removeTempDirs)
 
@@ -59,4 +104,60 @@ describe("memfs hooks test support teardown (#10945)", () => {
     expect(children.some((argv) => argv.some((arg) => arg.endsWith("pre-commit")))).toBe(true)
     expect(children.filter((argv) => argv.includes("maintenance") || argv.includes("gc"))).toEqual([])
   }, 30_000)
+
+  it("#given a child whose grandchild holds stdio pipes open #when removeTempDirs runs while a newer test registers a temp dir #then teardown kills the whole tree and never removes the newer dir (#17638)", async () => {
+    // given: a sibling control dir outside tempDirs so the release signal survives dir1's removal
+    const dir1 = await tempDir("memory-hooks-teardown-owner-")
+    const control = `${dir1}-control`
+    const readyPath = join(control, "ready")
+    const releasePath = join(control, "release")
+    let dir2: string | undefined
+    try {
+      await writeFile(join(dir1, "marker"), "")
+      await mkdir(control, { recursive: true })
+      const signal = watchForFile(readyPath)
+      const pending = run([process.execPath, "-e", PIPE_HOLDING_GRANDCHILD, readyPath, releasePath], dir1)
+      await signal.ready
+
+      // when: teardown starts for dir1; before it settles, a subsequent test registers dir2
+      const teardown = removeTempDirs()
+      dir2 = await tempDir("memory-hooks-teardown-next-")
+      await writeFile(releasePath, "go")
+      await teardown
+      await pending
+
+      // then: dir1 is removed, and dir2 (registered after teardown started) stays intact
+      expect({ dir1Exists: existsSync(dir1), dir2Exists: existsSync(dir2) }).toEqual({
+        dir1Exists: false,
+        dir2Exists: true,
+      })
+    } finally {
+      await writeFile(releasePath, "go").catch(() => undefined)
+      await rm(control, { recursive: true, force: true })
+    }
+  })
+
+  it("#given a child whose grandchild holds stdio pipes open without exiting #when removeTempDirs runs #then it kills the grandchild too instead of hanging (#17638)", async () => {
+    // given
+    const dir1 = await tempDir("memory-hooks-teardown-tree-")
+    const control = `${dir1}-control`
+    const readyPath = join(control, "ready")
+    const releasePath = join(control, "release")
+    try {
+      await mkdir(control, { recursive: true })
+      const signal = watchForFile(readyPath)
+      const pending = run([process.execPath, "-e", PIPE_HOLDING_GRANDCHILD, readyPath, releasePath], dir1)
+      await signal.ready
+
+      // when: never write releasePath; teardown itself must reap the grandchild holding the pipes
+      await removeTempDirs()
+      await pending
+
+      // then
+      expect({ leftover: existsSync(dir1) }).toEqual({ leftover: false })
+    } finally {
+      await writeFile(releasePath, "go").catch(() => undefined)
+      await rm(control, { recursive: true, force: true })
+    }
+  })
 })

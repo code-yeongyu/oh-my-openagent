@@ -1,4 +1,4 @@
-// Vendored from sisyphuslabs/omo-relay-daemon@88e58154bb592d781446a62a3d8d912769675079 packages/local-api/src/client.ts
+// Vendored from sisyphuslabs/omo-relay-daemon@dbc3ff7841c93b901476842f242d4bc9fb711604 packages/local-api/src/client.ts
 import { checkPosixAccess, readToken } from "./access.ts";
 import { type HandshakeTimer, type LocalApiClient, openLocalApiClient } from "./client-open.ts";
 import type { DeadlineTimer } from "./client-connection.ts";
@@ -27,6 +27,8 @@ export type ConnectOptions = {
   readonly transport?: () => Promise<Transport>;
   readonly handshakeTimer?: HandshakeTimer;
   readonly requestTimer?: DeadlineTimer;
+  readonly requestTimeoutMs?: number;
+  readonly expiredIdHoldMs?: number;
 };
 
 // The Node and Bun client: the state directory's access check, the local socket and the per-boot token file around
@@ -39,5 +41,9 @@ export const connectLocalApi = async (options: ConnectOptions): Promise<LocalApi
     readToken: options.readToken ?? (() => readToken(options.stateDir)),
     ...(options.handshakeTimer === undefined ? {} : { handshakeTimer: options.handshakeTimer }),
     ...(options.requestTimer === undefined ? {} : { requestTimer: options.requestTimer }),
+    ...(options.requestTimeoutMs === undefined
+      ? {}
+      : { requestTimeoutMs: options.requestTimeoutMs }),
+    ...(options.expiredIdHoldMs === undefined ? {} : { expiredIdHoldMs: options.expiredIdHoldMs }),
   });
 };

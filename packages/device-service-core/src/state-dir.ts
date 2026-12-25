@@ -1,7 +1,7 @@
 import { readFileSync, statSync } from "node:fs"
 import { dirname, join, posix, win32 } from "node:path"
 
-import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
+import { OMO_HOME_ENV, omoHomeDir, userHomeDir } from "@oh-my-opencode/utils/home-directory"
 
 type Env = Readonly<Record<string, string | undefined>>
 
@@ -17,7 +17,9 @@ const isAbsoluteOn = (platform: NodeJS.Platform, path: string): boolean =>
   (platform === "win32" ? win32 : posix).isAbsolute(path)
 
 function defaultStateDir(platform: NodeJS.Platform, env: Env, home: string | undefined): string | undefined {
-  if (platform !== "win32") return home === undefined ? undefined : join(home, ".omo", "device-service")
+  // An app that bundles omo moves the default with its omo home on every platform (#17049).
+  if (nonEmpty(env[OMO_HOME_ENV]?.trim()) !== undefined) return join(omoHomeDir(env), "device-service")
+  if (platform !== "win32") return home === undefined ? undefined : join(omoHomeDir(env, home), "device-service")
   // Held to the home's rule: a relative LOCALAPPDATA would resolve against the process's cwd.
   const given = nonEmpty(env.LOCALAPPDATA)
   const localAppData =
@@ -63,7 +65,21 @@ export function deviceServiceStateDir(
   home: string = envHome(platform, env) ?? userHomeDir(),
 ): string {
   // A home is given, so the default always resolves.
-  return deviceServiceStateDirIn(platform, env, home) ?? join(home, ".omo", "device-service")
+  return deviceServiceStateDirIn(platform, env, home) ?? join(omoHomeDir(env, home), "device-service")
+}
+
+/**
+ * The state dirs of the default device service instance (omo#16914): the built-in default, and the existing dir
+ * `device-service.location.json` names when there is one. Either keeps the default instance's unit names.
+ */
+export function defaultDeviceServiceStateDirs(
+  platform: NodeJS.Platform,
+  env: Env,
+  home: string = envHome(platform, env) ?? userHomeDir(),
+): readonly string[] {
+  const defaultDir = defaultStateDir(platform, env, home) ?? join(omoHomeDir(env, home), "device-service")
+  const discovered = discoveredStateDir(platform, defaultDir)
+  return discovered === undefined ? [defaultDir] : [defaultDir, discovered]
 }
 
 /**

@@ -52,9 +52,6 @@ export function buildToolSelectionTable(
     rows.push(`- \`${agent.name}\` agent - **${agent.metadata.cost}** - ${shortDescription}`)
   }
 
-  rows.push("")
-  rows.push("**Default flow**: explore/librarian (background) + tools → oracle (if required)")
-
   return rows.join("\n")
 }
 
@@ -67,36 +64,11 @@ export function buildExploreSection(agents: AvailableAgent[]): string {
   const useWhen = exploreAgent.metadata.useWhen || []
   const avoidWhen = exploreAgent.metadata.avoidWhen || []
 
-  return `### Explore Agent = Contextual Grep
+  return `### Background research
 
-Use it as a **peer tool**, not a fallback. Fire liberally for discovery, not for files you already know.
-
-**Delegation Trust Rule:** Once you fire an explore agent for a search, do **not** manually perform that same search yourself. Use direct tools only for non-overlapping work or when you intentionally skipped delegation.
-
-**Use Direct Tools when:**
-${avoidWhen.map((entry) => `- ${entry}`).join("\n")}
-
-**Use Explore Agent when:**
-${useWhen.map((entry) => `- ${entry}`).join("\n")}`
-}
-
-export function buildLibrarianSection(agents: AvailableAgent[]): string {
-  const librarianAgent = agents.find((agent) => agent.name === "librarian")
-  if (!librarianAgent) {
-    return ""
-  }
-
-  const useWhen = librarianAgent.metadata.useWhen || []
-
-  return `### Librarian Agent = Reference Grep
-
-Search **external references** (docs, OSS, web). Fire proactively when unfamiliar libraries are involved.
-
-**Contextual Grep (Internal)** - search OUR codebase, find patterns in THIS repo, project-specific logic.
-**Reference Grep (External)** - search EXTERNAL resources, official API docs, library best practices, OSS implementation examples.
-
-**Trigger phrases** (fire librarian immediately):
-${useWhen.map((entry) => `- "${entry}"`).join("\n")}`
+Direct tools: ${avoidWhen.join("; ")}.
+Explore: ${useWhen.join("; ")}. Preserve authoritative citations in your answer.
+task(subagent_type="explore", run_in_background=true, load_skills=[], description="Trace retries", prompt="Compare our retry code with the installed SDK defaults. Cite local lines and official sources.")`
 }
 
 export function buildDelegationTable(agents: AvailableAgent[]): string {
@@ -181,7 +153,7 @@ Plan Agent returns a structured work breakdown with parallel execution opportuni
 export function buildParallelDelegationSection(model: string, categories: AvailableCategory[]): string {
   const isNonClaude = !model.toLowerCase().includes("claude")
   const hasDelegationCategory = categories.some(
-    (category) => category.name === "deep-low" || category.name === "deep-high" || category.name === "unspecified-high",
+    (category) => category.name === "unspecified-low" || category.name === "unspecified-high",
   )
 
   if (!isNonClaude || !hasDelegationCategory) {
@@ -195,7 +167,7 @@ export function buildParallelDelegationSection(model: string, categories: Availa
 **MANDATORY - for ANY implementation task:**
 
 1. **ALWAYS decompose** the task into independent work units. No exceptions. Even if the task "feels small", decompose it.
-2. **ALWAYS delegate** EACH unit to a \`deep-low\` or \`unspecified-high\` agent in parallel (\`run_in_background=true\`); reserve \`deep-high\` for a unit whose central decision cannot be settled from evidence.
+2. **ALWAYS delegate** EACH unit to an \`unspecified-low\` agent (\`unspecified-high\` when the unit spans systems or modules) in parallel (\`run_in_background=true\`).
 3. **NEVER work sequentially.** If 4 independent units exist, spawn 4 agents simultaneously. Not 1 at a time. Not 2 then 2.
 4. **NEVER implement directly** when delegation is possible. You write prompts, not code.
 
@@ -209,7 +181,7 @@ export function buildParallelDelegationSection(model: string, categories: Availa
 
 | You Want To Do | You MUST Do Instead |
 |---|---|
-| Write code yourself | Delegate to \`deep\` or \`unspecified-high\` agent |
+| Write code yourself | Delegate to an \`unspecified-low\` or \`unspecified-high\` agent |
 | Handle 3 changes sequentially | Spawn 3 agents in parallel |
 | "Quickly fix this one thing" | Still delegate - your "quick fix" is slower and worse than a subagent's |
 

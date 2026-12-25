@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test"
 
-import type { ListedTask, TaskRecord, TaskStatus } from "@oh-my-opencode/senpi-task"
+import type { ListedTask, ManagedChildEvent, TaskRecord, TaskStatus } from "@oh-my-opencode/senpi-task"
 
 import type { CapturedUi } from "./runtime-context"
 import { createTaskStatusUi, type StatusUiManager, type StatusUiRuntime, type StatusUiTimers } from "./status-ui"
@@ -117,7 +117,7 @@ describe("createTaskStatusUi.syncNow", () => {
       task_id: "st_\u001b[31mred\u001b[0m",
       name: "한국어\u0007 작업",
       status: "running",
-      category: "ultra\u001b[2Jbrain",
+      category: "deep",
       resolved_model: {
         provider: "openai",
         model_id: "gpt-5.6-sol",
@@ -137,7 +137,7 @@ describe("createTaskStatusUi.syncNow", () => {
     expect(ui.statusCalls).toHaveLength(0)
     const widgetRow = ui.widgetCalls.at(-1)?.content?.[0] ?? ""
     expect(widgetRow).toContain("한")
-    expect(widgetRow).toContain("category:ultrabrain")
+    expect(widgetRow).toContain("category:deep")
     expect(widgetRow).toContain("openai/gpt-5.6-sol:xhigh")
     expect(widgetRow).toContain("in-process")
     expect(widgetRow).toContain("running")
@@ -202,6 +202,159 @@ describe("createTaskStatusUi.scheduleSync", () => {
 
     expect(listeners.has("st_background")).toBe(true)
     expect(active.size).toBe(1)
+  })
+
+  it("does not reload background-flagged records during subscription sync but still consults wasBackground for the rest", () => {
+    const persisted = record({ task_id: "st_persisted", status: "running", notify_on_terminal: true })
+    const foreground = record({ task_id: "st_foreground", status: "running", notify_on_terminal: false })
+    const promotedInMemory = record({ task_id: "st_promoted", status: "running", notify_on_terminal: false })
+    const backgroundQueries: string[] = []
+    const subscribed: string[] = []
+    const statusUi = createTaskStatusUi({
+      manager: {
+        list: () => listed([persisted, foreground, promotedInMemory]),
+        wasBackground: (taskId) => {
+          backgroundQueries.push(taskId)
+          return taskId === promotedInMemory.task_id
+        },
+        subscribeChild: (taskId) => {
+          subscribed.push(taskId)
+          return () => undefined
+        },
+      },
+      runtime: runtimeOf(fakeUi()),
+      timers: {
+        set: () => 1,
+        clear: () => undefined,
+      },
+    })
+
+    try {
+      // scheduleSync refreshes records and syncs subscriptions synchronously; the paint timer
+      // never fires here, so every wasBackground call counted belongs to subscription sync.
+      statusUi.scheduleSync()
+      expect(backgroundQueries).toEqual([foreground.task_id, promotedInMemory.task_id])
+      expect(subscribed).toEqual([persisted.task_id, promotedInMemory.task_id])
+    } finally {
+      statusUi.dispose()
+    }
+  })
+
+  it("coalesces child activity record scans before the first paint and during animation", () => {
+    const active = new Map<number, () => void>()
+    let nextHandle = 1
+    const timers: StatusUiTimers = {
+      set: (callback) => {
+        const handle = nextHandle++
+        active.set(handle, callback)
+        return handle
+      },
+      clear: (handle) => {
+        if (typeof handle === "number") active.delete(handle)
+      },
+    }
+    const paint = () => {
+      expect(active.size).toBe(1)
+      const entry = active.entries().next().value
+      if (entry === undefined) throw new Error("No scheduled paint")
+      const [handle, callback] = entry
+      active.delete(handle)
+      callback()
+    }
+    const first = record({ task_id: "st_background", status: "running", notify_on_terminal: true })
+    const second = record({ task_id: "st_second", status: "running", notify_on_terminal: true })
+    let records = [first]
+    let listCalls = 0
+    const listeners = new Map<string, (event: ManagedChildEvent) => void>()
+    const manager: StatusUiManager = {
+      list: () => {
+        listCalls += 1
+        return listed(records)
+      },
+      wasBackground: () => true,
+      subscribeChild: (taskId, listener) => {
+        listeners.set(taskId, listener)
+        return () => listeners.delete(taskId)
+      },
+    }
+    const ui = fakeUi()
+    const statusUi = createTaskStatusUi({ manager, runtime: runtimeOf(ui), timers })
+    const burst = () => {
+      for (let i = 0; i < 32; i++) listeners.get(first.task_id)?.({ type: "tool_execution_end" })
+    }
+
+    try {
+      statusUi.scheduleSync()
+      expect(listeners.has(first.task_id)).toBe(true)
+      burst()
+      expect(listCalls).toBe(1)
+      paint()
+      expect(listCalls).toBe(2)
+
+      burst()
+      expect(listCalls).toBe(2)
+      paint()
+      expect(listCalls).toBe(3)
+      paint() // A spinner-only frame must not read the store.
+      expect(listCalls).toBe(3)
+
+      records = [first, second]
+      statusUi.scheduleSync() // Lifecycle/store changes must still subscribe immediately.
+      expect(listCalls).toBe(4)
+      expect(listeners.has(second.task_id)).toBe(true)
+      paint()
+      expect(listCalls).toBe(4)
+
+      // A change written outside this manager must still be observed on the next activity paint.
+      records = records.map((entry) => ({ ...entry, status: "completed" }))
+      burst()
+      expect(listCalls).toBe(4)
+      paint()
+      expect(listCalls).toBe(5)
+      expect(listeners.size).toBe(0)
+      expect(ui.widgetCalls.at(-1)?.content).toBeUndefined()
+      expect(active.size).toBe(0)
+    } finally {
+      statusUi.dispose()
+    }
+  })
+
+  it("does not re-enter subscription setup when the child replays activity synchronously", () => {
+    const active = new Map<number, () => void>()
+    let nextHandle = 1
+    let subscriptions = 0
+    const task = record({ task_id: "st_replay", status: "running", notify_on_terminal: true })
+    const statusUi = createTaskStatusUi({
+      manager: {
+        list: () => listed([task]),
+        wasBackground: () => true,
+        subscribeChild: (_taskId, listener) => {
+          subscriptions += 1
+          if (subscriptions === 1) listener({ type: "tool_execution_end" })
+          return () => undefined
+        },
+      },
+      runtime: runtimeOf(fakeUi()),
+      timers: {
+        set: (callback) => {
+          const handle = nextHandle++
+          active.set(handle, callback)
+          return handle
+        },
+        clear: (handle) => {
+          if (typeof handle === "number") active.delete(handle)
+        },
+      },
+    })
+
+    try {
+      statusUi.syncNow()
+      expect(subscriptions).toBe(1)
+      expect(active.size).toBe(1)
+    } finally {
+      statusUi.dispose()
+    }
+    expect(active.size).toBe(0)
   })
 
   it("#given several rapid schedule calls #when debounce fires #then syncNow runs once", () => {

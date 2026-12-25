@@ -25,6 +25,8 @@ const REQUIRED_ARTIFACTS = [
   // Credential-gated skill: not under plugin/skills (never eager-loaded) but the bundled x-search
   // component resolves ../skills-conditional/x-search/SKILL.md, so the payload must ship it.
   "plugin/skills-conditional/x-search/SKILL.md",
+  // The github-cli-reminder component points agents that run gh at this skill (#16602).
+  "plugin/skills/github/SKILL.md",
   "plugin/runtime/lsp-daemon/dist/cli.js",
   "plugin/runtime/ast-grep-mcp/cli.js",
   "plugin/runtime/dag/sdk.js",
@@ -65,6 +67,8 @@ const FORBIDDEN_RULES = [
   { name: "source directory", matches: (path) => path.startsWith("src/") },
   { name: "test directory", matches: (path) => path.startsWith("test/") },
   { name: "test file", matches: (path) => path.includes(".test.") },
+  // The commit a checkout build was made from (#13232): a published package has no checkout to compare it with.
+  { name: "checkout build stamp", matches: (path) => path === "plugin/.build-stamp" },
 ]
 
 // 31 MiB since 5.1.91: 5.1.90 shipped 29,303,131 B; dev added +2.48 MB of shipped SDK surface (omo-ai/sdk #15641 with

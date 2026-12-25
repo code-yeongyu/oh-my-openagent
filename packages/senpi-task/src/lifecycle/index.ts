@@ -1,3 +1,8 @@
+export {
+  composeHostTaskLifecycle,
+  type HostTaskLifecycleComposition,
+  type HostTaskLifecycleCompositionInput,
+} from "./compose-host-task-lifecycle"
 export { createTaskLifecycle } from "./create"
 export { selectRevivalBatch } from "./revival-selection"
 export type { RevivalSelection } from "./revival-selection"

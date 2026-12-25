@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test"
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { readPendingDeviceServiceUpdate, WINDOWS_RELAY_TASK_ENABLE_COMMAND } from "../src/service-diagnostics.ts"
+import { readPendingDeviceServiceUpdate, windowsRelayTaskEnableCommand } from "../src/service-diagnostics.ts"
 import { queryWindowsRelayTask } from "../src/windows-task-query.ts"
 
 const dirs: string[] = []
@@ -17,46 +17,54 @@ const tempState = (): string => {
 
 describe("device-service diagnostics (omo#16122, omo#16139)", () => {
   test("queryWindowsRelayTask reports disabled, enabled, missing, and unknown cleanly", () => {
-    expect(queryWindowsRelayTask({ platform: "linux" })).toBe("unknown")
+    expect(queryWindowsRelayTask({ task: "RelayDaemon", platform: "linux" })).toBe("unknown")
     expect(
       queryWindowsRelayTask({
+        task: "RelayDaemon",
         platform: "win32",
         run: () => ({ code: 0, stdout: JSON.stringify({ found: true, enabled: false }) }),
       }),
     ).toBe("disabled")
     expect(
       queryWindowsRelayTask({
+        task: "RelayDaemon",
         platform: "win32",
         run: () => ({ code: 0, stdout: JSON.stringify({ found: true, enabled: true }) }),
       }),
     ).toBe("enabled")
     expect(
       queryWindowsRelayTask({
+        task: "RelayDaemon",
         platform: "win32",
         run: () => ({ code: 0, stdout: JSON.stringify({ found: false, hresult: -2147024894 }) }),
       }),
     ).toBe("missing")
     expect(
       queryWindowsRelayTask({
+        task: "RelayDaemon",
         platform: "win32",
         run: () => ({ code: 1, stdout: "" }),
       }),
     ).toBe("unknown")
-    expect(WINDOWS_RELAY_TASK_ENABLE_COMMAND).toContain("RelayDaemon")
+    expect(windowsRelayTaskEnableCommand("RelayDaemon")).toBe('schtasks /Change /TN "\\OmO\\RelayDaemon" /ENABLE')
   })
 
-  test("queryWindowsRelayTask asks Task Scheduler for the \\OmO folder by its rooted path", () => {
-    const seen: string[][] = []
-    queryWindowsRelayTask({
-      platform: "win32",
-      run: (argv) => {
-        seen.push([...argv])
-        return { code: 0, stdout: JSON.stringify({ found: true, enabled: true }) }
-      },
-    })
-    expect(seen).toHaveLength(1)
-    expect(seen[0]?.at(-1)).toContain("GetFolder('\\OmO').GetTask('RelayDaemon')")
-  })
+  test.each([["RelayDaemon"], ["RelayDaemon-56ff7cc50113"]])(
+    "queryWindowsRelayTask asks the \\OmO folder for %s",
+    (task) => {
+      const seen: string[][] = []
+      queryWindowsRelayTask({
+        task,
+        platform: "win32",
+        run: (argv) => {
+          seen.push([...argv])
+          return { code: 0, stdout: JSON.stringify({ found: true, enabled: true }) }
+        },
+      })
+      expect(seen).toHaveLength(1)
+      expect(seen[0]?.at(-1)).toContain(`GetFolder('\\OmO').GetTask('${task}')`)
+    },
+  )
 
   test("readPendingDeviceServiceUpdate counts only a release dir holding this host's exact asset", () => {
     const stateDir = tempState()

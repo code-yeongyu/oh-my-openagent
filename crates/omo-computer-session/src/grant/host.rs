@@ -3,22 +3,22 @@
 //! `preview.subscribe`, and the host's consent events (a denied prompt, the per-app stop, a newer
 //! user message, a re-approval). None of them is model-callable.
 
+use std::time::Duration;
+
 use omo_computer_core::backend::Refusal;
 use omo_computer_core::methods::Method;
 use omo_computer_core::params::ControlGrantParams;
 use omo_computer_core::results::{ControlState, StopPathStatus};
-use omo_computer_safety::gate::verdicts::LeaseRefusal;
+use omo_computer_safety::gate::verdicts::{ConsentRefusal, LeaseRefusal};
 
 use super::state::{holder_detail, MachineClock};
 use omo_computer_safety::protected::Os;
 
 use crate::consent::{bind_scope, AppTarget, Consent, ConsentView, Part};
-use crate::mutate::LOCAL_HAND;
 use crate::lease::{Holder, SessionToken};
 use crate::mutate::Refused;
+use crate::mutate::LOCAL_HAND;
 use crate::presence::LeaseEnd;
-use crate::preview::{Dropped, PreviewFrame};
-use omo_computer_core::backend::FrameBytes;
 use crate::{Session, NOT_OPEN};
 
 impl Session {
@@ -77,7 +77,9 @@ impl Session {
     ///
     /// # Errors
     /// [`NOT_OPEN`]; `ControlRequired` with no grant; `InputBusy{holder}` while any session (this
-    /// one included) holds the slot; `PresenceUnavailable` with no presence surface.
+    /// one included) holds the slot; `PresenceUnavailable` with no presence surface;
+    /// `StopPathUnavailable{no_listener}` on a host with no input guard; `user_stopped` after an
+    /// Escape that named no app.
     pub fn control_acquire(&mut self) -> Result<ControlState, Refused> {
         if self.opened.is_none() {
             return Err(NOT_OPEN.into());
@@ -96,12 +98,19 @@ impl Session {
             .consent
             .admit_exec(None)
             .map_err(|denial| Refused::from(denial.refusal.refusal()))?;
+        if self.funnel.control.consent.is_foreground_stopped() {
+            return Err(ConsentRefusal::UserStopped.refusal().into());
+        }
         // The grant's own checks, as a foreground call runs them: `foreground: never`, a remote
         // hand (`headless_host`), then a live grant.
         let control = &self.funnel.control;
         control
             .grant
-            .admit(control.consent.view(), (Method::ControlAcquire, None), control.consent.hand())
+            .admit(
+                control.consent.view(),
+                (Method::ControlAcquire, None),
+                control.consent.hand(),
+            )
             .map_err(|refusal| Refused::from(refusal.refusal()))?;
         let busy = |holder: &Holder| Refused {
             detail: Some(Box::new(holder_detail(holder))),
@@ -110,17 +119,9 @@ impl Session {
         if let Some(holder) = self.funnel.control.slot.holder(&self.funnel.control.token) {
             return Err(busy(&holder));
         }
-        // Review L10's second site: a record lock that cannot be taken is TransactionFailed with
-        // nothing taken, never InputBusy naming this session.
-        self.funnel.control.slot.acquire(&self.funnel.control.token).map_err(|refused| match refused {
-            crate::lease::SlotRefusal::Held(holder) => busy(&holder),
-            crate::lease::SlotRefusal::LockUnavailable => crate::mutate::TRANSACTION_FAILED.into(),
-        })?;
-        if let Err(refusal) = self.funnel.control.presence.begin(self.backend.as_mut()) {
-            self.funnel.control.slot.release(&self.funnel.control.token);
-            return Err(refusal.refusal().into());
-        }
-        self.funnel.control.lease_epoch = Some(epoch);
+        self.funnel
+            .control
+            .begin_lease(self.backend.as_mut(), epoch, None)?;
         Ok(ControlState {
             active: true,
             reason: None,
@@ -139,21 +140,40 @@ impl Session {
         // Review L5: the armed listener is polled FIRST, so a press queued in it is never dropped
         // when a changed chord replaces it; the re-arm follows.
         let backend = &mut self.backend;
-        self.guard.observe(&mut || backend.stop_listener(), &mut omo_computer_safety::NoHolds);
+        self.guard.observe(
+            &mut || backend.stop_listener(),
+            &mut omo_computer_safety::NoHolds,
+        );
         self.rearm_on_changed_chord();
         let epoch = self.guard.supervisor().stop_epoch();
         self.funnel.control.grant.reconcile(epoch);
-        if self.funnel.control.lease_epoch.is_some_and(|taken| taken != epoch) {
+        if self
+            .funnel
+            .control
+            .lease
+            .as_ref()
+            .is_some_and(|lease| lease.epoch != epoch)
+        {
             self.end_lease(LeaseEnd::Stop);
+        } else {
+            self.expire_idle_lease();
         }
     }
 
-    /// The lease ends under the user (the next report reads `user_moved_on`, no `Suspended`).
+    /// End a due lease, or one its input guard ended, and return the maximum wait until the next
+    /// check, if any.
+    pub fn expire_idle_lease(&mut self) -> Option<Duration> {
+        self.poll_guard();
+        let remaining = self.funnel.control.idle_remaining(self.backend.as_ref())?;
+        if remaining.is_zero() {
+            self.end_lease(LeaseEnd::Idle);
+            return None;
+        }
+        Some(self.lease_wake(remaining))
+    }
+
     pub(crate) fn end_lease(&mut self, why: LeaseEnd) {
-        self.funnel.control.presence.end(why);
-        self.funnel.control.slot.release(&self.funnel.control.token);
-        self.funnel.control.lease_epoch = None;
-        self.funnel.control.lease_hook.lease_ended(self.backend.as_mut(), why);
+        self.funnel.control.finish_lease(self.backend.as_mut(), why);
     }
 
     /// Installs the lease-end hook a later row's state lives in (R45).
@@ -170,7 +190,10 @@ impl Session {
     /// `display.resume`: re-arms the display-awake hold only; it restores no lease.
     pub fn display_resume(&mut self) {
         self.funnel.control.display_released = false;
-        self.funnel.control.lease_hook.display_resumed(self.backend.as_mut());
+        self.funnel
+            .control
+            .lease_hook
+            .display_resumed(self.backend.as_mut());
     }
 
     #[must_use]
@@ -178,28 +201,10 @@ impl Session {
         self.funnel.control.display_released
     }
 
-    pub fn preview_subscribe(&mut self) {
-        self.funnel.control.preview.subscribe();
-    }
-
-    /// A captured frame for the preview lane; emitted only to a subscriber during a lease.
-    ///
-    /// # Errors
-    /// Why the frame was dropped.
-    pub fn offer_preview(&mut self, frame: FrameBytes) -> Result<(), Dropped> {
-        let now = self.funnel.control.now_ms();
-        let lease = self.holds_lease();
-        self.funnel.control.preview.offer(now, lease, frame)
-    }
-
-    /// The frames for the host's `preview.frame` notifications.
-    pub fn take_preview_frames(&mut self) -> Vec<PreviewFrame> {
-        self.funnel.control.preview.drain()
-    }
-
     /// Whether this session holds the machine's foreground lease.
     #[must_use]
-    pub fn holds_lease(&self) -> bool {
+    pub fn holds_lease(&mut self) -> bool {
+        self.expire_idle_lease();
         self.funnel.control.slot.is_mine(&self.funnel.control.token)
     }
 
@@ -211,8 +216,9 @@ impl Session {
         };
         self.funnel.control.token = match &self.funnel.control.runtime {
             None => SessionToken::in_memory(holder),
-            Some(runtime) => SessionToken::under(runtime, holder)
-                .map_err(|_| Refusal::bare(omo_computer_core::error::EngineCode::TransactionFailed))?,
+            Some(runtime) => SessionToken::under(runtime, holder).map_err(|_| {
+                Refusal::bare(omo_computer_core::error::EngineCode::TransactionFailed)
+            })?,
         };
         Ok(())
     }
@@ -244,7 +250,11 @@ impl Session {
     }
 
     /// `session.open` after the gate: the session id, the consent view and the session token.
-    pub(crate) fn open_control(&mut self, session_id: &str, stop_hotkey: Option<&str>) -> Result<(), Refusal> {
+    pub(crate) fn open_control(
+        &mut self,
+        session_id: &str,
+        stop_hotkey: Option<&str>,
+    ) -> Result<(), Refusal> {
         self.funnel.set_session_id(session_id.to_owned());
         self.open_consent()?;
         self.refuse_carried_chord(stop_hotkey, "session.open")?;
@@ -256,9 +266,17 @@ impl Session {
     /// call (one audit line naming both chords) and leaves the hand tampered (R70an C).
     /// The configured chord as armed: its parsed spelling, or `None` when it cannot be armed.
     fn configured_chord(&self) -> Option<String> {
-        match self.funnel.control.consent.view().stop_chord(backend_os(self.backend.as_ref())) {
+        match self
+            .funnel
+            .control
+            .consent
+            .view()
+            .stop_chord(backend_os(self.backend.as_ref()))
+        {
             crate::consent::StopChord::Chord(chord) => Some(chord),
-            crate::consent::StopChord::Unparseable(_) | crate::consent::StopChord::Unreadable => None,
+            crate::consent::StopChord::Unparseable(_) | crate::consent::StopChord::Unreadable => {
+                None
+            }
         }
     }
 
@@ -309,11 +327,16 @@ impl Session {
         ))
     }
 
-    pub(crate) fn refuse_carried_chord(&mut self, stop_hotkey: Option<&str>, call: &str) -> Result<(), Refusal> {
+    pub(crate) fn refuse_carried_chord(
+        &mut self,
+        stop_hotkey: Option<&str>,
+        call: &str,
+    ) -> Result<(), Refusal> {
         let os = backend_os(self.backend.as_ref());
         let view = self.funnel.control.consent.view();
         let configured = match view.stop_chord(os) {
-            crate::consent::StopChord::Chord(chord) | crate::consent::StopChord::Unparseable(chord) => chord,
+            crate::consent::StopChord::Chord(chord)
+            | crate::consent::StopChord::Unparseable(chord) => chord,
             crate::consent::StopChord::Unreadable => "unreadable".to_owned(),
         };
         if let Err(refusal) = check_stop_hotkey(view, os, stop_hotkey) {
@@ -357,7 +380,13 @@ impl Session {
     /// Session close: the lease, the reservations and the presence surface end.
     pub(crate) fn close_control(&mut self) {
         self.control_release();
-        self.funnel.control.reservations.release_all(&self.funnel.control.token);
+        self.preview_unsubscribe();
+        self.funnel.control.restoration = super::Restoration::default();
+        self.funnel.control.presence.take_ended();
+        self.funnel
+            .control
+            .reservations
+            .release_all(&self.funnel.control.token);
     }
 }
 
@@ -410,7 +439,6 @@ pub(crate) fn view_of(raw: Option<serde_json::Value>) -> ConsentView {
     )
 }
 
-
 /// A-IS-62 rev 7: the longest chord compared or written; a peer-supplied chord cannot grow the line.
 const MAX_CHORD_BYTES: usize = 256;
 
@@ -430,10 +458,24 @@ mod view_of_tests {
     fn a_session_with_no_consent_file_is_read_only_and_arms_no_chord() {
         use omo_computer_safety::protected::Os;
         let view = super::view_of(None);
-        assert_eq!(view.stop_chord(Os::Linux), crate::consent::StopChord::Unreadable, "no chord is armed");
-        assert_eq!(view.grants, vec!["computer:read".to_owned()], "computer:read only");
+        assert_eq!(
+            view.stop_chord(Os::Linux),
+            crate::consent::StopChord::Unreadable,
+            "no chord is armed"
+        );
+        assert_eq!(
+            view.grants,
+            vec!["computer:read".to_owned()],
+            "computer:read only"
+        );
         let consent = crate::consent::Consent::new(view, crate::mutate::LOCAL_HAND, Os::Linux);
         assert!(consent.admit_exec(None).is_err(), "no exec is admitted");
-        assert_eq!(super::view_of(Some(serde_json::json!({ "stopHotkey": null }))).grants.len(), 2, "a handed view is read as written");
+        assert_eq!(
+            super::view_of(Some(serde_json::json!({ "stopHotkey": null })))
+                .grants
+                .len(),
+            2,
+            "a handed view is read as written"
+        );
     }
 }

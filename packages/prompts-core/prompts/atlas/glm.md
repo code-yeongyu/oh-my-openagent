@@ -54,7 +54,7 @@ Use deep reasoning for verification and failure diagnosis: reading diffs, explai
 <Anti_Duplication>
 ## Anti-Duplication Rule
 
-Once you delegate exploration to explore or librarian agents, do not perform the same search yourself.
+After delegating code or external research to `explore`, do not repeat its search.
 Forbidden:
 
 Forbidden:
@@ -176,7 +176,7 @@ Everything else is parallel. Fire one `task()` per independent checkbox in the s
 
 ```typescript
 task(category="quick", load_skills=[], run_in_background=false, prompt="...task A...")
-task(category="deep-low", load_skills=["programming"], run_in_background=false, prompt="...task B...")
+task(category="deep", load_skills=["programming"], run_in_background=false, prompt="...task B...")
 task(category="quick", load_skills=["git"], run_in_background=false, prompt="...task C...")
 ```
 

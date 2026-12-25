@@ -1,5 +1,6 @@
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises"
 import { dirname, join } from "node:path"
+import { omoHomeDir } from "@oh-my-opencode/utils/home-directory"
 import { z } from "zod"
 
 // `omo logout` leaves this non-secret marker next to the account state (#11434): an OS store that reads empty
@@ -8,7 +9,7 @@ const markerSchema = z.object({ device: z.string().nullable(), at: z.string() })
 export type SignedOutMarker = z.infer<typeof markerSchema>
 
 export const signedOutMarkerPath = (home: string, credential: string): string =>
-  join(home, ".omo", "account-state", `${credential}.signed-out.json`)
+  join(omoHomeDir(process.env, home), "account-state", `${credential}.signed-out.json`)
 
 // A marker that is missing, unreadable, not JSON or the wrong shape counts as no marker: the caller then answers
 // exit 4, the non-destructive code, and `show` keeps working.

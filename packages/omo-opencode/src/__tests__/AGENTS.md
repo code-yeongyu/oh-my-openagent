@@ -1,18 +1,12 @@
-# src/__tests__/ — Plugin Perf Benchmarks
+# src/__tests__/ - Plugin Startup Benchmarks
 
-**Generated:** 2026-06-01
+These tests break the usual co-located `*.test.ts` convention on purpose: they boot the whole plugin and check its startup.
 
-## OVERVIEW
+| Path | Checks |
+|------|--------|
+| `perf/plugin-init.test.ts` | Median startup time across three runs stays under a fixed budget |
+| `perf/plugin-init-team-mode-resume-defer.test.ts` | Startup settles even when the client call that team resume needs never returns |
 
-Plugin-level tests that intentionally break the co-located `*.test.ts` convention: they boot the whole plugin via `createPluginModule()` and measure init cost.
+## Fixtures
 
-| Path | Measures |
-|------|----------|
-| `perf/plugin-init.test.ts` | Cold `createPluginModule()` init time |
-| `perf/plugin-init-team-mode-resume-defer.test.ts` | Init cost when team-mode resume is deferred |
-
-## FIXTURES (DO NOT EXPAND)
-
-`perf/fixtures/in-tree/` is a synthetic project tree (20 dummy `*.ts` files under `src/app`, `src/lib`, `packages/pkg-one/src`) that benchmarks AGENTS.md walk-up discovery.
-
-Its three `AGENTS.md` files (`in-tree/`, `in-tree/src/`, `in-tree/packages/pkg-one/`) are deliberate 1-line stubs (`# fixture root`, etc.). They are TEST DATA, not documentation. `/init-deep` and any doc tooling MUST leave them as single-line stubs; expanding them corrupts the benchmark baseline.
+`perf/fixtures/in-tree/` is a synthetic project tree for the startup benchmark. Its three `AGENTS.md` files (`in-tree/`, `in-tree/src/`, `in-tree/packages/pkg-one/`) are one-line test data, not documentation. `/init-deep` and any other doc tooling must leave them as they are, because expanding them changes the benchmark baseline.

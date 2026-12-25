@@ -6,6 +6,7 @@
 
 mod binding;
 mod call;
+mod cell;
 mod diagnostics;
 mod funnel;
 mod memory_markers;
@@ -26,11 +27,11 @@ pub(crate) use route::{key_event, route_for};
 use std::path::{Path, PathBuf};
 
 use omo_computer_core::backend::{Delivered, Refusal};
-use omo_computer_core::intervention::{Pause, TargetLiveness};
-use omo_computer_core::session_state::SessionState;
 use omo_computer_core::error::{EngineCode, Reason};
+use omo_computer_core::intervention::{Pause, TargetLiveness};
 use omo_computer_core::paths::Roots;
 use omo_computer_core::report::Disposition;
+use omo_computer_core::session_state::SessionState;
 use serde_json::Value;
 
 use crate::audit::gc::{ArtifactStore, GcLimits};
@@ -42,15 +43,11 @@ use crate::Session;
 use poison::Poisoned;
 
 /// A marker that cannot be persisted: the input is not sent.
-pub const MARKER_UNAVAILABLE: Refusal = Refusal::new(
-    EngineCode::TransactionFailed,
-    Reason::MarkerUnavailable,
-);
+pub const MARKER_UNAVAILABLE: Refusal =
+    Refusal::new(EngineCode::TransactionFailed, Reason::MarkerUnavailable);
 /// A marker of this `(issuer, scope)` is outstanding: completion of that call is unknown.
-pub const RECOVERY_REQUIRED: Refusal = Refusal::new(
-    EngineCode::TransactionFailed,
-    Reason::RecoveryRequired,
-);
+pub const RECOVERY_REQUIRED: Refusal =
+    Refusal::new(EngineCode::TransactionFailed, Reason::RecoveryRequired);
 /// The `callId` already completed: its stored receipt answers, nothing is sent.
 pub const REPLAYED: Refusal = Refusal::new(EngineCode::TransactionFailed, Reason::Replayed);
 /// The interaction lock could not be taken.
@@ -123,6 +120,7 @@ enum AuditSpec {
 /// The funnel's state in one session.
 pub(crate) struct Funnel {
     binding: Binding,
+    cell: cell::Cell,
     generation: u64,
     session_id: String,
     markers: Box<dyn MarkerStore>,
@@ -133,6 +131,7 @@ pub(crate) struct Funnel {
     permits: Permits,
     artifacts: Option<ArtifactStore>,
     secure: Box<dyn SecureProbe>,
+    pub(crate) telemetry: crate::telemetry::Telemetry,
     pub(crate) control: crate::grant::Control,
     #[cfg(test)]
     warned: Vec<String>,
@@ -162,6 +161,9 @@ impl Funnel {
             Some(artifacts),
         );
         funnel.control.runtime = Some(roots.runtime.clone());
+        funnel.telemetry = crate::telemetry::Telemetry::with_file(
+            roots.state.join(crate::telemetry::TELEMETRY_FILE),
+        );
         funnel
     }
 
@@ -173,6 +175,7 @@ impl Funnel {
     ) -> Self {
         Self {
             binding: Binding::default(),
+            cell: cell::Cell::default(),
             generation: 1,
             session_id: String::new(),
             markers,
@@ -183,6 +186,7 @@ impl Funnel {
             permits: Permits::default(),
             artifacts,
             secure: Box::new(SecureInputProbe),
+            telemetry: crate::telemetry::Telemetry::memory(),
             control: crate::grant::Control::default(),
             #[cfg(test)]
             warned: Vec::new(),
@@ -252,6 +256,9 @@ impl Session {
 
     #[must_use]
     pub fn with_binding(mut self, binding: Binding) -> Self {
+        if self.funnel.binding != binding {
+            self.funnel.cell = cell::Cell::default();
+        }
         self.funnel.binding = binding;
         self
     }

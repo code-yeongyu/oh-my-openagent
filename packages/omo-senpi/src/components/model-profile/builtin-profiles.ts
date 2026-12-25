@@ -22,7 +22,7 @@ import { LATEST_MODEL_BY_FAMILY } from "@oh-my-opencode/model-core/latest-models
  * There is no alias, migration, or compatibility shim for retired ids (`capable`,
  * `deep-work`, `simple-work`). A stale `model_profile` value is `unknown`.
  *
- * Builtin GPT rungs rank providers exactly like the `deep-low` / `deep-high`
+ * Builtin GPT rungs rank providers exactly like the `deep`
  * category chains (#8737): the ChatGPT subscription first, then the `openai`
  * API/proxy lane, then Copilot and OpenCode where they serve the model. A user
  * overlay that names `openai/` is scoped to that provider.
@@ -31,7 +31,7 @@ import { LATEST_MODEL_BY_FAMILY } from "@oh-my-opencode/model-core/latest-models
  * that resolves (#10029). Daily is OmO's recommendation, so every builtin is a lane and there
  * is no separate "Recommended" profile: the retired `recommended` id (`RETIRED_MODEL_PROFILE_IDS`)
  * starts the same default. Every builtin rung is served ONLY by its listed providers: a gateway
- * aggregator's vendor-prefixed copy (`opengateway/anthropic/claude-opus-5-5`) never becomes the
+ * aggregator's vendor-prefixed copy (`opengateway/anthropic/claude-opus-5-6`) never becomes the
  * session model (#9146).
  */
 export type ModelProfileFamily = "daily" | "geeky"
@@ -66,11 +66,11 @@ export const RETIRED_MODEL_PROFILE_IDS: ReadonlySet<string> = new Set(["recommen
 const CLAUDE_PROVIDERS = ["anthropic-subscription", "anthropic", "anthropic-api", "github-copilot", "opencode"] as const
 const KIMI_PROVIDERS = ["kimi-coding", "kimi-for-coding", "moonshotai", "opencode-go"] as const
 const GPT_PROVIDERS = ["chatgpt-subscription", "openai", "github-copilot", "opencode"] as const
-// Copilot does not serve GPT-6.2, so the GPT-6.2 Astra rung lists the other GPT providers and GPT-6 Astra
-// stays right behind it on all four (also covering a registry without 6.2). GPT-6.x Sol and its Fast tier
-// are served only on the two OpenAI lanes here, and Obsessive · Normal ends on GPT-5.6 Sol, which keeps
-// the profile on every GPT provider.
-const GPT_6_2_ASTRA_PROVIDERS = ["chatgpt-subscription", "openai", "opencode"] as const
+// Copilot does not serve GPT-6.2 or GPT-6.3, so the Astra rungs list the other GPT providers. A latest-family
+// rung is served by a newer family member but never an older one (#16242), so each Obsessive lane keeps a
+// literal GPT-6.2 Astra rung right behind its GPT-6.3 rung for a registry without 6.3. GPT-6.2 Sol and the Fast
+// tiers stay on the two OpenAI lanes; GPT-6.1 Sol and GPT-5.6 Sol cover all four GPT providers (#9225).
+const GPT_ASTRA_PROVIDERS = ["chatgpt-subscription", "openai", "opencode"] as const
 const GPT_SOL_PROVIDERS = ["chatgpt-subscription", "openai"] as const
 
 // Key order is the order a picker renders. `deep` is deliberately NOT an id: builtin
@@ -85,7 +85,7 @@ export const BUILTIN_MODEL_PROFILES: Readonly<Record<string, BuiltinModelProfile
     tier: "normal",
     displayName: "Daily · Normal",
     description: "Gets any task done without fuss.",
-    // Matches senpi's shipped Opus 5.5 fallback chain (senpi#6699), so the start walk and a
+    // Matches senpi's shipped Opus fallback chain (senpi#6699), so the start walk and a
     // mid-session fallback land on the same models: Fable 5.2 medium, then Kimi K3.1 Pro max (#13547).
     models: [
       { providers: [...CLAUDE_PROVIDERS], model: LATEST_MODEL_BY_FAMILY.claudeOpus, variant: "medium" },
@@ -99,7 +99,9 @@ export const BUILTIN_MODEL_PROFILES: Readonly<Record<string, BuiltinModelProfile
     displayName: "Daily · Heavy",
     description: "Gets any task done, after thinking it over from more sides.",
     models: [
-      // Owner's order (Slack C0C54MMK806 ts 1794722854.910489): Fable 5.2 runs at high; the Fable 5.1 rung keeps xhigh.
+      // Owner's order (#17622): Opus 5.6 at xhigh leads. Behind it Fable 5.2 runs at high and Fable 5.1 at xhigh
+      // (Slack C0C54MMK806 ts 1794722854.910489).
+      { providers: [...CLAUDE_PROVIDERS], model: LATEST_MODEL_BY_FAMILY.claudeOpus, variant: "xhigh" },
       { providers: [...CLAUDE_PROVIDERS], model: LATEST_MODEL_BY_FAMILY.claudeFable, variant: "high" },
       { providers: [...CLAUDE_PROVIDERS], model: "claude-fable-5-1", variant: "xhigh" },
     ],
@@ -111,11 +113,12 @@ export const BUILTIN_MODEL_PROFILES: Readonly<Record<string, BuiltinModelProfile
     description: "Obsessive focus on one hard task.",
     caution: "NOT RECOMMENDED FOR WRITING OR EVERYDAY WORK.",
     models: [
-      { providers: [...GPT_6_2_ASTRA_PROVIDERS], model: LATEST_MODEL_BY_FAMILY.gptAstra, variant: "medium" },
+      { providers: [...GPT_ASTRA_PROVIDERS], model: LATEST_MODEL_BY_FAMILY.gptAstra, variant: "medium" },
+      { providers: [...GPT_ASTRA_PROVIDERS], model: "gpt-6.2-astra", variant: "medium" },
       { providers: [...GPT_SOL_PROVIDERS], model: LATEST_MODEL_BY_FAMILY.gptSolFast, variant: "medium" },
       { providers: [...GPT_SOL_PROVIDERS], model: LATEST_MODEL_BY_FAMILY.gptSol, variant: "medium" },
       { providers: [...GPT_SOL_PROVIDERS], model: "gpt-6.1-sol-fast", variant: "medium" },
-      { providers: [...GPT_SOL_PROVIDERS], model: "gpt-6.1-sol", variant: "medium" },
+      { providers: [...GPT_PROVIDERS], model: "gpt-6.1-sol", variant: "medium" },
       { providers: [...GPT_PROVIDERS], model: "gpt-5.6-sol", variant: "medium" },
     ],
   },
@@ -125,6 +128,9 @@ export const BUILTIN_MODEL_PROFILES: Readonly<Record<string, BuiltinModelProfile
     displayName: "Obsessive · Heavy",
     description: "Obsessive focus on one hard task, checked from every side.",
     caution: "NOT RECOMMENDED FOR WRITING OR EVERYDAY WORK.",
-    models: [{ providers: [...GPT_6_2_ASTRA_PROVIDERS], model: LATEST_MODEL_BY_FAMILY.gptAstra, variant: "high" }],
+    models: [
+      { providers: [...GPT_ASTRA_PROVIDERS], model: LATEST_MODEL_BY_FAMILY.gptAstra, variant: "high" },
+      { providers: [...GPT_ASTRA_PROVIDERS], model: "gpt-6.2-astra", variant: "high" },
+    ],
   },
 })

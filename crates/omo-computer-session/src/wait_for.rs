@@ -28,7 +28,8 @@ pub const NOTIFICATION_UNNAMED: Refusal = Refusal::bare(EngineCode::InvalidTarge
 const NO_READER: Refusal = Refusal::new(EngineCode::AxUnsupported, Reason::SnapshotUnsupported);
 
 /// A null-mode session has no `waitFor`.
-const NO_CAPTURE: Refusal = Refusal::new(EngineCode::CaptureUnavailable, Reason::CaptureUnsupported);
+const NO_CAPTURE: Refusal =
+    Refusal::new(EngineCode::CaptureUnavailable, Reason::CaptureUnsupported);
 
 const fn settle_outcome(outcome: SettleOutcome) -> WaitOutcome {
     match outcome {
@@ -242,7 +243,7 @@ impl Session {
         confirm_gone: bool,
         timeout_ms: u64,
     ) -> Result<WaitOutcome, Refusal> {
-        let Some(mut feed) = feed(self.backend.as_mut()) else {
+        let Some(mut feed) = feed(self.backend.as_mut(), &mut self.funnel.control) else {
             return Ok(WaitOutcome::Unsupported);
         };
         let deadline = feed.now_ms().saturating_add(timeout_ms);
@@ -278,7 +279,7 @@ impl Session {
         title: Option<&str>,
         timeout_ms: u64,
     ) -> Result<(WaitOutcome, Option<NotificationFingerprint>), Refusal> {
-        let Some(mut feed) = feed(self.backend.as_mut()) else {
+        let Some(mut feed) = feed(self.backend.as_mut(), &mut self.funnel.control) else {
             return Ok((WaitOutcome::Unsupported, None));
         };
         let present = feed.notifications()?;
@@ -307,7 +308,7 @@ impl Session {
         timeout_ms: u64,
         done: impl Fn(&mut Self, &Observation) -> bool,
     ) -> Result<WaitOutcome, Unresolved> {
-        let start = feed(self.backend.as_mut()).map(|feed| feed.now_ms());
+        let start = feed(self.backend.as_mut(), &mut self.funnel.control).map(|feed| feed.now_ms());
         let Some(start) = start else {
             return Ok(WaitOutcome::Unsupported);
         };
@@ -317,7 +318,7 @@ impl Session {
             if done(self, &observation) {
                 return Ok(WaitOutcome::Matched);
             }
-            let Some(mut feed) = feed(self.backend.as_mut()) else {
+            let Some(mut feed) = feed(self.backend.as_mut(), &mut self.funnel.control) else {
                 return Ok(WaitOutcome::Unsupported);
             };
             loop {

@@ -359,6 +359,27 @@ test("#given a subscription between requests #then no stall probe runs, and the 
   expect(seen).toEqual([0, 1, 0])
 })
 
+test("#given 50 concurrent RPC socket calls #when all are in flight #then they share a single stall probe interval and clear it once idle", async () => {
+  const time = controlledTime()
+  const resolvers: (() => void)[] = []
+  let onAllArrived!: () => void
+  const allArrived = new Promise<void>((resolve) => {
+    onAllArrived = resolve
+  })
+  const { connect } = dialer((frame, socket) => {
+    resolvers.push(() => reply(socket, frame))
+    if (resolvers.length === 50) onAllArrived()
+  })
+  const calls = Array.from({ length: 50 }, () =>
+    withRpcSocket("endpoint", { timeoutMs: 10_000, readCommand: "get_messages", connect }, read),
+  )
+  await allArrived
+  expect(time.probes.size).toBe(1)
+  for (const resolve of resolvers.splice(0)) resolve()
+  await Promise.all(calls)
+  expect(time.probes.size).toBe(0)
+})
+
 test("#given connect throws #then the call rejects with that error and dials once", async () => {
   let dials = 0
   const call = withRpcSocket(

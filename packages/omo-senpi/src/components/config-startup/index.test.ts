@@ -431,7 +431,7 @@ describe("notificationMessages", () => {
       config: {
         categories: {
           quick: { model: "devin/swe-2-low" },
-          "deep-low": { models: ["devin/swe-2-max", { model: "devin/swe-2-high-lite" }] },
+          deep: { models: ["devin/swe-2-max", { model: "devin/swe-2-high-lite" }] },
           writing: { model: "devin/swe-2-high", fallback_models: ["devin/swe-2"] },
         },
         agents: { scout: { model: "devin/swe-2-medium" } },
@@ -448,7 +448,7 @@ describe("notificationMessages", () => {
     expect(notices).toEqual([
       {
         message:
-          "OmO Native: Devin does not serve devin/swe-2-low (categories.quick.model), devin/swe-2-high-lite (categories.deep-low.models[1]), devin/swe-2 (categories.writing.fallback_models[0]); SWE-2 runs as devin/swe-2-medium, devin/swe-2-high or devin/swe-2-max",
+          "OmO Native: Devin does not serve devin/swe-2-low (categories.quick.model), devin/swe-2-high-lite (categories.deep.models[1]), devin/swe-2 (categories.writing.fallback_models[0]); SWE-2 runs as devin/swe-2-medium, devin/swe-2-high or devin/swe-2-max",
         type: "warning",
       },
     ])

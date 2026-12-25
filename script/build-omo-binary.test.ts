@@ -8,6 +8,7 @@ import { createHash } from "node:crypto"
 import { tmpdir } from "node:os"
 import { dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
+import { removeTreeSync } from "../test-support/remove-tree"
 import {
   assertBinarySizeBudget,
   assertEngineGraphBundled,
@@ -389,20 +390,20 @@ describe("size budget", () => {
     // given
     const stageDir = makeTempDir("omo-size-")
     const binaryPath = join(stageDir, "omo-darwin-arm64")
-    writeFileSync(binaryPath, "x", "utf8")
+    writeFileSync(binaryPath, "x".repeat(4096), "utf8")
 
     // when
     const oversize = (): void => {
-      assertBinarySizeBudget("darwin-arm64", binaryPath, { maxBytes: 0 })
+      assertBinarySizeBudget("darwin-arm64", binaryPath, { maxBytes: 4095 })
     }
     const withinBudget = (): void => {
       assertBinarySizeBudget("darwin-arm64", binaryPath)
     }
 
     // then
-    expect(oversize).toThrow(/darwin-arm64/)
+    expect(oversize).toThrow(/darwin-arm64: 4096 bytes > 4095 bytes/)
     expect(withinBudget).not.toThrow()
-    expect(MAX_BINARY_BYTES).toBe(260 * 1024 * 1024)
+    expect(MAX_BINARY_BYTES).toBe(275 * 1024 * 1024)
     rmSync(stageDir, { recursive: true, force: true })
   })
 
@@ -1022,7 +1023,7 @@ describe("engine build identity compile defines", () => {
     expect(built.status).toBe(0)
     const ran = spawnSync(outfile, [], { encoding: "utf8" })
     expect(JSON.parse(ran.stdout)).toEqual({ epoch: 1788486552, sha7: "7fd18df", scheme: "epoch" })
-    rmSync(root, { recursive: true, force: true })
+    removeTreeSync(root)
   }, 60_000)
 
   test("#given only a version define #when bun compiles a probe #then the binary reports scheme nodef", () => {
@@ -1050,6 +1051,6 @@ describe("engine build identity compile defines", () => {
     expect(built.status).toBe(0)
     const ran = spawnSync(outfile, [], { encoding: "utf8" })
     expect(JSON.parse(ran.stdout)).toEqual({ epoch: 0, sha7: "", scheme: "nodef" })
-    rmSync(root, { recursive: true, force: true })
+    removeTreeSync(root)
   }, 60_000)
 })

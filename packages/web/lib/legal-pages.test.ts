@@ -3,59 +3,57 @@ import { NextRequest } from "next/server"
 
 import { locales } from "../i18n/config"
 import proxy from "../proxy"
-import {
-  LEGAL_CONTACT_EMAIL,
-  PRIVACY_DOCUMENT,
-  TERMS_DOCUMENT,
-  type LegalDocument,
-} from "./legal-pages"
+import { PRIVACY_DOCUMENT, TERMS_DOCUMENT, renderLegalHtml } from "./legal-pages"
 
-function fullText(doc: LegalDocument): string {
-  return [
-    doc.title,
-    doc.description,
-    doc.entity,
-    doc.intro,
-    ...doc.sections.flatMap((section) => [
-      section.heading,
-      ...(section.paragraphs ?? []),
-      ...(section.bullets ?? []),
-    ]),
-  ].join("\n")
+function visibleText(html: string): string {
+  return html
+    .replace(/<[^>]+>/g, "")
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/&amp;/g, "&")
 }
 
 describe("omo.dev legal pages (/terms and /privacy)", () => {
-  test("terms and privacy documents cover Sisyphus Labs, Early Access, and contact details", () => {
-    for (const doc of [TERMS_DOCUMENT, PRIVACY_DOCUMENT]) {
-      expect(doc.entity).toBe("Sisyphus Labs, Inc.")
-      expect(doc.sections.length).toBeGreaterThanOrEqual(8)
-      const text = fullText(doc)
-      expect(text).toContain("Early Access")
-      expect(text).toContain(LEGAL_CONTACT_EMAIL)
-    }
-    expect(TERMS_DOCUMENT.slug).toBe("terms")
-    expect(PRIVACY_DOCUMENT.slug).toBe("privacy")
+  test("terms render the final December 19, 2026 text through its last section", () => {
+    const text = visibleText(renderLegalHtml(TERMS_DOCUMENT.markdown))
+    expect(text).toContain("Sisyphus Labs, Inc. · Effective December 19, 2026")
+    expect(text).toContain("2261 Market Street, STE 81175, San Francisco, CA 94114, United States")
+    expect(text).toContain("14. Copyright and contact")
   })
 
-  test("privacy policy stays concise US/general with no EU/GDPR or Korea-specific clauses", () => {
-    const privacyText = fullText(PRIVACY_DOCUMENT)
-    expect(privacyText).not.toMatch(
-      /\b(GDPR|EU\/EEA|EEA|EDPB|PIPA|KISA|PIPC|kopico|Korea|Korean|European Union|Swiss)\b/i,
+  test("privacy policy renders the final December 19, 2026 text through its last section", () => {
+    const text = visibleText(renderLegalHtml(PRIVACY_DOCUMENT.markdown))
+    expect(text).toContain("Sisyphus Labs, Inc. · Effective December 19, 2026")
+    expect(text).toContain(
+      "Stripe, Inc. handles checkout, payments, subscriptions and the billing portal.",
     )
-    expect(privacyText).not.toMatch(/수탁자|개인정보/)
+    expect(text).toContain("9. Contact")
   })
 
-  test.each([
-    "/terms",
-    "/privacy",
-    ...locales.flatMap((locale) => [`/${locale}/terms`, `/${locale}/privacy`]),
-  ])("proxy routes %s without redirecting away from the legal page", (path) => {
-    const response = proxy(new NextRequest(new URL(path, "https://omo.dev")))
-    expect(response.status).not.toBe(404)
-    expect(response.status).not.toBe(500)
-    const location = response.headers.get("location")
-    if (location !== null) {
-      expect(location).toMatch(/\/(terms|privacy)$/)
+  test("both documents are English only", () => {
+    for (const doc of [TERMS_DOCUMENT, PRIVACY_DOCUMENT]) {
+      expect(doc.markdown).not.toMatch(/[\u3131-\u318e\uac00-\ud7a3]/)
+    }
+  })
+
+  test("the page title is the document's own first heading", () => {
+    for (const doc of [TERMS_DOCUMENT, PRIVACY_DOCUMENT]) {
+      expect(doc.markdown.startsWith(`# ${doc.title}\n`)).toBe(true)
+    }
+  })
+
+  test.each(["/terms", "/privacy"])("%s stays canonical regardless of language", (path) => {
+    const url = new URL(`${path}?source=account`, "https://omo.dev")
+    const headers = { "accept-language": "ko", cookie: "NEXT_LOCALE=ko" }
+    const response = proxy(new NextRequest(url, { headers }))
+    expect(response.status).toBe(200)
+    expect(response.headers.get("location")).toBeNull()
+    expect(response.headers.get("x-middleware-rewrite")).toBeNull()
+    for (const locale of locales) {
+      const legacy = new URL(`/${locale}${url.pathname}${url.search}`, url)
+      const redirect = proxy(new NextRequest(legacy, { headers }))
+      expect(redirect.status).toBe(308)
+      expect(redirect.headers.get("location")).toBe(url.href)
     }
   })
 })

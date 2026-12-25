@@ -66,7 +66,10 @@ function readyReport(
   }
 }
 
-function fakeEngine(root: string): { readonly path: string; readonly log: string } {
+function fakeEngine(
+  root: string,
+  screenLockState?: "locked" | "unlocked" | "unknown",
+): { readonly path: string; readonly log: string } {
   const path = join(root, "fake-engine.mjs")
   const log = join(root, "requests.jsonl")
   writeFileSync(
@@ -80,7 +83,9 @@ const replies = {
     backend: "quartz", displayServer: "Quartz WindowServer", capture: true, input: true, ax: true,
     backgroundWindowInput: true, cursorOverlay: true, deliveryModes: ["background", "foreground"],
     capturePermission: "granted", inputPermission: "granted", axPermission: "granted",
-    displayCount: 2, focusGuard: true, stopPath: "global", screenLocked: false
+    displayCount: 2, focusGuard: true, stopPath: "global", screenLocked: false${
+      screenLockState === undefined ? "" : `, screenLockState: ${JSON.stringify(screenLockState)}`
+    }
   }
 };
 createInterface({ input: process.stdin }).on("line", (line) => {
@@ -165,6 +170,70 @@ describe("computer use doctor rendering", () => {
     // then
     expect(lines).toContain("WARN computer use display: count=2 screenLocked=false displayAsleep=true")
   })
+
+  test("#given denied capture on a legacy Quartz engine #when the lock flag defaults to false #then the state is unknown", () => {
+    // given
+    const report = readyReport({
+      capabilities: {
+        ...readyReport().capabilities,
+        backend: "quartz",
+        capture: false,
+        capturePermission: "denied",
+        displayCount: 0,
+        screenLocked: false,
+      },
+    })
+
+    // when
+    const lines = formatComputerUseDoctorLines(report)
+
+    // then
+    expect(lines).toContain("WARN computer use display: count=0 screenLocked=unknown displayAsleep=false")
+  })
+
+  test("#given an explicit unknown lock probe with a legacy false value #when rendered #then unknown stays explicit", () => {
+    // given
+    const report = readyReport({
+      capabilities: {
+        ...readyReport().capabilities,
+        displayCount: 2,
+        screenLocked: false,
+        screenLockState: "unknown",
+      },
+    })
+
+    // when
+    const findings = computerUseFindings(report)
+    const display = findings.find((entry) => entry.message.startsWith("computer use display:"))
+
+    // then
+    expect(display?.message).toContain("screenLocked=unknown")
+    expect(display?.message).not.toContain("screenLocked=false")
+    expect(display?.details).toMatchObject({ screen_lock_state: "unknown", display_asleep: false })
+    expect(display?.details).not.toHaveProperty("screen_locked")
+  })
+
+  test.each([
+    ["locked", false],
+    ["unlocked", true],
+  ] as const)(
+    "#given contradictory lock fields (%s, %s) #when rendered #then doctor warns with unknown",
+    (screenLockState, screenLocked) => {
+      // given
+      const report = readyReport({
+        capabilities: { ...readyReport().capabilities, screenLockState, screenLocked },
+      })
+
+      // when
+      const display = computerUseFindings(report).find((entry) => entry.message.startsWith("computer use display:"))
+
+      // then
+      expect(display?.level).toBe("warn")
+      expect(display?.message).toContain("screenLocked=unknown")
+      expect(display?.details).toMatchObject({ screen_lock_state: "unknown" })
+      expect(display?.details).not.toHaveProperty("screen_locked")
+    },
+  )
 
   test("#given a quarantined engine #when rendered #then the diagnostic and every tried path are visible", () => {
     // given
@@ -333,7 +402,7 @@ describe("computer use doctor probe", () => {
       // given
       const home = mkdtempSync(join(tmpdir(), "omo-computer-doctor-"))
       roots.push(home)
-      const engine = fakeEngine(home)
+      const engine = fakeEngine(home, "unknown")
       const configDir = join(home, ".omo")
       mkdirSync(configDir, { recursive: true })
       writeFileSync(
@@ -360,6 +429,10 @@ describe("computer use doctor probe", () => {
       expect(report.kind === "failed" ? `${report.code}: ${report.message}` : report.kind).toBe("ready")
       if (report.kind !== "ready") throw new Error(`expected ready report, got ${report.kind}`)
       expect(report.enginePath).toBe(engine.path)
+      expect(report.capabilities.screenLockState).toBe("unknown")
+      const display = computerUseFindings(report).find((entry) => entry.message.startsWith("computer use display:"))
+      expect(display?.message).toContain("screenLocked=unknown")
+      expect(display?.details).not.toHaveProperty("screen_locked")
       const methods = readFileSync(engine.log, "utf8")
         .trim()
         .split("\n")

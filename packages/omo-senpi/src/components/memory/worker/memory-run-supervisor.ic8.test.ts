@@ -6,7 +6,7 @@ import { createLockRecord, LockContentionError, withLock } from "@oh-my-opencode
 import { createMemoryRunSupervisorIc8Harness, IC8_PLATFORMS, IC8_WAIT_MS } from "./memory-run-supervisor-ic8-harness"
 import { terminateProcessGroup } from "./memory-run-supervisor-ic8-process-groups"
 import { withRunTerminalGate } from "./run-terminal-gate"
-import { waitForFilesystemState } from "./supervisor-test-signals"
+import { createTestClock, splitSupervisorClocks, waitForFilesystemState } from "./supervisor-test-signals"
 
 setDefaultTimeout(IC8_WAIT_MS)
 const harness = createMemoryRunSupervisorIc8Harness()
@@ -380,6 +380,25 @@ describe("memory run supervisor IC-8 containment", () => {
     }
     untrackProcessGroup(childPid)
     expect(await slotAdmitsContender(runDir, 3_000)).toBe(true)
+  })
+
+  test("#given only the supervisor clock fired #when it dies after TERM #then the bootstrap still enforces grace", async () => {
+    if (process.platform === "win32") return
+    const { runDir, clockPath, childExited, exitSocketAccepted } = await makeRun("stubborn")
+    const behind = await createTestClock(join(runDir, "bootstrap"), 1_000)
+    const supervisor = launchSupervisor(runDir, clockPath, "posix", undefined, splitSupervisorClocks(behind))
+    const exit = waitForExit(supervisor)
+    await exitSocketAccepted
+    const { childPid } = JSON.parse(await readFile(join(runDir, "ledger.json"), "utf8"))
+
+    await advanceClock(clockPath, 2_000)
+    await waitForPath(join(runDir, "child-terminated.json"))
+    supervisor.kill("SIGKILL")
+    expect(await exit).toEqual({ code: null, signal: "SIGKILL" })
+
+    await waitBounded(childExited, 5_000, "bootstrap to contain the model with its clock still behind")
+    expect(existsSync(join(runDir, `posix-SIGKILL-${childPid}.json`))).toBe(true)
+    expect(existsSync(join(runDir, "outcome.json"))).toBe(false)
   })
 
   for (const enforcer of ["bootstrap", "supervisor"] as const) {

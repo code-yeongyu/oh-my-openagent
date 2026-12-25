@@ -1,4 +1,4 @@
-// Vendored from sisyphuslabs/omo-relay-daemon@88e58154bb592d781446a62a3d8d912769675079 packages/local-api/src/validate-session-answer.ts
+// Vendored from sisyphuslabs/omo-relay-daemon@dbc3ff7841c93b901476842f242d4bc9fb711604 packages/local-api/src/validate-session-answer.ts
 import type { IncompleteDevice, SessionCandidate, SessionCommandAnswer } from "./protocol.ts";
 import { formatSessionRef, parseSessionRef } from "./session-ref.ts";
 import { commandId, fail, type Fields, known, oneOf } from "./validate-fields.ts";

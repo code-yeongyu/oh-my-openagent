@@ -2,6 +2,10 @@
 // First: the guards resolve this machine's own device-service dir and credential store before installHermeticHome()
 // replaces HOME and installs the hermetic in-memory store.
 import "./test-support/real-account-test-guard.preload"
+// Second: skill/agent/command discovery reads the developer's real HOME, the engine's agent dir falls back to
+// os.homedir(), and a product module may capture a home-derived path while it is imported. The per-process temp home
+// (test-hermetic-home.ts) is installed before any product module below is evaluated (#16885).
+import "./test-support/hermetic-home.preload"
 import { afterEach, beforeEach, mock, setDefaultTimeout } from "bun:test"
 import { rmSync } from "node:fs"
 import { join } from "node:path"
@@ -17,7 +21,6 @@ import { installModuleMockLifecycle } from "./packages/omo-opencode/src/testing/
 import { ensureVendoredLspDaemonBuilt } from "./script/ensure-vendored-lsp-daemon"
 import { installEnvironmentIntegrityCheck } from "./test-support/environment-integrity"
 import { installPostHogTestGuard } from "./test-support/posthog-test-guard"
-import { installHermeticHome } from "./test-hermetic-home"
 import { memoryGitEnvironment } from "./packages/memory-core/src/git/exec-environment"
 import { resetTestDeadline } from "./test-support/test-deadline"
 
@@ -46,15 +49,16 @@ await import("./packages/omo-senpi/test-support/refusal-texts.preload")
 // runs get this value; a file that needs more still sets its own budget.
 setDefaultTimeout(process.platform === "win32" ? 30_000 : 20_000)
 
-// Skill/agent/command discovery reads the developer's real HOME, and the engine's agent dir falls
-// back to os.homedir(). Both point at one per-process temp home; see test-hermetic-home.ts.
-installHermeticHome()
 delete process.env.OPENCODE_SERVER_PASSWORD
 // An agent-launched shell exports senpi's OSC 7577 resume token. The compiled entry's first import is senpi's resume
 // startup, which re-execs the running image in the same pid when it sees the token: in a test process that replaces the
 // `bun test` runner mid-run, and every later file then fails to load ('Cannot use describe outside of the test runner'),
 // so a whole run silently stops after the first file that imports compile-entry.ts.
 delete process.env.OSC7577_TOKEN
+// A compiled omo exports the installed launcher's path to the engine it runs (#15673). Under it, the thread tools ask that
+// launcher for the installed engine (#15901) and tag rows of an older engine, so a run inside an omo session would differ
+// from CI. Tests inject the installed version they need.
+delete process.env.OMO_INSTALLED_LAUNCHER
 // A runner may export git config or repository redirection: a hermetic gate's GIT_CONFIG_COUNT pair sets
 // core.hooksPath=/dev/null, so every git a test started skipped the hooks its own fixture installed (#12354).
 // Tests own their git config (GIT_CONFIG_GLOBAL above), so the names memory git drops are dropped for the run,
@@ -71,6 +75,7 @@ process.env.OMO_TEST_RUN = "1"
 let isGlobalMockCleanup = false
 const { restoreModuleMocks } = installModuleMockLifecycle(mock, {
   shouldPreserveActiveMocksOnRestore: () => isGlobalMockCleanup,
+  restoreKeepsModuleMocks: true,
   registerGlobalRestore: true,
 })
 let environmentSnapshot: NodeJS.ProcessEnv = { ...process.env }

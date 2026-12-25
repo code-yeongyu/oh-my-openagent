@@ -5,6 +5,7 @@ import { ignoreToastError } from "./ignore-toast-error"
 
 export async function showModelCacheWarningIfNeeded(ctx: PluginInput): Promise<void> {
   if (isModelCacheAvailable()) return
+  if (typeof ctx.client?.tui?.showToast !== "function") return
 
   await ctx.client.tui
     .showToast({

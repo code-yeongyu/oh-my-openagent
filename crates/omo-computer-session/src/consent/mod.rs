@@ -3,6 +3,7 @@
 //! table, the code-identity binding of every per-app entry, denial memory and the per-app stop.
 //! The foreground grant and its lease are `crate::grant` and `crate::lease`.
 
+mod admission;
 mod denied;
 mod identity;
 mod memory;
@@ -13,6 +14,7 @@ mod view;
 #[cfg(test)]
 mod tests;
 
+pub use admission::{EvalAdmission, EvalOperation, EvalRequest};
 pub use denied::{denied_app_seeds, is_denied_app};
 pub use identity::{Binding, BoundIdentity, IdentityChanged, IDENTITY_UNAVAILABLE};
 pub use memory::{Memory, Part};
@@ -108,17 +110,42 @@ impl Consent {
 
     /// The host's prompt for `part` was denied (on `app`, for the app-scope and per-app parts).
     pub fn record_denial(&mut self, part: Part, app: Option<&AppTarget>) {
-        self.memory.deny(part, &app.map(AppTarget::key).unwrap_or_default());
+        self.memory
+            .deny(part, &app.map(AppTarget::key).unwrap_or_default());
     }
 
     #[must_use]
     pub fn is_denied(&self, part: Part, app: Option<&AppTarget>) -> bool {
-        self.memory.is_denied(part, &app.map(AppTarget::key).unwrap_or_default())
+        self.memory
+            .is_denied(part, &app.map(AppTarget::key).unwrap_or_default())
     }
 
     /// The presence surface's "Stop computer use in <app>".
     pub fn stop_app(&mut self, app: &AppTarget) {
         self.memory.stop_app(&app.key());
+    }
+
+    /// Escape during a foreground lease: `app` is stopped, or every foreground call when the
+    /// lease named no app.
+    pub(crate) fn stop_foreground(&mut self, app: Option<&AppTarget>) {
+        match app {
+            Some(app) => self.stop_app(app),
+            None => self.memory.stop_foreground(),
+        }
+    }
+
+    pub(crate) const fn is_foreground_stopped(&self) -> bool {
+        self.memory.is_foreground_stopped()
+    }
+
+    /// Whether a stop covers a foreground call on `app`. A desktop or display call cannot show
+    /// that it misses a stopped app, so any stopped app covers it.
+    pub(crate) fn foreground_stopped(&self, app: Option<&AppTarget>) -> bool {
+        self.is_foreground_stopped()
+            || app.map_or_else(
+                || self.memory.has_stopped_app(),
+                |app| self.memory.is_stopped(&app.key()),
+            )
     }
 
     /// A newer user message: denial memory and per-app stops end.
@@ -128,7 +155,8 @@ impl Consent {
 
     /// The user approved `app` (again) in the host: the entry is re-bound to what it reads now.
     pub fn approve_app(&mut self, app: &AppTarget) {
-        self.approvals.retain(|entry| !entry.app_key.eq_ignore_ascii_case(&app.app_key));
+        self.approvals
+            .retain(|entry| !entry.app_key.eq_ignore_ascii_case(&app.app_key));
         self.approvals.push(AppEntry {
             app_key: app.app_key.clone(),
             bound: app.bound.clone(),
@@ -178,7 +206,13 @@ impl Consent {
         if is_denied_app(self.os, &app.app_key) && self.view.approved(&app.app_key).is_none() {
             return Err(Denial::on(ConsentRefusal::DeniedApp, app));
         }
-        if self.view.apps.deny.iter().any(|key| key.eq_ignore_ascii_case(&app.app_key)) {
+        if self
+            .view
+            .apps
+            .deny
+            .iter()
+            .any(|key| key.eq_ignore_ascii_case(&app.app_key))
+        {
             return Err(Denial::on(ConsentRefusal::DeniedApp, app));
         }
         if self.memory.is_stopped(&app.key()) {
@@ -186,7 +220,10 @@ impl Consent {
         }
         let binding = self.check_identity(app)?;
         if let Some(scope) = &self.view.scope {
-            if !scope.iter().any(|key| key.eq_ignore_ascii_case(&app.app_key)) {
+            if !scope
+                .iter()
+                .any(|key| key.eq_ignore_ascii_case(&app.app_key))
+            {
                 let denied = self.is_denied(Part::AppScope, Some(app));
                 return Err(Denial::on(
                     if denied {

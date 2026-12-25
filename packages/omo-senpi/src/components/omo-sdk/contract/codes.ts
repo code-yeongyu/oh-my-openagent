@@ -27,32 +27,34 @@ export type HeldCode =
   | { readonly because: "inside-ok-answer"; readonly row: string; readonly note: string }
   | { readonly because: "principal-only"; readonly note: string }
 
-// A source code no P1a call returns as its failure, with the checked reason: only rows P1a holds return it, no core
-// produces it today (a grep of thread/, remote/ and omo-sdk/ finds no producer), it is part of an ok answer, or only a
-// principal P1a-s wires can meet it.
+// A code can be absent from P1a even when another surface produces it. The thread wire-only reasons
+// distinguish those cases from session-specific refusals and errors carried inside a successful answer.
 export const HELD_CODES: Readonly<Record<string, HeldCode>> = {
   local_only: { because: "held-rows", rows: ["remote.sessions.open", "remote.sessions.send"] },
   approval_route_locked: {
     because: "no-producer",
-    note: "no producer in the source today (declared in THREAD_ERROR_CODES only); answering a dialog is attach's, held for P1a-s",
+    note: "The attach surface owns dialog responses. Thread controls do not lock approval routes.",
   },
   approval_unavailable: {
     because: "no-producer",
-    note: "no producer in the source today (declared in THREAD_ERROR_CODES only); answering a dialog is attach's, held for P1a-s",
+    note: "The attach surface owns dialog responses. Thread controls do not answer approvals.",
   },
-  orphaned: { because: "no-producer", note: "no producer in the source today (declared in THREAD_ERROR_CODES only)" },
+  orphaned: {
+    because: "no-producer",
+    note: "A thread without a live holder is inactive. A control that needs a holder reports not_resumable.",
+  },
   no_active_turn: {
     because: "no-producer",
-    note: "no producer in the source today (declared in THREAD_ERROR_CODES only); an idle interrupt answers ok with interrupted false",
+    note: "Interrupting an idle thread succeeds with interrupted false.",
   },
   transport_closed: {
     because: "no-producer",
-    note: "no producer in the source today (declared in THREAD_ERROR_CODES only); a closed socket maps to host_unavailable",
+    note: "The device SDK reports transport_closed. A thread reports device_unavailable before dispatch or an uncertain outcome after dispatch.",
   },
   prompt_not_started: {
     because: "inside-ok-answer",
     row: "threads.create",
-    note: "carried inside an ok answer: the thread is created and the first prompt's failure is its prompt.error",
+    note: "carried inside an ok answer: the thread is created and the first prompt's failure is its prompt.error; a send to another device's session whose engine has no model credential there also fails with it (#15887), which no one-device parity scenario reaches",
   },
   reply_target_mismatch: {
     because: "principal-only",
