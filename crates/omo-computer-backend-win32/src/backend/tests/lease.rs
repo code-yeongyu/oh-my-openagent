@@ -75,7 +75,6 @@ fn the_lease_hears_every_input_of_the_user_while_its_guard_is_in() {
     guard.arm(POLICY).expect("arms again");
     let mut thread = started.recv().expect("hooks");
     assert_eq!(user_input.count(), Some(0));
-    thread.beats();
     thread.judge.wakes(thread.clock.now() + NEVER * 2);
     assert_eq!(user_input.count(), None, "the guard was lost");
 }
