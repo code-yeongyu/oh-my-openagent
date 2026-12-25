@@ -6,7 +6,7 @@ use omo_computer_core::backend::input_guard::{GuardSignal, InputGuard};
 
 use super::ending::{the_hooks_are_in, A_MOMENT, YIELD};
 use super::kit::{
-    guard, FakeServer, HookThread, ESCAPE, ESCAPE_UP, HOLD, KEY, KEY_UP, NEVER, PATIENCE,
+    guard, FakeServer, HookThread, ESCAPE, ESCAPE_UP, HOLD, KEY, KEY_UP, NEVER, OTHER, PATIENCE,
 };
 use crate::guard::event::{Held, RawEvent};
 use crate::guard::judge::{Fate, Weighed, DRAIN_WITHIN};
@@ -75,6 +75,40 @@ fn the_limit_counts_from_the_end_of_the_lease_that_withheld_the_press() {
     assert_eq!(guard.poll(), Ok(None));
     assert_eq!(second.sees(KEY), Withhold, "a press of its own");
     assert_eq!(guard.poll(), Ok(Some(GuardSignal::Human)));
+}
+
+#[test]
+fn a_key_of_the_next_lease_has_a_limit_of_its_own() {
+    let (mut guard, started, _first) = draining(KEY);
+    guard.arm(HOLD).expect("arms again");
+    let mut second = started.recv().expect("hooks");
+    assert_eq!(second.sees(OTHER), Withhold);
+    second.clock.pass(DRAIN_WITHIN);
+    assert_eq!(second.sees(KEY), Pass);
+    assert_eq!(second.sees(OTHER), Withhold);
+    assert_eq!(guard.disarm(), None);
+    second.clock.pass(DRAIN_WITHIN - A_MOMENT);
+    assert_eq!(second.sees(OTHER), Withhold);
+    second.clock.pass(A_MOMENT);
+    assert_eq!(second.sees(OTHER), Pass);
+}
+
+#[test]
+fn each_key_of_three_leases_has_the_limit_of_its_own_lease() {
+    let half = DRAIN_WITHIN / 2;
+    let (mut guard, started, _first) = draining(KEY);
+    guard.arm(HOLD).expect("arms again");
+    let mut second = started.recv().expect("hooks");
+    assert_eq!(second.sees(OTHER), Withhold);
+    second.clock.pass(half);
+    assert_eq!(guard.disarm(), None);
+    guard.arm(HOLD).expect("arms a third time");
+    let mut third = started.recv().expect("hooks");
+    third.clock.pass(half);
+    assert_eq!((third.sees(KEY), third.sees(OTHER)), (Pass, Withhold));
+    third.clock.pass(half);
+    assert_eq!(third.sees(OTHER), Pass);
+    assert_eq!(guard.poll(), Ok(None));
 }
 
 #[test]
