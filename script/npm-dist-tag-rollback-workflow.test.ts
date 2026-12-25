@@ -171,6 +171,25 @@ describe.skipIf(POSIX_WORKFLOW_ONLY)("npm-dist-tag-rollback", () => {
       expect(moves(r)).toEqual([])
     })
 
+    posixBashTest(
+      "with skip_omo_ai, promotes a version omo-ai never published and leaves its tags alone (#17766)",
+      () => {
+        const registry = stableRegistry()
+        registry.published = registry.published.filter((line) => line !== "omo-ai@5.1.87")
+        const refused = run(rollback, registry)
+        expect(refused.status).toBe(1)
+        expect(refused.stdout).toContain("omo-ai@5.1.87")
+        expect(moves(refused)).toEqual([])
+
+        const r = run({ ...rollback, SKIP_OMO_AI: "true" }, registry)
+        expect(r.status).toBe(0)
+        for (const pkg of MAIN.filter((name) => name !== "omo-ai")) expect(r.tags).toContain(`${pkg} latest 5.1.87`)
+        expect(r.tags).toContain("omo-ai latest 5.1.88")
+        expect(r.tags).toContain("omo-ai beta 5.1.88")
+        expect(r.calls.some((call) => call.includes("omo-ai"))).toBe(false)
+      },
+    )
+
     posixBashTest("skips lazycodex-ai and legacy platform packages the target version never published", () => {
       const registry = stableRegistry()
       registry.published = registry.published.filter((line) => line !== "lazycodex-ai@5.1.87")

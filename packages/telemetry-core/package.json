@@ -43,13 +43,13 @@
     "test": "bun test src/*.test.ts"
   },
   "dependencies": {
-    "@bufbuild/protobuf": "2.16.0",
+    "@bufbuild/protobuf": "2.17.0",
     "@oh-my-opencode/utils": "workspace:*",
-    "@opentelemetry/api": "1.9.1",
+    "@opentelemetry/api": "1.10.0",
     "@opentelemetry/api-logs": "0.223.0",
-    "@opentelemetry/context-async-hooks": "2.12.0",
-    "@opentelemetry/core": "2.12.0",
-    "posthog-node": "^5.52.4"
+    "@opentelemetry/context-async-hooks": "3.2.0",
+    "@opentelemetry/core": "3.2.0",
+    "posthog-node": "5.68.2"
   },
   "sideEffects": false
 }

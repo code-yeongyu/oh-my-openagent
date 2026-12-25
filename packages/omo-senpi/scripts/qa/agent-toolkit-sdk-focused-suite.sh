@@ -17,4 +17,4 @@ echo "== omo-senpi: ulw-loop component (tool registration + in-process status) =
 bun test packages/omo-senpi/src/components/ulw-loop
 
 echo "== typecheck =="
-bunx tsgo --noEmit -p packages/omo-senpi/tsconfig.json
+bunx tsc --noEmit -p packages/omo-senpi/tsconfig.json

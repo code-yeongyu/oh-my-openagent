@@ -14,7 +14,7 @@ Bun/TypeScript automation, run mostly through root `package.json` scripts. Plura
 | `build-codex-install.ts` | Bundles the Codex installer into `packages/omo-codex/scripts/install-dist/` with a source digest marker. Commit the output; `codex-install-bundle-freshness.test.ts` compares the git index copy with its sources. |
 | `build-schema.ts`, `build-omo-schema.ts`, `build-help-schemas.ts` | See `assets/AGENTS.md`. Only the release runs `build-schema.ts assets` (#13256). |
 | `build-model-capabilities.ts` | Refreshes `packages/omo-opencode/src/generated/model-capabilities.generated.json` from models.dev. It cannot be reproduced from the repository, so a shape test guards it, not a regenerate-and-compare (#16749). |
-| `regenerate-generated.ts` | Runs every producer mapped in `ci-platform-bundles.mjs` and fails when a committed output differs. CI runs it on `dev` pushes and on PRs that are not web or docs only (a PR skips producers marked `releaseTrainOnly`), so commit regenerated artifacts with their source. |
+| `regenerate-generated.ts` | Runs every producer mapped in `ci-platform-bundles.mjs` and fails when a committed output differs. CI runs it on `dev` pushes and on PRs that are not web or docs only, so commit regenerated artifacts with their source. |
 | `update-frontend-upstreams.mjs` | Bumps the shared-skills submodules and rewrites the ATTRIBUTION pins; `--check` verifies them |
 | `install-codex-dev.ts` | `bun run install:codex-dev` replaces the Codex Light install in the real `~/.codex` with this checkout. It is for dogfooding, not QA; QA uses the isolated `CODEX_HOME` flow. |
 

@@ -142,6 +142,10 @@ describe.skipIf(POSIX_WORKFLOW_ONLY)("release-state-inventory.sh real script bou
         "release/v5.1.162-source-state",
       ])
       expect(snapshot.open.map((p: { number: number }) => p.number).sort()).toEqual([7002, 7004])
+
+      // Two per response (classify, read), one for the ref list and three for the output. One per field or per ref
+      // pushed the reconciler tests over their budget on macOS (#17697).
+      expect(res.jqCalls.length).toBeLessThanOrEqual(2 * res.calls.length + 4)
     } finally {
       h.cleanup()
     }

@@ -197,7 +197,7 @@ describe("focus ring recipe, the DESIGN.md §8 one-recipe architecture contract"
     ["focus:[color:red]"],
     ["has-checked:outline-2"],
     ["data-active:outline-2"],
-    ["[&:focusable]:outline-2"],
+    ["[&:focus" + "able]:outline-2"],
     ["data-[state=open]:outline-2"],
     ["data-[focused-item]:outline-2"],
     ["in-data-[state=open]:outline-2"],
