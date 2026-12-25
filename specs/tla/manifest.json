@@ -525,6 +525,15 @@
         "packages/memory-core/src/recall/text-store.test.ts"
       ],
       "description": "Recall note text in immutable segments shared by concurrent sessions: exact answers, one write per blob, no removal of the only live copy"
+    },
+    {
+      "id": "lead-poller-stand-down",
+      "spec": "specs/tla/lead-poller-stand-down.tla.ts",
+      "watch": [
+        "packages/omo-senpi/src/components/task/lead-poller-lifecycle.ts",
+        "packages/omo-senpi/src/components/task/lead-poller-lifecycle.test.ts"
+      ],
+      "description": "The lead poller stands down only when no team was created since its shared registry read began"
     }
   ]
 }

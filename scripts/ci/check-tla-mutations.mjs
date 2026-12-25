@@ -271,6 +271,15 @@ const faults = {
     ["if (holder !== 0) return", "if (false) return", "noSelfLease", "startOrTakeOver"],
     ["if (phase === 1 && holder !== 0 && !drainAdmitted) return", "if (false) return", "requestHeldUntilDrain", "end"],
   ],
+  "lead-poller-stand-down": [
+    [
+      "standby = answerTeams === 0 && answerKicks === kicks",
+      "standby = answerTeams === 0",
+      "aCreatedTeamStaysWatched",
+      "finishTick",
+    ],
+    ["answerKicks = readKicks", "answerKicks = kicks", "aCreatedTeamStaysWatched", "finishTick"],
+  ],
   "wake-probe": [
     ["gen !== seen || !expires", "gen !== seen", "neverTakeLive", "commit"],
     ["if (holder !== 0) return endForHolder()", "if (false) return endForHolder()", "noSelfTakeOver", "commit"],

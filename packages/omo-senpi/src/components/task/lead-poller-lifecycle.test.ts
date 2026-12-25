@@ -25,9 +25,14 @@ function harness(options: { readonly withCoordinator?: boolean } = {}) {
   const userMessages: string[] = []
   const sentMessages: Array<{ message: unknown; options: unknown }> = []
   const journal = createLeadDeliveryJournal()
+  let registryRead: PromiseWithResolvers<void> | undefined
 
   const lifecycle = createLeadPollerLifecycle({
-    listTeams: async () => teams,
+    listTeams: async () => {
+      const seen = teams
+      await registryRead?.promise
+      return seen
+    },
     runtime: {
       sessionId: () => sessionId,
       sessionFile: () => sessionFile,
@@ -115,6 +120,15 @@ function harness(options: { readonly withCoordinator?: boolean } = {}) {
     },
     setTeams: (value: typeof teams) => {
       teams = value
+    },
+    /** Registry reads that start from now on answer only once released, with the teams they saw at their start. */
+    holdRegistryReads: () => {
+      const held = Promise.withResolvers<void>()
+      registryRead = held
+      return () => {
+        registryRead = undefined
+        held.resolve()
+      }
     },
   }
 }
@@ -368,6 +382,37 @@ describe("lead poller lifecycle", () => {
     expect(h.created.some((entry) => entry.input.teamRunId === "run-new")).toBe(true)
     h.lifecycle.shutdown()
   })
+
+  // #17916: a check that began before the team existed must not stand the poll down.
+  test.each([
+    { from: "a fresh session", standby: false, joins: false },
+    { from: "standby", standby: true, joins: false },
+    { from: "standby, joining a tool's older registry read", standby: true, joins: true },
+  ])(
+    "#given an empty check in flight from $from #when a team is created and kicks #then the poll goes on and watches it",
+    async ({ standby, joins }) => {
+      // given
+      const h = harness()
+      h.setTeams([])
+      if (standby) await h.lifecycle.tick()
+      const release = h.holdRegistryReads()
+      const older = joins ? h.lifecycle.resolveDefaultTeamRunId() : h.lifecycle.tick()
+
+      // when
+      h.setTeams([ownedTeam("run-new")])
+      h.lifecycle.kick()
+      const check = h.lifecycle.tick()
+      release()
+      await Promise.all([older, check])
+
+      // then
+      expect(h.intervals.length - h.intervalDisposals).toBe(1)
+      h.intervals.at(-1)?.tick()
+      await h.lifecycle.tick()
+      expect(h.created.map((entry) => entry.input.teamRunId)).toEqual(["run-new"])
+      h.lifecycle.shutdown()
+    },
+  )
 })
 
 function messageFrom(from: string): Message {

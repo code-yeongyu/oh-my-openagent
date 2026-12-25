@@ -45,6 +45,12 @@ export type LeadPollerLifecycle = {
   shutdown(): void
 }
 
+type OwnedTeams = {
+  readonly owned: readonly ActiveTeamSummary[]
+  /** `kick()` calls seen when this registry read began: a later one may name a team the read missed. */
+  readonly kicks: number
+}
+
 type OwnedPoller = {
   readonly ownerSessionId: string
   readonly poller: LeadPollerPort
@@ -57,11 +63,12 @@ export function createLeadPollerLifecycle(deps: LeadPollerLifecycleDeps): LeadPo
   const createPoller = deps.createPoller ?? createLeadPoller
   const readMap = deps.readMemberTaskMap ?? readMemberTaskMap
   let stopped = false
-  let syncInFlight: Promise<readonly ActiveTeamSummary[]> | undefined
+  let syncInFlight: Promise<OwnedTeams> | undefined
   let tickInFlight: Promise<void> | undefined
   let runtimeUnavailable = false
+  let kicks = 0
 
-  const synchronize = (): Promise<readonly ActiveTeamSummary[]> => {
+  const synchronize = (): Promise<OwnedTeams> => {
     if (syncInFlight !== undefined) return syncInFlight
     const pending = synchronizeOwnedPollers().finally(() => {
       syncInFlight = undefined
@@ -70,8 +77,9 @@ export function createLeadPollerLifecycle(deps: LeadPollerLifecycleDeps): LeadPo
     return pending
   }
 
-  const synchronizeOwnedPollers = async (): Promise<readonly ActiveTeamSummary[]> => {
-    if (stopped) return []
+  const synchronizeOwnedPollers = async (): Promise<OwnedTeams> => {
+    const kicksAtStart = kicks
+    if (stopped) return { owned: [], kicks: kicksAtStart }
     const sessionId = deps.runtime.sessionId()
     const teams = await deps.listTeams()
     const owned = sessionId === undefined ? [] : teams.filter((team) => team.leadSessionId === sessionId)
@@ -84,7 +92,8 @@ export function createLeadPollerLifecycle(deps: LeadPollerLifecycleDeps): LeadPo
       deps.deliveryJournal?.dropTeam(teamRunId)
     }
 
-    if (sessionId === undefined || deps.runtime.sessionFile() === undefined) return owned
+    const answer = { owned, kicks: kicksAtStart }
+    if (sessionId === undefined || deps.runtime.sessionFile() === undefined) return answer
     for (const team of owned) {
       if (pollers.has(team.teamRunId)) continue
       const memberTaskMap = await readMap(deps.runtimeDir(team.teamRunId))
@@ -100,7 +109,7 @@ export function createLeadPollerLifecycle(deps: LeadPollerLifecycleDeps): LeadPo
       })
       pollers.set(team.teamRunId, { ownerSessionId: sessionId, poller })
     }
-    return owned
+    return answer
   }
 
   const tick = (): Promise<void> => {
@@ -108,9 +117,9 @@ export function createLeadPollerLifecycle(deps: LeadPollerLifecycleDeps): LeadPo
     if (deps.runtime.sessionFile() === undefined) return Promise.resolve()
     if (tickInFlight !== undefined) return tickInFlight
     const pending = (async () => {
-      let owned: readonly ActiveTeamSummary[]
+      let answer: OwnedTeams
       try {
-        owned = await synchronize()
+        answer = await synchronize()
       } catch (error) {
         if (!isRuntimeAccessError(error)) throw error
         if (!runtimeUnavailable) {
@@ -121,9 +130,11 @@ export function createLeadPollerLifecycle(deps: LeadPollerLifecycleDeps): LeadPo
         }
         return
       }
+      const { owned } = answer
       // Only this session's own tool calls can create an owned team, so with none the 1 Hz
-      // poll stands down (zero registry reads while idle) until kick() re-arms it.
-      if (owned.length === 0) {
+      // poll stands down (zero registry reads while idle) until kick() re-arms it. A kick since
+      // this read began may be for a team it could not see yet, so the poll goes on (#17916).
+      if (owned.length === 0 && answer.kicks === kicks) {
         standby = true
         disarmInterval()
       } else {
@@ -158,7 +169,7 @@ export function createLeadPollerLifecycle(deps: LeadPollerLifecycleDeps): LeadPo
   const resolveTeamRunId = async (
     explicit?: string,
   ): Promise<{ readonly ok: true; readonly teamRunId: string } | { readonly ok: false; readonly reason: string }> => {
-    const owned = await synchronize()
+    const { owned } = await synchronize()
     if (explicit !== undefined) {
       return owned.some((team) => team.teamRunId === explicit)
         ? { ok: true, teamRunId: explicit }
@@ -171,7 +182,7 @@ export function createLeadPollerLifecycle(deps: LeadPollerLifecycleDeps): LeadPo
   }
 
   const resolveDefaultTeamRunId = async (): Promise<DefaultTeamRunIdResolution> => {
-    const owned = await synchronize()
+    const { owned } = await synchronize()
     const onlyTeam = owned[0]
     if (owned.length === 1 && onlyTeam !== undefined) return { kind: "resolved", teamRunId: onlyTeam.teamRunId }
     if (owned.length === 0) return { kind: "none" }
@@ -195,7 +206,9 @@ export function createLeadPollerLifecycle(deps: LeadPollerLifecycleDeps): LeadPo
     intervalDisposer = undefined
   }
   const kick = (): void => {
-    if (stopped || !standby) return
+    if (stopped) return
+    kicks += 1
+    if (!standby) return
     standby = false
     armInterval()
     void tick().catch((error: unknown) => {
