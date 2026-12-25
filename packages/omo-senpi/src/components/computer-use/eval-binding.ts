@@ -167,7 +167,7 @@ export function registerComputerEvalBinding(
           const result = await loaded.dispatch(scope.cellId, input, execution.signal, async () => {
             assertWanted()
             // A host may end the admission's signal with its release. That is no cancel of a call that is done.
-            execution.dispose()
+            execution.dropAdmission()
             await releaseAdmission(admission)
             assertWanted()
             accepted = true

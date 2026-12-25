@@ -88,3 +88,25 @@ test("a host that ends its admission signal with the release does not take the a
   expect(await subject.call()).toMatchObject({ value: { id: "app:1" } })
   expect(subject.sent).toEqual(["apps.get"])
 })
+
+test("a cancel still reaches a call that reads again after the admission is released", async () => {
+  const h = host()
+  const current = scope()
+  let cancelled: boolean | undefined
+  const load = async () => ({
+    async dispatch(_id: string, _input: unknown, signal: AbortSignal, accept: () => Promise<void>) {
+      await accept()
+      current.turn.controller.abort(new Error("turn over"))
+      cancelled = signal.aborted
+    },
+  })
+  registerComputerEvalBinding(
+    h,
+    { load },
+    () => HOST_CONTEXT,
+    () => true,
+    async () => ({ release: async () => {} }),
+  )
+  await bindingOf(h).dispatch({}, current.scope)
+  expect(cancelled).toBe(true)
+})
