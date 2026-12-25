@@ -1,15 +1,28 @@
 import type { ComponentContext, OmoSenpiComponent, SenpiExtensionAPI } from "../../extension/types"
+import seedCatalogData from "./seed-catalogs.generated.json"
 
 export interface BuiltinMcpsComponentOptions {
   readonly env?: Record<string, string | undefined>
 }
 
+interface BuiltinMcpSeedCatalog {
+  readonly serverVersion: string
+  readonly fetchedAt: number
+  readonly tools: readonly Record<string, unknown>[]
+}
+
+interface ShippedSeedCatalog extends BuiltinMcpSeedCatalog {
+  readonly url: string
+}
+
+const SEED_CATALOGS: Readonly<Record<string, ShippedSeedCatalog>> = seedCatalogData
+
 const BUILTIN_MCPS_COMPONENT_NAME = "builtin-mcps"
 const CONTEXT7_SERVER_NAME = "context7"
-const CONTEXT7_URL = "https://mcp.context7.com/mcp"
+const CONTEXT7_URL = seedCatalog("context7").url
 const CONTEXT7_API_KEY_ENV = "CONTEXT7_API_KEY"
 const GREP_APP_SERVER_NAME = "grep_app"
-const GREP_APP_URL = "https://mcp.grep.app"
+const GREP_APP_URL = seedCatalog("grep_app").url
 // Both servers are used in well under 1% of sessions while their schemas cost ~1.7K prompt tokens
 // per request; search exposure keeps them out of the resident tool list until called by name.
 const DEFERRED_EXPOSURE = "search"
@@ -35,6 +48,7 @@ export function createBuiltinMcpsComponent(options: BuiltinMcpsComponentOptions 
         auth: false,
         lifecycle: "lazy",
         exposure: DEFERRED_EXPOSURE,
+        seedCatalog: seedCatalogFor(GREP_APP_SERVER_NAME),
       })
     },
   }
@@ -52,7 +66,21 @@ function createContext7Declaration(env: Record<string, string | undefined>): Rec
     ...(authenticated ? { auth: "bearer", bearerTokenEnv: CONTEXT7_API_KEY_ENV } : { auth: false }),
     lifecycle: "lazy",
     exposure: DEFERRED_EXPOSURE,
+    seedCatalog: seedCatalogFor(CONTEXT7_SERVER_NAME),
   }
+}
+
+function seedCatalog(name: string): ShippedSeedCatalog {
+  const shipped = SEED_CATALOGS[name]
+  if (shipped === undefined) throw new Error(`missing shipped seed catalog for ${name}`)
+  return shipped
+}
+
+// The engine's seedCatalog schema refuses extra fields, so the shipped metadata (url, toolListSha256)
+// stays out of the declaration.
+function seedCatalogFor(name: string): BuiltinMcpSeedCatalog {
+  const shipped = seedCatalog(name)
+  return { serverVersion: shipped.serverVersion, fetchedAt: shipped.fetchedAt, tools: shipped.tools }
 }
 
 // Mirrors the OpenCode edition's placeholder normalization (packages/omo-opencode/src/mcp/context7.ts):

@@ -5,6 +5,7 @@
     "moduleResolution": "bundler",
     "allowImportingTsExtensions": true,
     "allowJs": true,
+    "resolveJsonModule": true,
     "noEmit": true,
     "strict": true,
     "esModuleInterop": true,
