@@ -1,17 +1,18 @@
 //! AT-SPI accessibility shared by the Linux backends: the tree of a window as the core walk
-//! reads it, and the one semantic action, `press`, which reaches a control without the pointer
-//! or the focus.
+//! reads it, and the two acts that reach a control without the pointer or the focus: its own `press`
+//! and a new text.
 #![cfg(target_os = "linux")]
 
+mod act;
 mod bus;
 #[cfg(test)]
 mod fake;
 mod live;
 mod objects;
 mod owner;
-mod press;
 pub mod process;
 mod reader;
+mod states;
 #[cfg(test)]
 mod tests;
 mod toplevels;

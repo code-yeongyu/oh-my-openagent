@@ -43,6 +43,8 @@ pub struct ObjectFacts {
     pub extents: Option<Extents>,
     /// The object offers the Text interface.
     pub has_text: bool,
+    /// Its text can be written: it offers EditableText and says so in its states.
+    pub editable: bool,
     /// The names of its actions, in index order.
     pub actions: Vec<String>,
     pub child_count: u32,
@@ -57,6 +59,9 @@ pub enum BusError {
     /// The object is gone, or the call failed.
     Failed(String),
 }
+
+/// Characters of a text that one read returns.
+pub const TEXT_LIMIT: u16 = 4_096;
 
 pub type BusResult<T> = Result<T, BusError>;
 
@@ -78,11 +83,17 @@ pub trait Bus: Send {
     /// The object did not answer or is gone.
     fn read(&mut self, object: &ObjectId) -> BusResult<ObjectFacts>;
 
-    /// The start of the object's text.
+    /// The start of the object's text, up to [`TEXT_LIMIT`].
     ///
     /// # Errors
     /// The object did not answer or is gone.
     fn text(&mut self, object: &ObjectId) -> BusResult<String>;
+
+    /// Replaces the object's text; `false` when the application refused.
+    ///
+    /// # Errors
+    /// The object did not answer or is gone.
+    fn set_text(&mut self, object: &ObjectId, text: &str) -> BusResult<bool>;
 
     /// Runs action `index`; `false` when the application refused.
     ///

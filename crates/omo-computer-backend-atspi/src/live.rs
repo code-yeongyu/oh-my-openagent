@@ -12,17 +12,17 @@ use zbus::blocking::connection::Builder;
 use zbus::blocking::Connection;
 use zbus::zvariant::{DynamicType, OwnedObjectPath, OwnedValue, Type};
 
-use crate::bus::{Bus, BusError, BusResult, Extents, ObjectFacts, ObjectId, States};
+use crate::bus::{Bus, BusError, BusResult, Extents, ObjectFacts, ObjectId, TEXT_LIMIT};
+use crate::states::{editable, states};
 
 const ACCESSIBLE: &str = "org.a11y.atspi.Accessible";
 const ACTION: &str = "org.a11y.atspi.Action";
 const COMPONENT: &str = "org.a11y.atspi.Component";
 const TEXT: &str = "org.a11y.atspi.Text";
+const EDITABLE_TEXT: &str = "org.a11y.atspi.EditableText";
 const PROPERTIES: &str = "org.freedesktop.DBus.Properties";
 /// `ATSPI_COORD_TYPE_SCREEN`.
 const SCREEN: u32 = 0;
-/// Characters of a text one read returns.
-const TEXT_LIMIT: i32 = 4_096;
 /// Actions past this are not named; no control offers so many.
 const ACTION_LIMIT: i32 = 16;
 /// Starting the accessibility bus may take longer than one read.
@@ -40,27 +40,6 @@ fn bus_error(error: &zbus::Error) -> BusError {
             BusError::Timeout
         }
         other => BusError::Failed(other.to_string()),
-    }
-}
-
-/// The states of an AT-SPI state set, by their fixed bit numbers.
-fn states(words: &[u32]) -> States {
-    let set = |bit: usize| {
-        words
-            .get(bit / 32)
-            .is_some_and(|word| word & (1 << (bit % 32)) != 0)
-    };
-    States {
-        active: set(1),
-        iconified: set(15),
-        checked: set(4),
-        // GTK 4 says only `sensitive`.
-        enabled: set(8) || set(24),
-        expandable: set(9),
-        expanded: set(10),
-        focused: set(12),
-        selected: set(23),
-        checkable: set(41),
     }
 }
 
@@ -259,6 +238,7 @@ impl Bus for LiveBus {
                 height,
             }),
             has_text: offers(TEXT),
+            editable: offers(EDITABLE_TEXT) && editable(&words),
             actions,
             child_count: child_count
                 .and_then(|count| u32::try_from(count).ok())
@@ -268,24 +248,15 @@ impl Bus for LiveBus {
 
     fn text(&mut self, object: &ObjectId) -> BusResult<String> {
         let count = self.property(object, TEXT, "CharacterCount")?;
-        let end = i32::try_from(count).unwrap_or(0).min(TEXT_LIMIT);
+        let end = i32::try_from(count).unwrap_or(0).min(i32::from(TEXT_LIMIT));
         self.call(object, TEXT, "GetText", &(0_i32, end))
+    }
+
+    fn set_text(&mut self, object: &ObjectId, text: &str) -> BusResult<bool> {
+        self.call(object, EDITABLE_TEXT, "SetTextContents", &(text,))
     }
 
     fn act(&mut self, object: &ObjectId, index: i32) -> BusResult<bool> {
         self.call(object, ACTION, "DoAction", &(index,))
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn state_bits_read_from_both_words() {
-        let read = states(&[1 << 12 | 1 << 24, 1 << 9]);
-        assert!(read.focused && read.enabled && read.checkable);
-        assert!(!read.checked && !read.selected);
-        assert_eq!(states(&[]), States::default());
     }
 }

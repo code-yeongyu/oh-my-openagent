@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use crate::bus::{Bus, BusError, BusResult, Extents, ObjectFacts, ObjectId, States};
+use crate::bus::{Bus, BusError, BusResult, Extents, ObjectFacts, ObjectId, States, TEXT_LIMIT};
 use crate::owner::{NativeWindow, WindowSource};
 
 pub const PID: u32 = 4242;
@@ -18,6 +18,9 @@ pub struct Scene {
     pub no_bus: bool,
     pub acted: Vec<(ObjectId, i32)>,
     pub act: Option<BusResult<bool>>,
+    pub written: Vec<(ObjectId, String)>,
+    /// The answer to a write, which then changes nothing.
+    pub write: Option<BusResult<bool>>,
     pub now_ms: u64,
     pub read_ms: u64,
     pub children_calls: u32,
@@ -95,6 +98,7 @@ impl Fake {
         fake.put("/save", save, &[]);
         let mut body = placed(facts("text", ""), 310, 240);
         body.has_text = true;
+        body.editable = true;
         fake.put("/body", body.clone(), &[]);
         body.role = "password text".into();
         fake.put("/secret", body, &[]);
@@ -164,7 +168,20 @@ impl Bus for Fake {
     }
 
     fn text(&mut self, object: &ObjectId) -> BusResult<String> {
-        self.answer(object, |scene| scene.texts.get(object).cloned())
+        self.answer(object, |scene| {
+            let text = scene.texts.get(object)?;
+            Some(text.chars().take(usize::from(TEXT_LIMIT)).collect())
+        })
+    }
+
+    fn set_text(&mut self, object: &ObjectId, text: &str) -> BusResult<bool> {
+        let mut scene = self.scene();
+        scene.written.push((object.clone(), text.to_owned()));
+        if let Some(answer) = scene.write.clone() {
+            return answer;
+        }
+        scene.texts.insert(object.clone(), text.to_owned());
+        Ok(true)
     }
 
     fn act(&mut self, object: &ObjectId, index: i32) -> BusResult<bool> {

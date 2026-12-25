@@ -12,7 +12,7 @@ use crate::objects::{Context, Objects};
 use crate::owner::{join, unit, NativeWindow, WindowSource};
 
 /// A password field: its contents are never read.
-const PASSWORD: &str = "password text";
+pub(crate) const PASSWORD: &str = "password text";
 
 pub struct AtspiTree<B, W> {
     pub(crate) bus: B,
