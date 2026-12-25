@@ -1,7 +1,8 @@
 //! The desktop's side of every protocol the backend speaks: a private session bus with a scripted
-//! portal and a Wayland compositor. They speak the real protocols over real
+//! portal, an accessibility bus and a Wayland compositor. They speak the real protocols over real
 //! sockets, and they are not a desktop: what they prove is this side of the wire only.
 
+pub mod accessibility;
 pub mod bus;
 pub mod compositor;
 pub mod portal;

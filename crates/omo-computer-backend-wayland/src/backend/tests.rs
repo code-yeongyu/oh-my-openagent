@@ -1,5 +1,6 @@
 //! The assembled backend against peers that speak the real protocols.
 
+mod accessibility;
 mod capture;
 mod chord;
 mod late;

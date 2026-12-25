@@ -252,7 +252,10 @@ impl Bus for LiveBus {
 
     fn text(&mut self, object: &ObjectId) -> BusResult<String> {
         let count = self.property(object, TEXT, "CharacterCount")?;
-        let end = i32::try_from(count).unwrap_or(0).min(i32::from(TEXT_LIMIT));
+        // Below zero is no count, and as an end it would ask for the whole text.
+        let count = i32::try_from(count).ok().filter(|count| *count >= 0);
+        let limit = i32::from(TEXT_LIMIT);
+        let end = count.map_or(limit, |count| count.min(limit));
         self.call(object, TEXT, "GetText", &(0_i32, end))
     }
 
