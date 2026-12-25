@@ -64,8 +64,9 @@ except computer.ComputerCellStopped as error:
 ## Act
 
 - `computer.ax.setValue(ref, value)` and `computer.ax.performAction(ref, name)` need no coordinates. Prefer them. The names are in the element's `actions`.
-- In a web page, `setValue` writes only into a control that has the focus, and never gives it the focus. Else it fails with `AxUnsupported` and nothing is written. Click the field first with `app.click`, which stays in the background. For a control that never takes the focus, use a click or one of its actions.
+- In a web page, `setValue` writes only into a control that has the focus, and never gives it the focus. Else it fails with `AxUnsupported` and `perform_unsupported`, with nothing written. Click the field first; this stays in the background. A control that never takes the focus needs a click or one of its actions.
 - `app.click(x, y, button?)` and `app.doubleClick(x, y, button?)` take pixels of the latest `app.screenshot()` of the same window. Without one they are refused with `frame_required`.
+- An element's middle is at `(x + width / 2 - bounds.x) * frame.width / bounds.width`, and the same with `y` and the heights. `x` and `width` are from `computer.ax.node(ref)` (0 wide: place unknown), `bounds` from the `window` of a new `getApp`, `frame` from the screenshot.
 - `app.type(text)` and `app.pressKey(chord)`, for example `"Return"` or `"cmd+l"`, go to the focus inside that window. Return in an address field waits up to 2 seconds for the page.
 - `app.batch(actions)` runs a list in order and ends at the first step that stops the cell. The actions are `{ action: "click" | "double_click", x, y }`, `{ action: "type", text }`, `{ action: "press_key", chord }`, `{ action: "perform_action", ref, name }`, `{ action: "set_value", ref, value }` and `{ action: "screenshot" }`.
 
@@ -73,24 +74,24 @@ except computer.ComputerCellStopped as error:
 
 `app.window.placement` says where the window is:
 
-- `current`: on the desktop or Space the user sees now. Another window may still cover it.
+- `current`: on the desktop or Space the user sees now. Another window may cover it.
 - `other`: on another one. The user does not see what you do there.
-- `unknown`: the system did not say. Do not assume either.
+- `unknown`: the system did not say.
 
-Placement alone refuses nothing. Reads and background input name the window, so the same calls are allowed in all three. A system that cannot do one refuses it. No helper moves a window or switches the desktop.
+The same calls are allowed in all three. A system that cannot do one refuses it. No helper moves a window or switches the desktop.
 
 ## Busy windows
 
-- Another session that works in a window reserves it. You may still read the window. `computer.getApp(name)` and input are refused with `InputBusy` and the reason `window`, and nothing is sent.
-- In `candidates`, `inUse: true` marks such a window. Your own reservation never shows as `inUse`.
-- The reservation ends 10 seconds after that session's last `getApp` or input on the window, or when that session closes. Use another window or do other work, then try again. Do not loop. `app_leased` means the same for a whole app.
-- `target_busy`: the window itself is still loading. Observe it, then act.
-- `budget`: too many frames in one second. Wait a second, then repeat the call.
+- Another session that works in a window reserves it. You may still read it. `computer.getApp(name)` and input are refused with `InputBusy` and the reason `window`.
+- In `candidates`, `inUse: true` marks such a window. Yours never shows so.
+- The reservation ends 10 seconds after that session's last `getApp` or input on the window, or when that session closes. Do other work, then try again. `app_leased` means the same for a whole app.
+- `target_busy`: the window is still loading. Observe it, then act.
+- `budget`: too many frames in one second. Wait a second, then go on from `error.step`.
 
 ## The foreground lease
 
 - The helpers of an app or window work in the background. Input without a window, such as `computer.click(x, y)` or `computer.type(text)`, takes the user's screen, pointer and keys. That needs the foreground lease.
-- Only the user can approve the lease. No helper asks for it and no cell can grant it.
+- Only the user can approve the lease. No helper asks for it or grants it.
 - Nothing asks the user for it yet, so such input is refused with `ControlRequired`. A window that cannot take input in the background answers `BackgroundUnavailable`. Nothing was sent. Use the `computer.ax` helpers (see the web page rule), or tell the user what you could not do.
 
 ## What a result proves
@@ -99,31 +100,30 @@ Placement alone refuses nothing. Reads and background input name the window, so 
 
 - `confirmed`: the element shows the value you gave it.
 - `observed`: something was read after the input. Compare the texts in `report.evidence`; the change may have another cause. After `setValue`: the element shows another value.
-- `unverifiable`: nothing proves the effect. This is normal for a click, a key or an action.
+- `unverifiable`: nothing proves the effect. Normal for a click, a key or an action.
 - `partial`: only a part was sent. `report.delivered` has the counts.
 - `suspected_noop`: it was sent and nothing changed.
 - `refused`: nothing was sent.
-- `no_change`: part of the format; the engine does not send it.
 
 `report.disposition.delivery` says whether it was sent. A stopped cell has it only in the report: `error.report.disposition`, in Python `error.report["disposition"]`. A `ComputerError` has `error.disposition`; null says nothing, so look first.
 
-- `not_delivered`: nothing was sent. With `retry: "after_user"` the user has to do something first.
+- `not_delivered`: nothing was sent. With `retry: "after_user"` the user must act first.
 - `delivered_verified`, `delivered_unverified`: it was sent. Do not send it again.
 - `delivery_uncertain`, `unknown`: it may have arrived. Never send it again before you have looked. A `setValue` that cannot be confirmed can end like this.
 
 ## When a cell stops
 
 - `computer.ComputerCellStopped`: an input was sent or refused and its effect does not hold. That is `partial`, `suspected_noop`, `refused`, a delivery that is `not_delivered`, uncertain or unknown, or a value the element does not show.
-- `computer.ComputerError`: the call failed. `code` and `reason` say why. `InputBusy` with any reason is one: nothing was sent.
-- Both have `step` (from 1), `report`, `reports` and `auditIds`. `observation.generation`, when it is there, names a fresh read the engine took; its text is not in the error.
+- `computer.ComputerError`: the call failed. `code` and `reason` say why. With `InputBusy` nothing was sent at `error.step`, but earlier steps of a batch were: do not repeat those.
+- Both have `step` (from 1), `report`, `reports` and `auditIds`. `observation.generation`, when it is there, names a fresh read; its text is not in the error.
 - After a failed or stopped input to a window, input to every window is refused with `ControlRequired` and `needs_observe` until you observe the window of the failed input. Catching the error changes nothing. A screenshot does not count.
-- First read `app.observe()` of the same window. Compare it with what you wanted. Then send only what is missing.
+- First `app.observe()` the same window and compare. Then send only what is missing.
 - Never repeat an input whose result is unknown until the window shows that it did not arrive. This also holds after a timeout, a cancel or an engine that ended.
 - `Suspended`, or the message that computer use is off: the user stopped you. Stop and say so. Only the user can turn it on again.
 
 ## Limits today
 
-This engine cannot drive a real desktop yet. The first call fails with `COMPUTER_ENGINE_UNAVAILABLE` or `COMPUTER_ENGINE_EXITED`, or its start is refused. Tell the user; do not look for a way around it.
+This engine cannot drive a real desktop yet. The first call fails with `COMPUTER_ENGINE_UNAVAILABLE` or `COMPUTER_ENGINE_EXITED`, or its start is refused. Tell the user; do not work around it.
 
 - macOS, Windows and Linux with Wayland: the engine has no desktop for them.
 - Linux with X11: it has screens, windows and frames, but no element tree, no input and no stop key. It does not start without a stop key.
