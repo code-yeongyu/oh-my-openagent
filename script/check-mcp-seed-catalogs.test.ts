@@ -1,7 +1,11 @@
+import { execFileSync } from "node:child_process"
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 import { describe, expect, it } from "bun:test"
 
 import { parseSeedCheckArgs } from "./check-mcp-seed-catalogs.ts"
-import { checkShippedCatalogs } from "./mcp-seed-catalog-check.ts"
+import { checkShippedCatalogs, runSeedCatalogCheck } from "./mcp-seed-catalog-check.ts"
 import {
   parseShippedSeedCatalogs,
   toolListSha256,
@@ -338,6 +342,47 @@ describe("shipped seed catalog file parsing", () => {
     if (duplicate === undefined) throw new Error("fixture missing")
     const bad = { ...entry, fixture: { ...entry.fixture, tools: [duplicate, duplicate] } }
     expect(() => parseShippedSeedCatalogs(JSON.stringify(bad), "test")).toThrow("duplicate tool name")
+  })
+})
+
+describe("release source without shipped seed catalogs", () => {
+  const withRepository = async (check: (repoRoot: string) => Promise<void>): Promise<void> => {
+    const repoRoot = mkdtempSync(join(tmpdir(), "seed-catalog-source-"))
+    try {
+      const git = (...args: string[]) => execFileSync("git", ["-C", repoRoot, ...args], { stdio: "ignore" })
+      git("init", "-q")
+      writeFileSync(join(repoRoot, "README.md"), "before the seed catalogs\n")
+      git("add", "README.md")
+      git(
+        "-c",
+        "user.name=Test",
+        "-c",
+        "user.email=test@example.invalid",
+        "commit",
+        "-q",
+        "--no-verify",
+        "-m",
+        "before",
+      )
+      await check(repoRoot)
+    } finally {
+      rmSync(repoRoot, { recursive: true, force: true })
+    }
+  }
+
+  it("#given a source from before the seed catalogs #when checked #then it passes and says there is nothing to compare", async () => {
+    await withRepository(async (repoRoot) => {
+      const run = await runSeedCatalogCheck({ sourceRef: "HEAD", repoRoot })
+      expect(run.exitCode).toBe(0)
+      expect(run.results).toEqual([])
+      expect(run.output).toHaveLength(1)
+    })
+  })
+
+  it("#given a source commit that is not there #when checked #then it fails instead of passing unchecked", async () => {
+    await withRepository(async (repoRoot) => {
+      await expect(runSeedCatalogCheck({ sourceRef: "0".repeat(40), repoRoot })).rejects.toThrow("fetch that commit")
+    })
   })
 })
 

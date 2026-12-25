@@ -185,5 +185,12 @@ export async function runSeedCatalogCheck(
   } = {},
 ): Promise<SeedCatalogCheckRun> {
   const shipped = readShippedSeedCatalogs({ sourceRef: options.sourceRef, repoRoot: options.repoRoot })
+  if (shipped === undefined) {
+    return {
+      exitCode: 0,
+      results: [],
+      output: [`::notice::${options.sourceRef} ships no MCP seed catalogs; nothing to compare`],
+    }
+  }
   return checkShippedCatalogs(shipped, options)
 }

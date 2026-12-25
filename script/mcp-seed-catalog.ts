@@ -159,22 +159,22 @@ export function parseShippedSeedCatalogs(jsonText: string, label: string): Shipp
   return catalogs
 }
 
+/** The shipped lists of the working tree or of a commit; undefined for a commit from before omo shipped any. */
 export function readShippedSeedCatalogs(
   options: { readonly sourceRef?: string; readonly repoRoot?: string } = {},
-): ShippedSeedCatalogs {
+): ShippedSeedCatalogs | undefined {
   const repoRoot = options.repoRoot ?? resolve(import.meta.dir, "..")
   const sourceRef = options.sourceRef?.trim()
   if (sourceRef === undefined || sourceRef.length === 0) {
     const filePath = resolve(repoRoot, SEED_CATALOG_RELATIVE_PATH)
     return parseShippedSeedCatalogs(readFileSync(filePath, "utf8"), "working tree")
   }
+  const git = (...args: string[]) =>
+    execFileSync("git", args, { cwd: repoRoot, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] })
   let text: string
   try {
-    text = execFileSync("git", ["show", `${sourceRef}:${SEED_CATALOG_RELATIVE_PATH}`], {
-      cwd: repoRoot,
-      encoding: "utf8",
-      stdio: ["ignore", "pipe", "pipe"],
-    })
+    if (git("ls-tree", sourceRef, "--", SEED_CATALOG_RELATIVE_PATH).length === 0) return undefined
+    text = git("show", `${sourceRef}:${SEED_CATALOG_RELATIVE_PATH}`)
   } catch (error) {
     const detail = error instanceof Error ? error.message : String(error)
     throw new Error(
