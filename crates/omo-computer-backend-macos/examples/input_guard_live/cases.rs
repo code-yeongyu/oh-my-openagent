@@ -8,10 +8,10 @@ use super::guard_process::{GuardProcess, TAG};
 use super::lease::{end_by, ms};
 use super::post::{self, now_ns};
 
-const A: u16 = 0;
+pub const A: u16 = 0;
 const MARKER: u16 = 1;
 pub const ESCAPE: u16 = 53;
-const GOT_A: &str = "key 0";
+pub const GOT_A: &str = "key 0";
 const GOT_MARKER: &str = "key 1";
 const GOT_CLICK: &str = "click";
 
@@ -250,6 +250,17 @@ pub fn listen_only_control(fixture: &str) -> Result<(), String> {
     let result = ensure(got == [GOT_A], format!("fixture_got={got:?}"));
     row("listen-only-control", &result);
     result.map(|_| ())
+}
+
+/// Asks the person at the Mac for something. The kit shows it and rings the bell.
+pub fn ask(what: &str, within: Duration) {
+    println!("ASK\t{}\t{what}", within.as_secs());
+}
+
+/// A case nobody could judge is no failure and never a pass.
+pub fn not_run(case: &str, why: &str) {
+    let image = std::env::var("PROBE_IMAGE").unwrap_or_default();
+    println!("ROW\t{case}\t{image}\tNOT RUN\t{why}");
 }
 
 pub fn row(case: &str, result: &Result<String, String>) -> bool {

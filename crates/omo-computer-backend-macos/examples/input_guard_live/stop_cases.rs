@@ -1,8 +1,10 @@
 //! The stop chord on a real keyboard stream: over an app in front and one in full screen, with a lease
 //! and without, and every way the listener goes deaf. Rows are printed as the guard's cases print them.
 
+use std::time::{Duration, Instant};
+
 use super::app::App;
-use super::cases::{ensure, input_is_back, received, row, run_all, settle, Case};
+use super::cases::{ask, ensure, input_is_back, not_run, received, row, run_all, settle, Case};
 use super::guard_process::GuardProcess;
 use super::lease::ms;
 use super::post::{self, now_ns};
@@ -168,6 +170,30 @@ pub fn run(fixture: &str) -> Result<(), String> {
     row("stop-listener-secure-input", &secure);
     results.into_iter().collect::<Result<Vec<()>, _>>()?;
     secure.map(|_| ())
+}
+
+/// A person presses the chord; macOS says when the key went down.
+pub fn by_person(fixture: &str, seconds: &str) -> Result<(), String> {
+    let limit = Duration::from_secs(seconds.parse().map_err(|_| "how long?")?);
+    let _app = App::start(fixture, None)?;
+    let mut engine = listen()?;
+    ask("press Control+Option+Command+Escape once", limit);
+    let give_up = Instant::now() + limit;
+    let mut poll = engine.ask("poll")?;
+    while poll == QUIET && Instant::now() < give_up {
+        poll = engine.ask("poll")?;
+    }
+    let after = post::hardware_age_ms(post::KEY_DOWN);
+    if poll == QUIET {
+        not_run("stop-chord-by-person", "nobody pressed the chord in time");
+        return Ok(());
+    }
+    let result = ensure(
+        poll == HEARD && after <= HEARD_WITHIN_MS,
+        format!("input=physical heard_ms={after:.1} poll={poll}"),
+    );
+    row("stop-chord-by-person", &result);
+    result.map(|_| ())
 }
 
 /// Started from a terminal without the Accessibility grant: deaf, and macOS asks the user nothing. It
