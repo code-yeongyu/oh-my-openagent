@@ -54,6 +54,16 @@ impl BackendFeed<'_> {
         &mut *self.backend
     }
 
+    /// The next event the source already holds, without a wait. [`Feed::wait_event`] answers none once
+    /// its deadline is here, so it cannot empty the queue.
+    ///
+    /// # Errors
+    /// The source can no longer be read.
+    pub(crate) fn queued(&mut self) -> BackendResult<Option<AxEvent>> {
+        let now = self.now_ms();
+        self.source.wait_event(now)
+    }
+
     /// # Errors
     /// The backend has no notification surface.
     pub(crate) fn notifications(&mut self) -> BackendResult<Vec<NotificationFingerprint>> {

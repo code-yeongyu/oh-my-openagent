@@ -160,7 +160,7 @@ impl Session {
         let mut loaded = waited;
         // A window that never falls silent must not hold the key back.
         while feed.now_ms() < now.saturating_add(SETTLE_PROFILE.tick_ms) {
-            let Ok(Some(event)) = feed.wait_event(now) else {
+            let Ok(Some(event)) = feed.queued() else {
                 break;
             };
             loaded |= event.window == window && is_page_load(&event.kind);
