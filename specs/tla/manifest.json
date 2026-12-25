@@ -437,6 +437,20 @@
       "description": "Foreground lease origin snapshots, verified activation, restore reporting and idle re-acquisition"
     },
     {
+      "id": "computer-lease-input-guard",
+      "spec": "specs/tla/computer-lease-input-guard.tla.ts",
+      "watch": [
+        "crates/omo-computer-core/src/backend/input_guard.rs",
+        "crates/omo-computer-session/src/grant/input_guard.rs",
+        "crates/omo-computer-session/src/grant/input_guard_tests.rs",
+        "crates/omo-computer-session/src/grant/input_guard_call_tests.rs",
+        "crates/omo-computer-session/src/grant/origin.rs",
+        "crates/omo-computer-session/src/grant/state.rs",
+        "crates/omo-computer-session/src/intervention/send.rs"
+      ],
+      "description": "Foreground lease input guard: Escape, untagged and engine-tagged input, yield and hold, guard loss, lease end and single restore"
+    },
+    {
       "id": "computer-eval-admission-replay",
       "spec": "specs/tla/computer-eval-admission-replay.tla.ts",
       "watch": [
@@ -444,6 +458,42 @@
         "crates/omo-computer-session/src/consent/admission/tests.rs"
       ],
       "description": "Host-owned eval admission validates replay sequence and target resolution before committing or releasing a foreground lease"
+    },
+    {
+      "id": "computer-lease-telemetry",
+      "spec": "specs/tla/computer-lease-telemetry.tla.ts",
+      "watch": [
+        "crates/omo-computer-session/src/telemetry/mod.rs",
+        "crates/omo-computer-session/src/telemetry/tests/mod.rs",
+        "crates/omo-computer-session/src/telemetry/tests/schema.rs",
+        "crates/omo-computer-session/schema/telemetry.schema.json",
+        "crates/omo-computer-session/src/presence.rs",
+        "crates/omo-computer-session/src/intervention/lease_hook.rs",
+        "crates/omo-computer-session/src/mutate/funnel/finish.rs",
+        "script/qa/computer/telemetry/schema.ts",
+        "script/qa/computer/telemetry/t3-telemetry.ts"
+      ],
+      "description": "Exactly one content-free lease_end observation per ended foreground lease, none for an end with no lease and no second one after expiry"
+    },
+    {
+      "id": "computer-win32-presence",
+      "spec": "specs/tla/computer-win32-presence.tla.ts",
+      "watch": [
+        "crates/omo-computer-backend-win32/src/presence/raise.rs",
+        "crates/omo-computer-backend-win32/src/presence/surface.rs"
+      ],
+      "description": "Windows presence marks follow monitor changes, are gone once lowered, and are never kept for a caller that stopped waiting"
+    },
+    {
+      "id": "computer-windows-capture-lifecycle",
+      "spec": "specs/tla/computer-windows-capture-lifecycle.tla.ts",
+      "watch": [
+        "crates/omo-computer-backend-win32/src/capture/device.rs",
+        "crates/omo-computer-backend-win32/src/capture/tests/device.rs",
+        "crates/omo-computer-backend-win32/src/capture/os/mod.rs",
+        "crates/omo-computer-backend-win32/src/capture/os/wgc.rs"
+      ],
+      "description": "Windows capture replaces a faulted Direct3D device and closes every capture session it opens"
     },
     {
       "id": "ulw-loop-continuation-steer",
