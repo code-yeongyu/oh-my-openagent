@@ -1,14 +1,28 @@
-import { chmod, chown, lstat, readFile, readlink, realpath, rename, stat, unlink, writeFile } from "node:fs/promises"
+import {
+  chmod,
+  chown,
+  lstat,
+  readdir,
+  readFile,
+  readlink,
+  realpath,
+  rename,
+  stat,
+  unlink,
+  writeFile,
+} from "node:fs/promises"
 import { basename, dirname, isAbsolute, join, resolve } from "node:path"
 
 const RENAME_RETRY_DELAYS_MS = [10, 25, 50] as const
 const RETRIABLE_RENAME_CODES = new Set(["EPERM", "EBUSY"])
 /** The mode of Codex's `config.toml` and its backups: only the owner reads and writes them. */
 export const CODEX_CONFIG_MODE = 0o600
+/** What follows the config's name in a clean-up's backup: `.backup-2026-12-01T10-11-12-345Z`. */
+const BACKUP_SUFFIX = /^\.backup-\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d-\d{3}Z$/
 
 /**
  * Brings `config.toml` to `content`. Unchanged content is not rewritten. The file is owner-only afterwards, and a
- * rewrite's temporary file is created that way.
+ * rewrite's temporary file is created that way. Backups of earlier clean-ups become owner-only too.
  */
 export async function writeCodexConfig(configPath: string, content: string): Promise<void> {
   const target = await resolveSymlinkTarget(configPath)
@@ -16,10 +30,21 @@ export async function writeCodexConfig(configPath: string, content: string): Pro
   if (mode === undefined || (await readFile(target, "utf8")) !== content) {
     const ownedLike = mode === undefined ? dirname(target) : target
     await writeFileAtomic(target, content, CODEX_CONFIG_MODE, ownedLike)
-  } else if ((mode & 0o077) !== 0) {
-    // Only its owner can change the mode, and nobody can on a read-only disk; the content is right either way.
-    await chmod(target, CODEX_CONFIG_MODE).catch(unless("EPERM", "EROFS"))
+  } else {
+    await ensureOwnerOnly(target)
   }
+  const directory = dirname(configPath)
+  for (const name of await readdir(directory)) {
+    if (!name.startsWith(basename(configPath)) || !BACKUP_SUFFIX.test(name.slice(basename(configPath).length))) continue
+    await ensureOwnerOnly(join(directory, name))
+  }
+}
+
+/** Changes the mode only. Leaves a link alone, and a file whose mode this user or a read-only disk cannot change. */
+async function ensureOwnerOnly(path: string): Promise<void> {
+  const stats = await lstat(path)
+  if (!stats.isFile() || (stats.mode & 0o077) === 0) return
+  await chmod(path, CODEX_CONFIG_MODE).catch(unless("EPERM", "EROFS"))
 }
 
 /** Under sudo, gives `path` the owner of `like`, who could not open an owner-only file of the superuser. */

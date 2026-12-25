@@ -1370,6 +1370,26 @@ test(
   },
 )
 
+test(
+  "#given a config that needs a change #when migrating #then the temporary file is owner-only from the start",
+  POSIX_MODES,
+  async (t) => {
+    const home = await migrateHome({ content: 'model = "gpt-5.5"\n', mode: 0o600 })
+    t.after(() => rm(home.root, { recursive: true, force: true }))
+    await writeFile(home.configPath, NEEDS_CHANGE)
+    const created = []
+    const original = fsPromises.writeFile
+    mockFs(t, "writeFile", async (path, ...rest) => {
+      await original(path, ...rest)
+      if (path.includes(".tmp-config.toml")) created.push((await stat(path)).mode & 0o777)
+    })
+
+    await home.migrate()
+
+    assert.deepEqual(created, [0o600])
+  },
+)
+
 test("#given a config that cannot be replaced #when migrating #then it is written in place", async (t) => {
   const home = await migrateHome({ content: 'model = "gpt-5.5"\n', mode: 0o600 })
   t.after(() => rm(home.root, { recursive: true, force: true }))
@@ -1404,6 +1424,25 @@ test(
     assert.equal((await stat(target)).mode & 0o777, 0o600)
   },
 )
+
+test("#given a backup of an earlier clean-up #when migrating #then only its mode changes", POSIX_MODES, async (t) => {
+  const home = await migrateHome({ content: 'model = "gpt-5.5"\n', mode: 0o600 })
+  t.after(() => rm(home.root, { recursive: true, force: true }))
+  const backup = join(dirname(home.configPath), "config.toml.backup-2026-12-01T10-11-12-345Z")
+  const other = join(dirname(home.configPath), "config.toml.backup-mine")
+  for (const path of [backup, other]) {
+    await writeFile(path, 'model = "gpt-5"\n')
+    await chmod(path, 0o644)
+  }
+  const before = await stat(backup)
+
+  await home.migrate()
+
+  const after = await stat(backup)
+  assert.equal(after.mode & 0o777, 0o600)
+  assert.deepEqual([after.ino, after.mtimeMs], [before.ino, before.mtimeMs])
+  assert.equal((await stat(other)).mode & 0o777, 0o644)
+})
 
 test("#given a project's own config #when migrating #then its mode is kept", POSIX_MODES, async () => {
   const home = await migrateHome({ content: 'model = "gpt-5.5"\n', mode: 0o644, project: true })

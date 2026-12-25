@@ -103,10 +103,16 @@ describe.skipIf(process.platform === "win32")("config.toml file mode", () => {
       await writeFile(configPath, 'model = "gpt-5"\n')
       if (current) await update(configPath)
       await chmod(configPath, 0o644)
+      const before = await stat(configPath)
+      const content = await readFile(configPath, "utf8")
 
       await update(configPath)
 
       expect(await modeOf(configPath)).toBe(0o600)
+      if (!current) return
+      const after = await stat(configPath)
+      expect(await readFile(configPath, "utf8")).toBe(content)
+      expect([after.ino, after.mtimeMs]).toEqual([before.ino, before.mtimeMs])
     },
   )
 
@@ -163,6 +169,26 @@ describe.skipIf(process.platform === "win32")("config.toml file mode", () => {
     } finally {
       refused.mockRestore()
     }
+  })
+
+  test("#given backups of earlier clean-ups #when the config is updated #then only their mode changes, and nothing else beside them", async () => {
+    const root = await codexHome()
+    const backup = join(root, "config.toml.backup-2026-12-01T10-11-12-345Z")
+    const kept = ["config.toml.backup-mine", "config.toml.old", "auth.toml"].map((name) => join(root, name))
+    const outside = join(await codexHome(), "elsewhere.toml")
+    for (const path of [backup, outside, ...kept]) {
+      await writeFile(path, 'model = "gpt-5"\n')
+      await chmod(path, 0o644)
+    }
+    await symlink(outside, join(root, "config.toml.backup-2026-12-02T10-11-12-345Z"))
+    const before = await stat(backup)
+
+    await update(join(root, "config.toml"))
+
+    const after = await stat(backup)
+    expect(await modeOf(backup)).toBe(0o600)
+    expect([after.ino, after.mtimeMs, after.uid]).toEqual([before.ino, before.mtimeMs, before.uid])
+    expect(await Promise.all([outside, ...kept].map(modeOf))).toEqual([0o644, 0o644, 0o644, 0o644])
   })
 
   test("#given a managed file #when it is cleaned up #then the file and its backup are owner-only", async () => {

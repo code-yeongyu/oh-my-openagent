@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// omo-codex-install:64f3f4938695ec9f8a8675f92f31ff3c3397d8f978056eb5d79303fb7e51a93f:1810253fa454c3b870bfb183aa5c65be0b2abcc218a4f97e819a79b60315f666
+// omo-codex-install:743497a77abef524c18398d6bc57ddf03ebbfe431e192a61af6e80112fe65d29:42c73703519c571332cdd82f492f843654b869938fe7d6e46ce34c516187d017
 var __defProp = Object.defineProperty;
 var __getOwnPropNames = Object.getOwnPropertyNames;
 var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
@@ -25088,20 +25088,45 @@ function tomlKeySegment(value) {
 }
 
 // packages/omo-codex/src/install/codex-config-atomic-write.ts
-import { chmod as chmod2, chown, lstat as lstat7, readFile as readFile10, readlink as readlink4, realpath, rename as rename4, stat as stat7, unlink, writeFile as writeFile5 } from "node:fs/promises";
+import {
+  chmod as chmod2,
+  chown,
+  lstat as lstat7,
+  readdir as readdir7,
+  readFile as readFile10,
+  readlink as readlink4,
+  realpath,
+  rename as rename4,
+  stat as stat7,
+  unlink,
+  writeFile as writeFile5
+} from "node:fs/promises";
 import { basename as basename3, dirname as dirname5, isAbsolute as isAbsolute5, join as join16, resolve as resolve7 } from "node:path";
 var RENAME_RETRY_DELAYS_MS = [10, 25, 50];
 var RETRIABLE_RENAME_CODES = new Set(["EPERM", "EBUSY"]);
 var CODEX_CONFIG_MODE = 384;
+var BACKUP_SUFFIX = /^\.backup-\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d-\d{3}Z$/;
 async function writeCodexConfig(configPath, content) {
   const target = await resolveSymlinkTarget(configPath);
   const mode = await stat7(target).then((stats) => stats.mode, unless("ENOENT"));
   if (mode === undefined || await readFile10(target, "utf8") !== content) {
     const ownedLike = mode === undefined ? dirname5(target) : target;
     await writeFileAtomic(target, content, CODEX_CONFIG_MODE, ownedLike);
-  } else if ((mode & 63) !== 0) {
-    await chmod2(target, CODEX_CONFIG_MODE).catch(unless("EPERM", "EROFS"));
+  } else {
+    await ensureOwnerOnly(target);
   }
+  const directory = dirname5(configPath);
+  for (const name of await readdir7(directory)) {
+    if (!name.startsWith(basename3(configPath)) || !BACKUP_SUFFIX.test(name.slice(basename3(configPath).length)))
+      continue;
+    await ensureOwnerOnly(join16(directory, name));
+  }
+}
+async function ensureOwnerOnly(path) {
+  const stats = await lstat7(path);
+  if (!stats.isFile() || (stats.mode & 63) === 0)
+    return;
+  await chmod2(path, CODEX_CONFIG_MODE).catch(unless("EPERM", "EROFS"));
 }
 async function keepOwnerAsRoot(path, like) {
   if (process.getuid?.() !== 0)
@@ -26349,7 +26374,7 @@ function shouldCopyMarketplaceSourcePath(path, root) {
 }
 
 // packages/omo-codex/src/install/link-cached-plugin-agents.ts
-import { copyFile, lstat as lstat11, mkdir as mkdir7, readdir as readdir8, readFile as readFile18, rm as rm13, writeFile as writeFile9 } from "node:fs/promises";
+import { copyFile, lstat as lstat11, mkdir as mkdir7, readdir as readdir9, readFile as readFile18, rm as rm13, writeFile as writeFile9 } from "node:fs/promises";
 import { basename as basename4, join as join28 } from "node:path";
 
 // packages/omo-codex/src/install/agent-model-overrides.ts
@@ -26357,7 +26382,7 @@ import { readFile as readFile16, rm as rm11, writeFile as writeFile8 } from "nod
 import { join as join26 } from "node:path";
 
 // packages/omo-codex/src/install/preserved-agent-settings.ts
-import { lstat as lstat9, readFile as readFile15, readdir as readdir7, writeFile as writeFile7 } from "node:fs/promises";
+import { lstat as lstat9, readFile as readFile15, readdir as readdir8, writeFile as writeFile7 } from "node:fs/promises";
 import { join as join25 } from "node:path";
 
 // packages/omo-codex/src/install/managed-agent-reasoning-defaults.ts
@@ -26563,7 +26588,7 @@ async function capturePreservedAgentReasoning(input) {
   if (!await exists3(agentsDir))
     return new Map;
   const preserved = new Map;
-  const agentEntries = await readdir7(agentsDir, { withFileTypes: true });
+  const agentEntries = await readdir8(agentsDir, { withFileTypes: true });
   for (const entry of agentEntries) {
     if (!entry.name.endsWith(".toml"))
       continue;
@@ -26585,7 +26610,7 @@ async function capturePreservedAgentServiceTier(input) {
   if (!await exists3(agentsDir))
     return new Map;
   const preserved = new Map;
-  const agentEntries = await readdir7(agentsDir, { withFileTypes: true });
+  const agentEntries = await readdir8(agentsDir, { withFileTypes: true });
   for (const entry of agentEntries) {
     if (!entry.name.endsWith(".toml"))
       continue;
@@ -26944,7 +26969,7 @@ async function discoverBundledAgents(pluginRoot) {
   const componentsRoot = join28(pluginRoot, "components");
   if (!await exists4(componentsRoot))
     return [];
-  const componentEntries = await readdir8(componentsRoot, { withFileTypes: true });
+  const componentEntries = await readdir9(componentsRoot, { withFileTypes: true });
   const agents = [];
   for (const entry of componentEntries) {
     if (!entry.isDirectory())
@@ -26952,7 +26977,7 @@ async function discoverBundledAgents(pluginRoot) {
     const agentsRoot = join28(componentsRoot, entry.name, "agents");
     if (!await exists4(agentsRoot))
       continue;
-    const agentEntries = await readdir8(agentsRoot, { withFileTypes: true });
+    const agentEntries = await readdir9(agentsRoot, { withFileTypes: true });
     for (const file of agentEntries) {
       if (!file.isFile() || !file.name.endsWith(".toml"))
         continue;
@@ -27154,7 +27179,7 @@ function validateLocalSourcePath(path) {
 }
 
 // packages/omo-codex/src/install/lazycodex-version-stamp.ts
-import { readdir as readdir9, readFile as readFile20, writeFile as writeFile10 } from "node:fs/promises";
+import { readdir as readdir10, readFile as readFile20, writeFile as writeFile10 } from "node:fs/promises";
 import { join as join30 } from "node:path";
 async function readDistributionManifest(repoRoot, env = {}) {
   try {
@@ -27253,7 +27278,7 @@ async function stampHookStatusMessages(path, version) {
 async function stampComponentVersions(input) {
   let entries;
   try {
-    entries = await readdir9(join30(input.pluginRoot, "components"));
+    entries = await readdir10(join30(input.pluginRoot, "components"));
   } catch (error) {
     if (error instanceof Error)
       return;
@@ -27516,13 +27541,13 @@ function formatUnknownError(error) {
 
 // packages/omo-codex/src/install/lsp-daemon-reaper.ts
 import { createHash as createHash5 } from "node:crypto";
-import { lstat as lstat13, readFile as readFile23, readdir as readdir11, rm as rm14 } from "node:fs/promises";
+import { lstat as lstat13, readFile as readFile23, readdir as readdir12, rm as rm14 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join as join32, posix as posix2 } from "node:path";
 
 // packages/omo-codex/src/install/lsp-daemon-reaper-attestation.ts
 import { execFile } from "node:child_process";
-import { readFile as readFile22, readdir as readdir10, readlink as readlink5 } from "node:fs/promises";
+import { readFile as readFile22, readdir as readdir11, readlink as readlink5 } from "node:fs/promises";
 import { connect } from "node:net";
 import { basename as basename5 } from "node:path";
 var PROBE_TIMEOUT_MS = 500;
@@ -27565,7 +27590,7 @@ async function attestLegacyDaemonOwnership(input, deps = {}) {
 }
 async function attestLinuxOwnership(input, deps) {
   const readFileImpl = deps.readFile ?? readFile22;
-  const readDirImpl = deps.readDir ?? readdir10;
+  const readDirImpl = deps.readDir ?? readdir11;
   const readLinkImpl = deps.readLink ?? readlink5;
   const procNetUnix = await readText(readFileImpl, "/proc/net/unix");
   if (procNetUnix === null)
@@ -27698,7 +27723,7 @@ async function reapLspDaemons(codexHome, deps = {}) {
   const attest = deps.attestLegacyDaemonOwnership ?? ((input) => attestLegacyDaemonOwnership(input));
   const killProcess = deps.killProcess ?? sendSigterm;
   const waitForProcessExit = deps.waitForProcessExit ?? defaultWaitForProcessExit;
-  const entries = await readdir11(daemonRoot, { withFileTypes: true }).catch(() => []);
+  const entries = await readdir12(daemonRoot, { withFileTypes: true }).catch(() => []);
   const results = [];
   for (const entry of [...entries].sort((left, right) => left.name.localeCompare(right.name))) {
     const versionPath = join32(daemonRoot, entry.name);
@@ -27850,7 +27875,7 @@ function resolveCodexInstallerBinDir(input) {
 }
 
 // packages/omo-codex/src/install/codex-installed-bin-dir.ts
-import { readFile as readFile24, readdir as readdir12, writeFile as writeFile12 } from "node:fs/promises";
+import { readFile as readFile24, readdir as readdir13, writeFile as writeFile12 } from "node:fs/promises";
 import { join as join34 } from "node:path";
 var INSTALLED_BIN_DIR_MANIFEST = ".installed-bin-dir.json";
 async function writeInstalledCodexBinDir(input) {

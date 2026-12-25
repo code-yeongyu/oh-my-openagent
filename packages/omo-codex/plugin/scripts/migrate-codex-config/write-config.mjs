@@ -1,8 +1,10 @@
-import { chmod, chown, readlink, realpath, rename, rm, stat, writeFile } from "node:fs/promises"
+import { chmod, chown, lstat, readdir, readlink, realpath, rename, rm, stat, writeFile } from "node:fs/promises"
 import { basename, dirname, join, resolve } from "node:path"
 
 /** Only the owner reads and writes the Codex home's `config.toml`. */
 const CODEX_CONFIG_MODE = 0o600
+/** What follows the config's name in a clean-up's backup: `.backup-2026-12-01T10-11-12-345Z`. */
+const BACKUP_SUFFIX = /^\.backup-\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d-\d{3}Z$/
 const RENAME_RETRY_DELAYS_MS = [10, 25, 50]
 
 /** Replaces the config in one step. An existing file keeps its mode and owner, a new one is owner-only, a link stays. */
@@ -36,15 +38,23 @@ async function resolveLink(path) {
   return link === undefined ? path : resolve(dirname(path), link)
 }
 
-/**
- * Makes the config owner-only without touching its content. A file of another user or on a read-only disk keeps its
- * mode: only its owner can change it, and that must not stop Codex from starting.
- */
+/** Makes the config and the backups of earlier clean-ups owner-only, without touching their content. */
 export async function ensureOwnerOnly(configPath) {
-  const stats = await ignoreMissing(stat(configPath))
-  if (stats === undefined || (stats.mode & 0o077) === 0) return
+  await closeToOthers(await resolveLink(configPath))
+  const directory = dirname(configPath)
+  for (const name of (await ignoreMissing(readdir(directory))) ?? []) {
+    if (!name.startsWith(basename(configPath)) || !BACKUP_SUFFIX.test(name.slice(basename(configPath).length))) continue
+    await closeToOthers(join(directory, name))
+  }
+}
+
+// Changes the mode only, and leaves a link alone. A file of another user or on a read-only disk keeps its mode: only
+// its owner can change it, and that must not stop Codex from starting.
+async function closeToOthers(path) {
+  const stats = await ignoreMissing(lstat(path))
+  if (stats === undefined || !stats.isFile() || (stats.mode & 0o077) === 0) return
   try {
-    await chmod(configPath, CODEX_CONFIG_MODE)
+    await chmod(path, CODEX_CONFIG_MODE)
   } catch (error) {
     if (error?.code !== "EPERM" && error?.code !== "EROFS") throw error
   }
