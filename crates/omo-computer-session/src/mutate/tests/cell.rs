@@ -72,6 +72,33 @@ fn caught_refusal_blocks_both_verbs_until_target_observed() {
 }
 
 #[test]
+fn a_stop_ends_when_its_window_turns_out_to_be_closed() {
+    let run = Run::new();
+    let mut fixture: Value = serde_json::from_str(SCENARIO).expect("fixture");
+    let mut other = fixture["windows"][0].clone();
+    other["id"] = json!("102");
+    fixture["windows"]
+        .as_array_mut()
+        .expect("window list")
+        .push(other);
+    fixture["target_exit"] = json!([{ "window": "101", "after_call": "type_text", "nth": 1 }]);
+    let mut session = object(Box::new(run.fake_of(&fixture.to_string(), Persona::host())));
+    session
+        .type_text(params(json!({"target":"101","text":"ab"})))
+        .expect("sent");
+    session.click(click("gone")).expect_err("closed");
+    let mut next = |text: &str| session.type_text(params(json!({"target":"102","text":text})));
+    assert_eq!(
+        wire(&next("blocked").expect_err("stopped")).1,
+        Some("needs_observe")
+    );
+    assert!(session.observe(params(json!({"target":"101"}))).is_err());
+    session
+        .type_text(params(json!({"target":"102","text":"on"})))
+        .expect("the closed window holds nothing");
+}
+
+#[test]
 fn early_refusal_survives_same_binding_but_not_a_new_cell() {
     let run = Run::new();
     let mut session = object(Box::new(run.fake()));
@@ -103,6 +130,22 @@ fn partial_send_stops_even_without_a_reader() {
         Some("needs_observe")
     );
     assert_eq!(run.sink.lines().len(), 1);
+}
+
+/// It names no window an observation could unblock, but it got as far as the desktop.
+#[test]
+fn input_to_the_desktop_that_fails_while_it_is_sent_stops_the_cell() {
+    let run = Run::new();
+    let mut session = object(Box::new(refusing_after(&run, 0)));
+    session.control_grant(params(json!({"reason":"approved"})));
+    let refused = session
+        .type_text(params(json!({"target":"desktop","text":"lost"})))
+        .expect_err("the backend refused");
+    assert_eq!(wire(&refused), ("InputFailed", None));
+    assert_eq!(
+        wire(&session.click(click("later")).expect_err("locked")).1,
+        Some("needs_observe")
+    );
 }
 
 #[test]

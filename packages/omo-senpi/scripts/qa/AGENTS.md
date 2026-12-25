@@ -15,7 +15,7 @@ Drivers that test the built plugin against the real `senpi` binary. Unit tests c
 | Continuation | `policy-continuation-e2e.mjs`, `probe-continuation.mjs`, `probe-cross-session.mjs` |
 | Memory | `memory-e2e.mjs`, `memory-model-fallback-e2e.mjs`, `memory-skill-startup-e2e.mjs`, `reflection-recap-e2e.mjs`, `memory-write-visual-qa.mjs`, `recall-*-bench.mjs` |
 | Kibitzer | `kibitzer-*.mjs`; see [Kibitzer packaging lane](#kibitzer-packaging-lane). |
-| Computer use | `computer-use-e2e.mjs`, `computer-control-rpc-e2e.mjs`, `computer-control-live-macos.mjs`, `cu-eval/` |
+| Computer use | `computer-eval-e2e.mjs` (eval binding, both kernels, real compaction), `computer-use-e2e.mjs`, `computer-control-rpc-e2e.mjs`, `computer-control-live-macos.mjs`, `cu-eval/` |
 | Prompts and input | `ultrawork-receiver-e2e.mjs`, `ulw-prompts-e2e.mjs`, `skill-pointers-e2e.mjs`, `todo-fanout-reminder-e2e.mjs`, `fallback-architect-e2e.mjs`, `git-master-attribution-e2e.mjs` |
 | Agents and models | `curated-agents-e2e.mjs`, `plan-gated-agents-e2e.mjs`, `model-profile-e2e.mjs`, `variant-thinking-e2e.mjs`, `parallelism-eval-e2e.mjs` |
 | Runtimes and SDKs | `lsp-e2e.mjs`, `ast-grep-mcp-e2e.mjs`, `agent-toolkit-eval-sdk-qa.mjs`, `bunshin-ts-eval-sdk-qa.mjs`, `kernel-tools-python-e2e.mjs` |

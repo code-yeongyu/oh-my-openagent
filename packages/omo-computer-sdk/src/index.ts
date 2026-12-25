@@ -1,7 +1,23 @@
 import { packageName as protocolPackageName } from "@oh-my-opencode/omo-computer-protocol"
 
-export { ComputerCellStopped, createComputerSdk, type ActionReply, type CellStop, type FakeEngine } from "./session.ts"
-export { type ComputerStep, invalidArguments } from "./steps.ts"
+export type { AppState } from "./apps.ts"
+export { type ActionReply, type CellStop, ComputerCellStopped, InputLatch } from "./cell-stop.ts"
+export { type ChildEngine, type LaunchOptions, launchEngine } from "./engine.ts"
+export {
+  cancelled,
+  EngineRefusal,
+  type EngineTransportCode,
+  EngineTransportError,
+  NOT_SENT,
+  type StaleRefError,
+} from "./errors.ts"
+export {
+  createComputerSdk,
+  type ComputerEngine,
+  // The name the tool package still imports for any engine it is given.
+  type ComputerEngine as FakeEngine,
+} from "./session.ts"
+export { type ComputerStep, type EngineStep, invalidArguments } from "./steps.ts"
 
 export const packageName = "@oh-my-opencode/omo-computer-sdk" as const
 
