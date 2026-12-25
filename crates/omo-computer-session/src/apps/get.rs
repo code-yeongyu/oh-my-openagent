@@ -121,7 +121,8 @@ impl Session {
         let window = self.window_named(&window)?;
         let (observation, before) = self.reserve_and_read(&window.id)?;
         let call_id = request.authority.call_id.clone();
-        self.handles.repeated(&id, Taken { call_id, before });
+        let taken = Taken { call_id, before };
+        self.handles.answered(&id, &window.id, taken);
         Ok(AppHandle {
             id,
             window,

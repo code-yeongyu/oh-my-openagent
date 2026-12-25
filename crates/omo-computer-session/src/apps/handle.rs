@@ -24,10 +24,13 @@ pub(super) struct Taken {
     pub(super) before: Option<Record>,
 }
 
-impl Taken {
-    fn is_by(&self, call_id: &str) -> bool {
-        self.call_id.as_deref() == Some(call_id)
-    }
+/// A call that was answered with a handle and has not been given back.
+#[derive(Debug)]
+struct Holding {
+    turn: Option<u64>,
+    handle: String,
+    window: String,
+    taken: Taken,
 }
 
 #[derive(Debug)]
@@ -41,9 +44,6 @@ pub(super) struct Entry {
     pub(super) app_key: String,
     pub(super) permissions: Permissions,
     pub(super) refused: Option<Refusal>,
-    created: Taken,
-    /// The latest call that answered this handle again.
-    repeated: Option<Taken>,
 }
 
 #[derive(Debug)]
@@ -53,6 +53,9 @@ pub(crate) struct Handles {
     next: u64,
     turn: Option<u64>,
     entries: Vec<Entry>,
+    /// Every call of this turn and the one before, oldest first. A call may be given back after the
+    /// next turn began.
+    holdings: Vec<Holding>,
     /// The handle the running request named.
     pub(super) bound: Option<String>,
 }
@@ -64,6 +67,7 @@ impl Default for Handles {
             next: 1,
             turn: None,
             entries: Vec::new(),
+            holdings: Vec::new(),
             bound: None,
         }
     }
@@ -72,6 +76,7 @@ impl Default for Handles {
 impl Handles {
     pub(super) fn enter_turn(&mut self, turn: Option<u64>) {
         if self.turn != turn {
+            self.holdings.retain(|holding| holding.turn == self.turn);
             self.turn = turn;
             self.entries.clear();
         }
@@ -107,7 +112,7 @@ impl Handles {
         asked: &str,
         window: &WindowInfo,
         permissions: Permissions,
-        created: Taken,
+        taken: Taken,
     ) -> String {
         let id = format!("{PREFIX}{:016x}.{}", self.session, self.next);
         self.next += 1;
@@ -120,32 +125,44 @@ impl Handles {
             app_key: window.app_key.clone(),
             permissions,
             refused: None,
-            created,
-            repeated: None,
         });
+        self.answered(&id, &window.id, taken);
         id
     }
 
-    pub(super) fn repeated(&mut self, id: &str, taken: Taken) {
-        if let Some(entry) = self.entry(id) {
-            entry.repeated = Some(taken);
-        }
+    /// A call was answered with the handle `id` on `window`.
+    pub(super) fn answered(&mut self, id: &str, window: &str, taken: Taken) {
+        self.holdings.push(Holding {
+            turn: self.turn,
+            handle: id.to_owned(),
+            window: window.to_owned(),
+            taken,
+        });
     }
 
-    /// Drops the handle `call_id` created and names the windows it reserved, each with what this
-    /// session held of it before.
-    pub(super) fn release(&mut self, call_id: &str) -> Vec<(String, Option<Record>)> {
-        let mut undone: Vec<_> = self
-            .entries
-            .extract_if(.., |entry| entry.created.is_by(call_id))
-            .map(|entry| (entry.window, entry.created.before))
-            .collect();
-        for entry in &mut self.entries {
-            if let Some(taken) = entry.repeated.take_if(|taken| taken.is_by(call_id)) {
-                undone.push((entry.window.clone(), taken.before));
-            }
+    /// Forgets the call `call_id` and the handle nobody else was answered with. When no later call
+    /// reserved the same window, names it with what this session held of it before.
+    pub(super) fn release(&mut self, call_id: &str) -> Option<(String, Option<Record>)> {
+        let is_released = |holding: &Holding| holding.taken.call_id.as_deref() == Some(call_id);
+        let index = self.holdings.iter().position(is_released)?;
+        let Holding {
+            handle,
+            window,
+            taken: Taken { before, .. },
+            ..
+        } = self.holdings.remove(index);
+        if self.holdings.iter().all(|holding| holding.handle != handle) {
+            self.entries.retain(|entry| entry.id != handle);
         }
-        undone
+        let mut later = self.holdings.iter_mut().skip(index);
+        match later.find(|holding| holding.window == window) {
+            // Undoing the later call now has to undo this one as well.
+            Some(holding) => {
+                holding.taken.before = before;
+                None
+            }
+            None => Some((window, before)),
+        }
     }
 }
 
