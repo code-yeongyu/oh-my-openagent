@@ -5,6 +5,7 @@
 use super::BackendResult;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(kani, derive(kani::Arbitrary))]
 pub enum InputKind {
     Escape,
     Other,
@@ -12,6 +13,7 @@ pub enum InputKind {
 
 /// One key or pointer event as the host saw it; `tag` is the source tag it carried.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(kani, derive(kani::Arbitrary))]
 pub struct GuardInput {
     pub kind: InputKind,
     pub tag: Option<u64>,
@@ -19,6 +21,7 @@ pub struct GuardInput {
 
 /// Why the guard asks the session to end the lease.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(kani, derive(kani::Arbitrary))]
 pub enum GuardSignal {
     Escape,
     Human,
@@ -36,6 +39,7 @@ pub enum GuardVerdict {
 
 /// How one session's leases are guarded.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[cfg_attr(kani, derive(kani::Arbitrary))]
 pub struct GuardPolicy {
     pub engine_tag: Option<u64>,
     /// Drop the user's input instead of ending the lease (`foreground_input_lock`).

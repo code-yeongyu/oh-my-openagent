@@ -31,3 +31,6 @@ windows-sys = { workspace = true, features = [
 [dev-dependencies]
 omo-computer-backend-fake = { path = "../omo-computer-backend-fake" }
 tempfile.workspace = true
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(kani)'] }
