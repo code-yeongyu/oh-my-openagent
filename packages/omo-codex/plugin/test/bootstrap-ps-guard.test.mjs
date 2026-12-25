@@ -184,13 +184,32 @@ const GIT_BASH_CASES = [
   { name: "Git in Program Files (x86)", files: [PROGRAM_FILES_X86], found: PROGRAM_FILES_X86 },
   { name: "the System32 launcher on PATH", where: join("windows", "system32", "bash.exe"), found: null },
   { name: "the WindowsApps launcher on PATH", where: join("microsoft", "windowsapps", "bash.exe"), found: null },
-  // The hook saves a bash found through PATH in the user environment, which on Windows is the real one.
-  { name: "Git Bash on PATH", where: ON_PATH, found: ON_PATH, skip: WINDOWS && "writes the real user environment" },
+  { name: "Git Bash on PATH", where: ON_PATH, found: ON_PATH, saved: ON_PATH },
+  { name: "Git Bash on PATH and a saved one", where: ON_PATH, found: ON_PATH, saved: OVERRIDE },
 ]
+// The hook saves a bash found through PATH in the user environment. [Environment] is replaced before the script is
+// loaded, so on Windows the real one is neither read nor written.
+const RUN_WITH_FAKE_USER_ENVIRONMENT = `
+class UserEnvironment {
+  static [string] $File
+  static [string] GetEnvironmentVariable([string] $Name, [string] $Target) {
+    if (-not [System.IO.File]::Exists([UserEnvironment]::File)) { return $null }
+    return [System.IO.File]::ReadAllText([UserEnvironment]::File)
+  }
+  static [void] SetEnvironmentVariable([string] $Name, [string] $Value, [string] $Target) {
+    [System.IO.File]::WriteAllText([UserEnvironment]::File, "$Target $Name=$Value")
+  }
+}
+[UserEnvironment]::File = $args[1]
+[psobject].Assembly.GetType("System.Management.Automation.TypeAccelerators")::Add("Environment", [UserEnvironment])
+& $args[0]
+exit $LASTEXITCODE
+`
 
-for (const { name, files = [], override, where, found, skip = false } of GIT_BASH_CASES) {
+for (const { name, files = [], override, where, found, saved } of GIT_BASH_CASES) {
   const title = `#given no Node and ${name} #when bootstrap.ps1 runs #then it resolves ${found ?? "no Git Bash"}`
-  test(title, { skip: POWERSHELL === undefined ? "pwsh is not installed" : skip }, async () => {
+  test(title, { skip: POWERSHELL === undefined && !process.env.CI && "pwsh is not installed" }, async () => {
+    assert.ok(POWERSHELL, "CI must run these cases, and pwsh is not on PATH")
     const host = await mkdtemp(join(tmpdir(), "omo-bootstrap-ps-"))
     try {
       for (const file of where === undefined ? files : [where]) {
@@ -202,7 +221,13 @@ for (const { name, files = [], override, where, found, skip = false } of GIT_BAS
         await writeFile(join(host, "where.exe"), `#!/bin/sh\n${answer}\n`, { mode: 0o755 })
       }
 
-      const args = ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", join(root, BOOTSTRAP_SCRIPT_RELATIVE_PATH)]
+      const userEnvironment = join(host, "user-environment")
+      const savedLine = (file) => `User OMO_CODEX_GIT_BASH_PATH=${join(host, file)}`
+      if (saved !== undefined && saved !== found) await writeFile(userEnvironment, savedLine(saved))
+      const runner = join(host, "run.ps1")
+      await writeFile(runner, RUN_WITH_FAKE_USER_ENVIRONMENT)
+      const script = join(root, BOOTSTRAP_SCRIPT_RELATIVE_PATH)
+      const args = ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", runner, script, userEnvironment]
       const run = spawnSync(POWERSHELL, args, {
         // where.exe on Windows searches the working directory first.
         cwd: host,
@@ -232,6 +257,8 @@ for (const { name, files = [], override, where, found, skip = false } of GIT_BAS
       const resolved = /git bash resolved at (.+) source=/.exec(log)?.[1] ?? null
       assert.equal(resolved, found === null ? null : join(host, found), log)
       assert.equal(log.includes("component=git_bash reason=not-found"), found === null, log)
+      const stored = existsSync(userEnvironment) ? await readFile(userEnvironment, "utf8") : null
+      assert.equal(stored, saved === undefined ? null : savedLine(saved), log)
     } finally {
       await rm(host, { recursive: true, force: true })
     }
