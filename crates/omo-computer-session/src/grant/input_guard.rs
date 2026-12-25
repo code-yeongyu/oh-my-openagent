@@ -79,13 +79,7 @@ impl Control {
     /// guard is disarmed here, and its answer is the input it saw. Answers the refusal of the lease.
     pub(super) fn ended_before_it_began(&mut self, app: Option<&AppTarget>) -> Option<Refusal> {
         let cancelled = self.cancel.is_requested().then_some(LeaseEnd::Cancelled);
-        let heard = self.disarm_guard().map(signal_end);
-        let end = match (heard, cancelled) {
-            (Some(LeaseEnd::Escape), _) => LeaseEnd::Escape,
-            (Some(end), _) => end,
-            (None, Some(end)) => end,
-            (None, None) => return None,
-        };
+        let end = self.disarm_guard().map(signal_end).or(cancelled)?;
         self.close_approval(end, app);
         self.interrupted = Some(end);
         self.guard_refusal(true)

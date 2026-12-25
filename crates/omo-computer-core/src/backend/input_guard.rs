@@ -65,8 +65,10 @@ impl GuardPolicy {
 /// (measured on the backend's clock). Everything else passes at once. Past the limit the user's
 /// input wins: that key passes too, although an app may then see a repeat of a press it never saw.
 pub trait InputGuard: Send {
-    /// Starts judging input for a new lease, with no signal left from an earlier one. Ends any
-    /// drain the last lease left behind: the new guard withholds only input it sees itself.
+    /// Starts judging input for a new lease, with no signal left from an earlier one. A drain the
+    /// last lease left behind is taken over: the new guard goes on withholding exactly those keys
+    /// (their repeats and release, never a signal) until each comes up or the drain's limit. A
+    /// fresh press ends the drain of its key and is judged as the user's input.
     ///
     /// # Errors
     /// The host cannot withhold input; the lease is refused before the desktop changes.

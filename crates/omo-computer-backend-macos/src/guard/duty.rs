@@ -25,6 +25,14 @@ impl Duty {
             }
         }
     }
+
+    /// Whether this duty has nothing left to withhold and its tap may go.
+    pub fn is_drained(&self, now: Instant) -> bool {
+        match self {
+            Self::Guard(watch) => watch.is_drained(now),
+            Self::Listen(_) => false,
+        }
+    }
 }
 
 /// The listening tap's side of the stop chord.

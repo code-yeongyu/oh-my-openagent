@@ -146,6 +146,29 @@ fn a_chord_the_guard_withholds_ends_the_lease_and_is_heard_all_the_same() {
 }
 
 #[test]
+fn a_chord_withheld_by_a_lease_reaches_the_listener_again_during_the_drain() {
+    let mut armed = Armed::on(Desk::new());
+    armed.path.set_chord("ctrl+alt+k").expect("a chord");
+    armed.guard.arm(policy(false)).expect("armed");
+    assert!(!armed.desk.send(1, chord_k()), "the guard withholds the chord");
+    assert_eq!(armed.poll(), Ok(true), "the first press latches");
+    assert_eq!(armed.guard.disarm(), Some(GuardSignal::Escape));
+    assert!(
+        !armed.desk.send(2, key(KEY_UP, K)),
+        "the drain withholds the release"
+    );
+    assert!(
+        armed.desk.send(3, chord_k()),
+        "a new press passes the drained guard"
+    );
+    assert_eq!(
+        armed.poll(),
+        Ok(true),
+        "the listener behind it latches the chord"
+    );
+}
+
+#[test]
 fn a_press_nobody_read_outlives_its_listener_its_tap_and_a_new_chord() {
     let mut armed = Armed::on(Desk::new());
     assert!(armed.desk.send(0, escape_with(CHORD_FLAGS)));

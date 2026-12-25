@@ -1,6 +1,8 @@
 //! The macOS calls the guard makes. `os` implements them; tests fake them, so every rule above
 //! the seam runs on every OS.
 
+use std::time::Instant;
+
 use super::duty::Duty;
 
 pub trait TapServer: Send {
@@ -13,6 +15,10 @@ pub trait TapServer: Send {
     /// A tap in front of the ones there are, which shows its events to `duty` before any app sees
     /// them; `None` when macOS refuses it.
     fn install(&mut self, duty: Duty) -> Option<Self::Tap>;
+    /// The host's clock, for the drain limit. Tests inject it.
+    fn now(&self) -> Instant {
+        Instant::now()
+    }
 }
 
 /// An installed tap. Dropping it lets every input pass at once.

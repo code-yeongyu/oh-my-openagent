@@ -23,13 +23,14 @@ pub const ESCAPE: i64 = 53;
 pub const SHIFT: i64 = 56;
 pub const SHIFT_DOWN: u64 = 0x2_0002;
 
-#[derive(Default)]
 struct Screen {
     /// Front first: a new tap goes in front of the ones there are.
     taps: Vec<(u64, Duty)>,
     installed: u64,
     sent: u64,
     down: BTreeSet<i64>,
+    /// The desk's clock: the time of the last event it sent.
+    now: Instant,
 }
 
 #[derive(Clone)]
@@ -79,13 +80,24 @@ impl TapServer for Desk {
         screen.taps.insert(0, (id, duty));
         Some(FakeTap(self.clone(), id))
     }
+
+    fn now(&self) -> Instant {
+        self.screen.lock().expect("screen").now
+    }
 }
 
 impl Desk {
     pub fn new() -> Self {
+        let start = Instant::now();
         Self {
-            screen: Arc::default(),
-            start: Instant::now(),
+            screen: Arc::new(Mutex::new(Screen {
+                taps: Vec::new(),
+                installed: 0,
+                sent: 0,
+                down: BTreeSet::new(),
+                now: start,
+            })),
+            start,
             untrusted: Arc::default(),
             refuses: Arc::default(),
             secure: Arc::default(),
@@ -117,6 +129,7 @@ impl Desk {
 
     fn send_at(&self, now: Instant, raw: RawEvent) -> bool {
         let mut screen = self.screen.lock().expect("screen");
+        screen.now = screen.now.max(now);
         screen.sent += 1;
         let raw = RawEvent {
             at: screen.sent,
@@ -137,7 +150,17 @@ impl Desk {
                 screen.down.remove(&raw.keycode);
             }
         }
+        // A guard that closed and drained, or a lost tap, leaves nothing to withhold: it goes.
+        screen.taps.retain(|(_, duty)| !duty.is_drained(now));
         passes
+    }
+
+    /// The clock moves to `ms` with no input, as the run-loop timer of a drained tap would.
+    pub fn advance(&self, ms: u64) {
+        let now = self.start + Duration::from_millis(ms);
+        let mut screen = self.screen.lock().expect("screen");
+        screen.now = screen.now.max(now);
+        screen.taps.retain(|(_, duty)| !duty.is_drained(now));
     }
 
     /// Shows `raw` to one tap alone, the front one being 0: each has a thread of its own, and the
@@ -145,7 +168,10 @@ impl Desk {
     pub fn show(&self, tap: usize, ms: u64, raw: RawEvent) -> bool {
         let now = self.start + Duration::from_millis(ms);
         let mut screen = self.screen.lock().expect("screen");
-        screen.taps[tap].1.on_event(raw, now) == Fate::Pass
+        screen.now = screen.now.max(now);
+        let passes = screen.taps[tap].1.on_event(raw, now) == Fate::Pass;
+        screen.taps.retain(|(_, duty)| !duty.is_drained(now));
+        passes
     }
 
     /// How many taps there are.
