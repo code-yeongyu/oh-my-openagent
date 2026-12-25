@@ -184,7 +184,7 @@ export function composeOmoSenpiExtension(
     // A receipt error must not escape session_shutdown: later shutdown handlers (startup deferral) still run.
     pi.on("session_shutdown", () => {
       try {
-        idleCoordinator.retire()
+        return idleCoordinator.retire()
       } catch (error) {
         logger.warn("omo-senpi idle injection receipt failed on shutdown", {
           error: error instanceof Error ? error.message : String(error),

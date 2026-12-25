@@ -98,16 +98,24 @@ impl Ended {
 
 impl Session {
     /// A stop is never held (R53): the listener is polled between units, and a set latch ends
-    /// the stroke there with the latch's own `Suspended{reason}`.
-    fn latched(&mut self) -> Option<Stop> {
+    /// the stroke there with the latch's own `Suspended{reason}`. A lease the input guard ended
+    /// ends the stroke too: the rest would land in the restored desktop.
+    fn latched(&mut self, foreground: bool) -> Option<Stop> {
         let backend = &mut self.backend;
         self.guard.observe(
             &mut || backend.stop_listener(),
             &mut omo_computer_safety::NoHolds,
         );
-        self.guard
-            .latch()
-            .map(|reason| Stop::Refused(reason.refusal()))
+        if let Some(reason) = self.guard.latch() {
+            return Some(Stop::Refused(reason.refusal()));
+        }
+        self.poll_guard();
+        let refusal = self.funnel.control.guard_refusal(foreground)?;
+        Some(if refusal.code == EngineCode::UserIntervened {
+            Stop::Intervened
+        } else {
+            Stop::Refused(refusal)
+        })
     }
 
     pub(crate) fn send_watched(
@@ -119,11 +127,12 @@ impl Session {
         window: Option<&str>,
     ) -> Outcome {
         let of = units(&events);
+        let foreground = route == Route::ForegroundHid;
         let mut count: u32 = 0;
         for (index, event) in events.into_iter().enumerate() {
             if index > 0 {
                 if let Some(stop) = self
-                    .latched()
+                    .latched(foreground)
                     .or_else(|| boundary_stop(self.backend.as_ref(), watch, window))
                 {
                     return Outcome {
@@ -136,12 +145,17 @@ impl Session {
             if let InputEvent::Text(text) = event {
                 // Between scalars as between events (R53): the stop latch first, then the watch.
                 let guard = &mut self.guard;
+                let control = &mut self.funnel.control;
                 let mut interrupt = |backend: &mut dyn Backend| {
                     guard.observe(
                         &mut || backend.stop_listener(),
                         &mut omo_computer_safety::NoHolds,
                     );
-                    guard.latch().is_some() || boundary_stop(backend, watch, window).is_some()
+                    // Only noted here: the lease ends once the backend returns.
+                    control.observe_guard();
+                    guard.latch().is_some()
+                        || control.guard_refusal(foreground).is_some()
+                        || boundary_stop(backend, watch, window).is_some()
                 };
                 let delivery = self
                     .backend
@@ -156,7 +170,7 @@ impl Session {
                 }
                 if delivery.interrupted {
                     let stop = self
-                        .latched()
+                        .latched(foreground)
                         .or_else(|| boundary_stop(self.backend.as_ref(), watch, window))
                         .unwrap_or(Stop::Intervened);
                     return Outcome {

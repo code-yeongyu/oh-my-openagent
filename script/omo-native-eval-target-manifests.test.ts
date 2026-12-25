@@ -31,6 +31,8 @@ describe("compiled eval target manifests", () => {
         expected.add(path)
       }
     }
+    // The build adds one file to the package's own: the bundled entry (omo#17921).
+    expected.add(`${codemodeRoot}/dist/index.js`)
 
     // When: resolve the binary manifest corresponding to each package.
     const targets = manifests.map((manifest) => {

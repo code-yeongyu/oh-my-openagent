@@ -4,7 +4,9 @@
 
 use std::fs;
 
+use omo_computer_core::params::SessionOpenParams;
 use omo_computer_core::report::Disposition;
+use serde_json::json;
 
 use super::recovery::die_after_input;
 use super::swallowed::{FailingAppend, FailingClear};
@@ -198,4 +200,24 @@ fn a_stop_pressed_while_another_holder_keeps_the_lock_refuses_the_waiting_exec()
         other.try_acquire().expect("try").is_some(),
         "the refused exec released the lock"
     );
+}
+
+#[test]
+fn a_telemetry_file_that_cannot_be_removed_is_logged_and_its_rotation_still_goes() {
+    let run = Run::new();
+    let blocked = run.dir.path().join("telemetry.jsonl");
+    fs::create_dir(&blocked).expect("a directory where the telemetry file goes");
+    let rotated = run.dir.path().join("telemetry.jsonl.1");
+    fs::write(&rotated, "earlier").expect("rotated file");
+    let mut session = run.session(Box::new(run.fake()));
+    let off: SessionOpenParams =
+        serde_json::from_value(json!({ "telemetry": false })).expect("params");
+    session.open(off).expect("opened");
+    assert!(
+        warned(&session, "telemetry file not removed"),
+        "{:?}",
+        session.funnel.warned
+    );
+    assert!(!rotated.exists());
+    session.click(click("c-next")).expect("delivered");
 }

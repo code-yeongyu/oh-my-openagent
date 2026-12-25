@@ -125,6 +125,29 @@ impl Consent {
         self.memory.stop_app(&app.key());
     }
 
+    /// Escape during a foreground lease: `app` is stopped, or every foreground call when the
+    /// lease named no app.
+    pub(crate) fn stop_foreground(&mut self, app: Option<&AppTarget>) {
+        match app {
+            Some(app) => self.stop_app(app),
+            None => self.memory.stop_foreground(),
+        }
+    }
+
+    pub(crate) const fn is_foreground_stopped(&self) -> bool {
+        self.memory.is_foreground_stopped()
+    }
+
+    /// Whether a stop covers a foreground call on `app`. A desktop or display call cannot show
+    /// that it misses a stopped app, so any stopped app covers it.
+    pub(crate) fn foreground_stopped(&self, app: Option<&AppTarget>) -> bool {
+        self.is_foreground_stopped()
+            || app.map_or_else(
+                || self.memory.has_stopped_app(),
+                |app| self.memory.is_stopped(&app.key()),
+            )
+    }
+
     /// A newer user message: denial memory and per-app stops end.
     pub fn user_message(&mut self) {
         self.memory.user_message();

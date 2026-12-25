@@ -179,11 +179,14 @@ export interface SenpiExtensionAPI {
   ): { readonly text: string; readonly counts: Readonly<Record<string, number>> }
   /**
    * The engine's session lifecycle (senpi#3864). `markRunCompleted` tells it a workflow run finished inside the
-   * current epoch, so the epoch's `done` reads `completion.kind = "run"`. Feature-detected: hosts before senpi
-   * 2026.10.23-1 expose nothing.
+   * current epoch, so the epoch's `done` reads `completion.kind = "run"`. `obligations` names a delivery, so that sending
+   * it again is the same delivery and not a second one. Feature-detected: hosts before senpi 2026.10.23-1 expose nothing.
    */
   readonly lifecycle?: {
     markRunCompleted(run: { readonly runId: string }): void
+    readonly obligations?: {
+      open(key: string, kind: "children" | "background"): { ticket(): string; close(reason: "cancelled"): void }
+    }
   }
   /** Run a command. Feature-detected: hosts older than the release that added it expose nothing. */
   exec?(

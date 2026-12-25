@@ -201,6 +201,8 @@ function classifyRecord(line: string): TailVerdict {
   if (isRecord(parsed) && parsed.type === "custom" && parsed.customType === "session-lifecycle")
     return { kind: "lifecycle", work: readLifecyclePendingWork(parsed.data) ?? undefined }
   if (isNamedBookkeepingEntry(parsed)) return { kind: "skip" }
+  // What a model call outside the conversation used, such as a compaction's (senpi#9672).
+  if (isRecord(parsed) && parsed.type === "usage") return { kind: "skip" }
   return { kind: "stop" }
 }
 

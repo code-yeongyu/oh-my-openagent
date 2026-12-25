@@ -3831,6 +3831,15 @@ jobs:
               fi
 
               if ! npx_install_output=$(npx -y "$package_spec" --dry-run install --no-tui --codex-autonomous 2>&1); then
+                # npm view can show a version seconds before npx finds it (v5.1.192). Only this package's own missing
+                # version is propagation; a dependency's, or any other error, is a broken install.
+                if printf '%s' "$npx_install_output" | grep -qF "No matching version found for ${package_spec}."; then
+                  echo "Waiting for ${package_spec} registry propagation (attempt ${attempt}/${SMOKE_READINESS_ATTEMPTS}, ${SMOKE_READINESS_INTERVAL_SECONDS}s; npm view shows it, npx does not yet)"
+                  cd "$GITHUB_WORKSPACE"
+                  rm -rf "$SMOKE_DIR"
+                  sleep "$SMOKE_READINESS_INTERVAL_SECONDS"
+                  continue
+                fi
                 echo "::error::Published LazyCodex install dry-run failed after ${package_spec} became visible (registry=${registry_version})"
                 echo "$npx_install_output" >&2
                 cd "$GITHUB_WORKSPACE"

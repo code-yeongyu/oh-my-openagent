@@ -2,7 +2,8 @@
 //! works in the frontmost target, an exec waits on the backend's clock instead of sending,
 //! bounded by `computer.pause_ceiling_ms`. Each wait is recorded as `ActionReport.paused[]`.
 //! The stop listener is polled on every tick, so a pause never holds the stop path: a latched
-//! stop ends the wait and the gate answers `Suspended`. A backend without a clock cannot wait:
+//! stop ends the wait and the gate answers `Suspended`; a guarded lease
+//! ends during it as soon as the user's input asks for that. A backend without a clock cannot wait:
 //! the lock falls through to the gate's own `ScreenLocked`, a suspend answers
 //! `SessionInactive{system_suspended}`, and user input answers the one-send refusal
 //! `BackgroundUnavailable{user_active_in_target}`.
@@ -104,6 +105,7 @@ impl Session {
             let backend = &mut self.backend;
             self.guard
                 .observe(&mut || backend.stop_listener(), &mut NoHolds);
+            self.poll_guard();
         }
     }
 }

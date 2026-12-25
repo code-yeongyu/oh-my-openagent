@@ -179,6 +179,7 @@ export async function runCliInstaller(args: InstallArgs, version: string): Promi
     try {
       const codexResult = await runCodexInstaller({ autonomousPermissions: config.codexAutonomous })
       printSuccess(`Codex plugin installed ${SYMBOLS.arrow} ${color.dim(codexResult.configPath)}`)
+      for (const notice of codexResult.legacyClaudeNotices) printWarning(notice)
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error)
       if (!config.hasOpenCode) {

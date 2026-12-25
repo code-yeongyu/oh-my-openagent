@@ -112,6 +112,7 @@ impl Session {
             return Err(crate::NOT_OPEN.into());
         }
         self.reconcile_stop();
+        self.funnel.control.interrupted = None;
         let epoch = self.guard.supervisor().stop_epoch();
         if self
             .guard

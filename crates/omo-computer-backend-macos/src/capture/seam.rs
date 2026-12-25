@@ -29,7 +29,7 @@ pub trait CaptureOs: SpaceReader + Send {
     /// # Errors
     /// The display list cannot be read.
     fn displays(&mut self) -> Result<Vec<DisplayRecord>, Refusal>;
-    /// The SkyLight window-capture route when its symbol resolved; `None` otherwise.
+    /// The SkyLight window-capture route when its symbols resolved; `None` otherwise.
     fn skylight(&mut self) -> Option<&mut dyn SkylightCapture>;
     /// The running capture helper, started on first use.
     ///
