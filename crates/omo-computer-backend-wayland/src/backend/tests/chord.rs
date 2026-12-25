@@ -49,6 +49,18 @@ fn a_stop_path_nobody_listens_on_is_deaf() {
 }
 
 #[test]
+fn a_name_the_portal_already_had_is_not_the_engines() {
+    let script = Script {
+        registry: Answer::Error,
+        ..Script::default()
+    };
+    let mut rig = rig_with(script, true);
+    let seat = rig.backend.seat.as_ref().expect("a seat");
+    assert!(!seat.portal.offers().shortcuts);
+    assert_eq!(rig.backend.stop_listener().err(), Some(DEAF));
+}
+
+#[test]
 fn a_session_the_desktop_closes_takes_the_chord_with_it() {
     let mut rig = rig();
     rig.arm();
@@ -62,8 +74,7 @@ fn a_session_the_desktop_closes_takes_the_chord_with_it() {
 fn a_stop_path_is_deaf_once_the_portal_is_gone() {
     let mut rig = rig();
     rig.arm();
-    let spare = FakePortal::start(&Bus::start().address, Script::default());
-    std::mem::replace(&mut rig.portal, spare).stop();
+    std::mem::replace(&mut rig.portal, no_portal()).stop();
     rig.hears("the portal's end", |shared| !shared.chord);
     let stop = rig.stop.as_mut().expect("armed");
     assert_eq!(stop.poll_stop(), Err(DEAF));
@@ -120,7 +131,7 @@ fn a_second_engine_does_not_take_the_first_ones_chord() {
     let mut rig = rig();
     rig.arm();
     let link = Arc::new(Link::new().expect("link"));
-    let portal = crate::portal::Portal::connect(&rig.bus.address, Arc::clone(&link));
+    let portal = crate::portal::Portal::connect(&rig.bus.address, Arc::clone(&link), CALL);
     let portal = Arc::new(portal.expect("the same portal"));
     let arm = || {
         PortalStop::arm(

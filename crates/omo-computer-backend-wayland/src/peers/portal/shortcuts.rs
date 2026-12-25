@@ -7,22 +7,25 @@ use zbus::zvariant::{ObjectPath, OwnedObjectPath, Value};
 use zbus::{fdo, interface, Connection};
 
 use super::interfaces::{create_session, name, respond, sender, Results};
-use super::{Answer, Options, Shared};
+use super::{get_to, Answer, Options, Shared};
 
 pub struct Registry(pub Shared);
 
 #[interface(name = "org.freedesktop.host.portal.Registry")]
 impl Registry {
-    fn register(
+    async fn register(
         &self,
         app_id: String,
         _options: Options,
         #[zbus(header)] header: Header<'_>,
     ) -> fdo::Result<()> {
+        get_to(&self.0, "Register").await;
+        let taken = "Connection already associated with an application ID";
         self.0.change(|desk| match desk.script.registry {
             Answer::Absent => Err(fdo::Error::UnknownMethod("no such interface".to_owned())),
             Answer::Yes if desk.apps.insert(sender(&header), app_id).is_none() => Ok(()),
-            _ => Err(fdo::Error::Failed("Could not register app ID".to_owned())),
+            Answer::Yes | Answer::Error => Err(fdo::Error::Failed(taken.to_owned())),
+            _ => Err(fdo::Error::Failed("Can't create registered app".to_owned())),
         })
     }
 }
@@ -32,7 +35,8 @@ pub struct GlobalShortcuts(pub Shared);
 #[interface(name = "org.freedesktop.portal.GlobalShortcuts")]
 impl GlobalShortcuts {
     #[zbus(property, name = "version")]
-    fn version(&self) -> fdo::Result<u32> {
+    async fn version(&self) -> fdo::Result<u32> {
+        get_to(&self.0, "version").await;
         match self.0.lock().script.stop {
             Answer::Absent => Err(fdo::Error::UnknownInterface("no such portal".to_owned())),
             _ => Ok(1),

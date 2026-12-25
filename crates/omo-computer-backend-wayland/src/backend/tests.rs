@@ -2,6 +2,7 @@
 
 mod capture;
 mod chord;
+mod late;
 mod reads;
 mod screens;
 mod session;
@@ -17,7 +18,7 @@ use super::*;
 use crate::link::{Link, Shared};
 use crate::peers::bus::Bus;
 use crate::peers::compositor::{Compositor, Glass, Screen};
-use crate::peers::portal::{Answer, FakePortal, Script};
+use crate::peers::portal::{Answer, FakePortal, Script, NAME};
 
 const LEFT: Screen = Screen {
     name: "DP-1",
@@ -82,14 +83,37 @@ impl Drop for Rig {
 fn rig_with(script: Script, layers: bool) -> Rig {
     let bus = Bus::start();
     let portal = FakePortal::start(&bus.address, script);
-    let (ours, theirs) = UnixStream::pair().expect("sockets");
-    let compositor = Compositor::start(theirs, vec![LEFT, RIGHT], layers);
+    rig_on(bus, portal, layers, CALL)
+}
+
+/// A portal that nobody on the desktop's bus can see.
+fn no_portal() -> FakePortal {
+    FakePortal::start(&Bus::start().address, Script::default())
+}
+
+/// Tries until `done` answers.
+fn in_the_end<T>(what: &str, mut done: impl FnMut() -> Option<T>) -> T {
+    let deadline = Instant::now() + Duration::from_secs(20);
+    loop {
+        if let Some(value) = done() {
+            return value;
+        }
+        assert!(Instant::now() < deadline, "never happened: {what}");
+    }
+}
+
+/// A desktop whose engine waits `patience` for an answer on the bus.
+fn rig_on(bus: Bus, portal: FakePortal, layers: bool, patience: Duration) -> Rig {
+    let (compositor, seat) = in_the_end("a Wayland desktop", || {
+        let (ours, theirs) = UnixStream::pair().expect("sockets");
+        let compositor = Compositor::start(theirs, vec![LEFT, RIGHT], layers);
+        Some((compositor, Seat::open(ours, &bus.address, patience)?))
+    });
     let owner = std::process::Command::new("sleep")
         .arg("600")
         .spawn()
         .expect("a window's process");
     let desks = Desks::two(owner.id());
-    let seat = Seat::open(ours, &bus.address).expect("a Wayland desktop");
     let backend = WaylandBackend::with(Some(seat), Some(Box::new(desks)), None);
     Rig {
         backend,
@@ -127,9 +151,7 @@ impl Rig {
 
     /// The portal's process ends, and the bus starts another one.
     fn restart_portal(&mut self, script: Script) {
-        let elsewhere = Bus::start();
-        let spare = FakePortal::start(&elsewhere.address, Script::default());
-        std::mem::replace(&mut self.portal, spare).stop();
+        std::mem::replace(&mut self.portal, no_portal()).stop();
         self.portal = FakePortal::start(&self.bus.address, script);
     }
 

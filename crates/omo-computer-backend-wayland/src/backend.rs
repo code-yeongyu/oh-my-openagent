@@ -29,6 +29,7 @@ use serde_json::Value;
 use self::reads::{Clock, Pending};
 use self::seat::Seat;
 use crate::portal::shortcuts::trigger;
+use crate::portal::CALL;
 use crate::screens::Border;
 use crate::stop::{PortalStop, DEAF};
 use crate::windows::{Desktop, TreeWindows, Windows};
@@ -79,7 +80,7 @@ impl WaylandBackend {
         });
         let seat = socket
             .zip(bus.as_deref())
-            .and_then(|(socket, bus)| Seat::open(socket, bus));
+            .and_then(|(socket, bus)| Seat::open(socket, bus, CALL));
         let Some((seat, bus)) = seat.zip(bus) else {
             return Self::with(None, None, None);
         };

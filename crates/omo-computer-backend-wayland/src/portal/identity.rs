@@ -9,7 +9,7 @@ use zbus::fdo::RequestNameFlags;
 use zbus::zvariant::Value;
 
 use super::shortcuts::STOP;
-use super::{Failure, NAME, PATH};
+use super::{Failure, PATH};
 
 /// The name of the desktop file in `packaging/`, which has to be installed for the portal to accept it.
 const APP_ID: &str = "ai.omo.computer";
@@ -18,35 +18,51 @@ const REGISTRY: &str = "org.freedesktop.host.portal.Registry";
 /// Held on the session bus by the one engine whose stop chord is armed.
 const STOP_CHORD: &str = "ai.omo.computer.StopChord";
 
-/// Names this connection to the portal, which accepts that only before any other request, and
-/// starts the portal when none runs. Answers the portal's own connection and whether it took the
-/// name; `None` when there is no portal. An older one has no registry and asks for no name.
-pub fn register(connection: &Connection) -> Option<(String, bool)> {
+/// Whether one portal took the engine's app id for this connection.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AppId {
+    Untold,
+    /// It was told and has not answered: it may take the name at any time.
+    Unanswered,
+    /// An older portal has no registry and asks for no name; that counts too.
+    Taken,
+    Refused,
+}
+
+/// What a portal says to a second name for one connection.
+const HAS_ONE: &str = "already associated with an application ID";
+
+/// Names this connection to the portal behind `owner`, which accepts that only before any other
+/// request and only once. After a name that went unanswered, being told that there is one already
+/// is the answer to it.
+pub fn register(connection: &Connection, owner: &str, before: AppId) -> AppId {
+    if matches!(before, AppId::Taken | AppId::Refused) {
+        return before;
+    }
     let body = (APP_ID, HashMap::<&str, Value>::new());
-    let reply = connection.call_method(Some(NAME), PATH, Some(REGISTRY), "Register", &body);
-    let (reply, named) = match reply {
-        Ok(reply) => (reply, true),
-        Err(zbus::Error::MethodError(error, detail, reply)) => {
-            let nameless = matches!(
-                error.as_str(),
-                "org.freedesktop.DBus.Error.UnknownMethod"
-                    | "org.freedesktop.DBus.Error.UnknownInterface"
-            );
-            if !nameless {
-                let detail = detail.unwrap_or_default();
-                eprintln!("omo-computer-backend-wayland: no app id: {error}: {detail}");
-            }
-            (reply, nameless)
+    let reply = connection.call_method(Some(owner), PATH, Some(REGISTRY), "Register", &body);
+    let (error, detail) = match reply {
+        Ok(_) => return AppId::Taken,
+        // The bus answers itself when the portal ended without a word.
+        Err(zbus::Error::MethodError(error, detail, reply))
+            if reply.header().sender().is_some_and(|from| from == owner) =>
+        {
+            (error, detail.unwrap_or_default())
         }
         Err(error) => {
-            eprintln!("omo-computer-backend-wayland: no portal: {error}");
-            return None;
+            eprintln!("omo-computer-backend-wayland: the portal took no app id yet: {error}");
+            return AppId::Unanswered;
         }
     };
-    let header = reply.header();
-    // The bus answers itself when it finds no portal to start.
-    let owner = header.sender().filter(|name| name.starts_with(':'))?;
-    Some((owner.to_string(), named))
+    let nameless = matches!(
+        error.as_str(),
+        "org.freedesktop.DBus.Error.UnknownMethod" | "org.freedesktop.DBus.Error.UnknownInterface"
+    );
+    if nameless || (before == AppId::Unanswered && detail.contains(HAS_ONE)) {
+        return AppId::Taken;
+    }
+    eprintln!("omo-computer-backend-wayland: no app id: {error}: {detail}");
+    AppId::Refused
 }
 
 /// Makes this the one engine with a stop chord. KDE has one set of shortcuts for an app id and tells

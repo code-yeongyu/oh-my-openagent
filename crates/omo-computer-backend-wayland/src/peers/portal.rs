@@ -5,6 +5,7 @@ mod shortcuts;
 
 use std::collections::HashMap;
 use std::sync::Arc;
+use std::task::{Context, Poll, Waker};
 
 use zbus::blocking::connection::Builder;
 use zbus::zvariant::{ObjectPath, OwnedValue, Value};
@@ -13,7 +14,7 @@ use self::interfaces::{RemoteDesktop, Screenshot};
 use self::shortcuts::{GlobalAccel, GlobalShortcuts, Registry};
 use super::Watched;
 
-const NAME: &str = "org.freedesktop.portal.Desktop";
+pub const NAME: &str = "org.freedesktop.portal.Desktop";
 const PATH: &str = "/org/freedesktop/portal/desktop";
 const KEY_SERVICE: &str = "org.kde.kglobalaccel";
 type Options = HashMap<String, OwnedValue>;
@@ -39,7 +40,8 @@ pub struct Script {
     pub taken: bool,
     /// The desktop has KDE's key service.
     pub kde: bool,
-    /// `No` when no desktop file names the program, `Absent` on a portal from before 1.19.
+    /// `No` when no desktop file names the program, `Error` when the connection has another
+    /// program's name, `Absent` on a portal from before 1.19.
     pub registry: Answer,
     pub screenshot: Answer,
     pub picture: Vec<u8>,
@@ -62,6 +64,9 @@ impl Default for Script {
 #[derive(Default)]
 pub struct Desk {
     pub script: Script,
+    /// The call the portal does not get on with, and the ones that wait in it.
+    stuck_in: Option<&'static str>,
+    held: Vec<Waker>,
     /// Every call, in order: the method, with the detail a test looks at.
     pub calls: Vec<String>,
     /// Open sessions by path, with the interface they belong to.
@@ -86,6 +91,20 @@ impl Desk {
 }
 
 pub type Shared = Arc<Watched<Desk>>;
+
+/// Hangs for as long as the portal is stuck in `call`.
+async fn get_to(desk: &Shared, call: &str) {
+    let ready = |context: &mut Context<'_>| {
+        desk.change(|desk| {
+            if desk.stuck_in != Some(call) {
+                return Poll::Ready(());
+            }
+            desk.held.push(context.waker().clone());
+            Poll::Pending
+        })
+    };
+    std::future::poll_fn(ready).await;
+}
 
 pub struct FakePortal {
     connection: zbus::blocking::Connection,
@@ -183,6 +202,15 @@ impl FakePortal {
             (PATH, interface, "ShortcutsChanged"),
             &body,
         );
+    }
+
+    /// The portal hangs in `call`, or in none any more.
+    pub fn hang_in(&self, call: Option<&'static str>) {
+        let held = self.desk.change(|desk| {
+            desk.stuck_in = call;
+            std::mem::take(&mut desk.held)
+        });
+        held.into_iter().for_each(Waker::wake);
     }
 
     /// The portal goes away. The bus knows it when this returns.

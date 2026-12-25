@@ -2,13 +2,14 @@
 //! signal, which one thread reads; only the portal's own connection is listened to.
 
 mod identity;
+mod meeting;
 mod reader;
 pub mod screenshot;
 pub mod shortcuts;
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
@@ -17,6 +18,7 @@ use zbus::blocking::connection::Builder;
 use zbus::blocking::{Connection, MessageIterator};
 use zbus::zvariant::{DynamicType, OwnedObjectPath, OwnedValue, Value};
 
+use self::meeting::Met;
 use crate::link::{Link, Results, Shared};
 
 pub const NAME: &str = "org.freedesktop.portal.Desktop";
@@ -27,18 +29,11 @@ const REQUEST: &str = "org.freedesktop.portal.Request";
 const SESSION: &str = "org.freedesktop.portal.Session";
 const BUS: &str = "org.freedesktop.DBus";
 /// One round trip on the bus.
-const CALL: Duration = Duration::from_secs(2);
+pub const CALL: Duration = Duration::from_secs(2);
 /// An answer that needs nobody.
 const QUICK: Duration = Duration::from_secs(5);
 /// How long a dialog waits for the user.
 const DIALOG: Duration = Duration::from_secs(60);
-
-/// What this desktop's portal offers, read without opening a dialog.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub struct Offers {
-    pub shortcuts: bool,
-    pub screenshot: bool,
-}
 
 /// Why a request brought nothing.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -71,16 +66,11 @@ pub struct Wait {
     pointless: fn(&Shared) -> bool,
 }
 
-/// One process behind the portal's name. The next one knows nothing of this engine.
-struct Met {
-    /// Its own connection.
-    owner: String,
-    offers: Offers,
-}
-
 pub struct Portal {
     connection: Connection,
     link: Arc<Link>,
+    /// How long one round trip may take.
+    patience: Duration,
     met: Mutex<Option<Met>>,
     /// This connection's unique name as the portal writes it into object paths.
     sender: String,
@@ -90,12 +80,15 @@ pub struct Portal {
 
 impl Portal {
     /// Connects to the bus at `address` and to no other: the default one may belong to a
-    /// different desktop than the display does. The portal itself is met when it is first needed.
+    /// different desktop than the display does. The portal itself is met when it is first needed, and
+    /// one round trip to it is given up after `patience`.
     ///
     /// # Errors
     /// There is no bus at the address.
-    pub fn connect(address: &str, link: Arc<Link>) -> zbus::Result<Self> {
-        let connection = Builder::address(address)?.method_timeout(CALL).build()?;
+    pub fn connect(address: &str, link: Arc<Link>, patience: Duration) -> zbus::Result<Self> {
+        let connection = Builder::address(address)?
+            .method_timeout(patience)
+            .build()?;
         let bus = zbus::blocking::fdo::DBusProxy::new(&connection)?;
         for rule in [
             format!("type='signal',sender='{NAME}'"),
@@ -114,50 +107,12 @@ impl Portal {
         Ok(Self {
             connection,
             link,
+            patience,
             met: Mutex::default(),
             sender,
             next: AtomicU64::new(1),
             reader: Some(reader),
         })
-    }
-
-    fn met(&self) -> MutexGuard<'_, Option<Met>> {
-        self.met.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-
-    /// What the portal offers now. After its process ended this starts another one, as any call to
-    /// its name does, and introduces the engine to it.
-    pub fn offers(&self) -> Offers {
-        let mut met = self.met();
-        if let Some(met) = &*met {
-            if self.owner_now().as_deref() == Some(met.owner.as_str()) {
-                return met.offers;
-            }
-        }
-        *met = self.meet();
-        met.as_ref().map(|met| met.offers).unwrap_or_default()
-    }
-
-    fn owner_now(&self) -> Option<String> {
-        let path = "/org/freedesktop/DBus";
-        let reply =
-            self.connection
-                .call_method(Some(BUS), path, Some(BUS), "GetNameOwner", &(NAME,));
-        reply.ok()?.body().deserialize().ok()
-    }
-
-    /// `None` on a desktop without a portal; the capability record says so.
-    fn meet(&self) -> Option<Met> {
-        let (owner, named) = identity::register(&self.connection)?;
-        let mut offers = Offers::read(&self.connection, &owner);
-        offers.shortcuts &= named;
-        // From here on its signals count, and those of the one before it do not.
-        let deadline = Instant::now() + CALL;
-        self.link.wait(deadline, |shared| {
-            shared.answered_by(&owner);
-            (shared.portal() == Some(owner.as_str())).then_some(())
-        })?;
-        Some(Met { owner, offers })
     }
 
     fn token(&self) -> String {
@@ -171,9 +126,8 @@ impl Portal {
         body: impl FnOnce(&str) -> B,
         wait: Wait,
     ) -> Result<Results, Failure> {
-        let owner = self.met().as_ref().map(|met| met.owner.clone());
         let gone = || Failure::Failed("the portal is gone".to_owned());
-        let owner = owner.ok_or_else(gone)?;
+        let owner = self.met_owner().ok_or_else(gone)?;
         let deadline = Instant::now() + wait.limit;
         let token = self.token();
         let path = format!("{PATH}/request/{}/{token}", self.sender);
@@ -265,25 +219,6 @@ impl Drop for Portal {
         }
         if let Some(reader) = self.reader.take() {
             let _ = reader.join();
-        }
-    }
-}
-
-impl Offers {
-    fn read(connection: &Connection, owner: &str) -> Self {
-        let version = |interface: &str| -> Option<u32> {
-            let properties = Some("org.freedesktop.DBus.Properties");
-            let property = (interface, "version");
-            let reply = connection
-                .call_method(Some(owner), PATH, properties, "Get", &property)
-                .ok()?;
-            let value: OwnedValue = reply.body().deserialize().ok()?;
-            u32::try_from(value).ok()
-        };
-        let offered = |interface| version(interface).is_some_and(|version| version >= 1);
-        Self {
-            shortcuts: offered(GLOBAL_SHORTCUTS),
-            screenshot: offered(SCREENSHOT),
         }
     }
 }
