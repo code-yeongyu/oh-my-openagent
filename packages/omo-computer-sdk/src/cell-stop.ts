@@ -112,6 +112,14 @@ export class InputLatch {
     return [this.#unread.get(window), this.#unread.get(null)].filter((unread) => unread !== undefined)
   }
 
+  /**
+   * The caller never got the reads that answer `answered`. The engine that stopped a cell takes such a read for the
+   * answer and lets input through again, so from now on this side refuses.
+   */
+  keep(answered: ReadonlySet<Unread>): void {
+    for (const [window, unread] of this.#unread) if (answered.has(unread)) this.#unread.set(window, { holder: null })
+  }
+
   /** The caller has the reads that answer `answered`. */
   open(answered: ReadonlySet<Unread>): void {
     for (const [window, unread] of this.#unread) if (answered.has(unread)) this.#unread.delete(window)

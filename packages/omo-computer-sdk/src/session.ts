@@ -230,6 +230,7 @@ export function createComputerSdk(
       latch.open(answered)
       return result(taken)
     } catch (cause) {
+      latch.keep(answered)
       // Once every step ran, only the delivery can fail. The error then names what was sent, so no input is in doubt.
       const failed = ran ? undefined : plan[sent - 1]
       if (failed && isInput(failed.method)) latch.close(window, cause, engine)
