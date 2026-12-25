@@ -136,7 +136,16 @@ impl Installed {
 /// Runs on the hooks' thread until it is told to quit or nobody watches its beat.
 fn serve(beats: &Sender<Instant>) {
     let mut message = MSG::default();
-    while beats.send(Instant::now()).is_ok() {
+    loop {
+        let now = Instant::now();
+        JUDGE.with_borrow_mut(|judge| {
+            if let Some(judge) = judge {
+                judge.wakes(now);
+            }
+        });
+        if beats.send(now).is_err() {
+            return;
+        }
         // Hooks run inside this call; it returns for the timer.
         // SAFETY: `message` is a live local.
         if unsafe { GetMessageW(&raw mut message, None, 0, 0) }.0 <= 0 {
@@ -243,6 +252,10 @@ impl HookServer for DesktopHooks {
 
     fn lost_after(&self) -> Option<Duration> {
         lost_after(hook_timeout(), BEAT_MS)
+    }
+
+    fn now(&self) -> Instant {
+        Instant::now()
     }
 
     fn install(&mut self, judge: Judge, beats: Sender<Instant>) -> Option<HookThread> {

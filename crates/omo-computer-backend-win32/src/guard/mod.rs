@@ -1,8 +1,12 @@
 //! The lease input guard: a low-level keyboard and a low-level mouse hook that withhold the
-//! user's input while a foreground lease lives. The hooks exist only between `arm` and `disarm`,
-//! and every way of losing them gives the input back: Windows removes the hooks of a process or
-//! thread that ended, and the watcher removes those of a thread that stopped answering. A lost
-//! guard never comes back; the next poll ends the lease.
+//! user's input while a foreground lease lives. Every way of losing them gives the input back:
+//! Windows removes the hooks of a process or thread that ended, and the watcher removes those of a
+//! thread that stopped answering. A lost guard never comes back; the next poll ends the lease.
+//!
+//! `disarm` ends the judging. The hooks stay in only while a key or button whose press they withheld
+//! is still down, for [`DRAIN_WITHIN`] at most, and keep nothing else from the apps. A lease that
+//! begins meanwhile takes that over: its hooks go in before the last ones go out, and both work on
+//! one set of keys, so no event falls between them and none waits for the other's thread.
 //!
 //! Not guarded: input to a window of higher integrity than this process, the secure desktop and
 //! Ctrl+Alt+Del, which Windows shows to no such hook.
@@ -12,6 +16,7 @@ mod event;
 mod judge;
 #[cfg(any(windows, test))]
 mod limit;
+mod report;
 mod seam;
 
 #[cfg(windows)]
@@ -26,7 +31,9 @@ use omo_computer_core::backend::input_guard::{GuardPolicy, GuardSignal, InputGua
 use omo_computer_core::backend::{BackendResult, Refusal};
 use omo_computer_core::error::{EngineCode, Reason};
 
-use judge::{Judge, Report};
+use beat::End;
+use judge::{Judge, DRAIN_WITHIN};
+use report::Report;
 use seam::{HookServer, Hooks};
 
 /// Windows gave no hooks.
@@ -50,6 +57,8 @@ impl<H: Hooks> Armed<H> {
 pub struct Win32InputGuard<S: HookServer> {
     server: S,
     armed: Option<Armed<S::Hooks>>,
+    /// The last lease. Its hooks are in until what they withheld is up.
+    last: Option<Armed<S::Hooks>>,
 }
 
 impl<S: HookServer> Win32InputGuard<S> {
@@ -57,17 +66,49 @@ impl<S: HookServer> Win32InputGuard<S> {
         Self {
             server,
             armed: None,
+            last: None,
+        }
+    }
+
+    /// Ends the lease and answers the strongest signal no poll did, also when the guard was lost.
+    /// `None` when nothing was armed. What was withheld and is still down stays so until it comes
+    /// up or [`DRAIN_WITHIN`] has passed.
+    #[must_use = "an unread Escape is the user's stop"]
+    pub fn disarm(&mut self) -> Option<GuardSignal> {
+        let armed = self.armed.take()?;
+        let now = self.server.now();
+        let unread = armed.report.end(now + DRAIN_WITHIN);
+        if armed.report.is_over(now) {
+            armed.give_back();
+        }
+        self.last = Some(armed);
+        unread
+    }
+
+    /// Gives all of the input back at once.
+    fn let_go(&mut self) {
+        for hooks in [self.armed.take(), self.last.take()].into_iter().flatten() {
+            hooks.give_back();
         }
     }
 }
 
 impl<S: HookServer> InputGuard for Win32InputGuard<S> {
     fn arm(&mut self, policy: GuardPolicy) -> BackendResult<()> {
-        self.disarm();
-        let report = Arc::new(Report::default());
+        if let Some(armed) = self.armed.take() {
+            armed.give_back();
+            self.last = Some(armed);
+        }
         let (beat, beats) = channel();
-        let judge = Judge::new(policy, Arc::clone(&report));
         let lost_after = self.server.lost_after().ok_or(NO_HOOKS)?;
+        let now = self.server.now();
+        let last = self.last.as_ref().map(|last| &last.report);
+        if let Some(last) = last.filter(|last| !last.ran_within(lost_after, now)) {
+            last.close();
+        }
+        let report = Arc::new(Report::taking_over(last, now));
+        let mut judge = Judge::new(policy, Arc::clone(&report), lost_after);
+        judge.follow(last.cloned());
         let hooks = self.server.install(judge, beat).ok_or(NO_HOOKS)?;
         let armed = Armed {
             hooks: Arc::new(hooks),
@@ -80,12 +121,19 @@ impl<S: HookServer> InputGuard for Win32InputGuard<S> {
         let watcher = std::thread::Builder::new()
             .name("omo-computer-guard-beat".into())
             .spawn(move || {
-                beat::wait_for_loss(&beats, lost_after);
-                watched.give_back();
+                let end =
+                    beat::wait_for_loss(&beats, lost_after, |now| watched.report.is_over(now));
+                if end == End::Lost || !watched.report.is_taken_over() {
+                    watched.give_back();
+                }
             });
         if watcher.is_err() {
             armed.give_back();
             return Err(NO_HOOKS);
+        }
+        if let Some(last) = self.last.take() {
+            last.report.hand_over();
+            last.hooks.remove();
         }
         self.armed = Some(armed);
         Ok(())
@@ -101,15 +149,14 @@ impl<S: HookServer> InputGuard for Win32InputGuard<S> {
         }
     }
 
+    /// The trait has no answer for the unread signal yet; the inherent method has.
     fn disarm(&mut self) {
-        if let Some(armed) = self.armed.take() {
-            armed.give_back();
-        }
+        let _unread = Self::disarm(self);
     }
 }
 
 impl<S: HookServer> Drop for Win32InputGuard<S> {
     fn drop(&mut self) {
-        self.disarm();
+        self.let_go();
     }
 }

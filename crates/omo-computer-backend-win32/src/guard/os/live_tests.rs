@@ -170,6 +170,10 @@ impl HookServer for KeyboardOnly {
         DesktopHooks.lost_after()
     }
 
+    fn now(&self) -> Instant {
+        DesktopHooks.now()
+    }
+
     fn install(&mut self, judge: Judge, beats: Sender<Instant>) -> Option<HookThread> {
         start(&[Kind::Keyboard], judge, beats)
     }
@@ -244,7 +248,7 @@ fn a_second_process_click_passes_with_the_engines_tag_and_is_withheld_without_it
         // Input is judged in order: once this move is through, the click was judged.
         engine_move(&mut person, tag);
         let signal = guard.poll();
-        guard.disarm();
+        assert_eq!(guard.disarm(), None, "a signal was left unread");
         person.ask("wheel 0");
         let user = app.pointed_up_to(WM_MOUSEWHEEL);
         println!(

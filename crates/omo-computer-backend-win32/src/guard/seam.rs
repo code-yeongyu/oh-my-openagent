@@ -13,6 +13,9 @@ pub trait HookServer: Send {
     /// `None` when no such time can be told: a lost hook would go unnoticed.
     fn lost_after(&self) -> Option<Duration>;
 
+    /// The clock every event and beat is stamped with.
+    fn now(&self) -> Instant;
+
     /// Hooks that ask `judge` about every key and pointer event before any app sees it. Their
     /// thread sends a beat well within [`Self::lost_after`], for as long as it can answer.
     /// `None` when the system refuses either hook.
