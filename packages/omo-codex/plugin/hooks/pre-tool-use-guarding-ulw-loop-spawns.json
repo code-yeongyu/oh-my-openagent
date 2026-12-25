@@ -8,7 +8,7 @@
 						"type": "command",
 						"command": "node \"${PLUGIN_ROOT}/components/ulw-loop/dist/cli.js\" hook pre-tool-use-spawn",
 						"timeout": 5,
-						"statusMessage": "(OmO 5.1.192) Guarding Ulw-Loop Spawns",
+						"statusMessage": "(OmO 5.1.193) Guarding Ulw-Loop Spawns",
 						"commandWindows": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"${PLUGIN_ROOT}\\components\\bootstrap\\scripts\\node-dispatch.ps1\" components\\ulw-loop\\dist\\cli.js hook pre-tool-use-spawn"
 					}
 				]
