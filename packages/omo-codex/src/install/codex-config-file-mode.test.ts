@@ -1,0 +1,138 @@
+import { afterEach, describe, expect, setSystemTime, spyOn, test } from "bun:test"
+import * as fsPromises from "node:fs/promises"
+import { chmod, lstat, mkdtemp, readdir, readFile, rm, stat, symlink, writeFile } from "node:fs/promises"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+
+import { cleanupCodexConfig } from "./codex-cleanup-config"
+import { updateCodexConfig } from "./codex-config-toml"
+
+const roots: string[] = []
+
+async function codexHome(): Promise<string> {
+  const root = await mkdtemp(join(tmpdir(), "omo-codex-config-mode-"))
+  roots.push(root)
+  return root
+}
+
+function update(configPath: string, pluginNames: readonly string[] = ["omo"]): Promise<void> {
+  return updateCodexConfig({
+    configPath,
+    repoRoot: "/repo/packages/omo-codex",
+    marketplaceName: "debug",
+    marketplaceSource: { sourceType: "local", source: "/repo/packages/omo-codex" },
+    pluginNames,
+  })
+}
+
+async function modeOf(path: string): Promise<number> {
+  return (await stat(path)).mode & 0o777
+}
+
+afterEach(async () => {
+  for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true })
+})
+
+// Windows has no owner, group and other mode bits.
+describe.skipIf(process.platform === "win32")("config.toml file mode", () => {
+  test("#given an owner-only file #when its content changes #then it stays owner-only", async () => {
+    const configPath = join(await codexHome(), "config.toml")
+    await writeFile(configPath, 'model = "gpt-5"\n', { mode: 0o600 })
+
+    await update(configPath)
+
+    expect(await readFile(configPath, "utf8")).toContain("omo@debug")
+    expect(await modeOf(configPath)).toBe(0o600)
+  })
+
+  test("#given an up-to-date file #when it is updated again #then it is not rewritten", async () => {
+    const configPath = join(await codexHome(), "config.toml")
+    await writeFile(configPath, 'model = "gpt-5"\n', { mode: 0o600 })
+    await update(configPath)
+    const before = await stat(configPath)
+    const content = await readFile(configPath, "utf8")
+
+    try {
+      setSystemTime(new Date(Date.now() + 60_000))
+      await update(configPath)
+    } finally {
+      setSystemTime()
+    }
+
+    const after = await stat(configPath)
+    expect(await readFile(configPath, "utf8")).toBe(content)
+    expect([after.ino, after.mtimeMs, after.mode]).toEqual([before.ino, before.mtimeMs, before.mode])
+  })
+
+  test("#given no file yet #when it is created #then it is owner-only", async () => {
+    const configPath = join(await codexHome(), "config.toml")
+
+    await update(configPath)
+
+    expect(await modeOf(configPath)).toBe(0o600)
+  })
+
+  test("#given a changed file #when the temporary file is created #then it is owner-only from the start", async () => {
+    const root = await codexHome()
+    const configPath = join(root, "config.toml")
+    await writeFile(configPath, 'model = "gpt-5"\n', { mode: 0o600 })
+    const created: number[] = []
+    const original = fsPromises.writeFile
+    const spy = spyOn(fsPromises, "writeFile").mockImplementation(async (path, data, options) => {
+      await original(path, data, options)
+      if (String(path).includes(".tmp-config.toml")) created.push(await modeOf(String(path)))
+    })
+
+    try {
+      await update(configPath)
+    } finally {
+      spy.mockRestore()
+    }
+
+    expect(created).toEqual([0o600])
+    expect(await readdir(root)).toEqual(["config.toml"])
+  })
+
+  test.each([
+    ["is up to date", true],
+    ["needs a change", false],
+  ])(
+    "#given a file open to group and others that %s #when it is updated #then it is owner-only again",
+    async (_, current) => {
+      const configPath = join(await codexHome(), "config.toml")
+      await writeFile(configPath, 'model = "gpt-5"\n')
+      if (current) await update(configPath)
+      await chmod(configPath, 0o644)
+
+      await update(configPath)
+
+      expect(await modeOf(configPath)).toBe(0o600)
+    },
+  )
+
+  test("#given a symlinked file #when it is updated #then the link stays and its target is owner-only", async () => {
+    const root = await codexHome()
+    const target = join(root, "dotfiles.toml")
+    const configPath = join(root, "config.toml")
+    await writeFile(target, 'model = "gpt-5"\n')
+    await chmod(target, 0o644)
+    await symlink(target, configPath)
+
+    await update(configPath)
+
+    expect((await lstat(configPath)).isSymbolicLink()).toBe(true)
+    expect(await modeOf(target)).toBe(0o600)
+  })
+
+  test("#given a managed file #when it is cleaned up #then the file and its backup are owner-only", async () => {
+    const configPath = join(await codexHome(), "config.toml")
+    await writeFile(configPath, 'model = "gpt-5"\n\n[marketplaces.sisyphuslabs]\nsource = "x"\n')
+    await chmod(configPath, 0o644)
+
+    const result = await cleanupCodexConfig(configPath, undefined)
+
+    expect(result.changed).toBe(true)
+    expect(await modeOf(configPath)).toBe(0o600)
+    expect(await modeOf(result.backupPath ?? "")).toBe(0o600)
+  })
+})

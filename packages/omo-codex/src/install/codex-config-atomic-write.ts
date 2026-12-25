@@ -1,8 +1,29 @@
-import { chmod, lstat, readlink, realpath, rename, unlink, writeFile } from "node:fs/promises"
+import { chmod, lstat, readFile, readlink, realpath, rename, stat, unlink, writeFile } from "node:fs/promises"
 import { basename, dirname, isAbsolute, join, resolve } from "node:path"
 
 const RENAME_RETRY_DELAYS_MS = [10, 25, 50] as const
 const RETRIABLE_RENAME_CODES = new Set(["EPERM", "EBUSY"])
+/** The mode of Codex's `config.toml` and its backups: only the owner reads and writes them. */
+export const CODEX_CONFIG_MODE = 0o600
+
+/**
+ * Brings `config.toml` to `content`. Unchanged content is not rewritten. The file is owner-only afterwards, and a
+ * rewrite's temporary file is created that way.
+ */
+export async function writeCodexConfig(configPath: string, content: string): Promise<void> {
+  const target = await resolveSymlinkTarget(configPath)
+  const mode = await stat(target).then((stats) => stats.mode, missingAsUndefined)
+  if (mode === undefined || (await readFile(target, "utf8")) !== content) {
+    await writeFileAtomic(target, content, CODEX_CONFIG_MODE)
+  } else if ((mode & 0o077) !== 0) {
+    await chmod(target, CODEX_CONFIG_MODE)
+  }
+}
+
+function missingAsUndefined(error: unknown): undefined {
+  if (error instanceof Error && "code" in error && error.code === "ENOENT") return undefined
+  throw error
+}
 
 export async function writeFileAtomic(targetPath: string, data: string, mode?: number): Promise<void> {
   const writeTarget = await resolveSymlinkTarget(targetPath)

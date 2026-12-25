@@ -2,7 +2,7 @@
 
 import assert from "node:assert/strict"
 import { spawnSync } from "node:child_process"
-import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises"
+import { chmod, mkdir, mkdtemp, readdir, readFile, rm, stat, symlink, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import test from "node:test"
@@ -1264,4 +1264,83 @@ test("#given model_catalog_json declares a model as v2 #when full migration runs
 
   const content = await readFile(configPath, "utf8")
   assert.doesNotMatch(content, /^\s*enabled\s*=\s*false/m, "explicit v2 catalog must clear the disable")
+})
+
+const POSIX_MODES = { skip: process.platform === "win32" ? "Windows has no owner, group and other mode bits" : false }
+
+async function migrateHome({ content, mode, project = false }) {
+  const root = await mkdtemp(join(tmpdir(), "omo-codex-config-mode-"))
+  const codexHome = join(root, "codex-home")
+  const configPath = join(project ? join(root, ".codex") : codexHome, "config.toml")
+  await mkdir(dirname(configPath), { recursive: true })
+  if (content !== undefined) {
+    await writeFile(configPath, content)
+    await chmod(configPath, mode)
+  }
+  const migrate = () =>
+    migrateCodexConfig({
+      env: { CODEX_HOME: codexHome, LAZYCODEX_MODEL_CATALOG_STATE_PATH: join(root, "model-state.json") },
+      cwd: root,
+    })
+  await migrate()
+  return { root, configPath, migrate, mode: async () => (await stat(configPath)).mode & 0o777 }
+}
+
+test("#given no config in the Codex home #when migrating #then the new file is owner-only", POSIX_MODES, async () => {
+  const home = await migrateHome({})
+  try {
+    assert.equal(await home.mode(), 0o600)
+  } finally {
+    await rm(home.root, { recursive: true, force: true })
+  }
+})
+
+test(
+  "#given an up-to-date config open to others #when migrating #then it is owner-only again and not rewritten",
+  POSIX_MODES,
+  async () => {
+    const home = await migrateHome({ content: 'model = "gpt-5.5"\n', mode: 0o600 })
+    try {
+      await chmod(home.configPath, 0o644)
+      const before = await stat(home.configPath)
+
+      await home.migrate()
+
+      const after = await stat(home.configPath)
+      assert.equal(await home.mode(), 0o600)
+      assert.deepEqual([after.ino, after.mtimeMs], [before.ino, before.mtimeMs])
+    } finally {
+      await rm(home.root, { recursive: true, force: true })
+    }
+  },
+)
+
+test(
+  "#given a config that needs a change #when migrating #then a complete new file replaces it, with the old mode and no leftovers",
+  POSIX_MODES,
+  async () => {
+    const home = await migrateHome({ content: 'model = "gpt-5.5"\n', mode: 0o600 })
+    try {
+      await writeFile(home.configPath, 'model = "gpt-5.5"\n\n[features.multi_agent_v2]\nenabled = true\n')
+      const before = await stat(home.configPath)
+
+      const { changed } = await home.migrate()
+
+      assert.deepEqual(changed, [home.configPath])
+      assert.notEqual((await stat(home.configPath)).ino, before.ino)
+      assert.equal(await home.mode(), 0o600)
+      assert.deepEqual(await readdir(dirname(home.configPath)), ["config.toml"])
+    } finally {
+      await rm(home.root, { recursive: true, force: true })
+    }
+  },
+)
+
+test("#given a project's own config #when migrating #then its mode is kept", POSIX_MODES, async () => {
+  const home = await migrateHome({ content: 'model = "gpt-5.5"\n', mode: 0o644, project: true })
+  try {
+    assert.equal(await home.mode(), 0o644)
+  } finally {
+    await rm(home.root, { recursive: true, force: true })
+  }
 })
