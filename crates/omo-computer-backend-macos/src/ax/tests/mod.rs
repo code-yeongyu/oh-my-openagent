@@ -6,6 +6,7 @@ mod popups;
 mod reads;
 mod refs;
 mod registration;
+mod replay;
 mod settle;
 mod table;
 mod web_fields;

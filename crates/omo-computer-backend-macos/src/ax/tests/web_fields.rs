@@ -9,13 +9,13 @@ use super::kit::{node, FakeAx};
 use crate::ax::seam::{Attributes, AxValue, Element};
 use crate::ax::MacAx;
 
-const ONE: Delivered = Delivered { count: 1, of: 1 };
-const UNCONFIRMED: BackendResult<Delivered> = Err(Refusal::bare(EngineCode::AxUnconfirmed));
-const QUANTITY: Element = 101;
-const NAME: Element = 102;
+pub(super) const ONE: Delivered = Delivered { count: 1, of: 1 };
+pub(super) const UNCONFIRMED: BackendResult<Delivered> = Err(Refusal::bare(EngineCode::AxUnconfirmed));
+pub(super) const QUANTITY: Element = 101;
+pub(super) const NAME: Element = 102;
 
 /// A form whose Name holds "Mina" and whose Quantity holds `quantity`; the ref is Quantity's.
-fn form(quantity: &str, page_focus: Option<Element>) -> (MacAx<FakeAx>, AxHandle) {
+pub(super) fn form(quantity: &str, page_focus: Option<Element>) -> (MacAx<FakeAx>, AxHandle) {
     let mut fake = FakeAx::default();
     fake.window(7, 70, 1_000, 100);
     fake.add(100, node("AXWindow"), vec![QUANTITY, NAME]);
@@ -41,12 +41,12 @@ fn form(quantity: &str, page_focus: Option<Element>) -> (MacAx<FakeAx>, AxHandle
     (ax, handle)
 }
 
-fn shown(ax: &MacAx<FakeAx>, field: Element) -> Option<&str> {
+pub(super) fn shown(ax: &MacAx<FakeAx>, field: Element) -> Option<&str> {
     ax.server().nodes[&field].0.value.as_deref()
 }
 
 /// The one write `setValue` may make: a focus write would bring the browser to the front.
-fn one_write() -> Vec<(Element, String, AxValue)> {
+pub(super) fn one_write() -> Vec<(Element, String, AxValue)> {
     vec![(QUANTITY, "AXValue".into(), AxValue::Text("3".into()))]
 }
 
@@ -110,7 +110,7 @@ fn a_native_text_field_takes_a_value_without_the_focus() {
     assert_eq!(ax.server().writes, one_write());
 }
 
-fn give_role(ax: &mut MacAx<FakeAx>, role: &str) {
+pub(super) fn give_role(ax: &mut MacAx<FakeAx>, role: &str) {
     let quantity = ax.server_mut().nodes.get_mut(&QUANTITY).expect("quantity");
     quantity.0.role = role.into();
 }
