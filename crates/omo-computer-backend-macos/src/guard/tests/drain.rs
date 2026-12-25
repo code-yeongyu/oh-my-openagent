@@ -34,7 +34,10 @@ fn a_withheld_keys_repeat_and_release_stay_withheld_after_disarm() {
     assert_eq!(desk.taps(), 1, "the tap drains");
     assert!(!desk.send(100, repeat(A)), "the repeat stays withheld");
     assert!(desk.down().is_empty());
-    assert!(!desk.send(200, key(KEY_UP, A)), "the release stays withheld");
+    assert!(
+        !desk.send(200, key(KEY_UP, A)),
+        "the release stays withheld"
+    );
     assert!(desk.down().is_empty());
     assert_eq!(desk.taps(), 0, "the tap goes on the last key-up");
     assert!(
@@ -53,7 +56,10 @@ fn a_key_held_past_the_limit_gives_the_input_back() {
         !desk.send(LIMIT_MS - 1, repeat(A)),
         "below the limit the repeat stays withheld"
     );
-    assert!(desk.send(LIMIT_MS, repeat(A)), "past the limit the input is back");
+    assert!(
+        desk.send(LIMIT_MS, repeat(A)),
+        "past the limit the input is back"
+    );
 }
 
 #[test]
@@ -66,7 +72,11 @@ fn the_drain_tap_goes_at_the_limit_without_a_new_event() {
     desk.advance(LIMIT_MS - 1);
     assert_eq!(desk.taps(), 1, "below the limit it stays");
     desk.advance(LIMIT_MS);
-    assert_eq!(desk.taps(), 0, "the run-loop timer takes the tap at the limit");
+    assert_eq!(
+        desk.taps(),
+        0,
+        "the run-loop timer takes the tap at the limit"
+    );
     assert!(desk.send(LIMIT_MS + 1, repeat(A)), "input is back");
 }
 
@@ -79,10 +89,20 @@ fn a_new_lease_takes_the_drain_over_without_a_signal() {
     guard.arm(policy(false)).expect("the new lease");
     assert_eq!(desk.taps(), 1, "one tap guards the new lease");
     assert_eq!(guard.poll().expect("live"), None, "no signal at arm");
-    assert!(!desk.send(100, repeat(A)), "the drain's repeat stays withheld");
+    assert!(
+        !desk.send(100, repeat(A)),
+        "the drain's repeat stays withheld"
+    );
     assert_eq!(guard.poll().expect("live"), None, "the repeat is no signal");
-    assert!(!desk.send(200, key(KEY_UP, A)), "the drain's release stays withheld");
-    assert_eq!(guard.poll().expect("live"), None, "the release is no signal");
+    assert!(
+        !desk.send(200, key(KEY_UP, A)),
+        "the drain's release stays withheld"
+    );
+    assert_eq!(
+        guard.poll().expect("live"),
+        None,
+        "the release is no signal"
+    );
     assert!(
         !desk.send(300, key(KEY_DOWN, A)),
         "a fresh press is judged by the new lease"
@@ -132,7 +152,7 @@ fn a_press_recorded_just_before_disarm_is_in_the_drain() {
     let hook_closed = Arc::clone(&closed);
     watch.hook = Some(Box::new(move |step, _report| {
         if step == Step::AfterRecord {
-            hook_report.held().close(at);
+            hook_report.held().own().close(at);
             *hook_closed.lock().expect("closed") = hook_report.close();
         }
     }));
@@ -143,7 +163,7 @@ fn a_press_recorded_just_before_disarm_is_in_the_drain() {
         "the record before the swap is the answer"
     );
     assert!(
-        !report.held().is_empty(),
+        !report.held().own().is_empty(),
         "disarm sees the key after its swap"
     );
     assert_eq!(
@@ -174,7 +194,7 @@ fn a_press_whose_record_fails_takes_out_only_what_it_added() {
         "a press whose record found the word closed passes"
     );
     assert!(
-        report.held().is_empty(),
+        report.held().own().is_empty(),
         "the key this event added is taken out again"
     );
 
@@ -192,7 +212,7 @@ fn a_press_whose_record_fails_takes_out_only_what_it_added() {
     let hook_report = Arc::clone(&report);
     watch.hook = Some(Box::new(move |step, _report| {
         if step == Step::AfterInsert {
-            hook_report.held().close(at);
+            hook_report.held().own().close(at);
             let _ = hook_report.close();
         }
     }));
@@ -202,7 +222,7 @@ fn a_press_whose_record_fails_takes_out_only_what_it_added() {
         "a repeat of a key withheld before stays withheld"
     );
     assert!(
-        !report.held().is_empty(),
+        !report.held().own().is_empty(),
         "the key withheld before stays in the held set"
     );
 }
