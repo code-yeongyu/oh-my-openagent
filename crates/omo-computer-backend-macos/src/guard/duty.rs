@@ -5,7 +5,8 @@ use std::time::Instant;
 
 use super::chord::StopLatch;
 use super::event::{read, RawEvent, Tapped};
-use super::watch::{Fate, Report, Watch};
+use super::report::Report;
+use super::watch::{Fate, Watch};
 
 pub enum Duty {
     /// Withholds the user's input while a lease lives.

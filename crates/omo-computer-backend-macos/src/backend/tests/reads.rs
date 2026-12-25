@@ -139,7 +139,7 @@ fn the_users_last_input_is_the_front_applications_and_never_the_engines_own() {
         None,
         "the guard judges the input of a lease"
     );
-    guard.disarm();
+    assert_eq!(guard.disarm(), None);
     mac.idle.store(0, Ordering::SeqCst);
     backend.post_text("a", Route::ForegroundHid, 7, &mut |_| false);
     assert_eq!(read(&backend), None, "that was the engine");

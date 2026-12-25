@@ -21,7 +21,7 @@ fn the_end_shows_until_the_lease_is_over_even_after_the_session_read_it() {
     // A second key does not give the return more time.
     assert!(!desk.send(200, key(KEY_DOWN, ESCAPE)));
     assert_eq!(view.ended_at(), Some(ended), "the return is still due");
-    guard.disarm();
+    assert_eq!(guard.disarm(), Some(GuardSignal::Escape));
     assert!(!view.has_ended(), "the next wait belongs to no lease");
     guard.arm(policy(false)).expect("armed again");
     assert!(!view.has_ended(), "nothing is left of the first lease");

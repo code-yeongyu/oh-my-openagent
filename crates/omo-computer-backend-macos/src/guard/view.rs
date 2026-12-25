@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 use omo_computer_core::backend::cancel::Cancel;
 
-use super::watch::Report;
+use super::report::Report;
 
 /// How long after the input that ended the lease its desktop may still be waited for. With the
 /// session's poll and the overlay's end the whole lease is over within 500 ms.

@@ -60,7 +60,7 @@ fn disarming_and_dropping_give_the_input_back() {
     let desk = Desk::new();
     let mut guard = desk.armed(true);
     assert!(!desk.send(0, key(KEY_DOWN, A)));
-    guard.disarm();
+    assert_eq!(guard.disarm(), None);
     assert!(desk.send(1, key(KEY_DOWN, A)));
 
     let guard = desk.armed(true);

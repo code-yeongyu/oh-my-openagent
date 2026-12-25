@@ -66,7 +66,7 @@ pub fn serve(hold: bool) -> Result<(), String> {
             "poll" => println!("{:?}", guard.poll()),
             "freeze" => println!("{:?}", freeze(c"omo-computer-guard")),
             "disarm" => {
-                guard.disarm();
+                let _signal = guard.disarm();
                 println!("disarmed");
             }
             other => return Err(format!("unknown command {other}")),

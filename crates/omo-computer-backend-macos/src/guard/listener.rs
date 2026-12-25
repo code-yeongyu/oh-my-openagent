@@ -10,7 +10,7 @@ use omo_computer_safety::rearm::{ReArm, ReArmStep};
 use super::chord::StopLatch;
 use super::duty::{Duty, Ear};
 use super::seam::{Tap, TapServer};
-use super::watch::Report;
+use super::report::Report;
 use super::DEAF;
 
 type Clock = Arc<dyn BackendClock + Send + Sync>;

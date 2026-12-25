@@ -6,7 +6,6 @@ use omo_computer_core::backend::Refusal;
 use omo_computer_core::error::EngineCode;
 use omo_computer_core::report::FocusRestoration as Status;
 
-use super::input_guard::read;
 use super::{Control, CANCELLED};
 use crate::consent::AppTarget;
 use crate::presence::LeaseEnd;

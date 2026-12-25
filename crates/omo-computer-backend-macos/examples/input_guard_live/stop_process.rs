@@ -47,7 +47,7 @@ pub fn serve() -> Result<(), String> {
             }
             "lease-poll" => println!("{:?}", guard.poll()),
             "disarm" => {
-                guard.disarm();
+                let _signal = guard.disarm();
                 println!("disarmed");
             }
             "send-chord" => println!("{:?}", post::stroke(ESCAPE, TAG, CHORD_FLAGS)),

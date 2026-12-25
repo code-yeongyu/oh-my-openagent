@@ -14,6 +14,7 @@ mod event;
 mod listener;
 #[cfg(any(target_os = "macos", test))]
 mod pulse;
+mod report;
 pub(crate) mod seam;
 mod view;
 mod watch;
@@ -33,9 +34,10 @@ use chord::StopLatch;
 pub use chord::STOP_CHORD;
 use duty::Duty;
 pub use listener::{MacStopListener, StopPath};
+use report::Report;
 use seam::{Tap, TapServer};
 pub use view::{GuardView, RETURN_WITHIN};
-use watch::{Report, Watch};
+use watch::Watch;
 
 /// macOS gave no tap.
 const NO_TAP: Refusal = Refusal::new(EngineCode::StopPathUnavailable, Reason::NoListener);
@@ -74,11 +76,23 @@ impl<S: TapServer> MacInputGuard<S> {
     {
         StopPath::new(self.server.clone(), Arc::clone(&self.stop))
     }
+
+    /// Gives every input back now: the armed tap goes, and waits see no lease.
+    fn release(&mut self) {
+        self.armed = None;
+        self.view.show(None);
+    }
+}
+
+impl<S: TapServer> Drop for MacInputGuard<S> {
+    fn drop(&mut self) {
+        self.release();
+    }
 }
 
 impl<S: TapServer> InputGuard for MacInputGuard<S> {
     fn arm(&mut self, policy: GuardPolicy) -> BackendResult<()> {
-        self.disarm();
+        self.release();
         // Asked first: creating a tap without the grant can raise a prompt.
         if !self.server.is_trusted() {
             return Err(Refusal::bare(EngineCode::PermissionDenied));
@@ -112,8 +126,13 @@ impl<S: TapServer> InputGuard for MacInputGuard<S> {
         Ok(None)
     }
 
-    fn disarm(&mut self) {
-        self.armed = None;
+    fn disarm(&mut self) -> Option<GuardSignal> {
+        let (tap, report) = self.armed.take()?;
         self.view.show(None);
+        // Close before the tap goes: no later event can become a signal, and the swap answers
+        // the strongest unread one.
+        let signal = report.close();
+        drop(tap);
+        signal
     }
 }

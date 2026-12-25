@@ -77,7 +77,6 @@ impl Control {
             Ok(origin) => origin,
             Err(error) => {
                 let ended = self.ended_before_it_began(app);
-                self.disarm_guard();
                 self.slot.release(&self.token);
                 return Err(ended.unwrap_or(error).into());
             }
@@ -113,7 +112,6 @@ impl Control {
                 why = end;
             }
             self.close_approval(why, app.as_ref());
-            self.disarm_guard();
             self.presence.end(why);
             self.slot.release(&self.token);
         }

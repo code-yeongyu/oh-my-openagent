@@ -316,7 +316,16 @@ impl InputGuard for WhileWaiting {
         })
     }
 
-    fn disarm(&mut self) {}
+    fn disarm(&mut self) -> Option<GuardSignal> {
+        match self.due.take() {
+            Some(Due::Input(signal)) => Some(signal),
+            Some(Due::StopChord) => {
+                self.fake.press_stop_chord();
+                None
+            }
+            None => None,
+        }
+    }
 }
 
 /// Another engine types a long text and keeps the lock. It lets go after `BOUND`, so a wait that
@@ -373,20 +382,28 @@ struct AfterTheRestore {
     told: bool,
 }
 
+impl AfterTheRestore {
+    fn due(&mut self) -> Option<GuardSignal> {
+        let is_front = self.fake.origin().ok()?.front_window.as_deref() == Some("2");
+        self.visited |= is_front;
+        let is_due = self.visited && !is_front && !self.told;
+        self.told |= is_due;
+        is_due.then_some(GuardSignal::Human)
+    }
+}
+
 impl InputGuard for AfterTheRestore {
     fn arm(&mut self, _policy: GuardPolicy) -> BackendResult<()> {
         Ok(())
     }
 
     fn poll(&mut self) -> BackendResult<Option<GuardSignal>> {
-        let is_front = self.fake.origin()?.front_window.as_deref() == Some("2");
-        self.visited |= is_front;
-        let is_due = self.visited && !is_front && !self.told;
-        self.told |= is_due;
-        Ok(is_due.then_some(GuardSignal::Human))
+        Ok(self.due())
     }
 
-    fn disarm(&mut self) {}
+    fn disarm(&mut self) -> Option<GuardSignal> {
+        self.due()
+    }
 }
 
 /// The idle window ends the lease under a slow activation, and the call would visit again. The user
@@ -486,6 +503,19 @@ fn a_key_during_a_display_release_still_parks_the_hold() {
         .click(params(json!({"target":"1","x":5,"y":5})))
         .expect("a background click");
     assert!(!rig.s.display_awake.get().holds_display_awake());
+}
+
+/// The guard's disarm answer is the last word: an Escape it read after the last poll ends the
+/// lease and suspends the approval.
+#[test]
+fn an_escape_answered_by_disarm_ends_the_lease_and_suspends_the_approval() {
+    let mut rig = Rig::scripted(json!({"input_tap_timeline":[{"t_ms":50,"kind":"escape"}]}));
+    rig.s.control_acquire().expect("lease");
+    rig.fake.clock().advance(50);
+    rig.s.control_release();
+    assert_eq!(rig.ended(), Some(LeaseEnd::Escape));
+    assert!(rig.s.consent().is_foreground_stopped());
+    assert_eq!(reason(&rig.s.control_acquire()), STOPPED);
 }
 
 /// An Escape the session has read before the host ends the lease still ends it: the release records

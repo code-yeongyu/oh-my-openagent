@@ -87,11 +87,29 @@ impl InputGuard for TapGuard {
         Ok(None)
     }
 
-    fn disarm(&mut self) {
-        self.policy = None;
+    fn disarm(&mut self) -> Option<GuardSignal> {
         self.disarmed_ms
             .store(self.clock.now_ms(), Ordering::SeqCst);
-        self.pass_all();
+        let policy = self.policy.take()?;
+        let mut signal = None;
+        while let Some(input) = self.tap.next_due() {
+            let kind = match input.kind {
+                TapKind::Escape => InputKind::Escape,
+                TapKind::Key | TapKind::Pointer => InputKind::Other,
+            };
+            match policy.judge(GuardInput {
+                kind,
+                tag: input.tag,
+            }) {
+                GuardVerdict::Pass => self.tap.forward(input),
+                GuardVerdict::Discard => {}
+                GuardVerdict::End(GuardSignal::Escape) => signal = Some(GuardSignal::Escape),
+                GuardVerdict::End(GuardSignal::Human) => {
+                    signal = signal.or(Some(GuardSignal::Human));
+                }
+            }
+        }
+        signal
     }
 }
 
