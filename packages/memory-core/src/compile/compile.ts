@@ -97,7 +97,7 @@ export async function compileMemoryBlockWithReads(
     systemFiles.filter((file) => live(file) !== undefined),
     listing,
   )
-  const metadata = renderMetadata(options)
+  const metadata = renderMetadata(repo.dir, options)
   return {
     block: [projection, metadata].filter((part) => part.length > 0).join("\n\n"),
     degraded: reads.degraded,
@@ -227,6 +227,11 @@ function isExternalPath(path: string): boolean {
   return !path.startsWith("system/") && !path.startsWith("skills/")
 }
 
-function renderMetadata(options: CompileMemoryBlockOptions): string {
-  return ["<memory_metadata>", `- AGENT_ID: ${options.agentId}`, "</memory_metadata>"].join("\n")
+function renderMetadata(memoryDir: string, options: CompileMemoryBlockOptions): string {
+  return [
+    "<memory_metadata>",
+    `- AGENT_ID: ${options.agentId}`,
+    `- MEMORY_DIR: ${memoryDir} (not set in the shell; use this path)`,
+    "</memory_metadata>",
+  ].join("\n")
 }
