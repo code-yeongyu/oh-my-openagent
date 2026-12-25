@@ -2,8 +2,8 @@ use omo_computer_core::backend::{Delivered, InputEvent, Refusal};
 use omo_computer_core::error::{EngineCode, Reason};
 use omo_computer_core::params::Button;
 
-use super::kit::{point, tagged, Fake, SCREEN, TAG};
-use crate::foreground::desk::Pixel;
+use super::kit::{point, tagged, Fake, SCREEN, TAG, TARGET};
+use crate::foreground::desk::{Desk, Pixel};
 use crate::foreground::input::{self, Packet};
 use crate::foreground::keys::is_extended;
 use crate::foreground::lease::Lease;
@@ -169,6 +169,118 @@ fn a_batch_windows_cut_short_fails_and_leaves_nothing_down() {
             assert_eq!(release, Packet::Unit { unit, down: false });
         }
     }
+}
+
+const CTRL_UP: Packet = Packet::Key {
+    key: 0x11,
+    down: false,
+};
+const LEFT_UP: Packet = Packet::Button {
+    button: input::Button::Left,
+    down: false,
+};
+
+/// A lease that holds Ctrl and the left button.
+fn holding(desk: &mut Fake) -> Lease {
+    let mut lease = Lease::default();
+    let button = InputEvent::Button {
+        button: Button::Left,
+        down: true,
+    };
+    for event in [key("ctrl", true), button] {
+        lease.post(desk, &tagged(event)).expect("goes down");
+    }
+    desk.sent.clear();
+    lease
+}
+
+#[test]
+fn a_release_windows_refuses_for_a_moment_goes_out_in_the_same_call() {
+    let mut desk = Fake::new();
+    let mut lease = holding(&mut desk);
+    desk.takes.extend([0, 1, 0]);
+    lease.release(&mut desk);
+    assert_eq!(desk.packets(), [CTRL_UP, LEFT_UP]);
+}
+
+#[test]
+fn a_release_windows_refuses_stays_owed_to_the_next_call() {
+    let next: [fn(&mut Lease, &mut Fake); 3] = [
+        |lease, desk| assert!(lease.release(desk)),
+        |lease, desk| {
+            let origin = lease.origin(desk).expect("reads");
+            lease.restore(desk, &origin, &origin).expect("restores");
+        },
+        |lease, desk| {
+            lease.set_tag(TAG);
+            lease.enter(desk, &TARGET.id()).expect("enters");
+        },
+    ];
+    for call in next {
+        let mut desk = Fake::new();
+        let mut lease = holding(&mut desk);
+        desk.is_blocked = true;
+        let started = desk.now_ms();
+        lease.release(&mut desk);
+        assert!(desk.now_ms() - started <= 100, "it does not wait for long");
+        let refused = lease.enter(&mut desk, &TARGET.id());
+        assert_eq!(refused.err(), Some(FAILED), "no entry with a key down");
+        assert_eq!((&desk.sent[..], &desk.activations[..]), (&[][..], &[][..]));
+        desk.is_blocked = false;
+        call(&mut lease, &mut desk);
+        assert_eq!(desk.packets()[..2], [LEFT_UP, CTRL_UP]);
+        desk.sent.clear();
+        lease.release(&mut desk);
+        assert_eq!(desk.sent, [], "nothing is released twice");
+    }
+}
+
+#[test]
+fn a_restore_does_not_move_the_pointer_with_a_button_it_could_not_release() {
+    let mut desk = Fake::new();
+    let mut lease = holding(&mut desk);
+    let origin = lease.origin(&mut desk).expect("reads");
+    let aim = tagged(InputEvent::PointerMove(point(90.0, 80.0)));
+    lease.post(&mut desk, &aim).expect("moves");
+    let observed = lease.origin(&mut desk).expect("reads");
+    desk.sent.clear();
+    // Windows takes input again right after the last try.
+    desk.takes.extend([0; 22]);
+    let after = lease.restore(&mut desk, &observed, &origin).expect("reads");
+    assert_eq!((desk.sent, after.pointer), (vec![], observed.pointer));
+}
+
+/// Windows took a press of a character and then nothing.
+#[test]
+fn the_release_a_cut_batch_owes_stays_owed() {
+    let mut desk = Fake::new();
+    let mut lease = Lease::default();
+    desk.takes.push_back(1);
+    desk.takes.extend([0; 20]);
+    let text = tagged(InputEvent::Text("a".to_owned()));
+    assert_eq!(lease.post(&mut desk, &text), Err(FAILED));
+    desk.takes.clear();
+    desk.sent.clear();
+    lease.release(&mut desk);
+    let up = Packet::Unit {
+        unit: 0x61,
+        down: false,
+    };
+    assert_eq!(desk.packets(), [up]);
+}
+
+#[test]
+fn a_press_windows_refused_is_never_released() {
+    let mut desk = Fake::new();
+    let mut lease = Lease::default();
+    desk.is_blocked = true;
+    assert_eq!(
+        lease.post(&mut desk, &tagged(key("ctrl", true))),
+        Err(FAILED)
+    );
+    desk.is_blocked = false;
+    lease.release(&mut desk);
+    assert_eq!(desk.sent, []);
 }
 
 #[test]

@@ -20,6 +20,8 @@ pub const ALL_DISPLAYS: &str = "all";
 pub(super) const FRONT_MS: u64 = 250;
 const NO_WINDOW: Refusal = Refusal::bare(EngineCode::WindowNotFound);
 const DENIED: Refusal = Refusal::new(EngineCode::InputFailed, Reason::ActivationRefused);
+/// Windows does not take the release of what an earlier lease pressed.
+const STILL_DOWN: Refusal = Refusal::bare(EngineCode::InputFailed);
 const NO_SESSION: Refusal = Refusal::new(EngineCode::SessionInactive, Reason::SessionDeactivated);
 
 /// How one attempt to bring a window to the front ended.
@@ -38,7 +40,8 @@ pub struct Lease {
     pub(super) tag: Option<u64>,
     /// The last point sent, and the pixel it landed on.
     pub(super) aimed: Option<(Point, Pixel)>,
-    /// The keys and buttons that are down, as their releases, in press order.
+    /// The keys and buttons that are down, as their releases, in press order. One leaves only when
+    /// Windows took its release.
     pub(super) held: Vec<Packet>,
 }
 
@@ -65,27 +68,36 @@ impl Lease {
     /// Brings `window` to the front. An entry that fails gives the front back.
     ///
     /// # Errors
-    /// `WindowNotFound`; `InputFailed{activation_refused}` for a minimized window or a denied
+    /// `WindowNotFound`; `InputFailed` while what an earlier lease pressed is still down;
+    /// `InputFailed{activation_refused}` for a minimized window or a denied
     /// activation; `SpaceUnsupported` when its desktop is unknown, never became current or has
     /// no window leading back; `UserIntervened` when the user brought up another window.
-    pub fn enter(&self, desk: &mut impl Desk, window: &str) -> BackendResult<Visit> {
+    pub fn enter(&mut self, desk: &mut impl Desk, window: &str) -> BackendResult<Visit> {
         self.attempt(desk, window).end.map_err(Refusal::from)
     }
 
     /// Enters as [`Self::enter`] does, and also tells which refusal it was and how long the
     /// steps took.
-    pub fn attempt(&self, desk: &mut impl Desk, window: &str) -> Entry {
+    pub fn attempt(&mut self, desk: &mut impl Desk, window: &str) -> Entry {
         let mut steps = Steps::default();
         let end = self.go(desk, window, &mut steps);
         Entry { end, steps }
     }
 
-    fn go(&self, desk: &mut impl Desk, window: &str, steps: &mut Steps) -> Result<Visit, Refused> {
+    fn go(
+        &mut self,
+        desk: &mut impl Desk,
+        window: &str,
+        steps: &mut Steps,
+    ) -> Result<Visit, Refused> {
         let user_input = desk.user_input();
         let window = Window::parse(window).ok_or(NO_WINDOW)?;
         let pid = desk.owner(window).ok_or(NO_WINDOW)?;
         if desk.minimized(window) {
             return Err(DENIED.into());
+        }
+        if !self.release(desk) {
+            return Err(STILL_DOWN.into());
         }
         let before = desk.front();
         let desktop = match desk.place(window) {
@@ -182,9 +194,10 @@ impl Lease {
         steps: &mut Steps,
     ) -> BackendResult<Origin> {
         let user_input = desk.user_input();
-        self.release(desk);
-        // The pointer first: with focus-follows-pointer a later move would take the front again.
-        if let (Some(tag), Some(to)) = (self.tag, desired.pointer) {
+        let is_all_up = self.release(desk);
+        // The pointer first: with focus-follows-pointer a later move would take the front again. Never
+        // with a button down: that would drag.
+        if let (true, Some(tag), Some(to)) = (is_all_up, self.tag, desired.pointer) {
             let now = desk.pointer().map(|pixel| self.point_of(pixel));
             if desired.pointer != observed.pointer && now == observed.pointer {
                 // A pointer that could not go back shows in the read-back.

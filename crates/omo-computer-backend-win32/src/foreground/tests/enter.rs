@@ -26,7 +26,7 @@ fn refused(desk: &mut Fake) -> Refusal {
 #[test]
 fn entering_claims_the_foreground_with_tagged_input_that_moves_nothing() {
     let mut desk = Fake::new();
-    let lease = lease();
+    let mut lease = lease();
     let before = lease.origin(&mut desk).expect("the origin");
     let visit = lease.enter(&mut desk, &TARGET.id()).expect("enters");
     let after = lease.origin(&mut desk).expect("the visit");
@@ -113,7 +113,7 @@ fn a_window_that_cannot_be_leased_is_refused_before_anything_is_sent() {
 fn entering_another_desktop_waits_until_it_is_current() {
     let mut desk = Fake::new();
     desk.app(TARGET).desktop = Some("two");
-    let lease = lease();
+    let mut lease = lease();
     let visit = lease.enter(&mut desk, &TARGET.id()).expect("enters");
     assert_eq!(desk.desktop, "two");
     assert_eq!(

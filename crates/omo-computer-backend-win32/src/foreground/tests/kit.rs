@@ -62,6 +62,8 @@ pub struct Fake {
     switching: Option<(u64, &'static str)>,
     /// How many packets of the next sends Windows takes; all of them when empty.
     pub takes: VecDeque<usize>,
+    /// Windows takes no input, as on the secure desktop.
+    pub is_blocked: bool,
     pub sent: Vec<(Packet, u64)>,
     pub activations: Vec<Window>,
     /// The user acts right after the engine's next claim, or its next pointer move.
@@ -117,6 +119,7 @@ impl Fake {
             switch_ms: 40,
             switching: None,
             takes: VecDeque::new(),
+            is_blocked: false,
             sent: Vec::new(),
             activations: Vec::new(),
             on_claim: None,
@@ -251,6 +254,9 @@ impl Desk for Fake {
     }
 
     fn send(&mut self, packets: &[Packet], tag: u64) -> usize {
+        if self.is_blocked {
+            return 0;
+        }
         let taken = self.takes.pop_front().unwrap_or(packets.len());
         for packet in &packets[..taken] {
             self.sent.push((*packet, tag));

@@ -51,7 +51,7 @@ impl Win32Foreground {
 
     /// See [`Lease::attempt`].
     #[must_use]
-    pub fn attempt(&self, window: &str) -> Entry {
+    pub fn attempt(&mut self, window: &str) -> Entry {
         self.lease
             .attempt(&mut LiveDesk::new(self.user_input.as_deref()), window)
     }
@@ -98,6 +98,14 @@ impl Foreground for Win32Foreground {
             observed,
             desired,
         )
+    }
+}
+
+/// What Windows refused to release until now gets a last try.
+impl Drop for Win32Foreground {
+    fn drop(&mut self) {
+        self.lease
+            .release(&mut LiveDesk::new(self.user_input.as_deref()));
     }
 }
 
