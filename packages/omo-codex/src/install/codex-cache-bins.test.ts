@@ -41,6 +41,16 @@ describe("linkRootRuntimeBin runtime wrapper parity", () => {
     await expect(lstat(join(fixture.binDir, "omo"))).rejects.toThrow()
   })
 
+  test.skipIf(process.platform === "win32")(
+    "#given posix platform #when writing the runtime wrapper #then the file is executable",
+    async () => {
+      const fixture = await createRepoFixture()
+      const link = await linkRootRuntimeBin({ ...fixture, platform: "linux" })
+      expect(link).not.toBeNull()
+      expect((await lstat(link?.path ?? "")).mode & 0o777).toBe(0o755)
+    },
+  )
+
   it("#given a marker-bearing legacy omo wrapper #when writing the canonical wrapper #then deletes the legacy wrapper", async () => {
     // given
     const fixture = await createRepoFixture()

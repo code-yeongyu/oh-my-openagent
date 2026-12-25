@@ -1,4 +1,4 @@
-import { chmod, lstat, mkdir, readFile, readdir, readlink, rm, stat, symlink, writeFile } from "node:fs/promises"
+import { lstat, mkdir, readFile, readdir, readlink, rm, stat, writeFile } from "node:fs/promises"
 import { basename, isAbsolute, join, relative, resolve, sep } from "node:path"
 import { hasCommandShimHeader, windowsCommandShim } from "./codex-cache-command-shim"
 import { removeDanglingManagedComponentBins } from "./codex-cache-dangling-bins"
@@ -6,6 +6,7 @@ import { isNodeErrorWithCode, isPlainRecord } from "./codex-cache-fs"
 import { removeLegacyCodexComponentBins } from "./codex-cache-legacy-bins"
 import { hasRuntimeWrapperHeader, posixRuntimeWrapper, windowsRuntimeWrapper } from "./codex-cache-runtime-wrapper"
 import { readGeneratedFileHead } from "./codex-generated-file"
+import { replaceFileWithContent, replaceWithSymlink } from "./file-replace"
 
 type LinkPlatform = NodeJS.Platform
 
@@ -81,8 +82,8 @@ export async function linkRootRuntimeBin(input: {
   await replaceRuntimeWrapper(
     linkPath,
     posixRuntimeWrapper(binName, cliPath, input.codexHome, input.binDir, nodeCliPath),
+    0o755,
   )
-  await chmod(linkPath, 0o755)
   await removeGeneratedRuntimeWrapper(legacyPath)
   return { name: binName, path: linkPath, target: cliPath }
 }
@@ -206,8 +207,7 @@ function resolvePackageBinTarget(packageRoot: string, target: string): string {
 
 async function replaceSymlink(linkPath: string, targetPath: string): Promise<void> {
   if (await existingNonSymlink(linkPath)) throw new Error(`${linkPath} already exists and is not a symlink`)
-  await rm(linkPath, { force: true })
-  await symlink(targetPath, linkPath)
+  await replaceWithSymlink(linkPath, targetPath)
 }
 
 async function replaceCommandShim(linkPath: string, targetPath: string): Promise<void> {
@@ -215,11 +215,10 @@ async function replaceCommandShim(linkPath: string, targetPath: string): Promise
   await writeFile(linkPath, windowsCommandShim(targetPath))
 }
 
-async function replaceRuntimeWrapper(linkPath: string, content: string): Promise<void> {
+async function replaceRuntimeWrapper(linkPath: string, content: string, mode?: number): Promise<void> {
   if (await existingNonRuntimeWrapper(linkPath))
     throw new Error(`${linkPath} already exists and is not a generated OMO runtime wrapper`)
-  await rm(linkPath, { force: true })
-  await writeFile(linkPath, content)
+  await replaceFileWithContent(linkPath, content, mode)
 }
 
 async function removeGeneratedRuntimeWrapper(path: string): Promise<void> {

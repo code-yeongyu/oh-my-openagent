@@ -8,6 +8,20 @@ import type { LinkedAgent } from "./link-cached-plugin-agents"
 
 const REGISTRATION = { name: "default", configFile: "./agents/default.toml" }
 
+export function defaultAgentRolePaths(codexHome: string): { readonly target: string; readonly receipt: string } {
+  return {
+    target: join(codexHome, "agents", "default.toml"),
+    receipt: join(codexHome, "agents", ".lazycodex-default.sha256"),
+  }
+}
+
+/** True when the installed default.toml still matches the receipt LazyCodex wrote beside it. */
+export async function isOwnedDefaultAgentRole(codexHome: string): Promise<boolean> {
+  const { target, receipt } = defaultAgentRolePaths(codexHome)
+  const existing = await readIfPresent(target)
+  return existing !== null && (await readIfPresent(receipt)) === hash(existing)
+}
+
 // A receipt of the exact installed bytes distinguishes an upgrade from user customization.
 // Never claim an existing default merely because it has our name or a familiar model.
 export async function installDefaultAgentRole(input: {
@@ -15,8 +29,7 @@ export async function installDefaultAgentRole(input: {
   readonly worker: LinkedAgent
   readonly enabled: boolean
 }): Promise<LinkedAgent | null> {
-  const target = join(input.codexHome, "agents", "default.toml")
-  const receipt = join(input.codexHome, "agents", ".lazycodex-default.sha256")
+  const { target, receipt } = defaultAgentRolePaths(input.codexHome)
   const configPath = join(input.codexHome, "config.toml")
   const config = await readIfPresent(configPath)
   const entry = await lstat(target).catch((error: unknown) => {
@@ -28,8 +41,7 @@ export async function installDefaultAgentRole(input: {
     throw new Error("Preserved user-owned agents/default.toml: refusing to replace a symlink or directory")
   }
   const existing = await readIfPresent(target)
-  const digest = await readIfPresent(receipt)
-  const owned = existing !== null && digest === hash(existing)
+  const owned = await isOwnedDefaultAgentRole(input.codexHome)
   const foreign = hasForeignAgentRegistration(config ?? "", REGISTRATION)
 
   if (!input.enabled) {
