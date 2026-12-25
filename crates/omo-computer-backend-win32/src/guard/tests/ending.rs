@@ -5,7 +5,7 @@ use std::time::Duration;
 use omo_computer_core::backend::input_guard::{GuardPolicy, GuardSignal, InputGuard};
 
 use super::kit::{guard, HookThread, ESCAPE, ESCAPE_UP, HOLD, KEY, KEY_UP, NEVER, OTHER};
-use crate::guard::event::RawEvent;
+use crate::guard::event::{Held, RawEvent};
 use crate::guard::judge::{Fate, DRAIN_WITHIN};
 use Fate::{Pass, Withhold};
 
@@ -165,6 +165,19 @@ fn without_a_key_down_the_hooks_go_with_the_lease() {
     assert_eq!(guard.disarm(), None);
     let removed = thread.removed.try_recv();
     removed.expect("taken out before it returns");
+}
+
+#[test]
+fn a_key_held_since_before_the_lease_comes_up_after_it() {
+    let (mut guard, started) = guard(NEVER);
+    guard.arm(HOLD).expect("arms");
+    let mut thread = started.recv().expect("hooks");
+    thread.judge.hold([Held::Key(0x50)]);
+    assert_eq!(thread.sees(KEY), Withhold, "a repeat");
+    assert_eq!(guard.disarm(), None);
+    let removed = thread.removed.try_recv();
+    removed.expect("nothing is left to withhold");
+    assert_eq!(thread.sees(KEY_UP), Pass);
 }
 
 #[test]

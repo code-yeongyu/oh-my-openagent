@@ -41,6 +41,14 @@ pub const OTHER: RawEvent = RawEvent::Key {
     tag: 0,
 };
 
+pub const fn engine_key(tag: u64) -> RawEvent {
+    RawEvent::Key {
+        code: 0x52,
+        up: false,
+        tag,
+    }
+}
+
 /// A time that passes only when the test says so.
 #[derive(Clone)]
 pub struct Clock(Arc<Mutex<Instant>>);
@@ -73,6 +81,10 @@ pub struct HookThread {
 impl HookThread {
     pub fn sees(&mut self, event: RawEvent) -> Fate {
         self.judge.on_event(event, self.clock.now())
+    }
+
+    pub fn withholds(&mut self, event: RawEvent) -> bool {
+        self.sees(event) == Fate::Withhold
     }
 
     /// The thread runs without an event to judge.

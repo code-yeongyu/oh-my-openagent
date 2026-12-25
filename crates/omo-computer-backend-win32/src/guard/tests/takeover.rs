@@ -34,7 +34,13 @@ fn a_key_of_the_last_lease_stays_withheld_and_ends_nothing_in_the_next() {
         let mut second = started.recv().expect("hooks");
         first.wait_for_removal();
         first.beats = None;
-        while first.removed.recv_timeout(PATIENCE) != Err(RecvTimeoutError::Disconnected) {}
+        loop {
+            match first.removed.recv_timeout(PATIENCE) {
+                Ok(()) => {}
+                Err(RecvTimeoutError::Disconnected) => break,
+                Err(RecvTimeoutError::Timeout) => panic!("the watcher goes on"),
+            }
+        }
         second.clock.pass(DRAIN_WITHIN - A_MOMENT * 2);
         assert_eq!(second.sees(key), Withhold, "a repeat");
         assert_eq!(guard.poll(), Ok(None));
