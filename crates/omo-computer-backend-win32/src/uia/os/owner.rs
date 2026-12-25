@@ -38,6 +38,23 @@ pub fn of(id: u32) -> Option<Owner> {
     let mut pid = 0_u32;
     // SAFETY: `pid` is a live local the call writes.
     unsafe { GetWindowThreadProcessId(window, Some(&raw mut pid)) };
+    let (process_start, path) = process(pid)?;
+    let app = image(&path);
+    Some(Owner {
+        pid,
+        process_start,
+        app,
+    })
+}
+
+/// The file name of the program at `path`.
+pub fn image(path: &str) -> String {
+    path.rsplit(['\\', '/']).next().unwrap_or(path).to_owned()
+}
+
+/// When process `pid` started and the path of its program; `None` once it ended or when it
+/// cannot be opened for a limited query.
+pub fn process(pid: u32) -> Option<(u64, String)> {
     if pid == 0 {
         return None;
     }
@@ -65,12 +82,7 @@ pub fn of(id: u32) -> Option<Owner> {
     let path = named
         .ok()
         .map(|()| String::from_utf16_lossy(&path[..usize::try_from(len).unwrap_or(0)]))?;
-    let app = path.rsplit(['\\', '/']).next().unwrap_or(&path).to_owned();
-    Some(Owner {
-        pid,
-        process_start: started?,
-        app,
-    })
+    Some((started?, path))
 }
 
 /// The top-level window `element` belongs to: the nearest native window handle on its parent

@@ -1,4 +1,6 @@
 use crate::capture::pixels::{draw_crosshair, is_blank, is_near_black, join};
+use crate::capture::types::RawFrame;
+use crate::displays::PhysRect;
 
 /// Sixteen pixels of one colour, the last of them `last`.
 fn frame(pixel: [u8; 4], last: [u8; 4]) -> Vec<u8> {
@@ -54,4 +56,20 @@ fn a_crosshair_at_an_edge_stays_in_its_own_rows() {
 #[test]
 fn no_frame_joins_to_nothing() {
     assert!(join(Vec::new()).is_none());
+}
+
+#[test]
+fn displays_without_an_area_make_no_picture() {
+    let empty = RawFrame {
+        width: 0,
+        height: 5,
+        bgra: Vec::new(),
+        origin: PhysRect {
+            x: 0,
+            y: 0,
+            width: 0,
+            height: 5,
+        },
+    };
+    assert!(join(vec![empty.clone(), empty]).is_none());
 }
