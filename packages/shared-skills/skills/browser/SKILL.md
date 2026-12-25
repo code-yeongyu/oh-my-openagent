@@ -141,6 +141,7 @@ the extension's automation settings.
 
 ## Rules
 
+- **Never read credentials through the page.** No `evaluate` that extracts a password, token,
   cookie or recovery code. **Exception:** when a user-requested product skill (e.g. 1Password) moves
   a sign-in into a vault or manager without printing it, you may drive that flow. The value of the
   attached engine is that the browser is already signed in.
