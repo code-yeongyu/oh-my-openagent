@@ -9,6 +9,7 @@ import {
 } from "@oh-my-opencode/device-service-core"
 import { withContractHost } from "../../../../../senpi-task/src/runners/rpc-host/testing/contract-host"
 import { withCallDeadline } from "../../call-budget/call-deadline"
+import { awaitWithinTestBudget } from "../../../../../../test-support/test-deadline"
 import type { ThreadReadInput } from "../contracts"
 import { answered, closeThread, interruptThread } from "../control/operations"
 import { setModelOn } from "../control/set-model"
@@ -1816,8 +1817,7 @@ describe("device-service adapter: lost replies and connection lifecycle", () => 
       onEvent: () => () => {},
       detach: async () => detached(),
     } as unknown as RemoteAttach)
-    const timeout = new Promise<string>((resolve) => setTimeout(() => resolve("never detached"), 2_000))
-    expect(await Promise.race([detachedOnce.then(() => "detached"), timeout])).toBe("detached")
+    await awaitWithinTestBudget(detachedOnce, "the late attach to be detached")
   })
 
   test("#given a record that is not JSON #when it is commanded #then it is refused before any attach or send", async () => {
