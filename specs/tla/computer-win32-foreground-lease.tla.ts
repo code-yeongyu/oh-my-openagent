@@ -6,6 +6,10 @@
 // follow is thrown away, not queued, when it comes too soon after the last one. Entry and restore share
 // one answer to that: wait until the shell has settled, hand the front back and activate once more.
 //
+// Measured on hosted x64 Windows with animation on: a second activation right after the hand-back got no
+// desktop change either, 3 of 3 times, and one after 20 to 200 ms did, 12 of 12 times. Why is not known. The
+// model says that the shell has to see the front where it is before an activation can move the desktop.
+//
 // The user's keys pass the guard again soon after they ended the lease. So nothing moves the front after
 // any press, release or wheel turn since the attempt began, except to give a refused entry's front back.
 // Typing stands for all of them, and for a guard that was lost or never in: nobody can tell then.
@@ -15,6 +19,7 @@
 //   window between the lease's check and its activation gets the activation denied (`grants`).
 // - Nothing moves the pointer between the lease's read of it and the move that follows in the same call
 //   (`userPoints`). Windows has no atomic form of the two, so this one is not certain.
+// - The shell sees the front within the pause before the second activation (`letTheShellSee`).
 // - A desktop change that was not thrown away arrives within the time the lease waits (`late`).
 // Unmeasured, so allowed: that a change which an activation caused starts the settling as well.
 //
@@ -34,6 +39,7 @@ type Phase =
   | "checked"
   | "landing"
   | "arriving"
+  | "showing"
   | "waiting"
   | "verifying"
   | "held"
@@ -53,6 +59,8 @@ let front: Who = "origin"
 let desktop: Desktop = "home"
 let pending: "none" | Desktop = "none"
 let settling = false
+// The shell saw the last change of the front.
+let seen = true
 let pointer: Who = "origin"
 let lastInput: "engine" | "user" = "user"
 let down = false
@@ -146,7 +154,8 @@ export function activate() {
   if (leg === "go" && isShort) outlived = true
   front = toward()
   const there: Desktop = front === "target" ? "away" : "home"
-  pending = settling || there === desktop ? "none" : there
+  pending = settling || !seen || there === desktop ? "none" : there
+  seen = false
   phase = "landing"
 }
 
@@ -165,10 +174,22 @@ export function seeTheFront() {
       return
     }
     leg = "go"
-    phase = "ready"
+    phase = "showing"
     return
   }
   phase = "arriving"
+}
+
+/** @fair */
+export function shellSeesTheFront() {
+  if (seen) return
+  seen = true
+}
+
+/** arrival.rs, `activate_again`: the pause, which the user's input ends at once. @fair */
+export function letTheShellSee() {
+  if (phase !== "showing" || !(seen || typed)) return
+  phase = "ready"
 }
 
 /** @fair */
@@ -177,6 +198,7 @@ export function shellChangesTheDesktop() {
   desktop = pending
   pending = "none"
   settling = true
+  seen = true
 }
 
 /** @fair */

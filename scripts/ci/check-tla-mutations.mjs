@@ -802,7 +802,14 @@ const faults = {
       "aRefusedEntryLeavesNothingBehind",
       "activate",
     ],
+    [
+      '  if (phase !== "showing" || !(seen || typed)) return',
+      '  if (phase !== "showing") return',
+      "anEntryTheUserLeftAloneSucceeds",
+      "seeTheFront",
+    ],
   ],
+
   "computer-win32-lease-assembly": [
     [
       "  leaseTag = armedTag\n",
