@@ -1,0 +1,154 @@
+//! The second process: one key or click with a source tag, at the HID tap as hardware input comes.
+
+use std::ffi::{c_char, c_void};
+use std::process::Command;
+
+type CfRef = *const c_void;
+
+const HID_TAP: u32 = 0;
+const SOURCE_USER_DATA: u32 = 42;
+const UTF8: u32 = 0x0800_0100;
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct CgPoint {
+    x: f64,
+    y: f64,
+}
+
+#[link(name = "CoreGraphics", kind = "framework")]
+unsafe extern "C" {
+    fn CGSessionCopyCurrentDictionary() -> CfRef;
+    fn CGEventCreateKeyboardEvent(source: CfRef, keycode: u16, down: bool) -> CfRef;
+    fn CGEventCreateMouseEvent(source: CfRef, kind: u32, at: CgPoint, button: u32) -> CfRef;
+    fn CGEventSetIntegerValueField(event: CfRef, field: u32, value: i64);
+    fn CGEventPost(tap: u32, event: CfRef);
+}
+
+unsafe extern "C" {
+    fn clock_gettime_nsec_np(clock: libc::clockid_t) -> u64;
+}
+
+#[link(name = "CoreFoundation", kind = "framework")]
+unsafe extern "C" {
+    fn CFStringCreateWithCString(allocator: CfRef, text: *const c_char, encoding: u32) -> CfRef;
+    fn CFDictionaryGetValue(dictionary: CfRef, key: CfRef) -> CfRef;
+    fn CFGetTypeID(value: CfRef) -> usize;
+    fn CFBooleanGetTypeID() -> usize;
+    fn CFBooleanGetValue(value: CfRef) -> bool;
+    fn CFRelease(value: CfRef);
+}
+
+/// Nanoseconds on a clock every process of this machine shares.
+pub fn now_ns() -> u64 {
+    // SAFETY: takes a clock id only.
+    unsafe { clock_gettime_nsec_np(libc::CLOCK_UPTIME_RAW) }
+}
+
+/// Whether this login session has the console, from the window server's own record of it.
+fn is_on_console() -> Result<bool, String> {
+    // SAFETY: the dictionary and the key are owned here and released after the last read of the
+    // value, whose type is checked before it is read.
+    unsafe {
+        let session = CGSessionCopyCurrentDictionary();
+        if session.is_null() {
+            return Err("this login session is unreadable".into());
+        }
+        let key =
+            CFStringCreateWithCString(std::ptr::null(), c"kCGSSessionOnConsoleKey".as_ptr(), UTF8);
+        let value = if key.is_null() {
+            std::ptr::null()
+        } else {
+            CFDictionaryGetValue(session, key)
+        };
+        let answer = if value.is_null() || CFGetTypeID(value) != CFBooleanGetTypeID() {
+            Err("the on-console flag is unreadable".into())
+        } else {
+            Ok(CFBooleanGetValue(value))
+        };
+        if !key.is_null() {
+            CFRelease(key);
+        }
+        CFRelease(session);
+        answer
+    }
+}
+
+/// Posts `event` with `tag` when this session has the console; releases it either way.
+fn send(event: CfRef, tag: i64) -> Result<(), String> {
+    if event.is_null() {
+        return Err("no event".into());
+    }
+    let may_post = is_on_console().and_then(|on_console| {
+        on_console
+            .then_some(())
+            .ok_or_else(|| "this login session does not have the console".to_owned())
+    });
+    // SAFETY: a +1 event, released once.
+    unsafe {
+        if may_post.is_ok() {
+            CGEventSetIntegerValueField(event, SOURCE_USER_DATA, tag);
+            CGEventPost(HID_TAP, event);
+        }
+        CFRelease(event);
+    }
+    may_post
+}
+
+fn number<T: std::str::FromStr>(text: &str) -> Result<T, String> {
+    text.parse().map_err(|_| format!("not a number: {text}"))
+}
+
+/// Posts one stroke, down and up, and prints when it began.
+pub fn serve(what: &[&str]) -> Result<(), String> {
+    let began = now_ns();
+    match what {
+        ["key", keycode, tag] => {
+            let (keycode, tag) = (number(keycode)?, number(tag)?);
+            for down in [true, false] {
+                // SAFETY: the default source; `send` takes the +1 event.
+                let event = unsafe { CGEventCreateKeyboardEvent(std::ptr::null(), keycode, down) };
+                send(event, tag)?;
+            }
+        }
+        ["click", x, y] => {
+            let at = CgPoint {
+                x: number(x)?,
+                y: number(y)?,
+            };
+            for kind in [1, 2] {
+                // SAFETY: as above.
+                let event = unsafe { CGEventCreateMouseEvent(std::ptr::null(), kind, at, 0) };
+                send(event, 0)?;
+            }
+        }
+        _ => return Err("usage: post key <keycode> <tag> | post click <x> <y>".into()),
+    }
+    println!("{began}");
+    Ok(())
+}
+
+/// Runs a posting process to its end; when its stroke began.
+fn post(what: &[&str]) -> Result<u64, String> {
+    let me = std::env::current_exe().map_err(|error| error.to_string())?;
+    let done = Command::new(me)
+        .arg("post")
+        .args(what)
+        .output()
+        .map_err(|error| error.to_string())?;
+    if !done.status.success() {
+        return Err(format!(
+            "nothing posted: {}",
+            String::from_utf8_lossy(&done.stderr).trim()
+        ));
+    }
+    number(String::from_utf8_lossy(&done.stdout).trim())
+}
+
+pub fn key(keycode: u16, tag: i64) -> Result<u64, String> {
+    post(&["key", &keycode.to_string(), &tag.to_string()])
+}
+
+pub fn click((x, y): (f64, f64)) -> Result<u64, String> {
+    post(&["click", &x.to_string(), &y.to_string()])
+}
