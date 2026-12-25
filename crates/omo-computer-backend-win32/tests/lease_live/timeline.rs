@@ -7,7 +7,7 @@ use omo_computer_backend_win32::desktop::{PlacementReader, WindowsPlacementReade
 
 use crate::desktop::{activate, chord, front};
 
-/// How often a watch reads the desktop.
+/// How often a wait reads the desktop.
 pub const SAMPLE: Duration = Duration::from_millis(10);
 /// How long a keyboard return waits for Windows to notice.
 const SWITCH_PATIENCE: Duration = Duration::from_millis(1_500);
@@ -115,51 +115,6 @@ fn cloaked(hwnd: u32) -> Option<u32> {
     unsafe { DwmGetWindowAttribute(window, DWMWA_CLOAKED, (&raw mut flag).cast(), 4) }
         .ok()
         .map(|()| flag)
-}
-
-/// Whether the switch a probe wanted is visible: target current and origin not.
-fn switched(state: &State) -> bool {
-    state.target_here == Some(true) && state.origin_here == Some(false)
-}
-
-pub struct Watched {
-    pub switched_at_ms: Option<u64>,
-}
-
-fn elapsed_ms(started: Instant) -> u64 {
-    u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX)
-}
-
-/// Samples the desktop until `span` after `started` (or until the switch, when `early` is set),
-/// printing a line whenever a value changes.
-pub fn watch(
-    label: &str,
-    places: &mut Places,
-    started: Instant,
-    span: Duration,
-    early: bool,
-) -> Watched {
-    let mut last: Option<State> = None;
-    let mut switched_at_ms = None;
-    loop {
-        let state = places.state();
-        let ms = elapsed_ms(started);
-        if last.as_ref() != Some(&state) {
-            state.print(label, Some(ms));
-            if switched_at_ms.is_none() && switched(&state) {
-                switched_at_ms = Some(ms);
-            }
-            last = Some(state);
-            if early && switched_at_ms.is_some() {
-                break;
-            }
-        }
-        if started.elapsed() >= span {
-            break;
-        }
-        std::thread::sleep(SAMPLE);
-    }
-    Watched { switched_at_ms }
 }
 
 /// Waits until `done` holds, at most `limit`; whether it did. Never panics.

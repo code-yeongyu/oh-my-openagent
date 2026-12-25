@@ -1,18 +1,21 @@
-//! The probe set under client-area animation on and off: three rounds of a raw activation at 0,
-//! 100, 250, 350 and 500 ms after a keyboard return, and of the real lease entry at once followed
-//! by a restore at once. Live diagnostics only; the row's verdict is the lease probes.
+//! The probe set of a desktop visit: with client-area animation on, the retry decision at the
+//! lease's 600 ms point, then a real lease entry followed by a restore under animation on and off. The
+//! lease's `steps` tell what became of its own second try. Live diagnostics only; the row's verdict is the lease probes.
 
 use std::time::{Duration, Instant};
 
 use omo_computer_core::backend::foreground::Foreground;
 
-use crate::desktop::{activate, front};
-use crate::timeline::{return_to_origin, watch, Animation, Places};
+use crate::desktop::{activate, front, pointer};
+use crate::timeline::{return_to_origin, wait_until, Animation, Places, SAMPLE};
 use crate::{unguarded_lease, TAG};
 
 const ROUNDS: usize = 3;
-const DELAYS_MS: [u64; 5] = [0, 100, 250, 350, 500];
-const WATCH: Duration = Duration::from_secs(2);
+const RETRY_MS: u64 = 600;
+/// Between the hand-back and the second activation: none, and what the lease waits.
+const RETRY_DELAYS_MS: [u64; 2] = [0, 50];
+const WATCH: Duration = Duration::from_millis(1_500);
+const HANDBACK_PATIENCE: Duration = Duration::from_millis(1_000);
 const PROBE_BUDGET: Duration = Duration::from_secs(200);
 const INVALID_TRIES: usize = 3;
 
@@ -43,7 +46,7 @@ pub fn run(places: &mut Places) -> Verdict {
         };
         let read = animation.read_back(setting);
         if read == Some(on) {
-            block(setting, index, places, started, &mut verdict);
+            block(setting, index, on, places, started, &mut verdict);
         } else {
             println!(
                 "UNMEASURED lease-desktop animation setting={setting} requested={on} read_back={read:?}"
@@ -99,38 +102,82 @@ fn since(landed: Instant) -> u64 {
     u64::try_from(landed.elapsed().as_millis()).unwrap_or(u64::MAX)
 }
 
+/// Samples without printing until the desktop switches or `span` passes; first switch in ms.
+fn switched_within(places: &mut Places, started: Instant, span: Duration) -> Option<u64> {
+    loop {
+        let state = places.state();
+        if state.target_here == Some(true) && state.origin_here == Some(false) {
+            return Some(since(started));
+        }
+        if started.elapsed() >= span {
+            return None;
+        }
+        std::thread::sleep(SAMPLE);
+    }
+}
+
 fn block(
     setting: &str,
     index: usize,
+    on: bool,
     places: &mut Places,
     started: Instant,
     verdict: &mut Verdict,
 ) {
-    for round in 1..=ROUNDS {
-        for delay_ms in DELAYS_MS {
-            let label = format!("raw setting={setting} round={round} delay_ms={delay_ms}");
-            if !within_budget(started, &label) {
-                return;
+    if on {
+        for round in 1..=ROUNDS {
+            for d in RETRY_DELAYS_MS {
+                let label = format!("setting={setting} d={d} round={round}");
+                if !within_budget(started, &label) {
+                    return;
+                }
+                retry_probe(setting, d, round, places);
             }
-            let Some(landed) = start(&label, places) else {
-                continue;
-            };
-            sleep_until(landed + Duration::from_millis(delay_ms));
-            let waited = since(landed);
-            let at = Instant::now();
-            activate(places.target(), TAG);
-            let checked = watch(&format!("probe {label}"), places, at, WATCH, true);
-            println!(
-                "LEG lease-desktop probe {label} waited_ms={waited} switched_at_ms={:?}",
-                checked.switched_at_ms
-            );
         }
+    }
+    for round in 1..=ROUNDS {
         let label = format!("lease setting={setting} round={round}");
         if !within_budget(started, &label) {
             return;
         }
         lease_probe(&label, index, places, verdict);
     }
+}
+
+/// Activates the target, reads the three comparisons of the lease's retry at [`RETRY_MS`], hands the
+/// front back to the origin the way the lease does, waits `d` ms, activates the target again and
+/// watches for a switch.
+fn retry_probe(setting: &str, d: u64, round: usize, places: &mut Places) {
+    let label = format!("setting={setting} d={d} round={round}");
+    if start(&label, places).is_none() {
+        return;
+    }
+    let pointer_before = pointer();
+    let first = Instant::now();
+    activate(places.target(), TAG);
+    sleep_until(first + Duration::from_millis(RETRY_MS));
+    let front_ok = front() == places.target();
+    let pointer_ok = pointer() == pointer_before;
+    let desktop_ok = places.state().origin_here == Some(true);
+
+    let handback = Instant::now();
+    activate(places.origin(), TAG);
+    let handback_landed = wait_until(HANDBACK_PATIENCE, || front() == places.origin());
+    let handback_ms = if handback_landed {
+        since(handback).to_string()
+    } else {
+        "none".to_owned()
+    };
+    if d > 0 {
+        std::thread::sleep(Duration::from_millis(d));
+    }
+    let second = Instant::now();
+    activate(places.target(), TAG);
+    let switched_at_ms = switched_within(places, second, WATCH)
+        .map_or_else(|| "none".to_owned(), |ms| ms.to_string());
+    println!(
+        "LEG lease-desktop retry {label} may_retry=front:{front_ok},pointer:{pointer_ok},desktop:{desktop_ok} handback_ms={handback_ms} switched_at_ms={switched_at_ms}"
+    );
 }
 
 fn lease_probe(label: &str, index: usize, places: &mut Places, verdict: &mut Verdict) {

@@ -196,9 +196,14 @@ fn a_lease_visits_another_desktop_and_comes_back() {
     chord(&[WINDOWS, CONTROL, D]);
     until("a second desktop opened", || !is_here(&origin));
     let target = Fixture::start(TARGET_LEFT);
+    until("the target opened on the second desktop", || {
+        is_here(&target) && !is_here(&origin)
+    });
     chord(&[WINDOWS, CONTROL, LEFT]);
     until("the first desktop came back", || is_here(&origin));
-    assert!(!is_here(&target));
+    until("the target stayed on the second desktop", || {
+        !is_here(&target)
+    });
     bring_to_front(origin.hwnd);
     let mut places = Places::new(desktops, target.hwnd, origin.hwnd);
     places.state().print("before", None);
