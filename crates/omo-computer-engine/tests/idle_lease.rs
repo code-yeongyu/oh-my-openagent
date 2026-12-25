@@ -3,8 +3,14 @@ use serde_json::{json, Value};
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
+use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 use std::{fs, thread};
+
+/// One spawn at a time. macOS has no `pipe2`, so `std` marks a new pipe close-on-exec in a second step,
+/// and an engine spawned in between inherits the write end of its sibling's stdin. The sibling then
+/// never sees its EOF, and holds the lease until the idle deadline.
+static SPAWN: Mutex<()> = Mutex::new(());
 
 struct Visit {
     _root: tempfile::TempDir,
@@ -28,6 +34,7 @@ fn rpc(input: &mut ChildStdin, output: &mut BufReader<ChildStdout>, method: &str
 
 fn start_visit() -> Visit {
     let root = tempfile::tempdir().expect("runtime");
+    let spawning = SPAWN.lock().unwrap_or_else(PoisonError::into_inner);
     let mut engine = Command::new(env!("CARGO_BIN_EXE_omo-computer-engine"))
         .arg("--stdio")
         .env_clear()
@@ -43,6 +50,7 @@ fn start_visit() -> Visit {
         .stdout(Stdio::piped())
         .spawn()
         .expect("engine");
+    drop(spawning);
     let path = root.path().join(format!("fake-sink-{}.log", engine.id()));
     let slot = root
         .path()

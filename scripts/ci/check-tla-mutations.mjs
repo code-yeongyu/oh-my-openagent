@@ -481,12 +481,83 @@ const faults = {
       "decide",
     ],
   ],
+  "computer-lease-input-guard": [
+    ["  if (tagged) return\n", "", "onlyTheUserEndsByInput", "poll"],
+    ["  if (hold) return\n", "", "holdSurvivesInput", "poll"],
+    ["  if (calling && interrupted) return\n", "", "callNeverTakesBackALease", "acquire"],
+    ["  if (!held || (signal", "  if (leases === 0 || (signal", "restoresExactlyOnce", "poll"],
+    [
+      '    signal = "escape"\n    return',
+      '    if (signal === "none") signal = "escape"\n    return',
+      "escapeOutranksInput",
+      "input",
+    ],
+    ['  if (pending === "escape") return\n', "", "observedEscapeIsFinal", "observe"],
+    ["  if (!held) return\n  read()\n", "  if (!held) return\n", "escapeIsNeverLost", "otherEnd"],
+    ['  if (pending !== "none") interrupted = true\n', "", "callNeverTakesBackALease", "acquire"],
+    [
+      "  if (!held) return\n  read()\n",
+      '  if (!held) return\n  pending = "none"\n  read()\n',
+      "observedEscapeIsFinal",
+      "otherEnd",
+    ],
+  ],
+  "computer-windows-capture-lifecycle": [
+    [
+      '  slot = "none"\n  held = "none"\n  sessionOpen = false\n  lastFaulted = true',
+      '  slot = held\n  held = "none"\n  sessionOpen = false\n  lastFaulted = true',
+      "aFaultedDeviceIsNeverReused",
+      "start",
+    ],
+    ["  sessionOpen = false\n  lastFaulted = true", "  lastFaulted = true", "noSessionOutlivesItsCapture", "fault"],
+  ],
   "computer-eval-admission-replay": [
     [
       "  if (seq <= highWater) return",
       "  if (seq <= highWater) { if (activeLease) { activeLease = false; spuriousLeaseTeardown = true } return }",
       "rejectedReplayNeverTearsDownValidLease",
       "admitEval",
+    ],
+  ],
+  "computer-lease-telemetry": [
+    [
+      'export function stop() {\n  if (active === 0) return\n  active = 0\n  lastEnd = "stopped"\n  ended = ended + 1\n  emit()\n}',
+      'export function stop() {\n  if (active === 0 && lastEnd === "expired") {\n    emit()\n    return\n  }\n  if (active === 0) return\n  active = 0\n  lastEnd = "stopped"\n  ended = ended + 1\n  emit()\n}',
+      "exactlyOneObservationPerEndedLease",
+      "stop",
+    ],
+    [
+      'export function expire() {\n  if (active === 0) return\n  active = 0\n  lastEnd = "expired"\n  ended = ended + 1\n  emit()\n}',
+      'export function expire() {\n  if (active === 0) return\n  active = 0\n  lastEnd = "expired"\n  ended = ended + 1\n}',
+      "exactlyOneObservationPerEndedLease",
+      "expire",
+    ],
+    [
+      'export function release() {\n  if (active === 0) return\n  active = 0\n  lastEnd = "released"\n  ended = ended + 1\n  emit()\n}',
+      'export function release() {\n  if (active === 0) {\n    emit()\n    return\n  }\n  active = 0\n  lastEnd = "released"\n  ended = ended + 1\n  emit()\n}',
+      "exactlyOneObservationPerEndedLease",
+      "release",
+    ],
+    [
+      "export function lateEnd() {\n  if (active === 0 || ended === 0 || lateUsed) return\n  lateUsed = true\n}",
+      "export function lateEnd() {\n  if (active === 0 || ended === 0 || lateUsed) return\n  lateUsed = true\n  emit()\n}",
+      "exactlyOneObservationPerEndedLease",
+      "lateEnd",
+    ],
+  ],
+  "computer-win32-presence": [
+    ["  if (monitors === placedFor) {", "  if (true) {", "followedMarksMatchTheMonitors", "answer"],
+    [
+      '  if (caller === "waiting") {\n    caller = "up"',
+      '  if (true) {\n    if (caller === "waiting") caller = "up"',
+      "anAbandonedSurfaceIsNeverKept",
+      "answer",
+    ],
+    [
+      '  if (caller !== "lowering" || worker !== "ended") return',
+      '  if (caller !== "lowering") return',
+      "loweredMarksAreGone",
+      "lowered",
     ],
   ],
 }

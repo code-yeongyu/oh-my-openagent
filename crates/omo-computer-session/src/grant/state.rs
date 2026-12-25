@@ -4,6 +4,7 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use omo_computer_core::backend::input_guard::{GuardPolicy, InputGuard};
 use omo_computer_core::backend::{Backend, Route};
 use omo_computer_core::methods::Method;
 use omo_computer_safety::gate::verdicts::{ConsentRefusal, LeaseRefusal};
@@ -40,6 +41,10 @@ pub struct Control {
     pub(crate) display_released: bool,
     pub(super) lease: Option<super::origin::Lease>,
     pub(crate) lease_generation: u64,
+    pub(super) input_guard: Option<Box<dyn InputGuard>>,
+    pub(crate) guard_policy: GuardPolicy,
+    /// How the guard ended a lease during the running call; cleared when a call starts.
+    pub(crate) interrupted: Option<crate::presence::LeaseEnd>,
     pub(crate) restoration: super::Restoration,
     pub(crate) clock: MachineClock,
     pub(crate) lease_hook: Box<dyn LeaseHook>,
@@ -92,6 +97,9 @@ impl Default for Control {
             display_released: false,
             lease: None,
             lease_generation: 0,
+            input_guard: None,
+            guard_policy: GuardPolicy::default(),
+            interrupted: None,
             restoration: super::Restoration::default(),
             clock: wall_clock(),
             lease_hook: Box::new(NoLeaseHook),
@@ -109,6 +117,8 @@ pub struct Plan {
     pub lease_detail: Option<Value>,
     /// The call needs the foreground lease.
     pub foreground: bool,
+    /// The app the call lands in; `None` for a desktop or display target.
+    pub app: Option<AppTarget>,
     /// The windows the call reserves.
     pub windows: Vec<String>,
     /// The app entry has no readable identity: the reason rides the report.
@@ -172,6 +182,12 @@ impl Control {
         let global = super::GLOBAL_INPUT.contains(&method)
             && (matches!(target, TargetRef::Desktop) || is_global_target(target_str));
         plan.foreground = route == Route::ForegroundHid || global;
+        if plan.foreground && self.consent.foreground_stopped(app.as_ref()) {
+            plan.stages
+                .consent
+                .get_or_insert(ConsentRefusal::UserStopped);
+        }
+        plan.app = app;
         plan.windows = match target {
             TargetRef::Window(id) if !is_global_target(Some(id)) => vec![(*id).to_owned()],
             _ if global => windows.iter().map(|w| w.id.clone()).collect(),
@@ -229,7 +245,8 @@ impl Control {
     ///
     /// # Errors
     /// Another session took the slot or a window between the plan and now (`InputBusy`); the
-    /// record lock cannot be taken (`TransactionFailed`, review L10); nothing is sent.
+    /// record lock cannot be taken (`TransactionFailed`, review L10); the guard ended the lease
+    /// during this call; nothing is sent.
     pub(crate) fn commit(
         &mut self,
         backend: &mut dyn Backend,
@@ -240,9 +257,15 @@ impl Control {
             detail: detail.map(Box::new),
             ..refusal.refusal().into()
         };
+        if let Some(refusal) = self.guard_refusal(plan.foreground) {
+            return Err(refusal.into());
+        }
         let taking = plan.foreground && !self.slot.is_mine(&self.token);
         if taking {
-            self.begin_lease(backend, stop_epoch)?;
+            self.begin_lease(backend, stop_epoch, plan.app.as_ref())?;
+        }
+        if let Some(lease) = self.lease.as_mut().filter(|_| plan.foreground) {
+            lease.app.clone_from(&plan.app);
         }
         let now = self.now_ms();
         let result = self

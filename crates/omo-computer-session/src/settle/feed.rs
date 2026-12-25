@@ -1,9 +1,12 @@
-//! What a settle reads: the backend's monotonic clock and its settle source.
+//! What a settle reads: the backend's monotonic clock and its settle source. A wait under a
+//! guarded foreground lease is cut into guard polls, so the user's input ends the lease during it.
 
 use omo_computer_core::backend::{
     AxEvent, Backend, BackendResult, NotificationFingerprint, SettleSource,
 };
 use omo_computer_core::observation::BusyIndicator;
+
+use crate::grant::{Control, GUARD_POLL_MS};
 
 /// The reads one settle takes. The engine's feed is its backend; a test feed may step a wall
 /// clock beside the monotonic one to prove that a wait reads only the monotonic one.
@@ -26,15 +29,23 @@ pub trait Feed {
 
 /// The engine's feed: the session's backend, its clock and its settle source.
 pub(crate) struct BackendFeed<'a> {
+    control: &'a mut Control,
     backend: &'a mut dyn Backend,
     source: Box<dyn SettleSource>,
 }
 
 /// The feed of `backend`; `None` when it has no clock or no settle source.
-pub(crate) fn feed(backend: &mut dyn Backend) -> Option<BackendFeed<'_>> {
+pub(crate) fn feed<'a>(
+    backend: &'a mut dyn Backend,
+    control: &'a mut Control,
+) -> Option<BackendFeed<'a>> {
     backend.clock()?;
     let source = backend.settle_source()?;
-    Some(BackendFeed { backend, source })
+    Some(BackendFeed {
+        control,
+        backend,
+        source,
+    })
 }
 
 impl BackendFeed<'_> {
@@ -56,7 +67,18 @@ impl Feed for BackendFeed<'_> {
     }
 
     fn wait_event(&mut self, until_ms: u64) -> BackendResult<Option<AxEvent>> {
-        self.source.wait_event(until_ms)
+        loop {
+            let step = if self.control.is_guarded() {
+                until_ms.min(self.now_ms().saturating_add(GUARD_POLL_MS))
+            } else {
+                until_ms
+            };
+            let event = self.source.wait_event(step)?;
+            self.control.poll_guard(self.backend);
+            if event.is_some() || step == until_ms {
+                return Ok(event);
+            }
+        }
     }
 
     fn busy(&mut self, window: &str) -> BackendResult<Option<BusyIndicator>> {
