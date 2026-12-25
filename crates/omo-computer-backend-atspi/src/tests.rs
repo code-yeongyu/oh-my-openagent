@@ -1,5 +1,7 @@
-use omo_computer_core::ax::{walk, AxHandle, AxReader, Limits, Slice, Walk, WindowKey};
-use omo_computer_core::backend::{Delivered, Refusal, Semantic};
+mod acts;
+
+use omo_computer_core::ax::{walk, AxReader, Limits, Slice, Walk, WindowKey};
+use omo_computer_core::backend::Refusal;
 use omo_computer_core::error::{EngineCode, Reason};
 use omo_computer_core::listing::Rect;
 
@@ -17,19 +19,6 @@ fn read(tree: &mut Tree, window: &str) -> Result<Walk, Refusal> {
     let root = tree.root(window)?;
     let limits = Limits::of(tree);
     Ok(walk(tree, root.node, &limits))
-}
-
-fn handle(tree: &mut Tree, name: &str) -> AxHandle {
-    let walk = read(tree, "9").expect("tree");
-    let found = walk
-        .nodes
-        .iter()
-        .find(|node| node.read.title.as_deref() == Some(name));
-    found.and_then(|node| node.read.handle).expect("element")
-}
-
-fn press() -> Semantic {
-    Semantic("press".into())
 }
 
 #[test]
@@ -183,71 +172,9 @@ fn a_long_list_is_asked_for_once_and_read_in_slices() {
 }
 
 #[test]
-fn press_runs_the_controls_own_click_once() {
+fn a_window_without_a_place_gives_its_elements_none() {
     let fake = Fake::notes(1.0, 1);
-    let mut tree = tree(&fake);
-    let save = handle(&mut tree, "Save");
-    assert_eq!(
-        tree.perform(save, &press()),
-        Ok(Delivered { count: 1, of: 1 })
-    );
-    assert_eq!(fake.scene().acted, [(id("/save"), 2)]);
-}
-
-#[test]
-fn press_is_refused_with_nothing_done() {
-    let unsupported = Refusal::new(EngineCode::AxUnsupported, Reason::PerformUnsupported);
-    let changed = Refusal::new(EngineCode::StaleRef, Reason::IdentityChanged);
-    let fake = Fake::notes(1.0, 1);
-    let mut tree = tree(&fake);
-    let save = handle(&mut tree, "Save");
-    let frame = handle(&mut tree, "Notes");
-    assert_eq!(
-        tree.perform(save, &Semantic("focus".into())),
-        Err(unsupported.clone())
-    );
-    assert_eq!(
-        tree.perform(frame, &press()),
-        Err(unsupported.clone()),
-        "no action to run"
-    );
-    assert_eq!(
-        tree.perform(AxHandle(999), &press()),
-        Err(Refusal::bare(EngineCode::StaleRef))
-    );
-    if let Some((facts, _)) = fake.scene().objects.get_mut(&id("/save")) {
-        facts.states.enabled = false;
-    }
-    assert_eq!(tree.perform(save, &press()), Err(unsupported), "disabled");
-    fake.scene().windows[0].process_start += 1;
-    assert_eq!(
-        tree.perform(save, &press()),
-        Err(changed),
-        "another process has the window id"
-    );
-    fake.scene().windows[0].process_start -= 1;
-    fake.scene().objects.remove(&id("/save"));
-    assert_eq!(
-        tree.perform(save, &press()),
-        Err(Refusal::bare(EngineCode::StaleRef))
-    );
-    assert!(fake.scene().acted.is_empty());
-}
-
-#[test]
-fn an_unanswered_press_is_unconfirmed_and_never_repeated() {
-    let fake = Fake::notes(1.0, 1);
-    let mut tree = tree(&fake);
-    let save = handle(&mut tree, "Save");
-    fake.scene().act = Some(Err(BusError::Timeout));
-    assert_eq!(
-        tree.perform(save, &press()),
-        Err(Refusal::bare(EngineCode::AxUnconfirmed))
-    );
-    fake.scene().act = Some(Ok(false));
-    assert_eq!(
-        tree.perform(save, &press()),
-        Err(Refusal::bare(EngineCode::AxFailed))
-    );
-    assert_eq!(fake.scene().acted.len(), 2);
+    fake.scene().windows = vec![window("9", "Notes", extents(0, 0, 0, 0), 1.0)];
+    let walk = read(&mut tree(&fake), "9").expect("walk");
+    assert!(walk.nodes.iter().all(|node| node.read.bounds.is_none()));
 }

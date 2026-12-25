@@ -1,5 +1,5 @@
-//! Which process is behind a window, and whether it is still that process. Both Linux backends
-//! check a window's owner with it.
+//! Which process is behind a window, whether it is still that process, and the file it runs. Both
+//! Linux backends check a window's owner with it.
 
 use std::fs;
 use std::os::unix::fs::MetadataExt;
@@ -28,6 +28,12 @@ pub struct ProcessFacts {
     pub start: u64,
     /// The process belongs to another uid than this engine's.
     pub elevated: bool,
+}
+
+/// The file `pid` runs; `None` when it is gone or belongs to another user.
+#[must_use]
+pub fn executable(pid: u32) -> Option<std::path::PathBuf> {
+    fs::read_link(format!("/proc/{pid}/exe")).ok()
 }
 
 /// Reads `/proc/<pid>`; a process gone or unreadable reads as start 0, not elevated.

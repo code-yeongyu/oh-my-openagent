@@ -14,7 +14,7 @@ use crate::objects::{Context, Objects};
 use crate::owner::{join, unit, NativeWindow, WindowSource};
 
 /// A password field: its contents are never read.
-const PASSWORD: &str = "password text";
+pub(crate) const PASSWORD: &str = "password text";
 
 pub struct AtspiTree<B, W> {
     pub(crate) bus: B,
@@ -134,15 +134,17 @@ impl<B: Bus, W: WindowSource> AtspiTree<B, W> {
         target: &NativeWindow,
         windows: &[NativeWindow],
     ) -> BackendResult<(ObjectId, ObjectFacts)> {
-        let applications = self
-            .bus
-            .applications(target.pid)
-            .map_err(|error| refused(&error))?;
+        if let Some(object) = &target.object {
+            let facts = self.bus.read(object).map_err(|error| refused(&error))?;
+            return Ok((object.clone(), facts));
+        }
+        let mut applications = self.bus.applications().map_err(|error| refused(&error))?;
+        applications.retain(|(pid, _)| *pid == target.pid);
         if applications.is_empty() {
             return Err(Refusal::new(EngineCode::AxUnsupported, Reason::NotOnBus));
         }
         let mut frames = Vec::new();
-        for application in applications {
+        for (_, application) in applications {
             for frame in self
                 .bus
                 .children(&application)

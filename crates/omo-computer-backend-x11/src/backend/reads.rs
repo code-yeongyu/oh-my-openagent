@@ -74,6 +74,7 @@ fn native(window: WindowInfo, scale: f64) -> NativeWindow {
     let bounds = window.bounds;
     NativeWindow {
         id: window.id,
+        object: None,
         app: window.app,
         pid: window.identity.pid,
         process_start: window.identity.process_start,

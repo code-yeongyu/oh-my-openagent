@@ -83,6 +83,15 @@ pub fn backend(vars: &[(String, String)]) -> Result<Box<dyn Backend>, RouteError
                 lookup("DBUS_SESSION_BUS_ADDRESS").as_deref(),
             )))
         }
+        // The Wayland backend, over the compositor and the session bus of the same desktop session.
+        #[cfg(target_os = "linux")]
+        Some(value) if value == omo_computer_backend_wayland::WAYLAND_BACKEND => Ok(Box::new(
+            omo_computer_backend_wayland::WaylandBackend::from_env(
+                lookup("WAYLAND_DISPLAY").as_deref(),
+                lookup("XDG_RUNTIME_DIR").as_deref(),
+                lookup("DBUS_SESSION_BUS_ADDRESS").as_deref(),
+            ),
+        )),
         other => Err(RouteError::NoBackend(other)),
     }
 }
@@ -115,6 +124,17 @@ mod tests {
             ])),
             Err(RouteError::Fake(_))
         ));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn wayland_is_selected_on_linux() {
+        let mut wayland = backend(&vars(&[(BACKEND_SEAM, "wayland")])).expect("wayland backend");
+        assert_eq!(wayland.capabilities().backend, "wayland");
+        assert_eq!(
+            wayland.displays().unwrap_err().reason,
+            Some(omo_computer_core::error::Reason::NoDisplayServer)
+        );
     }
 
     #[cfg(target_os = "linux")]

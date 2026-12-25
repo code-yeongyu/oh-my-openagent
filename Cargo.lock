@@ -2011,9 +2011,20 @@ dependencies = [
 name = "omo-computer-backend-wayland"
 version = "0.0.0"
 dependencies = [
+ "image",
  "omo-computer-backend-atspi",
  "omo-computer-core",
  "omo-computer-safety",
+ "omo-computer-session",
+ "rustix 1.1.5",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "wayland-client",
+ "wayland-protocols",
+ "wayland-protocols-wlr",
+ "wayland-server",
+ "zbus",
 ]
 
 [[package]]
@@ -3398,6 +3409,7 @@ dependencies = [
  "wayland-backend",
  "wayland-client",
  "wayland-scanner",
+ "wayland-server",
 ]
 
 [[package]]
@@ -3411,6 +3423,7 @@ dependencies = [
  "wayland-client",
  "wayland-protocols",
  "wayland-scanner",
+ "wayland-server",
 ]
 
 [[package]]

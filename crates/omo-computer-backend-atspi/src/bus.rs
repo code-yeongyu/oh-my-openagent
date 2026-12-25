@@ -19,6 +19,9 @@ pub struct Extents {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct States {
+    /// The window that has the keyboard, on a top-level object.
+    pub active: bool,
+    pub iconified: bool,
     pub enabled: bool,
     pub focused: bool,
     pub selected: bool,
@@ -40,6 +43,8 @@ pub struct ObjectFacts {
     pub extents: Option<Extents>,
     /// The object offers the Text interface.
     pub has_text: bool,
+    /// Its text can be written: it offers EditableText and says so in its states.
+    pub editable: bool,
     /// The names of its actions, in index order.
     pub actions: Vec<String>,
     pub child_count: u32,
@@ -55,17 +60,20 @@ pub enum BusError {
     Failed(String),
 }
 
+/// Characters of a text that one read returns.
+pub const TEXT_LIMIT: u16 = 4_096;
+
 pub type BusResult<T> = Result<T, BusError>;
 
 /// Round trips on the accessibility bus. Each one is bounded by one read slice.
 pub trait Bus: Send {
     fn now_ms(&self) -> u64;
 
-    /// The root objects of the applications owned by process `pid`.
+    /// The root object of every application, with the process that owns it.
     ///
     /// # Errors
     /// The registry cannot be read.
-    fn applications(&mut self, pid: u32) -> BusResult<Vec<ObjectId>>;
+    fn applications(&mut self) -> BusResult<Vec<(u32, ObjectId)>>;
 
     /// # Errors
     /// The object did not answer or is gone.
@@ -75,11 +83,17 @@ pub trait Bus: Send {
     /// The object did not answer or is gone.
     fn read(&mut self, object: &ObjectId) -> BusResult<ObjectFacts>;
 
-    /// The start of the object's text.
+    /// The start of the object's text, up to [`TEXT_LIMIT`].
     ///
     /// # Errors
     /// The object did not answer or is gone.
     fn text(&mut self, object: &ObjectId) -> BusResult<String>;
+
+    /// Replaces the object's text; `false` when the application refused.
+    ///
+    /// # Errors
+    /// The object did not answer or is gone.
+    fn set_text(&mut self, object: &ObjectId, text: &str) -> BusResult<bool>;
 
     /// Runs action `index`; `false` when the application refused.
     ///
