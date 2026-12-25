@@ -7,6 +7,8 @@
 //! W6: the lease's presence surface (`presence`).
 //! W7: the backend those parts make (`backend`), and the machine it was built for (`arch`).
 
+#![cfg_attr(not(test), deny(clippy::print_stderr))]
+
 pub mod arch;
 pub mod backend;
 pub mod capture;
