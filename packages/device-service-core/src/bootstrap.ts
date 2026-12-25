@@ -1,8 +1,10 @@
-import { existsSync } from "node:fs"
+import { existsSync, rmSync } from "node:fs"
 import { setTimeout } from "node:timers/promises"
 import { type AccountShowResult, type AccountState, accountStateNotice, classifyAccountShow } from "./account-state.ts"
 import { type DeviceService, deviceServiceEndpointPath, LocalApiError, type Status } from "./device-service.ts"
 import { connectOrNotRunning } from "./hand-device-keys.ts"
+import { join } from "node:path"
+import { DEVICE_IDENTITY_FILE } from "./background-setup.ts"
 import type { InstallOutcome } from "./install.ts"
 import { compareVersions } from "./release/version.ts"
 import { deviceServiceOwnerRuns } from "./state-dir-owner.ts"
@@ -187,9 +189,16 @@ export const forgetDeviceService = async (options: {
   readonly connect: () => Promise<DeviceService>
   readonly log?: (line: string) => void
 }): Promise<"forgotten" | "not_running"> => {
-  if (!existsSync(deviceServiceEndpointPath(options.stateDir))) return "not_running"
+  if (!existsSync(deviceServiceEndpointPath(options.stateDir))) {
+    rmSync(join(options.stateDir, DEVICE_IDENTITY_FILE), { force: true })
+    options.log?.("OmO device service: it was not running during logout; cleared the local device identity")
+    return "not_running"
+  }
   const service = await connectOrNotRunning(options.connect, options.log)
-  if (service === "not_running") return "not_running"
+  if (service === "not_running") {
+    rmSync(join(options.stateDir, DEVICE_IDENTITY_FILE), { force: true })
+    return "not_running"
+  }
   try {
     await service.forget()
   } finally {

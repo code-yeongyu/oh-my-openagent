@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test"
 import { generateKeyPairSync } from "node:crypto"
-import { chmodSync, mkdirSync, mkdtempSync, rmSync } from "node:fs"
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { bootstrapDeviceService, type BootstrapDependencies, forgetDeviceService } from "../src/bootstrap.ts"
@@ -361,5 +361,19 @@ describe("omo logout and the device service", () => {
     const { deps, calls } = harness(home())
     expect(await forgetDeviceService({ stateDir: deps.stateDir, connect: deps.connect })).toBe("not_running")
     expect(calls.connect).toBe(0)
+  })
+
+  test("with no endpoint file and device-identity.json, logout clears the file and logs a warning", async () => {
+    const stateDir = home()
+    mkdirSync(stateDir, { recursive: true, mode: 0o700 })
+    const { deps, calls } = harness(stateDir)
+    const logs: string[] = []
+    writeFileSync(join(stateDir, "device-identity.json"), "{}")
+    expect(
+      await forgetDeviceService({ stateDir: deps.stateDir, connect: deps.connect, log: (line) => logs.push(line) }),
+    ).toBe("not_running")
+    expect(calls.connect).toBe(0)
+    expect(logs).toEqual(["OmO device service: it was not running during logout; cleared the local device identity"])
+    expect(existsSync(join(stateDir, "device-identity.json"))).toBe(false)
   })
 })
