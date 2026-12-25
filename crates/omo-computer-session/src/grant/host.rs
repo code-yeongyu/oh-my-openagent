@@ -332,7 +332,9 @@ impl Session {
     pub(crate) fn close_control(&mut self) {
         self.control_release();
         self.preview_unsubscribe();
-        self.funnel.control.restoration = super::Restoration::default();
+        if !self.funnel.control.restoration.has_failed() {
+            self.funnel.control.restoration = super::Restoration::default();
+        }
         self.funnel.control.presence.take_ended();
         self.funnel
             .control

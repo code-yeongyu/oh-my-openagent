@@ -19,6 +19,16 @@ pub struct Restoration {
 }
 
 impl Restoration {
+    /// What there is to say when nobody has heard of `earlier` yet: a later lease that moved nothing, or
+    /// came back, does not undo a return that failed.
+    pub(super) fn after(self, earlier: &Self) -> Self {
+        let failed = |status: Option<Status>| status.filter(|status| *status == Status::Failed);
+        Self {
+            focus: failed(earlier.focus).or(self.focus),
+            space: failed(earlier.space).or(self.space),
+        }
+    }
+
     /// Something the lease had moved is still where the lease put it.
     pub(crate) fn has_failed(&self) -> bool {
         [self.focus, self.space].contains(&Some(Status::Failed))
@@ -47,7 +57,6 @@ impl Control {
             | LeaseEnd::GuardBlind => {}
         }
     }
-
 }
 
 impl Session {
