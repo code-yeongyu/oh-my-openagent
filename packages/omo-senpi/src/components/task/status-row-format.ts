@@ -139,15 +139,19 @@ function formatLiveBackgroundRow(
   const still = suspended || record.status === "paused"
   // A parked child shows no running time: the record has no park timestamp (`updated_at` moves with
   // every revival attempt), and a climbing timer is what made the row look alive.
-  const elapsed = still ? undefined : formatElapsed(record.created_at, now)
+  const elapsed = still ? undefined : formatElapsed(record.started_at ?? record.created_at, now)
   const frame = still ? SUSPENDED_MARK : loadingSpinnerFrame(now)
   const fullIdentity = liveTaskIdentity(record)
   const fullTarget = recordStatusTarget(record)
+  // A child waiting for a slot has not started: it reads "queued", the side panel's word for it, and
+  // its time is the wait so far.
   const fullActivity = still
     ? normalizeRendererText(recoveryPresentation(record)?.text ?? statusLabel(record))
-    : activity === undefined
-      ? defaultLiveActivity(stats)
-      : normalizeRendererText(activity)
+    : record.status === "pending"
+      ? "queued"
+      : activity === undefined
+        ? defaultLiveActivity(stats)
+        : normalizeRendererText(activity)
   const minimumPartsWidth = rendererVisibleWidth(
     `${frame} ${excerptRendererText(fullIdentity, LIVE_IDENTITY_MIN)} · ${excerptRendererText(fullTarget, LIVE_TARGET_MIN)} · ${excerptRendererText(fullActivity, LIVE_ACTIVITY_MIN)}${elapsed === undefined ? "" : ` · ${elapsed}`}`,
   )
@@ -196,8 +200,8 @@ function liveTaskIdentity(record: TaskRecord): string {
   return taskStatusDescription(record)
 }
 
-function formatElapsed(createdAt: string, now: number): string {
-  const startedAt = Date.parse(createdAt)
+function formatElapsed(since: string, now: number): string {
+  const startedAt = Date.parse(since)
   const elapsedSeconds = Number.isFinite(startedAt) ? Math.max(0, Math.floor((now - startedAt) / 1_000)) : 0
   const minutes = Math.floor(elapsedSeconds / 60)
   const seconds = elapsedSeconds % 60
