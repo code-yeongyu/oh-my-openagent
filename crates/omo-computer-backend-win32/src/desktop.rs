@@ -197,6 +197,23 @@ impl WindowsPlacementReader {
 }
 
 #[cfg(windows)]
+impl WindowsPlacementReader {
+    /// The id of the desktop `hwnd` belongs to; `None` for a window of no single desktop.
+    pub fn desktop_id(&self, hwnd: u32) -> Option<String> {
+        use windows::core::GUID;
+        /// What the shell answers for a pinned app and for a pinned window.
+        const PINNED: [GUID; 2] = [
+            GUID::from_u128(0xBB64D5B7_4DE3_4AB2_A87C_DB7601AEA7DC),
+            GUID::from_u128(0xC2DDEA68_66F2_4CF9_8264_1BFD00FBBBAC),
+        ];
+        let native = validated_hwnd(hwnd).ok()?;
+        // SAFETY: `native` was validated as a live window immediately above.
+        let id = unsafe { self.manager.GetWindowDesktopId(native) }.ok()?;
+        (id != GUID::zeroed() && !PINNED.contains(&id)).then(|| format!("{id:?}"))
+    }
+}
+
+#[cfg(windows)]
 fn validated_hwnd(hwnd: u32) -> Result<windows::Win32::Foundation::HWND, PlacementReadError> {
     use std::ffi::c_void;
     use windows::Win32::Foundation::HWND;
