@@ -6,7 +6,8 @@ use omo_computer_core::backend::input_guard::{GuardSignal, InputGuard};
 
 use super::ending::{the_hooks_are_in, A_MOMENT, YIELD};
 use super::kit::{
-    guard, FakeServer, HookThread, ESCAPE, ESCAPE_UP, HOLD, KEY, KEY_UP, NEVER, OTHER, PATIENCE,
+    guard, user_mouse, FakeServer, HookThread, ESCAPE, ESCAPE_UP, HOLD, KEY, KEY_UP, NEVER, OTHER,
+    PATIENCE,
 };
 use crate::guard::event::{Held, RawEvent};
 use crate::guard::judge::{Fate, Weighed, DRAIN_WITHIN};
@@ -14,6 +15,9 @@ use crate::guard::Win32InputGuard;
 use Fate::{Pass, Withhold};
 
 type Guard = Win32InputGuard<FakeServer>;
+
+const LEFT: RawEvent = user_mouse(0x201);
+const LEFT_UP: RawEvent = user_mouse(0x202);
 
 /// `key` was withheld under a lease that ended just now, and is still down.
 fn draining(key: RawEvent) -> (Guard, Receiver<HookThread>, HookThread) {
@@ -27,7 +31,7 @@ fn draining(key: RawEvent) -> (Guard, Receiver<HookThread>, HookThread) {
 
 #[test]
 fn a_key_of_the_last_lease_stays_withheld_and_ends_nothing_in_the_next() {
-    for (key, key_up) in [(KEY, KEY_UP), (ESCAPE, ESCAPE_UP)] {
+    for (key, key_up) in [(KEY, KEY_UP), (LEFT, LEFT_UP)] {
         let (mut guard, started, mut first) = draining(key);
         first.clock.pass(A_MOMENT);
         guard.arm(YIELD).expect("arms again");
@@ -49,6 +53,51 @@ fn a_key_of_the_last_lease_stays_withheld_and_ends_nothing_in_the_next() {
         assert_eq!(second.sees(key), Withhold, "a press of its own");
         assert!(matches!(guard.poll(), Ok(Some(_))));
     }
+}
+
+/// The user's stop wins over one more approval.
+#[test]
+fn an_escape_held_across_the_next_arm_ends_that_lease_too() {
+    for hold in [YIELD, HOLD] {
+        let (mut guard, started, _first) = draining(ESCAPE);
+        guard.arm(hold).expect("arms again");
+        let mut second = started.recv().expect("hooks");
+        second.clock.pass(A_MOMENT);
+        assert_eq!(second.sees(ESCAPE), Withhold, "its next repeat");
+        assert_eq!(guard.poll(), Ok(Some(GuardSignal::Escape)));
+        assert_eq!(second.sees(ESCAPE), Withhold);
+        assert_eq!(second.sees(ESCAPE_UP), Withhold, "no app saw the press");
+        assert_eq!(guard.disarm(), None);
+        second.wait_for_removal();
+    }
+}
+
+/// The last hooks still judge the release as the next ones go in, so the next press is a new one.
+#[test]
+fn an_escape_that_comes_up_in_the_handover_is_heard_when_it_is_pressed_again() {
+    let (mut guard, started, mut first) = draining(ESCAPE);
+    guard.arm(YIELD).expect("arms again");
+    let mut second = started.recv().expect("hooks");
+    assert_eq!(first.sees(ESCAPE_UP), Withhold);
+    assert_eq!(guard.poll(), Ok(None));
+    assert_eq!(second.sees(ESCAPE), Withhold);
+    assert_eq!(guard.poll(), Ok(Some(GuardSignal::Escape)));
+    assert_eq!(second.sees(ESCAPE_UP), Withhold);
+}
+
+/// The lease ends between the judge's look at the repeat and its record. The Escape was kept from the
+/// apps before, so this repeat is too.
+#[test]
+fn a_repeat_of_an_old_escape_that_is_too_late_for_the_next_lease_reaches_no_app() {
+    let (mut guard, started, _first) = draining(ESCAPE);
+    guard.arm(YIELD).expect("arms again");
+    let mut second = started.recv().expect("hooks");
+    let now = second.clock.now();
+    let weighed = second.judge.weigh(ESCAPE, now);
+    assert_eq!(guard.disarm(), None);
+    assert_eq!(second.judge.settle(weighed, now), Withhold);
+    assert_eq!(second.sees(ESCAPE), Withhold);
+    assert_eq!(second.sees(ESCAPE_UP), Withhold);
 }
 
 #[test]

@@ -189,8 +189,12 @@ impl Judge {
             Weighed::Open { record, press } => (record, press),
         };
         if record.is_some_and(|record| self.report.record(record)) {
-            if let Some((Source::Engine, key)) = press {
-                self.withheld.insert(key);
+            match press {
+                Some((Source::Engine, key)) => {
+                    self.withheld.insert(key);
+                }
+                Some((Source::User, key)) => self.leaves_the_drain(key),
+                None => {}
             }
             return Fate::Withhold;
         }
@@ -203,6 +207,10 @@ impl Judge {
             return Fate::Withhold;
         }
         self.forget((source, key));
+        if source == Source::User && !self.report.is_closed() && self.is_kept_by_the_drain(key, now)
+        {
+            return Fate::Withhold;
+        }
         if source == Source::User {
             self.tell_next(Act::Press(key), Fate::Pass);
         }

@@ -3,7 +3,8 @@
 //!
 //! They hold the action lists the checker gave, among them the counterexample of every planted
 //! fault, and what the model as it is says after each action: whether the hooks are in, the lease ended,
-//! the report closed, an app believes the key is down, and an Escape was withheld and not told yet.
+//! the report closed, an app believes the key is down, and an Escape was withheld and not told yet. In
+//! `handover.txt` the key itself can be Escape, and the last is whether it ended this lease.
 
 use std::sync::mpsc::Receiver;
 use std::sync::Arc;
@@ -58,6 +59,8 @@ struct Stage {
     /// An Escape ended the lease, which gives the user's repeats more time than a key does.
     is_stopped: bool,
     is_away: bool,
+    /// The key's press and its release.
+    key: [RawEvent; 2],
     in_flight: Option<InFlight>,
     seen: Seen,
 }
@@ -72,6 +75,7 @@ impl Stage {
             last: None,
             is_stopped: false,
             is_away: false,
+            key: [KEY, KEY_UP],
             in_flight: None,
             seen: Seen {
                 hooked: false,
@@ -88,10 +92,10 @@ impl Stage {
     }
 
     fn reaches_the_app(&mut self, event: RawEvent) {
-        match event {
-            KEY => self.seen.app_down = true,
-            KEY_UP => self.seen.app_down = false,
-            _ => {}
+        if event == self.key[0] {
+            self.seen.app_down = true;
+        } else if event == self.key[1] {
+            self.seen.app_down = false;
         }
     }
 
@@ -101,9 +105,10 @@ impl Stage {
             self.reaches_the_app(event);
             return;
         }
+        let is_release = event == self.key[1];
         let thread = self.thread();
         let now = thread.clock.now();
-        let weighed = (event != KEY_UP).then(|| thread.judge.weigh(event, now));
+        let weighed = (!is_release).then(|| thread.judge.weigh(event, now));
         self.in_flight = Some(InFlight { event, weighed });
     }
 
@@ -111,6 +116,10 @@ impl Stage {
         let in_flight = self.in_flight.take().expect("an event in flight");
         match in_flight.settle(self.thread()) {
             Fate::Pass => self.reaches_the_app(in_flight.event),
+            Fate::Withhold if in_flight.event == ESCAPE && self.key[0] == ESCAPE => {
+                let polled = self.guard.poll().unwrap_or(None);
+                self.seen.unread |= polled == Some(GuardSignal::Escape);
+            }
             Fate::Withhold if in_flight.event == ESCAPE => {
                 self.seen.unread = true;
                 self.is_stopped = true;
@@ -135,9 +144,14 @@ impl Stage {
         };
         self.guard.arm(policy).expect("arms");
         let mut thread = self.started.recv().expect("hooks");
+        let held = if self.key[0] == ESCAPE {
+            Held::ESCAPE
+        } else {
+            Held::Key(0x50)
+        };
         if self.seen.app_down {
             // What the real hooks' thread reads as it begins.
-            thread.judge.hold([Held::Key(0x50)]);
+            thread.judge.hold([held]);
         }
         let now = thread.clock.now();
         thread.judge.wakes(now);
@@ -146,6 +160,7 @@ impl Stage {
         self.last = before.map(|(thread, _)| (thread, self.in_flight.take()));
         self.is_stopped = false;
         self.is_away = false;
+        self.seen.unread &= self.key[0] != ESCAPE;
         self.seen.hooked = true;
     }
 
@@ -159,8 +174,9 @@ impl Stage {
             "arm" | "arm(true)" => self.arm(true),
             "arm(false)" => self.arm(false),
             "userPressesEscape" => self.arrives(ESCAPE),
-            "userPressesTheKey" | "theKeyRepeats" => self.arrives(KEY),
-            "userReleasesTheKey" => self.arrives(KEY_UP),
+            "theKeyIsEscape" => self.key = [ESCAPE, ESCAPE_UP],
+            "userPressesTheKey" | "theKeyRepeats" => self.arrives(self.key[0]),
+            "userReleasesTheKey" => self.arrives(self.key[1]),
             "enginePresses" => {
                 let is_withheld = self.thread().withholds(engine_key(7));
                 assert!(is_withheld || !self.seen.unread, "the engine went on");
