@@ -1,222 +1,245 @@
-// Computer Use app handle. One session asks for one app by name up to three times while the call can be cancelled,
-// and while the app, its window, the permissions or the turn can change under a handle it already holds.
-// Models crates/omo-computer-session/src/apps/ (get, bind, release) and the cancel in
-// packages/omo-computer-sdk/src/session.ts.
+// Computer Use app handle: who has one. Two getApp calls of one session ask for one app, possibly under two of its
+// names. Each can be cancelled, its answer can fail to reach the caller, the turn can end, and the handle can stop
+// fitting its window at any moment.
+// Models crates/omo-computer-session/src/apps/ (engine), packages/omo-computer-sdk/src/session.ts and apps.ts (delivery
+// and turn), and the accept step of omo-computer-tool and the Senpi binding. What a use of the handle checks is in
+// computer-app-handle-use.tla.ts.
 //
-// `changed` is the truth: something the handle was given for is no longer so. The four flags beside it are what the
-// engine can read when the handle is used. `delivered` says the caller got the handle, so it may keep it. `owed` says
-// that a delivered call reserved the window and its grace still runs: a later call that fails must not end that.
+// The engine serves one request at a time. The turn is the SDK's: the engine learns of a new one from the next getApp.
+// Names starting with `truth` are what really happened. No guard reads them.
+//
+// Left out: an engine that refuses a release (the answer then names the app in `unreleased`), and time. A reservation
+// ends in one step, when no call runs.
 
-/** 0 no call, 1 name resolved, 2 window reserved, 3 observed: the reply is on its way. */
-type Step = 0 | 1 | 2 | 3
-/** 0 none, 1 given out, 2 refused once and therefore refused for good. */
-type Handle = 0 | 1 | 2
+type Id = 1 | 2
+type Phase =
+  | "new"
+  // In the engine.
+  | "resolved"
+  | "reserved"
+  // In the SDK.
+  | "answered"
+  | "accepted"
+  | "undelivered"
+  // Settled.
+  | "delivered"
+  | "failed"
 
-let step: Step = 0
-let calls: 0 | 1 | 2 | 3 = 0
-let approved = false
-let missing = false
-let reusing = false
-let cancelled = false
+// The calls.
+let phase: Record<Id, Phase> = { 1: "new", 2: "new" }
+let cancelled: Record<Id, boolean> = { 1: false, 2: false }
+let askedIn: Record<Id, 1 | 2> = { 1: 1, 2: 1 }
 
-let handle: Handle = 0
-let delivered = false
+// The engine. The first call's handle is 1. The second call gets the same one while it fits, and else 2.
+let engineTurn: 1 | 2 = 1
+let known: Record<Id, boolean> = { 1: false, 2: false }
+let isChanged = false
+let handleOf: Record<Id, Id> = { 1: 1, 2: 2 }
 let reserved = false
-let before = false
-let owed = false
+let before: Record<Id, boolean> = { 1: false, 2: false }
 
-let changed = false
-let replaced = false
-let closed = false
-let revoked = false
-let expired = false
+// The SDK: the turn and the handles its caller may use.
+let turn: 1 | 2 = 1
+let held: Record<Id, boolean> = { 1: false, 2: false }
 
-let inputOnInvalidHandle = false
-let openedUnapproved = false
+let truthTurn: Record<Id, 1 | 2> = { 1: 1, 2: 1 }
+let truthOwed: Record<Id, boolean> = { 1: false, 2: false }
+let truthOwedEarlier = false
+let usedAfterItsTurn = false
 
-function begin(): void {
-  if (calls === 0) calls = 1
-  else if (calls === 1) calls = 2
-  else calls = 3
-  step = 1
-  approved = false
-  missing = false
-  reusing = false
-  cancelled = false
+function isInEngine(id: Id): boolean {
+  return phase[id] === "resolved" || phase[id] === "reserved"
 }
 
-function finish(): void {
-  step = 0
-  cancelled = false
+function isIdle(): boolean {
+  return !isInEngine(1) && !isInEngine(2)
 }
 
-function usable(): boolean {
-  return handle === 1 && !replaced && !closed && !revoked && !expired
+/** The engine still counts the call among those answered with a handle. */
+function isHolding(id: Id): boolean {
+  return (
+    phase[id] === "answered" || phase[id] === "accepted" || phase[id] === "undelivered" || phase[id] === "delivered"
+  )
 }
 
-export function resolveWindow(): void {
-  if (step !== 0 || calls === 3 || usable()) return
-  begin()
+function isRunning(id: Id): boolean {
+  return isInEngine(id) || (isHolding(id) && phase[id] !== "delivered")
 }
 
-export function resolveClosedApp(): void {
-  if (step !== 0 || calls === 3 || usable()) return
-  begin()
-  missing = true
+function isSettled(): boolean {
+  return !isRunning(1) && !isRunning(2)
 }
 
-/** Two windows fit equally: the candidates are the answer. */
-export function resolveAmbiguous(): void {
-  if (step !== 0 || calls === 3 || usable()) return
-  begin()
-  finish()
+// Whatever nobody reads any more goes back to its first value, so that equal situations are one state.
+function fail(id: Id): void {
+  phase[id] = "failed"
+  cancelled[id] = false
+  before[id] = false
+  askedIn[id] = 1
+  handleOf[id] = id
 }
 
-/** The same app again in the same turn keeps its handle and reads the window again. */
-export function reuseHandle(): void {
-  if (step !== 0 || calls === 3 || !usable()) return
-  begin()
-  approved = true
-  reusing = true
+function forget(handle: Id): void {
+  known[handle] = false
+  truthTurn[handle] = 1
+  if (handle === 1) isChanged = false
 }
 
-export function approve(): void {
-  if (step !== 1 || approved) return
-  approved = true
+/** Another app behind the window, or another permission: the engine gives out a new handle for it. */
+export function firstHandleStopsFitting(): void {
+  if (!known[1] || isChanged) return
+  isChanged = true
 }
 
-export function deny(): void {
-  if (step !== 1 || approved) return
-  finish()
+export function turnEnds(): void {
+  if (turn === 2) return
+  turn = 2
+  held[1] = false
+  held[2] = false
 }
 
-export function openApp(): void {
-  if (step !== 1 || !missing || !approved) return
-  if (!approved) openedUnapproved = true
-  missing = false
-}
-
-export function reserve(): void {
-  if (step !== 1 || missing || !approved) return
-  before = reserved
+/** The session typed on the window by its ID, so it holds a reservation no call here made. */
+export function earlierInputReserves(): void {
+  if (phase[1] !== "new" || reserved) return
   reserved = true
-  step = 2
+  truthOwedEarlier = true
 }
 
-export function observe(): void {
-  if (step !== 2) return
-  step = 3
-  if (reusing) return
-  handle = 1
-  delivered = false
-  changed = false
-  replaced = false
-  closed = false
-  revoked = false
-  expired = false
-}
-
-export function observeFails(): void {
-  if (step !== 2) return
-  reserved = before
-  finish()
-}
-
-export function cancel(): void {
-  if (step === 0 || cancelled) return
-  cancelled = true
-}
-
-export function deliver(): void {
-  if (step !== 3 || cancelled) return
-  delivered = true
-  owed = true
-  finish()
-}
-
-/** The reply of a cancelled call never reaches the caller. What the call took is given back. */
-export function releaseCancelled(): void {
-  if (step !== 3 || !cancelled) return
-  reserved = before
-  if (!reusing) handle = 0
-  finish()
-}
-
-/** An engine that does not answer a cancel in time is killed: a dead holder reserves nothing. */
-export function killEngine(): void {
-  if (step === 0 || !cancelled) return
-  reserved = false
-  owed = false
-  handle = 0
-  delivered = false
-  finish()
-}
-
-/** The report's grace ended, or the session closed. */
+/** The grace of the last report is over. */
 export function reservationEnds(): void {
-  if (step !== 0 || !reserved) return
+  if (!isSettled() || !reserved) return
   reserved = false
-  owed = false
+  truthOwed[1] = false
+  truthOwed[2] = false
+  truthOwedEarlier = false
 }
 
-export function appReplaced(): void {
-  if (step !== 0 || handle === 0) return
-  replaced = true
-  changed = true
+// --- apps.get in the engine ---
+
+export function ask(id: Id): void {
+  if (phase[id] !== "new" || !isIdle() || (id === 2 && phase[1] === "new")) return
+  askedIn[id] = turn
+  if (engineTurn !== turn) {
+    engineTurn = turn
+    forget(1)
+    forget(2)
+  }
+  phase[id] = "resolved"
 }
 
-export function windowClosed(): void {
-  if (step !== 0 || handle === 0) return
-  closed = true
-  changed = true
+/** No consent, several windows that fit, or an app only the user can open. */
+export function refuse(id: Id): void {
+  if (phase[id] !== "resolved") return
+  fail(id)
 }
 
-export function permissionChanged(): void {
-  if (step !== 0 || handle === 0) return
-  revoked = true
-  changed = true
+export function reserve(id: Id): void {
+  if (phase[id] !== "resolved") return
+  before[id] = reserved
+  reserved = true
+  phase[id] = "reserved"
 }
 
-export function turnEnded(): void {
-  if (step !== 0 || handle === 0) return
-  expired = true
-  changed = true
+export function observeFails(id: Id): void {
+  if (phase[id] !== "reserved") return
+  reserved = before[id]
+  fail(id)
 }
 
-/** After a refusal the system may hand the same window ID out again. */
-export function windowReturns(): void {
-  if (step !== 0 || handle !== 2) return
-  replaced = false
-  closed = false
+export function observe(id: Id): void {
+  if (phase[id] !== "reserved") return
+  const handle = id === 2 && known[1] && !isChanged ? 1 : id
+  if (!known[handle]) truthTurn[handle] = askedIn[id]
+  known[handle] = true
+  handleOf[id] = handle
+  phase[id] = "answered"
 }
 
-export function sendInput(): void {
-  if (step !== 0 || handle === 0) return
-  if (handle === 2) return
-  if (replaced || closed || revoked || expired) {
-    handle = 2
+// --- Delivery in the SDK ---
+
+export function cancel(id: Id): void {
+  if (!isRunning(id) || phase[id] === "undelivered") return
+  cancelled[id] = true
+}
+
+/** Everything that can still keep the answer from the caller: its size, the host's checks, the admission's release. */
+export function accept(id: Id): void {
+  if (phase[id] !== "answered") return
+  phase[id] = "accepted"
+}
+
+/** The host refused the answer, or a later step of the chain failed or replaced its value. */
+export function isNotAccepted(id: Id): void {
+  if (phase[id] !== "answered") return
+  phase[id] = "undelivered"
+}
+
+export function deliver(id: Id): void {
+  if (phase[id] !== "accepted") return
+  if (cancelled[id] || askedIn[id] !== turn) {
+    phase[id] = "undelivered"
     return
   }
-  if (changed) inputOnInvalidHandle = true
+  held[handleOf[id]] = true
+  truthOwed[id] = true
+  before[id] = false
+  phase[id] = "delivered"
 }
 
-export function noInputIsAcceptedOnAnInvalidHandle(): boolean {
-  return !inputOnInvalidHandle
+/** apps.release: the handle goes when no other call was answered with it. */
+export function giveBack(id: Id): void {
+  if (phase[id] !== "undelivered" || !isIdle()) return
+  const handle = handleOf[id]
+  const other = id === 1 ? 2 : 1
+  if (!(isHolding(other) && handleOf[other] === handle)) forget(handle)
+  if (id === 1 && isHolding(2)) before[2] = before[1]
+  else reserved = before[id]
+  fail(id)
 }
 
-/** Holds for a cancelled, a denied and an ambiguous call alike. */
+/** An engine that ignores a cancel is killed. A dead process locks nothing, so it reserves nothing. */
+export function killEngine(id: Id): void {
+  if (!isInEngine(id) || !cancelled[id]) return
+  reserved = false
+  truthOwedEarlier = false
+  for (const call of [1, 2] as const) {
+    if (phase[call] !== "new") fail(call)
+    forget(call)
+    held[call] = false
+    truthOwed[call] = false
+  }
+}
+
+/** The SDK's own check, before it sends anything to the engine. */
+export function useHandle(handle: Id): void {
+  if (!held[handle]) return
+  if (truthTurn[handle] !== turn) usedAfterItsTurn = true
+}
+
+// --- Properties ---
+
+export function noHandleIsUsedAfterItsTurn(): boolean {
+  return !usedAfterItsTurn
+}
+
+export function aCancelledCallDeliversNothing(): boolean {
+  return !(cancelled[1] && phase[1] === "delivered") && !(cancelled[2] && phase[2] === "delivered")
+}
+
 export function onlyADeliveredCallKeepsAReservation(): boolean {
-  return step !== 0 || !reserved || owed
+  return !isSettled() || !reserved || truthOwed[1] || truthOwed[2] || truthOwedEarlier
 }
 
-export function anUndeliveredCallEndsNoEarlierReservation(): boolean {
-  return step !== 0 || reserved || !owed
+export function anUndeliveredCallEndsNoOtherReservation(): boolean {
+  return !isSettled() || reserved || !(truthOwed[1] || truthOwed[2] || truthOwedEarlier)
 }
 
 export function onlyADeliveredCallKeepsAHandle(): boolean {
-  return step !== 0 || handle === 0 || delivered
+  if (!isSettled()) return true
+  const first = phase[1] === "delivered" || (phase[2] === "delivered" && handleOf[2] === 1)
+  return (!known[1] || first) && (!known[2] || phase[2] === "delivered")
 }
 
-export function nothingOpensBeforeItIsApproved(): boolean {
-  return !openedUnapproved
+export function aHandleTheCallerHasIsKnownToTheEngine(): boolean {
+  return (!held[1] || known[1]) && (!held[2] || known[2])
 }
