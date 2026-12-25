@@ -17,6 +17,7 @@ use omo_computer_backend_macos::capture::placement::SpaceReader;
 use omo_computer_backend_macos::capture::Capturer;
 use omo_computer_backend_macos::foreground::os::MacDesk;
 use omo_computer_backend_macos::foreground::{MacForeground, SpaceVisits};
+use omo_computer_backend_macos::guard::GuardView;
 use omo_computer_core::backend::foreground::{Foreground, Origin};
 use omo_computer_core::error::EngineCode;
 use omo_computer_core::listing::{Placement, Rect};
@@ -123,7 +124,10 @@ fn row(case: &str, facts: &str) {
 }
 
 fn live_lease(visits: SpaceVisits) -> MacForeground<MacDesk> {
-    MacForeground::new(MacDesk::open().expect("SkyLight symbols"), visits)
+    MacForeground::new(
+        MacDesk::open(GuardView::default()).expect("SkyLight symbols"),
+        visits,
+    )
 }
 
 /// The user's settings that decide whether macOS follows a window to its Space; `unset` follows.

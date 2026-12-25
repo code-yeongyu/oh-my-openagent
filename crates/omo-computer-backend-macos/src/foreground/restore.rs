@@ -4,7 +4,7 @@
 use omo_computer_core::backend::foreground::Origin;
 use omo_computer_core::backend::BackendResult;
 
-use super::enter::{bring_forward, wait, Place};
+use super::enter::{bring_forward, wait, Look, Place};
 use super::origin::{self, Location};
 use super::seam::Desk;
 
@@ -98,7 +98,7 @@ fn give_back<D: Desk + ?Sized>(
         if desk.front_pid() != holder {
             return;
         }
-        bring_forward(desk, &place);
+        bring_forward(desk, &place, |_| false);
         let front = desk.front_pid();
         if front == Some(place.window.pid) {
             holder = front;
@@ -109,11 +109,17 @@ fn give_back<D: Desk + ?Sized>(
     }
     match home {
         Home::Window(place) => {
-            bring_forward(desk, &place);
+            bring_forward(desk, &place, |_| false);
         }
         Home::Windowless(pid) => {
             if desk.activate(pid, false) {
-                wait(desk, |desk| desk.front_pid() == Some(pid));
+                wait(desk, |desk| {
+                    if desk.front_pid() == Some(pid) {
+                        Look::Arrived
+                    } else {
+                        Look::NotYet
+                    }
+                });
             }
         }
         Home::Closed => {}

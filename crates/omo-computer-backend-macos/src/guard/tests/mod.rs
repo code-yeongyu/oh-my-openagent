@@ -9,3 +9,4 @@ mod limits;
 mod losing;
 mod policy;
 mod pulse;
+mod view;

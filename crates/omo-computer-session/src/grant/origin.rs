@@ -172,6 +172,10 @@ impl Control {
         let entered = surface
             .enter(window)
             .and_then(|visit| lease.record(surface, window, visit));
+        if matches!(&entered, Err(refusal) if refusal.code == EngineCode::UserIntervened) {
+            // A guard that was lost meanwhile cannot say that it was the user.
+            lease.guard_end.get_or_insert(LeaseEnd::Takeover);
+        }
         // The user's input during the activation outranks what became of it.
         self.poll_guard(backend);
         self.guard_refusal(true).map_or(entered, Err)

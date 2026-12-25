@@ -11,6 +11,7 @@ mod held;
 mod pulse;
 mod report;
 mod seam;
+mod view;
 mod watch;
 
 #[cfg(target_os = "macos")]
@@ -26,6 +27,7 @@ use omo_computer_core::error::{EngineCode, Reason};
 
 use report::Report;
 use seam::{Tap, TapServer};
+pub use view::GuardView;
 use watch::Watch;
 
 /// macOS gave no tap.
@@ -39,15 +41,29 @@ pub struct MacInputGuard<S: TapServer> {
     armed: Option<(S::Tap, Arc<Report>)>,
     /// The last lease's tap while it drains keys it already withheld.
     drain: Option<(S::Tap, Arc<Report>)>,
+    view: GuardView,
 }
 
 impl<S: TapServer> MacInputGuard<S> {
-    pub const fn new(server: S) -> Self {
+    pub fn new(server: S) -> Self {
         Self {
             server,
             armed: None,
             drain: None,
+            view: GuardView::default(),
         }
+    }
+
+    /// What a wait may ask while the session cannot poll.
+    #[must_use]
+    pub fn view(&self) -> GuardView {
+        self.view.clone()
+    }
+}
+
+impl<S: TapServer> Drop for MacInputGuard<S> {
+    fn drop(&mut self) {
+        self.view.show(None);
     }
 }
 
@@ -55,6 +71,7 @@ impl<S: TapServer> InputGuard for MacInputGuard<S> {
     fn arm(&mut self, policy: GuardPolicy) -> BackendResult<()> {
         // A lease that was still armed ends without a drain: the new lease starts from its own tap.
         self.armed = None;
+        self.view.show(None);
         // What the last lease's tap still withholds the new guard goes on with: the same sets, each
         // with its own limit. The old tap stays installed until the new one is in, so a key-up during
         // the handover is not missed.
@@ -80,6 +97,7 @@ impl<S: TapServer> InputGuard for MacInputGuard<S> {
             return Err(NO_TAP);
         };
         drop(old);
+        self.view.show(Some(Arc::clone(&report)));
         self.armed = Some((tap, report));
         Ok(())
     }
@@ -97,6 +115,7 @@ impl<S: TapServer> InputGuard for MacInputGuard<S> {
 
     fn disarm(&mut self) -> Option<GuardSignal> {
         let (tap, report) = self.armed.take()?;
+        self.view.show(None);
         // Close before the tap goes: no later event can become a signal, and the swap answers
         // the strongest unread one. The limit of the keys this lease withheld counts from here.
         report.held().own().close(self.server.now());

@@ -128,7 +128,7 @@ fn a_user_who_picks_the_sibling_during_the_entry_is_not_overruled() {
     desk.script = vec![(10, User::Clicks(SIBLING))];
     let mut lease = lease(desk);
     let refused = lease.enter("10").err().expect("the user chose");
-    assert_eq!(refused.code, EngineCode::SpaceUnsupported);
+    assert_eq!(refused.code, EngineCode::UserIntervened);
     assert_eq!(lease.desk.key[&TARGET_PID], SIBLING);
 }
 
@@ -153,7 +153,7 @@ fn a_refused_entry_leaves_what_the_user_chose_meanwhile() {
     desk.ax_lists_from_ms = u64::MAX;
     let mut lease = lease(desk);
     let refused = lease.enter("10").err().expect("the user left");
-    assert_eq!(refused.code, EngineCode::SpaceUnsupported);
+    assert_eq!(refused.code, EngineCode::UserIntervened);
     let now = lease.origin().expect("origin");
     assert_eq!(now.key_pid, Some(OTHER_PID));
     assert_eq!(now.spaces[D1], "1", "the user works on this Space now");

@@ -182,6 +182,10 @@ impl Desk for FakeDesk {
         }
     }
 
+    fn user_clicked_since(&self, since_ms: u64) -> bool {
+        self.clicked_at.is_some_and(|at| at > since_ms)
+    }
+
     fn windows(&mut self) -> Option<Vec<CgWindow>> {
         let mut windows = self.windows.clone();
         for window in &mut windows {
