@@ -9,6 +9,8 @@ export type CiRun = {
   readonly headSha: string
   /** The run's conclusion, or "pending" while it is queued or running. */
   readonly conclusion: string
+  /** 1 for the first run, 2 once its failed jobs were run again. */
+  readonly attempt: number
 }
 
 export type Commit = {
