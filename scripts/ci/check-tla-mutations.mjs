@@ -560,6 +560,19 @@ const faults = {
       "lowered",
     ],
   ],
+  "computer-wayland-stop-chord": [
+    // The engine introduced itself once, to the first portal: after a restart it stayed deaf.
+    [
+      'met === now ? "open" : "register"',
+      'met > 0 ? "open" : "register"',
+      "armingAtAPortalThatStaysWorks",
+      "open",
+    ],
+    ["    met = answered\n", "", "armingAtAPortalThatStaysWorks", "open"],
+    ["  heard = seen\n", "  if (heard === 0) heard = seen\n", "armingAtAPortalThatStaysWorks", "meet"],
+    ["  heard = seen\n  chord = false\n", "  heard = seen\n", "anArmedChordIsListenedFor", "hear"],
+    ["  if (ours || rival) return\n", "  if (rival) return\n", "anArmedChordIsListenedFor", "rivalArms"],
+  ],
 }
 
 const { models } = JSON.parse(readFileSync("specs/tla/manifest.json", "utf8"))

@@ -496,6 +496,20 @@
       "description": "Windows capture replaces a faulted Direct3D device and closes every capture session it opens"
     },
     {
+      "id": "computer-wayland-stop-chord",
+      "spec": "specs/tla/computer-wayland-stop-chord.tla.ts",
+      "watch": [
+        "crates/omo-computer-backend-wayland/src/link.rs",
+        "crates/omo-computer-backend-wayland/src/stop.rs",
+        "crates/omo-computer-backend-wayland/src/portal/identity.rs",
+        "crates/omo-computer-backend-wayland/src/portal/mod.rs",
+        "crates/omo-computer-backend-wayland/src/portal/reader.rs",
+        "crates/omo-computer-backend-wayland/src/portal/shortcuts.rs",
+        "crates/omo-computer-backend-wayland/src/backend/tests/chord.rs"
+      ],
+      "description": "Wayland stop chord: armed only while the desktop portal that is running listens for it, and armed again after the portal was started again"
+    },
+    {
       "id": "ulw-loop-continuation-steer",
       "spec": "specs/tla/ulw-loop-continuation-steer.tla.ts",
       "watch": [
