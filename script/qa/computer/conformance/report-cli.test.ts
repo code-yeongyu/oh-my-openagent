@@ -3,7 +3,8 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
-import { type Cell, cellId, type CellResult, catalogFor, type SignalSummary } from "./catalog.ts"
+import { type Cell, cellId, type CellResult, catalogFor, type SignalId, type SignalSummary } from "./catalog.ts"
+import { type LeaseObservation } from "./vocabulary.ts"
 
 const reportScript = join(import.meta.dir, "report.ts")
 const none: SignalSummary = { signal: "none", firstAt: null, count: 0 }
@@ -18,12 +19,33 @@ const quiet = {
   activation: none,
 }
 
+function foregroundLease(): LeaseObservation {
+  const values: Record<SignalId, string> = {
+    key_focus: "focus-origin",
+    window_raised: "raise-origin",
+    typing: "typing-origin",
+    pointer: "pointer-origin",
+    clipboard: "clipboard-origin",
+    space: "space-origin",
+    dialog: "dialog-origin",
+    activation: "activation-origin",
+  }
+  return { mode: "foreground", displayVisible: true, origin: values, afterLease: { ...values } }
+}
+
 function asDeclared(cell: Cell): CellResult {
   const observed =
     "deliver" in cell.expect
       ? { kind: "delivered" as const }
       : { kind: "refused" as const, code: cell.expect.refuse[0] ?? "no declared code", nothingSent: true }
-  return { id: cellId(cell), observed, oracle: { observed: cell.oracle.equals }, durationMs: 1, journal: quiet }
+  return {
+    id: cellId(cell),
+    observed,
+    oracle: { observed: cell.oracle.equals },
+    durationMs: 1,
+    journal: quiet,
+    ...(cell.mode === "foreground" ? { lease: foregroundLease() } : {}),
+  }
 }
 
 const fake = catalogFor("fake", "headless")

@@ -62,6 +62,7 @@ import {
   runtimeCapabilitiesText,
 } from "@oh-my-opencode/account-core/keychain-helper/runtime-capabilities"
 import { reportEmbeddedPayload } from "./embedded-payload-probe"
+import { CODEMODE_BUNDLE_REL_PATH } from "./codemode-entry-bundle"
 
 export { compileDefinesForOmoBinary, reportEmbeddedPayload }
 export type { EmbeddedPayloadReport } from "./embedded-payload-probe"
@@ -75,6 +76,7 @@ export {
 const scriptDir = dirname(fileURLToPath(import.meta.url))
 const repoRoot = resolve(scriptDir, "..")
 const compileEntry = join(repoRoot, "packages", "omo-native", "compile-entry.ts")
+const CODEMODE_PAYLOAD_DIR = "node_modules/@code-yeongyu/senpi-codemode"
 
 /**
  * Hard per-binary size budget (275 MiB). It exists to keep the download and install of one
@@ -454,6 +456,7 @@ export function resolveExpectedSidecarRelPaths(target: ReleaseBinaryTarget, shel
     }
   }
   for (const source of engineSidecarSources()) collectFrom(source.from, source.to)
+  relPaths.add(`${CODEMODE_PAYLOAD_DIR}/${CODEMODE_BUNDLE_REL_PATH}`)
   // The staged plugin is build-omo-native's payload allowlist, not the whole
   // source plugin dir (mirrors PAYLOAD_* in script/build-omo-native.ts).
   const pluginDir = join(repoRoot, "packages", "omo-senpi", "plugin")
@@ -589,6 +592,21 @@ export function stageNativePrebuild(
   }
 }
 
+/** Stages the engine's sidecar files, with codemode's entry bundled into one file (omo#17921). */
+export function stageEngineSidecars(stageDir: string, staged: Set<string>): void {
+  for (const source of engineSidecarSources()) {
+    const excluded = process.env.OMO_SIDECAR_EXCLUDE
+    if (
+      excluded &&
+      (source.to.endsWith(`/node_modules/${excluded}`) || source.to.includes(`/node_modules/${excluded}/`))
+    )
+      continue
+    stageSource(source, stageDir, staged)
+  }
+  runCommand("bun", ["run", "script/codemode-entry-bundle.ts", join(stageDir, CODEMODE_PAYLOAD_DIR)], repoRoot)
+  staged.add(`${CODEMODE_PAYLOAD_DIR}/${CODEMODE_BUNDLE_REL_PATH}`)
+}
+
 /**
  * Stages the full sidecar parity set for `target` into `stageDir` and returns
  * the staged payload-relative paths.
@@ -625,15 +643,7 @@ export function stageSidecarPayload(
     writeFileSync(join(stageDir, CLAUDE_CODE_PIN_REL_PATH), claudeCodePin, "utf8")
     staged.add(CLAUDE_CODE_PIN_REL_PATH)
   }
-  for (const source of engineSidecarSources()) {
-    const excluded = process.env.OMO_SIDECAR_EXCLUDE
-    if (
-      excluded &&
-      (source.to.endsWith(`/node_modules/${excluded}`) || source.to.includes(`/node_modules/${excluded}/`))
-    )
-      continue
-    stageSource(source, stageDir, staged)
-  }
+  stageEngineSidecars(stageDir, staged)
   stagePluginPayload(stageDir, staged)
   for (const entry of target.nativePrebuilds) stageNativePrebuild(entry, stageDir, staged)
   return [...staged].sort()

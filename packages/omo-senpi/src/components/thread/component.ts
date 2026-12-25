@@ -10,6 +10,7 @@ import { loadSenpiOmoConfig } from "../config-resolution"
 import { returnedAtClose, settleGracefulClose } from "./gateway/graceful-close-returns"
 import { SESSION_CONTROL_DELIVERY_TYPE } from "./gateway/constants"
 import { loadProvenanceWorkspaces } from "./gateway/provenance-config"
+import { errorReason } from "./error-reason"
 import { registerCreateReceivers } from "./create-receivers"
 import { registerOpenedBy } from "./opened-by"
 import { answerLedgerRequest, THREAD_LEDGER_RPC } from "./ledger-change"
@@ -288,9 +289,7 @@ function registerControlEndpoint(
             (outcome.status !== "registered" || isTuiControlSocket(outcome.socket)),
         ),
       (error: unknown) => {
-        ctx.logger.warn(
-          `thread gateway: control endpoint registration failed: ${error instanceof Error ? error.message : String(error)}`,
-        )
+        ctx.logger.warn(`thread gateway: control endpoint registration failed: ${errorReason(error)}`)
         registrationRace.end(session.durableId, false)
       },
     )
@@ -307,6 +306,7 @@ function registerControlEndpoint(
   )
   pi.on("session_before_compact", () => registrant.noteCompaction(true))
   pi.on("session_compact", () => registrant.noteCompaction(false))
+  pi.on("session_compact_failed", () => registrant.noteCompaction(false))
   // A steer into a session waiting on a question is `not_steerable` (`decision.ts`): the answer comes
   // through the question itself, never as a delivery.
   pi.on("tool_execution_start", (event) => {
@@ -480,6 +480,7 @@ export function createThreadComponent(options: ThreadComponentOptions = {}): Omo
           remote,
         },
         (line) => ctx.logger.warn(line),
+        ctx.deferStartupWork,
       )
       const alertEnv = options.env ?? process.env
       const alerts = createRunAlerts({
@@ -510,9 +511,7 @@ export function createThreadComponent(options: ThreadComponentOptions = {}): Omo
               `thread gateway: imported ${imported} undelivered message(s) from the legacy thread mailbox ${legacyMailbox}`,
             )
         } catch (error) {
-          ctx.logger.warn(
-            `thread gateway: the legacy thread mailbox was not imported: ${error instanceof Error ? error.message : String(error)}`,
-          )
+          ctx.logger.warn(`thread gateway: the legacy thread mailbox was not imported: ${errorReason(error)}`)
         }
       }
       const startWake = (eventCtx: unknown): void => {
@@ -530,9 +529,7 @@ export function createThreadComponent(options: ThreadComponentOptions = {}): Omo
             }),
           )
           .catch((error: unknown) =>
-            warn(
-              `thread gateway: the session wake runtime could not be loaded: ${error instanceof Error ? error.message : String(error)}`,
-            ),
+            warn(`thread gateway: the session wake runtime could not be loaded: ${errorReason(error)}`),
           )
       }
       // The operator daemon is the device's session host: it starts the wake, and with it the delivery consumer, as
@@ -556,9 +553,7 @@ export function createThreadComponent(options: ThreadComponentOptions = {}): Omo
         const text = (event as { readonly text?: unknown } | undefined)?.text
         if (receiver === undefined || typeof text !== "string") return
         return forwardReceivedNotice(tools.notices, { receiver, text }).catch((error: unknown) =>
-          ctx.logger.warn(
-            `thread gateway: a sub-session notice was not passed on: ${error instanceof Error ? error.message : String(error)}`,
-          ),
+          ctx.logger.warn(`thread gateway: a sub-session notice was not passed on: ${errorReason(error)}`),
         )
       })
       pi.on("message_start", (event) => {
@@ -592,9 +587,7 @@ export function createThreadComponent(options: ThreadComponentOptions = {}): Omo
         await registrant
           ?.stop()
           .catch((error: unknown) =>
-            ctx.logger.warn(
-              `thread gateway: control endpoint teardown failed: ${error instanceof Error ? error.message : String(error)}`,
-            ),
+            ctx.logger.warn(`thread gateway: control endpoint teardown failed: ${errorReason(error)}`),
           )
         const durableId = durableIdOf(eventCtx)
         if (closedOnRequest(event) && durableId !== undefined)
@@ -602,7 +595,7 @@ export function createThreadComponent(options: ThreadComponentOptions = {}): Omo
             .then((returned) => settleGracefulClose(store, durableId, returned))
             .catch((error: unknown) =>
               ctx.logger.warn(
-                `thread gateway: the graceful close's unread messages were not answered: ${error instanceof Error ? error.message : String(error)}`,
+                `thread gateway: the graceful close's unread messages were not answered: ${errorReason(error)}`,
               ),
             )
         if (options.store === undefined) await store.dispose().catch(() => undefined)

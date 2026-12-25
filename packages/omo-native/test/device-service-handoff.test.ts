@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from "bun:test"
+import { afterEach, describe, expect, onTestFinished, spyOn, test } from "bun:test"
 import { generateKeyPairSync } from "node:crypto"
 import { chmodSync, existsSync, linkSync, mkdirSync, mkdtempSync, renameSync, rmSync } from "node:fs"
 import { createServer } from "node:net"
@@ -12,15 +12,15 @@ import {
 } from "../../device-service-core/src/index.ts"
 import { startFakeOwner, type FakeOwner } from "../../device-service-core/test/local-api/conformance/fake-owner.ts"
 import { defaultWorld } from "../../device-service-core/test/local-api/conformance/world.ts"
-import { credentialId, type CredentialStore } from "../../account-core/src/keystore"
+import { createCredentialStore, credentialId, type CredentialStore } from "../../account-core/src/keystore"
 import type { Credentials } from "../../account-core/src/protocol"
 import { createSession, type DeviceServiceHandoff } from "../../account-core/src/session"
 import { signedOutMarkerPath, writeSignedOutMarker } from "../../account-core/src/signed-out-marker"
-import { fakeApi, grant, memorySecrets, minted } from "../../account-core/src/test-support"
+import { fakeApi, grant, memorySecrets, minted, noOwnDevice, refusal } from "../../account-core/src/test-support"
 import { accountStateNotice, classifyAccountShow } from "../../device-service-core/src/account-state"
 import { readAccountInProcess } from "../account-show"
 import { ACCOUNT_EXIT, runAccountVerb } from "../account-cli"
-import { cliDeviceServiceHandoff } from "../device-service-handoff"
+import { cliDeviceServiceHandoff, linkStoredSignIn } from "../device-service-handoff"
 
 // Design D r9 sections 4-5, the omo CLI side: `omo login` and `omo account adopt` hand the keys they hold to the
 // device service after the signed-out marker is gone; `omo account forget` (both forms) tells it to forget.
@@ -396,6 +396,123 @@ describe.skipIf(process.platform === "win32")("a relayd that died and left its e
 })
 
 describe("omo account verbs and the device service", () => {
+  const EXPIRED = "2000-01-01T00:00:00.000Z"
+  /** An account service that renews or refuses, and answers /v1/me only to the renewed token. */
+  const accountService = (refresh: () => Response) =>
+    fakeApi((request) => {
+      const { pathname } = new URL(request.url)
+      if (pathname === "/v1/session/refresh") return refresh()
+      if (pathname === "/v1/me")
+        return request.headers.get("authorization") === "Bearer renewed"
+          ? Response.json({ account: { id: "acct_renewed" } })
+          : refusal("unauthorized", undefined, 401)
+      return noOwnDevice(request) ?? new Response("{}", { status: 404 })
+    })
+  const renewed = () =>
+    Response.json({
+      accessToken: "renewed",
+      accessTokenExpiresAt: "2099-01-01T00:00:00.000Z",
+      refreshToken: "refresh-2",
+    })
+
+  test.each([
+    ["is renewed", renewed, ACCOUNT_EXIT.ok, "adopted", ["acct_renewed"], 0],
+    ["has ended", () => refusal("invalid_grant", undefined, 401), ACCOUNT_EXIT.ended, "ended", [], 1],
+    ["cannot be renewed now", () => refusal("rate_limited", undefined, 429), ACCOUNT_EXIT.ok, "adopted", [], 1],
+  ])(
+    "#given an adopted sign-in without an account whose token expired #when it %s #then the reply and the service agree (#16675)",
+    async (_name, refresh, exit, key, accounts, notHanded) => {
+      const s = await runningService()
+      const api = accountService(refresh)
+      const lines: string[] = []
+      const replies: Record<string, unknown>[] = []
+      const home = temp()
+      const code = await runAccountVerb(
+        {
+          api,
+          store: memorySecrets().store(api),
+          home,
+          deviceService: cliDeviceServiceHandoff({
+            api,
+            stateDir: s.stateDir,
+            connect: s.connect,
+            log: (line) => lines.push(line),
+          }),
+          pinDir: () => join(home, "pins"),
+          readStdin: async () => JSON.stringify({ ...signedIn(), accessTokenExpiresAt: EXPIRED }),
+          output: (line) => replies.push(JSON.parse(line)),
+          error: () => {},
+        },
+        ["adopt"],
+      )
+      expect([code, replies.map((reply) => key in reply)]).toEqual([exit, [true]])
+      expect(s.owner.state.adoptRequests.map((request) => request["account"])).toEqual(accounts)
+      expect(lines.filter((line) => line.includes("did not reach it"))).toHaveLength(notHanded)
+      expect(lines.join()).not.toContain("(401)")
+    },
+  )
+
+  test.each([
+    ["is renewed", renewed, "linked", ["acct_renewed"]],
+    ["has ended", () => refusal("invalid_grant", undefined, 401), "signed_out", []],
+  ] as const)(
+    "#given a stored sign-in whose token expired #when omo remote enable links it and it %s #then the answer says so (#16675)",
+    async (_name, refresh, answer, accounts) => {
+      const s = await runningService()
+      const api = accountService(refresh)
+      const store = {
+        secrets: memorySecrets().api,
+        platform: "win32",
+        lockProbe: async () => "unlocked" as const,
+        notice: () => {},
+      } as const
+      await createCredentialStore(api, store).write({ ...signedIn(), accessTokenExpiresAt: EXPIRED })
+      const handoff = cliDeviceServiceHandoff({ api, stateDir: s.stateDir, connect: s.connect, log: () => {} })
+      expect(await linkStoredSignIn(api, handoff, store)).toBe(answer)
+      expect(s.owner.state.adoptRequests.map((request) => request["account"])).toEqual([...accounts])
+    },
+  )
+
+  test("#given an account read that never answers #when its limit passes #then the hand-off ends and says so", async () => {
+    const s = await runningService()
+    const limit = spyOn(AbortSignal, "timeout").mockImplementation(() =>
+      AbortSignal.abort(new DOMException("The operation timed out.", "TimeoutError")),
+    )
+    onTestFinished(() => limit.mockRestore())
+    const stalled = async (_url: unknown, init?: RequestInit) => {
+      init?.signal?.throwIfAborted()
+      return new Promise<Response>(() => undefined)
+    }
+    const handoff = cliDeviceServiceHandoff({
+      api: "http://127.0.0.1:9",
+      stateDir: s.stateDir,
+      connect: s.connect,
+      fetch: Object.assign(stalled, { preconnect: fetch.preconnect }),
+      log: () => {},
+    })
+    await handoff.adopt(signedIn())
+    expect(handoff.notHanded?.()).toContain("timed out")
+  })
+
+  test.each([
+    ["names its account", "acct_42", true],
+    ["finds no device service", undefined, false],
+  ])("#given a sign-in that %s #then nothing is renewed (#16675)", async (_name, account, running) => {
+    const s = running ? await runningService() : { stateDir: join(temp(), "ds"), connect: undefined }
+    let asked = 0
+    await cliDeviceServiceHandoff({
+      api: "http://127.0.0.1:9",
+      stateDir: s.stateDir,
+      ...(s.connect === undefined ? {} : { connect: s.connect }),
+      fetch: me,
+      log: () => {},
+    }).adopt(signedIn(account), async () => {
+      asked += 1
+      return null
+    })
+    expect(asked).toBe(0)
+  })
+
   function machine(initial: Credentials | null) {
     const home = temp()
     const api = "http://127.0.0.1:9"

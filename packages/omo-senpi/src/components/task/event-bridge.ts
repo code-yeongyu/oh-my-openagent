@@ -206,6 +206,14 @@ export function wireEventBridge(
     statusUi.scheduleSync()
   })
 
+  // A compaction that was stopped or threw ends with this event alone; without it every background result would wait
+  // for the next compaction.
+  pi.on("session_compact_failed", (_payload, eventCtx) => {
+    engine.runtime.captureFrom(asLiveContext(eventCtx))
+    transitions.onCompact(engine.runtime.sessionId())
+    statusUi.scheduleSync()
+  })
+
   pi.on("session_shutdown", async (payload, eventCtx) => {
     startup?.abort()
     // A launch can park during the shutdown wait. Only the next session should revive it.

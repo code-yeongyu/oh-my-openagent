@@ -5,6 +5,7 @@ import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
 import { basename, join, resolve } from "node:path"
 import { detectCodexInstallation, type CodexInstallationDetection } from "../../install-codex"
 import { resolveCodexInstallerBinDir } from "../../install-codex/install-codex"
+import { findLegacyClaudeHooks, isDefaultCodexHome, resolveClaudeHome } from "../../install-codex/legacy-claude-install"
 import { parseHookStateHeaderKey, splitTomlSections } from "../../install-codex/codex-config-toml-sections"
 import { CHECK_IDS, CHECK_NAMES } from "../framework/constants"
 import type { CheckResult, CodexConfigSummary, CodexDoctorSummary, DoctorIssue } from "../framework/types"
@@ -14,6 +15,7 @@ type DetectCodexInstallation = () => Promise<CodexInstallationDetection>
 
 export interface CodexDoctorDeps {
   readonly codexHome?: string
+  readonly claudeHome?: string
   readonly binDir?: string
   readonly detectCodexInstallation?: DetectCodexInstallation
   readonly installerVersion?: string
@@ -71,6 +73,7 @@ export async function gatherCodexSummary(deps: CodexDoctorDeps = {}): Promise<Co
 export async function checkCodex(deps: CodexDoctorDeps = {}): Promise<CheckResult> {
   const summary = await gatherCodexSummary(deps)
   const issues = buildCodexIssues(summary)
+  issues.push(...(await legacyClaudeIssues(deps.claudeHome ?? resolveClaudeHome(), join(summary.configPath, ".."))))
   const status = issues.some((issue) => issue.severity === "error") ? "fail" : issues.length > 0 ? "warn" : "pass"
   return {
     name: CHECK_NAMES[CHECK_IDS.CODEX],
@@ -89,6 +92,41 @@ export async function checkCodex(deps: CodexDoctorDeps = {}): Promise<CheckResul
       `Agents: ${summary.agents.length > 0 ? summary.agents.join(", ") : "none"}`,
     ],
     issues,
+  }
+}
+
+async function legacyClaudeIssues(claudeHome: string, codexHome: string): Promise<DoctorIssue[]> {
+  const affected: Pick<DoctorIssue, "severity" | "affects"> = { severity: "warning", affects: ["claude-code hooks"] }
+  const settingsPath = join(claudeHome, "settings.json")
+  try {
+    const { removable, unclear } = await findLegacyClaudeHooks(claudeHome)
+    const issues: DoctorIssue[] = []
+    if (removable > 0)
+      issues.push({
+        title: "An old lazycodex install still runs hooks in Claude Code",
+        description: `${removable} hook(s) in ${settingsPath} run from ${join(claudeHome, "omo")}, which nothing updates any more.`,
+        fix: isDefaultCodexHome(codexHome)
+          ? "Run: npx lazycodex-ai install"
+          : "Run with CODEX_HOME unset: npx lazycodex-ai install. This also installs the plugin into ~/.codex.",
+        ...affected,
+      })
+    if (unclear > 0)
+      issues.push({
+        title: "Claude Code hooks mention an old lazycodex install",
+        description: `${unclear} hook(s) in ${settingsPath} mention ${join(claudeHome, "omo")}. They may be your own, so the installer keeps them.`,
+        fix: `Check them in ${settingsPath} by hand.`,
+        ...affected,
+      })
+    return issues
+  } catch (error) {
+    return [
+      {
+        title: "Claude Code settings could not be checked for old lazycodex hooks",
+        description: `${settingsPath}: ${error instanceof Error ? error.message : String(error)}`,
+        fix: `Repair ${settingsPath}, then rerun the doctor.`,
+        ...affected,
+      },
+    ]
   }
 }
 
