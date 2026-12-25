@@ -49,16 +49,6 @@ impl Control {
         }
     }
 
-    /// The user's input while the desktop was being given back, on top of `why`.
-    pub(super) fn last_word(&mut self, why: LeaseEnd) -> LeaseEnd {
-        if why == LeaseEnd::Stop {
-            return why;
-        }
-        self.input_guard
-            .as_mut()
-            .and_then(|guard| read(guard.as_mut(), Some(why)))
-            .unwrap_or(why)
-    }
 }
 
 impl Session {

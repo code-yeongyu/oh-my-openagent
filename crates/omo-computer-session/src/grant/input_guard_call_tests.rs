@@ -10,7 +10,7 @@ use omo_computer_core::backend::{Backend, BackendResult};
 use omo_computer_core::paths::Roots;
 use serde_json::json;
 
-use super::input_guard_rig::{Rig, STOPPED};
+use super::input_guard_rig::{Rig, NEEDS_GRANT, STOPPED};
 use super::origin_tests::visit;
 use super::session_tests::{capture, params, reason, scenario};
 use super::Control;
@@ -448,7 +448,7 @@ fn escape_while_a_lease_cannot_begin_is_kept() {
 fn input_the_session_has_read_outlives_another_end() {
     for (kind, end, next) in [
         ("escape", LeaseEnd::Escape, STOPPED),
-        ("key", LeaseEnd::Takeover, None),
+        ("key", LeaseEnd::Takeover, NEEDS_GRANT),
     ] {
         for why in [LeaseEnd::Takeover, LeaseEnd::Release, LeaseEnd::Idle] {
             let mut rig = Rig::scripted(json!({"input_tap_timeline":[{"t_ms":50,"kind":kind}]}));
@@ -486,4 +486,18 @@ fn a_key_during_a_display_release_still_parks_the_hold() {
         .click(params(json!({"target":"1","x":5,"y":5})))
         .expect("a background click");
     assert!(!rig.s.display_awake.get().holds_display_awake());
+}
+
+/// An Escape the session has read before the host ends the lease still ends it: the release records
+/// Escape and suspends the approval.
+#[test]
+fn an_escape_read_before_a_release_is_the_end_and_suspends_the_approval() {
+    let mut rig = Rig::scripted(json!({"input_tap_timeline":[{"t_ms":50,"kind":"escape"}]}));
+    rig.s.control_acquire().expect("lease");
+    rig.fake.clock().advance(50);
+    rig.s.funnel.control.observe_guard();
+    rig.s.control_release();
+    assert_eq!(rig.ended(), Some(LeaseEnd::Escape));
+    assert!(rig.s.consent().is_foreground_stopped());
+    assert_eq!(reason(&rig.s.control_acquire()), STOPPED);
 }

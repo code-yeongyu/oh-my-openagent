@@ -90,6 +90,21 @@ impl Control {
         self.guard_refusal(true)
     }
 
+    /// Why the lease ends: the user's input up to the moment the guard is disarmed, `seen` being what
+    /// a call has read of it, or else `asked`. A stop outranks it.
+    pub(super) fn last_word(&mut self, asked: LeaseEnd, seen: Option<LeaseEnd>) -> LeaseEnd {
+        if asked == LeaseEnd::Stop {
+            return asked;
+        }
+        let end = seen
+            .filter(|end| matches!(end, LeaseEnd::Escape | LeaseEnd::Takeover))
+            .unwrap_or(asked);
+        self.input_guard
+            .as_mut()
+            .and_then(|guard| read(guard.as_mut(), Some(end)))
+            .unwrap_or(end)
+    }
+
     /// Polls the guard and ends the lease it no longer allows.
     pub(crate) fn poll_guard(&mut self, backend: &mut dyn Backend) {
         self.observe_guard();

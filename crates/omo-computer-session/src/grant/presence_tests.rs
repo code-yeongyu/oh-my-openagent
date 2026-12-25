@@ -313,3 +313,22 @@ fn acquire_refuses_a_tampered_or_consent_less_hand() {
         );
     }
 }
+
+/// `display.release` reaches the hook as itself, whatever the user pressed while the lease was given
+/// back: the display-awake hold is parked on the host's own end.
+#[test]
+fn display_release_reaches_the_hook_whatever_the_user_pressed() {
+    let mut rig = super::input_guard_rig::Rig::scripted(json!({
+        "input_tap_timeline":[{"t_ms":50,"kind":"escape"}]
+    }));
+    let calls = Recorded::default();
+    rig.s.set_lease_hook(Box::new(calls.clone()));
+    rig.s.control_acquire().expect("lease");
+    rig.fake.clock().advance(50);
+    rig.s.display_release();
+    assert_eq!(
+        std::mem::take(&mut *calls.0.lock().expect("lock")),
+        ["ended DisplayRelease"]
+    );
+}
+
