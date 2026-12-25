@@ -80,6 +80,7 @@ pub fn backend(vars: &[(String, String)]) -> Result<Box<dyn Backend>, RouteError
             Ok(Box::new(omo_computer_backend_x11::X11Backend::from_env(
                 lookup("DISPLAY").as_deref(),
                 lookup("GDK_SCALE").as_deref(),
+                lookup("DBUS_SESSION_BUS_ADDRESS").as_deref(),
             )))
         }
         other => Err(RouteError::NoBackend(other)),
