@@ -8,6 +8,7 @@ use omo_computer_core::backend::{BackendResult, Refusal};
 use omo_computer_core::error::{EngineCode, Reason};
 use omo_computer_core::params::Point;
 
+use super::arrival::{Arrival, Switch};
 use super::desk::{Desk, Pixel, Place, Window};
 use super::entry::{Entry, NoDesktop, Refused, Restored, Steps};
 use super::input::Packet;
@@ -16,46 +17,18 @@ use super::input::Packet;
 pub const ALL_DISPLAYS: &str = "all";
 
 /// How long an activation Windows accepted may take to reach the front.
-const FRONT_MS: u64 = 250;
-/// When into the switch budget the desktop is still not current, one retry is made. A switch
-/// attempted within 250 to 500 ms of the previous desktop switch was dropped: the window got the
-/// front and its desktop never became current. From 500 ms it landed in 11 to 12 ms. 600 leaves
-/// room above that and 400 of the 1000 ms budget for the retry.
-const RETRY_AT_MS: u64 = 600;
-/// How long the desktop of an activated window may take to become the current one.
-const SWITCH_MS: u64 = 1_000;
-
+pub(super) const FRONT_MS: u64 = 250;
 const NO_WINDOW: Refusal = Refusal::bare(EngineCode::WindowNotFound);
 const DENIED: Refusal = Refusal::new(EngineCode::InputFailed, Reason::ActivationRefused);
 const NO_SESSION: Refusal = Refusal::new(EngineCode::SessionInactive, Reason::SessionDeactivated);
 
 /// How one attempt to bring a window to the front ended.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Take {
+pub(super) enum Take {
     Landed,
     Denied,
     /// A window that was not in front when the attempt began is there now.
     Overtaken,
-}
-
-/// How waiting for the target's desktop to become current ended.
-enum Arrival {
-    Current,
-    /// A window other than the target and the window it took the front from is in front.
-    Overtaken,
-    /// The desktop was not seen as current in time; the last one read, if any.
-    Still(Option<String>),
-}
-
-/// One switch attempt: the window coming to the front, the window it takes the front from, the
-/// desktop it is on, and what the desk was when the front landed (which starts the budget).
-struct Switch<'a> {
-    to: Window,
-    from: Option<Window>,
-    desktop: Option<&'a str>,
-    taken_ms: u64,
-    pointer: Option<Pixel>,
-    was: Option<String>,
 }
 
 /// The engine's side of the lease.
@@ -240,67 +213,9 @@ impl Lease {
         self.origin(desk)
     }
 
-    /// Waits for the switch's desktop to be current within the switch budget that began at
-    /// `taken_ms`. If it is still not current at [`RETRY_AT_MS`], hands the front back to the
-    /// window it came from, confirms it, and activates the target once more, unless the user took
-    /// the front, moved the pointer or chose another desktop. One retry only, both bounded by what
-    /// is left of the budget.
-    fn arrive_or_retry(&self, desk: &mut impl Desk, switch: &Switch<'_>) -> Arrival {
-        let Some(desktop) = switch.desktop else {
-            return Arrival::Current;
-        };
-        let deadline = switch.taken_ms.saturating_add(SWITCH_MS);
-        let mut current = None;
-        let retry_at = switch.taken_ms.saturating_add(RETRY_AT_MS).min(deadline);
-        let wait = retry_at.saturating_sub(desk.now_ms());
-        let arrived = desk.wait_until(wait, |desk| {
-            current = current_desktop(desk);
-            current.as_deref() == Some(desktop)
-        });
-        if arrived {
-            return Arrival::Current;
-        }
-        let may_retry = desk.front() == Some(switch.to)
-            && desk.pointer() == switch.pointer
-            && current_desktop(desk) == switch.was;
-        if may_retry {
-            if let Some(from) = switch.from {
-                if deadline.saturating_sub(desk.now_ms()) < FRONT_MS {
-                    return Arrival::Still(current);
-                }
-                match self.take(desk, from, Some(switch.to)) {
-                    Take::Overtaken => return Arrival::Overtaken,
-                    Take::Denied => {}
-                    Take::Landed => {
-                        if deadline.saturating_sub(desk.now_ms()) < FRONT_MS {
-                            return Arrival::Still(current);
-                        }
-                        match self.take(desk, switch.to, Some(from)) {
-                            Take::Overtaken => return Arrival::Overtaken,
-                            Take::Denied => return Arrival::Still(current),
-                            Take::Landed => {}
-                        }
-                    }
-                }
-            }
-        }
-        let wait = deadline.saturating_sub(desk.now_ms());
-        let arrived = desk.wait_until(wait, |desk| {
-            current = current_desktop(desk);
-            current.as_deref() == Some(desktop)
-        });
-        if arrived {
-            return Arrival::Current;
-        }
-        if overtaken(desk, switch.to, switch.from) {
-            return Arrival::Overtaken;
-        }
-        Arrival::Still(current)
-    }
-
     /// Brings `to` to the front while `from`, or nothing, is there. Windows grants that to the
     /// process that made the last input, so an input that does nothing goes first.
-    fn take(&self, desk: &mut impl Desk, to: Window, from: Option<Window>) -> Take {
+    pub(super) fn take(&self, desk: &mut impl Desk, to: Window, from: Option<Window>) -> Take {
         if desk.front() == Some(to) {
             return Take::Landed;
         }
@@ -332,7 +247,7 @@ impl Lease {
     }
 }
 
-fn overtaken(desk: &mut impl Desk, to: Window, from: Option<Window>) -> bool {
+pub(super) fn overtaken(desk: &mut impl Desk, to: Window, from: Option<Window>) -> bool {
     desk.front()
         .is_some_and(|front| front != to && Some(front) != from)
 }
@@ -353,7 +268,7 @@ fn way_back(desk: &mut impl Desk, desired: &Origin) -> Option<Window> {
 
 /// Windows tells the desktop of a window, not the current desktop, so any window that is on the
 /// current one names it. `None` when none does.
-fn current_desktop(desk: &mut impl Desk) -> Option<String> {
+pub(super) fn current_desktop(desk: &mut impl Desk) -> Option<String> {
     let front = desk.front();
     let named = |desk: &mut _, window| match Desk::place(desk, window) {
         Place::Here(id) => id,
