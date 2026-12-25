@@ -9,7 +9,7 @@ import type { ChildSpec, SenpiModelPort } from "@oh-my-opencode/senpi-task"
 import { createMemoryBinding } from "../binding"
 import { createMemoryIdentityContext, type MemoryIdentityContext } from "../context"
 import { loadedMemoryConfig, MemoryFakeExtensionAPI, memorySettings } from "../memory.test-support"
-import { readSession } from "../recall-session-read"
+import { readSessionWindow } from "../session-window"
 import type { CollectedRecallCandidates } from "../recall-wiring"
 import { createKibitzerComposition, type KibitzerComposition } from "./index"
 import { candidate, fakeChild, withinMs, type FakeChild } from "./sidecar.test-support"
@@ -94,7 +94,7 @@ export async function harness(overrides: Partial<OmoMemorySettings> = {}): Promi
     recall: {
       snapshotSession: async (eventCtx) => {
         try {
-          return await readSession(eventCtx)
+          return await readSessionWindow(eventCtx)
         } catch {
           return undefined
         }
