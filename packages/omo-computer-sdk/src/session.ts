@@ -117,7 +117,10 @@ export function createComputerSdk(
 
   /** The caller is about to get the values from `first` on. Only those count as seen. */
   async function handOver(plan: readonly ComputerStep[], values: StepResult[], first: number, signal?: AbortSignal) {
-    const kept = plan.slice(first).map((step, offset) => ({ step, index: first + offset }))
+    const kept = plan.slice(first).map((step, offset) => {
+      const index = first + offset
+      return { step, index, late: index + 1 < plan.length ? { readAfterStep: plan.length } : {} }
+    })
     // A compaction may have overtaken a diff that was already read. A full read needs no baseline, so each is read
     // again at most once.
     for (;;) {
@@ -126,8 +129,7 @@ export function createComputerSdk(
       // The engine works for it like for any call, so it is charged. The cell may have sent input already, so it is
       // never refused for it: the next cell is.
       remaining = Math.max(0, remaining - 1)
-      const late = lost.index + 1 < plan.length ? { readAfterStep: plan.length } : {}
-      values[lost.index] = { ...(await readFull(lost.step, signal)), ...late }
+      values[lost.index] = { ...(await readFull(lost.step, signal)), ...lost.late }
     }
     for (const { step, index } of kept) context.returned(step, values[index] ?? null)
   }
@@ -151,7 +153,7 @@ export function createComputerSdk(
     const reports: ActionReport[] = []
     const values: StepResult[] = []
     let sent = 0
-    let handingOver = false
+    let ran = false
     try {
       for (const step of plan) {
         sent++
@@ -169,7 +171,7 @@ export function createComputerSdk(
         }
         values.push(report)
       }
-      handingOver = true
+      ran = true
       await handOver(plan, values, returns === "last" ? plan.length - 1 : 0, signal)
       return { values, stop: null, ...evidence(toolCallId, reports) }
     } catch (cause) {
@@ -178,9 +180,7 @@ export function createComputerSdk(
       // A cancelled input that still answered was sent. Its report belongs with the others.
       if (cause instanceof EngineTransportError && cause.report) reports.push(cause.report)
       // Every step is done, so the failed read must not lend its disposition to the input that went out before it.
-      const input = handingOver
-        ? reports.findLast(({ disposition }) => disposition.delivery !== "not_delivered")
-        : undefined
+      const input = ran ? reports.findLast(({ disposition }) => disposition.delivery !== "not_delivered") : undefined
       const name = cause instanceof Error ? cause.name : "Engine refusal"
       throw Object.assign(new Error(`${name} at step ${sent}`, host && "observation" in host ? undefined : { cause }), {
         ...evidence(toolCallId, reports),
