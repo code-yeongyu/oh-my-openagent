@@ -107,6 +107,14 @@ describe("computer eval registration", () => {
     expect(seen).toEqual(["dispatch cell-1", "apps dropped"])
   })
 
+  test("an admission that cannot be released is refused before anything runs", async () => {
+    const { seen, loads, call } = await registered(
+      async () => ({ signal: new AbortController().signal }) as ComputerEvalAdmission,
+    )
+    await expect(call()).rejects.toThrow("admission is malformed")
+    expect([loads(), seen]).toEqual([0, []])
+  })
+
   test("an admission taken back during a call, or before it, ends the app handles", async () => {
     const authority = new AbortController()
     const { seen, call } = await registered(
