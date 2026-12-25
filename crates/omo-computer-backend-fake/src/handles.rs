@@ -173,6 +173,9 @@ impl StopListener for FakeStopListener {
             return Err(Refusal::new(EngineCode::StopPathUnavailable, Reason::Deaf));
         }
         let mut state = lock(&self.shared);
+        if let Some(fault) = state.stop_fault() {
+            return Err(fault);
+        }
         state.stop_polls += 1;
         deliver_presses(&mut state);
         Ok(self.queue.swap(false, std::sync::atomic::Ordering::SeqCst))

@@ -1,6 +1,6 @@
 // The macOS stop chord. A listening tap hears it for as long as the stop path is armed. A lease's
 // guard sits in front of that tap and withholds the key, so it hears the chord as well, and both write
-// one latch. The session reads the latch before every input. macOS may turn the listening tap off or
+// one latch. The session reads the latch before every input, the first of a call and each one after it. macOS may turn the listening tap off or
 // hide the keys (secure input), and its thread may die; the listener then reads deaf and tries again
 // only after a wait. The stop path may be started again at any time, also for another chord.
 type Slot = "unarmed" | "hearing" | "deaf"
@@ -11,6 +11,7 @@ let slot: Slot = "unarmed"
 let tap: Tap = "gone"
 let secure = false
 let leased = false
+let calling = false
 // The wait after the loss was noticed has passed.
 let due = false
 // The latch: a press nobody has read.
@@ -25,6 +26,8 @@ let admittedDeaf = false
 let keptOutsideALease = false
 
 export function start() {
+  // The session serves one request at a time.
+  if (calling) return
   // The replaced listener takes its tap along, and never the latch.
   tap = secure ? "gone" : "on"
   due = false
@@ -83,11 +86,29 @@ function read() {
   if (!hears) lossUntold = false
 }
 
-// One input: the listener is read, then the gate decides.
+// The first input of a call: the listener is read, then the gate decides.
 export function send() {
-  if (slot === "unarmed") return
+  if (slot === "unarmed" || calling) return
   read()
   if (stopped || slot !== "hearing") return
+  calling = true
+  inputGoesOut()
+}
+
+// Every further input of that call. The listener is read again, and the same rule decides.
+export function sendNext() {
+  if (!calling) return
+  read()
+  const goesOn = !stopped && slot === "hearing"
+  if (goesOn) inputGoesOut()
+  else calling = false
+}
+
+export function callReturns() {
+  calling = false
+}
+
+function inputGoesOut() {
   if (secure || tap !== "on" || lossUntold) admittedDeaf = true
 }
 

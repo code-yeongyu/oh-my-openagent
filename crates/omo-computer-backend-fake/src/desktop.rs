@@ -84,6 +84,7 @@ impl Backend for FakeBackend {
         let stall = {
             let mut state = self.lock();
             state.posted += 1;
+            state.unit_sent();
             let posted = state.posted;
             state.scenario.input_stall.filter(|s| s.after == posted)
         };

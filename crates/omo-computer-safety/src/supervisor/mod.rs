@@ -4,7 +4,7 @@
 mod commit;
 mod listener;
 
-use omo_computer_core::backend::{BackendResult, StopListener};
+use omo_computer_core::backend::{BackendResult, Refusal, StopListener};
 use omo_computer_core::capabilities::{
     DeafReason, StopPathCapability, StopPathKind as CapabilityKind,
 };
@@ -15,7 +15,9 @@ use listener::Slot;
 
 use crate::latch::SuspendReason;
 use crate::marker::MarkerStore;
-use crate::stop_path::{GlobalListener, RelayBeat, StopPathKind, StopPathView, StopPolicy};
+use crate::stop_path::{
+    GlobalListener, RelayBeat, StopPathFailure, StopPathKind, StopPathView, StopPolicy,
+};
 use crate::timing::HEARTBEAT_FRESH_MS;
 
 pub struct Supervisor {
@@ -25,6 +27,8 @@ pub struct Supervisor {
     policy: StopPolicy,
     slot: Slot,
     relay_beat_ms: Option<u64>,
+    /// The relay as the last admitted call found it.
+    admitted_relay: RelayBeat,
     exit: Box<dyn Exit>,
 }
 
@@ -40,6 +44,7 @@ impl Supervisor {
             policy,
             slot: Slot::Unarmed,
             relay_beat_ms: None,
+            admitted_relay: RelayBeat::Absent,
             exit: Box::new(ProcessExit),
         }
     }
@@ -131,6 +136,24 @@ impl Supervisor {
             relay,
             policy: self.policy,
         }
+    }
+
+    /// [`Self::view`] for a call that is to be admitted, which [`Self::running_refusal`] goes on from.
+    pub(crate) fn admission_view(&mut self, now_ms: u64) -> StopPathView {
+        let view = self.view(now_ms);
+        self.admitted_relay = view.relay;
+        view
+    }
+
+    /// Why gate 2 would no longer admit the call that runs. The host's heartbeats wait behind that call,
+    /// so the relay counts as it did when the call was admitted.
+    #[must_use]
+    pub fn running_refusal(&self, now_ms: u64) -> Option<Refusal> {
+        let view = StopPathView {
+            relay: self.admitted_relay,
+            ..self.view(now_ms)
+        };
+        view.admit().err().map(StopPathFailure::refusal)
     }
 
     /// `capabilities().stopPath` as the engine sees it: the relay and its policy always; once

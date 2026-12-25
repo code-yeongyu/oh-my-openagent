@@ -43,6 +43,10 @@ impl FakeBackend {
     }
 
     pub(super) fn scripted_stop_listener(&self) -> BackendResult<Box<dyn StopListener>> {
+        let fault = self.lock().stop_fault();
+        if let Some(fault) = fault {
+            return Err(fault);
+        }
         match self.stop_path {
             StopPathScript::None => Err(Refusal::new(
                 EngineCode::StopPathUnavailable,
