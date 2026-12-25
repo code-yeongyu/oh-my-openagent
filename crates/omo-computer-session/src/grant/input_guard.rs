@@ -20,6 +20,9 @@ use crate::consent::AppTarget;
 use crate::presence::LeaseEnd;
 use crate::Session;
 
+#[cfg(kani)]
+mod proofs;
+
 /// The longest a wait runs before the guard and the host's cancel are looked at again.
 pub(crate) const GUARD_POLL_MS: u64 = 100;
 
@@ -89,18 +92,7 @@ impl Control {
     /// a call has read of it, or else `asked`. A stop outranks it. The guard is disarmed here: its
     /// answer is the last input no poll has read.
     pub(super) fn last_word(&mut self, asked: LeaseEnd, seen: Option<LeaseEnd>) -> LeaseEnd {
-        let heard = self.disarm_guard().map(signal_end);
-        if asked == LeaseEnd::Stop {
-            return asked;
-        }
-        let end = seen
-            .filter(|end| matches!(end, LeaseEnd::Escape | LeaseEnd::Takeover))
-            .unwrap_or(asked);
-        match (end, heard) {
-            (LeaseEnd::Escape, _) | (_, Some(LeaseEnd::Escape)) => LeaseEnd::Escape,
-            (_, Some(heard)) => heard,
-            (end, None) => end,
-        }
+        outranking(asked, seen, self.disarm_guard())
     }
 
     /// Polls the guard and ends the lease it no longer allows.
@@ -135,6 +127,22 @@ impl Control {
             LeaseEnd::PresenceLost => foreground.then_some(PRESENCE_UNAVAILABLE),
             _ => foreground.then_some(Refusal::bare(EngineCode::UserIntervened)),
         }
+    }
+}
+
+/// Which end holds when the session `asked` for one, a call had `seen` one and the guard `heard` the
+/// user up to its close.
+fn outranking(asked: LeaseEnd, seen: Option<LeaseEnd>, heard: Option<GuardSignal>) -> LeaseEnd {
+    if asked == LeaseEnd::Stop {
+        return asked;
+    }
+    let end = seen
+        .filter(|end| matches!(end, LeaseEnd::Escape | LeaseEnd::Takeover))
+        .unwrap_or(asked);
+    match (end, heard.map(signal_end)) {
+        (LeaseEnd::Escape, _) | (_, Some(LeaseEnd::Escape)) => LeaseEnd::Escape,
+        (_, Some(heard)) => heard,
+        (end, None) => end,
     }
 }
 
