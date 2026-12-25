@@ -6,6 +6,7 @@
 //! Not guarded: trackpad gestures and the media keys, which are no public event tap types.
 
 mod event;
+mod held;
 #[cfg(any(target_os = "macos", test))]
 mod pulse;
 mod report;
@@ -36,6 +37,8 @@ const DEAF: Refusal = Refusal::new(EngineCode::StopPathUnavailable, Reason::Deaf
 pub struct MacInputGuard<S: TapServer> {
     server: S,
     armed: Option<(S::Tap, Arc<Report>)>,
+    /// The last lease's tap while it drains keys it already withheld.
+    drain: Option<(S::Tap, Arc<Report>)>,
 }
 
 impl<S: TapServer> MacInputGuard<S> {
@@ -43,25 +46,46 @@ impl<S: TapServer> MacInputGuard<S> {
         Self {
             server,
             armed: None,
+            drain: None,
         }
     }
 }
 
 impl<S: TapServer> InputGuard for MacInputGuard<S> {
     fn arm(&mut self, policy: GuardPolicy) -> BackendResult<()> {
+        // A lease that was still armed ends without a drain: the new lease starts from its own tap.
         self.armed = None;
+        // A drain still withholding keys is taken over by the new lease's guard: the same set and
+        // the same limit. The old tap stays installed until the new one is in, so a key-up during
+        // the handover is not missed.
+        let old = self.drain.take();
+        let taking_over = old.as_ref().and_then(|(tap, report)| {
+            let held = report.held();
+            (!report.is_lost()
+                && tap.is_live()
+                && !held.is_empty()
+                && !held.expired(self.server.now()))
+            .then(|| report.held_handle())
+        });
         // Asked first: creating a tap without the grant can raise a prompt.
         if !self.server.is_trusted() {
+            drop(old);
             return Err(Refusal::bare(EngineCode::PermissionDenied));
         }
         if self.server.hides_keys() {
+            drop(old);
             return Err(DEAF);
         }
-        let report = Arc::new(Report::default());
-        let tap = self
-            .server
-            .install(Watch::new(policy, Arc::clone(&report)))
-            .ok_or(NO_TAP)?;
+        let report = Arc::new(match taking_over {
+            Some(held) => Report::sharing(held),
+            None => Report::default(),
+        });
+        let watch = Watch::new(policy, Arc::clone(&report));
+        let Some(tap) = self.server.install(watch) else {
+            drop(old);
+            return Err(NO_TAP);
+        };
+        drop(old);
         self.armed = Some((tap, report));
         Ok(())
     }
@@ -80,9 +104,16 @@ impl<S: TapServer> InputGuard for MacInputGuard<S> {
     fn disarm(&mut self) -> Option<GuardSignal> {
         let (tap, report) = self.armed.take()?;
         // Close before the tap goes: no later event can become a signal, and the swap answers
-        // the strongest unread one.
+        // the strongest unread one. The first disarm fixes the drain's limit; a takeover keeps it.
+        report.held().close(self.server.now());
         let signal = report.close();
-        drop(tap);
+        // Only a live tap keeps draining keys it already withheld; a lost or dead tap gives all
+        // input back at once.
+        if tap.is_live() && !report.is_lost() {
+            self.drain = Some((tap, report));
+        } else {
+            drop(tap);
+        }
         signal
     }
 }

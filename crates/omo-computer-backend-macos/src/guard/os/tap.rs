@@ -164,6 +164,10 @@ fn run(watch: Watch, vitals: &Vitals, ready: &SyncSender<Shared>) {
             return;
         }
         vitals.pulse.beat(Instant::now());
+        // The tap goes on this, its own run-loop thread, so no callback is in flight when it goes.
+        if watch.borrow().is_drained(Instant::now()) {
+            return;
+        }
     }
 }
 

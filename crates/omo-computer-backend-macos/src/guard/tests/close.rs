@@ -1,5 +1,7 @@
 //! The end of a guarded lease: the tap closes first and then answers its last unread signal.
 
+use std::time::Instant;
+
 use omo_computer_core::backend::input_guard::{GuardSignal, InputGuard};
 
 use super::kit::{key, policy, Desk, A, ESCAPE, KEY_DOWN};
@@ -56,14 +58,14 @@ fn another_closer_keeps_the_unread_signal_for_poll_or_disarm() {
     let report = Report::default();
     assert!(report.record(GuardSignal::Human));
     assert!(report.record(GuardSignal::Escape));
-    report.lose();
+    report.lose(Instant::now());
     assert_eq!(report.take(), Some(GuardSignal::Escape));
     assert_eq!(report.take(), Some(GuardSignal::Human));
     assert_eq!(report.close(), None, "poll took both");
 
     let report = Report::default();
     assert!(report.record(GuardSignal::Escape));
-    report.lose();
+    report.lose(Instant::now());
     assert_eq!(report.close(), Some(GuardSignal::Escape));
 }
 

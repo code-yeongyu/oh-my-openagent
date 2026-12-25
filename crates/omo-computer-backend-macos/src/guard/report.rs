@@ -7,8 +7,12 @@
 //! [`Report::take`] and [`Report::close`] consume it.
 
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
+use std::sync::Arc;
+use std::time::Instant;
 
 use omo_computer_core::backend::input_guard::GuardSignal;
+
+use super::held::HeldSet;
 
 const HUMAN: u8 = 0b001;
 const ESCAPE: u8 = 0b010;
@@ -18,9 +22,20 @@ const CLOSED: u8 = 0b100;
 pub struct Report {
     state: AtomicU8,
     lost: AtomicBool,
+    /// The presses no app saw, shared with the guard that takes this drain over.
+    held: Arc<HeldSet>,
 }
 
 impl Report {
+    /// The report of a new lease that takes the held keys and the limit of `held` over.
+    pub fn sharing(held: Arc<HeldSet>) -> Self {
+        Self {
+            state: AtomicU8::default(),
+            lost: AtomicBool::default(),
+            held,
+        }
+    }
+
     /// Records `signal` if the guard still judges; `false` once the guard closed.
     pub fn record(&self, signal: GuardSignal) -> bool {
         let bit = match signal {
@@ -49,9 +64,10 @@ impl Report {
 
     /// The guard was lost or another end closed it: no input is withheld from here on, and an
     /// unread signal stays for [`Report::close`] to answer.
-    pub fn lose(&self) {
+    pub fn lose(&self, now: Instant) {
         self.lost.store(true, Ordering::SeqCst);
         self.state.fetch_or(CLOSED, Ordering::SeqCst);
+        self.held.close(now);
     }
 
     /// An Escape is answered before a key that came earlier. The closed flag stays.
@@ -79,6 +95,14 @@ impl Report {
 
     pub fn is_closed(&self) -> bool {
         self.state.load(Ordering::SeqCst) & CLOSED != 0
+    }
+
+    pub fn held(&self) -> &HeldSet {
+        &self.held
+    }
+
+    pub fn held_handle(&self) -> Arc<HeldSet> {
+        Arc::clone(&self.held)
     }
 }
 
