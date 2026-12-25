@@ -1,3 +1,4 @@
+import type { Stats } from "node:fs"
 import {
   chmod,
   lchown,
@@ -67,8 +68,8 @@ export async function keepOwnerAsRoot(path: string, like: string): Promise<void>
 }
 
 /** What an earlier run as the superuser left: its own file of one name, which the folder's owner could read. */
-function isLeftover(stats: Awaited<ReturnType<typeof stat>>): boolean {
-  return stats.uid === 0 && stats.nlink === 1 && (Number(stats.mode) & 0o004) !== 0
+function isLeftover(stats: Stats): boolean {
+  return stats.uid === 0 && stats.nlink === 1 && (stats.mode & 0o004) !== 0
 }
 
 function unless(...codes: readonly string[]): (error: unknown) => undefined {

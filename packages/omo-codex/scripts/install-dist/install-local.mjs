@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// omo-codex-install:29f008781f2b40df7b38c7726d693517bc10eaa3bdf68108c1fa1e1cca9cf475:461833707801db9a411bca3d5ae791c81209b25dcf3a10ef85200351f685869b
+// omo-codex-install:973ab0690a29e331ed4e4f58aa4b16feb7bb07e6420a67b03a4116eebc2f1213:c2f6f11a5e560c9b15608bb41209354897754e05ab80830840b3c14a6f7b25ec
 var __defProp = Object.defineProperty;
 var __getOwnPropNames = Object.getOwnPropertyNames;
 var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
@@ -25143,7 +25143,7 @@ async function keepOwnerAsRoot(path, like) {
   await lchown(path, uid, gid);
 }
 function isLeftover(stats) {
-  return stats.uid === 0 && stats.nlink === 1 && (Number(stats.mode) & 4) !== 0;
+  return stats.uid === 0 && stats.nlink === 1 && (stats.mode & 4) !== 0;
 }
 function unless(...codes) {
   return (error) => {
