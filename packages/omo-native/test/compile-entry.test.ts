@@ -454,7 +454,7 @@ describe("pre-provisioning fast paths", () => {
 })
 
 describe("embedded runtime provisioning", () => {
-  test("materializes the executable directly on Windows", () => {
+  test("materializes the executable through a temporary path on Windows", () => {
     const root = temp()
     const source = join(root, "source.exe")
     const destination = join(root, "runtime", "omo.exe")
@@ -464,19 +464,34 @@ describe("embedded runtime provisioning", () => {
     materializeProvisionedExecutable(source, destination, "win32")
 
     expect(readFileSync(destination, "utf8")).toBe("compiled binary")
+    // Temp file should be cleaned up after rename
+    expect(existsSync(`${destination}.tmp-${process.pid}`)).toBe(false)
   })
 
-  test("does not overwrite an existing Windows provisioned executable", () => {
+  test("does not overwrite an existing Windows provisioned executable of the same size", () => {
+    const root = temp()
+    const source = join(root, "source.exe")
+    const destination = join(root, "runtime", "omo.exe")
+    mkdirSync(join(root, "runtime"), { recursive: true })
+    writeFileSync(source, "123456789012")
+    writeFileSync(destination, "existing123456")
+
+    materializeProvisionedExecutable(source, destination, "win32")
+
+    expect(readFileSync(destination, "utf8")).toBe("existing123456")
+  })
+
+  test("still replaces a provisioned executable whose size differs on Windows", () => {
     const root = temp()
     const source = join(root, "source.exe")
     const destination = join(root, "runtime", "omo.exe")
     mkdirSync(join(root, "runtime"), { recursive: true })
     writeFileSync(source, "new binary")
-    writeFileSync(destination, "existing binary")
+    writeFileSync(destination, "old stale binary")
 
     materializeProvisionedExecutable(source, destination, "win32")
 
-    expect(readFileSync(destination, "utf8")).toBe("existing binary")
+    expect(readFileSync(destination, "utf8")).toBe("new binary")
   })
 
   test("skips re-copying an identical provisioned executable on POSIX", () => {
