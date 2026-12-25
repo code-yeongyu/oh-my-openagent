@@ -64,10 +64,15 @@ impl Foreground for FakeBackend {
                     .insert(display.clone(), id.clone());
             }
         }
+        let clicked = state.scenario.foreground.user_clicks.take();
+        let front = clicked.as_deref().unwrap_or(window);
         for w in &mut state.windows {
-            w.focused = w.id == window;
+            w.focused = w.id == front;
         }
         state.scenario.frontmost_pid = Some(pid);
+        if clicked.is_some() {
+            return Err(Refusal::bare(EngineCode::UserIntervened));
+        }
         Ok(Visit { pid, space })
     }
 

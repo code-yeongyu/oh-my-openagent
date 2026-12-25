@@ -1,3 +1,4 @@
+mod choice;
 mod components;
 mod enter;
 mod kit;

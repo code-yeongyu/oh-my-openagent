@@ -18,8 +18,10 @@ const PAUSE_MS: u64 = 20;
 
 #[derive(Clone, Debug)]
 pub enum User {
-    /// Clicks a window: its application comes forward and it becomes key.
+    /// Clicks a window, and the click reaches it: its application comes forward and it becomes key.
     Clicks(u32),
+    /// Does nothing: the application makes another of its windows key by itself.
+    SeesRaised(u32),
     /// Swipes a display to another Space.
     Swipes(&'static str, u64),
     MovesPointer(f64),
@@ -29,6 +31,15 @@ pub struct Slide {
     from_ms: u64,
     display: String,
     space: u64,
+}
+
+/// A moment inside one look at the desktop, once the target is in reach.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Moment {
+    /// The Space is read, the key window is not.
+    Proof,
+    /// The entry decided to make its window key and has not done it.
+    MakeKey,
 }
 
 /// What the window server stops saying once an application was activated.
@@ -57,6 +68,9 @@ pub struct FakeDesk {
     pub never_settles: bool,
     pub unread: Option<Unread>,
     pub script: Vec<(u64, User)>,
+    pub at_moment: Option<(Moment, User)>,
+    /// When a click of the user last reached the desktop.
+    pub clicked_at: Option<u64>,
     pub activations: Vec<(u32, bool)>,
     /// Every Space display 1 showed, in order.
     pub shown: Vec<u64>,
@@ -87,9 +101,12 @@ impl FakeDesk {
     pub fn act(&mut self, user: User) {
         match user {
             User::Clicks(number) => {
-                let pid = self.pid_of(number);
-                self.front = Some(pid);
-                self.key.insert(pid, number);
+                self.clicked_at = Some(self.now);
+                self.front = Some(self.pid_of(number));
+                self.act(User::SeesRaised(number));
+            }
+            User::SeesRaised(number) => {
+                self.key.insert(self.pid_of(number), number);
                 self.raise(number);
             }
             User::Swipes(display, space) => {
@@ -97,6 +114,22 @@ impl FakeDesk {
                 self.show(display, space);
             }
             User::MovesPointer(x) => self.pointer = Some(point(x)),
+        }
+    }
+
+    /// Lets the user act at `moment`, once `pid` is in front with a window in sight.
+    fn reach(&mut self, moment: Moment, pid: u32) {
+        let in_reach = |desk: &Self| {
+            let mut own = desk.windows.iter().filter(|w| w.pid == pid);
+            !desk.activations.is_empty()
+                && desk.slide.is_none()
+                && desk.front == Some(pid)
+                && own.any(|w| desk.visible(w.number))
+        };
+        if self.at_moment.as_ref().is_some_and(|(at, _)| *at == moment) && in_reach(self) {
+            if let Some((_, user)) = self.at_moment.take() {
+                self.act(user);
+            }
         }
     }
 
@@ -184,6 +217,7 @@ impl Desk for FakeDesk {
     }
 
     fn key_window(&mut self, pid: u32) -> Option<u32> {
+        self.reach(Moment::Proof, pid);
         self.key.get(&pid).copied()
     }
 
@@ -209,6 +243,7 @@ impl Desk for FakeDesk {
         if !self.visible(window.number) || self.now < self.ax_lists_from_ms {
             return false;
         }
+        self.reach(Moment::MakeKey, window.pid);
         self.key.insert(window.pid, window.number);
         self.raise(window.number);
         true
