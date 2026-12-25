@@ -159,10 +159,12 @@ describe("omo-senpi lsp component", () => {
     // then
     expect(toolNames(test.pi)).toEqual([...EXPECTED_TOOL_NAMES])
     expect(test.pi.handlers.map((handler) => handler.event).sort()).toEqual([
+      "agent_settled",
+      "agent_start",
       "session_compact",
       "session_shutdown",
-      "session_start",
       "tool_result",
+      "turn_end",
     ])
     expect(test.logger.warnings).toEqual([])
   })

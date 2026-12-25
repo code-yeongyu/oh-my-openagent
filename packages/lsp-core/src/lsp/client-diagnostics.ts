@@ -18,6 +18,8 @@ const TYPESCRIPT_DIAGNOSTIC_COMMANDS = [
 
 export interface LspDiagnosticsResult {
   readonly items: Diagnostic[]
+  /** The server has said nothing about this file yet, so empty `items` may only mean that it is still loading. */
+  readonly unpublished?: true
   /** A push-only server's last publish for an earlier edit, never a confirmed result for this one. */
   readonly unconfirmed?: {
     readonly kind: "not_republished"
@@ -145,10 +147,15 @@ export class LspClientDiagnostics extends LspClientConnection {
     }
   }
 
-  async diagnostics(filePath: string, signal?: AbortSignal): Promise<LspDiagnosticsResult> {
+  /** `recompute` is for a file whose last answer may be outdated because another file changed since. */
+  async diagnostics(
+    filePath: string,
+    signal?: AbortSignal,
+    options: { readonly recompute?: boolean } = {},
+  ): Promise<LspDiagnosticsResult> {
     signal?.throwIfAborted()
     const absPath = resolve(this.root, filePath)
-    await this.documents.openFile(absPath)
+    await this.documents.openFile(absPath, options.recompute)
     const deadlineAt = this.timerProvider.now() + this.diagnosticsFreshnessTimeoutMs
     const documents = this.documents.diagnostics
     let probedDocument: DiagnosticSnapshot | undefined
@@ -214,7 +221,7 @@ export class LspClientDiagnostics extends LspClientConnection {
         // pull (#6140), never reusing a pull cache from an older document version.
         if (!this.isDiagnosticPullSupported() && snapshot.publishGeneration === 0) {
           const cached = documents.getPullCache(snapshot)
-          return { items: cached === null ? [] : [...cached.diagnostics] }
+          return { items: cached === null ? [] : [...cached.diagnostics], unpublished: true }
         }
         // A failed TypeScript confirmation can mean tsserver found new errors. Keep its timeout
         // instead of reporting the earlier clean publish for the document we just probed.

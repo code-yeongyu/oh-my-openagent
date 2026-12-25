@@ -1,12 +1,11 @@
-import { reportToolHookStatus } from "../../extension/tool-hook-status"
 import { readdirSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 import { loadSenpiOmoConfig } from "../config-resolution"
-import { classifyPostEditFileLocation, type PostEditDiagnosticsOutcome } from "@oh-my-opencode/lsp-core/post-edit"
-import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
 import { resolveAgentHome } from "../agent-home/resolve-agent-home"
 import { resolveSessionAgentDir } from "../memory/session-context-resolver"
 import { createFormatterStep } from "../formatter/formatter"
+import { MUTATION_TOOL_NAMES } from "../post-mutation/post-mutation"
+import { reinstallStep } from "../reinstall/reinstall-step"
 import { createLazyValue, deferUntilAfterFirstPaint } from "../../extension/startup-deferral"
 import type { ComponentContext, OmoSenpiComponent, SenpiExtensionAPI } from "../../extension/types"
 import {
@@ -20,32 +19,12 @@ import {
 import { getConfigNotices } from "./adapter/migration-notices.js"
 import { scopeLspDaemonToAgentDir } from "./daemon-scope.js"
 import { callPackagedDaemonTool, clearPackagedDaemonToolClientCache } from "./daemon-tool-client.js"
-import {
-  appendPostEditDiagnostics,
-  createLspPostEditSessionState,
-  POST_EDIT_DIAGNOSTICS_WIDGET_KEY,
-  shouldRunPostEditDiagnostics,
-  syncPostEditDiagnosticsWidget,
-  type DiagnosticsRunner,
-  type LspPostEditSessionState,
-  type ToolResultLike,
-} from "./post-edit-diagnostics.js"
-import { postEditOutcomeFromDaemonResult } from "./post-edit-outcome.js"
+import { isRecord, isToolResultLike, sessionIdFromContext } from "./event-context.js"
+import type { DiagnosticsRunner, LspPostEditSessionState, ToolResultLike } from "./post-edit-diagnostics.js"
+import type { DaemonToolCaller, PostEditRuntime } from "./post-edit-runtime.js"
 
 const LSP_TOOLS_ENABLED_FLAG = "omo-senpi-lsp-tools-enabled"
 const LSP_POST_EDIT_DIAGNOSTICS_ENABLED_FLAG = "omo-senpi-lsp-post-edit-diagnostics-enabled"
-
-type WidgetPlacement = "aboveEditor" | "belowEditor"
-
-interface WidgetContext {
-  readonly ui?: {
-    setWidget?(key: string, content: readonly string[] | undefined, options?: { placement?: WidgetPlacement }): void
-  }
-}
-
-interface ToolResultHandlerResult {
-  readonly content?: ToolResultLike["content"]
-}
 
 interface LspComponentOptions {
   readonly formatter?: ReturnType<typeof createFormatterStep>
@@ -56,19 +35,36 @@ interface LspComponentOptions {
   readonly callDaemonTool?: DaemonToolCaller
 }
 
-const DEFAULT_POST_EDIT_SESSION_STATE = createLspPostEditSessionState()
-
-export { createLspPostEditSessionState }
-
 export function createLspComponent(options: LspComponentOptions = {}): OmoSenpiComponent {
-  const postEditState = options.postEdit?.state ?? createLspPostEditSessionState()
   return {
     name: "lsp",
     register(pi, ctx) {
       scopeLspDaemonToAgentDir()
       const cwd = pi.cwd ?? process.cwd()
-      const runPostEditDiagnostics =
-        options.postEdit?.runDiagnostics ?? createLspDiagnosticsRunner(cwd, options.callDaemonTool)
+      let postEdit: PostEditRuntime | undefined
+      let loadingPostEdit: Promise<PostEditRuntime> | undefined
+      const loadPostEdit = () => {
+        loadingPostEdit ??= import("#omo-post-edit-runtime").then(
+          (runtime) => {
+            postEdit = runtime.createPostEditRuntime({
+              cwd: () => pi.cwd ?? process.cwd(),
+              agentDir: (eventCtx) => resolveSessionAgentDir(eventCtx) ?? resolveAgentHome({ env: process.env }),
+              runDiagnostics:
+                options.postEdit?.runDiagnostics ??
+                runtime.createLspDiagnosticsRunner(cwd, options.callDaemonTool ?? callPackagedDaemonTool),
+              state: options.postEdit?.state ?? runtime.createLspPostEditSessionState(),
+              sendMessage: (message, sendOptions) => pi.sendMessage(message, sendOptions),
+              warn: (message, details) => ctx.logger.warn(message, details),
+            })
+            return postEdit
+          },
+          (error: unknown) => {
+            loadingPostEdit = undefined
+            throw error
+          },
+        )
+        return loadingPostEdit
+      }
       // The formatter reads omo config and the project's formatter markers off disk, and nothing
       // before the first mutation tool result can observe it: built on first use, so a session
       // that never edits a file never pays for it.
@@ -98,6 +94,16 @@ export function createLspComponent(options: LspComponentOptions = {}): OmoSenpiC
 
       registerLspTools(pi, cwd)
 
+      const diagnose = async (event: ToolResultLike, eventCtx: unknown) => {
+        if (event.isError || !MUTATION_TOOL_NAMES.has(event.toolName)) return undefined
+        const runtime = await loadPostEdit().catch((error: unknown) => {
+          ctx.logger.warn(
+            `omo-senpi could not check the edited file: the post-edit runtime (extensions/omo-post-edit.js) failed to load; ${reinstallStep()}, then start a new session.`,
+            { error },
+          )
+        })
+        return runtime?.toolResult(event, eventCtx)
+      }
       pi.on("tool_result", async (event, eventCtx) => {
         const parsed = isToolResultLike(event) ? event : undefined
         if (!parsed) return undefined
@@ -108,26 +114,19 @@ export function createLspComponent(options: LspComponentOptions = {}): OmoSenpiC
         if (formatted.error) return { content: afterFormat.content, isError: true }
         if (ctx.config.getFlag(LSP_POST_EDIT_DIAGNOSTICS_ENABLED_FLAG) === false)
           return formatted.content ? { content: afterFormat.content } : undefined
-        const diagnosed = await handlePostEditDiagnosticsToolResult(
-          afterFormat,
-          eventCtx,
-          runPostEditDiagnostics,
-          postEditState,
-          pi.cwd ?? process.cwd(),
-        )
+        const diagnosed = await diagnose(afterFormat, eventCtx)
         return diagnosed ?? (formatted.content ? { content: afterFormat.content } : undefined)
       })
       if (ctx.config.getFlag(LSP_POST_EDIT_DIAGNOSTICS_ENABLED_FLAG) !== false) {
-        pi.on("session_start", (_event, eventCtx) => {
-          postEditState.onSessionStart(sessionIdFromContext(eventCtx))
-        })
-        pi.on("session_compact", (_event, eventCtx) => {
-          postEditState.reset(sessionIdFromContext(eventCtx))
-        })
+        // None of these has anything to do before the first edit loaded the runtime.
+        pi.on("session_compact", (_event, eventCtx) => postEdit?.sessionCompacted(eventCtx))
+        pi.on("turn_end", (event, eventCtx) => postEdit?.turnEnd(event, eventCtx))
+        pi.on("agent_start", (_event, eventCtx) => postEdit?.runStarted(eventCtx))
+        pi.on("agent_settled", (_event, eventCtx) => postEdit?.runSettled(eventCtx))
       }
 
       pi.on("session_shutdown", (_event, eventCtx) => {
-        postEditState.delete(sessionIdFromContext(eventCtx))
+        postEdit?.sessionClosed(eventCtx)
         clearPackagedDaemonToolClientCache()
       })
     },
@@ -204,71 +203,6 @@ function withPackagedDaemonRuntime<TTool extends LspTool>(tool: TTool, cwd: stri
   }
 }
 
-export async function handlePostEditDiagnosticsToolResult(
-  event: unknown,
-  ctx?: unknown,
-  runDiagnostics: DiagnosticsRunner = createLspDiagnosticsRunner(process.cwd()),
-  state: LspPostEditSessionState = DEFAULT_POST_EDIT_SESSION_STATE,
-  cwd: string = process.cwd(),
-): Promise<ToolResultHandlerResult | undefined> {
-  if (!isToolResultLike(event)) return undefined
-  if (shouldRunPostEditDiagnostics(event)) {
-    reportToolHookStatus(ctx, "(OmO) Checking LSP Diagnostics")
-  }
-  const agentDirs = [resolveSessionAgentDir(ctx) ?? resolveAgentHome({ env: process.env })]
-  const locateFile = (filePath: string) =>
-    classifyPostEditFileLocation(filePath, { cwd, agentDirs, homeDirs: [userHomeDir()] })
-  const result = await appendPostEditDiagnostics(
-    event,
-    runDiagnostics,
-    state.getOrCreate(sessionIdFromContext(ctx)),
-    locateFile,
-  )
-  syncPostEditDiagnosticsWidget((key, content, options) => {
-    if (isWidgetContext(ctx)) {
-      ctx.ui?.setWidget?.(key, content, options)
-    }
-  }, result)
-  return result?.content ? { content: result.content } : undefined
-}
-
-type DaemonToolCaller = typeof callPackagedDaemonTool
-
-export function createLspDiagnosticsRunner(
-  cwd: string,
-  callDaemonTool: DaemonToolCaller = callPackagedDaemonTool,
-): DiagnosticsRunner {
-  return async (filePath: string): Promise<PostEditDiagnosticsOutcome> => {
-    const result = await callDaemonTool("lsp_diagnostics", { filePath, severity: "error" }, { cwd })
-    return postEditOutcomeFromDaemonResult(result)
-  }
-}
-
-function isToolResultLike(value: unknown): value is ToolResultLike {
-  if (!isRecord(value)) return false
-  return (
-    typeof value["toolCallId"] === "string" &&
-    typeof value["toolName"] === "string" &&
-    isRecord(value["input"]) &&
-    Array.isArray(value["content"]) &&
-    typeof value["isError"] === "boolean"
-  )
-}
-
-function isWidgetContext(value: unknown): value is WidgetContext {
-  return isRecord(value) && (value["ui"] === undefined || isRecord(value["ui"]))
-}
-
-function sessionIdFromContext(value: unknown): string | undefined {
-  if (!isRecord(value)) return undefined
-  const sessionManager = value["sessionManager"]
-  if (!isRecord(sessionManager)) return undefined
-  const getSessionId = sessionManager["getSessionId"]
-  if (typeof getSessionId !== "function") return undefined
-  const sessionId: unknown = Reflect.apply(getSessionId, sessionManager, [])
-  return typeof sessionId === "string" && sessionId.length > 0 ? sessionId : undefined
-}
-
 function listProjectMarkers(cwd: string): string[] {
   try {
     return readdirSync(cwd)
@@ -282,8 +216,4 @@ function readProjectMarker(cwd: string, marker: string): string {
   } catch {
     return ""
   }
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value)
 }

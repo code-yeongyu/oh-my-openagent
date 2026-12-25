@@ -14,7 +14,8 @@ import type { PostEditDiagnosticsOutcome } from "@oh-my-opencode/lsp-core/post-e
 
 import { FakeExtensionAPI } from "../../../test-support/fake-extension-api"
 import type { ComponentContext } from "../../extension/types"
-import { createLspComponent, createLspPostEditSessionState, handlePostEditDiagnosticsToolResult } from "./index"
+import { createLspComponent } from "./index"
+import { createLspPostEditSessionState, handlePostEditDiagnosticsToolResult } from "./post-edit-runtime"
 
 interface WidgetCall {
   readonly key: string

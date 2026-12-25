@@ -9,11 +9,13 @@ const CLEAN_DIAGNOSTICS_TEXT = "No diagnostics found"
 type FreshnessOutcome =
   | { readonly kind: "freshness_timeout"; readonly text: string }
   | { readonly kind: "unconfirmed"; readonly text: string; readonly totalDiagnostics: number }
+  | { readonly kind: "unpublished" }
 
 /** The daemon counts diagnostics after severity filtering. The freshness warning itself is never a diagnostic. */
 export function postEditFreshnessOutcome(details: unknown, text: string): FreshnessOutcome | undefined {
   if (typeof details !== "object" || details === null) return undefined
   if ("errorKind" in details && details.errorKind === "freshness_timeout") return { kind: "freshness_timeout", text }
+  if ("unpublished" in details && details.unpublished === true) return { kind: "unpublished" }
   if (
     "unconfirmed" in details &&
     typeof details.unconfirmed === "string" &&
@@ -45,7 +47,7 @@ export interface PostEditDiagnosticsBlock {
 
 export interface PostEditDiagnosticsObservation {
   readonly filePath: string
-  readonly kind: "block" | "clean" | "not_configured" | "not_installed"
+  readonly kind: "block" | "clean" | "unreported" | "not_configured" | "not_installed"
 }
 
 export interface PostEditDiagnosticsResult {
@@ -108,6 +110,9 @@ export async function collectPostEditDiagnostics(
       case "clean":
         observations.push({ filePath: result.filePath, kind: "clean" })
         break
+      case "unpublished":
+        observations.push({ filePath: result.filePath, kind: "unreported" })
+        break
       case "not_configured":
         cache.notConfiguredExtensions.add(classification.extension)
         observations.push({ filePath: result.filePath, kind: "not_configured" })
@@ -118,7 +123,10 @@ export async function collectPostEditDiagnostics(
         break
       case "guidance":
         blocks.push({ filePath: result.filePath, diagnostics: classification.text, blocking: false })
-        observations.push({ filePath: result.filePath, kind: "block" })
+        observations.push({
+          filePath: result.filePath,
+          kind: typeof outcome !== "string" && outcome.kind === "freshness_timeout" ? "unreported" : "block",
+        })
         break
       default: {
         const exhaustive: never = classification
@@ -209,10 +217,12 @@ function classifyDiagnostics(
   outcome: Exclude<PostEditDiagnosticsOutcome, PostEditNotInstalledOutcome>,
 ):
   | { readonly kind: "clean" }
+  | { readonly kind: "unpublished" }
   | { readonly kind: "guidance"; readonly text: string }
   | { readonly kind: "not_configured"; readonly extension: string }
   | { readonly kind: "block"; readonly diagnostics: string } {
   if (typeof outcome !== "string") {
+    if (outcome.kind === "unpublished") return outcome
     if (outcome.kind === "freshness_timeout") return { kind: "guidance", text: outcome.text }
     if (outcome.kind === "unconfirmed") {
       return outcome.totalDiagnostics === 0

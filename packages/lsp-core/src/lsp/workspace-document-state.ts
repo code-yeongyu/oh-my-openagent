@@ -94,18 +94,19 @@ export class WorkspaceDocumentState {
     )
   }
 
-  async openFile(filePath: string): Promise<void> {
+  /** With `resend`, an unchanged open file is sent again, so the server computes its diagnostics anew. */
+  async openFile(filePath: string, resend = false): Promise<void> {
     const path = canonicalPath(filePath)
     const existingOpen = this.openPromises.get(path)
     if (existingOpen) {
       await existingOpen
-      return this.openFile(path)
+      return this.openFile(path, resend)
     }
 
     const text = readFileSync(path, "utf-8")
     const existing = this.openDocuments.get(path)
     if (!existing) return this.openDocumentSingleFlight(path, text)
-    if (existing.text === text) return
+    if (existing.text === text && !resend) return
     await this.changeDocument(existing, text)
   }
 

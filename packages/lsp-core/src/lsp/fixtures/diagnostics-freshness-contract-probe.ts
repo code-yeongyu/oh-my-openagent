@@ -187,9 +187,10 @@ try {
 		outcome: "silent",
 		items: silentResult.items.map((entry) => entry.message),
 		transientError: silentResult.transientError ?? null,
-		ok: silentResult.items.length === 0 && silentResult.transientError === undefined,
+		ok:
+			silentResult.items.length === 0 && silentResult.transientError === undefined && silentResult.unpublished === true,
 	};
-	requireProbe(silentEvidence.ok, "silent no-pull server that never published did not resolve clean after the freshness window");
+	requireProbe(silentEvidence.ok, "silent no-pull server that never published did not resolve to a flagged clean result");
 
 	const closedServer = await harness.makeClient(
 		{

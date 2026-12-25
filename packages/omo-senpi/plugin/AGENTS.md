@@ -49,6 +49,7 @@ The Pi package `@code-yeongyu/omo-senpi`. Only local-path installs are supported
 | `#omo-desktop-toolkit-runtime` | `components/desktop-toolkit/runtime.ts` | `omo-desktop-toolkit.js` | A session offered `omo_toolkits`. |
 | `#omo-claim-receipt-runtime` | `components/claim-receipt/runtime.ts` | `omo-claim-receipt.js` | First finished answer, or a shell call naming `gh`. |
 | `#omo-claude-code-runtime` | `components/claude-code/acquire.ts` | `omo-claude-code.js` | First turn or sign-in that needs a missing Claude Code executable. |
+| `#omo-post-edit-runtime` | `components/lsp/post-edit-runtime.ts` | `omo-post-edit.js` | First edited file. |
 | `#omo-feedback-runtime` | `components/feedback/runtime.ts` | `omo-feedback.js` | First report. |
 | `#omo-telemetry-posthog-runtime` | `components/telemetry/posthog-runtime.ts` | `omo-telemetry-posthog.js` | First capture. |
 | `#omo-telemetry-otlp-runtime` | `components/telemetry/otlp-runtime.ts` | `omo-telemetry-otlp.js` | First OTLP export. |

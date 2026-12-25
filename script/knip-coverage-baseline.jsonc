@@ -2065,8 +2065,6 @@
         "src/components/lsp/adapter/language-mappings.ts": ["exports"],
         // pre-existing at origin dev 4686e425b5: unused export(s) matchesKey
         "src/components/lsp/adapter/rendering.ts": ["exports"],
-        // pre-existing at origin dev 4686e425b5: unused export(s) createLspDiagnosticsRunner
-        "src/components/lsp/index.ts": ["exports"],
         // pre-existing at origin dev 4686e425b5: unused export(s) extractMutatedFilePaths
         "src/components/lsp/post-edit-diagnostics.ts": ["exports"],
         // pre-existing at origin dev 4686e425b5: unused export(s) BACKUP_PREFIX
@@ -3996,6 +3994,7 @@
         "extensions/omo-recall-store.js",
         "extensions/omo-device-service.js",
         "extensions/omo-claude-code.js",
+        "extensions/omo-post-edit.js",
         "extensions/omo-session-history.js",
         "extensions/omo-task.js",
         "extensions/omo-telemetry-otlp.js",

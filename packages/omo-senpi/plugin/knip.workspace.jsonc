@@ -38,6 +38,7 @@
         "extensions/omo-recall-store.js",
         "extensions/omo-device-service.js",
         "extensions/omo-claude-code.js",
+        "extensions/omo-post-edit.js",
         "extensions/omo-session-history.js",
         "extensions/omo-task.js",
         "extensions/omo-telemetry-otlp.js",

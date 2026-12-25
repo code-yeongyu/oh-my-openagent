@@ -168,7 +168,6 @@ function childPath(lspDir) {
 }
 
 const SETTINGS = { packages: [pluginRoot], defaultProjectTrust: "ask" }
-const E24_WARM_BARRIER = "eq-e24-lsp-warm"
 
 /** E21: a successful `computer` run's result must carry the click's audit record (see E21's comment). */
 function assertClickAudited(run) {
@@ -328,8 +327,8 @@ const cases = [
     spec: () => ({
       settings: SETTINGS,
       turns: [
-        // The first write carries a type error of its own. The fake model server holds the second write until drive()
-        // sees that error in the first write's result, proving post-edit diagnostics ran on the warm server.
+        // Each write carries a type error of its own and returns before the server has answered. The answer after it
+        // would end the run, so the run waits for the error and gives the model one more request with it.
         {
           toolCalls: [
             {
@@ -339,8 +338,8 @@ const cases = [
             },
           ],
         },
+        { text: "E24-WARM" },
         {
-          holdUntil: E24_WARM_BARRIER,
           toolCalls: [
             {
               id: "call_write",
@@ -352,6 +351,7 @@ const cases = [
             },
           ],
         },
+        { text: "E24-WRITTEN" },
         { text: "E24-DONE" },
       ],
     }),
@@ -375,18 +375,12 @@ const cases = [
         )
       await openSettled(run)
       answerUiRequests(run)
-      const warmEnd = run.nextEvent((event) => event.type === "tool_execution_end" && event.toolCallId === "call_warm")
-      const settled = run.prompt("write eq-sample.ts")
-      settled.catch(() => {})
-      const warm = await warmEnd
-      // The probe only establishes server readiness; the recorded result must still prove the hook ran.
-      const warmText = JSON.stringify(warm.result?.content ?? [])
-      if (!warmText.includes("error[typescript] (2322)"))
-        throw new Error(
-          `E24: the warm write got no TypeScript diagnostic inside the freshness window: ${warmText.slice(0, 400)}`,
-        )
-      run.server.releaseBarrier(E24_WARM_BARRIER)
-      await settled
+      await run.prompt("write eq-sample.ts")
+      // The probe only establishes server readiness; the recorded session must still prove the hook ran for each write.
+      const reported = JSON.stringify(run.client.events.filter((event) => event.type === "entry_appended"))
+      for (const file of ["eq-warm.ts", "eq-sample.ts"])
+        if (!new RegExp(`LSP errors detected in [^,]*${file}, please fix:[^"]*\\(2322\\)`).test(reported))
+          throw new Error(`E24: the session got no TypeScript diagnostic for ${file}`)
       await run.close()
     },
   },
