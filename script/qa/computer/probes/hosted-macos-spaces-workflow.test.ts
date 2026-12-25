@@ -29,6 +29,7 @@ const probeJob = object(object(workflow.jobs).probe)
 const steps = objects(probeJob.steps)
 const SPACES_STEP = "Probe live Spaces placement (manual opt-in, sanitized TSV artifact only)"
 const SPACES_UPLOAD = "Upload sanitized Spaces ledger"
+const LEDGER_OPTIONS = "(inputs.probe == 'spaces-live' || inputs.probe == 'lease-space-visit')"
 const LIVE_STEP = "Probe live accessibility, input and capture"
 
 function stepIndex(name: string): number {
@@ -50,26 +51,29 @@ test("Spaces live probe is a manual-only macOS 15/26 opt-in with sanitized runne
     "space-placement",
     "off-space-capture",
     "ax-press-off-space",
+    "lease-space-visit",
+    "presence",
+    "input-guard",
   ])
   expect(object(object(probeJob.strategy).matrix).os).toEqual(["macos-15", "macos-26"])
   const probe = step(SPACES_STEP)
-  expect(text(probe.if)).toBe("github.event_name == 'workflow_dispatch' && inputs.probe == 'spaces-live'")
+  expect(text(probe.if)).toBe(`github.event_name == 'workflow_dispatch' && ${LEDGER_OPTIONS}`)
   const script = text(probe.run)
   expect(script).toContain("hosted-macos-spaces.ts --live")
   expect(script).not.toContain("observations.${{")
   expect(script).not.toMatch(/\b(?:sudo|tccutil|sqlite3|insertProbeRows|deleteProbeRows)\b/)
   const upload = step(SPACES_UPLOAD)
   expect(stepIndex(SPACES_STEP)).toBeLessThan(stepIndex(SPACES_UPLOAD))
-  expect(text(upload.if)).toBe("always() && github.event_name == 'workflow_dispatch' && inputs.probe == 'spaces-live'")
+  expect(text(upload.if)).toBe(`always() && github.event_name == 'workflow_dispatch' && ${LEDGER_OPTIONS}`)
   expect(text(object(upload.with).path)).toBe(
     `\${{ runner.temp }}/p1-spaces-live-ledger-*/spaces.\${{ matrix.os }}.tsv`,
   )
 })
 
-test("the backend's Spaces fixture legs are manual-only", () => {
+test("the backend's legs on the Spaces fixture are manual-only and run after a drifted ledger", () => {
   const accept = step("Accept the backend on the Spaces fixture (manual opt-in)")
   expect(text(accept.if)).toBe(
-    "github.event_name == 'workflow_dispatch' && (inputs.probe == 'space-placement' || inputs.probe == 'off-space-capture')",
+    "!cancelled() && github.event_name == 'workflow_dispatch' && (inputs.probe == 'space-placement' || inputs.probe == 'off-space-capture' || inputs.probe == 'lease-space-visit')",
   )
   expect(object(accept.env)).toEqual({ PROBE: "$" + "{{ inputs.probe }}", PROBE_IMAGE: "$" + "{{ matrix.os }}" })
 })
@@ -78,6 +82,11 @@ test("the backend's off-Space press leg is manual-only", () => {
   const accept = step("Accept the backend's off-Space accessibility press (manual opt-in)")
   expect(text(accept.if)).toBe("github.event_name == 'workflow_dispatch' && inputs.probe == 'ax-press-off-space'")
   expect(object(accept.env).PROBE_IMAGE).toBe("$" + "{{ matrix.os }}")
+})
+
+test("the input guard's real input is posted on a manual dispatch only", () => {
+  const guard = step("Withhold real input under the lease input guard")
+  expect(text(guard.if)).toBe("github.event_name == 'workflow_dispatch' && inputs.probe == 'input-guard'")
 })
 
 test("the existing generic live route remains separate", () => {
@@ -90,10 +99,10 @@ test("the existing generic live route remains separate", () => {
 const run = "https://github.com/code-yeongyu/oh-my-openagent/actions/runs/123/attempts/1"
 const raw = `${[LEDGER_HEADER, ...SPACE_ROWS.map((id) => `${id}\tmacos-15\tCONFIRMS\tuntrusted detail\tignored`)].join("\n")}\n`
 
-test("safe Spaces ledger retains exactly nine rows with fixed reason codes and public run link", () => {
+test("safe Spaces ledger retains exactly one row per question with fixed reason codes and public run link", () => {
   const safe = sanitizeSpaceLedger(raw, "macos-15", run)
   const lines = safe.trimEnd().split("\n")
-  expect(lines).toHaveLength(10)
+  expect(lines).toHaveLength(SPACE_ROWS.length + 1)
   expect(
     lines.slice(1).every((line) =>
       line
@@ -128,9 +137,13 @@ test("versioned measured baselines parse alike on LF and CRLF checkouts", () => 
     const rows = parseLedger(normalized, SPACE_ROWS)
     expect(parseLedger(baseline, SPACE_ROWS)).toEqual(rows)
     expect(parseLedger(normalized.replaceAll("\n", "\r\n"), SPACE_ROWS)).toEqual(rows)
-    expect(rows).toHaveLength(SPACE_ROWS.length)
+    expect(rows.map((row) => row.question)).toEqual([...SPACE_ROWS])
+    // No hosted run has reached the desktop the return starts from, so its row claims nothing yet.
+    const unmeasured = rows.filter((row) => row.verdict === "UNMEASURED")
+    expect(unmeasured.map((row) => row.question)).toEqual(["space-return-activate"])
+    const measured = rows.filter((row) => row.verdict !== "UNMEASURED")
     expect(
-      rows.every(
+      measured.every(
         (row) =>
           row.image === image &&
           row.evidence.startsWith("MEASURED_") &&
@@ -160,7 +173,7 @@ test("portable replay runs the sanitizer with fixture input", async () => {
     expect(status).toBe(0)
     expect(stdout).toBe("")
     expect(stderr).toBe("")
-    expect(readFileSync(output, "utf8").trimEnd().split("\n")).toHaveLength(10)
+    expect(readFileSync(output, "utf8").trimEnd().split("\n")).toHaveLength(SPACE_ROWS.length + 1)
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }

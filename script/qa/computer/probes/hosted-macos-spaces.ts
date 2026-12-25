@@ -3,7 +3,8 @@
 // Offline: bun hosted-macos-spaces.ts --compare <committed.tsv> <measured.tsv>
 import { readFileSync } from "node:fs"
 import { formatRow, LEDGER_HEADER, parseLedger, IMAGES, unsupportedHostReason } from "./hosted-macos-live-ledger.ts"
-import { compareLedgers, SPACE_ROWS, gradeSpaces, type Observations, spaceRows } from "./hosted-macos-spaces-grade.ts"
+import { SPACE_ROWS, gradeSpaces, type Observations, spaceRows } from "./hosted-macos-spaces-grade.ts"
+import { compareLedgers } from "./hosted-macos-spaces-safe-ledger.ts"
 
 const notRun = { kind: "error", note: "outside placement replay" } as const
 const unknown = { targetOnScreen: null, active: null, target: null }
@@ -35,6 +36,7 @@ function snapshot(fullScreen: number): Observations {
       axWindows: absent,
       axPress: absent,
       visit: notRun,
+      comeback: notRun,
     },
   }
 }
@@ -76,7 +78,7 @@ if (mode === "--compare" && first && second && !extra.length) {
   process.stdout.write(`\`\`\`tsv\n${[LEDGER_HEADER, ...rows.map(formatRow)].join("\n")}\n\`\`\`\n`)
   const placed = new Set(["second-space-fullscreen", "copy-spaces", "display-spaces"])
   if (
-    rows.length !== 9 ||
+    rows.length !== SPACE_ROWS.length ||
     rows.some(({ question, verdict }) => verdict !== (placed.has(question) ? "CONFIRMS" : "UNMEASURED"))
   )
     throw new Error("unexpected synthetic placement verdicts")

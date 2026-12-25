@@ -1,0 +1,36 @@
+//! The macOS calls a foreground lease makes. Tests run every rule above the seam against a fake
+//! window server that changes Space only as macOS does, by activating an application.
+
+use omo_computer_core::params::Point;
+
+use crate::capture::placement::ManagedDisplay;
+use crate::capture::types::CgWindow;
+
+pub trait Desk {
+    /// Monotonic milliseconds.
+    fn now_ms(&self) -> u64;
+    /// Returns shortly after, and at `until_ms` at the latest. No event tells a process without an
+    /// AppKit run loop that a Space has finished sliding in, so a wait re-reads the desktop.
+    fn pause(&mut self, until_ms: u64);
+    /// Every window on every Space, front to back; `None` when the list cannot be read.
+    fn windows(&mut self) -> Option<Vec<CgWindow>>;
+    /// The process the window server has in front.
+    fn front_pid(&mut self) -> Option<u32>;
+    fn pointer(&mut self) -> Option<Point>;
+    /// Every managed display by its identifier; `None` when one of them has none.
+    fn displays(&mut self) -> Option<Vec<(String, ManagedDisplay)>>;
+    /// Every Space the window is a member of; `None` when unread.
+    fn window_spaces(&mut self, number: u32) -> Option<Vec<u64>>;
+    /// Whether the display is still sliding between two Spaces.
+    fn sliding(&mut self, display: &str) -> bool;
+    /// The process's focused window; `None` when it has none or accessibility does not say.
+    fn key_window(&mut self, pid: u32) -> Option<u32>;
+    /// Brings the process forward, with its windows or without them. With them macOS shows the Space
+    /// of one it picks itself, unless one is in sight already. `false` when refused.
+    fn activate(&mut self, pid: u32, with_windows: bool) -> bool;
+    /// Raises the window inside its application and makes it the key window. `false` when refused
+    /// or when accessibility does not list the window (yet).
+    fn make_key(&mut self, window: &CgWindow) -> bool;
+    /// Moves the pointer without a click. The caller reads the result back.
+    fn move_pointer(&mut self, to: Point);
+}
