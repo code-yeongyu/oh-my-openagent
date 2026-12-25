@@ -28,6 +28,7 @@ import {
   type FakeEngineOptions,
 } from "./testing/fake-engine-host"
 import { recordUnloadEffect, writeSessionFile } from "./testing/fake-wake-host"
+import { awaitWithinTestBudget } from "../../../../../../test-support/test-deadline"
 
 // The carrier (#13037 A3.1.3 to A3.1.8, A3.2): it lifts a woken session's gate, sends the engine's wake, reads
 // "finished" and hands the session back quietly, and follows the held rule and the 30 minute rule, over a real store
@@ -51,7 +52,7 @@ type Setup = {
   readonly sessions: string
   readonly carrier: Carrier
   readonly events: CarrierEvent[]
-  /** Resolves on the first event matching `match`, armed before the trigger; fails after 5 s. */
+  /** Resolves on the first event matching `match`, armed before the trigger; fails with the test's budget. */
   readonly next: (match: (event: CarrierEvent) => boolean, what: string) => Promise<CarrierEvent>
   /** Writes the session file and queues one same-device row for it: the queued row every open needs (A7.2.3). */
   readonly path: (id: string) => string
@@ -85,16 +86,7 @@ async function setup(
     readonly resolve: (event: CarrierEvent) => void
   }[] = []
   const next = (match: (event: CarrierEvent) => boolean, what: string): Promise<CarrierEvent> =>
-    new Promise((resolve, reject) => {
-      const timer = setTimeout(() => reject(new Error(`waited 5s for ${what}, never fired`)), 5_000)
-      waiters.push({
-        match,
-        resolve: (event) => {
-          clearTimeout(timer)
-          resolve(event)
-        },
-      })
-    })
+    awaitWithinTestBudget(new Promise((resolve) => waiters.push({ match, resolve })), what)
   const carrier = createCarrier({
     store,
     sessionsDirectory: sessions,
@@ -713,20 +705,7 @@ describe("the lease (A3.1.3)", () => {
     await carrier.wake("s1")
     await carrier.stop()
     h.clock.now += WAKE_LEASE_MS + 1
-    let tookOver: () => void = () => undefined
-    const settled = new Promise<void>((resolve, reject) => {
-      tookOver = resolve
-      const timer = setTimeout(
-        () => reject(new Error("waited 5s for the successor to take the row over at its start")),
-        5_000,
-      )
-      timer.unref?.()
-      const original = tookOver
-      tookOver = () => {
-        clearTimeout(timer)
-        original()
-      }
-    })
+    const { promise: settled, resolve: tookOver } = Promise.withResolvers<void>()
     const successor = createCarrier({
       store: h.store(),
       sessionsDirectory: join(h.agentDir, "sessions"),
@@ -739,7 +718,7 @@ describe("the lease (A3.1.3)", () => {
       },
     })
     carriers.push(successor)
-    await settled
+    await awaitWithinTestBudget(settled, "the successor to take the row over at its start")
     expect(await store.woken.list()).toEqual([])
     expect(sent(fake, "release_session")).toHaveLength(1)
   })
@@ -749,17 +728,7 @@ describe("the lease (A3.1.3)", () => {
   test("#given a sweep whose store read throws once #when the timer fires #then the sweep is scheduled again for the next tick", async () => {
     let reads = 0
     const timers: (() => void)[] = []
-    let secondArm: () => void = () => undefined
-    const reArmed = new Promise<void>((resolve, reject) => {
-      secondArm = resolve
-      const timer = setTimeout(() => reject(new Error("waited 5s for the sweep to be scheduled again")), 5_000)
-      timer.unref?.()
-      const original = secondArm
-      secondArm = () => {
-        clearTimeout(timer)
-        original()
-      }
-    })
+    const { promise: reArmed, resolve: secondArm } = Promise.withResolvers<void>()
     const { carrier, path } = await setup({
       storeWrap: (real) => ({
         ...real,
@@ -782,7 +751,7 @@ describe("the lease (A3.1.3)", () => {
     expect(await carrier.wake("t")).toMatchObject({ kind: "open" })
     expect(timers).toHaveLength(1)
     timers[0]?.()
-    await reArmed
+    await awaitWithinTestBudget(reArmed, "the sweep to be scheduled again")
     expect(timers).toHaveLength(2)
     await carrier.stop()
   })
@@ -1038,15 +1007,7 @@ describe("a row whose claimant is gone", () => {
     const setupResult = await setup()
     await claimedBy(setupResult, await exitedClaimant())
     expect(await setupResult.store.woken.list()).toEqual([])
-    let fired: () => void = () => undefined
-    const armed = new Promise<void>((resolve, reject) => {
-      const timer = setTimeout(() => reject(new Error("waited 5s for the carrier to arm its sweep timer")), 5_000)
-      timer.unref?.()
-      fired = () => {
-        clearTimeout(timer)
-        resolve()
-      }
-    })
+    const { promise: armed, resolve: fired } = Promise.withResolvers<void>()
     const successor = createCarrier({
       store: setupResult.store,
       sessionsDirectory: setupResult.sessions,
@@ -1059,7 +1020,7 @@ describe("a row whose claimant is gone", () => {
       },
     })
     carriers.push(successor)
-    await armed
+    await awaitWithinTestBudget(armed, "the carrier to arm its sweep timer")
   })
 
   test("#given a same-device row claimed by a host that is still running #when the session is woken #then the claim stays its own and nothing opens", async () => {

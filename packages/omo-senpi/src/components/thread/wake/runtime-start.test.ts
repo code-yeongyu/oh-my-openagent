@@ -9,6 +9,7 @@ import { assertNoOpenHandlesUnder } from "../gateway/testing/harness"
 import { startThreadWakeAtSession, wakeHostIdleExitMs, type ThreadWakeLatch, type ThreadWakeOptions } from "./runtime"
 import { recordUnloadEffect, writeSessionFile } from "./testing/fake-wake-host"
 import { shortTempDir } from "../../../../test-support/short-tmp"
+import { awaitWithinTestBudget } from "../../../../../../test-support/test-deadline"
 
 // A carrier that carries nothing arms no sweep timer (design A3.1.4; #13455's MEDIUM and its delta review), the
 // delivery consumer beside it is started again after it dies (#13457's MEDIUM), and the ensured host's idle-exit
@@ -156,29 +157,9 @@ describe("the consumer retry loop's warnings", () => {
     refusing.refuseServe("internal_error")
     let broken = true
     let refusals = 0
-    let secondRefusal: () => void = () => undefined
-    const refusedTwice = new Promise<void>((resolve, reject) => {
-      secondRefusal = resolve
-      const timer = setTimeout(() => reject(new Error("waited 5s for the second refused declaration")), 5_000)
-      timer.unref?.()
-      const original = secondRefusal
-      secondRefusal = () => {
-        clearTimeout(timer)
-        original()
-      }
-    })
+    const { promise: refusedTwice, resolve: secondRefusal } = Promise.withResolvers<void>()
     const warnings: string[] = []
-    let secondWarning: () => void = () => undefined
-    const warnedTwice = new Promise<void>((resolve, reject) => {
-      secondWarning = resolve
-      const timer = setTimeout(() => reject(new Error("waited 5s for the changed failure's warning")), 5_000)
-      timer.unref?.()
-      const original = secondWarning
-      secondWarning = () => {
-        clearTimeout(timer)
-        original()
-      }
-    })
+    const { promise: warnedTwice, resolve: secondWarning } = Promise.withResolvers<void>()
     const timers: (() => void)[] = []
     const running = start(
       agentDir,
@@ -213,10 +194,10 @@ describe("the consumer retry loop's warnings", () => {
     await running?.ready
     expect(warnings).toHaveLength(1)
     timers.at(-1)?.()
-    await warnedTwice
+    await awaitWithinTestBudget(warnedTwice, "the changed failure's warning")
     expect(warnings).toHaveLength(2)
     timers.at(-1)?.()
-    await refusedTwice
+    await awaitWithinTestBudget(refusedTwice, "the second refused declaration")
     expect(warnings).toHaveLength(2)
     await running?.stop()
   })
@@ -230,16 +211,13 @@ describe("the consumer retry loop's warnings", () => {
     good.ackServe({ wake: true })
     let serves = 0
     const servedHooks: ((count: number) => void)[] = []
-    const servedAt = (n: number): Promise<void> =>
-      new Promise((resolve, reject) => {
-        const timer = setTimeout(() => reject(new Error(`waited 5s for serve #${n}`)), 5_000)
-        timer.unref?.()
-        servedHooks.push((count) => {
-          if (count !== n) return
-          clearTimeout(timer)
-          resolve()
-        })
+    const servedAt = (n: number): Promise<void> => {
+      const { promise, resolve } = Promise.withResolvers<void>()
+      servedHooks.push((count) => {
+        if (count === n) resolve()
       })
+      return awaitWithinTestBudget(promise, `serve #${n}`)
+    }
     const wrap = (port: ReturnType<typeof createFakeDeliveryService>["port"]) => ({
       ...port,
       serve: async (request: { readonly agent_dir: string; readonly v: number }) => {
@@ -252,17 +230,7 @@ describe("the consumer retry loop's warnings", () => {
       },
     })
     const timers: (() => void)[] = []
-    let warn2: () => void = () => undefined
-    const secondWarning = new Promise<void>((resolve, reject) => {
-      warn2 = resolve
-      const timer = setTimeout(() => reject(new Error("waited 5s for the second stretch's warning")), 5_000)
-      timer.unref?.()
-      const original = warn2
-      warn2 = () => {
-        clearTimeout(timer)
-        original()
-      }
-    })
+    const { promise: secondWarning, resolve: warn2 } = Promise.withResolvers<void>()
     const running = start(
       agentDir,
       {
@@ -288,14 +256,16 @@ describe("the consumer retry loop's warnings", () => {
     healthy = true
     const recovered = servedAt(4)
     timers.at(-1)?.()
+    // Asked before the service answers, so the reply waits for the whole start: only a finished start ends the stretch.
+    const admission = running?.admitIntake("device-b")
     await recovered
-    expect(await running?.admitIntake("device-b")).toBe("admitted")
+    expect(await admission).toBe("admitted")
     expect(warnings).toHaveLength(1)
     healthy = false
     good.drop()
     await good.port.closed
     timers.at(-1)?.()
-    await secondWarning
+    await awaitWithinTestBudget(secondWarning, "the second stretch's warning")
     expect(warnings).toHaveLength(2)
     await running?.stop()
   })
@@ -339,14 +309,7 @@ describe("the consumer's stop against an in-flight retry", () => {
     const stopped = running?.stop()
     releasePort()
     await stopped
-    const closedInTime = await Promise.race([
-      (fresh?.port.closed ?? Promise.resolve()).then(() => true),
-      new Promise<false>((resolve) => {
-        const timer = setTimeout(() => resolve(false), 5_000)
-        timer.unref?.()
-      }),
-    ])
-    expect(closedInTime).toBe(true)
+    await awaitWithinTestBudget(fresh?.port.closed ?? Promise.resolve(), "the fresh connection to be closed")
     await expect(
       fresh?.inbound({
         command_id: "c-x",
@@ -464,14 +427,7 @@ describe("the consumer's connect-failure and rejected-start deaths", () => {
     service.ackServe({ wake: true })
     let broken = true
     let served = 0
-    let firstServe: () => void = () => undefined
-    const first = new Promise<void>((resolve, reject) => {
-      firstServe = resolve
-      setTimeout(
-        () => reject(new Error("waited 5s for the consumer to serve after the rejected start")),
-        5_000,
-      ).unref?.()
-    })
+    const { promise: first, resolve: firstServe } = Promise.withResolvers<void>()
     const timers: (() => void)[] = []
     const running = start(agentDir, {
       deliveries: async () => {
@@ -498,7 +454,7 @@ describe("the consumer's connect-failure and rejected-start deaths", () => {
     expect(service.calls.filter((call) => call.type === "deliveries.serve")).toHaveLength(0)
     expect(timers).toHaveLength(1)
     timers.at(-1)?.()
-    await first
+    await awaitWithinTestBudget(first, "the consumer to serve after the rejected start")
     expect(service.calls.filter((call) => call.type === "deliveries.serve")).toHaveLength(1)
     await running?.stop()
   })
@@ -510,11 +466,7 @@ describe("a delivery consumer that dies", () => {
     service.ackServe({ wake: true })
     const timers: (() => void)[] = []
     let served = 0
-    let secondServe: () => void = () => undefined
-    const second = new Promise<void>((resolve, reject) => {
-      secondServe = resolve
-      setTimeout(() => reject(new Error("waited 5s for the consumer to declare itself again")), 5_000).unref?.()
-    })
+    const { promise: second, resolve: secondServe } = Promise.withResolvers<void>()
     const running = start(agentDir, {
       deliveries: async () => ({
         ...service.port,
@@ -537,7 +489,7 @@ describe("a delivery consumer that dies", () => {
     await service.port.closed
     expect(timers.length).toBe(armed + 1)
     timers.at(-1)?.()
-    await second
+    await awaitWithinTestBudget(second, "the consumer to declare itself again")
     expect(service.calls.filter((call) => call.type === "deliveries.serve")).toHaveLength(2)
     await running?.stop()
   })
@@ -548,14 +500,7 @@ describe("a delivery consumer that dies", () => {
     service.refuseServe("forbidden")
     const timers: (() => void)[] = []
     let served = 0
-    let secondServe: () => void = () => undefined
-    const second = new Promise<void>((resolve, reject) => {
-      secondServe = resolve
-      setTimeout(
-        () => reject(new Error("waited 5s for the consumer to declare itself after the refusal")),
-        5_000,
-      ).unref?.()
-    })
+    const { promise: second, resolve: secondServe } = Promise.withResolvers<void>()
     const running = start(agentDir, {
       deliveries: async () => ({
         ...service.port,
@@ -576,7 +521,7 @@ describe("a delivery consumer that dies", () => {
     await running?.ready
     expect(service.calls.filter((call) => call.type === "deliveries.serve")).toHaveLength(1)
     timers.at(-1)?.()
-    await second
+    await awaitWithinTestBudget(second, "the consumer to declare itself after the refusal")
     expect(service.calls.filter((call) => call.type === "deliveries.serve")).toHaveLength(2)
     await running?.stop()
   })
