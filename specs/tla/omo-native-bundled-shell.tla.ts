@@ -281,8 +281,9 @@ export const shellNeverTakesTheExecutablesSpace = () => phase.p1 !== "starved" &
 const ownTemp = (id: Proc) => (phase[id] !== "rename" && phase[id] !== "placeCopy") || temp[id]
 export const sweepSparesLiveWriters = () => ownTemp("p1") && ownTemp("p2")
 
-// The next step of every start, also of one that will find a complete shell.
-const sweptOwn = (id: Proc) => phase[id] !== "check" || leftover[id] === "none"
+// Each kind has its own sweep, which every start passes, also one that will find a complete shell.
+const sweptOwn = (id: Proc) =>
+  (phase[id] !== "check" || leftover[id] !== "shell") && (phase[id] !== "placeCopy" || leftover[id] !== "copy")
 export const sweepRemovesOwnLeftover = () => sweptOwn("p1") && sweptOwn("p2")
 
 const stopped = (id: Proc) => saw[id] !== "again" || phase[id] === "running"
