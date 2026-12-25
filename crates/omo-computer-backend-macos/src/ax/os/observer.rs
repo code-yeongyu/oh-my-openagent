@@ -195,10 +195,14 @@ fn copy(element: CfRef, name: &std::ffi::CStr) -> Option<Owned> {
     }
 }
 
-/// The window number of the `AXWindow` above `element`, within [`ATTRIBUTION_BUDGET`].
-pub fn window_of(element: CfRef) -> Option<u32> {
-    let get = symbols::lookup::<GetWindow>(c"_AXUIElementGetWindow")?;
-    let until = Instant::now() + ATTRIBUTION_BUDGET;
+pub struct Ancestor {
+    element: Owned,
+    pub role: String,
+}
+
+/// `element` or the nearest one above it whose role is one of `roles`, within `budget`.
+pub fn ancestor(element: CfRef, roles: &[&str], budget: Duration) -> Option<Ancestor> {
+    let until = Instant::now() + budget;
     // SAFETY: retained so the walk owns every step.
     let mut current = Owned::new(unsafe { ffi::CFRetain(element) })?;
     for _ in 0..MAX_PARENT_HOPS {
@@ -207,17 +211,23 @@ pub fn window_of(element: CfRef) -> Option<u32> {
         unsafe {
             ffi::AXUIElementSetMessagingTimeout(current.get(), left.as_secs_f32().max(0.001))
         };
-        if copy(current.get(), c"AXRole")
-            .and_then(|r| cf::string(r.get()))
-            .as_deref()
-            == Some("AXWindow")
-        {
-            let mut number = 0u32;
-            // SAFETY: the resolved symbol's signature; `current` is an AXUIElement.
-            return (unsafe { get(current.get(), &raw mut number) } == ffi::AX_SUCCESS)
-                .then_some(number);
+        let role = copy(current.get(), c"AXRole").and_then(|role| cf::string(role.get()));
+        if let Some(role) = role.filter(|role| roles.contains(&role.as_str())) {
+            return Some(Ancestor {
+                element: current,
+                role,
+            });
         }
         current = copy(current.get(), c"AXParent")?;
     }
     None
+}
+
+/// The window number of the `AXWindow` above `element`, within [`ATTRIBUTION_BUDGET`].
+pub fn window_of(element: CfRef) -> Option<u32> {
+    let get = symbols::lookup::<GetWindow>(c"_AXUIElementGetWindow")?;
+    let window = ancestor(element, &["AXWindow"], ATTRIBUTION_BUDGET)?.element;
+    let mut number = 0u32;
+    // SAFETY: the resolved symbol's signature; `window` is an AXUIElement.
+    (unsafe { get(window.get(), &raw mut number) } == ffi::AX_SUCCESS).then_some(number)
 }

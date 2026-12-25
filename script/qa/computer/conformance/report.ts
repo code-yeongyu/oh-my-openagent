@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs"
 
 import { type Cell, catalogFor, cellId } from "./catalog.ts"
+import { leaseProblem } from "./lease-judge.ts"
 import { type CellResult, runFileSchema, SIGNAL_IDS, type SignalId } from "./vocabulary.ts"
 
 interface Report {
@@ -58,6 +59,8 @@ function cellProblem(cell: Cell, result: CellResult): string | undefined {
   const inconsistent = inconsistentSignals(result)
   if (inconsistent.length > 0) return `observer journal contradicts itself: ${inconsistent.join(",")}`
   if (observed.kind === "error") return `error: ${observed.message}`
+  const leaseIssue = leaseProblem(cell, result)
+  if (leaseIssue !== undefined) return leaseIssue
   if (observed.kind === "not_run") return undefined
   if ("deliver" in cell.expect) {
     if (observed.kind === "refused") return `expected deliver, observed refused ${observed.code}`
