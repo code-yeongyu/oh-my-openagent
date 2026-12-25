@@ -76,6 +76,7 @@
         "script/qa/computer/pool/macos-vm.ts",
         "script/qa/computer/pool/windows-full.ts",
         "script/qa/computer/pool/xorg-uinput-probe.ts",
+        "script/qa/computer/probes/hosted-macos-ax-press.ts",
         "script/qa/computer/probes/hosted-macos-live-ledger.ts",
         "script/qa/computer/probes/hosted-macos-live.ts",
         "script/qa/computer/probes/hosted-macos-p2-baseline.ts",
@@ -85,6 +86,10 @@
         // run by path as the computer-use v3 corpus replay driver
         "script/qa/computer/replay.ts",
         "script/qa/computer/sentinel/sentinel.ts",
+        // T3 telemetry QA: test helpers knip reaches from the tests and the driver computer-engine.yml runs by path
+        "script/qa/computer/telemetry/engine-rpc.ts",
+        "script/qa/computer/telemetry/schema.ts",
+        "script/qa/computer/telemetry/t3-telemetry.ts",
         // run by path as the dependency-audit CLIs (script/qa/dependency-audit/README.md)
         "script/qa/dependency-audit-capture.ts",
         "script/qa/dependency-audit-compare.ts",
