@@ -2,6 +2,8 @@
 
 use serde_json::json;
 
+use crate::intervention::DEFAULT_PAUSE_CEILING_MS;
+use crate::params::{ObserveParams, WaitForParams};
 use crate::requests::{read_click, read_session_open, TraceMode, Verb};
 
 #[test]
@@ -38,4 +40,21 @@ fn click_reads_force_into_the_send_policy() {
     let plain = read_click(serde_json::from_value(json!({"ref": "s1:e2"})).expect("click"));
     assert!(!plain.policy.force);
     assert_eq!(plain.reference.as_deref(), Some("s1:e2"));
+}
+
+#[test]
+fn a_settle_longer_than_the_longest_pause_is_refused() {
+    let most = DEFAULT_PAUSE_CEILING_MS;
+    for key in ["quietMs", "timeoutMs"] {
+        for (wait, accepted) in [(most, true), (most + 1, false), (1 << 53, false)] {
+            let settle = json!({ key: wait });
+            let observe =
+                serde_json::from_value::<ObserveParams>(json!({"target": "101", "settle": settle}));
+            assert_eq!(observe.is_ok(), accepted, "observe {settle}");
+            let wait_for = serde_json::from_value::<WaitForParams>(
+                json!({"target": "101", "predicate": {"settle": settle}}),
+            );
+            assert_eq!(wait_for.is_ok(), accepted, "waitFor {settle}");
+        }
+    }
 }

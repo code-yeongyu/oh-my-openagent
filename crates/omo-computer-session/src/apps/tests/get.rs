@@ -282,3 +282,37 @@ fn another_name_of_a_held_app_answers_the_same_handle() {
         assert_eq!((again.id, again.reused), (key.id.clone(), true), "{name}");
     }
 }
+
+/// The key is what the next call asks by. The rest describes the user's machine, and one of the
+/// apps may be one the user keeps out.
+#[test]
+fn an_app_name_two_apps_share_lists_only_what_a_choice_needs() {
+    let twins = json!([{ "app": "com.one.Notes", "name": "Twin", "pid": 7 },
+        { "app": "com.two.Notes", "name": "Twin" }]);
+    let consent = json!({ "stopHotkey": null, "apps": { "allow": [], "deny": ["com.one.Notes"] } });
+    let paths = json!({ "7": "/home/user/one" });
+    let extra = json!({ "apps": twins, "consent": consent, "executable_path": paths });
+    let mut desk = desk(&extra, None);
+    let refused = desk.get(json!({ "name": "Twin" })).expect_err("refused");
+    assert_eq!(
+        why(&refused),
+        (EngineCode::InvalidTarget, Some(Reason::Ambiguous))
+    );
+    assert_eq!(
+        refused.detail.expect("candidates")["candidates"],
+        json!([{ "appKey": "com.one.Notes", "name": "Twin" }, { "appKey": "com.two.Notes", "name": "Twin" }])
+    );
+    let denied = desk
+        .get(json!({ "name": "com.one.Notes" }))
+        .expect_err("refused");
+    assert_eq!(why(&denied).1, Some(Reason::DeniedApp));
+}
+
+#[test]
+fn no_app_is_listed_while_computer_use_is_off() {
+    let twins = json!([{ "app": "one", "name": "Twin" }, { "app": "two", "name": "Twin" }]);
+    let consent = json!({ "stopHotkey": null, "computerUse": false });
+    let mut desk = desk(&json!({ "apps": twins, "consent": consent }), None);
+    let refused = desk.get(json!({ "name": "Twin" })).expect_err("refused");
+    assert_eq!(why(&refused).1, Some(Reason::ConsentOff));
+}

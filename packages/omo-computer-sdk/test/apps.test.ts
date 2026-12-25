@@ -1,7 +1,7 @@
 import { afterEach, beforeAll, expect, test } from "vitest"
 
 import { type AppState, type ComputerEngine, createComputerSdk, type EngineStep } from "../src/index.ts"
-import { buildEngine, realEngine } from "./real-engine.ts"
+import { buildEngine, realEngine, windowsReserved } from "./real-engine.ts"
 
 let binary = ""
 beforeAll(() => {
@@ -166,4 +166,29 @@ test("a read-only session gets no app", async () => {
     { readOnly: true },
   )
   await expect(sdk.chain("get", [getApp("Notes")])).rejects.toMatchObject({ code: "COMPUTER_INVALID_ARGUMENTS" })
+})
+
+test("a chain that gets one app twice returns a handle that works and keeps its window", async () => {
+  const { sdk, root, delivered } = await session()
+  const { value } = await sdk.chain("twice", [getApp("Notes"), getApp("notes")])
+  await sdk.chain("type", [type(value.id)])
+  expect(await delivered()).toEqual(["text hi"])
+  expect(await windowIsFree(root)).toBe(false)
+})
+
+test("an app whose turn ended while the engine served the call is given back", async () => {
+  const subject = await session({}, (step) => step.method === "apps.get" && subject.sdk.dropApps())
+  await expect(subject.sdk.chain("get", [getApp("Notes")])).rejects.toMatchObject({ code: "COMPUTER_STALE_HANDLE" })
+  expect(await windowIsFree(subject.root)).toBe(true)
+})
+
+test("an engine that was killed holds no window", async () => {
+  const { get, engine, pid, root } = await session()
+  await get("Notes")
+  expect(await windowsReserved(root)).toEqual(["101.json"])
+  if (pid === undefined) throw new Error("The engine has no process ID")
+  process.kill(pid, "SIGKILL")
+  await engine.exited
+  expect(await windowsReserved(root)).toEqual(["101.json"])
+  expect(await windowIsFree(root)).toBe(true)
 })

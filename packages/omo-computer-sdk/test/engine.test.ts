@@ -121,19 +121,35 @@ test("close kills an engine that ignores the end of its input and settles every 
   ])
 })
 
-test("close does not wait for a grandchild that holds the engine's output open", async () => {
-  const engine = await rogue("ignores-eof", { closeGraceMs: 1 })
+/** Has the engine start a process that holds its output open, and ends that process after `body`. */
+async function withGrandchild(engine: Awaited<ReturnType<typeof rogue>>, body: () => Promise<void>) {
   const reply = await engine.request(type("grandchild"))
   const grandchild = reply && "note" in reply ? Number(reply.note) : Number.NaN
   // Signalling 0 or a negative number would end this test's own process group.
   if (!(grandchild > 1)) throw new Error(`the engine named no grandchild: ${JSON.stringify(reply)}`)
   try {
-    await engine.close()
+    await body()
     expect(isRunning(engine.pid)).toBe(false)
     expect(isRunning(grandchild)).toBe(true)
   } finally {
     process.kill(grandchild, "SIGKILL")
   }
+}
+
+test("close does not wait for a grandchild that holds the engine's output open", async () => {
+  const engine = await rogue("ignores-eof", { closeGraceMs: 1 })
+  await withGrandchild(engine, () => engine.close())
+})
+
+test("an engine that dies by itself ends its calls while a grandchild holds its output open", async () => {
+  const engine = await rogue()
+  await withGrandchild(engine, async () => {
+    const [sent, queued] = await Promise.allSettled([engine.request(type("exit")), engine.request(type("ok"))])
+    const code = "COMPUTER_ENGINE_EXITED"
+    expect(sent).toMatchObject({ status: "rejected", reason: { code, disposition: UNCERTAIN } })
+    expect(sent).toHaveProperty("reason.message", expect.stringMatching(/code 3.*rogue gave up/))
+    expect(queued).toMatchObject({ status: "rejected", reason: { code, disposition: NOT_SENT } })
+  })
 })
 
 test.each([

@@ -185,3 +185,49 @@ fn the_newest_token_follows_one_element_and_never_a_twin() {
     snap(&mut tree, &mut refs, "w");
     assert_eq!(refs.newest_token(&found), None);
 }
+
+/// The element is still alive under its handle but missing from the newest read. An element that
+/// only may be the same one is not it.
+#[test]
+fn the_newest_token_never_moves_to_a_lookalike() {
+    let button = |title: &str| el("button", title);
+    let cases = [
+        (
+            "an unread label",
+            vec![button("").unread_title()],
+            button("Delete"),
+        ),
+        (
+            "a label the newest read could not see",
+            vec![button("Send")],
+            button("").unread_title(),
+        ),
+        (
+            "another native object",
+            vec![button("Send").obj(10)],
+            button("Send").obj(11),
+        ),
+        (
+            "one of two alike",
+            vec![button("Send"), button("Send")],
+            button("Send"),
+        ),
+    ];
+    for (why, before, after) in cases {
+        let window = |kids: Vec<_>| el("window", "W").obj(1).kids(kids);
+        let mut tree = Tree::default().window("w", 1, vec![window(before), window(vec![after])]);
+        let mut refs = RefRegistry::default();
+        let first = snap(&mut tree, &mut refs, "w");
+        let found = Resolved {
+            window: "w".to_owned(),
+            generation: first,
+            index: 1,
+            live: refs.generation("w", first).expect("generation").entries[1]
+                .read
+                .clone(),
+        };
+        tree.show("w", 1);
+        snap(&mut tree, &mut refs, "w");
+        assert_eq!(refs.newest_token(&found), None, "{why}");
+    }
+}

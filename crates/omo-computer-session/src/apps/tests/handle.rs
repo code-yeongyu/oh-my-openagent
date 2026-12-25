@@ -300,3 +300,60 @@ fn a_window_of_an_ended_turn_is_free_once_the_grace_of_its_last_report_is_over()
     let busy = second.get(json!({ "name": "Mail" })).expect_err("in use");
     assert_eq!(why(&busy), (EngineCode::InputBusy, Some(Reason::Window)));
 }
+
+/// One chain may ask for an app twice and keep only the second answer.
+#[test]
+fn a_handle_outlives_the_release_of_the_call_that_created_it_while_a_later_call_has_it() {
+    let mut desk = desk(&json!({}), None);
+    let first = desk
+        .get(json!({ "name": "Notes", "callId": "a" }))
+        .expect("handle");
+    let second = desk
+        .get(json!({ "name": "notes", "callId": "b" }))
+        .expect("handle");
+    assert_eq!((&second.id, second.reused), (&first.id, true));
+    desk.session.release_app("a");
+    assert_eq!(desk.reserved(), ["101"], "the later caller's");
+    desk.type_on(&second.id).expect("the later caller's handle");
+    desk.session.release_app("b");
+    assert_eq!(desk.reserved(), Vec::<String>::new());
+    let gone = desk.type_on(&second.id).expect_err("nobody has it");
+    assert_eq!(why(&gone).0, EngineCode::InvalidTarget);
+}
+
+/// The window has a new handle by the time the call that took the old one is given back.
+#[test]
+fn a_late_release_leaves_the_window_to_the_handle_that_replaced_its_own() {
+    type Change = fn(&mut Session);
+    let cases: [(&str, u64, Change); 2] = [
+        ("permission", 1, Session::user_message),
+        ("turn", 2, |_| ()),
+    ];
+    for (name, turn, change) in cases {
+        let mut desk = desk(&json!({}), None);
+        let old = desk
+            .get(json!({ "name": "Notes", "callId": "a", "runGeneration": 1 }))
+            .expect(name);
+        change(&mut desk.session);
+        let new = desk
+            .get(json!({ "name": "Notes", "callId": "b", "runGeneration": turn }))
+            .expect(name);
+        assert_ne!(old.id, new.id, "{name}");
+        desk.session.release_app("a");
+        assert_eq!(desk.reserved(), ["101"], "{name}");
+        desk.type_on(&new.id).expect(name);
+        desk.session.release_app("b");
+        assert_eq!(desk.reserved(), Vec::<String>::new(), "{name}");
+    }
+}
+
+#[test]
+fn a_call_given_back_after_the_next_turn_began_frees_its_window() {
+    let mut desk = desk(&two_apps(), None);
+    for (name, turn) in [("Notes", 1), ("Mail", 2)] {
+        desk.get(json!({ "name": name, "callId": name, "runGeneration": turn }))
+            .expect("handle");
+    }
+    desk.session.release_app("Notes");
+    assert_eq!(desk.reserved(), ["201"]);
+}

@@ -111,7 +111,8 @@ impl Session {
         let window = self.window_named(&window)?;
         let (observation, before) = self.reserve_and_read(&window.id)?;
         let call_id = request.authority.call_id.clone();
-        self.handles.repeated(&id, Taken { call_id, before });
+        let taken = Taken { call_id, before };
+        self.handles.answered(&id, &window.id, taken);
         Ok(AppHandle {
             id,
             window,
@@ -149,7 +150,13 @@ impl Session {
         let launcher = self.backend.launcher().ok_or(LAUNCH_NEEDS_USER)?;
         let mut found = launcher.find(name)?;
         if found.len() > 1 {
-            return Err(with(AMBIGUOUS.into(), "candidates", json!(found)));
+            self.admit(None)?;
+            // An app's key and name are all a choice needs, and all a refusal of the app would tell.
+            let candidates: Vec<_> = found
+                .iter()
+                .map(|app| json!({ "appKey": app.app_key, "name": app.name }))
+                .collect();
+            return Err(with(AMBIGUOUS.into(), "candidates", json!(candidates)));
         }
         found.pop().ok_or_else(|| UNBOUND_SCOPE.into())
     }
@@ -162,6 +169,15 @@ impl Session {
         report.ok_or_else(|| Refusal::bare(EngineCode::Internal).into())
     }
 
+    /// The user's consent to act, on `app` when one is known.
+    fn admit(&self, app: Option<&AppTarget>) -> Result<(), Refused> {
+        let consent = &self.funnel.control.consent;
+        consent.admit_exec(app).map(drop).map_err(|denial| Refused {
+            detail: denial.detail.map(Box::new),
+            ..denial.refusal.refusal().into()
+        })
+    }
+
     fn take(
         &mut self,
         request: &AppRequest,
@@ -170,15 +186,7 @@ impl Session {
         if fitting.len() > 1 {
             // The titles are the app's own. A user who keeps the app out keeps them out too.
             for row in &fitting {
-                let app = AppTarget::owner_of(self.backend.as_ref(), row);
-                self.funnel
-                    .control
-                    .consent
-                    .admit_exec(Some(&app))
-                    .map_err(|denial| Refused {
-                        detail: denial.detail.map(Box::new),
-                        ..denial.refusal.refusal().into()
-                    })?;
+                self.admit(Some(&AppTarget::owner_of(self.backend.as_ref(), row)))?;
             }
             return Err(with(AMBIGUOUS.into(), "candidates", json!(fitting)));
         }

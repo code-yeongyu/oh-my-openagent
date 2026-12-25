@@ -1,4 +1,4 @@
-import { type ComputerEngine, createComputerSdk, invalidArguments } from "@oh-my-opencode/omo-computer-sdk"
+import { type Accept, type ComputerEngine, createComputerSdk, invalidArguments } from "@oh-my-opencode/omo-computer-sdk"
 
 import { type Fields, isRecord, parseActions, parseCall } from "./arguments.ts"
 
@@ -16,15 +16,10 @@ function checkInput(input: unknown) {
   }
 }
 
-function checkResult<T extends { readonly value: unknown }>(result: T, limit: number): T {
+function checkResult(result: unknown, limit: number) {
   if (bytes(result) > limit) {
-    const { value: _value, ...evidence } = result
-    throw Object.assign(new RangeError(`Result exceeds ${limit} bytes`), {
-      code: "COMPUTER_RESULT_TOO_LARGE",
-      ...evidence,
-    })
+    throw Object.assign(new RangeError(`Result exceeds ${limit} bytes`), { code: "COMPUTER_RESULT_TOO_LARGE" })
   }
-  return result
 }
 
 type ToolOptions = Parameters<typeof createComputerSdk>[1] & {
@@ -66,25 +61,31 @@ export function createComputerTools(
   { maxResultBytes = 8 * MiB, ...options }: ToolOptions = {},
 ) {
   const sdk = createComputerSdk(engine, options)
+  const carried =
+    (accept: Accept | undefined): Accept =>
+    (result) => {
+      checkResult(result, maxResultBytes)
+      return accept?.(result)
+    }
   const tools = {
-    async computer(toolCallId: string, input: unknown, signal?: AbortSignal) {
+    async computer(toolCallId: string, input: unknown, signal?: AbortSignal, accept?: Accept) {
       checkInput(input)
-      return checkResult(await sdk.chain(toolCallId, parseCall(input), signal), maxResultBytes)
+      return sdk.chain(toolCallId, parseCall(input), signal, carried(accept))
     },
-    async computer_actions(toolCallId: string, input: unknown, signal?: AbortSignal) {
+    async computer_actions(toolCallId: string, input: unknown, signal?: AbortSignal, accept?: Accept) {
       checkInput(input)
-      const steps = parseActions(input)
-      return checkResult(await sdk.batch(toolCallId, steps, signal), maxResultBytes)
+      return sdk.batch(toolCallId, parseActions(input), signal, carried(accept))
     },
   }
   return {
     ...tools,
     /** The one entry of the eval binding: what the preludes send, answered with a receipt either way. */
-    dispatch: (toolCallId: string, input: unknown, signal?: AbortSignal) =>
+    dispatch: (toolCallId: string, input: unknown, signal?: AbortSignal, accept?: Accept) =>
       (isRecord(input) && input.action === "batch" ? tools.computer_actions : tools.computer)(
         toolCallId,
         input,
         signal,
+        accept,
       ).catch(failedReceipt),
     contextCompacted: sdk.contextCompacted,
     dropApps: sdk.dropApps,
