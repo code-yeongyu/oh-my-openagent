@@ -41,31 +41,45 @@ export function shownSyncFailure(
 
 export function createSyncStatusNotifier(read: SyncStatusReader): SyncStatusNotifier {
   const announced = new Map<string, string>()
+  // One transition at a time per repo: the read and the cause note both await, and two transitions in
+  // flight could pass the announced check together or finish out of order and keep an older state.
+  const queues = new Map<string, Promise<void>>()
+  const serialized = (repo: string, work: () => Promise<void>): Promise<void> => {
+    const previous = queues.get(repo) ?? Promise.resolve()
+    const task = previous.catch(() => undefined).then(work)
+    queues.set(repo, task)
+    return task.finally(() => {
+      if (queues.get(repo) === task) queues.delete(repo)
+    })
+  }
   return {
     async changed(repo, ui) {
-      // A failed read says nothing about sync, so it changes no notice; the next change reads again.
-      const status = await read(repo).catch(() => undefined)
-      if (status === undefined) return
-      const shown =
-        status?.kind === "frozen"
-          ? { failure: (await import("#omo-memory-sync-runtime")).freezeFailure(status), held: false }
-          : shownSyncFailure(status)
-      const previous = announced.get(repo)
-      if (shown === undefined) {
-        announced.delete(repo)
-        // A repo with no engine (sync turned off on this device, #14093) has no status: it did not recover.
-        if (previous !== undefined && status !== null) ui?.notify(SYNC_RECOVERED_NOTICE, "info")
-        return
-      }
-      const { failure } = shown
-      const key = `${failure.kind}\n${failure.action}`
-      // Background transitions must not consume a notice the person has never seen.
-      if (previous === key || ui === undefined) return
-      const prefix = shown.held ? SYNC_HELD_NOTICE_PREFIX : SYNC_BLOCKED_NOTICE_PREFIX
-      // A cause exists only while the engine runs, so its words ship in the sync sidecar with it (#13635).
-      const cause = "cause" in failure ? ` ${(await import("#omo-memory-sync-runtime")).causeNote(failure.cause)}` : ""
-      ui.notify(`${prefix} ${failure.reason} ${failure.action}${cause}`, "warning")
-      announced.set(repo, key)
+      await serialized(repo, async () => {
+        // A failed read says nothing about sync, so it changes no notice; the next change reads again.
+        const status = await read(repo).catch(() => undefined)
+        if (status === undefined) return
+        const shown =
+          status?.kind === "frozen"
+            ? { failure: (await import("#omo-memory-sync-runtime")).freezeFailure(status), held: false }
+            : shownSyncFailure(status)
+        const previous = announced.get(repo)
+        if (shown === undefined) {
+          announced.delete(repo)
+          // A repo with no engine (sync turned off on this device, #14093) has no status: it did not recover.
+          if (previous !== undefined && status !== null) ui?.notify(SYNC_RECOVERED_NOTICE, "info")
+          return
+        }
+        const { failure } = shown
+        const key = `${failure.kind}\n${failure.action}`
+        // Background transitions must not consume a notice the person has never seen.
+        if (previous === key || ui === undefined) return
+        const prefix = shown.held ? SYNC_HELD_NOTICE_PREFIX : SYNC_BLOCKED_NOTICE_PREFIX
+        // A cause exists only while the engine runs, so its words ship in the sync sidecar with it (#13635).
+        const cause =
+          "cause" in failure ? ` ${(await import("#omo-memory-sync-runtime")).causeNote(failure.cause)}` : ""
+        ui.notify(`${prefix} ${failure.reason} ${failure.action}${cause}`, "warning")
+        announced.set(repo, key)
+      })
     },
   }
 }
