@@ -160,6 +160,8 @@ impl Session {
     /// maximum wait until the next check, if any.
     pub fn expire_idle(&mut self) -> Option<Duration> {
         let lease = self.expire_idle_lease();
+        // Asked between two calls: a lease that ended here is none of the next one's.
+        self.funnel.control.grant.call_over(false);
         let cursor = self.expire_cursor();
         lease.into_iter().chain(cursor).min()
     }

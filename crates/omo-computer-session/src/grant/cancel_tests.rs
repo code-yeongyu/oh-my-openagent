@@ -192,6 +192,31 @@ fn a_cancel_after_the_last_wait_still_ends_the_lease_and_not_the_next_call() {
         .expect("the next call runs");
 }
 
+/// The lease ended for another reason, and the cancel of the same call comes behind it.
+#[test]
+fn a_cancel_behind_the_end_of_the_lease_spends_the_grant_too() {
+    for why in [LeaseEnd::PresenceLost, LeaseEnd::Takeover] {
+        let mut rig = Rig::scripted(json!({}));
+        rig.s.control_acquire().expect("lease");
+        rig.s.end_lease(why);
+        rig.s.cancel_handle().request();
+        rig.s.call_over();
+        rig.s.user_message();
+        assert_eq!(reason(&rig.s.control_acquire()), NEEDS_GRANT, "{why:?}");
+    }
+}
+
+#[test]
+fn a_cancelled_call_that_had_no_lease_leaves_the_grant() {
+    let mut rig = Rig::scripted(json!({}));
+    rig.s.control_acquire().expect("lease");
+    rig.s.end_lease(LeaseEnd::Idle);
+    rig.s.expire_idle();
+    rig.s.cancel_handle().request();
+    rig.s.call_over();
+    rig.s.control_acquire().expect("an earlier call's lease");
+}
+
 #[test]
 fn a_cancel_spends_the_human_grant() {
     let mut rig = Rig::cancelled_when(&spaces(json!({"typing_unit_ms":100})), |now| now >= 250);

@@ -39,6 +39,7 @@ impl Control {
     /// What the end of a lease leaves of the approval it was taken under. After the user ended it
     /// nothing brings it back but a new approval, so a cell that catches the error cannot either.
     pub(super) fn close_approval(&mut self, why: LeaseEnd, app: Option<&AppTarget>) {
+        self.grant.lease_ended();
         match why {
             LeaseEnd::Escape => {
                 self.consent.stop_foreground(app);
@@ -97,7 +98,9 @@ impl Session {
     /// lease; the next call is not cancelled.
     pub fn call_over(&mut self) {
         self.poll_guard();
-        self.funnel.control.cancel.clear();
+        let control = &mut self.funnel.control;
+        control.grant.call_over(control.cancel.is_requested());
+        control.cancel.clear();
     }
 
     /// # Errors
