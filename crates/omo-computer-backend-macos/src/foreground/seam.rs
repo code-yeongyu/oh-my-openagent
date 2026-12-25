@@ -30,6 +30,9 @@ pub trait Desk {
     fn pause(&mut self, until_ms: u64);
     /// When the lease has to be over because the user ended it; `None` while it goes on.
     fn over_by(&self) -> Option<u64>;
+    /// Whether a click of the user's own hand reached the desktop after `since_ms`. A click the guard
+    /// withholds never does.
+    fn user_clicked_since(&self, since_ms: u64) -> bool;
     /// Every window on every Space, front to back; `None` when the list cannot be read.
     fn windows(&mut self) -> Option<Vec<CgWindow>>;
     /// The process the window server has in front.

@@ -11,6 +11,8 @@ use super::{SpaceVisits, ACTIVATION_DEADLINE_MS, UNSUPPORTED};
 use crate::ax::windows::ANSWERS_APPLICATION;
 use crate::capture::types::CgWindow;
 
+const USER_CHOSE: Refusal = Refusal::bare(EngineCode::UserIntervened);
+
 /// A window and the Space it has to be seen on.
 pub struct Place {
     pub window: CgWindow,
@@ -20,7 +22,14 @@ pub struct Place {
 /// Enters `window`. Its Space is known before anything moves, and an entry that is not proven by the
 /// deadline is taken back.
 ///
+/// A click of the user that reaches the desktop meanwhile ends the entry, unless it brought the window
+/// itself: what is in front then is his choice, also when it is another window of the same application,
+/// and stays. macOS does not say what a click landed on. One that landed elsewhere just before the
+/// application came forward leaves him there, which costs him a click; a return would move the desktop
+/// under his hand.
+///
 /// # Errors
+/// `UserIntervened` when the user's click ended the entry, with the desktop left as it is;
 /// `WindowNotFound`; `AxFailed{ax_answers_application}` when no arrival could be proven, before
 /// anything moves; `SpaceUnsupported` when the window's Space is unknown, may not be
 /// visited, or did not come up before the user ended the lease.
@@ -37,6 +46,7 @@ pub fn enter<D: Desk + ?Sized>(
         .find(|w| Some(w.number) == number)
         .ok_or(Refusal::bare(EngineCode::WindowNotFound))?;
     let at = origin::locate(desk, window.number).ok_or(UNSUPPORTED)?;
+    let since = desk.now_ms();
     let before = origin::read(desk)?;
     let hidden = before.spaces.get(&at.0) != Some(&at.1);
     match visits {
@@ -44,13 +54,17 @@ pub fn enter<D: Desk + ?Sized>(
         SpaceVisits::Refused | SpaceVisits::Allowed => {}
     }
     let place = Place { window, at };
-    let hopeless = |desk: &mut D| desk.over_by().is_some() || is_astray(desk, &place, &before);
+    let hopeless = |desk: &mut D| {
+        desk.over_by().is_some()
+            || desk.user_clicked_since(since)
+            || is_astray(desk, &place, &before)
+    };
     if !proven(desk, &place) {
         if names_no_window(desk, &place, &before) {
             return Err(ANSWERS_APPLICATION);
         }
         if !bring_forward(desk, &place, hopeless) {
-            take_back(desk, &place, &before)?;
+            take_back(desk, &place, &before, since)?;
             return Err(UNSUPPORTED);
         }
     }
@@ -94,6 +108,10 @@ pub fn bring_forward<D: Desk + ?Sized>(
         }
         if !keyed && in_reach(desk, place) {
             keyed = desk.make_key(&place.window, patience(desk));
+            // What came in between may have been a click this just overtook.
+            if hopeless(desk) {
+                return Look::Hopeless;
+            }
         }
         Look::NotYet
     })
@@ -160,9 +178,19 @@ fn is_astray<D: Desk + ?Sized>(desk: &mut D, place: &Place, before: &Origin) -> 
 
 /// Undoes what a failed entry changed: the target's application in front and a Space of its windows
 /// showing, the target's or another one macOS picked.
-/// Anything else in front is the user's doing and stays.
-fn take_back<D: Desk + ?Sized>(desk: &mut D, place: &Place, before: &Origin) -> BackendResult<()> {
-    let Ok(now) = origin::read(desk) else {
+/// Anything else in front is the user's doing and stays, and so does everything once he clicked.
+fn take_back<D: Desk + ?Sized>(
+    desk: &mut D,
+    place: &Place,
+    before: &Origin,
+    since: u64,
+) -> BackendResult<()> {
+    let now = origin::read(desk);
+    // Asked after the read, which may wait for an application.
+    if desk.user_clicked_since(since) {
+        return Err(USER_CHOSE);
+    }
+    let Ok(now) = now else {
         // No Space can be compared, but the focus this entry took is still owed. Activating the
         // user's application brings its Space along.
         let home = before.key_pid.filter(|pid| *pid != place.window.pid);

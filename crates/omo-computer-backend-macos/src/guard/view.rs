@@ -51,6 +51,13 @@ impl GuardView {
         armed.is_some()
     }
 
+    /// Whether a guard keeps the user's input from the apps. A lost one lets everything through.
+    #[must_use]
+    pub fn is_withholding(&self) -> bool {
+        let armed = self.armed.lock().unwrap_or_else(PoisonError::into_inner);
+        armed.as_ref().is_some_and(|report| !report.is_lost())
+    }
+
     #[must_use]
     pub fn has_ended(&self) -> bool {
         self.ended_at().is_some()

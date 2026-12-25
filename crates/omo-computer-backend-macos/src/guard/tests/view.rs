@@ -13,6 +13,7 @@ fn the_end_shows_until_the_lease_is_over_even_after_the_session_read_it() {
     let mut guard = desk.guard();
     let view = guard.view();
     assert!(!view.has_ended(), "no lease yet");
+    assert!(!view.is_withholding());
     guard.arm(policy(false)).expect("armed");
     assert!(!view.has_ended());
     assert!(!desk.send(40, key(KEY_DOWN, A)));
@@ -37,9 +38,11 @@ fn a_held_lease_goes_on_until_escape_and_a_dead_tap_ends_it() {
     assert!(!view.has_ended());
     assert!(!desk.send(10, key(KEY_DOWN, ESCAPE)));
     assert!(view.has_ended());
+    assert!(view.is_withholding(), "also what comes after the Escape");
     guard.arm(policy(true)).expect("armed again");
     let _ = desk.send(20, key(0xFFFF_FFFE, 0));
     assert!(view.has_ended(), "nobody guards the input any more");
+    assert!(!view.is_withholding(), "the user's clicks arrive");
     assert!(super::super::RETURN_WITHIN < Duration::from_millis(500));
 }
 
