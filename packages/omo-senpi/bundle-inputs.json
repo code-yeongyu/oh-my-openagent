@@ -1131,6 +1131,7 @@
     "packages/omo-senpi/src/components/ast-grep/index.ts",
     "packages/omo-senpi/src/components/browser-bridge/index.ts",
     "packages/omo-senpi/src/components/builtin-mcps/index.ts",
+    "packages/omo-senpi/src/components/builtin-mcps/seed-catalogs.generated.json",
     "packages/omo-senpi/src/components/bundled-skills/contributed-skill.ts",
     "packages/omo-senpi/src/components/bundled-skills/index.ts",
     "packages/omo-senpi/src/components/bundled-skills/override.ts",
