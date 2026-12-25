@@ -1,7 +1,7 @@
 //! Row 21: the session's own Consent (gate 6) and Lease (gate 8) verdicts, handed to the gate
 //! so the fixed gate order still decides which refusal wins; and the allowed denied apps.
 
-use omo_computer_core::backend::{Backend, WindowFilter};
+use omo_computer_core::backend::{Backend, Refusal, WindowFilter};
 
 use super::{Call, Guard};
 use crate::gate::verdicts::{ConsentRefusal, LeaseRefusal};
@@ -22,6 +22,12 @@ impl Guard {
         self.allowed_apps = apps;
     }
 
+    /// See [`crate::Supervisor::running_refusal`]. Only what [`Guard::observe`] has seen counts.
+    #[must_use]
+    pub fn running_refusal(&self) -> Option<Refusal> {
+        self.supervisor.running_refusal(self.now_ms())
+    }
+
     /// [`Guard::admit_on`] with the session's stage verdicts.
     ///
     /// # Errors
@@ -36,7 +42,8 @@ impl Guard {
         self.observe(&mut || backend.stop_listener(), holds.as_mut());
         self.refresh();
         let now = self.now_ms();
-        let mut facts = GateFacts::clear(Tier::Exec, call.verb, self.supervisor.view(now));
+        let stop_path = self.supervisor.admission_view(now);
+        let mut facts = GateFacts::clear(Tier::Exec, call.verb, stop_path);
         facts.latch = self.supervisor.latch();
         facts.screen_locked = backend.capabilities().session.screen_locked;
         facts.permission = backend.probe_permissions().input;

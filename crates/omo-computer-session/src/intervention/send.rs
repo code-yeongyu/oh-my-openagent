@@ -120,6 +120,8 @@ impl Session {
     /// the stroke there with the latch's own `Suspended{reason}`. A lease that the input guard or a
     /// withdrawn consent wants ended ends the stroke too: the rest would land in the restored desktop.
     /// That lease itself ends in [`Self::stopped`], once the stroke has let go.
+    /// A stop path that is known to hear nobody any more ends the stroke last, so whatever the user or
+    /// the host said before that is the answer.
     pub(crate) fn latched(&mut self, foreground: bool) -> Option<Stop> {
         let backend = &mut self.backend;
         let mut holds = backend.holds();
@@ -138,7 +140,7 @@ impl Session {
                 return Some(Stop::Refused(WITHDRAWN));
             }
             self.funnel.control.poll_guard(self.backend.as_mut());
-            return None;
+            return self.guard.running_refusal().map(Stop::Refused);
         };
         Some(match refusal.code {
             EngineCode::UserIntervened => Stop::Intervened,
@@ -172,14 +174,19 @@ impl Session {
                 // Between scalars as between events (R53): the stop latch first, then the watch.
                 let guard = &mut self.guard;
                 let control = &mut self.funnel.control;
+                // Kept, because the listener may hear again before the backend returns: what the user
+                // pressed in between is lost.
+                let mut unheard = None;
                 let mut interrupt = |backend: &mut dyn Backend| {
                     let mut holds = backend.holds();
                     guard.observe(&mut || backend.stop_listener(), holds.as_mut());
                     // Only noted here: the lease ends once the backend returns.
                     control.observe_guard();
+                    unheard = unheard.take().or_else(|| guard.running_refusal());
                     let is_withdrawn = control.is_consent_withdrawn(guard, backend);
                     guard.latch().is_some()
                         || is_withdrawn
+                        || unheard.is_some()
                         || control.guard_refusal(foreground).is_some()
                         || boundary_stop(backend, watch, window).is_some()
                 };
@@ -199,6 +206,7 @@ impl Session {
                 if delivery.interrupted {
                     let stop = self
                         .latched(foreground)
+                        .or(unheard.map(Stop::Refused))
                         .or_else(|| boundary_stop(self.backend.as_ref(), watch, window))
                         .unwrap_or(Stop::Intervened);
                     return self.stopped(pressed, (&route, tag, window), (count, of), stop);
@@ -252,6 +260,17 @@ impl Session {
         let still_down = self.release_holds().is_err() || is_stroke_down;
         if self.guard.latch().is_none() {
             self.poll_guard();
+        }
+        // As a new foreground call that is refused after it took the lease.
+        if let (
+            Route::ForegroundHid,
+            Stop::Refused(Refusal {
+                code: EngineCode::StopPathUnavailable,
+                ..
+            }),
+        ) = (route, &stop)
+        {
+            self.control_release();
         }
         Outcome {
             count,

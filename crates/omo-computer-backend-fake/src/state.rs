@@ -20,6 +20,14 @@ pub enum CallOutcome {
     CannotComplete,
 }
 
+/// The stop listener fails: once `after` more units went out, for its next `polls` polls and arms.
+#[derive(Debug)]
+pub struct StopLoss {
+    pub after: u32,
+    pub polls: u32,
+    pub refusal: Refusal,
+}
+
 #[derive(Debug)]
 pub struct FakeState {
     pub scenario: FakeScenario,
@@ -59,6 +67,7 @@ pub struct FakeState {
     pub presence_hangs_ms: Option<u64>,
     pub presence_colour: Option<Colour>,
     pub stop_pressed: bool,
+    pub stop_loss: Option<StopLoss>,
     /// How many `stop_timeline` presses have fired.
     pub stop_press_pos: usize,
     /// How many times a live stop listener was polled.
@@ -69,6 +78,20 @@ pub struct FakeState {
 }
 
 impl FakeState {
+    /// One event or one scalar of a text went out.
+    pub fn unit_sent(&mut self) {
+        if let Some(loss) = &mut self.stop_loss {
+            loss.after = loss.after.saturating_sub(1);
+        }
+    }
+
+    /// What the stop listener fails with now.
+    pub fn stop_fault(&mut self) -> Option<Refusal> {
+        let loss = self.stop_loss.as_mut().filter(|loss| loss.after == 0)?;
+        loss.polls = loss.polls.checked_sub(1)?;
+        Some(loss.refusal.clone())
+    }
+
     pub fn new(mut scenario: FakeScenario, start_ms: u64) -> Self {
         scenario
             .ax_notification_timeline
@@ -122,6 +145,7 @@ impl FakeState {
             presence_hangs_ms: None,
             presence_colour: None,
             stop_pressed: false,
+            stop_loss: None,
             stop_press_pos: 0,
             stop_polls: 0,
             stop_queues: Vec::new(),

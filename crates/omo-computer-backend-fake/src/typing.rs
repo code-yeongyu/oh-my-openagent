@@ -52,6 +52,7 @@ impl FakeBackend {
                 }
             }
             prefix.push(scalar);
+            self.lock().unit_sent();
         }
         let sent = scalars(&prefix);
         let input = TaggedInput {

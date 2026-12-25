@@ -46,6 +46,8 @@ mod presence_tests;
 mod session_tests;
 mod state;
 #[cfg(test)]
+mod stop_loss_tests;
+#[cfg(test)]
 mod tests;
 mod wire;
 
