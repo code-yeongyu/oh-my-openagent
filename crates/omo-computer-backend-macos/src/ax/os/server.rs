@@ -147,6 +147,14 @@ impl AxServer for Server {
         Some(self.insert(bar))
     }
 
+    fn focused(&mut self, pid: u32, slice_ms: u64) -> Option<Element> {
+        let app = Self::app_element(pid)?;
+        // SAFETY: a valid element; bounds the read below.
+        unsafe { ffi::AXUIElementSetMessagingTimeout(app.get(), seconds(slice_ms)) };
+        let focused = self.copy(app.get(), c"AXFocusedUIElement")?;
+        Some(self.insert(focused))
+    }
+
     fn read(&mut self, element: Element, slice_ms: u64) -> Slice<Option<Attributes>> {
         let (Some(raw), Some(names)) = (self.get(element), self.read_set.as_ref()) else {
             return Slice::Read(None);

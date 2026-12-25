@@ -108,6 +108,8 @@ pub trait AxServer: Send {
     fn app(&mut self, pid: u32) -> Option<Element>;
     /// `kAXMenuBarAttribute` of the application.
     fn menu_bar(&mut self, pid: u32) -> Option<Element>;
+    /// `kAXFocusedUIElementAttribute` of the application.
+    fn focused(&mut self, pid: u32, slice_ms: u64) -> Option<Element>;
     /// ONE IPC: the node's attribute set; `Read(None)` when the element is gone.
     fn read(&mut self, element: Element, slice_ms: u64) -> Slice<Option<Attributes>>;
     /// `AXUIElementCopyActionNames`: a second IPC, made only for an unlabelled container

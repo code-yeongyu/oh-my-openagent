@@ -33,6 +33,10 @@ impl AxServer for FakeAx {
         self.menu_bars.get(&pid).copied()
     }
 
+    fn focused(&mut self, _pid: u32, _slice_ms: u64) -> Option<Element> {
+        self.page_focus
+    }
+
     fn read(&mut self, element: Element, _slice_ms: u64) -> Slice<Option<Attributes>> {
         self.now += self.read_cost_ms;
         self.arrive();

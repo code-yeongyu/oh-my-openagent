@@ -37,6 +37,9 @@ impl AxServer for NoTokens {
     fn menu_bar(&mut self, pid: u32) -> Option<Element> {
         self.0.menu_bar(pid)
     }
+    fn focused(&mut self, pid: u32, slice_ms: u64) -> Option<Element> {
+        self.0.focused(pid, slice_ms)
+    }
     fn read(&mut self, element: Element, slice_ms: u64) -> Slice<Option<Attributes>> {
         self.0.read(element, slice_ms)
     }
