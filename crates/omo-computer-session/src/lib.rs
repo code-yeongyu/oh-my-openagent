@@ -1,5 +1,8 @@
 //! The mutate funnel, pre-input marker, audit, refs registry, settle, frames, consent and verbs.
 
+// They panic when the host is gone and took the pipe with it; `omo_computer_core::log` does not.
+#![cfg_attr(not(test), deny(clippy::print_stderr, clippy::print_stdout))]
+
 mod apps;
 pub mod attribution;
 pub mod audit;

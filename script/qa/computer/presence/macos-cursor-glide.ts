@@ -79,8 +79,15 @@ async function readPanels(colour: string): Promise<Glide["panels"]> {
     timeout: 60_000,
   })
   helper.stdin.write(`${JSON.stringify({ seq: 1, op: "start", colour, stop: "esc", look })}\n`)
-  await helper.stdin.end()
-  const reply: { panels: Glide["panels"] } = JSON.parse(await new Response(helper.stdout).text())
+  await helper.stdin.flush()
+  const decoder = new TextDecoder()
+  let said = ""
+  for await (const chunk of helper.stdout) {
+    said += decoder.decode(chunk, { stream: true })
+    // The helper does not wait long for an answer once its input has ended.
+    if (said.includes("\n")) await helper.stdin.end()
+  }
+  const reply: { panels: Glide["panels"] } = JSON.parse(said)
   return reply.panels
 }
 

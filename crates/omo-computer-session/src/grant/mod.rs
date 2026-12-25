@@ -101,6 +101,8 @@ pub struct ForegroundGrant {
     /// The user ended the lease. No foreground call is admitted before a new approval, not even one
     /// the full-access preset implies.
     is_suspended: bool,
+    /// A lease under it ended since the last call was over.
+    has_ended_lease: bool,
     /// Counts every time the grant was lost. One that is given takes nothing away.
     losses: u64,
 }
@@ -115,6 +117,18 @@ impl ForegroundGrant {
     pub fn revoke(&mut self) {
         if self.held.take().is_some() {
             self.losses += 1;
+        }
+    }
+
+    pub(super) fn lease_ended(&mut self) {
+        self.has_ended_lease = true;
+    }
+
+    /// A cancelled call spends the grant when a lease ended in it, for whatever reason: the cancel can
+    /// come behind an end that would leave the grant.
+    pub(super) fn call_over(&mut self, is_cancelled: bool) {
+        if std::mem::take(&mut self.has_ended_lease) && is_cancelled {
+            self.revoke();
         }
     }
 

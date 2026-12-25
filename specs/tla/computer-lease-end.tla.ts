@@ -1,86 +1,157 @@
-// How a foreground lease ends, from the host to the desktop. The host (packages/omo-computer-sdk engine.ts and
-// desktop-hold.ts, omo-senpi desktop-users.ts) sends calls, cancels them, asks for the desktop at the end of the work
-// and kills an engine that does not answer. The engine (crates/omo-computer-session grant/release.rs and origin.rs,
-// omo-computer-engine stdio.rs) takes the lease under a live approval and gives the desktop back at its next wait.
+// How the engine ends a foreground lease, one step of the product code at a time.
+// Models crates/omo-computer-session/src/grant/origin.rs (finish_lease, Lease::restore), input_guard.rs (observe_guard,
+// last_word) and release.rs (close_approval), over crates/omo-computer-backend-macos/src/foreground/restore.rs.
 //
-// Ends come together in any order: the work is done, the lease timed out, a cancel, the user's input, the run or the
-// kernel is over. Taking the lease and one unit of input are one step each, as the engine never stops inside them.
+// The session runs on one thread, so ends and requests never overlap: a request that comes during an end waits. What
+// other threads and processes do falls between any two steps: the guard hears the user, the listener latches the stop,
+// the reader takes a cancel, the helper loses the border, and the user or an application changes what is in front.
+//
+// The host, a hung or killed engine and the helper's own life are in computer-cancel-restore.tla.ts.
+// Left out: a hold policy, which only drops input (computer-lease-input-guard), and a lost guard, which ends the lease
+// like a lost border. Looking who is in front and activating another application count as one step; macOS offers no
+// call that does both.
 
-let engine: "running" | "hung" | "killed" = "running"
-let calling = false
-let approvals = 0
-let approved = false
-/** The user ended the approved work, or it is over. Only a new approval opens it again. */
-let closed = false
-let leases = 0
-let held = false
-// What is in front of the user while and after a lease: their own desktop, the lease's, or what they switched to.
+type End = "release" | "displayRelease" | "idle" | "stop" | "cancelled" | "presenceLost" | "takeover" | "escape"
+
+let phase:
+  | "free"
+  | "held"
+  | "taken"
+  | "read"
+  | "spaceBack"
+  | "frontBack"
+  | "returned"
+  | "disarmed"
+  | "decided"
+  | "closed"
+  | "hidden"
+  | "freed" = "free"
+/** One lease a run: what its end leaves of the approval is judged after it. */
+let hadLease = false
+
+// The lease's own things.
+let slot = false
+let armed = false
+let border: "none" | "up" | "lost" = "none"
+let isKeyDown = false
+
+// What the user sees. `home` is what the lease found.
 let front: "home" | "lease" | "user" = "home"
-let isDown = false
-// The ends the engine has not acted on.
-let cancelled = false
-let userEnded = false
-let timedOut = false
-let released = false
-// The run or the kernel that made the calls is over.
-let over = false
-// How the last lease went.
-let restores = 0
-let told = false
-let overrode = false
-let tookUnapproved = false
-let servedStale = false
+let space: "home" | "lease" | "sliding" = "home"
+let observed: "home" | "lease" | "user" = "home"
+/** What the lease says it gave back. */
+let back: "open" | "nothing" | "restored" | "failed" | "userMovedOn" = "open"
 
-/** Only the user approves. */
+// Why it ends: what the guard has not been asked for yet, what a poll read, what was asked, the answer of `disarm`.
+let signal: "none" | "human" | "escape" = "none"
+let seen: "none" | "cancelled" | "presenceLost" | "takeover" | "escape" = "none"
+let asked: End = "release"
+let heard: "none" | "human" | "escape" = "none"
+let why: End = "release"
+
+let granted = false
+let suspended = false
+let hasAsked = false
+let calling = false
+let cancelled = false
+let stopped = false
+/** `has_ended_lease` of the approval. */
+let hasEndedLease = false
+
+// What happened, for the properties.
+let escaped = false
+let releases = 0
+let isParkOwed = false
+let leaked = false
+let overrode = false
+let claimedWrongly = false
+let tookUnapproved = false
+let heldInCall = false
+let keptAfterCancel = false
+
+const isClosed = () => phase === "closed" || phase === "hidden" || phase === "freed"
+/** The loop takes the next request. One that came during an end or a call waited, and changed nothing by it. */
+const isServing = () => phase === "free" || phase === "held"
+
 export function approve(): void {
-  if (approvals === 2 || approved || engine !== "running") return
-  approvals += 1
-  approved = true
-  closed = false
+  if (!isServing() || calling || stopped || hasAsked) return
+  hasAsked = true
+  granted = true
 }
 
-export function sendCall(): void {
-  if (over || calling || engine === "killed" || released) return
-  if (over) servedStale = true
+export function startCall(): void {
+  if (!isServing() || calling) return
   calling = true
+  heldInCall = phase === "held"
 }
 
 export function takeLease(): void {
-  if (!calling || held || engine !== "running" || leases === 2) return
-  if (cancelled || userEnded) return
-  if (!approved) return
-  if (closed || !approved) tookUnapproved = true
-  held = true
-  leases += 1
+  if (phase !== "free" || !calling || cancelled || stopped || hadLease) return
+  if (!granted || suspended) return
+  if (!granted || suspended || stopped) tookUnapproved = true
+  hadLease = true
+  slot = true
+  armed = true
+  border = "up"
+  heldInCall = true
+  phase = "held"
+}
+
+export function enterWindow(): void {
+  if (phase !== "held" || !calling || front !== "home" || seen !== "none") return
   front = "lease"
-  restores = 0
-  told = false
+  space = "lease"
 }
 
+/** It stays down until the return lets go: the call that would release it is what the lease ends under. */
 export function press(): void {
-  if (!calling || !held || engine !== "running" || cancelled || userEnded) return
-  isDown = !isDown
+  if (phase !== "held" || !calling || front !== "lease" || signal !== "none" || seen !== "none") return
+  isKeyDown = true
 }
 
+/** `call_over`: it polls once more, so an end that is due comes first. */
 export function callReturns(): void {
-  if (!calling || engine !== "running" || cancelled || userEnded || isDown) return
+  if (!isServing() || !calling) return
+  if (phase === "held" && (isKeyDown || seen !== "none" || signal !== "none" || cancelled || border === "lost")) return
+  if (cancelled && hasEndedLease) granted = false
+  if (cancelled && heldInCall && granted) keptAfterCancel = true
+  hasEndedLease = false
+  heldInCall = false
   calling = false
+  cancelled = false
 }
 
-export function userSwitches(): void {
-  if (!held || front === "user") return
+// The world, between any two steps.
+
+export function userTypes(key: "human" | "escape"): void {
+  if (phase === "free") return
+  if (!armed) {
+    // It reaches the application in front.
+    if (front === "lease" && back !== "failed") leaked = true
+    return
+  }
+  if (key === "escape") escaped = true
+  if (signal !== "escape") signal = key
+}
+
+export function frontChanges(): void {
+  if (phase === "free" || front === "user") return
   front = "user"
 }
 
-/** Escape or any other input of the user. */
-export function userSteps(): void {
-  if (!held || userEnded) return
-  userEnded = true
+export function spaceArrives(): void {
+  if (space !== "sliding") return
+  space = "home"
 }
 
-export function leaseTimesOut(): void {
-  if (!held || calling || timedOut) return
-  timedOut = true
+export function borderIsLost(): void {
+  if (border !== "up") return
+  border = "lost"
+}
+
+export function stopKey(): void {
+  if (stopped) return
+  stopped = true
 }
 
 export function cancel(): void {
@@ -88,77 +159,183 @@ export function cancel(): void {
   cancelled = true
 }
 
-/** The run ends, or its kernel exits: the call that runs is cancelled, and the desktop is asked for. */
-export function workIsOver(): void {
-  if (over) return
-  over = true
-  if (calling) cancelled = true
-  released = true
+// Why a lease ends.
+
+/** `observe_guard`: the user's input, else a border that is gone, else the cancel. Escape is never replaced. */
+export function observe(): void {
+  if (!canObserve()) return
+  if (seen !== "escape" && signal !== "none") {
+    seen = signal === "escape" ? "escape" : "takeover"
+    signal = "none"
+  } else seen = border === "lost" ? "presenceLost" : "cancelled"
 }
 
-export function engineHangs(): void {
-  if (engine !== "running" || !calling) return
-  engine = "hung"
+function canObserve(): boolean {
+  if (phase !== "held") return false
+  if (seen !== "escape" && signal !== "none") return true
+  return seen === "none" && (border === "lost" || cancelled)
 }
 
-function giveBack(): void {
+const canEnd = () => phase === "held" && seen !== "none"
+
+function take(end: End): void {
+  asked = end
+  phase = "taken"
+}
+
+/** `poll_guard`. */
+export function endForWhatWasSeen(): void {
+  if (!canEnd() || seen === "none") return
+  take(seen)
+}
+
+export function endForTheStop(): void {
+  if (phase !== "held" || !stopped) return
+  granted = false
+  take("stop")
+}
+
+export function endForIdleness(): void {
+  if (phase !== "held") return
+  take("idle")
+}
+
+/** `control.release` and `display.release`. Without a lease only the hook hears of the second one. */
+export function serveRequest(request: "release" | "displayRelease"): void {
+  if (phase !== "held" || calling) return
+  if (request === "displayRelease") isParkOwed = true
+  take(request)
+}
+
+// `finish_lease`, in its order.
+
+/** Lets go of what is still down, then looks at the desktop. */
+export function readDesktop(): void {
+  if (phase !== "taken") return
+  isKeyDown = false
+  observed = front
+  phase = "read"
+}
+
+/** Each write is for a desktop that is still as it was read. */
+export function giveSpaceBack(): void {
+  if (phase !== "read") return
+  if (observed === "lease" && front === observed) space = "sliding"
+  phase = "spaceBack"
+}
+
+/** The activation may be refused. */
+export function giveFrontBack(works: boolean): void {
+  if (phase !== "spaceBack") return
+  if (observed === "lease" && front === observed && works) bringHome()
+  phase = "frontBack"
+}
+
+function bringHome(): void {
   if (front === "user") overrode = true
   front = "home"
 }
 
-function isDue(): boolean {
-  return cancelled || userEnded || timedOut || (released && !calling)
+/** Reads the desktop back. A Space that still slides counts as not returned. */
+export function proveReturn(): void {
+  if (phase !== "frontBack") return
+  if (observed === "lease") back = front === "home" && space === "home" ? "restored" : "failed"
+  else back = observed === "user" ? "userMovedOn" : "nothing"
+  if (back === "restored" && (front !== "home" || space !== "home")) claimedWrongly = true
+  phase = "returned"
 }
 
-/** The next wait of the call, or the engine's own poll between calls. Every end goes through here. */
-/** @fair */
-export function engineEnds(): void {
-  if (engine !== "running" || !isDue()) return
-  if (held) {
-    if (front === "lease") giveBack()
-    restores += 1
-    held = false
+/** The guard stops judging and answers what no poll has read. */
+export function disarm(): void {
+  if (phase !== "returned") return
+  armed = false
+  heard = signal
+  signal = "none"
+  phase = "disarmed"
+}
+
+/** `last_word`. */
+export function decideWhy(): void {
+  if (phase !== "disarmed") return
+  why = asked
+  if (asked !== "stop") {
+    if (seen === "escape" || heard === "escape") why = "escape"
+    else if (seen === "takeover" || heard === "human") why = "takeover"
   }
-  isDown = false
-  if (cancelled || userEnded || released) closed = true
-  if (cancelled || userEnded || released) approved = false
-  calling = false
-  cancelled = false
-  userEnded = false
-  timedOut = false
-  released = false
+  seen = "none"
+  heard = "none"
+  phase = "decided"
 }
 
-/** Its bound is over and the engine has not answered. */
-/** @fair */
-export function kill(): void {
-  if (engine !== "hung" || (!cancelled && !released)) return
-  engine = "killed"
-  if (held) told = true
-  held = false
-  calling = false
-  cancelled = false
-  userEnded = false
-  timedOut = false
-  released = false
-  approved = false
-  closed = true
+export function closeApproval(): void {
+  if (phase !== "decided") return
+  if (why === "escape" || why === "takeover") suspended = true
+  if (why === "cancelled") granted = false
+  // One that ends between two calls is forgotten before the next.
+  hasEndedLease = calling
+  phase = "closed"
 }
 
-export const everyLeaseIsRestoredOnceOrReported = () =>
-  held || leases === 0 || (restores === 1 && !told) || (restores === 0 && told)
+export function endPresence(): void {
+  if (phase !== "closed") return
+  border = "none"
+  phase = "hidden"
+}
+
+export function releaseSlot(): void {
+  if (phase !== "hidden") return
+  slot = false
+  releases += 1
+  phase = "freed"
+}
+
+export function tellHook(): void {
+  if (phase !== "freed") return
+  const cause = asked === "displayRelease" ? asked : why
+  if (cause === "displayRelease") isParkOwed = false
+  phase = "free"
+  forgetTheLease()
+}
+
+/** Nothing reads these before the next lease sets them. It keeps equal states equal. */
+function forgetTheLease(): void {
+  asked = "release"
+  why = "release"
+  observed = "home"
+  front = "home"
+  space = "home"
+  back = "open"
+  releases = 0
+}
+
+export const anEscapeSuspendsTheApproval = () => !escaped || !(isClosed() || phase === "free") || !granted || suspended
+
+export const anEscapeIsTheReason = () =>
+  !escaped || !(phase === "decided" || isClosed()) || why === "escape" || why === "stop"
+
+export const theDisplayReleaseReachesTheHook = () => phase !== "free" || !isParkOwed
+
+export const theSlotIsReleasedOnce = () => releases === (phase === "freed" ? 1 : 0)
+
+export const theSlotGoesLast = () =>
+  slot || phase === "free" || (!armed && border === "none" && !isKeyDown && back !== "open")
+
+export const noInputReachesTheLeasesWindow = () => !leaked
+
+export const theApprovalClosesAfterTheReturn = () => phase !== "closed" || (back !== "open" && !armed)
 
 export const neverOverTheUsersSwitch = () => !overrode
 
-export const noLeaseWithoutALiveApproval = () => !tookUnapproved && (!held || approved)
+export const aReturnIsClaimedOnlyWhenItHappened = () => !claimedWrongly
 
-export const noKeyStaysDownInALivingEngine = () => engine === "killed" || held || !isDown
+export const aDesktopLeftBehindIsSaid = () => back === "open" || front !== "lease" || back === "failed"
 
-export const noRequestOfEndedWorkIsServed = () => !servedStale
+export const noLeaseWithoutALiveApproval = () => !tookUnapproved
 
-export const theDesktopIsNotLeftInSilence = () => held || front !== "lease" || told
+/** Also when the lease ended for another reason, before the cancel or during it. */
+export const aCancelUnderALeaseSpendsTheApproval = () => !keptAfterCancel
 
-const _back = () => !held
+const isEndDue = () => signal !== "none" || border === "lost" || cancelled
 
-/** @leadsTo _back */
-export const anEndIsActedOn = () => held && cancelled
+/** The other phases always have their one next step. */
+export const anEndThatIsDueIsActedOn = () => phase !== "held" || !isEndDue() || canObserve() || canEnd()

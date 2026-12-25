@@ -8,7 +8,7 @@ use super::Funnel;
 
 impl Funnel {
     pub(crate) fn warn(&mut self, line: String) {
-        eprintln!("omo-computer-engine: warn {line}");
+        omo_computer_core::log::line(format_args!("omo-computer-engine: warn {line}"));
         #[cfg(test)]
         self.warned.push(line);
     }

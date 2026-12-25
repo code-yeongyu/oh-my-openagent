@@ -74,12 +74,16 @@ impl Session {
         // Only the session's own artifact dir (under its STATE root) is written: a session
         // without one has nowhere private to put the frame, so the artifact is refused.
         let Some(store) = self.artifacts() else {
-            eprintln!("omo-computer-engine: frame over the inline budget and no artifact dir");
+            omo_computer_core::log::line(format_args!(
+                "omo-computer-engine: frame over the inline budget and no artifact dir"
+            ));
             return Err(Refusal::bare(EngineCode::CaptureFailed));
         };
         let written = store.record(&digest, "png", png, now);
         let path = written.map_err(|error| {
-            eprintln!("omo-computer-engine: frame artifact not written: {error}");
+            omo_computer_core::log::line(format_args!(
+                "omo-computer-engine: frame artifact not written: {error}"
+            ));
             Refusal::bare(EngineCode::CaptureFailed)
         })?;
         store.tick(now);

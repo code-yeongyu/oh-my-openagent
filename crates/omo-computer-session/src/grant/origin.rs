@@ -105,7 +105,7 @@ impl Control {
         self.preview.discard_pending();
         if let Some(lease) = self.lease.take() {
             let (app, seen) = (lease.app.clone(), lease.guard_end);
-            self.restoration = lease.restore(backend);
+            self.restoration = lease.restore(backend).after(&self.restoration);
             let end = self.last_word(asked, seen);
             if end != asked {
                 // The running call hears of it too, or it would take the lease again.

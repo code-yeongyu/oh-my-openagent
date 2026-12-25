@@ -4,12 +4,18 @@
 //! The reader goes one line ahead of the running call. A `$/cancel` read there ends the call at its
 //! next wait and the reader goes on; any other line waits for the loop, and a cancel behind it too.
 //! A host that wants to cancel a call therefore sends no further request before its reply.
+//!
+//! The end of the input is seen at once, whatever waits before it: the host is gone, or has no use for
+//! more. It cancels the running call, and no request behind that call is run. Without an open session
+//! nothing can be sent or has to be given back, so there everything that was asked is answered. An
+//! engine that hangs all the same ends itself after [`OUTLIVES_HOST`].
 
 use std::io::{self, BufRead, Read, Write};
-use std::process::ExitCode;
-use std::sync::mpsc::{sync_channel, Receiver, RecvTimeoutError, SyncSender};
+use std::process::{self, ExitCode};
+use std::sync::mpsc::{channel, sync_channel, Receiver, RecvTimeoutError, Sender, SyncSender};
 use std::sync::Arc;
 use std::thread;
+use std::time::Duration;
 
 use omo_computer_core::hello::Limits;
 use omo_computer_core::params::RequestId;
@@ -22,11 +28,15 @@ use crate::launch::Launch;
 use crate::running::{head, Head, Running};
 use crate::{route, rpc};
 
+/// How long the process may go on after its input ended: what the SDK gives a closing engine before it
+/// kills it (`closeGraceMs`). The OS takes the locks from a process that ended, not from one that hangs.
+const OUTLIVES_HOST: Duration = Duration::from_secs(3);
+
 pub fn run(launch: &Launch) -> ExitCode {
     let registered = match route::backend(launch.vars()) {
         Ok(registered) => registered,
         Err(error) => {
-            eprintln!("omo-computer-engine: {error}");
+            omo_computer_core::log::line(format_args!("omo-computer-engine: {error}"));
             return ExitCode::from(2);
         }
     };
@@ -45,7 +55,9 @@ pub fn run(launch: &Launch) -> ExitCode {
             Session::read_only(registered.backend, &state, ConsentFault::NoRuntimeDirectory)
         }
         Err(error) => {
-            eprintln!("omo-computer-engine: state directory unavailable: {error}");
+            omo_computer_core::log::line(format_args!(
+                "omo-computer-engine: state directory unavailable: {error}"
+            ));
             return ExitCode::from(2);
         }
     };
@@ -56,13 +68,20 @@ pub fn run(launch: &Launch) -> ExitCode {
         &mut session,
         io::BufReader::new(io::stdin()),
         &mut io::stdout(),
+        || end_overdue(thread::sleep, |code| process::exit(code)),
     ) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
-            eprintln!("omo-computer-engine: stdio: {error}");
+            omo_computer_core::log::line(format_args!("omo-computer-engine: stdio: {error}"));
             ExitCode::FAILURE
         }
     }
+}
+
+/// Says nothing: the host that would read it is gone, and a write to its pipe can block or fail.
+fn end_overdue(wait: impl FnOnce(Duration), exit: impl FnOnce(i32)) {
+    wait(OUTLIVES_HOST);
+    exit(1);
 }
 
 enum Event {
@@ -71,21 +90,35 @@ enum Event {
     Flushed(io::Result<()>),
 }
 
+/// `host_gone` runs on a thread of its own once the input has ended, whatever the loop still does.
+///
 /// # Errors
 /// Starting a worker, reading the input or writing a reply failed.
 pub fn serve(
     session: &mut Session,
     input: impl BufRead + Send + 'static,
     output: &mut (impl Write + Send),
+    host_gone: impl FnOnce() + Send + 'static,
 ) -> io::Result<()> {
     let (events, inbox) = sync_channel(0);
     let (advance, permit) = sync_channel(1);
     let incoming = events.clone();
     let running = Arc::new(Running::new(session.cancel_handle()));
     let reading = Arc::clone(&running);
+    let (read, lines) = channel();
     // A broken output must not force us to join a reader blocked on stdin.
     thread::Builder::new().spawn(move || {
-        let result = read_lines(input, &incoming, permit, &reading);
+        let result = read_lines(input, &read);
+        reading.host_gone();
+        if let Err(error) = result {
+            let _ = read.send(Err(error));
+        }
+        drop(read);
+        host_gone();
+    })?;
+    let hearing = Arc::clone(&running);
+    thread::Builder::new().spawn(move || {
+        let result = hand_over(&lines, &incoming, &permit, &hearing);
         let _ = incoming.send(Event::InputClosed(result));
     })?;
     thread::scope(|scope| {
@@ -102,12 +135,9 @@ pub fn serve(
     })
 }
 
-fn read_lines(
-    mut input: impl BufRead,
-    incoming: &SyncSender<Event>,
-    permit: Receiver<()>,
-    running: &Running,
-) -> io::Result<()> {
+/// Reads to the end of the input, whether or not anybody has taken the lines yet. They wait in memory
+/// without a bound: the host is trusted and sends one request at a time.
+fn read_lines(mut input: impl BufRead, lines: &Sender<io::Result<Vec<u8>>>) -> io::Result<()> {
     let limit = Limits::local().max_request_bytes as usize;
     loop {
         let mut line = Vec::new();
@@ -123,18 +153,31 @@ fn read_lines(
                 "request too large",
             ));
         }
-        if line.trim_ascii().is_empty() {
-            continue;
+        if !line.trim_ascii().is_empty() && lines.send(Ok(line)).is_err() {
+            return Ok(());
         }
+    }
+}
+
+/// Hands the loop one line ahead of the running call, and hears the cancels in between.
+fn hand_over(
+    lines: &Receiver<io::Result<Vec<u8>>>,
+    incoming: &SyncSender<Event>,
+    permit: &Receiver<()>,
+    running: &Running,
+) -> io::Result<()> {
+    for line in lines {
+        let line = line?;
         match head(&line) {
             Head::Cancel(id) => running.cancel(&id),
             Head::Line(id) => {
                 if incoming.send(Event::Line(line, id)).is_err() || permit.recv().is_err() {
-                    return Ok(());
+                    break;
                 }
             }
         }
     }
+    Ok(())
 }
 
 fn drive(
@@ -185,9 +228,11 @@ fn drive(
         if !writing {
             if let Some((line, id)) = pending.take() {
                 // Before the reader may go on: the cancel can be the very next line.
-                running.begin(id);
+                let has_host = running.begin(id);
                 advance.try_send(()).map_err(|_| worker_stopped())?;
-                let reply = rpc::handle_line(session, &line);
+                let reply = (has_host || !session.is_open())
+                    .then(|| rpc::handle_line(session, &line))
+                    .flatten();
                 running.end();
                 session.call_over();
                 if let Some(reply) = reply {
@@ -204,89 +249,4 @@ fn worker_stopped() -> io::Error {
 }
 
 #[cfg(test)]
-mod tests {
-    use omo_computer_backend_fake::{FakeBackend, StopPathScript};
-    use omo_computer_core::paths::Roots;
-    use serde_json::Value;
-
-    use super::*;
-
-    #[test]
-    fn unterminated_input_stops_at_the_request_limit() {
-        let backend = FakeBackend::from_json("{}").expect("empty scenario");
-        let mut session = Session::new(Box::new(backend));
-        let oversized = io::repeat(b'x').take(u64::from(Limits::local().max_request_bytes) + 1);
-        let mut output = Vec::new();
-        let error = serve(&mut session, io::BufReader::new(oversized), &mut output)
-            .expect_err("oversized frame");
-        assert_eq!(error.kind(), io::ErrorKind::InvalidData);
-        assert!(output.is_empty());
-    }
-
-    #[test]
-    fn stdin_eof_with_a_held_lease_writes_exactly_one_lease_end() {
-        let dir = tempfile::tempdir().expect("tempdir");
-        let roots = Roots {
-            state: dir.path().join("state"),
-            runtime: dir.path().join("run"),
-        };
-        let backend = FakeBackend::from_json("{}")
-            .expect("empty scenario")
-            .with_stop_path(StopPathScript::Live);
-        let mut session = Session::for_roots(Box::new(backend), &roots);
-        let input = concat!(
-            r#"{"jsonrpc":"2.0","id":1,"method":"session.open","params":{"reportMode":"object"}}"#,
-            "\n",
-            r#"{"jsonrpc":"2.0","id":2,"method":"stopPath.start","params":{}}"#,
-            "\n",
-            r#"{"jsonrpc":"2.0","id":3,"method":"control.grant","params":{"reason":"eof"}}"#,
-            "\n",
-            r#"{"jsonrpc":"2.0","id":4,"method":"control.acquire","params":{}}"#,
-            "\n",
-        );
-        let mut output = Vec::new();
-        serve(
-            &mut session,
-            io::BufReader::new(io::Cursor::new(input.as_bytes().to_vec())),
-            &mut output,
-        )
-        .expect("the EOF loop settles");
-        let telemetry =
-            std::fs::read_to_string(roots.state.join("telemetry.jsonl")).expect("telemetry file");
-        assert_eq!(
-            telemetry.lines().collect::<Vec<_>>(),
-            [r#"{"kind":"lease_end","reason":"released"}"#]
-        );
-        let replies = String::from_utf8(output).expect("replies are UTF-8");
-        assert_eq!(replies.lines().count(), 4, "{replies}");
-        let last: Value =
-            serde_json::from_str(replies.lines().last().expect("reply")).expect("json");
-        assert_eq!(last["result"]["active"], Value::Bool(true));
-    }
-
-    #[test]
-    fn a_non_utf8_line_answers_a_parse_error_and_the_loop_goes_on() {
-        let backend = FakeBackend::from_json("{}").expect("empty scenario");
-        let mut session = Session::new(Box::new(backend));
-        let mut input = vec![0xff, 0xfe, b'\n'];
-        input.extend_from_slice(br#"{"jsonrpc":"2.0","id":2,"method":"capabilities","params":{}}"#);
-        input.push(b'\n');
-        let mut output = Vec::new();
-        serve(&mut session, io::Cursor::new(input), &mut output)
-            .expect("the loop survives the bad line");
-        let replies: Vec<Value> = String::from_utf8(output)
-            .expect("replies are UTF-8")
-            .lines()
-            .map(|line| serde_json::from_str(line).expect("each reply is JSON"))
-            .collect();
-        assert_eq!(replies.len(), 2, "{replies:?}");
-        assert_eq!(replies[0]["error"]["code"], rpc::PARSE_ERROR);
-        assert_eq!(
-            (
-                replies[1]["id"].clone(),
-                replies[1]["result"]["backend"].clone()
-            ),
-            (2.into(), "fake".into())
-        );
-    }
-}
+mod tests;

@@ -11,6 +11,11 @@ use super::{HostCallError, Restoration};
 use crate::presence::LeaseEnd;
 use crate::Session;
 
+const FAILED: Restoration = Restoration {
+    focus: Some(Status::Failed),
+    space: None,
+};
+
 /// A cell that catches the error tries again, under a human grant and under full access.
 #[test]
 fn after_the_user_ended_it_the_lease_needs_a_new_approval() {
@@ -78,15 +83,38 @@ fn the_end_of_the_turn_says_when_the_desktop_did_not_come_back() {
         s.host_call(Method::ControlRevoke, json!({}))
             .expect("served")
     };
-    rig.s.funnel.control.restoration = Restoration {
-        focus: Some(Status::Failed),
-        space: None,
-    };
+    rig.s.funnel.control.restoration = FAILED;
     let Err(HostCallError::Refused(refused)) = revoke(&mut rig.s) else {
         panic!("a failed return has to be answered");
     };
     assert_eq!(refused.refusal.code, EngineCode::FocusRestoreFailed);
     assert!(revoke(&mut rig.s).is_ok(), "said once");
+}
+
+/// The desktop did not come back while nobody asked. What comes before the next question must not
+/// make that unsaid.
+#[test]
+fn a_failed_return_is_kept_until_somebody_hears_of_it() {
+    type Between = fn(&mut Session);
+    let rows: [(&str, Between); 3] = [
+        ("a lease that moved nothing", |s| {
+            s.control_acquire().expect("lease");
+            s.end_lease(LeaseEnd::Idle);
+        }),
+        ("a new session", |s| {
+            s.open(params(json!({"reportMode":"object"})))
+                .expect("open");
+        }),
+        ("a closed session", |s| s.close().expect("closed")),
+    ];
+    for (name, between) in rows {
+        let mut rig = Rig::scripted(json!({}));
+        rig.s.funnel.control.restoration = FAILED;
+        between(&mut rig.s);
+        let said = rig.s.desktop_returned().map_err(|refusal| refusal.code);
+        assert_eq!(said, Err(EngineCode::FocusRestoreFailed), "{name}");
+        assert_eq!(rig.s.desktop_returned(), Ok(()), "said once: {name}");
+    }
 }
 
 /// Escape stops one app. The rest of the desktop needs a new approval all the same.

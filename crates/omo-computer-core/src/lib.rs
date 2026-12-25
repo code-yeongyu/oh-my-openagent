@@ -10,6 +10,7 @@ pub mod frame;
 pub mod hello;
 pub mod intervention;
 pub mod listing;
+pub mod log;
 pub mod methods;
 mod nullable;
 pub mod observation;

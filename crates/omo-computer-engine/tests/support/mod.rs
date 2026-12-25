@@ -28,6 +28,10 @@ pub struct Engine {
 impl Engine {
     /// An engine with an open session, an armed stop path and the user's grant.
     pub fn granted(scenario: &Value) -> Self {
+        Self::granted_with(scenario, Stdio::inherit())
+    }
+
+    pub fn granted_with(scenario: &Value, stderr: Stdio) -> Self {
         let root = tempfile::tempdir().expect("runtime");
         let desktop = root.path().join("scenario.json");
         fs::write(&desktop, scenario.to_string()).expect("scenario");
@@ -42,6 +46,7 @@ impl Engine {
             .env("OMO_COMPUTER_FAKE_SCENARIO", &desktop)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
+            .stderr(stderr)
             .spawn()
             .expect("engine");
         drop(spawning);

@@ -52,7 +52,9 @@ pub(super) fn fit(frame: FrameBytes, caps: &ScaleCaps) -> Result<FrameBytes, Ref
                 .write_to(&mut Cursor::new(&mut png), ImageFormat::Png)
         })
         .map_err(|error| {
-            eprintln!("omo-computer-engine: frame not scaled: {error}");
+            omo_computer_core::log::line(format_args!(
+                "omo-computer-engine: frame not scaled: {error}"
+            ));
             UNREADABLE
         })?;
     Ok(FrameBytes {
@@ -75,7 +77,9 @@ impl Reencode for Jpeg {
         match encoded {
             Ok(()) => Some(jpeg),
             Err(error) => {
-                eprintln!("omo-computer-engine: frame not encoded as JPEG: {error}");
+                omo_computer_core::log::line(format_args!(
+                    "omo-computer-engine: frame not encoded as JPEG: {error}"
+                ));
                 None
             }
         }

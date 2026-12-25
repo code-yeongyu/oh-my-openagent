@@ -2,6 +2,7 @@
 //! ends between two units, and the desktop comes back once.
 
 use std::io::Write;
+use std::process::{Child, ExitStatus, Stdio};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 use std::{fs, thread};
@@ -21,9 +22,8 @@ fn stalling(after: u32) -> Engine {
     Engine::granted(&desktop)
 }
 
-/// Sends the request, cancels it once the desktop says `until`, and answers with its reply. No line
-/// but the cancel goes in between.
-fn cancelled(engine: &mut Engine, method: &str, params: Value, until: &str) -> Value {
+/// Sends the request, and comes back once the desktop says `until`.
+fn start(engine: &mut Engine, method: &str, params: Value, until: &str) {
     engine.send(&json!({"jsonrpc":"2.0", "id":7, "method":method, "params":params}));
     let sink = engine.sink.clone();
     let (seen, stalled) = mpsc::channel();
@@ -36,6 +36,12 @@ fn cancelled(engine: &mut Engine, method: &str, params: Value, until: &str) -> V
         thread::yield_now();
     });
     stalled.recv_timeout(REPLY_WITHIN).expect("the call runs");
+}
+
+/// Sends the request, cancels it once the desktop says `until`, and answers with its reply. No line
+/// but the cancel goes in between.
+fn cancelled(engine: &mut Engine, method: &str, params: Value, until: &str) -> Value {
+    start(engine, method, params, until);
     // An ID that is not running cancels nothing.
     engine.send(&json!({"jsonrpc":"2.0", "method":"$/cancel", "params":{"id":6}}));
     engine.send(&json!({"jsonrpc":"2.0", "method":"$/cancel", "params":{"id":7}}));
@@ -44,6 +50,13 @@ fn cancelled(engine: &mut Engine, method: &str, params: Value, until: &str) -> V
     assert!(asked.elapsed() < REPLY_WITHIN, "the wait did not hear it");
     assert_eq!(reply["id"], 7);
     reply
+}
+
+fn exited(mut child: Child) -> ExitStatus {
+    let (exited, exit) = mpsc::channel();
+    thread::spawn(move || exited.send(child.wait()));
+    let status = exit.recv_timeout(REPLY_WITHIN).expect("the engine exits");
+    status.expect("exit")
 }
 
 fn assert_given_back_once(engine: &Engine) {
@@ -130,6 +143,87 @@ fn a_cancel_while_the_lease_is_being_taken_sends_nothing() {
     assert!(!engine.desktop().contains("post_input"));
     assert_given_back_once(&engine);
     assert_quiet_to_the_end(engine);
+}
+
+/// Nobody is left to cancel the call, and nobody waits for the request behind it.
+#[test]
+fn a_host_that_is_gone_ends_the_text_and_the_engine_gives_the_desktop_back_and_exits() {
+    for reads_on in [true, false] {
+        let mut engine = stalling(4);
+        engine.visit();
+        let text = json!({"target":"desktop", "text":"abcdefgh"});
+        start(&mut engine, "typeText", text, "input stalled");
+        let next = json!({"target":"desktop", "text":"xyz"});
+        engine.send(&json!({"jsonrpc":"2.0", "id":8, "method":"typeText", "params":next}));
+        let Engine {
+            child,
+            input,
+            output,
+            sink,
+            slot,
+            _root,
+        } = engine;
+        let _output = reads_on.then_some(output);
+        drop(input);
+        exited(child);
+        let desktop = fs::read_to_string(sink).expect("desktop");
+        assert!(desktop.contains("text \"abcd\""), "{desktop}");
+        assert!(!desktop.contains("xyz"), "{desktop}");
+        let restored = desktop.matches("restore_space display=1 space=A").count();
+        assert_eq!(restored, 1, "{desktop}");
+        assert_eq!(desktop.matches("presence hide").count(), 1, "{desktop}");
+        assert!(!slot.exists(), "the slot is free");
+    }
+}
+
+/// A host that died took every pipe with it. The return logs that its observation cannot be written.
+#[test]
+fn a_warning_nobody_can_read_does_not_cut_the_return_short() {
+    let mut desktop = fixture("v3-space-visit-restored.json");
+    desktop["input_stall"] = json!({ "after": 4 });
+    let mut engine = Engine::granted_with(&desktop, Stdio::piped());
+    engine.visit();
+    let telemetry = engine._root.path().join("telemetry.jsonl");
+    fs::remove_file(&telemetry).expect("written so far");
+    fs::create_dir(telemetry).expect("no file can be written there");
+    let text = json!({"target":"desktop", "text":"abcdefgh"});
+    start(&mut engine, "typeText", text, "input stalled");
+    let Engine {
+        mut child,
+        input,
+        output,
+        sink,
+        slot,
+        _root,
+    } = engine;
+    drop((child.stderr.take().expect("stderr"), output, input));
+    let status = exited(child);
+    let desktop = fs::read_to_string(sink).expect("desktop");
+    let restored = desktop.matches("restore_space display=1 space=A").count();
+    assert_eq!(restored, 1, "{desktop}");
+    assert_eq!(desktop.matches("presence hide").count(), 1, "{desktop}");
+    assert!(!slot.exists(), "the slot is free");
+    assert_eq!(status.code(), Some(1), "no reply could be written");
+}
+
+/// The locks of a process go with it, so another engine can take the desktop.
+#[test]
+fn an_engine_that_hangs_without_a_host_ends_itself() {
+    let mut desktop = fixture("v3-space-visit-restored.json");
+    desktop["input_stall"] = json!({ "after": 4, "hangs": true });
+    let mut engine = Engine::granted(&desktop);
+    engine.visit();
+    let text = json!({"target":"desktop", "text":"abcdefgh"});
+    start(&mut engine, "typeText", text, "input stalled");
+    let Engine {
+        child,
+        input,
+        output: _output,
+        _root,
+        ..
+    } = engine;
+    drop(input);
+    assert_eq!(exited(child).code(), Some(1));
 }
 
 /// Background work is cancelled the same way, with no desktop to give back.

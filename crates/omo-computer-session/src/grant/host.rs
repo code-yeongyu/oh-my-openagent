@@ -160,6 +160,8 @@ impl Session {
     /// maximum wait until the next check, if any.
     pub fn expire_idle(&mut self) -> Option<Duration> {
         let lease = self.expire_idle_lease();
+        // Asked between two calls: a lease that ended here is none of the next one's.
+        self.funnel.control.grant.call_over(false);
         let cursor = self.expire_cursor();
         lease.into_iter().chain(cursor).min()
     }
@@ -332,7 +334,9 @@ impl Session {
     pub(crate) fn close_control(&mut self) {
         self.control_release();
         self.preview_unsubscribe();
-        self.funnel.control.restoration = super::Restoration::default();
+        if !self.funnel.control.restoration.has_failed() {
+            self.funnel.control.restoration = super::Restoration::default();
+        }
         self.funnel.control.presence.take_ended();
         self.funnel
             .control

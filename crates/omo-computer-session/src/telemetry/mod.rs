@@ -233,7 +233,9 @@ impl Telemetry {
         };
         if let Err(error) = append_line(&path, &observation) {
             log.write_failures = log.write_failures.saturating_add(1);
-            eprintln!("omo-computer-engine: warn telemetry not written: {error}");
+            omo_computer_core::log::line(format_args!(
+                "omo-computer-engine: warn telemetry not written: {error}"
+            ));
         }
     }
 
