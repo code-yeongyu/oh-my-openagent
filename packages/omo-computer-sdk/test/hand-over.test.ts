@@ -128,16 +128,14 @@ test("a diff nobody asked for is refused", async () => {
   await expect(other.sdk.chain("other", [observe(1)])).rejects.toMatchObject({ code: "COMPUTER_PROTOCOL_ERROR" })
 })
 
-test("a compaction while the caller takes the result marks the read that replaces the diff", async () => {
+test("nothing reaches the engine after the caller took the result, and the input keeps its disposition", async () => {
   const { sdk, sent } = await opened({ compactOn: "displays" })
-  const taken: unknown[] = []
-  const { value } = await sdk.batch("accepting", [observe(1), type], undefined, (result) => {
-    if (taken.push(result.value) === 1) sdk.contextCompacted()
+  let taken = 0
+  const late = sdk.batch("accepting", [observe(1), type], undefined, () => {
+    taken++
+    sdk.contextCompacted()
   })
-  expect(taken).toMatchObject([
-    [{ diff: "no changes" }, delivered],
-    [{ readAfterStep: 2 }, delivered],
-  ])
-  expect(value[0]).toMatchObject({ generation: 3, readAfterStep: 2 })
-  expect(sent).toEqual(["observe", "typeText", "observe"])
+  await expect(late).rejects.toMatchObject({ code: "COMPUTER_STALE_REF", disposition: delivered.disposition })
+  expect(taken).toBe(1)
+  expect(sent).toEqual(["observe", "typeText"])
 })

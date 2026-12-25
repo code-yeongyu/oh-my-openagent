@@ -89,7 +89,7 @@ test("a host that ends its admission signal with the release does not take the a
   expect(subject.sent).toEqual(["apps.get"])
 })
 
-test("a cancel still reaches a call that reads again after the admission is released", async () => {
+test("a cancel still reaches a call whose admission is released before its result is handed over", async () => {
   const h = host()
   const current = scope()
   let cancelled: boolean | undefined

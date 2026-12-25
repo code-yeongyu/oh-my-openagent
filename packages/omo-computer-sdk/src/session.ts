@@ -26,8 +26,8 @@ type Result<V> = Receipt & { readonly value: V; readonly stop: null }
 
 /**
  * The caller's own last step with a finished result: whatever may still keep it from the caller belongs in here. The
- * result counts as received only once this returned; when it throws, the call failed and its apps are given back. It
- * runs again when the caller's context was compacted meanwhile and the result had to be read again.
+ * result counts as received only once this returned; when it throws, the call failed and its apps are given back.
+ * Nothing is read after it: a host may end here what allowed the call to read.
  */
 export type Accept = (result: Result<unknown>) => void | Promise<void>
 
@@ -164,25 +164,24 @@ export function createComputerSdk(
     accept: (values: readonly unknown[]) => void | Promise<void>,
     signal: AbortSignal | undefined,
   ): Promise<readonly unknown[]> {
-    let taken: readonly unknown[] | undefined
-    for (;;) {
-      // A compaction may have overtaken a diff that was already read. A full read needs no baseline, so each is
-      // read again at most once.
-      const lost = kept.find(({ step, value }) => context.lost(step, value))
-      if (lost?.step.method === "observe") {
-        // The engine works for it like for any call, so it is charged. The cell may have sent input already, so it is
-        // never refused for it: the next cell is.
-        remaining = Math.max(0, remaining - 1)
-        lost.value = { ...(await readFull(lost.step, signal)), ...lost.late }
-        taken = undefined
-        continue
-      }
+    const lostDiff = () => kept.find(({ step, value }) => context.lost(step, value))
+    const assertWanted = () => {
       if (signal?.aborted) throw cancelled(signal, NOT_SENT)
       for (const { value, appCall } of kept) if (isAppHandle(value) && appCall) handles.assertCurrent(value, appCall)
-      if (taken) break
-      taken = kept.map(({ value }) => (isAppHandle(value) ? appState(value) : value))
-      await accept(taken)
     }
+    // A compaction may have overtaken a diff that was already read. A full read needs no baseline, so each is read
+    // again at most once.
+    for (let lost = lostDiff(); lost?.step.method === "observe"; lost = lostDiff()) {
+      // The engine works for it like for any call, so it is charged. The cell may have sent input already, so it is
+      // never refused for it: the next cell is.
+      remaining = Math.max(0, remaining - 1)
+      lost.value = { ...(await readFull(lost.step, signal)), ...lost.late }
+    }
+    assertWanted()
+    const taken = kept.map(({ value }) => (isAppHandle(value) ? appState(value) : value))
+    await accept(taken)
+    if (lostDiff()) throw new StaleRefError("The snapshot of this diff")
+    assertWanted()
     for (const { step, value } of kept) {
       context.returned(step, value)
       if (isAppHandle(value)) handles.returned(value)
