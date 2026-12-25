@@ -70,6 +70,11 @@ zbus = { version = "=5.19.0", default-features = false, features = [
     "blocking-api",
 ] }
 xkeysym = "=0.2.1"
+rustix = { version = "=1.1.5", features = ["event", "fs"] }
+wayland-client = "=0.31.15"
+wayland-protocols = { version = "=0.32.13", features = ["unstable"] }
+wayland-protocols-wlr = "=0.3.12"
+wayland-server = "=0.31.14"
 windows-sys = { version = "=0.61.2", features = [
     "Wdk_Storage_FileSystem",
     "Win32_Foundation",
