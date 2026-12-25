@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test, type Mock } from "bun:test"
 import { createHash, randomUUID } from "node:crypto"
+import * as fs from "node:fs"
 import {
   existsSync,
   mkdirSync,
@@ -9,6 +10,7 @@ import {
   renameSync,
   rmSync,
   statSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs"
 import { tmpdir } from "node:os"
@@ -82,6 +84,13 @@ const failingRename: typeof realWrites = {
     if (isBash(String(to))) throw eperm(String(to))
     renameSync(from, to)
   },
+}
+
+const failingMainWrite: typeof realWrites = {
+  writeFileSync: (path) => {
+    throw eperm(String(path))
+  },
+  renameSync,
 }
 
 let runtime = ""
@@ -255,8 +264,10 @@ describe("bundled shell provisioning", () => {
         await provision(payload())
         expect(existsSync(path)).toBe(false)
         expect(stderr.mock.calls.map(([line]) => String(line))).toEqual([
-          `omo: bundled_shell_removed_again ${path}: allow it in your antivirus software, delete ${at(SHELL)} and start omo again\n`,
+          `omo: bundled_shell_missing_or_changed_again ${path}: allow it in your antivirus software, delete ${at(SHELL)} and start omo again\n`,
         ])
+        await provision(payload())
+        expect(stderr).toHaveBeenCalledTimes(1)
 
         // The folder holds both markers, so deleting it asks for a fresh copy.
         rmSync(at(SHELL), { recursive: true })
@@ -334,29 +345,119 @@ describe("bundled shell provisioning", () => {
     expect(readFileSync(at(`${SHELL}/bash.exe`), "utf8")).toBe(altered)
   })
 
-  test("a pass removes the temporary files of ended processes and keeps those of live ones", async () => {
-    // No system hands out a pid this high.
-    const [ended, live] = [2 ** 31 - 2, process.pid].map((pid) => `.tmp-${pid}-${randomUUID()}`)
-    mkdirSync(at(`${SHELL}/tools`), { recursive: true })
-    for (const name of [`bash.exe${ended}`, `tools/timeout.exe${ended}`, `bash.exe${live}`]) {
-      writeFileSync(at(`${SHELL}/${name}`), "MZ part")
+  // No system hands out a pid this high.
+  const [ended, live] = [2 ** 31 - 2, process.pid].map((pid) => `.tmp-${pid}-${randomUUID()}`)
+
+  for (const state of ["incomplete", "complete"]) {
+    test(`a start with a shell that is ${state} removes only the temporary files of ended processes`, async () => {
+      if (state === "complete") await provision(payload())
+      mkdirSync(at(`${SHELL}/tools`), { recursive: true })
+      for (const name of [`bash.exe${ended}`, `tools/timeout.exe${ended}`, `bash.exe${live}`]) {
+        writeFileSync(at(`${SHELL}/${name}`), "MZ part")
+      }
+
+      await provision(payload())
+
+      expect(temporaries()).toEqual([join(SHELL, `bash.exe${live}`)])
+      expect(shellMarker()).toBe("build-a")
+    })
+  }
+
+  test("a leftover that cannot be removed neither ends the sweep nor reports a failed shell", async () => {
+    mkdirSync(at(`${SHELL}/bash.exe${ended}`), { recursive: true })
+    const [held, free] = [at(`${SHELL}/a.exe${ended}`), at(`${SHELL}/z.exe${ended}`)]
+    for (const path of [held, free]) writeFileSync(path, "MZ part")
+    const remove = fs.rmSync
+    const refusing = spyOn(fs, "rmSync").mockImplementation((path, options) => {
+      if (String(path) === fs.realpathSync(at(SHELL)) + held.slice(at(SHELL).length)) throw eperm(String(path))
+      remove(path, options)
+    })
+
+    try {
+      await provision(payload())
+    } finally {
+      refusing.mockRestore()
     }
+
+    expect([existsSync(held), existsSync(free)]).toEqual([true, false])
+    expect(shellMarker()).toBe("build-a")
+    expect(stderr.mock.calls.map(([line]) => String(line))).toEqual([
+      expect.stringMatching(/bundled_shell_leftover_kept .*a\.exe\.tmp-.*: EPERM\n$/),
+    ])
+  })
+
+  test("the sweep does not follow a link out of the shell folder", async () => {
+    const outside = join(dirname(runtime), "outside")
+    mkdirSync(outside)
+    writeFileSync(join(outside, `keep${ended}`), "not ours")
+    mkdirSync(at(SHELL), { recursive: true })
+    symlinkSync(outside, at(`${SHELL}/tools`), "junction")
+    symlinkSync(outside, at(`${SHELL}/linked`), "junction")
 
     await provision(payload())
 
-    expect(temporaries()).toEqual([join(SHELL, `bash.exe${live}`)])
-    expect(shellMarker()).toBe("build-a")
+    expect(existsSync(join(outside, `keep${ended}`))).toBe(true)
+  })
+
+  test("a repair that another start begins between the two marker reads is not reported as a second loss", async () => {
+    await provision(payload())
+    rmSync(at(`${SHELL}/bash.exe`))
+    const markers = [".provisioned", ".restored"].map((name) => at(`${SHELL}/${name}`))
+    const read = fs.readFileSync
+    let otherStarted = false
+    const reads = spyOn(fs, "readFileSync").mockImplementation(((path: string, options: "utf8") => {
+      try {
+        return read(path, options)
+      } finally {
+        if (!otherStarted && markers.includes(path)) {
+          otherStarted = true
+          rmSync(at(`${SHELL}/.provisioned`))
+          writeFileSync(at(`${SHELL}/.restored`), "build-a\n")
+        }
+      }
+    }) as typeof fs.readFileSync)
+
+    try {
+      await provision(payload())
+    } finally {
+      reads.mockRestore()
+    }
+
+    expect(otherStarted).toBe(true)
+    expect(stderr).not.toHaveBeenCalled()
+    expect(sha256(readFileSync(at(`${SHELL}/bash.exe`)))).toBe(sha256(BASH))
+  })
+
+  test("a start that fails while it writes a main file leaves the one that another start finished", async () => {
+    // The other start finishes just before this one writes, and this one stops on a full disk.
+    const second = provision(payload(), {
+      renameSync,
+      writeFileSync: (path, data, options) => {
+        if (!String(path).includes("package.json")) return writeFileSync(path, data, options)
+        writeFileSync(at("package.json"), "{}\n")
+        writeFileSync(at(".provisioned"), "build-a\n")
+        writeFileSync(path, "{")
+        throw eperm(String(path))
+      },
+    })
+
+    // The file that is there is as good as the one it could not write.
+    await second
+    expect(readFileSync(at("package.json"), "utf8")).toBe("{}\n")
+    expect(mainMarker()).toBe("build-a")
+    expect(temporaries()).toEqual([])
+  })
+
+  test("another build's main marker is withdrawn before its files are replaced", async () => {
+    await provision(payload())
+
+    await expect(provision(payload({ manifestSha: "build-b" }), failingMainWrite)).rejects.toThrow("EPERM")
+
+    expect(mainMarker()).toBeUndefined()
   })
 
   test("a refused write of the main payload still fails the start", async () => {
-    const refuseMain: typeof realWrites = {
-      renameSync,
-      writeFileSync: (path) => {
-        throw eperm(String(path))
-      },
-    }
-
-    await expect(provision(payload(), refuseMain)).rejects.toThrow("EPERM")
+    await expect(provision(payload(), failingMainWrite)).rejects.toThrow("EPERM")
 
     expect(mainMarker()).toBeUndefined()
   })
