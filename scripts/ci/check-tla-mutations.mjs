@@ -669,10 +669,10 @@ const faults = {
   ],
   "computer-win32-held-keys": [
     [
-      '/** judge.rs, `put`. @fair */\nexport function put() {\n  if (press !== "weighed") return\n  press = second ? "repeated" : "added"\n  second = true\n}\n\n/** judge.rs, `conclude`, with `Report::record`, one compare-and-swap. @fair */\nexport function conclude() {\n  if (press !== "added" && press !== "repeated") return\n  const isNew = press === "added"\n  press = "none"\n  if (!ended) {\n    secondIsKept = true\n    return\n  }\n  if (isNew) second = false\n  if (isNew) secondIsSeen = true\n}',
-      '/** @fair */\nexport function record() {\n  if (press !== "weighed") return\n  press = "none"\n  if (ended) {\n    if (!second) secondIsSeen = true\n    return\n  }\n  press = "added"\n}\n\n/** @fair */\nexport function add() {\n  if (press !== "added") return\n  press = "none"\n  second = true\n  secondIsKept = true\n}',
+      '/** judge.rs, `put`. @fair */\nexport function put() {\n  if (press !== "weighed") return\n  press = second ? "repeated" : "added"\n  second = true\n}\n\n/** judge.rs, `conclude`, with `Report::record`, one compare-and-swap. @fair */\nexport function record() {\n  if (press !== "added" && press !== "repeated") return\n  if ((!ended && !lost) || (press === "repeated" && !lost && !limit)) {\n    press = "recorded"\n    return\n  }\n  press = "refused"\n  second = false\n}\n\n/** os.rs, `withholds` returns, and the hook procedure after it. @fair */\nexport function answer() {\n  if (press !== "recorded" && press !== "refused") return\n  secondIsKept = press === "recorded"\n  secondIsSeen = press === "refused"\n  press = "none"\n}',
+      '/** @fair */\nexport function record() {\n  if (press !== "weighed") return\n  press = "added"\n  if (ended || lost) press = second && !lost && !limit ? "recorded" : "refused"\n  if (press === "refused") second = false\n}\n\n/** @fair */\nexport function add() {\n  if (press !== "added") return\n  press = "recorded"\n  second = true\n}\n\n/** @fair */\nexport function answer() {\n  if (press !== "recorded" && press !== "refused") return\n  secondIsKept = press === "recorded"\n  secondIsSeen = press === "refused"\n  press = "none"\n}',
       "aWithheldKeyKeepsTheHooks",
-      "add",
+      "answer",
     ],
     [
       "// mod.rs, `disarm`: `Report::end`, one swap.\nexport function end() {\n  if (ended) return\n  ended = true\n}\n\n/** mod.rs, `disarm`: `Report::is_over`. @fair */\nexport function look() {\n  if (!ended || looked) return\n  looked = true\n  if (isEmpty()) hooked = false\n}",
@@ -681,14 +681,25 @@ const faults = {
       "firstGoesDown",
     ],
     [
-      '/** judge.rs, `put`. @fair */\nexport function put() {\n  if (press !== "weighed") return\n  press = second ? "repeated" : "added"\n  second = true\n}\n\n/** judge.rs, `conclude`, with `Report::record`, one compare-and-swap. @fair */\nexport function conclude() {\n  if (press !== "added" && press !== "repeated") return\n  const isNew = press === "added"\n  press = "none"\n  if (!ended) {\n    secondIsKept = true\n    return\n  }\n  if (isNew) second = false\n  if (isNew) secondIsSeen = true\n}\n\nconst isEmpty = () => !first && !second\n\n// drain.rs, `go_on`, in the hooks of the next lease.\nexport function firstComesUp() {\n  if (!nextIsIn || !first) return\n  first = false\n  firstIsKept = false\n}',
-      '/** @fair */\nexport function record() {\n  if (press !== "weighed") return\n  press = "none"\n  if (ended) {\n    if (!second) secondIsSeen = true\n    return\n  }\n  press = "added"\n  recorded = true\n}\n\n/** @fair */\nexport function add() {\n  if (press !== "added") return\n  press = "none"\n  second = true\n  secondIsKept = true\n}\n\nlet recorded = false\nlet sawNone = false\nlet cleared = false\nconst isEmpty = () => cleared || !(recorded || first || second)\n\nexport function firstComesUp() {\n  if (!nextIsIn || !first) return\n  first = false\n  firstIsKept = false\n  sawNone = !second\n}\n\n/** @fair */\nexport function clearTheBit() {\n  if (!sawNone) return\n  sawNone = false\n  cleared = true\n}',
+      "  looked = true\n  if (isEmpty()) hooked = false\n",
+      "  looked = true\n  hooked = false\n",
+      "aWithheldKeyKeepsTheHooks",
+      "look",
+    ],
+    [
+      '/** judge.rs, `put`. @fair */\nexport function put() {\n  if (press !== "weighed") return\n  press = second ? "repeated" : "added"\n  second = true\n}\n\n/** judge.rs, `conclude`, with `Report::record`, one compare-and-swap. @fair */\nexport function record() {\n  if (press !== "added" && press !== "repeated") return\n  if ((!ended && !lost) || (press === "repeated" && !lost && !limit)) {\n    press = "recorded"\n    return\n  }\n  press = "refused"\n  second = false\n}\n\n/** os.rs, `withholds` returns, and the hook procedure after it. @fair */\nexport function answer() {\n  if (press !== "recorded" && press !== "refused") return\n  secondIsKept = press === "recorded"\n  secondIsSeen = press === "refused"\n  press = "none"\n}\n\nconst isEmpty = () => !first && !second\n\n// drain.rs, `go_on`, in the hooks of the next lease.\nexport function firstComesUp() {\n  if (!nextIsIn || !first) return\n  first = false\n  firstIsKept = false\n}',
+      '/** @fair */\nexport function record() {\n  if (press !== "weighed") return\n  press = "added"\n  if (ended || lost) press = second && !lost && !limit ? "recorded" : "refused"\n  if (press === "refused") second = false\n  if (press === "added") recorded = true\n}\n\n/** @fair */\nexport function add() {\n  if (press !== "added") return\n  press = "recorded"\n  second = true\n}\n\n/** @fair */\nexport function answer() {\n  if (press !== "recorded" && press !== "refused") return\n  secondIsKept = press === "recorded"\n  secondIsSeen = press === "refused"\n  press = "none"\n}\n\nlet recorded = false\nlet sawNone = false\nlet cleared = false\nconst isEmpty = () => cleared || !(recorded || first || second)\n\nexport function firstComesUp() {\n  if (!nextIsIn || !first) return\n  first = false\n  firstIsKept = false\n  sawNone = !second\n}\n\n/** @fair */\nexport function clearTheBit() {\n  if (!sawNone) return\n  sawNone = false\n  cleared = true\n}',
       "aWithheldKeyKeepsTheHooks",
       "beat",
     ],
-    ["  if (isNew) second = false\n", "", "aPressThatPassedIsNotKept", "conclude"],
-    ["  if (isNew) second = false\n", "  second = false\n", "onlyItsOwnKeyIsTakenOut", "conclude"],
-    ["!(limit || isEmpty())", "!isEmpty()", "theHooksGo", "nextLeaseBegins", "liveness-violation"],
+    ['  press = "refused"\n  second = false\n', '  press = "refused"\n', "aPressThatPassedIsNotKept", "answer"],
+    [
+      '(press === "repeated" && !lost && !limit)) {\n    press = "recorded"\n    return\n  }',
+      '(press === "repeated" && !lost && !limit)) {\n    if (ended) second = false\n    press = "recorded"\n    return\n  }',
+      "onlyItsOwnKeyIsTakenOut",
+      "record",
+    ],
+    ["!(limit || isEmpty())", "!isEmpty()", "theHooksGo", "answer", "liveness-violation"],
   ],
   "computer-win32-presence": [
     ["  if (monitors === placedFor) {", "  if (true) {", "followedMarksMatchTheMonitors", "answer"],
