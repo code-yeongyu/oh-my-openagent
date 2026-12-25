@@ -146,7 +146,7 @@ fn a_press_recorded_just_before_disarm_is_in_the_drain() {
     let hook_closed = Arc::clone(&closed);
     watch.hook = Some(Box::new(move |step, _report| {
         if step == Step::AfterRecord {
-            hook_report.held().close(at);
+            hook_report.held().own().close(at);
             *hook_closed.lock().expect("closed") = hook_report.close();
         }
     }));
@@ -157,7 +157,7 @@ fn a_press_recorded_just_before_disarm_is_in_the_drain() {
         "the record before the swap is the answer"
     );
     assert!(
-        !report.held().is_empty(),
+        !report.held().own().is_empty(),
         "disarm sees the key after its swap"
     );
     assert_eq!(
@@ -184,7 +184,7 @@ fn a_press_whose_record_fails_takes_out_only_what_it_added() {
         "a press whose record found the word closed passes"
     );
     assert!(
-        report.held().is_empty(),
+        report.held().own().is_empty(),
         "the key this event added is taken out again"
     );
 
@@ -198,7 +198,7 @@ fn a_press_whose_record_fails_takes_out_only_what_it_added() {
     let hook_report = Arc::clone(&report);
     watch.hook = Some(Box::new(move |step, _report| {
         if step == Step::AfterInsert {
-            hook_report.held().close(at);
+            hook_report.held().own().close(at);
             let _ = hook_report.close();
         }
     }));
@@ -208,7 +208,7 @@ fn a_press_whose_record_fails_takes_out_only_what_it_added() {
         "a repeat of a key withheld before stays withheld"
     );
     assert!(
-        !report.held().is_empty(),
+        !report.held().own().is_empty(),
         "the key withheld before stays in the held set"
     );
 }

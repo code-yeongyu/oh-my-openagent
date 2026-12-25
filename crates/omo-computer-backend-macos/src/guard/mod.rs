@@ -55,18 +55,10 @@ impl<S: TapServer> InputGuard for MacInputGuard<S> {
     fn arm(&mut self, policy: GuardPolicy) -> BackendResult<()> {
         // A lease that was still armed ends without a drain: the new lease starts from its own tap.
         self.armed = None;
-        // A drain still withholding keys is taken over by the new lease's guard: the same set and
-        // the same limit. The old tap stays installed until the new one is in, so a key-up during
+        // What the last lease's tap still withholds the new guard goes on with: the same sets, each
+        // with its own limit. The old tap stays installed until the new one is in, so a key-up during
         // the handover is not missed.
         let old = self.drain.take();
-        let taking_over = old.as_ref().and_then(|(tap, report)| {
-            let held = report.held();
-            (!report.is_lost()
-                && tap.is_live()
-                && !held.is_empty()
-                && !held.expired(self.server.now()))
-            .then(|| report.held_handle())
-        });
         // Asked first: creating a tap without the grant can raise a prompt.
         if !self.server.is_trusted() {
             drop(old);
@@ -76,9 +68,11 @@ impl<S: TapServer> InputGuard for MacInputGuard<S> {
             drop(old);
             return Err(DEAF);
         }
-        let report = Arc::new(match taking_over {
-            Some(held) => Report::sharing(held),
-            None => Report::default(),
+        let report = Arc::new(match &old {
+            Some((tap, last)) if tap.is_live() && !last.is_lost() => {
+                Report::taking_over(last, self.server.now())
+            }
+            _ => Report::default(),
         });
         let watch = Watch::new(policy, Arc::clone(&report));
         let Some(tap) = self.server.install(watch) else {
@@ -104,8 +98,8 @@ impl<S: TapServer> InputGuard for MacInputGuard<S> {
     fn disarm(&mut self) -> Option<GuardSignal> {
         let (tap, report) = self.armed.take()?;
         // Close before the tap goes: no later event can become a signal, and the swap answers
-        // the strongest unread one. The first disarm fixes the drain's limit; a takeover keeps it.
-        report.held().close(self.server.now());
+        // the strongest unread one. The limit of the keys this lease withheld counts from here.
+        report.held().own().close(self.server.now());
         let signal = report.close();
         // Only a live tap keeps draining keys it already withheld; a lost or dead tap gives all
         // input back at once.

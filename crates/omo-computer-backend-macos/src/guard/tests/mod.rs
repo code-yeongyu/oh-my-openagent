@@ -5,6 +5,7 @@ mod events;
 mod interleavings;
 mod kit;
 mod lease;
+mod limits;
 mod losing;
 mod policy;
 mod pulse;

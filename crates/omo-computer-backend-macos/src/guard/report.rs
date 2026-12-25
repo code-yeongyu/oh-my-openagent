@@ -10,12 +10,11 @@
 use loom::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 #[cfg(not(all(test, loom)))]
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
-use std::sync::Arc;
 use std::time::Instant;
 
 use omo_computer_core::backend::input_guard::GuardSignal;
 
-use super::held::HeldSet;
+use super::held::Withheld;
 
 const HUMAN: u8 = 0b001;
 const ESCAPE: u8 = 0b010;
@@ -25,17 +24,16 @@ const CLOSED: u8 = 0b100;
 pub struct Report {
     state: AtomicU8,
     lost: AtomicBool,
-    /// The presses no app saw, shared with the guard that takes this drain over.
-    held: Arc<HeldSet>,
+    /// The presses no app saw.
+    held: Withheld,
 }
 
 impl Report {
-    /// The report of a new lease that takes the held keys and the limit of `held` over.
-    pub fn sharing(held: Arc<HeldSet>) -> Self {
+    /// The report of a new lease that goes on with what `last` still withholds.
+    pub fn taking_over(last: &Self, now: Instant) -> Self {
         Self {
-            state: AtomicU8::default(),
-            lost: AtomicBool::default(),
-            held,
+            held: Withheld::taking_over(&last.held, now),
+            ..Self::default()
         }
     }
 
@@ -70,7 +68,7 @@ impl Report {
     pub fn lose(&self, now: Instant) {
         self.lost.store(true, Ordering::SeqCst);
         self.state.fetch_or(CLOSED, Ordering::SeqCst);
-        self.held.close(now);
+        self.held.own().close(now);
     }
 
     /// An Escape is answered before a key that came earlier. The closed flag stays.
@@ -100,12 +98,8 @@ impl Report {
         self.state.load(Ordering::SeqCst) & CLOSED != 0
     }
 
-    pub fn held(&self) -> &HeldSet {
+    pub const fn held(&self) -> &Withheld {
         &self.held
-    }
-
-    pub fn held_handle(&self) -> Arc<HeldSet> {
-        Arc::clone(&self.held)
     }
 }
 
