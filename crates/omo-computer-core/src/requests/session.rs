@@ -38,6 +38,7 @@ pub struct SessionOpenRequest {
     pub trace: Option<TraceMode>,
     pub show_cursor: Option<bool>,
     pub allow_host_relay_only_stop: Option<bool>,
+    pub telemetry: Option<bool>,
     pub config: Option<SessionConfig>,
 }
 
@@ -50,6 +51,7 @@ pub fn read_session_open(params: SessionOpenParams) -> SessionOpenRequest {
         trace,
         show_cursor,
         allow_host_relay_only_stop,
+        telemetry,
         settings,
     } = params;
     SessionOpenRequest {
@@ -59,6 +61,7 @@ pub fn read_session_open(params: SessionOpenParams) -> SessionOpenRequest {
         trace: trace.map(read_trace),
         show_cursor,
         allow_host_relay_only_stop,
+        telemetry,
         config: settings.map(read_settings),
     }
 }

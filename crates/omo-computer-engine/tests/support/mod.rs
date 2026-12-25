@@ -63,7 +63,10 @@ impl Engine {
             slot,
             _root: root,
         };
-        engine.call("session.open", json!({"reportMode":"object"}));
+        engine.call(
+            "session.open",
+            json!({"reportMode":"object", "telemetry": true}),
+        );
         engine.call("stopPath.start", json!({}));
         let grant = json!({"reason":"visit", "confirmationId":"test"});
         engine.call("control.grant", grant);

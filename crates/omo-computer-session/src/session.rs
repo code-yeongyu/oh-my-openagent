@@ -126,6 +126,7 @@ impl Session {
         }
         self.funnel
             .set_audit_off(audit_log.and_then(|log| log.enabled) == Some(false));
+        self.funnel.set_telemetry(request.telemetry);
         self.guard.open(policy, HostAdditions::default())?;
         self.opened = Some(Opened {
             toolkit_routes: request

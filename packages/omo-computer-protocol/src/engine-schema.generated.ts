@@ -2,7 +2,7 @@
 // Do not edit by hand; run `bun run --cwd packages/omo-computer-protocol generate`.
 
 /** sha256 of the schema file this module was generated from; the schema-drift test compares it. */
-export const SCHEMA_SHA256 = "216a5996a12da6a3ab5f1e9f501a7dfbb0dffbc4a9d282507df14ef9cf19f1c1" as const
+export const SCHEMA_SHA256 = "7687bae65463791faa681adce3b09ef942ce9972affcd0c71e13d8bfc5260e80" as const
 
 /** The wire protocol version `engine.hello` reports. */
 export const PROTOCOL_VERSION = "1" as const
@@ -1421,6 +1421,7 @@ export type SessionOpenParams = {
 	trace?: Trace | null
 	showCursor?: boolean | null
 	allowHostRelayOnlyStop?: boolean | null
+	telemetry?: boolean | null
 	settings?: Settings | null
 }
 

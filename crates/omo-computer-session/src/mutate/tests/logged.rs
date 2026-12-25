@@ -265,3 +265,23 @@ fn a_picture_file_is_kept_as_long_as_the_user_set_it() {
     session.open(gc(json!({}))).expect("opened");
     assert!(path.exists(), "the default is back");
 }
+
+#[test]
+fn a_telemetry_file_that_cannot_be_removed_is_logged_and_its_rotation_still_goes() {
+    let run = Run::new();
+    let blocked = run.dir.path().join("telemetry.jsonl");
+    fs::create_dir(&blocked).expect("a directory where the telemetry file goes");
+    let rotated = run.dir.path().join("telemetry.jsonl.1");
+    fs::write(&rotated, "earlier").expect("rotated file");
+    let mut session = run.session(Box::new(run.fake()));
+    let off: SessionOpenParams =
+        serde_json::from_value(json!({ "telemetry": false })).expect("params");
+    session.open(off).expect("opened");
+    assert!(
+        warned(&session, "telemetry file not removed"),
+        "{:?}",
+        session.funnel.warned
+    );
+    assert!(!rotated.exists());
+    session.click(click("c-next")).expect("delivered");
+}

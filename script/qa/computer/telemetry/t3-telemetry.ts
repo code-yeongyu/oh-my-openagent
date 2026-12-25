@@ -121,7 +121,7 @@ function readTelemetry(runtimeDir: string): { active: string; rotated: string } 
 }
 
 async function driveMain(engine: Engine): Promise<void> {
-  await engine.call("session.open", { reportMode: "object" })
+  await engine.call("session.open", { reportMode: "object", telemetry: true })
   await engine.call("stopPath.start", {})
   await engine.call("control.grant", { reason: "telemetry QA" })
   await engine.call("capture", { target: "101" })
@@ -142,7 +142,7 @@ async function driveMain(engine: Engine): Promise<void> {
 }
 
 async function driveCloseHeld(engine: Engine): Promise<void> {
-  await engine.call("session.open", { reportMode: "object" })
+  await engine.call("session.open", { reportMode: "object", telemetry: true })
   await engine.call("stopPath.start", {})
   await engine.call("control.grant", { reason: "telemetry QA" })
   await engine.call("control.acquire", {})
@@ -150,7 +150,7 @@ async function driveCloseHeld(engine: Engine): Promise<void> {
 }
 
 async function driveEofHeld(engine: Engine): Promise<void> {
-  await engine.call("session.open", { reportMode: "object" })
+  await engine.call("session.open", { reportMode: "object", telemetry: true })
   await engine.call("stopPath.start", {})
   await engine.call("control.grant", { reason: "telemetry QA" })
   await engine.call("control.acquire", {})

@@ -23,8 +23,8 @@ fn unterminated_input_stops_at_the_request_limit() {
     assert!(output.is_empty());
 }
 
-#[test]
-fn stdin_eof_with_a_held_lease_writes_exactly_one_lease_end() {
+/// The telemetry file of a session that said `telemetry` and held a lease when stdin ended.
+fn telemetry_after_eof(telemetry: bool) -> Option<String> {
     let dir = tempfile::tempdir().expect("tempdir");
     let roots = Roots {
         state: dir.path().join("state"),
@@ -36,8 +36,10 @@ fn stdin_eof_with_a_held_lease_writes_exactly_one_lease_end() {
     let mut session = Session::for_roots(Box::new(backend), &roots);
     let (input, mut asked) = io::pipe().expect("stdin");
     let (answered, mut output) = io::pipe().expect("stdout");
-    let requests = concat!(
-        r#"{"jsonrpc":"2.0","id":1,"method":"session.open","params":{"reportMode":"object"}}"#,
+    let open = format!(
+        r#"{{"jsonrpc":"2.0","id":1,"method":"session.open","params":{{"reportMode":"object","telemetry":{telemetry}}}}}"#
+    );
+    let rest = concat!(
         "\n",
         r#"{"jsonrpc":"2.0","id":2,"method":"stopPath.start","params":{}}"#,
         "\n",
@@ -46,6 +48,7 @@ fn stdin_eof_with_a_held_lease_writes_exactly_one_lease_end() {
         r#"{"jsonrpc":"2.0","id":4,"method":"control.acquire","params":{}}"#,
         "\n",
     );
+    let requests = format!("{open}{rest}");
     // The input ends once the lease is held.
     let host = thread::spawn(move || {
         asked.write_all(requests.as_bytes()).expect("requests");
@@ -56,16 +59,26 @@ fn stdin_eof_with_a_held_lease_writes_exactly_one_lease_end() {
     });
     serve(&mut session, io::BufReader::new(input), &mut output, || {})
         .expect("the EOF loop settles");
-    let telemetry =
-        std::fs::read_to_string(roots.state.join("telemetry.jsonl")).expect("telemetry file");
-    assert_eq!(
-        telemetry.lines().collect::<Vec<_>>(),
-        [r#"{"kind":"lease_end","reason":"released"}"#]
-    );
     let replies = host.join().expect("host");
     assert_eq!(replies.len(), 4, "{replies:?}");
     let last: Value = serde_json::from_str(replies.last().expect("reply")).expect("json");
     assert_eq!(last["result"]["active"], Value::Bool(true));
+    let file = roots.state.join("telemetry.jsonl");
+    file.exists()
+        .then(|| std::fs::read_to_string(file).expect("telemetry file"))
+}
+
+#[test]
+fn stdin_eof_with_a_held_lease_writes_exactly_one_lease_end() {
+    assert_eq!(
+        telemetry_after_eof(true).as_deref(),
+        Some("{\"kind\":\"lease_end\",\"reason\":\"released\"}\n")
+    );
+}
+
+#[test]
+fn stdin_eof_with_a_held_lease_writes_no_file_when_telemetry_is_off() {
+    assert_eq!(telemetry_after_eof(false), None);
 }
 
 #[test]
