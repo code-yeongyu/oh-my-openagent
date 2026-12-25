@@ -76,7 +76,8 @@ try {
 
 The value of this engine is the state that curl and a fresh profile do not have — cookies,
 localStorage, service workers. Never read credentials through `evaluate`, never clear the
-profile's data.
+profile's data. **Exception:** when a user-requested product skill (e.g. 1Password) moves a sign-in
+into a vault or manager without printing it, you may drive that flow.
 
 ### 4. Viewport and device emulation
 
