@@ -39,7 +39,7 @@ describe("MemoryBlockCache", () => {
     expect(cache.size).toBe(1)
   })
 
-  it("#given two repositories of one identity at one revision #when compiled through one cache #then each block names its own directory", async () => {
+  it("#given two repositories of one identity #when compiled through one cache #then a committed block names its own directory and one without a commit names none", async () => {
     // given
     const { dir, repo } = await createRepo()
     const other = `${dir}-other`
@@ -48,15 +48,18 @@ describe("MemoryBlockCache", () => {
     const repos = [repo, new GitMemoryRepo({ dir: other, agentId: "cache-agent" })]
     const cache = new MemoryBlockCache()
 
-    for (const revision of [await repo.head(), null]) {
-      // when
-      const blocks = await Promise.all(
-        repos.map((each) => cache.compile(each, "template", { agentId: "cache-agent" }, revision)),
-      )
 
-      // then
-      expect(blocks.map((block) => /^- MEMORY_DIR: (.+) \(/m.exec(block)?.[1])).toEqual([dir, other])
-    }
+    // when
+    const compileAt = (revision: string | null) =>
+      Promise.all(repos.map((each) => cache.compile(each, "template", { agentId: "cache-agent" }, revision)))
+    const committed = await compileAt(await repo.head())
+    const uncommitted = await compileAt(null)
+
+    // then
+    expect(committed.map((block) => /^- MEMORY_DIR: (.+) \(/m.exec(block)?.[1])).toEqual([dir, other])
+    // One-shot runs without a repository each get a throwaway directory, so their prompts must not name it.
+    expect(uncommitted[0]).toBe(uncommitted[1] ?? "")
+    expect(uncommitted[0]).not.toContain("MEMORY_DIR")
   })
 
   it("#given either template content or HEAD changes #when compiled #then each stable key retains only its latest revision", async () => {
