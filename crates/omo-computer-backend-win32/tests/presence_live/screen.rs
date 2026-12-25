@@ -5,7 +5,6 @@ use std::process::Command;
 
 use windows::core::w;
 use windows::Win32::Foundation::{HWND, POINT};
-use windows::Win32::Graphics::Dwm::DwmFlush;
 use windows::Win32::Graphics::Gdi::{
     BitBlt, CreateCompatibleBitmap, CreateCompatibleDC, DeleteDC, DeleteObject, GetDC, GetDIBits,
     ReleaseDC, SelectObject, BITMAPINFO, BITMAPINFOHEADER, CAPTUREBLT, DIB_RGB_COLORS, SRCCOPY,
@@ -15,9 +14,11 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
     MOUSE_EVENT_FLAGS,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    FindWindowExW, GetClassNameW, GetCursorPos, GetSystemMetrics, SetCursorPos, WindowFromPoint,
-    SM_CXSCREEN, SM_CYSCREEN,
+    FindWindowExW, GetCursorPos, GetSystemMetrics, SetCursorPos, WindowFromPoint, SM_CXSCREEN,
+    SM_CYSCREEN,
 };
+
+use crate::front::class_of;
 
 pub type Rgb = [u8; 3];
 
@@ -147,12 +148,6 @@ pub fn wgc(tool: &Path, raw: &Path) -> Result<Frame, String> {
     })
 }
 
-/// Waits for the compositor to present once.
-pub fn composed() {
-    // SAFETY: blocks until the next present.
-    unsafe { DwmFlush() }.expect("the compositor presents");
-}
-
 /// The presence windows on this desktop, top to bottom.
 pub fn marks() -> Vec<HWND> {
     let mut found = Vec::new();
@@ -167,10 +162,8 @@ pub fn marks() -> Vec<HWND> {
 
 /// The class of the window a press at this point would reach.
 pub fn window_at((x, y): (i32, i32)) -> String {
-    let mut name = [0_u16; 128];
-    // SAFETY: a hit test, and a read into a live local.
-    let length = unsafe { GetClassNameW(WindowFromPoint(POINT { x, y }), &mut name) };
-    String::from_utf16_lossy(&name[..usize::try_from(length).expect("class name length")])
+    // SAFETY: a hit test.
+    class_of(unsafe { WindowFromPoint(POINT { x, y }) })
 }
 
 pub fn click(x: i32, y: i32) {
