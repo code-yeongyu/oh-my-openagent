@@ -1,6 +1,6 @@
 import { Type, type Static } from "typebox"
 
-import { EXCLUDED_CUSTOM_TYPES, readSession, textOf } from "../../recall-session-read"
+import { EXCLUDED_CUSTOM_TYPES, textOf } from "../../recall-session-read"
 import { GATE_ENTRY_TYPE, NUDGED_ENTRY_TYPE, UNAVAILABLE_ENTRY_TYPE } from "../notice"
 import type { WakeToolBudget } from "./budget"
 import type { KibitzerToolCaps } from "./caps"
@@ -20,25 +20,11 @@ export const HIDDEN_SESSION_CUSTOM_TYPES: ReadonlySet<string> = new Set([
 ])
 
 /**
- * The parent-maintained branch snapshot. The parent refreshes it inside every hook while
- * the ctx is alive (the host disposes the ctx when the handler returns); the sidecar tool reads only
- * this plain copy, never the live session manager.
+ * The parent's branch entries, read when the sidecar asks. The parent captures the manager behind
+ * this reader while the hook ctx is alive and never keeps the branch itself.
  */
-export interface SessionBranchSnapshot {
-  refresh(eventCtx: unknown): Promise<void>
-  entries(): readonly unknown[]
-}
-
-export function createSessionBranchSnapshot(): SessionBranchSnapshot {
-  let entries: readonly unknown[] = []
-  return {
-    async refresh(eventCtx) {
-      const session = await readSession(eventCtx)
-      if (session === undefined) return
-      entries = [...session.entries]
-    },
-    entries: () => entries,
-  }
+export interface SessionEntrySource {
+  entries(): Promise<readonly unknown[]> | readonly unknown[]
 }
 
 export interface SessionEntryRow {
@@ -150,7 +136,7 @@ export const KibitzerSessionEntriesParams = Type.Object(
 )
 
 export interface KibitzerSessionEntriesToolInput {
-  readonly session: Pick<SessionBranchSnapshot, "entries">
+  readonly session: SessionEntrySource
   readonly caps: KibitzerToolCaps
   readonly budget: () => WakeToolBudget
 }
@@ -164,7 +150,7 @@ export function createKibitzerSessionEntriesTool(
     description: `Read the primary agent's session entries after a cursor (at most ${input.caps.sessionEntries} per call).`,
     parameters: KibitzerSessionEntriesParams,
     execute: budgeted(input.budget, async (params: Static<typeof KibitzerSessionEntriesParams>) =>
-      okJson(sessionEntriesSince(input.session.entries(), params.since ?? -1, input.caps)),
+      okJson(sessionEntriesSince(await input.session.entries(), params.since ?? -1, input.caps)),
     ),
   }
 }
