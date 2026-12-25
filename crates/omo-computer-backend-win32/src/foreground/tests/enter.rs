@@ -2,7 +2,7 @@ use omo_computer_core::backend::Refusal;
 use omo_computer_core::error::{EngineCode, Reason};
 
 use super::kit::{Act, Fake, DIALOG, HOME, HOME_PID, OTHER, TAG, TARGET, TARGET_PID};
-use crate::foreground::desk::Window;
+use crate::foreground::desk::{Desk, Pixel, Window};
 use crate::foreground::entry::{NoDesktop, Refused, Steps};
 use crate::foreground::input::Packet;
 use crate::foreground::lease::{Lease, ALL_DISPLAYS};
@@ -243,6 +243,234 @@ fn a_window_already_in_front_is_entered_without_input() {
     desk.front = Some(TARGET);
     lease().enter(&mut desk, &TARGET.id()).expect("enters");
     assert_eq!((desk.sent, desk.activations), (vec![], vec![]));
+}
+
+#[test]
+fn an_entry_right_after_a_switch_is_tried_once_more_within_the_budget() {
+    let mut desk = Fake::new();
+    desk.app(TARGET).desktop = Some("two");
+    desk.settle_ms = 500;
+    desk.switched_at = Some(0);
+    let entry = lease().attempt(&mut desk, &TARGET.id());
+    let visit = entry.end.expect("the retry lands");
+    assert_eq!(
+        visit.space,
+        Some((ALL_DISPLAYS.to_owned(), "two".to_owned()))
+    );
+    assert_eq!((desk.front, desk.desktop), (Some(TARGET), "two"));
+    assert_eq!(
+        desk.activations,
+        [TARGET, HOME, TARGET],
+        "the front came back to the origin and the target was activated once more"
+    );
+    assert_eq!(entry.steps.desktop_ms, Some(640));
+    assert!(entry.steps.desktop_ms.expect("timed") <= 1_000);
+}
+
+#[test]
+fn a_second_activation_inside_the_settle_time_still_drops_the_switch() {
+    let mut desk = Fake::new();
+    desk.app(TARGET).desktop = Some("two");
+    desk.settle_ms = 500;
+    desk.switched_at = Some(0);
+    desk.locked = false;
+    assert!(desk.activate(TARGET));
+    assert_eq!(desk.front, Some(TARGET));
+    for _ in 0..25 {
+        desk.pause();
+    }
+    assert!(desk.activate(HOME));
+    assert!(desk.activate(TARGET));
+    for _ in 0..100 {
+        desk.pause();
+    }
+    assert_eq!(
+        desk.desktop, "one",
+        "activated 250 ms after the last switch, and no switch was queued"
+    );
+    assert_eq!(desk.front, Some(TARGET));
+
+    assert!(desk.activate(HOME));
+    assert!(desk.activate(TARGET));
+    for _ in 0..5 {
+        desk.pause();
+    }
+    assert_eq!(desk.desktop, "two", "activated after the settle time");
+}
+
+#[test]
+fn a_desktop_that_does_not_switch_twice_still_answers_not_current() {
+    let mut desk = Fake::new();
+    desk.app(TARGET).desktop = Some("two");
+    desk.settle_ms = 700;
+    desk.switched_at = Some(0);
+    let entry = lease().attempt(&mut desk, &TARGET.id());
+    assert_eq!(
+        entry.end.err(),
+        Some(Refused::NoDesktop(NoDesktop::NotCurrent {
+            current: Some("one".to_owned()),
+            front: Some(TARGET),
+        }))
+    );
+    assert_eq!(
+        desk.activations,
+        [TARGET, HOME, TARGET, HOME],
+        "one retry, then the front comes back"
+    );
+    assert_eq!(desk.front, Some(HOME));
+    assert_eq!(entry.steps.desktop_ms, Some(1_000));
+}
+
+#[test]
+fn a_window_the_user_brings_up_during_the_switch_keeps_the_front() {
+    let mut desk = Fake::new();
+    desk.app(TARGET).desktop = Some("two");
+    desk.settle_ms = 500;
+    desk.switched_at = Some(0);
+    desk.on_pause = Some(|desk| desk.front = Some(OTHER));
+    assert_eq!(
+        refused(&mut desk),
+        Refusal::bare(EngineCode::UserIntervened)
+    );
+    assert_eq!(
+        desk.activations,
+        [TARGET],
+        "no retry after the user stepped in"
+    );
+    assert_eq!(desk.front, Some(OTHER));
+}
+
+#[test]
+fn a_pointer_the_user_moved_during_the_switch_stops_the_second_try() {
+    let mut desk = Fake::new();
+    desk.app(TARGET).desktop = Some("two");
+    desk.settle_ms = 500;
+    desk.switched_at = Some(0);
+    let user = Pixel { x: 5, y: 6 };
+    desk.on_pause = Some(|desk| desk.pointer = Some(Pixel { x: 5, y: 6 }));
+    let entry = lease().attempt(&mut desk, &TARGET.id());
+    assert_eq!(
+        entry.end.err(),
+        Some(Refused::NoDesktop(NoDesktop::NotCurrent {
+            current: Some("one".to_owned()),
+            front: Some(TARGET),
+        }))
+    );
+    assert_eq!(
+        desk.activations,
+        [TARGET, HOME],
+        "no second try after the user moved the pointer"
+    );
+    assert_eq!(desk.pointer, Some(user));
+    assert_eq!(entry.steps.desktop_ms, Some(1_000));
+}
+
+#[test]
+fn a_normal_switch_makes_exactly_one_activation() {
+    let mut desk = Fake::new();
+    desk.app(TARGET).desktop = Some("two");
+    desk.settle_ms = 500;
+    let entry = lease().attempt(&mut desk, &TARGET.id());
+    entry.end.expect("the target is entered");
+    assert_eq!(desk.activations, [TARGET]);
+    assert_eq!(entry.steps.desktop_ms, Some(desk.switch_ms));
+}
+
+#[test]
+fn a_slow_front_never_passes_the_switch_budget() {
+    let mut desk = Fake::new();
+    desk.app(TARGET).desktop = Some("two");
+    desk.settle_ms = 500;
+    desk.switched_at = Some(0);
+    desk.front_ms = 240;
+    let entry = lease().attempt(&mut desk, &TARGET.id());
+    assert_eq!(
+        entry.end.err(),
+        Some(Refused::NoDesktop(NoDesktop::NotCurrent {
+            current: Some("one".to_owned()),
+            front: Some(HOME),
+        }))
+    );
+    assert_eq!(
+        entry.steps,
+        Steps {
+            front_ms: Some(240),
+            desktop_ms: Some(1_000),
+        }
+    );
+    assert_eq!((desk.front, desk.desktop), (Some(HOME), "one"));
+    assert_eq!(desk.activations, [TARGET, HOME, TARGET]);
+}
+
+#[test]
+fn an_entry_with_nothing_in_front_before_it_is_not_retried() {
+    let mut desk = Fake::new();
+    desk.front = None;
+    desk.apps.retain(|id, _| *id == TARGET.0);
+    desk.app(TARGET).desktop = None;
+    let entry = lease().attempt(&mut desk, &TARGET.id());
+    entry.end.expect("enters");
+    assert_eq!(desk.front, Some(TARGET));
+    assert_eq!(desk.activations, [TARGET]);
+}
+
+#[test]
+fn nothing_in_front_at_the_retry_point_gets_no_retry() {
+    let mut desk = Fake::new();
+    desk.app(TARGET).desktop = Some("two");
+    desk.settle_ms = 500;
+    desk.switched_at = Some(0);
+    desk.on_pause = Some(|desk| desk.front = None);
+    let entry = lease().attempt(&mut desk, &TARGET.id());
+    assert_eq!(
+        entry.end.err(),
+        Some(Refused::NoDesktop(NoDesktop::NotCurrent {
+            current: Some("one".to_owned()),
+            front: None,
+        }))
+    );
+    assert_eq!(desk.activations, [TARGET, HOME], "no retry");
+    assert_eq!(desk.front, Some(HOME));
+    assert_eq!(entry.steps.desktop_ms, Some(1_000));
+}
+
+#[test]
+fn a_denied_second_activation_leaves_the_origin_in_front_and_not_current() {
+    let mut desk = Fake::new();
+    desk.app(TARGET).desktop = Some("two");
+    desk.settle_ms = 500;
+    desk.switched_at = Some(0);
+    desk.allows.extend([true, true, false]);
+    let entry = lease().attempt(&mut desk, &TARGET.id());
+    assert_eq!(
+        entry.end.err(),
+        Some(Refused::NoDesktop(NoDesktop::NotCurrent {
+            current: Some("one".to_owned()),
+            front: Some(HOME),
+        }))
+    );
+    assert_eq!((desk.front, desk.desktop), (Some(HOME), "one"));
+    assert_eq!(desk.activations, [TARGET, HOME, TARGET]);
+    assert_eq!(entry.steps.desktop_ms, Some(600));
+}
+
+#[test]
+fn a_window_the_user_brings_up_after_the_hand_back_stops_the_second_activation() {
+    let mut desk = Fake::new();
+    desk.app(TARGET).desktop = Some("two");
+    desk.settle_ms = 500;
+    desk.switched_at = Some(0);
+    desk.on_claim_number = Some((3, |desk| desk.front = Some(OTHER)));
+    assert_eq!(
+        refused(&mut desk),
+        Refusal::bare(EngineCode::UserIntervened)
+    );
+    assert_eq!(
+        desk.activations,
+        [TARGET, HOME],
+        "the hand back landed, no second activation"
+    );
+    assert_eq!(desk.front, Some(OTHER));
 }
 
 #[test]

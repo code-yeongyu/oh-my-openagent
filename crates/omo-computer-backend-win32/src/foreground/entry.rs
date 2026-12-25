@@ -1,14 +1,20 @@
 //! One attempt to enter a window: how it ended and how long its steps took. The session gets the
 //! [`Refusal`] alone, which is the same for every way to end up without a desktop.
 
-use omo_computer_core::backend::foreground::Visit;
-use omo_computer_core::backend::Refusal;
+use omo_computer_core::backend::foreground::{Origin, Visit};
+use omo_computer_core::backend::{BackendResult, Refusal};
 use omo_computer_core::error::EngineCode;
 
 use super::desk::Window;
 
 pub struct Entry {
     pub end: Result<Visit, Refused>,
+    pub steps: Steps,
+}
+
+/// One attempt to restore the desktop: how it ended and how long its steps took.
+pub struct Restored {
+    pub end: BackendResult<Origin>,
     pub steps: Steps,
 }
 

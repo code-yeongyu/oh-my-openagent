@@ -9,7 +9,7 @@ use omo_computer_core::error::{EngineCode, Reason};
 use omo_computer_core::params::Point;
 
 use super::desk::{Desk, Pixel, Place, Window};
-use super::entry::{Entry, NoDesktop, Refused, Steps};
+use super::entry::{Entry, NoDesktop, Refused, Restored, Steps};
 use super::input::Packet;
 
 /// A Windows virtual desktop spans every monitor, so an [`Origin`] has this one entry.
@@ -17,6 +17,11 @@ pub const ALL_DISPLAYS: &str = "all";
 
 /// How long an activation Windows accepted may take to reach the front.
 const FRONT_MS: u64 = 250;
+/// When into the switch budget the desktop is still not current, one retry is made. A switch
+/// attempted within 250 to 500 ms of the previous desktop switch was dropped: the window got the
+/// front and its desktop never became current. From 500 ms it landed in 11 to 12 ms. 600 leaves
+/// room above that and 400 of the 1000 ms budget for the retry.
+const RETRY_AT_MS: u64 = 600;
 /// How long the desktop of an activated window may take to become the current one.
 const SWITCH_MS: u64 = 1_000;
 
@@ -31,6 +36,26 @@ enum Take {
     Denied,
     /// A window that was not in front when the attempt began is there now.
     Overtaken,
+}
+
+/// How waiting for the target's desktop to become current ended.
+enum Arrival {
+    Current,
+    /// A window other than the target and the window it took the front from is in front.
+    Overtaken,
+    /// The desktop was not seen as current in time; the last one read, if any.
+    Still(Option<String>),
+}
+
+/// One switch attempt: the window coming to the front, the window it takes the front from, the
+/// desktop it is on, and what the desk was when the front landed (which starts the budget).
+struct Switch<'a> {
+    to: Window,
+    from: Option<Window>,
+    desktop: Option<&'a str>,
+    taken_ms: u64,
+    pointer: Option<Pixel>,
+    was: Option<String>,
 }
 
 /// The engine's side of the lease.
@@ -99,22 +124,34 @@ impl Lease {
             }
             Place::Unknown => return Err(Refused::NoDesktop(NoDesktop::Unknown)),
         };
+        let was = current_desktop(desk);
+        let pointer = desk.pointer();
         let began = desk.now_ms();
         let took = self.take(desk, window, before);
         let taken = desk.now_ms();
         steps.front_ms = Some(taken.saturating_sub(began));
+        let mut took = took;
         let mut current = None;
         if took == Take::Landed {
-            let arrival = arrive(desk, desktop.as_deref());
+            let switch = Switch {
+                to: window,
+                from: before,
+                desktop: desktop.as_deref(),
+                taken_ms: taken,
+                pointer,
+                was,
+            };
+            let arrival = self.arrive_or_retry(desk, &switch);
             steps.desktop_ms = Some(desk.now_ms().saturating_sub(taken));
             match arrival {
-                Ok(()) => {
+                Arrival::Current => {
                     return Ok(Visit {
                         pid,
                         space: desktop.map(space),
                     });
                 }
-                Err(still) => current = still,
+                Arrival::Overtaken => took = Take::Overtaken,
+                Arrival::Still(still) => current = still,
             }
         }
         let front = desk.front();
@@ -142,6 +179,29 @@ impl Lease {
         observed: &Origin,
         desired: &Origin,
     ) -> BackendResult<Origin> {
+        let mut steps = Steps::default();
+        self.restore_with(desk, observed, desired, &mut steps)
+    }
+
+    /// Restores as [`Self::restore`] does, and also tells how long its front switch took.
+    pub fn restore_attempt(
+        &mut self,
+        desk: &mut impl Desk,
+        observed: &Origin,
+        desired: &Origin,
+    ) -> Restored {
+        let mut steps = Steps::default();
+        let end = self.restore_with(desk, observed, desired, &mut steps);
+        Restored { end, steps }
+    }
+
+    fn restore_with(
+        &mut self,
+        desk: &mut impl Desk,
+        observed: &Origin,
+        desired: &Origin,
+        steps: &mut Steps,
+    ) -> BackendResult<Origin> {
         self.release(desk);
         // The pointer first: with focus-follows-pointer a later move would take the front again.
         if let (Some(tag), Some(to)) = (self.tag, desired.pointer) {
@@ -156,18 +216,100 @@ impl Lease {
             && front.map(Window::id) == observed.front_window
         {
             if let Some(window) = way_back(desk, desired) {
-                if self.take(desk, window, front) == Take::Landed {
+                let was = current_desktop(desk);
+                let pointer = desk.pointer();
+                let began = desk.now_ms();
+                let took = self.take(desk, window, front);
+                let taken = desk.now_ms();
+                steps.front_ms = Some(taken.saturating_sub(began));
+                if took == Take::Landed {
+                    let switch = Switch {
+                        to: window,
+                        from: front,
+                        desktop: desired.spaces.get(ALL_DISPLAYS).map(String::as_str),
+                        taken_ms: taken,
+                        pointer,
+                        was,
+                    };
                     // A desktop that did not come back shows in the read-back.
-                    let _ = arrive(desk, desired.spaces.get(ALL_DISPLAYS).map(String::as_str));
+                    let _ = self.arrive_or_retry(desk, &switch);
+                    steps.desktop_ms = Some(desk.now_ms().saturating_sub(taken));
                 }
             }
         }
         self.origin(desk)
     }
 
+    /// Waits for the switch's desktop to be current within the switch budget that began at
+    /// `taken_ms`. If it is still not current at [`RETRY_AT_MS`], hands the front back to the
+    /// window it came from, confirms it, and activates the target once more, unless the user took
+    /// the front, moved the pointer or chose another desktop. One retry only, both bounded by what
+    /// is left of the budget.
+    fn arrive_or_retry(&self, desk: &mut impl Desk, switch: &Switch<'_>) -> Arrival {
+        let Some(desktop) = switch.desktop else {
+            return Arrival::Current;
+        };
+        let deadline = switch.taken_ms.saturating_add(SWITCH_MS);
+        let mut current = None;
+        let retry_at = switch.taken_ms.saturating_add(RETRY_AT_MS).min(deadline);
+        let wait = retry_at.saturating_sub(desk.now_ms());
+        let arrived = desk.wait_until(wait, |desk| {
+            current = current_desktop(desk);
+            current.as_deref() == Some(desktop)
+        });
+        if arrived {
+            return Arrival::Current;
+        }
+        let may_retry = desk.front() == Some(switch.to)
+            && desk.pointer() == switch.pointer
+            && current_desktop(desk) == switch.was;
+        if may_retry {
+            if let Some(from) = switch.from {
+                let left = deadline.saturating_sub(desk.now_ms());
+                match self.take_within(desk, from, Some(switch.to), FRONT_MS.min(left)) {
+                    Take::Overtaken => return Arrival::Overtaken,
+                    Take::Denied => {}
+                    Take::Landed => {
+                        let left = deadline.saturating_sub(desk.now_ms());
+                        match self.take_within(desk, switch.to, Some(from), FRONT_MS.min(left)) {
+                            Take::Overtaken => return Arrival::Overtaken,
+                            Take::Denied => return Arrival::Still(current),
+                            Take::Landed => {}
+                        }
+                    }
+                }
+            }
+        }
+        let wait = deadline.saturating_sub(desk.now_ms());
+        let arrived = desk.wait_until(wait, |desk| {
+            current = current_desktop(desk);
+            current.as_deref() == Some(desktop)
+        });
+        if arrived {
+            return Arrival::Current;
+        }
+        if overtaken(desk, switch.to, switch.from) {
+            return Arrival::Overtaken;
+        }
+        Arrival::Still(current)
+    }
+
     /// Brings `to` to the front while `from`, or nothing, is there. Windows grants that to the
     /// process that made the last input, so an input that does nothing goes first.
     fn take(&self, desk: &mut impl Desk, to: Window, from: Option<Window>) -> Take {
+        self.take_within(desk, to, from, FRONT_MS)
+    }
+
+    /// Brings `to` to the front while `from`, or nothing, is there, waiting at most `front_ms` for
+    /// the front to land. Windows grants that to the process that made the last input, so an input
+    /// that does nothing goes first.
+    fn take_within(
+        &self,
+        desk: &mut impl Desk,
+        to: Window,
+        from: Option<Window>,
+        front_ms: u64,
+    ) -> Take {
         if desk.front() == Some(to) {
             return Take::Landed;
         }
@@ -177,7 +319,7 @@ impl Lease {
         if overtaken(desk, to, from) {
             return Take::Overtaken;
         }
-        if desk.activate(to) && desk.wait_until(FRONT_MS, |desk| desk.front() == Some(to)) {
+        if desk.activate(to) && desk.wait_until(front_ms, |desk| desk.front() == Some(to)) {
             return Take::Landed;
         }
         if overtaken(desk, to, from) {
@@ -231,24 +373,6 @@ fn current_desktop(desk: &mut impl Desk) -> Option<String> {
             .into_iter()
             .find_map(|window| named(desk, window))
     })
-}
-
-/// Waits until `desktop` is the current one. The error is the desktop that still was instead,
-/// `None` when no window named it.
-fn arrive(desk: &mut impl Desk, desktop: Option<&str>) -> Result<(), Option<String>> {
-    if desktop.is_none() {
-        return Ok(());
-    }
-    let mut current = None;
-    let is_there = desk.wait_until(SWITCH_MS, |desk| {
-        current = current_desktop(desk);
-        current.as_deref() == desktop
-    });
-    if is_there {
-        Ok(())
-    } else {
-        Err(current)
-    }
 }
 
 fn space(desktop: String) -> (String, String) {

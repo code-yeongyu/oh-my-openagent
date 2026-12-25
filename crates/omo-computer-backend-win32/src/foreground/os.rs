@@ -21,7 +21,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 
 use super::desk::{Desk, Pixel, Place, Screen, Window};
-use super::entry::Entry;
+use super::entry::{Entry, Restored};
 use super::input::Packet;
 use super::lease::Lease;
 use crate::desktop::{PlacementReader, WindowsPlacementReader};
@@ -45,6 +45,13 @@ impl Win32Foreground {
     #[must_use]
     pub fn attempt(&self, window: &str) -> Entry {
         self.lease.attempt(&mut LiveDesk::new(), window)
+    }
+
+    /// See [`Lease::restore_attempt`].
+    #[must_use]
+    pub fn restore_attempt(&mut self, observed: &Origin, desired: &Origin) -> Restored {
+        self.lease
+            .restore_attempt(&mut LiveDesk::new(), observed, desired)
     }
 
     /// Sends one event to the front window. See [`Lease::post`].

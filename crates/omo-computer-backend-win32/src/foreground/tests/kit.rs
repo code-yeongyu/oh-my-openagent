@@ -53,6 +53,10 @@ pub struct Fake {
     pub stalls: bool,
     /// A window that closes as soon as it was seen in front, and leaves nothing there.
     pub vanishes: Option<Window>,
+    /// How long after a desktop switch an activation gives the front but no switch.
+    pub settle_ms: u64,
+    /// When the last desktop switch happened on this clock; `None` before any.
+    pub switched_at: Option<u64>,
     /// Milliseconds between an activation and its desktop becoming current.
     pub switch_ms: u64,
     switching: Option<(u64, &'static str)>,
@@ -63,6 +67,16 @@ pub struct Fake {
     /// The user acts right after the engine's next claim, or its next pointer move.
     pub on_claim: Option<Act>,
     pub on_move: Option<Act>,
+    /// The user acts at the next pause of a wait.
+    pub on_pause: Option<Act>,
+    /// The user acts on this claim, counting from 1.
+    pub on_claim_number: Option<(usize, Act)>,
+    /// The next activations' answers; Windows accepts when empty.
+    pub allows: VecDeque<bool>,
+    /// How long an activation takes to reach the front; 0 is at once.
+    pub front_ms: u64,
+    fronting: Option<(u64, Window, Option<&'static str>)>,
+    claims: usize,
     clock: u64,
 }
 
@@ -90,6 +104,8 @@ impl Fake {
             raises: TARGET,
             stalls: false,
             vanishes: None,
+            settle_ms: 0,
+            switched_at: None,
             switch_ms: 40,
             switching: None,
             takes: VecDeque::new(),
@@ -97,6 +113,12 @@ impl Fake {
             activations: Vec::new(),
             on_claim: None,
             on_move: None,
+            on_pause: None,
+            on_claim_number: None,
+            allows: VecDeque::new(),
+            front_ms: 0,
+            fronting: None,
+            claims: 0,
             clock: 0,
         }
     }
@@ -155,6 +177,9 @@ impl Desk for Fake {
 
     fn activate(&mut self, window: Window) -> bool {
         self.activations.push(window);
+        if self.allows.pop_front() == Some(false) {
+            return false;
+        }
         if self.locked && self.sent.last().is_none_or(|(_, tag)| *tag != TAG) {
             return false;
         }
@@ -167,9 +192,19 @@ impl Desk for Fake {
         } else {
             window
         };
-        self.front = Some(raised);
-        if let Some(desktop) = self.app(raised).desktop.filter(|id| *id != self.desktop) {
-            self.switching = Some((self.clock + self.switch_ms, desktop));
+        let desktop = self.app(raised).desktop.filter(|id| *id != self.desktop);
+        let allowed = desktop.filter(|_| {
+            !self
+                .switched_at
+                .is_some_and(|at| self.clock < at.saturating_add(self.settle_ms))
+        });
+        if self.front_ms == 0 {
+            self.front = Some(raised);
+            if let Some(desktop) = allowed {
+                self.switching = Some((self.clock + self.switch_ms, desktop));
+            }
+        } else {
+            self.fronting = Some((self.clock + self.front_ms, raised, allowed));
         }
         true
     }
@@ -203,7 +238,17 @@ impl Desk for Fake {
                     }
                     self.on_move.take()
                 }
-                Packet::Blank => self.on_claim.take(),
+                Packet::Blank => {
+                    self.claims += 1;
+                    if self
+                        .on_claim_number
+                        .is_some_and(|(at, _)| at == self.claims)
+                    {
+                        self.on_claim_number.take().map(|(_, act)| act)
+                    } else {
+                        self.on_claim.take()
+                    }
+                }
                 _ => None,
             };
             if let Some(act) = act {
@@ -219,8 +264,18 @@ impl Desk for Fake {
 
     fn pause(&mut self) {
         self.clock += 10;
+        if let Some(act) = self.on_pause.take() {
+            act(self);
+        }
+        if let Some((_, window, desktop)) = self.fronting.take_if(|(at, _, _)| *at <= self.clock) {
+            self.front = Some(window);
+            if let Some(desktop) = desktop {
+                self.switching = Some((self.clock + self.switch_ms, desktop));
+            }
+        }
         if let Some((_, desktop)) = self.switching.take_if(|(at, _)| *at <= self.clock) {
             self.desktop = desktop;
+            self.switched_at = Some(self.clock);
         }
     }
 }
