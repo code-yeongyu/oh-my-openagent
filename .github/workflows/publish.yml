@@ -1167,11 +1167,16 @@ jobs:
           export PIN_GUARD_LAST_PIN_BRANCH="$(jq -r '.headRefName // ""' <<< "$last")"
           bun script/senpi-pin-guard.ts release
 
-      # A confirmed 200 tool-list difference fails the release; 429, timeouts, network errors and 5xx warn and pass.
+      # A confirmed 200 tool-list difference stops an ordinary release; in an emergency release it only warns.
+      # 429, timeouts, network errors, 5xx and an unconfirmed list warn and pass in every release.
       - name: Check shipped MCP seed catalogs against the live servers
         env:
           MCP_SEED_CHECK_SOURCE_SHA: ${{ inputs.prepared_release_sha || inputs.source_sha || github.sha }}
-        run: bun script/check-mcp-seed-catalogs.ts --source "$MCP_SEED_CHECK_SOURCE_SHA"
+          MCP_SEED_CHECK_EMERGENCY: ${{ inputs.emergency_prs != '' }}
+        run: |
+          args=(--source "$MCP_SEED_CHECK_SOURCE_SHA")
+          if [ "$MCP_SEED_CHECK_EMERGENCY" = "true" ]; then args+=(--emergency); fi
+          bun script/check-mcp-seed-catalogs.ts "${args[@]}"
 
       - name: Calculate version
         id: version

@@ -1,10 +1,16 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http"
 
+export interface MockToolPage {
+  readonly tools: unknown[]
+  readonly nextCursor?: unknown
+}
+
 export interface MockMcpOptions {
   readonly status?: number
   readonly toolListStatus?: number
   readonly rawToolListBody?: string
   readonly tools?: unknown[]
+  readonly toolListPages?: (cursor: unknown, pageIndex: number) => MockToolPage
   readonly serverVersion?: string
   readonly delayMs?: number
   readonly rawBody?: string
@@ -15,10 +21,17 @@ export interface MockMcpServer {
   readonly url: string
   readonly requests: () => number
   readonly methods: () => readonly string[]
+  readonly cursors: () => readonly unknown[]
   readonly close: () => Promise<void>
 }
 
-function buildResponse(body: { id?: number; method?: string }, options: MockMcpOptions): unknown {
+interface MockRequestBody {
+  readonly id?: number
+  readonly method?: string
+  readonly params?: unknown
+}
+
+function buildResponse(body: MockRequestBody, options: MockMcpOptions): unknown {
   if (body.method === "initialize") {
     return {
       jsonrpc: "2.0",
@@ -39,6 +52,7 @@ function buildResponse(body: { id?: number; method?: string }, options: MockMcpO
 
 export async function startMockMcpServer(options: MockMcpOptions = {}): Promise<MockMcpServer> {
   const methods: string[] = []
+  const cursors: unknown[] = []
   let requestCount = 0
   const server = createServer((request: IncomingMessage, response: ServerResponse) => {
     requestCount += 1
@@ -56,13 +70,18 @@ export async function startMockMcpServer(options: MockMcpOptions = {}): Promise<
           response.end(options.rawBody)
           return
         }
-        let body: { id?: number; method?: string } = {}
+        let body: MockRequestBody = {}
         try {
-          body = JSON.parse(Buffer.concat(chunks).toString("utf8")) as { id?: number; method?: string }
+          body = JSON.parse(Buffer.concat(chunks).toString("utf8")) as MockRequestBody
         } catch {
           body = {}
         }
         if (typeof body.method === "string") methods.push(body.method)
+        const toolListCursor =
+          typeof body.params === "object" && body.params !== null && "cursor" in body.params
+            ? (body.params as { cursor?: unknown }).cursor
+            : undefined
+        if (body.method === "tools/list") cursors.push(toolListCursor)
         if (body.method === "tools/list" && options.rawToolListBody !== undefined) {
           response.writeHead(200, { "content-type": "application/json" })
           response.end(options.rawToolListBody)
@@ -75,7 +94,17 @@ export async function startMockMcpServer(options: MockMcpOptions = {}): Promise<
           response.end("upstream failure")
           return
         }
-        const payload = buildResponse(body, options)
+        let payload: unknown
+        if (body.method === "tools/list" && options.toolListPages !== undefined) {
+          const page = options.toolListPages(toolListCursor, cursors.length - 1)
+          payload = {
+            jsonrpc: "2.0",
+            id: body.id,
+            result: { tools: page.tools, ...(page.nextCursor === undefined ? {} : { nextCursor: page.nextCursor }) },
+          }
+        } else {
+          payload = buildResponse(body, options)
+        }
         if (payload === undefined) {
           response.writeHead(202)
           response.end()
@@ -100,6 +129,7 @@ export async function startMockMcpServer(options: MockMcpOptions = {}): Promise<
     url: `http://127.0.0.1:${address.port}/mcp`,
     requests: () => requestCount,
     methods: () => methods,
+    cursors: () => cursors,
     close: () =>
       new Promise<void>((resolve) => {
         server.close(() => resolve())

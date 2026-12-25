@@ -149,4 +149,87 @@ describe("builtin-mcps seed catalog loader", () => {
       rmSync(dir, { recursive: true, force: true })
     }
   })
+
+  it("#given a valid seed from another server version #when loaded #then it is returned as-is", () => {
+    const dir = mkdtempSync(join(tmpdir(), "omo-seed-catalogs-"))
+    try {
+      const base = loadBuiltinMcpSeedCatalogs()
+      if (!base.ok) throw new Error(base.reason)
+      const file = join(dir, "mcp-seed-catalogs.json")
+      writeFileSync(
+        file,
+        JSON.stringify({
+          context7: { ...base.catalogs.context7, serverVersion: "9.9.9" },
+          grep_app: { ...base.catalogs.grep_app, serverVersion: "8.8.8" },
+        }),
+      )
+      const loaded = loadBuiltinMcpSeedCatalogs({ filePath: file })
+      expect(loaded.ok).toBe(true)
+      if (!loaded.ok) throw new Error(loaded.reason)
+      expect(loaded.catalogs.context7?.serverVersion).toBe("9.9.9")
+      expect(loaded.catalogs.grep_app?.serverVersion).toBe("8.8.8")
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it("#given a sidecar with unknown fields or wrong field types #when loaded #then each problem is refused", () => {
+    const dir = mkdtempSync(join(tmpdir(), "omo-seed-catalogs-"))
+    try {
+      const source = JSON.parse(readFileSync(SOURCE_SEED_FILE, "utf8")) as {
+        readonly context7: { readonly tools: readonly Record<string, unknown>[] } & Record<string, unknown>
+        readonly grep_app: Record<string, unknown>
+      }
+      const firstTool = source.context7.tools[0] ?? {}
+      const cases = [
+        {
+          label: "an unknown server field",
+          file: { context7: { ...source.context7, version: 2 }, grep_app: source.grep_app },
+          reason: 'context7 has unknown field "version"',
+        },
+        {
+          label: "a tool with an unknown field",
+          file: {
+            context7: { ...source.context7, tools: [{ ...firstTool, title: "Foreign" }] },
+            grep_app: source.grep_app,
+          },
+          reason: 'context7.tools[0] has unknown field "title"',
+        },
+        {
+          label: "a description that is not a string",
+          file: {
+            context7: { ...source.context7, tools: [{ ...firstTool, description: 42 }] },
+            grep_app: source.grep_app,
+          },
+          reason: "context7.tools[0].description must be a string",
+        },
+        {
+          label: "an outputSchema that is not a schema",
+          file: {
+            context7: { ...source.context7, tools: [{ ...firstTool, outputSchema: "schema" }] },
+            grep_app: source.grep_app,
+          },
+          reason: "context7.tools[0].outputSchema must be a boolean or a JSON Schema object",
+        },
+        {
+          label: "annotations that are not an object",
+          file: {
+            context7: { ...source.context7, tools: [{ ...firstTool, annotations: [] }] },
+            grep_app: source.grep_app,
+          },
+          reason: "context7.tools[0].annotations must be an object",
+        },
+      ]
+      for (const variant of cases) {
+        const file = join(dir, "foreign.json")
+        writeFileSync(file, JSON.stringify(variant.file))
+        const loaded = loadBuiltinMcpSeedCatalogs({ filePath: file })
+        expect(loaded.ok, variant.label).toBe(false)
+        if (loaded.ok) throw new Error(`${variant.label}: expected a failure`)
+        expect(loaded.reason, variant.label).toContain(variant.reason)
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
 })

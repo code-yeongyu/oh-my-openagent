@@ -1,19 +1,22 @@
 #!/usr/bin/env bun
 // Release-path drift check for the built-in MCP seed catalogs (context7, grep_app).
-// A confirmed HTTP 200 tool list that differs (name, inputSchema or outputSchema) fails; a changed description only
-// warns; 429, timeouts, network errors, 5xx and any other non-200 answer warn and pass, so an upstream rate limit
-// never blocks a release. Usage: bun script/check-mcp-seed-catalogs.ts [--source <git-ref>] [--timeout-ms <ms>]
+// A confirmed HTTP 200 tool list that differs (name, inputSchema or outputSchema) fails an ordinary release and
+// only warns in an emergency release (--emergency); a changed description warns; 429, timeouts, network errors,
+// 5xx, an empty list and an unconfirmed paginated list warn and pass in every release.
+// Usage: bun script/check-mcp-seed-catalogs.ts [--source <git-ref>] [--timeout-ms <ms>] [--emergency]
 
 import { runSeedCatalogCheck } from "./mcp-seed-catalog-check.ts"
 
 export interface SeedCheckArgs {
   readonly sourceRef?: string
   readonly timeoutMs?: number
+  readonly emergency?: true
 }
 
 export function parseSeedCheckArgs(argv: readonly string[]): SeedCheckArgs {
   let sourceRef: string | undefined
   let timeoutMs: number | undefined
+  let emergency = false
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index]
     if (arg === "--source") {
@@ -29,6 +32,8 @@ export function parseSeedCheckArgs(argv: readonly string[]): SeedCheckArgs {
       }
       timeoutMs = value
       index += 1
+    } else if (arg === "--emergency") {
+      emergency = true
     } else {
       throw new Error(`unknown argument: ${arg}`)
     }
@@ -36,6 +41,7 @@ export function parseSeedCheckArgs(argv: readonly string[]): SeedCheckArgs {
   return {
     ...(sourceRef === undefined ? {} : { sourceRef }),
     ...(timeoutMs === undefined ? {} : { timeoutMs }),
+    ...(emergency ? { emergency: true } : {}),
   }
 }
 

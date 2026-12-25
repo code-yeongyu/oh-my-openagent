@@ -14,6 +14,15 @@ function truncate(text: string, max = 180): string {
   return text.length <= max ? text : `${text.slice(0, max - 3)}...`
 }
 
+// Workflow command lines are decoded by the runner: escape %, CR and LF so server text cannot start a new output line.
+function escapeWorkflowText(text: string): string {
+  return text.replaceAll("%", "%25").replaceAll("\r", "%0D").replaceAll("\n", "%0A")
+}
+
+function workflowCommandLine(level: "error" | "warning" | "notice", message: string): string {
+  return `::${level}::${escapeWorkflowText(message)}`
+}
+
 function describeJsonDiff(shipped: unknown, live: unknown, path: string, lines: string[]): void {
   if (lines.length >= 24) return
   if (canonicalJson(shipped) === canonicalJson(live)) return
@@ -95,6 +104,7 @@ export interface SeedCheckResult {
   readonly server: string
   readonly url: string
   readonly outcome: "pass" | "warn" | "fail"
+  readonly confirmedDifference: boolean
   readonly failures: readonly string[]
   readonly warnings: readonly string[]
   readonly summary: string
@@ -102,6 +112,7 @@ export interface SeedCheckResult {
 
 export interface SeedCheckOptions extends LiveFetchOptions {
   readonly now?: () => number
+  readonly emergency?: boolean
 }
 
 async function checkSeedServer(
@@ -122,21 +133,36 @@ async function checkSeedServer(
       server: name,
       url: shipped.url,
       outcome: "warn",
+      confirmedDifference: false,
       failures: [],
       warnings: [...baseWarnings, `live check did not get a confirmed tool list: ${live.reason}`],
       summary: "no confirmed difference; not blocking the release",
     }
   }
   const comparison = compareSeedCatalog(shipped, live)
+  const confirmedDifference = comparison.failures.length > 0
+  const summary = `${live.tools.length} tools, live sha256 ${toolListSha256(live.tools)}`
+  if (confirmedDifference && options.emergency === true) {
+    return {
+      server: name,
+      url: shipped.url,
+      outcome: "warn",
+      confirmedDifference,
+      failures: [],
+      warnings: [...baseWarnings, ...comparison.warnings, ...comparison.failures],
+      summary,
+    }
+  }
   const warnings = [...baseWarnings, ...comparison.warnings]
-  const outcome = comparison.failures.length > 0 ? "fail" : warnings.length > 0 ? "warn" : "pass"
+  const outcome = confirmedDifference ? "fail" : warnings.length > 0 ? "warn" : "pass"
   return {
     server: name,
     url: shipped.url,
     outcome,
+    confirmedDifference,
     failures: comparison.failures,
     warnings,
-    summary: `${live.tools.length} tools, live sha256 ${toolListSha256(live.tools)}`,
+    summary,
   }
 }
 
@@ -159,16 +185,26 @@ export async function checkShippedCatalogs(
     if (entry === undefined) continue
     const result = await checkSeedServer(name, entry, options)
     results.push(result)
-    for (const warning of result.warnings) output.push(`::warning::${name}: ${warning}`)
-    for (const failure of result.failures) output.push(`::error::${name}: ${failure}`)
+    for (const warning of result.warnings) output.push(workflowCommandLine("warning", `${name}: ${warning}`))
+    for (const failure of result.failures) output.push(workflowCommandLine("error", `${name}: ${failure}`))
     if (result.outcome === "pass") {
-      output.push(`::notice::${name}: live tool list matches the shipped seed (${result.summary})`)
+      output.push(workflowCommandLine("notice", `${name}: live tool list matches the shipped seed (${result.summary})`))
     } else if (result.outcome === "fail") {
       output.push(
-        `::error::${name}: the live tool list differs from the shipped seed (${result.summary}); refresh it with bun script/refresh-mcp-seed-catalogs.ts`,
+        workflowCommandLine(
+          "error",
+          `${name}: the live tool list differs from the shipped seed (${result.summary}); refresh it with bun script/refresh-mcp-seed-catalogs.ts`,
+        ),
+      )
+    } else if (result.confirmedDifference) {
+      output.push(
+        workflowCommandLine(
+          "warning",
+          `${name}: the live tool list differs from the shipped seed (${result.summary}); emergency release: reported as a warning only; refresh it with bun script/refresh-mcp-seed-catalogs.ts`,
+        ),
       )
     } else {
-      output.push(`::notice::${name}: no confirmed difference (${result.summary})`)
+      output.push(workflowCommandLine("notice", `${name}: no confirmed difference (${result.summary})`))
     }
   }
   const exitCode = results.some((result) => result.outcome === "fail") ? 1 : 0
@@ -181,6 +217,8 @@ export async function runSeedCatalogCheck(
     readonly repoRoot?: string
     readonly fetchImpl?: typeof fetch
     readonly timeoutMs?: number
+    readonly maxPages?: number
+    readonly emergency?: boolean
     readonly now?: () => number
   } = {},
 ): Promise<SeedCatalogCheckRun> {
@@ -189,7 +227,7 @@ export async function runSeedCatalogCheck(
     return {
       exitCode: 0,
       results: [],
-      output: [`::notice::${options.sourceRef} ships no MCP seed catalogs; nothing to compare`],
+      output: [workflowCommandLine("notice", `${options.sourceRef} ships no MCP seed catalogs; nothing to compare`)],
     }
   }
   return checkShippedCatalogs(shipped, options)

@@ -1,8 +1,6 @@
 /// <reference types="bun-types" />
 
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
-import { tmpdir } from "node:os"
-import { join } from "node:path"
+import { readFileSync } from "node:fs"
 import { describe, expect, it } from "bun:test"
 
 import { FakeExtensionAPI, withInertSenpiSeams } from "../../../test-support/fake-extension-api"
@@ -133,91 +131,6 @@ describe("createBuiltinMcpsComponent", () => {
     for (const { config } of pi.mcpServers) {
       const seedCatalog = config.seedCatalog as Record<string, unknown>
       expect(Object.keys(seedCatalog).sort()).toEqual(["fetchedAt", "serverVersion", "tools"])
-    }
-  })
-
-  it("#given a missing seed catalog file #when registered #then both servers stay declared without seedCatalog and one warning is logged", async () => {
-    // given
-    const dir = mkdtempSync(join(tmpdir(), "omo-builtin-mcps-"))
-    try {
-      const logger = recordingLogger()
-      const component = createBuiltinMcpsComponent({ env: {}, seedCatalogFile: join(dir, "missing.json") })
-      const first = new FakeExtensionAPI()
-      const second = new FakeExtensionAPI()
-
-      // when
-      await component.register(first, fakeContext(logger))
-      await component.register(second, fakeContext(logger))
-
-      // then
-      const expected = [
-        { name: "context7", config: ANONYMOUS_CONTEXT7_WITHOUT_SEED },
-        { name: "grep_app", config: GREP_APP_WITHOUT_SEED },
-      ]
-      expect(first.mcpServers).toEqual(expected)
-      expect(second.mcpServers).toEqual(expected)
-      expect(logger.entries).toHaveLength(1)
-      expect(logger.entries[0]).toMatchObject({
-        level: "warn",
-        message: "omo-senpi builtin-mcps declares context7 and grep_app without seed catalogs",
-        details: { component: "builtin-mcps", reason: expect.stringContaining("ENOENT") },
-      })
-    } finally {
-      rmSync(dir, { recursive: true, force: true })
-    }
-  })
-
-  it("#given an unreadable seed catalog file #when registered #then both servers stay declared and one warning carries the reason", async () => {
-    // given
-    const dir = mkdtempSync(join(tmpdir(), "omo-builtin-mcps-"))
-    try {
-      const file = join(dir, "seed-catalogs.json")
-      writeFileSync(file, "{ not json")
-      const logger = recordingLogger()
-      const pi = new FakeExtensionAPI()
-
-      // when
-      await createBuiltinMcpsComponent({ env: {}, seedCatalogFile: file }).register(pi, fakeContext(logger))
-
-      // then
-      expect(pi.mcpServers).toEqual([
-        { name: "context7", config: ANONYMOUS_CONTEXT7_WITHOUT_SEED },
-        { name: "grep_app", config: GREP_APP_WITHOUT_SEED },
-      ])
-      expect(logger.entries).toHaveLength(1)
-      expect(logger.entries[0]?.level).toBe("warn")
-      const details = logger.entries[0]?.details as { reason?: unknown }
-      expect(typeof details.reason).toBe("string")
-      expect((details.reason as string).length).toBeGreaterThan(0)
-    } finally {
-      rmSync(dir, { recursive: true, force: true })
-    }
-  })
-
-  it("#given a partial seed catalog file #when registered #then both servers stay declared and the warning names the missing list", async () => {
-    // given
-    const dir = mkdtempSync(join(tmpdir(), "omo-builtin-mcps-"))
-    try {
-      const file = join(dir, "seed-catalogs.json")
-      writeFileSync(file, JSON.stringify({ context7: shippedSeedCatalog("context7") }))
-      const logger = recordingLogger()
-      const pi = new FakeExtensionAPI()
-
-      // when
-      await createBuiltinMcpsComponent({ env: {}, seedCatalogFile: file }).register(pi, fakeContext(logger))
-
-      // then
-      expect(pi.mcpServers).toEqual([
-        { name: "context7", config: ANONYMOUS_CONTEXT7_WITHOUT_SEED },
-        { name: "grep_app", config: GREP_APP_WITHOUT_SEED },
-      ])
-      expect(logger.entries).toHaveLength(1)
-      expect(logger.entries[0]).toMatchObject({
-        level: "warn",
-        details: { component: "builtin-mcps", reason: 'missing "grep_app"' },
-      })
-    } finally {
-      rmSync(dir, { recursive: true, force: true })
     }
   })
 
