@@ -52,6 +52,8 @@ pub struct WaylandBackend {
     /// The stop chord as the portal spells it.
     chord: String,
     clock: Clock,
+    /// The consent view the host wrote. None reaches the engine yet, and without one the session
+    /// reads and never acts.
     consent: Option<Value>,
 }
 
@@ -103,13 +105,6 @@ impl WaylandBackend {
             clock: Clock::default(),
             consent: None,
         }
-    }
-
-    /// The consent view the host wrote. Without one the session reads and never acts.
-    #[must_use]
-    pub fn with_host_consent(mut self, view: Value) -> Self {
-        self.consent = Some(view);
-        self
     }
 
     fn seat(&self) -> BackendResult<&Seat> {
