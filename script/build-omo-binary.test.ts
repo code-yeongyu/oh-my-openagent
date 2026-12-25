@@ -390,18 +390,18 @@ describe("size budget", () => {
     // given
     const stageDir = makeTempDir("omo-size-")
     const binaryPath = join(stageDir, "omo-darwin-arm64")
-    writeFileSync(binaryPath, "x", "utf8")
+    writeFileSync(binaryPath, "x".repeat(4096), "utf8")
 
     // when
     const oversize = (): void => {
-      assertBinarySizeBudget("darwin-arm64", binaryPath, { maxBytes: 0 })
+      assertBinarySizeBudget("darwin-arm64", binaryPath, { maxBytes: 4095 })
     }
     const withinBudget = (): void => {
       assertBinarySizeBudget("darwin-arm64", binaryPath)
     }
 
     // then
-    expect(oversize).toThrow(/darwin-arm64/)
+    expect(oversize).toThrow(/darwin-arm64: 4096 bytes > 4095 bytes/)
     expect(withinBudget).not.toThrow()
     expect(MAX_BINARY_BYTES).toBe(275 * 1024 * 1024)
     rmSync(stageDir, { recursive: true, force: true })

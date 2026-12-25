@@ -4,8 +4,14 @@ use std::fs;
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
+use std::sync::{Mutex, PoisonError};
 
 use serde_json::{json, Value};
+
+/// One spawn at a time. macOS has no `pipe2`, so `std` marks a new pipe close-on-exec in a second step,
+/// and an engine spawned in between inherits the write end of its sibling's stdin. The sibling then
+/// never sees its EOF, and holds the lease until the idle deadline.
+static SPAWN: Mutex<()> = Mutex::new(());
 
 pub struct Engine {
     pub child: Child,
@@ -25,6 +31,7 @@ impl Engine {
         let root = tempfile::tempdir().expect("runtime");
         let desktop = root.path().join("scenario.json");
         fs::write(&desktop, scenario.to_string()).expect("scenario");
+        let spawning = SPAWN.lock().unwrap_or_else(PoisonError::into_inner);
         let mut child = Command::new(env!("CARGO_BIN_EXE_omo-computer-engine"))
             .arg("--stdio")
             .env_clear()
@@ -37,6 +44,7 @@ impl Engine {
             .stdout(Stdio::piped())
             .spawn()
             .expect("engine");
+        drop(spawning);
         let sink = root.path().join(format!("fake-sink-{}.log", child.id()));
         let slot = root
             .path()

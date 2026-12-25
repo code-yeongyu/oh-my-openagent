@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Moves one npm dist-tag of every omo package to an already published version (npm-dist-tag-rollback.yml).
 #
-# Inputs (environment): VERSION, DIST_TAG, CONFIRM, REASON, INCIDENT, MOVE_BETA, INSTALLER_CHANNEL, DRY_RUN, ACTOR,
-# TRIGGERING_ACTOR, REPOSITORY, REF, NODE_AUTH_TOKEN (moves only), READBACK_DELAYS (seconds, default "0 10 20 30 60").
+# Inputs (environment): VERSION, DIST_TAG, CONFIRM, REASON, INCIDENT, MOVE_BETA, INSTALLER_CHANNEL, SKIP_OMO_AI (leave
+# every omo-ai tag alone, #17310), DRY_RUN, ACTOR, TRIGGERING_ACTOR, REPOSITORY, REF, NODE_AUTH_TOKEN (moves only),
+# READBACK_DELAYS (seconds, default "0 10 20 30 60").
 #
 # Order of work: validate and admit, then check that every package is published at the target version, then move,
 # then read every moved tag back. Nothing moves until every check passed, and every refusal says what to change.
@@ -12,7 +13,7 @@
 set -euo pipefail
 
 : "${VERSION:=}" "${DIST_TAG:=}" "${CONFIRM:=}" "${REASON:=}" "${INCIDENT:=}" "${MOVE_BETA:=true}"
-: "${INSTALLER_CHANNEL:=true}" "${DRY_RUN:=false}" "${ACTOR:=}" "${TRIGGERING_ACTOR:=}"
+: "${INSTALLER_CHANNEL:=true}" "${SKIP_OMO_AI:=false}" "${DRY_RUN:=false}" "${ACTOR:=}" "${TRIGGERING_ACTOR:=}"
 : "${REPOSITORY:=code-yeongyu/oh-my-openagent}" "${REF:=}" "${READBACK_DELAYS:=0 10 20 30 60}"
 SUMMARY="${GITHUB_STEP_SUMMARY:-/dev/null}"
 OUTPUT="${GITHUB_OUTPUT:-/dev/null}"
@@ -95,7 +96,8 @@ for plat in "${PLATFORMS[@]}"; do
   CANDIDATES+=("oh-my-openagent-$plat $VERSION optional")
 done
 # lazycodex-ai is published only by releases that ship the LazyCodex alias.
-CANDIDATES+=("oh-my-openagent $VERSION required" "lazycodex-ai $VERSION optional" "omo-ai $OMO_AI_VERSION required")
+CANDIDATES+=("oh-my-openagent $VERSION required" "lazycodex-ai $VERSION optional")
+[ "$SKIP_OMO_AI" = "true" ] || CANDIDATES+=("omo-ai $OMO_AI_VERSION required")
 
 missing=()
 for candidate in "${CANDIDATES[@]}"; do
@@ -112,7 +114,7 @@ done
 [ "${#missing[@]}" = 0 ] || refuse "not published at the target version: ${missing[*]}." \
   "Pick a version every package published (npm view omo-ai versions --json, then npm view oh-my-opencode@<version> version)."
 
-if [ "$DIST_TAG" = "latest" ] && [ "$MOVE_BETA" = "true" ]; then
+if [ "$DIST_TAG" = "latest" ] && [ "$MOVE_BETA" = "true" ] && [ "$SKIP_OMO_AI" != "true" ]; then
   omo_latest="$(current_tag omo-ai latest)"
   omo_beta="$(current_tag omo-ai beta)"
   if [ -n "$omo_beta" ] && [ "$omo_beta" = "$omo_latest" ] && [ "$omo_beta" != "$OMO_AI_VERSION" ]; then

@@ -2,64 +2,41 @@
 
 > **HOLD THE FUCK UP. THIS ENTIRE GODDAMN CODEBASE IS BEING RIPPED APART AND REBUILT RIGHT NOW. A MASSIVE MULTI-HARNESS AGENT OS REFACTOR IS IN PROGRESS — WE ARE RESTRUCTURING EVERYTHING TO SUPPORT MULTIPLE AGENT HARNESSES (OPENCODE, CODEX, PI, AND OTHERS). DO NOT TRUST THE STRUCTURE BELOW AS STABLE. READ THE [ROADMAP](./ROADMAP.md) BEFORE YOU TOUCH ANYTHING OR SO HELP ME GOD.**
 
-## STOP. QA IS MANDATORY. NON-NEGOTIABLE. EVERY SINGLE TIME YOU TOUCH AN OPENCODE-, CODEX-, OR SENPI-CONNECTED COMPONENT.
+## HOW TO DELIVER A CHANGE
 
-> **IF YOUR CHANGE TOUCHES ANYTHING WIRED INTO OPENCODE, INTO THE CODEX LIGHT EDITION, OR INTO THE SENPI ADAPTER, YOU MUST QA IT. ALWAYS. EVERY SINGLE TIME. NO EXCEPTIONS. THERE IS NO "TOO SMALL TO SKIP". THERE IS NO "IT OBVIOUSLY WORKS".**
+Work in a fresh git worktree off `dev`, never in the main checkout and never by committing to `dev`. Open a reviewer-readable English PR (what changed, why, observed behavior, QA and evidence, residual risk) and see it through to merge under **PR MERGE POLICY** below. The `work-with-pr` skill covers this flow, and the `git` skill covers conflicts; after resolving one, re-run only the QA whose inputs changed.
 
-**"It typechecks" is NOT QA. "`bun test` is green" is NOT QA.** YOU MUST DRIVE THE REAL HARNESS, and then **YOU MUST WRITE THE EVIDENCE TO DISK.** If there is no evidence file, **the QA DID NOT HAPPEN**, and **YOU ARE NOT ALLOWED TO COMMIT OR PUSH.**
+Match planning and QA to the change. Pick the row by what the change can break, not by line count; when two rows fit, take the lower one.
 
-This is repeated on purpose, because it is the single most ignored rule in this repo. **CHANGE A HOOK, A TOOL, AN AGENT, A FEATURE, A CONFIG SCHEMA, AN MCP, A CLI COMMAND, AN INSTALLER, A PROMPT, OR ANYTHING ELSE THAT REACHES OPENCODE, CODEX, OR SENPI, THEN: RUN QA, THEN RECORD EVIDENCE.** Always. Every time. No exceptions.
+| Change | Planning | QA before merge |
+|---|---|---|
+| **No runtime effect:** docs, comments, `AGENTS.md`, tests only | None | Re-read the result, check the paths and commands it names, and run the tests you changed. No harness QA and no evidence file |
+| **One behavior on one surface:** a bug fix, a tool or hook tweak, a skill or agent prompt | A short todo list | Related tests, plus one scenario in the real harness that reaches the changed behavior |
+| **Wide or hard to undo:** several packages or harnesses, a new hook or lifecycle event, config schema or migration, installer, publishing, auth, data deletion | A written plan before the first edit: files, changes, the check for each | The package's full gate, plus the QA skill's scenarios for every affected surface, before and after |
 
-### OPENCODE side (`packages/omo-opencode/`): ALWAYS run the `opencode-qa` skill
+- Run each check once on the final code. Repeat it only when its input changed or it failed, and do not re-run elsewhere what CI already proves on the same commit.
+- `bun test` and typecheck alone do not prove a runtime change: the last two rows need the real harness.
+- Use a goal or the `ulw-loop` when the user asks for one or the work spans many turns, not for every patch.
 
-1. **ALWAYS RUN THE `opencode-qa` SKILL** (`.agents/skills/opencode-qa/`) to map the EXPECTED IMPACT and the FULL CHANGE SCOPE of your edit BEFORE and AFTER. Pick the right case: CLI (`opencode run --format json`), server + SSE hook proof, TUI smoke, or DB inspection.
-2. **ISOLATE EVERYTHING.** Any QA that SPAWNS opencode MUST run in an isolated XDG sandbox (`XDG_DATA_HOME` / `XDG_CONFIG_HOME` / `XDG_STATE_HOME` / `XDG_CACHE_HOME` pointed at temp dirs). The bundled scripts already do this. **NEVER pollute the real `~/.local/share/opencode/opencode.db`.** PROVE isolation by comparing `SELECT count(*) FROM session` before and after.
-3. **USE tmux** for the TUI smoke (`scripts/tui-smoke.sh`) and for any interactive driving. tmux is for SMOKE (did it boot, render, accept a key); assert REAL behavior via `opencode run --format json` or the server API + SSE.
-4. **PROVE THE HOOK FIRED.** If you changed a lifecycle hook, prove the matching event hit the wire (`scripts/sse-hook-probe.sh --event <name>`). Seeing the event proves the hook would fire.
+### Harness QA
 
-### CODEX side (`packages/omo-codex/`): ALWAYS run the `codex-qa` skill
+| Changed package | Skill (`.agents/skills/`) | Unit gate |
+|---|---|---|
+| `packages/omo-opencode/` | `opencode-qa` | related `bun test` files |
+| `packages/omo-codex/` | `codex-qa` | `bun run test:codex` |
+| `packages/omo-senpi/`, `packages/senpi-task/` | `senpi-qa` | `bun run test:senpi` |
 
-1. **ALWAYS RUN THE `codex-qa` SKILL** (`.agents/skills/codex-qa/`) to map the EXPECTED IMPACT and the FULL CHANGE SCOPE of your edit BEFORE and AFTER. It exercises ONLY our plugin in strict isolation — an isolated `CODEX_HOME` + a LOCAL mock model (no real API call) — so the real `~/.codex` is NEVER read or written. NEVER QA against your real `~/.codex`; NEVER the published package.
-2. **PROVE THE HOOK FIRED, FIRST-PARTY.** The skill drives the real `codex app-server` and asserts `hook/started` / `hook/completed` notifications for our components (`scripts/app-server-drive.sh --plugin`). Deterministic per-component checks: `scripts/hook-unit-probe.sh`. Installer + `config.toml` landing: `scripts/install-verify.sh`. tmux TUI smoke: `scripts/tui-smoke.sh`. Each script ships a `--self-test`.
-3. **RUN THE CODEX GATE:** `bun run test:codex` (installer + config migration + plugin component suite). This is the hermetic UNIT gate; it does NOT prove a live session — the `codex-qa` skill does.
-4. **CONFIRM THE REAL `~/.codex/config.toml` WAS NOT TOUCHED** — every `codex-qa` script asserts this automatically (shasum before/after).
+QA must never touch the user's real state, whatever the size of the change:
 
-### SENPI side (`packages/omo-senpi/`, `packages/senpi-task/`): ALWAYS run the `senpi-qa` skill
+- **OpenCode:** run any spawned `opencode` with `XDG_DATA_HOME`, `XDG_CONFIG_HOME`, `XDG_STATE_HOME` and `XDG_CACHE_HOME` pointed at temp dirs (the bundled scripts do this), and compare `SELECT count(*) FROM session` in the real `opencode.db` before and after. Prove a hook change with `scripts/sse-hook-probe.sh --event <name>`. tmux only shows that the TUI boots and takes keys; assert behavior through `opencode run --format json` or the server API and SSE.
+- **Codex:** the skill uses an isolated `CODEX_HOME` and a local mock model, and asserts that the real `~/.codex/config.toml` is unchanged. Prove a hook change with `scripts/app-server-drive.sh --plugin` (`hook/started`, `hook/completed`), and an installer change with `scripts/install-verify.sh`. Never QA the published package.
+- **Senpi:** the drivers in `packages/omo-senpi/scripts/qa/` build their own `SENPI_CODING_AGENT_DIR` and ignore yours. Record the driver's `realSenpiUntouched` field. `SKIP` because the `senpi` binary is missing is not a pass.
 
-1. **ALWAYS RUN THE `senpi-qa` SKILL** (`.agents/skills/senpi-qa/`) to map the EXPECTED IMPACT and the FULL CHANGE SCOPE of your edit BEFORE and AFTER. It drives the REAL `senpi` binary through the drivers in `packages/omo-senpi/scripts/qa/`, which build their own isolated `SENPI_CODING_AGENT_DIR` and IGNORE a caller-provided one, so the real `~/.senpi/agent` is NEVER written.
-2. **RESOLVE THE EVIDENCE DIRECTORY WITH THE SKILL'S SCRIPT.** `node .agents/skills/senpi-qa/scripts/resolve-evidence-dir.mjs --repo-root "$(git rev-parse --show-toplevel)" --slug <YYYYMMDD>-<short-slug>` is the ONLY sanctioned way to pick the path. It returns an absolute path under `.omo/evidence/omo-senpi-adapter/<slug>/`, creates nothing, and rejects traversal, separators, absolute paths, and stray roots such as `local-ignore/qa-evidence`.
-3. **RUN THE SENPI GATE:** `bun check --no-script --all -p packages/omo-senpi/tsconfig.json` then `bun run test:senpi`. This is the hermetic UNIT gate; it does NOT prove a live session — the `senpi-qa` skill does.
-4. **CONFIRM THE REAL `~/.senpi/agent` WAS NOT TOUCHED** — record the live driver's `realSenpiUntouched` / changed-path fields and isolated agent-dir path. A whole-directory digest is supporting evidence only because live debug/cache files may change. A driver reporting `SKIP` because the `senpi` binary is absent is NOT a pass; say so in the evidence.
+### Evidence
 
-### EVIDENCE: write it under `.omo/evidence/` (local, NEVER committed) or it DID NOT HAPPEN
+For the last two rows, save the decisive captures under `.omo/evidence/<YYYYMMDD>-<short-slug>/`. Live Senpi QA instead uses the path printed by `node .agents/skills/senpi-qa/scripts/resolve-evidence-dir.mjs --repo-root "$(git rev-parse --show-toplevel)" --slug <YYYYMMDD>-<short-slug>`. Evidence stays local: the directory is gitignored, and `script/tracked-evidence-paths-audit.test.ts` fails the build if an evidence path is tracked (#8703). Do not create another capture directory in the worktree.
 
-**WRITE EVERY QA ARTIFACT TO `.omo/evidence/<YYYYMMDD>-<short-slug>/`** (one subfolder per change, keep it ORGANIZED). Live Senpi QA is the one scoped exception: it goes under `.omo/evidence/omo-senpi-adapter/<slug>/`, resolved by the `senpi-qa` skill's script. **THE EVIDENCE FILES STAY LOCAL.** `.omo/evidence/` is gitignored and `script/tracked-evidence-paths-audit.test.ts` fails the build the moment any evidence path is tracked (#8703): never `git add -f` an evidence file, and never invent another capture root inside the worktree (`.qa-evidence/`, `qa-evidence/`, a RED/GREEN `.txt` next to the sources). What reaches the reviewer is the **QA & Evidence section of the PR body**: the four items below, the decisive sanitized excerpt of each capture (the RED failure line, the GREEN pass count, the driver's final JSON, the isolation proof), and one `sha256sum <artifact>` line per local evidence file so the summary is checkable against the file that produced it. For EVERY change you MUST record reviewer-readable plain files locally and summarize them there:
-- **WHAT WAS TESTED:** the command or manual action, the surface driven, and the behavior it was meant to prove.
-- **WHAT WAS OBSERVED:** the before/after or new behavior, isolation proof such as unchanged session counts, and the artifact path for the exact captured output.
-- **WHY IT IS ENOUGH:** how the evidence covers the intended behavior and remaining regression risk.
-- **WHAT WAS OMITTED:** redact or summarize raw secret-bearing logs, env dumps, tokens, auth headers, and private credentials instead of copying them.
-
-**NO EVIDENCE FILE == NO QA == NO COMMIT == NO PUSH.** ALWAYS. EVERY TIME. NO EXCEPTIONS. **AND AN EVIDENCE FILE INSIDE THE COMMIT == A REJECTED PR.**
-
-## MANDATORY CHANGE-EXECUTION PROTOCOL. EVERY USER-ORDERED PATCH FOLLOWS THIS. NO EXCEPTIONS.
-
-> **THE MOMENT A TASK REQUIRES PRODUCING A PATCH THAT MODIFIES THIS REPOSITORY, AND THE USER HAS EXPLICITLY INSTRUCTED THAT MODIFICATION, THIS PROTOCOL IS LAW. IT IS NOT A SUGGESTION. IT IS NOT OPTIONAL. THERE IS NO "TOO SMALL TO BOTHER", NO "JUST THIS ONCE", NO "I ALREADY KNOW THE CODEBASE". YOU RUN EVERY STEP, IN ORDER, EVERY SINGLE TIME.**
-
-1. **EXPLORE.** MAP the code you are about to touch BEFORE editing a single line: read the real files, trace the call paths, measure the blast radius. NEVER patch from memory.
-2. **MAKE A PLAN.** Write the full plan down BEFORE the first edit: every file, every change, the verification for each. NO PLAN ON DISK MEANS YOU DO NOT START.
-3. **ADD TODOS IN ULTRA-DETAIL.** Mirror EVERY atomic step of the plan into the todo list: one todo per edit-plus-verification unit. Vague todos like "implement feature" are FORBIDDEN.
-4. **MAKE A NEW WORKTREE.** ALL implementation happens in a fresh, task-owned git worktree. NEVER edit the main checkout in place, NEVER hand-commit to `dev`.
-5. **MAKE A PR AND WORK UNTIL IT GETS MERGED.** Open a reviewer-readable PR and STAY ON IT until it is MERGED: fix CI, answer review, re-run QA, resolve conflicts with the `git` skill. AN UNMERGED PR IS UNFINISHED WORK.
-6. **SET A GOAL AND RUN THE ULW LOOP.** Register the goal with binding success criteria and drive the work through the `ulw-loop`: evidence-bound, reproduce-first, real-surface QA. "IT SHOULD WORK" IS NOT EVIDENCE.
-7. **MANAGE THE TODO LIST OBSESSIVELY.** Mark a step in progress the instant it begins, done the instant it finishes, append new steps the moment they surface. THE TODO LIST NEVER LAGS REALITY. EVER.
-
-## DEFAULT WORKFLOW — how to take on any task
-
-Unless the user EXPLICITLY says otherwise, or the task is an urgent must-fix-now hotfix, deliver every change through the **`work-with-pr`** skill: it works in an isolated git worktree, implements with evidence-bound manual QA, opens a reviewer-readable English PR (what changed, why, observed behavior, QA/evidence, residual risk), runs the verification loop, and merges. Do NOT hand-commit normal work straight to `dev`.
-
-- **QA is the evidence gate, scoped to what you touched.** A change under `packages/omo-opencode/` MUST run the **`opencode-qa`** skill; a change under `packages/omo-codex/` (lazycodex) MUST run the **`codex-qa`** skill; a change under `packages/omo-senpi/` or `packages/senpi-task/` MUST run the **`senpi-qa`** skill (see the QA section above for each). Run the matching skill, and treat its captured output (written under the gitignored `.omo/evidence/`, summarized in the PR body, never committed) as the QA evidence `work-with-pr` requires. A change touching more than one runs each.
-- **Conflicts → `git` skill.** If the worktree branch conflicts with its base, resolve it with the **`git`** skill (`packages/shared-skills/skills/git/`), then re-run the scoped QA. Never hand-resolve by force-pushing shared history.
-- **Merge → merge commit, ALWAYS.** Land the PR with a merge commit per **PR MERGE POLICY** below. NEVER squash-merge or rebase-merge, even if a generic workflow, skill, or GitHub default suggests it.
+In the PR body's **QA & Evidence** section say what was tested, what was observed (with the decisive excerpt and one `sha256sum` line per evidence file), why it is enough, and what was left out. Never include secrets, raw env dumps, tokens or auth headers.
 
 ## OVERVIEW
 
@@ -167,7 +144,7 @@ One file, `omo.json` or `omo.jsonc`, configures every edition. The user layer is
 ## UNIQUE STYLES
 
 - Singular `script/` (Bun/TS automation) and plural `scripts/` (Node ESM helpers) both exist at root; never merge or confuse them.
-- Rule blocks in AGENTS.md / SKILL.md use emphatic all-caps imperatives deliberately (QA mandate, merge policy, prompt gate); they are binding contracts, not style noise.
+- Rule blocks in SKILL.md files use emphatic all-caps imperatives deliberately; they are binding contracts, not style noise.
 - Skill precedence is numeric, not directory order; `packages/skills-loader-core/src/features/opencode-skill-loader/merger/scope-priority.ts` holds the table. `opencode-project` outranks `project`, and both outrank the user and built-in scopes.
 
 ## ANTI-PATTERNS (BLOCKING)
@@ -181,7 +158,7 @@ One file, `omo.json` or `omo.jsonc`, configures every edition. The user layer is
 - Never write to existing files without reading them first (`write-existing-file-guard`).
 - Never use `background_cancel(all=true)` — cancel by `taskId` individually.
 - Never delete a failing test to make a build green. Fix the code.
-- Never bypass a red required check with `--admin`, a skipped or weakened test, retry masking, platform or shell exclusion, or an environment-specific workaround.
+- Never turn a red check green with a skipped or weakened test, retry masking, platform or shell exclusion, or an environment-specific workaround.
 - Never em dashes / en dashes / AI filler ("simply", "obviously", "clearly", "moreover", "furthermore") in generated content.
 - Never create catch-all files (`utils.ts`, `helpers.ts`, `service.ts`).
 - Never empty catch blocks `catch(e) {}`.
@@ -255,9 +232,9 @@ Never edit `CHANGELOG.md`, the root `changes.md` or any `packages/<name>/changes
 ## PR MERGE POLICY
 
 - **PRs into `dev` MUST use merge commits.**
-- Merge with `gh pr merge <number> --merge --delete-branch` once the PR's CI is green. There is no other merge gate.
+- The default is `gh pr merge <number> --merge --delete-branch` once the PR's CI is green, or auto-merge. There is no other merge gate.
 - **NEVER squash merge or rebase merge** PRs in this repository, even if a generic workflow, skill, or GitHub default suggests it.
 - If another instruction says `--squash` or `--rebase`, this repo-level rule overrides it.
-- **NEVER use `gh pr merge --admin` or any required-check override.** Do not request or act on authorization to bypass a gate.
+- A maintainer, or an agent working for one, may force merge a finished PR with `gh pr merge <number> --merge --admin` while checks are pending or red (owner's order, 2026-12-15). Drafts and PRs labeled `hold` are never merged this way. Whoever forces the merge follows the `dev` run and fixes forward. Publishing keeps its own rule: `docs/reference/release-process.md` allows no override.
 - A red `dev` push run is answered by `auto-revert.yml`'s revert PR. Land the change again in a new PR that carries the fix; never revert the revert.
 - Reducing the failure count is not a green result. Never make a gate disappear through `test.skip`, weakened assertions, retry loops, `continue-on-error`, platform or shell exclusion, or an environment-specific workaround.
