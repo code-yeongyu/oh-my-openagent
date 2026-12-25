@@ -8,6 +8,7 @@
 mod event;
 #[cfg(any(target_os = "macos", test))]
 mod pulse;
+mod report;
 mod seam;
 mod watch;
 
@@ -22,8 +23,9 @@ use omo_computer_core::backend::input_guard::{GuardPolicy, GuardSignal, InputGua
 use omo_computer_core::backend::{BackendResult, Refusal};
 use omo_computer_core::error::{EngineCode, Reason};
 
+use report::Report;
 use seam::{Tap, TapServer};
-use watch::{Report, Watch};
+use watch::Watch;
 
 /// macOS gave no tap.
 const NO_TAP: Refusal = Refusal::new(EngineCode::StopPathUnavailable, Reason::NoListener);
@@ -75,7 +77,12 @@ impl<S: TapServer> InputGuard for MacInputGuard<S> {
         Ok(None)
     }
 
-    fn disarm(&mut self) {
-        self.armed = None;
+    fn disarm(&mut self) -> Option<GuardSignal> {
+        let (tap, report) = self.armed.take()?;
+        // Close before the tap goes: no later event can become a signal, and the swap answers
+        // the strongest unread one.
+        let signal = report.close();
+        drop(tap);
+        signal
     }
 }

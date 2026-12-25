@@ -2,50 +2,17 @@
 //! hold it up. The session reads only the [`Report`].
 
 use std::collections::BTreeSet;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use omo_computer_core::backend::input_guard::{GuardPolicy, GuardSignal, GuardVerdict};
+use omo_computer_core::backend::input_guard::{GuardPolicy, GuardVerdict};
 
 use super::event::{read, Act, Held, RawEvent, Tapped};
+use super::report::Report;
 
-/// How long the guard keeps withholding after the input that ended the lease, so that input meant
-/// for the user's own window does not land in the lease's. A session that is still busy then has
-/// lost its say: the user's input passes.
+/// How long the guard keeps withholding after the input that ended the lease, so that what the
+/// user types next does not land in the lease's window. A session still busy then has lost its say.
 const RESTORE_WITHIN: Duration = Duration::from_millis(500);
-
-/// What the tap's thread saw and the session has not read. No lock: neither side waits.
-#[derive(Debug, Default)]
-pub struct Report {
-    escape: AtomicBool,
-    human: AtomicBool,
-    lost: AtomicBool,
-}
-
-impl Report {
-    fn put(&self, signal: GuardSignal) {
-        match signal {
-            GuardSignal::Escape => &self.escape,
-            GuardSignal::Human => &self.human,
-        }
-        .store(true, Ordering::SeqCst);
-    }
-
-    /// An Escape is answered before a key that came earlier.
-    pub fn take(&self) -> Option<GuardSignal> {
-        if self.escape.swap(false, Ordering::SeqCst) {
-            return Some(GuardSignal::Escape);
-        }
-        self.human
-            .swap(false, Ordering::SeqCst)
-            .then_some(GuardSignal::Human)
-    }
-
-    pub fn is_lost(&self) -> bool {
-        self.lost.load(Ordering::SeqCst)
-    }
-}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[must_use]
@@ -84,10 +51,14 @@ impl Watch {
         let (act, input) = match read(raw) {
             Tapped::Input { act, input } => (act, input),
             Tapped::Disabled => {
-                self.report.lost.store(true, Ordering::SeqCst);
+                self.report.lose();
                 return Fate::Pass;
             }
         };
+        // A lost tap withholds nothing: the user's input is back at once.
+        if self.report.is_lost() || self.report.is_closed() {
+            return Fate::Pass;
+        }
         let verdict = self.policy.judge(input);
         let source = match verdict {
             GuardVerdict::Pass => Source::Engine,
@@ -102,8 +73,12 @@ impl Watch {
                 Fate::Pass
             };
         }
+        // The verdict to withhold is given only after the signal is recorded: an event whose
+        // record fails came after the lease ended and passes instead.
         if let GuardVerdict::End(signal) = verdict {
-            self.report.put(signal);
+            if !self.report.record(signal) {
+                return Fate::Pass;
+            }
             self.ended.get_or_insert(now);
         }
         let fate = match source {
