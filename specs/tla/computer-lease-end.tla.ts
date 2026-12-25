@@ -10,9 +10,6 @@
 // Left out: a hold policy, which only drops input (computer-lease-input-guard), and a lost guard, which ends the lease
 // like a lost border. Looking who is in front and activating another application count as one step; macOS offers no
 // call that does both.
-//
-// Not promised, so no property says it: a cancel that comes while the lease already ends for another reason leaves the
-// approval, because close_approval has only that reason to go by.
 
 type End = "release" | "displayRelease" | "idle" | "stop" | "cancelled" | "presenceLost" | "takeover" | "escape"
 
@@ -58,6 +55,8 @@ let hasAsked = false
 let calling = false
 let cancelled = false
 let stopped = false
+/** `has_ended_lease` of the approval. */
+let hasEndedLease = false
 
 // What happened, for the properties.
 let escaped = false
@@ -67,6 +66,8 @@ let leaked = false
 let overrode = false
 let claimedWrongly = false
 let tookUnapproved = false
+let heldInCall = false
+let keptAfterCancel = false
 
 const isClosed = () => phase === "closed" || phase === "hidden" || phase === "freed"
 /** The loop takes the next request. One that came during an end or a call waited, and changed nothing by it. */
@@ -81,6 +82,7 @@ export function approve(): void {
 export function startCall(): void {
   if (!isServing() || calling) return
   calling = true
+  heldInCall = phase === "held"
 }
 
 export function takeLease(): void {
@@ -91,6 +93,7 @@ export function takeLease(): void {
   slot = true
   armed = true
   border = "up"
+  heldInCall = true
   phase = "held"
 }
 
@@ -110,6 +113,10 @@ export function press(): void {
 export function callReturns(): void {
   if (!isServing() || !calling) return
   if (phase === "held" && (isKeyDown || seen !== "none" || signal !== "none" || cancelled || border === "lost")) return
+  if (cancelled && hasEndedLease) granted = false
+  if (cancelled && heldInCall && granted) keptAfterCancel = true
+  hasEndedLease = false
+  heldInCall = false
   calling = false
   cancelled = false
 }
@@ -264,6 +271,8 @@ export function closeApproval(): void {
   if (phase !== "decided") return
   if (why === "escape" || why === "takeover") suspended = true
   if (why === "cancelled") granted = false
+  // One that ends between two calls is forgotten before the next.
+  hasEndedLease = calling
   phase = "closed"
 }
 
@@ -322,6 +331,9 @@ export const aReturnIsClaimedOnlyWhenItHappened = () => !claimedWrongly
 export const aDesktopLeftBehindIsSaid = () => back === "open" || front !== "lease" || back === "failed"
 
 export const noLeaseWithoutALiveApproval = () => !tookUnapproved
+
+/** Also when the lease ended for another reason, before the cancel or during it. */
+export const aCancelUnderALeaseSpendsTheApproval = () => !keptAfterCancel
 
 const isEndDue = () => signal !== "none" || border === "lost" || cancelled
 

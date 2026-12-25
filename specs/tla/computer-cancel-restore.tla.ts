@@ -7,8 +7,12 @@
 // The host and the SDK are one process: `host` is both. Why a lease ends and in which order it does is in
 // computer-lease-end.tla.ts; here the return is one step that may fail.
 //
-// What the product does not promise, so no property below says it: an engine that hangs without a host is ended by
-// nobody, a call goes on to its end after its host is gone, and a helper that hangs outlives a killed engine.
+// A hang is one of the thread that works. The engine's reader and the helper's reader are threads of their own and go
+// on, so a process that is stopped whole is left out. What a process may still take after its input ended is time, and
+// here only a hung one takes too long.
+//
+// What the product does not promise, so no property below says it: with its host gone, an engine that hangs or crashes,
+// or whose return fails, leaves the desktop where the lease put it, and nobody tells the user.
 
 let host: "up" | "gone" = "up"
 let engine: "running" | "hung" | "exited" | "faulted" = "running"
@@ -23,6 +27,8 @@ let cancelRequested = false
 let isKilled = false
 /** The SDK's end of the engine's stdin. */
 let stdin: "open" | "ended" = "open"
+/** The engine's reader came to the end of it. */
+let hasReadAll = false
 
 let held = false
 let isKeyDown = false
@@ -40,6 +46,7 @@ let replySaysLeft = false
 
 let acknowledged = false
 let sentAfterAcknowledge = false
+let sentAfterTheEnd = false
 let gaveBackTwice = false
 let hasGivenBack = false
 
@@ -51,19 +58,20 @@ const canKill = () => host === "up" && !isKilled && isLive() && (call === "cance
 const canReceive = () => host === "up" && run === "replied" && !hasSeenExit && isAwaited()
 const canSeeExit = () => host === "up" && !isLive() && !hasSeenExit && (isKilled || !canReceive())
 const canReadCancel = () => engine === "running" && cancelInPipe
-const canBegin = () => engine === "running" && run === "none" && call !== "new"
+const canReadToTheEnd = () => isLive() && stdin === "ended" && !hasReadAll
+const canEndOverdue = () => engine === "hung" && hasReadAll
+const canBegin = () => engine === "running" && run === "none" && call !== "new" && !hasReadAll
 const canReleaseKey = () => engine === "running" && run === "running" && isKeyDown
 const isInterrupted = () => cancelRequested || (held && helper === "gone")
 const canEndCall = () => engine === "running" && run === "running" && (isInterrupted() || !isKeyDown)
 const canEndLease = () => engine === "running" && run !== "running" && held
-const canExit = () =>
-  engine === "running" && stdin === "ended" && run !== "running" && (call === "new" || run === "replied")
-const canHelperEnd = () => helper === "up" && !isLive()
+const canExit = () => engine === "running" && hasReadAll && run !== "running"
+const canHelperEnd = () => (helper === "up" || helper === "hung") && !isLive()
 
 /** Nothing moves any more unless somebody does something new. */
 const isQuiet = () =>
-  !(canKill() || canReceive() || canSeeExit() || canReadCancel() || canBegin() || canReleaseKey()) &&
-  !(canEndCall() || canEndLease() || canExit() || canHelperEnd())
+  !(canKill() || canReceive() || canSeeExit() || canReadCancel() || canReadToTheEnd() || canEndOverdue()) &&
+  !(canBegin() || canReleaseKey() || canEndCall() || canEndLease() || canExit() || canHelperEnd())
 
 // The host.
 
@@ -128,6 +136,20 @@ export function readCancel(): void {
   if (run === "running") cancelRequested = true
 }
 
+/** Whatever waits before it, and whatever the loop does. A cancel before it has nothing more to say. */
+export function readToTheEnd(): void {
+  if (!canReadToTheEnd()) return
+  hasReadAll = true
+  cancelInPipe = false
+  if (run === "running") cancelRequested = true
+}
+
+/** `OUTLIVES_HOST` is over. */
+export function endOverdue(): void {
+  if (!canEndOverdue()) return
+  engine = "faulted"
+}
+
 export function beginCall(): void {
   if (!canBegin()) return
   run = "running"
@@ -145,6 +167,7 @@ export function takeLease(): void {
 export function press(): void {
   if (engine !== "running" || run !== "running" || cancelRequested || !held || hasPressed) return
   if (acknowledged) sentAfterAcknowledge = true
+  if (hasReadAll) sentAfterTheEnd = true
   hasPressed = true
   isKeyDown = true
 }
@@ -183,7 +206,7 @@ export function endIdleLease(succeeds: boolean): void {
   giveBack(succeeds)
 }
 
-/** The loop comes to the end of its input only after the call that runs. */
+/** The loop is told of the end after the call that runs. A request it has not begun by then is dropped. */
 export function exitAtEndOfInput(succeeds: boolean): void {
   if (!canExit()) return
   giveBack(succeeds)
@@ -203,7 +226,7 @@ export function engineCrashes(): void {
 
 // The overlay helper.
 
-/** On a request. Its reader waits for the answer then, and does not see the end of the pipe. */
+/** On a request. */
 export function helperHangs(): void {
   if (helper !== "up" || !isLive()) return
   helper = "hung"
@@ -215,7 +238,7 @@ export function helperDies(): void {
   border = false
 }
 
-/** Its engine's end of the pipe is gone. */
+/** Its engine's end of the pipe is gone. Its reader sees that also beside a request that hangs. */
 export function helperSeesTheEnd(): void {
   if (!canHelperEnd()) return
   helper = "gone"
@@ -230,15 +253,12 @@ export const aLivingHostIsToldOfAKeyLeft = () => host === "gone" || !hasSeenExit
 
 export const theDesktopIsGivenBackOnce = () => !gaveBackTwice
 
-/** The slot and the window records name a session whose lock file the system unlocks with its process. */
-const holdsTheRecords = () => held && isLive()
+/** Its slot and its window records go with it: they name a session whose lock file the system unlocks with the process. */
+export const noEngineOutlivesItsHostOrTheWork = () => !isQuiet() || (host === "up" && stdin === "open") || !isLive()
 
-/** Also when the engine hangs. After a cancel that came too late the lease lives on until the work ends. */
-export const aHostThatEndsTheWorkFreesTheRecords = () =>
-  !isQuiet() || host === "gone" || stdin === "open" || !holdsTheRecords()
+/** The one event that was on its way when the host died is not taken back. */
+export const noInputAfterTheEndOfInputWasRead = () => !sentAfterTheEnd
 
-export const aWorkingEngineEndsWithItsHost = () => !isQuiet() || host === "up" || engine !== "running"
-
-export const aWorkingHelperEndsWithItsEngine = () => !isQuiet() || isLive() || helper !== "up"
+export const noHelperSurvivesItsEngine = () => !isQuiet() || isLive() || helper === "off" || helper === "gone"
 
 export const everyCancelIsAnswered = () => !isQuiet() || host === "gone" || call !== "cancelling"

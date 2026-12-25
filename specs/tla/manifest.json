@@ -429,6 +429,7 @@
         "crates/omo-computer-backend-macos/src/foreground/restore.rs",
         "crates/omo-computer-session/src/grant/host.rs",
         "crates/omo-computer-session/src/grant/input_guard.rs",
+        "crates/omo-computer-session/src/grant/mod.rs",
         "crates/omo-computer-session/src/grant/origin.rs",
         "crates/omo-computer-session/src/grant/release.rs",
         "crates/omo-computer-session/src/intervention/lease_hook.rs",
@@ -449,7 +450,20 @@
         "packages/omo-computer-sdk/src/desktop-hold.ts",
         "packages/omo-computer-sdk/src/engine.ts"
       ],
-      "description": "One foreground input across host, engine and overlay helper: a cancel, crash, hang or kill of each at any step, and what then becomes of the desktop, the lock and the helper"
+      "description": "One foreground input across host, engine and overlay helper: a cancel, crash, hang or kill of each at any step, and what then becomes of the desktop, the engine and the helper"
+    },
+    {
+      "id": "computer-failed-return",
+      "spec": "specs/tla/computer-failed-return.tla.ts",
+      "watch": [
+        "crates/omo-computer-engine/src/stdio.rs",
+        "crates/omo-computer-session/src/grant/host.rs",
+        "crates/omo-computer-session/src/grant/origin.rs",
+        "crates/omo-computer-session/src/grant/release.rs",
+        "crates/omo-computer-session/src/mutate/funnel/delivered.rs",
+        "crates/omo-computer-session/src/mutate/funnel/mod.rs"
+      ],
+      "description": "A desktop that was not given back is said once by the next answer, whatever leases and sessions come before it"
     },
     {
       "id": "computer-run-approval",
