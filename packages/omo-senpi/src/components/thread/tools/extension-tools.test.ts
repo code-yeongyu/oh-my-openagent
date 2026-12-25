@@ -1,5 +1,5 @@
 import { Database } from "bun:sqlite"
-import { afterEach, expect, test } from "bun:test"
+import { afterEach, describe, expect, test } from "bun:test"
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -240,6 +240,105 @@ test("#given two persisted rows per extension name composing the same tool name 
   for (const line of skipped) expect({ line, units: unsafeCodeUnits(line) }).toEqual({ line, units: [] })
   for (const name of ORDINARY) expect(skipped.some((line) => line.includes(`ext_${name}_zz_open`))).toBe(true)
 })
+
+const TOOL = "ext_gw_open"
+
+/** A session whose first paint has not happened: `paint` runs what startup queued. */
+function unpaintedSession(options: Parameters<typeof registerExtensionTools>[1], mode = "tui", canDefer = true) {
+  const handlers = new Map<string, ((event: unknown, ctx?: unknown) => unknown)[]>()
+  const queued: (() => unknown)[] = []
+  const registered: string[] = []
+  const logs: string[] = []
+  const host = {
+    registerTool: (tool: Record<string, unknown>) => void registered.push(String(tool.name)),
+    getAllTools: () => [],
+    on: (event: string, handler: (event: unknown, ctx?: unknown) => unknown) =>
+      void handlers.set(event, [...(handlers.get(event) ?? []), handler]),
+  }
+  const defer = (_label: string, work: () => unknown) => void queued.push(work)
+  registerExtensionTools(host, options, (line) => logs.push(line), undefined, canDefer ? defer : undefined)
+  return {
+    registered,
+    logs,
+    fire: async (event: string, payload: object = {}) => {
+      for (const handler of handlers.get(event) ?? []) await handler({ type: event, ...payload }, { mode })
+    },
+    paint: async () => {
+      await Promise.all(queued.splice(0).map((work) => work()))
+    },
+  }
+}
+
+test.each([
+  ["input", {}],
+  ["before_agent_start", {}],
+  ["before_agent_start", { preview: true }],
+])(
+  "#given a terminal that has not painted #when %s %j comes first #then it waits for the declared tools, which register once",
+  async (event, payload) => {
+    const session = unpaintedSession((await surface([caller])).options)
+    await session.fire("session_start")
+    expect(session.registered).toEqual([])
+    await session.fire(event, payload)
+    expect(session.registered).toEqual([TOOL])
+    await session.paint()
+    expect(session.registered).toEqual([TOOL])
+  },
+)
+
+test.each([
+  ["rpc", true],
+  ["print", true],
+  ["json", true],
+  ["tui", false],
+])(
+  "#given a %s session whose host can defer: %p #when session_start ends #then the declared tools are registered",
+  async (mode, canDefer) => {
+    const session = unpaintedSession((await surface([caller])).options, mode, canDefer)
+    await session.fire("session_start")
+    expect(session.registered).toEqual([TOOL])
+  },
+)
+
+describe.each(["before", "during"])(
+  "#given a terminal session that is over %s its read of the declared tools",
+  (when) => {
+    const readAcross = async (session: ReturnType<typeof unpaintedSession>, over: string) => {
+      await session.fire("session_start")
+      const reading = when === "during" ? session.paint() : undefined
+      await session.fire(over)
+      await reading
+      await session.paint()
+    }
+
+    test("#when it ended #then nothing registers", async () => {
+      const session = unpaintedSession((await surface([caller])).options)
+      await readAcross(session, "session_shutdown")
+      expect(session.registered).toEqual([])
+    })
+
+    test("#when another session replaced it #then the tools register once, for the new session", async () => {
+      const session = unpaintedSession((await surface([caller])).options)
+      await readAcross(session, "session_start")
+      expect(session.registered).toEqual([TOOL])
+    })
+
+    test.each([
+      ["session_shutdown", 0],
+      ["session_start", 1],
+    ])(
+      "#when the read fails and %s ended it #then %d failures are logged, none for the old session",
+      async (over, count) => {
+        const { options, store } = await surface([caller])
+        await store.dispose()
+        const session = unpaintedSession(options)
+        await readAcross(session, over)
+        expect(session.logs.filter((line) => line.includes("were not registered"))).toHaveLength(count)
+        expect(session.logs).toHaveLength(count)
+      },
+    )
+  },
+)
 
 test("#given the production shape (the engine's getSessionId() is the caller's durable id) #when the tool runs #then the op receives that durable id", async () => {
   const { tools } = await surface([caller])

@@ -1,0 +1,221 @@
+//! A fake window server that behaves as macOS does: a Space is shown only by activating an application with
+//! a window on it, slides in over time, and a window off the shown Space is neither on screen nor in reach of
+//! accessibility.
+
+use std::collections::BTreeMap;
+
+use omo_computer_core::params::Point;
+
+use crate::capture::placement::ManagedDisplay;
+use crate::capture::types::CgWindow;
+use crate::foreground::seam::Desk;
+
+use super::stage::{point, D1};
+
+const SLIDE_MS: u64 = 700;
+const STILL_SLIDING_MS: u64 = 100;
+const PAUSE_MS: u64 = 20;
+
+#[derive(Clone, Debug)]
+pub enum User {
+    /// Clicks a window: its application comes forward and it becomes key.
+    Clicks(u32),
+    /// Swipes a display to another Space.
+    Swipes(&'static str, u64),
+    MovesPointer(f64),
+}
+
+pub struct Slide {
+    from_ms: u64,
+    display: String,
+    space: u64,
+}
+
+/// What the window server stops saying once an application was activated.
+#[derive(Clone, Copy)]
+pub enum Unread {
+    Displays,
+    CurrentSpace,
+}
+
+pub struct FakeDesk {
+    pub now: u64,
+    pub displays: Option<Vec<(String, ManagedDisplay)>>,
+    /// Front to back.
+    pub windows: Vec<CgWindow>,
+    pub members: BTreeMap<u32, Vec<u64>>,
+    pub front: Option<u32>,
+    pub key: BTreeMap<u32, u32>,
+    pub pointer: Option<Point>,
+    pub slide: Option<Slide>,
+    pub pointer_writes: u32,
+    /// The user turned off following an application to its Space.
+    pub stays_put: bool,
+    pub refuses_activation: bool,
+    /// Accessibility does not list a window of the shown Space before this time.
+    pub ax_lists_from_ms: u64,
+    pub never_settles: bool,
+    pub unread: Option<Unread>,
+    pub script: Vec<(u64, User)>,
+    pub activations: Vec<(u32, bool)>,
+    /// Every Space display 1 showed, in order.
+    pub shown: Vec<u64>,
+}
+
+impl FakeDesk {
+    fn pid_of(&self, number: u32) -> u32 {
+        let window = self.windows.iter().find(|w| w.number == number);
+        window.expect("a listed window").pid
+    }
+
+    fn raise(&mut self, number: u32) {
+        self.windows.sort_by_key(|w| w.number != number);
+    }
+
+    pub fn show(&mut self, display: &str, space: u64) {
+        let displays = self.displays.as_mut().expect("displays");
+        let (_, shown) = displays
+            .iter_mut()
+            .find(|(id, _)| id == display)
+            .expect("a managed display");
+        shown.current = Some(space);
+        if display == D1 && self.shown.last() != Some(&space) {
+            self.shown.push(space);
+        }
+    }
+
+    pub fn act(&mut self, user: User) {
+        match user {
+            User::Clicks(number) => {
+                let pid = self.pid_of(number);
+                self.front = Some(pid);
+                self.key.insert(pid, number);
+                self.raise(number);
+            }
+            User::Swipes(display, space) => {
+                self.slide = None;
+                self.show(display, space);
+            }
+            User::MovesPointer(x) => self.pointer = Some(point(x)),
+        }
+    }
+
+    fn visible(&self, number: u32) -> bool {
+        let Some(members) = self.members.get(&number) else {
+            return false;
+        };
+        self.displays
+            .iter()
+            .flatten()
+            .any(|(_, d)| d.current.is_some_and(|c| members.contains(&c)))
+    }
+
+    fn follow(&mut self, number: u32) {
+        if self.visible(number) || self.stays_put {
+            return;
+        }
+        let space = self.members[&number][0];
+        let owner = self.displays.iter().flatten();
+        let mut owner = owner.filter(|(_, d)| d.spaces.contains(&space));
+        self.slide = owner.next().map(|(display, _)| Slide {
+            from_ms: self.now,
+            display: display.clone(),
+            space,
+        });
+    }
+}
+
+impl Desk for FakeDesk {
+    fn now_ms(&self) -> u64 {
+        self.now
+    }
+
+    fn pause(&mut self, until_ms: u64) {
+        self.now = until_ms.min(self.now + PAUSE_MS);
+        if let Some(slide) = &self.slide {
+            let elapsed = self.now - slide.from_ms;
+            let (display, space) = (slide.display.clone(), slide.space);
+            if elapsed >= SLIDE_MS {
+                self.show(&display, space);
+            }
+            if elapsed >= SLIDE_MS + STILL_SLIDING_MS && !self.never_settles {
+                self.slide = None;
+            }
+        }
+        let now = self.now;
+        let due: Vec<_> = self.script.extract_if(.., |(at, _)| *at <= now).collect();
+        for (_, user) in due {
+            self.act(user);
+        }
+    }
+
+    fn windows(&mut self) -> Option<Vec<CgWindow>> {
+        let mut windows = self.windows.clone();
+        for window in &mut windows {
+            window.on_screen = self.visible(window.number);
+        }
+        Some(windows)
+    }
+
+    fn front_pid(&mut self) -> Option<u32> {
+        self.front
+    }
+
+    fn pointer(&mut self) -> Option<Point> {
+        self.pointer
+    }
+
+    fn displays(&mut self) -> Option<Vec<(String, ManagedDisplay)>> {
+        let mut displays = self.displays.clone()?;
+        match self.unread.filter(|_| !self.activations.is_empty()) {
+            Some(Unread::Displays) => return None,
+            Some(Unread::CurrentSpace) => displays.iter_mut().for_each(|(_, d)| d.current = None),
+            None => {}
+        }
+        Some(displays)
+    }
+
+    fn window_spaces(&mut self, number: u32) -> Option<Vec<u64>> {
+        self.members.get(&number).cloned()
+    }
+
+    fn sliding(&mut self, display: &str) -> bool {
+        self.slide.as_ref().is_some_and(|s| s.display == display)
+    }
+
+    fn key_window(&mut self, pid: u32) -> Option<u32> {
+        self.key.get(&pid).copied()
+    }
+
+    fn activate(&mut self, pid: u32, with_windows: bool) -> bool {
+        self.activations.push((pid, with_windows));
+        if self.refuses_activation {
+            return false;
+        }
+        self.front = Some(pid);
+        // macOS picks the window it follows, the front-most of the application, and stays where it
+        // is when one of them is in sight.
+        let own = self.windows.iter().filter(|w| w.pid == pid);
+        let own: Vec<u32> = own.map(|w| w.number).collect();
+        if with_windows && !own.iter().any(|number| self.visible(*number)) {
+            if let Some(number) = own.first() {
+                self.follow(*number);
+            }
+        }
+        true
+    }
+
+    fn make_key(&mut self, window: &CgWindow) -> bool {
+        if !self.visible(window.number) || self.now < self.ax_lists_from_ms {
+            return false;
+        }
+        self.key.insert(window.pid, window.number);
+        self.raise(window.number);
+        true
+    }
+
+    fn move_pointer(&mut self, to: Point) {
+        self.pointer = Some(to);
+        self.pointer_writes += 1;
+    }
+}
