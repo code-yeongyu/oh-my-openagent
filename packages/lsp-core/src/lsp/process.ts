@@ -97,6 +97,8 @@ function wrap(proc: ChildProcess): SpawnedProcess {
     },
     exited: exitedPromise,
     kill(signal?: NodeJS.Signals) {
+      if (proc.pid === undefined) return
+    
       killProcessTree(proc, signal ?? "SIGTERM")
     },
   }
