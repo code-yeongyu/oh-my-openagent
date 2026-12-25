@@ -6,6 +6,9 @@
 //! instead of being withheld. Another closer sets the closed flag but keeps an unread signal; only
 //! [`Report::take`] and [`Report::close`] consume it.
 
+#[cfg(all(test, loom))]
+use loom::sync::atomic::{AtomicBool, AtomicU8, Ordering};
+#[cfg(not(all(test, loom)))]
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::Arc;
 use std::time::Instant;

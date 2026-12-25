@@ -19,5 +19,11 @@ sha2 = { workspace = true }
 omo-computer-backend-fake = { path = "../omo-computer-backend-fake" }
 omo-computer-session = { path = "../omo-computer-session" }
 
+[target.'cfg(loom)'.dev-dependencies]
+loom = "=0.7.3"
+
 [target.'cfg(target_os = "macos")'.dependencies]
 libc = { workspace = true }
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(loom)'] }
