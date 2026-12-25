@@ -123,6 +123,7 @@ ordinary = {
         "disposition": {"delivery": "delivered_unverified", "retry": "unsafe"},
     },
     "observation": {"generation": 7},
+    "value": [{"generation": 4, "readAfterStep": 2}],
 }
 assert Computer(ReportBridge(ordinary)).type("ok") == ordinary
 assert Computer(ReportBridge(ordinary)).batch([{"action": "screenshot"}]) == ordinary

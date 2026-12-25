@@ -1,5 +1,6 @@
 import type { Observation } from "@oh-my-opencode/omo-computer-protocol"
 
+import { EngineTransportError, UNCERTAIN } from "./errors.ts"
 import type { ActionReply, StepResult } from "./session.ts"
 import type { ComputerStep } from "./steps.ts"
 
@@ -15,8 +16,10 @@ function lineRefs(text: string | null | undefined): string[] {
   return (text ?? "").split("\n").flatMap((line) => LINE_REF.exec(line)?.[1] ?? [])
 }
 
-function observationRefs({ tree, diff, focused, cuts }: Observation): string[] {
-  return [...lineRefs(tree), ...lineRefs(diff), ...(focused ? [focused.ref] : []), ...cuts.map(({ ref }) => ref)]
+/** The refs a read shows. Each names the read that shows it, so a ref of another one was not written by the engine. */
+function observationRefs({ tree, diff, focused, cuts, generation }: Observation): string[] {
+  const lines = [...lineRefs(tree), ...lineRefs(diff)].filter((ref) => ref.startsWith(`s${generation}:`))
+  return [...lines, ...(focused ? [focused.ref] : []), ...cuts.map(({ ref }) => ref)]
 }
 
 /**
@@ -86,6 +89,18 @@ export class VisibleContext {
 
 export function isObservation(value: StepResult | ActionReply): value is Observation {
   return value !== null && "generation" in value && "cuts" in value
+}
+
+/** The reply to `step`, unless it is a diff the step did not ask for: nobody could say what it is against. */
+export function onlyAskedDiff<R extends StepResult | ActionReply>(step: ComputerStep, reply: R): R {
+  if (!isObservation(reply) || typeof reply.diff !== "string") return reply
+  const since = step.method === "observe" ? step.params.since : undefined
+  if (since !== undefined && reply.baseline === since) return reply
+  throw new EngineTransportError(
+    "COMPUTER_PROTOCOL_ERROR",
+    `The engine answered ${step.method} with a diff it was not asked for`,
+    UNCERTAIN,
+  )
 }
 
 export function refOf(step: ComputerStep): string | undefined {

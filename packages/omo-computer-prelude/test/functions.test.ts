@@ -104,3 +104,9 @@ test("a stopped bridge exposes only a safe generation", async () => {
   await expect(computer.type("text")).rejects.toHaveProperty("observation", { generation: 7 })
   await expect(computer.batch([{ action: "screenshot" }])).rejects.toHaveProperty("observation", { generation: 7 })
 })
+
+test("a late replacement read keeps its mark through the prelude", async () => {
+  const reply = async () => ({ stop: null, value: [{ generation: 4, readAfterStep: 2 }] })
+  const { batch } = createComputerPrelude({ computer: reply, computer_actions: reply })
+  expect((await batch([{ action: "screenshot" }])).value).toEqual([{ generation: 4, readAfterStep: 2 }])
+})
