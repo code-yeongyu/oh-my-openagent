@@ -66,7 +66,7 @@ except computer.ComputerCellStopped as error:
 - `computer.ax.setValue(ref, value)` and `computer.ax.performAction(ref, name)` need no coordinates. Prefer them. The names are in the element's `actions`.
 - In a web page, `setValue` writes only into a control that has the focus, and never gives it the focus. Else it fails with `AxUnsupported` and `perform_unsupported`, with nothing written. Click the field first; this stays in the background. A control that never takes the focus needs a click or one of its actions.
 - `app.click(x, y, button?)` and `app.doubleClick(x, y, button?)` take pixels of the latest `app.screenshot()` of the same window. Without one they are refused with `frame_required`.
-- An element's middle is at `(x + width / 2 - bounds.x) * frame.width / bounds.width`, and the same with `y` and the heights. `x` and `width` are from `computer.ax.node(ref)` (0 wide: place unknown), `bounds` from the `window` of a new `getApp`, `frame` from the screenshot.
+- An element's middle is at `(x + width / 2 - bounds.x) * frame.width / bounds.width`, and the same with `y` and the heights. `x` and `width` are from `computer.ax.node(ref)` (0 wide: place unknown), `bounds` from the `window` of a new `getApp`, `frame` from the screenshot. Do it in one cell and in this order: `getApp`, screenshot, node, click. A window that moves in between puts the click on another place.
 - `app.type(text)` and `app.pressKey(chord)`, for example `"Return"` or `"cmd+l"`, go to the focus inside that window. Return in an address field waits up to 2 seconds for the page.
 - `app.batch(actions)` runs a list in order and ends at the first step that stops the cell. The actions are `{ action: "click" | "double_click", x, y }`, `{ action: "type", text }`, `{ action: "press_key", chord }`, `{ action: "perform_action", ref, name }`, `{ action: "set_value", ref, value }` and `{ action: "screenshot" }`.
 
@@ -115,7 +115,7 @@ The same calls are allowed in all three. A system that cannot do one refuses it.
 
 - `computer.ComputerCellStopped`: an input was sent or refused and its effect does not hold. That is `partial`, `suspected_noop`, `refused`, a delivery that is `not_delivered`, uncertain or unknown, or a value the element does not show.
 - `computer.ComputerError`: the call failed. `code` and `reason` say why. With `InputBusy` nothing was sent at `error.step`, but earlier steps of a batch were: do not repeat those.
-- Both have `step` (from 1), `report`, `reports` and `auditIds`. `observation.generation`, when it is there, names a fresh read; its text is not in the error.
+- Both have `step` (from 1; null when every step ran and only the result was lost: repeat nothing), `report`, `reports` and `auditIds`. `observation.generation`, when it is there, names a fresh read; its text is not in the error.
 - After a failed or stopped input to a window, input to every window is refused with `ControlRequired` and `needs_observe` until you observe the window of the failed input. Catching the error changes nothing. A screenshot does not count.
 - First `app.observe()` the same window and compare. Then send only what is missing.
 - Never repeat an input whose result is unknown until the window shows that it did not arrive. This also holds after a timeout, a cancel or an engine that ended.
