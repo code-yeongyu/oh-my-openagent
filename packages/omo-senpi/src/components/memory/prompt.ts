@@ -12,6 +12,7 @@ import {
 import { existsSync } from "@oh-my-opencode/memory-core/fs"
 
 import type { MemoryIdentityContext } from "./context"
+import { MEMORY_NOTICE_CUSTOM_TYPE } from "./memory-notice-type"
 import { newlyExpired } from "./projection-expiry"
 import {
   createProjectionPins,
@@ -30,7 +31,7 @@ export {
   MEMORY_SOUL_METADATA_TOKEN,
 } from "./prompt-notice"
 export const MEMORY_PROMPT_TEMPLATE = "omo-senpi:before_agent_start:v3"
-export const MEMORY_NOTICE_CUSTOM_TYPE = "omo-memory:notice"
+export { MEMORY_NOTICE_CUSTOM_TYPE } from "./memory-notice-type"
 export const MEMORY_PRESSURE_METADATA_TOKEN = "memory pressure:"
 
 export interface MemoryPromptSession {

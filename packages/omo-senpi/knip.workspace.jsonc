@@ -670,8 +670,8 @@
     "packages/omo-senpi/src/components/memory/kibitzer/sidecar.test-support.ts": ["branchOf", "manualTimers"],
     // pre-existing at origin dev 4686e425b5: unused export(s) KIBITZER_REJECTED_AFTER_WAKES
     "packages/omo-senpi/src/components/memory/kibitzer/sidecar.ts": ["KIBITZER_REJECTED_AFTER_WAKES"],
-    // pre-existing at origin dev 4686e425b5: unused export(s) DEFAULT_KIBITZER_TOOL_CAPS, createSessionBranchSnapshot, HIDDEN_SESSION_CUSTOM_TYPES
-    "packages/omo-senpi/src/components/memory/kibitzer/tools/index.ts": ["DEFAULT_KIBITZER_TOOL_CAPS", "createSessionBranchSnapshot", "HIDDEN_SESSION_CUSTOM_TYPES"],
+    // pre-existing at origin dev 4686e425b5: unused export(s) DEFAULT_KIBITZER_TOOL_CAPS, HIDDEN_SESSION_CUSTOM_TYPES
+    "packages/omo-senpi/src/components/memory/kibitzer/tools/index.ts": ["DEFAULT_KIBITZER_TOOL_CAPS", "HIDDEN_SESSION_CUSTOM_TYPES"],
     // pre-existing at origin dev 4686e425b5: unused export(s) IDENTITY, AUTHOR
     "packages/omo-senpi/src/components/memory/kibitzer/tools/test-support.ts": ["IDENTITY", "AUTHOR"],
     // pre-existing at origin dev 4686e425b5: unused export(s) KIBITZER_TELEMETRY_OBSERVERS_KEY
@@ -704,8 +704,6 @@
     "packages/omo-senpi/src/components/memory/palace/template.ts": ["PALACE_DATA_ELEMENT_ID"],
     // pre-existing at origin dev 4686e425b5: unused export(s) PROJECT_MEMORY_RECALL_MAX_PROJECTS, formatProjectMemoryNudge
     "packages/omo-senpi/src/components/memory/project-memory-nudge.ts": ["PROJECT_MEMORY_RECALL_MAX_PROJECTS", "formatProjectMemoryNudge"],
-    // pre-existing at origin dev 4686e425b5: unused export(s) RECALL_TEXT_WINDOW, userText
-    "packages/omo-senpi/src/components/memory/recall-session-read.ts": ["RECALL_TEXT_WINDOW", "userText"],
     // pre-existing at origin dev 4686e425b5: unused export(s) ROLLOUTS_DESCRIPTION, ROLLOUTS_BODY
     "packages/omo-senpi/src/components/memory/recall-wiring.test-support.ts": ["ROLLOUTS_DESCRIPTION", "ROLLOUTS_BODY"],
     // pre-existing at origin dev 4686e425b5: unused export(s) DEFAULT_RECEIPTS_PORT

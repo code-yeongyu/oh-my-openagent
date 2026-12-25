@@ -4,17 +4,7 @@ import { join } from "node:path"
 
 import { GATE_ENTRY_TYPE } from "../notice"
 import { normalizeMemoryPath, resolveWorkspacePath } from "./path-safety"
-import {
-  commitMemory,
-  customEntry,
-  harness,
-  jsonOf,
-  memoryRepo,
-  message,
-  sessionContext,
-  tempRoot,
-  writeMemory,
-} from "./test-support"
+import { commitMemory, customEntry, harness, jsonOf, memoryRepo, message, tempRoot, writeMemory } from "./test-support"
 import { AUTOMOUNT_TRIGGER_CASES, withAutomountTrap } from "../../../../automount-trap.test-support"
 
 describe("normalizeMemoryPath", () => {
@@ -57,12 +47,10 @@ describe("sidecar tool path safety", () => {
     await commitMemory(repo, "notes/committed.md", "committed body")
     await writeMemory(repo, "notes/uncommitted.md", "uncommitted body")
     const h = harness({ workspaceRoot: root, repo })
-    h.snapshot.refresh(
-      sessionContext([
-        message("user", "visible", "e0"),
-        customEntry(GATE_ENTRY_TYPE, "e1", { version: 1, status: "failed", candidateCount: 0 }),
-      ]),
-    )
+    h.session.set([
+      message("user", "visible", "e0"),
+      customEntry(GATE_ENTRY_TYPE, "e1", { version: 1, status: "failed", candidateCount: 0 }),
+    ])
 
     const traversal = await h.call("read", { path: "../outside" })
     expect(traversal.isError).toBe(true)

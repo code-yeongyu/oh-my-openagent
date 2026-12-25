@@ -1,14 +1,16 @@
 // The resident Kibitzer's hook registrations. Every capture is AWAITED inside its handler: the host
-// disposes the event ctx as soon as a handler returns, so the sink must read what it needs (branch,
-// registry, payload) before that - the sink never keeps the ctx. `tool_result` captures the result head
-// first and only then lets delivery steer a held nudge; `agent_settled` is bookkeeping (the turn
-// is over for delivery, the sink refreshes its branch snapshot) and never wakes anything.
+// disposes the event ctx as soon as a handler returns, so the sink must read what it needs (the
+// bounded session window, registry, payload) before that - the sink never keeps the ctx. `tool_result`
+// captures the result head first and only then lets delivery steer a held nudge; `agent_settled` is
+// bookkeeping (the turn is over for delivery, the sink captures its branch reader) and never wakes
+// anything. A reload or tree move forgets the watcher's remembered branch.
 // `tool_call` / `tool_result` / `turn_end` also tell delivery which tool calls are executing: a
 // verdict accepted while none is steers nothing and waits for the next tool boundary or prompt.
 
 import { describe } from "./describe-error"
 import type { ComponentLogger, SenpiExtensionAPI } from "../../../extension/types"
 import type { MemoryIdentityContext } from "../context"
+import { loadSessionWindowRuntime } from "../session-window-runtime-loader"
 import type { KibitzerDelivery } from "./delivery"
 
 /** Where the hooks hand each event, while the ctx is still alive. */
@@ -36,6 +38,16 @@ const CHILD_SENTINELS = ["SENPI_MEMORY_REFLECTION", "SENPI_MEMORY_FACTS"] as con
 
 export function registerKibitzerHooks(pi: SenpiExtensionAPI, options: KibitzerHooksOptions): void {
   const isMemoryChild = (): boolean => CHILD_SENTINELS.some((sentinel) => options.env[sentinel] === "1")
+
+  const forget = async (eventCtx: unknown): Promise<void> => {
+    try {
+      ;(await loadSessionWindowRuntime()).forgetSessionWindow(eventCtx)
+    } catch (error: unknown) {
+      options.logger?.warn("omo-senpi kibitzer session forget failed", { error: describe(error) })
+    }
+  }
+  pi.on("session_start", (_payload, eventCtx) => forget(eventCtx))
+  pi.on("session_tree", (_payload, eventCtx) => forget(eventCtx))
 
   pi.on(
     "before_agent_start",

@@ -3,17 +3,8 @@ import { describe, expect, test } from "bun:test"
 import { MEMORY_NOTICE_CUSTOM_TYPE } from "../../prompt"
 import { RECALL_CUSTOM_TYPE } from "../../recall-session-read"
 import { GATE_ENTRY_TYPE, NUDGED_ENTRY_TYPE } from "../notice"
-import { createSessionBranchSnapshot, HIDDEN_SESSION_CUSTOM_TYPES, sessionEntriesSince } from "./session-read"
-import {
-  customEntry,
-  customMessage,
-  harness,
-  jsonOf,
-  memoryRepo,
-  message,
-  sessionContext,
-  tempRoot,
-} from "./test-support"
+import { HIDDEN_SESSION_CUSTOM_TYPES, sessionEntriesSince } from "./session-read"
+import { customEntry, customMessage, harness, jsonOf, memoryRepo, message, tempRoot } from "./test-support"
 
 interface EntryRow {
   readonly cursor: number
@@ -21,27 +12,6 @@ interface EntryRow {
   readonly role?: string
   readonly text?: string
 }
-
-describe("createSessionBranchSnapshot", () => {
-  test("#given a hook ctx #when refreshed #then the snapshot is a plain copy of the branch at that refresh", async () => {
-    const snapshot = createSessionBranchSnapshot()
-    const live: unknown[] = [message("user", "first", "e1")]
-    await snapshot.refresh(sessionContext(live))
-    live.push(message("assistant", "second", "e2"))
-
-    expect(snapshot.entries()).toHaveLength(1)
-    await snapshot.refresh(sessionContext(live))
-    expect(snapshot.entries()).toHaveLength(2)
-  })
-
-  test("#given a ctx without a session manager #when refreshed #then the previous snapshot is kept", async () => {
-    const snapshot = createSessionBranchSnapshot()
-    await snapshot.refresh(sessionContext([message("user", "first", "e1")]))
-    await snapshot.refresh({})
-    await snapshot.refresh(undefined)
-    expect(snapshot.entries()).toHaveLength(1)
-  })
-})
 
 describe("sessionEntriesSince", () => {
   const caps = { sessionEntries: 30, sessionEntryChars: 600 }
@@ -127,17 +97,15 @@ describe("sessionEntriesSince", () => {
 })
 
 describe("session_entries tool", () => {
-  test("#given a refreshed snapshot #when the tool is called #then it pages the snapshot from since", async () => {
+  test("#given a session source #when the tool is called #then it pages the entries from since", async () => {
     const root = await tempRoot()
     const repo = await memoryRepo()
     const h = harness({ workspaceRoot: root, repo })
-    await h.snapshot.refresh(
-      sessionContext([
-        message("user", "one", "e0"),
-        customEntry(NUDGED_ENTRY_TYPE, "e1"),
-        message("assistant", "two", "e2"),
-      ]),
-    )
+    h.session.set([
+      message("user", "one", "e0"),
+      customEntry(NUDGED_ENTRY_TYPE, "e1"),
+      message("assistant", "two", "e2"),
+    ])
 
     const page = jsonOf(await h.call("session_entries", { since: 0 }))
     expect((page.entries as EntryRow[]).map((row) => row.text)).toEqual(["two"])
