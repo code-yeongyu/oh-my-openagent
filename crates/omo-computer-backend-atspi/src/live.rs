@@ -2,6 +2,7 @@
 //! the session bus for it starts the bus, which an engine that never observes should not do.
 
 use std::collections::HashMap;
+use std::io::Write as _;
 use std::time::{Duration, Instant};
 
 use atspi::Role;
@@ -77,7 +78,10 @@ impl LiveBus {
             return Ok(connection.clone());
         }
         let connection = Self::open(&self.session_address).map_err(|error| {
-            eprintln!("omo-computer-backend-atspi: no accessibility bus: {error}");
+            let _ = writeln!(
+                std::io::stderr(),
+                "omo-computer-backend-atspi: no accessibility bus: {error}"
+            );
             BusError::NoBus
         })?;
         self.connection = Some(connection.clone());

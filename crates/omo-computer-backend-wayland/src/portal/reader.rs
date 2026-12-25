@@ -1,5 +1,7 @@
 //! The one thread that reads what the portal says.
 
+use std::io::Write as _;
+
 use zbus::blocking::MessageIterator;
 use zbus::message::Type;
 use zbus::zvariant::{OwnedObjectPath, OwnedValue};
@@ -16,7 +18,10 @@ pub fn read(messages: MessageIterator, link: &Link) {
         if message.message_type() == Type::Signal {
             link.update(|shared| {
                 if signal(&message, shared).is_err() {
-                    eprintln!("omo-computer-backend-wayland: unreadable signal {message}");
+                    let _ = writeln!(
+                        std::io::stderr(),
+                        "omo-computer-backend-wayland: unreadable signal {message}"
+                    );
                 }
             });
         }

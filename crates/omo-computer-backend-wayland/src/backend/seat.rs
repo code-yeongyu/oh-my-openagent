@@ -1,5 +1,6 @@
 //! The compositor and the portal of one desktop.
 
+use std::io::Write as _;
 use std::os::unix::net::UnixStream;
 use std::sync::Arc;
 use std::time::Duration;
@@ -16,10 +17,14 @@ pub struct Seat {
 }
 
 impl Seat {
-    /// Waits `patience` for an answer on the bus. `None`, with the reason on stderr, when the compositor or the bus does not answer.
+    /// Waits `patience` for an answer on the bus. `None`, with the reason on stderr, when the
+    /// compositor or the bus does not answer.
     pub fn open(socket: UnixStream, bus: &str, patience: Duration) -> Option<Self> {
         let say = |what: &str, why: String| {
-            eprintln!("omo-computer-backend-wayland: no {what}: {why}");
+            let _ = writeln!(
+                std::io::stderr(),
+                "omo-computer-backend-wayland: no {what}: {why}"
+            );
         };
         let link = Link::new().map_err(|error| say("link", error.to_string()));
         let link = Arc::new(link.ok()?);

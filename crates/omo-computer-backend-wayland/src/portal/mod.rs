@@ -8,6 +8,7 @@ pub mod screenshot;
 pub mod shortcuts;
 
 use std::collections::HashMap;
+use std::io::Write as _;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
@@ -206,7 +207,10 @@ impl Portal {
             .call_method(to, path, Some(interface), "Close", &());
         if let Err(error) = closed {
             // Gone already, or never made: there is nothing left to close either way.
-            eprintln!("omo-computer-backend-wayland: close {path}: {error}");
+            let _ = writeln!(
+                std::io::stderr(),
+                "omo-computer-backend-wayland: close {path}: {error}"
+            );
         }
     }
 }
@@ -215,7 +219,10 @@ impl Drop for Portal {
     fn drop(&mut self) {
         self.close_session();
         if let Err(error) = self.connection.clone().close() {
-            eprintln!("omo-computer-backend-wayland: portal connection: {error}");
+            let _ = writeln!(
+                std::io::stderr(),
+                "omo-computer-backend-wayland: portal connection: {error}"
+            );
         }
         if let Some(reader) = self.reader.take() {
             let _ = reader.join();

@@ -2,6 +2,7 @@
 //! portal does not say how its pixels map to the displays.
 
 use std::io::Cursor;
+use std::io::Write as _;
 
 use image::{ImageFormat, RgbaImage};
 use omo_computer_core::backend::{BackendResult, CaptureOptions, FrameBytes, Refusal, Target};
@@ -43,7 +44,10 @@ pub fn capture(
     let marked = seat.screens.lower().ok_or(failed.clone())?;
     let picture = seat.portal.screenshot();
     if marked && !seat.screens.raise() {
-        eprintln!("omo-computer-backend-wayland: the border did not come back");
+        let _ = writeln!(
+            std::io::stderr(),
+            "omo-computer-backend-wayland: the border did not come back"
+        );
     }
     let denied = Refusal::bare(EngineCode::PermissionDenied);
     let bytes = picture.map_err(|failure| match failure {
@@ -52,7 +56,7 @@ pub fn capture(
         // The stop chord.
         Failure::Interrupted => Refusal::bare(EngineCode::UserIntervened),
         Failure::Failed(why) => {
-            eprintln!("omo-computer-backend-wayland: {why}");
+            let _ = writeln!(std::io::stderr(), "omo-computer-backend-wayland: {why}");
             failed.clone()
         }
     })?;

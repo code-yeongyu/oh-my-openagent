@@ -1,5 +1,6 @@
 //! The stop chord, heard by the compositor.
 
+use std::io::Write as _;
 use std::sync::Arc;
 
 use omo_computer_core::backend::{BackendResult, Refusal, StopListener};
@@ -30,7 +31,10 @@ impl PortalStop {
             return Err(DEAF);
         }
         let session = portal.bind_stop(trigger).map_err(|failure| {
-            eprintln!("omo-computer-backend-wayland: no stop chord: {failure:?}");
+            let _ = writeln!(
+                std::io::stderr(),
+                "omo-computer-backend-wayland: no stop chord: {failure:?}"
+            );
             DEAF
         })?;
         Ok(Self {

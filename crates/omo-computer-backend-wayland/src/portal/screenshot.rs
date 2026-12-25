@@ -3,6 +3,7 @@
 use std::collections::HashMap;
 use std::fs::File;
 use std::io::Read;
+use std::io::Write as _;
 use std::path::PathBuf;
 
 use rustix::fs::{Mode, OFlags};
@@ -38,7 +39,10 @@ impl Portal {
             .ok_or_else(|| Failure::Failed(format!("no picture file in {uri:?}")))?;
         let picture = read(&path);
         if let Err(error) = std::fs::remove_file(&path) {
-            eprintln!("omo-computer-backend-wayland: the picture file stays: {error}");
+            let _ = writeln!(
+                std::io::stderr(),
+                "omo-computer-backend-wayland: the picture file stays: {error}"
+            );
         }
         picture.map_err(|error| Failure::Failed(format!("the picture cannot be read: {error}")))
     }

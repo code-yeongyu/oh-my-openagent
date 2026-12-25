@@ -2,6 +2,7 @@
 //! to a program without an app id, and every engine of one user has the same one.
 
 use std::collections::HashMap;
+use std::io::Write as _;
 
 use zbus::blocking::fdo::DBusProxy;
 use zbus::blocking::Connection;
@@ -50,7 +51,10 @@ pub fn register(connection: &Connection, owner: &str, before: AppId) -> AppId {
             (error, detail.unwrap_or_default())
         }
         Err(error) => {
-            eprintln!("omo-computer-backend-wayland: the portal took no app id yet: {error}");
+            let _ = writeln!(
+                std::io::stderr(),
+                "omo-computer-backend-wayland: the portal took no app id yet: {error}"
+            );
             return AppId::Unanswered;
         }
     };
@@ -61,7 +65,10 @@ pub fn register(connection: &Connection, owner: &str, before: AppId) -> AppId {
     if nameless || (before == AppId::Unanswered && detail.contains(HAS_ONE)) {
         return AppId::Taken;
     }
-    eprintln!("omo-computer-backend-wayland: no app id: {error}: {detail}");
+    let _ = writeln!(
+        std::io::stderr(),
+        "omo-computer-backend-wayland: no app id: {error}: {detail}"
+    );
     AppId::Refused
 }
 
@@ -77,7 +84,10 @@ pub fn take_stop_chord(connection: &Connection) -> Result<(), Failure> {
 
 pub fn give_stop_chord_back(connection: &Connection) {
     if let Err(error) = connection.release_name(STOP_CHORD) {
-        eprintln!("omo-computer-backend-wayland: release {STOP_CHORD}: {error}");
+        let _ = writeln!(
+            std::io::stderr(),
+            "omo-computer-backend-wayland: release {STOP_CHORD}: {error}"
+        );
     }
 }
 
@@ -87,7 +97,10 @@ pub fn hears_stop(connection: &Connection) -> bool {
     match kde_keys(connection) {
         Ok(keys) => keys.is_none_or(|keys| keys.iter().any(|(keys,)| keys.iter().any(|&k| k != 0))),
         Err(error) => {
-            eprintln!("omo-computer-backend-wayland: the keys of {STOP}: {error}");
+            let _ = writeln!(
+                std::io::stderr(),
+                "omo-computer-backend-wayland: the keys of {STOP}: {error}"
+            );
             false
         }
     }

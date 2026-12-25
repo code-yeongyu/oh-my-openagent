@@ -1,5 +1,7 @@
 //! The accessibility tree of a window as the core walk reads it.
 
+use std::io::Write as _;
+
 use omo_computer_core::ax::{
     AxHandle, AxReader, Evidence, NativeObject, NodeRead, RootRead, Slice, WindowKey,
 };
@@ -157,7 +159,7 @@ fn refused(error: &BusError) -> Refusal {
         BusError::NoBus => Refusal::new(EngineCode::AxUnsupported, Reason::NotOnBus),
         BusError::Timeout => Refusal::bare(EngineCode::AxFailed),
         BusError::Failed(detail) => {
-            eprintln!("omo-computer-backend-atspi: {detail}");
+            let _ = writeln!(std::io::stderr(), "omo-computer-backend-atspi: {detail}");
             Refusal::bare(EngineCode::AxFailed)
         }
     }

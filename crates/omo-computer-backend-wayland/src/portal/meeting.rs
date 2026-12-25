@@ -1,6 +1,7 @@
 //! Which process is behind the portal's name, and what it knows of this engine. Each step may go
 //! unanswered. What was learned by then is kept, and the next call goes on from there.
 
+use std::io::Write as _;
 use std::sync::{MutexGuard, PoisonError};
 use std::time::Instant;
 
@@ -69,7 +70,10 @@ impl Portal {
     /// that and hand it over long after this gave up.
     fn start(&self) -> Option<String> {
         if let Err(error) = self.ask_bus("StartServiceByName", &(NAME, 0_u32)) {
-            eprintln!("omo-computer-backend-wayland: no portal: {error}");
+            let _ = writeln!(
+                std::io::stderr(),
+                "omo-computer-backend-wayland: no portal: {error}"
+            );
             return None;
         }
         self.owner_now()

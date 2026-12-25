@@ -2,6 +2,8 @@
 //! reads it, and the two acts that reach a control without the pointer or the focus: its own `press`
 //! and a new text.
 #![cfg(target_os = "linux")]
+// `eprintln!` panics once nobody reads stderr, which would end a thread or cut a cleanup short.
+#![cfg_attr(not(test), deny(clippy::print_stderr))]
 
 mod act;
 mod bus;
