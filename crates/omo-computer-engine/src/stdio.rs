@@ -7,13 +7,15 @@
 //!
 //! The end of the input is seen at once, whatever waits before it: the host is gone, or has no use for
 //! more. It cancels the running call, and no request behind that call is run. Without an open session
-//! nothing can be sent or has to be given back, so there everything that was asked is answered.
+//! nothing can be sent or has to be given back, so there everything that was asked is answered. An
+//! engine that hangs all the same ends itself after [`OUTLIVES_HOST`].
 
 use std::io::{self, BufRead, Read, Write};
-use std::process::ExitCode;
+use std::process::{self, ExitCode};
 use std::sync::mpsc::{channel, sync_channel, Receiver, RecvTimeoutError, Sender, SyncSender};
 use std::sync::Arc;
 use std::thread;
+use std::time::Duration;
 
 use omo_computer_core::hello::Limits;
 use omo_computer_core::params::RequestId;
@@ -25,6 +27,10 @@ use omo_computer_session::Session;
 use crate::launch::Launch;
 use crate::running::{head, Head, Running};
 use crate::{route, rpc};
+
+/// How long the process may go on after its input ended: what the SDK gives a closing engine before it
+/// kills it (`closeGraceMs`). The OS takes the locks from a process that ended, not from one that hangs.
+const OUTLIVES_HOST: Duration = Duration::from_secs(3);
 
 pub fn run(launch: &Launch) -> ExitCode {
     let registered = match route::backend(launch.vars()) {
@@ -60,6 +66,7 @@ pub fn run(launch: &Launch) -> ExitCode {
         &mut session,
         io::BufReader::new(io::stdin()),
         &mut io::stdout(),
+        || end_overdue(thread::sleep, |code| process::exit(code)),
     ) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
@@ -69,18 +76,27 @@ pub fn run(launch: &Launch) -> ExitCode {
     }
 }
 
+/// Says nothing: the host that would read it is gone, and a write to its pipe can block or fail.
+fn end_overdue(wait: impl FnOnce(Duration), exit: impl FnOnce(i32)) {
+    wait(OUTLIVES_HOST);
+    exit(1);
+}
+
 enum Event {
     Line(Vec<u8>, Option<RequestId>),
     InputClosed(io::Result<()>),
     Flushed(io::Result<()>),
 }
 
+/// `host_gone` runs on a thread of its own once the input has ended, whatever the loop still does.
+///
 /// # Errors
 /// Starting a worker, reading the input or writing a reply failed.
 pub fn serve(
     session: &mut Session,
     input: impl BufRead + Send + 'static,
     output: &mut (impl Write + Send),
+    host_gone: impl FnOnce() + Send + 'static,
 ) -> io::Result<()> {
     let (events, inbox) = sync_channel(0);
     let (advance, permit) = sync_channel(1);
@@ -95,6 +111,8 @@ pub fn serve(
         if let Err(error) = result {
             let _ = read.send(Err(error));
         }
+        drop(read);
+        host_gone();
     })?;
     let hearing = Arc::clone(&running);
     thread::Builder::new().spawn(move || {

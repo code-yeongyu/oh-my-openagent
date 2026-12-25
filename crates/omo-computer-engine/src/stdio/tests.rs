@@ -1,5 +1,7 @@
 use omo_computer_backend_fake::{FakeBackend, StopPathScript};
+use omo_computer_core::backend::Backend;
 use omo_computer_core::paths::Roots;
+use omo_computer_core::results::Diagnosis;
 use serde_json::Value;
 
 use super::*;
@@ -10,8 +12,13 @@ fn unterminated_input_stops_at_the_request_limit() {
     let mut session = Session::new(Box::new(backend));
     let oversized = io::repeat(b'x').take(u64::from(Limits::local().max_request_bytes) + 1);
     let mut output = Vec::new();
-    let error = serve(&mut session, io::BufReader::new(oversized), &mut output)
-        .expect_err("oversized frame");
+    let error = serve(
+        &mut session,
+        io::BufReader::new(oversized),
+        &mut output,
+        || {},
+    )
+    .expect_err("oversized frame");
     assert_eq!(error.kind(), io::ErrorKind::InvalidData);
     assert!(output.is_empty());
 }
@@ -47,7 +54,8 @@ fn stdin_eof_with_a_held_lease_writes_exactly_one_lease_end() {
         drop(asked);
         replies
     });
-    serve(&mut session, io::BufReader::new(input), &mut output).expect("the EOF loop settles");
+    serve(&mut session, io::BufReader::new(input), &mut output, || {})
+        .expect("the EOF loop settles");
     let telemetry =
         std::fs::read_to_string(roots.state.join("telemetry.jsonl")).expect("telemetry file");
     assert_eq!(
@@ -68,7 +76,7 @@ fn a_non_utf8_line_answers_a_parse_error_and_the_loop_goes_on() {
     input.extend_from_slice(br#"{"jsonrpc":"2.0","id":2,"method":"capabilities","params":{}}"#);
     input.push(b'\n');
     let mut output = Vec::new();
-    serve(&mut session, io::Cursor::new(input), &mut output)
+    serve(&mut session, io::Cursor::new(input), &mut output, || {})
         .expect("the loop survives the bad line");
     let replies: Vec<Value> = String::from_utf8(output)
         .expect("replies are UTF-8")
@@ -84,4 +92,50 @@ fn a_non_utf8_line_answers_a_parse_error_and_the_loop_goes_on() {
         ),
         (2.into(), "fake".into())
     );
+}
+
+/// Says when it was asked, and never answers.
+struct Stuck(Sender<()>);
+
+impl Backend for Stuck {
+    fn diagnose(&self) -> Option<Diagnosis> {
+        self.0.send(()).expect("the test waits");
+        loop {
+            thread::park();
+        }
+    }
+}
+
+#[test]
+fn a_call_that_never_ends_keeps_the_process_only_until_the_bound() {
+    let (entered, stuck) = channel();
+    let (asked, bound) = channel();
+    let (clock, passed) = channel();
+    let (ended, exit) = channel();
+    let (input, mut host) = io::pipe().expect("stdin");
+    thread::spawn(move || {
+        let mut session = Session::new(Box::new(Stuck(entered)));
+        serve(
+            &mut session,
+            io::BufReader::new(input),
+            &mut io::sink(),
+            move || {
+                end_overdue(
+                    |limit| {
+                        asked.send(limit).expect("bound");
+                        passed.recv().expect("the clock");
+                    },
+                    |code| ended.send(code).expect("exit"),
+                );
+            },
+        )
+    });
+    writeln!(host, r#"{{"jsonrpc":"2.0","id":1,"method":"diagnose"}}"#).expect("request");
+    stuck.recv().expect("the call runs");
+    assert!(bound.try_recv().is_err(), "the host is there");
+    drop(host);
+    assert_eq!(bound.recv(), Ok(OUTLIVES_HOST));
+    assert!(exit.try_recv().is_err(), "it still has time");
+    clock.send(()).expect("the clock runs");
+    assert_eq!(exit.recv(), Ok(1));
 }

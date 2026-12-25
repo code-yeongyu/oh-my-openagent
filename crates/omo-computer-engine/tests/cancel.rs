@@ -2,6 +2,7 @@
 //! ends between two units, and the desktop comes back once.
 
 use std::io::Write;
+use std::process::{Child, ExitStatus};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 use std::{fs, thread};
@@ -49,6 +50,13 @@ fn cancelled(engine: &mut Engine, method: &str, params: Value, until: &str) -> V
     assert!(asked.elapsed() < REPLY_WITHIN, "the wait did not hear it");
     assert_eq!(reply["id"], 7);
     reply
+}
+
+fn exited(mut child: Child) -> ExitStatus {
+    let (exited, exit) = mpsc::channel();
+    thread::spawn(move || exited.send(child.wait()));
+    let status = exit.recv_timeout(REPLY_WITHIN).expect("the engine exits");
+    status.expect("exit")
 }
 
 fn assert_given_back_once(engine: &Engine) {
@@ -148,7 +156,7 @@ fn a_host_that_is_gone_ends_the_text_and_the_engine_gives_the_desktop_back_and_e
         let next = json!({"target":"desktop", "text":"xyz"});
         engine.send(&json!({"jsonrpc":"2.0", "id":8, "method":"typeText", "params":next}));
         let Engine {
-            mut child,
+            child,
             input,
             output,
             sink,
@@ -157,11 +165,7 @@ fn a_host_that_is_gone_ends_the_text_and_the_engine_gives_the_desktop_back_and_e
         } = engine;
         let _output = reads_on.then_some(output);
         drop(input);
-        let (exited, exit) = mpsc::channel();
-        thread::spawn(move || exited.send(child.wait()));
-        exit.recv_timeout(REPLY_WITHIN)
-            .expect("the engine exits")
-            .expect("exit");
+        exited(child);
         let desktop = fs::read_to_string(sink).expect("desktop");
         assert!(desktop.contains("text \"abcd\""), "{desktop}");
         assert!(!desktop.contains("xyz"), "{desktop}");
@@ -170,6 +174,26 @@ fn a_host_that_is_gone_ends_the_text_and_the_engine_gives_the_desktop_back_and_e
         assert_eq!(desktop.matches("presence hide").count(), 1, "{desktop}");
         assert!(!slot.exists(), "the slot is free");
     }
+}
+
+/// The locks of a process go with it, so another engine can take the desktop.
+#[test]
+fn an_engine_that_hangs_without_a_host_ends_itself() {
+    let mut desktop = fixture("v3-space-visit-restored.json");
+    desktop["input_stall"] = json!({ "after": 4, "hangs": true });
+    let mut engine = Engine::granted(&desktop);
+    engine.visit();
+    let text = json!({"target":"desktop", "text":"abcdefgh"});
+    start(&mut engine, "typeText", text, "input stalled");
+    let Engine {
+        child,
+        input,
+        output: _output,
+        _root,
+        ..
+    } = engine;
+    drop(input);
+    assert_eq!(exited(child).code(), Some(1));
 }
 
 /// Background work is cancelled the same way, with no desktop to give back.
