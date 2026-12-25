@@ -93,26 +93,31 @@ export function observe() {
 export function poll() {
   if (!held || (signal === "none" && pending === "none" && !lost)) return
   read()
-  if (pending === "escape") userStopped = true
   interrupted = true
   finish(pending)
 }
 
 // An end that is not the user's: a release, an idle lease, an activation that failed. It can come
-// before anything polled, so the guard is read once more before it is disarmed.
+// before anything polled.
 export function otherEnd() {
   if (!held) return
-  read()
-  if (pending === "escape") userStopped = true
-  if (pending !== "none") interrupted = true
-  finish(pending === "none" ? "other" : pending)
+  finish("other")
 }
 
 export function userMessage() {
   userStopped = false
 }
 
-function finish(why: End) {
+// Every end disarms the guard, which closes it and answers in one step the input nobody has read. What the
+// user did outranks the end that was asked for. A loss is no answer: the lease is ending anyway.
+function finish(asked: End) {
+  const heard = signal
+  signal = "none"
+  let why = asked
+  if (pending === "human" || heard === "human") why = "human"
+  if (pending === "escape" || heard === "escape") why = "escape"
+  if (why === "escape") userStopped = true
+  if (why !== asked) interrupted = true
   held = false
   end = why
   restores += 1
@@ -129,7 +134,7 @@ export const escapeOutranksInput = () => !held || lost || !escapeSeen || escapeO
 export const observedEscapeIsFinal = () =>
   !escapeObserved || (held ? pending === "escape" : end === "escape" || end === "none")
 
-export const escapeIsNeverLost = () => held || lost || !escapeSeen || end === "escape" || end === "none"
+export const escapeIsNeverLost = () => held || !escapeSeen || end === "escape" || end === "none"
 
 export const callNeverTakesBackALease = () => !tookBack
 
