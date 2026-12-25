@@ -22,7 +22,7 @@ mod seam;
 #[cfg(windows)]
 pub mod os;
 #[cfg(test)]
-mod tests;
+pub mod tests;
 
 use std::sync::mpsc::channel;
 use std::sync::Arc;

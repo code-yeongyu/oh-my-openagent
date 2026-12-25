@@ -540,19 +540,23 @@
       "spec": "specs/tla/computer-win32-foreground-lease.tla.ts",
       "watch": [
         "crates/omo-computer-backend-win32/src/foreground/lease.rs",
-        "crates/omo-computer-backend-win32/src/foreground/input.rs"
+        "crates/omo-computer-backend-win32/src/foreground/input.rs",
+        "crates/omo-computer-backend-win32/src/foreground/tests/replay.rs",
+        "crates/omo-computer-backend-win32/src/foreground/tests/replay.txt"
       ],
-      "description": "A Windows foreground lease gives back the window, desktop, pointer and held input, and never takes them from the user"
+      "description": "A Windows foreground lease gives back the window, desktop, pointer and held input, never takes them from the user, and tries a desktop change the shell dropped once more and in time"
     },
     {
       "id": "computer-win32-lease-assembly",
       "spec": "specs/tla/computer-win32-lease-assembly.tla.ts",
       "watch": [
         "crates/omo-computer-backend-win32/src/backend/lease.rs",
+        "crates/omo-computer-backend-win32/src/backend/tests/replay.rs",
+        "crates/omo-computer-backend-win32/src/backend/tests/replay.txt",
         "crates/omo-computer-session/src/grant/input_guard.rs",
         "crates/omo-computer-session/src/grant/origin.rs"
       ],
-      "description": "A leased Windows call sends only input its guard knows, ends when the presence surface is lost, and leaves nothing pressed"
+      "description": "A leased Windows call sends only input its guard knows, checks before each half of a click, ends at an Escape or a lost presence surface, records the Escape whenever it came, and leaves nothing pressed"
     },
     {
       "id": "computer-macos-space-visit",
