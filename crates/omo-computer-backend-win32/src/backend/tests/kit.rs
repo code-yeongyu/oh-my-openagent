@@ -4,6 +4,7 @@ use std::collections::BTreeSet;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
+use omo_computer_core::backend::input_guard::InputGuard;
 use omo_computer_core::backend::{BackendClock, BackendResult, Colour, Presence};
 use omo_computer_core::listing::Placement;
 use omo_computer_core::session_state::{Tristate, UnknownLiteral};
@@ -188,14 +189,31 @@ impl Desktop for Scripted {
 
 pub fn assembled(session_id: u32) -> (Win32Backend<Scripted>, LeaseGuard<Hooks>, Script) {
     let script = Script::new();
+    let (backend, guard) = around(&script, session_id, Hooks(script.clone()));
+    (backend, guard, script)
+}
+
+pub fn assembled_with<G: InputGuard>(
+    session_id: u32,
+    guard: G,
+) -> (Win32Backend<Scripted>, LeaseGuard<G>, Script) {
+    let script = Script::new();
+    let (backend, guard) = around(&script, session_id, guard);
+    (backend, guard, script)
+}
+
+fn around<G: InputGuard>(
+    script: &Script,
+    session_id: u32,
+    guard: G,
+) -> (Win32Backend<Scripted>, LeaseGuard<G>) {
     let pieces = Pieces {
         capture: Screen(session_id),
         uia: Some(Automation(script.clone())),
         surface: Surface(script.clone()),
         host: script.clone(),
     };
-    let (backend, guard) = assemble(pieces, Hooks(script.clone()));
-    (backend, guard, script)
+    assemble(pieces, guard)
 }
 
 pub const UNKNOWN: Tristate = Tristate::Unknown(UnknownLiteral::Unknown);

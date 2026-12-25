@@ -1,104 +1,15 @@
-//! Arming, polling, losing and disarming, over hooks the test drives.
+//! Arming, polling and losing the guard, over hooks the test drives.
 
-use std::sync::mpsc::{channel, Receiver, Sender, TryRecvError};
-use std::sync::Mutex;
+use std::sync::mpsc::{channel, TryRecvError};
 use std::time::{Duration, Instant};
 
-use omo_computer_core::backend::input_guard::{GuardPolicy, GuardSignal, InputGuard};
+use omo_computer_core::backend::input_guard::{GuardSignal, InputGuard};
 use omo_computer_core::error::Reason;
 
+use super::kit::{guard, Clock, FakeServer, HookThread, ESCAPE, HOLD, KEY, NEVER};
 use crate::guard::beat::wait_for_loss;
-use crate::guard::event::RawEvent;
-use crate::guard::judge::{Fate, Judge};
-use crate::guard::seam::{HookServer, Hooks};
+use crate::guard::judge::Fate;
 use crate::guard::Win32InputGuard;
-
-const PATIENCE: Duration = Duration::from_secs(10);
-/// Longer than any test runs.
-const NEVER: Duration = Duration::from_secs(3600);
-const KEY: RawEvent = RawEvent::Key {
-    code: 0x50,
-    up: false,
-    tag: 0,
-};
-const ESCAPE: RawEvent = RawEvent::Key {
-    code: 0x1B,
-    up: false,
-    tag: 0,
-};
-
-/// The hooks' thread of one lease, played by the test.
-struct HookThread {
-    judge: Judge,
-    /// `None` once the thread ended.
-    beats: Option<Sender<Instant>>,
-    removed: Receiver<()>,
-}
-
-impl HookThread {
-    fn sees(&mut self, event: RawEvent) -> Fate {
-        self.judge.on_event(event, Instant::now())
-    }
-
-    fn wait_for_removal(&self) {
-        self.removed
-            .recv_timeout(PATIENCE)
-            .expect("the hooks are taken out");
-    }
-}
-
-struct FakeHooks(Mutex<Sender<()>>);
-
-impl Hooks for FakeHooks {
-    fn remove(&self) {
-        // The test may have dropped its end.
-        let _ = self.0.lock().expect("removed").send(());
-    }
-}
-
-struct FakeServer {
-    threads: Sender<HookThread>,
-    refuses: bool,
-    lost_after: Option<Duration>,
-}
-
-impl HookServer for FakeServer {
-    type Hooks = FakeHooks;
-
-    fn lost_after(&self) -> Option<Duration> {
-        self.lost_after
-    }
-
-    fn install(&mut self, judge: Judge, beats: Sender<Instant>) -> Option<FakeHooks> {
-        if self.refuses {
-            return None;
-        }
-        beats.send(Instant::now()).expect("the first beat");
-        let (tell, removed) = channel();
-        let thread = HookThread {
-            judge,
-            beats: Some(beats),
-            removed,
-        };
-        self.threads.send(thread).expect("the test listens");
-        Some(FakeHooks(Mutex::new(tell)))
-    }
-}
-
-fn guard(lost_after: Duration) -> (Win32InputGuard<FakeServer>, Receiver<HookThread>) {
-    let (threads, started) = channel();
-    let server = FakeServer {
-        threads,
-        refuses: false,
-        lost_after: Some(lost_after),
-    };
-    (Win32InputGuard::new(server), started)
-}
-
-const HOLD: GuardPolicy = GuardPolicy {
-    engine_tag: Some(7),
-    hold: true,
-};
 
 #[test]
 fn a_lease_without_hooks_is_refused() {
@@ -108,6 +19,7 @@ fn a_lease_without_hooks_is_refused() {
             threads,
             refuses,
             lost_after,
+            clock: Clock::default(),
         });
         let refused = guard.arm(HOLD).expect_err("no hooks");
         assert_eq!(refused.reason, Some(Reason::NoListener));
@@ -131,23 +43,6 @@ fn a_new_lease_starts_with_no_signal_and_hooks_of_its_own() {
 }
 
 #[test]
-fn disarming_or_dropping_the_guard_gives_the_input_back() {
-    let ends: [fn(Win32InputGuard<FakeServer>); 2] = [|mut guard| guard.disarm(), drop];
-    for end in ends {
-        let (mut guard, started) = guard(NEVER);
-        guard.arm(HOLD).expect("arms");
-        let mut thread = started.recv().expect("hooks");
-        assert_eq!(thread.sees(KEY), Fate::Withhold);
-        end(guard);
-        thread
-            .removed
-            .try_recv()
-            .expect("taken out before it returns");
-        assert_eq!(thread.sees(KEY), Fate::Pass);
-    }
-}
-
-#[test]
 fn a_lost_beat_gives_the_input_back_with_no_poll_and_ends_the_lease() {
     type Lose = fn(&mut HookThread);
     let losses: [(&str, Duration, Lose); 3] = [
@@ -155,7 +50,7 @@ fn a_lost_beat_gives_the_input_back_with_no_poll_and_ends_the_lease() {
         ("was away too long", NEVER, |thread| {
             let beats = thread.beats.as_ref().expect("beats");
             beats
-                .send(Instant::now() + NEVER * 2)
+                .send(thread.clock.now() + NEVER * 2)
                 .expect("still watched");
         }),
         ("ended", NEVER, |thread| thread.beats = None),
@@ -193,7 +88,7 @@ fn only_the_distance_between_two_beats_counts() {
         beat.send(start + NEVER * step).expect("open");
     }
     drop(beat);
-    wait_for_loss(&beats, NEVER);
+    wait_for_loss(&beats, NEVER, |_| false);
     assert_eq!(
         beats.try_recv(),
         Err(TryRecvError::Disconnected),

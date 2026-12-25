@@ -4,6 +4,7 @@ use omo_computer_core::params::Button;
 
 use super::kit::{point, tagged, Fake, HOME, OTHER, TAG, TARGET};
 use crate::foreground::desk::{Desk, Pixel};
+use crate::foreground::entry::Steps;
 use crate::foreground::input::{self, Packet};
 use crate::foreground::lease::Lease;
 
@@ -181,6 +182,74 @@ fn a_window_chosen_on_the_visited_desktop_ends_the_lease_without_a_wait() {
     let after = lease.restore(&mut desk, &observed, &desired).expect("read");
     assert_eq!(desk.now_ms(), started);
     assert_eq!((desk.front, after.spaces), (Some(OTHER), observed.spaces));
+}
+
+#[test]
+fn a_restore_right_after_the_entry_switch_is_tried_once_more() {
+    let mut desk = Fake::new();
+    desk.app(TARGET).desktop = Some("two");
+    desk.settle_ms = 500;
+    let mut lease = Lease::default();
+    lease.set_tag(TAG);
+    let origin = lease.origin(&mut desk).expect("the origin");
+    lease.enter(&mut desk, &TARGET.id()).expect("enters");
+    let observed = lease.origin(&mut desk).expect("the visit");
+    desk.sent.clear();
+    desk.activations.clear();
+
+    let attempt = lease.restore_attempt(&mut desk, &observed, &origin);
+    assert_eq!(attempt.end.expect("reads back"), origin);
+    assert_eq!((desk.front, desk.desktop), (Some(HOME), "one"));
+    assert_eq!(
+        desk.activations,
+        [HOME, TARGET, HOME],
+        "the switch was dropped, the front came back to the target and the retry landed"
+    );
+    assert_eq!(
+        attempt.steps,
+        Steps {
+            front_ms: Some(0),
+            desktop_ms: Some(640),
+        }
+    );
+}
+
+#[test]
+fn a_slow_front_in_a_restore_leaves_the_visited_window_in_front() {
+    let mut desk = Fake::new();
+    desk.app(TARGET).desktop = Some("two");
+    desk.settle_ms = 500;
+    let mut lease = Lease::default();
+    lease.set_tag(TAG);
+    let origin = lease.origin(&mut desk).expect("the origin");
+    lease.enter(&mut desk, &TARGET.id()).expect("enters");
+    let observed = lease.origin(&mut desk).expect("the visit");
+    desk.front_ms = 240;
+    desk.sent.clear();
+    desk.activations.clear();
+
+    let attempt = lease.restore_attempt(&mut desk, &observed, &origin);
+    let after = attempt.end.expect("reads back");
+    assert_eq!(after.front_window, observed.front_window);
+    assert_eq!(after.spaces, observed.spaces);
+    assert_ne!(after.spaces, origin.spaces);
+    assert_eq!((desk.front, desk.desktop), (Some(TARGET), "two"));
+    assert_eq!(desk.activations, [HOME, TARGET]);
+    assert_eq!(
+        attempt.steps,
+        Steps {
+            front_ms: Some(240),
+            desktop_ms: Some(840),
+        }
+    );
+    for _ in 0..25 {
+        desk.pause();
+    }
+    assert_eq!(
+        (desk.front, desk.desktop),
+        (Some(TARGET), "two"),
+        "the visited window stays in front on its desktop"
+    );
 }
 
 #[test]

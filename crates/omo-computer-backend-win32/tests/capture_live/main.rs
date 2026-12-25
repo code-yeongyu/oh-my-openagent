@@ -3,9 +3,13 @@
 //! The live capture legs, run by the `capture` job of `computer-live-windows-lease.yml`. Each
 //! prints the `LEG` rows it measured; the job accepts a leg only when its one test passed.
 
+#[path = "../front/mod.rs"]
+mod front;
 mod marker;
+#[path = "../front/uncovered.rs"]
+mod uncovered;
 
-use marker::{Marker, HEIGHT, LEFT, QUADRANTS, TOP, WIDTH};
+use marker::{centres, Marker, HEIGHT, LEFT, QUADRANTS, TOP, WIDTH};
 use omo_computer_backend_win32::capture::os::Os;
 use omo_computer_backend_win32::capture::pixels::encode_png;
 use omo_computer_backend_win32::capture::seam::CaptureOs;
@@ -41,10 +45,10 @@ fn foreground() -> isize {
 /// The centre pixel of each quadrant of a marker whose top left corner is at `(x, y)` of the PNG.
 fn quadrants(png: &[u8], x: i32, y: i32) -> Vec<[u8; 3]> {
     let image = image::load_from_memory(png).expect("a PNG").to_rgb8();
-    (0i32..4)
-        .map(|index| {
-            let px = x + index % 2 * WIDTH / 2 + WIDTH / 4;
-            let py = y + index / 2 * HEIGHT / 2 + HEIGHT / 4;
+    centres()
+        .into_iter()
+        .map(|(dx, dy)| {
+            let (px, py) = (x + dx, y + dy);
             image.get_pixel(px.cast_unsigned(), py.cast_unsigned()).0
         })
         .collect()
@@ -132,7 +136,6 @@ fn capture_display(capturer: &mut Capturer<Os>, monitor: &Monitor, marker: &Mark
 #[test]
 #[ignore = "live: needs an interactive Windows desktop, run by the hosted capture job"]
 fn capture_marker_pixels() {
-    let before = foreground();
     marker::register();
     let mut os = Os::default();
     let supported = os.wgc_supported();
@@ -154,12 +157,16 @@ fn capture_marker_pixels() {
 
     // Windows makes no WGC item for a tool window, so this one shows the ladder reach its floor.
     let tool = Marker::open(WS_EX_TOOLWINDOW);
+    // Read with the marker shown: getting it there may have closed the window in front.
+    let before = foreground();
     measure_routes(&mut os, monitor, &tool, "tool");
     tool.settle();
     capture_window(&mut capturer, &tool, "tool");
     drop(tool);
+    assert_eq!(foreground(), before, "capture leaves the foreground alone");
 
     let ordinary = Marker::open(WINDOW_EX_STYLE::default());
+    let before = foreground();
     measure_routes(&mut os, monitor, &ordinary, "ordinary");
     ordinary.settle();
     let route = capture_window(&mut capturer, &ordinary, "ordinary");

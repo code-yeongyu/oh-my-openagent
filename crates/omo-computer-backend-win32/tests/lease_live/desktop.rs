@@ -8,11 +8,13 @@ use std::time::{Duration, Instant};
 use windows::Win32::Foundation::{HWND, POINT};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBDINPUT, KEYEVENTF_KEYUP,
-    VIRTUAL_KEY,
+    MOUSEINPUT, VIRTUAL_KEY,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     GetCursorPos, GetForegroundWindow, SetCursorPos, SetForegroundWindow,
 };
+
+use crate::foremost;
 
 const PATIENCE: Duration = Duration::from_secs(10);
 
@@ -110,16 +112,36 @@ fn inject(inputs: &[INPUT]) {
     assert_eq!(usize::try_from(taken), Ok(inputs.len()), "input injected");
 }
 
+/// The lease's way to the front: an empty mouse input carrying `tag`, then the activation call.
+/// These are the same pair `Lease::take` makes: a tagged [`Packet::Blank`] and the activation.
+pub fn activate(window: u32, tag: u64) {
+    let input = INPUT {
+        r#type: INPUT_MOUSE,
+        Anonymous: INPUT_0 {
+            mi: MOUSEINPUT {
+                dwExtraInfo: usize::try_from(tag).expect("a 64-bit tag"),
+                ..Default::default()
+            },
+        },
+    };
+    inject(&[input]);
+    let window = HWND(std::ptr::without_provenance_mut(window as usize));
+    // SAFETY: Win32 validates the handle. Whether it worked is read from the next front read.
+    let _ = unsafe { SetForegroundWindow(window) };
+}
+
 /// Puts the origin in front the way a user's own click would have left it.
 pub fn bring_to_front(hwnd: u32) {
-    inject(&[INPUT {
-        r#type: INPUT_MOUSE,
-        ..Default::default()
-    }]);
     let window = HWND(std::ptr::without_provenance_mut(hwnd as usize));
-    // SAFETY: Win32 validates the handle.
-    let _ = unsafe { SetForegroundWindow(window) };
-    until("the origin came to the front", || front() == hwnd);
+    let claim = || {
+        inject(&[INPUT {
+            r#type: INPUT_MOUSE,
+            ..Default::default()
+        }]);
+    };
+    if let Err(why) = foremost::bring_to_front(window, claim) {
+        panic!("UNMEASURED: the origin is {why}");
+    }
 }
 
 /// Presses the keys together and lets go in reverse.

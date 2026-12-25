@@ -6,6 +6,7 @@
 //! a hook sees untagged.
 
 pub mod desk;
+pub mod entry;
 pub mod input;
 pub mod keys;
 pub mod lease;

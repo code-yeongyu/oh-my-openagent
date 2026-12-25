@@ -40,7 +40,7 @@ fn the_tag_the_guard_is_armed_with_is_the_leases_before_its_first_entry() {
     lease.release_held();
     assert_eq!(script.take_log(), [tag.as_str(), "restore", "release"]);
     assert_eq!(guard.poll(), Ok(Some(GuardSignal::Escape)));
-    guard.disarm();
+    assert_eq!(guard.disarm(), None);
     assert_eq!(script.take_log(), ["disarm"]);
 }
 

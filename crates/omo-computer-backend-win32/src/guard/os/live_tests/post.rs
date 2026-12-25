@@ -7,7 +7,8 @@ use windows::Win32::System::RemoteDesktop::{
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBDINPUT, KEYEVENTF_KEYUP,
-    MOUSEEVENTF_MOVE, MOUSEINPUT, VIRTUAL_KEY,
+    MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, MOUSEEVENTF_MOVE, MOUSEEVENTF_WHEEL, MOUSEINPUT,
+    MOUSE_EVENT_FLAGS, VIRTUAL_KEY,
 };
 
 use crate::guard::tests::console::{may_post, LoginSession};
@@ -78,16 +79,40 @@ pub fn key(code: u16, up: bool, tag: usize) -> INPUT {
     }
 }
 
-pub fn motion(x: i32, y: i32) -> INPUT {
+const fn pointer(mi: MOUSEINPUT) -> INPUT {
     INPUT {
         r#type: INPUT_MOUSE,
-        Anonymous: INPUT_0 {
-            mi: MOUSEINPUT {
-                dx: x,
-                dy: y,
-                dwFlags: MOUSEEVENTF_MOVE,
-                ..Default::default()
-            },
-        },
+        Anonymous: INPUT_0 { mi },
     }
+}
+
+pub fn motion(x: i32, y: i32, tag: usize) -> INPUT {
+    pointer(MOUSEINPUT {
+        dx: x,
+        dy: y,
+        dwFlags: MOUSEEVENTF_MOVE,
+        dwExtraInfo: tag,
+        ..Default::default()
+    })
+}
+
+pub fn click(tag: usize) -> [INPUT; 2] {
+    let button = |flags: MOUSE_EVENT_FLAGS| {
+        pointer(MOUSEINPUT {
+            dwFlags: flags,
+            dwExtraInfo: tag,
+            ..Default::default()
+        })
+    };
+    [button(MOUSEEVENTF_LEFTDOWN), button(MOUSEEVENTF_LEFTUP)]
+}
+
+/// One notch away from the user.
+pub fn wheel(tag: usize) -> INPUT {
+    pointer(MOUSEINPUT {
+        mouseData: 120,
+        dwFlags: MOUSEEVENTF_WHEEL,
+        dwExtraInfo: tag,
+        ..Default::default()
+    })
 }

@@ -2,8 +2,16 @@
 //! input, so they refuse to run anywhere else.
 #![cfg(windows)]
 
+mod cells;
 mod desktop;
+#[path = "../front/foremost.rs"]
+mod foremost;
+#[path = "../front/mod.rs"]
+mod front;
 mod hooks;
+mod probes;
+mod signals;
+mod timeline;
 
 use desktop::{bring_to_front, chord, front, pointer, put_pointer, until, Fixture};
 use hooks::{Hooks, Seen};
@@ -12,6 +20,7 @@ use omo_computer_backend_win32::foreground::Win32Foreground;
 use omo_computer_core::backend::foreground::{Foreground, Origin};
 use omo_computer_core::backend::{InputEvent, TaggedInput};
 use omo_computer_core::params::{Button, Point};
+use timeline::Places;
 use windows::Win32::UI::HiDpi::{
     SetThreadDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
 };
@@ -71,11 +80,16 @@ fn is_handed_back(origin: &Fixture) -> bool {
     front() == origin.hwnd && pointer_delta() <= 1
 }
 
-/// The hook check: the press was seen, and all input the engine made carries its tag.
+/// The hook check: the press was seen, and all input the engine made carries its tag. Windows
+/// hands a mouse hook the low half of a tag and a keyboard hook all of it.
 fn all_tagged(seen: &[Seen]) -> bool {
+    const LOW_HALF: usize = 0xFFFF_FFFF;
     let tag = usize::try_from(TAG).expect("a 64-bit tag");
-    seen.iter().filter(|seen| seen.is_press()).count() == 2
-        && seen.iter().all(|seen| seen.tag() == tag)
+    let is_tagged = |seen: &Seen| match *seen {
+        Seen::Move { tag: low, .. } | Seen::Mouse { tag: low, .. } => (low ^ tag) & LOW_HALF == 0,
+        Seen::Key { tag: whole, .. } => whole == tag,
+    };
+    seen.iter().filter(|seen| seen.is_press()).count() == 2 && seen.iter().all(is_tagged)
 }
 
 fn restore(lease: &mut Win32Foreground, origin: &Origin) -> Origin {
@@ -153,14 +167,14 @@ fn a_lease_visits_another_desktop_and_comes_back() {
     const LEFT: u16 = 0x25;
     const WINDOWS: u16 = 0x5B;
     on_a_disposable_desktop();
+    let origin = Fixture::start(ORIGIN_LEFT);
+    bring_to_front(origin.hwnd);
     let mut desktops = WindowsPlacementReader::new().expect("virtual desktops");
-    let mut is_here = move |window: &Fixture| {
+    let mut is_here = |window: &Fixture| {
         desktops
             .is_on_current_desktop(window.hwnd)
             .expect("the window's placement")
     };
-    let origin = Fixture::start(ORIGIN_LEFT);
-    bring_to_front(origin.hwnd);
     chord(&[WINDOWS, CONTROL, D]);
     until("a second desktop opened", || !is_here(&origin));
     let target = Fixture::start(TARGET_LEFT);
@@ -168,31 +182,30 @@ fn a_lease_visits_another_desktop_and_comes_back() {
     until("the first desktop came back", || is_here(&origin));
     assert!(!is_here(&target));
     bring_to_front(origin.hwnd);
-
-    let mut lease = Win32Foreground::default();
-    lease.set_tag(TAG);
-    let before = lease.origin().expect("the origin reads");
-    let visit = lease.enter(&target.id()).expect("the target is entered");
+    let mut places = Places::new(desktops, target.hwnd, origin.hwnd);
+    places.state().print("before", None);
+    let verdict = probes::run(&mut places);
     println!(
-        "LEG lease-desktop held front_is_target={} target_here={} origin_here={}",
-        front() == target.hwnd,
-        is_here(&target),
-        is_here(&origin)
+        "LEG lease-desktop probes runs={:?} failures={} unmeasured={}",
+        verdict.runs,
+        verdict.failures.len(),
+        verdict.unmeasured.len()
     );
-    assert_eq!(front(), target.hwnd);
-    assert!(is_here(&target) && !is_here(&origin));
-    let current = lease.origin().expect("the visit reads").spaces;
-    assert_eq!(current.into_iter().next(), visit.space);
-
-    let after = restore(&mut lease, &before);
-    println!(
-        "LEG lease-desktop restored front_is_origin={} target_here={} origin_here={} read_back_equal={}",
-        front() == origin.hwnd,
-        is_here(&target),
-        is_here(&origin),
-        after == before
+    assert_eq!(
+        verdict.unmeasured,
+        Vec::<String>::new(),
+        "UNMEASURED: the animation setting did not hold: {:?}",
+        verdict.unmeasured
     );
-    assert_eq!(after, before);
-    assert_eq!(front(), origin.hwnd);
-    assert!(is_here(&origin) && !is_here(&target));
+    assert_eq!(
+        verdict.failures,
+        Vec::<String>::new(),
+        "entry and restore must succeed under both settings: {:?}",
+        verdict.failures
+    );
+    assert_eq!(
+        verdict.runs,
+        [3, 3],
+        "entry and restore must succeed in every round under both settings"
+    );
 }
