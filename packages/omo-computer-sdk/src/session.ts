@@ -1,7 +1,15 @@
 import type { ActionReport, MethodResults, Observation } from "@oh-my-opencode/omo-computer-protocol"
 
 import { type AppCall, type AppState, appState, giveBack, TurnHandles } from "./apps.ts"
-import { type ActionReply, ComputerCellStopped, evidence, InputLatch, stopObservation, stopsCell } from "./cell-stop.ts"
+import {
+  type ActionReply,
+  ComputerCellStopped,
+  evidence,
+  InputLatch,
+  stopObservation,
+  stopsCell,
+  type Unread,
+} from "./cell-stop.ts"
 import {
   fullRead,
   isAppHandle,
@@ -98,7 +106,6 @@ export function createComputerSdk(
     signal: AbortSignal | undefined,
     onAppCall: (call: AppCall) => void,
   ): Promise<StepResult | ActionReply> {
-    if (isInput(step.method)) latch.assertOpen(engine)
     const ref = refOf(step)
     if (ref !== undefined && !context.shows(ref)) throw new StaleRefError(ref)
     if ("target" in step.params && typeof step.params.target === "string") handles.assertUsable(step.params.target)
@@ -178,18 +185,22 @@ export function createComputerSdk(
     const appCalls: (AppCall & { readonly index: number })[] = []
     let sent = 0
     let window: string | null = null
+    const answered = new Set<Unread>()
     let ran = false
     try {
       for (const step of plan) {
         const index = sent++
         // Taken before the call: a compaction or the turn's end during it forgets refs and handles.
         window = windowOf(step)
+        if (isInput(step.method)) latch.assertOpen(engine, answered)
         const reply = await request(step, signal, (call) => appCalls.push({ ...call, index }))
         if (!isInput(step.method)) {
           if (reply && "report" in reply) throw new TypeError("Unexpected action reply")
           values.push(reply)
-          if (step.method === "observe") latch.observed(window)
-          if (isAppHandle(reply)) latch.observed(reply.window.id)
+          const read = isAppHandle(reply) ? reply.window.id : window
+          if (step.method === "observe" || isAppHandle(reply)) {
+            for (const unread of latch.answeredBy(read)) answered.add(unread)
+          }
           if (isAppHandle(reply) && reply.launch) reports.push(reply.launch)
           continue
         }
@@ -215,13 +226,15 @@ export function createComputerSdk(
         }
       })
       const result = (taken: readonly unknown[]) => ({ value: returns === "last" ? taken[0] : taken, ...receipt })
-      return result(await handOver(kept, (taken) => accept?.(result(taken)), signal))
+      const taken = await handOver(kept, (values) => accept?.(result(values)), signal)
+      latch.open(answered)
+      return result(taken)
     } catch (cause) {
       // Once every step ran, only the delivery can fail. The error then names what was sent, so no input is in doubt.
       const failed = ran ? undefined : plan[sent - 1]
       if (failed && isInput(failed.method)) latch.close(window, cause, engine)
       // The caller looked, and there is nothing left to send the input to again.
-      if (failed?.method === "observe" && isWindowGone(cause)) latch.observed(window)
+      if (failed?.method === "observe" && isWindowGone(cause)) latch.open(new Set(latch.answeredBy(window)))
       const released = await giveBack(engine, appCalls)
       if (cause instanceof ComputerCellStopped) throw Object.assign(cause, released)
       const host = cause && typeof cause === "object" ? cause : null

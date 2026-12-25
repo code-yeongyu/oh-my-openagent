@@ -68,6 +68,11 @@ export class ComputerCellStopped extends Error {
 /** Who refuses input until a read: the engine that stopped the cell, or, when no engine knows of it, only this side. */
 type Holder<E> = E | null
 
+/** One failed input. Its identity tells it from a later one on the same window. */
+export interface Unread {
+  readonly holder: Holder<object>
+}
+
 /** Undefined when `cause` says nothing new about the desktop. */
 function holderOf<E>(cause: unknown, engine: E): Holder<E> | undefined {
   if (cause instanceof StaleRefError || cause instanceof StaleHandleError) return null
@@ -89,20 +94,26 @@ export class InputLatch {
    * The windows to read. Null stands for no window: input to the whole desktop, or input that named a handle or a ref
    * this side does not know and so was never sent. Any read answers that one.
    */
-  readonly #unread = new Map<string | null, Holder<object>>()
+  readonly #unread = new Map<string | null, Unread>()
 
-  assertOpen(engine: object): void {
-    if ([...this.#unread.values()].every((holder) => holder === engine)) return
+  /** `answered`: what the reads of the same cell answered, which may go on before its caller has them. */
+  assertOpen(engine: object, answered: ReadonlySet<Unread>): void {
+    if ([...this.#unread.values()].every((unread) => unread.holder === engine || answered.has(unread))) return
     throw new EngineRefusal({ code: "ControlRequired", reason: NEEDS_OBSERVE, disposition: NOT_SENT })
   }
 
   close(window: string | null, cause: unknown, engine: object): void {
     const holder = holderOf(cause, engine)
-    if (holder !== undefined) this.#unread.set(window, holder)
+    if (holder !== undefined) this.#unread.set(window, { holder })
   }
 
-  observed(window: string | null): void {
-    this.#unread.delete(window)
-    this.#unread.delete(null)
+  /** What a read of `window` answers, as of now: an input that fails after the read is not in it. */
+  answeredBy(window: string | null): Unread[] {
+    return [this.#unread.get(window), this.#unread.get(null)].filter((unread) => unread !== undefined)
+  }
+
+  /** The caller has the reads that answer `answered`. */
+  open(answered: ReadonlySet<Unread>): void {
+    for (const [window, unread] of this.#unread) if (answered.has(unread)) this.#unread.delete(window)
   }
 }
