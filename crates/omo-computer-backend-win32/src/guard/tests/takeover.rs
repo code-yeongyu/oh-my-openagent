@@ -232,8 +232,9 @@ fn nothing_is_taken_over_from_hooks_whose_thread_was_away() {
 #[test]
 fn nothing_is_taken_over_from_hooks_nobody_heard_of_for_too_long() {
     let (mut guard, started, first) = draining(KEY);
-    guard.server.lost_after = Some(A_MOMENT);
-    first.clock.pass(A_MOMENT * 2);
+    // Real time for the watcher, so not a moment: it must not lose the next lease under load.
+    guard.server.lost_after = Some(PATIENCE);
+    first.clock.pass(PATIENCE * 2);
     guard.arm(YIELD).expect("arms again");
     let mut second = started.recv().expect("hooks");
     assert_eq!(second.sees(KEY), Withhold);
