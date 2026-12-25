@@ -3,7 +3,8 @@
 use omo_computer_core::backend::input_guard::{GuardSignal, InputGuard};
 
 use super::kit::{
-    by_engine, key, repeat, Desk, A, ESCAPE, FLAGS_CHANGED, KEY_DOWN, KEY_UP, SHIFT, SHIFT_DOWN,
+    by_engine, key, press, repeat, Desk, A, ESCAPE, FLAGS_CHANGED, KEY_DOWN, KEY_UP, OTHER_DOWN,
+    SHIFT, SHIFT_DOWN,
 };
 use crate::guard::event::RawEvent;
 
@@ -159,4 +160,26 @@ fn the_engines_release_is_not_taken_for_the_users() {
     assert!(desk.send(1, by_engine(key(KEY_DOWN, A))));
     assert!(desk.send(2, by_engine(key(KEY_UP, A))));
     assert!(!desk.send(3, key(KEY_UP, A)));
+}
+
+/// The held set has no place for these, so the press is not withheld: its release could not be told from
+/// one of a press an app saw.
+#[test]
+fn a_code_the_held_set_has_no_place_for_ends_the_lease_and_passes() {
+    for raw in [
+        key(KEY_DOWN, 128),
+        key(KEY_DOWN, 0xFFFF),
+        press(OTHER_DOWN, 64),
+    ] {
+        let desk = Desk::new();
+        let mut guard = desk.armed(false);
+        assert!(desk.send(0, by_engine(raw)), "{raw:?}");
+        assert_eq!(guard.poll(), Ok(None), "the engine's own: {raw:?}");
+        assert!(desk.send(1, raw), "{raw:?}");
+        assert_eq!(guard.poll(), Ok(Some(GuardSignal::Human)), "{raw:?}");
+        assert!(
+            !desk.send(2, key(KEY_DOWN, A)),
+            "the lease is over: {raw:?}"
+        );
+    }
 }

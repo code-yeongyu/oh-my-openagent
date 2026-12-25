@@ -3,7 +3,7 @@ mod drain;
 mod events;
 #[cfg(loom)]
 mod interleavings;
-mod kit;
+pub mod kit;
 mod lease;
 mod limits;
 mod losing;
