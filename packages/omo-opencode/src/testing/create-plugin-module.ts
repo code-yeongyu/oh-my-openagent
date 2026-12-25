@@ -37,6 +37,7 @@ import { recordPluginTelemetry } from "../shared/posthog"
 import { initLiveServerRoute, setLiveParentWakeRoutingDisabled, warmLiveServerProbe } from "../shared/live-server-route"
 import { startBackgroundCheck as startTmuxCheck } from "../tools/interactive-bash"
 import { runOpenCodeStartupMigration } from "../startup-migration"
+import { invalidateOpenCodePluginCache } from "../shared/invalidate-plugin-cache"
 
 type StartupToastClient = {
   readonly tui?: {
@@ -69,6 +70,7 @@ export type PluginModuleDeps = {
   loadConfigChain: typeof validatePluginConfig
   loadPluginConfig: typeof loadPluginConfig
   recordPluginTelemetry: typeof recordPluginTelemetry
+  invalidateOpenCodePluginCache: () => void
   initI18n: typeof initI18n
   initializeOpenClaw: typeof initializeOpenClaw
   isTmuxIntegrationEnabled: typeof isTmuxIntegrationEnabled
@@ -103,6 +105,7 @@ const defaultPluginModuleDeps: PluginModuleDeps = {
   loadConfigChain: validatePluginConfig,
   loadPluginConfig,
   recordPluginTelemetry,
+  invalidateOpenCodePluginCache,
   initI18n,
   initializeOpenClaw,
   isTmuxIntegrationEnabled,
@@ -182,6 +185,7 @@ export function createPluginModule(overrides: Partial<PluginModuleDeps> = {}): P
   let startupMigration: ReturnType<PluginModuleDeps["runOpenCodeStartupMigration"]> | undefined
   const serverPlugin: Plugin = async (input, _options): Promise<Hooks> => {
     deps.installAgentSortShim()
+    deps.invalidateOpenCodePluginCache()
     deps.initConfigContext("opencode", null)
     deps.log("[oh-my-openagent] ENTRY - plugin loading", {
       directory: input.directory,
