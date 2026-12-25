@@ -6,3 +6,13 @@ export const dependencyPackageNames = [] as const
 
 export { type CallStep, type ChainVerdict, classifyCallChain, resolveOneshot } from "./call-chain.ts"
 export * from "./engine-schema.generated.ts"
+export {
+  decodeLine,
+  encodeCancel,
+  encodeRequest,
+  type EngineFields,
+  type EngineLine,
+  isFields,
+  RpcError,
+  type RpcErrorCode,
+} from "./rpc.ts"

@@ -57,12 +57,17 @@ impl Chord {
     /// form). Row 21, review L6: the stop chord is sent and compared in this spelling.
     #[must_use]
     pub fn canonical(&self) -> String {
+        self.keys().join("+")
+    }
+
+    /// The keys of this chord in that order: its modifiers, then its key.
+    #[must_use]
+    pub fn keys(&self) -> Vec<&str> {
         ["ctrl", "alt", "shift", "cmd", "win"]
             .into_iter()
             .filter(|modifier| self.modifiers.contains(modifier))
             .chain(std::iter::once(self.key.as_str()))
-            .collect::<Vec<_>>()
-            .join("+")
+            .collect()
     }
 
     /// Whether this chord hits `entry`: the same key and the same modifiers, or a superset of

@@ -3,7 +3,7 @@ use omo_computer_core::backend::Refusal;
 use omo_computer_core::error::{EngineCode, Reason};
 use omo_computer_core::observation::Observation;
 use omo_computer_core::params::ReportMode;
-use omo_computer_core::report::{Delivery, Effect};
+use omo_computer_core::report::{ActionReport, CellStop, Delivery, Effect, EvidenceKind};
 use omo_computer_core::results::ExecReply;
 use serde_json::json;
 
@@ -19,11 +19,9 @@ pub(super) enum Cell {
     ///
     /// `window` is the target an observation can name; `None` marks a committed call on no
     /// window, which only a new binding or a new session can resume. `snapshot` is the fresh AX
-    /// read taken when an `Ok` report stopped a window target. `ActionReport` cannot carry that
-    /// packet: its `observation` member is the fixed `UntrustedText` marker and `evidence[]`
-    /// accepts only typed read-backs (`suspected_noop` rejects observation entries), so the read
-    /// travels in `detail["observation"]` of the next `ControlRequired{needs_observe}` refusal,
-    /// the contract an eligible error uses.
+    /// read taken when an `Ok` report stopped a window target. The report names its generation in
+    /// `cellStop`; the screen text itself travels in `detail["observation"]` of the next
+    /// `ControlRequired{needs_observe}` refusal, the contract an eligible error uses.
     Stopped {
         window: Option<String>,
         snapshot: Option<Box<Observation>>,
@@ -56,7 +54,24 @@ fn stops(effect: Effect, delivery: Delivery) -> bool {
     )
 }
 
+/// The element was read after the write and does not show the value it was given.
+fn shows_another_value(report: &ActionReport) -> bool {
+    report.evidence().iter().any(|entry| {
+        entry.kind() == EvidenceKind::ValueReadback
+            && entry.intended().is_some()
+            && entry.intended() != entry.value()
+    })
+}
+
 impl Session {
+    /// A call that is refused before it reaches the funnel stops its cell like one refused in it.
+    pub(crate) fn refused_unsent(&mut self, target: Option<&str>, refused: Refused) -> Refused {
+        let Err(refused) = self.cell_result(target, Err(refused), false) else {
+            unreachable!("the cell never turns a refusal into a reply")
+        };
+        refused
+    }
+
     pub(crate) fn observed_target(&mut self, target: &str) {
         if matches!(
             &self.funnel.cell,
@@ -102,7 +117,10 @@ impl Session {
             return result;
         }
         let report_stops = match &result {
-            Ok(ExecReply(Some(report))) => stops(report.effect(), report.disposition().delivery()),
+            Ok(ExecReply(Some(report))) => {
+                stops(report.effect(), report.disposition().delivery())
+                    || shows_another_value(report)
+            }
             Ok(ExecReply(None)) | Err(_) => false,
         };
         if result.is_ok() && !report_stops {
@@ -117,10 +135,16 @@ impl Session {
             .then(|| target.and_then(|window| self.fresh_snapshot(window)))
             .flatten()
             .map(Box::new);
+        let generation = snapshot.as_ref().map(|packet| packet.generation);
         self.funnel.cell = Cell::Stopped {
             window: target.map(str::to_owned),
             snapshot,
         };
+        if let Ok(ExecReply(report)) = result {
+            return Ok(ExecReply(
+                report.map(|report| report.stopping(CellStop { generation })),
+            ));
+        }
         if let (Some(window), Err(error)) = (target, &mut result) {
             self.attach_snapshot(window, error);
         }
@@ -145,7 +169,12 @@ impl Session {
     fn attach_snapshot(&mut self, window: &str, error: &mut Refused) {
         if !matches!(
             error.refusal.code,
-            EngineCode::InvalidCoordinateFrame | EngineCode::InputFailed
+            EngineCode::InvalidCoordinateFrame
+                | EngineCode::InputFailed
+                | EngineCode::StaleRef
+                | EngineCode::AxUnsupported
+                | EngineCode::AxFailed
+                | EngineCode::AxUnconfirmed
         ) {
             return;
         }

@@ -102,6 +102,13 @@ const BUNDLES = [
     regenerate: ["bun", "run", "--cwd", "packages/omo-computer-tool", "generate"],
   },
   {
+    bundle: /^packages\/omo-computer-prelude\/src\/generated\/kernel-source\.ts$/,
+    producer: "packages/omo-computer-prelude/scripts/generate-kernel-source.ts",
+    sources: [/^packages\/omo-computer-prelude\//],
+    check: "packages/omo-computer-prelude/test/kernel-source.test.ts",
+    regenerate: ["bun", "run", "--cwd", "packages/omo-computer-prelude", "generate"],
+  },
+  {
     bundle: /^packages\/senpi-desktop-prelude\/src\/assets\.generated\.json$/,
     producer: "packages/senpi-desktop-prelude/scripts/generate-assets.ts",
     sources: [/^packages\/senpi-desktop-prelude\//],

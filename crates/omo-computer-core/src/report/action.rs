@@ -15,7 +15,7 @@ use crate::session_state::SessionState;
 use crate::untrusted::UntrustedText;
 
 use super::disposition::Disposition;
-use super::effect::{Delivered, Effect, FocusRestoration, Hit, Route, Timings};
+use super::effect::{CellStop, Delivered, Effect, FocusRestoration, Hit, Route, Timings};
 use super::evidence::Evidence;
 use super::rejection::ReportRejection;
 use super::shape::{check, Shape};
@@ -73,6 +73,9 @@ pub struct ReportParts {
     /// Present only when the target exited or stopped answering during the call.
     #[serde(default)]
     pub target: Option<TargetLiveness>,
+    /// Present only when this action stopped its cell.
+    #[serde(default)]
+    pub cell_stop: Option<CellStop>,
 }
 
 impl ReportParts {
@@ -132,6 +135,8 @@ pub struct ActionReport {
     session: Option<SessionState>,
     #[serde(skip_serializing_if = "Option::is_none")]
     target: Option<TargetLiveness>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    cell_stop: Option<CellStop>,
 }
 
 impl ActionReport {
@@ -159,6 +164,20 @@ impl ActionReport {
             },
             Some(context),
         )
+    }
+
+    /// This report as the one that stopped its cell.
+    #[must_use]
+    pub fn stopping(self, stop: CellStop) -> Self {
+        Self {
+            cell_stop: Some(stop),
+            ..self
+        }
+    }
+
+    #[must_use]
+    pub const fn cell_stop(&self) -> Option<CellStop> {
+        self.cell_stop
     }
 
     #[must_use]
@@ -243,6 +262,7 @@ impl ActionReport {
             paused: parts.paused,
             session: parts.session,
             target: parts.target,
+            cell_stop: parts.cell_stop,
         }
     }
 }

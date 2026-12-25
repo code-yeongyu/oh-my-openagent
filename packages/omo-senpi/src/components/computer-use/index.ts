@@ -39,11 +39,8 @@ import {
 } from "./registration-support"
 import { createComputerUseTelemetry } from "./telemetry"
 import { wireComputerPermissionEvents } from "./permission-events"
-import {
-  getComputerEvalBindingHost,
-  registerComputerEvalBinding,
-  type ComputerEvalAdmissionProvider,
-} from "./eval-binding"
+import { getComputerEvalBindingHost, type ComputerEvalAdmissionProvider } from "./eval-binding"
+import type { registerComputerEval } from "./eval-registration"
 
 type ComputerExecute = ComputerUseRuntime["computerTool"]["execute"]
 type ComputerActionsExecute = ComputerUseRuntime["computerActionsTool"]["execute"]
@@ -64,8 +61,11 @@ interface CommandContext extends ComputerHostContext {
 }
 
 export interface ComputerUseComponentOptions {
-  /** Selects the consent-gated cell binding registration; the default is the production tool registration. */
-  readonly registrationMode?: "tool" | "eval-binding"
+  /**
+   * Registers the consent-gated eval binding (`registerComputerEval`) in place of the tools. The composer passes it,
+   * so the entry every session loads does not carry the kernels' source.
+   */
+  readonly registerEval?: typeof registerComputerEval
   readonly platform?: string
   /** Environment for reading `disabled_skills`; defaults to `process.env`. */
   readonly env?: Record<string, string | undefined>
@@ -127,7 +127,7 @@ export function createComputerUseComponent(options: ComputerUseComponentOptions 
     register(pi: SenpiExtensionAPI, ctx: ComponentContext): void {
       const reportPermission = wireComputerPermissionEvents(pi, options.env ?? process.env, ctx.logger)
       const api = hostApi(pi)
-      const evalHost = options.registrationMode === "eval-binding" ? getComputerEvalBindingHost(pi) : undefined
+      const evalHost = options.registerEval === undefined ? undefined : getComputerEvalBindingHost(pi)
       const availability = ((): { host: ComputerHostApi; settings: ComputerSettings } | ComputerUnavailableReason => {
         if (!isSupportedHost(platform)) return "unsupported_host"
         if (api === undefined) {
@@ -136,7 +136,7 @@ export function createComputerUseComponent(options: ComputerUseComponentOptions 
           })
           return "host_api_missing"
         }
-        if (options.registrationMode === "eval-binding" && evalHost === undefined) {
+        if (options.registerEval !== undefined && evalHost === undefined) {
           ctx.logger.warn("computer-use skipped: host lacks eval binding API", {
             component: COMPUTER_USE_COMPONENT_NAME,
           })
@@ -156,10 +156,20 @@ export function createComputerUseComponent(options: ComputerUseComponentOptions 
       const available = typeof availability === "string" ? undefined : availability
 
       const state = initialComputerState()
-      let bindingEnabled = true
-      let bindingContext: ComputerHostContext | undefined
+      const lifecycle = (options.lifecycle ?? hostLifecycleSource)(pi)
+      const evalComputer =
+        available === undefined || evalHost === undefined
+          ? undefined
+          : options.registerEval?.({
+              pi,
+              host: evalHost,
+              settings: available.settings,
+              loadRuntime,
+              admission: options.evalAdmission,
+              lifecycle,
+            })
       const runtime =
-        available === undefined
+        available === undefined || evalComputer !== undefined
           ? undefined
           : createComputerRuntimeLoader({
               loadRuntime,
@@ -173,7 +183,7 @@ export function createComputerUseComponent(options: ComputerUseComponentOptions 
                   telemetry.engineError(state.telemetryContext, code, state.backend)
               },
             })
-      wireComputerControlEvents((options.lifecycle ?? hostLifecycleSource)(pi), runtime)
+      wireComputerControlEvents(lifecycle, runtime)
 
       pi.registerCommand("computer", {
         description: "Computer use (experimental): on, off, status, stop, or resume (stop and resume are user-only)",
@@ -188,10 +198,12 @@ export function createComputerUseComponent(options: ComputerUseComponentOptions 
             commandCtx.ui.notify(COMPUTER_UNAVAILABLE_MESSAGE[availability], "warning")
             return
           }
+          if (evalComputer !== undefined) {
+            commandCtx.ui.notify(await evalComputer.command(args), "info")
+            return
+          }
           if (available === undefined || runtime === undefined) return
           const command = args.trim().toLowerCase() || "status"
-          if (command === "on") bindingEnabled = true
-          if (command === "off") bindingEnabled = false
           state.telemetryContext = commandCtx
           try {
             const { handle, service, describeEngineSource, describeEnginePermissions } = await runtime.load()
@@ -236,54 +248,40 @@ export function createComputerUseComponent(options: ComputerUseComponentOptions 
         },
       })
 
+      if (available !== undefined) {
+        pi.on("resources_discover", (payload: unknown) => {
+          state.skill = resolveContributedSkill({
+            pi,
+            name: COMPUTER_SKILL_NAME,
+            path: () => materializeComputerSkill(),
+            cwd: readDiscoverCwd(payload) ?? pi.cwd ?? process.cwd(),
+            env: options.env ?? process.env,
+          })
+          return state.skill.kind === "contributed" ? { skillPaths: [state.skill.path] } : undefined
+        })
+      }
       if (available === undefined || runtime === undefined) return
-      if (options.registrationMode === "eval-binding") {
-        if (evalHost === undefined) return
-        registerComputerEvalBinding(
-          evalHost,
-          runtime,
-          () => bindingContext,
-          () => bindingEnabled,
-          options.evalAdmission,
-        )
-      } else {
+      pi.registerTool({
+        ...computerToolDefinition,
+        async execute(...args: Parameters<ComputerExecute>): ReturnType<ComputerExecute> {
+          return (await runtime.load()).computerTool.execute(...args)
+        },
+        permissionParser: (input: Record<string, unknown>, cwd: string) =>
+          computerPermissionParser(COMPUTER_TOOL_NAME, input, cwd),
+      })
+      if (available.settings.cuaAdapter) {
         pi.registerTool({
-          ...computerToolDefinition,
-          async execute(...args: Parameters<ComputerExecute>): ReturnType<ComputerExecute> {
-            return (await runtime.load()).computerTool.execute(...args)
+          ...computerActionsToolDefinition,
+          async execute(...args: Parameters<ComputerActionsExecute>): ReturnType<ComputerActionsExecute> {
+            return (await runtime.load()).computerActionsTool.execute(...args)
           },
           permissionParser: (input: Record<string, unknown>, cwd: string) =>
-            computerPermissionParser(COMPUTER_TOOL_NAME, input, cwd),
+            computerActionsPermissionParser(COMPUTER_ACTIONS_TOOL_NAME, input, cwd),
         })
-        if (available.settings.cuaAdapter) {
-          pi.registerTool({
-            ...computerActionsToolDefinition,
-            async execute(...args: Parameters<ComputerActionsExecute>): ReturnType<ComputerActionsExecute> {
-              return (await runtime.load()).computerActionsTool.execute(...args)
-            },
-            permissionParser: (input: Record<string, unknown>, cwd: string) =>
-              computerActionsPermissionParser(COMPUTER_ACTIONS_TOOL_NAME, input, cwd),
-          })
-        }
       }
 
       pi.on("session_start", (_payload, eventCtx) => {
-        bindingEnabled = true
         state.telemetryContext = eventCtx
-        bindingContext = eventCtx as ComputerHostContext
-      })
-      pi.on("session_shutdown", () => {
-        bindingContext = undefined
-      })
-      pi.on("resources_discover", (payload: unknown) => {
-        state.skill = resolveContributedSkill({
-          pi,
-          name: COMPUTER_SKILL_NAME,
-          path: () => materializeComputerSkill(),
-          cwd: readDiscoverCwd(payload) ?? pi.cwd ?? process.cwd(),
-          env: options.env ?? process.env,
-        })
-        return state.skill.kind === "contributed" ? { skillPaths: [state.skill.path] } : undefined
       })
       pi.on("tool_execution_start", (payload, eventCtx) => {
         if (telemetry.toolExecutionStarted(payload)) state.telemetryContext = eventCtx

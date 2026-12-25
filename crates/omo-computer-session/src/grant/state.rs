@@ -13,7 +13,7 @@ use omo_computer_safety::TargetRef;
 use serde_json::{json, Value};
 
 use super::{is_global_target, ForegroundGrant, LeaseHook, NoLeaseHook};
-use crate::consent::{AppTarget, BoundIdentity, Consent, Part};
+use crate::consent::{AppTarget, Consent, Part};
 use crate::lease::{ControlSlot, Holder, SessionToken};
 use crate::mutate::{Refused, TRANSACTION_FAILED};
 use crate::presence::PresenceState;
@@ -147,14 +147,12 @@ impl Control {
             .unwrap_or_default();
         let (target_str, app) = match target {
             TargetRef::Desktop => (Some("desktop"), None),
+            TargetRef::App(app) => (None, Some((*app).into())),
             TargetRef::Window(id) => {
-                let app = windows.iter().find(|w| w.id == *id).map(|w| AppTarget {
-                    app_key: w.app_key.clone(),
-                    bound: BoundIdentity::new(
-                        backend.executable_path(w.identity.pid),
-                        backend.code_identity(w.identity.pid),
-                    ),
-                });
+                let app = windows
+                    .iter()
+                    .find(|w| w.id == *id)
+                    .map(|w| AppTarget::owner_of(backend, w));
                 (Some(*id), app)
             }
         };

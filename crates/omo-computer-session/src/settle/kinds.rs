@@ -9,13 +9,15 @@ const NAVIGATION: &[&str] = &[
     "AXMainWindowChanged",
     "AXFocusedWindowChanged",
     "AXApplicationActivated",
-    "AXLoadComplete",
     "window:create",
     "window:activate",
-    "document:load-complete",
-    "document:reload",
     "WindowOpened",
     "window_opened",
+];
+const PAGE_LOAD: &[&str] = &[
+    "AXLoadComplete",
+    "document:load-complete",
+    "document:reload",
     "navigation",
 ];
 const OPENED: &[&str] = &[
@@ -74,7 +76,13 @@ fn listed(list: &[&str], kind: &str) -> bool {
 /// A navigation: the post-send settle switches to the navigation regime.
 #[must_use]
 pub fn is_navigation(kind: &str) -> bool {
-    listed(NAVIGATION, kind)
+    listed(NAVIGATION, kind) || is_page_load(kind)
+}
+
+/// A document finished loading in the window.
+#[must_use]
+pub fn is_page_load(kind: &str) -> bool {
+    listed(PAGE_LOAD, kind)
 }
 
 /// The window change an event reports, for `waitFor({window})`.

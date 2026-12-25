@@ -40,7 +40,9 @@ fn token(line: &str, needle: &str) -> bool {
 
 fn settle_owned(path: &Path) -> bool {
     let text = path.to_string_lossy();
-    text.contains("/settle/") || text.ends_with("wait_for.rs") || text.ends_with("attribution.rs")
+    ["/settle/", "/wait_for.rs", "/wait_for/", "/attribution.rs"]
+        .iter()
+        .any(|owned| text.contains(owned))
 }
 
 fn findings(path: &Path, text: &str) -> Vec<String> {
