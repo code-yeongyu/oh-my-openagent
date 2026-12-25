@@ -9,7 +9,7 @@ use omo_computer_core::backend::Refusal;
 use omo_computer_core::methods::Method;
 use omo_computer_core::params::ControlGrantParams;
 use omo_computer_core::results::{ControlState, StopPathStatus};
-use omo_computer_safety::gate::verdicts::LeaseRefusal;
+use omo_computer_safety::gate::verdicts::{ConsentRefusal, LeaseRefusal};
 
 use super::state::{holder_detail, MachineClock};
 use omo_computer_safety::protected::Os;
@@ -77,7 +77,9 @@ impl Session {
     ///
     /// # Errors
     /// [`NOT_OPEN`]; `ControlRequired` with no grant; `InputBusy{holder}` while any session (this
-    /// one included) holds the slot; `PresenceUnavailable` with no presence surface.
+    /// one included) holds the slot; `PresenceUnavailable` with no presence surface;
+    /// `StopPathUnavailable{no_listener}` on a host with no input guard; `user_stopped` after an
+    /// Escape that named no app.
     pub fn control_acquire(&mut self) -> Result<ControlState, Refused> {
         if self.opened.is_none() {
             return Err(NOT_OPEN.into());
@@ -96,6 +98,9 @@ impl Session {
             .consent
             .admit_exec(None)
             .map_err(|denial| Refused::from(denial.refusal.refusal()))?;
+        if self.funnel.control.consent.is_foreground_stopped() {
+            return Err(ConsentRefusal::UserStopped.refusal().into());
+        }
         // The grant's own checks, as a foreground call runs them: `foreground: never`, a remote
         // hand (`headless_host`), then a live grant.
         let control = &self.funnel.control;
@@ -116,7 +121,7 @@ impl Session {
         }
         self.funnel
             .control
-            .begin_lease(self.backend.as_mut(), epoch)?;
+            .begin_lease(self.backend.as_mut(), epoch, None)?;
         Ok(ControlState {
             active: true,
             reason: None,
@@ -155,14 +160,16 @@ impl Session {
         }
     }
 
-    /// End a due lease and return the maximum wait until the next idle check, if any.
+    /// End a due lease, or one its input guard ended, and return the maximum wait until the next
+    /// check, if any.
     pub fn expire_idle_lease(&mut self) -> Option<Duration> {
+        self.poll_guard();
         let remaining = self.funnel.control.idle_remaining(self.backend.as_ref())?;
         if remaining.is_zero() {
             self.end_lease(LeaseEnd::Idle);
             return None;
         }
-        Some(remaining)
+        Some(self.lease_wake(remaining))
     }
 
     pub(crate) fn end_lease(&mut self, why: LeaseEnd) {
