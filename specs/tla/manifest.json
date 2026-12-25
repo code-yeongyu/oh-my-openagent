@@ -502,10 +502,12 @@
         "crates/omo-computer-backend-wayland/src/link.rs",
         "crates/omo-computer-backend-wayland/src/stop.rs",
         "crates/omo-computer-backend-wayland/src/portal/identity.rs",
+        "crates/omo-computer-backend-wayland/src/portal/meeting.rs",
         "crates/omo-computer-backend-wayland/src/portal/mod.rs",
         "crates/omo-computer-backend-wayland/src/portal/reader.rs",
         "crates/omo-computer-backend-wayland/src/portal/shortcuts.rs",
-        "crates/omo-computer-backend-wayland/src/backend/tests/chord.rs"
+        "crates/omo-computer-backend-wayland/src/backend/tests/chord.rs",
+        "crates/omo-computer-backend-wayland/src/backend/tests/late.rs"
       ],
       "description": "Wayland stop chord: armed only while the desktop portal that is running listens for it, and armed again after the portal was started again"
     },

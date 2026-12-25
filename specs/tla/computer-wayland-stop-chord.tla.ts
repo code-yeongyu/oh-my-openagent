@@ -4,7 +4,8 @@
 // order but at its own pace (portal/reader.rs), while an arming asks the bus itself who the portal is
 // (portal/mod.rs, `offers` and `meet`). One engine of a user has the chord at a time
 // (portal/identity.rs): the desktop has one set of shortcuts and tells nobody who replaces it.
-type Step = "idle" | "look" | "register" | "meet" | "open" | "bind" | "answer"
+// No call is waited for longer than a limit. What was sent still arrives after the engine gave up.
+type Step = "idle" | "look" | "start" | "register" | "meet" | "open" | "bind" | "answer"
 
 // The portal's name over time: odd numbers are processes, even ones the gaps between them.
 let now = 1
@@ -12,9 +13,14 @@ let now = 1
 let seen = 1
 let heard = 0
 
-// The process this engine introduced itself to, the one that answered, and the one it goes on with.
+// The process that has the engine's app id, and the one an unanswered introduction is still on its way to.
 let registered = 0
-let answered = 0
+let late = 0
+// What the engine knows: the process it found, the one it introduced itself to without an answer,
+// the one that took the app id, and the one it goes on with.
+let found = 0
+let asked = 0
+let named = 0
 let met = 0
 
 let step: Step = "idle"
@@ -73,29 +79,67 @@ export function arm() {
 
 export function look() {
   if (step !== "look") return
-  step = met === now ? "open" : "register"
+  found = now
+  step = met === now ? "open" : now % 2 === 0 ? "start" : "register"
+}
+
+// The bus is told to start the portal, and nothing is sent to the portal itself yet.
+export function start() {
+  if (step !== "start") return
+  if (now % 2 === 0) now += 1
+  step = "look"
+}
+
+// The portal needs longer than the limit. It goes on starting: `portalStarts`.
+export function startTakesTooLong() {
+  if (step !== "start") return
+  // Nothing is left behind.
+  disturbed = true
+  give_up()
+}
+
+export function introductionArrives() {
+  if (late !== now) return
+  registered = now
+  late = 0
 }
 
 export function register() {
-  if (step !== "register") return
-  // A call to a name nobody has starts the portal.
-  if (now % 2 === 0) now += 1
-  // A process takes the name of a connection once.
-  if (registered === now) return give_up()
-  registered = now
-  answered = now
+  // A process reads its calls in order.
+  if (step !== "register" || late === now) return
+  if (named !== found) {
+    if (found !== now) return give_up()
+    // A process takes the name of a connection once: that it has one is the late answer.
+    if (registered === now && asked !== now) return give_up()
+    registered = now
+    named = now
+  }
   step = "meet"
+}
+
+export function registerTakesTooLong() {
+  if (step !== "register" || named === found) return
+  if (found === now) late = now
+  asked = found
+  disturbed = true
+  give_up()
 }
 
 export function meet() {
   if (step !== "meet") return
-  if (heard === 0) heard = answered
-  if (heard === answered) {
-    met = answered
+  if (heard === 0) heard = named
+  if (heard === named) {
+    met = named
     step = "open"
-  } else if (seen >= answered) {
+  } else if (seen >= named) {
     give_up()
   }
+}
+
+export function readingTheOffersTakesTooLong() {
+  if (step !== "meet") return
+  disturbed = true
+  give_up()
 }
 
 export function open() {
