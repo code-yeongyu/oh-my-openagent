@@ -15,6 +15,7 @@ use omo_computer_safety::{Call, TargetRef, VerbKind};
 use serde_json::{json, Value};
 
 use super::handle::{names, Taken};
+use super::APP_REPLACED;
 use crate::consent::{AppTarget, UNBOUND_SCOPE};
 use crate::grant::Plan;
 use crate::liveness::WINDOW_NOT_FOUND;
@@ -118,8 +119,7 @@ impl Session {
 
     fn read_again(&mut self, id: String, request: &AppRequest) -> Result<AppHandle, Refused> {
         let window = self.check_handle(&id)?;
-        let window = self.window_named(&window)?;
-        let (observation, before) = self.reserve_and_read(&window.id)?;
+        let (observation, before) = self.reserve_and_read(&window)?;
         let call_id = request.authority.call_id.clone();
         let taken = Taken { call_id, before };
         self.handles.answered(&id, &window.id, taken);
@@ -132,11 +132,16 @@ impl Session {
         })
     }
 
-    fn window_named(&mut self, id: &str) -> Result<WindowInfo, Refused> {
-        self.listed()?
-            .into_iter()
-            .find(|row| row.id == id)
-            .ok_or_else(|| WINDOW_NOT_FOUND.into())
+    /// A read takes time. What it shows is the app's only while the window still is.
+    fn still_owned(&mut self, window: &WindowInfo) -> Result<(), Refused> {
+        let rows = self.listed()?;
+        match rows.iter().find(|row| row.id == window.id) {
+            None => Err(WINDOW_NOT_FOUND.into()),
+            Some(row) if row.identity != window.identity || row.app_key != window.app_key => {
+                Err(APP_REPLACED.into())
+            }
+            Some(_) => Ok(()),
+        }
     }
 
     /// The app's windows, or the one the caller chose among them.
@@ -206,7 +211,7 @@ impl Session {
         if let Some(id) = self.usable(held)?.pop() {
             return self.read_again(id, request);
         }
-        let (observation, before) = self.reserve_and_read(&window.id)?;
+        let (observation, before) = self.reserve_and_read(&window)?;
         let permissions = self.permissions();
         let call_id = request.authority.call_id.clone();
         let taken = Taken { call_id, before };
@@ -224,19 +229,28 @@ impl Session {
 
     /// The window's state, and what this session held of the window before. A read that fails
     /// leaves that as it was.
-    fn reserve_and_read(&mut self, window: &str) -> Result<(Observation, Option<Record>), Refused> {
+    fn reserve_and_read(
+        &mut self,
+        window: &WindowInfo,
+    ) -> Result<(Observation, Option<Record>), Refused> {
         let control = &self.funnel.control;
-        let before = control.reservations.held(&control.token, window);
-        let plan = self.admit_handle(window)?;
-        match self.observe_request(&Request::of(window)) {
+        let before = control.reservations.held(&control.token, &window.id);
+        let plan = self.admit_handle(&window.id)?;
+        let read = self.observe_request(&Request::of(&window.id));
+        let owned = read
+            .map_err(|unresolved| unresolved.refusal.into())
+            .and_then(|observation| self.still_owned(window).map(|()| observation));
+        match owned {
             Ok(observation) => {
                 self.funnel.control.reported(&plan);
                 Ok((observation, before))
             }
-            Err(unresolved) => {
+            Err(refused) => {
                 let control = &mut self.funnel.control;
-                control.reservations.restore(&control.token, window, before);
-                Err(unresolved.refusal.into())
+                control
+                    .reservations
+                    .restore(&control.token, &window.id, before);
+                Err(refused)
             }
         }
     }

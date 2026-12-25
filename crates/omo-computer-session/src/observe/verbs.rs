@@ -69,6 +69,8 @@ impl Session {
         let reader = self.backend.ax_reader().ok_or(NO_READER)?;
         let mut packet = observe(&mut self.refs, reader, request)?;
         packet.settle = settled.as_ref().map(crate::settle::Settled::wire);
+        self.recheck_bound_handle()
+            .map_err(|refused| refused.refusal)?;
         self.observed_target(&request.target);
         Ok(packet)
     }

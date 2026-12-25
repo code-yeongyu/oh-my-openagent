@@ -19,6 +19,7 @@ use crate::{Refused, Session};
 
 mod get;
 mod handle;
+mod replaced;
 
 struct Desk {
     session: Session,
