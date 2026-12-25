@@ -45,6 +45,7 @@ let appDown = false
 let carried = false
 let carriedCounted = false
 let pressSwallowed = false
+let unheard = false
 let leaked = false
 
 const takenDrains = () => taken && !takenLimit
@@ -152,10 +153,11 @@ export function oldThreadIsLost() {
   reachesTheApps(kind)
 }
 
-// drain.rs, `go_on`: a key of an earlier lease is no input to this one.
+// drain.rs, `go_on`: a key of an earlier lease is no input to this one within that one's limit.
 function goesOn(kind: Event) {
   const keep = !takenLimit && !(kind === "release" && before)
   if (kind === "press" && !carried && !takenLimit) pressSwallowed = true
+  if (kind === "press" && takenLimit && !ended) unheard = true
   if (kind === "release") {
     taken = false
     before = false
@@ -179,6 +181,8 @@ export function settle() {
   if (event === "none" || thread === "away") return
   const kind = event
   event = "none"
+  // Past the old limit the key is out of the set, and its press is this lease's to judge.
+  if (kind === "press" && takenLimit) taken = false
   if (taken && !closed) {
     goesOn(kind)
     return
@@ -264,6 +268,8 @@ export const noUserKeyStaysDown = () => keyDown || !appDown || event === "releas
 export const aKeyTakenOverIsNoInputOfTheNextLease = () => !carriedCounted
 
 export const aNewPressIsNeverTakenForAnOldOne = () => !pressSwallowed
+
+export const aPressPastTheOldLimitIsThisLeasesInput = () => !unheard
 
 export const aDrainedKeyIsNotSeen = () => !leaked
 

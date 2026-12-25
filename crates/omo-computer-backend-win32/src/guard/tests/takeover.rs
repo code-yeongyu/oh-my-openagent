@@ -69,12 +69,26 @@ fn the_limit_counts_from_the_end_of_the_lease_that_withheld_the_press() {
     let (mut guard, started, first) = draining(KEY);
     guard.arm(YIELD).expect("arms again");
     let mut second = started.recv().expect("hooks");
-    first.clock.pass(DRAIN_WITHIN);
-    assert_eq!(second.sees(KEY), Pass);
-    assert_eq!(second.sees(KEY_UP), Pass);
+    first.clock.pass(DRAIN_WITHIN - A_MOMENT);
+    assert_eq!(second.sees(KEY), Withhold);
     assert_eq!(guard.poll(), Ok(None));
+    first.clock.pass(A_MOMENT);
     assert_eq!(second.sees(KEY), Withhold, "a press of its own");
     assert_eq!(guard.poll(), Ok(Some(GuardSignal::Human)));
+    assert_eq!(second.sees(KEY_UP), Withhold);
+}
+
+/// The lock screen or a window above this process gets the release, and no hook hears of it.
+#[test]
+fn an_escape_whose_release_nobody_saw_is_heard_again_past_the_limit() {
+    let (mut guard, started, first) = draining(ESCAPE);
+    first.clock.pass(A_MOMENT);
+    guard.arm(YIELD).expect("arms again");
+    let mut second = started.recv().expect("hooks");
+    second.clock.pass(DRAIN_WITHIN * 15);
+    assert_eq!(second.sees(ESCAPE), Withhold);
+    assert_eq!(guard.poll(), Ok(Some(GuardSignal::Escape)));
+    assert_eq!(second.sees(ESCAPE_UP), Withhold);
 }
 
 #[test]
@@ -84,13 +98,14 @@ fn a_key_of_the_next_lease_has_a_limit_of_its_own() {
     let mut second = started.recv().expect("hooks");
     assert_eq!(second.sees(OTHER), Withhold);
     second.clock.pass(DRAIN_WITHIN);
-    assert_eq!(second.sees(KEY), Pass);
+    assert_eq!(second.sees(KEY), Withhold, "a press of its own");
     assert_eq!(second.sees(OTHER), Withhold);
     assert_eq!(guard.disarm(), None);
     second.clock.pass(DRAIN_WITHIN - A_MOMENT);
     assert_eq!(second.sees(OTHER), Withhold);
+    assert_eq!(second.sees(KEY), Withhold);
     second.clock.pass(A_MOMENT);
-    assert_eq!(second.sees(OTHER), Pass);
+    assert_eq!((second.sees(KEY), second.sees(OTHER)), (Pass, Pass));
 }
 
 #[test]
@@ -102,13 +117,15 @@ fn each_key_of_three_leases_has_the_limit_of_its_own_lease() {
     assert_eq!(second.sees(OTHER), Withhold);
     second.clock.pass(half);
     assert_eq!(guard.disarm(), None);
-    guard.arm(HOLD).expect("arms a third time");
+    guard.arm(YIELD).expect("arms a third time");
     let mut third = started.recv().expect("hooks");
     third.clock.pass(half);
-    assert_eq!((third.sees(KEY), third.sees(OTHER)), (Pass, Withhold));
-    third.clock.pass(half);
-    assert_eq!(third.sees(OTHER), Pass);
+    assert_eq!(third.sees(OTHER), Withhold);
     assert_eq!(guard.poll(), Ok(None));
+    assert_eq!(third.sees(KEY), Withhold);
+    assert_eq!(guard.poll(), Ok(Some(GuardSignal::Human)));
+    third.clock.pass(half);
+    assert_eq!(third.sees(OTHER), Pass, "the lease yielded to KEY long ago");
 }
 
 #[test]

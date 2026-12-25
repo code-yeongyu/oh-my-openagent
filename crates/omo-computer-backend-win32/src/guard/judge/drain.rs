@@ -7,7 +7,7 @@ use crate::guard::event::Act;
 
 impl Judge {
     /// A key that was withheld in an earlier lease and never came up stays so until it does or that
-    /// lease's limit has passed. It is no input to this lease, neither before nor after the limit.
+    /// lease's limit has passed. Until then it is no input to this lease; the next press is.
     pub(super) fn go_on(&mut self, act: Act, now: Instant) -> Option<Fate> {
         let (Act::Press(key) | Act::Release(key)) = act else {
             return None;
@@ -29,6 +29,11 @@ impl Judge {
         }
         let is_in_time = drain.draining().is_some_and(|until| now < until);
         let is_up = matches!(act, Act::Release(_));
+        if !is_in_time && !is_up {
+            // Its release may have gone where no hook hears it. From here on it is this lease's input.
+            drain.down.remove(key);
+            return None;
+        }
         let is_seen_by_apps = is_up && self.held.remove(&key);
         if is_up {
             drain.down.remove(key);
