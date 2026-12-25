@@ -2,17 +2,16 @@
 
 use std::path::Path;
 
-use x11rb::connection::Connection;
 use x11rb::protocol::xproto::{
-    AtomEnum, ButtonPressEvent, ConnectionExt as _, CreateWindowAux, EnterNotifyEvent, EventMask,
-    KeyButMask, NotifyDetail, NotifyMode, PropMode, WindowClass, BUTTON_PRESS_EVENT,
-    BUTTON_RELEASE_EVENT, ENTER_NOTIFY_EVENT, LEAVE_NOTIFY_EVENT, MOTION_NOTIFY_EVENT,
+    ButtonPressEvent, ConnectionExt as _, EnterNotifyEvent, EventMask, KeyButMask, NotifyDetail,
+    NotifyMode, BUTTON_PRESS_EVENT, BUTTON_RELEASE_EVENT, ENTER_NOTIFY_EVENT, LEAVE_NOTIFY_EVENT,
+    MOTION_NOTIFY_EVENT,
 };
-use x11rb::protocol::Event;
 use x11rb::rust_connection::RustConnection;
 
 use crate::capture::server::{WindowPlacement, XError, XServer};
 use crate::capture::X11Connection;
+use crate::server_time::ServerClock;
 use omo_computer_backend_atspi::process::ClientProcess;
 
 use super::server::{Click, Hit, InputServer, RootPoint};
@@ -26,8 +25,7 @@ const SAME_SCREEN: u8 = 2;
 
 pub struct InputConnection {
     windows: X11Connection,
-    /// A window of ours whose property changes the server stamps with its time.
-    clock: u32,
+    clock: ServerClock,
 }
 
 impl InputConnection {
@@ -35,24 +33,7 @@ impl InputConnection {
     /// The display cannot be reached.
     pub fn connect(display: &str) -> Result<Self, XError> {
         let windows = X11Connection::connect(display)?;
-        let conn = &windows.conn;
-        let clock = conn.generate_id()?;
-        let events = CreateWindowAux::new().event_mask(EventMask::PROPERTY_CHANGE);
-        let root = windows.screen().root;
-        conn.create_window(
-            0,
-            clock,
-            root,
-            -1,
-            -1,
-            1,
-            1,
-            0,
-            WindowClass::INPUT_ONLY,
-            0,
-            &events,
-        )?
-        .check()?;
+        let clock = ServerClock::create(&windows.conn, windows.screen().root)?;
         Ok(Self { windows, clock })
     }
 
@@ -62,24 +43,7 @@ impl InputConnection {
 
     /// The server's time now. Toolkits tell a double click from two clicks by event times.
     fn time(&self) -> Result<u32, XError> {
-        let name = AtomEnum::WM_NAME;
-        self.conn().change_property(
-            PropMode::REPLACE,
-            self.clock,
-            name,
-            AtomEnum::STRING,
-            8,
-            0,
-            &[],
-        )?;
-        self.conn().flush()?;
-        loop {
-            if let Event::PropertyNotify(notify) = self.conn().wait_for_event()? {
-                if notify.window == self.clock {
-                    return Ok(notify.time);
-                }
-            }
-        }
+        self.clock.now(self.conn(), |_| {})
     }
 
     fn takes_buttons(&self, window: u32) -> Result<bool, XError> {

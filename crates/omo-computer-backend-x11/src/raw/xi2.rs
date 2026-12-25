@@ -4,23 +4,20 @@ use std::collections::VecDeque;
 
 use x11rb::connection::{Connection, RequestConnection};
 use x11rb::protocol::xinput::{self, ConnectionExt as _, Device, XIEventMask};
-use x11rb::protocol::xproto::{
-    AtomEnum, ChangeWindowAttributesAux, ConnectionExt as _, CreateWindowAux, EventMask, PropMode,
-    WindowClass,
-};
+use x11rb::protocol::xproto::{AtomEnum, ChangeWindowAttributesAux, ConnectionExt as _, EventMask};
 use x11rb::protocol::Event;
 
 use super::{KeyMap, Lost, RawEvent, RawServer};
 use crate::capture::server::{XError, XServer};
 use crate::capture::X11Connection;
+use crate::server_time::ServerClock;
 
 /// The property the X server sets on every XTEST device.
 const XTEST_PROPERTY: &str = "XTEST Device";
 
 pub struct Xi2Server {
     x: X11Connection,
-    /// A window of ours whose property changes the server stamps with its time.
-    clock: u32,
+    clock: ServerClock,
     active_window: u32,
     xtest_device: u32,
     queue: VecDeque<RawEvent>,
@@ -65,23 +62,7 @@ impl Xi2Server {
         let properties = EventMask::PROPERTY_CHANGE;
         let watch = ChangeWindowAttributesAux::new().event_mask(properties);
         x.conn.change_window_attributes(root, &watch)?.check()?;
-        let clock = x.conn.generate_id()?;
-        let events = CreateWindowAux::new().event_mask(properties);
-        x.conn
-            .create_window(
-                0,
-                clock,
-                root,
-                -1,
-                -1,
-                1,
-                1,
-                0,
-                WindowClass::INPUT_ONLY,
-                0,
-                &events,
-            )?
-            .check()?;
+        let clock = ServerClock::create(&x.conn, root)?;
         let (active_window, xtest_device) =
             (x.atom("_NET_ACTIVE_WINDOW")?, x.atom(XTEST_PROPERTY)?);
         Ok(Self {
@@ -145,28 +126,13 @@ impl RawServer for Xi2Server {
     }
 
     fn now(&mut self) -> Result<u32, Lost> {
-        let name = AtomEnum::WM_NAME;
-        self.x
-            .conn
-            .change_property(
-                PropMode::REPLACE,
-                self.clock,
-                name,
-                AtomEnum::STRING,
-                8,
-                0,
-                &[],
-            )
-            .map_err(lost)?;
-        self.x.conn.flush().map_err(lost)?;
-        loop {
-            match self.x.conn.wait_for_event().map_err(lost)? {
-                Event::PropertyNotify(notify) if notify.window == self.clock => {
-                    return Ok(notify.time)
-                }
-                event => self.keep(&event),
-            }
+        let mut arrived = Vec::new();
+        let keep = |event: &Event| arrived.push(event.clone());
+        let time = self.clock.now(&self.x.conn, keep);
+        for event in &arrived {
+            self.keep(event);
         }
+        time.map_err(lost)
     }
 
     fn next(&mut self) -> Result<Option<RawEvent>, Lost> {
