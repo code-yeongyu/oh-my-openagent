@@ -571,12 +571,14 @@
       "spec": "specs/tla/computer-win32-foreground-lease.tla.ts",
       "watch": [
         "crates/omo-computer-backend-win32/src/foreground/lease.rs",
+        "crates/omo-computer-backend-win32/src/foreground/arrival.rs",
+        "crates/omo-computer-backend-win32/src/guard/user_input.rs",
         "crates/omo-computer-backend-win32/src/foreground/input.rs",
         "crates/omo-computer-backend-win32/src/foreground/tests/replay.rs",
         "crates/omo-computer-backend-win32/src/foreground/tests/replay/stage.rs",
         "crates/omo-computer-backend-win32/src/foreground/tests/replay.txt"
       ],
-      "description": "A Windows foreground lease gives back the window, desktop, pointer and held input, never takes them from the user, and tries a desktop change the shell dropped once more and in time"
+      "description": "A Windows foreground lease gives back the window, desktop, pointer and held input, never takes them from the user, and tries a desktop change the shell dropped once more, in time and never after the user's input"
     },
     {
       "id": "computer-win32-lease-assembly",

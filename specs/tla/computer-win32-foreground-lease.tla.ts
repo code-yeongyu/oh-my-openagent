@@ -1,10 +1,14 @@
 // One Windows foreground lease on a target that lives on another virtual desktop
-// (crates/omo-computer-backend-win32/src/foreground), with a user who can bring up a third window or
-// move the pointer once at any step, and a shell that changes desktops on its own.
+// (crates/omo-computer-backend-win32/src/foreground), with a user who can bring up a third window, move
+// the pointer and type once each at any step, and a shell that changes desktops on its own.
 //
 // Measured on hosted Windows: an activation always moves the front, but the desktop change that should
 // follow is thrown away, not queued, when it comes too soon after the last one. Entry and restore share
 // one answer to that: wait until the shell has settled, hand the front back and activate once more.
+//
+// The user's keys pass the guard again soon after they ended the lease. So nothing moves the front after
+// any press, release or wheel turn since the attempt began, except to give a refused entry's front back.
+// Typing stands for all of them, and for a guard that was lost or never in: nobody can tell then.
 //
 // Assumed, each with a planted fault that shows what it is good for:
 // - Windows grants the front only to the process that made the last input, so a user who brings up a
@@ -14,12 +18,15 @@
 // - A desktop change that was not thrown away arrives within the time the lease waits (`late`).
 // Unmeasured, so allowed: that a change which an activation caused starts the settling as well.
 //
+// Allowed: what the user types while the front is handed back goes to the window it was handed to. The
+// second activation is left out then, and that window's desktop is the one they see.
+//
 // Not covered: grant/origin.rs, `visit`, compares the front with the lease's own and then `go` reads it
 // once more as the window to go back from. A window the user brings up between the two is taken for that
 // one. Here the user has none to bring up before `begin`.
 type Who = "origin" | "target" | "user"
 type Desktop = "home" | "away"
-type Leg = "go" | "handBack" | "giveBack"
+type Leg = "go" | "handBack" | "giveBack" | "turnBack"
 type Phase =
   | "idle"
   | "ready"
@@ -53,10 +60,13 @@ let readBack: Desktop = "home"
 
 let userChose = false
 let userPointed = false
+let hasTyped = false
 // Somebody went to another desktop and back during the lease.
 let wasElsewhere = false
 // The user stepped in since this entry or this restore began.
 let disturbed = false
+let typed = false
+let gaveBackAgain = false
 let draggedAway = false
 let retriedAfterTheUser = false
 // Less than FRONT_MS of the attempt is left.
@@ -66,6 +76,8 @@ let outlived = false
 let readFront: Who = "origin"
 
 const grants = () => lastInput === "engine"
+// Not the first activation of an attempt, and not the one that gives a refused entry's front back.
+const isAgain = () => leg === "handBack" || leg === "turnBack" || (leg === "go" && tries === 2)
 const toward = (): Who => ((leg === "go") === entering ? "target" : "origin")
 
 function finish() {
@@ -104,13 +116,19 @@ export function claim() {
   phase = "claimed"
 }
 
-/** lease.rs, `take`, first `overtaken`. @fair */
+/** lease.rs, `take_if`: the first `overtaken`, and the last look at the user's input. @fair */
 export function checkTheFront() {
   if (phase !== "claimed") return
   if (front === "user") {
     finish()
     return
   }
+  if (isAgain() && typed) {
+    if (leg === "handBack") giveUp()
+    else finish()
+    return
+  }
+  if (isAgain() && typed) retriedAfterTheUser = true
   phase = "checked"
 }
 
@@ -118,7 +136,11 @@ export function checkTheFront() {
 export function activate() {
   if (phase !== "checked") return
   if (!grants()) {
-    finish()
+    if (front !== "user" && leg === "handBack") giveUp()
+    else if (front !== "user" && leg === "giveBack" && !gaveBackAgain) {
+      gaveBackAgain = true
+      phase = "ready"
+    } else finish()
     return
   }
   if (leg === "go" && isShort) outlived = true
@@ -131,7 +153,7 @@ export function activate() {
 /** lease.rs, `take`, `wait_until` and the second `overtaken`. @fair */
 export function seeTheFront() {
   if (phase !== "landing") return
-  if (front === "user" || leg === "giveBack") {
+  if (front === "user" || leg === "giveBack" || leg === "turnBack") {
     finish()
     return
   }
@@ -177,12 +199,14 @@ export function verify() {
   else finish()
 }
 
+/** arrival.rs, `turn_back`, for a restore; lease.rs, the end of `go`, for an entry. */
 function giveUp() {
-  if (!entering) {
+  if (entering) leg = "giveBack"
+  else if (front === "origin" && !disturbed && !typed) leg = "turnBack"
+  else {
     finish()
     return
   }
-  leg = "giveBack"
   phase = "ready"
 }
 
@@ -196,10 +220,10 @@ export function late() {
   phase = "waiting"
 }
 
-/** The shared second try: late enough for the shell, and never against the user. @fair */
+/** arrival.rs, the shared second try: late enough for the shell, never against the user. @fair */
 export function tryOnceMore() {
   if (phase !== "waiting" || settling) return
-  if (disturbed) {
+  if (disturbed || typed || isShort) {
     giveUp()
     return
   }
@@ -209,9 +233,9 @@ export function tryOnceMore() {
   phase = "ready"
 }
 
-/** Handing the front back took most of what was left of the attempt. */
+/** Waiting, or handing the front back, took most of what was left of the attempt. */
 export function timeRunsShort() {
-  if (leg !== "handBack" || isShort) return
+  if ((leg !== "handBack" && phase !== "waiting") || isShort) return
   isShort = true
 }
 
@@ -235,6 +259,7 @@ export function letGo() {
 
 export function end() {
   if (phase !== "held") return
+  typed = false
   phase = "releasing"
 }
 
@@ -292,6 +317,14 @@ export function userPoints() {
   pointer = "user"
 }
 
+/** Withheld or not: the guard counts it before it answers. */
+export function userTypes() {
+  if (hasTyped || phase === "idle") return
+  hasTyped = true
+  typed = true
+  lastInput = "user"
+}
+
 export const theUsersWindowStaysInFront = () => !userChose || front === "user"
 
 export const theUsersPointerStays = () => !userPointed || pointer === "user"
@@ -303,14 +336,28 @@ export const anEndedLeaseGivesEverythingBack = () =>
   phase !== "done" ||
   (!down &&
     pointer !== "target" &&
-    (front !== "target" || (isShort && readFront === "target")) &&
+    (front !== "target" || readFront === "target") &&
     (desktop === "home" || readBack === "away"))
 
+// Whoever is in front gets the user's keys, so its desktop has to be the one they see. Only a user who did
+// something can end otherwise: their own window has the front then, and nothing may take it from there.
+export const theWindowInFrontIsSeen = () =>
+  (phase !== "done" && phase !== "refused") ||
+  front === "user" ||
+  (front === "target") === (desktop === "away") ||
+  (front === "origin" && (typed || userPointed))
+
 export const aLeaseTheUserLeftAloneComesHome = () =>
-  phase !== "done" || userChose || userPointed || wasElsewhere || isShort || desktop === "home"
+  phase !== "done" ||
+  userChose ||
+  userPointed ||
+  hasTyped ||
+  wasElsewhere ||
+  isShort ||
+  (desktop === "home" && front === "origin")
 
 export const anEntryTheUserLeftAloneSucceeds = () =>
-  phase !== "refused" || userChose || userPointed || wasElsewhere || isShort
+  phase !== "refused" || userChose || userPointed || hasTyped || wasElsewhere || isShort
 
 export const nothingIsDraggedBack = () => !draggedAway
 

@@ -720,8 +720,8 @@ const faults = {
   ],
   "computer-win32-foreground-lease": [
     [
-      '  if (front === "user") {\n    finish()\n    return\n  }\n  phase = "checked"',
-      '  phase = "checked"',
+      '  if (front === "user") {\n    finish()\n    return\n  }\n  if (isAgain()',
+      "  if (isAgain()",
       "theUsersWindowStaysInFront",
       "activate",
     ],
@@ -737,7 +737,12 @@ const faults = {
       "theUsersPointerStays",
       "movePointerBack",
     ],
-    ['  leg = "giveBack"\n  phase = "ready"', '  phase = "refused"', "aRefusedEntryLeavesNothingBehind", "tryOnceMore"],
+    [
+      '  if (entering) leg = "giveBack"\n  else if',
+      '  if (entering) {\n    phase = "refused"\n    return\n  }\n  if',
+      "aRefusedEntryLeavesNothingBehind",
+      "tryOnceMore",
+    ],
     [
       '  readBack = desktop\n  readFront = front\n  phase = "done"\n}\n\n/** A desktop',
       '  readFront = front\n  phase = "done"\n}\n\n/** A desktop',
@@ -750,9 +755,9 @@ const faults = {
       "anEntryTheUserLeftAloneSucceeds",
       "seeTheFront",
     ],
-    ["  if (tries === 2) {", "  if (tries === 2 || !entering) {", "aLeaseTheUserLeftAloneComesHome", "late"],
+    ["  if (tries === 2) {", "  if (tries === 2 || !entering) {", "aLeaseTheUserLeftAloneComesHome", "seeTheFront"],
     ["  if (tries === 2) {", "  if (tries === 3) {", "thereIsOneRetry", "tryOnceMore"],
-    ["  if (disturbed) {\n    giveUp()\n    return\n  }\n", "", "noRetryAgainstTheUser", "tryOnceMore"],
+    ["  if (disturbed || typed || isShort) {", "  if (isShort) {", "noRetryAgainstTheUser", "tryOnceMore"],
     [
       '  if (phase !== "releasing") return\n  down = false',
       '  if (phase !== "releasing") return',
@@ -766,6 +771,24 @@ const faults = {
       "press",
     ],
     ["    if (isShort) {\n      finish()\n      return\n    }\n", "", "aRetryNeverOutlivesTheAttempt", "activate"],
+    [
+      '  if (isAgain() && typed) {\n    if (leg === "handBack") giveUp()\n    else finish()\n    return\n  }\n',
+      "",
+      "noRetryAgainstTheUser",
+      "checkTheFront",
+    ],
+    [
+      '  else if (front === "origin" && !disturbed && !typed) leg = "turnBack"\n',
+      "",
+      "theWindowInFrontIsSeen",
+      "tryOnceMore",
+    ],
+    [
+      'leg === "giveBack" && !gaveBackAgain',
+      'leg === "giveBack" && gaveBackAgain',
+      "aRefusedEntryLeavesNothingBehind",
+      "activate",
+    ],
   ],
   "computer-win32-lease-assembly": [
     [
