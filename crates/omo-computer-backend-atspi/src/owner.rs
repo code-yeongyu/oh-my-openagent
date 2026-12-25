@@ -1,6 +1,6 @@
-//! Which accessible frame is a native window: the same process, the same title, and where two
-//! windows share both, the frame that sits where the window does. An unclear answer is a
-//! refusal, never the topmost guess.
+//! Which accessible frame is a native window, unless the desktop names the frame itself: the same
+//! process, the same title, and where two windows share both, the frame that sits where the window
+//! does. An unclear answer is a refusal, never the topmost guess.
 
 use omo_computer_core::backend::Refusal;
 use omo_computer_core::error::{EngineCode, Reason};
@@ -11,6 +11,8 @@ use crate::bus::{Extents, ObjectFacts, ObjectId};
 #[derive(Debug, Clone, PartialEq)]
 pub struct NativeWindow {
     pub id: String,
+    /// Its accessible object, on a desktop that lists its windows by them.
+    pub object: Option<ObjectId>,
     pub app: String,
     pub pid: u32,
     pub process_start: u64,

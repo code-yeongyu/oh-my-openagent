@@ -134,6 +134,10 @@ impl<B: Bus, W: WindowSource> AtspiTree<B, W> {
         target: &NativeWindow,
         windows: &[NativeWindow],
     ) -> BackendResult<(ObjectId, ObjectFacts)> {
+        if let Some(object) = &target.object {
+            let facts = self.bus.read(object).map_err(|error| refused(&error))?;
+            return Ok((object.clone(), facts));
+        }
         let mut applications = self.bus.applications().map_err(|error| refused(&error))?;
         applications.retain(|(pid, _)| *pid == target.pid);
         if applications.is_empty() {

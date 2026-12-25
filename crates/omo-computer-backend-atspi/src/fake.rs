@@ -60,6 +60,7 @@ pub fn extents(x: i32, y: i32, width: i32, height: i32) -> Extents {
 pub fn window(id: &str, title: &str, bounds: Extents, scale: f64) -> NativeWindow {
     NativeWindow {
         id: id.into(),
+        object: None,
         app: "Editor".into(),
         pid: PID,
         process_start: 777,

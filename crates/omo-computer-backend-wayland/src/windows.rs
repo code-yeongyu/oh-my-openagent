@@ -132,6 +132,7 @@ impl WindowSource for TreeWindows {
         let native = |window: Toplevel| NativeWindow {
             focused: focus.as_deref() == Some(id(&window).as_str()),
             id: id(&window),
+            object: Some(window.object),
             process_start: process_facts(window.pid).start,
             app: window.app,
             pid: window.pid,
