@@ -210,7 +210,7 @@
   "devDependencies": {
     "@actions/expressions": "^0.3.62",
     "@clack/prompts": "^1.9.0",
-    "@code-yeongyu/senpi": "2026.12.25-6",
+    "@code-yeongyu/senpi": "2026.12.25-7",
     "@modelcontextprotocol/sdk": "^1.32.3",
     "@oh-my-opencode/account-core": "workspace:*",
     "@oh-my-opencode/agents-md-core": "workspace:*",
