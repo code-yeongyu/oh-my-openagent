@@ -157,6 +157,20 @@ describe("account.adopt's body", () => {
     expect(records).toEqual([["failed", "session_ended"]])
   })
 
+  test("#given another process signs out during the hand-over #then adopt fails and the custody log says so", async () => {
+    const w = world(null, JSON.stringify(credential("dev-a", EARLIER)))
+    const records: unknown[] = []
+    const end = async (...record: unknown[]) => records.push(record) > 0
+    const deps: AdoptDependencies = {
+      ...w.deps,
+      custody: { begin: async () => ({ recorded: true, end }), refused: async () => true },
+      session: { ...w.deps.session, accessSnapshot: async () => null },
+      deviceService: { adopt: async (_value, renew) => void (await renew?.()) },
+    }
+    expect(await accountAdopt(deps, {}).catch((error: unknown) => error)).toBeInstanceOf(SessionEnded)
+    expect(records).toEqual([["failed", "session_ended"]])
+  })
+
   test("#given the same device with a later expiry already stored #then the current credential is kept and handed to the service", async () => {
     const current = credential("dev-a", LATER)
     const w = world(current, JSON.stringify(credential("dev-a", EARLIER)))

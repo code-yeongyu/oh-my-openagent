@@ -1,5 +1,5 @@
 import { type Credentials, credentialSchema } from "../protocol"
-import type { DeviceServiceHandoff, Session } from "../session"
+import { type DeviceServiceHandoff, type Session, SessionEnded } from "../session"
 import { handOverSignIn } from "../hand-over-sign-in"
 import { type Audited, audited, type CustodyLog } from "./custody-log"
 import { type CallOutcome, ok, refusedWith } from "./outcome"
@@ -66,7 +66,11 @@ async function adopt(
   )
   if ("conflict" in result) return refusedWith({ code: "conflict" as const, device: result.conflict })
   // After the marker is gone: the keys go to this device's service as `omo account adopt`'s do.
-  if (deps.deviceService !== undefined) await handOverSignIn(deps.deviceService, deps.session, result.adopted)
+  if (
+    deps.deviceService !== undefined &&
+    (await handOverSignIn(deps.deviceService, deps.session, result.adopted)) === "signed_out"
+  )
+    throw new SessionEnded("another process signed this device out during the hand-over", false, "signed_out")
   return ok({ device: deviceOf(incoming), storage: deps.storage() })
 }
 
