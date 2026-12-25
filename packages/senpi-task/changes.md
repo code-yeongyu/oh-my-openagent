@@ -1,3 +1,21 @@
+## 2026-12-24 - An isolated task takes no message once it ends (#17835)
+
+`sendToTask` answers `admission_refused` with `isolated_not_revivable` for an isolated task that has ended, or whose
+changes are being captured and merged. A resident task was revived there in a checkout that was gone (#17825). A run such a
+child starts by itself is refused like one of a settled DAG child.
+
+## 2026-12-24 - A clone goes only when its work is saved (#17821)
+
+Settling marks a clone before it is removed, and the startup sweep passes the clones its own records prove saved.
+A record that names the only copy of a task's work does not expire (#17820, #16592), also when another omo died while
+expiring it. The work of a stopped task is captured only once its child has ended.
+
+## 2026-12-24 - Submodule edits of an isolated child are named and kept (#17810)
+
+The merge result has `omittedSubmodules` and `retainedDir` (`omitted_submodules` and `retained_dir` in the
+tool details), and the notification line names both. The child's checkout is kept whenever a submodule
+changed, also after a cancel or a host crash (#17808).
+
 ## 2026-12-20 - Verify the current rollback endpoint (#17454)
 
 Recheck the source socket under the task record lock. Record the previous socket from that read and skip unchanged tasks.

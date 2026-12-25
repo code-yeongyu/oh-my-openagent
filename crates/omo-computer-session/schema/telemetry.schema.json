@@ -1,0 +1,106 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "omo-computer session telemetry",
+  "description": "One content-free observation per line: the route an input took, the escalation that selected the foreground route, or an ended foreground lease. Every value is a closed vocabulary; a free-form string or an unknown member is rejected.",
+  "$defs": {
+    "EscalationReason": {
+      "type": "string",
+      "enum": [
+        "none",
+        "toolkit",
+        "user_active_in_target",
+        "pointer_hw",
+        "provider_self_activates",
+        "canvas_gl",
+        "qt_core_keyboard",
+        "chromium_electron",
+        "key_route_unproven",
+        "other"
+      ],
+      "description": "The closed escalation reason vocabulary: the pre-send facts that chose the foreground route,\nor `none` when the requested route was taken; an unrecognised wire reason folds into `other`."
+    },
+    "LeaseEndReason": {
+      "type": "string",
+      "enum": [
+        "released",
+        "display_release",
+        "locked",
+        "presence_lost",
+        "stopped",
+        "escaped",
+        "takeover",
+        "idle",
+        "deadline",
+        "guard_blind"
+      ],
+      "description": "Why a foreground lease ended."
+    },
+    "Observation": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "route": {
+              "$ref": "#/$defs/RouteKind"
+            },
+            "escalation": {
+              "$ref": "#/$defs/EscalationReason"
+            },
+            "outcome": {
+              "$ref": "#/$defs/RouteOutcome"
+            },
+            "kind": {
+              "type": "string",
+              "const": "route"
+            }
+          },
+          "required": [
+            "kind",
+            "route",
+            "escalation",
+            "outcome"
+          ]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "reason": {
+              "$ref": "#/$defs/LeaseEndReason"
+            },
+            "kind": {
+              "type": "string",
+              "const": "lease_end"
+            }
+          },
+          "required": [
+            "kind",
+            "reason"
+          ]
+        }
+      ],
+      "description": "One content-free telemetry observation. Unknown members and free-form strings are rejected\non parse; the schema derived from this type carries the same closed vocabularies."
+    },
+    "RouteKind": {
+      "type": "string",
+      "enum": [
+        "ax",
+        "background_window",
+        "background_pid",
+        "foreground_hid"
+      ],
+      "description": "The closed route vocabulary of an input action."
+    },
+    "RouteOutcome": {
+      "type": "string",
+      "enum": [
+        "delivered",
+        "interrupted",
+        "refused"
+      ],
+      "description": "How far a routed input got: answered by a report, stopped mid-send, or refused before sending."
+    }
+  },
+  "$ref": "#/$defs/Observation"
+}

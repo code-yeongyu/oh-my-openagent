@@ -4,9 +4,9 @@ on:
   workflow_dispatch:
     inputs:
       probe:
-        description: "spaces: synthetic placement replay only; spaces-live: manual Spaces probe with sanitized TSV artifact only; space-placement: the macOS backend's Space placement on the Spaces fixture; live: existing live probe suite"
+        description: "spaces: synthetic placement replay only; spaces-live: manual Spaces probe with sanitized TSV artifact only; space-placement: the macOS backend's Space placement on the Spaces fixture; off-space-capture: the macOS backend's capture of a window on another Space; ax-press-off-space: its accessibility press on another desktop, under the disturbance sentinel; live: existing live probe suite"
         type: choice
-        options: [live, spaces, spaces-live, space-placement]
+        options: [live, spaces, spaces-live, space-placement, off-space-capture, ax-press-off-space]
         default: live
         required: true
   pull_request:
@@ -130,14 +130,20 @@ jobs:
           path: ${{ runner.temp }}/p1-spaces-live-ledger-*/spaces.${{ matrix.os }}.tsv
           if-no-files-found: error
 
-      - name: Accept the backend's Space placement (manual opt-in)
-        if: github.event_name == 'workflow_dispatch' && inputs.probe == 'space-placement'
+      - name: Accept the backend on the Spaces fixture (manual opt-in)
+        if: github.event_name == 'workflow_dispatch' && (inputs.probe == 'space-placement' || inputs.probe == 'off-space-capture')
         shell: bash
         env:
+          PROBE: ${{ inputs.probe }}
           PROBE_IMAGE: ${{ matrix.os }}
         run: |
           set -euo pipefail
           test "$RUNNER_ENVIRONMENT" = github-hosted
+          case "$PROBE" in
+            space-placement) live_test=a_window_behind_a_full_screen_space_is_on_another_space want=3 ;;
+            off-space-capture) live_test=a_window_on_another_space_is_captured_through_skylight want=4 ;;
+            *) exit 1 ;;
+          esac
           toolchain=$(sed -n 's/^channel *= *"\(.*\)"/\1/p' rust-toolchain.toml)
           rustup toolchain install "$toolchain" --profile minimal --component clippy
           rustup default "$toolchain"
@@ -148,10 +154,37 @@ jobs:
           export OMO_SPACES_SCRATCH OMO_SPACES_FIXTURE="$OMO_SPACES_SCRATCH/fixture"
           probes=script/qa/computer/probes
           xcrun swiftc -j 2 -o "$OMO_SPACES_FIXTURE" "$probes"/hosted-macos-live/{accessibility,capture,output,symbols}.swift "$probes"/hosted-macos-spaces-{fixture,read}.swift
-          cargo test -p omo-computer-backend-macos --locked --test space_placement_live -- --ignored --exact --nocapture a_window_behind_a_full_screen_space_is_on_another_space 2>&1 | tee "$OMO_SPACES_SCRATCH/log"
+          cargo test -p omo-computer-backend-macos --locked --test space_placement_live -- --ignored --exact --nocapture "$live_test" 2>&1 | tee "$OMO_SPACES_SCRATCH/log"
           rows=$(grep -o 'ROW.*' "$OMO_SPACES_SCRATCH/log")
-          printf '### Space placement (%s)\n\n```text\n%s\n```\n' "$PROBE_IMAGE" "$rows" >>"$GITHUB_STEP_SUMMARY"
-          test "$(wc -l <<<"$rows")" -eq 3
+          printf '### %s (%s)\n\n```text\n%s\n```\n' "$PROBE" "$PROBE_IMAGE" "$rows" >>"$GITHUB_STEP_SUMMARY"
+          test "$(wc -l <<<"$rows")" -eq "$want"
+
+      - name: Accept the backend's off-Space accessibility press (manual opt-in)
+        if: github.event_name == 'workflow_dispatch' && inputs.probe == 'ax-press-off-space'
+        shell: bash
+        env:
+          PROBE_IMAGE: ${{ matrix.os }}
+        run: |
+          set -euo pipefail
+          toolchain=$(sed -n 's/^channel *= *"\(.*\)"/\1/p' rust-toolchain.toml)
+          rustup toolchain install "$toolchain" --profile minimal --component clippy
+          rustup default "$toolchain"
+          cargo clippy -p omo-computer-backend-macos --all-targets --locked -- -D warnings
+          cargo test -p omo-computer-backend-macos --locked
+          out=$(mktemp -d "$RUNNER_TEMP/ax-press.XXXXXX")
+          trap 'rm -rf "$out"' EXIT
+          fixture=$(bash script/qa/computer/conformance/fixtures/native-macos/build.sh "$out")
+          status=0
+          bun script/qa/computer/probes/hosted-macos-ax-press.ts "$fixture" \
+            cargo test -p omo-computer-backend-macos --locked --test ax_press_live -- --ignored --nocapture --exact \
+            2>&1 | tee "$out/log" || status=$?
+          {
+            printf '### Off-Space accessibility press (%s)\n\n```text\n' "$PROBE_IMAGE"
+            grep -oE '(ROW|LEG|SENTINEL|SENTINEL_FAULT)[[:space:]].*' "$out/log" || echo "no measured row"
+            printf '```\n'
+          } >>"$GITHUB_STEP_SUMMARY"
+          test "$(grep -oE 'ROW[[:space:]].*' "$out/log" | wc -l)" -eq 2 || status=1
+          exit "$status"
 
       - name: Probe live accessibility, input and capture
         if: inputs.probe == 'live'
