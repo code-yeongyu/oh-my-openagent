@@ -186,18 +186,12 @@ export async function installReleaseBinary(
   } finally {
     try {
       await rm(next, { force: true })
-      if (backedUp && !preserveBackup) {
-        try {
-          await rm(previous, { force: true })
-        } catch (cause) {
-          // Windows can rename a loaded image but cannot delete it until its processes exit.
-          if (
-            platform !== "win32" ||
-            !["EPERM", "EBUSY", "EACCES"].includes((cause as NodeJS.ErrnoException).code ?? "")
-          )
-            throw cause
-        }
-      }
+      if (backedUp && !preserveBackup) await rm(previous, { force: true })
+    } catch (cause) {
+      // Windows can rename an executable that ran but cannot delete it until its processes exit, and answers with several
+      // codes, EFAULT among them. The outcome is settled by now, so a leftover file must not change it. The next launch
+      // prunes a leftover old executable.
+      if (platform !== "win32") throw cause
     } finally {
       await lock.release()
     }

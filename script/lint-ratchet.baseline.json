@@ -17,9 +17,6 @@
   "packages/account-core/src/versioned-keystore.test.ts": {
     "omo-testing/no-flake-masking": 1
   },
-  "packages/ast-grep-mcp/src/sg-runner.test.ts": {
-    "omo-testing/no-flake-masking": 8
-  },
   "packages/ast-grep-mcp/src/tools/scan.test.ts": {
     "omo-testing/no-flake-masking": 1,
     "typescript/no-non-null-assertion": 1

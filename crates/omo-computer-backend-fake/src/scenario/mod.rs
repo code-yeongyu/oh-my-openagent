@@ -19,7 +19,7 @@ use serde_json::Value;
 
 pub use additions::{
     AxNotification, BusyMark, ClipboardScript, FrameAxis, FramePolicy, HandIdentity,
-    NotificationPost, SecureFocus, StopPress, TargetExit,
+    NotificationPost, SecureFocus, StopPress, TapInput, TapKind, TargetExit,
 };
 pub use events::{DisplaysChange, EpochEvent, EpochReason, IdentityChange};
 pub use invalid::{field_names, InvalidKind, ScenarioInvalid};
@@ -98,6 +98,8 @@ pub struct FakeScenario {
     pub busy_timeline: Vec<BusyMark>,
     /// Stop-chord presses by fake-clock time.
     pub stop_timeline: Vec<StopPress>,
+    /// What an input tap sees of the user by fake-clock time (`FakeBackend::input_tap`).
+    pub input_tap_timeline: Vec<TapInput>,
     /// Notifications by fake-clock time; absent scripts a host with no notification surface.
     pub notification_timeline: Option<Vec<NotificationPost>>,
     pub secure_focus: Option<SecureFocus>,
