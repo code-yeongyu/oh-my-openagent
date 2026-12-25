@@ -3,16 +3,17 @@
 use omo_computer_core::backend::Refusal;
 use omo_computer_core::error::{EngineCode, Reason};
 
-use super::web_fields::{
-    form, give_role, one_write, shown, NAME, QUANTITY, UNCONFIRMED,
-};
+use super::web_fields::{form, give_role, one_write, shown, NAME, QUANTITY, UNCONFIRMED};
 
 #[test]
 fn background_write_stays_behind() {
     let (mut ax, quantity) = form("", Some(QUANTITY));
     assert_eq!(ax.set_value(quantity, "3"), Ok(super::web_fields::ONE));
     assert_eq!(ax.server().writes, one_write(), "no focus write");
-    assert!(ax.server().performed.is_empty(), "no action brings it forward");
+    assert!(
+        ax.server().performed.is_empty(),
+        "no action brings it forward"
+    );
 }
 
 #[test]
@@ -30,8 +31,16 @@ fn wrong_field_is_never_reported_as_success() {
     let (mut ax, quantity) = form("3", Some(QUANTITY));
     ax.server_mut().focus_moves_to = Some(NAME);
     assert_eq!(ax.set_value(quantity, "3"), UNCONFIRMED);
-    assert_eq!(shown(&ax, QUANTITY), Some("3"), "the target was not written");
-    assert_eq!(shown(&ax, NAME), Some("3"), "the write went to the focused field");
+    assert_eq!(
+        shown(&ax, QUANTITY),
+        Some("3"),
+        "the target was not written"
+    );
+    assert_eq!(
+        shown(&ax, NAME),
+        Some("3"),
+        "the write went to the focused field"
+    );
     assert_eq!(ax.server().writes, one_write());
 }
 
@@ -41,5 +50,9 @@ fn never_retries() {
     ax.server_mut().focus_moves_to = Some(NAME);
     ax.server_mut().failing.push(QUANTITY);
     assert_eq!(ax.set_value(quantity, "3"), UNCONFIRMED);
-    assert_eq!(ax.server().writes, one_write(), "one write, never sent again");
+    assert_eq!(
+        ax.server().writes,
+        one_write(),
+        "one write, never sent again"
+    );
 }
