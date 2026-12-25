@@ -96,6 +96,19 @@ fn a_mark_that_cannot_be_taken_down_refuses_the_frame() {
 }
 
 #[test]
+fn a_mark_that_could_not_be_cleared_is_still_kept_out_of_frames() {
+    let screen = FakeScreen::default();
+    let mut mark = CursorMark::new(Box::new(screen.clone()));
+    mark.draw(MARK).expect("drawn");
+    screen.with(|screen| screen.refuse_hide = true);
+    mark.clear().expect_err("still up");
+    screen.with(|screen| screen.refuse_hide = false);
+    assert_eq!(mark.without(|| Ok(screen.shown())), Ok(None));
+    mark.clear().expect("cleared");
+    assert_eq!(screen.shown(), None);
+}
+
+#[test]
 fn a_mark_that_cannot_be_drawn_is_refused_and_counts_as_down() {
     let screen = FakeScreen::default();
     let mut mark = CursorMark::new(Box::new(screen.clone()));

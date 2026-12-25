@@ -92,10 +92,11 @@ impl CursorMark {
     }
 
     /// # Errors
-    /// The request failed.
+    /// The request failed. The arrow then still counts as up, and frames are read without it.
     pub fn clear(&mut self) -> Result<(), XError> {
-        if self.shown.take().is_some() {
+        if self.shown.is_some() {
             self.server.hide()?;
+            self.shown = None;
         }
         Ok(())
     }
