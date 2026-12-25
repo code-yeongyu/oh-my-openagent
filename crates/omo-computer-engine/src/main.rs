@@ -1,5 +1,8 @@
 //! The omo-computer-engine binary: router, entry modes, exposure bridge, MCP shim, daemon and launcher.
 
+// It panics when the host is gone and took the pipe with it; `omo_computer_core::log` does not.
+#![deny(clippy::print_stderr)]
+
 mod cli;
 #[cfg(any(windows, target_os = "macos", test))]
 mod desktop;
@@ -32,7 +35,7 @@ fn main() -> ExitCode {
     let mode = match cli::parse(&args) {
         Ok(mode) => mode,
         Err(message) => {
-            eprintln!("{message}\n{}", cli::USAGE);
+            omo_computer_core::log::line(format_args!("{message}\n{}", cli::USAGE));
             return ExitCode::from(2);
         }
     };
@@ -50,13 +53,15 @@ fn main() -> ExitCode {
                 == Some(omo_computer_backend_macos::backend::MACOS_BACKEND) =>
         {
             if let Err(error) = route::validate(launch.vars()) {
-                eprintln!("omo-computer-engine: {error}");
+                omo_computer_core::log::line(format_args!("omo-computer-engine: {error}"));
                 return ExitCode::from(2);
             }
             match serve_diagnosis(MacosPermissions::at_process_launch()) {
                 Ok(()) => ExitCode::SUCCESS,
                 Err(error) => {
-                    eprintln!("omo-computer-engine: diagnosis: {error}");
+                    omo_computer_core::log::line(format_args!(
+                        "omo-computer-engine: diagnosis: {error}"
+                    ));
                     ExitCode::FAILURE
                 }
             }

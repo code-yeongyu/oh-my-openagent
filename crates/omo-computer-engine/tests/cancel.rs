@@ -2,7 +2,7 @@
 //! ends between two units, and the desktop comes back once.
 
 use std::io::Write;
-use std::process::{Child, ExitStatus};
+use std::process::{Child, ExitStatus, Stdio};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 use std::{fs, thread};
@@ -174,6 +174,36 @@ fn a_host_that_is_gone_ends_the_text_and_the_engine_gives_the_desktop_back_and_e
         assert_eq!(desktop.matches("presence hide").count(), 1, "{desktop}");
         assert!(!slot.exists(), "the slot is free");
     }
+}
+
+/// A host that died took every pipe with it. The return logs that its observation cannot be written.
+#[test]
+fn a_warning_nobody_can_read_does_not_cut_the_return_short() {
+    let mut desktop = fixture("v3-space-visit-restored.json");
+    desktop["input_stall"] = json!({ "after": 4 });
+    let mut engine = Engine::granted_with(&desktop, Stdio::piped());
+    engine.visit();
+    let telemetry = engine._root.path().join("telemetry.jsonl");
+    fs::remove_file(&telemetry).expect("written so far");
+    fs::create_dir(telemetry).expect("no file can be written there");
+    let text = json!({"target":"desktop", "text":"abcdefgh"});
+    start(&mut engine, "typeText", text, "input stalled");
+    let Engine {
+        mut child,
+        input,
+        output,
+        sink,
+        slot,
+        _root,
+    } = engine;
+    drop((child.stderr.take().expect("stderr"), output, input));
+    let status = exited(child);
+    let desktop = fs::read_to_string(sink).expect("desktop");
+    let restored = desktop.matches("restore_space display=1 space=A").count();
+    assert_eq!(restored, 1, "{desktop}");
+    assert_eq!(desktop.matches("presence hide").count(), 1, "{desktop}");
+    assert!(!slot.exists(), "the slot is free");
+    assert_eq!(status.code(), Some(1), "no reply could be written");
 }
 
 /// The locks of a process go with it, so another engine can take the desktop.

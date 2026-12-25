@@ -170,7 +170,9 @@ impl ArtifactStore {
                 Err(error) if error.kind() == io::ErrorKind::NotFound => {}
                 Err(error) => {
                     let line = format!("{}: {error}", path.display());
-                    eprintln!("omo-computer-engine: warn artifact release {line}");
+                    omo_computer_core::log::line(format_args!(
+                        "omo-computer-engine: warn artifact release {line}"
+                    ));
                     self.release_warnings.push(line);
                 }
             }
@@ -222,10 +224,10 @@ impl ArtifactStore {
         // Each failure is logged once, where it happens: this sweep's own here, a release's
         // at release(). The report still carries both.
         if !warnings.is_empty() {
-            eprintln!(
+            omo_computer_core::log::line(format_args!(
                 "omo-computer-engine: warn artifact sweep: {}",
                 warnings.join("; ")
-            );
+            ));
         }
         let warnings = [carried, warnings].concat();
         let report = SweepReport {

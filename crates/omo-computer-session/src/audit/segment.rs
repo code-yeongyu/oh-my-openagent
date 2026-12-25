@@ -139,10 +139,10 @@ pub(super) fn last_line_hash(path: &Path) -> io::Result<Option<String>> {
 /// (the link then restarts at `meta`, as before) instead of breaking the chain unseen.
 pub(super) fn chain_link(path: &Path) -> Option<String> {
     last_line_hash(path).unwrap_or_else(|error| {
-        eprintln!(
+        omo_computer_core::log::line(format_args!(
             "omo-computer-engine: warn audit chain link not read from {}, prev restarts at meta: {error}",
             path.display()
-        );
+        ));
         None
     })
 }

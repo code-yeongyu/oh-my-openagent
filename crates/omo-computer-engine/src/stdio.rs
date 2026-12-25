@@ -36,7 +36,7 @@ pub fn run(launch: &Launch) -> ExitCode {
     let registered = match route::backend(launch.vars()) {
         Ok(registered) => registered,
         Err(error) => {
-            eprintln!("omo-computer-engine: {error}");
+            omo_computer_core::log::line(format_args!("omo-computer-engine: {error}"));
             return ExitCode::from(2);
         }
     };
@@ -55,7 +55,9 @@ pub fn run(launch: &Launch) -> ExitCode {
             Session::read_only(registered.backend, &state, ConsentFault::NoRuntimeDirectory)
         }
         Err(error) => {
-            eprintln!("omo-computer-engine: state directory unavailable: {error}");
+            omo_computer_core::log::line(format_args!(
+                "omo-computer-engine: state directory unavailable: {error}"
+            ));
             return ExitCode::from(2);
         }
     };
@@ -70,7 +72,7 @@ pub fn run(launch: &Launch) -> ExitCode {
     ) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
-            eprintln!("omo-computer-engine: stdio: {error}");
+            omo_computer_core::log::line(format_args!("omo-computer-engine: stdio: {error}"));
             ExitCode::FAILURE
         }
     }

@@ -25,7 +25,7 @@ pub(super) fn host_failure(error: HostCallError) -> Failure {
 /// backend defect, reported on stderr, and still answered with the refusal's own code.
 pub(super) fn refused(refusal: &Refusal) -> Failure {
     if let Err(unknown) = refusal.row() {
-        eprintln!("omo-computer-engine: {unknown}");
+        omo_computer_core::log::line(format_args!("omo-computer-engine: {unknown}"));
     }
     let mut data = json!({ "code": refusal.code.wire(), "hint": null });
     if let Some(reason) = refusal.reason {

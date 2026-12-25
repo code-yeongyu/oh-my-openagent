@@ -5,6 +5,9 @@
 //! and the preview lane. Row 43: accessibility (`ax`). `pointer`: clicks into one window of a
 //! background app. `apps`: opening an application or its window without bringing it forward.
 
+// They panic when the host is gone and took the pipe with it; `omo_computer_core::log` does not.
+#![cfg_attr(not(test), deny(clippy::print_stderr, clippy::print_stdout))]
+
 pub mod apps;
 pub mod ax;
 pub mod backend;

@@ -31,7 +31,9 @@ impl Session {
     /// Finalises the trace manifest; a failure warns and never fails the close.
     pub(crate) fn close_trace(&mut self) {
         if let Err(error) = self.trace.close(crate::audit::now_ms()) {
-            eprintln!("omo-computer-engine: warn trace manifest not finalised: {error}");
+            omo_computer_core::log::line(format_args!(
+                "omo-computer-engine: warn trace manifest not finalised: {error}"
+            ));
         }
     }
 

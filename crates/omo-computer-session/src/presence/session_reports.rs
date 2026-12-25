@@ -25,7 +25,9 @@ impl Session {
                 colour
             }
             Err(error) => {
-                eprintln!("omo-computer-engine: warn cursor feed unavailable: {error}");
+                omo_computer_core::log::line(format_args!(
+                    "omo-computer-engine: warn cursor feed unavailable: {error}"
+                ));
                 // Without a place on the host the marks still need a colour.
                 CursorLook::shipped().session_colours[0].as_str()
             }

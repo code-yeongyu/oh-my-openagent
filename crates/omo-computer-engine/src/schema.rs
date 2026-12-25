@@ -12,7 +12,7 @@ pub fn run() -> ExitCode {
     {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
-            eprintln!("omo-computer-engine: --schema: {error}");
+            omo_computer_core::log::line(format_args!("omo-computer-engine: --schema: {error}"));
             ExitCode::FAILURE
         }
     }
