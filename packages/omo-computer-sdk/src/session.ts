@@ -1,20 +1,47 @@
-import type { ActionReport, MethodResults } from "@oh-my-opencode/omo-computer-protocol"
+import type { ActionReport, MethodResults, Observation } from "@oh-my-opencode/omo-computer-protocol"
 
 import { type AppCall, type AppState, appState, giveBack, TurnHandles } from "./apps.ts"
 import { type ActionReply, ComputerCellStopped, evidence, InputLatch, stopObservation, stopsCell } from "./cell-stop.ts"
-import { fullRead, isAppHandle, isObservation, type ObserveStep, refOf, VisibleContext } from "./context.ts"
+import {
+  fullRead,
+  isAppHandle,
+  isObservation,
+  type ObserveStep,
+  onlyAskedDiff,
+  refOf,
+  VisibleContext,
+} from "./context.ts"
 import { cancelled, codeOf, EngineRefusal, EngineTransportError, NOT_SENT, StaleRefError } from "./errors.ts"
 import { type ComputerStep, type EngineStep, invalidArguments, isInput, prepare } from "./steps.ts"
 
 export type StepResult = MethodResults[EngineStep["method"]]
+type StepValues = Omit<MethodResults, "observe"> & { readonly observe: ReturnedObservation }
 type StepValue<S extends ComputerStep> = S["method"] extends "apps.get"
   ? AppState
-  : NonNullable<MethodResults[S["method"]]>
+  : NonNullable<StepValues[S["method"]]>
 type Last<S extends readonly ComputerStep[]> = S extends readonly [...ComputerStep[], infer T extends ComputerStep]
   ? T
   : S[number]
 type Receipt = ReturnType<typeof evidence> & Awaited<ReturnType<typeof giveBack>>
 type Result<V> = Receipt & { readonly value: V; readonly stop: null }
+
+/**
+ * The caller's own last step with a finished result: whatever may still keep it from the caller belongs in here. The
+ * result counts as received only once this returned; when it throws, the call failed and its apps are given back. It
+ * runs again when the caller's context was compacted meanwhile and the result had to be read again.
+ */
+export type Accept = (result: Result<unknown>) => void | Promise<void>
+
+/** What an `observe` step of a cell returns. */
+export interface ReturnedObservation extends Observation {
+  /**
+   * Set only when this read was not taken at its own place in the cell: it shows the window after step
+   * `readAfterStep` (counted from 1), with the effect of every input up to there. That happens when the host compacts
+   * the context after a diff was read and before the cell returned. Do not compare it with a later read as the state
+   * before that input.
+   */
+  readonly readAfterStep?: number
+}
 
 /** A host-owned session opened with reportMode: "object": an engine process, or a fake in its place. */
 export interface ComputerEngine {
@@ -28,6 +55,15 @@ interface SessionOptions {
   readonly readOnly?: boolean
   /** The latch of the session this engine continues; a new one by default. */
   readonly latch?: InputLatch
+}
+
+/** A step whose value goes to the caller. */
+interface Kept {
+  readonly step: ComputerStep
+  readonly appCall: AppCall | undefined
+  /** What the full read says that takes the place of a diff the compaction overtook. */
+  readonly late: Pick<ReturnedObservation, "readAfterStep">
+  value: StepResult
 }
 
 /** The engine's own notion of a target that is no window. */
@@ -67,41 +103,57 @@ export function createComputerSdk(
     if (ref !== undefined && !context.shows(ref)) throw new StaleRefError(ref)
     if ("target" in step.params && typeof step.params.target === "string") handles.assertUsable(step.params.target)
     if (step.method === "apps.get") {
-      const callId = crypto.randomUUID()
-      onAppCall({ callId, name: step.params.name })
-      return engine.request({ method: step.method, params: handles.wire(step.params, callId) }, signal)
+      const call = handles.call(step.params)
+      onAppCall(call)
+      const params = { ...step.params, callId: call.callId, runGeneration: call.turn }
+      return engine.request({ method: step.method, params }, signal)
     }
-    if (step.method !== "observe") return engine.request(step, signal)
+    if (step.method !== "observe") return onlyAskedDiff(step, await engine.request(step, signal))
     const { target, since } = step.params
-    return since === undefined || context.holds(target, since) ? engine.request(step, signal) : readFull(step, signal)
+    if (since !== undefined && !context.holds(target, since)) return readFull(step, signal)
+    return onlyAskedDiff(step, await engine.request(step, signal))
   }
 
-  async function readFull(step: ObserveStep, signal?: AbortSignal): Promise<StepResult> {
-    const reply = await engine.request(fullRead(step), signal)
+  async function readFull(step: ObserveStep, signal?: AbortSignal): Promise<Observation> {
+    const full = fullRead(step)
+    const reply = onlyAskedDiff(full, await engine.request(full, signal))
     if (!isObservation(reply)) throw new TypeError("Missing observation")
     return { ...reply, diffFallback: "since_expired" }
   }
 
-  /** The caller is about to get the values from `first` on. Only those count as seen. */
-  async function handOver(plan: readonly ComputerStep[], values: StepResult[], first: number, signal?: AbortSignal) {
-    const kept = plan.slice(first).map((step, offset) => ({ step, index: first + offset }))
-    // A compaction may have overtaken a diff that was already read. A full read needs no baseline.
+  /**
+   * The caller gets the `kept` values. Only those count as seen, and only once `accept` took them. Nothing after that
+   * can fail, so a call either hands its apps over or throws.
+   */
+  async function handOver(
+    kept: readonly Kept[],
+    accept: (values: readonly unknown[]) => void | Promise<void>,
+    signal: AbortSignal | undefined,
+  ): Promise<readonly unknown[]> {
+    let taken: readonly unknown[] | undefined
     for (;;) {
-      const lost = kept.find(({ step, index }) => context.lost(step, values[index] ?? null))
-      if (lost?.step.method !== "observe") break
-      // The engine works for it like for any call, so it is charged. The cell may have sent input already, so it is
-      // never refused for it: the next cell is.
-      remaining = Math.max(0, remaining - 1)
-      values[lost.index] = await readFull(lost.step, signal)
+      // A compaction may have overtaken a diff that was already read. A full read needs no baseline, so each is
+      // read again at most once.
+      const lost = kept.find(({ step, value }) => context.lost(step, value))
+      if (lost?.step.method === "observe") {
+        // The engine works for it like for any call, so it is charged. The cell may have sent input already, so it is
+        // never refused for it: the next cell is.
+        remaining = Math.max(0, remaining - 1)
+        lost.value = { ...(await readFull(lost.step, signal)), ...lost.late }
+        taken = undefined
+        continue
+      }
+      if (signal?.aborted) throw cancelled(signal, NOT_SENT)
+      for (const { value, appCall } of kept) if (isAppHandle(value) && appCall) handles.assertCurrent(value, appCall)
+      if (taken) break
+      taken = kept.map(({ value }) => (isAppHandle(value) ? appState(value) : value))
+      await accept(taken)
     }
-    if (signal?.aborted) throw cancelled(signal, NOT_SENT)
-    for (const { step, index } of kept) {
-      const value = values[index] ?? null
+    for (const { step, value } of kept) {
       context.returned(step, value)
-      if (!isAppHandle(value)) continue
-      handles.returned(value)
-      values[index] = appState(value)
+      if (isAppHandle(value)) handles.returned(value)
     }
+    return taken
   }
 
   async function execute(
@@ -109,6 +161,7 @@ export function createComputerSdk(
     steps: readonly ComputerStep[],
     signal: AbortSignal | undefined,
     returns: "last" | "all",
+    accept: Accept | undefined,
   ) {
     if (typeof toolCallId !== "string" || !toolCallId.trim()) invalidArguments("Missing tool call ID")
     const plan = prepare(steps, readOnly)
@@ -125,6 +178,7 @@ export function createComputerSdk(
     const appCalls: (AppCall & { readonly index: number })[] = []
     let sent = 0
     let window: string | null = null
+    let ran = false
     try {
       for (const step of plan) {
         const index = sent++
@@ -147,12 +201,24 @@ export function createComputerSdk(
         }
         values.push(report)
       }
+      ran = true
       const first = returns === "last" ? plan.length - 1 : 0
-      await handOver(plan, values, first, signal)
       const lost = appCalls.filter(({ index }) => index < first)
-      return { values, stop: null, ...evidence(toolCallId, reports), ...(await giveBack(engine, lost)) }
+      const receipt = { stop: null, ...evidence(toolCallId, reports), ...(await giveBack(engine, lost)) }
+      const kept = plan.slice(first).map((step, offset): Kept => {
+        const index = first + offset
+        return {
+          step,
+          value: values[index] ?? null,
+          appCall: appCalls.find((call) => call.index === index),
+          late: index + 1 < plan.length ? { readAfterStep: plan.length } : {},
+        }
+      })
+      const result = (taken: readonly unknown[]) => ({ value: returns === "last" ? taken[0] : taken, ...receipt })
+      return result(await handOver(kept, (taken) => accept?.(result(taken)), signal))
     } catch (cause) {
-      const failed = plan[sent - 1]
+      // Once every step ran, only the delivery can fail. The error then names what was sent, so no input is in doubt.
+      const failed = ran ? undefined : plan[sent - 1]
       if (failed && isInput(failed.method)) latch.close(window, cause, engine)
       // The caller looked, and there is nothing left to send the input to again.
       if (failed?.method === "observe" && isWindowGone(cause)) latch.observed(window)
@@ -163,17 +229,27 @@ export function createComputerSdk(
       if ((cause instanceof EngineTransportError || cause instanceof EngineRefusal) && cause.report) {
         reports.push(cause.report)
       }
+      // Every step is done, so what failed after them must not lend its disposition to the input that went out.
+      const input = ran ? reports.findLast(({ disposition }) => disposition.delivery !== "not_delivered") : undefined
       const name = cause instanceof Error ? cause.name : "Engine refusal"
-      throw Object.assign(new Error(`${name} at step ${sent}`, host && "observation" in host ? undefined : { cause }), {
+      // After the last step only the delivery can fail, and that is no step's fault.
+      const message = ran && cause instanceof Error ? cause.message : `${name} at step ${sent}`
+      throw Object.assign(new Error(message, host && "observation" in host ? undefined : { cause }), {
         ...evidence(toolCallId, reports),
         ...released,
         code: codeOf(cause),
         reason: host && "reason" in host ? host.reason : undefined,
-        report: host && "report" in host ? host.report : null,
-        disposition: host && "disposition" in host ? host.disposition : null,
+        ...(input
+          ? { report: input }
+          : host && "report" in host
+            ? { report: host.report }
+            : ran
+              ? {}
+              : { report: null }),
+        disposition: input?.disposition ?? (host && "disposition" in host ? host.disposition : null),
         observation: host && "observation" in host ? stopObservation(host.observation) : null,
         candidates: host && "candidates" in host ? host.candidates : undefined,
-        step: sent,
+        step: ran ? null : sent,
       })
     } finally {
       remaining += plan.length - sent
@@ -184,24 +260,24 @@ export function createComputerSdk(
     toolCallId: string,
     steps: S,
     signal?: AbortSignal,
+    accept?: Accept,
   ): Promise<Result<StepValue<Last<S>>>>
-  async function chain(toolCallId: string, steps: readonly ComputerStep[], signal?: AbortSignal) {
-    const { values, ...receipt } = await execute(toolCallId, steps, signal, "last")
-    return { value: values.at(-1), ...receipt }
+  function chain(toolCallId: string, steps: readonly ComputerStep[], signal?: AbortSignal, accept?: Accept) {
+    return execute(toolCallId, steps, signal, "last", accept)
   }
 
   function batch<const S extends readonly ComputerStep[]>(
     toolCallId: string,
     steps: S,
     signal?: AbortSignal,
+    accept?: Accept,
   ): Promise<
     Result<{
       readonly [I in keyof S]: StepValue<S[I]>
     }>
   >
-  async function batch(toolCallId: string, steps: readonly ComputerStep[], signal?: AbortSignal) {
-    const { values, ...receipt } = await execute(toolCallId, steps, signal, "all")
-    return { value: values, ...receipt }
+  function batch(toolCallId: string, steps: readonly ComputerStep[], signal?: AbortSignal, accept?: Accept) {
+    return execute(toolCallId, steps, signal, "all", accept)
   }
 
   return {

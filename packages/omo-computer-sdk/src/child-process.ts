@@ -2,6 +2,8 @@ import { spawn } from "node:child_process"
 
 const NEWLINE = 0x0a
 const STDERR_TAIL_BYTES = 4096
+/** How long the output of an engine that ended may still arrive before it is given up. */
+const LAST_OUTPUT_MS = 250
 
 interface EngineCommand {
   readonly command: string
@@ -43,7 +45,11 @@ export function spawnEngine({ command, args = [], cwd, env }: EngineCommand, eve
     if (killed) return
     killed = true
     child.kill("SIGKILL")
-    // A process the engine started can hold these pipes open, which would delay `close` past the exit.
+    dropOutput()
+  }
+
+  /** A process the engine started can hold these pipes open, which would delay `close` past the exit. */
+  function dropOutput() {
     child.stdout.destroy()
     child.stderr.destroy()
   }
@@ -86,7 +92,12 @@ export function spawnEngine({ command, args = [], cwd, env }: EngineCommand, eve
       // A command that never started has no exit to wait for.
       if (child.pid === undefined) finish(`The engine did not start: ${error.message}`)
     })
+    let lastOutput: NodeJS.Timeout | undefined
+    child.on("exit", () => {
+      lastOutput = setTimeout(dropOutput, LAST_OUTPUT_MS)
+    })
     child.on("close", (code, signal) => {
+      clearTimeout(lastOutput)
       const detail = [failure, stderr.toString("utf8").trim()].filter(Boolean).join("; ")
       finish(`The engine exited (${signal ?? `code ${code}`})${detail && `: ${detail}`}`)
     })

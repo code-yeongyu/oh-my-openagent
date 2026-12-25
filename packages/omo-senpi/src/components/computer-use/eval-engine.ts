@@ -1,6 +1,7 @@
 import { once } from "node:events"
 
 import {
+  type Accept,
   cancelled,
   type ChildEngine,
   EngineTransportError,
@@ -101,10 +102,10 @@ export function createComputerEvalRuntime(settings: ComputerSettings, launch: ty
 
   return {
     /** Always answers with a receipt; what a kernel error would lose is in it. */
-    async dispatch(toolCallId: string, input: unknown, cell: AbortSignal): Promise<unknown> {
+    async dispatch(toolCallId: string, input: unknown, cell: AbortSignal, accept?: Accept): Promise<unknown> {
       const signal = AbortSignal.any([cell, closing.signal])
       try {
-        return await (await session(signal)).tools.dispatch(toolCallId, input, signal)
+        return await (await session(signal)).tools.dispatch(toolCallId, input, signal, accept)
       } catch (error) {
         return failedReceipt(error)
       }
