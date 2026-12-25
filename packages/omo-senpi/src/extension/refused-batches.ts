@@ -51,6 +51,7 @@ const isCleared = (error: unknown): boolean => error instanceof Error && error.n
  * The engine queues a batch whose turn it refused and delivers it itself, with the next turn or when the session is opened
  * again. So a batch counts as delivered when the session ends at a usage limit, or while a re-send has no answer yet
  * (#17884). Any other refusal counts as lost: a notice that comes twice is better than one that never comes.
+ * One loss is left: a batch counted as delivered at the end of a session is gone if the queue is cleared after reopening it.
  */
 export function createRefusedBatches(
   pi: Pick<SenpiExtensionAPI, "lifecycle">,
