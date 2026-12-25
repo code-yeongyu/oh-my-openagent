@@ -146,6 +146,16 @@ describe("thread component control endpoint registration", () => {
     ])
   })
 
+  test("#given a host that can defer startup work #when the component registers #then a prompt and a turn can wait for the extension session tools", () => {
+    const f = eventApi()
+    createThreadComponent({
+      host: host(),
+      stateDirectory: "/tmp/thread-test-state",
+      agentDir: () => "/tmp/thread-test-agent",
+    }).register(f.pi as never, { ...context([]), deferStartupWork() {} } as never)
+    expect([...f.handlers.keys()]).toEqual(expect.arrayContaining(["input", "before_agent_start"]))
+  })
+
   test("#given an engine with pi.session #when session_start fires #then the header is persisted before the endpoint registers on this session's inbox, and shutdown disposes it", async () => {
     const agentDir = mkdtempSync(join(tmpdir(), "thr-component-"))
     try {
@@ -289,7 +299,7 @@ describe("K8: a run woken from another device continues that chain's hop on its 
 })
 
 describe("thread component steer into a session waiting on a question", () => {
-  test("#given a running session blocked on an ask_user question that waits for its answer #when a steer for its turn arrives #then it is refused not_steerable and never reaches the runtime; a question that does not wait blocks nothing, and once the blocking question ends the next steer is steered", async () => {
+  test("#given a running session blocked on an ask_user question that waits for its answer #when a steer for its turn arrives #then it is refused not_steerable and never reaches the runtime; a question that does not wait blocks nothing, and once the blocking question ends the next steer is steered; a compaction that was stopped holds nothing back either", async () => {
     const agentDir = mkdtempSync(join(tmpdir(), "thr-component-question-"))
     const store = createGatewayStore({ agentDir })
     const socket = "/tmp/t-0123456789abcdef.sock"
@@ -410,6 +420,18 @@ describe("thread component steer into a session waiting on a question", () => {
       await settle("ask-3", "ask_user_question")
 
       expect(await steer("after the questions ended")).toEqual({
+        sender: "steer",
+        state: "admitted",
+        reason: null,
+        reached: true,
+      })
+
+      // A compaction that was stopped or failed ends with session_compact_failed alone.
+      await f.dispatch("session_before_compact", ctx)
+      const during = await steer("while the session compacts")
+      expect(during.reached).toBe(false)
+      await f.dispatch("session_compact_failed", ctx, { aborted: true })
+      expect(await steer("after the compaction was stopped")).toEqual({
         sender: "steer",
         state: "admitted",
         reason: null,
