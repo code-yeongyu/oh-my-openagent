@@ -186,9 +186,16 @@ fn a_lease_visits_another_desktop_and_comes_back() {
     places.state().print("before", None);
     let verdict = probes::run(&mut places);
     println!(
-        "LEG lease-desktop probes runs={:?} failures={}",
+        "LEG lease-desktop probes runs={:?} failures={} unmeasured={}",
         verdict.runs,
-        verdict.failures.len()
+        verdict.failures.len(),
+        verdict.unmeasured.len()
+    );
+    assert_eq!(
+        verdict.unmeasured,
+        Vec::<String>::new(),
+        "UNMEASURED: the animation setting did not hold: {:?}",
+        verdict.unmeasured
     );
     assert_eq!(
         verdict.failures,

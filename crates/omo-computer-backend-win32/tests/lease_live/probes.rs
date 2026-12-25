@@ -17,10 +17,12 @@ const WATCH: Duration = Duration::from_secs(2);
 const PROBE_BUDGET: Duration = Duration::from_secs(200);
 const INVALID_TRIES: usize = 3;
 
-/// What the row's verdict is judged by: how many lease probes ran per setting and which failed.
+/// What the row's verdict is judged by: how many lease probes ran per setting, which failed, and
+/// which measurement could not be taken.
 pub struct Verdict {
     pub runs: [usize; 2],
     pub failures: Vec<String>,
+    pub unmeasured: Vec<String>,
 }
 
 /// Runs both animation blocks now: ON then OFF, each restored by its drop guard.
@@ -29,13 +31,30 @@ pub fn run(places: &mut Places) -> Verdict {
     let mut verdict = Verdict {
         runs: [0; 2],
         failures: Vec::new(),
+        unmeasured: Vec::new(),
     };
     for (index, on) in [true, false].into_iter().enumerate() {
         let setting = if on { "on" } else { "off" };
         let animation = Animation::set(on);
-        animation.read_back(setting);
-        block(setting, index, places, started, &mut verdict);
-        drop(animation);
+        let read = animation.read_back(setting);
+        if read == Some(on) {
+            block(setting, index, places, started, &mut verdict);
+        } else {
+            println!(
+                "UNMEASURED lease-desktop animation setting={setting} requested={on} read_back={read:?}"
+            );
+            verdict.unmeasured.push(format!(
+                "animation {setting} requested={on} read_back={read:?}"
+            ));
+        }
+        if !animation.restore() {
+            println!(
+                "UNMEASURED lease-desktop animation restore setting={setting} did not read back"
+            );
+            verdict
+                .unmeasured
+                .push(format!("animation {setting} restore did not read back"));
+        }
     }
     verdict
 }
