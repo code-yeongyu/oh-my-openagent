@@ -106,6 +106,27 @@ fn what_the_host_lacks_is_said_before_the_user_is_asked() {
     }
 }
 
+/// Asked for by name, the lease is refused in the same order.
+#[test]
+fn acquiring_says_what_the_host_lacks_before_the_user_is_asked() {
+    for (guard, extra, told) in [
+        (false, json!({}), NO_GUARD),
+        (true, json!({ "presence_surface": false }), NO_SURFACE),
+        (true, json!({}), ASKED),
+    ] {
+        let mut host = host(guard, &extra);
+        let refused = host.s.control_acquire();
+        assert_eq!(reason(&refused), told, "{guard} {extra}");
+        assert_eq!(refused.expect_err("refused").detail, None);
+        assert!(!host.s.holds_lease());
+        assert!(host.sink.is_empty(), "{:?}", host.sink.lines());
+    }
+    let mut host = host(true, &json!({}));
+    host.grant();
+    host.s.control_acquire().expect("the grant takes the lease");
+    assert!(host.s.holds_lease());
+}
+
 #[test]
 fn a_held_lease_goes_on_until_the_consent_is_taken_back() {
     let mut host = host(true, &json!({}));
