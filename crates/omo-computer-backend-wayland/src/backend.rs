@@ -15,12 +15,13 @@ use omo_computer_core::ax::AxReader;
 use omo_computer_core::backend::{
     Backend, BackendClock, BackendResult, CaptureOptions, Delivered, EpochChange, EpochSource,
     FrameBytes, Presence, Refusal, Route, StopListener, TaggedInput, Target, WindowFilter,
-    WindowList, DEFAULT_STOP_CHORD,
+    WindowList, WindowRouteFacts, DEFAULT_STOP_CHORD,
 };
 use omo_computer_core::capabilities::Capabilities;
 use omo_computer_core::error::{EngineCode, Reason};
 use omo_computer_core::frame::EpochReason;
 use omo_computer_core::intervention::InterventionSource;
+use omo_computer_core::params::Point;
 use omo_computer_core::report::Platform;
 use omo_computer_core::results::DisplayInfo;
 use serde_json::Value;
@@ -202,6 +203,13 @@ impl Backend for WaylandBackend {
 
     fn clock(&self) -> Option<&dyn BackendClock> {
         Some(&self.clock)
+    }
+
+    fn window_route_facts(&self, _window: &str, _points: &[Point]) -> WindowRouteFacts {
+        WindowRouteFacts {
+            unaddressable: true,
+            ..WindowRouteFacts::default()
+        }
     }
 }
 

@@ -83,7 +83,7 @@ fn a_granted_foreground_types_nothing_and_asks_nothing() {
 fn a_window_is_never_typed_into_behind_the_users_back() {
     let mut ungranted = run(Script::default(), false);
     let refused = ungranted.type_into(NOTES, "abc").expect_err("no grant");
-    assert_eq!(refused.refusal.code, EngineCode::BackgroundUnavailable);
+    assert_eq!(refused.refusal, NO_TARGETING);
     assert_eq!(ungranted.rig.calls(), ONLY_THE_CHORD);
     run(Script::default(), true).refuses_typing_unasked(MAIL);
 }
