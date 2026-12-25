@@ -20,7 +20,7 @@ use omo_computer_core::backend::{
 };
 use omo_computer_core::capabilities::{
     Availability, BackgroundBasis, BackgroundReach, Capabilities, CaptureCapability, CaptureRoute,
-    DeliveryMode, InputMode,
+    DeafReason, DeliveryMode, InputMode,
 };
 use omo_computer_core::error::{EngineCode, Reason};
 use omo_computer_core::frame::EpochReason;
@@ -39,6 +39,7 @@ use crate::capture::{failed, png, X11Capture, X11Connection};
 use crate::input::Listed;
 use crate::monitors::MonitorReading;
 use crate::raw::chord::StopKeys;
+use crate::raw::hears_every_key;
 use crate::raw::stop::{X11StopListener, DEAF};
 
 /// The `OMO_COMPUTER_BACKEND` value that selects this backend.
@@ -95,6 +96,12 @@ impl<S: XServer> X11Backend<S> {
     fn with(capture: Option<X11Capture<S>>, parts: Parts) -> Self {
         let chord = StopKeys::parse(DEFAULT_STOP_CHORD)
             .unwrap_or_else(|| unreachable!("the default chord parses"));
+        let hears = |capture: &X11Capture<S>| hears_every_key(capture.server());
+        let parts = if capture.as_ref().is_none_or(hears) {
+            parts
+        } else {
+            parts.deafened()
+        };
         Self {
             capture,
             parts,
@@ -153,6 +160,11 @@ impl<S: XServer> Backend for X11Backend<S> {
         capabilities.window_capture = available.clone();
         capabilities.observe = self.parts.tree.is_some();
         capabilities.stop_path.listener = "xi2-raw".to_owned();
+        if self.parts.deaf {
+            capabilities.stop_path.deaf = true;
+            capabilities.stop_path.deaf_reason = Some(DeafReason::Xi2RawUnavailable);
+            capabilities.window_input.reason = Some(Reason::Deaf.wire().to_owned());
+        }
         if self.parts.pointer.is_some() {
             capabilities.delivery_modes = vec![DeliveryMode::Background];
             capabilities.window_input = available;
@@ -222,6 +234,9 @@ impl<S: XServer> Backend for X11Backend<S> {
     fn stop_listener(&mut self) -> BackendResult<Box<dyn StopListener>> {
         let none = Refusal::new(EngineCode::StopPathUnavailable, Reason::NoListener);
         let open = self.parts.raw.as_ref().ok_or(none)?;
+        if self.parts.deaf {
+            return Err(DEAF);
+        }
         // A display that is up but gives no raw events cannot hear the user: deaf, which no
         // policy admits, and not merely absent.
         let raw = part("stop listener", open()).ok_or(DEAF)?;

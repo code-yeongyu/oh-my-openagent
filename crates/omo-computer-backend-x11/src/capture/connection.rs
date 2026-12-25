@@ -14,6 +14,8 @@ use x11rb::rust_connection::RustConnection;
 use super::server::{ChannelMasks, XError, ZImage};
 
 const ICONIC_STATE: u32 = 3;
+/// Only Xwayland has it, and older versions do not. It carries no requests.
+const XWAYLAND: &str = "XWAYLAND";
 
 macro_rules! from_error {
     ($($kind:ty),*) => {$(
@@ -46,6 +48,7 @@ pub struct X11Connection {
     pub(super) damage: bool,
     pub(super) xfixes: bool,
     pub(super) randr: bool,
+    pub(super) xwayland: bool,
     /// X-Resource 1.2 answered: the server can name the process behind a window.
     res: bool,
 }
@@ -84,6 +87,7 @@ impl X11Connection {
                 .res_query_version(1, 2)
                 .map(|c| c.reply().is_ok())
                 .unwrap_or(false);
+        let xwayland = present(XWAYLAND);
         Ok(Self {
             conn,
             screen_index,
@@ -91,6 +95,7 @@ impl X11Connection {
             damage,
             xfixes,
             randr,
+            xwayland,
             res,
         })
     }

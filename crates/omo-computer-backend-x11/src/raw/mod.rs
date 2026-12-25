@@ -14,6 +14,16 @@ pub mod watch;
 mod xi2;
 
 pub use self::xi2::Xi2Server;
+use crate::capture::server::XServer;
+
+/// Whether the server gets every key the user types. Xwayland does not: its compositor passes it the
+/// keys typed into its own windows and nothing about the others. Asked of the server itself, since
+/// `DISPLAY` can point anywhere. A server that cannot say counts as one that does not.
+pub fn hears_every_key(server: &impl XServer) -> bool {
+    let is_xwayland =
+        |outputs: Vec<String>| outputs.iter().any(|name| name.starts_with("XWAYLAND"));
+    !server.has_xwayland_extension() && server.output_names().is_ok_and(|names| !is_xwayland(names))
+}
 
 /// One event, in the order the server sent it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

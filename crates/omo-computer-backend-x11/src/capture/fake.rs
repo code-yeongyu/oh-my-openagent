@@ -37,6 +37,9 @@ pub struct FakeX {
     pub windows: Vec<FakeWindow>,
     pub compositor: bool,
     pub composite_extension: bool,
+    pub xwayland_extension: bool,
+    /// `None` when the request fails.
+    pub outputs: Option<Vec<String>>,
     pub cursor: Option<CursorImage>,
     pub redirects: Cell<u32>,
     /// Whether a redirected window repaints before the Damage deadline.
@@ -97,6 +100,8 @@ impl FakeX {
             windows: Vec::new(),
             compositor: true,
             composite_extension: true,
+            xwayland_extension: false,
+            outputs: Some(vec!["DP-1".to_owned()]),
             cursor: None,
             redirects: Cell::new(0),
             repaints: true,
@@ -191,6 +196,14 @@ pub fn paint(image: &mut RgbaImage, rect: PixelRect, colour: Rgba<u8>) {
 impl XServer for FakeX {
     fn screen(&self) -> Screen {
         self.screen
+    }
+
+    fn has_xwayland_extension(&self) -> bool {
+        self.xwayland_extension
+    }
+
+    fn output_names(&self) -> Result<Vec<String>, XError> {
+        self.outputs.clone().ok_or(XError("BadRequest".into()))
     }
 
     fn composite_available(&self) -> bool {

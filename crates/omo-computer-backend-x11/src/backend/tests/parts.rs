@@ -2,19 +2,22 @@
 
 use super::*;
 use crate::mark::{CursorMark, Mark};
+use omo_computer_core::capabilities::DeafReason;
 use omo_computer_core::params::Point;
 
 /// One listed window owned by this test's own process, with a button window inside it.
 fn desktop(resources: &str) -> (X11Backend<FakeX>, FakeInput, FakeRaw) {
+    desktop_on(FakeX::single(1000, 800).with_resources(resources))
+}
+
+fn desktop_on(server: FakeX) -> (X11Backend<FakeX>, FakeInput, FakeRaw) {
     let rect = PixelRect {
         x: 300,
         y: 200,
         width: 200,
         height: 100,
     };
-    let server = FakeX::single(1000, 800)
-        .with_window(TARGET, rect, GREEN)
-        .with_resources(resources);
+    let server = server.with_window(TARGET, rect, GREEN);
     let (input, raw) = (FakeInput::tk(), FakeRaw::new());
     for owner in input.scene().clients.values_mut() {
         *owner = ClientProcess::read(std::process::id());
@@ -128,6 +131,45 @@ fn a_display_without_raw_events_is_deaf_and_a_missing_display_has_no_listener() 
         X11Backend::from_env(None, None, None).stop_listener().err(),
         Some(none)
     );
+}
+
+/// Its compositor passes Xwayland the keys typed into Xwayland's own windows alone, so a stop chord
+/// typed anywhere else would go unheard.
+#[test]
+fn on_xwayland_the_listener_is_deaf_no_input_is_offered_and_reads_go_on() {
+    let named = |names: &[&str]| Some(names.iter().map(|name| (*name).to_owned()).collect());
+    for (extension, outputs) in [
+        (true, named(&["DP-1"])),
+        (false, named(&["XWAYLAND0"])),
+        (false, named(&["DP-1", "XWAYLAND1"])),
+        (false, None),
+    ] {
+        let mut server = FakeX::single(1000, 800);
+        (server.xwayland_extension, server.outputs) = (extension, outputs.clone());
+        let (mut backend, input, raw) = desktop_on(server);
+        raw.script().fronts = [Some(100)].into();
+        assert_eq!(backend.stop_listener().err(), Some(DEAF), "{outputs:?}");
+
+        let capabilities = backend.capabilities();
+        assert!(capabilities.delivery_modes.is_empty() && capabilities.input_modes.is_empty());
+        assert!(!capabilities.background_window_input);
+        assert_eq!(capabilities.window_input.reason.as_deref(), Some("deaf"));
+        assert!(capabilities.stop_path.deaf);
+        assert_eq!(
+            capabilities.stop_path.deaf_reason,
+            Some(DeafReason::Xi2RawUnavailable)
+        );
+        assert_eq!(backend.frontmost_pid(), None, "the watch is as deaf");
+
+        let windows = backend.windows(&WindowFilter::default()).expect("windows");
+        assert_eq!(windows.windows.len(), 1);
+        backend
+            .capture(&Target::Window(TARGET.to_string()), &options())
+            .expect("a picture");
+        let aim = InputEvent::PointerMove(Point { x: 341.0, y: 217.0 });
+        post(&mut backend, aim).expect_err("no input");
+        assert!(input.scene().clicks.is_empty());
+    }
 }
 
 #[test]

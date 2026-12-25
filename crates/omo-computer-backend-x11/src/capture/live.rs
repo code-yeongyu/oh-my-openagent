@@ -28,6 +28,28 @@ impl XServer for X11Connection {
         self.composite
     }
 
+    fn has_xwayland_extension(&self) -> bool {
+        self.xwayland
+    }
+
+    fn output_names(&self) -> Result<Vec<String>, XError> {
+        if !self.randr {
+            return Ok(Vec::new());
+        }
+        let resources = self
+            .conn
+            .randr_get_screen_resources_current(self.root())?
+            .reply()?;
+        let name = |output| {
+            let info = self
+                .conn
+                .randr_get_output_info(output, resources.config_timestamp)?
+                .reply()?;
+            Ok(String::from_utf8_lossy(&info.name).into_owned())
+        };
+        resources.outputs.iter().copied().map(name).collect()
+    }
+
     fn monitors(&self) -> Result<Vec<Monitor>, XError> {
         if !self.randr {
             return Ok(Vec::new());

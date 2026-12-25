@@ -140,6 +140,15 @@ pub trait XServer: Send {
     /// Whether the Composite extension answered its version query.
     fn composite_available(&self) -> bool;
 
+    /// Whether the server names itself Xwayland by the extension made for that.
+    fn has_xwayland_extension(&self) -> bool;
+
+    /// The names of the RandR outputs; empty when RandR is absent.
+    ///
+    /// # Errors
+    /// The request failed.
+    fn output_names(&self) -> Result<Vec<String>, XError>;
+
     /// RandR active monitors; empty when RandR is absent.
     ///
     /// # Errors

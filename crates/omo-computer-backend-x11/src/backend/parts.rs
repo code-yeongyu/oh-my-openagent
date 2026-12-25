@@ -22,6 +22,8 @@ pub type OpenRaw = Box<dyn Fn() -> Result<Box<dyn RawServer>, XError> + Send>;
 pub struct Parts {
     pub pointer: Option<BackgroundPointer>,
     pub raw: Option<OpenRaw>,
+    /// The display does not get every key the user types, so nothing here can hear them.
+    pub deaf: bool,
     /// The session asks what the user does through `&self`, and answering reads the queue.
     pub watch: Option<RefCell<UserWatch>>,
     pub mark: Option<CursorMark>,
@@ -35,6 +37,16 @@ pub fn part<T>(name: &str, opened: Result<T, XError>) -> Option<T> {
 }
 
 impl Parts {
+    /// What is left on a display that cannot hear the user: no input, and no word on what they do.
+    pub fn deafened(self) -> Self {
+        Self {
+            pointer: None,
+            watch: None,
+            deaf: true,
+            ..self
+        }
+    }
+
     pub fn live(display: &str, gdk_scale: Option<&str>, session_bus: Option<&str>) -> Self {
         let name = display.to_owned();
         let open: OpenRaw = Box::new(move || {
@@ -54,6 +66,7 @@ impl Parts {
                 .map(|server| BackgroundPointer::new(Box::new(server))),
             watch: part("user watch", open()).map(|raw| RefCell::new(UserWatch::new(raw))),
             raw: Some(open),
+            deaf: false,
             mark: part("cursor mark", XMark::connect(display))
                 .map(|server| CursorMark::new(Box::new(server))),
             tree,
