@@ -517,6 +517,10 @@ function postEditEvent(paths) {
   }
 }
 
+function isLateDiagnostics(entry) {
+  return entry?.type === "custom_message" && entry.customType === "omo-senpi-lsp-diagnostics"
+}
+
 function summarizePostEditContent(result) {
   const content = Array.isArray(result?.content) ? result.content : []
   return content.filter((block) => block?.type === "text" && typeof block.text === "string").map((block) => block.text)
@@ -608,25 +612,34 @@ async function inspectExtractedPostEdit(input) {
       return results
     }
     await dispatch("session_start", {}, "parent-session")
-    const parentResult = (
-      await dispatch(
-        "tool_result",
-        postEditEvent(["a.ts", "b.ts", "a.ts", "clean.ts", "unsupported.foo", "throwing.boom"]),
-        "parent-session",
+    // Diagnostics that are ready at once are in the edit's own result, slower ones come with the end of the run.
+    const editAndDiagnose = async (paths) => {
+      const edited = (await dispatch("tool_result", postEditEvent(paths), "parent-session")).find(
+        (result) => result !== undefined,
       )
-    ).find((result) => result !== undefined)
-    const cleanResult = (await dispatch("tool_result", postEditEvent(["clean.ts"]), "parent-session")).find(
-      (result) => result !== undefined,
-    )
+      if (edited !== undefined) return summarizePostEditContent(edited)
+      // The end of a run waits for one answer; a server that is still loading can need several.
+      for (let answers = 0; answers < 10; answers += 1) {
+        const ended = await dispatch(
+          "turn_end",
+          { type: "turn_end", outcome: "completed", toolResults: [], entries: [], continue: false },
+          "parent-session",
+        )
+        const late = ended.flatMap((result) => result?.entries ?? []).filter(isLateDiagnostics)
+        if (late.length > 0) return late.map((entry) => entry.content)
+      }
+      return []
+    }
+    const content = await editAndDiagnose(["a.ts", "b.ts", "a.ts", "clean.ts", "unsupported.foo", "throwing.boom"])
+    const cleanContent = await editAndDiagnose(["clean.ts"])
     await dispatch("session_shutdown", {}, "parent-session")
-    const content = summarizePostEditContent(parentResult)
     return {
       handlers: handlers.map((handler) => handler.event).sort(),
       statuses,
       widgetCalls,
       content,
-      cleanResult,
-      blockCount: Math.max(0, content.length - 1),
+      cleanContent,
+      blockCount: content.join("\n").match(/^LSP (?:errors detected in|note for) /gm)?.length ?? 0,
       hasA: content.some((text) => text.includes("a.ts")),
       hasB: content.some((text) => text.includes("b.ts")),
       unsupportedHidden: !content.some((text) => text.includes("unsupported.foo")),
@@ -797,6 +810,7 @@ async function runPostEdit(evidenceDir) {
         argv: senpi.argv,
         postEditObserved: senpi.postEditObserved,
         writeEvent: senpi.writeEvent,
+        lateEntries: senpi.lateEntries,
       },
       directStatus: {
         sameOwner: status.first.pid === status.second.pid,
@@ -860,6 +874,8 @@ function runSenpiPostEditProof(input) {
             arguments: { path: samplePath, content: "export const senpiValue: string = 1\\n" },
           },
           { type: "text", text: "post-edit scenario complete" },
+          // An error found at the end of the run asks for one more answer.
+          { type: "text", text: "post-edit scenario complete" },
         ],
       },
       null,
@@ -883,18 +899,26 @@ function runSenpiPostEditProof(input) {
   })
   const events = parseJsonEvents(result.stdout ?? "")
   const writeEvent = findToolExecution(events, "write")
-  const writeText = JSON.stringify(writeEvent?.result ?? {})
+  const lateEntries = readdirSync(input.sessionDir, { recursive: true })
+    .filter((name) => String(name).endsWith(".jsonl"))
+    .flatMap((name) => parseJsonEvents(readFileSync(join(input.sessionDir, String(name)), "utf8")))
+    .filter(isLateDiagnostics)
+  // The error reaches the model once: in the write's own result, or as a message when the server was slower.
+  const reports = [writeEvent?.result, ...lateEntries]
+    .map((report) => JSON.stringify(report ?? {}))
+    .filter((text) => text.includes("LSP errors detected"))
   return {
     exitStatus: result.status,
     argv,
     stdout: result.stdout ?? "",
     stderr: result.stderr ?? "",
     writeEvent,
+    lateEntries,
     postEditObserved:
       result.status === 0 &&
-      writeText.includes("LSP errors detected") &&
-      writeText.includes("senpi-write.ts") &&
-      writeText.includes("error[typescript]"),
+      reports.length === 1 &&
+      reports[0].includes("senpi-write.ts") &&
+      reports[0].includes("error[typescript]"),
   }
 }
 

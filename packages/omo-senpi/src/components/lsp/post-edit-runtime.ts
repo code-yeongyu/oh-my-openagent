@@ -64,9 +64,9 @@ export function createPostEditRuntime(host: PostEditHost) {
     async turnEnd(event: unknown, eventCtx: unknown) {
       if (!isRecord(event) || event["outcome"] !== "completed") return undefined
       const runEnds = Array.isArray(event["toolResults"]) && event["toolResults"].length === 0
-      const signal = isRecord(eventCtx) ? eventCtx["signal"] : undefined
-      const stopped = () => signal instanceof AbortSignal && signal.aborted
-      const blocks = (await lateDiagnostics(eventCtx)?.take(runEnds, stopped)) ?? []
+      const signal = isRecord(eventCtx) && eventCtx["signal"] instanceof AbortSignal ? eventCtx["signal"] : undefined
+      const taken = lateDiagnostics(eventCtx)?.take(runEnds, () => signal?.aborted === true)
+      const blocks = taken === undefined ? [] : await unlessStopped(taken, signal)
       if (blocks.length === 0) return undefined
       const message = lateDiagnosticsMessage(blocks)
       notifyTerminal(eventCtx, message.content)
@@ -96,6 +96,23 @@ export function createPostEditRuntime(host: PostEditHost) {
 }
 
 export type PostEditRuntime = ReturnType<typeof createPostEditRuntime>
+
+/** A stop ends the wait at once. The checks it leaves stay in the store, so `runSettled` still delivers them. */
+async function unlessStopped(
+  taken: Promise<readonly PostEditDiagnosticsBlock[]>,
+  signal: AbortSignal | undefined,
+): Promise<readonly PostEditDiagnosticsBlock[]> {
+  if (signal === undefined) return taken
+  const { promise: stopped, resolve } = Promise.withResolvers<readonly PostEditDiagnosticsBlock[]>()
+  const stop = () => resolve([])
+  signal.addEventListener("abort", stop, { once: true })
+  if (signal.aborted) stop()
+  try {
+    return await Promise.race([taken, stopped])
+  } finally {
+    signal.removeEventListener("abort", stop)
+  }
+}
 
 /** Senpi announces an entry a handler returns only to RPC clients, so a terminal would show it after a reload only. */
 function notifyTerminal(eventCtx: unknown, text: string): void {

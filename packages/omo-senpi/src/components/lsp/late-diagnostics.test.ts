@@ -223,6 +223,20 @@ describe("omo-senpi lsp late post-edit diagnostics", () => {
     expect((await message).message["content"]).toBe(errorText("a.ts", "broken a"))
   })
 
+  it("#given a turn end that waits for a silent server #when the person stops the run #then the turn end returns before the answer and the settled session still gets it", async () => {
+    const t = setup()
+    await t.edit("a.ts")
+    const turnEnd = t.turnEnd("answer")
+    await new Promise((resolve) => setImmediate(resolve))
+    t.abort()
+    expect(await turnEnd).toBeUndefined()
+
+    const message = t.nextMessage()
+    await t.runSettles()
+    t.checks[0]?.finish("broken a")
+    expect((await message).message["content"]).toBe(errorText("a.ts", "broken a"))
+  })
+
   it("#given one error found and another check awaited #when the person stops the run #then the found error is kept too", async () => {
     const t = setup()
     await t.edit("a.ts")
