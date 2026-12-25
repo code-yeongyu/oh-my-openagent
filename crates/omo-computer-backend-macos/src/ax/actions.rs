@@ -13,6 +13,9 @@ use super::seam::{AxServer, AxStatus, AxValue, Element};
 
 pub(super) const ONE: Delivered = Delivered { count: 1, of: 1 };
 
+/// The controls whose value is a text the user could type.
+const TEXT_ROLES: &[&str] = &["AXTextField", "AXTextArea", "AXComboBox"];
+
 /// The rungs of a press.
 pub(super) const PRESS: &[&str] = &["AXPress", "AXConfirm", "AXPick"];
 
@@ -97,16 +100,30 @@ impl<S: AxServer> MacAx<S> {
     ///
     /// # Errors
     /// As [`Self::perform`]; `AxUnconfirmed` when the read-back differs; `AmbiguousTarget` or
-    /// `InvalidTarget` when the text does not name one enabled option of a popup button.
+    /// `InvalidTarget` when the text does not name one enabled option of a popup button. For a
+    /// text field of a web page `AxUnsupported`, with nothing written, while it has no focus.
     pub fn set_value(&mut self, handle: AxHandle, text: &str) -> BackendResult<Delivered> {
         let element = self.acting(handle)?;
-        match self.server.read(element, SLICE_MS) {
+        let is_unfocused = match self.server.read(element, SLICE_MS) {
             Slice::Read(Some(read)) if read.role == popups::ROLE => {
                 return self.choose_option(element, &read, text);
             }
-            Slice::Read(Some(_)) => {}
+            Slice::Read(Some(read)) => {
+                TEXT_ROLES.contains(&read.role.as_str()) && read.focused != Some(true)
+            }
             Slice::Read(None) => return Err(Refusal::bare(EngineCode::StaleRef)),
             Slice::Hung => return Err(Refusal::bare(EngineCode::AxFailed)),
+        };
+        // A web page puts a value into the field that has the focus, whichever field it was sent
+        // to, and answers that all went well. Giving this one the focus here would bring the
+        // browser to the front; a click in the background does not.
+        if is_unfocused
+            && self
+                .server
+                .is_in_page(element, SLICE_MS)
+                .ok_or(Refusal::bare(EngineCode::AxFailed))?
+        {
+            return Err(unsupported());
         }
         status(
             self.server
