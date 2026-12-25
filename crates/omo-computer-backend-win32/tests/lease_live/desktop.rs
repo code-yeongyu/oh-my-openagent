@@ -8,9 +8,11 @@ use std::time::{Duration, Instant};
 use windows::Win32::Foundation::{HWND, POINT};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBDINPUT, KEYEVENTF_KEYUP,
-    VIRTUAL_KEY,
+    MOUSEINPUT, VIRTUAL_KEY,
 };
-use windows::Win32::UI::WindowsAndMessaging::{GetCursorPos, GetForegroundWindow, SetCursorPos};
+use windows::Win32::UI::WindowsAndMessaging::{
+    GetCursorPos, GetForegroundWindow, SetCursorPos, SetForegroundWindow,
+};
 
 use crate::foremost;
 
@@ -108,6 +110,24 @@ fn inject(inputs: &[INPUT]) {
     // SAFETY: a live slice of whole records of the stated size.
     let taken = unsafe { SendInput(inputs, size) };
     assert_eq!(usize::try_from(taken), Ok(inputs.len()), "input injected");
+}
+
+/// The lease's way to the front: an empty mouse input carrying `tag`, then the activation call.
+/// These are the same pair `Lease::take` makes: a tagged [`Packet::Blank`] and the activation.
+pub fn activate(window: u32, tag: u64) {
+    let input = INPUT {
+        r#type: INPUT_MOUSE,
+        Anonymous: INPUT_0 {
+            mi: MOUSEINPUT {
+                dwExtraInfo: usize::try_from(tag).expect("a 64-bit tag"),
+                ..Default::default()
+            },
+        },
+    };
+    inject(&[input]);
+    let window = HWND(std::ptr::without_provenance_mut(window as usize));
+    // SAFETY: Win32 validates the handle. Whether it worked is read from the next front read.
+    let _ = unsafe { SetForegroundWindow(window) };
 }
 
 /// Puts the origin in front the way a user's own click would have left it.

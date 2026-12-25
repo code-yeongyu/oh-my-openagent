@@ -199,7 +199,7 @@ impl WindowsPlacementReader {
 #[cfg(windows)]
 impl WindowsPlacementReader {
     /// The id of the desktop `hwnd` belongs to; `None` for a window of no single desktop.
-    pub(crate) fn desktop_id(&self, hwnd: u32) -> Option<String> {
+    pub fn desktop_id(&self, hwnd: u32) -> Option<String> {
         use windows::core::GUID;
         /// What the shell answers for a pinned app and for a pinned window.
         const PINNED: [GUID; 2] = [

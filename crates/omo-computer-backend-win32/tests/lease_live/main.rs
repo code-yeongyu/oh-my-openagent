@@ -10,14 +10,17 @@ mod foremost;
 mod front;
 mod hooks;
 mod signals;
+mod timeline;
 
 use desktop::{bring_to_front, chord, front, pointer, put_pointer, until, Fixture};
 use hooks::{Hooks, Seen};
 use omo_computer_backend_win32::desktop::{PlacementReader, WindowsPlacementReader};
+use omo_computer_backend_win32::foreground::entry::{NoDesktop, Refused};
 use omo_computer_backend_win32::foreground::Win32Foreground;
 use omo_computer_core::backend::foreground::{Foreground, Origin};
 use omo_computer_core::backend::{InputEvent, TaggedInput};
 use omo_computer_core::params::{Button, Point};
+use timeline::{diagnose, Places};
 use windows::Win32::UI::HiDpi::{
     SetThreadDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
 };
@@ -164,14 +167,14 @@ fn a_lease_visits_another_desktop_and_comes_back() {
     const LEFT: u16 = 0x25;
     const WINDOWS: u16 = 0x5B;
     on_a_disposable_desktop();
+    let origin = Fixture::start(ORIGIN_LEFT);
+    bring_to_front(origin.hwnd);
     let mut desktops = WindowsPlacementReader::new().expect("virtual desktops");
-    let mut is_here = move |window: &Fixture| {
+    let mut is_here = |window: &Fixture| {
         desktops
             .is_on_current_desktop(window.hwnd)
             .expect("the window's placement")
     };
-    let origin = Fixture::start(ORIGIN_LEFT);
-    bring_to_front(origin.hwnd);
     chord(&[WINDOWS, CONTROL, D]);
     until("a second desktop opened", || !is_here(&origin));
     let target = Fixture::start(TARGET_LEFT);
@@ -179,10 +182,12 @@ fn a_lease_visits_another_desktop_and_comes_back() {
     until("the first desktop came back", || is_here(&origin));
     assert!(!is_here(&target));
     bring_to_front(origin.hwnd);
+    let mut places = Places::new(desktops, target.hwnd, origin.hwnd);
 
     let mut lease = Win32Foreground::default();
     lease.set_tag(TAG);
     let before = lease.origin().expect("the origin reads");
+    places.state().print("before", None);
     let entry = lease.attempt(&target.id());
     println!(
         "LEG lease-desktop entry target={} origin={} origin_desktop={:?} steps={:?} end={:?}",
@@ -192,15 +197,21 @@ fn a_lease_visits_another_desktop_and_comes_back() {
         entry.steps,
         entry.end.as_ref().map(|visit| &visit.space)
     );
+    if matches!(
+        &entry.end,
+        Err(Refused::NoDesktop(NoDesktop::NotCurrent { .. }))
+    ) {
+        diagnose(&mut places, TAG);
+    }
     let visit = entry.end.expect("the target is entered");
     println!(
         "LEG lease-desktop held front_is_target={} target_here={} origin_here={}",
         front() == target.hwnd,
-        is_here(&target),
-        is_here(&origin)
+        places.target_here(),
+        places.origin_here()
     );
     assert_eq!(front(), target.hwnd);
-    assert!(is_here(&target) && !is_here(&origin));
+    assert!(places.target_here() && !places.origin_here());
     let current = lease.origin().expect("the visit reads").spaces;
     assert_eq!(current.into_iter().next(), visit.space);
 
@@ -208,11 +219,11 @@ fn a_lease_visits_another_desktop_and_comes_back() {
     println!(
         "LEG lease-desktop restored front_is_origin={} target_here={} origin_here={} read_back_equal={}",
         front() == origin.hwnd,
-        is_here(&target),
-        is_here(&origin),
+        places.target_here(),
+        places.origin_here(),
         after == before
     );
     assert_eq!(after, before);
     assert_eq!(front(), origin.hwnd);
-    assert!(is_here(&origin) && !is_here(&target));
+    assert!(places.origin_here() && !places.target_here());
 }
