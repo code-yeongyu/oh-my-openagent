@@ -99,7 +99,7 @@ describe("in-process native run pause", () => {
     const turn = await nativeChildPausePort.resumeTurn(handle, resume)
     if (!("turnId" in turn)) throw new Error("expected a resumed turn")
     expect(turn.turnId).toBe("7")
-    for (const event of textTurnEnd("resumed")) fake.emit(event)
+    for (const event of [...textTurnEnd("resumed"), { type: "agent_idle" }]) fake.emit(event)
     expect(await turn.outcome).toMatchObject({ status: "completed", finalResponse: "resumed" })
   })
 })

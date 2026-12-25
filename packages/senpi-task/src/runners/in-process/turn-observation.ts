@@ -12,9 +12,17 @@ export type TurnObservation = {
   provider: string | undefined
   model: string | undefined
   baseline: string | undefined
+  // The run ended but the session is not idle yet: input queued now is read by no run.
+  closing?: boolean
+  // Settles once the engine admitted the input that waited for the closing run: later input queues behind it.
+  opening?: Promise<void>
+  // The child was torn down: input still waiting for the closing run starts no turn.
+  disposed?: boolean
 }
 
 export function observeTurnEvent(observation: TurnObservation, event: ChildSessionEvent): void {
+  if (event.type === "agent_end") observation.closing = !("willRetry" in event && event.willRetry === true)
+  else if (event.type === "agent_start" || event.type === "agent_idle") observation.closing = false
   if (event.type !== "message_end") return
   const message = event.message
   if (!isRecord(message) || message.role !== "assistant") return

@@ -29,7 +29,7 @@ function resumableChild() {
     get isSessionBusy() {
       return waits !== undefined
     },
-    prompt: () => Promise.resolve(),
+    prompt: async () => emit(assistantEnd(FINAL_RESULT)),
     steer: async () => "handled",
     followUp: async () => "handled",
     abort: async () => {},
@@ -57,6 +57,19 @@ function resumableChild() {
     handle: staged.handle,
     scheduler,
     emit,
+    resume: async () => {
+      const runPause = staged.handle.runPause
+      if (runPause === undefined) throw new Error("expected native run pause")
+      const resumed = await runPause.resumeForRun({
+        parentSessionId: "parent",
+        parentPauseSeq: 1,
+        resumeId: "resume-1",
+        childSeqCutoff: 1,
+      })
+      if (!resumed.released || !("outcome" in resumed) || resumed.outcome === undefined)
+        throw new Error("expected a resumed turn")
+      return { outcome: resumed.outcome }
+    },
     setWaits: (next: unknown) => {
       waits = next
     },
@@ -72,18 +85,8 @@ describe("an in-process child resumed by its run (omo#10487)", () => {
   test("#given a resumed turn that ends on a progress note with a cell pending #when the cell's completion wakes it #then the resumed run's outcome is the wake turn's answer", async () => {
     // given
     const c = resumableChild()
-    const runPause = c.handle.runPause
-    if (runPause === undefined) throw new Error("expected native run pause")
-    const resumed = await runPause.resumeForRun({
-      parentSessionId: "parent",
-      parentPauseSeq: 1,
-      resumeId: "resume-1",
-      childSeqCutoff: 1,
-    })
-    if (!resumed.released || !("outcome" in resumed) || resumed.outcome === undefined)
-      throw new Error("expected a resumed turn")
     let settled: RunnerOutcome | undefined
-    void resumed.outcome.then((outcome) => {
+    void (await c.resume()).outcome.then((outcome) => {
       settled = outcome
     })
 
@@ -91,6 +94,7 @@ describe("an in-process child resumed by its run (omo#10487)", () => {
     c.emit({ type: "agent_start" })
     c.emit(assistantEnd(PROGRESS_NOTE))
     c.emit({ type: "agent_end" })
+    c.emit({ type: "agent_idle" })
     await flushSettlement()
 
     // then - held, not completed with the note
@@ -102,11 +106,56 @@ describe("an in-process child resumed by its run (omo#10487)", () => {
     c.emit({ type: "agent_start" })
     c.emit(assistantEnd(FINAL_RESULT))
     c.emit({ type: "agent_end" })
+    c.emit({ type: "agent_idle" })
     await flushSettlement()
 
     // then
     expect(settled).toEqual({ status: "completed", finalResponse: FINAL_RESULT })
     expect(await c.handle.waitForIdle()).toEqual({ status: "completed", finalResponse: FINAL_RESULT })
+    await c.handle.dispose()
+  })
+
+  test("#given a resumed turn whose run just ended #when a follow-up begins a turn before the session is idle #then the resumed run's outcome is the follow-up's answer", async () => {
+    // given
+    const c = resumableChild()
+    c.setWaits(undefined)
+    const { outcome } = await c.resume()
+    c.emit({ type: "agent_start" })
+    c.emit(assistantEnd(PROGRESS_NOTE))
+    c.emit({ type: "agent_end" })
+
+    // when
+    await c.handle.followUp("one more thing")
+    c.emit({ type: "agent_idle" })
+
+    // then
+    expect(await outcome).toEqual({ status: "completed", finalResponse: FINAL_RESULT })
+    await c.handle.dispose()
+  })
+
+  test("#given a resumed turn with input queued behind it #when the engine runs that input before the session is idle #then the resumed run's outcome is the last answer", async () => {
+    // given
+    const c = resumableChild()
+    c.setWaits(undefined)
+    let settled: RunnerOutcome | undefined
+    void (await c.resume()).outcome.then((outcome) => {
+      settled = outcome
+    })
+
+    // when - the queued input starts a second run right after the first one's end
+    c.emit({ type: "agent_start" })
+    c.emit(assistantEnd(PROGRESS_NOTE))
+    c.emit({ type: "agent_end" })
+    await flushSettlement()
+    expect(settled).toBeUndefined()
+    c.emit({ type: "agent_start" })
+    c.emit(assistantEnd(FINAL_RESULT))
+    c.emit({ type: "agent_end" })
+    c.emit({ type: "agent_idle" })
+    await flushSettlement()
+
+    // then
+    expect(settled).toEqual({ status: "completed", finalResponse: FINAL_RESULT })
     await c.handle.dispose()
   })
 })
