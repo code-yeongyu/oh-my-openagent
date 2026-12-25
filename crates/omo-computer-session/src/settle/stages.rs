@@ -71,7 +71,7 @@ impl Session {
         if bounds.quiet_ms == 0 {
             return None;
         }
-        let Some(mut feed) = feed(self.backend.as_mut()) else {
+        let Some(mut feed) = feed(self.backend.as_mut(), &mut self.funnel.control) else {
             return Some(Settled::unsupported(regime, bounds.quiet_ms));
         };
         let busy_ms = match wait_clear(&mut feed, window, bounds.cap_ms) {
@@ -108,7 +108,7 @@ impl Session {
             return Ok(0);
         };
         let cap_ms = self.settle.regime.numbers().cap_ms;
-        let Some(mut feed) = feed(self.backend.as_mut()) else {
+        let Some(mut feed) = feed(self.backend.as_mut(), &mut self.funnel.control) else {
             return Ok(0);
         };
         match wait_clear(&mut feed, window, cap_ms) {
@@ -132,7 +132,7 @@ impl Session {
     pub(crate) fn settle_after_send(&mut self, window: Option<&str>) -> Option<Settled> {
         let window = window?;
         let bounds = Bounds::from(SettleRegime::Unchanged.numbers());
-        let Some(mut feed) = feed(self.backend.as_mut()) else {
+        let Some(mut feed) = feed(self.backend.as_mut(), &mut self.funnel.control) else {
             return Some(Settled::unsupported(
                 SettleRegime::Unchanged,
                 bounds.quiet_ms,

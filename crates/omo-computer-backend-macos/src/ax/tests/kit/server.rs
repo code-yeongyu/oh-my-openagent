@@ -4,7 +4,7 @@ use omo_computer_core::ax::Slice;
 
 use super::fake::FakeAx;
 use crate::ax::seam::{
-    Attributes, AxServer, AxStatus, AxValue, Element, Notified, RemoteToken, WindowOwner,
+    Attributes, AxServer, AxStatus, AxValue, Element, Listed, Notified, RemoteToken, WindowOwner,
 };
 
 impl AxServer for FakeAx {
@@ -16,11 +16,13 @@ impl AxServer for FakeAx {
         self.windows.get(&number).map(|(o, _)| o.clone())
     }
 
-    fn window(&mut self, pid: u32, number: u32) -> Option<Element> {
-        self.windows
-            .get(&number)
-            .filter(|(o, _)| o.pid == pid)
-            .map(|(_, e)| *e)
+    fn window(&mut self, pid: u32, number: u32, _slice_ms: u64) -> Listed {
+        self.listed.unwrap_or_else(|| {
+            self.windows
+                .get(&number)
+                .filter(|(o, _)| o.pid == pid)
+                .map_or(Listed::Absent, |(_, e)| Listed::Found(*e))
+        })
     }
 
     fn app(&mut self, pid: u32) -> Option<Element> {
@@ -141,6 +143,45 @@ impl AxServer for FakeAx {
     }
 
     fn remote_token(&mut self) -> Option<&mut dyn RemoteToken> {
-        self.token.as_mut().map(|t| t as &mut dyn RemoteToken)
+        if self.token.is_some() {
+            Some(self)
+        } else {
+            None
+        }
+    }
+}
+
+impl RemoteToken for FakeAx {
+    fn token(&mut self, element: Element) -> Option<Vec<u8>> {
+        self.token.as_mut()?.calls += 1;
+        Some(element.to_le_bytes().to_vec())
+    }
+
+    fn resolve(&mut self, token: &[u8]) -> Option<Element> {
+        let route = self.token.as_mut()?;
+        route.calls += 1;
+        match route.elements.get(token) {
+            Some((_, element)) => Some(*element),
+            None => Some(Element::from_le_bytes(token.try_into().ok()?)),
+        }
+    }
+
+    fn window_number(&mut self, token: &[u8], slice_ms: u64) -> Slice<Option<u32>> {
+        let Some(route) = self.token.as_mut() else {
+            return Slice::Read(None);
+        };
+        route.calls += 1;
+        route.slices.push(slice_ms);
+        self.now += route.cost_ms.min(slice_ms);
+        if route.cost_ms > slice_ms {
+            return Slice::Hung;
+        }
+        Slice::Read(route.elements.get(token).map(|(window, _)| *window))
+    }
+
+    fn role(&mut self, token: &[u8], _slice_ms: u64) -> Slice<Option<String>> {
+        let element = self.token.as_ref().and_then(|t| t.elements.get(token));
+        let node = element.and_then(|(_, e)| self.nodes.get(e));
+        Slice::Read(node.map(|(attributes, _)| attributes.role.clone()))
     }
 }
