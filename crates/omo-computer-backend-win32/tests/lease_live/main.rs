@@ -16,12 +16,11 @@ mod timeline;
 use desktop::{bring_to_front, chord, front, pointer, put_pointer, until, Fixture};
 use hooks::{Hooks, Seen};
 use omo_computer_backend_win32::desktop::{PlacementReader, WindowsPlacementReader};
-use omo_computer_backend_win32::foreground::entry::{NoDesktop, Refused};
 use omo_computer_backend_win32::foreground::Win32Foreground;
 use omo_computer_core::backend::foreground::{Foreground, Origin};
 use omo_computer_core::backend::{InputEvent, TaggedInput};
 use omo_computer_core::params::{Button, Point};
-use timeline::{diagnose, Places};
+use timeline::Places;
 use windows::Win32::UI::HiDpi::{
     SetThreadDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
 };
@@ -184,54 +183,22 @@ fn a_lease_visits_another_desktop_and_comes_back() {
     assert!(!is_here(&target));
     bring_to_front(origin.hwnd);
     let mut places = Places::new(desktops, target.hwnd, origin.hwnd);
-
-    let mut lease = Win32Foreground::default();
-    lease.set_tag(TAG);
-    let before = lease.origin().expect("the origin reads");
     places.state().print("before", None);
-    let entry = lease.attempt(&target.id());
+    let verdict = probes::run(&mut places);
     println!(
-        "LEG lease-desktop entry target={} origin={} origin_desktop={:?} steps={:?} end={:?}",
-        target.hwnd,
-        origin.hwnd,
-        before.spaces,
-        entry.steps,
-        entry.end.as_ref().map(|visit| &visit.space)
+        "LEG lease-desktop probes runs={:?} failures={}",
+        verdict.runs,
+        verdict.failures.len()
     );
-    if matches!(
-        &entry.end,
-        Err(Refused::NoDesktop(NoDesktop::NotCurrent { .. }))
-    ) {
-        diagnose(&mut places, TAG);
-    }
-    let visit = match entry.end {
-        Ok(visit) => visit,
-        Err(refused) => {
-            probes::run(&mut places, TAG);
-            panic!("the target is entered: {refused:?}");
-        }
-    };
-    println!(
-        "LEG lease-desktop held front_is_target={} target_here={} origin_here={}",
-        front() == target.hwnd,
-        places.target_here(),
-        places.origin_here()
+    assert_eq!(
+        verdict.failures,
+        Vec::<String>::new(),
+        "entry and restore must succeed under both settings: {:?}",
+        verdict.failures
     );
-    assert_eq!(front(), target.hwnd);
-    assert!(places.target_here() && !places.origin_here());
-    let current = lease.origin().expect("the visit reads").spaces;
-    assert_eq!(current.into_iter().next(), visit.space);
-
-    let after = restore(&mut lease, &before);
-    println!(
-        "LEG lease-desktop restored front_is_origin={} target_here={} origin_here={} read_back_equal={}",
-        front() == origin.hwnd,
-        places.target_here(),
-        places.origin_here(),
-        after == before
+    assert_eq!(
+        verdict.runs,
+        [3, 3],
+        "entry and restore must succeed in every round under both settings"
     );
-    assert_eq!(after, before);
-    assert_eq!(front(), origin.hwnd);
-    assert!(places.origin_here() && !places.target_here());
-    probes::run(&mut places, TAG);
 }

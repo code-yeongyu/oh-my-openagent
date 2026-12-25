@@ -1,5 +1,5 @@
-//! What Windows says about the row's two windows and the front, sampled over time, and the
-//! keyboard return to the origin's desktop every probe starts from. Live diagnostics only.
+//! What Windows says about the row's two windows and the front over time, the keyboard return
+//! every probe starts from, and the client-area animation setting. Live diagnostics only.
 
 use std::time::{Duration, Instant};
 
@@ -7,21 +7,21 @@ use omo_computer_backend_win32::desktop::{PlacementReader, WindowsPlacementReade
 
 use crate::desktop::{activate, chord, front};
 
-/// How long the entry-failure timeline watches a fresh activation.
-const TIMELINE: Duration = Duration::from_secs(5);
-/// How often the timeline reads the desktop.
+/// How often a watch reads the desktop.
 pub const SAMPLE: Duration = Duration::from_millis(10);
-/// How long a keyboard return or a probe's start waits for Windows to notice.
-const SWITCH_PATIENCE: Duration = Duration::from_secs(2);
+/// How long a keyboard return waits for Windows to notice.
+const SWITCH_PATIENCE: Duration = Duration::from_millis(1_500);
 /// How long putting the origin in front waits after one activation.
-const FRONT_PATIENCE: Duration = Duration::from_millis(250);
+const FRONT_PATIENCE: Duration = Duration::from_millis(150);
+/// How many times putting the origin in front is tried.
+const FRONT_TRIES: usize = 3;
 
 const WINDOWS: u16 = 0x5B;
 const CONTROL: u16 = 0x11;
 const LEFT: u16 = 0x25;
 const RIGHT: u16 = 0x27;
 
-/// One read of everything the timeline watches.
+/// One read of everything a probe watches.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct State {
     pub target_here: Option<bool>,
@@ -58,7 +58,7 @@ impl State {
     }
 }
 
-/// The virtual desktop as this diagnostic reads and drives it, and the row's two windows.
+/// The virtual desktop as these probes read and drive it, and the row's two windows.
 pub struct Places {
     reader: WindowsPlacementReader,
     target: u32,
@@ -82,23 +82,12 @@ impl Places {
         self.origin
     }
 
-    /// Whether a window is on the current desktop; a read failure fails the row.
-    pub fn here(&mut self, hwnd: u32) -> bool {
-        self.reader
-            .is_on_current_desktop(hwnd)
-            .expect("the window's placement")
-    }
-
     pub fn is_here(&mut self, hwnd: u32) -> Option<bool> {
         self.reader.is_on_current_desktop(hwnd).ok()
     }
 
     pub fn target_here(&mut self) -> bool {
-        self.here(self.target)
-    }
-
-    pub fn origin_here(&mut self) -> bool {
-        self.here(self.origin)
+        self.is_here(self.target) == Some(true)
     }
 
     /// One read of the watched state.
@@ -128,14 +117,13 @@ fn cloaked(hwnd: u32) -> Option<u32> {
         .map(|()| flag)
 }
 
-/// Whether the switch the entry wanted is visible: target current and origin not.
+/// Whether the switch a probe wanted is visible: target current and origin not.
 fn switched(state: &State) -> bool {
     state.target_here == Some(true) && state.origin_here == Some(false)
 }
 
 pub struct Watched {
     pub switched_at_ms: Option<u64>,
-    last_change_ms: u64,
 }
 
 fn elapsed_ms(started: Instant) -> u64 {
@@ -152,7 +140,6 @@ pub fn watch(
     early: bool,
 ) -> Watched {
     let mut last: Option<State> = None;
-    let mut last_change_ms = 0;
     let mut switched_at_ms = None;
     loop {
         let state = places.state();
@@ -162,7 +149,6 @@ pub fn watch(
             if switched_at_ms.is_none() && switched(&state) {
                 switched_at_ms = Some(ms);
             }
-            last_change_ms = ms;
             last = Some(state);
             if early && switched_at_ms.is_some() {
                 break;
@@ -173,10 +159,7 @@ pub fn watch(
         }
         std::thread::sleep(SAMPLE);
     }
-    Watched {
-        switched_at_ms,
-        last_change_ms,
-    }
+    Watched { switched_at_ms }
 }
 
 /// Waits until `done` holds, at most `limit`; whether it did. Never panics.
@@ -194,7 +177,7 @@ pub fn wait_until(limit: Duration, mut done: impl FnMut() -> bool) -> bool {
 }
 
 /// Whether Windows animates client area changes (`SPI_GETCLIENTAREAANIMATION`).
-pub fn print_client_area_animation() {
+pub fn read_animation() -> Option<bool> {
     use windows::core::BOOL;
     use windows::Win32::UI::WindowsAndMessaging::{
         SystemParametersInfoW, SPI_GETCLIENTAREAANIMATION,
@@ -209,10 +192,56 @@ pub fn print_client_area_animation() {
             Default::default(),
         )
     };
-    println!(
-        "LEG lease-desktop client-area-animation={:?}",
-        read.map(|()| on.as_bool())
-    );
+    read.ok().map(|()| on.as_bool())
+}
+
+/// Sets client-area animation without writing the user profile; `false` when Windows refused.
+fn write_animation(on: bool) -> bool {
+    use windows::core::BOOL;
+    use windows::Win32::UI::WindowsAndMessaging::{
+        SystemParametersInfoW, SPI_SETCLIENTAREAANIMATION,
+    };
+    let mut value = BOOL::from(on);
+    // SAFETY: `value` is a live BOOL the call reads, and the empty `fWinIni` writes no profile.
+    unsafe {
+        SystemParametersInfoW(
+            SPI_SETCLIENTAREAANIMATION,
+            0,
+            Some((&raw mut value).cast()),
+            Default::default(),
+        )
+    }
+    .is_ok()
+}
+
+/// Puts client-area animation to the asked value and restores the old value on drop, also on
+/// panic.
+pub struct Animation(Option<bool>);
+
+impl Animation {
+    pub fn set(on: bool) -> Self {
+        let original = read_animation();
+        let written = write_animation(on);
+        println!(
+            "LEG lease-desktop animation set requested={on} original={original:?} written={written}"
+        );
+        Self(original)
+    }
+
+    pub fn read_back(&self, setting: &str) {
+        println!(
+            "LEG lease-desktop animation read_back setting={setting} value={:?}",
+            read_animation()
+        );
+    }
+}
+
+impl Drop for Animation {
+    fn drop(&mut self) {
+        if let Some(original) = self.0 {
+            let _ = write_animation(original);
+        }
+    }
 }
 
 /// Returns to the origin's desktop by keyboard and puts the origin in front. Answers the instant
@@ -240,7 +269,7 @@ pub fn return_to_origin(places: &mut Places) -> Option<Instant> {
     let landed = Instant::now();
     // The origin in front, like the row's own bring_to_front: an untagged empty mouse input
     // claims the foreground, then SetForegroundWindow.
-    for _ in 0..5 {
+    for _ in 0..FRONT_TRIES {
         if front() == origin {
             break;
         }
@@ -248,15 +277,4 @@ pub fn return_to_origin(places: &mut Places) -> Option<Instant> {
         let _ = wait_until(FRONT_PATIENCE, || front() == origin);
     }
     Some(landed)
-}
-
-/// Prints the timeline of a fresh activation after an entry failed with `NotCurrent`.
-pub fn diagnose(places: &mut Places, tag: u64) {
-    let started = Instant::now();
-    activate(places.target(), tag);
-    let timeline = watch("timeline", places, started, TIMELINE, false);
-    println!(
-        "LEG lease-desktop timeline result switched_at_ms={:?} last_change_ms={}",
-        timeline.switched_at_ms, timeline.last_change_ms
-    );
 }
