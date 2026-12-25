@@ -572,6 +572,7 @@
       "watch": [
         "crates/omo-computer-backend-win32/src/foreground/lease.rs",
         "crates/omo-computer-backend-win32/src/foreground/arrival.rs",
+        "crates/omo-computer-backend-win32/src/foreground/spaces.rs",
         "crates/omo-computer-backend-win32/src/guard/user_input.rs",
         "crates/omo-computer-backend-win32/src/foreground/input.rs",
         "crates/omo-computer-backend-win32/src/foreground/tests/replay.rs",
