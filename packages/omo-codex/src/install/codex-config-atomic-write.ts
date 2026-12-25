@@ -1,14 +1,15 @@
-import { lstat, readlink, realpath, rename, unlink, writeFile } from "node:fs/promises"
+import { chmod, lstat, readlink, realpath, rename, unlink, writeFile } from "node:fs/promises"
 import { basename, dirname, isAbsolute, join, resolve } from "node:path"
 
 const RENAME_RETRY_DELAYS_MS = [10, 25, 50] as const
 const RETRIABLE_RENAME_CODES = new Set(["EPERM", "EBUSY"])
 
-export async function writeFileAtomic(targetPath: string, data: string): Promise<void> {
+export async function writeFileAtomic(targetPath: string, data: string, mode?: number): Promise<void> {
   const writeTarget = await resolveSymlinkTarget(targetPath)
   const temporaryPath = join(dirname(writeTarget), `.tmp-${basename(writeTarget)}-${process.pid}-${Date.now()}`)
-  await writeFile(temporaryPath, data)
+  await writeFile(temporaryPath, data, { mode })
   try {
+    if (mode !== undefined) await chmod(temporaryPath, mode)
     await renameWithRetry(temporaryPath, writeTarget)
   } catch (error) {
     await unlink(temporaryPath).catch((unlinkError: unknown) => {

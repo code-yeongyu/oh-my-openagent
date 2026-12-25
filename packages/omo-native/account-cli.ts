@@ -19,6 +19,7 @@ import { parseDevicesFlags, runDevicesVerb } from "./account-devices"
 import { type DeviceServiceOutcome, precheckSignInFlags, runSignInVerb } from "./account-sign-in"
 import { AUDIT_UNAVAILABLE_NOTE, type CustodyLog, processCustodyLog } from "../account-core/src/calls/custody-log"
 import { accountForget } from "../account-core/src/calls/forget"
+import { handOverSignIn } from "../account-core/src/hand-over-sign-in"
 import { sessionFailure, signedOut } from "./account-session-outcome"
 import { ACCOUNT_EXIT, accountStoreFailure, showAccount } from "./account-show"
 import { accountStoreDependencies, runAccountStore } from "./account-store"
@@ -95,7 +96,8 @@ async function adopt(dependencies: AccountCommandDependencies, replace: boolean)
   }
   const session = sessionOf(dependencies)
   let adopted: Credentials | undefined
-  const code = await session.update(
+  let storage: ReturnType<NonNullable<CredentialStore["storage"]>> | undefined
+  const refused = await session.update(
     async (current) => {
       if (current !== null && current.device.id !== incoming.device.id && !replace) {
         return reply(dependencies, { conflict: { device: deviceOf(current) } }, ACCOUNT_EXIT.conflict)
@@ -109,17 +111,25 @@ async function adopt(dependencies: AccountCommandDependencies, replace: boolean)
       if (!keepCurrent) await dependencies.store.write(incoming)
       await session.clearSignedOutMarker()
       adopted = keepCurrent ? current : incoming
-      return reply(dependencies, {
-        adopted: true,
-        device: deviceOf(incoming),
-        ...(dependencies.store.storage === undefined ? {} : { storage: dependencies.store.storage() }),
-      })
+      storage = dependencies.store.storage?.()
+      return undefined
     },
     { replaceInvalid: replace },
   )
-  // A fresh sign-in handed over by the desktop: the marker is gone, so the keys go to the device service from memory.
-  if (adopted !== undefined) await dependencies.deviceService?.adopt(adopted)
-  return code
+  if (refused !== undefined || adopted === undefined) return refused ?? ACCOUNT_EXIT.failed
+  // The marker is gone, so the keys go to the device service. The reply waits for it: a renewal can end the sign-in.
+  if (dependencies.deviceService !== undefined)
+    try {
+      if ((await handOverSignIn(dependencies.deviceService, session, adopted)) === "signed_out")
+        return signedOut(dependencies, session)
+    } catch (error) {
+      return sessionFailure(dependencies, session, error, "omo account adopt: the hand-over failed")
+    }
+  return reply(dependencies, {
+    adopted: true,
+    device: deviceOf(incoming),
+    ...(storage === undefined ? {} : { storage }),
+  })
 }
 
 async function token(dependencies: AccountCommandDependencies): Promise<number> {

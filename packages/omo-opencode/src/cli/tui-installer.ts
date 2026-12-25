@@ -167,6 +167,7 @@ export async function runTuiInstaller(args: InstallArgs, version: string): Promi
     try {
       const codexResult = await runCodexInstaller({ autonomousPermissions: config.codexAutonomous })
       spinner.stop(`Codex plugin installed to ${color.cyan(codexResult.configPath)}`)
+      for (const notice of codexResult.legacyClaudeNotices) p.log.warn(notice)
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error)
       spinner.stop(`Codex install failed ${color.yellow("[!]")}`)
