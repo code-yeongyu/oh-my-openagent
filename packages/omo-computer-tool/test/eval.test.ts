@@ -175,3 +175,41 @@ test("the binding's answer to a failed call names an app the engine did not take
     unreleased: [{ app: "Notes", code: "apps.release" }],
   })
 })
+
+/** An engine with one app whose first state has `size` bytes of text. */
+function appEngine(size: number, release: () => null = () => null) {
+  const sent: string[] = []
+  const engine: FakeEngine = {
+    backend: "fake",
+    async request({ method }) {
+      sent.push(method)
+      if (method === "apps.release") return release()
+      if (method !== "apps.get") return []
+      return {
+        ...JSON.parse('{"id":"app:1","window":{"id":"101","app":"Notes","appKey":"Notes"},"reused":false}'),
+        observation: { generation: 1, cuts: [], tree: "x".repeat(size) },
+      }
+    },
+  }
+  return { sent, ...createComputerTools(engine, { maxResultBytes: 1000 }) }
+}
+
+const getNotes = { action: "call", chain: [{ method: "getApp", args: ["Notes"] }] }
+
+test("an app whose first state the host cannot carry is given back and its handle is refused", async () => {
+  const { dispatch, sent } = appEngine(1000)
+  expect(await dispatch("k", getNotes)).toMatchObject({ value: null, failure: { code: "COMPUTER_RESULT_TOO_LARGE" } })
+  expect(sent).toEqual(["apps.get", "apps.release"])
+  const typing = { action: "call", chain: [{ method: "type", args: ["app:1", "x"] }] }
+  expect(await dispatch("k", typing)).toMatchObject({ failure: { code: "COMPUTER_STALE_HANDLE" } })
+})
+
+test("an answer too large names the app the engine did not take back", async () => {
+  const { dispatch } = appEngine(1000, () => {
+    throw new EngineRefusal({ code: "Internal", reason: null, disposition: null })
+  })
+  expect(await dispatch("k", getNotes)).toMatchObject({
+    failure: { code: "COMPUTER_RESULT_TOO_LARGE", message: "Result exceeds 1000 bytes" },
+    unreleased: [{ app: "Notes", code: "Internal" }],
+  })
+})

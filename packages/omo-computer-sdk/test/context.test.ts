@@ -108,6 +108,23 @@ test("compaction turns the next diff into the full tree and refuses the refs it 
   }
 })
 
+test("a compaction while the caller takes a diff makes it take the full tree", async () => {
+  const { sdk, read, dispose } = await open(TITLE_CHANGE)
+  try {
+    const { generation } = await read()
+    const offered: Observation[] = []
+    const { value } = await sdk.chain("late", [observe({ since: generation })], undefined, (result) => {
+      offered.push(observation(result.value))
+      if (offered.length === 1) sdk.contextCompacted()
+    })
+    expect(offered).toMatchObject([{ diff: expect.any(String) }, { tree: expect.any(String) }])
+    expect(value).toEqual(offered[1])
+    expect(observation(value).diff).toBeUndefined()
+  } finally {
+    await dispose()
+  }
+})
+
 test("a snapshot a chain read but did not return is no baseline and shows no refs", async () => {
   const { sdk, read, dispose } = await open(TITLE_CHANGE)
   try {

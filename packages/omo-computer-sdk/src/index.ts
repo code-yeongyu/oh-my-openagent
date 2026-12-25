@@ -11,6 +11,7 @@ export {
   type StaleRefError,
 } from "./errors.ts"
 export {
+  type Accept,
   ComputerCellStopped,
   createComputerSdk,
   type ActionReply,

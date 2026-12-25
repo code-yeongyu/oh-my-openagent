@@ -15,6 +15,13 @@ type Last<S extends readonly ComputerStep[]> = S extends readonly [...ComputerSt
 type Receipt = ReturnType<typeof evidence> & Awaited<ReturnType<typeof giveBack>>
 type Result<V> = Receipt & { readonly value: V; readonly stop: null }
 
+/**
+ * The caller's own last step with a finished result: whatever may still keep it from the caller belongs in here. The
+ * result counts as received only once this returned; when it throws, the call failed and its apps are given back. It
+ * runs again when the caller's context was compacted meanwhile and the result had to be read again.
+ */
+export type Accept = (result: Result<unknown>) => void | Promise<void>
+
 /** The report's own observation field marks untrusted text, not a snapshot. */
 export interface ActionReply {
   readonly report: ActionReport
@@ -31,6 +38,13 @@ export interface ComputerEngine {
 interface SessionOptions {
   readonly callBudget?: number
   readonly readOnly?: boolean
+}
+
+/** A step whose value goes to the caller. */
+interface Kept {
+  readonly step: ComputerStep
+  readonly appCall: AppCall | undefined
+  value: StepResult
 }
 
 /** The first action whose effect did not hold; the cell sends nothing after it. */
@@ -101,9 +115,10 @@ export function createComputerSdk(
     if (ref !== undefined && !context.shows(ref)) throw new StaleRefError(ref)
     if ("target" in step.params && typeof step.params.target === "string") handles.assertUsable(step.params.target)
     if (step.method === "apps.get") {
-      const callId = crypto.randomUUID()
-      onAppCall({ callId, name: step.params.name })
-      return engine.request({ method: step.method, params: handles.wire(step.params, callId) }, signal)
+      const call = handles.call(step.params)
+      onAppCall(call)
+      const params = { ...step.params, callId: call.callId, runGeneration: call.turn }
+      return engine.request({ method: step.method, params }, signal)
     }
     if (step.method !== "observe") return engine.request(step, signal)
     const { target, since } = step.params
@@ -116,26 +131,38 @@ export function createComputerSdk(
     return { ...reply, diffFallback: "since_expired" }
   }
 
-  /** The caller is about to get the values from `first` on. Only those count as seen. */
-  async function handOver(plan: readonly ComputerStep[], values: StepResult[], first: number, signal?: AbortSignal) {
-    const kept = plan.slice(first).map((step, offset) => ({ step, index: first + offset }))
-    // A compaction may have overtaken a diff that was already read. A full read needs no baseline.
+  /**
+   * The caller gets the `kept` values. Only those count as seen, and only once `accept` took them. Nothing after that
+   * can fail, so a call either hands its apps over or throws.
+   */
+  async function handOver(
+    kept: readonly Kept[],
+    accept: (values: readonly unknown[]) => void | Promise<void>,
+    signal: AbortSignal | undefined,
+  ): Promise<readonly unknown[]> {
+    let taken: readonly unknown[] | undefined
     for (;;) {
-      const lost = kept.find(({ step, index }) => context.lost(step, values[index] ?? null))
-      if (lost?.step.method !== "observe") break
-      // The engine works for it like for any call, so it is charged. The cell may have sent input already, so it is
-      // never refused for it: the next cell is.
-      remaining = Math.max(0, remaining - 1)
-      values[lost.index] = await readFull(lost.step, signal)
+      // A compaction may have overtaken a diff that was already read. A full read needs no baseline.
+      const lost = kept.find(({ step, value }) => context.lost(step, value))
+      if (lost?.step.method === "observe") {
+        // The engine works for it like for any call, so it is charged. The cell may have sent input already, so it is
+        // never refused for it: the next cell is.
+        remaining = Math.max(0, remaining - 1)
+        lost.value = await readFull(lost.step, signal)
+        taken = undefined
+        continue
+      }
+      if (signal?.aborted) throw cancelled(signal, NOT_SENT)
+      for (const { value, appCall } of kept) if (isAppHandle(value) && appCall) handles.assertCurrent(value, appCall)
+      if (taken) break
+      taken = kept.map(({ value }) => (isAppHandle(value) ? appState(value) : value))
+      await accept(taken)
     }
-    if (signal?.aborted) throw cancelled(signal, NOT_SENT)
-    for (const { step, index } of kept) {
-      const value = values[index] ?? null
+    for (const { step, value } of kept) {
       context.returned(step, value)
-      if (!isAppHandle(value)) continue
-      handles.returned(value)
-      values[index] = appState(value)
+      if (isAppHandle(value)) handles.returned(value)
     }
+    return taken
   }
 
   async function execute(
@@ -143,6 +170,7 @@ export function createComputerSdk(
     steps: readonly ComputerStep[],
     signal: AbortSignal | undefined,
     returns: "last" | "all",
+    accept: Accept | undefined,
   ) {
     if (typeof toolCallId !== "string" || !toolCallId.trim()) invalidArguments("Missing tool call ID")
     const plan = prepare(steps, readOnly)
@@ -158,6 +186,7 @@ export function createComputerSdk(
     const values: StepResult[] = []
     const appCalls: (AppCall & { readonly index: number })[] = []
     let sent = 0
+    let ran = false
     try {
       for (const step of plan) {
         const index = sent++
@@ -176,10 +205,16 @@ export function createComputerSdk(
         }
         values.push(report)
       }
+      ran = true
       const first = returns === "last" ? plan.length - 1 : 0
-      await handOver(plan, values, first, signal)
       const lost = appCalls.filter(({ index }) => index < first)
-      return { values, stop: null, ...evidence(toolCallId, reports), ...(await giveBack(engine, lost)) }
+      const receipt = { stop: null, ...evidence(toolCallId, reports), ...(await giveBack(engine, lost)) }
+      const kept = plan.slice(first).map((step, offset): Kept => {
+        const index = first + offset
+        return { step, value: values[index] ?? null, appCall: appCalls.find((call) => call.index === index) }
+      })
+      const result = (taken: readonly unknown[]) => ({ value: returns === "last" ? taken[0] : taken, ...receipt })
+      return result(await handOver(kept, (taken) => accept?.(result(taken)), signal))
     } catch (cause) {
       const released = await giveBack(engine, appCalls)
       if (cause instanceof ComputerCellStopped) throw Object.assign(cause, released)
@@ -189,16 +224,18 @@ export function createComputerSdk(
         reports.push(cause.report)
       }
       const name = cause instanceof Error ? cause.name : "Engine refusal"
-      throw Object.assign(new Error(`${name} at step ${sent}`, host && "observation" in host ? undefined : { cause }), {
+      // After the last step only the delivery can fail, and that is no step's fault.
+      const message = ran && cause instanceof Error ? cause.message : `${name} at step ${sent}`
+      throw Object.assign(new Error(message, host && "observation" in host ? undefined : { cause }), {
         ...evidence(toolCallId, reports),
         ...released,
         code: codeOf(cause),
         reason: host && "reason" in host ? host.reason : undefined,
-        report: host && "report" in host ? host.report : null,
+        ...(host && "report" in host ? { report: host.report } : ran ? {} : { report: null }),
         disposition: host && "disposition" in host ? host.disposition : null,
         observation: host && "observation" in host ? stopObservation(host.observation) : null,
         candidates: host && "candidates" in host ? host.candidates : undefined,
-        step: sent,
+        step: ran ? null : sent,
       })
     } finally {
       remaining += plan.length - sent
@@ -209,24 +246,24 @@ export function createComputerSdk(
     toolCallId: string,
     steps: S,
     signal?: AbortSignal,
+    accept?: Accept,
   ): Promise<Result<StepValue<Last<S>>>>
-  async function chain(toolCallId: string, steps: readonly ComputerStep[], signal?: AbortSignal) {
-    const { values, ...receipt } = await execute(toolCallId, steps, signal, "last")
-    return { value: values.at(-1), ...receipt }
+  function chain(toolCallId: string, steps: readonly ComputerStep[], signal?: AbortSignal, accept?: Accept) {
+    return execute(toolCallId, steps, signal, "last", accept)
   }
 
   function batch<const S extends readonly ComputerStep[]>(
     toolCallId: string,
     steps: S,
     signal?: AbortSignal,
+    accept?: Accept,
   ): Promise<
     Result<{
       readonly [I in keyof S]: StepValue<S[I]>
     }>
   >
-  async function batch(toolCallId: string, steps: readonly ComputerStep[], signal?: AbortSignal) {
-    const { values, ...receipt } = await execute(toolCallId, steps, signal, "all")
-    return { value: values, ...receipt }
+  function batch(toolCallId: string, steps: readonly ComputerStep[], signal?: AbortSignal, accept?: Accept) {
+    return execute(toolCallId, steps, signal, "all", accept)
   }
 
   return {

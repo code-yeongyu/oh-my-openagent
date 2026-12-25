@@ -20,8 +20,13 @@ export class TurnHandles {
     this.#turn += 1
   }
 
-  wire(params: Pick<AppsGetParams, "name" | "window">, callId: string): AppsGetParams {
-    return { ...params, callId, runGeneration: this.#turn }
+  call({ name }: Pick<AppsGetParams, "name">): AppCall {
+    return { callId: crypto.randomUUID(), name, turn: this.#turn }
+  }
+
+  /** A handle of a turn that ended while the call ran reaches nobody. */
+  assertCurrent({ id }: AppHandle, { turn }: AppCall): void {
+    if (turn !== this.#turn) throw new StaleHandleError(id)
   }
 
   returned({ id }: AppHandle): void {
@@ -33,10 +38,11 @@ export class TurnHandles {
   }
 }
 
-/** An `apps.get` this side sent, by the name it asked for. */
+/** An `apps.get` this side sent, by the name it asked for and the turn it was sent in. */
 export interface AppCall {
   readonly callId: string
   readonly name: string
+  readonly turn: number
 }
 
 /** An app the engine did not take back. Its window stays reserved until the reservation runs out. */
