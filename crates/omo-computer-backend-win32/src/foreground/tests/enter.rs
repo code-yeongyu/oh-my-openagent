@@ -395,11 +395,18 @@ fn a_slow_front_never_passes_the_switch_budget() {
         entry.steps,
         Steps {
             front_ms: Some(240),
-            desktop_ms: Some(1_000),
+            desktop_ms: Some(840),
         }
     );
-    assert_eq!((desk.front, desk.desktop), (Some(HOME), "one"));
-    assert_eq!(desk.activations, [TARGET, HOME, TARGET]);
+    assert_eq!(desk.activations, [TARGET, HOME]);
+    for _ in 0..25 {
+        desk.pause();
+    }
+    assert_eq!(
+        (desk.front, desk.desktop),
+        (Some(HOME), "one"),
+        "no activation is left landing after the entry gave up"
+    );
 }
 
 #[test]

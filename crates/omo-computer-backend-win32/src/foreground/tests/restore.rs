@@ -215,6 +215,44 @@ fn a_restore_right_after_the_entry_switch_is_tried_once_more() {
 }
 
 #[test]
+fn a_slow_front_in_a_restore_leaves_the_visited_window_in_front() {
+    let mut desk = Fake::new();
+    desk.app(TARGET).desktop = Some("two");
+    desk.settle_ms = 500;
+    let mut lease = Lease::default();
+    lease.set_tag(TAG);
+    let origin = lease.origin(&mut desk).expect("the origin");
+    lease.enter(&mut desk, &TARGET.id()).expect("enters");
+    let observed = lease.origin(&mut desk).expect("the visit");
+    desk.front_ms = 240;
+    desk.sent.clear();
+    desk.activations.clear();
+
+    let attempt = lease.restore_attempt(&mut desk, &observed, &origin);
+    let after = attempt.end.expect("reads back");
+    assert_eq!(after.front_window, observed.front_window);
+    assert_eq!(after.spaces, observed.spaces);
+    assert_ne!(after.spaces, origin.spaces);
+    assert_eq!((desk.front, desk.desktop), (Some(TARGET), "two"));
+    assert_eq!(desk.activations, [HOME, TARGET]);
+    assert_eq!(
+        attempt.steps,
+        Steps {
+            front_ms: Some(240),
+            desktop_ms: Some(840),
+        }
+    );
+    for _ in 0..25 {
+        desk.pause();
+    }
+    assert_eq!(
+        (desk.front, desk.desktop),
+        (Some(TARGET), "two"),
+        "the visited window stays in front on its desktop"
+    );
+}
+
+#[test]
 fn the_pointer_goes_back_under_the_tag_of_the_last_input() {
     let mut desk = Fake::new();
     let mut lease = Lease::default();

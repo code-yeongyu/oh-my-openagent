@@ -265,13 +265,17 @@ impl Lease {
             && current_desktop(desk) == switch.was;
         if may_retry {
             if let Some(from) = switch.from {
-                let left = deadline.saturating_sub(desk.now_ms());
-                match self.take_within(desk, from, Some(switch.to), FRONT_MS.min(left)) {
+                if deadline.saturating_sub(desk.now_ms()) < FRONT_MS {
+                    return Arrival::Still(current);
+                }
+                match self.take(desk, from, Some(switch.to)) {
                     Take::Overtaken => return Arrival::Overtaken,
                     Take::Denied => {}
                     Take::Landed => {
-                        let left = deadline.saturating_sub(desk.now_ms());
-                        match self.take_within(desk, switch.to, Some(from), FRONT_MS.min(left)) {
+                        if deadline.saturating_sub(desk.now_ms()) < FRONT_MS {
+                            return Arrival::Still(current);
+                        }
+                        match self.take(desk, switch.to, Some(from)) {
                             Take::Overtaken => return Arrival::Overtaken,
                             Take::Denied => return Arrival::Still(current),
                             Take::Landed => {}
@@ -297,19 +301,6 @@ impl Lease {
     /// Brings `to` to the front while `from`, or nothing, is there. Windows grants that to the
     /// process that made the last input, so an input that does nothing goes first.
     fn take(&self, desk: &mut impl Desk, to: Window, from: Option<Window>) -> Take {
-        self.take_within(desk, to, from, FRONT_MS)
-    }
-
-    /// Brings `to` to the front while `from`, or nothing, is there, waiting at most `front_ms` for
-    /// the front to land. Windows grants that to the process that made the last input, so an input
-    /// that does nothing goes first.
-    fn take_within(
-        &self,
-        desk: &mut impl Desk,
-        to: Window,
-        from: Option<Window>,
-        front_ms: u64,
-    ) -> Take {
         if desk.front() == Some(to) {
             return Take::Landed;
         }
@@ -319,7 +310,7 @@ impl Lease {
         if overtaken(desk, to, from) {
             return Take::Overtaken;
         }
-        if desk.activate(to) && desk.wait_until(front_ms, |desk| desk.front() == Some(to)) {
+        if desk.activate(to) && desk.wait_until(FRONT_MS, |desk| desk.front() == Some(to)) {
             return Take::Landed;
         }
         if overtaken(desk, to, from) {
