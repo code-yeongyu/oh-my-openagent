@@ -1,14 +1,14 @@
 // The resident Kibitzer composition: ONE sidecar per bound main session, fed by the parent's hooks.
 //
 // A hook handler is the only moment the host ctx is alive, so everything the sidecar will ever need
-// from it is read (and awaited) right there: the branch snapshot (`sessionManager.getBranch()`, which
-// is both the event cursor and what `session_entries` pages), the model registry the child threads
-// into its own session, and the hook payload itself. The event goes into the session's bounded
-// stream at once; only the candidate collection (a git read of the memory corpus) runs detached,
-// over the plain snapshot, and ends in `sidecar.offer` - which wakes the child only for a candidate
-// path this sidecar lifetime has not judged. `tool_result` completes the rich event and never wakes.
-// Settle is bookkeeping (the branch snapshot is refreshed, delivery is told the turn ended); there is
-// no settle wake. Every settled wake is handed to `observe.ts`, which appends its `wakes.ndjson`
+// from it is read (and awaited) right there: the bounded session window (the event cursor and the
+// facts candidate collection uses), the branch reader `session_entries` asks on demand, the model
+// registry the child threads into its own session, and the hook payload itself. The event goes into
+// the session's bounded stream at once; only the candidate collection (a git read of the memory
+// corpus) runs detached, over the plain window, and ends in `sidecar.offer` - which wakes the child
+// only for a candidate path this sidecar lifetime has not judged. `tool_result` completes the rich
+// event and never wakes. Settle is bookkeeping (the branch reader is refreshed, delivery is told the
+// turn ended); there is no settle wake. Every settled wake is handed to `observe.ts`, which appends its `wakes.ndjson`
 // line beside the child transcript and keeps the diagnostic streak behind the `omo-kibitzer:gate`
 // notice. Session shutdown disposes the sidecar - which hands back its machine-wide wake lease -
 // releases its sidecar directory and drains delivery. The sidecar is created lazily on the first
@@ -33,8 +33,9 @@ import type { MemoryIdentityContext } from "../context"
 import type { ProjectMemoryScope } from "../project-memory-nudge"
 import { resolveMemoryModelRegistry } from "../model-registry-resolver"
 import { toolArgTexts, ToolArgWindow } from "../recall-query-planner-tools"
-import type { RecallSessionSnapshot } from "../recall-session-read"
 import { resolveAgentRecallSettings, type MemoryRecallWiring } from "../recall-wiring"
+import { loadSessionWindowRuntime } from "../session-window-runtime-loader"
+import type { SessionBranchReader, SessionWindow } from "../session-window"
 import { sessionIdFrom } from "../wiring-context"
 import { createKibitzerDelivery, type KibitzerDelivery, type KibitzerDeliveryOptions } from "./delivery"
 import { registerKibitzerHooks } from "./hooks"
@@ -90,8 +91,8 @@ export { kibitzerSidecarSessionDir } from "./observe"
 
 /** What a hook reads off the live ctx for the sidecar to use later, once the ctx is gone. */
 interface CapturedSession {
-  /** The newest branch snapshot, refreshed inside every hook; `session_entries` pages it. */
-  branch: readonly unknown[]
+  /** Reads the parent's current branch when `session_entries` asks; never retains it. */
+  readBranch: SessionBranchReader
   /** The newest registry the hooks saw; the child starter reads it when a child starts. */
   registry: ChildModelRegistry | undefined
   /** The parent session's project-trust decision, captured from the live hook ctx. */
@@ -141,9 +142,12 @@ export function createKibitzerComposition(options: KibitzerCompositionOptions): 
 
   // ---- one sidecar per bound main session ----------------------------------------------------
 
-  function sidecarFor(sessionId: string): SessionSidecar | undefined {
+  function sidecarFor(sessionId: string, readBranch: SessionBranchReader): SessionSidecar | undefined {
     const existing = sidecars.get(sessionId)
-    if (existing !== undefined) return existing
+    if (existing !== undefined) {
+      existing.captured.readBranch = readBranch
+      return existing
+    }
     const context = options.resolveContext(sessionId)
     if (context === undefined) return undefined
     const recall = resolveAgentRecallSettings(
@@ -151,7 +155,7 @@ export function createKibitzerComposition(options: KibitzerCompositionOptions): 
       context.identity,
     )
     if (!recall.enabled) return undefined
-    const created = createSessionSidecar(sessionId, context, resolveKibitzerSidecarSettings(recall))
+    const created = createSessionSidecar(sessionId, context, resolveKibitzerSidecarSettings(recall), readBranch)
     sidecars.set(sessionId, created)
     return created
   }
@@ -160,9 +164,10 @@ export function createKibitzerComposition(options: KibitzerCompositionOptions): 
     sessionId: string,
     context: MemoryIdentityContext,
     settings: KibitzerSidecarSettings,
+    readBranch: SessionBranchReader,
   ): SessionSidecar {
     const cwd = options.cwd()
-    const captured: CapturedSession = { branch: [], registry: undefined, projectTrusted: undefined }
+    const captured: CapturedSession = { readBranch, registry: undefined, projectTrusted: undefined }
     const repo = new GitMemoryRepo({ dir: context.identityPaths.repo, agentId: context.identity })
     const startChild = createKibitzerSidecarChildStarter({
       cwd,
@@ -181,7 +186,7 @@ export function createKibitzerComposition(options: KibitzerCompositionOptions): 
       createTools: (binding) =>
         createKibitzerSidecarTools({
           workspaceRoot: cwd,
-          session: { entries: () => captured.branch },
+          session: { entries: () => captured.readBranch() },
           memory: {
             repo,
             cache: corpusCache,
@@ -238,24 +243,25 @@ export function createKibitzerComposition(options: KibitzerCompositionOptions): 
     const projectTrusted = readProjectTrusted(eventCtx)
     const snapshot = await options.recall.snapshotSession(eventCtx)
     if (snapshot === undefined) return
-    const record = sidecarFor(snapshot.id)
+    const readBranch = (await loadSessionWindowRuntime()).sessionBranchReader(eventCtx)
+    if (readBranch === undefined) return
+    const record = sidecarFor(snapshot.id, readBranch)
     if (record === undefined) return
-    record.captured.branch = snapshot.entries
     if (registry !== undefined) record.captured.registry = registry
     if (projectTrusted !== undefined) record.captured.projectTrusted = projectTrusted
     let extraTexts: readonly string[]
     switch (kind) {
       case "prompt":
-        record.sidecar.events.onPrompt(payload, snapshot.entries)
+        record.sidecar.events.onPrompt(payload, snapshot)
         extraTexts = promptTexts(payload)
         break
       case "tool_call":
-        record.sidecar.events.onToolCall(payload, snapshot.entries)
+        record.sidecar.events.onToolCall(payload, snapshot)
         if (isToolCallPayload(payload)) argWindow.push(snapshot.id, toolArgTexts(payload.toolName, payload.input))
         extraTexts = argWindow.texts(snapshot.id)
         break
       case "tool_result":
-        record.sidecar.events.onToolResult(payload, snapshot.entries)
+        record.sidecar.events.onToolResult(payload, snapshot)
         return
       default:
         return kind satisfies never
@@ -263,12 +269,8 @@ export function createKibitzerComposition(options: KibitzerCompositionOptions): 
     track(() => offer(record, snapshot, extraTexts))
   }
 
-  /** Detached: touches nothing but the plain snapshot, then lets the sidecar decide whether to wake. */
-  async function offer(
-    record: SessionSidecar,
-    snapshot: RecallSessionSnapshot,
-    extraTexts: readonly string[],
-  ): Promise<void> {
+  /** Detached: touches nothing but the plain window, then lets the sidecar decide whether to wake. */
+  async function offer(record: SessionSidecar, snapshot: SessionWindow, extraTexts: readonly string[]): Promise<void> {
     const collected = await options.recall.collectCandidatesFromSnapshot(snapshot, extraTexts)
     if (collected === undefined || collected.sessionId !== record.sessionId) return
     const result = await record.sidecar.offer({
@@ -280,10 +282,9 @@ export function createKibitzerComposition(options: KibitzerCompositionOptions): 
   }
 
   async function onSettled(eventCtx: unknown): Promise<void> {
-    const snapshot = await options.recall.snapshotSession(eventCtx)
-    if (snapshot === undefined) return
-    const record = sidecars.get(snapshot.id)
-    if (record !== undefined) record.captured.branch = snapshot.entries
+    const record = sidecars.get(sessionIdFrom(eventCtx) ?? "")
+    const readBranch = (await loadSessionWindowRuntime()).sessionBranchReader(eventCtx)
+    if (record !== undefined && readBranch !== undefined) record.captured.readBranch = readBranch
   }
 
   return {

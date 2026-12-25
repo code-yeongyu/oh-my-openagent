@@ -20,7 +20,7 @@ import {
   type KibitzerNudgedRecord,
 } from "./kibitzer/notice"
 import { renderRecallEntry } from "./recall-notice"
-import { RECALL_CUSTOM_TYPE, readSession } from "./recall-session-read"
+import { RECALL_CUSTOM_TYPE, readSessionId } from "./recall-session-read"
 
 /** The pending handoff delivery writes and this turn drains; `take` is read-and-delete. */
 export interface PendingNudgesPort {
@@ -59,27 +59,27 @@ export function createRecallDrain(options: RecallDrainOptions): RecallDrain {
   async function inject(payload: unknown, eventCtx: unknown): Promise<RecallInjection | undefined> {
     if (!isBeforeAgentStart(payload)) return undefined
     if (CHILD_SENTINELS.some((sentinel) => options.env[sentinel] === "1")) return undefined
-    const session = await readSession(eventCtx)
-    if (session === undefined) return undefined
-    const context = options.resolveContext(session.id)
+    const sessionId = readSessionId(eventCtx)
+    if (sessionId === undefined) return undefined
+    const context = options.resolveContext(sessionId)
     if (context === undefined) return undefined
     if (resolveAgentRecallSettings(options.resolveSettings(), context.identity).enabled === false) return undefined
 
     let fromFile: RecallNudge[] = []
     try {
-      fromFile = await options.pendingFor(context).take(session.id)
+      fromFile = await options.pendingFor(context).take(sessionId)
     } catch (error) {
       options.logger?.warn("omo-senpi memory recall pending take skipped", {
-        sessionId: session.id,
+        sessionId: sessionId,
         error: describe(error),
       })
     }
     let fromQueue: RecallNudge[] = []
     try {
-      fromQueue = options.drainQueued?.(session.id, context) ?? []
+      fromQueue = options.drainQueued?.(sessionId, context) ?? []
     } catch (error) {
       options.logger?.warn("omo-senpi memory recall queued drain skipped", {
-        sessionId: session.id,
+        sessionId: sessionId,
         error: describe(error),
       })
     }
@@ -98,18 +98,18 @@ export function createRecallDrain(options: RecallDrainOptions): RecallDrain {
       },
       paths: nudges.map((nudge) => nudge.path),
       nudges,
-      sessionId: session.id,
+      sessionId: sessionId,
     }
 
     try {
       await options.ledgerFor(context).markSurfaced(
-        session.id,
+        sessionId,
         nudges.map((nudge) => ({ path: nudge.path, hash: GATE_SURFACE_HASH })),
       )
     } catch (error) {
       // Fail-open: an unrecorded path simply stays eligible for a later wake.
       options.logger?.warn("omo-senpi memory recall ledger mark skipped", {
-        sessionId: session.id,
+        sessionId: sessionId,
         error: describe(error),
       })
     }

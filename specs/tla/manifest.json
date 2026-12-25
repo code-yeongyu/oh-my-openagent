@@ -304,6 +304,19 @@
       "description": "Cancellation, merge handoff, workspace disposal and terminal receipts for an isolated task"
     },
     {
+      "id": "session-window",
+      "spec": "specs/tla/session-window.tla.ts",
+      "watch": [
+        "packages/omo-senpi/src/components/memory/session-window.ts",
+        "packages/omo-senpi/src/components/memory/recall-session-read.ts",
+        "packages/omo-senpi/src/components/memory/recall-session-read.test-support.ts",
+        "packages/omo-senpi/src/components/memory/session-window.test.ts",
+        "packages/omo-senpi/src/components/memory/session-window-differential.test.ts",
+        "packages/omo-senpi/src/components/memory/session-window-reads.test.ts"
+      ],
+      "description": "Incremental bounded session window: appended entries, newest-leaf re-read, branch switch, compaction and overtaken reads"
+    },
+    {
       "id": "memory-subscription-stream",
       "spec": "specs/tla/memory-subscription-stream.tla.ts",
       "watch": [
