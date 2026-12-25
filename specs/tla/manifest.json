@@ -542,6 +542,7 @@
         "crates/omo-computer-backend-win32/src/foreground/lease.rs",
         "crates/omo-computer-backend-win32/src/foreground/input.rs",
         "crates/omo-computer-backend-win32/src/foreground/tests/replay.rs",
+        "crates/omo-computer-backend-win32/src/foreground/tests/replay/stage.rs",
         "crates/omo-computer-backend-win32/src/foreground/tests/replay.txt"
       ],
       "description": "A Windows foreground lease gives back the window, desktop, pointer and held input, never takes them from the user, and tries a desktop change the shell dropped once more and in time"
