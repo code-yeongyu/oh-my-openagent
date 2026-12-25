@@ -146,6 +146,16 @@ describe("thread component control endpoint registration", () => {
     ])
   })
 
+  test("#given a host that can defer startup work #when the component registers #then a prompt and a turn can wait for the extension session tools", () => {
+    const f = eventApi()
+    createThreadComponent({
+      host: host(),
+      stateDirectory: "/tmp/thread-test-state",
+      agentDir: () => "/tmp/thread-test-agent",
+    }).register(f.pi as never, { ...context([]), deferStartupWork() {} } as never)
+    expect([...f.handlers.keys()]).toEqual(expect.arrayContaining(["input", "before_agent_start"]))
+  })
+
   test("#given an engine with pi.session #when session_start fires #then the header is persisted before the endpoint registers on this session's inbox, and shutdown disposes it", async () => {
     const agentDir = mkdtempSync(join(tmpdir(), "thr-component-"))
     try {
