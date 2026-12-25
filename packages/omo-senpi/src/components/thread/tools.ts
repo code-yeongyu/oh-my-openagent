@@ -1,4 +1,5 @@
 import { registeredThreadSchema } from "./contracts/aliases"
+import type { StartupDeferralHost } from "../../extension/startup-deferral"
 import { type Static } from "typebox"
 import {
   parseThreadParams,
@@ -157,19 +158,21 @@ function projectThreadAnswer(answer: ThreadToolResult | OmoFailure): ThreadToolR
 
 /**
  * Registers the eleven tools, and with `pi.on` the store extensions' session tools at each `session_start`
- * (`tools/extension-tools.ts`); `dispose` (shutdown) drops the receipt-recovery keys.
+ * (`tools/extension-tools.ts`), after first paint in a terminal whose host can `defer`;
+ * `dispose` (shutdown) drops the receipt-recovery keys.
  */
 export function registerThreadTools(
   pi: ExtensionToolHost,
   options: ThreadToolSurfaceOptions,
   log: (line: string) => void = () => undefined,
+  defer?: StartupDeferralHost["deferStartupWork"],
 ): { readonly sendAs: ThreadSendAs; readonly notices: SubsessionNoticeDeps; readonly dispose: () => void } {
   const built = buildThreadTools(options)
   // Thread tools run on the loop side of a split session (engine `ToolDefinition.runs`).
   for (const tool of built.tools) pi.registerTool({ ...tool, runs: "brain" })
   if (pi.on !== undefined) {
     const host = pi as ExtensionToolHost & Required<Pick<ExtensionToolHost, "on">>
-    registerExtensionTools(host, options, log, (outside) => originateSubsessionNotice(built.notices, outside))
+    registerExtensionTools(host, options, log, (outside) => originateSubsessionNotice(built.notices, outside), defer)
     installMonitorTargetResolution(host, createMonitorTargetResolver(options), options.callerSessionId)
   }
   return { sendAs: built.sendAs, notices: built.notices, dispose: built.dispose }

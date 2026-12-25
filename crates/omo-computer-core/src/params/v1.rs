@@ -31,6 +31,9 @@ params! {
         trace: Trace,
         show_cursor: bool,
         allow_host_relay_only_stop: bool,
+        /// The user's omo telemetry setting. Only `true` writes `telemetry.jsonl` to the state
+        /// directory; `false` also removes it.
+        telemetry: bool,
         settings: Settings,
     }
 }

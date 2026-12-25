@@ -36,6 +36,7 @@ const TASK_EVENTS = [
   "session_before_switch",
   "session_before_compact",
   "session_compact",
+  "session_compact_failed",
   "session_shutdown",
   "model_select",
   "before_agent_start",

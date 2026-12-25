@@ -6,6 +6,7 @@ import { omoHomeDir } from "@oh-my-opencode/utils/home-directory"
 import { type OwnerOnlyPass, windowsOwnerOnly } from "@oh-my-opencode/device-service-core/owner-only"
 import { accountHome } from "../account-home"
 import { CredentialStoreError, KeychainLockedError } from "../keystore"
+import { SessionEnded } from "../session"
 import { DEFAULT_WAIT, type LockClock, type LockWait, NO_WAIT, withCustodyLock } from "./custody-lock"
 import { custodyOwnerOnly } from "./custody-owner-only"
 import { recoverCustodyLog } from "./custody-recovery"
@@ -192,7 +193,9 @@ const failureCode = (error: unknown) =>
     ? "credential_store_locked"
     : error instanceof CredentialStoreError
       ? "credential_store_unavailable"
-      : "internal_error"
+      : error instanceof SessionEnded
+        ? "session_ended"
+        : "internal_error"
 
 /** Runs a custody-bearing call between its `started` and `terminal` records; a failure is recorded, then rethrown. */
 export async function audited<Value extends object, Refusal extends { readonly code: string }>(

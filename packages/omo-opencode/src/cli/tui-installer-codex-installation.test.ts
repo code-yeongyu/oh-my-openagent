@@ -29,6 +29,7 @@ const codexResult: CodexInstallResult = {
   configPath: "/tmp/codex/config.toml",
   codexHome: "/tmp/codex",
   gitBashPath: null,
+  legacyClaudeNotices: [],
   projectCleanup: {
     projectRoot: null,
     configPath: null,

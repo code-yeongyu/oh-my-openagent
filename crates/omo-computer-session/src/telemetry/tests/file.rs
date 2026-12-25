@@ -18,7 +18,8 @@ fn the_telemetry_file_rotates_at_the_byte_bound_and_keeps_the_newest_line() {
     let dir = tempfile::tempdir().expect("tempdir");
     let path = dir.path().join(TELEMETRY_FILE);
     let rotated = dir.path().join(format!("{TELEMETRY_FILE}.1"));
-    let telemetry = Telemetry::with_file(path.clone());
+    let telemetry = Telemetry::memory();
+    telemetry.write_to(Some(path.clone()));
     telemetry.record(Observation::LeaseEnd {
         reason: LeaseEndReason::GuardBlind,
     });
