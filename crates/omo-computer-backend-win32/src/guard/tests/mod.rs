@@ -5,4 +5,5 @@ mod judge;
 mod kit;
 mod lifecycle;
 mod limit;
+mod replay;
 mod takeover;
