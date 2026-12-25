@@ -11,6 +11,8 @@ const DESKTOP = 1
 const PERSON_SPACE = 9
 const goodFrame = { kind: "frame", fixtureColorFraction: 0.88, note: "frame" } as const
 const offSpace = { targetOnScreen: false, active: PERSON_SPACE, target: [DESKTOP] }
+const onDesktop = { targetOnScreen: true, active: DESKTOP, target: [DESKTOP] }
+const moved = { kind: "tried", method: "activate", arrived: true, note: "" } as const
 
 function measured(): Observations {
   return {
@@ -43,14 +45,8 @@ function measured(): Observations {
         result: { kind: "pressed", lookup: "token", toggles: 1, note: "off" },
         around: { before: offSpace, after: offSpace },
       },
-      visit: {
-        kind: "tried",
-        before: offSpace,
-        method: "NSRunningApplication.activate",
-        switched: true,
-        returned: true,
-        note: "visit",
-      },
+      visit: { ...moved, before: offSpace },
+      comeback: { ...moved, before: onDesktop },
     },
   }
 }
@@ -60,15 +56,8 @@ function verdicts(observations: Observations): string[] {
   return SPACE_ROWS.map((row) => graded.get(row)?.verdict ?? "missing")
 }
 
-const OFF_SPACE_ROWS: readonly SpaceRow[] = [
-  "copy-spaces",
-  "display-spaces",
-  "hwcapture-off-space",
-  "sck-off-space",
-  "ax-windows-off-space",
-  "ax-press-off-space",
-  "space-visit-activate",
-]
+const ON_SPACE_ROWS: readonly SpaceRow[] = ["second-space-fullscreen", "hwcapture"]
+const OFF_SPACE_ROWS = SPACE_ROWS.filter((row) => !ON_SPACE_ROWS.includes(row))
 
 describe("second Space precondition", () => {
   test("a measured second Space with every leg working confirms every row", () => {
@@ -266,20 +255,30 @@ describe("off-Space legs", () => {
     )
   })
 
-  for (const [switched, returned, expected] of [
-    [false, true, "CONTRADICTS"],
-    [false, false, "CONTRADICTS"],
-    [true, false, "CONTRADICTS"],
-    [true, true, "CONFIRMS"],
-  ] as const) {
-    test(`space-visit-activate switched=${switched} returned=${returned}: ${expected}`, () => {
-      // given
-      const base = measured()
-      const visit = { kind: "tried", before: offSpace, method: "both", switched, returned, note: "" } as const
-      // when
-      const graded = gradeSpaces({ ...base, after: { ...base.after, visit } })
-      // then
-      expect(graded.get("space-visit-activate")?.verdict).toBe(expected)
-    })
-  }
+  test("the visit and the return are graded apart", () => {
+    const base = measured()
+    const verdict = (arrived: boolean) => (arrived ? "CONFIRMS" : "CONTRADICTS")
+    for (const [there, back] of [
+      [false, true],
+      [true, false],
+      [false, false],
+    ] as const) {
+      const visit = { ...moved, before: offSpace, arrived: there }
+      const comeback = { ...moved, before: onDesktop, arrived: back }
+      const graded = gradeSpaces({ ...base, after: { ...base.after, visit, comeback } })
+      expect(graded.get("space-visit-activate")?.verdict).toBe(verdict(there))
+      expect(graded.get("space-return-activate")?.verdict).toBe(verdict(back))
+    }
+  })
+
+  test("a return that did not start on the target's desktop is no measurement", () => {
+    const base = measured()
+    const starts = [offSpace, { ...onDesktop, target: null }, { ...onDesktop, targetOnScreen: false }]
+    const unstarted = { kind: "error", note: "no way to the desktop" } as const
+    for (const comeback of [unstarted, ...starts.map((before) => ({ ...moved, before }))]) {
+      const graded = gradeSpaces({ ...base, after: { ...base.after, comeback } })
+      expect(graded.get("space-return-activate")?.verdict).toBe("UNMEASURED")
+      expect(graded.get("space-visit-activate")?.verdict).toBe("CONFIRMS")
+    }
+  })
 })
