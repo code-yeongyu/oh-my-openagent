@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import { createRecallDrain } from "../recall-drain"
-import { judgeTranscript, userTexts } from "../recall-session-read"
+import { judgeTranscript, userTexts } from "../recall-session-read.test-support"
 import { GATE_ENTRY_TYPE, NUDGED_ENTRY_TYPE } from "./notice"
 import { RECALL_CUSTOM_TYPE } from "../recall-session-read"
 import { MemoryFakeExtensionAPI } from "../memory.test-support"

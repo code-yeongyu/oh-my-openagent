@@ -16,7 +16,7 @@ import type { AnyKibitzerSidecarTool } from "./result"
 import {
   createKibitzerSessionEntriesTool,
   KIBITZER_SESSION_ENTRIES_TOOL_NAME,
-  type SessionBranchSnapshot,
+  type SessionEntrySource,
 } from "./session-read"
 
 export { createWakeToolBudget, type WakeToolBudget } from "./budget"
@@ -29,7 +29,7 @@ export type {
   KibitzerSidecarTool,
   KibitzerToolResult,
 } from "./result"
-export { createSessionBranchSnapshot, HIDDEN_SESSION_CUSTOM_TYPES, type SessionBranchSnapshot } from "./session-read"
+export { HIDDEN_SESSION_CUSTOM_TYPES, type SessionEntrySource } from "./session-read"
 
 export const KIBITZER_SIDECAR_TOOL_NAMES = [
   KIBITZER_READ_TOOL_NAME,
@@ -44,8 +44,8 @@ export type KibitzerSidecarToolName = (typeof KIBITZER_SIDECAR_TOOL_NAMES)[numbe
 export interface KibitzerSidecarToolsInput {
   /** The primary agent's working directory; `read` and `grep` never leave it. */
   readonly workspaceRoot: string
-  /** Parent-maintained branch snapshot, refreshed synchronously at every hook. */
-  readonly session: Pick<SessionBranchSnapshot, "entries">
+  /** The parent's branch entries, read on demand by `session_entries`. */
+  readonly session: SessionEntrySource
   readonly memory: {
     readonly repo: GitMemoryRepo
     readonly cache?: RecallCorpusCache
