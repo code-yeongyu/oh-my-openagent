@@ -42,15 +42,18 @@ fn of_value(
         };
         return unproven(unread, Vec::new());
     };
-    let moved = baseline != Some(shown.as_str());
+    let has_moved = baseline.is_some_and(|before| before != shown);
     let equal = shown == intended;
+    // Without an answer only a change proves that the write reached this element. One that shows what it
+    // showed before, or showed what nobody could read, may hold the value while the write went elsewhere.
+    let is_proven = answered || has_moved;
+    // The requested value beside an equal one makes the read a receipt, which only a proven write has.
     let read = Evidence::value_readback(
-        Some(intended.to_owned()),
+        (is_proven || !equal).then(|| intended.to_owned()),
         Some(shown),
         baseline.map(str::to_owned),
     );
-    // An element that shows what it showed before does not tell whether the write reached it.
-    if !equal && !moved && !answered {
+    if !is_proven {
         return unproven(unanswered, vec![read]);
     }
     let evidence = vec![read];

@@ -88,7 +88,10 @@ impl AxActor for FakeBackend {
                 quoted(value)
             ));
             match &node.on_set {
-                None => node.value = Some(value.to_owned()),
+                None => {
+                    node.value = Some(value.to_owned());
+                    node.value_unread = false;
+                }
                 Some(OnSet::Shows(shown)) => node.value = Some(shown.clone()),
                 Some(OnSet::Keeps) => {}
                 Some(OnSet::Drops) => node.value = None,
