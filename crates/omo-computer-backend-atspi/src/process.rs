@@ -30,6 +30,12 @@ pub struct ProcessFacts {
     pub elevated: bool,
 }
 
+/// The file `pid` runs; `None` when it is gone or belongs to another user.
+#[must_use]
+pub fn executable(pid: u32) -> Option<std::path::PathBuf> {
+    fs::read_link(format!("/proc/{pid}/exe")).ok()
+}
+
 /// Reads `/proc/<pid>`; a process gone or unreadable reads as start 0, not elevated.
 #[must_use]
 pub fn process_facts(pid: u32) -> ProcessFacts {

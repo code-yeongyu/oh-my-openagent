@@ -143,17 +143,8 @@ impl Bus for Fake {
         self.scene().now_ms
     }
 
-    fn applications(&mut self, pid: u32) -> BusResult<Vec<ObjectId>> {
-        self.answer(&id("/registry"), |scene| {
-            Some(
-                scene
-                    .applications
-                    .iter()
-                    .filter(|(owner, _)| *owner == pid)
-                    .map(|(_, id)| id.clone())
-                    .collect(),
-            )
-        })
+    fn applications(&mut self) -> BusResult<Vec<(u32, ObjectId)>> {
+        self.answer(&id("/registry"), |scene| Some(scene.applications.clone()))
     }
 
     fn children(&mut self, object: &ObjectId) -> BusResult<Vec<ObjectId>> {

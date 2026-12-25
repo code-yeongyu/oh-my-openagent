@@ -19,6 +19,9 @@ pub struct Extents {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct States {
+    /// The window that has the keyboard, on a top-level object.
+    pub active: bool,
+    pub iconified: bool,
     pub enabled: bool,
     pub focused: bool,
     pub selected: bool,
@@ -61,11 +64,11 @@ pub type BusResult<T> = Result<T, BusError>;
 pub trait Bus: Send {
     fn now_ms(&self) -> u64;
 
-    /// The root objects of the applications owned by process `pid`.
+    /// The root object of every application, with the process that owns it.
     ///
     /// # Errors
     /// The registry cannot be read.
-    fn applications(&mut self, pid: u32) -> BusResult<Vec<ObjectId>>;
+    fn applications(&mut self) -> BusResult<Vec<(u32, ObjectId)>>;
 
     /// # Errors
     /// The object did not answer or is gone.

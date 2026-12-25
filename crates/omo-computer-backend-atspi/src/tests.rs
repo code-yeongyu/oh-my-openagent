@@ -251,3 +251,11 @@ fn an_unanswered_press_is_unconfirmed_and_never_repeated() {
     );
     assert_eq!(fake.scene().acted.len(), 2);
 }
+
+#[test]
+fn a_window_without_a_place_gives_its_elements_none() {
+    let fake = Fake::notes(1.0, 1);
+    fake.scene().windows = vec![window("9", "Notes", extents(0, 0, 0, 0), 1.0)];
+    let walk = read(&mut tree(&fake), "9").expect("walk");
+    assert!(walk.nodes.iter().all(|node| node.read.bounds.is_none()));
+}

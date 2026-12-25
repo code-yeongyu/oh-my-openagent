@@ -132,15 +132,13 @@ impl<B: Bus, W: WindowSource> AtspiTree<B, W> {
         target: &NativeWindow,
         windows: &[NativeWindow],
     ) -> BackendResult<(ObjectId, ObjectFacts)> {
-        let applications = self
-            .bus
-            .applications(target.pid)
-            .map_err(|error| refused(&error))?;
+        let mut applications = self.bus.applications().map_err(|error| refused(&error))?;
+        applications.retain(|(pid, _)| *pid == target.pid);
         if applications.is_empty() {
             return Err(Refusal::new(EngineCode::AxUnsupported, Reason::NotOnBus));
         }
         let mut frames = Vec::new();
-        for application in applications {
+        for (_, application) in applications {
             for frame in self
                 .bus
                 .children(&application)

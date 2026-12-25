@@ -14,8 +14,10 @@ pub mod process;
 mod reader;
 #[cfg(test)]
 mod tests;
+mod toplevels;
 
 pub use bus::{Bus, BusError, BusResult, Extents, ObjectFacts, ObjectId};
 pub use live::LiveBus;
 pub use owner::{NativeWindow, WindowSource};
 pub use reader::AtspiTree;
+pub use toplevels::{Toplevel, Toplevels};

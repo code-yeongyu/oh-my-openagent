@@ -27,7 +27,7 @@ pub trait WindowSource: Send {
     fn windows(&mut self) -> Vec<NativeWindow>;
 }
 
-const FRAME_ROLES: [&str; 5] = ["frame", "window", "dialog", "file chooser", "alert"];
+pub const FRAME_ROLES: [&str; 5] = ["frame", "window", "dialog", "file chooser", "alert"];
 
 /// Extents that place nothing: GTK 4 on X11 reports every frame at the origin.
 fn placed(extents: Option<Extents>) -> Option<Extents> {
@@ -49,6 +49,10 @@ fn distance(frame: Extents, factor: f64, window: Extents) -> f64 {
 #[must_use]
 pub fn unit(frame: Option<Extents>, window: &NativeWindow) -> Option<f64> {
     let frame = placed(frame)?;
+    if window.bounds.width == 0 || window.bounds.height == 0 {
+        // The desktop does not say where its windows are, so nothing in them has a place either.
+        return None;
+    }
     let whole = distance(frame, 1.0, window.bounds);
     Some(if distance(frame, window.scale, window.bounds) < whole {
         window.scale

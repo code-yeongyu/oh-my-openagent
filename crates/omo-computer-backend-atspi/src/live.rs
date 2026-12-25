@@ -51,6 +51,8 @@ fn states(words: &[u32]) -> States {
             .is_some_and(|word| word & (1 << (bit % 32)) != 0)
     };
     States {
+        active: set(1),
+        iconified: set(15),
         checked: set(4),
         // GTK 4 says only `sensitive`.
         enabled: set(8) || set(24),
@@ -191,7 +193,7 @@ impl Bus for LiveBus {
         u64::try_from(self.epoch.elapsed().as_millis()).unwrap_or(u64::MAX)
     }
 
-    fn applications(&mut self, pid: u32) -> BusResult<Vec<ObjectId>> {
+    fn applications(&mut self) -> BusResult<Vec<(u32, ObjectId)>> {
         let registry = ObjectId {
             bus: "org.a11y.atspi.Registry".to_owned(),
             path: "/org/a11y/atspi/accessible/root".to_owned(),
@@ -205,8 +207,8 @@ impl Bus for LiveBus {
             let method = "GetConnectionUnixProcessID";
             let owner: BusResult<u32> =
                 self.call(&daemon, &daemon.bus, method, &(application.bus.as_str(),));
-            if optional(owner)? == Some(pid) {
-                owned.push(application);
+            if let Some(pid) = optional(owner)? {
+                owned.push((pid, application));
             }
         }
         Ok(owned)
