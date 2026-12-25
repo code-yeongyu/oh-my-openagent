@@ -193,6 +193,34 @@ describe("memory read classifier component lifecycle", () => {
     }
   })
 
+  test("#given the first session shut down #when a second session starts #then memory reads are still classified", async () => {
+    const root = mkdtempSync(join(tmpdir(), "memory-read-second-session-"))
+    roots.push(root)
+    const env = { OMO_MEMORY_HOME: join(root, "memory") }
+    const pi = new ReadClassifierHost()
+    const identity = resolveMemoryIdentity("test", root, env)
+    createMemoryComponent({
+      env,
+      resolveCwd: () => root,
+      loadConfig: () => loadedMemoryConfig(memorySettings({ agent: "test" })),
+      createRuntime: () => {
+        throw new Error("bind-only fixture: runtime unavailable")
+      },
+    }).register(pi, componentContext())
+    const first = sessionContext({ sessionId: "session-first" })
+    const second = sessionContext({ sessionId: "session-second" })
+    await pi.dispatch("session_start", {}, first)
+    await pi.dispatch("session_shutdown", {}, first)
+    await pi.dispatch("session_start", {}, second)
+    try {
+      const classify = pi.classifiers[0]
+      const input = { absolutePath: join(identity.paths.repo, "reference", "bound.md"), cwd: root }
+      expect(classify?.(input)).toEqual({ kind: "memory", label: "reference/bound.md", headline: expect.any(String) })
+    } finally {
+      await pi.dispatch("session_shutdown", {}, second)
+    }
+  })
+
   test("#given a legacy host #when the component registers #then it remains usable without the classifier API", () => {
     const pi = new MemoryFakeExtensionAPI()
     expect(() =>

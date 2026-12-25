@@ -15,5 +15,9 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 sha2 = { workspace = true }
 
+[dev-dependencies]
+omo-computer-backend-fake = { path = "../omo-computer-backend-fake" }
+omo-computer-session = { path = "../omo-computer-session" }
+
 [target.'cfg(target_os = "macos")'.dependencies]
 libc = { workspace = true }

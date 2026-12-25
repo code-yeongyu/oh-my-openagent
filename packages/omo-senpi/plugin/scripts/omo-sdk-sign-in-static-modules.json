@@ -72,6 +72,7 @@
     "packages/account-core/src/device-keys.ts",
     "packages/account-core/src/device-name.ts",
     "packages/account-core/src/devices.ts",
+    "packages/account-core/src/hand-over-sign-in.ts",
     "packages/account-core/src/keychain-helper/access.ts",
     "packages/account-core/src/keychain-helper/approval-cache.ts",
     "packages/account-core/src/keychain-helper/client.ts",
