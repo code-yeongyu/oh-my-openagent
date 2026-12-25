@@ -7,6 +7,7 @@ use omo_computer_backend_fake::FakeBackend;
 use omo_computer_core::backend::foreground::Foreground;
 use omo_computer_core::backend::input_guard::{GuardPolicy, GuardSignal, InputGuard};
 use omo_computer_core::backend::{Backend, BackendResult};
+use omo_computer_core::error::EngineCode;
 use omo_computer_core::paths::Roots;
 use serde_json::json;
 
@@ -530,4 +531,43 @@ fn an_escape_read_before_a_release_is_the_end_and_suspends_the_approval() {
     assert_eq!(rig.ended(), Some(LeaseEnd::Escape));
     assert!(rig.s.consent().is_foreground_stopped());
     assert_eq!(reason(&rig.s.control_acquire()), STOPPED);
+}
+
+/// The guard is lost during the activation, so the user's click reaches the desktop. The entry knows of
+/// it and the guard does not: the lease still ends as his, and no later call takes the desktop back.
+#[test]
+fn a_click_that_ends_an_activation_is_the_users_takeover_also_without_the_guard() {
+    for is_lost in [false, true] {
+        let mut rig = Rig::new(
+            scenario(&json!({
+                "foreground": {
+                    "spaces": {"1":"A"}, "window_spaces": {"1":"A","2":"B"},
+                    "user_clicks": "3"
+                },
+                "windows": [
+                    {"id":"1","title":"One","app":"Notes","pid":1,"x":0,"y":0,"width":100,"height":100,"focused":true},
+                    {"id":"2","title":"Two","app":"Mail","pid":2,"x":0,"y":0,"width":100,"height":100,"focused":false},
+                    {"id":"3","title":"Three","app":"Mail","pid":2,"x":0,"y":0,"width":100,"height":100,"focused":false}
+                ]
+            })),
+            json!({"reportMode":"object"}),
+        );
+        rig.s.control_acquire().expect("lease");
+        rig.lost.store(is_lost, Ordering::SeqCst);
+        let refused = rig
+            .s
+            .funnel
+            .control
+            .visit(rig.s.backend.as_mut(), Some("2"))
+            .expect_err("the user chose");
+        assert_eq!(refused.code, EngineCode::UserIntervened, "lost: {is_lost}");
+        assert!(rig.s.funnel.control.lease.is_none(), "lost: {is_lost}");
+        assert_eq!(rig.ended(), Some(LeaseEnd::Takeover), "lost: {is_lost}");
+        let now = rig.fake.origin().expect("after");
+        assert_eq!(now.front_window.as_deref(), Some("3"), "lost: {is_lost}");
+        assert_eq!(rig.count("restore_space"), 0, "lost: {is_lost}");
+        rig.lost.store(false, Ordering::SeqCst);
+        assert_eq!(reason(&visit(&mut rig.s)), NEEDS_GRANT, "lost: {is_lost}");
+        assert_eq!(rig.count("post_input"), 0);
+    }
 }

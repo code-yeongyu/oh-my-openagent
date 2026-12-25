@@ -46,6 +46,8 @@ pub struct ForegroundScript {
     pub enter_delay_ms: Vec<u64>,
     /// `enter` records `enter stalled` and goes on only once the host cancels the call.
     pub enter_stalls: bool,
+    /// The user clicks this window during `enter`, which ends it.
+    pub user_clicks: Option<String>,
     /// The desktop does not follow when a lease gives it back.
     pub restore_fails: bool,
     /// Fake-clock milliseconds the way back costs.
