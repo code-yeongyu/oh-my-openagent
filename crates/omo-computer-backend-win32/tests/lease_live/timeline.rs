@@ -197,17 +197,24 @@ pub fn read_animation() -> Option<bool> {
 
 /// Sets client-area animation without writing the user profile; `false` when Windows refused.
 fn write_animation(on: bool) -> bool {
-    use windows::core::BOOL;
+    use std::ffi::c_void;
     use windows::Win32::UI::WindowsAndMessaging::{
         SystemParametersInfoW, SPI_SETCLIENTAREAANIMATION,
     };
-    let mut value = BOOL::from(on);
-    // SAFETY: `value` is a live BOOL the call reads, and the empty `fWinIni` writes no profile.
+    // SPI_SETCLIENTAREAANIMATION takes the BOOL value itself in pvParam: TRUE is a non-null value
+    // cast to a pointer and FALSE is null, unlike the GET call which takes a pointer to a BOOL.
+    let value = if on {
+        std::ptr::without_provenance_mut::<c_void>(1)
+    } else {
+        std::ptr::null_mut()
+    };
+    // SAFETY: `value` is the BOOL value the call reads as a pointer, and the empty `fWinIni`
+    // writes no user profile.
     unsafe {
         SystemParametersInfoW(
             SPI_SETCLIENTAREAANIMATION,
             0,
-            Some((&raw mut value).cast()),
+            Some(value),
             Default::default(),
         )
     }
@@ -216,7 +223,10 @@ fn write_animation(on: bool) -> bool {
 
 /// Puts client-area animation to the asked value and restores the old value on drop, also on
 /// panic.
-pub struct Animation(Option<bool>);
+pub struct Animation {
+    original: Option<bool>,
+    requested: bool,
+}
 
 impl Animation {
     pub fn set(on: bool) -> Self {
@@ -225,21 +235,49 @@ impl Animation {
         println!(
             "LEG lease-desktop animation set requested={on} original={original:?} written={written}"
         );
-        Self(original)
+        Self {
+            original,
+            requested: on,
+        }
     }
 
-    pub fn read_back(&self, setting: &str) {
+    /// Reads the setting back; the value Windows reports.
+    pub fn read_back(&self, setting: &str) -> Option<bool> {
+        let value = read_animation();
         println!(
-            "LEG lease-desktop animation read_back setting={setting} value={:?}",
-            read_animation()
+            "LEG lease-desktop animation read_back setting={setting} requested={} value={value:?}",
+            self.requested
         );
+        value
     }
+
+    /// Puts the old value back now and says whether Windows reads it again; the drop guard still
+    /// writes it when this was not called (a panic, or a test that stops early).
+    pub fn restore(mut self) -> bool {
+        let Some(original) = self.original.take() else {
+            return true;
+        };
+        put_back(original)
+    }
+}
+
+/// Puts the old animation setting back; whether Windows reads it as that value again.
+fn put_back(original: bool) -> bool {
+    let written = write_animation(original);
+    let value = read_animation();
+    let back = written && value == Some(original);
+    println!(
+        "LEG lease-desktop animation restore original={original} written={written} read_back={value:?}"
+    );
+    back
 }
 
 impl Drop for Animation {
     fn drop(&mut self) {
-        if let Some(original) = self.0 {
-            let _ = write_animation(original);
+        if let Some(original) = self.original.take() {
+            if !put_back(original) {
+                println!("UNMEASURED lease-desktop animation restore failed original={original}");
+            }
         }
     }
 }
