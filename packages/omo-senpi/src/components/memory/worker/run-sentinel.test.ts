@@ -41,14 +41,14 @@ function useFakeSentinelTimers(): () => number {
   }) as typeof setTimeout)
   spyOn(globalThis, "setInterval").mockImplementation(((run: () => void, ms?: number) =>
     track(setInterval(run, ms))) as typeof setInterval)
-  spyOn(globalThis, "clearTimeout").mockImplementation((timer) => {
+  spyOn(globalThis, "clearTimeout").mockImplementation(((timer: Timer | undefined) => {
     live.delete(timer)
     clearTimeout(timer)
-  })
-  spyOn(globalThis, "clearInterval").mockImplementation((timer) => {
+  }) as typeof clearTimeout)
+  spyOn(globalThis, "clearInterval").mockImplementation(((timer: Timer | undefined) => {
     live.delete(timer)
     clearInterval(timer)
-  })
+  }) as typeof clearInterval)
   return () => live.size
 }
 
