@@ -437,6 +437,21 @@
       "description": "The steps that end a foreground lease in order, with the user's input, a stop, a cancel, a lost border or a display release between any two of them"
     },
     {
+      "id": "computer-cancel-restore",
+      "spec": "specs/tla/computer-cancel-restore.tla.ts",
+      "watch": [
+        "crates/omo-computer-backend-macos/native/omo-computer-presence-helper.m",
+        "crates/omo-computer-backend-macos/src/presence/client.rs",
+        "crates/omo-computer-engine/src/running.rs",
+        "crates/omo-computer-engine/src/stdio.rs",
+        "crates/omo-computer-session/src/lease.rs",
+        "packages/omo-computer-sdk/src/child-process.ts",
+        "packages/omo-computer-sdk/src/desktop-hold.ts",
+        "packages/omo-computer-sdk/src/engine.ts"
+      ],
+      "description": "One foreground input across host, engine and overlay helper: a cancel, crash, hang or kill of each at any step, and what then becomes of the desktop, the lock and the helper"
+    },
+    {
       "id": "computer-run-approval",
       "spec": "specs/tla/computer-run-approval.tla.ts",
       "watch": [
