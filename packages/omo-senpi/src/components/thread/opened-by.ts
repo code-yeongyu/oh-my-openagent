@@ -1,5 +1,5 @@
 import type { SenpiExtensionAPI } from "../../extension/types"
-import { errorText } from "./error-text"
+import { errorReason } from "./error-reason"
 import type { ExtensionFacade } from "./gateway/store-extension-facade"
 import { INITIAL_SKILLS_CONTEXT_KEY } from "./initial-skills"
 
@@ -96,7 +96,7 @@ async function keepMetadata(deps: OpenedByDeps, own: string, carried: unknown, o
     })
     if (set.kind !== "ok") deps.log?.(`thread: the metadata this session was opened with was refused: ${set.code}`)
   } catch (error) {
-    deps.log?.(`thread: the metadata this session was opened with was not stored: ${errorText(error)}`)
+    deps.log?.(`thread: the metadata this session was opened with was not stored: ${errorReason(error)}`)
   }
 }
 
@@ -120,7 +120,7 @@ export function registerOpenedBy(pi: SenpiExtensionAPI, deps: OpenedByDeps): voi
       })
     } catch (error) {
       deps.log?.(
-        `thread: the opener of this session (${opener.thread}) was not recorded on this device: ${errorText(error)}`,
+        `thread: the opener of this session (${opener.thread}) was not recorded on this device: ${errorReason(error)}`,
       )
     }
   })

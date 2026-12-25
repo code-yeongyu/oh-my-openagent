@@ -114,6 +114,19 @@ const faults = {
       "release",
     ],
   ],
+  "computer-macos-space-visit": [
+    ['  if (shown !== "target") return\n', "", "inputReachesOnlyAProvenWindow", "input"],
+    ['if (front !== "target" || shown === "user") {', 'if (front !== "target") {', "theUsersSpaceStays", "release"],
+    ['  if (front === "anchor" && shown === "home") front', "  front", "theUsersApplicationStays", "giveBackFocus"],
+    ['  if (front === "target" && shown !== "user") {', "  if (false) {", "nothingOfTheVisitStays", "deadline"],
+    [
+      '  if (front === "target" && shown !== "user") {',
+      '  if (front === "target" && shown !== "user" && shown !== "sibling") {',
+      "nothingOfTheVisitStays",
+      "deadline",
+    ],
+    ['  shown = "home"\n  front = direct', "  front = direct", "nothingOfTheVisitStays", "release"],
+  ],
   "team-lock-publish": [
     [
       'if (!p1Pending || visible !== "absent") return',
@@ -303,6 +316,33 @@ const faults = {
       'if (updatePhase !== "idle") return',
       "noResurrection",
       "writeUpdate",
+    ],
+  ],
+  "session-window": [
+    [
+      "  if (added === 1 && codeAt(length - 1) === 3) return -1\n  if (added === 2 && (codeAt(length - 2) === 3 || codeAt(length - 1) === 3)) return -1\n",
+      "",
+      "factsMatchPresent",
+      "hookReadFinish",
+    ],
+    [
+      "      // same position: the newest leaf may still be streaming and is re-read\n      readHead = knownHead\n      readTail = expectedTail()",
+      "      // same position: the newest leaf may still be streaming and is re-read\n      readHead = knownHead\n      readTail = knownTail",
+      "factsMatchPresent",
+      "hookReadFinish",
+    ],
+    [
+      "          const knownLength = (knownHead >= 0 ? 1 : 0) + 1\n          settledHead = codeAt(knownLength - 1)",
+      "          const knownLength = (knownHead >= 0 ? 1 : 0) + 1\n          settledHead = knownTail",
+      "factsMatchPresent",
+      "hookReadFinish",
+    ],
+    ["    if (presentLeaf() !== leaf) return -1", "    if (false) return -1", "factsMatchPresent", "hookReadFinish"],
+    [
+      "  if (readLeaf !== presentLeaf() || readCount !== count) {",
+      "  if (false) {",
+      "factsMatchPresent",
+      "hookReadFinish",
     ],
   ],
   "memory-subscription-stream": [
@@ -559,6 +599,31 @@ const faults = {
       "loweredMarksAreGone",
       "lowered",
     ],
+  ],
+  "computer-presence-renderer": [
+    ['  still = "taking"', '  still = "taking"\n  markShown = false', "leaseEndKeepsTheMark", "beginStill"],
+    ['still = excluded ? "shipped" : "refused"', 'still = "shipped"', "shippedStillHoldsNoOverlay", "finishStill"],
+    ["  if (!drawn) {\n    retire()\n    return\n  }\n", "", "onlySeenSamplesAreTraced", "draw"],
+    [
+      "  leaseHeld = false\n  leaseShown = false\n}\n\n// Timeout",
+      "  leaseHeld = false\n  leaseShown = false\n  markShown = false\n}\n\n// Timeout",
+      "leaseEndKeepsTheMark",
+      "hide",
+    ],
+    ['  renderer = "retired"\n  helperAlive = false', '  renderer = "retired"', "retiredHelperIsReaped", "draw"],
+  ],
+  "computer-macos-input-guard": [
+    ["  if (!repeat) withheld = true\n", "  withheld = true\n", "noUserKeyStaysDown", "release"],
+    ["    appDown = true\n    withheld = false\n", "    appDown = true\n", "noUserKeyStaysDown", "release"],
+    [
+      '  if (phase === "ended" && tapOn) {\n    engineWithheld = true\n    return\n  }\n',
+      "",
+      "theEngineStopsAtTheEnd",
+      "enginePress",
+    ],
+    ['  signal = "escape"\n', '  if (signal === "none") signal = "escape"\n', "escapeOutranksAKey", "escape"],
+    ["  if (!hold) {\n", "  {\n", "holdEndsOnlyOnEscape", "press"],
+    ["/** @fair */\n", "", "anEndGivesTheInputBack", "enginePress", "liveness-violation"],
   ],
 }
 

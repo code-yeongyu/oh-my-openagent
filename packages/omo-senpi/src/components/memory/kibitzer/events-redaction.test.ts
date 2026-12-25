@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test"
 
 import { createKibitzerEventStream, DEFAULT_KIBITZER_EVENT_CAPS, KIBITZER_EVENT_BUFFER_SIZE, redactKibitzerEventText, renderKibitzerEventBatch } from "./events"
 import { redactSensitiveOutput, redactSensitiveTokenValues } from "./sensitive-output"
+import { positionOf } from "./sidecar.test-support"
 
 // The sidecar carries a mirror of senpi's redaction; parity is pinned against the engine's public redaction entry.
 const senpiSensitiveOutput = await import("@code-yeongyu/senpi/redaction")
@@ -29,8 +30,8 @@ describe("kibitzer event redaction", () => {
     expect(code.length).toBeGreaterThan(90_000)
     const output = `Authorization: Bearer ${BEARER}\n${GITHUB_TOKEN}\n${"ok\n".repeat(500)}`
 
-    expect(stream.onToolCall(toolCall("eval", { language: "js", code }), branchOf(1))).toBe(true)
-    expect(stream.onToolResult(toolResult("eval", output), branchOf(1))).toBe(true)
+    expect(stream.onToolCall(toolCall("eval", { language: "js", code }), positionOf(branchOf(1)))).toBe(true)
+    expect(stream.onToolResult(toolResult("eval", output), positionOf(branchOf(1)))).toBe(true)
 
     const [callEvent, resultEvent] = stream.peek().events
     expect(callEvent?.body.length).toBeLessThanOrEqual(DEFAULT_KIBITZER_EVENT_CAPS.toolArgs)
@@ -41,7 +42,7 @@ describe("kibitzer event redaction", () => {
     expect(resultEvent?.body).not.toContain(GITHUB_TOKEN)
     expect(resultEvent?.body).toMatch(/\*\*\*|\[REDACTED\]/)
 
-    for (let index = 0; index < KIBITZER_EVENT_BUFFER_SIZE; index += 1) stream.onToolCall(toolCall("read", { path: `file-${index}.ts` }, `call-${index}`), branchOf(2 + index))
+    for (let index = 0; index < KIBITZER_EVENT_BUFFER_SIZE; index += 1) stream.onToolCall(toolCall("read", { path: `file-${index}.ts` }, `call-${index}`), positionOf(branchOf(2 + index)))
 
     const batch = stream.peek()
     const serialized = JSON.stringify(batch)
@@ -61,7 +62,7 @@ describe("kibitzer event redaction", () => {
     // `{"command":"` is 12 characters; the token starts at 383 and would be cut to 17 characters by a
     // truncate-first implementation, too short for the 20-character token pattern to fire afterwards.
     const fitting = createKibitzerEventStream()
-    expect(fitting.onToolCall(toolCall("bash", { command: `${"x".repeat(370)} ${token}` }), branchOf(1))).toBe(true)
+    expect(fitting.onToolCall(toolCall("bash", { command: `${"x".repeat(370)} ${token}` }), positionOf(branchOf(1)))).toBe(true)
     const [fits] = fitting.peek().events
     expect(fits?.body).not.toContain("ghp_")
     expect(fits?.body).toMatch(/\*\*\*|\[REDACTED\]/)
@@ -70,7 +71,7 @@ describe("kibitzer event redaction", () => {
     // The same token starting at 399, past the cut a truncate-first pass would make: once redacted (the
     // memory-core mask is "***") the text still exceeds the cap and is cut.
     const overflowing = createKibitzerEventStream()
-    expect(overflowing.onToolCall(toolCall("bash", { command: `${"x".repeat(386)} ${token}` }), branchOf(1))).toBe(true)
+    expect(overflowing.onToolCall(toolCall("bash", { command: `${"x".repeat(386)} ${token}` }), positionOf(branchOf(1)))).toBe(true)
     const [cut] = overflowing.peek().events
     expect(cut?.body).not.toContain("ghp_")
     expect(cut?.truncated).toBe(true)
@@ -80,7 +81,7 @@ describe("kibitzer event redaction", () => {
   test("#given a bare project key inside JSON tool input #when captured #then the memory-core mask removes it", () => {
     const stream = createKibitzerEventStream()
 
-    expect(stream.onToolCall(toolCall("http", { apiKey: "sk-proj-abcDEF123_456", url: "https://deploy:hunter2@example.com/x" }), branchOf(1))).toBe(true)
+    expect(stream.onToolCall(toolCall("http", { apiKey: "sk-proj-abcDEF123_456", url: "https://deploy:hunter2@example.com/x" }), positionOf(branchOf(1)))).toBe(true)
 
     expect(stream.peek().events[0]?.body).toBe('{"apiKey":"***","url":"https://***:***@example.com/x"}')
   })
@@ -90,7 +91,7 @@ describe("kibitzer event redaction", () => {
     const stripeKey = `sk_${"test"}_${"z".repeat(24)}`
     const pem = "-----BEGIN PRIVATE KEY-----\nMIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQC7\n-----END PRIVATE KEY-----"
 
-    expect(stream.onPrompt({ type: "before_agent_start", prompt: `here is my key ${pem} and STRIPE_SECRET=${stripeKey}` }, branchOf(1))).toBe(true)
+    expect(stream.onPrompt({ type: "before_agent_start", prompt: `here is my key ${pem} and STRIPE_SECRET=${stripeKey}` }, positionOf(branchOf(1)))).toBe(true)
 
     const [event] = stream.peek().events
     expect(event?.body).not.toContain("MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQC7")

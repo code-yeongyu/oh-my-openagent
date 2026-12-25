@@ -31,6 +31,7 @@ import {
   releaseKey,
   serveRelease,
 } from "./release-fixture.ts"
+import type { Timers } from "../src/timers.ts"
 import { fakeClock } from "./local-api/conformance/fake-clock.ts"
 import { testSecure } from "./local-api/support.ts"
 import { nativeEd25519Verify } from "./strict-ed25519/native-control.ts"
@@ -592,6 +593,16 @@ describe("download body failures and stall bounds (#13223, #13224)", () => {
     const binary = release.get(binaryName) ?? new Uint8Array()
     const served = serveRelease(entryFilesWithoutBinary(release))
     const clock = fakeClock()
+    let firstByteRead = false
+    const stallTimerArmed = Promise.withResolvers<void>()
+    const timers: Timers = {
+      now: clock.now,
+      after: (ms, fn) => {
+        const cancel = clock.after(ms, fn)
+        if (firstByteRead) stallTimerArmed.resolve()
+        return cancel
+      },
+    }
     const fetchStalled: FetchRelease = (url, init) =>
       url.endsWith(binaryName)
         ? Promise.resolve(
@@ -600,17 +611,19 @@ describe("download body failures and stall bounds (#13223, #13224)", () => {
                 start(controller) {
                   controller.enqueue(binary.slice(0, 1))
                 },
+                // The queue is full until the downloader takes the first byte, so the first pull follows that read.
+                pull() {
+                  firstByteRead = true
+                },
               }),
             ),
           )
         : served.fetch(url, init)
     const state = stateDir()
 
-    const pending = acquireDeviceService(options(state, served, key.publicHex, { fetch: fetchStalled, timers: clock }))
-    for (let tick = 0; tick < 8; tick++) {
-      clock.advance(30_000)
-      await pump()
-    }
+    const pending = acquireDeviceService(options(state, served, key.publicHex, { fetch: fetchStalled, timers }))
+    await settleWithin(stallTimerArmed.promise, "the stall timer to arm after the first byte")
+    clock.advance(120_000)
     const result = await settleWithin(pending, "the stalled download to be refused")
 
     expect(result).toEqual({
