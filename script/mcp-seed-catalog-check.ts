@@ -15,7 +15,7 @@ function truncate(text: string, max = 180): string {
 }
 
 // Workflow command lines are decoded by the runner: escape %, CR and LF so server text cannot start a new output line.
-function escapeWorkflowText(text: string): string {
+export function escapeWorkflowText(text: string): string {
   return text.replaceAll("%", "%25").replaceAll("\r", "%0D").replaceAll("\n", "%0A")
 }
 

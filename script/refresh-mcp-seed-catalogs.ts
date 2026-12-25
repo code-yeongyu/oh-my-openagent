@@ -16,6 +16,7 @@ import {
   type SeedTool,
   type ShippedSeedCatalog,
 } from "./mcp-seed-catalog.ts"
+import { escapeWorkflowText } from "./mcp-seed-catalog-check.ts"
 import { fetchLiveToolList } from "./mcp-seed-catalog-live.ts"
 
 const OUTPUT_PATH = resolve(import.meta.dir, "..", SEED_CATALOG_RELATIVE_PATH)
@@ -68,7 +69,7 @@ async function main(): Promise<number> {
   for (const endpoint of BUILTIN_MCP_SEED_ENDPOINTS) {
     const live = await fetchLiveToolList(endpoint.url, { timeoutMs: 30_000 })
     if (live.kind === "warning") {
-      console.error(`::error::${endpoint.name}: live capture failed: ${live.reason}`)
+      console.error(`::error::${endpoint.name}: live capture failed: ${escapeWorkflowText(live.reason)}`)
       if (live.httpStatus === 429) {
         console.error("::error::rate limited: wait before the next attempt; do not hammer the server")
       }
