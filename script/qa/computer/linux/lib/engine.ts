@@ -46,6 +46,11 @@ export class Engine {
     this.pumped = this.pump()
   }
 
+  /** For a scenario that has to hold the engine still in the middle of a call. */
+  get pid(): number {
+    return this.proc.pid
+  }
+
   private async drainStderr(): Promise<void> {
     const decoder = new TextDecoder()
     for await (const chunk of this.proc.stderr) {

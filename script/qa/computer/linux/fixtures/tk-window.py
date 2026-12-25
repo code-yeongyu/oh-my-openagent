@@ -1,9 +1,12 @@
 #!/usr/bin/env python3
 """A Tk fixture: a text entry, a button and a canvas with one red pixel. Every event it gets goes
 to a log file as one JSON line, so a scenario reads what the application saw and not what the
-engine says it sent. --twin adds a second window of the same process."""
+engine says it sent. --twin adds a second window of the same process. --pause stops another
+process the moment the button was pressed for the --pause-at th time."""
 import argparse
 import json
+import os
+import signal
 import tkinter
 
 MARKER = (37, 21)
@@ -16,11 +19,23 @@ def main():
     parser.add_argument("--at", default="+40+40")
     parser.add_argument("--twin")
     parser.add_argument("--twin-at", default="+40+500")
+    parser.add_argument("--pause", type=int)
+    parser.add_argument("--pause-at", type=int, default=1)
     args = parser.parse_args()
     log = open(args.log, "a", buffering=1, encoding="utf-8")
 
     def write(kind, **fields):
         log.write(json.dumps({"kind": kind, **fields}) + "\n")
+
+    pressed = 0
+
+    def command(title):
+        nonlocal pressed
+        pressed += 1
+        if args.pause and pressed == args.pause_at:
+            os.kill(args.pause, signal.SIGSTOP)
+            write("paused")
+        write("command", window=title)
 
     def fill(window, title, at):
         window.title(title)
@@ -29,7 +44,7 @@ def main():
         text.trace_add("write", lambda *_: write("text", window=title, value=text.get()))
         entry = tkinter.Entry(window, textvariable=text)
         entry.pack(fill="x")
-        button = tkinter.Button(window, text="press", command=lambda: write("command", window=title))
+        button = tkinter.Button(window, text="press", command=lambda: command(title))
         button.pack(fill="x")
         canvas = tkinter.Canvas(window, background="white", highlightthickness=0, borderwidth=0)
         canvas.pack(fill="both", expand=True)

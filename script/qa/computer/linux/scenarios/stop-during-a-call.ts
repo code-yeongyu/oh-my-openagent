@@ -1,12 +1,16 @@
 // The user presses the stop chord on a real keyboard while one long call is clicking. The call
 // ends there, says how much it sent, the application is left with no button down, and the
 // session cannot be opened again. The same chord typed by another client (XTEST) stops nothing.
+//
+// The chord has to arrive while the call is running, however fast the host is. The application stops
+// the engine at the call's first click, the user presses the chord, and once the window in front got
+// it the engine goes on.
 import { EngineError } from "../lib/engine.ts"
 import { until } from "../lib/procs.ts"
 import { KEYSYM, RfbUser } from "../lib/rfb-user.ts"
 import type { Checked, Context, Scenario } from "../lib/scenario.ts"
 import { rfbSocket } from "../sessions/xvnc.ts"
-import { centre, frameOf, openDesk, outcome, TARGET } from "./desk.ts"
+import { centre, frameOf, openDesk, outcome, TARGET, USER } from "./desk.ts"
 
 /** The most one call can ask for. */
 const CLICKS = 255
@@ -18,14 +22,17 @@ export const stopDuringACall: Scenario = {
   requires: ["xdotool", "python3"],
   program: "live-session",
   async run(ctx: Context): Promise<Checked> {
-    const desk = await openDesk(ctx)
+    const desk = await openDesk(ctx, ["--pause", String(ctx.engine.pid), "--pause-at", "2"])
+    const escapes = () => desk.user.events("key", USER).filter((event) => event.key === "Escape").length
     const button = await centre(desk.target, TARGET, "button")
     const { frameId } = await frameOf(ctx, desk.targetId)
     const user = await RfbUser.connect(rfbSocket(ctx.stage))
 
     await ctx.procs.stdout(["xdotool", "key", "ctrl+alt+shift+Escape"], ctx.stage.env)
+    await until(() => escapes() === 1, "the injected chord to arrive")
     const params = { target: desk.targetId, frameId, ...button }
     const afterInjected = await outcome(ctx, "click", params)
+    await desk.target.first("command", TARGET)
     const first = desk.target.count("command")
 
     const call = ctx.engine.call("click", { ...params, count: CLICKS }).then(
@@ -38,9 +45,14 @@ export const stopDuringACall: Scenario = {
     })
     await until(() => {
       if (ended !== undefined) throw new Error(`the long call ended early: ${JSON.stringify(ended)}`)
-      return desk.target.count("command") > first
-    }, "the long call to be clicking")
-    user.chord([KEYSYM.control, KEYSYM.alt, KEYSYM.shift, KEYSYM.escape])
+      return desk.target.count("paused") === 1
+    }, "the long call to be stopped at its first click")
+    try {
+      user.chord([KEYSYM.control, KEYSYM.alt, KEYSYM.shift, KEYSYM.escape])
+      await until(() => escapes() === 2, "the user's chord to arrive")
+    } finally {
+      process.kill(ctx.engine.pid, "SIGCONT")
+    }
     const error = await call
     user.close()
     if (!(error instanceof EngineError)) throw new Error(`the long call was not refused: ${String(error)}`)

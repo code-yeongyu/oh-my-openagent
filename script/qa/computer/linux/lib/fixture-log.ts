@@ -7,6 +7,7 @@ export interface FixtureEvent {
   readonly window?: string
   readonly value?: string
   readonly widget?: string
+  readonly key?: string
   readonly x?: number
   readonly y?: number
   readonly centres?: Readonly<Record<string, readonly [number, number]>>
