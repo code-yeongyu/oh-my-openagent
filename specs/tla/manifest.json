@@ -669,9 +669,12 @@
         "crates/omo-computer-backend-macos/src/guard/listener.rs",
         "crates/omo-computer-backend-macos/src/guard/watch.rs",
         "crates/omo-computer-backend-macos/src/guard/os/tap.rs",
-        "crates/omo-computer-safety/src/supervisor/listener.rs"
+        "crates/omo-computer-safety/src/guard/stages.rs",
+        "crates/omo-computer-safety/src/supervisor/listener.rs",
+        "crates/omo-computer-safety/src/supervisor/mod.rs",
+        "crates/omo-computer-session/src/intervention/send.rs"
       ],
-      "description": "macOS stop chord: a press heard by the listening tap or by a lease's guard is latched until read, also over a re-arm, and nothing is sent while the listener cannot hear"
+      "description": "macOS stop chord: a press heard by the listening tap or by a lease's guard is latched until read, also over a re-arm, and nothing is sent while the listener cannot hear, also in the middle of a call"
     },
     {
       "id": "computer-macos-cursor-path",
