@@ -1,21 +1,20 @@
-//! The diagnostic of a desktop visit that did not switch: a timeline of what Windows says about
-//! the two fixtures after a fresh activation, and two labelled probes. It is a live diagnostic
-//! only: nothing here is product code and the row still fails on its own entry afterwards.
+//! What Windows says about the row's two windows and the front, sampled over time, and the
+//! keyboard return to the origin's desktop every probe starts from. Live diagnostics only.
 
 use std::time::{Duration, Instant};
 
 use omo_computer_backend_win32::desktop::{PlacementReader, WindowsPlacementReader};
 
-use crate::desktop::{activate, bring_to_front, chord, front};
+use crate::desktop::{activate, chord, front};
 
-/// How long a probe watches the desktop after an activation.
-const WATCH: Duration = Duration::from_secs(5);
-/// What the entry itself waited for the switch before it gave up.
-const ENTRY_WAIT: Duration = Duration::from_secs(1);
+/// How long the entry-failure timeline watches a fresh activation.
+const TIMELINE: Duration = Duration::from_secs(5);
 /// How often the timeline reads the desktop.
-const SAMPLE: Duration = Duration::from_millis(10);
-/// How long a keyboard switch may take to be seen as current.
-const SWITCH_PATIENCE: Duration = Duration::from_secs(10);
+pub const SAMPLE: Duration = Duration::from_millis(10);
+/// How long a keyboard return or a probe's start waits for Windows to notice.
+const SWITCH_PATIENCE: Duration = Duration::from_secs(2);
+/// How long putting the origin in front waits after one activation.
+const FRONT_PATIENCE: Duration = Duration::from_millis(250);
 
 const WINDOWS: u16 = 0x5B;
 const CONTROL: u16 = 0x11;
@@ -25,13 +24,13 @@ const RIGHT: u16 = 0x27;
 /// One read of everything the timeline watches.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct State {
-    target_here: Option<bool>,
-    target_desktop: Option<String>,
-    origin_here: Option<bool>,
-    origin_desktop: Option<String>,
-    target_cloaked: Option<u32>,
-    origin_cloaked: Option<u32>,
-    foreground: u32,
+    pub target_here: Option<bool>,
+    pub target_desktop: Option<String>,
+    pub origin_here: Option<bool>,
+    pub origin_desktop: Option<String>,
+    pub target_cloaked: Option<u32>,
+    pub origin_cloaked: Option<u32>,
+    pub foreground: u32,
 }
 
 impl State {
@@ -48,6 +47,14 @@ impl State {
             self.origin_cloaked,
             self.foreground,
         );
+    }
+
+    /// Whether a probe may start: the origin is in front on its own desktop and the target is
+    /// cloaked on another.
+    pub fn at_origin(&self, origin: u32) -> bool {
+        self.origin_here == Some(true)
+            && self.foreground == origin
+            && self.target_cloaked.is_some_and(|bits| bits != 0)
     }
 }
 
@@ -67,6 +74,14 @@ impl Places {
         }
     }
 
+    pub const fn target(&self) -> u32 {
+        self.target
+    }
+
+    pub const fn origin(&self) -> u32 {
+        self.origin
+    }
+
     /// Whether a window is on the current desktop; a read failure fails the row.
     pub fn here(&mut self, hwnd: u32) -> bool {
         self.reader
@@ -74,7 +89,7 @@ impl Places {
             .expect("the window's placement")
     }
 
-    fn is_here(&mut self, hwnd: u32) -> Option<bool> {
+    pub fn is_here(&mut self, hwnd: u32) -> Option<bool> {
         self.reader.is_on_current_desktop(hwnd).ok()
     }
 
@@ -118,20 +133,25 @@ fn switched(state: &State) -> bool {
     state.target_here == Some(true) && state.origin_here == Some(false)
 }
 
-struct Watched {
-    changed: bool,
+pub struct Watched {
+    pub switched_at_ms: Option<u64>,
     last_change_ms: u64,
-    switched_at_ms: Option<u64>,
 }
 
 fn elapsed_ms(started: Instant) -> u64 {
     u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX)
 }
 
-/// Samples the desktop until `span` after `started`, printing a line whenever a value changes.
-fn watch(label: &str, places: &mut Places, started: Instant, span: Duration) -> Watched {
+/// Samples the desktop until `span` after `started` (or until the switch, when `early` is set),
+/// printing a line whenever a value changes.
+pub fn watch(
+    label: &str,
+    places: &mut Places,
+    started: Instant,
+    span: Duration,
+    early: bool,
+) -> Watched {
     let mut last: Option<State> = None;
-    let mut changed = false;
     let mut last_change_ms = 0;
     let mut switched_at_ms = None;
     loop {
@@ -139,16 +159,14 @@ fn watch(label: &str, places: &mut Places, started: Instant, span: Duration) -> 
         let ms = elapsed_ms(started);
         if last.as_ref() != Some(&state) {
             state.print(label, Some(ms));
-            if last.is_some() {
-                changed = true;
-            }
             if switched_at_ms.is_none() && switched(&state) {
                 switched_at_ms = Some(ms);
             }
-            if last.is_some() || ms > 0 {
-                last_change_ms = ms;
-            }
+            last_change_ms = ms;
             last = Some(state);
+            if early && switched_at_ms.is_some() {
+                break;
+            }
         }
         if started.elapsed() >= span {
             break;
@@ -156,15 +174,14 @@ fn watch(label: &str, places: &mut Places, started: Instant, span: Duration) -> 
         std::thread::sleep(SAMPLE);
     }
     Watched {
-        changed,
-        last_change_ms,
         switched_at_ms,
+        last_change_ms,
     }
 }
 
-/// Waits until `done` holds, at most [`SWITCH_PATIENCE`]; whether it did.
-fn wait(mut done: impl FnMut() -> bool) -> bool {
-    let deadline = Instant::now() + SWITCH_PATIENCE;
+/// Waits until `done` holds, at most `limit`; whether it did. Never panics.
+pub fn wait_until(limit: Duration, mut done: impl FnMut() -> bool) -> bool {
+    let deadline = Instant::now() + limit;
     loop {
         if done() {
             return true;
@@ -176,75 +193,70 @@ fn wait(mut done: impl FnMut() -> bool) -> bool {
     }
 }
 
-/// Returns to the origin's desktop by keyboard, with the origin in front. Already on the origin's
-/// desktop, it goes to the other desktop and back first so the desktop is reached by keyboard.
-fn keyboard_to_origin(places: &mut Places) {
-    let origin = places.origin;
+/// Whether Windows animates client area changes (`SPI_GETCLIENTAREAANIMATION`).
+pub fn print_client_area_animation() {
+    use windows::core::BOOL;
+    use windows::Win32::UI::WindowsAndMessaging::{
+        SystemParametersInfoW, SPI_GETCLIENTAREAANIMATION,
+    };
+    let mut on = BOOL(0);
+    // SAFETY: `on` is a live BOOL that receives one setting.
+    let read = unsafe {
+        SystemParametersInfoW(
+            SPI_GETCLIENTAREAANIMATION,
+            0,
+            Some((&raw mut on).cast()),
+            Default::default(),
+        )
+    };
+    println!(
+        "LEG lease-desktop client-area-animation={:?}",
+        read.map(|()| on.as_bool())
+    );
+}
+
+/// Returns to the origin's desktop by keyboard and puts the origin in front. Answers the instant
+/// the keyboard return landed, or `None` when it did not.
+pub fn return_to_origin(places: &mut Places) -> Option<Instant> {
+    let origin = places.origin();
     let at_origin = |places: &mut Places| places.is_here(origin) == Some(true);
     if at_origin(places) {
         chord(&[WINDOWS, CONTROL, RIGHT]);
-        let left = wait(|| !at_origin(places));
+        let left = wait_until(SWITCH_PATIENCE, || !at_origin(places));
         println!(
             "LEG lease-desktop probe-return away={left} origin_here={:?}",
             places.is_here(origin)
         );
     }
     chord(&[WINDOWS, CONTROL, LEFT]);
-    let back = wait(|| at_origin(places));
+    let back = wait_until(SWITCH_PATIENCE, || at_origin(places));
     println!(
         "LEG lease-desktop probe-return back={back} origin_here={:?}",
         places.is_here(origin)
     );
-    bring_to_front(origin);
+    if !back {
+        return None;
+    }
+    let landed = Instant::now();
+    // The origin in front, like the row's own bring_to_front: an untagged empty mouse input
+    // claims the foreground, then SetForegroundWindow.
+    for _ in 0..5 {
+        if front() == origin {
+            break;
+        }
+        activate(origin, 0);
+        let _ = wait_until(FRONT_PATIENCE, || front() == origin);
+    }
+    Some(landed)
 }
 
-/// Prints the timeline and the two probes after an entry failed with `NotCurrent`. A failed
-/// wait is printed and not a panic, so the row still fails on its own entry afterwards.
+/// Prints the timeline of a fresh activation after an entry failed with `NotCurrent`.
 pub fn diagnose(places: &mut Places, tag: u64) {
-    let target = places.target;
     let started = Instant::now();
-    activate(target, tag);
-    let timeline = watch("timeline", places, started, WATCH);
-    let settle = if timeline.changed {
-        Duration::from_millis(timeline.last_change_ms)
-    } else {
-        WATCH
-    };
+    activate(places.target(), tag);
+    let timeline = watch("timeline", places, started, TIMELINE, false);
     println!(
-        "LEG lease-desktop timeline result switched_at_ms={:?} last_change_ms={} settle_ms={}",
-        timeline.switched_at_ms,
-        timeline.last_change_ms,
-        settle.as_millis()
-    );
-
-    // (a) The origin's desktop reached by keyboard and settled for the timeline's time.
-    keyboard_to_origin(places);
-    std::thread::sleep(settle);
-    let started = Instant::now();
-    activate(target, tag);
-    let probe_a = watch("probe-a", places, started, WATCH);
-    println!(
-        "LEG lease-desktop probe-a settled_ms={} switched_at_ms={:?} last_change_ms={}",
-        settle.as_millis(),
-        probe_a.switched_at_ms,
-        probe_a.last_change_ms
-    );
-
-    // (b) A second activation of the target after the first one, after returning to the origin.
-    keyboard_to_origin(places);
-    let started = Instant::now();
-    activate(target, tag);
-    let first = watch("probe-b first", places, started, ENTRY_WAIT);
-    let second = if first.switched_at_ms.is_some() {
-        None
-    } else {
-        let started = Instant::now();
-        activate(target, tag);
-        Some(watch("probe-b second", places, started, WATCH))
-    };
-    println!(
-        "LEG lease-desktop probe-b first_switched_at_ms={:?} second_switched_at_ms={:?}",
-        first.switched_at_ms,
-        second.as_ref().and_then(|second| second.switched_at_ms)
+        "LEG lease-desktop timeline result switched_at_ms={:?} last_change_ms={}",
+        timeline.switched_at_ms, timeline.last_change_ms
     );
 }

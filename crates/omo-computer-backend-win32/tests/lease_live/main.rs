@@ -9,6 +9,7 @@ mod foremost;
 #[path = "../front/mod.rs"]
 mod front;
 mod hooks;
+mod probes;
 mod signals;
 mod timeline;
 
@@ -203,7 +204,13 @@ fn a_lease_visits_another_desktop_and_comes_back() {
     ) {
         diagnose(&mut places, TAG);
     }
-    let visit = entry.end.expect("the target is entered");
+    let visit = match entry.end {
+        Ok(visit) => visit,
+        Err(refused) => {
+            probes::run(&mut places, TAG);
+            panic!("the target is entered: {refused:?}");
+        }
+    };
     println!(
         "LEG lease-desktop held front_is_target={} target_here={} origin_here={}",
         front() == target.hwnd,
@@ -226,4 +233,5 @@ fn a_lease_visits_another_desktop_and_comes_back() {
     assert_eq!(after, before);
     assert_eq!(front(), origin.hwnd);
     assert!(places.origin_here() && !places.target_here());
+    probes::run(&mut places, TAG);
 }
