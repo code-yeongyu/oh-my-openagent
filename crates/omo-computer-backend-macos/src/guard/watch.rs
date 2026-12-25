@@ -2,7 +2,7 @@
 //! hold it up. The session reads only the [`Report`].
 
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use omo_computer_core::backend::input_guard::{GuardPolicy, GuardVerdict, InputKind};
 
@@ -10,10 +10,6 @@ use super::chord::StopLatch;
 use super::event::{read, Act, Held, RawEvent, Tapped};
 use super::held::{HeldSet, Source};
 use super::report::Report;
-
-/// How long the guard keeps withholding after the input that ended the lease, so that what the
-/// user types next does not land in the lease's window. A session still busy then has lost its say.
-const RESTORE_WITHIN: Duration = Duration::from_millis(500);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[must_use]
@@ -38,7 +34,6 @@ pub struct Watch {
     policy: GuardPolicy,
     report: Arc<Report>,
     stop: Arc<StopLatch>,
-    ended: Option<Instant>,
     #[cfg(test)]
     pub(crate) hook: Option<Hook>,
 }
@@ -49,7 +44,6 @@ impl Watch {
             policy,
             report,
             stop,
-            ended: None,
             #[cfg(test)]
             hook: None,
         }
@@ -86,8 +80,6 @@ impl Watch {
                     _ => Fate::Pass,
                 };
             }
-            // A key whose code does not fit the held set is never withheld: it passes.
-            Act::Press { held: key, .. } if !HeldSet::fits(source, key) => return Fate::Pass,
             // A repeat of a key that is still withheld is no new act: it records no signal.
             Act::Press {
                 held: key,
@@ -123,23 +115,27 @@ impl Watch {
         if open {
             self.interleave(Step::AfterRecord);
         }
-        if open && matches!(verdict, GuardVerdict::End(_)) {
-            if is_chord {
-                self.stop.press(raw.at);
-            }
-            self.ended.get_or_insert(now);
+        if open && is_chord && matches!(verdict, GuardVerdict::End(_)) {
+            self.stop.press(raw.at);
         }
         // (c) the verdict. An event whose record failed came after the lease and passes.
         let fate = match source {
             _ if !open => Fate::Pass,
             // A busy session goes on sending after its lease ended; none of it may act.
-            Source::Engine if self.ended.is_some() && act != Act::Move => Fate::Withhold,
+            Source::Engine if self.report.ended_at().is_some() && act != Act::Move => {
+                Fate::Withhold
+            }
             Source::Engine => Fate::Pass,
-            Source::User if self.is_over(now) => Fate::Pass,
+            Source::User if self.report.is_input_back(now) => Fate::Pass,
+            // Nothing would tell its release from one of a press an app saw.
+            Source::User if !has_place(act) => Fate::Pass,
             Source::User => Fate::Withhold,
         };
         if let Some(key) = first.filter(|_| fate == Fate::Pass) {
             self.report.held().own().remove(source, key);
+        }
+        if let (Source::User, Some(Held::Button(_))) = (source, first) {
+            self.report.click().judged(now, fate);
         }
         fate
     }
@@ -151,13 +147,13 @@ impl Watch {
         #[cfg(test)]
         self.interleave(Step::AfterInsert);
         let is_open = !self.report.is_closed();
-        if source == Source::Engine && is_open && self.ended.is_some() {
+        if source == Source::Engine && is_open && self.report.ended_at().is_some() {
             return Fate::Withhold;
         }
         if set.expired(now) {
             return Fate::Pass;
         }
-        if is_open && self.is_over(now) {
+        if is_open && self.report.is_input_back(now) {
             // An app sees the key from here on, so it gets the release too.
             set.remove(source, key);
             return Fate::Pass;
@@ -177,16 +173,19 @@ impl Watch {
         self.report.held().is_over(now)
     }
 
-    fn is_over(&self, now: Instant) -> bool {
-        self.ended
-            .is_some_and(|ended| now.duration_since(ended) >= RESTORE_WITHIN)
-    }
-
     #[cfg(test)]
     fn interleave(&mut self, step: Step) {
         if let Some(mut hook) = self.hook.take() {
             hook(step, &self.report);
             self.hook = Some(hook);
         }
+    }
+}
+
+/// Whether the held set can keep the key of a press.
+fn has_place(act: Act) -> bool {
+    match act {
+        Act::Press { held, .. } => HeldSet::fits(Source::User, held),
+        Act::Release(_) | Act::Scroll | Act::Move => true,
     }
 }

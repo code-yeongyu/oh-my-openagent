@@ -73,20 +73,19 @@ unsafe impl Send for Desk {}
 /// Milliseconds since the last hardware input of any kind.
 pub(crate) fn user_idle_ms() -> u64 {
     // An answer that is no duration must not read as an idle user.
-    hardware_age_ms(ANY_INPUT).unwrap_or(0)
+    let age = hardware_age(ANY_INPUT).unwrap_or(Duration::ZERO);
+    u64::try_from(age.as_millis()).unwrap_or(u64::MAX)
 }
 
-/// Milliseconds since a hardware button was last pressed. An answer that is no duration names no click.
-pub(crate) fn user_click_age_ms() -> u64 {
-    let ages = CLICKS.into_iter().filter_map(hardware_age_ms);
-    ages.min().unwrap_or(u64::MAX)
+/// How long ago a hardware button was last pressed. An answer that is no duration names no click.
+pub(crate) fn user_click_age() -> Option<Duration> {
+    CLICKS.into_iter().filter_map(hardware_age).min()
 }
 
-fn hardware_age_ms(event_type: u32) -> Option<u64> {
+fn hardware_age(event_type: u32) -> Option<Duration> {
     // SAFETY: a plain read of the hardware event state.
     let age = unsafe { CGEventSourceSecondsSinceLastEventType(HID_SYSTEM_STATE, event_type) };
-    let age = Duration::try_from_secs_f64(age).ok()?;
-    Some(u64::try_from(age.as_millis()).unwrap_or(u64::MAX))
+    Duration::try_from_secs_f64(age).ok()
 }
 
 fn first_window(wanted: impl Fn(&CgWindow) -> bool) -> Option<Option<u32>> {

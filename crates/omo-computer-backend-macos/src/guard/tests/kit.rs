@@ -160,6 +160,11 @@ impl Desk {
         passes
     }
 
+    /// The moment `ms` on the desk's clock.
+    pub fn at(&self, ms: u64) -> Instant {
+        self.start + Duration::from_millis(ms)
+    }
+
     /// The clock moves to `ms` with no input, as the run-loop timer of a drained tap would.
     pub fn advance(&self, ms: u64) {
         let now = self.start + Duration::from_millis(ms);

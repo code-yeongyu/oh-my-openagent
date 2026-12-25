@@ -196,7 +196,7 @@ fn a_press_the_policy_drops_is_in_the_drain_or_passes_at_the_end_of_its_lease() 
 }
 
 #[test]
-fn a_press_whose_record_fails_takes_out_only_what_it_added() {
+fn a_press_whose_record_fails_passes_and_is_not_held() {
     let at = Instant::now();
     let report = Arc::new(Report::default());
     let mut watch = Watch::new(
@@ -219,7 +219,11 @@ fn a_press_whose_record_fails_takes_out_only_what_it_added() {
         report.held().own().is_empty(),
         "the key this event added is taken out again"
     );
+}
 
+#[test]
+fn a_repeat_at_the_end_of_the_lease_stays_withheld_and_its_key_held() {
+    let at = Instant::now();
     let report = Arc::new(Report::default());
     let mut watch = Watch::new(
         policy(false),

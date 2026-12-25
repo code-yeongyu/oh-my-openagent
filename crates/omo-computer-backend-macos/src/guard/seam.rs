@@ -21,8 +21,9 @@ pub trait TapServer: Send {
     }
 }
 
-/// An installed tap. Dropping it lets every input pass at once.
-pub trait Tap: Send {
+/// An installed tap. Dropping it lets every input pass at once. A wait asks it from the session's
+/// thread through the [`GuardView`](super::GuardView).
+pub trait Tap: Send + Sync + 'static {
     /// Whether macOS still sends it events.
     fn is_live(&self) -> bool;
 }

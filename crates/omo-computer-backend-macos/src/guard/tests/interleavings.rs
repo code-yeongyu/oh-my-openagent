@@ -6,9 +6,9 @@
 //! RUSTFLAGS="--cfg loom" cargo test --release --locked -p omo-computer-backend-macos --lib interleavings
 //! ```
 //!
-//! Loom switches threads only at its own atomics. `Report::ended` is a std `OnceLock` that Loom does
-//! not see: its closure touches no atomic of Loom, so setting it is one step with the operation
-//! before it. No signal is decided by it, and nothing is claimed about it here.
+//! Loom switches threads only at its own atomics. `Report::ended` and `HeldSet::until` are std
+//! `OnceLock`s that Loom does not see: setting one is one step with the operation before it. No signal is
+//! decided by them, and nothing is claimed about them here.
 
 use std::time::Instant;
 

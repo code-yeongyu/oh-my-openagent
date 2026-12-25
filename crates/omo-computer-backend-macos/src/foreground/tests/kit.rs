@@ -239,15 +239,23 @@ impl Desk for FakeDesk {
     }
 
     fn over_by(&self) -> Option<u64> {
-        let ended = self.ends_at.filter(|at| *at <= self.now)?;
+        let ends_at = self.ends_at.filter(|at| *at <= self.now);
+        let by_guard = self.guarded.as_ref().and_then(|g| {
+            let ended = g.guard.view().ended_at()?.duration_since(g.screen.at(0));
+            Some(u64::try_from(ended.as_millis()).expect("ms"))
+        });
+        let ended = ends_at.into_iter().chain(by_guard).min()?;
         Some(ended + u64::try_from(RETURN_WITHIN.as_millis()).expect("ms"))
     }
 
     fn user_clicked_since(&self, since_ms: u64) -> bool {
-        // As the live desk asks it.
-        let guarded = self.guarded.as_ref();
-        !guarded.is_some_and(|g| g.guard.view().is_withholding())
-            && self.clicked_at.is_some_and(|at| at > since_ms)
+        self.clicked_at.is_some_and(|at| {
+            let let_through = |g: &Guarded| {
+                let view = g.guard.view();
+                view.let_through(g.screen.at(at), g.screen.at(self.now))
+            };
+            at > since_ms && self.guarded.as_ref().is_none_or(let_through)
+        })
     }
 
     fn windows(&mut self) -> Option<Vec<CgWindow>> {

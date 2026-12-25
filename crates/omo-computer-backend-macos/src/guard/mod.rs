@@ -9,6 +9,7 @@
 //! Not guarded: trackpad gestures and the media keys, which are no public event tap types.
 
 mod chord;
+mod click;
 mod duty;
 mod event;
 mod held;
@@ -48,9 +49,9 @@ const DEAF: Refusal = Refusal::new(EngineCode::StopPathUnavailable, Reason::Deaf
 /// The guard of one session. Dropping it gives the input back.
 pub struct MacInputGuard<S: TapServer> {
     server: S,
-    armed: Option<(S::Tap, Arc<Report>)>,
+    armed: Option<(Arc<S::Tap>, Arc<Report>)>,
     /// The last lease's tap while it drains keys it already withheld.
-    drain: Option<(S::Tap, Arc<Report>)>,
+    drain: Option<(Arc<S::Tap>, Arc<Report>)>,
     view: GuardView,
     stop: Arc<StopLatch>,
 }
@@ -126,7 +127,9 @@ impl<S: TapServer> InputGuard for MacInputGuard<S> {
             return Err(NO_TAP);
         };
         drop(old);
-        self.view.show(Some(Arc::clone(&report)));
+        let tap = Arc::new(tap);
+        self.view
+            .show(Some((Arc::clone(&tap) as _, Arc::clone(&report))));
         self.armed = Some((tap, report));
         Ok(())
     }

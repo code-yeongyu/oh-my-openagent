@@ -13,7 +13,7 @@ use crate::capture::placement::{ManagedDisplay, SpaceReader};
 use crate::capture::types::CgWindow;
 use crate::guard::{GuardView, RETURN_WITHIN};
 use crate::keys::os::process::{Activator, NO_WINDOWS};
-use crate::keys::os::user_click_age_ms;
+use crate::keys::os::user_click_age;
 
 const REREAD: Duration = Duration::from_millis(20);
 /// `kCPSUserGenerated`: the activation counts as the user's own, so macOS follows the window.
@@ -67,7 +67,13 @@ impl Desk for MacDesk {
     }
 
     fn user_clicked_since(&self, since_ms: u64) -> bool {
-        !self.guard.is_withholding() && user_click_age_ms() < self.now_ms().saturating_sub(since_ms)
+        // Read before the age: a click must not be dated after the guard's verdict on it.
+        let now = Instant::now();
+        let click = user_click_age().and_then(|age| now.checked_sub(age));
+        click.is_some_and(|click| {
+            click > self.start + Duration::from_millis(since_ms)
+                && self.guard.let_through(click, now)
+        })
     }
 
     fn windows(&mut self) -> Option<Vec<CgWindow>> {

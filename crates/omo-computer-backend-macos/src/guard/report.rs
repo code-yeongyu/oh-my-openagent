@@ -11,11 +11,16 @@ use loom::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 #[cfg(not(all(test, loom)))]
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::OnceLock;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use omo_computer_core::backend::input_guard::GuardSignal;
 
+use super::click::LastClick;
 use super::held::Withheld;
+
+/// How long the guard keeps withholding after the input that ended the lease, so that what the
+/// user types next does not land in the lease's window. A session still busy then has lost its say.
+const RESTORE_WITHIN: Duration = Duration::from_millis(500);
 
 const HUMAN: u8 = 0b001;
 const ESCAPE: u8 = 0b010;
@@ -29,6 +34,7 @@ pub struct Report {
     ended: OnceLock<Instant>,
     /// The presses no app saw.
     held: Withheld,
+    click: LastClick,
 }
 
 impl Report {
@@ -98,6 +104,16 @@ impl Report {
                 return signal_of(bit);
             }
         }
+    }
+
+    /// Whether the user's input passes again although the lease that he ended is still armed.
+    pub fn is_input_back(&self, now: Instant) -> bool {
+        self.ended_at()
+            .is_some_and(|ended| now.duration_since(ended) >= RESTORE_WITHIN)
+    }
+
+    pub const fn click(&self) -> &LastClick {
+        &self.click
     }
 
     pub fn is_lost(&self) -> bool {

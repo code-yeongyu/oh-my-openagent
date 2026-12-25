@@ -26,7 +26,8 @@ pub struct Place {
 /// itself: what is in front then is his choice, also when it is another window of the same application,
 /// and stays. macOS does not say what a click landed on. One that landed elsewhere just before the
 /// application came forward leaves him there, which costs him a click; a return would move the desktop
-/// under his hand.
+/// under his hand. A click the guard withheld reached no window: like any input that ends the lease it ends
+/// the entry, and he goes back to where he was.
 ///
 /// # Errors
 /// `UserIntervened` when the user's click ended the entry, with the desktop left as it is;
