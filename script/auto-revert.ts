@@ -19,7 +19,7 @@ import {
 } from "./auto-revert-culprit.ts"
 import { realGit, realGitHub } from "./auto-revert-ports.ts"
 import { reconcileAutoRevert } from "./auto-revert-reconcile.ts"
-import { describeFailures, type FailedJob, repeatedFailure } from "./auto-revert-repeat.ts"
+import { describeFailures, earlierFailure, type FailedJob, repeatedFailure } from "./auto-revert-repeat.ts"
 
 /** The completed dev push run that triggered auto-revert: a red one is judged, a green one re-judges a red descendant. */
 export type TriggerRun = {
@@ -48,8 +48,8 @@ export type GitHubPort = {
   readonly legsRan: (run: CiRun, workflow: JudgedWorkflow) => boolean
   /** The jobs of a run's attempt that failed by themselves; a job that only sums up others is not one. */
   readonly failedJobs: (run: number, attempt: number) => readonly FailedJob[]
-  /** Runs the failed jobs of a finished first attempt again; false when that attempt is no longer the latest. */
-  readonly rerunFailedJobs: (run: number) => boolean
+  /** Runs the failed jobs of a finished attempt again; false when that attempt is no longer the latest. */
+  readonly rerunFailedJobs: (run: number, attempt: number) => boolean
   /** True when PR `pr` already has a comment containing `marker`. */
   readonly commented: (pr: number, marker: string) => boolean
   readonly branchExists: (branch: string) => boolean
@@ -125,15 +125,17 @@ export function runAutoRevert(input: {
     const { firstRed } = verdict
     const failed = runs.find((run) => run.headSha === firstRed && run.conclusion === "failure")
     if (failed === undefined) break
-    if (failed.attempt < 2) {
-      const started = github.rerunFailedJobs(failed.id)
+    const last = failed.attempt < 2 ? [] : github.failedJobs(failed.id, failed.attempt)
+    const earlier = earlierFailure(failed.attempt, (attempt) => github.failedJobs(failed.id, attempt))
+    // Seen once so far. A later attempt without a failed job names nothing to look for, so it is not repeated for ever.
+    if (earlier === undefined && (failed.attempt < 2 || last.length > 0)) {
+      const started = github.rerunFailedJobs(failed.id, failed.attempt)
       return {
         action: "deferred",
         reason: `the failed jobs of run ${failed.id} at ${firstRed.slice(0, 10)} ${started ? "run once more" : "already run once more"}; only a failure that comes back reverts a merge`,
       }
     }
-    const first = github.failedJobs(failed.id, 1)
-    const last = github.failedJobs(failed.id, failed.attempt)
+    const first = earlier?.jobs ?? []
     if (repeatedFailure(first, last) !== undefined) {
       // A head whose second attempt got further than its first showed this failure only once: it is older than this head.
       verdict = cleared.find(({ jobs }) => repeatedFailure(jobs, last) !== undefined)?.verdict ?? verdict
@@ -145,7 +147,8 @@ export function runAutoRevert(input: {
         reason: `run ${failed.id} at ${redHead.slice(0, 10)} failed differently each time, so no merge is to blame: first ${describeFailures(first)}; then ${describeFailures(last)}`,
       }
     }
-    cleared.push({ verdict, jobs: [...first, ...last] })
+    // A test the last attempt no longer failed speaks for the later merge, unless that attempt reached no test.
+    cleared.push({ verdict, jobs: last.some(({ tests }) => tests.length > 0) ? last : [...first, ...last] })
     runs = runs.map((run) => (run === failed ? { ...run, conclusion: "cancelled" } : run))
     verdict = select()
   }

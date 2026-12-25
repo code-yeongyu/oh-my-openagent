@@ -38,6 +38,21 @@ export function repeatedFailure(first: readonly FailedJob[], second: readonly Fa
   )
 }
 
+/**
+ * The latest attempt before `attempt` in which a job failed. An attempt can end red without one: the watchdog cancels it
+ * before a machine starts, or every runner that failed left no log.
+ */
+export function earlierFailure(
+  attempt: number,
+  failedJobs: (attempt: number) => readonly FailedJob[],
+): { readonly attempt: number; readonly jobs: readonly FailedJob[] } | undefined {
+  for (let earlier = attempt - 1; earlier >= 1; earlier -= 1) {
+    const jobs = failedJobs(earlier)
+    if (jobs.length > 0) return { attempt: earlier, jobs }
+  }
+  return undefined
+}
+
 export function describeFailures(jobs: readonly FailedJob[]): string {
   return (
     jobs.map(({ job, tests }) => (tests.length === 0 ? job : `${job}: ${tests.join(", ")}`)).join("; ") ||

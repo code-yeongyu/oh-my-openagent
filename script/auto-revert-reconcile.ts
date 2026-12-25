@@ -5,7 +5,7 @@
 // completion of the other workflow. So every invocation re-reads both workflows' dev histories and judges each red head
 // newer than that workflow's last full green, and a replaced invocation always leaves a survivor that does the same.
 import { type CiRun, type Commit, type JudgedWorkflow } from "./auto-revert-culprit.ts"
-import { describeFailures } from "./auto-revert-repeat.ts"
+import { describeFailures, earlierFailure } from "./auto-revert-repeat.ts"
 import { type GitHubPort, type GitPort, type Outcome, runAutoRevert, type TriggerRun } from "./auto-revert.ts"
 
 const JUDGED: readonly JudgedWorkflow[] = ["ci.yml", "ci-platform.yml"]
@@ -49,8 +49,8 @@ export function reconcileAutoRevert(input: {
     github: {
       ...github,
       branchExists: (branch) => pushed.has(branch) || github.branchExists(branch),
-      rerunFailedJobs: (run) => {
-        const started = rerun.get(run) ?? github.rerunFailedJobs(run)
+      rerunFailedJobs: (run, attempt) => {
+        const started = rerun.get(run) ?? github.rerunFailedJobs(run, attempt)
         rerun.set(run, started)
         return started
       },
@@ -64,10 +64,11 @@ export function reconcileAutoRevert(input: {
     const lastGreen = history
       .flatMap((commit) => runs.filter((run) => run.headSha === commit.sha && isGreen(run)))
       .at(0)
-    if (lastGreen !== undefined && lastGreen.attempt > 1) {
+    const flake = lastGreen && earlierFailure(lastGreen.attempt, (attempt) => github.failedJobs(lastGreen.id, attempt))
+    if (lastGreen !== undefined && flake !== undefined) {
       outcomes.push({
         action: "cleared",
-        reason: `run ${lastGreen.id} at ${lastGreen.headSha.slice(0, 10)} is green in attempt ${lastGreen.attempt}; attempt 1 failed in ${describeFailures(github.failedJobs(lastGreen.id, 1))}`,
+        reason: `run ${lastGreen.id} at ${lastGreen.headSha.slice(0, 10)} is green in attempt ${lastGreen.attempt}; attempt ${flake.attempt} failed in ${describeFailures(flake.jobs)}`,
       })
     }
     for (const red of redHeadsSinceGreen(history, runs, isGreen)) {

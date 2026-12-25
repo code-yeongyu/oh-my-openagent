@@ -125,7 +125,7 @@ export function realGitHub(repo: string, base: string): GitHubPort {
           const log = jobLog(repo, id)
           return log === undefined ? [] : [{ job: name, tests: failedTests(log) }]
         }),
-    rerunFailedJobs: (run) => {
+    rerunFailedJobs: (run, attempt) => {
       // The list this invocation judged can be older than a repeat that a former one started.
       const latest = sh("gh", [
         "api",
@@ -133,7 +133,7 @@ export function realGitHub(repo: string, base: string): GitHubPort {
         "--jq",
         '"\\(.run_attempt) \\(.status)"',
       ]).trim()
-      if (latest !== "1 completed") return false
+      if (latest !== `${attempt} completed`) return false
       sh("gh", ["api", "--method", "POST", `repos/${repo}/actions/runs/${run}/rerun-failed-jobs`])
       return true
     },

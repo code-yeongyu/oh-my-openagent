@@ -112,6 +112,15 @@ describe("#given a red dev head whose failed jobs ran a second time", () => {
     expect(calls.opened).toEqual([`auto-revert/${sha("b")}|Revert "feat: change 1"`])
   })
 
+  test("#when a test passed in the cleared head's second attempt and the next head keeps failing it #then the later merge is reverted", () => {
+    const { calls } = judge(
+      [{ ...red(2), id: 9, headSha: sha("c") }, red(2), green],
+      { 1: linux("a real defect"), 2: linux("a slow test") },
+      { commits: [merge("c", 3), ...history], repeats: 9 },
+    )
+    expect(calls.opened).toEqual([`auto-revert/${sha("c")}|Revert "feat: change 3"`])
+  })
+
   test("#when a later head really breaks after a cleared one #then the later merge is reverted", () => {
     const later: CiRun = { ...red(2), id: 9, headSha: sha("c") }
     const { calls } = judge(
@@ -123,6 +132,43 @@ describe("#given a red dev head whose failed jobs ran a second time", () => {
       },
     )
     expect(calls.opened).toEqual([`auto-revert/${sha("c")}|Revert "feat: change 3"`])
+  })
+})
+
+describe("#given a red dev head whose first attempt was cancelled before a job failed", () => {
+  const defect: readonly FailedJob[] = [{ job: "macos-1", tests: ["a real defect"] }]
+
+  test("#when the second attempt fails a test #then that was the first sight of it, and it runs once more", () => {
+    const { outcomes, calls } = judge([red(2), green], { 1: [], 2: defect })
+    expect(outcomes.map((outcome) => outcome.action)).toEqual(["deferred"])
+    expect([calls.rerun, calls.opened]).toEqual([[7], []])
+  })
+
+  test("#when the third attempt fails the same test #then the culprit is reverted", () => {
+    const { outcomes, calls } = judge([red(3), green], { 1: [], 2: defect, 3: defect })
+    expect(outcomes).toEqual([expect.objectContaining({ action: "opened", culprit: sha("b") })])
+    expect(calls.rerun).toEqual([])
+  })
+
+  test("#when no attempt names a failed job #then it is not repeated for ever", () => {
+    const { outcomes, calls } = judge([red(2), green])
+    expect(outcomes.map((outcome) => outcome.action)).toEqual(["cleared"])
+    expect(calls.rerun).toEqual([])
+  })
+
+  test("#when the second attempt is green #then no flake is reported", () => {
+    const { outcomes } = judge([red(2, "success"), green])
+    expect(outcomes.map((outcome) => outcome.action)).toEqual(["skipped"])
+  })
+
+  test("#when the second attempt fails and the third is green #then the second one's flake is named", () => {
+    const { outcomes } = judge([red(3, "success"), green], { 1: [], 2: defect })
+    expect(outcomes).toEqual([
+      expect.objectContaining({
+        action: "cleared",
+        reason: expect.stringMatching(/attempt 2 failed in .*a real defect/),
+      }),
+    ])
   })
 })
 
