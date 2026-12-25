@@ -54,6 +54,30 @@ func spacesRead(_ windows: [UInt32]) -> [String: Any] {
   return result
 }
 
+/// Brings the process forward with this window through the window server and has it order the window in.
+func frontProcess(_ pid: pid_t, _ window: UInt32) -> [String: Any] {
+  typealias SerialOf = @convention(c) (pid_t, UnsafeMutablePointer<UInt64>) -> Int32
+  typealias Post = @convention(c) (UnsafePointer<UInt64>, UnsafePointer<UInt8>) -> Int32
+  typealias SetFront = @convention(c) (UnsafePointer<UInt64>, UInt32, UInt32) -> Int32
+  guard let serialOf = dlsym(defaultHandle, "GetProcessForPID"),
+    let setFront = skyLight("_SLPSSetFrontProcessWithOptions"), let post = skyLight("SLPSPostEventRecordTo")
+  else { return ["resolved": false] }
+  var serial: UInt64 = 0
+  guard unsafeBitCast(serialOf, to: SerialOf.self)(pid, &serial) == 0 else { return ["error": "no serial number"] }
+  // userGenerated (0x200)
+  var status = [unsafeBitCast(setFront, to: SetFront.self)(&serial, window, 0x200)]
+  for kind: UInt8 in [1, 2] {
+    var record = [UInt8](repeating: 0, count: 0xf8)
+    record[0x04] = 0xf8
+    record[0x08] = kind
+    record[0x3a] = 0x10
+    for index in 0x20..<0x30 { record[index] = 0xff }
+    withUnsafeBytes(of: window.littleEndian) { for (index, byte) in $0.enumerated() { record[0x3c + index] = byte } }
+    status.append(unsafeBitCast(post, to: Post.self)(&serial, record))
+  }
+  return ["status": status.map(Int.init)]
+}
+
 /// Public oracle: whether the window server lists the window as on screen right now.
 func onScreen(_ window: UInt32) -> [String: Any] {
   guard let listed = (CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]]) else { return [:] }

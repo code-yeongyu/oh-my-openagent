@@ -43,19 +43,28 @@ impl SpaceReader for Os {
     }
 
     fn managed_displays(&mut self) -> Result<Vec<ManagedDisplay>, SpaceFault> {
-        let copy: CopyManagedDisplaySpaces = symbol(c"SLSCopyManagedDisplaySpaces")?;
-        let connection = connection()?;
-        // SAFETY: the resolved symbol has this signature.
-        let displays = Owned::new(unsafe { copy(connection) }).ok_or(SpaceFault::NoAnswer)?;
-        elements(displays.get(), display).ok_or(SpaceFault::Malformed)
+        Ok(named_displays()?.into_iter().map(|(_, d)| d).collect())
     }
+}
+
+/// Every managed display with its `Display Identifier`, where it has one.
+pub fn named_displays() -> Result<Vec<(Option<String>, ManagedDisplay)>, SpaceFault> {
+    let copy: CopyManagedDisplaySpaces = symbol(c"SLSCopyManagedDisplaySpaces")?;
+    let connection = connection()?;
+    // SAFETY: the resolved symbol has this signature.
+    let displays = Owned::new(unsafe { copy(connection) }).ok_or(SpaceFault::NoAnswer)?;
+    elements(displays.get(), |record| {
+        let id = field(record, c"Display Identifier").and_then(cf::string);
+        Some((id, display(record)?))
+    })
+    .ok_or(SpaceFault::Malformed)
 }
 
 fn symbol<F: Copy>(name: &CStr) -> Result<F, SpaceFault> {
     symbols::lookup(name).ok_or(SpaceFault::SymbolMissing)
 }
 
-fn connection() -> Result<i32, SpaceFault> {
+pub fn connection() -> Result<i32, SpaceFault> {
     let main: MainConnection = symbol(c"SLSMainConnectionID")?;
     // SAFETY: the resolved symbol has this signature.
     match unsafe { main() } {
