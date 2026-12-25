@@ -60,8 +60,14 @@ pub struct FakeAx {
     pub popup: Option<FakePopup>,
     /// Elements whose read never answers inside its slice.
     pub hung: Vec<Element>,
-    /// Elements whose actions fail although the app may have run them.
+    /// Elements whose actions and writes fail although the app may have run them.
     pub failing: Vec<Element>,
+    /// A web page: a value lands in the field that has the focus, whichever field it was sent to.
+    pub page_focus: Option<Element>,
+    /// The field the page's focus moves to just before the next write lands.
+    pub focus_moves_to: Option<Element>,
+    /// What the page makes of the next value it takes.
+    pub reformatted: Option<String>,
 }
 
 pub fn node(role: &str) -> Attributes {
