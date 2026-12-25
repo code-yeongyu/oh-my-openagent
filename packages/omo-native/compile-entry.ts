@@ -15,7 +15,6 @@ import {
 } from "./compile-runtime"
 import { handOffToProvisionedRuntime, planProvisionedLaunch, type ProvisionedLaunch } from "./provisioned-handoff"
 import { provisionLauncher } from "./launcher-provision"
-import { pruneProvisionedRuntimes, removeReplacedLauncher, type RuntimePruneResult } from "./runtime-prune"
 import { parseBuildInfo, parseEngineBuildStamp, versionLines } from "./build-info"
 import {
   compiledUpdate,
@@ -33,43 +32,23 @@ import { cleanupLegacyServiceCredentials } from "./bin/lib/legacy-service-creden
 import { adoptLegacyFlatState, applyOmoHomeFlag, canonicalAgentDir, OmoHomeFlagError } from "./bin/lib/agent-dir.js"
 import { readJson, releaseBanner } from "./bin/lib/package-paths.js"
 import { remapSenpiEnvironment } from "./compiled-environment"
-import { SERVICE_ACCOUNTS_OPEN } from "../omo-opencode/src/cli/service-auth/commands"
-import { runServiceAuthCommand } from "./service-auth-command"
-import { runDaemonCommand } from "./bin/lib/daemon.js"
+import { SERVICE_ACCOUNTS_OPEN } from "../account-core/src/accounts-gate"
 import { operatorHostLaunch, RAW_HOST_LAUNCH_ENV, takeRawHostLaunch } from "./bin/lib/host-launch.js"
 import { adoptedTrustLaunchEnvironment, launchOperatorHost, observeCompiledHost } from "./operator-host-launch"
-import { runThreadCommand } from "./bin/lib/thread.js"
 import { isHostStatusAll, runHostStatusAll, sessionActivityReader } from "./bin/lib/host-status.js"
-import { runDoctor } from "./bin/lib/doctor.js"
 import { reportFatal, reportSetupFatal } from "./bin/lib/fatal.js"
 import { version } from "./bin/lib/install-calls.js"
 import { isSelfUpdate, updateUsageAnswer } from "./bin/lib/update-args.js"
-import { detectHarnesses } from "./bin/lib/setup-detect.js"
-import { runSetup } from "./bin/lib/setup-import.js"
 import { runTelemetryCommand } from "./bin/lib/telemetry-command.js"
-import { runCompiledDoctor, type CompiledDoctorOptions } from "./compiled-doctor"
-import {
-  compiledDiagnosticRuntimeLoader,
-  loadCompiledCoverageEngine,
-  loadCompiledModelCatalog,
-} from "./compiled-diagnostic-runtime"
+import type { CompiledDoctorOptions } from "./compiled-doctor"
 import { isInternalSupervisorLaunch, runInternalSupervisor } from "./supervisor-fast-path"
 import { enterOwnHostScope } from "./host-scope"
 import { hostProcessRole, recordHostExits } from "./host-exit-record"
 import { registerEngineRuntimeModules } from "./engine-runtime-modules"
 import { applyCachedClaudeCode } from "../omo-senpi/src/components/claude-code/index"
 import { buildSenpiArgs, shouldPrintCompiledBanner, trustLaunchKind } from "./compile-args"
-import { runLoroSmoke } from "./loro-smoke"
-import { runAccountCommand } from "./account-cli"
 import { registerHelperCandidates } from "../account-core/src/keychain-helper/darwin-backend"
-import { runDeviceServiceBootstrapCommand } from "./device-service-bootstrap-entry"
-import { refreshSessionHostUnit, runRemoteAttachCommand, runRemoteCommand } from "./remote-entry"
-import { runRemoteTopicCommand } from "./remote-topic"
-import { sessionHostRuntimeVersions } from "./remote-cold-wake"
-import { runtimeGate } from "./release-version"
-import { runSyncCommand } from "./sync-cli"
 import { spawnSync } from "node:child_process"
-import { compiledRollbackMigration } from "./compiled-rollback"
 import { refuseRetiredCommand } from "./bin/lib/retired-command.js"
 import { ExtraCaCertificatesError, parseExtraCaCertificates } from "./compiled-ca-trust"
 import { adoptedEngineTrust, buildTrustLaunchEnvironment } from "@code-yeongyu/senpi/engine-trust"
@@ -84,6 +63,8 @@ import { hostHelp } from "./bin/lib/host-help.js"
 // and a module-level const or a runtime-resolved URL (import.meta.resolve + pathToFileURL)
 // drops the entire engine graph from the binary (1 module bundled instead of ≈4000); the latter
 // also fails to resolve inside $bunfs. Do NOT refactor these literals into an indirection.
+// The commands a terminal start never runs are imported by their branch for the same reason the engine is: a static
+// import would evaluate their graphs in both processes of every start.
 // Exported subpaths, never files under senpi's dist/: senpi stops shipping its per-file tree.
 // Probe receipts: .omo/evidence/20260825-bun-compile-release-binaries/
 
@@ -216,14 +197,17 @@ export async function runCompiledLauncher(
 ): Promise<boolean> {
   registerHelperCandidates([compiledKeychainHelper(execDir)])
   if (args[0] === "loro-smoke") {
+    const { runLoroSmoke } = await import("./loro-smoke")
     process.exitCode = await runLoroSmoke()
     return true
   }
   if (["login", "logout", "whoami"].includes(args[0] ?? "")) {
+    const { runServiceAuthCommand } = await import("./service-auth-command")
     await runServiceAuthCommand(args)
     return true
   }
   if (args[0] === "sync") {
+    const { runSyncCommand } = await import("./sync-cli")
     await runSyncCommand(args)
     return true
   }
@@ -232,26 +216,31 @@ export async function runCompiledLauncher(
     return true
   }
   if (args[0] === "account") {
+    const { runAccountCommand } = await import("./account-cli")
     await runAccountCommand(args)
     return true
   }
   if (args[0] === "remote" && args[1] === "attach") {
     // The compiled binary is the engine: the attach TUI runs in this process, beside the endpoint it attaches to.
+    const { runRemoteAttachCommand } = await import("./remote-entry")
     const engineArgs = await runRemoteAttachCommand(args, compiledPackageRoot ?? execDir)
     if (engineArgs === undefined) return true
     process.argv.splice(2, process.argv.length - 2, ...engineArgs)
     return false
   }
   if (args[0] === "__device-service-bootstrap") {
+    const { runDeviceServiceBootstrapCommand } = await import("./device-service-bootstrap-entry")
     await runDeviceServiceBootstrapCommand()
     return true
   }
   if (args[0] === "remote" && args[1] === "topic") {
+    const { runRemoteTopicCommand } = await import("./remote-topic")
     await runRemoteTopicCommand(args)
     return true
   }
   if (args[0] === "remote") {
     // The staged plugin (and the gateway store's worker sidecar a remote send needs) lives in the provisioned runtime dir.
+    const { runRemoteCommand } = await import("./remote-entry")
     await runRemoteCommand(args, compiledPackageRoot ?? execDir)
     return true
   }
@@ -291,6 +280,7 @@ export async function runCompiledLauncher(
     },
   }
   if (command === "thread") {
+    const { runThreadCommand } = await import("./bin/lib/thread.js")
     process.exitCode = await runThreadCommand(args.slice(1), {
       engine,
       reinstall: `Download this omo release again from ${RELEASES_URL}, then retry.`,
@@ -316,6 +306,8 @@ export async function runCompiledLauncher(
     return true
   }
   if (command === "daemon") {
+    const { runDaemonCommand } = await import("./bin/lib/daemon.js")
+    const { compiledRollbackMigration } = await import("./compiled-rollback")
     const outcome = await runDaemonCommand(args.slice(1), {
       engine,
       migration: compiledRollbackMigration(),
@@ -338,6 +330,7 @@ export async function runCompiledLauncher(
     return true
   }
   if (command === "doctor") {
+    const { detectHarnesses } = await import("./bin/lib/setup-detect.js")
     const inventory = await detectHarnesses()
     if (compiledPackageRoot) {
       const stamped = readJson(join(compiledPackageRoot, "package.json")) as {
@@ -345,6 +338,7 @@ export async function runCompiledLauncher(
         omoBuild?: unknown
         engineBuild?: unknown
       }
+      const { runCompiledDoctor } = await import("./compiled-doctor")
       await runCompiledDoctor({
         inventory,
         execDir: compiledPackageRoot,
@@ -355,13 +349,19 @@ export async function runCompiledLauncher(
         args: args.slice(1),
         options: migration,
       })
-    } else await runDoctor(inventory, [], { daemonEngine: engine })
+    } else {
+      const { runDoctor } = await import("./bin/lib/doctor.js")
+      await runDoctor(inventory, [], { daemonEngine: engine })
+    }
     return true
   }
   // The same consent-gated import as `bin/omo.js`, with its coverage row answered by this binary.
   if (command === "setup") {
     try {
-      await (migration.runSetup ?? runSetup)(args.slice(1), {
+      const { compiledDiagnosticRuntimeLoader, loadCompiledCoverageEngine, loadCompiledModelCatalog } =
+        await import("./compiled-diagnostic-runtime")
+      const runSetup = migration.runSetup ?? (await import("./bin/lib/setup-import.js")).runSetup
+      await runSetup(args.slice(1), {
         loadCoverageRuntime: compiledDiagnosticRuntimeLoader(compiledPackageRoot ?? execDir),
         loadCoverageEngine: loadCompiledCoverageEngine,
         loadModelCatalog: loadCompiledModelCatalog,
@@ -396,13 +396,6 @@ export function launchPrunesRuntimes(
 ): boolean {
   if (launch.launcher === undefined || launch.handOff) return false
   return trustLaunchKind(args) !== "static" && !isSelfUpdate([...args])
-}
-
-// Pruning old runtimes never blocks a launch, but a runtime that could not be removed is reported.
-function reportRuntimePrune(result: RuntimePruneResult): void {
-  for (const { version, reason } of result.failed) {
-    process.stderr.write(`omo: could not remove the old runtime ${version}: ${reason}\n`)
-  }
 }
 
 /** A refusal is 78 (5.2) and a malformed `trust` argv the launcher's usage status 2; an exec keeps the status it propagated. */
@@ -554,7 +547,10 @@ async function main(): Promise<void> {
   }
   // Design 5.2 step 3: a static answer never reaches the trust stage; the rest is a closed account command.
   if (trustLaunchKind(args) === "static") {
-    if (!answerCompiledFastPath(args, manifest)) await runServiceAuthCommand(args)
+    if (!answerCompiledFastPath(args, manifest)) {
+      const { runServiceAuthCommand } = await import("./service-auth-command")
+      await runServiceAuthCommand(args)
+    }
     return
   }
   const helperPath = resolveEngineTrustHelperPath({ OMO_PACKAGE_DIR: dirname(expected) })
@@ -604,28 +600,12 @@ async function main(): Promise<void> {
   }
   if (answerCompiledFastPath(process.argv.slice(2), manifest)) return
   if (launchPrunesRuntimes(process.argv.slice(2), launch) && launch.launcher !== undefined) {
-    // Before the prune: a session host unit must never keep naming a runtime this launch is about to remove.
-    const isOlder = runtimeGate(manifest.omoAiVersion)
-    if (isOlder !== undefined) await refreshSessionHostUnit(isOlder)
-    // The refresh skips a unit that serves another agent dir (omo#15029) or device service instance (omo#16914), so the
-    // prune also keeps every runtime an installed unit still names (#15264 review M1). A unit that cannot be read skips
-    // the prune for this launch.
-    let unitRuntimes: readonly string[] = []
-    let unitKnown = true
-    try {
-      unitRuntimes = sessionHostRuntimeVersions()
-    } catch {
-      unitKnown = false
-    }
-    if (unitKnown)
-      reportRuntimePrune(
-        pruneProvisionedRuntimes({
-          root: dirname(dirname(expected)),
-          current: manifest.omoAiVersion,
-          keep: unitRuntimes,
-        }),
-      )
-    removeReplacedLauncher(launch.launcher)
+    const { pruneRuntimesAtLaunch } = await import("./launch-prune")
+    await pruneRuntimesAtLaunch({
+      root: dirname(dirname(expected)),
+      version: manifest.omoAiVersion,
+      launcher: launch.launcher,
+    })
   }
   if (launch.handOff) {
     const marker = adoptedEngineTrust()

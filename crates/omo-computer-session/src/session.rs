@@ -99,6 +99,7 @@ impl Session {
         self.opened = None;
         self.eval_click_high_water = 0;
         self.reset_cell();
+        self.funnel.set_telemetry(request.telemetry);
         self.guard.open(policy, HostAdditions::default())?;
         self.opened = Some(Opened {
             toolkit_routes: request
@@ -123,6 +124,16 @@ impl Session {
             .as_ref()
             .and_then(|config| config.stop.stop_hotkey.as_deref());
         self.open_control(&resume_token[..16], stop_hotkey)?;
+        // The host's consent grants the hold; a session can only decline it.
+        self.funnel.control.guard_policy = omo_computer_core::backend::input_guard::GuardPolicy {
+            engine_tag: self.opened.as_ref().map(|opened| opened.tag),
+            hold: self.consent().view().foreground_input_lock
+                && request
+                    .config
+                    .as_ref()
+                    .and_then(|config| config.consent.foreground_input_lock)
+                    != Some(false),
+        };
         self.register_cursor();
         self.funnel.sweep(SweepTrigger::Open);
         self.open_trace(request.trace, &resume_token[..16]);

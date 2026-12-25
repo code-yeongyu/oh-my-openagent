@@ -76,7 +76,8 @@ function holdNoProxy() {
 
 export function fakeApi(handler: (request: Request) => Response | Promise<Response>) {
   holdNoProxy()
-  const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: handler })
+  // No idle limit: a request that is never answered must be ended by the client's own bound, not by this server.
+  const server = Bun.serve({ hostname: "127.0.0.1", port: 0, idleTimeout: 0, fetch: handler })
   onTestFinished(() => server.stop(true))
   return server.url.origin
 }

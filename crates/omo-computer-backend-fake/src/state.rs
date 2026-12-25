@@ -45,6 +45,9 @@ pub struct FakeState {
     /// Root reads per window: which `ax_versions` entry the window serves.
     pub ax_reads: BTreeMap<String, usize>,
     pub ax_event_pos: usize,
+    /// Foreground posts an open input tap has not read yet.
+    pub tap_open: bool,
+    pub tapped_posts: VecDeque<crate::input_tap::TappedInput>,
     pub stop_pressed: bool,
     /// How many `stop_timeline` presses have fired.
     pub stop_press_pos: usize,
@@ -61,6 +64,7 @@ impl FakeState {
             .ax_notification_timeline
             .sort_by_key(|event| event.t_ms);
         scenario.stop_timeline.sort_by_key(|press| press.t_ms);
+        scenario.input_tap_timeline.sort_by_key(|input| input.t_ms);
         let mut faults = FaultQueue::default();
         for failure in &scenario.fail_next {
             faults.push(
@@ -99,6 +103,8 @@ impl FakeState {
             snapshots: BTreeMap::new(),
             ax_reads: BTreeMap::new(),
             ax_event_pos: 0,
+            tap_open: false,
+            tapped_posts: VecDeque::new(),
             stop_pressed: false,
             stop_press_pos: 0,
             stop_polls: 0,
