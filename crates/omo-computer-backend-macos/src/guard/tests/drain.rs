@@ -167,6 +167,28 @@ fn a_press_recorded_just_before_disarm_is_in_the_drain() {
     );
 }
 
+/// Nothing is recorded under hold: the word alone says whether the lease still runs.
+#[test]
+fn a_press_the_policy_drops_is_in_the_drain_or_passes_at_the_end_of_its_lease() {
+    let at = Instant::now();
+    for (moment, fate) in [
+        (Step::AfterInsert, Fate::Pass),
+        (Step::AfterRecord, Fate::Withhold),
+    ] {
+        let report = Arc::new(Report::default());
+        let mut watch = Watch::new(policy(true), Arc::clone(&report));
+        let ends = Arc::clone(&report);
+        watch.hook = Some(Box::new(move |step, _| {
+            if step == moment {
+                ends.held().own().close(at);
+                assert_eq!(ends.close(), None);
+            }
+        }));
+        assert_eq!(watch.on_event(key(KEY_DOWN, A), at), fate, "{moment:?}");
+        assert_eq!(report.held().is_over(at), fate == Fate::Pass, "{moment:?}");
+    }
+}
+
 #[test]
 fn a_press_whose_record_fails_takes_out_only_what_it_added() {
     let at = Instant::now();
