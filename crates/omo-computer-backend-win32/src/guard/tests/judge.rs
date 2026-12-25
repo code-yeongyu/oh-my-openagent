@@ -16,6 +16,8 @@ const LOW: u64 = 0xFFFF_FFFF;
 const ESCAPE: u32 = 0x1B;
 const SHIFT: u32 = 0xA0;
 const KEY: u32 = 0x50;
+const LBUTTONDOWN: u32 = 0x201;
+const LBUTTONUP: u32 = 0x202;
 const BOTH: [bool; 2] = [false, true];
 
 struct Rig {
@@ -128,7 +130,7 @@ fn a_mouse_event_is_the_engines_by_the_low_half_of_its_tag_however_it_was_widene
     for engine in [TAG, TAG.rotate_left(32)] {
         let low = engine & LOW;
         let event = |tag| RawEvent::Mouse {
-            message: 0x201,
+            message: LBUTTONDOWN,
             data: 0,
             tag,
         };
@@ -142,6 +144,31 @@ fn a_mouse_event_is_the_engines_by_the_low_half_of_its_tag_however_it_was_widene
             assert_eq!(rig.sees(event(foreign)), Withhold, "{foreign:#x}");
             assert_eq!(rig.signals(), [Some(GuardSignal::Human), None]);
         }
+    }
+    // The engine's own click, with the low half a mouse hook receives, passes and leaves the lease
+    // guarding: no signal is raised, its release and a second click pass, and a user click ends it.
+    let mut rig = Rig::tagged(TAG, false);
+    let click = |tag| RawEvent::Mouse {
+        message: LBUTTONDOWN,
+        data: 0,
+        tag,
+    };
+    let release = RawEvent::Mouse {
+        message: LBUTTONUP,
+        data: 0,
+        tag: TAG & LOW,
+    };
+    assert_eq!(rig.sees(click(TAG & LOW)), Pass, "the engine's own click");
+    assert_eq!(rig.signals(), [None, None], "the lease survives");
+    assert_eq!(rig.sees(release), Pass, "its release");
+    assert_eq!(rig.sees(click(TAG & LOW)), Pass, "a second click");
+    assert_eq!(rig.signals(), [None, None]);
+    assert_eq!(rig.sees(click(USER)), Withhold, "a user click");
+    assert_eq!(rig.signals(), [Some(GuardSignal::Human), None]);
+    for foreign in [USER, (TAG & LOW) ^ 1] {
+        let mut rig = Rig::tagged(TAG, false);
+        assert_eq!(rig.sees(click(foreign)), Withhold, "{foreign:#x}");
+        assert_eq!(rig.signals(), [Some(GuardSignal::Human), None]);
     }
 }
 
