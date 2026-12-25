@@ -831,6 +831,7 @@
     "packages/omo-codex/src/install/codex-project-local-cleanup.ts",
     "packages/omo-codex/src/install/codex-windows-powershell.ts",
     "packages/omo-codex/src/install/default-agent-role.ts",
+    "packages/omo-codex/src/install/file-replace.ts",
     "packages/omo-codex/src/install/git-bash.ts",
     "packages/omo-codex/src/install/index.ts",
     "packages/omo-codex/src/install/install-ast-grep-sg.ts",
