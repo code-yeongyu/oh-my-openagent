@@ -220,11 +220,30 @@ impl Control {
         plan
     }
 
+    /// What this host can never give a lease, so that no grant would lead to one. A lease that is
+    /// already held had both.
+    pub(crate) fn no_lease_here(&self, backend: &mut dyn Backend) -> Option<LeaseRefusal> {
+        if self.slot.is_mine(&self.token) {
+            return None;
+        }
+        if self.lacks_guard(backend) {
+            return Some(LeaseRefusal::NoInputGuard);
+        }
+        backend
+            .presence()
+            .is_none()
+            .then_some(LeaseRefusal::NoPresenceSurface)
+    }
+
     fn lease_verdict(
         &self,
         backend: &mut dyn Backend,
         call: (Method, Option<&str>),
     ) -> Result<(), (LeaseRefusal, Option<Value>)> {
+        // Said before the grant is asked for: the user is not prompted for what cannot happen.
+        if let Some(refusal) = self.no_lease_here(backend) {
+            return Err((refusal, None));
+        }
         let view = self.consent.view();
         self.grant
             .admit(view, call, self.consent.hand())
@@ -234,9 +253,6 @@ impl Control {
         }
         if let Some(holder) = self.slot.holder(&self.token) {
             return Err((LeaseRefusal::InputBusy, Some(holder_detail(&holder))));
-        }
-        if backend.presence().is_none() {
-            return Err((LeaseRefusal::NoPresenceSurface, None));
         }
         Ok(())
     }
