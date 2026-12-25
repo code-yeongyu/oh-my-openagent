@@ -1,7 +1,7 @@
 import { mkdirSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { gunzipSync } from "node:zlib"
-import { describe, expect, test } from "bun:test"
+import { describe, expect, jest, test } from "bun:test"
 
 import { createDefaultPostHogTransport } from "@oh-my-opencode/telemetry-core"
 import type { TelemetryTransport, TelemetryTransportFactory } from "@oh-my-opencode/telemetry-core"
@@ -99,8 +99,10 @@ type Harness = {
   /** The native SDK transport, so a test can run the same flush its 10 s timer would run. */
   readonly nativeTransport: () => TelemetryTransport
   setConsent(value: boolean): void
-  /** The next flush the component runs fails before sending anything, leaving the queue intact. */
-  failNextFlush(): void
+  /** The next flushes the component runs fail before sending anything, leaving the queue intact. */
+  failNextFlush(count?: number): void
+  /** How many flushes the component has run, failed ones included. */
+  readonly flushes: () => number
 }
 
 function startSession(agentDir: string, sink: Sink): Harness {
@@ -113,6 +115,7 @@ function startSession(agentDir: string, sink: Sink): Harness {
   let clock = 1_000_000
   let nativeTransport: TelemetryTransport | undefined
   let failingFlushes = 0
+  let flushes = 0
   const diagnostics: DiagnosticRecord[] = []
   const factory: TelemetryTransportFactory = (apiKey, options) => {
     // Only the native queue is under test. The legacy daily-active ping runs fire-and-forget and can
@@ -128,6 +131,7 @@ function startSession(agentDir: string, sink: Sink): Harness {
       },
       shutdown: () => transport.shutdown(),
       flush: async () => {
+        flushes += 1
         if (failingFlushes > 0) {
           failingFlushes -= 1
           throw new Error("flush failed before sending")
@@ -163,9 +167,10 @@ function startSession(agentDir: string, sink: Sink): Harness {
       consent = value
       clock += CONSENT_CACHE_MS + 1
     },
-    failNextFlush() {
-      failingFlushes += 1
+    failNextFlush(count = 1) {
+      failingFlushes += count
     },
+    flushes: () => flushes,
   }
 }
 
@@ -282,6 +287,42 @@ describe("omo-native queued events after a consent withdrawal (#10226 M1)", () =
         const events = session.diagnostics.map(({ event }) => event)
         expect(events).toContain("telemetry_drop_flush_failed")
         expect(events).not.toContain("telemetry_shutdown_failed")
+      })
+    })
+  })
+
+  test("#given a drop flush that never succeeds #when an hour passes #then its retries back off, stop, are reported once, and nothing is posted", async () => {
+    await withPostHogSink(async (sink) => {
+      await withTempAgentDir(async (agentDir) => {
+        // given
+        const session = startSession(agentDir, sink)
+        await session.pi.dispatch("session_start", { type: "session_start", reason: "startup" }, context("stuck-drop"))
+        await session.pi.dispatch("turn_end", turnEnd(), context("stuck-drop"))
+        session.failNextFlush(Number.POSITIVE_INFINITY)
+        jest.useFakeTimers()
+        try {
+          session.setConsent(false)
+          await session.pi.dispatch("turn_end", turnEnd(), context("stuck-drop"))
+
+          // when
+          const attemptedAt: number[] = []
+          for (let second = 0; second <= 3_600; second += 1) {
+            while (attemptedAt.length < session.flushes()) attemptedAt.push(second)
+            jest.advanceTimersByTime(1_000)
+            // A failed flush settles in microtasks; the next retry is armed before the clock moves again.
+            for (let turn = 0; turn < 10; turn += 1) await Promise.resolve()
+          }
+
+          // then
+          expect(attemptedAt).toEqual([0, 5, 15, 35, 75, 155])
+        } finally {
+          jest.useRealTimers()
+        }
+        const failures = session.diagnostics.filter(({ event }) => event === "telemetry_drop_flush_failed")
+        expect(failures.length).toBe(1)
+        session.setConsent(true)
+        await flush(session.nativeTransport())
+        expect(native(sink.posted)).toEqual([])
       })
     })
   })
