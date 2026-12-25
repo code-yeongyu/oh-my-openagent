@@ -251,6 +251,33 @@ describe("buildMemorySnapshot system token estimate", () => {
   })
 })
 
+describe("buildMemorySnapshot after a failed estimate", () => {
+  test("#given a known estimate #when the next commit cannot be read #then the snapshot keeps it instead of reporting zero", async () => {
+    // given
+    const context = await contextFixture()
+    const persona = renderMemoryFile({ description: "Persona" }, "P".repeat(400))
+    let head = "a".repeat(40)
+    const repo = stubRepo({
+      head: async () => head,
+      lsTree: async () => ["system/persona.md"],
+      show: async (revision) => {
+        if (revision !== "a".repeat(40)) throw new Error("git show failed")
+        return persona
+      },
+    })
+    const deps = snapshotDeps(repo)
+    const known = await buildMemorySnapshot(context, "session-1", deps)
+    head = "b".repeat(40)
+
+    // when
+    const snapshot = await buildMemorySnapshot(context, "session-1", deps)
+
+    // then
+    expect(known.repo.systemTokensEstimate).toBeGreaterThan(100)
+    expect(snapshot.repo.systemTokensEstimate).toBe(known.repo.systemTokensEstimate)
+  })
+})
+
 describe("buildMemorySnapshot entriesToday", () => {
   test("#given commits made today #when a snapshot is built #then entriesToday counts commits since local midnight", async () => {
     // given

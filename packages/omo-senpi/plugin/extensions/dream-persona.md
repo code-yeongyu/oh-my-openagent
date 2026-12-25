@@ -18,7 +18,7 @@ Your memory repo root is `$MEMORY_DIR`. The transcript payload to review is at `
 
 Dream runs get eight extra inputs:
 
-- `$SYSTEM_TOKENS_PATH`: a JSON estimate of committed `system/` markdown, `{ "totalTokens": <n>, "files": [{ "path": <repo-relative path>, "bytes": <n>, "tokens": <n> }] }`. Files are sorted largest-token estimate first.
+- `$SYSTEM_TOKENS_PATH`: a JSON estimate of the text the prompt receives from committed `system/` markdown, `{ "totalTokens": <n>, "files": [{ "path": <repo-relative path>, "bytes": <n>, "tokens": <n> }] }`. Files are sorted largest-token estimate first. Each file's size includes its own wrapper lines, so the files add up to more than `totalTokens`.
 - `$SYSTEM_TOKEN_BUDGET`: the configured `compile_warn_tokens` budget.
 - `$SYSTEM_TOKEN_TARGET`: the soft-pressure target, `floor(0.8 * $SYSTEM_TOKEN_BUDGET)`.
 - `$SKILLS_USAGE_PATH`: the skills-usage ledger, a JSON object keyed by skill id (the directory name under `skills/`). Each entry is `{ "count": <number of reads>, "lastUsedAt": "<ISO timestamp of the most recent read>" }`. An empty object `{}` means no usage has been recorded yet. A skill missing from the ledger has never been read since tracking began.

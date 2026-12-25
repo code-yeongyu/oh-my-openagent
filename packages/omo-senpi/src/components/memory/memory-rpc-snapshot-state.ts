@@ -119,7 +119,8 @@ export async function readMemoryRpcRepoState(
     repo.headCommitTimestamp().catch(() => null),
     repo.headSubject().catch(() => null),
     readTreeStats(asTreeRepo(repo), head, treeStats),
-    estimateSystemTokensCached(repo, head, tokenEstimates).catch(() => 0),
+    // v1 always carries a number. After a failed read the last known one stands, not a false zero.
+    estimateSystemTokensCached(repo, head, tokenEstimates).catch(() => [...tokenEstimates.values()].at(-1) ?? 0),
   ])
   return {
     headSha: head,
