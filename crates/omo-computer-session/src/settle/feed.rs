@@ -67,6 +67,11 @@ impl Feed for BackendFeed<'_> {
     }
 
     fn wait_event(&mut self, until_ms: u64) -> BackendResult<Option<AxEvent>> {
+        // A source may serve its queue before it looks at the clock. A wait that reads the window on
+        // each event would then never end while events keep coming.
+        if self.now_ms() >= until_ms {
+            return Ok(None);
+        }
         loop {
             let step = if self.control.is_guarded() {
                 until_ms.min(self.now_ms().saturating_add(GUARD_POLL_MS))
