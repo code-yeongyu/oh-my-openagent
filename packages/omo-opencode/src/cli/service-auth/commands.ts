@@ -200,8 +200,6 @@ async function run(action: ServiceAuthAction, options: Options, hooks: ServiceAu
   }
 }
 
-export { SERVICE_ACCOUNTS_OPEN } from "@oh-my-opencode/account-core/accounts-gate"
-
 /** #13265: the forms of omo login that still refuse while accounts are closed hear a refusal that names the route. */
 export const CLOSED_LOGIN_MESSAGE =
   "This form of omo login isn't available while OmO accounts are closed. Run plain omo login to sign in by device code (the route for a computer without the OmO desktop app's sign-in), or omo login --device."
