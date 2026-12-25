@@ -299,7 +299,7 @@ describe("K8: a run woken from another device continues that chain's hop on its 
 })
 
 describe("thread component steer into a session waiting on a question", () => {
-  test("#given a running session blocked on an ask_user question that waits for its answer #when a steer for its turn arrives #then it is refused not_steerable and never reaches the runtime; a question that does not wait blocks nothing, and once the blocking question ends the next steer is steered", async () => {
+  test("#given a running session blocked on an ask_user question that waits for its answer #when a steer for its turn arrives #then it is refused not_steerable and never reaches the runtime; a question that does not wait blocks nothing, and once the blocking question ends the next steer is steered; a compaction that was stopped holds nothing back either", async () => {
     const agentDir = mkdtempSync(join(tmpdir(), "thr-component-question-"))
     const store = createGatewayStore({ agentDir })
     const socket = "/tmp/t-0123456789abcdef.sock"
@@ -420,6 +420,18 @@ describe("thread component steer into a session waiting on a question", () => {
       await settle("ask-3", "ask_user_question")
 
       expect(await steer("after the questions ended")).toEqual({
+        sender: "steer",
+        state: "admitted",
+        reason: null,
+        reached: true,
+      })
+
+      // A compaction that was stopped or failed ends with session_compact_failed alone.
+      await f.dispatch("session_before_compact", ctx)
+      const during = await steer("while the session compacts")
+      expect(during.reached).toBe(false)
+      await f.dispatch("session_compact_failed", ctx, { aborted: true })
+      expect(await steer("after the compaction was stopped")).toEqual({
         sender: "steer",
         state: "admitted",
         reason: null,

@@ -306,6 +306,7 @@ function registerControlEndpoint(
   )
   pi.on("session_before_compact", () => registrant.noteCompaction(true))
   pi.on("session_compact", () => registrant.noteCompaction(false))
+  pi.on("session_compact_failed", () => registrant.noteCompaction(false))
   // A steer into a session waiting on a question is `not_steerable` (`decision.ts`): the answer comes
   // through the question itself, never as a delivery.
   pi.on("tool_execution_start", (event) => {
