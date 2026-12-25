@@ -3,7 +3,7 @@ import { afterEach, describe, expect, test } from "bun:test"
 import { RunnerError } from "./in-process/runner-error"
 import { HostUnavailableError } from "./rpc-host/daemon"
 import { HostSessionClient } from "./rpc-host/session-client"
-import type { HostSessionOpenInput } from "./rpc-host/session-transport"
+import { createSenpiRpcClient, type HostSessionOpenInput } from "./rpc-host/session-transport"
 import { isHostSessionHandle, type HostSessionChannel } from "./rpc-host"
 import { childSpec, ensuredDaemon, fakeFallbackRunner, hostRunnerHarness, stubChannel } from "./rpc-host.test-support"
 import { type FakeHost } from "./rpc-host/__fixtures__/fake-host"
@@ -245,6 +245,79 @@ describe("RpcHostRunner busy host (omo#9067)", () => {
     expect(waits.reduce((sum, ms) => sum + ms, 0)).toBeLessThanOrEqual(60_000)
     expect(waits.length).toBeGreaterThan(3)
     expect(fallback.starts).toEqual([])
+  })
+})
+
+/** A host that proves itself to the probe and whose next connection's handshake fails with `failure`. */
+function missedHandshakeClient(host: FakeHost, failure: Error): HostSessionClient {
+  const client = new HostSessionClient({
+    keyRoot: host.keyRoot,
+    socketPath: host.socketPath,
+    ports: {
+      probeProtocolInfo: () => host.probeProtocolInfo(),
+      createClient: async (options) =>
+        Object.assign(await createSenpiRpcClient(options), { start: () => Promise.reject(failure) }),
+    },
+  })
+  opened.push(client)
+  return client
+}
+
+describe("RpcHostRunner handshake missed after the probe", () => {
+  const missed: ReadonlyArray<readonly [string, Error]> = [
+    ["the engine's handshake deadline", new Error("RPC authentication timed out on /tmp/h.sock")],
+    [
+      "the supervisor's typed refusal",
+      Object.assign(new Error("host_overloaded: /tmp/h.sock"), { code: "host_overloaded" }),
+    ],
+  ]
+  for (const [name, failure] of missed) {
+    test(`#given ${name} on the session connection #when a child starts #then the runner waits and starts it on the same host`, async () => {
+      // given
+      const host = await fakeHost()
+      const waits: number[] = []
+      let clients = 0
+      const runner = runnerOver(host, {
+        createClient: () => {
+          clients += 1
+          return clients === 1 ? missedHandshakeClient(host, failure) : realClient(host)
+        },
+        sleep: (ms) => {
+          waits.push(ms)
+          return Promise.resolve()
+        },
+      })
+
+      // when
+      const handle = await runner.start(childSpec())
+
+      // then
+      expect(clients).toBe(2)
+      expect(waits).toEqual([1_000])
+      expect(host.sessions()).toHaveLength(1)
+      await handle.terminate()
+    })
+  }
+
+  test("#given a host that refuses this client's key #when a child starts #then it fails at once, never waiting", async () => {
+    // given
+    const host = await fakeHost()
+    const waits: number[] = []
+    const refused = Object.assign(new Error("auth_failed: /tmp/h.sock"), { code: "auth_failed" })
+    const runner = runnerOver(host, {
+      createClient: () => missedHandshakeClient(host, refused),
+      sleep: (ms) => {
+        waits.push(ms)
+        return Promise.resolve()
+      },
+    })
+
+    // when
+    const failure = await runner.start(childSpec()).catch((error: unknown) => error)
+
+    // then
+    expect(RunnerError.is(failure) ? failure.failure.kind : undefined).toBe("session_unavailable")
+    expect(waits).toEqual([])
   })
 })
 
