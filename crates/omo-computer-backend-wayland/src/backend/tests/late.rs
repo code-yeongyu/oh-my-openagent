@@ -26,10 +26,14 @@ impl Rig {
         self.hears("the press", |shared| shared.stop);
     }
 
-    /// The portal hangs in `call` until the engine gave up, and then gets on with it.
+    /// The portal hangs in `call` until the engine gave up on it, and then gets on with it. An
+    /// engine that gave up before it came to `call` tries again.
     fn is_deaf_while_the_portal_hangs_in(&mut self, call: &'static str) {
         self.portal.hang_in(Some(call));
-        self.is_deaf();
+        in_the_end("the portal holds the call", || {
+            self.is_deaf();
+            self.portal.holds_a_call().then_some(())
+        });
         self.portal.hang_in(None);
     }
 }

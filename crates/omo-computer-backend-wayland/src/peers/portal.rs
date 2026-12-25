@@ -213,6 +213,11 @@ impl FakePortal {
         held.into_iter().for_each(Waker::wake);
     }
 
+    /// Whether a call waits in the one the portal hangs in.
+    pub fn holds_a_call(&self) -> bool {
+        !self.desk.lock().held.is_empty()
+    }
+
     /// The portal goes away. The bus knows it when this returns.
     pub fn stop(self) {
         for name in [NAME, KEY_SERVICE] {
