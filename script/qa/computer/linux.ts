@@ -6,8 +6,8 @@
 //
 // --all runs every registered scenario and ends with ONE line 'SET linux/<session> pass=<n>
 // fail=<n> blocked=<n>': a scenario the session cannot admit (or a session that did not start)
-// counts blocked with its reason printed, never pass; exit 1 when any scenario failed, 3 when
-// nothing passed and nothing failed (an all-blocked set proves nothing), else 0.
+// counts blocked with its reason printed, never pass; exit 1 when any scenario failed, 3 when one
+// that lists this session was blocked or nothing passed at all, else 0.
 //
 // Every session (xvfb, xvfb-nobus, xvnc, none, xorg) is one file under sessions/ and every
 // scenario declares how its session is admitted; a scenario that declares no admission is
@@ -23,7 +23,7 @@ import { engineBinary, liveSessionBinary } from "./linux/lib/engine-bin.ts"
 import { Engine } from "./linux/lib/engine.ts"
 import { Processes } from "./linux/lib/procs.ts"
 import { failed, isAdmit, verdict, type Scenario, type SessionName, type Stage } from "./linux/lib/scenario.ts"
-import { admission, setExitCode, setLine, type Outcome } from "./linux/lib/set.ts"
+import { admission, owes, setExitCode, setLine, type Outcome } from "./linux/lib/set.ts"
 import { accessibilityPress, accessibilityRead } from "./linux/scenarios/accessibility.ts"
 import { agentCursor } from "./linux/scenarios/agent-cursor.ts"
 import { backgroundRefusals } from "./linux/scenarios/background-refusals.ts"
@@ -127,7 +127,7 @@ try {
     if (stage === undefined || refused !== undefined) {
       const reason = refused ?? `session ${sessionName} gave no stage`
       const outcome: Outcome = values.all
-        ? { kind: "blocked", scenario: name, reason }
+        ? { kind: "blocked", scenario: name, reason, owed: owes(scenario, sessionName as SessionName) }
         : { kind: "ran", result: failed(name, stage?.session ?? (sessionName as SessionName), new Error(reason)) }
       outcomes.push(outcome)
       report(outcome)

@@ -40,9 +40,9 @@ The exit code is:
 
 | Exit | Meaning                                                                     |
 | ---- | --------------------------------------------------------------------------- |
-| `0`  | at least one scenario passed and none failed                                |
+| `0`  | every scenario that lists the session passed, and there is at least one     |
 | `1`  | at least one scenario failed                                                |
 | `2`  | the command line was wrong                                                  |
-| `3`  | nothing passed and nothing failed: every scenario was blocked, so the run proves nothing |
+| `3`  | none failed, but one that lists the session was blocked, or nothing passed  |
 
-A CI step that reads only the exit code therefore never treats an all-blocked run as green.
+A CI step that reads only the exit code is therefore red when the host stops shipping a tool a scenario needs. A scenario of another session is listed as blocked and changes nothing.
