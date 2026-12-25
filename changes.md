@@ -1,3 +1,7 @@
+## 2026-12-22 - Content-free computer-use telemetry for routes, escalations and lease ends (#17687)
+
+The computer-use engine records one closed-vocabulary telemetry observation per routed input and one per ended foreground lease. Root-backed sessions append the observations to `telemetry.jsonl` under the state root, and the generated schema rejects free-form strings and unknown members. The computer-engine workflow runs a real-engine QA driver against the schema.
+
 ## 2026-12-20 - Verify capture exclusions and pointer policy (#17357)
 
 The macOS capture adapter refreshes helper ownership for each still and rejects display pixels when a helper changes during capture or an exclusion goes unacknowledged.
