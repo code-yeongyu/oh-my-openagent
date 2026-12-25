@@ -677,11 +677,24 @@ const faults = {
       "liveness-violation",
     ],
     [
-      '  const keep = !takenLimit && !(kind === "release" && before)',
-      '  const keep = !(kind === "release" && before)',
+      '  if (kind === "press" && takenLimit) taken = false\n',
+      '  if (kind === "press" && takenLimit) return\n',
       "aKeyIsTheUsersPastTheOldLimit",
-      "settle",
+      "theKeyRepeats",
       "liveness-violation",
+    ],
+    ['  if (kind === "press" && takenLimit) taken = false\n', "", "aPressPastTheOldLimitIsThisLeasesInput", "settle"],
+    [
+      '  if (kind === "press" && isEscape && !ended && !closed) taken = false\n',
+      "",
+      "anEscapeIsAlwaysOneToThisLease",
+      "settle",
+    ],
+    [
+      "  if (!before) down = true\n  heard",
+      "  if (!before && !isEscape) down = true\n  heard",
+      "theReleaseOfAWithheldPressReachesNoApp",
+      "settle",
     ],
   ],
   "computer-win32-held-keys": [

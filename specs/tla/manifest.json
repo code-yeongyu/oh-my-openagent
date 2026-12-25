@@ -552,7 +552,7 @@
         "crates/omo-computer-backend-win32/src/guard/tests/replay.rs",
         "crates/omo-computer-backend-win32/src/guard/tests/handover.txt"
       ],
-      "description": "A Windows lease that begins while the last one still withholds a key goes on with it under the old limit, takes it for no input of its own, and leaves no key down in an app"
+      "description": "A Windows lease that begins while the last one still withholds a key goes on with it under the old limit, takes it for no input of its own before that unless it is Escape, and leaves no key down in an app"
     },
     {
       "id": "computer-win32-held-keys",

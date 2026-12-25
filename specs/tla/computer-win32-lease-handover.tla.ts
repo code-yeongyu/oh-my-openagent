@@ -10,7 +10,7 @@
 // One key only. That each key keeps the limit of the lease that withheld it is shown on the real guard,
 // with a key per lease (guard/tests/takeover.rs): a second key here would multiply the states.
 //
-// Every lease holds, so no press ends it by itself.
+// The key is Escape or another one. Every lease holds, so no other press ends it by itself.
 type Session = "idle" | "armed"
 type Watcher = "watching" | "removing" | "done"
 type Thread = "answers" | "away" | "ended"
@@ -30,6 +30,8 @@ let event: Event = "none"
 // The key was down in the apps as this lease began.
 let before = false
 
+let isEscape = false
+
 // The key is still in the set of an earlier lease, whether that one's limit has passed, and the event
 // its hooks' thread has not settled.
 let taken = false
@@ -46,11 +48,22 @@ let carried = false
 let carriedCounted = false
 let pressSwallowed = false
 let unheard = false
+let escapeUnheard = false
+// This lease withheld a press of the key that is down, and the apps got only its release.
+let heard = false
+let strayRelease = false
+// An Escape ended this lease. How long it keeps the repeats then: computer-win32-input-guard.tla.ts.
+let stopped = false
 let leaked = false
 
 const takenDrains = () => taken && !takenLimit
 
 // mod.rs, `arm`, up to the new hooks being in. os.rs, `begin`: the keys the apps saw go down are theirs.
+export function theKeyIsEscape() {
+  if (session !== "idle" || event !== "none" || keyDown || appDown || taken || hooked) return
+  isEscape = true
+}
+
 export function arm() {
   if (session !== "idle" || oldEvent !== "none") return
   if (event !== "none" && !(hooked && !closed)) return
@@ -69,6 +82,8 @@ export function arm() {
   thread = "answers"
   hooked = true
   down = false
+  heard = false
+  stopped = false
   ended = false
   closed = false
   before = appDown || seen
@@ -93,7 +108,7 @@ function isOver() {
 function reachesTheApps(kind: Event) {
   if (kind === "press") {
     appDown = true
-    if (carried) carriedCounted = true
+    if (carried && !isEscape) carriedCounted = true
   }
   if (kind === "release") appDown = false
 }
@@ -157,6 +172,7 @@ export function oldThreadIsLost() {
 function goesOn(kind: Event) {
   const keep = !takenLimit && !(kind === "release" && before)
   if (kind === "press" && !carried && !takenLimit) pressSwallowed = true
+  if (kind === "press" && isEscape && !ended) escapeUnheard = true
   if (kind === "press" && takenLimit && !ended) unheard = true
   if (kind === "release") {
     taken = false
@@ -183,6 +199,8 @@ export function settle() {
   event = "none"
   // Past the old limit the key is out of the set, and its press is this lease's to judge.
   if (kind === "press" && takenLimit) taken = false
+  // judge/drain.rs, `go_on`: an Escape is one to this lease too. Recorded, it leaves the old set.
+  if (kind === "press" && isEscape && !ended && !closed) taken = false
   if (taken && !closed) {
     goesOn(kind)
     return
@@ -193,13 +211,17 @@ export function settle() {
   }
   if (kind === "release") {
     const keep = down && !before
+    if (heard && !before && !keep) strayRelease = true
+    heard = false
     down = false
     before = false
     if (!keep) reachesTheApps(kind)
     return
   }
-  if (carried) carriedCounted = true
+  if (carried && !isEscape) carriedCounted = true
   if (!before) down = true
+  heard = true
+  if (isEscape) stopped = true
 }
 
 /** judge.rs, `DRAIN_WITHIN` after the end of this lease. @fair */
@@ -270,6 +292,10 @@ export const aKeyTakenOverIsNoInputOfTheNextLease = () => !carriedCounted
 export const aNewPressIsNeverTakenForAnOldOne = () => !pressSwallowed
 
 export const aPressPastTheOldLimitIsThisLeasesInput = () => !unheard
+
+export const anEscapeIsAlwaysOneToThisLease = () => !escapeUnheard
+
+export const theReleaseOfAWithheldPressReachesNoApp = () => !strayRelease
 
 export const aDrainedKeyIsNotSeen = () => !leaked
 
