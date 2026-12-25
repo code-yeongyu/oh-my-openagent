@@ -144,3 +144,8 @@ settle 1 0 0 0 1
 timeIsOver 1 0 0 0 1
 theKeyRepeats 1 0 0 0 1
 settle 1 0 0 1 1
+# fault: a release an app waits for is withheld
+userPressesTheKey 0 1 1 1 0
+arm(false) 1 0 0 1 0
+userReleasesTheKey 1 0 0 1 0
+settle 1 0 0 0 0
