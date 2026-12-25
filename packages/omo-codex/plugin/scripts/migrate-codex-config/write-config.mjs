@@ -30,11 +30,12 @@ export async function writeConfig(configPath, content) {
 
 /**
  * Under sudo, the superuser's owner-only file would lock its user out: `path` gets the owner of `existing`, or of the
- * folder when there is no such file or it is the superuser's own, left by an earlier run. A file with a second name
- * elsewhere is not such a leftover and stays the superuser's.
+ * folder when there is no such file or it is the superuser's own, left by an earlier run. Such
+ * a leftover has one name, and the folder's owner could read it.
  */
 async function giveToPerson(path, existing, folder) {
-  const leftover = existing === undefined || (existing.uid === 0 && existing.nlink === 1)
+  const leftover =
+    existing === undefined || (existing.uid === 0 && existing.nlink === 1 && (existing.mode & 0o004) !== 0)
   const { uid, gid } = leftover ? await stat(folder) : existing
   await lchown(path, uid, gid)
 }
@@ -61,7 +62,7 @@ export async function ensureOwnerOnly(configPath) {
 // read-only disk keeps its mode: only its owner can change it, and that must not stop Codex from starting.
 async function closeToOthers(path) {
   const stats = await ignoreMissing(lstat(path))
-  if (stats === undefined || !stats.isFile()) return
+  if (stats === undefined || !stats.isFile() || (stats.uid === 0 && stats.nlink > 1)) return
   try {
     if (stats.uid === 0 && process.getuid?.() === 0) await giveToPerson(path, stats, dirname(path))
     if ((stats.mode & 0o077) !== 0) await chmod(path, CODEX_CONFIG_MODE)

@@ -156,11 +156,12 @@ describe.skipIf(process.platform === "win32")("config.toml file mode", () => {
   })
 
   test.each([
-    ["one name", 1],
-    ["a second name elsewhere", 2],
+    { nlink: 1, mode: 0o644, handedOver: true, backup: "handed over" },
+    { nlink: 1, mode: 0o600, handedOver: false, backup: "kept" },
+    { nlink: 2, mode: 0o644, handedOver: false, backup: "not touched" },
   ])(
-    "#given the superuser's own file and backup with %s #when the superuser updates #then only files of one name go to the folder's owner",
-    async (_, nlink) => {
+    "#given the superuser's own file and backup, $nlink name(s), mode $mode #when the superuser updates #then the backup is $backup",
+    async ({ nlink, mode, handedOver, backup: outcome }) => {
       const root = await codexHome()
       const configPath = join(root, "config.toml")
       const backup = join(root, "config.toml.backup-2026-12-01T10-11-12-345Z")
@@ -172,7 +173,9 @@ describe.skipIf(process.platform === "win32")("config.toml file mode", () => {
       const asSuperuser = (method: "stat" | "lstat") =>
         spyOn(fsPromises, method).mockImplementation(async (path) => {
           const stats = await real[method](path)
-          return path === root ? stats : Object.assign(stats, { uid: 0, gid: 0, nlink })
+          return path === root
+            ? stats
+            : Object.assign(stats, { uid: 0, gid: 0, nlink, mode: (stats.mode & ~0o777) | mode })
         })
       const spies = [asSuperuser("stat"), asSuperuser("lstat"), spyOn(process, "getuid"), spyOn(fsPromises, "lchown")]
       spies[2]?.mockReturnValue(0)
@@ -186,8 +189,9 @@ describe.skipIf(process.platform === "win32")("config.toml file mode", () => {
         for (const spy of spies) spy.mockRestore()
       }
 
-      const expected = nlink === 1 ? [uid, gid] : [0, 0]
-      expect([owners.get("config"), owners.get(backup)]).toEqual([expected, expected])
+      const owner = handedOver ? [uid, gid] : [0, 0]
+      expect(owners.get("config")).toEqual(owner)
+      expect(owners.get(backup)).toEqual(outcome === "not touched" ? undefined : owner)
     },
   )
 

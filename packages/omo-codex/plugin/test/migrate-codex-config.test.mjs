@@ -1390,9 +1390,14 @@ test(
   },
 )
 
-for (const nlink of [1, 2]) {
+for (const { nlink, mode, handedOver, backup: outcome } of [
+  { nlink: 1, mode: 0o644, handedOver: true, backup: "handed over" },
+  { nlink: 1, mode: 0o600, handedOver: false, backup: "kept" },
+  { nlink: 2, mode: 0o644, handedOver: false, backup: "not touched" },
+]) {
+  const files = `${nlink} name(s), mode ${mode.toString(8)}`
   test(
-    `#given the superuser's own config and backup with ${nlink} name(s) #when the superuser migrates #then only files of one name go to the folder's owner`,
+    `#given the superuser's own config and backup, ${files} #when the superuser migrates #then the backup is ${outcome}`,
     POSIX_MODES,
     async (t) => {
       const home = await migrateHome({ content: 'model = "gpt-5.5"\n', mode: 0o600 })
@@ -1408,7 +1413,8 @@ for (const nlink of [1, 2]) {
         const original = fsPromises[method]
         mockFs(t, method, async (path) => {
           const stats = await original(path)
-          return path === folder ? stats : Object.assign(stats, { uid: 0, gid: 0, nlink })
+          if (path === folder) return stats
+          return Object.assign(stats, { uid: 0, gid: 0, nlink, mode: (stats.mode & ~0o777) | mode })
         })
       }
       mockFs(t, "lchown", async (path, ...owner) => {
@@ -1417,8 +1423,9 @@ for (const nlink of [1, 2]) {
 
       await home.migrate()
 
-      const expected = nlink === 1 ? [uid, gid] : [0, 0]
-      assert.deepEqual([owners.get("config"), owners.get(backup)], [expected, expected])
+      const owner = handedOver ? [uid, gid] : [0, 0]
+      assert.deepEqual(owners.get("config"), owner)
+      assert.deepEqual(owners.get(backup), outcome === "not touched" ? undefined : owner)
     },
   )
 }

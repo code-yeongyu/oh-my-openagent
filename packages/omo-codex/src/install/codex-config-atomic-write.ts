@@ -46,7 +46,7 @@ export async function writeCodexConfig(configPath: string, content: string): Pro
  */
 async function ensureOwnerOnly(path: string): Promise<void> {
   const stats = await lstat(path)
-  if (!stats.isFile()) return
+  if (!stats.isFile() || (stats.uid === 0 && stats.nlink > 1)) return
   try {
     if (stats.uid === 0) await keepOwnerAsRoot(path, path)
     if ((stats.mode & 0o077) !== 0) await chmod(path, CODEX_CONFIG_MODE)
@@ -57,14 +57,18 @@ async function ensureOwnerOnly(path: string): Promise<void> {
 
 /**
  * Under sudo, gives `path` the owner of `like`, who could not open an owner-only file of the superuser. When `like` is the
- * superuser's own, left by an earlier run, the owner of its folder counts. A file with a second name elsewhere is not such
- * a leftover and stays the superuser's.
+ * superuser's own, left by an earlier run, the owner of its folder counts.
  */
 export async function keepOwnerAsRoot(path: string, like: string): Promise<void> {
   if (process.getuid?.() !== 0) return
   const existing = await stat(like)
-  const { uid, gid } = existing.uid === 0 && existing.nlink === 1 ? await stat(dirname(like)) : existing
+  const { uid, gid } = isLeftover(existing) ? await stat(dirname(like)) : existing
   await lchown(path, uid, gid)
+}
+
+/** What an earlier run as the superuser left: its own file of one name, which the folder's owner could read. */
+function isLeftover(stats: Awaited<ReturnType<typeof stat>>): boolean {
+  return stats.uid === 0 && stats.nlink === 1 && (Number(stats.mode) & 0o004) !== 0
 }
 
 function unless(...codes: readonly string[]): (error: unknown) => undefined {

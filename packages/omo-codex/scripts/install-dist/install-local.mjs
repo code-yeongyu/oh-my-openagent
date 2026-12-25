@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// omo-codex-install:a183faebb420aae2f4e8169995ced9413bae981b67dd34d7b51593fd59632136:9c287643574721aed9a33a3cee6decd62be9c293cf77ea51ae62309aca2f726d
+// omo-codex-install:29f008781f2b40df7b38c7726d693517bc10eaa3bdf68108c1fa1e1cca9cf475:461833707801db9a411bca3d5ae791c81209b25dcf3a10ef85200351f685869b
 var __defProp = Object.defineProperty;
 var __getOwnPropNames = Object.getOwnPropertyNames;
 var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
@@ -25124,7 +25124,7 @@ async function writeCodexConfig(configPath, content) {
 }
 async function ensureOwnerOnly(path) {
   const stats = await lstat7(path);
-  if (!stats.isFile())
+  if (!stats.isFile() || stats.uid === 0 && stats.nlink > 1)
     return;
   try {
     if (stats.uid === 0)
@@ -25139,8 +25139,11 @@ async function keepOwnerAsRoot(path, like) {
   if (process.getuid?.() !== 0)
     return;
   const existing = await stat7(like);
-  const { uid, gid } = existing.uid === 0 && existing.nlink === 1 ? await stat7(dirname5(like)) : existing;
+  const { uid, gid } = isLeftover(existing) ? await stat7(dirname5(like)) : existing;
   await lchown(path, uid, gid);
+}
+function isLeftover(stats) {
+  return stats.uid === 0 && stats.nlink === 1 && (Number(stats.mode) & 4) !== 0;
 }
 function unless(...codes) {
   return (error) => {
