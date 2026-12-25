@@ -34,7 +34,13 @@ pub fn run(places: &mut Places) -> Verdict {
     };
     for (index, on) in [true, false].into_iter().enumerate() {
         let setting = if on { "on" } else { "off" };
-        let animation = Animation::set(on);
+        let Some(animation) = Animation::set(on) else {
+            println!("UNMEASURED lease-desktop animation setting={setting} cannot be read");
+            verdict
+                .unmeasured
+                .push(format!("animation {setting} cannot be read"));
+            continue;
+        };
         let read = animation.read_back(setting);
         if read == Some(on) {
             block(setting, index, places, started, &mut verdict);

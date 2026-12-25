@@ -224,21 +224,22 @@ fn write_animation(on: bool) -> bool {
 /// Puts client-area animation to the asked value and restores the old value on drop, also on
 /// panic.
 pub struct Animation {
-    original: Option<bool>,
+    original: bool,
     requested: bool,
 }
 
 impl Animation {
-    pub fn set(on: bool) -> Self {
-        let original = read_animation();
+    /// `None`, with nothing changed, when the setting cannot be read: it could not be put back.
+    pub fn set(on: bool) -> Option<Self> {
+        let original = read_animation()?;
         let written = write_animation(on);
         println!(
-            "LEG lease-desktop animation set requested={on} original={original:?} written={written}"
+            "LEG lease-desktop animation set requested={on} original={original} written={written}"
         );
-        Self {
+        Some(Self {
             original,
             requested: on,
-        }
+        })
     }
 
     /// Reads the setting back; the value Windows reports.
@@ -253,11 +254,10 @@ impl Animation {
 
     /// Puts the old value back now and says whether Windows reads it again; the drop guard still
     /// writes it when this was not called (a panic, or a test that stops early).
-    pub fn restore(mut self) -> bool {
-        let Some(original) = self.original.take() else {
-            return true;
-        };
-        put_back(original)
+    pub fn restore(self) -> bool {
+        let is_back = put_back(self.original);
+        std::mem::forget(self);
+        is_back
     }
 }
 
@@ -274,10 +274,11 @@ fn put_back(original: bool) -> bool {
 
 impl Drop for Animation {
     fn drop(&mut self) {
-        if let Some(original) = self.original.take() {
-            if !put_back(original) {
-                println!("UNMEASURED lease-desktop animation restore failed original={original}");
-            }
+        if !put_back(self.original) {
+            println!(
+                "UNMEASURED lease-desktop animation restore failed original={}",
+                self.original
+            );
         }
     }
 }
