@@ -65,6 +65,9 @@ pub trait Desk {
     fn swapped(&mut self) -> bool;
     /// Injects `packets` in order, each carrying `tag`; how many Windows took.
     fn send(&mut self, packets: &[Packet], tag: u64) -> usize;
+    /// How often the user pressed or released anything or turned the wheel. `None` when nobody can
+    /// tell.
+    fn user_input(&mut self) -> Option<u64>;
     fn now_ms(&mut self) -> u64;
     /// Lets a little time pass between two reads of the same state.
     fn pause(&mut self);

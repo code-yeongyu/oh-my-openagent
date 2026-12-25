@@ -4,12 +4,11 @@
 
 use std::time::{Duration, Instant};
 
-use omo_computer_backend_win32::foreground::Win32Foreground;
 use omo_computer_core::backend::foreground::Foreground;
 
 use crate::desktop::{activate, front};
 use crate::timeline::{return_to_origin, watch, Animation, Places};
-use crate::TAG;
+use crate::{unguarded_lease, TAG};
 
 const ROUNDS: usize = 3;
 const DELAYS_MS: [u64; 5] = [0, 100, 250, 350, 500];
@@ -136,8 +135,7 @@ fn lease_probe(label: &str, index: usize, places: &mut Places, verdict: &mut Ver
             .push(format!("{label}: start state never valid"));
         return;
     }
-    let mut lease = Win32Foreground::default();
-    lease.set_tag(TAG);
+    let mut lease = unguarded_lease();
     let before = match lease.origin() {
         Ok(origin) => origin,
         Err(refusal) => {

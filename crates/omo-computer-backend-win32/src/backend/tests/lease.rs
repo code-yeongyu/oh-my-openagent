@@ -8,7 +8,8 @@ use omo_computer_core::backend::{
 use omo_computer_core::error::{ComputerCode, EngineCode, Reason};
 use omo_computer_core::params::{Button, Point};
 
-use super::kit::{assembled, ADMIN, EDITOR};
+use super::kit::{assembled, assembled_with, ADMIN, EDITOR};
+use crate::guard::tests::kit::{engine_key, guard, user_mouse, KEY, KEY_UP, NEVER};
 
 const TAG: u64 = 0x4F4D_4F31;
 const POLICY: GuardPolicy = GuardPolicy {
@@ -42,6 +43,41 @@ fn the_tag_the_guard_is_armed_with_is_the_leases_before_its_first_entry() {
     assert_eq!(guard.poll(), Ok(Some(GuardSignal::Escape)));
     guard.disarm();
     assert_eq!(script.take_log(), ["disarm"]);
+}
+
+/// Only a guard that is in and hears everything can tell that the user did nothing.
+#[test]
+fn the_lease_hears_every_input_of_the_user_while_its_guard_is_in() {
+    let (hooks, started) = guard(NEVER);
+    let (_backend, mut guard, script) = assembled_with(2, hooks);
+    let user_input = script.lock().user_input.take().expect("listens");
+    assert_eq!(user_input.count(), None, "no guard yet");
+    guard.arm(POLICY).expect("arms");
+    let mut thread = started.recv().expect("hooks");
+    assert_eq!(user_input.count(), Some(0));
+    let _ = thread.sees(engine_key(TAG));
+    let _ = thread.sees(user_mouse(0x200));
+    assert_eq!(user_input.count(), Some(0), "the engine, and a move");
+    let acts = [
+        KEY,
+        KEY_UP,
+        user_mouse(0x201),
+        user_mouse(0x202),
+        user_mouse(0x20A),
+    ];
+    for (before, act) in (0..).zip(acts) {
+        assert_eq!(user_input.count(), Some(before));
+        let _ = thread.sees(act);
+    }
+    assert_eq!(user_input.count(), Some(5));
+    guard.disarm();
+    assert_eq!(user_input.count(), None, "the lease ended");
+    guard.arm(POLICY).expect("arms again");
+    let mut thread = started.recv().expect("hooks");
+    assert_eq!(user_input.count(), Some(0));
+    thread.beats();
+    thread.judge.wakes(thread.clock.now() + NEVER * 2);
+    assert_eq!(user_input.count(), None, "the guard was lost");
 }
 
 #[test]

@@ -19,7 +19,6 @@ use std::sync::Arc;
 
 use omo_computer_core::ax::AxReader;
 use omo_computer_core::backend::foreground::Foreground;
-use omo_computer_core::backend::input_guard::InputGuard;
 use omo_computer_core::backend::{
     unknown_session_state, Backend, BackendClock, BackendResult, CaptureOptions, Delivered,
     FrameBytes, PermissionProbe, Presence, Refusal, Route, SettleSource, TaggedInput, Target,
@@ -38,6 +37,7 @@ use crate::capture::seam::CaptureOs;
 use crate::capture::Capturer;
 use crate::foreground::desk::Window;
 use crate::foreground::text;
+use crate::guard::HearsTheUser;
 use crate::uia::seam::UiaServer;
 use automation::Automation;
 use host::{Aim, Host};
@@ -77,11 +77,12 @@ pub struct Win32Backend<D: Desktop> {
 
 /// The backend, and the guard to install in the session that serves it.
 #[must_use]
-pub fn assemble<D: Desktop, G: InputGuard>(
-    pieces: Pieces<D>,
+pub fn assemble<D: Desktop, G: HearsTheUser>(
+    mut pieces: Pieces<D>,
     guard: G,
 ) -> (Win32Backend<D>, LeaseGuard<G>) {
     let tag = SharedTag::default();
+    pieces.surface.listen(guard.user_input());
     let host = Arc::new(pieces.host);
     let backend = Win32Backend {
         capture: Capturer::new(pieces.capture),

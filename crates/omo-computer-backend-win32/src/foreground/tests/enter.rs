@@ -267,6 +267,38 @@ fn an_entry_right_after_a_switch_is_tried_once_more_within_the_budget() {
     assert!(entry.steps.desktop_ms.expect("timed") <= 1_000);
 }
 
+/// An Escape that comes with the entry is one input like any other.
+#[test]
+fn a_user_who_acts_during_the_switch_stops_the_second_try() {
+    let acts: [Option<fn(&mut Fake)>; 2] = [Some(Fake::types), None];
+    for act in acts {
+        let mut desk = Fake::new();
+        desk.app(TARGET).desktop = Some("two");
+        desk.settle_ms = 500;
+        desk.switched_at = Some(0);
+        if act.is_none() {
+            desk.user_input = None;
+        }
+        desk.on_pause = act;
+        assert_eq!(refused(&mut desk), NO_WAY_BACK);
+        assert_eq!(desk.activations, [TARGET, HOME], "the target only once");
+        assert_eq!((desk.front, desk.desktop), (Some(HOME), "one"));
+    }
+}
+
+/// A key that comes between the claim and the activation can cost the engine the right to it.
+#[test]
+fn a_refused_entry_asks_for_the_origins_front_again_when_windows_denies_it() {
+    let mut desk = Fake::new();
+    desk.app(TARGET).desktop = Some("two");
+    desk.settle_ms = 5_000;
+    desk.switched_at = Some(0);
+    desk.on_pause = Some(Fake::types);
+    desk.allows.extend([true, false]);
+    assert_eq!(refused(&mut desk), NO_WAY_BACK);
+    assert_eq!((desk.front, desk.desktop), (Some(HOME), "one"));
+}
+
 #[test]
 fn a_second_activation_inside_the_settle_time_still_drops_the_switch() {
     let mut desk = Fake::new();

@@ -76,6 +76,14 @@ pub struct Fake {
     /// How long an activation takes to reach the front; 0 is at once.
     pub front_ms: u64,
     fronting: Option<(u64, Window, Option<&'static str>)>,
+    /// What the guard counted; `None` without a guard.
+    pub user_input: Option<u64>,
+    /// The user taps a key at every pause. The guard passes it on.
+    pub is_typing: bool,
+    /// How long the lease is away at every pause.
+    pub pause_ms: u64,
+    /// The windows that got the user's keys.
+    pub typed_into: Vec<Window>,
     claims: usize,
     clock: u64,
 }
@@ -118,6 +126,10 @@ impl Fake {
             allows: VecDeque::new(),
             front_ms: 0,
             fronting: None,
+            user_input: Some(0),
+            is_typing: false,
+            pause_ms: 10,
+            typed_into: Vec::new(),
             claims: 0,
             clock: 0,
         }
@@ -125,6 +137,17 @@ impl Fake {
 
     pub fn app(&mut self, window: Window) -> &mut App {
         self.apps.get_mut(&window.0).expect("a scripted window")
+    }
+
+    /// The user acts on a claim from here on, counting from 1.
+    pub fn on_later_claim(&mut self, number: usize, act: Act) {
+        self.on_claim_number = Some((self.claims + number, act));
+    }
+
+    /// The user taps a key.
+    pub fn types(&mut self) {
+        self.user_input = self.user_input.map(|count| count + 2);
+        self.typed_into.extend(self.front);
     }
 
     pub fn packets(&self) -> Vec<Packet> {
@@ -258,14 +281,21 @@ impl Desk for Fake {
         taken
     }
 
+    fn user_input(&mut self) -> Option<u64> {
+        self.user_input
+    }
+
     fn now_ms(&mut self) -> u64 {
         self.clock
     }
 
     fn pause(&mut self) {
-        self.clock += 10;
+        self.clock += self.pause_ms;
         if let Some(act) = self.on_pause.take() {
             act(self);
+        }
+        if self.is_typing {
+            self.types();
         }
         if let Some((_, window, desktop)) = self.fronting.take_if(|(at, _, _)| *at <= self.clock) {
             self.front = Some(window);

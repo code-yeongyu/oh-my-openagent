@@ -26,6 +26,7 @@ const NO_SESSION: Refusal = Refusal::new(EngineCode::SessionInactive, Reason::Se
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Take {
     Landed,
+    /// Windows refused it, or it was not asked for any more.
     Denied,
     /// A window that was not in front when the attempt began is there now.
     Overtaken,
@@ -80,6 +81,7 @@ impl Lease {
     }
 
     fn go(&self, desk: &mut impl Desk, window: &str, steps: &mut Steps) -> Result<Visit, Refused> {
+        let user_input = desk.user_input();
         let window = Window::parse(window).ok_or(NO_WINDOW)?;
         let pid = desk.owner(window).ok_or(NO_WINDOW)?;
         if desk.minimized(window) {
@@ -113,6 +115,7 @@ impl Lease {
                 taken_ms: taken,
                 pointer,
                 was,
+                user_input,
             };
             let arrival = self.arrive_or_retry(desk, &switch);
             steps.desktop_ms = Some(desk.now_ms().saturating_sub(taken));
@@ -132,7 +135,10 @@ impl Lease {
         // With nothing in front the activation stopped half-way, and the user has no keyboard.
         let stalled = front.is_none() && took != Take::Overtaken;
         if let Some(before) = before.filter(|_| ours || stalled) {
-            self.take(desk, before, front);
+            // A key of the user's right after the claim can cost it.
+            if self.take(desk, before, front) == Take::Denied {
+                self.take(desk, before, front);
+            }
         }
         Err(match took {
             Take::Landed => Refused::NoDesktop(NoDesktop::NotCurrent { current, front }),
@@ -175,6 +181,7 @@ impl Lease {
         desired: &Origin,
         steps: &mut Steps,
     ) -> BackendResult<Origin> {
+        let user_input = desk.user_input();
         self.release(desk);
         // The pointer first: with focus-follows-pointer a later move would take the front again.
         if let (Some(tag), Some(to)) = (self.tag, desired.pointer) {
@@ -203,10 +210,14 @@ impl Lease {
                         taken_ms: taken,
                         pointer,
                         was,
+                        user_input,
                     };
                     // A desktop that did not come back shows in the read-back.
-                    let _ = self.arrive_or_retry(desk, &switch);
+                    let arrival = self.arrive_or_retry(desk, &switch);
                     steps.desktop_ms = Some(desk.now_ms().saturating_sub(taken));
+                    if !matches!(arrival, Arrival::Current) {
+                        self.turn_back(desk, &switch);
+                    }
                 }
             }
         }
@@ -215,7 +226,18 @@ impl Lease {
 
     /// Brings `to` to the front while `from`, or nothing, is there. Windows grants that to the
     /// process that made the last input, so an input that does nothing goes first.
-    pub(super) fn take(&self, desk: &mut impl Desk, to: Window, from: Option<Window>) -> Take {
+    fn take(&self, desk: &mut impl Desk, to: Window, from: Option<Window>) -> Take {
+        self.take_if(desk, to, from, |_| true)
+    }
+
+    /// Takes the front as [`Self::take`] does if `may` still holds right before the activation.
+    pub(super) fn take_if<D: Desk>(
+        &self,
+        desk: &mut D,
+        to: Window,
+        from: Option<Window>,
+        may: impl FnOnce(&mut D) -> bool,
+    ) -> Take {
         if desk.front() == Some(to) {
             return Take::Landed;
         }
@@ -224,6 +246,9 @@ impl Lease {
         }
         if overtaken(desk, to, from) {
             return Take::Overtaken;
+        }
+        if !may(desk) {
+            return Take::Denied;
         }
         if desk.activate(to) && desk.wait_until(FRONT_MS, |desk| desk.front() == Some(to)) {
             return Take::Landed;

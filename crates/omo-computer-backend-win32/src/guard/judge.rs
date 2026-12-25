@@ -120,6 +120,9 @@ impl Judge {
         self.wakes(now);
         let (act, input) = read(raw, self.policy.engine_tag);
         let is_engine = input.tag.is_some() && input.tag == self.policy.engine_tag;
+        if !is_engine && act != Act::Move {
+            self.report.user_acts();
+        }
         if self.report.is_closed() || self.report.draining().is_some() || !is_engine {
             let fate = if is_engine || self.report.is_closed() {
                 Some(Fate::Pass)

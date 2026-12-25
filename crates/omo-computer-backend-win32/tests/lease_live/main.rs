@@ -17,6 +17,7 @@ use desktop::{bring_to_front, chord, front, pointer, put_pointer, until, Fixture
 use hooks::{Hooks, Seen};
 use omo_computer_backend_win32::desktop::{PlacementReader, WindowsPlacementReader};
 use omo_computer_backend_win32::foreground::Win32Foreground;
+use omo_computer_backend_win32::guard::UserInput;
 use omo_computer_core::backend::foreground::{Foreground, Origin};
 use omo_computer_core::backend::{InputEvent, TaggedInput};
 use omo_computer_core::params::{Button, Point};
@@ -31,6 +32,24 @@ const TARGET_LEFT: i32 = 100;
 const ORIGIN_LEFT: i32 = 600;
 const PRESS: (i32, i32) = (211, 287);
 const ORIGIN_POINTER: (i32, i32) = (703, 331);
+
+/// Nobody uses a hosted job's desktop, and these rows arm no guard that could tell.
+#[derive(Debug)]
+struct NobodyElse;
+
+impl UserInput for NobodyElse {
+    fn count(&self) -> Option<u64> {
+        Some(0)
+    }
+}
+
+/// The lease of a desktop nobody else uses.
+fn unguarded_lease() -> Win32Foreground {
+    let mut lease = Win32Foreground::default();
+    lease.set_tag(TAG);
+    lease.listen(Box::new(NobodyElse));
+    lease
+}
 
 fn on_a_disposable_desktop() {
     let environment = std::env::var("RUNNER_ENVIRONMENT");
@@ -106,8 +125,7 @@ fn a_leased_press_lands_and_the_desktop_comes_back() {
     bring_to_front(origin.hwnd);
     put_pointer(ORIGIN_POINTER);
     let hooks = Hooks::start();
-    let mut lease = Win32Foreground::default();
-    lease.set_tag(TAG);
+    let mut lease = unguarded_lease();
 
     let before = lease.origin().expect("the origin reads");
     assert_eq!(before.front_window, Some(origin.id()));

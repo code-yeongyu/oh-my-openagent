@@ -23,7 +23,7 @@ use crate::foreground::desk::Window;
 use crate::foreground::os::{front, handle, owner, visible_windows, window};
 use crate::foreground::Win32Foreground;
 use crate::guard::os::DesktopHooks;
-use crate::guard::Win32InputGuard;
+use crate::guard::{UserInput, Win32InputGuard};
 use crate::presence::lease_border;
 use crate::uia::os::owner::{image, process};
 use crate::uia::os::Server;
@@ -66,6 +66,10 @@ pub fn open() -> (
 impl LeaseSurface for Win32Foreground {
     fn set_tag(&mut self, tag: u64) {
         Self::set_tag(self, tag);
+    }
+
+    fn listen(&mut self, user_input: Box<dyn UserInput>) {
+        Self::listen(self, user_input);
     }
 
     fn post(&mut self, input: &TaggedInput) -> BackendResult<Delivered> {

@@ -4,7 +4,6 @@ use std::collections::BTreeSet;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use omo_computer_core::backend::input_guard::InputGuard;
 use omo_computer_core::backend::{BackendClock, BackendResult, Colour, Presence};
 use omo_computer_core::listing::Placement;
 use omo_computer_core::session_state::{Tristate, UnknownLiteral};
@@ -14,6 +13,7 @@ use crate::backend::host::{Aim, Host, Process, TopLevel};
 use crate::backend::{assemble, Desktop, LeaseGuard, Pieces, Win32Backend};
 use crate::displays::{Monitor, PhysRect};
 use crate::foreground::desk::Window;
+use crate::guard::{HearsTheUser, UserInput};
 
 pub const EDITOR: Window = Window(100);
 pub const ADMIN: Window = Window(200);
@@ -67,6 +67,8 @@ pub struct State {
     pub running: bool,
     pub session_active: Tristate,
     pub log: Vec<String>,
+    /// What the lease was given to hear the user with.
+    pub user_input: Option<Box<dyn UserInput>>,
 }
 
 #[derive(Clone)]
@@ -85,6 +87,7 @@ impl Script {
             running: true,
             session_active: Tristate::Known(true),
             log: Vec::new(),
+            user_input: None,
         };
         Self {
             state: Arc::new(Mutex::new(state)),
@@ -193,7 +196,7 @@ pub fn assembled(session_id: u32) -> (Win32Backend<Scripted>, LeaseGuard<Hooks>,
     (backend, guard, script)
 }
 
-pub fn assembled_with<G: InputGuard>(
+pub fn assembled_with<G: HearsTheUser>(
     session_id: u32,
     guard: G,
 ) -> (Win32Backend<Scripted>, LeaseGuard<G>, Script) {
@@ -202,7 +205,7 @@ pub fn assembled_with<G: InputGuard>(
     (backend, guard, script)
 }
 
-fn around<G: InputGuard>(
+fn around<G: HearsTheUser>(
     script: &Script,
     session_id: u32,
     guard: G,

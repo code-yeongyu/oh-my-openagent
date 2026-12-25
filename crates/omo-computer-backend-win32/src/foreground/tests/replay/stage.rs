@@ -105,6 +105,10 @@ impl Stage {
                     self.fake.front = Some(OTHER);
                     self.is_users_input_last = true;
                 }
+                "userTypes" => {
+                    self.fake.types();
+                    self.is_users_input_last = true;
+                }
                 "userPoints" => self.fake.pointer = Some(USERS),
                 "shellChangesTheDesktop" => {
                     let is_home = self.fake.desktop == "one";
@@ -157,7 +161,10 @@ impl Desk for Stage {
 
     fn activate(&mut self, window: Window) -> bool {
         self.others_act();
-        let is_granted = !self.is_users_input_last && self.fake.activate(window);
+        if self.is_users_input_last {
+            self.fake.allows.push_front(false);
+        }
+        let is_granted = self.fake.activate(window);
         self.did("activate");
         let now = self.fake.now_ms();
         self.landed_ms.get_or_insert(now);
@@ -199,6 +206,10 @@ impl Desk for Stage {
             }
         }
         taken
+    }
+
+    fn user_input(&mut self) -> Option<u64> {
+        self.fake.user_input()
     }
 
     fn now_ms(&mut self) -> u64 {

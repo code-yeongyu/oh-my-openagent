@@ -76,6 +76,8 @@ pub struct Report {
     /// When the hooks' thread last ran, in nanoseconds since it first did.
     began: OnceLock<Instant>,
     ran: AtomicU64,
+    /// The user's presses, releases and wheel turns, whatever became of them.
+    user_input: AtomicU64,
     /// Drains of earlier leases this one took over, each with a limit of its own.
     earlier: Vec<Arc<Self>>,
 }
@@ -112,6 +114,17 @@ impl Report {
             .iter()
             .find(|drain| drain.down.has(key))
             .cloned()
+    }
+
+    /// Counted before the event is answered, so before any app can have it.
+    pub fn user_acts(&self) {
+        self.user_input.fetch_add(1, Ordering::SeqCst);
+    }
+
+    /// `None` once the lease ended or the guard was lost: an event may have gone by uncounted.
+    pub fn user_input(&self) -> Option<u64> {
+        let count = self.user_input.load(Ordering::SeqCst);
+        (!self.has(ENDED | CLOSED)).then_some(count)
     }
 
     pub fn runs(&self, now: Instant) {
