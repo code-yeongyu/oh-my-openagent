@@ -1,8 +1,11 @@
 //! What the hooks' thread saw and the session has not read, and whether the guard still judges.
 //!
-//! All of it is one atomic word. The judge withholds an event only after it recorded that here, and a
-//! word that was closed takes no record, so an event is either answered to the session or passed to
-//! the apps, however long the hooks' thread was away in between. No side ever waits for the other.
+//! That is one atomic word. The judge withholds an event only after it recorded that here, and a word
+//! that was closed takes no record, so an event is either answered to the session or passed to the
+//! apps, however long the hooks' thread was away in between. No side ever waits for the other.
+//!
+//! A key goes into [`Report::down`] before its press is recorded, and the end of the lease looks there
+//! only after it closed the word. So it finds every key whose press was withheld.
 
 use std::sync::atomic::{AtomicU64, AtomicU8, Ordering};
 use std::sync::{Arc, OnceLock};
@@ -14,15 +17,15 @@ use super::event::Held;
 
 const ESCAPE: u8 = 1;
 const HUMAN: u8 = 2;
-/// A press by the user was withheld, and its key or button is still down.
-const DOWN: u8 = 4;
 /// The lease ended: nothing is judged any more, and what is down is kept from the apps until it
 /// comes up.
-const ENDED: u8 = 8;
+const ENDED: u8 = 4;
 /// From here on nothing is withheld.
-const CLOSED: u8 = 16;
+const CLOSED: u8 = 8;
 /// The next lease's hooks withhold what is still down.
-const TAKEN_OVER: u8 = 32;
+const TAKEN_OVER: u8 = 16;
+/// The hooks' thread was away for so long that Windows may have passed events on.
+const LOST: u8 = 32;
 
 /// Keys and buttons, one bit each. No thread waits for another to read or change it.
 #[derive(Debug, Default)]
@@ -38,9 +41,10 @@ impl Keys {
         self.0[word].load(Ordering::SeqCst) & bit != 0
     }
 
-    pub fn add(&self, key: Held) {
+    /// Whether it was not there before.
+    pub fn add(&self, key: Held) -> bool {
         let (word, bit) = Self::place(key);
-        self.0[word].fetch_or(bit, Ordering::SeqCst);
+        self.0[word].fetch_or(bit, Ordering::SeqCst) & bit == 0
     }
 
     /// Whether it was there.
@@ -56,11 +60,7 @@ impl Keys {
 
 /// What the judge withholds an event for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Record {
-    pub signal: Option<GuardSignal>,
-    /// The event is a press by the user.
-    pub is_press: bool,
-}
+pub struct Record(pub Option<GuardSignal>);
 
 #[derive(Debug, Default)]
 pub struct Report {
@@ -114,15 +114,6 @@ impl Report {
             .cloned()
     }
 
-    /// Whether the key was withheld until now.
-    pub fn let_go(&self, key: Held) -> bool {
-        let was_withheld = self.down.remove(key);
-        if was_withheld && self.down.is_empty() {
-            self.word.fetch_and(!DOWN, Ordering::SeqCst);
-        }
-        was_withheld
-    }
-
     pub fn runs(&self, now: Instant) {
         let began = *self.began.get_or_init(|| now);
         let ran = now.saturating_duration_since(began).as_nanos();
@@ -144,14 +135,13 @@ impl Report {
 
     /// `false` once the lease ended or the guard was lost. The event is not withheld then.
     #[must_use]
-    pub fn record(&self, event: Record) -> bool {
-        let signal = match event.signal {
+    pub fn record(&self, Record(signal): Record) -> bool {
+        let signal = match signal {
             Some(GuardSignal::Escape) => ESCAPE,
             Some(GuardSignal::Human) => HUMAN,
             None => 0,
         };
-        let down = if event.is_press { DOWN } else { 0 };
-        let add = |word| (word & (ENDED | CLOSED) == 0).then_some(word | signal | down);
+        let add = |word| (word & (ENDED | CLOSED) == 0).then_some(word | signal);
         self.word
             .try_update(Ordering::SeqCst, Ordering::SeqCst, add)
             .is_ok()
@@ -182,17 +172,17 @@ impl Report {
         self.word.fetch_or(CLOSED, Ordering::SeqCst);
     }
 
-    /// The next lease's hooks are in: the end of this one's thread is no loss. A guard that was lost
-    /// before has nothing to hand over.
-    pub fn hand_over(&self) {
-        let add = |word| (word & CLOSED == 0).then_some(word | TAKEN_OVER);
-        let _ = self
-            .word
-            .try_update(Ordering::SeqCst, Ordering::SeqCst, add);
+    pub fn lose(&self) {
+        self.word.fetch_or(CLOSED | LOST, Ordering::SeqCst);
     }
 
-    pub fn was_lost_in_the_handover(&self) -> bool {
-        self.word.load(Ordering::SeqCst) & (TAKEN_OVER | CLOSED) == TAKEN_OVER | CLOSED
+    pub fn was_lost(&self) -> bool {
+        self.has(LOST)
+    }
+
+    /// The next lease's hooks are in: the end of this one's thread is no loss.
+    pub fn hand_over(&self) {
+        self.word.fetch_or(TAKEN_OVER, Ordering::SeqCst);
     }
 
     pub fn is_taken_over(&self) -> bool {
@@ -209,7 +199,7 @@ impl Report {
     }
 
     fn is_any_down(&self, now: Instant) -> bool {
-        self.has(DOWN) || self.earlier.iter().any(|drain| !drain.is_over(now))
+        !self.down.is_empty() || self.earlier.iter().any(|drain| !drain.is_over(now))
     }
 
     /// Whether the hooks have nothing left to withhold.

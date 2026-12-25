@@ -52,6 +52,15 @@ pub(super) enum Weighed {
     },
 }
 
+/// An event whose key is among the withheld ones already, but whose press is not recorded yet.
+#[derive(Debug, Clone, Copy)]
+#[must_use]
+pub(super) struct Put {
+    weighed: Weighed,
+    /// It put the key there itself.
+    is_new: bool,
+}
+
 /// One lease's judge, owned by the hooks' thread.
 pub struct Judge {
     policy: GuardPolicy,
@@ -95,7 +104,7 @@ impl Judge {
     /// guard is lost from here on, before the watcher sees it and takes the hooks out.
     pub fn wakes(&mut self, now: Instant) {
         if !self.report.ran_within(self.lost_after, now) {
-            self.report.close();
+            self.report.lose();
         }
         self.report.runs(now);
     }
@@ -148,40 +157,49 @@ impl Judge {
         }
     }
 
+    pub(super) fn settle(&mut self, weighed: Weighed, now: Instant) -> Fate {
+        let put = self.put(weighed);
+        self.conclude(put, now)
+    }
+
+    /// The key goes among those that are withheld before its press is, so that whoever looks after the
+    /// end of the lease finds it there.
+    pub(super) fn put(&self, weighed: Weighed) -> Put {
+        let is_new = match weighed {
+            // A repeat of a key the apps saw go down is no press of its own.
+            Weighed::Open {
+                record: Some(_),
+                press: Some((Source::User, key)),
+            } => !self.held.contains(&key) && self.report.down.add(key),
+            Weighed::Settled(_) | Weighed::Open { .. } => false,
+        };
+        Put { weighed, is_new }
+    }
+
     /// Withholds an event once the report took it. A lease that ended meanwhile takes nothing: the
     /// event passes, unless it repeats a press that was withheld before.
-    pub(super) fn settle(&mut self, weighed: Weighed, now: Instant) -> Fate {
+    pub(super) fn conclude(&mut self, Put { weighed, is_new }: Put, now: Instant) -> Fate {
         let (record, press) = match weighed {
             Weighed::Settled(fate) => return fate,
             Weighed::Open { record, press } => (record, press),
         };
-        let is_new = press.is_some_and(|press| !self.is_withheld(press));
         if record.is_some_and(|record| self.report.record(record)) {
-            // A repeat of a key the apps saw go down is no press of its own.
-            match press {
-                Some((Source::Engine, key)) => {
-                    self.withheld.insert(key);
-                }
-                Some((Source::User, key)) if !self.held.contains(&key) => {
-                    self.report.down.add(key);
-                }
-                Some((Source::User, _)) | None => {}
+            if let Some((Source::Engine, key)) = press {
+                self.withheld.insert(key);
             }
             return Fate::Withhold;
         }
-        let is_kept = record.is_some()
-            && !is_new
-            && press.is_some_and(|(source, _)| source == Source::User)
-            && self.report.draining().is_some_and(|until| now < until)
-            && !self.report.is_closed();
-        if is_kept {
+        let Some((source, key)) = press else {
+            return Fate::Pass;
+        };
+        let is_repeat = !is_new && source == Source::User && self.report.down.has(key);
+        let is_in_time = self.report.draining().is_some_and(|until| now < until);
+        if record.is_some() && is_repeat && is_in_time && !self.report.is_closed() {
             return Fate::Withhold;
         }
-        if let Some((source, key)) = press {
-            self.forget((source, key));
-            if source == Source::User {
-                self.tell_next(Act::Press(key), Fate::Pass);
-            }
+        self.forget((source, key));
+        if source == Source::User {
+            self.tell_next(Act::Press(key), Fate::Pass);
         }
         Fate::Pass
     }
@@ -189,7 +207,9 @@ impl Judge {
     /// The next lease's hooks may be in already, with the keys read that were down before this event.
     fn tell_next(&self, act: Act, fate: Fate) {
         match (act, fate) {
-            (Act::Press(key), Fate::Pass) => self.report.seen.add(key),
+            (Act::Press(key), Fate::Pass) => {
+                self.report.seen.add(key);
+            }
             (Act::Release(key), _) => {
                 self.report.seen.remove(key);
             }
@@ -215,7 +235,7 @@ impl Judge {
         };
         let last = self.last.as_ref();
         // Windows passes on what a lost thread did not answer, and nobody can tell which key that was.
-        if last.is_some_and(|last| last.seen.remove(key) || last.was_lost_in_the_handover()) {
+        if last.is_some_and(|last| last.seen.remove(key) || last.was_lost()) {
             self.held.insert(key);
         }
         let drain = last
@@ -224,7 +244,7 @@ impl Judge {
             .or_else(|| self.report.earlier(key))?;
         if drain.is_closed() {
             // Its hooks were lost or are out, so an app may have seen the key.
-            drain.let_go(key);
+            drain.down.remove(key);
             self.held.insert(key);
             return None;
         }
@@ -232,7 +252,7 @@ impl Judge {
         let is_up = matches!(act, Act::Release(_));
         let is_seen_by_apps = is_up && self.held.remove(&key);
         if is_up {
-            drain.let_go(key);
+            drain.down.remove(key);
         }
         Some(if is_in_time && !is_seen_by_apps {
             Fate::Withhold
@@ -272,7 +292,7 @@ impl Judge {
     fn forget(&mut self, (source, key): (Source, Held)) -> bool {
         match source {
             Source::Engine => self.withheld.remove(&key),
-            Source::User => self.report.let_go(key),
+            Source::User => self.report.down.remove(key),
         }
     }
 
@@ -283,14 +303,7 @@ impl Judge {
         press: Option<(Source, Held)>,
         now: Instant,
     ) -> Option<Record> {
-        let is_user_press =
-            press.is_some_and(|(source, key)| source == Source::User && !self.held.contains(&key));
-        let withhold = |signal| {
-            Some(Record {
-                signal,
-                is_press: is_user_press,
-            })
-        };
+        let withhold = |signal| Some(Record(signal));
         match (verdict, self.phase) {
             (GuardVerdict::Pass, Phase::Guarding) => None,
             // The engine has no say on a desktop the user took back.

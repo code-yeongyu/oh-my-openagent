@@ -34,8 +34,7 @@ fn a_key_of_the_last_lease_stays_withheld_and_ends_nothing_in_the_next() {
         let mut second = started.recv().expect("hooks");
         first.wait_for_removal();
         first.beats = None;
-        let watcher = first.removed.recv_timeout(PATIENCE);
-        assert_eq!(watcher, Err(RecvTimeoutError::Disconnected), "no loss");
+        while first.removed.recv_timeout(PATIENCE) != Err(RecvTimeoutError::Disconnected) {}
         second.clock.pass(DRAIN_WITHIN - A_MOMENT * 2);
         assert_eq!(second.sees(key), Withhold, "a repeat");
         assert_eq!(guard.poll(), Ok(None));
@@ -175,6 +174,25 @@ fn a_press_the_last_hooks_never_answered_gets_its_release() {
     assert_eq!(second.sees(lost_in_flight), Withhold, "a repeat");
     assert_eq!(guard.poll(), Ok(Some(GuardSignal::Human)));
     assert_eq!(second.sees(KEY_UP), Pass);
+}
+
+/// The drain was over, and its watcher took the hooks out, while an event was still in flight.
+#[test]
+fn a_thread_is_watched_until_it_ends_and_not_only_while_its_hooks_are_in() {
+    let (mut guard, started, mut first) = draining(KEY);
+    assert_eq!(first.sees(KEY_UP), Withhold);
+    first.beats();
+    first.wait_for_removal();
+    guard.arm(YIELD).expect("arms again");
+    first.wait_for_removal();
+    let mut second = started.recv().expect("hooks");
+    let beats = first.beats.as_ref().expect("a running thread");
+    for beat in [first.clock.now(), first.clock.now() + NEVER * 2] {
+        beats.send(beat).expect("still watched");
+    }
+    first.wait_for_removal();
+    assert_eq!(second.sees(KEY), Withhold, "a repeat");
+    assert_eq!(second.sees(KEY_UP), Pass, "an app may have seen the press");
 }
 
 #[test]

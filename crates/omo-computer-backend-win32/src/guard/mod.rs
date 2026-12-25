@@ -51,6 +51,14 @@ impl<H: Hooks> Armed<H> {
         self.report.close();
         self.hooks.remove();
     }
+
+    /// A drain the next lease took over is that one's to end.
+    fn finish(&self) {
+        if !self.report.is_taken_over() {
+            self.report.close();
+        }
+        self.hooks.remove();
+    }
 }
 
 /// The guard of one session. Dropping it gives the input back.
@@ -121,11 +129,17 @@ impl<S: HookServer> InputGuard for Win32InputGuard<S> {
         let watcher = std::thread::Builder::new()
             .name("omo-computer-guard-beat".into())
             .spawn(move || {
-                let end =
-                    beat::wait_for_loss(&beats, lost_after, |now| watched.report.is_over(now));
-                if end == End::Lost || !watched.report.is_taken_over() {
-                    watched.give_back();
+                let is_over = |now| watched.report.is_over(now);
+                let mut end = beat::wait_for_loss(&beats, lost_after, is_over);
+                if end == End::Over {
+                    watched.finish();
+                    // The thread may still have an event it did not answer.
+                    end = beat::wait_for_loss(&beats, lost_after, |_| false);
                 }
+                if end == End::Lost {
+                    watched.report.lose();
+                }
+                watched.finish();
             });
         if watcher.is_err() {
             armed.give_back();

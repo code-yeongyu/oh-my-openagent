@@ -301,16 +301,12 @@ fn the_users_release_is_not_the_engines() {
 
 #[test]
 fn a_closed_report_takes_no_record_and_keeps_the_signal_it_has() {
-    let press = |signal| Record {
-        signal,
-        is_press: true,
-    };
     for signal in [GuardSignal::Escape, GuardSignal::Human] {
         let report = Report::default();
-        assert!(report.record(press(Some(signal))));
+        assert!(report.record(Record(Some(signal))));
         report.close();
         for late in [None, Some(GuardSignal::Escape), Some(GuardSignal::Human)] {
-            assert!(!report.record(press(late)), "{late:?}");
+            assert!(!report.record(Record(late)), "{late:?}");
         }
         assert_eq!(report.take(), Some(signal), "closing consumes nothing");
         assert!(report.is_closed(), "and reading opens nothing");
