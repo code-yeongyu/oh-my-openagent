@@ -21,7 +21,8 @@ const KEYED_DEADLINE_MS = 180_000
 
 const OWNER = "#15021 (the core send operation; the cross-device half also needs the engine)"
 
-const countIn = (texts: readonly string[], marker: string): number => texts.filter((text) => text.includes(marker)).length
+const countIn = (texts: readonly string[], marker: string): number =>
+  texts.filter((text) => text.includes(marker)).length
 
 export async function runKeyedPairs(
   drivers: Readonly<Record<Surface, Driver>>,
