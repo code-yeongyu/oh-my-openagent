@@ -133,7 +133,8 @@ describe.skipIf(process.platform === "win32")("config.toml file mode", () => {
     if (exists) await writeFile(configPath, 'model = "gpt-5"\n')
     const { uid, gid } = await stat(exists ? configPath : root)
     const owned: unknown[] = []
-    const getuid = spyOn(process, "getuid").mockReturnValue(0)
+    const getuid = spyOn(process, "getuid")
+    getuid.mockReturnValue(0)
     const chown = spyOn(fsPromises, "chown").mockImplementation(async (path, ...owner) => {
       owned.push([String(path).startsWith(join(root, ".tmp-config.toml")), ...owner])
     })
@@ -152,7 +153,9 @@ describe.skipIf(process.platform === "win32")("config.toml file mode", () => {
     const configPath = join(await codexHome(), "config.toml")
     await update(configPath)
     await chmod(configPath, 0o644)
-    const refused = spyOn(fsPromises, "chmod").mockRejectedValue(Object.assign(new Error("EPERM"), { code: "EPERM" }))
+    const refused = spyOn(fsPromises, "chmod").mockImplementation(async () => {
+      throw Object.assign(new Error("EPERM"), { code: "EPERM" })
+    })
 
     try {
       await update(configPath)
