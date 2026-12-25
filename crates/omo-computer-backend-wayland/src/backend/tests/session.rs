@@ -79,11 +79,18 @@ fn a_granted_foreground_types_nothing_and_asks_nothing() {
     }
 }
 
+/// The guard is what is missing, and no grant would bring one.
+#[test]
+fn an_ungranted_foreground_is_refused_without_asking_for_the_grant() {
+    run(Script::default(), false).refuses_typing_unasked("desktop");
+}
+
 #[test]
 fn a_window_is_never_typed_into_behind_the_users_back() {
     let mut ungranted = run(Script::default(), false);
     let refused = ungranted.type_into(NOTES, "abc").expect_err("no grant");
     assert_eq!(refused.refusal, NO_TARGETING);
+    assert_eq!(refused.detail, None, "no call leads further");
     assert_eq!(ungranted.rig.calls(), ONLY_THE_CHORD);
     run(Script::default(), true).refuses_typing_unasked(MAIL);
 }
@@ -105,9 +112,8 @@ fn a_click_is_refused_before_the_user_is_asked_for_anything() {
     let click = run
         .session
         .click(read(json!({ "target": "desktop", "x": 5, "y": 5 })));
-    let refused = click.expect_err("no coordinates");
-    let pixels_only = Refusal::new(EngineCode::InvalidCoordinateFrame, Reason::PixelsOnly);
-    assert_eq!(refused.refusal, pixels_only);
+    let refused = click.expect_err("no input guard");
+    assert_eq!(refused.refusal, NO_LISTENER);
     assert_eq!(run.rig.count("CreateSession keyboard"), 0);
 }
 
