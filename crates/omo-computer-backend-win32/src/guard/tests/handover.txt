@@ -9,7 +9,7 @@ oldThreadSettles 1 0 0 0 0
 userPressesTheKey 1 0 0 0 0
 settle 1 0 0 0 0
 disarm 1 1 0 0 0
-# checked: a key taken over twice passes at the first limit
+# checked: a key taken over twice is judged past the first limit
 arm 1 0 0 0 0
 userPressesTheKey 1 0 0 0 0
 settle 1 0 0 0 0
@@ -25,8 +25,8 @@ theKeyRepeats 1 0 0 0 0
 settle 1 0 0 0 0
 takenTimeIsOver 1 0 0 0 0
 theKeyRepeats 1 0 0 0 0
-settle 1 0 0 1 0
-userReleasesTheKey 1 0 0 1 0
+settle 1 0 0 0 0
+userReleasesTheKey 1 0 0 0 0
 settle 1 0 0 0 0
 userPressesTheKey 1 0 0 0 0
 settle 1 0 0 0 0
@@ -55,6 +55,59 @@ theKeyRepeats 1 0 0 0 0
 settle 1 0 0 0 0
 userReleasesTheKey 1 0 0 0 0
 settle 1 0 0 0 0
+# checked: an Escape held across the next arm ends that lease too
+theKeyIsEscape 0 1 1 0 0
+arm 1 0 0 0 0
+userPressesTheKey 1 0 0 0 0
+settle 1 0 0 0 1
+disarm 1 1 0 0 1
+arm 1 0 0 0 0
+theKeyRepeats 1 0 0 0 0
+settle 1 0 0 0 1
+userReleasesTheKey 1 0 0 0 1
+settle 1 0 0 0 1
+disarm 0 1 1 0 1
+# checked: an Escape comes up in the handover and is pressed again
+theKeyIsEscape 0 1 1 0 0
+arm 1 0 0 0 0
+userPressesTheKey 1 0 0 0 0
+settle 1 0 0 0 1
+disarm 1 1 0 0 1
+userReleasesTheKey 1 1 0 0 1
+arm 1 0 0 0 0
+oldThreadSettles 1 0 0 0 0
+userPressesTheKey 1 0 0 0 0
+settle 1 0 0 0 1
+userReleasesTheKey 1 0 0 0 1
+settle 1 0 0 0 1
+disarm 0 1 1 0 1
+# checked: a repeat of an old Escape comes too late for the next lease
+theKeyIsEscape 0 1 1 0 0
+arm 1 0 0 0 0
+userPressesTheKey 1 0 0 0 0
+settle 1 0 0 0 1
+disarm 1 1 0 0 1
+arm 1 0 0 0 0
+theKeyRepeats 1 0 0 0 0
+disarm 1 1 0 0 0
+settle 1 1 0 0 0
+theKeyRepeats 1 1 0 0 0
+settle 1 1 0 0 0
+userReleasesTheKey 1 1 0 0 0
+settle 1 1 0 0 0
+# checked: an Escape past the old limit is this lease's
+theKeyIsEscape 0 1 1 0 0
+arm 1 0 0 0 0
+userPressesTheKey 1 0 0 0 0
+settle 1 0 0 0 1
+disarm 1 1 0 0 1
+arm 1 0 0 0 0
+takenTimeIsOver 1 0 0 0 0
+theKeyRepeats 1 0 0 0 0
+settle 1 0 0 0 1
+userReleasesTheKey 1 0 0 0 1
+settle 1 0 0 0 1
+disarm 0 1 1 0 1
 # fault: arm drops the drain
 arm 1 0 0 0 0
 userPressesTheKey 1 0 0 0 0
@@ -87,11 +140,10 @@ settle 1 0 0 0 0
 arm 1 0 0 0 0
 userPressesTheKey 1 0 0 0 0
 settle 1 0 0 0 0
-userReleasesTheKey 1 0 0 0 0
+theKeyRepeats 1 0 0 0 0
 disarm 1 1 0 0 0
-settle 1 1 0 0 0
-userPressesTheKey 1 1 0 0 0
 arm 1 0 0 0 0
+takenTimeIsOver 1 0 0 0 0
 oldThreadSettles 1 0 0 1 0
 theKeyRepeats 1 0 0 1 0
 settle 1 0 0 1 0
@@ -122,22 +174,44 @@ userPressesTheKey 1 0 0 0 0
 settle 1 0 0 0 0
 disarm 1 1 0 0 0
 # fault: a drain is never over
+theKeyIsEscape 0 1 1 0 0
 arm 1 0 0 0 0
 userPressesTheKey 1 0 0 0 0
-settle 1 0 0 0 0
-userReleasesTheKey 1 0 0 0 0
-disarm 1 1 0 0 0
-settle 1 1 0 0 0
-timeIsOver 1 1 0 0 0
-userPressesTheKey 1 1 0 0 0
-settle 1 1 0 1 0
-userReleasesTheKey 1 1 0 1 0
+settle 1 0 0 0 1
+disarm 1 1 0 0 1
+timeIsOver 1 1 0 0 1
+userReleasesTheKey 1 1 0 0 1
+settle 1 1 0 0 1
 # fault: the last lease's limit is ignored
 arm 1 0 0 0 0
 userPressesTheKey 1 0 0 0 0
 settle 1 0 0 0 0
 disarm 1 1 0 0 0
+timeIsOver 1 1 0 0 0
 arm 1 0 0 0 0
-takenTimeIsOver 1 0 0 0 0
 theKeyRepeats 1 0 0 0 0
-settle 1 0 0 1 0
+# fault: the key stays past the limit
+arm 1 0 0 0 0
+userPressesTheKey 1 0 0 0 0
+settle 1 0 0 0 0
+disarm 1 1 0 0 0
+arm 1 0 0 0 0
+theKeyRepeats 1 0 0 0 0
+takenTimeIsOver 1 0 0 0 0
+settle 1 0 0 0 0
+# fault: an Escape below the limit counts as a repeat
+theKeyIsEscape 0 1 1 0 0
+arm 1 0 0 0 0
+userPressesTheKey 1 0 0 0 0
+settle 1 0 0 0 1
+disarm 1 1 0 0 1
+arm 1 0 0 0 0
+theKeyRepeats 1 0 0 0 0
+settle 1 0 0 0 1
+# fault: the release of a withheld Escape passes
+theKeyIsEscape 0 1 1 0 0
+arm 1 0 0 0 0
+userPressesTheKey 1 0 0 0 0
+settle 1 0 0 0 1
+userReleasesTheKey 1 0 0 0 1
+settle 1 0 0 0 1

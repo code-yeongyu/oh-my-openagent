@@ -49,6 +49,14 @@ pub const fn engine_key(tag: u64) -> RawEvent {
     }
 }
 
+pub const fn user_mouse(message: u32) -> RawEvent {
+    RawEvent::Mouse {
+        message,
+        data: 0,
+        tag: 0,
+    }
+}
+
 /// A time that passes only when the test says so.
 #[derive(Clone)]
 pub struct Clock(Arc<Mutex<Instant>>);

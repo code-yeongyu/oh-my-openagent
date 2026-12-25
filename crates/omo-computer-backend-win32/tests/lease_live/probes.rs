@@ -1,20 +1,19 @@
 //! The probe set of a desktop visit: with client-area animation on, the retry decision at the
-//! lease's 600 ms point and a later hand-back, a real lease entry followed by a restore under
-//! animation on and off. Live diagnostics only; the row's verdict is the lease probes.
+//! lease's 600 ms point, then a real lease entry followed by a restore under animation on and off. The
+//! lease's `steps` tell what became of its own second try. Live diagnostics only; the row's verdict is the lease probes.
 
 use std::time::{Duration, Instant};
 
-use omo_computer_backend_win32::foreground::Win32Foreground;
 use omo_computer_core::backend::foreground::Foreground;
 
 use crate::desktop::{activate, front, pointer};
 use crate::timeline::{return_to_origin, wait_until, Animation, Places, SAMPLE};
-use crate::TAG;
+use crate::{unguarded_lease, TAG};
 
 const ROUNDS: usize = 3;
 const RETRY_MS: u64 = 600;
-const RETRY_DELAYS_MS: [u64; 5] = [0, 20, 50, 100, 200];
-const RETRY_LATE_MS: [u64; 2] = [800, 1_200];
+/// Between the hand-back and the second activation: none, and what the lease waits.
+const RETRY_DELAYS_MS: [u64; 2] = [0, 50];
 const WATCH: Duration = Duration::from_millis(1_500);
 const HANDBACK_PATIENCE: Duration = Duration::from_millis(1_000);
 const PROBE_BUDGET: Duration = Duration::from_secs(200);
@@ -38,7 +37,13 @@ pub fn run(places: &mut Places) -> Verdict {
     };
     for (index, on) in [true, false].into_iter().enumerate() {
         let setting = if on { "on" } else { "off" };
-        let animation = Animation::set(on);
+        let Some(animation) = Animation::set(on) else {
+            println!("UNMEASURED lease-desktop animation setting={setting} cannot be read");
+            verdict
+                .unmeasured
+                .push(format!("animation {setting} cannot be read"));
+            continue;
+        };
         let read = animation.read_back(setting);
         if read == Some(on) {
             block(setting, index, on, places, started, &mut verdict);
@@ -122,18 +127,11 @@ fn block(
     if on {
         for round in 1..=ROUNDS {
             for d in RETRY_DELAYS_MS {
-                let label = format!("setting={setting} d={d} t={RETRY_MS} round={round}");
+                let label = format!("setting={setting} d={d} round={round}");
                 if !within_budget(started, &label) {
                     return;
                 }
-                retry_probe(setting, d, RETRY_MS, round, places);
-            }
-            for t in RETRY_LATE_MS {
-                let label = format!("setting={setting} d=0 t={t} round={round}");
-                if !within_budget(started, &label) {
-                    return;
-                }
-                retry_probe(setting, 0, t, round, places);
+                retry_probe(setting, d, round, places);
             }
         }
     }
@@ -146,18 +144,18 @@ fn block(
     }
 }
 
-/// Activates the target, reads the three comparisons of the lease's retry at `t` ms, hands the
+/// Activates the target, reads the three comparisons of the lease's retry at [`RETRY_MS`], hands the
 /// front back to the origin the way the lease does, waits `d` ms, activates the target again and
 /// watches for a switch.
-fn retry_probe(setting: &str, d: u64, t: u64, round: usize, places: &mut Places) {
-    let label = format!("setting={setting} d={d} t={t} round={round}");
+fn retry_probe(setting: &str, d: u64, round: usize, places: &mut Places) {
+    let label = format!("setting={setting} d={d} round={round}");
     if start(&label, places).is_none() {
         return;
     }
     let pointer_before = pointer();
     let first = Instant::now();
     activate(places.target(), TAG);
-    sleep_until(first + Duration::from_millis(t));
+    sleep_until(first + Duration::from_millis(RETRY_MS));
     let front_ok = front() == places.target();
     let pointer_ok = pointer() == pointer_before;
     let desktop_ok = places.state().origin_here == Some(true);
@@ -190,8 +188,7 @@ fn lease_probe(label: &str, index: usize, places: &mut Places, verdict: &mut Ver
             .push(format!("{label}: start state never valid"));
         return;
     }
-    let mut lease = Win32Foreground::default();
-    lease.set_tag(TAG);
+    let mut lease = unguarded_lease();
     let before = match lease.origin() {
         Ok(origin) => origin,
         Err(refusal) => {

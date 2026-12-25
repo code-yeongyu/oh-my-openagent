@@ -18,6 +18,7 @@ mod judge;
 mod limit;
 mod report;
 mod seam;
+mod user_input;
 
 #[cfg(windows)]
 pub mod os;
@@ -35,6 +36,9 @@ use beat::End;
 use judge::{Judge, DRAIN_WITHIN};
 use report::Report;
 use seam::{HookServer, Hooks};
+use user_input::ArmedReport;
+
+pub use user_input::{HearsTheUser, UserInput};
 
 /// Windows gave no hooks.
 const NO_HOOKS: Refusal = Refusal::new(EngineCode::StopPathUnavailable, Reason::NoListener);
@@ -67,14 +71,16 @@ pub struct Win32InputGuard<S: HookServer> {
     armed: Option<Armed<S::Hooks>>,
     /// The last lease. Its hooks are in until what they withheld is up.
     last: Option<Armed<S::Hooks>>,
+    user_input: ArmedReport,
 }
 
 impl<S: HookServer> Win32InputGuard<S> {
-    pub const fn new(server: S) -> Self {
+    pub fn new(server: S) -> Self {
         Self {
             server,
             armed: None,
             last: None,
+            user_input: ArmedReport::default(),
         }
     }
 
@@ -149,6 +155,7 @@ impl<S: HookServer> InputGuard for Win32InputGuard<S> {
             last.report.hand_over();
             last.hooks.remove();
         }
+        self.user_input.set(Arc::clone(&armed.report));
         self.armed = Some(armed);
         Ok(())
     }
@@ -166,6 +173,12 @@ impl<S: HookServer> InputGuard for Win32InputGuard<S> {
     /// The trait has no answer for the unread signal yet; the inherent method has.
     fn disarm(&mut self) {
         let _unread = Self::disarm(self);
+    }
+}
+
+impl<S: HookServer> HearsTheUser for Win32InputGuard<S> {
+    fn user_input(&self) -> Box<dyn UserInput> {
+        Box::new(self.user_input.clone())
     }
 }
 

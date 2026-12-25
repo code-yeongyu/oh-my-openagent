@@ -3,9 +3,10 @@ use omo_computer_core::error::{EngineCode, Reason};
 
 use super::kit::{Act, Fake, DIALOG, HOME, HOME_PID, OTHER, TAG, TARGET, TARGET_PID};
 use crate::foreground::desk::{Desk, Pixel, Window};
-use crate::foreground::entry::{NoDesktop, Refused, Steps};
+use crate::foreground::entry::{NoDesktop, Refused, SecondTry, Steps, Tried, TryEnd};
 use crate::foreground::input::Packet;
-use crate::foreground::lease::{Lease, ALL_DISPLAYS};
+use crate::foreground::lease::Lease;
+use crate::foreground::spaces::ALL_DISPLAYS;
 
 const DENIED: Refusal = Refusal::new(EngineCode::InputFailed, Reason::ActivationRefused);
 const NO_WAY_BACK: Refusal = Refusal::bare(EngineCode::SpaceUnsupported);
@@ -26,7 +27,7 @@ fn refused(desk: &mut Fake) -> Refusal {
 #[test]
 fn entering_claims_the_foreground_with_tagged_input_that_moves_nothing() {
     let mut desk = Fake::new();
-    let lease = lease();
+    let mut lease = lease();
     let before = lease.origin(&mut desk).expect("the origin");
     let visit = lease.enter(&mut desk, &TARGET.id()).expect("enters");
     let after = lease.origin(&mut desk).expect("the visit");
@@ -113,7 +114,7 @@ fn a_window_that_cannot_be_leased_is_refused_before_anything_is_sent() {
 fn entering_another_desktop_waits_until_it_is_current() {
     let mut desk = Fake::new();
     desk.app(TARGET).desktop = Some("two");
-    let lease = lease();
+    let mut lease = lease();
     let visit = lease.enter(&mut desk, &TARGET.id()).expect("enters");
     assert_eq!(desk.desktop, "two");
     assert_eq!(
@@ -147,6 +148,11 @@ fn an_entry_without_a_desktop_says_which_way_it_lacked_one_under_one_answer() {
             Steps {
                 front_ms: Some(0),
                 desktop_ms: Some(1_000),
+                second_try: SecondTry::Tried(Tried {
+                    hand_back_ms: Some(600),
+                    activated_ms: Some(650),
+                    end: TryEnd::NotSwitched,
+                }),
             },
         ),
     ];
@@ -170,6 +176,7 @@ fn an_entry_tells_how_long_each_step_took() {
     let switched = Steps {
         front_ms: Some(0),
         desktop_ms: Some(desk.switch_ms),
+        second_try: SecondTry::NotNeeded,
     };
     assert_eq!(entry.steps, switched);
 
@@ -180,6 +187,7 @@ fn an_entry_tells_how_long_each_step_took() {
     let gave_up = Steps {
         front_ms: Some(250),
         desktop_ms: None,
+        second_try: SecondTry::NotNeeded,
     };
     assert_eq!(entry.steps, gave_up);
 }
@@ -263,8 +271,40 @@ fn an_entry_right_after_a_switch_is_tried_once_more_within_the_budget() {
         [TARGET, HOME, TARGET],
         "the front came back to the origin and the target was activated once more"
     );
-    assert_eq!(entry.steps.desktop_ms, Some(640));
+    assert_eq!(entry.steps.desktop_ms, Some(690));
     assert!(entry.steps.desktop_ms.expect("timed") <= 1_000);
+}
+
+/// An Escape that comes with the entry is one input like any other.
+#[test]
+fn a_user_who_acts_during_the_switch_stops_the_second_try() {
+    let acts: [Option<fn(&mut Fake)>; 2] = [Some(Fake::types), None];
+    for act in acts {
+        let mut desk = Fake::new();
+        desk.app(TARGET).desktop = Some("two");
+        desk.settle_ms = 500;
+        desk.switched_at = Some(0);
+        if act.is_none() {
+            desk.user_input = None;
+        }
+        desk.on_pause = act;
+        assert_eq!(refused(&mut desk), NO_WAY_BACK);
+        assert_eq!(desk.activations, [TARGET, HOME], "the target only once");
+        assert_eq!((desk.front, desk.desktop), (Some(HOME), "one"));
+    }
+}
+
+/// A key that comes between the claim and the activation can cost the engine the right to it.
+#[test]
+fn a_refused_entry_asks_for_the_origins_front_again_when_windows_denies_it() {
+    let mut desk = Fake::new();
+    desk.app(TARGET).desktop = Some("two");
+    desk.settle_ms = 5_000;
+    desk.switched_at = Some(0);
+    desk.on_pause = Some(Fake::types);
+    desk.allows.extend([true, false]);
+    assert_eq!(refused(&mut desk), NO_WAY_BACK);
+    assert_eq!((desk.front, desk.desktop), (Some(HOME), "one"));
 }
 
 #[test]
@@ -396,6 +436,11 @@ fn a_slow_front_never_passes_the_switch_budget() {
         Steps {
             front_ms: Some(240),
             desktop_ms: Some(840),
+            second_try: SecondTry::Tried(Tried {
+                hand_back_ms: Some(840),
+                activated_ms: None,
+                end: TryEnd::TooLittleTime,
+            }),
         }
     );
     assert_eq!(desk.activations, [TARGET, HOME]);
@@ -458,7 +503,7 @@ fn a_denied_second_activation_leaves_the_origin_in_front_and_not_current() {
     );
     assert_eq!((desk.front, desk.desktop), (Some(HOME), "one"));
     assert_eq!(desk.activations, [TARGET, HOME, TARGET]);
-    assert_eq!(entry.steps.desktop_ms, Some(600));
+    assert_eq!(entry.steps.desktop_ms, Some(650));
 }
 
 #[test]

@@ -10,9 +10,6 @@ use omo_computer_core::backend::{BackendResult, Delivered, TaggedInput};
 use windows::core::BOOL;
 use windows::Win32::Foundation::{HWND, LPARAM, POINT, TRUE};
 use windows::Win32::Graphics::Gdi::{MonitorFromPoint, MONITOR_DEFAULTTONULL};
-use windows::Win32::UI::HiDpi::{
-    SetThreadDpiAwarenessContext, DPI_AWARENESS_CONTEXT, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
-};
 use windows::Win32::UI::Input::KeyboardAndMouse::{SendInput, INPUT};
 use windows::Win32::UI::WindowsAndMessaging::{
     EnumWindows, GetCursorPos, GetForegroundWindow, GetSystemMetrics, GetWindowThreadProcessId,
@@ -25,6 +22,8 @@ use super::entry::{Entry, Restored};
 use super::input::Packet;
 use super::lease::Lease;
 use crate::desktop::{PlacementReader, WindowsPlacementReader};
+use crate::displays::PhysicalPixels;
+use crate::guard::UserInput;
 use record::record;
 
 const PAUSE: Duration = Duration::from_millis(5);
@@ -33,6 +32,8 @@ const PAUSE: Duration = Duration::from_millis(5);
 #[derive(Debug, Default)]
 pub struct Win32Foreground {
     lease: Lease,
+    /// Without it nobody can tell whether the user acted.
+    user_input: Option<Box<dyn UserInput>>,
 }
 
 impl Win32Foreground {
@@ -41,17 +42,26 @@ impl Win32Foreground {
         self.lease.set_tag(tag);
     }
 
+    /// The lease tries a desktop switch a second time only while `user_input` stays as it was.
+    pub fn listen(&mut self, user_input: Box<dyn UserInput>) {
+        self.user_input = Some(user_input);
+    }
+
     /// See [`Lease::attempt`].
     #[must_use]
-    pub fn attempt(&self, window: &str) -> Entry {
-        self.lease.attempt(&mut LiveDesk::new(), window)
+    pub fn attempt(&mut self, window: &str) -> Entry {
+        self.lease
+            .attempt(&mut LiveDesk::new(self.user_input.as_deref()), window)
     }
 
     /// See [`Lease::restore_attempt`].
     #[must_use]
     pub fn restore_attempt(&mut self, observed: &Origin, desired: &Origin) -> Restored {
-        self.lease
-            .restore_attempt(&mut LiveDesk::new(), observed, desired)
+        self.lease.restore_attempt(
+            &mut LiveDesk::new(self.user_input.as_deref()),
+            observed,
+            desired,
+        )
     }
 
     /// Sends one event to the front window. See [`Lease::post`].
@@ -59,60 +69,62 @@ impl Win32Foreground {
     /// # Errors
     /// As [`Lease::post`].
     pub fn post(&mut self, input: &TaggedInput) -> BackendResult<Delivered> {
-        self.lease.post(&mut LiveDesk::new(), input)
+        self.lease
+            .post(&mut LiveDesk::new(self.user_input.as_deref()), input)
     }
 }
 
 impl Foreground for Win32Foreground {
     fn release_held(&mut self) {
-        self.lease.release(&mut LiveDesk::new());
+        self.lease
+            .release(&mut LiveDesk::new(self.user_input.as_deref()));
     }
 
     fn origin(&mut self) -> BackendResult<Origin> {
-        self.lease.origin(&mut LiveDesk::new())
+        self.lease
+            .origin(&mut LiveDesk::new(self.user_input.as_deref()))
     }
 
     fn enter(&mut self, window: &str) -> BackendResult<Visit> {
-        self.lease.enter(&mut LiveDesk::new(), window)
+        self.lease
+            .enter(&mut LiveDesk::new(self.user_input.as_deref()), window)
     }
 
     fn restore(&mut self, observed: &Origin, desired: &Origin) -> BackendResult<Origin> {
-        self.lease.restore(&mut LiveDesk::new(), observed, desired)
+        self.lease.restore(
+            &mut LiveDesk::new(self.user_input.as_deref()),
+            observed,
+            desired,
+        )
+    }
+}
+
+/// What Windows refused to release until now gets a last try.
+impl Drop for Win32Foreground {
+    fn drop(&mut self) {
+        self.lease
+            .release(&mut LiveDesk::new(self.user_input.as_deref()));
     }
 }
 
 /// The desktop during one call. It counts in physical pixels, whatever the host process declared,
 /// and stays on its thread with the COM apartment of its reader.
-struct LiveDesk {
+struct LiveDesk<'a> {
+    user_input: Option<&'a dyn UserInput>,
     started: Instant,
     /// Opened by the first placement read; `Some(None)` when Windows has none to give.
     reader: Option<Option<WindowsPlacementReader>>,
-    _pixels: PhysicalPixels,
+    _pixels: Option<PhysicalPixels>,
 }
 
-impl LiveDesk {
-    fn new() -> Self {
+impl<'a> LiveDesk<'a> {
+    fn new(user_input: Option<&'a dyn UserInput>) -> Self {
         Self {
+            user_input,
             started: Instant::now(),
             reader: None,
             _pixels: PhysicalPixels::enter(),
         }
-    }
-}
-
-struct PhysicalPixels(DPI_AWARENESS_CONTEXT);
-
-impl PhysicalPixels {
-    fn enter() -> Self {
-        // SAFETY: changes how this thread's own calls read coordinates.
-        Self(unsafe { SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) })
-    }
-}
-
-impl Drop for PhysicalPixels {
-    fn drop(&mut self) {
-        // SAFETY: gives this thread back the context it had.
-        unsafe { SetThreadDpiAwarenessContext(self.0) };
     }
 }
 
@@ -164,7 +176,7 @@ pub(crate) fn visible_windows() -> Vec<Window> {
     all
 }
 
-impl Desk for LiveDesk {
+impl Desk for LiveDesk<'_> {
     fn front(&mut self) -> Option<Window> {
         front()
     }
@@ -238,6 +250,10 @@ impl Desk for LiveDesk {
         // SAFETY: `inputs` is a live slice of whole records of the stated size.
         let taken = unsafe { SendInput(&inputs, size) };
         usize::try_from(taken).unwrap_or_default()
+    }
+
+    fn user_input(&mut self) -> Option<u64> {
+        self.user_input?.count()
     }
 
     fn now_ms(&mut self) -> u64 {

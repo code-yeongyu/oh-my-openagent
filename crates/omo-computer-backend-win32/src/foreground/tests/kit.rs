@@ -55,6 +55,9 @@ pub struct Fake {
     pub vanishes: Option<Window>,
     /// How long after a desktop switch an activation gives the front but no switch.
     pub settle_ms: u64,
+    /// An activation this soon after the last change of the front gives the front but no switch.
+    pub unseen_ms: u64,
+    front_changed_at: Option<u64>,
     /// When the last desktop switch happened on this clock; `None` before any.
     pub switched_at: Option<u64>,
     /// Milliseconds between an activation and its desktop becoming current.
@@ -62,6 +65,8 @@ pub struct Fake {
     switching: Option<(u64, &'static str)>,
     /// How many packets of the next sends Windows takes; all of them when empty.
     pub takes: VecDeque<usize>,
+    /// Windows takes no input, as on the secure desktop.
+    pub is_blocked: bool,
     pub sent: Vec<(Packet, u64)>,
     pub activations: Vec<Window>,
     /// The user acts right after the engine's next claim, or its next pointer move.
@@ -76,6 +81,14 @@ pub struct Fake {
     /// How long an activation takes to reach the front; 0 is at once.
     pub front_ms: u64,
     fronting: Option<(u64, Window, Option<&'static str>)>,
+    /// What the guard counted; `None` without a guard.
+    pub user_input: Option<u64>,
+    /// The user taps a key at every pause. The guard passes it on.
+    pub is_typing: bool,
+    /// How long the lease is away at every pause.
+    pub pause_ms: u64,
+    /// The windows that got the user's keys.
+    pub typed_into: Vec<Window>,
     claims: usize,
     clock: u64,
 }
@@ -105,10 +118,13 @@ impl Fake {
             stalls: false,
             vanishes: None,
             settle_ms: 0,
+            unseen_ms: 0,
+            front_changed_at: None,
             switched_at: None,
             switch_ms: 40,
             switching: None,
             takes: VecDeque::new(),
+            is_blocked: false,
             sent: Vec::new(),
             activations: Vec::new(),
             on_claim: None,
@@ -118,6 +134,10 @@ impl Fake {
             allows: VecDeque::new(),
             front_ms: 0,
             fronting: None,
+            user_input: Some(0),
+            is_typing: false,
+            pause_ms: 10,
+            typed_into: Vec::new(),
             claims: 0,
             clock: 0,
         }
@@ -125,6 +145,17 @@ impl Fake {
 
     pub fn app(&mut self, window: Window) -> &mut App {
         self.apps.get_mut(&window.0).expect("a scripted window")
+    }
+
+    /// The user acts on a claim from here on, counting from 1.
+    pub fn on_later_claim(&mut self, number: usize, act: Act) {
+        self.on_claim_number = Some((self.claims + number, act));
+    }
+
+    /// The user taps a key.
+    pub fn types(&mut self) {
+        self.user_input = self.user_input.map(|count| count + 2);
+        self.typed_into.extend(self.front);
     }
 
     pub fn packets(&self) -> Vec<Packet> {
@@ -197,9 +228,13 @@ impl Desk for Fake {
             !self
                 .switched_at
                 .is_some_and(|at| self.clock < at.saturating_add(self.settle_ms))
+                && !self
+                    .front_changed_at
+                    .is_some_and(|at| self.clock < at.saturating_add(self.unseen_ms))
         });
         if self.front_ms == 0 {
             self.front = Some(raised);
+            self.front_changed_at = Some(self.clock);
             if let Some(desktop) = allowed {
                 self.switching = Some((self.clock + self.switch_ms, desktop));
             }
@@ -228,6 +263,9 @@ impl Desk for Fake {
     }
 
     fn send(&mut self, packets: &[Packet], tag: u64) -> usize {
+        if self.is_blocked {
+            return 0;
+        }
         let taken = self.takes.pop_front().unwrap_or(packets.len());
         for packet in &packets[..taken] {
             self.sent.push((*packet, tag));
@@ -258,17 +296,25 @@ impl Desk for Fake {
         taken
     }
 
+    fn user_input(&mut self) -> Option<u64> {
+        self.user_input
+    }
+
     fn now_ms(&mut self) -> u64 {
         self.clock
     }
 
     fn pause(&mut self) {
-        self.clock += 10;
+        self.clock += self.pause_ms;
         if let Some(act) = self.on_pause.take() {
             act(self);
         }
+        if self.is_typing {
+            self.types();
+        }
         if let Some((_, window, desktop)) = self.fronting.take_if(|(at, _, _)| *at <= self.clock) {
             self.front = Some(window);
+            self.front_changed_at = Some(self.clock);
             if let Some(desktop) = desktop {
                 self.switching = Some((self.clock + self.switch_ms, desktop));
             }

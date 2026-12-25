@@ -10,6 +10,7 @@ use omo_computer_core::error::EngineCode;
 
 use super::host::{Aim, Host};
 use crate::foreground::desk::Window;
+use crate::guard::UserInput;
 
 /// Windows drops what this engine sends to a process above it, and says nothing.
 const OUT_OF_REACH: Refusal = Refusal::bare(EngineCode::PermissionDenied);
@@ -18,6 +19,9 @@ const OUT_OF_REACH: Refusal = Refusal::bare(EngineCode::PermissionDenied);
 pub trait LeaseSurface: Foreground + Send {
     /// The tag of the input the lease needs for itself.
     fn set_tag(&mut self, tag: u64);
+
+    /// The user's input as the lease's guard hears it.
+    fn listen(&mut self, user_input: Box<dyn UserInput>);
 
     /// # Errors
     /// The input did not go out whole.

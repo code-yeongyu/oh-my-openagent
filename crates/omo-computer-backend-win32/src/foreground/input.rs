@@ -57,6 +57,8 @@ const NOTCH: i32 = 120;
 const PIXELS_PER_NOTCH: f64 = 40.0;
 /// How long a move may take to show in the pointer's position.
 const POINTER_MS: u64 = 100;
+/// How long Windows may refuse a release before it is left for later.
+const RELEASE_MS: u64 = 100;
 
 impl Lease {
     /// Sends one event to whatever is in front, every packet of it carrying the input's tag.
@@ -91,13 +93,13 @@ impl Lease {
                         turn,
                         Packet::Wheel { delta: 0 } | Packet::HorizontalWheel { delta: 0 }
                     ) {
-                        send(desk, &[turn], input.tag)?;
+                        self.send(desk, &[turn], input.tag)?;
                     }
                 }
             }
             InputEvent::Text(text) => {
                 for piece in pieces(text) {
-                    send(desk, &strokes(piece), input.tag)?;
+                    self.send(desk, &strokes(piece), input.tag)?;
                 }
             }
         }
@@ -114,7 +116,7 @@ impl Lease {
             .filter(|pixel| desk.shows(*pixel))
             .ok_or(OUTSIDE)?;
         let packet = aim(desk.screen(), pixel);
-        send(desk, &[packet], tag)?;
+        self.send(desk, &[packet], tag)?;
         // A clipped pointer stays behind without an error, and the next press would land there.
         if !desk.wait_until(POINTER_MS, |desk| desk.pointer() == Some(pixel)) {
             return Err(FAILED);
@@ -130,7 +132,7 @@ impl Lease {
         down: bool,
         tag: u64,
     ) -> BackendResult<()> {
-        send(desk, &[packet(down)], tag)?;
+        self.send(desk, &[packet(down)], tag)?;
         let release = packet(false);
         self.held.retain(|held| *held != release);
         if down {
@@ -139,27 +141,41 @@ impl Lease {
         Ok(())
     }
 
-    /// Releases what a stopped send left down, last pressed first.
-    pub(super) fn release(&mut self, desk: &mut impl Desk) {
-        if let Some(tag) = self.tag {
-            while let Some(release) = self.held.pop() {
-                desk.send(&[release], tag);
-            }
-        }
+    /// Releases what a stopped send left down, last pressed first; whether all of it is up. What
+    /// Windows takes no release for, as while the secure desktop is up, stays held.
+    pub(super) fn release(&mut self, desk: &mut impl Desk) -> bool {
+        self.release_from(desk, 0)
     }
-}
 
-/// Every batch of several packets is made of press and release pairs, so when Windows stops
-/// after an odd number of them the next packet is the release that is owed.
-fn send(desk: &mut impl Desk, batch: &[Packet], tag: u64) -> BackendResult<()> {
-    let taken = desk.send(batch, tag);
-    if taken >= batch.len() {
-        return Ok(());
+    fn release_from(&mut self, desk: &mut impl Desk, first: usize) -> bool {
+        let Some(tag) = self.tag else {
+            return true;
+        };
+        desk.wait_until(RELEASE_MS, |desk| {
+            for at in (first..self.held.len()).rev() {
+                if desk.send(&[self.held[at]], tag) == 1 {
+                    self.held.remove(at);
+                }
+            }
+            self.held.len() <= first
+        })
     }
-    if taken % 2 == 1 {
-        desk.send(&batch[taken..=taken], tag);
+
+    /// Every batch of several packets is made of press and release pairs, so when Windows stops
+    /// after an odd number of them the next packet is the release that is owed.
+    fn send(&mut self, desk: &mut impl Desk, batch: &[Packet], tag: u64) -> BackendResult<()> {
+        let taken = desk.send(batch, tag);
+        if taken >= batch.len() {
+            return Ok(());
+        }
+        if taken % 2 == 1 {
+            let owed = batch[taken];
+            self.held.retain(|held| *held != owed);
+            self.held.push(owed);
+            self.release_from(desk, self.held.len() - 1);
+        }
+        Err(FAILED)
     }
-    Err(FAILED)
 }
 
 /// The pixel a point lies in.
