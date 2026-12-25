@@ -3,7 +3,9 @@
 use std::collections::VecDeque;
 
 use x11rb::connection::{Connection, RequestConnection};
-use x11rb::protocol::xinput::{self, ConnectionExt as _, Device, XIEventMask};
+use x11rb::protocol::xinput::{
+    self, ConnectionExt as _, Device, DeviceType, XIDeviceInfo, XIEventMask,
+};
 use x11rb::protocol::xproto::{AtomEnum, ChangeWindowAttributesAux, ConnectionExt as _, EventMask};
 use x11rb::protocol::Event;
 
@@ -123,6 +125,36 @@ impl RawServer for Xi2Server {
             keysyms_per_keycode: reply.keysyms_per_keycode,
             keysyms: reply.keysyms,
         })
+    }
+
+    fn held(&mut self) -> Result<Vec<u8>, Lost> {
+        let conn = &self.x.conn;
+        let all = conn.xinput_xi_query_device(Device::ALL).map_err(lost)?;
+        let devices = all.reply().map_err(lost)?.infos;
+        let is_keyboard = |device: &XIDeviceInfo| {
+            [DeviceType::SLAVE_KEYBOARD, DeviceType::FLOATING_SLAVE].contains(&device.type_)
+        };
+        let mut held = Vec::new();
+        for device in devices.iter().filter(|device| is_keyboard(device)) {
+            let Ok(id) = u8::try_from(device.deviceid) else {
+                continue;
+            };
+            if self.physical(device.deviceid) != Some(true) {
+                continue;
+            }
+            let state = self.x.conn.xinput_query_device_state(id).map_err(lost)?;
+            // A device that went away in between holds nothing.
+            let classes = state
+                .reply()
+                .map_or_else(|_| Vec::new(), |reply| reply.classes);
+            for keys in classes.iter().filter_map(|class| class.data.as_key()) {
+                held.extend(
+                    (0..=u8::MAX)
+                        .filter(|code| keys.keys[usize::from(code / 8)] & (1 << (code % 8)) != 0),
+                );
+            }
+        }
+        Ok(held)
     }
 
     fn now(&mut self) -> Result<u32, Lost> {

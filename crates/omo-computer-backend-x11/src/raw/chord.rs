@@ -103,6 +103,10 @@ impl StopKeys {
 pub struct Down(BTreeSet<u8>);
 
 impl Down {
+    pub fn holding(codes: impl IntoIterator<Item = u8>) -> Self {
+        Self(codes.into_iter().collect())
+    }
+
     /// Records a press; `true` when it completes the chord. Other keys held beside it do not
     /// matter: a stop is never missed for a stray key.
     pub fn press(&mut self, code: u8, chord: &StopCodes) -> bool {

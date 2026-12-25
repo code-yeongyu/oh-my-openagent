@@ -74,6 +74,12 @@ pub trait RawServer: Send {
     /// The connection broke.
     fn keymap(&mut self) -> Result<KeyMap, Lost>;
 
+    /// The keys that are down on physical keyboards now.
+    ///
+    /// # Errors
+    /// The connection broke.
+    fn held(&mut self) -> Result<Vec<u8>, Lost>;
+
     /// The server's time. Every event it sent before is then ready for [`Self::next`].
     ///
     /// # Errors

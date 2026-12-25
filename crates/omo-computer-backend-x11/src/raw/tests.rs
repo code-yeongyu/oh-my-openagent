@@ -38,6 +38,20 @@ fn the_chord_on_a_physical_keyboard_stops_and_nothing_else_does() {
 }
 
 #[test]
+fn modifiers_held_since_before_the_listener_was_armed_count() {
+    let raw = FakeRaw::new();
+    raw.script().held = CHORD[..3].to_vec();
+    let mut held = listener(&raw);
+    raw.keys(KEYBOARD, &[ESCAPE], true);
+    assert_eq!(held.poll_stop(), Ok(true));
+
+    let mut released = listener(&raw);
+    raw.keys(KEYBOARD, &[ALT], false);
+    raw.keys(KEYBOARD, &[ESCAPE], true);
+    assert_eq!(released.poll_stop(), Ok(false), "one of them came up");
+}
+
+#[test]
 fn injected_and_undescribed_devices_never_stop() {
     let raw = FakeRaw::new();
     let mut listener = listener(&raw);

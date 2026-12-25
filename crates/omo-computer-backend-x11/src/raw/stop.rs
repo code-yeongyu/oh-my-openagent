@@ -28,11 +28,12 @@ impl X11StopListener {
         let codes = chord
             .on(&server.keymap().map_err(|Lost| GONE)?)
             .ok_or(DEAF)?;
+        let down = Down::holding(server.held().map_err(|Lost| GONE)?);
         Ok(Self {
             server,
             chord,
             codes: Some(codes),
-            down: Down::default(),
+            down,
             devices: Devices::default(),
         })
     }

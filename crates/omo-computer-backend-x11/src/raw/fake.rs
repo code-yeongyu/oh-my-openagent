@@ -20,6 +20,8 @@ pub struct Script {
     pub fronts: VecDeque<Option<u32>>,
     pub now: u32,
     pub lost: bool,
+    /// Keys down on physical keyboards before anybody listens.
+    pub held: Vec<u8>,
 }
 
 #[derive(Clone)]
@@ -34,6 +36,7 @@ impl FakeRaw {
             fronts: VecDeque::from([None]),
             now: 0,
             lost: false,
+            held: Vec::new(),
         })))
     }
 
@@ -63,6 +66,10 @@ impl RawServer for FakeRaw {
             keysyms_per_keycode: 1,
             keysyms,
         })
+    }
+
+    fn held(&mut self) -> Result<Vec<u8>, Lost> {
+        Ok(self.script().held.clone())
     }
 
     fn now(&mut self) -> Result<u32, Lost> {
