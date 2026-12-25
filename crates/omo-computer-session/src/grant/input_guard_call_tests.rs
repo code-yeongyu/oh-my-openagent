@@ -6,8 +6,8 @@ use std::time::Duration;
 use omo_computer_backend_fake::FakeBackend;
 use omo_computer_core::backend::foreground::Foreground;
 use omo_computer_core::backend::input_guard::{GuardPolicy, GuardSignal, InputGuard};
-use omo_computer_core::backend::{Backend, BackendResult};
-use omo_computer_core::error::EngineCode;
+use omo_computer_core::backend::{Backend, BackendResult, Refusal};
+use omo_computer_core::error::{EngineCode, Reason};
 use omo_computer_core::paths::Roots;
 use serde_json::json;
 
@@ -457,6 +457,45 @@ fn escape_while_a_lease_cannot_begin_is_kept() {
             consent.foreground_stopped(Some(&app("Mail"))),
             other_stopped
         );
+    }
+}
+
+/// The setup fails and the guard is lost meanwhile: the call hears of the guard, unless the user's own
+/// input outranks it.
+#[test]
+fn a_guard_lost_while_a_lease_cannot_begin_is_the_reason_of_the_refusal() {
+    struct Lost(Option<GuardSignal>);
+    impl InputGuard for Lost {
+        fn arm(&mut self, _policy: GuardPolicy) -> BackendResult<()> {
+            Ok(())
+        }
+
+        fn poll(&mut self) -> BackendResult<Option<GuardSignal>> {
+            Err(Refusal::new(
+                EngineCode::StopPathUnavailable,
+                Reason::NoListener,
+            ))
+        }
+
+        fn disarm(&mut self) -> Option<GuardSignal> {
+            self.0.take()
+        }
+    }
+    struct NoForeground;
+    impl Backend for NoForeground {}
+    let blind = Some(("StopPathUnavailable", Some("no_listener")));
+    for (unread, expected, end) in [
+        (None, blind, LeaseEnd::GuardBlind),
+        (Some(GuardSignal::Escape), STOPPED, LeaseEnd::Escape),
+    ] {
+        let mut control = Control {
+            input_guard: Some(Box::new(Lost(unread))),
+            ..Control::default()
+        };
+        let refused = control.begin_lease(&mut NoForeground, 0, None);
+        assert_eq!(reason(&refused), expected);
+        assert_eq!(control.interrupted, Some(end));
+        assert!(control.lease.is_none());
     }
 }
 

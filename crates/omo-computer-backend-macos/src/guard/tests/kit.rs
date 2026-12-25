@@ -22,6 +22,10 @@ pub const A: i64 = 0;
 pub const ESCAPE: i64 = 53;
 pub const SHIFT: i64 = 56;
 pub const SHIFT_DOWN: u64 = 0x2_0002;
+pub const LEFT_DOWN: u32 = 1;
+pub const OTHER_DOWN: u32 = 25;
+/// macOS turned the tap off.
+pub const DISABLED: u32 = 0xFFFF_FFFE;
 
 struct Screen {
     /// Front first: a new tap goes in front of the ones there are.
@@ -138,6 +142,7 @@ impl Desk {
         // Secure input shows key presses to no tap. A tap behind one that withholds sees nothing.
         let is_hidden = self.secure.load(Ordering::SeqCst) && raw.kind == KEY_DOWN;
         let passes = is_hidden
+            || self.stalled.load(Ordering::SeqCst)
             || screen
                 .taps
                 .iter_mut()
@@ -197,6 +202,14 @@ pub fn key(kind: u32, keycode: i64) -> RawEvent {
     RawEvent {
         kind,
         keycode,
+        ..RawEvent::default()
+    }
+}
+
+pub fn press(kind: u32, button: i64) -> RawEvent {
+    RawEvent {
+        kind,
+        button,
         ..RawEvent::default()
     }
 }

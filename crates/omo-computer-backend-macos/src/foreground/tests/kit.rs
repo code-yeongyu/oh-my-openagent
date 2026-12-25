@@ -3,6 +3,7 @@
 //! accessibility.
 
 use std::collections::BTreeMap;
+use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use omo_computer_core::params::Point;
@@ -10,7 +11,8 @@ use omo_computer_core::params::Point;
 use crate::capture::placement::ManagedDisplay;
 use crate::capture::types::CgWindow;
 use crate::foreground::seam::Desk;
-use crate::guard::RETURN_WITHIN;
+use crate::guard::tests::kit::{self as guard_kit, press, DISABLED, LEFT_DOWN};
+use crate::guard::{MacInputGuard, RETURN_WITHIN};
 
 use super::stage::{point, D1};
 
@@ -20,13 +22,24 @@ const PAUSE_MS: u64 = 20;
 
 #[derive(Clone, Debug)]
 pub enum User {
-    /// Clicks a window, and the click reaches it: its application comes forward and it becomes key.
+    /// Clicks a window. Unless a guard withholds the click, its application comes forward and it becomes
+    /// key.
     Clicks(u32),
     /// Does nothing: the application makes another of its windows key by itself.
     SeesRaised(u32),
     /// Swipes a display to another Space.
     Swipes(&'static str, u64),
     MovesPointer(f64),
+    /// Does nothing: macOS turns the guard's tap off.
+    SeesTheGuardLost,
+    /// Does nothing: the tap's thread is gone and no event says so.
+    SeesTheTapDead,
+}
+
+/// The shipped guard in front of this desktop, armed for one lease.
+pub struct Guarded {
+    screen: guard_kit::Desk,
+    guard: MacInputGuard<guard_kit::Desk>,
 }
 
 pub struct Slide {
@@ -38,6 +51,8 @@ pub struct Slide {
 /// A moment inside one look at the desktop, once the target is in reach.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Moment {
+    /// The entry read who is in front and has not changed anything.
+    Origin,
     /// The Space is read, the key window is not.
     Proof,
     /// The entry decided to make its window key and has not done it.
@@ -77,14 +92,49 @@ pub struct FakeDesk {
     pub unread: Option<Unread>,
     pub script: Vec<(u64, User)>,
     pub at_moment: Option<(Moment, User)>,
-    /// When a click of the user last reached the desktop.
+    /// When the user last pressed a mouse button, withheld or not.
     pub clicked_at: Option<u64>,
+    pub guarded: Option<Guarded>,
+    /// How long an application takes to name its key window, also past the limit it has: the whole
+    /// machine is slow.
+    pub answers_in_ms: u64,
     pub activations: Vec<(u32, bool)>,
     /// Every Space display 1 showed, in order.
     pub shown: Vec<u64>,
 }
 
 impl FakeDesk {
+    /// Puts the shipped guard in front of the desktop.
+    pub fn guard(&mut self) {
+        let screen = guard_kit::Desk::new();
+        let guard = screen.armed(false);
+        self.guarded = Some(Guarded { screen, guard });
+    }
+
+    /// Time goes by: a Space slides on, and what is due happens.
+    fn pass(&mut self, to: u64) {
+        let from = self.now;
+        self.now = to;
+        if let Some(slide) = &self.slide {
+            let elapsed = self.now - slide.from_ms;
+            let (display, space) = (slide.display.clone(), slide.space);
+            if elapsed >= SLIDE_MS {
+                self.show(&display, space);
+            }
+            if elapsed >= SLIDE_MS + STILL_SLIDING_MS && !self.never_settles {
+                self.slide = None;
+            }
+        }
+        // Each at its own time, however long the step was.
+        self.script.sort_by_key(|(at, _)| *at);
+        while self.script.first().is_some_and(|(at, _)| *at <= to) {
+            let (at, user) = self.script.remove(0);
+            self.now = at.max(from);
+            self.act(user);
+        }
+        self.now = to;
+    }
+
     fn pid_of(&self, number: u32) -> u32 {
         let window = self.windows.iter().find(|w| w.number == number);
         window.expect("a listed window").pid
@@ -110,6 +160,11 @@ impl FakeDesk {
         match user {
             User::Clicks(number) => {
                 self.clicked_at = Some(self.now);
+                let click = press(LEFT_DOWN, 0);
+                let guarded = self.guarded.as_ref();
+                if guarded.is_some_and(|g| !g.screen.send(self.now, click)) {
+                    return;
+                }
                 self.front = Some(self.pid_of(number));
                 self.act(User::SeesRaised(number));
             }
@@ -122,6 +177,14 @@ impl FakeDesk {
                 self.show(display, space);
             }
             User::MovesPointer(x) => self.pointer = Some(point(x)),
+            User::SeesTheGuardLost => {
+                let guarded = self.guarded.as_ref().expect("a guard");
+                guarded.screen.send(self.now, guard_kit::key(DISABLED, 0));
+            }
+            User::SeesTheTapDead => {
+                let guarded = self.guarded.as_ref().expect("a guard");
+                guarded.screen.stalled.store(true, Ordering::SeqCst);
+            }
         }
     }
 
@@ -172,22 +235,7 @@ impl Desk for FakeDesk {
     }
 
     fn pause(&mut self, until_ms: u64) {
-        self.now = until_ms.min(self.now + PAUSE_MS);
-        if let Some(slide) = &self.slide {
-            let elapsed = self.now - slide.from_ms;
-            let (display, space) = (slide.display.clone(), slide.space);
-            if elapsed >= SLIDE_MS {
-                self.show(&display, space);
-            }
-            if elapsed >= SLIDE_MS + STILL_SLIDING_MS && !self.never_settles {
-                self.slide = None;
-            }
-        }
-        let now = self.now;
-        let due: Vec<_> = self.script.extract_if(.., |(at, _)| *at <= now).collect();
-        for (_, user) in due {
-            self.act(user);
-        }
+        self.pass(until_ms.min(self.now + PAUSE_MS));
     }
 
     fn over_by(&self) -> Option<u64> {
@@ -196,7 +244,10 @@ impl Desk for FakeDesk {
     }
 
     fn user_clicked_since(&self, since_ms: u64) -> bool {
-        self.clicked_at.is_some_and(|at| at > since_ms)
+        // As the live desk asks it.
+        let guarded = self.guarded.as_ref();
+        !guarded.is_some_and(|g| g.guard.view().is_withholding())
+            && self.clicked_at.is_some_and(|at| at > since_ms)
     }
 
     fn windows(&mut self) -> Option<Vec<CgWindow>> {
@@ -212,6 +263,13 @@ impl Desk for FakeDesk {
     }
 
     fn pointer(&mut self) -> Option<Point> {
+        let is_due = matches!(self.at_moment, Some((Moment::Origin, _)));
+        if is_due && self.activations.is_empty() {
+            if let Some((_, user)) = self.at_moment.take() {
+                self.now += 1;
+                self.act(user);
+            }
+        }
         self.pointer
     }
 
@@ -240,6 +298,9 @@ impl Desk for FakeDesk {
         }
         if self.answers_itself.contains(&pid) {
             return None;
+        }
+        if self.answers_in_ms > 0 {
+            self.pass(self.now + self.answers_in_ms);
         }
         self.reach(Moment::Proof, pid);
         self.key.get(&pid).copied()
