@@ -120,6 +120,7 @@ export function runAutoRevert(input: {
   let verdict = select()
   // The first red head names the culprit, so its failure has to come back first (#16906). One that does not proves
   // nothing about its head, like a cancelled run, and the next red head is judged.
+  const cleared: { readonly verdict: typeof verdict; readonly jobs: readonly FailedJob[] }[] = []
   while (verdict.kind === "culprit") {
     const { firstRed } = verdict
     const failed = runs.find((run) => run.headSha === firstRed && run.conclusion === "failure")
@@ -133,13 +134,18 @@ export function runAutoRevert(input: {
     }
     const first = github.failedJobs(failed.id, 1)
     const last = github.failedJobs(failed.id, failed.attempt)
-    if (repeatedFailure(first, last) !== undefined) break
+    if (repeatedFailure(first, last) !== undefined) {
+      // A head whose second attempt got further than its first showed this failure only once: it is older than this head.
+      verdict = cleared.find(({ jobs }) => repeatedFailure(jobs, last) !== undefined)?.verdict ?? verdict
+      break
+    }
     if (firstRed === redHead) {
       return {
         action: "cleared",
         reason: `run ${failed.id} at ${redHead.slice(0, 10)} failed differently each time, so no merge is to blame: first ${describeFailures(first)}; then ${describeFailures(last)}`,
       }
     }
+    cleared.push({ verdict, jobs: [...first, ...last] })
     runs = runs.map((run) => (run === failed ? { ...run, conclusion: "cancelled" } : run))
     verdict = select()
   }

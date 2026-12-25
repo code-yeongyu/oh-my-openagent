@@ -100,6 +100,18 @@ describe("#given a red dev head whose failed jobs ran a second time", () => {
     expect(outcomes).toEqual([expect.objectContaining({ action: "opened", culprit: sha("b") })])
   })
 
+  test("#when its second attempt got further than its first and the next head fails there too #then the older merge is reverted", () => {
+    const { git, github, calls } = fakes({
+      history: [merge("c", 3), ...history],
+      runs: [{ ...red(2), id: 9, headSha: sha("c") }, red(2), green],
+      platformRuns: [green],
+      failedJobs: (run, attempt) => (run === 7 && attempt === 1 ? linux() : linux("a real defect")),
+    })
+    const trigger = { id: 9, headSha: sha("c"), url: "https://example.test/runs/9", conclusion: "failure" as const }
+    reconcileAutoRevert({ trigger, baseHead: "HEAD", git, github })
+    expect(calls.opened).toEqual([`auto-revert/${sha("b")}|Revert "feat: change 1"`])
+  })
+
   test("#when a later head really breaks after a cleared one #then the later merge is reverted", () => {
     const later: CiRun = { ...red(2), id: 9, headSha: sha("c") }
     const { calls } = judge(

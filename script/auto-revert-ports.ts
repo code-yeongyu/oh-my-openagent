@@ -61,12 +61,19 @@ export function realGit(base: string): GitPort {
 }
 
 /** gh refuses a log with colour codes unless a flag allows it that older versions do not know. */
-function jobLog(repo: string, job: number): string {
+function jobLog(repo: string, job: number): string | undefined {
   const url = `https://api.github.com/repos/${repo}/actions/jobs/${job}/logs`
   // The token goes through stdin, so it is not in the process list; curl drops it at the redirect to the log's host.
-  return sh("curl", ["--config", "-", "--fail", "--silent", "--show-error", "--location", "--retry", "3", url], {
-    input: `header = "Authorization: Bearer ${process.env["GH_TOKEN"] ?? ""}"\n`,
-  })
+  const answer = sh(
+    "curl",
+    ["--config", "-", "--silent", "--show-error", "--location", "--retry", "3", "--write-out", "\n%{http_code}", url],
+    { input: `header = "Authorization: Bearer ${process.env["GH_TOKEN"] ?? ""}"\n` },
+  )
+  const [, log = "", status] = /^([\s\S]*)\n(\d+)$/.exec(answer) ?? []
+  // A runner that died left no log.
+  if (status === "404") return undefined
+  if (status !== "200") throw new Error(`the log of job ${job} answered HTTP ${status}`)
+  return log
 }
 
 export function realGitHub(repo: string, base: string): GitHubPort {
@@ -113,7 +120,11 @@ export function realGitHub(repo: string, base: string): GitHubPort {
         .split("\n")
         .filter((line) => line.length > 0)
         .map((line): { id: number; name: string } => JSON.parse(line))
-        .map(({ id, name }) => ({ job: name, tests: failedTests(jobLog(repo, id)) })),
+        // Without a log nobody knows what failed, so such a job neither repeats a failure nor stops the others' verdict.
+        .flatMap(({ id, name }) => {
+          const log = jobLog(repo, id)
+          return log === undefined ? [] : [{ job: name, tests: failedTests(log) }]
+        }),
     rerunFailedJobs: (run) => {
       // The list this invocation judged can be older than a repeat that a former one started.
       const latest = sh("gh", [
