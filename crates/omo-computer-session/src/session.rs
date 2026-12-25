@@ -99,6 +99,7 @@ impl Session {
         self.opened = None;
         self.eval_click_high_water = 0;
         self.reset_cell();
+        self.funnel.set_telemetry(request.telemetry);
         self.guard.open(policy, HostAdditions::default())?;
         self.opened = Some(Opened {
             toolkit_routes: request

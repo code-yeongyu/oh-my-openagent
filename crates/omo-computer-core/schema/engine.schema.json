@@ -6053,6 +6053,13 @@
             "null"
           ]
         },
+        "telemetry": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "description": "The user's omo telemetry setting. Only `true` writes `telemetry.jsonl` to the state\ndirectory; `false` also removes it."
+        },
         "settings": {
           "anyOf": [
             {

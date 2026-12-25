@@ -192,6 +192,42 @@ export function createMemoryComponent(options: MemoryComponentOptions = {}): Omo
           })
       }
       wiring.registerStatic(pi, ctx)
+      // The read classifier and the config-reload listener belong to this host generation, which
+      // serves every session bound through it. Detach them only when no session remains, and attach
+      // them again when the next session binds.
+      let hostListenersAttached = false
+      let unregisterReadClassifier: (() => void) | undefined
+      let unsubscribeReload: (() => void) | undefined
+      const attachHostListeners = (): void => {
+        if (hostListenersAttached) return
+        hostListenersAttached = true
+        unregisterReadClassifier = registerMemoryReadClassifier(pi, {
+          resolveRepos: function* () {
+            for (const state of sessions.values()) {
+              if (state.context !== undefined) yield state.context.identityPaths.repo
+            }
+          },
+          logger: ctx.logger,
+        })
+        unsubscribeReload = pi.events?.on(CONFIG_WATCH_RELOADED, (payload) => {
+          if (!isOmoConfigReload(payload)) return
+          const enabled = isEnabled(resolveMemoryConfig(loadConfig({ cwd })), ctx, env)
+          for (const state of sessions.values()) {
+            if (state.enabled === enabled || state.restartNotified) continue
+            state.restartNotified = true
+            state.ui?.notify(RESTART_REQUIRED_NOTICE, "warning")
+          }
+        })
+      }
+      const detachHostListeners = (): void => {
+        if (!hostListenersAttached) return
+        hostListenersAttached = false
+        unregisterReadClassifier?.()
+        unregisterReadClassifier = undefined
+        unsubscribeReload?.()
+        unsubscribeReload = undefined
+      }
+      attachHostListeners()
       // A session that reaches a turn without session_start in this runner generation (a host
       // restart or reload that resumed an open conversation) is bound here from its own recorded
       // binding. Registered after the static handlers so their projection-first result order holds:
@@ -206,6 +242,7 @@ export function createMemoryComponent(options: MemoryComponentOptions = {}): Omo
           const state = sessions.get(surface.id)
           if (state?.context !== undefined) return undefined
           if (state !== undefined && !state.enabled) return undefined
+          attachHostListeners()
           syncRpc?.retireBinding()
           syncSessionId = surface.id
           await bindSession(surface, eventCtx, { existing: state, verifyRepository: true })
@@ -213,27 +250,11 @@ export function createMemoryComponent(options: MemoryComponentOptions = {}): Omo
         },
         { previewSafe: true },
       )
-      const unregisterReadClassifier = registerMemoryReadClassifier(pi, {
-        resolveRepos: function* () {
-          for (const state of sessions.values()) {
-            if (state.context !== undefined) yield state.context.identityPaths.repo
-          }
-        },
-        logger: ctx.logger,
-      })
       pi.registerEntryRenderer(MEMORY_BINDING_CUSTOM_TYPE, renderMemoryBindingEntry)
       registerRecallMemoryReporter(pi)
-      const unsubscribeReload = pi.events?.on(CONFIG_WATCH_RELOADED, (payload) => {
-        if (!isOmoConfigReload(payload)) return
-        const enabled = isEnabled(resolveMemoryConfig(loadConfig({ cwd })), ctx, env)
-        for (const state of sessions.values()) {
-          if (state.enabled === enabled || state.restartNotified) continue
-          state.restartNotified = true
-          state.ui?.notify(RESTART_REQUIRED_NOTICE, "warning")
-        }
-      })
 
       pi.on("session_start", async (_payload, eventCtx) => {
+        attachHostListeners()
         const surface = readSessionSurface(eventCtx)
         syncRpc?.retireBinding()
         syncSessionId = surface.id
@@ -271,8 +292,7 @@ export function createMemoryComponent(options: MemoryComponentOptions = {}): Omo
         if (state?.run !== undefined) {
           await finalizeIdentityRun({ run: state.run, warn: (message, fields) => ctx.logger.warn(message, fields) })
         }
-        if (sessions.size === 0) unregisterReadClassifier?.()
-        unsubscribeReload?.()
+        if (sessions.size === 0) detachHostListeners()
       })
     },
   }

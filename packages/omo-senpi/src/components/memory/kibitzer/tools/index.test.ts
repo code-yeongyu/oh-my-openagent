@@ -5,7 +5,7 @@ import { join } from "node:path"
 import type { ChildSpec } from "@oh-my-opencode/senpi-task"
 
 import { KIBITZER_SIDECAR_TOOL_NAMES, MemoryToolOperations } from "./index"
-import { commitMemory, harness, jsonOf, memoryRepo, message, sessionContext, tempRoot, textOf } from "./test-support"
+import { commitMemory, harness, jsonOf, memoryRepo, message, tempRoot, textOf } from "./test-support"
 
 async function workspace(): Promise<string> {
   const root = await tempRoot("omo-kibitzer-ws-")
@@ -51,7 +51,7 @@ describe("createKibitzerSidecarTools registry", () => {
     const repo = await memoryRepo()
     await commitMemory(repo, "notes/deploy.md", "Deploy with bun build before tagging.")
     const h = harness({ workspaceRoot: root, repo, budgetLimit: 8 })
-    h.snapshot.refresh(sessionContext([message("user", "hello", "e1")]))
+    h.session.set([message("user", "hello", "e1")])
     h.offered.add("notes/deploy.md")
 
     await h.call("read", { path: "src/app.ts" })
