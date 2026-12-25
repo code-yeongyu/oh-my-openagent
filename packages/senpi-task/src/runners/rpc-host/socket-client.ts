@@ -1,11 +1,11 @@
 import { randomUUID } from "node:crypto"
 import { createConnection, type Socket } from "node:net"
-import { StringDecoder } from "node:string_decoder"
 import { isReadCommand, readRpcDiagnostic } from "./read-rpc-diagnostic"
 import { overloadedRedialDelay, waitBeforeRedial } from "./host-refusal"
+import { createJsonlLines } from "./jsonl-lines"
 import type { RpcObject, RpcRequest } from "./socket-auth"
 
-export { createJsonlLines, parseJsonObjectLine } from "./jsonl-lines"
+export { createJsonlLines, createJsonlRecords, parseJsonObjectLine } from "./jsonl-lines"
 export { currentThreadCode, refusalRetryAfter, RpcHostRefusalError } from "./host-refusal"
 export { authenticateRpcHost, authRequiredError, RpcIdentityError } from "./socket-auth"
 export type { RpcObject, RpcRequest } from "./socket-auth"
@@ -200,8 +200,9 @@ async function converse<T>(
     if (error instanceof Error) transportFailures.add(error)
     throw error
   }
-  const decoder = new StringDecoder("utf8")
-  let buffer = ""
+  const lines = createJsonlLines()
+  /** Lines a throwing listener kept from being handled; the next chunk handles them first. */
+  let unhandled: string[] = []
   let answered = false
   let pending: { id: unknown; resolve: (frame: RpcObject) => void; reject: (error: Error) => void } | undefined
   let failure: Error | undefined
@@ -261,14 +262,14 @@ async function converse<T>(
   socket.on("data", (chunk: Buffer) => {
     answered = true
     diagnostic?.at("response-bytes")
-    buffer += decoder.write(chunk)
-    let start = 0
+    // A blank line is a frame to the trace, though `lines` skips it.
+    if (diagnostic !== undefined && chunk.includes("\n")) diagnostic.at("response-frame")
+    const received = [...unhandled, ...lines(chunk)]
+    let handled = 0
     try {
-      for (let newline = buffer.indexOf("\n", start); newline >= 0; newline = buffer.indexOf("\n", start)) {
+      for (const line of received) {
         diagnostic?.at("response-frame")
-        const line = buffer.slice(start, newline)
-        start = newline + 1
-        if (line.trim() === "") continue
+        handled += 1
         let frame: unknown
         // A line that is not JSON (stray host output) is never the reply; it is skipped like a broadcast.
         try {
@@ -289,7 +290,7 @@ async function converse<T>(
         waiter?.resolve(frame as RpcObject)
       }
     } finally {
-      if (start > 0) buffer = buffer.slice(start)
+      unhandled = received.slice(handled)
     }
   })
   const request: RpcRequest = async (command, timeoutMs = options.timeoutMs) => {

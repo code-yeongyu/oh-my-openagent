@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test"
+import { describe, expect, spyOn, test } from "bun:test"
 import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -40,6 +40,33 @@ describe("createJsonlLines", () => {
     expect(first).toEqual([])
     expect(second).toEqual(['{"text":"한"}', '{"b":2}'])
     expect(third).toEqual(['{"c":3}'])
+  })
+
+  test("#given one record split over many chunks #when it is read #then each character is searched once, not once per later chunk", () => {
+    // given
+    const record = JSON.stringify({ data: "x".repeat(64 * 1024) })
+    const bytes = Buffer.from(`${record}\n`)
+    const lines = createJsonlLines()
+    const received: string[] = []
+    const indexOf = String.prototype.indexOf
+    let searched = 0
+    const search = spyOn(String.prototype, "indexOf").mockImplementation(function (this: string, needle, from = 0) {
+      const at = indexOf.call(this, needle, from)
+      searched += (at < 0 ? this.length : at + needle.length) - from
+      return at
+    })
+
+    // when
+    try {
+      for (let at = 0; at < bytes.length; at += 1024) received.push(...lines(bytes.subarray(at, at + 1024)))
+    } finally {
+      search.mockRestore()
+    }
+
+    // then: below the size, the reader searches by a means this count does not see
+    expect(received).toEqual([record])
+    expect(searched).toBeGreaterThanOrEqual(bytes.length)
+    expect(searched).toBeLessThanOrEqual(2 * bytes.length)
   })
 })
 

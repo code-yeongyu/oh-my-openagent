@@ -1,9 +1,9 @@
 import { randomUUID } from "node:crypto"
 import { createConnection, type Socket } from "node:net"
-import { StringDecoder } from "node:string_decoder"
 
 import {
   authenticateRpcHost,
+  createJsonlRecords,
   resolveRpcSocketTransport,
   type RpcObject,
 } from "@oh-my-opencode/senpi-task/rpc-socket-client"
@@ -36,10 +36,9 @@ export async function connectCarrierHost(options: {
   const requestTimeoutMs = options.requestTimeoutMs ?? REQUEST_TIMEOUT_MS
   const maxLineBytes = options.maxLineBytes ?? MAX_LINE_BYTES
   const socket: Socket = (options.connect ?? createConnection)(transport.address)
-  const decoder = new StringDecoder("utf8")
+  const records = createJsonlRecords()
   const pending = new Map<string, { resolve: (frame: RpcObject) => void; reject: (error: Error) => void }>()
   const listeners = new Set<(frame: RpcObject) => void>()
-  let buffer = ""
   let failure: Error | undefined
   let markClosed: () => void = () => undefined
   const closed = new Promise<void>((resolve) => {
@@ -81,15 +80,12 @@ export async function connectCarrierHost(options: {
   socket.on("close", () => fail(new Error("the engine host closed the carrier's connection")))
   socket.on("data", (chunk: Buffer) => {
     if (failure !== undefined) return
-    buffer += decoder.write(chunk)
-    for (let newline = buffer.indexOf("\n"); newline >= 0; newline = buffer.indexOf("\n")) {
-      if (newline > maxLineBytes) {
+    for (const line of records.write(chunk)) {
+      if (line.length > maxLineBytes) {
         fail(new Error(`the engine host sent a frame exceeding ${maxLineBytes} bytes`))
         socket.destroy()
         return
       }
-      const line = buffer.slice(0, newline)
-      buffer = buffer.slice(newline + 1)
       if (line.trim().length === 0) continue
       let parsed: unknown
       try {
@@ -123,7 +119,7 @@ export async function connectCarrierHost(options: {
         }
       }
     }
-    if (buffer.length > maxLineBytes) {
+    if (records.tailLength() > maxLineBytes) {
       fail(new Error(`the engine host sent an unterminated frame exceeding ${maxLineBytes} bytes`))
       socket.destroy()
     }
