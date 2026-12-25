@@ -11,6 +11,7 @@
 
 #import <AppKit/AppKit.h>
 #import <QuartzCore/QuartzCore.h>
+#include <unistd.h>
 
 // The mark keeps one layer tree per panel and only its position moves, so a sample costs no
 // drawing. Layer coordinates have their origin at the bottom left; samples come from the top left.
@@ -271,12 +272,20 @@ int main(void) {
           NSData *data = [NSData dataWithBytes:line length:strlen(line)];
           NSDictionary *request = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
           if (![request isKindOfClass:[NSDictionary class]]) Refuse("not a request");
-          dispatch_sync(dispatch_get_main_queue(), ^{
+          // Not dispatch_sync: a request that hangs must not keep this thread from the end of the pipe.
+          dispatch_async(dispatch_get_main_queue(), ^{
             Answer(request);
           });
         }
       }
-      exit(0);
+      // The engine is gone. What it asked for is still answered, but a request that hangs does not
+      // keep the overlay on the screen. _exit, because an exit handler could wait for that request.
+      dispatch_semaphore_t answered = dispatch_semaphore_create(0);
+      dispatch_async(dispatch_get_main_queue(), ^{
+        dispatch_semaphore_signal(answered);
+      });
+      dispatch_semaphore_wait(answered, dispatch_time(DISPATCH_TIME_NOW, 500 * NSEC_PER_MSEC));
+      _exit(0);
     });
     [NSApp run];
   }
