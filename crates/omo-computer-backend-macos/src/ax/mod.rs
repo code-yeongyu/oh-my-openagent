@@ -2,7 +2,8 @@
 //! (one IPC per node) under the 3,000 ms deadline with per-node cuts, the Chromium wake with
 //! an observer-bounded wait and no sleep, one `AXObserver` per target app on the eleven
 //! notifications feeding settle, the loading predicate of amendment A4, refs bound to retained
-//! objects with the private remote-token resolve behind its probe, actions and the value
+//! objects with the private remote-token resolve behind its probe, windows on other Spaces found
+//! by a bounded token scan, actions and the value
 //! ladder, menus without focus moves, and the notification surface.
 
 pub mod actions;
@@ -16,6 +17,7 @@ pub mod registration;
 pub mod seam;
 pub mod settle;
 pub mod table;
+pub mod windows;
 
 #[cfg(target_os = "macos")]
 pub mod os;

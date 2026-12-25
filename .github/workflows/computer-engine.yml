@@ -13,6 +13,7 @@ on:
       - "package.json"
       - "bun.lock"
       - "script/check-cargo-pinned-deps.mjs"
+      - "script/qa/computer/telemetry/**"
   pull_request:
     branches: [master, dev]
     paths:
@@ -25,6 +26,7 @@ on:
       - "package.json"
       - "bun.lock"
       - "script/check-cargo-pinned-deps.mjs"
+      - "script/qa/computer/telemetry/**"
   # A dispatch on a branch runs the full OS matrix below, so a fix aimed at a macOS/Windows-only
   # failure can be proved on that platform before it merges (pull requests run Linux, #16077).
   workflow_dispatch:
@@ -120,6 +122,15 @@ jobs:
       - name: Package tests
         shell: bash
         run: bun run test:computer
+
+      - name: T3 computer telemetry QA
+        shell: bash
+        run: |
+          set -euo pipefail
+          bun --no-install test --config=/dev/null script/qa/computer/telemetry/schema.test.ts
+          # Waits out the lease's real 10 s idle limit, so these are programs and not timed tests.
+          bun --no-install script/qa/computer/telemetry/t3-telemetry.ts
+          bun --no-install script/qa/computer/telemetry/t3-telemetry.ts --negative=window-title
 
       - name: Write job summary
         if: always()
