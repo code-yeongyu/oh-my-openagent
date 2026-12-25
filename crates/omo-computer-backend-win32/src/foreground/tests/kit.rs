@@ -55,6 +55,9 @@ pub struct Fake {
     pub vanishes: Option<Window>,
     /// How long after a desktop switch an activation gives the front but no switch.
     pub settle_ms: u64,
+    /// An activation this soon after the last change of the front gives the front but no switch.
+    pub unseen_ms: u64,
+    front_changed_at: Option<u64>,
     /// When the last desktop switch happened on this clock; `None` before any.
     pub switched_at: Option<u64>,
     /// Milliseconds between an activation and its desktop becoming current.
@@ -115,6 +118,8 @@ impl Fake {
             stalls: false,
             vanishes: None,
             settle_ms: 0,
+            unseen_ms: 0,
+            front_changed_at: None,
             switched_at: None,
             switch_ms: 40,
             switching: None,
@@ -223,9 +228,13 @@ impl Desk for Fake {
             !self
                 .switched_at
                 .is_some_and(|at| self.clock < at.saturating_add(self.settle_ms))
+                && !self
+                    .front_changed_at
+                    .is_some_and(|at| self.clock < at.saturating_add(self.unseen_ms))
         });
         if self.front_ms == 0 {
             self.front = Some(raised);
+            self.front_changed_at = Some(self.clock);
             if let Some(desktop) = allowed {
                 self.switching = Some((self.clock + self.switch_ms, desktop));
             }
@@ -305,6 +314,7 @@ impl Desk for Fake {
         }
         if let Some((_, window, desktop)) = self.fronting.take_if(|(at, _, _)| *at <= self.clock) {
             self.front = Some(window);
+            self.front_changed_at = Some(self.clock);
             if let Some(desktop) = desktop {
                 self.switching = Some((self.clock + self.switch_ms, desktop));
             }

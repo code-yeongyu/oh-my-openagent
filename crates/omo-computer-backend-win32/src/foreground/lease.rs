@@ -127,7 +127,7 @@ impl Lease {
                 was,
                 user_input,
             };
-            let arrival = self.arrive_or_retry(desk, &switch);
+            let arrival = self.arrive_or_retry(desk, &switch, steps);
             steps.desktop_ms = Some(desk.now_ms().saturating_sub(taken));
             match arrival {
                 Arrival::Current => {
@@ -224,7 +224,7 @@ impl Lease {
                         user_input,
                     };
                     // A desktop that did not come back shows in the read-back.
-                    let arrival = self.arrive_or_retry(desk, &switch);
+                    let arrival = self.arrive_or_retry(desk, &switch, steps);
                     steps.desktop_ms = Some(desk.now_ms().saturating_sub(taken));
                     if !matches!(arrival, Arrival::Current) {
                         self.turn_back(desk, &switch);

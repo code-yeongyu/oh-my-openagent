@@ -4,7 +4,7 @@ use omo_computer_core::params::Button;
 
 use super::kit::{point, tagged, Fake, HOME, OTHER, TAG, TARGET};
 use crate::foreground::desk::{Desk, Pixel};
-use crate::foreground::entry::Steps;
+use crate::foreground::entry::{SecondTry, Steps, Tried, TryEnd};
 use crate::foreground::input::{self, Packet};
 use crate::foreground::lease::Lease;
 
@@ -280,7 +280,12 @@ fn a_restore_right_after_the_entry_switch_is_tried_once_more() {
         attempt.steps,
         Steps {
             front_ms: Some(0),
-            desktop_ms: Some(640),
+            desktop_ms: Some(690),
+            second_try: SecondTry::Tried(Tried {
+                hand_back_ms: Some(600),
+                activated_ms: Some(650),
+                end: TryEnd::Switched,
+            }),
         }
     );
 }
@@ -311,6 +316,11 @@ fn a_slow_front_in_a_restore_nobody_disturbs_leaves_the_visited_window_in_front(
         Steps {
             front_ms: Some(240),
             desktop_ms: Some(840),
+            second_try: SecondTry::Tried(Tried {
+                hand_back_ms: Some(840),
+                activated_ms: None,
+                end: TryEnd::TooLittleTime,
+            }),
         }
     );
     for _ in 0..25 {

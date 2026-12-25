@@ -3,7 +3,7 @@ use omo_computer_core::error::{EngineCode, Reason};
 
 use super::kit::{Act, Fake, DIALOG, HOME, HOME_PID, OTHER, TAG, TARGET, TARGET_PID};
 use crate::foreground::desk::{Desk, Pixel, Window};
-use crate::foreground::entry::{NoDesktop, Refused, Steps};
+use crate::foreground::entry::{NoDesktop, Refused, SecondTry, Steps, Tried, TryEnd};
 use crate::foreground::input::Packet;
 use crate::foreground::lease::Lease;
 use crate::foreground::spaces::ALL_DISPLAYS;
@@ -148,6 +148,11 @@ fn an_entry_without_a_desktop_says_which_way_it_lacked_one_under_one_answer() {
             Steps {
                 front_ms: Some(0),
                 desktop_ms: Some(1_000),
+                second_try: SecondTry::Tried(Tried {
+                    hand_back_ms: Some(600),
+                    activated_ms: Some(650),
+                    end: TryEnd::NotSwitched,
+                }),
             },
         ),
     ];
@@ -171,6 +176,7 @@ fn an_entry_tells_how_long_each_step_took() {
     let switched = Steps {
         front_ms: Some(0),
         desktop_ms: Some(desk.switch_ms),
+        second_try: SecondTry::NotNeeded,
     };
     assert_eq!(entry.steps, switched);
 
@@ -181,6 +187,7 @@ fn an_entry_tells_how_long_each_step_took() {
     let gave_up = Steps {
         front_ms: Some(250),
         desktop_ms: None,
+        second_try: SecondTry::NotNeeded,
     };
     assert_eq!(entry.steps, gave_up);
 }
@@ -264,7 +271,7 @@ fn an_entry_right_after_a_switch_is_tried_once_more_within_the_budget() {
         [TARGET, HOME, TARGET],
         "the front came back to the origin and the target was activated once more"
     );
-    assert_eq!(entry.steps.desktop_ms, Some(640));
+    assert_eq!(entry.steps.desktop_ms, Some(690));
     assert!(entry.steps.desktop_ms.expect("timed") <= 1_000);
 }
 
@@ -429,6 +436,11 @@ fn a_slow_front_never_passes_the_switch_budget() {
         Steps {
             front_ms: Some(240),
             desktop_ms: Some(840),
+            second_try: SecondTry::Tried(Tried {
+                hand_back_ms: Some(840),
+                activated_ms: None,
+                end: TryEnd::TooLittleTime,
+            }),
         }
     );
     assert_eq!(desk.activations, [TARGET, HOME]);
@@ -491,7 +503,7 @@ fn a_denied_second_activation_leaves_the_origin_in_front_and_not_current() {
     );
     assert_eq!((desk.front, desk.desktop), (Some(HOME), "one"));
     assert_eq!(desk.activations, [TARGET, HOME, TARGET]);
-    assert_eq!(entry.steps.desktop_ms, Some(600));
+    assert_eq!(entry.steps.desktop_ms, Some(650));
 }
 
 #[test]
