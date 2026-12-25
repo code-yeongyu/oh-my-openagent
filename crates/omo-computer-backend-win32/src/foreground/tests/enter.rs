@@ -5,7 +5,8 @@ use super::kit::{Act, Fake, DIALOG, HOME, HOME_PID, OTHER, TAG, TARGET, TARGET_P
 use crate::foreground::desk::{Desk, Pixel, Window};
 use crate::foreground::entry::{NoDesktop, Refused, Steps};
 use crate::foreground::input::Packet;
-use crate::foreground::lease::{Lease, ALL_DISPLAYS};
+use crate::foreground::lease::Lease;
+use crate::foreground::spaces::ALL_DISPLAYS;
 
 const DENIED: Refusal = Refusal::new(EngineCode::InputFailed, Reason::ActivationRefused);
 const NO_WAY_BACK: Refusal = Refusal::bare(EngineCode::SpaceUnsupported);

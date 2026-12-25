@@ -12,9 +12,7 @@ use super::arrival::{Arrival, Switch};
 use super::desk::{Desk, Pixel, Place, Window};
 use super::entry::{Entry, NoDesktop, Refused, Restored, Steps};
 use super::input::Packet;
-
-/// A Windows virtual desktop spans every monitor, so an [`Origin`] has this one entry.
-pub const ALL_DISPLAYS: &str = "all";
+use super::spaces::{current_desktop, space, way_back, ALL_DISPLAYS};
 
 /// How long an activation Windows accepted may take to reach the front.
 pub(super) const FRONT_MS: u64 = 250;
@@ -288,37 +286,4 @@ impl Lease {
 pub(super) fn overtaken(desk: &mut impl Desk, to: Window, from: Option<Window>) -> bool {
     desk.front()
         .is_some_and(|front| front != to && Some(front) != from)
-}
-
-/// The window that brings the desired state back: still the same process's, and on a desktop
-/// the user did not leave.
-fn way_back(desk: &mut impl Desk, desired: &Origin) -> Option<Window> {
-    let window = Window::parse(desired.front_window.as_deref()?)?;
-    if desk.owner(window) != desired.key_pid {
-        return None;
-    }
-    match desk.place(window) {
-        Place::Here(_) => Some(window),
-        Place::Elsewhere(id) => (desired.spaces.get(ALL_DISPLAYS) == Some(&id)).then_some(window),
-        Place::Unknown => None,
-    }
-}
-
-/// Windows tells the desktop of a window, not the current desktop, so any window that is on the
-/// current one names it. `None` when none does.
-pub(super) fn current_desktop(desk: &mut impl Desk) -> Option<String> {
-    let front = desk.front();
-    let named = |desk: &mut _, window| match Desk::place(desk, window) {
-        Place::Here(id) => id,
-        Place::Elsewhere(_) | Place::Unknown => None,
-    };
-    front.and_then(|window| named(desk, window)).or_else(|| {
-        desk.windows()
-            .into_iter()
-            .find_map(|window| named(desk, window))
-    })
-}
-
-fn space(desktop: String) -> (String, String) {
-    (ALL_DISPLAYS.to_owned(), desktop)
 }

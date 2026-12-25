@@ -11,6 +11,7 @@ pub mod entry;
 pub mod input;
 pub mod keys;
 pub mod lease;
+pub mod spaces;
 pub mod text;
 
 #[cfg(windows)]

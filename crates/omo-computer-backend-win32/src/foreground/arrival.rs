@@ -2,7 +2,8 @@
 //! second time.
 
 use super::desk::{Desk, Pixel, Window};
-use super::lease::{current_desktop, overtaken, Lease, Take, FRONT_MS};
+use super::lease::{overtaken, Lease, Take, FRONT_MS};
+use super::spaces::current_desktop;
 
 /// When into the switch budget the desktop is still not current, one retry is made. A switch
 /// attempted within 250 to 500 ms of the previous desktop switch was dropped: the window got the
