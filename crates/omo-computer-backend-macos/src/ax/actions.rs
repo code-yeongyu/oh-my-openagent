@@ -14,7 +14,8 @@ use super::seam::{AxServer, AxStatus, AxValue, Element};
 
 pub(super) const ONE: Delivered = Delivered { count: 1, of: 1 };
 
-/// The controls whose value is a text the user could type.
+/// The controls whose value is a text the user could type. Only these are held to a web page's rule
+/// when it cannot be read whether they lie in one; see [`MacAx::set_value`].
 const TEXT_ROLES: &[&str] = &["AXTextField", "AXTextArea", "AXComboBox"];
 
 /// The rungs of a press.
@@ -100,17 +101,25 @@ impl<S: AxServer> MacAx<S> {
     /// `AXValue` and confirms it by reading it back.
     ///
     /// A web page puts a value into the field that has the focus, whichever field it was sent to,
-    /// and answers that all went well. So a text field of a page is written only while it has the
-    /// focus, and afterwards must show exactly `text` and still have it: the focus can move between
-    /// the read and the write. A field that masks, trims or otherwise reformats what it takes cannot
-    /// be told from one the write missed, so it is `AxUnconfirmed` too. The write is never repeated
-    /// and never undone, and this never sets the focus: that brings the browser to the front, which a
-    /// click in the background does not.
+    /// and answers that all went well. So a control of a page, whatever its role, is written only
+    /// while it has the focus, and afterwards must show exactly `text` and still have it: the focus
+    /// can move between the read and the write. A control that masks, trims or otherwise reformats
+    /// what it takes cannot be told from one the write missed, so it is `AxUnconfirmed` too. The
+    /// write is never repeated and never undone, and this never sets the focus: that brings the
+    /// browser to the front, which a click in the background does not.
+    ///
+    /// A page control that never takes the focus (a slider, a custom widget) is therefore always
+    /// refused with nothing written; a click or one of its own actions still reaches it. When the way
+    /// up to the window cannot be read in time, a text field counts as one of a page, and any other
+    /// control as native: most are, and refusing them would break controls that take a value without
+    /// the focus.
     ///
     /// # Errors
     /// As [`Self::perform`]; `AxUnconfirmed` when the write is not confirmed; `AmbiguousTarget` or
     /// `InvalidTarget` when the text does not name one enabled option of a popup button. For a
-    /// text field of a web page `AxUnsupported`, with nothing written, while it has no focus.
+    /// control of a web page `AxUnsupported`, with nothing written, while it has no focus; for a text
+    /// field without the focus `AxFailed`, with nothing written, when it cannot be read whether it
+    /// lies in a page.
     pub fn set_value(&mut self, handle: AxHandle, text: &str) -> BackendResult<Delivered> {
         let Retained { element, pid, .. } = self.acting(handle)?;
         let read = match self.server.read(element, SLICE_MS) {
@@ -121,10 +130,9 @@ impl<S: AxServer> MacAx<S> {
             Slice::Read(None) => return Err(Refusal::bare(EngineCode::StaleRef)),
             Slice::Hung => return Err(Refusal::bare(EngineCode::AxFailed)),
         };
-        let in_page = if TEXT_ROLES.contains(&read.role.as_str()) {
-            self.server.is_in_page(element, SLICE_MS)
-        } else {
-            Some(false)
+        let in_page = match self.server.is_in_page(element, SLICE_MS) {
+            None if !TEXT_ROLES.contains(&read.role.as_str()) => Some(false),
+            known => known,
         };
         if read.focused != Some(true) && in_page.ok_or(Refusal::bare(EngineCode::AxFailed))? {
             return Err(unsupported());
@@ -132,7 +140,7 @@ impl<S: AxServer> MacAx<S> {
         let answer = self
             .server
             .set(element, "AXValue", AxValue::Text(text.to_owned()));
-        // A focused field that may lie in a page is held to the page's rule.
+        // A focused control that may lie in a page is held to the page's rule.
         if in_page != Some(false) {
             // A failed write includes one the app took and did not answer in time.
             if answer != AxStatus::Failed {
@@ -148,7 +156,7 @@ impl<S: AxServer> MacAx<S> {
         }
     }
 
-    /// Whether the `text` written to the web field `element` landed there: it shows it, and it is
+    /// Whether the `text` written to the web control `element` landed there: it shows it, and it is
     /// still the focused element of `pid`. Its own value alone proves nothing when it held `text`
     /// before.
     fn landed(&mut self, element: Element, pid: u32, text: &str) -> BackendResult<Delivered> {
