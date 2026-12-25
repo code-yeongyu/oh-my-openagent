@@ -72,7 +72,9 @@ export async function resolveFinalizationDecision(
       return decision
     }
     await preflightReflectionDescriptions(worktree, ledger.baseSha, worktree.exec, context.warn)
-    const validation = await validateCompletion(worktree, ledger.baseSha, worktree.exec)
+    const validation = await validateCompletion(worktree, ledger.baseSha, worktree.exec, {
+      mayCondense: ledger.kind === "dream",
+    })
     const dropped = "dropped" in validation ? (validation.dropped ?? []) : []
     const drop = dropMetadata(dropped)
     if (validation.status === "valid") {

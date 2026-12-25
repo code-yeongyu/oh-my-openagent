@@ -12,7 +12,6 @@ import {
   squashWithoutPaths,
   type DroppedEntry,
 } from "./completion-repair"
-import { findSecretLikeFailures } from "./completion-secret-scan"
 import type { ReflectionWorktree } from "./worktree"
 
 const GIT_TIMEOUT_MS = 30_000
@@ -69,10 +68,16 @@ export function validateDreamTokenBudget(input: {
   }
 }
 
+export interface CompletionValidationOptions {
+  /** A dream may condense a note to a summary; in any other run, a note cut to less than half that lost most of its lines is restored. */
+  readonly mayCondense?: boolean
+}
+
 export async function validateCompletion(
   worktree: ReflectionWorktree,
   recordedBase: string,
   exec: GitExec = createNodeGitExec(),
+  options: CompletionValidationOptions = {},
 ): Promise<CompletionValidation> {
   try {
     const gitFile = await readFile(worktree.gitFilePath, "utf8")
@@ -100,7 +105,7 @@ export async function validateCompletion(
     const { applyLinkRepair, recognizeLinkRepair } = await import("#memory-completion-links")
     const prior = await recognizeLinkRepair(exec, worktree.dir, recordedBase, tipSha)
     if (prior !== undefined) await git(exec, worktree.dir, ["reset", "-q", "--hard", prior.runTip])
-    const screened = await screenEntries(exec, worktree, recordedBase, prior?.runTip ?? tipSha)
+    const screened = await screenEntries(exec, worktree, recordedBase, prior?.runTip ?? tipSha, options)
     if (screened.status !== "valid") return screened
     const dropped = (screened.dropped ?? []).map((entry) => entry.path)
     const repair = await applyLinkRepair(exec, worktree.dir, recordedBase, screened.tipSha, dropped, prior)
@@ -135,7 +140,7 @@ const MAX_REPAIR_ROUNDS = 3
  * the dropped paths), also when a caller only probes eligibility, and also on a later failure: a run that then
  * fails is discarded, so the rewrite is never merged. The squashed commit carries one
  * `Omo-Completion-Dropped` trailer per dropped entry, so validating the same tip again reports them. Each round collects
- * every per-entry failure (secret-like content or name, invalid frontmatter); when there are any,
+ * every per-entry failure (secret-like content or name, invalid frontmatter, most of a note lost); when there are any,
  * the branch is rewritten without those entries and screened again. Structural refusals (a path
  * escaping the repository, no changed paths) still fail the whole run.
  */
@@ -144,7 +149,9 @@ async function screenEntries(
   worktree: ReflectionWorktree,
   recordedBase: string,
   startTip: string,
+  options: CompletionValidationOptions,
 ): Promise<CompletionValidation> {
+  const { findSecretLikeFailures, findShrunkNotes } = await import("#memory-completion-links")
   const dir = worktree.dir
   const dropped = new Map<string, string>()
   const droppedList = (): { dropped?: DroppedEntry[] } =>
@@ -175,11 +182,16 @@ async function screenEntries(
       }
     }
     const secrets = await findSecretLikeFailures((argv, stdin) => run(exec, dir, argv, stdin), recordedBase, tipSha)
-    const frontmatter = await findFrontmatterFailures(exec, dir, recordedBase, tipSha, changedPaths)
-    if (secrets.length === 0 && frontmatter.size === 0 && changedPaths.length === 0) {
+    const invalid = await findFrontmatterFailures(exec, dir, recordedBase, tipSha, changedPaths)
+    // Checked on the notes that will land: an entry about to be dropped is out of the branch in the next round.
+    if (!options.mayCondense && secrets.length === 0 && invalid.size === 0) {
+      const shrunk = await findShrunkNotes((argv) => git(exec, dir, argv), recordedBase, tipSha)
+      for (const [path, reason] of shrunk) invalid.set(path, reason)
+    }
+    if (secrets.length === 0 && invalid.size === 0 && changedPaths.length === 0) {
       return { status: "failed", detail: "Reflection commits contain no changed paths" }
     }
-    if (secrets.length === 0 && frontmatter.size === 0) {
+    if (secrets.length === 0 && invalid.size === 0) {
       if (dropped.size === 0) {
         for (const entry of await readTrailersAt(exec, dir, recordedBase, tipSha)) dropped.set(entry.path, entry.reason)
       }
@@ -188,14 +200,14 @@ async function screenEntries(
     if (round >= MAX_REPAIR_ROUNDS) {
       return {
         status: "failed",
-        detail: secrets[0]?.detail ?? [...frontmatter.values()][0] ?? "completion validation failed",
+        detail: secrets[0]?.detail ?? [...invalid.values()][0] ?? "completion validation failed",
       }
     }
     // A secret in an earlier commit may be gone from the tip, so a multi-commit branch is first
-    // squashed with only the tip-level frontmatter failures removed; the squashed commit is then
+    // squashed with only the tip-level failures removed; the squashed commit is then
     // scanned and whatever still fails is a real entry to drop.
     const multiCommit = (await commitCount(exec, dir, recordedBase, tipSha)) > 1
-    const now = new Map<string, string>(frontmatter)
+    const now = new Map<string, string>(invalid)
     if (!multiCommit) for (const { path, detail } of secrets) now.set(path, detail)
     for (const [path, reason] of now) if (!dropped.has(path)) dropped.set(path, reason)
     tipSha = await squashWithoutPaths(exec, dir, recordedBase, tipSha, new Set(now.keys()), droppedList().dropped ?? [])
