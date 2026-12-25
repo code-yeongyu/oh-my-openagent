@@ -1,7 +1,7 @@
 // #12280 R-B7: the credential write seam retires a memory-sync trust pin exactly when the keys of the
 // principal that earned it are discarded, through the shared hook every production caller passes.
 
-import { describe, expect, test } from "bun:test"
+import { describe, expect, onTestFinished, spyOn, test } from "bun:test"
 import { createHash } from "node:crypto"
 import { mkdir, readdir, writeFile } from "node:fs/promises"
 import { join } from "node:path"
@@ -254,7 +254,8 @@ describe("the credential write seam retires the sync pin (#12280)", () => {
     const h = await pinnedHome()
     const api = fakeApi(() => new Promise<Response>(() => undefined))
     const s = memoryStore({ ...grant, ...privateKeys })
-    const started = performance.now()
+    const timeout = spyOn(AbortSignal, "timeout")
+    onTestFinished(() => timeout.mockRestore())
     await createSession({
       api,
       store: s.store,
@@ -262,8 +263,12 @@ describe("the credential write seam retires the sync pin (#12280)", () => {
       beforeKeysDiscarded: h.hook,
       machine: { digest: async () => undefined, name: () => "test", budgetMs: 50 },
     }).forget()
-    // The budget under test is 50 ms; the unbounded lookup waits for the request timeout (seconds).
-    expect(performance.now() - started).toBeLessThan(3_000)
+    // The 50 ms budget ended the lookup, not the request's own 30 s bound.
+    const bounds = timeout.mock.calls.map(([ms], index) => [ms, timeout.mock.results[index]?.value.aborted])
+    expect(bounds).toEqual([
+      [50, true],
+      [30_000, false],
+    ])
     expect(s.current()).toBeNull()
     expect(await h.pins()).toEqual({ live: 1, retired: 0 })
     expect(h.logs).toHaveLength(1)

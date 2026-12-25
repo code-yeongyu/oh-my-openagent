@@ -9,3 +9,8 @@ crate-type = ["rlib"]
 
 [dependencies]
 omo-computer-core = { path = "../omo-computer-core" }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+atspi.workspace = true
+serde.workspace = true
+zbus.workspace = true

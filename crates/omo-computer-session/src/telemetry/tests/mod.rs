@@ -51,10 +51,12 @@ impl Rig {
     }
 
     fn open(&self) -> Session {
+        self.open_with(json!({"reportMode": "object", "telemetry": true}))
+    }
+
+    fn open_with(&self, request: serde_json::Value) -> Session {
         let mut session = Session::for_roots(Box::new(self.backend()), &self.roots());
-        session
-            .open(params(json!({"reportMode": "object"})))
-            .expect("open");
+        session.open(params(request)).expect("open");
         session.stop_path_start(params(json!({})));
         session
     }
@@ -179,6 +181,7 @@ fn routes_and_escalations_are_observed_once_per_routed_call() {
 
 mod file;
 mod schema;
+mod setting;
 
 #[test]
 fn closing_a_session_emits_one_lease_end_for_a_held_lease() {
@@ -231,7 +234,8 @@ fn a_file_write_failure_is_counted_and_never_loses_the_observation() {
     let dir = tempfile::tempdir().expect("tempdir");
     let blocker = dir.path().join("not-a-directory");
     fs::write(&blocker, "x").expect("blocker");
-    let telemetry = Telemetry::with_file(blocker.join(TELEMETRY_FILE));
+    let telemetry = Telemetry::memory();
+    telemetry.write_to(Some(blocker.join(TELEMETRY_FILE)));
     telemetry.record(Observation::LeaseEnd {
         reason: LeaseEndReason::Stopped,
     });
