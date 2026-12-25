@@ -34,7 +34,7 @@ export async function resolveTaskKernelTools(
   let grant: KernelToolGrant | undefined
   for (const item of items) {
     const target = taskTargetOf(item)
-    // A category target carries no persona, so its child keeps the full shared surface; a named
+    // A category target carries no persona, and its `false` tools are held at the runner floor; a named
     // agent's literal allow/deny rules decide the nested-host-scope rule for this grant.
     const agent =
       item.kind === "subagent_type"
