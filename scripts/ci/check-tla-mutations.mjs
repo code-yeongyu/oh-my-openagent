@@ -562,12 +562,7 @@ const faults = {
   ],
   "computer-wayland-stop-chord": [
     // The engine introduced itself once, to the first portal: after a restart it stayed deaf.
-    [
-      'met === now ? "open"',
-      'met > 0 ? "open"',
-      "armingAtAPortalThatStaysWorks",
-      "open",
-    ],
+    ['met === now ? "open"', 'met > 0 ? "open"', "armingAtAPortalThatStaysWorks", "open"],
     ["    met = named\n", "", "armingAtAPortalThatStaysWorks", "open"],
     ["  heard = seen\n", "  if (heard === 0) heard = seen\n", "armingAtAPortalThatStaysWorks", "meet"],
     ["  heard = seen\n  chord = false\n", "  heard = seen\n", "anArmedChordIsListenedFor", "hear"],
