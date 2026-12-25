@@ -63,6 +63,8 @@ function assertStepData(input: unknown): void {
   }
 }
 
+const revoked = (signal: AbortSignal): unknown => signal.reason ?? new Error("Computer binding scope revoked")
+
 export function registerComputerEvalBinding(
   host: ComputerEvalBindingHost,
   runtime: ComputerEvalRuntime,
@@ -113,15 +115,9 @@ export function registerComputerEvalBinding(
       const admissionPromise = admissionProvider("computer", input, scope)
       const cancellation = composedSignal(scope)
       const cancellationPromise = new Promise<never>((_, reject) => {
-        if (cancellation.signal.aborted) {
-          reject(cancellation.signal.reason ?? new Error("Computer binding scope revoked"))
-          return
-        }
-        cancellation.signal.addEventListener(
-          "abort",
-          () => reject(cancellation.signal.reason ?? new Error("Computer binding scope revoked")),
-          { once: true },
-        )
+        const cancel = () => reject(revoked(cancellation.signal))
+        if (cancellation.signal.aborted) cancel()
+        else cancellation.signal.addEventListener("abort", cancel, { once: true })
       })
       let admission: unknown
       try {
@@ -155,9 +151,7 @@ export function registerComputerEvalBinding(
         const freshContext = assertHostContext(scope, currentContext)
         const execution = composedSignal(scope, admission as ComputerEvalAdmission)
         try {
-          if (execution.signal.aborted) {
-            throw execution.signal.reason ?? new Error("Computer binding scope revoked")
-          }
+          if (execution.signal.aborted) throw revoked(execution.signal)
           const result = await loaded.computerTool.execute(
             "eval-binding",
             input as Readonly<Record<string, unknown>>,
