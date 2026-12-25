@@ -18,7 +18,7 @@ permissions:
 jobs:
   generate:
     if: github.repository == 'code-yeongyu/oh-my-openagent' && github.ref == 'refs/heads/dev'
-    runs-on: ${{ github.repository == 'code-yeongyu/oh-my-openagent' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'instabox-large' || 'ubuntu-26.04' }}
+    runs-on: ubuntu-26.04
     timeout-minutes: 45
     permissions:
       actions: read
@@ -187,7 +187,7 @@ jobs:
   alert:
     needs: [generate, writer]
     if: failure() && github.repository == 'code-yeongyu/oh-my-openagent' && github.ref == 'refs/heads/dev'
-    runs-on: ${{ github.repository == 'code-yeongyu/oh-my-openagent' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'instabox-small' || 'ubuntu-26.04' }}
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     permissions:
       issues: write

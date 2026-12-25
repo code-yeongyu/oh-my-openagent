@@ -29,6 +29,7 @@
 // (directory identity and the owner lock path), `observe-record` (the bounded wake line) and
 // `observe-prune` (the sweep).
 
+import { describe } from "./describe-error"
 import { acquireLock, createLockRecord, releaseLock, type LockRecord } from "@oh-my-opencode/memory-core"
 import { appendFile, mkdir } from "@oh-my-opencode/memory-core/fs"
 
@@ -322,8 +323,4 @@ export function createKibitzerObservability(options: KibitzerObservabilityOption
       while (inFlight.size > 0) await Promise.allSettled([...inFlight])
     },
   }
-}
-
-function describe(error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
 }

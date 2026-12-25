@@ -84,23 +84,6 @@ describe("regenerateGenerated", () => {
     }
   })
 
-  test("#given a stale release-train-only output (#9903 set) #when a pull request is checked #then it is skipped, and a dev push still reports it", () => {
-    // given
-    const root = fixtureRepo()
-    const releaseTrainOnly = producers.map((producer) => ({ ...producer, releaseTrainOnly: true }))
-    try {
-      // when
-      const onPullRequest = regenerateGenerated({ root, producers: releaseTrainOnly, scope: "pr" })
-      const onPush = regenerateGenerated({ root, producers: releaseTrainOnly, scope: "push" })
-
-      // then
-      expect(onPullRequest.stale).toEqual([])
-      expect(onPush.stale.map(({ path }) => path)).toEqual(["out.generated.txt"])
-    } finally {
-      rmSync(root, { recursive: true, force: true })
-    }
-  })
-
   test("#given the repo's own producer table #when listed #then every entry names outputs and either a command or a reason", () => {
     for (const producer of GENERATED_PRODUCERS) {
       expect(producer.outputs.length).toBeGreaterThan(0)

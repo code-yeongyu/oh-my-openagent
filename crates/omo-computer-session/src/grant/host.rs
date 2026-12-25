@@ -121,7 +121,7 @@ impl Session {
         }
         self.funnel
             .control
-            .begin_lease(self.backend.as_mut(), epoch)?;
+            .begin_lease(self.backend.as_mut(), epoch, None)?;
         Ok(ControlState {
             active: true,
             reason: None,

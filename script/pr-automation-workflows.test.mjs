@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 import { spawnSync } from "node:child_process"
-import { readFileSync } from "node:fs"
+import { readdirSync, readFileSync } from "node:fs"
 import { evaluate } from "../test-support/github-expression"
 
 const workflow = (name) =>
@@ -32,6 +32,14 @@ test("one privileged consumer acts on the read-only signal; no PR bot runs on pu
     types: ["completed"],
   })
   expect(workflow("cla").on.workflow_run).toBeUndefined()
+})
+
+test("no workflow uses pull_request_target: GitHub blocks it here and the run fails before any job starts (#17700)", () => {
+  const files = readdirSync(new URL("../.github/workflows/", import.meta.url)).filter((file) => /\.ya?ml$/.test(file))
+  const blocked = files.filter((file) =>
+    Object.keys(workflow(file.replace(/\.ya?ml$/, "")).on ?? {}).includes("pull_request_target"),
+  )
+  expect(blocked).toEqual([])
 })
 
 test("the fork signal never executes PR code or obtains a write token", () => {

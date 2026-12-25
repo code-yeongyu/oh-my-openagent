@@ -8,7 +8,7 @@ import { cn } from "@/lib/utils"
  * `accent` fills `--accent-8` with `--accent` text and is reserved for live/selected state.
  */
 const chipVariants = cva(
-  "inline-flex h-6 items-center gap-1.5 rounded-[2px] border px-2 font-mono text-meta tracking-meta whitespace-nowrap transition-colors duration-[var(--dur-micro)] ease-standard",
+  "text-meta tracking-meta ease-standard inline-flex h-6 items-center gap-1.5 rounded-[2px] border px-2 font-mono whitespace-nowrap transition-colors duration-[var(--dur-micro)]",
   {
     variants: {
       variant: {
