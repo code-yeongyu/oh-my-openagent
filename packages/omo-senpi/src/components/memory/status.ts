@@ -40,8 +40,8 @@ export interface MemoryStatusUi {
 export interface GitRepoForStatus {
   head(): Promise<string | null>
   headCommitTimestamp(): Promise<number | null>
-  lsTree(revision?: string, path?: string): Promise<string[]>
-  show(revision: string, path: string): Promise<string>
+  lsTreeBlobs(revision?: string): Promise<readonly { readonly path: string; readonly oid: string }[]>
+  readBlobs(oids: readonly string[]): Promise<ReadonlyMap<string, string>>
   status(paths?: readonly string[]): Promise<string>
 }
 
@@ -258,11 +258,14 @@ export async function systemPressureReached(
 }
 
 export async function estimateSystemTokens(repo: GitRepoForStatus, head: string): Promise<number> {
-  const paths = await repo.lsTree(head)
-  const systemMarkdownPaths = paths.filter(isSystemMarkdown)
-  if (systemMarkdownPaths.length === 0) return 0
-  const contents = await Promise.all(systemMarkdownPaths.map((path) => repo.show(head, path)))
-  const totalBytes = contents.reduce((sum, content) => sum + Buffer.byteLength(content, "utf8"), 0)
+  const oids = (await repo.lsTreeBlobs(head)).filter(({ path }) => isSystemMarkdown(path)).map(({ oid }) => oid)
+  const contents = await repo.readBlobs(oids)
+  let totalBytes = 0
+  for (const oid of oids) {
+    const content = contents.get(oid)
+    if (content === undefined) throw new Error(`memory blob ${oid} is missing`)
+    totalBytes += Buffer.byteLength(content, "utf8")
+  }
   return Math.floor(totalBytes / 4)
 }
 
@@ -279,13 +282,6 @@ export function formatRelativeAge(committedAt: number, now: number): string | nu
   return `${Math.floor(age / DAY_MS)}d ago`
 }
 
-function createGitRepo(repoPath: string): GitRepoForStatus {
-  const repo = new GitMemoryRepo({ dir: repoPath, agentId: "omo-status" })
-  return {
-    head: () => repo.head(),
-    headCommitTimestamp: () => repo.headCommitTimestamp(),
-    lsTree: (revision, path) => repo.lsTree(revision, path),
-    show: (revision, path) => repo.show(revision, path),
-    status: (paths) => repo.status(paths ?? []),
-  }
+export function createGitRepo(repoPath: string): GitRepoForStatus {
+  return new GitMemoryRepo({ dir: repoPath, agentId: "omo-status" })
 }

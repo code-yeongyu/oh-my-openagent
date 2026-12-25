@@ -66,27 +66,35 @@ type CachedRecord = { readonly version?: string; readonly record?: HealthRecord 
 
 /**
  * Parsed records per completions directory. Retention keeps 30 days of them and status surfaces read them on every
- * answer, so only a new or rewritten file is parsed. Writers replace the whole file, which changes its inode.
+ * answer, so only a new or rewritten file is parsed. Writers replace the whole file, which changes its inode. A read is
+ * stored when it starts: a session start scans the directory from several places at once, and they share one parse.
  */
-const recordsByDir = new Map<string, ReadonlyMap<string, CachedRecord>>()
+const recordsByDir = new Map<string, ReadonlyMap<string, Promise<CachedRecord>>>()
 
 /** Every readable completion record, unordered; none when the directory cannot be listed. */
 export async function readHealthRecords(completionsDir: string): Promise<HealthRecord[]> {
   const names = (await readdir(completionsDir).catch(() => [])).filter((name) => name.endsWith(".json"))
-  const known = recordsByDir.get(completionsDir)
-  const current = new Map(
-    await Promise.all(
-      names.map(async (name) => [name, await readCachedRecord(join(completionsDir, name), known?.get(name))] as const),
-    ),
-  )
-  recordsByDir.set(completionsDir, current)
-  return [...current.values()].flatMap(({ record }) => record ?? [])
+  return (await readCachedRecords(completionsDir, names)).flatMap(({ record }) => record ?? [])
 }
 
-async function readCachedRecord(path: string, known: CachedRecord | undefined): Promise<CachedRecord> {
+/** The records in the order of `names`; a file this module cannot read as a record has none. */
+export async function readCachedRecords(
+  completionsDir: string,
+  names: readonly string[],
+): Promise<readonly CachedRecord[]> {
+  const known = recordsByDir.get(completionsDir)
+  const current = new Map(
+    names.map((name) => [name, readCachedRecord(join(completionsDir, name), known?.get(name))] as const),
+  )
+  recordsByDir.set(completionsDir, current)
+  return Promise.all(current.values())
+}
+
+async function readCachedRecord(path: string, earlier: Promise<CachedRecord> | undefined): Promise<CachedRecord> {
   // Taken before the read: a record replaced in between is stored under the old version and read again next time.
   const file = await stat(path, { bigint: true }).catch(() => undefined)
   const version = file && `${file.ino}:${file.mtimeNs}:${file.ctimeNs}`
+  const known = await earlier
   // A record that could not be read is never reused, so a passing read error does not hide it for good.
   return known?.record && known.version === version ? known : { version, record: await readHealthRecord(path) }
 }
