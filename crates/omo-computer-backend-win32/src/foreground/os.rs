@@ -10,9 +10,6 @@ use omo_computer_core::backend::{BackendResult, Delivered, TaggedInput};
 use windows::core::BOOL;
 use windows::Win32::Foundation::{HWND, LPARAM, POINT, TRUE};
 use windows::Win32::Graphics::Gdi::{MonitorFromPoint, MONITOR_DEFAULTTONULL};
-use windows::Win32::UI::HiDpi::{
-    SetThreadDpiAwarenessContext, DPI_AWARENESS_CONTEXT, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
-};
 use windows::Win32::UI::Input::KeyboardAndMouse::{SendInput, INPUT};
 use windows::Win32::UI::WindowsAndMessaging::{
     EnumWindows, GetCursorPos, GetForegroundWindow, GetSystemMetrics, GetWindowThreadProcessId,
@@ -25,6 +22,7 @@ use super::entry::{Entry, Restored};
 use super::input::Packet;
 use super::lease::Lease;
 use crate::desktop::{PlacementReader, WindowsPlacementReader};
+use crate::displays::PhysicalPixels;
 use crate::guard::UserInput;
 use record::record;
 
@@ -116,7 +114,7 @@ struct LiveDesk<'a> {
     started: Instant,
     /// Opened by the first placement read; `Some(None)` when Windows has none to give.
     reader: Option<Option<WindowsPlacementReader>>,
-    _pixels: PhysicalPixels,
+    _pixels: Option<PhysicalPixels>,
 }
 
 impl<'a> LiveDesk<'a> {
@@ -127,22 +125,6 @@ impl<'a> LiveDesk<'a> {
             reader: None,
             _pixels: PhysicalPixels::enter(),
         }
-    }
-}
-
-struct PhysicalPixels(DPI_AWARENESS_CONTEXT);
-
-impl PhysicalPixels {
-    fn enter() -> Self {
-        // SAFETY: changes how this thread's own calls read coordinates.
-        Self(unsafe { SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) })
-    }
-}
-
-impl Drop for PhysicalPixels {
-    fn drop(&mut self) {
-        // SAFETY: gives this thread back the context it had.
-        unsafe { SetThreadDpiAwarenessContext(self.0) };
     }
 }
 
