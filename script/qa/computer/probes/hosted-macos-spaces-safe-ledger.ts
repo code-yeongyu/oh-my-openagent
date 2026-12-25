@@ -1,4 +1,11 @@
-import { formatRow, LEDGER_HEADER, parseLedger, type LedgerRow, IMAGES } from "./hosted-macos-live-ledger.ts"
+import {
+  formatRow,
+  LEDGER_HEADER,
+  parseLedger,
+  type LedgerRow,
+  IMAGES,
+  type Verdict,
+} from "./hosted-macos-live-ledger.ts"
 import { SPACE_ROWS, type SpaceRow } from "./hosted-macos-spaces-grade.ts"
 
 const SAFE_LEDGER_HEADER = LEDGER_HEADER
@@ -52,4 +59,22 @@ export function sanitizeSpaceLedger(text: string, image: string, link: string): 
     rerun: link,
   }))
   return `${[SAFE_LEDGER_HEADER, ...safe.map(formatRow)].join("\n")}\n`
+}
+
+export function compareLedgers(committed: string, measured: string): string[] {
+  function index(text: string) {
+    const rows = new Map<string, Verdict>()
+    for (const row of parseLedger(text, SPACE_ROWS)) {
+      const key = `${row.question}@${row.image}`
+      if (rows.has(key)) throw new Error(`duplicate ledger row ${key}`)
+      rows.set(key, row.verdict)
+    }
+    return rows
+  }
+  const was = index(committed)
+  const now = index(measured)
+  const keys = [...new Set([...was.keys(), ...now.keys()])]
+  return keys
+    .filter((key) => was.get(key) !== now.get(key))
+    .map((key) => `${key}: committed ${was.get(key) ?? "nothing"}, measured ${now.get(key) ?? "nothing"}`)
 }

@@ -18,7 +18,7 @@ export type AccountSessionPort = {
 
 /** What account.adopt changes: the session it adopts under and the store it writes the handed-over sign-in to. */
 export type AccountAdoptPort = {
-  readonly session: Pick<Session, "update" | "discard" | "clearSignedOutMarker">
+  readonly session: Pick<Session, "update" | "discard" | "clearSignedOutMarker" | "accessSnapshot">
   readonly store: Pick<CredentialStore, "write">
   readonly deviceService?: Pick<DeviceServiceHandoff, "adopt">
 }

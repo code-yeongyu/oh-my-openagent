@@ -114,6 +114,19 @@ const faults = {
       "release",
     ],
   ],
+  "computer-macos-space-visit": [
+    ['  if (shown !== "target") return\n', "", "inputReachesOnlyAProvenWindow", "input"],
+    ['if (front !== "target" || shown === "user") {', 'if (front !== "target") {', "theUsersSpaceStays", "release"],
+    ['  if (front === "anchor" && shown === "home") front', "  front", "theUsersApplicationStays", "giveBackFocus"],
+    ['  if (front === "target" && shown !== "user") {', "  if (false) {", "nothingOfTheVisitStays", "deadline"],
+    [
+      '  if (front === "target" && shown !== "user") {',
+      '  if (front === "target" && shown !== "user" && shown !== "sibling") {',
+      "nothingOfTheVisitStays",
+      "deadline",
+    ],
+    ['  shown = "home"\n  front = direct', "  front = direct", "nothingOfTheVisitStays", "release"],
+  ],
   "team-lock-publish": [
     [
       'if (!p1Pending || visible !== "absent") return',
@@ -572,6 +585,31 @@ const faults = {
     ["  // Nothing is left behind.\n", "  late = now + 1\n", "armingAtAPortalThatStaysWorks", "register"],
     ["registered === now && asked !== now", "registered === now", "armingAtAPortalThatStaysWorks", "register"],
     ["  if (named !== found) {\n", "  if (true) {\n", "armingAtAPortalThatStaysWorks", "register"],
+  ],
+  "computer-presence-renderer": [
+    ['  still = "taking"', '  still = "taking"\n  markShown = false', "leaseEndKeepsTheMark", "beginStill"],
+    ['still = excluded ? "shipped" : "refused"', 'still = "shipped"', "shippedStillHoldsNoOverlay", "finishStill"],
+    ["  if (!drawn) {\n    retire()\n    return\n  }\n", "", "onlySeenSamplesAreTraced", "draw"],
+    [
+      "  leaseHeld = false\n  leaseShown = false\n}\n\n// Timeout",
+      "  leaseHeld = false\n  leaseShown = false\n  markShown = false\n}\n\n// Timeout",
+      "leaseEndKeepsTheMark",
+      "hide",
+    ],
+    ['  renderer = "retired"\n  helperAlive = false', '  renderer = "retired"', "retiredHelperIsReaped", "draw"],
+  ],
+  "computer-macos-input-guard": [
+    ["  if (!repeat) withheld = true\n", "  withheld = true\n", "noUserKeyStaysDown", "release"],
+    ["    appDown = true\n    withheld = false\n", "    appDown = true\n", "noUserKeyStaysDown", "release"],
+    [
+      '  if (phase === "ended" && tapOn) {\n    engineWithheld = true\n    return\n  }\n',
+      "",
+      "theEngineStopsAtTheEnd",
+      "enginePress",
+    ],
+    ['  signal = "escape"\n', '  if (signal === "none") signal = "escape"\n', "escapeOutranksAKey", "escape"],
+    ["  if (!hold) {\n", "  {\n", "holdEndsOnlyOnEscape", "press"],
+    ["/** @fair */\n", "", "anEndGivesTheInputBack", "enginePress", "liveness-violation"],
   ],
 }
 
