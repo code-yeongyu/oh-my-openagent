@@ -129,10 +129,9 @@ export async function provisionEmbeddedRuntime(
 ): Promise<void> {
   mkdirSync(runtimeDir, { recursive: true })
   const marker = join(runtimeDir, ".provisioned")
-  const marked = readFileIfExists(marker)?.trim()
-  if (marked === manifest.manifestSha) return
+  if (readFileIfExists(marker)?.trim() === manifest.manifestSha) return
   // Another build's marker must not vouch for the files replaced below.
-  if (marked !== undefined) rmSync(marker, { force: true })
+  rmSync(marker, { force: true })
   const byPath = embeddedByPath(embedded)
   for (const entry of manifest.entries.filter((candidate) => !isBundledShellEntry(candidate))) {
     const destination = join(runtimeDir, entry.relPath)
