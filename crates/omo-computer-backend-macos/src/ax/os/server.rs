@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 use omo_computer_core::ax::Slice;
 
 use super::ffi;
-use super::observer::{window_of, ObserverThread};
+use super::observer::{ancestor, window_of, ObserverThread};
 use super::process_query;
 use super::token::TokenSymbols;
 use super::values::{attributes, ax_elements, read_set, strings, value};
@@ -147,6 +147,14 @@ impl AxServer for Server {
         Some(self.insert(bar))
     }
 
+    fn focused(&mut self, pid: u32, slice_ms: u64) -> Option<Element> {
+        let app = Self::app_element(pid)?;
+        // SAFETY: a valid element; bounds the read below.
+        unsafe { ffi::AXUIElementSetMessagingTimeout(app.get(), seconds(slice_ms)) };
+        let focused = self.copy(app.get(), c"AXFocusedUIElement")?;
+        Some(self.insert(focused))
+    }
+
     fn read(&mut self, element: Element, slice_ms: u64) -> Slice<Option<Attributes>> {
         let (Some(raw), Some(names)) = (self.get(element), self.read_set.as_ref()) else {
             return Slice::Read(None);
@@ -255,6 +263,15 @@ impl AxServer for Server {
         };
         // SAFETY: valid element, name and value.
         status(unsafe { ffi::AXUIElementSetAttributeValue(raw, name.get(), to.get()) })
+    }
+
+    fn is_in_page(&mut self, element: Element, slice_ms: u64) -> Option<bool> {
+        let above = ancestor(
+            self.get(element)?,
+            &["AXWebArea", "AXWindow", "AXApplication"],
+            Duration::from_millis(slice_ms),
+        )?;
+        Some(above.role == "AXWebArea")
     }
 
     fn process_of_bundle(&mut self, bundle: &str) -> Option<u32> {
