@@ -31,6 +31,7 @@ use std::time::Duration;
 
 use omo_computer_core::backend::cursor::CursorSample;
 use omo_computer_core::backend::{BackendResult, Presence};
+use omo_computer_core::env::PRESENCE_HELPER_SEAM;
 use omo_computer_core::results::{CursorTraceAction, CursorTraceFrame};
 
 use crate::guard::GuardView;
@@ -40,7 +41,6 @@ use exchange::Owed;
 use wire::{Panel, Update};
 
 pub const HELPER_NAME: &str = "omo-computer-presence-helper";
-const HELPER_ENV: &str = "OMO_COMPUTER_PRESENCE_HELPER";
 
 const LOOK: &str = include_str!("../../../omo-computer-session/src/presence/cursor-look.json");
 
@@ -87,7 +87,7 @@ pub struct Renderer {
 
 /// Where this engine starts its helper from. `None` when this process cannot say where it runs from.
 pub(crate) fn path() -> Option<PathBuf> {
-    helper_path(HELPER_NAME, HELPER_ENV)
+    helper_path(HELPER_NAME, PRESENCE_HELPER_SEAM)
 }
 
 impl Renderer {
