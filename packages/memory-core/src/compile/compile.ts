@@ -97,7 +97,7 @@ export async function compileMemoryBlockWithReads(
     systemFiles.filter((file) => live(file) !== undefined),
     listing,
   )
-  const metadata = renderMetadata(options)
+  const metadata = renderMetadata(options, revision === null ? undefined : repo.dir)
   return {
     block: [projection, metadata].filter((part) => part.length > 0).join("\n\n"),
     degraded: reads.degraded,
@@ -227,6 +227,12 @@ function isExternalPath(path: string): boolean {
   return !path.startsWith("system/") && !path.startsWith("skills/")
 }
 
-function renderMetadata(options: CompileMemoryBlockOptions): string {
-  return ["<memory_metadata>", `- AGENT_ID: ${options.agentId}`, "</memory_metadata>"].join("\n")
+/** Without a commit there is no note to open, and a one-shot run's directory is a throwaway: `memoryDir` is absent. */
+function renderMetadata(options: CompileMemoryBlockOptions, memoryDir: string | undefined): string {
+  return [
+    "<memory_metadata>",
+    `- AGENT_ID: ${options.agentId}`,
+    ...(memoryDir === undefined ? [] : [`- MEMORY_DIR: ${memoryDir} (not set in the shell; use this path)`]),
+    "</memory_metadata>",
+  ].join("\n")
 }

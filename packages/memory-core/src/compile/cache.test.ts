@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "bun:test"
 import { existsSync, readdirSync, realpathSync } from "node:fs"
-import { mkdtemp, writeFile } from "node:fs/promises"
+import { cp, mkdtemp, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { GitMemoryRepo } from "../git"
@@ -37,6 +37,29 @@ describe("MemoryBlockCache", () => {
     // then
     expect(second).toBe(first)
     expect(cache.size).toBe(1)
+  })
+
+  it("#given two repositories of one identity #when compiled through one cache #then a committed block names its own directory and one without a commit names none", async () => {
+    // given
+    const { dir, repo } = await createRepo()
+    const other = `${dir}-other`
+    tempDirs.push(other)
+    await cp(dir, other, { recursive: true })
+    const repos = [repo, new GitMemoryRepo({ dir: other, agentId: "cache-agent" })]
+    const cache = new MemoryBlockCache()
+
+
+    // when
+    const compileAt = (revision: string | null) =>
+      Promise.all(repos.map((each) => cache.compile(each, "template", { agentId: "cache-agent" }, revision)))
+    const committed = await compileAt(await repo.head())
+    const uncommitted = await compileAt(null)
+
+    // then
+    expect(committed.map((block) => /^- MEMORY_DIR: (.+) \(/m.exec(block)?.[1])).toEqual([dir, other])
+    // One-shot runs without a repository each get a throwaway directory, so their prompts must not name it.
+    expect(uncommitted[0]).toBe(uncommitted[1] ?? "")
+    expect(uncommitted[0]).not.toContain("MEMORY_DIR")
   })
 
   it("#given either template content or HEAD changes #when compiled #then each stable key retains only its latest revision", async () => {

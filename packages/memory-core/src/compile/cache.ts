@@ -13,7 +13,7 @@ export const MEMORY_TEMPLATE_STRUCTURE_VERSION = "senpi-memory-v2"
  * Bump with ANY change to the bytes `compileMemoryBlockAtRevision` produces for the same inputs: persisted blocks
  * are keyed by it and by the caller's `build`, and a block compiled by older code must never be served.
  */
-export const MEMORY_BLOCK_COMPILER_VERSION = 2
+export const MEMORY_BLOCK_COMPILER_VERSION = 3
 
 export function hashMemoryTemplate(template: string): string {
   return createHash("sha256").update(MEMORY_TEMPLATE_STRUCTURE_VERSION).update("\0").update(template).digest("hex")
@@ -121,7 +121,13 @@ export class MemoryBlockCache {
     const revision = pinnedRevision === undefined ? await repo.head() : pinnedRevision
     const at = asOfMs ?? (this.options.now ?? Date.now)()
     const limits = options.projection ?? DEFAULT_EXTERNAL_PROJECTION_LIMITS
-    const key = `${hashMemoryTemplate(template)}:${options.agentId}:${limits.maxEntriesPerDirectory}:${limits.maxBytes}`
+    const key = JSON.stringify([
+      repo.dir,
+      hashMemoryTemplate(template),
+      options.agentId,
+      limits.maxEntriesPerDirectory,
+      limits.maxBytes,
+    ])
     const entry = this.entryFor(key, revision ?? "no-head")
     if (entry.expiries === undefined && entry.first !== undefined) await entry.first.catch(() => undefined)
     const slot = entry.expiries === undefined ? undefined : expirySlot(entry.expiries, at)
