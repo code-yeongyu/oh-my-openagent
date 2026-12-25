@@ -106,6 +106,45 @@ fn an_element_a_read_could_not_settle_is_not_gone() {
     }
 }
 
+/// The wait ends on a full observation, which is what an ambiguous read asks for.
+#[test]
+fn a_wait_that_timed_out_on_ambiguous_reads_leaves_the_window_open_for_input() {
+    let twin = || json!({"role": "button", "title": "Bold", "native_role": "AXButton"});
+    let events: Vec<Value> = (1..=3)
+        .map(|i| json!({"t_ms": 1_000 * i, "window": "101", "kind": "AXValueChanged"}))
+        .collect();
+    let mut rig = Rig::new(json!({
+        "ax_versions": {"101": [window(&json!([twin(), twin()]))]},
+        "ax_notification_timeline": events,
+    }));
+    let reference = bold(&mut rig);
+    let result = rig
+        .session
+        .wait_for(params(wait(&reference, "visible")))
+        .expect("waitFor");
+    assert_eq!(result.outcome, WaitOutcome::Timeout);
+    assert_eq!(rig.session.refs.exec_gate("101"), Ok(()));
+    rig.click().expect("the window takes input");
+}
+
+#[test]
+fn a_wait_ends_at_its_deadline_while_events_keep_coming() {
+    for predicate in [
+        json!({"text": "never"}),
+        json!({"window": {"state": "appeared", "title": "never"}}),
+    ] {
+        let mut rig = Rig::new(json!({}));
+        rig.flood();
+        let result = rig
+            .session
+            .wait_for(params(
+                json!({"target": "101", "predicate": predicate, "timeout": 1_000}),
+            ))
+            .expect("waitFor");
+        assert_eq!(result.outcome, WaitOutcome::Timeout, "{predicate}");
+    }
+}
+
 #[test]
 fn a_settle_wait_with_no_quiet_window_does_not_claim_settled() {
     let mut rig = Rig::new(json!({}));

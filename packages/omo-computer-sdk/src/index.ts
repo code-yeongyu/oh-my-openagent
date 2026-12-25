@@ -19,6 +19,7 @@ export {
   type ComputerEngine,
   // The name the tool package still imports for any engine it is given.
   type ComputerEngine as FakeEngine,
+  type ReturnedObservation,
 } from "./session.ts"
 export { type ComputerStep, type EngineStep, invalidArguments } from "./steps.ts"
 

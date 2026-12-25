@@ -1,14 +1,23 @@
 import type { ActionReport, MethodResults, Observation } from "@oh-my-opencode/omo-computer-protocol"
 
 import { type AppCall, type AppState, appState, giveBack, TurnHandles } from "./apps.ts"
-import { fullRead, isAppHandle, isObservation, type ObserveStep, refOf, VisibleContext } from "./context.ts"
+import {
+  fullRead,
+  isAppHandle,
+  isObservation,
+  type ObserveStep,
+  onlyAskedDiff,
+  refOf,
+  VisibleContext,
+} from "./context.ts"
 import { cancelled, codeOf, EngineRefusal, EngineTransportError, NOT_SENT, StaleRefError } from "./errors.ts"
 import { type ComputerStep, type EngineStep, invalidArguments, prepare } from "./steps.ts"
 
 export type StepResult = MethodResults[EngineStep["method"]]
+type StepValues = Omit<MethodResults, "observe"> & { readonly observe: ReturnedObservation }
 type StepValue<S extends ComputerStep> = S["method"] extends "apps.get"
   ? AppState
-  : NonNullable<MethodResults[S["method"]]>
+  : NonNullable<StepValues[S["method"]]>
 type Last<S extends readonly ComputerStep[]> = S extends readonly [...ComputerStep[], infer T extends ComputerStep]
   ? T
   : S[number]
@@ -21,6 +30,17 @@ type Result<V> = Receipt & { readonly value: V; readonly stop: null }
  * runs again when the caller's context was compacted meanwhile and the result had to be read again.
  */
 export type Accept = (result: Result<unknown>) => void | Promise<void>
+
+/** What an `observe` step of a cell returns. */
+export interface ReturnedObservation extends Observation {
+  /**
+   * Set only when this read was not taken at its own place in the cell: it shows the window after step
+   * `readAfterStep` (counted from 1), with the effect of every input up to there. That happens when the host compacts
+   * the context after a diff was read and before the cell returned. Do not compare it with a later read as the state
+   * before that input.
+   */
+  readonly readAfterStep?: number
+}
 
 /** The report's own observation field marks untrusted text, not a snapshot. */
 export interface ActionReply {
@@ -44,6 +64,8 @@ interface SessionOptions {
 interface Kept {
   readonly step: ComputerStep
   readonly appCall: AppCall | undefined
+  /** What the full read says that takes the place of a diff the compaction overtook. */
+  readonly late: Pick<ReturnedObservation, "readAfterStep">
   value: StepResult
 }
 
@@ -120,13 +142,15 @@ export function createComputerSdk(
       const params = { ...step.params, callId: call.callId, runGeneration: call.turn }
       return engine.request({ method: step.method, params }, signal)
     }
-    if (step.method !== "observe") return engine.request(step, signal)
+    if (step.method !== "observe") return onlyAskedDiff(step, await engine.request(step, signal))
     const { target, since } = step.params
-    return since === undefined || context.holds(target, since) ? engine.request(step, signal) : readFull(step, signal)
+    if (since !== undefined && !context.holds(target, since)) return readFull(step, signal)
+    return onlyAskedDiff(step, await engine.request(step, signal))
   }
 
-  async function readFull(step: ObserveStep, signal?: AbortSignal): Promise<StepResult> {
-    const reply = await engine.request(fullRead(step), signal)
+  async function readFull(step: ObserveStep, signal?: AbortSignal): Promise<Observation> {
+    const full = fullRead(step)
+    const reply = onlyAskedDiff(full, await engine.request(full, signal))
     if (!isObservation(reply)) throw new TypeError("Missing observation")
     return { ...reply, diffFallback: "since_expired" }
   }
@@ -142,13 +166,14 @@ export function createComputerSdk(
   ): Promise<readonly unknown[]> {
     let taken: readonly unknown[] | undefined
     for (;;) {
-      // A compaction may have overtaken a diff that was already read. A full read needs no baseline.
+      // A compaction may have overtaken a diff that was already read. A full read needs no baseline, so each is
+      // read again at most once.
       const lost = kept.find(({ step, value }) => context.lost(step, value))
       if (lost?.step.method === "observe") {
         // The engine works for it like for any call, so it is charged. The cell may have sent input already, so it is
         // never refused for it: the next cell is.
         remaining = Math.max(0, remaining - 1)
-        lost.value = await readFull(lost.step, signal)
+        lost.value = { ...(await readFull(lost.step, signal)), ...lost.late }
         taken = undefined
         continue
       }
@@ -211,7 +236,12 @@ export function createComputerSdk(
       const receipt = { stop: null, ...evidence(toolCallId, reports), ...(await giveBack(engine, lost)) }
       const kept = plan.slice(first).map((step, offset): Kept => {
         const index = first + offset
-        return { step, value: values[index] ?? null, appCall: appCalls.find((call) => call.index === index) }
+        return {
+          step,
+          value: values[index] ?? null,
+          appCall: appCalls.find((call) => call.index === index),
+          late: index + 1 < plan.length ? { readAfterStep: plan.length } : {},
+        }
       })
       const result = (taken: readonly unknown[]) => ({ value: returns === "last" ? taken[0] : taken, ...receipt })
       return result(await handOver(kept, (taken) => accept?.(result(taken)), signal))
@@ -223,6 +253,8 @@ export function createComputerSdk(
       if ((cause instanceof EngineTransportError || cause instanceof EngineRefusal) && cause.report) {
         reports.push(cause.report)
       }
+      // Every step is done, so what failed after them must not lend its disposition to the input that went out.
+      const input = ran ? reports.findLast(({ disposition }) => disposition.delivery !== "not_delivered") : undefined
       const name = cause instanceof Error ? cause.name : "Engine refusal"
       // After the last step only the delivery can fail, and that is no step's fault.
       const message = ran && cause instanceof Error ? cause.message : `${name} at step ${sent}`
@@ -231,8 +263,14 @@ export function createComputerSdk(
         ...released,
         code: codeOf(cause),
         reason: host && "reason" in host ? host.reason : undefined,
-        ...(host && "report" in host ? { report: host.report } : ran ? {} : { report: null }),
-        disposition: host && "disposition" in host ? host.disposition : null,
+        ...(input
+          ? { report: input }
+          : host && "report" in host
+            ? { report: host.report }
+            : ran
+              ? {}
+              : { report: null }),
+        disposition: input?.disposition ?? (host && "disposition" in host ? host.disposition : null),
         observation: host && "observation" in host ? stopObservation(host.observation) : null,
         candidates: host && "candidates" in host ? host.candidates : undefined,
         step: ran ? null : sent,
