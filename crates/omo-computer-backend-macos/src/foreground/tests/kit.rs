@@ -11,7 +11,7 @@ use crate::capture::placement::ManagedDisplay;
 use crate::capture::types::CgWindow;
 use crate::foreground::seam::Desk;
 use crate::guard::tests::kit::{self as guard_kit, press, DISABLED, LEFT_DOWN};
-use crate::guard::MacInputGuard;
+use crate::guard::{MacInputGuard, RETURN_WITHIN};
 
 use super::stage::{point, D1};
 
@@ -230,11 +230,21 @@ impl Desk for FakeDesk {
         self.pass(until_ms.min(self.now + PAUSE_MS));
     }
 
+    fn over_by(&self) -> Option<u64> {
+        let guarded = self.guarded.as_ref()?;
+        let over = guarded.guard.view().ended_at()? + RETURN_WITHIN;
+        let since_start = over.duration_since(guarded.screen.at(0));
+        Some(u64::try_from(since_start.as_millis()).expect("ms"))
+    }
+
     fn user_clicked_since(&self, since_ms: u64) -> bool {
-        // As the live desk asks it.
-        let guarded = self.guarded.as_ref();
-        !guarded.is_some_and(|g| g.guard.view().is_withholding())
-            && self.clicked_at.is_some_and(|at| at > since_ms)
+        self.clicked_at.is_some_and(|at| {
+            let let_through = |g: &Guarded| {
+                let view = g.guard.view();
+                view.let_through(g.screen.at(at), g.screen.at(self.now))
+            };
+            at > since_ms && self.guarded.as_ref().is_none_or(let_through)
+        })
     }
 
     fn windows(&mut self) -> Option<Vec<CgWindow>> {

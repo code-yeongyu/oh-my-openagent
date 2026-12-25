@@ -10,11 +10,17 @@
 use loom::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 #[cfg(not(all(test, loom)))]
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
-use std::time::Instant;
+use std::sync::OnceLock;
+use std::time::{Duration, Instant};
 
 use omo_computer_core::backend::input_guard::GuardSignal;
 
+use super::click::LastClick;
 use super::held::Withheld;
+
+/// How long the guard keeps withholding after the input that ended the lease, so that what the
+/// user types next does not land in the lease's window. A session still busy then has lost its say.
+const RESTORE_WITHIN: Duration = Duration::from_millis(500);
 
 const HUMAN: u8 = 0b001;
 const ESCAPE: u8 = 0b010;
@@ -24,8 +30,11 @@ const CLOSED: u8 = 0b100;
 pub struct Report {
     state: AtomicU8,
     lost: AtomicBool,
+    /// The first input, or loss, that ends the lease.
+    ended: OnceLock<Instant>,
     /// The presses no app saw.
     held: Withheld,
+    click: LastClick,
 }
 
 impl Report {
@@ -38,7 +47,7 @@ impl Report {
     }
 
     /// Records `signal` if the guard still judges; `false` once the guard closed.
-    pub fn record(&self, signal: GuardSignal) -> bool {
+    pub fn record(&self, signal: GuardSignal, now: Instant) -> bool {
         let bit = match signal {
             GuardSignal::Escape => ESCAPE,
             GuardSignal::Human => HUMAN,
@@ -53,6 +62,7 @@ impl Report {
                 .compare_exchange_weak(state, state | bit, Ordering::SeqCst, Ordering::SeqCst)
                 .is_ok()
             {
+                self.ended.get_or_init(|| now);
                 return true;
             }
         }
@@ -69,6 +79,12 @@ impl Report {
         self.lost.store(true, Ordering::SeqCst);
         self.state.fetch_or(CLOSED, Ordering::SeqCst);
         self.held.own().close(now);
+        self.ended.get_or_init(|| now);
+    }
+
+    /// Stays set after the session took the signal: the return is still under way then.
+    pub fn ended_at(&self) -> Option<Instant> {
+        self.ended.get().copied()
     }
 
     /// An Escape is answered before a key that came earlier. The closed flag stays.
@@ -88,6 +104,16 @@ impl Report {
                 return signal_of(bit);
             }
         }
+    }
+
+    /// Whether the user's input passes again although the lease that he ended is still armed.
+    pub fn is_input_back(&self, now: Instant) -> bool {
+        self.ended_at()
+            .is_some_and(|ended| now.duration_since(ended) >= RESTORE_WITHIN)
+    }
+
+    pub const fn click(&self) -> &LastClick {
+        &self.click
     }
 
     pub fn is_lost(&self) -> bool {

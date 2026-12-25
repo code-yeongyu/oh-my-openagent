@@ -11,7 +11,7 @@ use crate::capture::os::cf::{cf_string, CfRef, CgPoint, Owned};
 use crate::capture::os::{ax, listing, spaces, symbols, Os};
 use crate::capture::placement::{ManagedDisplay, SpaceReader};
 use crate::capture::types::CgWindow;
-use crate::guard::GuardView;
+use crate::guard::{GuardView, RETURN_WITHIN};
 
 const REREAD: Duration = Duration::from_millis(20);
 /// `kCGEventSourceStateHIDSystemState`: hardware input only.
@@ -75,16 +75,14 @@ impl MacDesk {
     }
 }
 
-/// Milliseconds since a hardware button was last pressed. An answer that is no duration names no click.
-fn user_click_age_ms() -> u64 {
+/// How long ago a hardware button was last pressed. An answer that is no duration names no click.
+fn user_click_age() -> Option<Duration> {
     let ages = CLICKS.into_iter().filter_map(|event_type| {
         // SAFETY: a plain read of the hardware event state.
         let age = unsafe { CGEventSourceSecondsSinceLastEventType(HID_SYSTEM_STATE, event_type) };
         Duration::try_from_secs_f64(age).ok()
     });
-    ages.min().map_or(u64::MAX, |age| {
-        u64::try_from(age.as_millis()).unwrap_or(u64::MAX)
-    })
+    ages.min()
 }
 
 impl Desk for MacDesk {
@@ -97,8 +95,20 @@ impl Desk for MacDesk {
         std::thread::sleep(left.min(REREAD));
     }
 
+    fn over_by(&self) -> Option<u64> {
+        let over = self.guard.ended_at()? + RETURN_WITHIN;
+        let since_start = over.saturating_duration_since(self.start);
+        Some(u64::try_from(since_start.as_millis()).unwrap_or(u64::MAX))
+    }
+
     fn user_clicked_since(&self, since_ms: u64) -> bool {
-        !self.guard.is_withholding() && user_click_age_ms() < self.now_ms().saturating_sub(since_ms)
+        // Read before the age: a click must not be dated after the guard's verdict on it.
+        let now = Instant::now();
+        let click = user_click_age().and_then(|age| now.checked_sub(age));
+        click.is_some_and(|click| {
+            click > self.start + Duration::from_millis(since_ms)
+                && self.guard.let_through(click, now)
+        })
     }
 
     fn windows(&mut self) -> Option<Vec<CgWindow>> {

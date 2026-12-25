@@ -6,9 +6,9 @@
 //! RUSTFLAGS="--cfg loom" cargo test --release --locked -p omo-computer-backend-macos --lib interleavings
 //! ```
 //!
-//! Loom switches threads only at its own atomics. `Report::ended` is a std `OnceLock` that Loom does
-//! not see: its closure touches no atomic of Loom, so setting it is one step with the operation
-//! before it. No signal is decided by it, and nothing is claimed about it here.
+//! Loom switches threads only at its own atomics. `Report::ended` and `HeldSet::until` are std
+//! `OnceLock`s that Loom does not see: setting one is one step with the operation before it. No signal is
+//! decided by them, and nothing is claimed about them here.
 
 use std::time::Instant;
 
@@ -24,10 +24,10 @@ use crate::guard::report::Report;
 use crate::guard::watch::{Fate, Step, Watch};
 
 /// Records `signals` in turn; answers which of them the report took.
-fn tap(report: &Report, signals: [GuardSignal; 2]) -> [bool; 2] {
+fn tap(report: &Report, signals: [GuardSignal; 2], now: Instant) -> [bool; 2] {
     let mut is_closed = false;
     signals.map(|signal| {
-        let is_recorded = report.record(signal);
+        let is_recorded = report.record(signal, now);
         assert!(!(is_closed && is_recorded), "recorded after the close");
         is_closed = report.is_closed();
         assert!(is_recorded || is_closed, "refused by an open report");
@@ -41,18 +41,18 @@ fn check(signals: [GuardSignal; 2]) {
         let report = Arc::new(Report::default());
         let tapped = {
             let report = Arc::clone(&report);
-            thread::spawn(move || tap(&report, signals))
+            thread::spawn(move || tap(&report, signals, now))
         };
         let other = {
             let report = Arc::clone(&report);
             thread::spawn(move || {
                 report.lose(now);
-                assert!(!report.record(Human), "recorded after the loss");
+                assert!(!report.record(Human, now), "recorded after the loss");
                 report.close()
             })
         };
         let session = [report.take(), report.close()];
-        assert!(!report.record(Human), "recorded after the close");
+        assert!(!report.record(Human, now), "recorded after the close");
 
         let recorded = tapped.join().expect("the tap");
         let other = other.join().expect("the other closer");

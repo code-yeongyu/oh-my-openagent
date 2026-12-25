@@ -5,7 +5,8 @@ use omo_computer_core::backend::foreground::Foreground;
 use omo_computer_core::error::EngineCode;
 
 use super::kit::{FakeDesk, Moment, User};
-use super::stage::{lease, D1, DESKTOP, FULL_SCREEN, HOME_PID, OTHER, SIBLING, TARGET_PID};
+use super::stage::{lease, D1, DESKTOP, FULL_SCREEN, HOME, HOME_PID, OTHER, SIBLING, TARGET_PID};
+use crate::foreground::seam::Desk;
 
 /// The session's bound from the user's input to his desktop.
 const OVER_WITHIN_MS: u64 = 500;
@@ -32,6 +33,25 @@ fn an_entry_ends_with_the_first_input_the_guard_withheld() {
         assert!(late <= OVER_WITHIN_MS, "clicked at {at}: {late} ms");
         assert_eq!(lease.desk.front, Some(HOME_PID), "back where he was");
     }
+}
+
+#[test]
+fn an_entry_does_not_go_on_for_a_lease_that_is_over() {
+    let mut desk = guarded();
+    desk.at_moment = Some((Moment::Origin, User::Clicks(HOME)));
+    let mut over = lease(desk);
+    over.enter("10").err().expect("over");
+    assert_eq!(over.desk.activations, [], "nothing was brought forward");
+
+    let mut desk = guarded();
+    desk.stays_put = true;
+    desk.script = vec![(1_000, User::Clicks(HOME))];
+    let mut lease = lease(desk);
+    lease.enter("10").err().expect("ended");
+    // The user's own Space never left, so the way back is one activation and no wait.
+    let late = lease.desk.now - 1_000;
+    assert!(late <= 40, "{late} ms");
+    assert_eq!(lease.desk.front, Some(HOME_PID));
 }
 
 /// The application answers so slowly that the user's input is back before the entry looks again.
@@ -90,6 +110,10 @@ fn a_withheld_click_is_no_choice_also_when_the_guard_is_gone_afterwards() {
         let refused = lease.enter("10").err().expect("ended");
         assert_eq!(refused.code, EngineCode::SpaceUnsupported, "{gone:?}");
         assert_eq!(lease.desk.front, Some(HOME_PID), "{gone:?}");
+        // The entry does not wait for a slow slide once the lease is over; macOS finishes it.
+        while lease.desk.sliding(D1) {
+            lease.desk.pause(u64::MAX);
+        }
         assert_eq!(
             lease.desk.shown,
             [FULL_SCREEN, DESKTOP, FULL_SCREEN],

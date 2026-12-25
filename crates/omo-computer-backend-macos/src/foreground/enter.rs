@@ -25,12 +25,13 @@ pub struct Place {
 /// itself: what is in front then is his choice, also when it is another window of the same application,
 /// and stays. macOS does not say what a click landed on. One that landed elsewhere just before the
 /// application came forward leaves him there, which costs him a click; a return would move the desktop
-/// under his hand.
+/// under his hand. A click the guard withheld reached no window: like any input that ends the lease it ends
+/// the entry, and he goes back to where he was.
 ///
 /// # Errors
 /// `UserIntervened` when the user's click ended the entry, with the desktop left as it is;
 /// `WindowNotFound`; `SpaceUnsupported` when the window's Space is unknown, may not be
-/// visited, or did not come up.
+/// visited, or did not come up before the user ended the lease.
 pub fn enter<D: Desk + ?Sized>(
     desk: &mut D,
     visits: SpaceVisits,
@@ -52,7 +53,7 @@ pub fn enter<D: Desk + ?Sized>(
         SpaceVisits::Refused | SpaceVisits::Allowed => {}
     }
     let place = Place { window, at };
-    let hopeless = |desk: &D| desk.user_clicked_since(since);
+    let hopeless = |desk: &D| desk.over_by().is_some() || desk.user_clicked_since(since);
     if !proven(desk, &place) && !bring_forward(desk, &place, hopeless) {
         take_back(desk, &place, &before, since)?;
         return Err(UNSUPPORTED);
@@ -70,7 +71,7 @@ pub fn bring_forward<D: Desk + ?Sized>(
     place: &Place,
     hopeless: impl Fn(&D) -> bool,
 ) -> bool {
-    if !desk.activate(place.window.pid, true) {
+    if hopeless(desk) || !desk.activate(place.window.pid, true) {
         return false;
     }
     // An activated application keeps its own choice of key window, and accessibility lists the
@@ -101,7 +102,8 @@ pub enum Look {
     Hopeless,
 }
 
-/// Re-reads the desktop until the wait is decided or the activation deadline passes.
+/// Re-reads the desktop until the wait is decided, the activation deadline passes, or the lease the
+/// user ended has to be over.
 pub fn wait<D: Desk + ?Sized>(desk: &mut D, mut look: impl FnMut(&mut D) -> Look) -> bool {
     let until = desk.now_ms().saturating_add(ACTIVATION_DEADLINE_MS);
     loop {
@@ -110,6 +112,7 @@ pub fn wait<D: Desk + ?Sized>(desk: &mut D, mut look: impl FnMut(&mut D) -> Look
             Look::Hopeless => return false,
             Look::NotYet => {}
         }
+        let until = desk.over_by().map_or(until, |over| over.min(until));
         if desk.now_ms() >= until {
             return false;
         }

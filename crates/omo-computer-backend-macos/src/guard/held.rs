@@ -19,7 +19,7 @@ pub const DRAIN_WITHIN: Duration = Duration::from_secs(2);
 
 const WORDS: usize = 6;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Source {
     Engine,
     User,
@@ -34,7 +34,8 @@ pub struct HeldSet {
 }
 
 impl HeldSet {
-    /// Keycodes 0..=127 and buttons 0..=63; a key whose code does not fit is never withheld.
+    /// Keycodes 0..=127 and buttons 0..=63. Another code has no place, so its press is never withheld
+    /// from the user's apps.
     fn index((source, held): (Source, Held)) -> Option<(usize, u64)> {
         let base = match source {
             Source::User => 0,
