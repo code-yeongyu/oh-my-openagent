@@ -236,6 +236,8 @@ pub trait Backend: Send {
 /// Additional facts a backend can prove for this window and the requested points.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct WindowRouteFacts {
+    /// The desktop lets no client address a window it did not create (Wayland).
+    pub unaddressable: bool,
     pub raises_window: bool,
     pub opens_surface: bool,
     pub cross_window: bool,

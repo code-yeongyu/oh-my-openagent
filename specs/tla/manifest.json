@@ -532,6 +532,22 @@
       "description": "Windows capture replaces a faulted Direct3D device and closes every capture session it opens"
     },
     {
+      "id": "computer-wayland-stop-chord",
+      "spec": "specs/tla/computer-wayland-stop-chord.tla.ts",
+      "watch": [
+        "crates/omo-computer-backend-wayland/src/link.rs",
+        "crates/omo-computer-backend-wayland/src/stop.rs",
+        "crates/omo-computer-backend-wayland/src/portal/identity.rs",
+        "crates/omo-computer-backend-wayland/src/portal/meeting.rs",
+        "crates/omo-computer-backend-wayland/src/portal/mod.rs",
+        "crates/omo-computer-backend-wayland/src/portal/reader.rs",
+        "crates/omo-computer-backend-wayland/src/portal/shortcuts.rs",
+        "crates/omo-computer-backend-wayland/src/backend/tests/chord.rs",
+        "crates/omo-computer-backend-wayland/src/backend/tests/late.rs"
+      ],
+      "description": "Wayland stop chord: armed only while the desktop portal that is running listens for it, and armed again after the portal was started again"
+    },
+    {
       "id": "computer-macos-space-visit",
       "spec": "specs/tla/computer-macos-space-visit.tla.ts",
       "watch": [
@@ -595,6 +611,15 @@
         "packages/memory-core/src/recall/text-store.test.ts"
       ],
       "description": "Recall note text in immutable segments shared by concurrent sessions: exact answers, one write per blob, no removal of the only live copy"
+    },
+    {
+      "id": "sync-resume",
+      "spec": "specs/tla/sync-resume.tla.ts",
+      "watch": [
+        "packages/omo-senpi/src/components/memory/sync-runner.ts",
+        "packages/omo-senpi/src/components/memory/sync-runner.test.ts"
+      ],
+      "description": "A session that opens while sync is on gets a running engine, also after another process turned sync off and on, and a repository never has two engines"
     }
   ]
 }
