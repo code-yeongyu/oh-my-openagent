@@ -2,6 +2,7 @@
 //! user is typing in.
 
 use std::collections::BTreeMap;
+use std::io::Write as _;
 
 use super::{Devices, Lost, RawEvent, RawServer};
 
@@ -34,7 +35,10 @@ impl UserWatch {
     /// `now_ms`. A watch that lost its server keeps what it heard before.
     pub fn last_input(&mut self, pid: u32, now_ms: u64) -> Option<u64> {
         if let Err(Lost) = self.drain(now_ms) {
-            eprintln!("omo-computer-backend-x11: the user watch lost its connection");
+            let _ = writeln!(
+                std::io::stderr(),
+                "omo-computer-backend-x11: the user watch lost its connection"
+            );
         }
         self.last.get(&pid).copied()
     }

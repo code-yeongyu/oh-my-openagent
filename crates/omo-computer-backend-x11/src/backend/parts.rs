@@ -1,6 +1,7 @@
 //! What the backend is made of beside capture, each part on a connection of its own.
 
 use std::cell::RefCell;
+use std::io::Write as _;
 
 use omo_computer_backend_atspi::{AtspiTree, LiveBus};
 use omo_computer_core::ax::AxReader;
@@ -32,7 +33,12 @@ pub struct Parts {
 
 pub fn part<T>(name: &str, opened: Result<T, XError>) -> Option<T> {
     opened
-        .map_err(|error| eprintln!("omo-computer-backend-x11: no {name}: {error}"))
+        .map_err(|error| {
+            let _ = writeln!(
+                std::io::stderr(),
+                "omo-computer-backend-x11: no {name}: {error}"
+            );
+        })
         .ok()
 }
 

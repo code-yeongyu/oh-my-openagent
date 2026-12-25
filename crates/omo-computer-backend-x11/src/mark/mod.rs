@@ -9,6 +9,8 @@ mod live;
 #[cfg(test)]
 mod tests;
 
+use std::io::Write as _;
+
 use omo_computer_core::backend::{BackendResult, Refusal};
 use omo_computer_core::error::{EngineCode, Reason};
 use omo_computer_core::params::Point;
@@ -84,7 +86,10 @@ impl CursorMark {
     pub fn draw(&mut self, mark: Mark) -> BackendResult<()> {
         self.shown = None;
         self.server.show(&mark).map_err(|error| {
-            eprintln!("omo-computer-backend-x11: cursor mark: {error}");
+            let _ = writeln!(
+                std::io::stderr(),
+                "omo-computer-backend-x11: cursor mark: {error}"
+            );
             Refusal::new(EngineCode::ControlRequired, Reason::NoPresenceSurface)
         })?;
         self.shown = Some(mark);

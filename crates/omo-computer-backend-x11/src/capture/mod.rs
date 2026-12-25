@@ -17,6 +17,8 @@ pub(crate) mod fake;
 #[cfg(test)]
 mod tests;
 
+use std::io::Write as _;
+
 use image::{imageops, RgbaImage};
 use omo_computer_core::backend::{CaptureOptions, Refusal, Target};
 use omo_computer_core::capabilities::CaptureRoute;
@@ -54,7 +56,7 @@ pub struct X11Capture<S = X11Connection> {
 }
 
 pub(crate) fn failed(error: &XError) -> Refusal {
-    eprintln!("omo-computer-backend-x11: {error}");
+    let _ = writeln!(std::io::stderr(), "omo-computer-backend-x11: {error}");
     Refusal::bare(EngineCode::CaptureFailed)
 }
 

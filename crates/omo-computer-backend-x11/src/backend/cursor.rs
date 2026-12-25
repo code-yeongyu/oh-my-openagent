@@ -1,5 +1,7 @@
 //! The agent's cursor on the backend's display.
 
+use std::io::Write as _;
+
 use omo_computer_core::backend::{BackendResult, Refusal};
 use omo_computer_core::error::{EngineCode, Reason};
 use omo_computer_core::params::Point;
@@ -36,7 +38,10 @@ impl<S: XServer> X11Backend<S> {
         match self.parts.mark.as_mut().map(CursorMark::clear) {
             None | Some(Ok(())) => Ok(()),
             Some(Err(error)) => {
-                eprintln!("omo-computer-backend-x11: cursor mark: {error}");
+                let _ = writeln!(
+                    std::io::stderr(),
+                    "omo-computer-backend-x11: cursor mark: {error}"
+                );
                 Err(Refusal::new(
                     EngineCode::ControlRequired,
                     Reason::NoPresenceSurface,

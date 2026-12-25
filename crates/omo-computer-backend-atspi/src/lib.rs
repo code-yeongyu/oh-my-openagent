@@ -2,6 +2,7 @@
 //! reads it, and the one semantic action, `press`, which reaches a control without the pointer
 //! or the focus.
 #![cfg(target_os = "linux")]
+#![cfg_attr(not(test), deny(clippy::print_stderr))]
 
 mod bus;
 #[cfg(test)]

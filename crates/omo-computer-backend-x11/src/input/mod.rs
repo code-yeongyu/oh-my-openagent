@@ -17,6 +17,7 @@ mod tests;
 pub mod toolkit;
 
 use std::collections::BTreeMap;
+use std::io::Write as _;
 
 use omo_computer_core::backend::{BackendResult, Delivered, InputEvent, Refusal, Route};
 use omo_computer_core::error::{EngineCode, Reason};
@@ -63,7 +64,10 @@ const fn background(reason: Reason) -> Refusal {
 const OUTSIDE: Refusal = Refusal::new(EngineCode::InvalidCoordinateFrame, Reason::OutsideFrame);
 
 fn failed(error: &XError) -> Refusal {
-    eprintln!("omo-computer-backend-x11: input: {error}");
+    let _ = writeln!(
+        std::io::stderr(),
+        "omo-computer-backend-x11: input: {error}"
+    );
     Refusal::bare(EngineCode::InputFailed)
 }
 

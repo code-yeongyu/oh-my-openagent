@@ -1,5 +1,6 @@
 //! X11 capture, background pointer input, toolkit evidence, stop path and the agent's cursor.
 #![cfg(target_os = "linux")]
+#![cfg_attr(not(test), deny(clippy::print_stderr))]
 
 mod backend;
 pub mod capture;
