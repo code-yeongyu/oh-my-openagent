@@ -1,8 +1,8 @@
 {
   "context7": {
     "url": "https://mcp.context7.com/mcp",
-    "serverVersion": "4.9.19",
-    "fetchedAt": 1798173355931,
+    "serverVersion": "4.9.20",
+    "fetchedAt": 1798226702048,
     "toolListSha256": "b8802f1739e1a6cc0720fe9e6e03c9e3baf11c76b23d19b4ca4740c486f81da3",
     "tools": [
       {
@@ -74,7 +74,7 @@
   "grep_app": {
     "url": "https://mcp.grep.app",
     "serverVersion": "0.1.0",
-    "fetchedAt": 1798173356208,
+    "fetchedAt": 1798226702432,
     "toolListSha256": "cd321be5eb52de5d2a312cb0f26c68434a56c03ebb6519627ac07a4c5b79c52d",
     "tools": [
       {
