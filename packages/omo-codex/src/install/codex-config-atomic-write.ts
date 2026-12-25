@@ -119,7 +119,7 @@ async function resolveSymlinkTarget(targetPath: string): Promise<string> {
   }
 }
 
-async function renameWithRetry(fromPath: string, toPath: string): Promise<void> {
+export async function renameWithRetry(fromPath: string, toPath: string): Promise<void> {
   for (let attempt = 0; ; attempt += 1) {
     try {
       await rename(fromPath, toPath)
