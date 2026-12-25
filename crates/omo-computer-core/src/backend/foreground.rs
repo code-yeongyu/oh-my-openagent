@@ -34,4 +34,8 @@ pub trait Foreground {
     /// # Errors
     /// The final desktop cannot be sampled.
     fn restore(&mut self, observed: &Origin, desired: &Origin) -> BackendResult<Origin>;
+
+    /// The lease ends: whatever a stopped send left pressed goes up, before the desktop is read
+    /// and also when nothing has to be restored. For a surface that keeps nothing down, nothing.
+    fn release_held(&mut self) {}
 }
