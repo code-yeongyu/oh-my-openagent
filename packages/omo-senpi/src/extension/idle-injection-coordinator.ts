@@ -54,8 +54,32 @@ export interface IdleInjectionMessage extends Record<string, unknown> {
 
 export type IdleInjectionDelivery = (
   message: IdleInjectionMessage,
-  options: { deliverAs: "steer" | "followUp"; readonly items: readonly AdmissionItem[] },
+  options: { deliverAs: "steer" | "followUp"; readonly items: readonly AdmissionItem[]; readonly ticket?: string },
 ) => unknown
+
+/** The engine's name for one batch. */
+export interface WakeTicket {
+  readonly id: string
+  /** The batch is lost and its producers send it anew: the engine must not go on owing it. */
+  abandon(): void
+}
+
+/** Owns a batch the engine refused under a ticket until it is delivered or given up (refused-batches.ts). */
+export interface RefusedBatchKeeper {
+  /** Undefined on an engine without tickets. */
+  openTicket(): WakeTicket | undefined
+  take(
+    batch: {
+      readonly injections: readonly QueuedInjection[]
+      readonly ticket: WakeTicket
+      readonly send: () => unknown
+    },
+    error: unknown,
+    report: (errors: ReceiptErrors) => void,
+  ): void
+  /** Resolves when every batch it still holds has its receipts. */
+  retire(): Promise<void>
+}
 
 // Defers a single flush to the next idle tick. Injectable so unit tests drive it deterministically;
 // production defaults to queueMicrotask so a deferred continuation flush runs after any synchronous
@@ -138,6 +162,8 @@ export class IdleInjectionCoordinator {
   readonly #onReceiptError: ((error: unknown) => void) | undefined
   #childrenInDelivery = 0
   #reportedChildWork = 0
+  /** Set by the task component, whose bundle carries it. Without one, a refused batch goes back to its producers. */
+  refusedBatches: RefusedBatchKeeper | undefined
 
   constructor(deliver: IdleInjectionDelivery, options: IdleInjectionCoordinatorOptions = {}) {
     this.#deliver = deliver
@@ -230,7 +256,7 @@ export class IdleInjectionCoordinator {
    * which is what routes a background-task completion to senpi-task's failure bookkeeping (and from
    * there to the post-reload `session_start` reconcile) rather than losing it forever.
    */
-  retire(): void {
+  retire(): Promise<void> | undefined {
     this.#retired = true
     const cancelScheduledFlush = this.#cancelScheduledFlush
     this.#cancelScheduledFlush = undefined
@@ -238,9 +264,11 @@ export class IdleInjectionCoordinator {
     const dropped = [...this.#pending.values()]
     this.#pending.clear()
     this.#reportChildWork()
+    const refused = this.refusedBatches?.retire()
     const errors = failItems(dropped, new IdleInjectionRetiredError())
     this.#reportReceiptErrors(errors.rest)
     if (errors.threw) throw errors.first
+    return refused
   }
 
   // Each report is isolated: a reporter that throws must not drop the errors after it, replace a delivery error the
@@ -296,9 +324,13 @@ export class IdleInjectionCoordinator {
       }
     }
     this.#childrenInDelivery += children
+    const refused = this.refusedBatches
+    const ticket = refused?.openTicket()
+    const send = () =>
+      this.#deliver(batch.message, { deliverAs, items: batch.items, ...(ticket && { ticket: ticket.id }) })
     let delivery: unknown
     try {
-      delivery = this.#deliver(batch.message, { deliverAs, items: batch.items })
+      delivery = send()
     } catch (error) {
       // Receipts first: the count is a report, and nothing about reporting may cost a producer its receipt.
       // The delivery error is the one the caller needs, so a receipt that throws does not replace it.
@@ -317,7 +349,16 @@ export class IdleInjectionCoordinator {
       void delivery.then(
         (result) =>
           this.#reportAllReceiptErrors(receiptsThenSettle(() => settleItemReceipts(batch.injections, result))),
-        (error: unknown) => this.#reportAllReceiptErrors(receiptsThenSettle(() => failItems(batch.injections, error))),
+        (error: unknown) =>
+          this.#reportAllReceiptErrors(
+            receiptsThenSettle(() => {
+              if (!ticket) return failItems(batch.injections, error)
+              refused?.take({ injections: batch.injections, ticket, send }, error, (errors) =>
+                this.#reportAllReceiptErrors(errors),
+              )
+              return NO_RECEIPT_ERRORS
+            }),
+          ),
       )
     } catch (error) {
       // A thenable whose then() throws never settles: treat it as a failed delivery so receipts and the count
