@@ -8,6 +8,7 @@ import { appendFileSync } from "node:fs"
 import {
   type CiRun,
   type Commit,
+  isReleaseStateLanding,
   isRevert,
   type JudgedWorkflow,
   judgedWorkflow,
@@ -32,6 +33,8 @@ export type GitPort = {
   readonly firstParentHistory: (head: string, limit: number) => readonly Commit[]
   /** True when the base branch already carries a commit that says it reverts `sha`. */
   readonly alreadyReverted: (sha: string) => boolean
+  /** Published `v<semver>` release tags introduced into the base branch by `sha` (merged in `sha`, not in `sha^1`). */
+  readonly landedReleaseTags: (sha: string) => readonly string[]
   /** Creates `branch` at the base tip with `git revert -m 1 <sha>`; false when the revert does not apply cleanly. */
   readonly createRevert: (sha: string, branch: string) => boolean
   readonly push: (branch: string) => void
@@ -118,6 +121,14 @@ export function runAutoRevert(input: {
   const label = pr === undefined ? culprit.sha.slice(0, 10) : `#${pr}`
   if (isRevert(culprit)) {
     return { action: "skipped", reason: `the culprit ${label} is itself a revert; a revert is never reverted` }
+  }
+  const landedTags = git.landedReleaseTags(culprit.sha)
+  if (isReleaseStateLanding(culprit) || landedTags.length > 0) {
+    const detail = landedTags.length > 0 ? ` (${landedTags.join(", ")})` : ""
+    return {
+      action: "skipped",
+      reason: `the culprit ${label} is a published release-state landing${detail}; published release history is never reverted`,
+    }
   }
   const branch = revertBranch(culprit.sha)
   const existing = github.pullRequestsFrom(branch)[0]

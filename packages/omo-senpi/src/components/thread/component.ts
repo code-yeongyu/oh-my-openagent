@@ -39,6 +39,7 @@ import { lazySameDeviceWake } from "./wake/lazy-same-device-wake"
 import type { ThreadWakeOptions } from "./wake/runtime"
 import type { HostEnsure } from "./wake/host-ensure"
 import { ledgerDevice } from "./delivery-ledger"
+import { isTuiControlSocket } from "./endpoint-registry"
 
 /**
  * The wake's process-level async scope, captured while senpi imports omo.js. The wake sidecar is first imported
@@ -255,6 +256,11 @@ function registerControlEndpoint(
   store: GatewayStore,
   agentDir: () => string,
   admitIntake: NonNullable<ControlEndpointRegistrantOptions["admitIntake"]>,
+  registrationRace: {
+    readonly begin: (durableId: string) => void
+    /** `standalone`: the endpoint registered as this terminal's own TUI control endpoint, not a host's. */
+    readonly end: (durableId: string, standalone: boolean) => void
+  },
 ) {
   const control = options.sessionControl === undefined ? sessionControlOf(pi) : (options.sessionControl ?? undefined)
   if (control === undefined) return undefined
@@ -271,13 +277,23 @@ function registerControlEndpoint(
   pi.on("session_start", (_event, eventCtx) => {
     const session = controlSessionOf(eventCtx, hostSocketOf(pi))
     if (session === undefined) return
-    void registrant
-      .start(session)
-      .catch((error: unknown) =>
+    registrationRace.begin(session.durableId)
+    const terminal = hostInstanceOf(pi) === undefined && hostSocketOf(pi) === undefined
+    void registrant.start(session).then(
+      (outcome) =>
+        registrationRace.end(
+          session.durableId,
+          terminal &&
+            (outcome.status === "registered" || outcome.status === "already_registered") &&
+            (outcome.status !== "registered" || isTuiControlSocket(outcome.socket)),
+        ),
+      (error: unknown) => {
         ctx.logger.warn(
           `thread gateway: control endpoint registration failed: ${error instanceof Error ? error.message : String(error)}`,
-        ),
-      )
+        )
+        registrationRace.end(session.durableId, false)
+      },
+    )
   })
   // A session thread_create opened runs on a host, so its initial skills ride with the control endpoint.
   registerCreateReceivers(pi, ctx)
@@ -379,7 +395,25 @@ export function createThreadComponent(options: ThreadComponentOptions = {}): Omo
       // borrows this component's: this session's shutdown disposes that one, and every later wake would fail on it.
       // Its worker still retires when idle, since the carrier arms its sweep only while the wake table holds a row
       // (design A3.1.4).
-      const wakeOptions: ThreadWakeOptions = { ...options.wake }
+      // The standalone foreground sessions this process is registering or holds a control endpoint for. Their own
+      // drain receives their queued deliveries, so the process's carrier leaves their wake to that drain instead of
+      // taking an opening lease for a session this process already holds (#17475).
+      const foregroundRegistering = new Set<string>()
+      const foregroundRegistered = new Set<string>()
+      const registrationRace = {
+        begin: (durableId: string) => {
+          foregroundRegistering.add(durableId)
+        },
+        end: (durableId: string, standalone: boolean) => {
+          foregroundRegistering.delete(durableId)
+          if (standalone) foregroundRegistered.add(durableId)
+          else foregroundRegistered.delete(durableId)
+        },
+      }
+      const wakeOptions: ThreadWakeOptions = {
+        ...options.wake,
+        foregroundHolder: (durableId) => foregroundRegistering.has(durableId) || foregroundRegistered.has(durableId),
+      }
       const warn = (line: string) => ctx.logger.warn(line)
       // The wake's runtime (the carrier and its host connection, the delivery consumer and its device-service client)
       // lives in its own sidecar (#omo-wake-runtime -> extensions/omo-wake.js): the main bundle carries only the lazy
@@ -464,7 +498,7 @@ export function createThreadComponent(options: ThreadComponentOptions = {}): Omo
         log: { info: (line) => ctx.logger.info(line), warn: (line) => ctx.logger.warn(line) },
         ...options.operatorAlerts,
       })
-      const registrant = registerControlEndpoint(pi, ctx, options, store, agentDir, wakeAdmission)
+      const registrant = registerControlEndpoint(pi, ctx, options, store, agentDir, wakeAdmission, registrationRace)
       let legacyImportStarted = false
       const importLegacyMailbox = async (): Promise<void> => {
         if (legacyImportStarted || !LEGACY_MAILBOX_FILES.some((file) => existsSync(join(legacyMailbox, file)))) return
@@ -550,6 +584,10 @@ export function createThreadComponent(options: ThreadComponentOptions = {}): Omo
       pi.on("session_shutdown", async (event, eventCtx) => {
         const endedId = durableIdOf(eventCtx)
         if (endedId !== undefined) alerts.ended(endedId)
+        if (endedId !== undefined) {
+          foregroundRegistering.delete(endedId)
+          foregroundRegistered.delete(endedId)
+        }
         tools.dispose()
         await registrant
           ?.stop()

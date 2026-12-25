@@ -1,4 +1,5 @@
 // #17421: child-process.js runChild, after the launcher chose async spawn.
+// #17542 re-check: the launcher's lazy command dispatch leaves spawnSenpi's execve/runChild choice unchanged.
 // Excludes execve, signal delivery by the OS and failures inside caller hooks.
 // Two notifications suffice to race a relay or second shutdown with expiry.
 type Notice = "term" | "hup" | "interrupt" | "relay"

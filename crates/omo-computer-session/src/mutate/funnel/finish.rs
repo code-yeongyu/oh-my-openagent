@@ -30,6 +30,7 @@ impl Session {
             hold_limits,
             identity_unavailable,
             route,
+            escalation,
             ..
         } = call;
         let object = report_mode == ReportMode::Object;
@@ -47,7 +48,12 @@ impl Session {
         let settled = (object && outcome.stop.is_none() && count > 0)
             .then(|| self.settle_after_send(target))
             .flatten();
-        let read_back = report::read_back(report::settle(settled.as_ref()));
+        let effect = report::read_back(
+            mutation.method,
+            settled.as_ref(),
+            self.backend.as_ref(),
+            target,
+        );
         let paused = if object { admission.paused } else { Vec::new() };
         let session = object.then(|| sample(self.backend.as_ref()));
         match outcome.stop {
@@ -93,8 +99,9 @@ impl Session {
                     route,
                     count,
                     of,
-                    effect: read_back.effect,
-                    user_moved_on: false,
+                    effect,
+                    restoration: crate::grant::Restoration::default(),
+                    escalation,
                     warning: None,
                     settle: settled.as_ref().map(crate::settle::Settled::wire),
                     audit_id: None,

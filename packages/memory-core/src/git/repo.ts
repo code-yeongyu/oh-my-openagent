@@ -14,6 +14,7 @@ import { restorePathsToHead, unstagePaths } from "./repo-path-restore"
 import { GitRevisionReads } from "./repo-revision-reads"
 import { addWorktree, mergeRef, removeWorktree } from "./repo-worktrees"
 import { settlePendingRollback } from "./pending-rollback"
+import { StrandedWorktreeSwapError, recoverStrandedWorktreeSwaps } from "./worktree-swap-debris"
 import { migrateRegisteredMemoryHooks } from "./hook-migration"
 import type {
   GitCommitAuthor,
@@ -104,7 +105,7 @@ export class GitMemoryRepo {
   async cleanCheck(): Promise<void> {
     await this.hookInstaller(this.dir)
     await settlePendingRollback(this)
-    const porcelain = await this.status()
+    const porcelain = await this.statusAfterSwapRecovery()
     if (!porcelain.trim()) return
     throw new DirtyRepoError(porcelain, describeDirtyMarkdownEncodingIssues(this.dir, porcelain))
   }
@@ -124,6 +125,14 @@ export class GitMemoryRepo {
     return (
       await this.git.run(["-c", "core.quotePath=false", "status", "--porcelain", "--untracked-files=all", ...suffix])
     ).stdout
+  }
+
+  /** `status()` after settling what an interrupted worktree swap left behind; throws StrandedWorktreeSwapError for kept debris. */
+  async statusAfterSwapRecovery(): Promise<string> {
+    const porcelain = await this.status()
+    const recovery = await recoverStrandedWorktreeSwaps({ dir: this.dir, git: this.git, porcelain })
+    if (recovery.kept.length > 0) throw new StrandedWorktreeSwapError(recovery.kept)
+    return recovery.restored.length + recovery.removed.length > 0 ? this.status() : porcelain
   }
 
   head(): Promise<string | null> {

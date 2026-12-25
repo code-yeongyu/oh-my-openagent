@@ -290,7 +290,6 @@ export {
   terminateRpcChild,
 } from "./runners"
 export { resolveInheritedExtensionList, selectPackageExtensionPaths } from "./runners/rpc/parent-extensions"
-export { createHostGenerationView } from "./runners/rpc-host/generation-view"
 export type { InheritedExtensions } from "./runners/rpc/parent-extensions"
 export type {
   ChildEventListener,
@@ -438,6 +437,7 @@ export {
   buildCompletionMessage,
   completionMessageLines,
   createCompletionNotifier,
+  retryDelay,
   ASTRA_DAG_RUN_VERIFICATION_DIRECTIVE,
   ASTRA_DAG_VERIFICATION_DIRECTIVE,
   DAG_VERIFICATION_DIRECTIVE,
@@ -464,6 +464,7 @@ export type {
 } from "./completion"
 export {
   AgentLimitReached,
+  composeHostTaskLifecycle,
   createTaskLifecycle,
   getLifecycleDetachedRevivalRollback,
   getLifecycleReattachPorts,
@@ -478,6 +479,8 @@ export type {
   DestroyCause,
   DetachedRevivalRollbackResult,
   HostEndpointPort,
+  HostTaskLifecycleComposition,
+  HostTaskLifecycleCompositionInput,
   LifecycleDeps,
   LifecycleReattachPorts,
   ProcessSignaller,

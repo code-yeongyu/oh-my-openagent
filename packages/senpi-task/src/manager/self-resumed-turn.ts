@@ -94,6 +94,11 @@ export async function reopenSelfResumedTurn(
       refusal = verdict
       return fresh
     }
+    // Its checkout is closed: what this run writes would be lost under a record that says it was applied (#17825).
+    if (fresh.isolation?.merge_result !== undefined) {
+      refusal = { kind: "refuse", reason: "isolated_not_revivable", disposition: "retire" }
+      return fresh
+    }
     reopened = true
     return { ...buildRevived(fresh, nowIso(ports.now)), resumed_run_epoch: epoch }
   })
@@ -137,7 +142,7 @@ async function refuseSelfResumedRun(
     type: "task_self_resume_refused",
     payload: { run_epoch: epoch, reason, disposition },
   })
-  log("senpi-task refused a run a settled DAG child started on its own", {
+  log("senpi-task refused a run a settled child started on its own", {
     taskId,
     runEpoch: epoch,
     reason,

@@ -240,9 +240,9 @@ describe("resolveCategory", () => {
     })
   })
 
-  test("#given no Fable model #when visual-engineering resolves #then Opus 5.5 wins over an older Opus at max", () => {
+  test("#given no Fable model #when visual-engineering resolves #then Opus 5.6 wins over an older Opus at max", () => {
     // given
-    const models = registry([model("anthropic", "claude-opus-4-6"), model("anthropic", "claude-opus-5-5")])
+    const models = registry([model("anthropic", "claude-opus-4-6"), model("anthropic", "claude-opus-5-6")])
 
     // when
     const result = resolveCategory("visual-engineering", {}, models)
@@ -250,12 +250,12 @@ describe("resolveCategory", () => {
     // then
     const resolved = expectResolved(result)
     expect(resolved.spec.provider).toBe("anthropic")
-    expect(resolved.spec.modelId).toBe("claude-opus-5-5")
+    expect(resolved.spec.modelId).toBe("claude-opus-5-6")
     expect(resolved.spec.variant).toBe("max")
     expect(resolved.modelSelection.matchedFallback).toBe(true)
     expect(resolved.modelSelection.fallbackEntry).toEqual({
       providers: ["anthropic-subscription", "anthropic", "anthropic-api", "github-copilot", "opencode"],
-      model: "claude-opus-5-5",
+      model: "claude-opus-5-6",
       variant: "max",
     })
   })
@@ -436,7 +436,7 @@ describe("builtin category defaults", () => {
       ["deep", "chatgpt-subscription/gpt-6.3-astra", "medium"],
       ["quick", "chatgpt-subscription/gpt-6-luna-fast", "low"],
       ["unspecified-low", "anthropic/claude-sonnet-5-5", "medium"],
-      ["unspecified-high", "anthropic/claude-opus-5-5", "medium"],
+      ["unspecified-high", "anthropic/claude-opus-5-6", "medium"],
       ["architect", "anthropic/claude-fable-5-2", "xhigh"],
     ])
 

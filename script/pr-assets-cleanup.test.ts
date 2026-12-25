@@ -13,7 +13,7 @@ interface Step {
   readonly run?: string
 }
 interface Workflow {
-  readonly on: { readonly pull_request_target: { readonly types: readonly string[] } }
+  readonly on: { readonly pull_request: { readonly types: readonly string[] } }
   readonly permissions: Readonly<Record<string, string>>
   readonly jobs: Readonly<Record<string, { readonly if: string; readonly steps: readonly Step[] }>>
 }
@@ -26,10 +26,11 @@ const deleteStep = jobs[0]?.steps.find((s) => s.name === "Delete refs/pr-assets/
 
 describe("PR assets cleanup workflow (#17104)", () => {
   test("runs only for a PR closed without merge, with only contents write and no checkout", () => {
-    expect(workflow.on.pull_request_target.types).toEqual(["closed"])
+    expect(workflow.on.pull_request.types).toEqual(["closed"])
     expect(workflow.permissions).toEqual({ contents: "write" })
     expect(jobs).toHaveLength(1)
-    expect(jobs[0]?.if).toBe("github.event.pull_request.merged == false")
+    expect(jobs[0]?.if).toContain("github.event.pull_request.merged == false")
+    expect(jobs[0]?.if).toContain("github.event.pull_request.head.repo.full_name == github.repository")
     expect(jobs[0]?.steps.some((s) => s.uses !== undefined)).toBe(false)
     expect(deleteStep?.env?.["NUMBER"]).toBe("${{ github.event.pull_request.number }}")
   })

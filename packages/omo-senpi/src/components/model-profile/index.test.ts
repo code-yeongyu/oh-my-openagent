@@ -23,7 +23,7 @@ import { testTempDir } from "../../../test-support/temp-dir"
 type FakeModel = { readonly provider: string; readonly id: string }
 
 const FABLE: FakeModel = { provider: "anthropic", id: "claude-fable-5-1" }
-const OPUS: FakeModel = { provider: "anthropic", id: "claude-opus-5-5" }
+const OPUS: FakeModel = { provider: "anthropic", id: "claude-opus-5-6" }
 const KIMI: FakeModel = { provider: "moonshotai", id: "kimi-k3.1-pro" }
 const GLM: FakeModel = { provider: "zai", id: "glm-5.3" }
 const SOL: FakeModel = { provider: "github-copilot", id: "gpt-6-sol" }
@@ -34,8 +34,8 @@ const SOL_FAST: FakeModel = { provider: "chatgpt-subscription", id: "gpt-6-sol-f
 const ASTRA: FakeModel = { provider: "chatgpt-subscription", id: "gpt-6.2-astra" }
 const API_ASTRA: FakeModel = { provider: "openai", id: "gpt-6.2-astra" }
 const UNRELATED: FakeModel = { provider: "example", id: "nothing-in-any-chain" }
-const SUBSCRIPTION_OPUS: FakeModel = { provider: "anthropic-subscription", id: "claude-opus-5-5" }
-const GATEWAY_OPUS: FakeModel = { provider: "opengateway", id: "anthropic/claude-opus-5-5" }
+const SUBSCRIPTION_OPUS: FakeModel = { provider: "anthropic-subscription", id: "claude-opus-5-6" }
+const GATEWAY_OPUS: FakeModel = { provider: "opengateway", id: "anthropic/claude-opus-5-6" }
 const CODING_KIMI: FakeModel = { provider: "kimi-coding", id: "kimi-k3.1-pro" }
 const FABLE_52: FakeModel = { provider: "anthropic", id: "claude-fable-5-2" }
 
@@ -229,10 +229,10 @@ describe("createModelProfileComponent", () => {
     expect(pi.entries).toHaveLength(1)
     expect(recordedOutcome(pi)).toMatchObject({
       customType: MODEL_PROFILE_APPLIED_TYPE,
-      details: { profile: "daily-normal", model: "anthropic/claude-opus-5-5", reasoning: "medium", skipped: [] },
+      details: { profile: "daily-normal", model: "anthropic/claude-opus-5-6", reasoning: "medium", skipped: [] },
     })
     expect(appliedContent(pi)).toContain('"daily-normal" (Daily · Normal)')
-    expect(appliedContent(pi)).toContain("anthropic/claude-opus-5-5 medium")
+    expect(appliedContent(pi)).toContain("anthropic/claude-opus-5-6 medium")
     expect(notices).toEqual([])
   })
 
@@ -369,25 +369,25 @@ describe("createModelProfileComponent", () => {
         profile: "daily-normal",
         model: "moonshotai/kimi-k3.1-pro",
         reasoning: "max",
-        skipped: ["anthropic-subscription/claude-opus-5-5", "anthropic-subscription/claude-fable-5-2"],
+        skipped: ["anthropic-subscription/claude-opus-5-6", "anthropic-subscription/claude-fable-5-2"],
       },
     })
     expect(appliedContent(pi)).toContain("moonshotai/kimi-k3.1-pro max")
     expect(appliedContent(pi)).toContain(
-      "skipped: anthropic-subscription/claude-opus-5-5, anthropic-subscription/claude-fable-5-2",
+      "skipped: anthropic-subscription/claude-opus-5-6, anthropic-subscription/claude-fable-5-2",
     )
     expect(existsSync(join(agentDir, "settings.json"))).toBe(false)
   })
 
-  test("#given daily-heavy #when the session starts #then fable xhigh is applied", async () => {
+  test("#given daily-heavy #when the session starts #then opus xhigh is applied", async () => {
     const { pi, start } = harness({ model_profile: "daily-heavy" })
 
     await start(STARTUP)
 
-    expect(pi.sessionModels).toEqual([FABLE])
+    expect(pi.sessionModels).toEqual([OPUS])
     expect(pi.sessionThinkingLevels).toEqual(["xhigh"])
     expect(appliedContent(pi)).toContain('"daily-heavy" (Daily · Heavy)')
-    expect(appliedContent(pi)).toContain("anthropic/claude-fable-5-1 xhigh")
+    expect(appliedContent(pi)).toContain("anthropic/claude-opus-5-6 xhigh")
   })
 
   test("#given geeky-normal with GPT-6.2 Astra beside the Sol tiers #when the session starts #then gpt-6.2-astra medium is applied", async () => {
@@ -448,7 +448,7 @@ describe("createModelProfileComponent", () => {
   })
 
   test("#given a literal provider/model #when the session starts #then that pin is applied for the session", async () => {
-    const { pi, start } = harness({ model_profile: "anthropic/claude-opus-5-5" })
+    const { pi, start } = harness({ model_profile: "anthropic/claude-opus-5-6" })
 
     await start(STARTUP)
 
@@ -458,7 +458,7 @@ describe("createModelProfileComponent", () => {
     expect(recordedOutcome(pi)).toMatchObject({
       customType: MODEL_PROFILE_APPLIED_TYPE,
       content:
-        'OmO Native: model profile "anthropic/claude-opus-5-5" selected anthropic/claude-opus-5-5; mid-session fallback follows senpi\'s retry chains',
+        'OmO Native: model profile "anthropic/claude-opus-5-6" selected anthropic/claude-opus-5-6; mid-session fallback follows senpi\'s retry chains',
     })
   })
 
@@ -474,7 +474,7 @@ describe("createModelProfileComponent", () => {
     expect(notices).toEqual([{ message: appliedContent(pi), type: "warning" }])
     expect(appliedContent(pi)).toContain('"daily-normal" (Daily · Normal)')
     expect(appliedContent(pi)).toContain("model registry")
-    expect(appliedContent(pi)).toContain("anthropic-subscription/claude-opus-5-5")
+    expect(appliedContent(pi)).toContain("anthropic-subscription/claude-opus-5-6")
     expect(appliedContent(pi)).toContain("kimi-k3.1-pro")
     expect(appliedContent(pi).toLowerCase()).not.toContain("connected")
   })
@@ -648,12 +648,12 @@ describe("createModelProfileComponent", () => {
     expect(recordedOutcome(pi)).toMatchObject({ customType: MODEL_PROFILE_APPLIED_TYPE })
     const details = recordedOutcome(pi)?.["details"] as Record<string, unknown>
     expect(details).toMatchObject({ profile: "daily-normal", model: "moonshotai/kimi-k3.1-pro", reasoning: "max" })
-    expect(details["authFailed"]).toEqual([{ provider: "anthropic", model: "claude-opus-5-5", reason: "refresh" }])
+    expect(details["authFailed"]).toEqual([{ provider: "anthropic", model: "claude-opus-5-6", reason: "refresh" }])
     expect(appliedContent(pi)).toContain("re-authenticate anthropic in Provider authentication settings")
     expect(appliedContent(pi)).not.toContain("/login")
     expect(appliedContent(pi)).not.toContain(PRIVATE_MARKER)
     expect(JSON.stringify(pi.entries[0])).not.toContain(PRIVATE_MARKER)
-    expect(logs.some((line) => line.startsWith("warn:") && line.includes("skipped anthropic/claude-opus-5-5"))).toBe(
+    expect(logs.some((line) => line.startsWith("warn:") && line.includes("skipped anthropic/claude-opus-5-6"))).toBe(
       true,
     )
     expect(logs.some((line) => line.includes(PRIVATE_MARKER))).toBe(false)
@@ -665,8 +665,8 @@ describe("createModelProfileComponent", () => {
   test("#given a resolved model the registry no longer finds #when the session starts #then the user is warned with the next step (#11365 review)", async () => {
     // The resolver saw the model as available, but the registry lookup that sets it returns nothing.
     const { pi, notices, start } = harness({}, [OPUS, FABLE, KIMI], undefined, undefined, undefined, [
-      "anthropic/claude-opus-5-5",
-      "anthropic-subscription/claude-opus-5-5",
+      "anthropic/claude-opus-5-6",
+      "anthropic-subscription/claude-opus-5-6",
     ])
 
     await start(STARTUP)
@@ -700,7 +700,7 @@ describe("createModelProfileComponent", () => {
     expect(recordedOutcome(pi)?.["details"]).toMatchObject({
       model: "moonshotai/kimi-k3.1-pro",
       authFailed: [
-        { provider: "anthropic", model: "claude-opus-5-5", reason: "refresh" },
+        { provider: "anthropic", model: "claude-opus-5-6", reason: "refresh" },
         { provider: "kimi-coding", model: "kimi-k3.1-pro", reason: "refresh" },
       ],
     })
@@ -722,7 +722,7 @@ describe("createModelProfileComponent", () => {
     expect(recordedOutcome(pi)?.["details"]).toEqual({
       profile: "daily-normal",
       authFailed: [
-        { provider: "anthropic", model: "claude-opus-5-5", reason: "refresh" },
+        { provider: "anthropic", model: "claude-opus-5-6", reason: "refresh" },
         { provider: "moonshotai", model: "kimi-k3.1-pro", reason: "refresh" },
       ],
     })
@@ -732,19 +732,19 @@ describe("createModelProfileComponent", () => {
   })
 
   test("#given one model whose request configuration fails on a provider whose credentials resolve #when the session starts #then only that model is skipped and the lane's next rung is applied", async () => {
-    const probe = authProbe({ broken: ["anthropic/claude-opus-5-5"] })
+    const probe = authProbe({ broken: ["anthropic/claude-opus-5-6"] })
     const { pi, logs, start } = harness({}, [OPUS, FABLE_52], probe.getAuth)
 
     await start(STARTUP)
 
     expect(pi.sessionModels).toEqual([FABLE_52])
     expect(pi.sessionThinkingLevels).toEqual(["medium"])
-    expect(probe.calls).toEqual(["anthropic", "anthropic/claude-opus-5-5", "anthropic", "anthropic/claude-fable-5-2"])
+    expect(probe.calls).toEqual(["anthropic", "anthropic/claude-opus-5-6", "anthropic", "anthropic/claude-fable-5-2"])
     expect(recordedOutcome(pi)?.["details"]).toMatchObject({
       model: "anthropic/claude-fable-5-2",
-      authFailed: [{ provider: "anthropic", model: "claude-opus-5-5", reason: "request" }],
+      authFailed: [{ provider: "anthropic", model: "claude-opus-5-6", reason: "request" }],
     })
-    expect(appliedContent(pi)).toContain("skipped anthropic/claude-opus-5-5: its request configuration did not resolve")
+    expect(appliedContent(pi)).toContain("skipped anthropic/claude-opus-5-6: its request configuration did not resolve")
     expect(appliedContent(pi)).not.toContain("re-authenticate")
     expect(appliedContent(pi)).not.toContain(PRIVATE_MARKER)
     expect(logs.some((line) => line.includes(PRIVATE_MARKER))).toBe(false)
@@ -858,7 +858,7 @@ describe("createModelProfileComponent", () => {
     await start(STARTUP)
 
     expect(pi.sessionModels).toEqual([OPUS])
-    expect(probe.calls).toEqual(["anthropic@expired", "anthropic@healthy", "anthropic/claude-opus-5-5@healthy"])
+    expect(probe.calls).toEqual(["anthropic@expired", "anthropic@healthy", "anthropic/claude-opus-5-6@healthy"])
     expect(recordedOutcome(pi)?.["details"]).not.toHaveProperty("authFailed")
   })
 
@@ -873,7 +873,7 @@ describe("createModelProfileComponent", () => {
     expect(pi.sessionModels).toEqual([KIMI])
     expect(probe.calls).toEqual(["anthropic@expired", "moonshotai", "moonshotai/kimi-k3.1-pro"])
     expect(recordedOutcome(pi)?.["details"]).toMatchObject({
-      authFailed: [{ provider: "anthropic", model: "claude-opus-5-5", reason: "refresh" }],
+      authFailed: [{ provider: "anthropic", model: "claude-opus-5-6", reason: "refresh" }],
     })
   })
 
@@ -892,7 +892,7 @@ describe("createModelProfileComponent", () => {
     expect(pi.sessionModels).toEqual([KIMI])
     expect(probe.calls).toEqual(["anthropic", "moonshotai", "moonshotai/kimi-k3.1-pro"])
     expect(recordedOutcome(pi)?.["details"]).toMatchObject({
-      authFailed: [{ provider: "anthropic", model: "claude-opus-5-5", reason: "refresh" }],
+      authFailed: [{ provider: "anthropic", model: "claude-opus-5-6", reason: "refresh" }],
     })
   })
 
@@ -909,7 +909,7 @@ describe("createModelProfileComponent", () => {
     await start(STARTUP)
 
     expect(pi.sessionModels).toEqual([OPUS])
-    expect(probe.calls).toEqual(["anthropic@expired", "anthropic@healthy", "anthropic/claude-opus-5-5@healthy"])
+    expect(probe.calls).toEqual(["anthropic@expired", "anthropic@healthy", "anthropic/claude-opus-5-6@healthy"])
   })
 
   test("#given a runtime API key set for a pooled provider #when the session starts #then rotation is off and only the flat credential is probed", async () => {
@@ -934,15 +934,15 @@ describe("createModelProfileComponent", () => {
 
     await start(STARTUP)
 
-    expect(pi.sessionModels).toEqual([FABLE])
-    expect(probe.calls).toEqual(["anthropic", "anthropic/claude-fable-5-1"])
+    expect(pi.sessionModels).toEqual([OPUS])
+    expect(probe.calls).toEqual(["anthropic", "anthropic/claude-opus-5-6"])
     expect(recordedOutcome(pi)).toMatchObject({ customType: MODEL_PROFILE_APPLIED_TYPE })
     expect(recordedOutcome(pi)?.["details"]).not.toHaveProperty("authFailed")
   })
 
   test("#given a literal provider/model pin with failing credentials #when the session starts #then the pin is applied unprobed", async () => {
     const probe = authProbe({ dead: ["anthropic"] })
-    const { pi, start } = harness({ model_profile: "anthropic/claude-opus-5-5" }, [OPUS, KIMI], probe.getAuth)
+    const { pi, start } = harness({ model_profile: "anthropic/claude-opus-5-6" }, [OPUS, KIMI], probe.getAuth)
 
     await start(STARTUP)
 
@@ -993,7 +993,7 @@ describe("model profile diagnostics through the composed default logger", () => 
       const probe = authProbe({ dead: ["anthropic"], broken: ["zai/glm-5.3"] })
       const config: OmoConfig = {
         model_profile: "qa",
-        model_profiles: { qa: { models: ["anthropic/claude-opus-5-5", "zai/glm-5.3", "moonshotai/kimi-k3.1-pro"] } },
+        model_profiles: { qa: { models: ["anthropic/claude-opus-5-6", "zai/glm-5.3", "moonshotai/kimi-k3.1-pro"] } },
       }
       await composeOmoSenpiExtension([
         createModelProfileComponent({ loadConfig: () => ({ config, diagnostics: [], layers: [], sources: [] }) }),
@@ -1026,7 +1026,7 @@ describe("model profile diagnostics through the composed default logger", () => 
     const { pi, lines } = await captureComposedOutput(undefined)
 
     expect(pi.sessionModels).toEqual([KIMI])
-    expect(lines.some((line) => line.includes("skipped anthropic/claude-opus-5-5") && line.includes("refresh"))).toBe(
+    expect(lines.some((line) => line.includes("skipped anthropic/claude-opus-5-6") && line.includes("refresh"))).toBe(
       true,
     )
     expect(lines.some((line) => line.includes("skipped zai/glm-5.3") && line.includes("request"))).toBe(true)
@@ -1037,7 +1037,7 @@ describe("model profile diagnostics through the composed default logger", () => 
   test("#given OMO_DEBUG=1 #when the composed default logger reports the skipped candidates #then the detail line is present and still redacted", async () => {
     const { lines } = await captureComposedOutput("1")
 
-    expect(lines.some((line) => line.includes("skipped anthropic/claude-opus-5-5: ModelsError"))).toBe(true)
+    expect(lines.some((line) => line.includes("skipped anthropic/claude-opus-5-6: ModelsError"))).toBe(true)
     expect(
       lines.some((line) => line.includes("skipped zai/glm-5.3: Error") && line.includes("shell command: <redacted>")),
     ).toBe(true)

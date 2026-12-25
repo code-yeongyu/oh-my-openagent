@@ -17,7 +17,7 @@ describe("Senpi category routing policy", () => {
     expect(routing).toEqual({
       visualEngineering: { model: "anthropic-subscription/claude-fable-5-2", variant: "max" },
       quick: { model: "chatgpt-subscription/gpt-6-luna-fast", variant: "low" },
-      unspecifiedHigh: { model: "anthropic/claude-opus-5-5", variant: "medium" },
+      unspecifiedHigh: { model: "anthropic/claude-opus-5-6", variant: "medium" },
       unspecifiedLow: { model: "anthropic/claude-sonnet-5-5", variant: "medium" },
     })
   })

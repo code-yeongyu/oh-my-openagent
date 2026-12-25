@@ -21,7 +21,7 @@ jobs:
     concurrency:
       group: pr-pin-guard-${{ github.event.pull_request.number }}
       cancel-in-progress: true
-    runs-on: ${{ github.repository == 'code-yeongyu/oh-my-openagent' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'instabox-small' || 'ubuntu-26.04' }}
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -53,7 +53,9 @@ jobs:
             git fetch --no-tags --depth 1 origin "+refs/heads/$BASE_REF:refs/remotes/origin/$BASE_REF"
           fi
           git archive "refs/remotes/origin/$BASE_REF" script | tar -x -C "$gate"
-          bun "$gate/script/senpi-pin-guard.ts" pr
+          # The guard runs in its own folder and reads the pull request through git.
+          git_dir="$(git rev-parse --absolute-git-dir)"
+          (cd "$gate" && GIT_DIR="$git_dir" bun "$gate/script/senpi-pin-guard.ts" pr)
 
       # REG-016: keep the runtime identity check in this fast (~40s) guard so a stale buildId is red before merge,
       # instead of waiting for the long senpi-eq leg after the branch has already landed.

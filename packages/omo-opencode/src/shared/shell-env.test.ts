@@ -121,6 +121,15 @@ describe("shell-env", () => {
       expect(result).toBe("unix")
     })
 
+    for (const indicator of ["BASH_VERSION", "WSL_DISTRO_NAME"]) {
+      test(`#given ${indicator} and PSModulePath without SHELL #when detectShellType is called #then it means unix on Windows only`, () => {
+        const env = { [indicator]: "set", PSModulePath: "C:\\Program Files\\PowerShell\\Modules" }
+
+        expect(detectShellType("win32", env)).toBe("unix")
+        expect(detectShellType("linux", env)).toBe("powershell")
+      })
+    }
+
     test("#given SHELL set to /bin/csh #when detectShellType is called #then returns csh", () => {
       delete process.env.PSModulePath
       delete process.env.MSYSTEM

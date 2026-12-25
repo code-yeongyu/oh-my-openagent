@@ -9,8 +9,12 @@ export const PROJECT_MEMORY_PATH_PREFIX = "@project/"
 
 export function qualifyProjectDocuments(identityId: string, documents: readonly RecallDocument[]): RecallDocument[] {
   return documents.map((document) => ({
-    ...document,
     path: `${PROJECT_MEMORY_PATH_PREFIX}${identityId}/${document.path}`,
+    description: document.description,
+    // Read through: copying the body would keep the text of every project note in the heap (#17746).
+    get body() {
+      return document.body
+    },
   }))
 }
 

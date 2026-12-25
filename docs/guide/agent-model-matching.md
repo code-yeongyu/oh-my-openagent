@@ -2,7 +2,7 @@
 
 > **For agents and users**: the four model-profile lanes that pick the main agent's model, which models carry tuned prompt presets, how curated agents and categories keep their own chains, and how to change any of it without breaking things.
 
-**OmO Native sets all of this up on its own, so you can probably skip this page.** With nothing in `omo.json`, a fresh session starts on Daily · Normal (Claude Opus 5.5, then Claude Fable 5.2, then Kimi K3.1 Pro, whichever you have connected), or on the first other lane that resolves, and every category and curated agent picks its model from its own chain against the providers you are logged in to. A category that none of your providers can serve is left off the main agent's list, so it is never picked and then fails. Read on when you want to change a default, or when you want to know why a session landed on the model it did.
+**OmO Native sets all of this up on its own, so you can probably skip this page.** With nothing in `omo.json`, a fresh session starts on Daily · Normal (Claude Opus 5.6, then Claude Fable 5.2, then Kimi K3.1 Pro, whichever you have connected), or on the first other lane that resolves, and every category and curated agent picks its model from its own chain against the providers you are logged in to. A category that none of your providers can serve is left off the main agent's list, so it is never picked and then fails. Read on when you want to change a default, or when you want to know why a session landed on the model it did.
 
 ---
 
@@ -12,8 +12,8 @@ The main agent thinks with your session model. The easiest way to choose it is a
 
 | Lane | Id | Pick it for | Chain |
 | --- | --- | --- | --- |
-| Daily · Normal | `daily-normal` | Gets any task done without fuss. | `anthropic-subscription\|anthropic\|anthropic-api\|github-copilot\|opencode/claude-opus-5-5 (medium)` -> `anthropic-subscription\|anthropic\|anthropic-api\|github-copilot\|opencode/claude-fable-5-2 (medium)` -> `kimi-coding\|kimi-for-coding\|moonshotai\|opencode-go/kimi-k3.1-pro (max)` |
-| Daily · Heavy | `daily-heavy` | Gets any task done, after thinking it over from more sides. | `anthropic-subscription\|anthropic\|anthropic-api\|github-copilot\|opencode/claude-fable-5-2 (high)` -> same Claude providers `/claude-fable-5-1 (xhigh)` |
+| Daily · Normal | `daily-normal` | Gets any task done without fuss. | `anthropic-subscription\|anthropic\|anthropic-api\|github-copilot\|opencode/claude-opus-5-6 (medium)` -> `anthropic-subscription\|anthropic\|anthropic-api\|github-copilot\|opencode/claude-fable-5-2 (medium)` -> `kimi-coding\|kimi-for-coding\|moonshotai\|opencode-go/kimi-k3.1-pro (max)` |
+| Daily · Heavy | `daily-heavy` | Gets any task done, after thinking it over from more sides. | `anthropic-subscription\|anthropic\|anthropic-api\|github-copilot\|opencode/claude-opus-5-6 (xhigh)` -> same Claude providers `/claude-fable-5-2 (high)` -> same Claude providers `/claude-fable-5-1 (xhigh)` |
 | Obsessive · Normal | `geeky-normal` | Obsessive focus on one hard task. Caution: NOT RECOMMENDED FOR WRITING OR EVERYDAY WORK. | `chatgpt-subscription\|openai\|opencode/gpt-6.3-astra (medium)` -> `chatgpt-subscription\|openai\|opencode/gpt-6.2-astra (medium)` -> `chatgpt-subscription\|openai/gpt-6.2-sol-fast (medium)` -> `chatgpt-subscription\|openai/gpt-6.2-sol (medium)` -> `chatgpt-subscription\|openai/gpt-6.1-sol-fast (medium)` -> `chatgpt-subscription\|openai/gpt-6.1-sol (medium)` -> `chatgpt-subscription\|openai\|github-copilot\|opencode/gpt-5.6-sol (medium)` |
 | Obsessive · Heavy | `geeky-heavy` | Obsessive focus on one hard task, checked from every side. Caution: NOT RECOMMENDED FOR WRITING OR EVERYDAY WORK. | `chatgpt-subscription\|openai\|opencode/gpt-6.3-astra (high)` -> `chatgpt-subscription\|openai\|opencode/gpt-6.2-astra (high)` |
 
@@ -25,9 +25,9 @@ Activate a lane with a single key in `omo.json`:
 { "model_profile": "daily-normal" }
 ```
 
-The session prints `OmO Native: model profile "daily-normal" (Daily · Normal) selected anthropic-subscription/claude-opus-5-5 medium; mid-session fallback follows senpi's retry chains`, naming any skipped rungs. A few rules worth knowing:
+The session prints `OmO Native: model profile "daily-normal" (Daily · Normal) selected anthropic-subscription/claude-opus-5-6 medium; mid-session fallback follows senpi's retry chains`, naming any skipped rungs. A few rules worth knowing:
 
-- **Pins win.** Write a literal `provider/model` into the same key (`"model_profile": "anthropic/claude-opus-5-5"`) and that exact model is applied; anything containing `/` is a pin.
+- **Pins win.** Write a literal `provider/model` into the same key (`"model_profile": "anthropic/claude-opus-5-6"`) and that exact model is applied; anything containing `/` is a pin.
 - **Explicit models are never clobbered.** A `--model` flag, a scoped model, a resumed session, and a fork keep their own model; the profile only touches a fresh session.
 - **Unset means Daily · Normal.** With no `model_profile`, a fresh session applies Daily · Normal, or the first lane that resolves. That apply is session-scoped and is not written back to `omo.json`. A config that still names the retired `recommended` gets the same default and one log line; it is not an error.
 - **Session-scoped.** The apply never writes `settings.json` or `omo.json`. Mid-session failures follow Senpi's retry chains, not the profile.
@@ -39,9 +39,9 @@ You can still pick with `/model` and switch mid-session; the main agent switches
 
 ### The recommended models
 
-We tune the orchestration prompt against Claude Opus 5.5, Claude Fable 5.1, Kimi K3, GPT-6.2 Astra, GPT-6.1 Sol, GPT-6 Sol and GLM 5.3, in that order of preference. The Daily lanes and Obsessive · Heavy are slices of it; Obsessive · Normal runs GPT-6.2 Astra at medium, falling back to the GPT-6.2 and GPT-6.1 Sol tiers and GPT-5.6 Sol where Astra isn't served.
+We tune the orchestration prompt against Claude Opus 5.6, Claude Fable 5.1, Kimi K3, GPT-6.2 Astra, GPT-6.1 Sol, GPT-6 Sol and GLM 5.3, in that order of preference. The Daily lanes and Obsessive · Heavy are slices of it; Obsessive · Normal runs GPT-6.2 Astra at medium, falling back to the GPT-6.2 and GPT-6.1 Sol tiers and GPT-5.6 Sol where Astra isn't served.
 
-- **Claude Opus 5.5 and Claude Fable 5.1** are the reference configuration for the orchestration prompt: long nested todos, delegation tables, many tool calls in a row.
+- **Claude Opus 5.6 and Claude Fable 5.1** are the reference configuration for the orchestration prompt: long nested todos, delegation tables, many tool calls in a row.
 - **GPT-6.2 Astra, GPT-6.1 Sol and GPT-6 Sol** get the GPT-native `gpt-6-astra` preset, built for autonomous, principle-driven work. Over-orchestration on small bounded tasks is a known risk on GPT; give it a goal, not a recipe.
 - **Kimi K3 and GLM 5.3** follow instructions much like Claude and sit lower on the ladder. Kimi K3 spends more thinking tokens. GLM has had less maintainer validation on the nested todo, delegation, and long-context paths.
 
@@ -59,7 +59,8 @@ The harness ships a prompt preset per model family. When your session model matc
 | --- | --- | --- |
 | `claude-fable-5-1` | Claude Fable 5.1 | Top tier, above Opus. The Fable 5 core with the Fable 5.1 adjustments. |
 | `claude-fable-5` | Claude Fable 5 | Highest compliance with long, mechanics-driven prompts. |
-| `claude-opus-5-5` | Claude Opus 5.5 | Current best Opus. Steerable and literal. The reference configuration. |
+| `claude-opus-5-6` | Claude Opus 5.6 | Current best Opus. Steerable and literal. The reference configuration. |
+| `claude-opus-5-5` | Claude Opus 5.5 | Previous Opus. The fallback where a provider does not serve 5.6 yet. |
 | `claude-opus-5` | Other Claude Opus 5 ids | The Opus 5 core. |
 | `claude-opus-4-5` and later 4.x presets | The Claude Opus 4.x line | One preset per 4.x release. |
 | `gpt-6-astra` | Every GPT-6 model: Astra, Sol, Sol Fast, GPT-6.1 Sol, Luna | The GPT-6 family shares one prompting guide, so they share one preset. This is what Obsessive · Heavy, Obsessive · Normal's Astra and GPT-6.1 Sol rungs, and the `deep` and `quick` categories run, GPT-6.2 Astra and Sol included (the key keeps its name). |
@@ -100,8 +101,8 @@ Delegation goes through the `task` tool. Three curated read-only agents have the
 | Agent | Job | Primary | Chain |
 | --- | --- | --- | --- |
 | `explore` | Cited research across local code, docs, the web and GitHub | `kimi-for-coding-highspeed` (off) | `kimi-coding\|kimi-for-coding/kimi-for-coding-highspeed (off)` -> `chatgpt-subscription\|openai/gpt-6-luna-fast (low)` -> `anthropic-subscription\|anthropic\|github-copilot/claude-haiku-5-5 (medium)` -> `deepseek/deepseek-flash (max)` -> `opencode-go\|bailian-coding-plan/qwen3.7-plus` -> `opencode-go/minimax-m2.7` |
-| `plan-consultant` | Pre-planning gap analysis for `/ulw-plan` | `claude-fable-5-2` (max) | `anthropic-subscription\|anthropic\|github-copilot\|opencode/claude-fable-5-2 (max)` -> `anthropic-subscription\|anthropic\|github-copilot\|opencode/claude-fable-5-1 (max)` -> `anthropic-subscription\|anthropic\|github-copilot\|opencode/claude-opus-5-5 (max)` -> `opencode-go\|kimi-for-coding\|moonshotai/kimi-k3.1-pro (max)` -> `opencode/kimi-k3 (max)` |
-| `plan-reviewer` | One-shot plan review against clarity, verification, and context criteria | `gpt-6.2-astra` (xhigh) | `chatgpt-subscription\|openai/gpt-6.2-astra (xhigh)` -> `chatgpt-subscription\|openai\|opencode/gpt-6.2-astra (high)` -> `anthropic-subscription\|anthropic\|github-copilot\|opencode/claude-opus-5-5 (max)` -> two lower rungs listed in the source file -> `opencode-go/glm-5.2` |
+| `plan-consultant` | Pre-planning gap analysis for `/ulw-plan` | `claude-fable-5-2` (max) | `anthropic-subscription\|anthropic\|github-copilot\|opencode/claude-fable-5-2 (max)` -> `anthropic-subscription\|anthropic\|github-copilot\|opencode/claude-fable-5-1 (max)` -> `anthropic-subscription\|anthropic\|github-copilot\|opencode/claude-opus-5-6 (max)` -> `anthropic-subscription\|anthropic\|github-copilot\|opencode/claude-opus-5-5 (max)` -> `opencode-go\|kimi-for-coding\|moonshotai/kimi-k3.1-pro (max)` -> `opencode/kimi-k3 (max)` |
+| `plan-reviewer` | One-shot plan review against clarity, verification, and context criteria | `gpt-6.2-astra` (xhigh) | `chatgpt-subscription\|openai/gpt-6.2-astra (xhigh)` -> `chatgpt-subscription\|openai\|opencode/gpt-6.2-astra (high)` -> `anthropic-subscription\|anthropic\|github-copilot\|opencode/claude-opus-5-6 (max)` -> `anthropic-subscription\|anthropic\|github-copilot\|opencode/claude-opus-5-5 (max)` -> two lower rungs listed in the source file -> `opencode-go/glm-5.2` |
 
 The utility rungs elided above are cheap fast models; read the source file for the exact list. They exist so the system degrades gracefully when you don't hold every subscription. If you have a paid tier connected, it's always preferred.
 
@@ -123,7 +124,7 @@ If one premium model is quota-limited while your other models are effectively un
 2. **Prefer a low-frequency, high-leverage role.** `plan-consultant` contributes one gap-analysis pass per plan generation. High-accuracy planning runs one `plan-reviewer` pass per round and repeats after any rejection. Both are far cheaper places for a rare model than the main agent, which runs throughout the workflow.
 3. **Avoid execution-heavy slots.** The category worker and `explore` are high-volume. They're usually poor homes for the rarest model.
 
-Claude Fable 5.2 leads, with Fable 5.1 right behind it at the same effort, in `plan-consultant`, and `visual-engineering`; `architect` keeps the same Fable pair at `xhigh`, and Daily · Heavy runs Fable 5.2 at high, then Fable 5.1 at xhigh. With a tight Fable allocation, move the categories off it first, since each runs once per delegated task of its kind, and keep `plan-consultant`, which runs once per plan, at a lower effort. `architect` falls back only to Fable 5.1, so it disappears when both Fable generations are missing unless you configure it yourself.
+Claude Fable 5.2 leads, with Fable 5.1 right behind it at the same effort, in `plan-consultant`, and `visual-engineering`; `architect` keeps the same Fable pair at `xhigh`, and Daily · Heavy runs Opus 5.6 at xhigh, then Fable 5.2 at high and Fable 5.1 at xhigh. With a tight Fable allocation, move the categories off it first, since each runs once per delegated task of its kind, and keep `plan-consultant`, which runs once per plan, at a lower effort. `architect` falls back only to Fable 5.1, so it disappears when both Fable generations are missing unless you configure it yourself.
 
 ```jsonc
 {
@@ -131,7 +132,7 @@ Claude Fable 5.2 leads, with Fable 5.1 right behind it at the same effort, in `p
     "plan-consultant": { "model": "anthropic/claude-fable-5-2", "reasoning": "high" }
   },
   "categories": {
-    "visual-engineering": { "model": "anthropic/claude-opus-5-5", "reasoning": "max" },
+    "visual-engineering": { "model": "anthropic/claude-opus-5-6", "reasoning": "max" },
   }
 }
 ```
@@ -145,11 +146,11 @@ When the main agent delegates implementation work, it doesn't pick a model name.
 | Category | Used for | Default | Chain |
 | --- | --- | --- | --- |
 | `architect` | Big-picture system design and broad debugging across many sources; implements when the task needs changes, advisory-only on request | `anthropic/claude-fable-5-2 (xhigh)` | `anthropic-subscription\|anthropic\|anthropic-api\|github-copilot\|opencode/claude-fable-5-2 (xhigh)` -> same providers `/claude-fable-5-1 (xhigh)` |
-| `visual-engineering` | Frontend, UI/UX, CSS, animation, design systems | `anthropic-subscription/claude-fable-5-2 (max)` | `claude-fable-5-2 (max)` -> `claude-fable-5-1 (max)` -> `claude-opus-5-5 (max)` -> `kimi-coding\|kimi-for-coding\|moonshotai\|opencode-go/kimi-k3.1-pro (max)` |
+| `visual-engineering` | Frontend, UI/UX, CSS, animation, design systems | `anthropic-subscription/claude-fable-5-2 (max)` | `claude-fable-5-2 (max)` -> `claude-fable-5-1 (max)` -> `claude-opus-5-6 (max)` -> `claude-opus-5-5 (max)` -> `kimi-coding\|kimi-for-coding\|moonshotai\|opencode-go/kimi-k3.1-pro (max)` |
 | `deep` | One goal and one deliverable whose mechanism must be traced before it changes | `chatgpt-subscription/gpt-6.3-astra (medium)` | `chatgpt-subscription\|openai\|opencode/gpt-6.3-astra (medium)` → `chatgpt-subscription\|openai\|opencode/gpt-6.2-astra (medium)` |
 | `quick` | Trivial tasks: single-file changes, typos | `chatgpt-subscription/gpt-6-luna-fast (low)` | `chatgpt-subscription\|openai/gpt-6-luna-fast (low)` -> `claude-haiku-5-5 (medium)` -> `deepseek/deepseek-flash (off)` -> `qwen3.6-flash (low)` -> cheaper utility rungs -> `xai/grok-4.20-0309-non-reasoning` -> `zai\|zai-coding-cn/glm-5.3-flash (low)` -> `xiaomi/mimo-v2.6-flash (low)` |
 | `unspecified-low` | Doesn't fit elsewhere, low effort | `anthropic/claude-sonnet-5-5 (medium)` | `claude-sonnet-5-5 (medium)` -> `xiaomi\|opencode-go/mimo-v2.6-pro (max)` -> `xai\|github-copilot\|opencode-go/grok-4.7 (xhigh)` -> `zai-coding-plan\|opencode-go/glm-5.3 (high)` -> `openai\|chatgpt-subscription/gpt-6.2-sol (medium)` -> `openai\|chatgpt-subscription/gpt-6.1-sol (medium)` -> `gpt-5.6-sol (medium)` -> `claude-sonnet-5 (low)` -> `qwen3.8-max-preview (max)` -> `deepseek\|opencode-go/deepseek-v4-pro (max)` -> `xiaomi\|opencode-go/mimo-v2.5-pro (max)` |
-| `unspecified-high` | Doesn't fit elsewhere, high effort | `anthropic/claude-opus-5-5 (medium)` | `claude-opus-5-5 (medium)` -> `zai-coding-plan\|opencode-go/glm-5.3 (max)` -> `kimi-k3.1-pro (max)` |
+| `unspecified-high` | Doesn't fit elsewhere, high effort | `anthropic/claude-opus-5-6 (medium)` | `claude-opus-5-6 (medium)` -> `claude-opus-5-5 (medium)` -> `zai-coding-plan\|opencode-go/glm-5.3 (max)` -> `kimi-k3.1-pro (max)` |
 
 Every Claude rung is headed by `anthropic-subscription` and every GPT rung by `chatgpt-subscription`, so a subscription login always outranks an API key for the same model.
 
@@ -172,7 +173,7 @@ Override any category or curated agent in `omo.json`. `model` sets one model; `m
   "$schema": "https://raw.githubusercontent.com/code-yeongyu/oh-my-openagent/dev/assets/omo.schema.json",
 
   "agents": {
-    "plan-consultant": { "model": "anthropic/claude-opus-5-5", "reasoning": "high" },
+    "plan-consultant": { "model": "anthropic/claude-opus-5-6", "reasoning": "high" },
     "plan-reviewer": { "model": "openai/gpt-6.2-astra", "reasoning": "xhigh" },
     "explore": { "model": "openai/gpt-6-luna-fast", "reasoning": "low" }
   },
@@ -180,7 +181,7 @@ Override any category or curated agent in `omo.json`. `model` sets one model; `m
   "categories": {
     "visual-engineering": { "model": "anthropic/claude-fable-5-2", "reasoning": "max" },
     "deep": { "model": "openai/gpt-6.3-astra", "reasoning": "medium" },
-    "unspecified-high": { "model": "anthropic/claude-opus-5-5", "reasoning": "medium" }
+    "unspecified-high": { "model": "anthropic/claude-opus-5-6", "reasoning": "medium" }
   }
 }
 ```
@@ -229,8 +230,8 @@ Because this is your own configuration, `deep` stays on the list even on a machi
 
 - Main agent: Daily · Normal or Daily · Heavy for the generalist lanes; Obsessive · Normal or Obsessive · Heavy for the GPT lanes.
 - `plan-consultant`: any Claude-family model, Kimi K3, GLM 5.2 / 5.3.
-- `plan-reviewer`: GPT-6.2 Astra at xhigh or high; Claude Opus 5.5 at max as a communicative fallback.
-- `visual-engineering`: Claude Fable 5.2, Claude Fable 5.1, Claude Opus 5.5, then Kimi K3.1 Pro.
+- `plan-reviewer`: GPT-6.2 Astra at xhigh or high; Claude Opus 5.6 at max as a communicative fallback.
+- `visual-engineering`: Claude Fable 5.2, Claude Fable 5.1, Claude Opus 5.6, then Kimi K3.1 Pro.
 
 **Lower-confidence**, works but thinly validated:
 
@@ -243,7 +244,7 @@ Because this is your own configuration, `deep` stays on the list even on a machi
 - **`deep` on Claude or Kimi.** The built-in chain uses GPT models. Choose a different family only through an explicit override.
 - **`plan-reviewer` on a small or fast model.** Review needs sustained reasoning; small models drift and rubber-stamp.
 - **`explore` on Opus or Fable.** Massive cost waste. Search needs speed, not intelligence.
-- **`visual-engineering` on utility or search models.** Keep it on the Fable 5.2 -> Fable 5.1 -> Opus 5.5 -> Kimi K3 chain.
+- **`visual-engineering` on utility or search models.** Keep it on the Fable 5.2 -> Fable 5.1 -> Opus 5.6 -> Opus 5.5 -> Kimi K3 chain.
 
 ---
 

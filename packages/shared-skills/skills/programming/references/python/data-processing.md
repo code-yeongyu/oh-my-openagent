@@ -38,7 +38,7 @@ result = duckdb.sql("""
     WHERE date >= '2026-01-01'
     GROUP BY category
     ORDER BY total DESC
-""").pl()  # zero-copy → Polars DataFrame
+""").pl()  # zero-copy → Polars DataFrame (requires pyarrow)
 ```
 
 `.pl()` returns Polars; `.df()` would return pandas - never use `.df()`.
@@ -112,13 +112,13 @@ schema = {"id": pl.Int64, "amount": pl.Float64, "date": pl.Date}
 df = pl.read_csv("data.csv", schema_overrides=schema)
 ```
 
-basedpyright understands `polars-stubs`, which ship with polars itself. No extra type stubs to install.
+basedpyright reads the inline type hints that ship with polars itself. No extra type stubs to install.
 
 ## Things you might miss from pandas (and how to do them in Polars)
 
 | pandas | polars |
 |---|---|
-| `df.iloc[5]` | `df.row(5)` (named tuple) or `df[5]` (single-row frame) |
+| `df.iloc[5]` | `df.row(5)` (tuple; `named=True` returns a dict) or `df[5]` (single-row frame) |
 | `df.loc[df["x"] > 5]` | `df.filter(pl.col("x") > 5)` |
 | `df["x"].apply(fn)` | `df["x"].map_elements(fn)` (slow path) or use native expressions |
 | `df.merge(...)` | `df.join(other, on="key")` |

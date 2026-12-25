@@ -18,8 +18,8 @@ concurrency:
 jobs:
   review-evidence:
     name: Review Evidence
-    runs-on: ${{ github.repository == 'code-yeongyu/oh-my-openagent' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'instabox-small' || 'ubuntu-26.04' }}
-    # Allow 8 minutes for InstaBox startup and 4 for checkout, tool setup and model checks.
+    runs-on: ubuntu-26.04
+    # Allow for checkout, tool setup and model checks.
     timeout-minutes: 12
     permissions:
       contents: read
@@ -36,14 +36,14 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/tla-tool
-          key: tla-tool-${{ runner.os }}-0.0.22
+          key: tla-tool-${{ runner.os }}-0.0.24
       - name: Install TLA-ts into temp tool dir
         shell: bash
         run: |
           set -euo pipefail
           if [ ! -f "$RUNNER_TEMP/tla-tool/node_modules/tla/dist/index.js" ]; then
             mkdir -p "$RUNNER_TEMP/tla-tool"
-            npm --prefix "$RUNNER_TEMP/tla-tool" install --no-save --silent tla@0.0.22
+            npm --prefix "$RUNNER_TEMP/tla-tool" install --no-save --silent tla@0.0.24
           fi
       - name: Run review evidence checks
         shell: bash

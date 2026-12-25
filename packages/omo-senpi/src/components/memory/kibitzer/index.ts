@@ -15,6 +15,7 @@
 // hook of a bound session whose `memory.recall.enabled` is on; that switch is the only way to keep
 // it from existing.
 
+import { describe } from "./describe-error"
 import {
   GitMemoryRepo,
   PendingNudges,
@@ -93,6 +94,8 @@ interface CapturedSession {
   branch: readonly unknown[]
   /** The newest registry the hooks saw; the child starter reads it when a child starts. */
   registry: ChildModelRegistry | undefined
+  /** The parent session's project-trust decision, captured from the live hook ctx. */
+  projectTrusted: boolean | undefined
 }
 
 interface SessionSidecar {
@@ -159,7 +162,7 @@ export function createKibitzerComposition(options: KibitzerCompositionOptions): 
     settings: KibitzerSidecarSettings,
   ): SessionSidecar {
     const cwd = options.cwd()
-    const captured: CapturedSession = { branch: [], registry: undefined }
+    const captured: CapturedSession = { branch: [], registry: undefined, projectTrusted: undefined }
     const repo = new GitMemoryRepo({ dir: context.identityPaths.repo, agentId: context.identity })
     const startChild = createKibitzerSidecarChildStarter({
       cwd,
@@ -168,6 +171,7 @@ export function createKibitzerComposition(options: KibitzerCompositionOptions): 
       category: settings.category,
       loadConfig: () => options.loadConfig({ cwd: options.cwd() }).config,
       modelRegistry: () => captured.registry,
+      projectTrusted: () => captured.projectTrusted,
       ...(logger === undefined ? {} : { logger }),
       ...options.childStarter,
     })
@@ -231,12 +235,14 @@ export function createKibitzerComposition(options: KibitzerCompositionOptions): 
 
   async function capture(kind: HookKind, payload: unknown, eventCtx: unknown): Promise<void> {
     const registry = resolveMemoryModelRegistry(eventCtx)
+    const projectTrusted = readProjectTrusted(eventCtx)
     const snapshot = await options.recall.snapshotSession(eventCtx)
     if (snapshot === undefined) return
     const record = sidecarFor(snapshot.id)
     if (record === undefined) return
     record.captured.branch = snapshot.entries
     if (registry !== undefined) record.captured.registry = registry
+    if (projectTrusted !== undefined) record.captured.projectTrusted = projectTrusted
     let extraTexts: readonly string[]
     switch (kind) {
       case "prompt":
@@ -346,10 +352,12 @@ function isToolCallPayload(
   return isRecord(value) && typeof value.toolName === "string" && isRecord(value.input)
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value)
+function readProjectTrusted(eventCtx: unknown): boolean | undefined {
+  if (!isRecord(eventCtx) || typeof eventCtx["isProjectTrusted"] !== "function") return undefined
+  const trusted: unknown = Reflect.apply(eventCtx["isProjectTrusted"], eventCtx, [])
+  return typeof trusted === "boolean" ? trusted : undefined
 }
 
-function describe(error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value)
 }
