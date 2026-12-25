@@ -65,6 +65,13 @@ export function ensureMarketplaceBlock(
   lines.push("")
   const block = lines.join("\n")
   const section = findTomlSection(config, header)
-  if (section) return config.slice(0, section.start) + block + config.slice(section.end)
+  if (section) {
+    if (withoutLastUpdated(section.text) === withoutLastUpdated(block)) return config
+    return config.slice(0, section.start) + block + config.slice(section.end)
+  }
   return appendBlock(config, block)
+}
+
+function withoutLastUpdated(block: string): string {
+  return block.replace(/^last_updated = .*\r?\n/m, "").trimEnd()
 }
