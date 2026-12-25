@@ -6,7 +6,9 @@ use omo_computer_core::backend::{
 use omo_computer_core::error::{EngineCode, Reason};
 
 use crate::backend::FakeBackend;
+use crate::input_tap::TappedInput;
 use crate::method::FakeMethod;
+use crate::scenario::TapKind;
 use crate::sink::quoted;
 
 fn event_line(event: &InputEvent) -> String {
@@ -18,6 +20,16 @@ fn event_line(event: &InputEvent) -> String {
         InputEvent::Key { key, down } => format!("key {} down={down}", quoted(key)),
         InputEvent::Scroll { dx, dy } => format!("scroll dx={dx} dy={dy}"),
         InputEvent::Text(text) => format!("text {}", quoted(text)),
+    }
+}
+
+fn tap_kind(event: &InputEvent) -> TapKind {
+    match event {
+        InputEvent::Key { key, .. } if key.eq_ignore_ascii_case("escape") => TapKind::Escape,
+        InputEvent::Key { .. } | InputEvent::Text(_) => TapKind::Key,
+        InputEvent::PointerMove(_) | InputEvent::Button { .. } | InputEvent::Scroll { .. } => {
+            TapKind::Pointer
+        }
     }
 }
 
@@ -60,6 +72,15 @@ impl FakeBackend {
                 Route::BackgroundWindow { window } => Some(window.clone()),
                 _ => None,
             };
+            if state.tap_open && *route == Route::ForegroundHid {
+                let at_ms = self.clock.now_ms();
+                state.tapped_posts.push_back(TappedInput {
+                    at_ms,
+                    kind: tap_kind(&input.event),
+                    tag: Some(input.tag),
+                    posted: true,
+                });
+            }
             // The sink line keeps its pre-21a spelling; the address is read through
             // `last_input_window`.
             let route = match route {

@@ -2015,6 +2015,7 @@ dependencies = [
 name = "omo-computer-backend-win32"
 version = "0.0.0"
 dependencies = [
+ "image",
  "omo-computer-core",
  "omo-computer-safety",
  "uiautomation",
@@ -2086,6 +2087,7 @@ dependencies = [
  "omo-computer-backend-fake",
  "omo-computer-core",
  "omo-computer-safety",
+ "schemars",
  "serde",
  "serde_json",
  "sha2",

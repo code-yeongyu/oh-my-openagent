@@ -62,6 +62,10 @@ gh workflow run publish.yml --ref dev -f promote_version=X.Y.Z
 
 `promote` moves every package's `latest` tag to `X.Y.Z` with `npm-dist-tag-move.sh` (admin or maintain only), which reads every moved tag back. `promote-installer` then moves the installer `latest` channel, and `promote-finish` gives `vX.Y.Z` the Latest badge, mirrors it to `master` and dispatches its announcement.
 
+The tag moves use npm trusted publishing: each package except `omo-ai` has **Allow npm dist-tag** enabled for `publish.yml` on npmjs.com, and `NODE_AUTH_TOKEN` is only the fallback. npm plans to expire tokens like that one on 2027-02-28. `npm-dist-tag-rollback.yml` and `npm-deprecate-version.yml` still need the token.
+
+While npm holds `omo-ai` (#17310), add `-f skip_omo_ai=true`: the promotion leaves every `omo-ai` tag alone and moves everything else. Without it the promotion refuses, because `omo-ai` is not published at that version. Betas move the installer `beta` channel with or without the flag.
+
 ## Platform validation
 
 Pull requests run Linux only unless they touch platform-sensitive code (#16456); every push to `dev` runs the full matrix (Linux, macOS, Windows). A pinned release (`source_sha`) dispatches its own full-matrix `ci.yml` run on the pin and judges only that run (or a green push run at the pin) against the release proof contract. There is no waiver: a red push run means fixing or reverting the change on `dev`, then releasing a green commit.

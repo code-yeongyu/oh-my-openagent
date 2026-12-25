@@ -1,6 +1,6 @@
-//! Hosted-macOS acceptance for Space placement: the real window server, the real SkyLight
-//! symbols and the P1 AppKit fixture. The `space-placement` option of
-//! `computer-live-macos-probe.yml` builds the fixture and runs this.
+//! Hosted-macOS acceptance for Space placement and off-Space capture: the real window server, the
+//! real SkyLight symbols and the P1 AppKit fixture. The `space-placement` and
+//! `off-space-capture` options of `computer-live-macos-probe.yml` build the fixture and run this.
 #![cfg(target_os = "macos")]
 
 use std::fs::{self, File};
@@ -10,12 +10,22 @@ use std::process::Command;
 use std::time::{Duration, Instant};
 
 use omo_computer_backend_macos::capture::os::Os;
+use omo_computer_backend_macos::capture::placement::SpaceReader;
 use omo_computer_backend_macos::capture::Capturer;
-use omo_computer_core::backend::WindowFilter;
+use omo_computer_core::backend::{CaptureOptions, Refusal, Target, WindowFilter};
+use omo_computer_core::capabilities::CaptureRoute;
+use omo_computer_core::error::{EngineCode, Reason};
 use omo_computer_core::listing::{Placement, WindowInfo};
 
 const FIXTURE_READY: Duration = Duration::from_secs(30);
 const SPACE_SETTLED: Duration = Duration::from_secs(10);
+/// The least share of the target's pixels that must carry the fixture's orange.
+const FIXTURE_COLOUR: f64 = 0.8;
+const NO_POINTER: CaptureOptions = CaptureOptions {
+    cursor: false,
+    crosshair: None,
+    region: None,
+};
 
 /// A fixture process this test does not parent: the capturer hides its own children's windows.
 struct Fixture {
@@ -129,9 +139,9 @@ fn measure(capturer: &mut Capturer<Os>, case: &str, fixture: &Fixture, expected:
         window = fixture.read(capturer);
         reads += 1;
     }
-    let image = std::env::var("PROBE_IMAGE").expect("PROBE_IMAGE");
     println!(
-        "ROW\t{case}\t{image}\tplacement={:?}\tspace={}\ton_screen={}\treads={reads}",
+        "ROW\t{case}\t{}\tplacement={:?}\tspace={}\ton_screen={}\treads={reads}",
+        image_name(),
         window.placement,
         window.space.as_deref().unwrap_or("none"),
         window.is_on_screen,
@@ -173,4 +183,89 @@ fn a_window_behind_a_full_screen_space_is_on_another_space() {
         &cover,
         Placement::Current,
     );
+}
+
+fn image_name() -> String {
+    std::env::var("PROBE_IMAGE").expect("PROBE_IMAGE")
+}
+
+/// The Space each display shows now.
+fn shown(capturer: &mut Capturer<Os>) -> Vec<u64> {
+    let displays = capturer.os_mut().managed_displays().expect("displays");
+    let shown = displays.iter().map(|d| d.current.expect("current Space"));
+    shown.collect()
+}
+
+/// The share of `png` that is the fixture's orange, by the same rule as the Spaces probe.
+fn fixture_colour(png: &[u8]) -> f64 {
+    let image = image::load_from_memory(png).expect("png").to_rgba8();
+    let orange = |p: &&image::Rgba<u8>| p[0] > 180 && p[1] > 60 && p[1] < 200 && p[2] < 90;
+    let count = |n: usize| f64::from(u32::try_from(n).expect("pixel count"));
+    count(image.pixels().filter(orange).count()) / count(image.pixels().len())
+}
+
+/// Captures `fixture` through the product route, prints the measured row, then holds it to the
+/// SkyLight route, the fixture's colour, the window's shape and an unchanged current Space.
+fn capture(capturer: &mut Capturer<Os>, case: &str, fixture: &Fixture, expected: Placement) {
+    let before = shown(capturer);
+    let frame = capturer.capture(&Target::Window(fixture.window.to_string()), &NO_POINTER);
+    let after = shown(capturer);
+    let window = fixture.read(capturer);
+    let frame = frame.unwrap_or_else(|refusal| panic!("{case}: {refusal:?}"));
+    let colour = fixture_colour(&frame.bytes);
+    println!(
+        "ROW\t{case}\t{}\tplacement={:?}\troute={:?}\tfixture_colour={colour:.3}\tframe={}x{}\twindow={}x{}\tshown_before={before:?}\tshown_after={after:?}",
+        image_name(),
+        window.placement,
+        frame.route,
+        frame.width,
+        frame.height,
+        window.bounds.width,
+        window.bounds.height,
+    );
+    assert_eq!(window.placement, expected, "{case}");
+    assert_eq!(frame.route, Some(CaptureRoute::SkyLight), "{case}");
+    assert!(colour >= FIXTURE_COLOUR, "{case}");
+    let shape = f64::from(frame.width) * window.bounds.height
+        - f64::from(frame.height) * window.bounds.width;
+    assert!(shape.abs() < 1.0, "{case}: the frame is the window alone");
+    assert_eq!(before, after, "{case}");
+}
+
+#[test]
+#[ignore = "needs a hosted macOS desktop and the P1 Spaces fixture"]
+fn a_window_on_another_space_is_captured_through_skylight() {
+    let binary = PathBuf::from(std::env::var_os("OMO_SPACES_FIXTURE").expect("OMO_SPACES_FIXTURE"));
+    let scratch =
+        PathBuf::from(std::env::var_os("OMO_SPACES_SCRATCH").expect("OMO_SPACES_SCRATCH"));
+    let mut capturer = Capturer::<Os>::open();
+
+    let target = Fixture::start(&binary, "target", &scratch);
+    capture(
+        &mut capturer,
+        "current-space-capture",
+        &target,
+        Placement::Current,
+    );
+
+    let _cover = Fixture::start(&binary, "fullscreen", &scratch);
+    let behind = "target-behind-full-screen";
+    measure(&mut capturer, behind, &target, Placement::Other);
+    capture(
+        &mut capturer,
+        "off-space-capture",
+        &target,
+        Placement::Other,
+    );
+
+    // The default seam has no SkyLight capture route.
+    let mut without = Capturer::new(Os::default(), std::process::id());
+    let id = Target::Window(target.window.to_string());
+    let refused = without.capture(&id, &NO_POINTER).map(|frame| frame.route);
+    println!(
+        "ROW\toff-space-without-skylight\t{}\treply={refused:?}",
+        image_name()
+    );
+    let other_desktop = Refusal::new(EngineCode::CaptureUnavailable, Reason::OtherDesktop);
+    assert_eq!(refused, Err(other_desktop));
 }

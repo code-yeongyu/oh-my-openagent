@@ -13,7 +13,7 @@ use std::collections::BTreeSet;
 
 use super::enumerate;
 use super::pixels::{composite, crop, draw_crosshair, encode_png, Tile};
-use super::route::{self, refusal, CaptureRouteTaken};
+use super::route::{self, refusal, CaptureRouteTaken, WindowShot};
 use super::seam::CaptureOs;
 use crate::displays::{infos, scale};
 
@@ -21,7 +21,6 @@ use crate::displays::{infos, scale};
 pub struct Capturer<O> {
     os: O,
     engine_pid: u32,
-    skylight_opt_in: bool,
     next_id: u64,
     last_route: Option<CaptureRouteTaken>,
 }
@@ -33,17 +32,9 @@ impl<O: CaptureOs> Capturer<O> {
         Self {
             os,
             engine_pid: own_pid,
-            skylight_opt_in: false,
             next_id: 0,
             last_route: None,
         }
-    }
-
-    /// Lets the SkyLight window route run when its symbol resolved.
-    #[must_use]
-    pub const fn with_skylight_opt_in(mut self, opt_in: bool) -> Self {
-        self.skylight_opt_in = opt_in;
-        self
     }
 
     pub const fn os(&self) -> &O {
@@ -75,8 +66,8 @@ impl<O: CaptureOs> Capturer<O> {
     /// One model-bound frame: a still, never a stream frame.
     ///
     /// # Errors
-    /// `WindowNotFound`, `CaptureUnavailable{minimized}` with nothing captured, `InvalidTarget`
-    /// for an unknown display, or the route's refusal.
+    /// `WindowNotFound`, `CaptureUnavailable{minimized}` or `CaptureUnavailable{other_desktop}`,
+    /// `InvalidTarget` for an unknown display, or the route's refusal.
     pub fn capture(
         &mut self,
         target: &Target,
@@ -95,25 +86,30 @@ impl<O: CaptureOs> Capturer<O> {
             draw_crosshair(&mut image, point, scale);
         }
         let bytes = encode_png(&image).map_err(refusal)?;
+        let helper_cursor = if options.cursor {
+            CursorMode::Os
+        } else {
+            CursorMode::None
+        };
+        let (route, cursor) = match (self.last_route, target) {
+            // SkyLight draws no pointer, whatever was asked.
+            (Some(CaptureRouteTaken::SkyLight), _) => (CaptureRoute::SkyLight, CursorMode::None),
+            (Some(CaptureRouteTaken::Helper), Target::Window(_)) => {
+                (CaptureRoute::SckWindow, helper_cursor)
+            }
+            (Some(CaptureRouteTaken::Helper), Target::Display(_) | Target::Desktop) => {
+                (CaptureRoute::SckDisplay, helper_cursor)
+            }
+            (None, _) => return Err(Refusal::bare(EngineCode::CaptureFailed)),
+        };
         Ok(FrameBytes {
             width: image.width(),
             height: image.height(),
             mime: ImageMime::Png,
             bytes,
-            route: Some(match self.last_route {
-                Some(CaptureRouteTaken::SkyLight) => CaptureRoute::SkyLight,
-                Some(CaptureRouteTaken::Helper) if matches!(target, Target::Window(_)) => {
-                    CaptureRoute::SckWindow
-                }
-                Some(CaptureRouteTaken::Helper) => CaptureRoute::SckDisplay,
-                None => return Err(Refusal::bare(EngineCode::CaptureFailed)),
-            }),
+            route: Some(route),
             occluders_visible: None,
-            cursor: Some(if options.cursor {
-                CursorMode::Os
-            } else {
-                CursorMode::None
-            }),
+            cursor: Some(cursor),
         })
     }
 
@@ -162,8 +158,12 @@ impl<O: CaptureOs> Capturer<O> {
             .and_then(|n| u32::try_from(n).ok());
         let number = number.ok_or(Refusal::bare(EngineCode::WindowNotFound))?;
         let request = self.id();
-        let (image, taken) =
-            route::window_still(&mut self.os, request, number, cursor, self.skylight_opt_in)?;
+        let shot = WindowShot {
+            number,
+            placement: listed.info.placement,
+            cursor,
+        };
+        let (image, taken) = route::window_still(&mut self.os, request, shot)?;
         self.last_route = Some(taken);
         let points = listed.info.bounds.width;
         let scale = if points > 0.0 {

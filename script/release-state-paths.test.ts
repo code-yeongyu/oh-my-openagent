@@ -20,6 +20,46 @@ function check(paths: readonly string[]) {
   return spawnSync("node", [checker, "--check"], { encoding: "utf8", input: `${paths.join("\0")}\0` })
 }
 
+describe("#given a stamp that also renames a file whose name is not valid UTF-8", () => {
+  // Both names decode to the same text, and the file's content does not change, so only git's bytes tell them apart.
+  test("#then the proof refuses it although old and new name read alike", () => {
+    const repo = mkdtempSync(join(root, "names-"))
+    const git = (args: string[], input?: Uint8Array | string) => {
+      const run = spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.invalid", ...args], {
+        cwd: repo,
+        input,
+      })
+      expect(run.status, String(run.stderr)).toBe(0)
+      return run.stdout.toString().trim()
+    }
+    git(["init", "-q"])
+    const manifest = (version: string) => git(["hash-object", "-w", "--stdin"], `{"version":"${version}"}\n`)
+    const note = git(["hash-object", "-w", "--stdin"], "same text\n")
+    const commit = (version: string, lastByte: number, parents: string[]) => {
+      const native = git(["mktree"], `100644 blob ${manifest(version)}\tpackage.json\n`)
+      const packages = git(["mktree"], `040000 tree ${native}\tomo-native\n`)
+      const entries = [
+        Buffer.from(`100644 blob ${note}\ta`),
+        Buffer.from([lastByte, 0]),
+        Buffer.from(`100644 blob ${manifest(version)}\tpackage.json`),
+        Buffer.from([0]),
+        Buffer.from(`040000 tree ${packages}\tpackages`),
+        Buffer.from([0]),
+      ]
+      const tree = git(["mktree", "-z"], Buffer.concat(entries))
+      return git(["commit-tree", tree, ...parents.flatMap((parent) => ["-p", parent]), "-m", version])
+    }
+    const pin = commit("1.0.0", 0xfe, [])
+    const proof = (stamp: string) =>
+      spawnSync("node", [checker, "--check-stamp", pin, stamp], { cwd: repo, encoding: "utf8" })
+
+    expect(proof(commit("1.0.1", 0xfe, [pin])).status).toBe(0)
+    const renamed = proof(commit("1.0.1", 0xfd, [pin]))
+    expect(renamed.status).toBe(1)
+    expect(renamed.stderr.match(/outside RELEASE_STATE_PATHS/g)).toHaveLength(2)
+  })
+})
+
 describe("#given the release stamp's path check", () => {
   test("#then a stamp of manifests, changelog and regenerated bundles passes", () => {
     const run = check([

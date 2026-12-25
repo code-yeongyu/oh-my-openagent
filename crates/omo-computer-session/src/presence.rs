@@ -3,7 +3,9 @@
 //! `PresenceUnavailable` before any lease exists; the surface is shown while the lease lives;
 //! and the lease ends - the next report reading `focusRestoration:user_moved_on`, never
 //! `Suspended` - on `display.release`, a lock, the surface going away or any stop.
-//! `computer.foreground_input_lock` is opt-in and off: the user wins every race.
+//! `computer.foreground_input_lock` is opt-in and off: the user wins every race. An ended lease
+//! emits exactly one content-free telemetry observation here, because only a shown surface
+//! proves a lease was actually held.
 
 pub mod look;
 pub mod motion;
@@ -15,6 +17,8 @@ pub mod units;
 
 use omo_computer_core::backend::{Backend, Presence};
 use omo_computer_safety::gate::verdicts::LeaseRefusal;
+
+use crate::telemetry::{Observation, Telemetry};
 
 /// Why a lease ended without the session releasing it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -37,6 +41,13 @@ pub enum LeaseEnd {
 pub struct PresenceState {
     shown: Option<Box<dyn Presence>>,
     ended: Option<LeaseEnd>,
+    telemetry: Telemetry,
+}
+
+impl PresenceState {
+    pub(crate) fn attach_telemetry(&mut self, telemetry: Telemetry) {
+        self.telemetry = telemetry;
+    }
 }
 
 impl std::fmt::Debug for PresenceState {
@@ -69,7 +80,7 @@ impl PresenceState {
     }
 
     /// The lease ended by the session's own release: the surface goes, nothing to report.
-    pub fn release(&mut self) {
+    fn release(&mut self) {
         if let Some(mut surface) = self.shown.take() {
             let _ = surface.hide();
         }
@@ -79,6 +90,8 @@ impl PresenceState {
     pub fn end(&mut self, why: LeaseEnd) {
         if self.shown.is_some() {
             self.release();
+            self.telemetry
+                .record(Observation::LeaseEnd { reason: why.into() });
             if !matches!(why, LeaseEnd::Release | LeaseEnd::Idle | LeaseEnd::Deadline) {
                 self.ended = Some(why);
             }

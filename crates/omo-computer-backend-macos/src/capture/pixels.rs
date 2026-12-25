@@ -19,10 +19,22 @@ pub fn decode_png(png: &[u8]) -> Result<RgbaImage, CaptureFault> {
         .map_err(|_| CaptureFault::Protocol)
 }
 
-/// The raw frame as an image; `None` when its buffer does not match its size.
+/// The raw frame as an image with straight alpha, as PNG stores it; `None` when its buffer does
+/// not match its size.
 #[must_use]
 pub fn from_raw(frame: RawFrame) -> Option<RgbaImage> {
-    RgbaImage::from_raw(frame.width, frame.height, frame.rgba)
+    let mut image = RgbaImage::from_raw(frame.width, frame.height, frame.rgba)?;
+    for Rgba([red, green, blue, alpha]) in image.pixels_mut() {
+        if matches!(*alpha, 0 | u8::MAX) {
+            continue;
+        }
+        let divisor = u16::from(*alpha);
+        for channel in [red, green, blue] {
+            let straight = (u16::from(*channel) * 255 + divisor / 2) / divisor;
+            *channel = u8::try_from(straight).unwrap_or(u8::MAX);
+        }
+    }
+    Some(image)
 }
 
 /// Every pixel has alpha 0 (the SkyLight route's failure shape).
