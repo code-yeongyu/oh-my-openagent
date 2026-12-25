@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [5.1.192] - 2026-12-25
+
+Pin Senpi `2026.12.24-5` (carrying `senpi#9592`, `senpi#9552`, `senpi#9569`, `senpi#9547`, `senpi#9536` and `senpi#9598`): after a command of more than 15 seconds, the reminder about it no longer lands in earlier history, so long sessions no longer pay for writing the prompt cache again; writing a large file through an OpenAI-style endpoint or a Claude subscription no longer uses seconds of CPU; an MCP server started through a launcher such as `npx` no longer keeps running after its connection fails; an MCP server that exits at startup is started 8 times instead of 13 before OmO stops trying. ([#17867](https://github.com/code-yeongyu/oh-my-openagent/pull/17867))
+
+### Fixed
+
+- When a background task ends while your account is at its usage limit, its completion notice no longer piles up in the conversation about once a second. It is kept once and comes with your next message, or when you open the session again. A conversation that is already full of copies keeps them; go on in a new session there. ([#17883](https://github.com/code-yeongyu/oh-my-openagent/pull/17883))
+
 ## [5.1.191] - 2026-12-24
 
 ### Fixed
