@@ -197,10 +197,12 @@ export async function temporaryTrustDirectory(platform: NodeJS.Platform): Promis
 export async function prepareTrustDirectory(requested: string, platform: NodeJS.Platform) {
   const codes: TrustDiagnosticEntry[] = []
   let directory = requested
+  let unsafe: UnsafeTrustAncestor | undefined
   try {
     if (requested.includes(platform === "win32" ? ";" : ":")) throw new Error("unrepresentable trust path")
     await createPrivateDirectory(requested)
-  } catch {
+  } catch (error) {
+    if (error instanceof UnsafeTrustAncestor) unsafe = error
     directory = await temporaryTrustDirectory(platform)
     codes.push({ code: "trust-dir-unsafe" })
   }
@@ -215,7 +217,7 @@ export async function prepareTrustDirectory(requested: string, platform: NodeJS.
     }
   }
   if (directory.includes(platform === "win32" ? ";" : ":")) throw new TrustStorageError("trust-path-unrepresentable")
-  return { directory, codes }
+  return { directory, codes, ...(unsafe === undefined ? {} : { unsafe }) }
 }
 
 async function readOwnedTrustFile(path: string): Promise<string> {

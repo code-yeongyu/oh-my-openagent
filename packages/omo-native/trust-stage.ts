@@ -164,6 +164,9 @@ async function adoptionCheck(
   return null
 }
 
+const writableByOthers = ({ problem }: UnsafeTrustAncestor): boolean =>
+  problem === "group-writable" || problem === "world-writable"
+
 /** Design 5.2: hop is independent of marker classification, and only adoption bypasses it. */
 export async function runTrustStage(options: TrustStageOptions): Promise<TrustStageResult> {
   const kind = options.kind ?? trustLaunchKind(options.args)
@@ -195,10 +198,9 @@ export async function runTrustStage(options: TrustStageOptions): Promise<TrustSt
   const refuse = async (code: Refusal, check: Check | null = null): Promise<TrustStageResult> => {
     await record({ kind, action: "refuse", generation: addressed?.sha256 ?? null, codes: [...codes, { code }], check })
     if (code === "trust-tmpdir-unsafe" && unsafe !== undefined) {
-      const remedy =
-        unsafe.problem === "group-writable" || unsafe.problem === "world-writable"
-          ? `run chmod go-w ${unsafe.path}, or set TMPDIR to a private directory, and start omo again`
-          : "set TMPDIR to a private directory you own and start omo again"
+      const remedy = writableByOthers(unsafe)
+        ? `run chmod go-w ${unsafe.path}, or set TMPDIR to a private directory, and start omo again`
+        : "set TMPDIR to a private directory you own and start omo again"
       ;(options.stderr ?? ((line) => process.stderr.write(line)))(
         `omo: ${code}: ${unsafe.path} is ${unsafe.problem}; ${remedy}\n`,
       )
@@ -228,6 +230,16 @@ export async function runTrustStage(options: TrustStageOptions): Promise<TrustSt
       const prepared = await prepareTrustDirectory(directory, platform)
       directory = prepared.directory
       codes.push(...prepared.codes)
+      if (prepared.unsafe !== undefined) {
+        // The path goes to stderr only: diagnostics.jsonl never holds one.
+        const { path, problem } = prepared.unsafe
+        const remedy = writableByOthers(prepared.unsafe)
+          ? `run chmod go-w ${path}`
+          : "it must be a real directory owned by you or root"
+        ;(options.stderr ?? ((line) => process.stderr.write(line)))(
+          `omo: trust-dir-unsafe: ${path} is ${problem}, so omo keeps its trust files in a temporary directory on every start; ${remedy}\n`,
+        )
+      }
       return null
     } catch (error) {
       if (error instanceof TrustStorageError) {
