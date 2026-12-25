@@ -48,14 +48,14 @@ function setup(mode = "rpc") {
         }
         onCheck()
       }),
-    edit: async (path: string) => {
+    edit: async (...paths: string[]) => {
       const [result] = await pi.dispatch(
         "tool_result",
         {
           type: "tool_result",
-          toolCallId: `write-${path}`,
+          toolCallId: `write-${paths.join()}`,
           toolName: "write",
-          input: { path },
+          input: paths.length === 1 ? { path: paths[0] } : { filePaths: paths },
           content: [{ type: "text", text: "Wrote file successfully." }],
           isError: false,
         },
@@ -195,6 +195,32 @@ describe("omo-senpi lsp late post-edit diagnostics", () => {
       expect(t.notices).toEqual([...notices])
     })
   }
+
+  it("#given one edit of two files #when one has an error and the other's server is silent #then the turn end delivers the error and only the silent file is asked again", async () => {
+    const t = setup()
+    await t.edit("a.ts", "b.ts")
+    const turnEnd = t.turnEnd("answer")
+    t.checks[0]?.finish("broken a")
+    t.checks[1]?.finish({ kind: "unpublished" })
+
+    expect(await turnEnd).toEqual(delivered(errorText("a.ts", "broken a"), true))
+    expect(t.checks.slice(2).map((check) => check.path)).toEqual(["b.ts"])
+    await t.finish(2, "broken b")
+    expect(await t.turnEnd("tools")).toEqual(delivered(errorText("b.ts", "broken b"), false))
+  })
+
+  it("#given a settled session and one edit of two files #when the silent one reports later #then the session still gets its error", async () => {
+    const t = setup()
+    await t.edit("a.ts", "b.ts")
+    const message = t.nextMessage()
+    await t.runSettles()
+    t.checks[0]?.finish(CLEAN)
+    t.checks[1]?.finish({ kind: "unpublished" })
+    await t.checkStarted(2)
+    t.checks[2]?.finish("broken b")
+
+    expect((await message).message["content"]).toBe(errorText("b.ts", "broken b"))
+  })
 
   it("#given an aborted run #when its check finds an error later #then the session gets it without a new turn", async () => {
     const t = setup()

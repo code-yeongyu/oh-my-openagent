@@ -20,7 +20,8 @@ interface Check {
   done: Promise<void>
   found: Blocks | undefined
   editCount: number
-  stamp: string
+  /** Each file's stamp when this check began. */
+  stamps: ReadonlyMap<string, string>
 }
 
 export interface LateDiagnostics {
@@ -40,15 +41,13 @@ export interface LateDiagnostics {
 export function createLateDiagnostics(cwd: string): LateDiagnostics {
   const checks = new Set<Check>()
   let editCount = 0
-  let idle = false
+  /** Set while no run is active. */
+  let deliverLate: ((check: Check) => void) | undefined
 
-  const stampOf = (files: ReadonlyMap<string, string>) =>
-    [...files.keys()]
-      .map((path) => {
-        const stat = statSync(path, { throwIfNoEntry: false })
-        return stat === undefined ? "missing" : `${stat.mtimeMs}:${stat.size}`
-      })
-      .join()
+  const stampOf = (path: string) => {
+    const stat = statSync(path, { throwIfNoEntry: false })
+    return stat === undefined ? "missing" : `${stat.mtimeMs}:${stat.size}`
+  }
 
   // Servers may answer without a version, so a check starts only after the answers it must not be confused with.
   async function ask(check: Check, after: Promise<unknown>, recompute: boolean): Promise<PostEditDiagnosticsResult> {
@@ -57,22 +56,38 @@ export function createLateDiagnostics(cwd: string): LateDiagnostics {
     return check.run([...check.files.values()], recompute)
   }
 
-  async function runUntilReported(check: Check, after: Promise<unknown>, recompute: boolean): Promise<void> {
-    for (let answers = 1; ; answers += 1) {
+  async function runUntilReported(check: Check, after: Promise<unknown>, recompute: boolean, first = 1): Promise<void> {
+    for (let answers = first; ; answers += 1) {
       const answer = ask(check, after, recompute && answers === 1)
       check.answer = answer
       const { blocks, observations } = await answer
-      const silent = observations.some((observation) => observation.kind === "unreported")
-      if (silent && answers < MAX_SILENT_ANSWERS && check.files.size > 0 && checks.has(check)) continue
-      check.found = blocks
+      const silent = observations
+        .filter((observation) => observation.kind === "unreported")
+        .map((observation) => resolve(cwd, observation.filePath))
+        .filter((path) => check.files.has(path))
+      if (silent.length > 0 && answers < MAX_SILENT_ANSWERS && checks.has(check)) {
+        if (silent.length === check.files.size) continue
+        splitOff(check, silent, answers + 1)
+      }
+      check.found = blocks.filter((block) => check.files.has(resolve(cwd, block.filePath)))
       return
     }
+  }
+
+  // The files that reported do not wait for the silent ones, which go on as a check of their own.
+  function splitOff(check: Check, silent: readonly string[], nextAnswer: number): void {
+    const files = new Map([...check.files].filter(([path]) => silent.includes(path)))
+    for (const path of silent) check.files.delete(path)
+    const rest: Check = { ...check, files }
+    checks.add(rest)
+    rest.done = runUntilReported(rest, Promise.resolve(), false, nextAnswer)
+    deliverLate?.(rest)
   }
 
   function begin(check: Check, earlier: readonly Check[], recompute = false): void {
     check.found = undefined
     check.editCount = editCount
-    check.stamp = stampOf(check.files)
+    check.stamps = new Map([...check.files.keys()].map((path) => [path, stampOf(path)]))
     check.done = runUntilReported(check, Promise.all(earlier.map((other) => other.answer)), recompute)
   }
 
@@ -87,7 +102,8 @@ export function createLateDiagnostics(cwd: string): LateDiagnostics {
         return undefined
       }
       const blocks = check.found.filter((block) => check.files.has(resolve(cwd, block.filePath)))
-      const current = check.editCount === editCount && check.stamp === stampOf(check.files)
+      const unchanged = [...check.files.keys()].every((path) => check.stamps.get(path) === stampOf(path))
+      const current = check.editCount === editCount && unchanged
       if (current || !blocks.some((block) => block.blocking)) return blocks
       const laterEdits = [...checks].filter((other) => other !== check && other.editCount > check.editCount)
       begin(check, laterEdits, true)
@@ -109,7 +125,7 @@ export function createLateDiagnostics(cwd: string): LateDiagnostics {
         done: nothing,
         found: undefined,
         editCount,
-        stamp: "",
+        stamps: new Map(),
       }
       checks.add(check)
       begin(check, sameFile)
@@ -136,18 +152,18 @@ export function createLateDiagnostics(cwd: string): LateDiagnostics {
       return [...ready.values()].flat()
     },
     runStarted() {
-      idle = false
+      deliverLate = undefined
     },
     runSettled(deliver, onError) {
-      idle = true
-      for (const check of checks) {
-        confirm(check, true, () => idle)
+      deliverLate = (check) => {
+        confirm(check, true, () => deliverLate !== undefined)
           .then((blocks) => {
             if (blocks === undefined || !checks.delete(check) || blocks.length === 0) return undefined
             return deliver(blocks)
           })
           .catch(onError)
       }
+      for (const check of checks) deliverLate(check)
     },
     clear() {
       checks.clear()
