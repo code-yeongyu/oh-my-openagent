@@ -506,6 +506,58 @@ test("a failed sync cycle the engine logs at warn reaches the logger's warn; rou
   expect(lines).toContain("info sync: journal retired")
 })
 
+test("#given an engine idled by a turn-off #when sessions open before and after another OmO process turns sync on again #then the first one after it starts one fresh engine", async () => {
+  const paths = await identity()
+  const fake = fakeOpen()
+  const lines: string[] = []
+  let off = false
+  const runner = createSyncRunner({
+    logger: { ...logger, info: (line: string) => lines.push(line) },
+    resolveSession: async () => (off ? { idle: "sync_off" } : { ...session, turnedOff: async () => off }),
+    open: fake.open,
+    watchHead: () => () => undefined,
+  })
+  const bind = () => runner.acquire("agent", paths, { enabled: true })
+  await bind()
+  off = true
+  await runner.idleTurnedOff()
+
+  await bind()
+  expect(await runner.status(paths.repo)).toBeNull()
+  expect(fake.opened).toEqual([paths.repo])
+  expect(lines).toEqual([SYNC_IDLE_TURNED_OFF])
+
+  off = false
+  await bind()
+  expect(await runner.status(paths.repo)).toEqual({ kind: "never_synced" })
+  await bind()
+  expect(fake.opened).toEqual([paths.repo, paths.repo])
+  expect(fake.closed).toEqual([paths.repo])
+  for (let session = 0; session < 4; session += 1) await runner.release(paths.repo)
+  expect(fake.closed).toEqual([paths.repo, paths.repo])
+})
+
+test("#given a start that is told sync is off #when another session opened before the answer and sync is on again #then that session starts the engine", async () => {
+  const paths = await identity()
+  const fake = fakeOpen()
+  const firstAnswer = Promise.withResolvers<{ readonly idle: string }>()
+  const answers: Promise<{ readonly idle: string } | SyncSession>[] = [firstAnswer.promise, Promise.resolve(session)]
+  const runner = createSyncRunner({
+    logger,
+    resolveSession: async () => (await answers.shift()) ?? null,
+    open: fake.open,
+    watchHead: () => () => undefined,
+  })
+  const binds = [1, 2].map(() => runner.acquire("agent", paths, { enabled: true }))
+  firstAnswer.resolve({ idle: "sync_off" })
+  await Promise.all(binds)
+  expect(fake.opened).toEqual([paths.repo])
+  expect(answers).toEqual([])
+  await runner.release(paths.repo)
+  await runner.release(paths.repo)
+  expect(fake.closed).toEqual([paths.repo])
+})
+
 /** A device with one running engine whose sync switch the test can turn off, as `omo sync disable` would. */
 async function switchableDevice(onStatusChange?: (repo: string) => void) {
   const paths = await identity()
