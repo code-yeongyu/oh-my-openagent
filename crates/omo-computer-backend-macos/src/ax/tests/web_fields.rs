@@ -10,7 +10,8 @@ use crate::ax::seam::{Attributes, AxValue, Element};
 use crate::ax::MacAx;
 
 pub(super) const ONE: Delivered = Delivered { count: 1, of: 1 };
-pub(super) const UNCONFIRMED: BackendResult<Delivered> = Err(Refusal::bare(EngineCode::AxUnconfirmed));
+pub(super) const UNCONFIRMED: BackendResult<Delivered> =
+    Err(Refusal::bare(EngineCode::AxUnconfirmed));
 pub(super) const QUANTITY: Element = 101;
 pub(super) const NAME: Element = 102;
 
