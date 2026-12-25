@@ -47,9 +47,13 @@ function count(value: unknown): boolean {
   return value === undefined || (Number.isSafeInteger(value) && Number(value) >= 0)
 }
 
+/** The longest settle the engine takes: the `maximum` of `SettleOptions` in its schema. */
+export const MAX_SETTLE_MS = 120_000
+
 function settle(value: unknown): boolean {
   if (value === undefined) return true
-  return isFields(value) && keys(value, "quietMs", "timeoutMs") && count(value.quietMs) && count(value.timeoutMs)
+  if (!isFields(value) || !keys(value, "quietMs", "timeoutMs")) return false
+  return [value.quietMs, value.timeoutMs].every((wait) => count(wait) && Number(wait ?? 0) <= MAX_SETTLE_MS)
 }
 
 function valid(step: ComputerStep): boolean {

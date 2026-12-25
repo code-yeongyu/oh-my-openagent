@@ -6601,7 +6601,8 @@
             "null"
           ],
           "format": "uint64",
-          "minimum": 0
+          "minimum": 0,
+          "maximum": 120000
         },
         "timeoutMs": {
           "type": [
@@ -6609,7 +6610,8 @@
             "null"
           ],
           "format": "uint64",
-          "minimum": 0
+          "minimum": 0,
+          "maximum": 120000
         }
       }
     },
