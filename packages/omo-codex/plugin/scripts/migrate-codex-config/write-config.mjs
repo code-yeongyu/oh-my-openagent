@@ -1,4 +1,4 @@
-import { chmod, chown, lstat, readdir, readlink, realpath, rename, rm, stat, writeFile } from "node:fs/promises"
+import { chmod, lchown, lstat, readdir, readlink, realpath, rename, rm, stat, writeFile } from "node:fs/promises"
 import { basename, dirname, join, resolve } from "node:path"
 
 /** Only the owner reads and writes the Codex home's `config.toml`. */
@@ -14,12 +14,10 @@ export async function writeConfig(configPath, content) {
   const mode = existing?.mode ?? CODEX_CONFIG_MODE
   const temporaryPath = join(dirname(target), `.tmp-${basename(target)}-${process.pid}-${Date.now()}`)
   try {
-    await writeFile(temporaryPath, content, { mode: CODEX_CONFIG_MODE })
+    await writeFile(temporaryPath, content, { mode: CODEX_CONFIG_MODE, flag: "wx" })
     await chmod(temporaryPath, mode & 0o777)
     if (process.getuid?.() === 0) {
-      // Under sudo: the superuser's owner-only file would lock its user out.
-      const { uid, gid } = existing ?? (await stat(dirname(target)))
-      await chown(temporaryPath, uid, gid)
+      await giveToPerson(temporaryPath, existing, dirname(target))
     }
     await renameWithRetry(temporaryPath, target)
   } catch (error) {
@@ -28,6 +26,17 @@ export async function writeConfig(configPath, content) {
     if (error?.code !== "EBUSY") throw error
     await writeFile(target, content, { mode: CODEX_CONFIG_MODE })
   }
+}
+
+/**
+ * Under sudo, the superuser's owner-only file would lock its user out: `path` gets the owner of `existing`, or of the
+ * folder when there is no such file or it is the superuser's own, left by an earlier run. A file with a second name
+ * elsewhere is not such a leftover and stays the superuser's.
+ */
+async function giveToPerson(path, existing, folder) {
+  const leftover = existing === undefined || (existing.uid === 0 && existing.nlink === 1)
+  const { uid, gid } = leftover ? await stat(folder) : existing
+  await lchown(path, uid, gid)
 }
 
 /** The file a config path stands for, also when it is a link whose target does not exist yet. */
@@ -48,13 +57,14 @@ export async function ensureOwnerOnly(configPath) {
   }
 }
 
-// Changes the mode only, and leaves a link alone. A file of another user or on a read-only disk keeps its mode: only
-// its owner can change it, and that must not stop Codex from starting.
+// Changes the mode, and the owner of what the superuser left, but leaves a link alone. A file of another user or on a
+// read-only disk keeps its mode: only its owner can change it, and that must not stop Codex from starting.
 async function closeToOthers(path) {
   const stats = await ignoreMissing(lstat(path))
-  if (stats === undefined || !stats.isFile() || (stats.mode & 0o077) === 0) return
+  if (stats === undefined || !stats.isFile()) return
   try {
-    await chmod(path, CODEX_CONFIG_MODE)
+    if (stats.uid === 0 && process.getuid?.() === 0) await giveToPerson(path, stats, dirname(path))
+    if ((stats.mode & 0o077) !== 0) await chmod(path, CODEX_CONFIG_MODE)
   } catch (error) {
     if (error?.code !== "EPERM" && error?.code !== "EROFS") throw error
   }

@@ -1,6 +1,6 @@
 import {
   chmod,
-  chown,
+  lchown,
   lstat,
   readdir,
   readFile,
@@ -40,18 +40,31 @@ export async function writeCodexConfig(configPath: string, content: string): Pro
   }
 }
 
-/** Changes the mode only. Leaves a link alone, and a file whose mode this user or a read-only disk cannot change. */
+/**
+ * Changes the mode, and the owner of what the superuser left. Leaves a link alone, and a file whose mode this user or a
+ * read-only disk cannot change.
+ */
 async function ensureOwnerOnly(path: string): Promise<void> {
   const stats = await lstat(path)
-  if (!stats.isFile() || (stats.mode & 0o077) === 0) return
-  await chmod(path, CODEX_CONFIG_MODE).catch(unless("EPERM", "EROFS"))
+  if (!stats.isFile()) return
+  try {
+    if (stats.uid === 0) await keepOwnerAsRoot(path, path)
+    if ((stats.mode & 0o077) !== 0) await chmod(path, CODEX_CONFIG_MODE)
+  } catch (error) {
+    unless("EPERM", "EROFS")(error)
+  }
 }
 
-/** Under sudo, gives `path` the owner of `like`, who could not open an owner-only file of the superuser. */
+/**
+ * Under sudo, gives `path` the owner of `like`, who could not open an owner-only file of the superuser. When `like` is the
+ * superuser's own, left by an earlier run, the owner of its folder counts. A file with a second name elsewhere is not such
+ * a leftover and stays the superuser's.
+ */
 export async function keepOwnerAsRoot(path: string, like: string): Promise<void> {
   if (process.getuid?.() !== 0) return
-  const { uid, gid } = await stat(like)
-  await chown(path, uid, gid)
+  const existing = await stat(like)
+  const { uid, gid } = existing.uid === 0 && existing.nlink === 1 ? await stat(dirname(like)) : existing
+  await lchown(path, uid, gid)
 }
 
 function unless(...codes: readonly string[]): (error: unknown) => undefined {
@@ -69,7 +82,7 @@ export async function writeFileAtomic(
 ): Promise<void> {
   const writeTarget = await resolveSymlinkTarget(targetPath)
   const temporaryPath = join(dirname(writeTarget), `.tmp-${basename(writeTarget)}-${process.pid}-${Date.now()}`)
-  await writeFile(temporaryPath, data, { mode })
+  await writeFile(temporaryPath, data, { mode, flag: "wx" })
   try {
     if (mode !== undefined) await chmod(temporaryPath, mode)
     if (ownedLike !== undefined) await keepOwnerAsRoot(temporaryPath, ownedLike)

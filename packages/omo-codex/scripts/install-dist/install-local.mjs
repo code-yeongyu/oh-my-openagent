@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// omo-codex-install:743497a77abef524c18398d6bc57ddf03ebbfe431e192a61af6e80112fe65d29:42c73703519c571332cdd82f492f843654b869938fe7d6e46ce34c516187d017
+// omo-codex-install:a183faebb420aae2f4e8169995ced9413bae981b67dd34d7b51593fd59632136:9c287643574721aed9a33a3cee6decd62be9c293cf77ea51ae62309aca2f726d
 var __defProp = Object.defineProperty;
 var __getOwnPropNames = Object.getOwnPropertyNames;
 var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
@@ -25090,7 +25090,7 @@ function tomlKeySegment(value) {
 // packages/omo-codex/src/install/codex-config-atomic-write.ts
 import {
   chmod as chmod2,
-  chown,
+  lchown,
   lstat as lstat7,
   readdir as readdir7,
   readFile as readFile10,
@@ -25124,15 +25124,23 @@ async function writeCodexConfig(configPath, content) {
 }
 async function ensureOwnerOnly(path) {
   const stats = await lstat7(path);
-  if (!stats.isFile() || (stats.mode & 63) === 0)
+  if (!stats.isFile())
     return;
-  await chmod2(path, CODEX_CONFIG_MODE).catch(unless("EPERM", "EROFS"));
+  try {
+    if (stats.uid === 0)
+      await keepOwnerAsRoot(path, path);
+    if ((stats.mode & 63) !== 0)
+      await chmod2(path, CODEX_CONFIG_MODE);
+  } catch (error) {
+    unless("EPERM", "EROFS")(error);
+  }
 }
 async function keepOwnerAsRoot(path, like) {
   if (process.getuid?.() !== 0)
     return;
-  const { uid, gid } = await stat7(like);
-  await chown(path, uid, gid);
+  const existing = await stat7(like);
+  const { uid, gid } = existing.uid === 0 && existing.nlink === 1 ? await stat7(dirname5(like)) : existing;
+  await lchown(path, uid, gid);
 }
 function unless(...codes) {
   return (error) => {
@@ -25144,7 +25152,7 @@ function unless(...codes) {
 async function writeFileAtomic(targetPath, data, mode, ownedLike) {
   const writeTarget = await resolveSymlinkTarget(targetPath);
   const temporaryPath = join16(dirname5(writeTarget), `.tmp-${basename3(writeTarget)}-${process.pid}-${Date.now()}`);
-  await writeFile5(temporaryPath, data, { mode });
+  await writeFile5(temporaryPath, data, { mode, flag: "wx" });
   try {
     if (mode !== undefined)
       await chmod2(temporaryPath, mode);

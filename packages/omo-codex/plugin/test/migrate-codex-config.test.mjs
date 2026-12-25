@@ -1360,7 +1360,7 @@ test(
     const { uid, gid } = await stat(home.configPath)
     const owned = []
     t.mock.method(process, "getuid", () => 0)
-    mockFs(t, "chown", async (path, ...owner) => {
+    mockFs(t, "lchown", async (path, ...owner) => {
       owned.push([path.startsWith(join(dirname(home.configPath), ".tmp-config.toml")), ...owner])
     })
 
@@ -1389,6 +1389,39 @@ test(
     assert.deepEqual(created, [0o600])
   },
 )
+
+for (const nlink of [1, 2]) {
+  test(
+    `#given the superuser's own config and backup with ${nlink} name(s) #when the superuser migrates #then only files of one name go to the folder's owner`,
+    POSIX_MODES,
+    async (t) => {
+      const home = await migrateHome({ content: 'model = "gpt-5.5"\n', mode: 0o600 })
+      t.after(() => rm(home.root, { recursive: true, force: true }))
+      const folder = dirname(home.configPath)
+      const backup = join(folder, "config.toml.backup-2026-12-01T10-11-12-345Z")
+      await writeFile(home.configPath, NEEDS_CHANGE)
+      await writeFile(backup, NEEDS_CHANGE)
+      const { uid, gid } = await stat(folder)
+      const owners = new Map()
+      t.mock.method(process, "getuid", () => 0)
+      for (const method of ["stat", "lstat"]) {
+        const original = fsPromises[method]
+        mockFs(t, method, async (path) => {
+          const stats = await original(path)
+          return path === folder ? stats : Object.assign(stats, { uid: 0, gid: 0, nlink })
+        })
+      }
+      mockFs(t, "lchown", async (path, ...owner) => {
+        owners.set(path.includes(".tmp-") ? "config" : path, owner)
+      })
+
+      await home.migrate()
+
+      const expected = nlink === 1 ? [uid, gid] : [0, 0]
+      assert.deepEqual([owners.get("config"), owners.get(backup)], [expected, expected])
+    },
+  )
+}
 
 test("#given a config that cannot be replaced #when migrating #then it is written in place", async (t) => {
   const home = await migrateHome({ content: 'model = "gpt-5.5"\n', mode: 0o600 })

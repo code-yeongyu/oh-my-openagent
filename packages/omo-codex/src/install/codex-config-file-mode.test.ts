@@ -141,7 +141,7 @@ describe.skipIf(process.platform === "win32")("config.toml file mode", () => {
     const owned: unknown[] = []
     const getuid = spyOn(process, "getuid")
     getuid.mockReturnValue(0)
-    const chown = spyOn(fsPromises, "chown").mockImplementation(async (path, ...owner) => {
+    const chown = spyOn(fsPromises, "lchown").mockImplementation(async (path, ...owner) => {
       owned.push([String(path).startsWith(join(root, ".tmp-config.toml")), ...owner])
     })
 
@@ -154,6 +154,42 @@ describe.skipIf(process.platform === "win32")("config.toml file mode", () => {
 
     expect(owned).toEqual([[true, uid, gid]])
   })
+
+  test.each([
+    ["one name", 1],
+    ["a second name elsewhere", 2],
+  ])(
+    "#given the superuser's own file and backup with %s #when the superuser updates #then only files of one name go to the folder's owner",
+    async (_, nlink) => {
+      const root = await codexHome()
+      const configPath = join(root, "config.toml")
+      const backup = join(root, "config.toml.backup-2026-12-01T10-11-12-345Z")
+      await writeFile(configPath, 'model = "gpt-5"\n')
+      await writeFile(backup, 'model = "gpt-5"\n')
+      const { uid, gid } = await stat(root)
+      const owners = new Map<string, unknown>()
+      const real = { stat: fsPromises.stat, lstat: fsPromises.lstat }
+      const asSuperuser = (method: "stat" | "lstat") =>
+        spyOn(fsPromises, method).mockImplementation(async (path) => {
+          const stats = await real[method](path)
+          return path === root ? stats : Object.assign(stats, { uid: 0, gid: 0, nlink })
+        })
+      const spies = [asSuperuser("stat"), asSuperuser("lstat"), spyOn(process, "getuid"), spyOn(fsPromises, "lchown")]
+      spies[2]?.mockReturnValue(0)
+      spies[3]?.mockImplementation(async (path, ...owner) => {
+        owners.set(String(path).includes(".tmp-") ? "config" : String(path), owner)
+      })
+
+      try {
+        await update(configPath)
+      } finally {
+        for (const spy of spies) spy.mockRestore()
+      }
+
+      const expected = nlink === 1 ? [uid, gid] : [0, 0]
+      expect([owners.get("config"), owners.get(backup)]).toEqual([expected, expected])
+    },
+  )
 
   test("#given an up-to-date file whose mode cannot be changed #when it is updated #then the update still succeeds", async () => {
     const configPath = join(await codexHome(), "config.toml")
