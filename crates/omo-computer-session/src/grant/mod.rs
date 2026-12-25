@@ -15,6 +15,8 @@ mod input_guard_rig;
 #[cfg(test)]
 mod input_guard_tests;
 mod lease_hook;
+#[cfg(test)]
+mod lease_order_tests;
 mod origin;
 mod preview;
 #[cfg(test)]
