@@ -190,11 +190,14 @@ function register(options: {
   return { pi, log, engine }
 }
 
-function hostContext() {
+function hostContext(sessionId = "session-1") {
   return {
     cwd: "/work",
     model: undefined,
-    sessionManager: { getSessionId: () => "session-1", getSessionDir: () => "/tmp/omo-computer-use-test" },
+    sessionManager: {
+      getSessionId: () => sessionId,
+      getSessionDir: () => "/tmp/omo-computer-use-test" + (sessionId === "session-1" ? "" : "-" + sessionId),
+    },
   }
 }
 
@@ -219,15 +222,18 @@ function evalScope(overrides: Record<string, unknown> = {}) {
   }
 }
 
-function commandContext() {
+function commandContext(sessionId = "session-1") {
   const notices: string[] = []
-  return { notices, ctx: { ...hostContext(), ui: { notify: (message: string) => void notices.push(message) } } }
+  return {
+    notices,
+    ctx: { ...hostContext(sessionId), ui: { notify: (message: string) => void notices.push(message) } },
+  }
 }
 
-async function runCommand(pi: FakeExtensionAPI, args: string): Promise<string[]> {
+async function runCommand(pi: FakeExtensionAPI, args: string, sessionId = "session-1"): Promise<string[]> {
   const command = pi.commands.find((registration) => registration.name === "computer")
   if (command === undefined) throw new Error("/computer is not registered")
-  const { notices, ctx } = commandContext()
+  const { notices, ctx } = commandContext(sessionId)
   await (command.options.handler as (args: string, ctx: unknown) => Promise<void>)(args, ctx)
   return notices
 }
@@ -306,7 +312,7 @@ describe("computer-use component", () => {
     await pi.dispatch("session_start", { type: "session_start", reason: "startup" }, hostContext())
     await expect(
       binding.dispatch({ action: "capabilities" }, evalScope({ sessionId: "other-session" })),
-    ).rejects.toThrow("another session")
+    ).rejects.toThrow("host context is unavailable")
     await expect(
       binding.dispatch({ action: "capabilities" }, { ...evalScope(), lifecycle: undefined }),
     ).rejects.toThrow("scope is stale")
@@ -535,6 +541,65 @@ describe("computer-use component", () => {
       expect(pi.admission.calls).toHaveLength(1)
       expect(pi.admission.releases).toBe(1)
     }
+  })
+
+  test("consent-gated eval binding keeps a live session's context when another session starts and shuts down", async () => {
+    const pi = new EvalBindingHost()
+    register({
+      pi,
+      registrationMode: "eval-binding",
+      loadRuntime: async () => ({
+        createComputerUseRuntime: () => ({
+          computerTool: { execute: async () => ({ details: { value: "sent" } }) },
+          computerActionsTool: { execute: async () => ({ details: { value: "unused" } }) },
+          handle: { onActivationChange() {} },
+        }),
+      }),
+    })
+    const first = hostContext()
+    const second = hostContext("session-2")
+    await pi.dispatch("session_start", { type: "session_start", reason: "startup" }, first)
+    await pi.dispatch("session_start", { type: "session_start", reason: "new" }, second)
+
+    // when: the second session shuts down while the first is still live
+    await pi.dispatch("session_shutdown", { type: "session_shutdown", reason: "new" }, second)
+
+    // then: the first session's dispatch still has its host context
+    await expect(pi.bindings[0].dispatch({ action: "mutate" }, evalScope())).resolves.toBe("sent")
+  })
+
+  test("consent-gated eval binding toggles each session separately and ignores a session with no host context", async () => {
+    const pi = new EvalBindingHost()
+    register({
+      pi,
+      registrationMode: "eval-binding",
+      loadRuntime: async () => ({
+        createComputerUseRuntime: () => ({
+          computerTool: { execute: async () => ({ details: { value: "sent" } }) },
+          computerActionsTool: { execute: async () => ({ details: { value: "unused" } }) },
+          handle: { onActivationChange() {} },
+        }),
+      }),
+    })
+    await pi.dispatch("session_start", { type: "session_start", reason: "startup" }, hostContext())
+    await pi.dispatch("session_start", { type: "session_start", reason: "startup" }, hostContext("session-2"))
+
+    // when: session-2 turns computer use off, and so does a session that never started
+    await runCommand(pi, "off", "session-2")
+    await runCommand(pi, "off", "session-3")
+
+    // then: only session-2 is off; session-1 is still on and session-3 still has no host context
+    await expect(pi.bindings[0].dispatch({}, evalScope({ sessionId: "session-2" }))).rejects.toThrow(
+      "Computer use is off",
+    )
+    await expect(pi.bindings[0].dispatch({}, evalScope())).resolves.toBe("sent")
+    await expect(pi.bindings[0].dispatch({}, evalScope({ sessionId: "session-3" }))).rejects.toThrow(
+      "host context is unavailable",
+    )
+
+    // and: starting session-2 again resets its toggle to on
+    await pi.dispatch("session_start", { type: "session_start", reason: "next" }, hostContext("session-2"))
+    await expect(pi.bindings[0].dispatch({}, evalScope({ sessionId: "session-2" }))).resolves.toBe("sent")
   })
 
   test("session_start resets eval binding off state for the next host session", async () => {

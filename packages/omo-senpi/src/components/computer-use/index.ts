@@ -19,7 +19,7 @@ import {
 import type { ComponentContext, OmoSenpiComponent, SenpiExtensionAPI } from "../../extension/types"
 import { readDiscoverCwd, resolveContributedSkill } from "../bundled-skills/contributed-skill"
 import { loadSenpiOmoConfig } from "../config-resolution"
-import type { ComputerUseTelemetryObservers } from "../telemetry/omo-native-computer-use"
+import { computerUseSessionId, type ComputerUseTelemetryObservers } from "../telemetry/omo-native-computer-use"
 import {
   type ComputerHostApi,
   type ComputerUseRuntime,
@@ -156,8 +156,10 @@ export function createComputerUseComponent(options: ComputerUseComponentOptions 
       const available = typeof availability === "string" ? undefined : availability
 
       const state = initialComputerState()
-      let bindingEnabled = true
-      let bindingContext: ComputerHostContext | undefined
+      // A multi-session host runs several sessions in one process, so the eval binding keeps its host
+      // context and on/off toggle per session: another session's start or shutdown must not take the
+      // binding away from a session that is still live.
+      const bindingSessions = new Map<string, { readonly context: ComputerHostContext; enabled: boolean }>()
       const runtime =
         available === undefined
           ? undefined
@@ -190,8 +192,11 @@ export function createComputerUseComponent(options: ComputerUseComponentOptions 
           }
           if (available === undefined || runtime === undefined) return
           const command = args.trim().toLowerCase() || "status"
-          if (command === "on") bindingEnabled = true
-          if (command === "off") bindingEnabled = false
+          if (command === "on" || command === "off") {
+            const commandSessionId = computerUseSessionId(commandCtx)
+            const binding = commandSessionId === undefined ? undefined : bindingSessions.get(commandSessionId)
+            if (binding !== undefined) binding.enabled = command === "on"
+          }
           state.telemetryContext = commandCtx
           try {
             const { handle, service, describeEngineSource, describeEnginePermissions } = await runtime.load()
@@ -242,8 +247,8 @@ export function createComputerUseComponent(options: ComputerUseComponentOptions 
         registerComputerEvalBinding(
           evalHost,
           runtime,
-          () => bindingContext,
-          () => bindingEnabled,
+          (sessionId) => bindingSessions.get(sessionId)?.context,
+          (sessionId) => bindingSessions.get(sessionId)?.enabled,
           options.evalAdmission,
         )
       } else {
@@ -268,12 +273,13 @@ export function createComputerUseComponent(options: ComputerUseComponentOptions 
       }
 
       pi.on("session_start", (_payload, eventCtx) => {
-        bindingEnabled = true
+        const sessionId = computerUseSessionId(eventCtx)
+        if (sessionId) bindingSessions.set(sessionId, { context: eventCtx as ComputerHostContext, enabled: true })
         state.telemetryContext = eventCtx
-        bindingContext = eventCtx as ComputerHostContext
       })
-      pi.on("session_shutdown", () => {
-        bindingContext = undefined
+      pi.on("session_shutdown", (_payload, eventCtx) => {
+        const sessionId = computerUseSessionId(eventCtx)
+        if (sessionId) bindingSessions.delete(sessionId)
       })
       pi.on("resources_discover", (payload: unknown) => {
         state.skill = resolveContributedSkill({

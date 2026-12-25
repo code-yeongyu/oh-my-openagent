@@ -56,23 +56,23 @@ export interface ComputerEvalRuntime {
 export function registerComputerEvalBinding(
   host: ComputerEvalBindingHost,
   runtime: ComputerEvalRuntime,
-  context: () => ComputerHostContext | undefined,
-  enabled: () => boolean,
+  context: (sessionId: string) => ComputerHostContext | undefined,
+  enabled: (sessionId: string) => boolean | undefined,
   admissionProvider: ComputerEvalAdmissionProvider | undefined,
 ): void {
   const assertLiveScope = (scope: ComputerEvalBindingScope): void => {
     if (scopeAborted(scope)) throw abortError(scope)
   }
+  const assertEnabled = (sessionId: string): void => {
+    if (!enabled(sessionId)) throw new Error("Computer use is off")
+  }
   const assertHostContext = (
     scope: ComputerEvalBindingScope,
     expected: ComputerHostContext | undefined,
   ): ComputerHostContext => {
-    const current = context()
+    const current = context(scope.sessionId)
     if (current === undefined) throw new Error("Computer binding host context is unavailable")
     if (expected !== undefined && current !== expected) throw new Error("Computer binding host context changed")
-    if (current.sessionManager.getSessionId() !== scope.sessionId) {
-      throw new Error("Computer binding scope belongs to another session")
-    }
     return current
   }
 
@@ -82,10 +82,10 @@ export function registerComputerEvalBinding(
     javascript: 'globalThis.computer = (input) => tool.__eval_binding__({ name: "computer", input })',
     python: 'def computer(input): return tool["__eval_binding__"](name="computer", input=input)',
     dispatch: async (input, scope) => {
-      if (!enabled()) throw new Error("Computer use is off")
       if (!validScope(scope)) throw new Error("Computer binding scope is stale")
       assertLiveScope(scope)
       const currentContext = assertHostContext(scope, undefined)
+      assertEnabled(scope.sessionId)
       if (typeof admissionProvider !== "function") throw new Error("Computer binding host admission is unavailable")
       let cancelled = false
       let released = false
@@ -135,10 +135,10 @@ export function registerComputerEvalBinding(
         throw new Error("Computer binding host admission is malformed")
       }
       try {
-        if (!enabled()) throw new Error("Computer use is off")
+        assertEnabled(scope.sessionId)
         assertLiveScope(scope)
         const loaded = await runtime.load()
-        if (!enabled()) throw new Error("Computer use is off")
+        assertEnabled(scope.sessionId)
         assertLiveScope(scope)
         const freshContext = assertHostContext(scope, currentContext)
         const execution = composedSignal(scope, admission as ComputerEvalAdmission)
@@ -153,7 +153,7 @@ export function registerComputerEvalBinding(
             undefined,
             freshContext,
           )
-          if (!enabled()) throw new Error("Computer use is off")
+          assertEnabled(scope.sessionId)
           assertLiveScope(scope)
           assertHostContext(scope, freshContext)
           return result.details.value ?? result

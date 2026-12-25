@@ -1,4 +1,4 @@
-import { copyFile, lstat, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises"
+import { lstat, mkdir, readdir, readFile, writeFile } from "node:fs/promises"
 import { basename, join } from "node:path"
 import {
   applyAgentOverride,
@@ -16,6 +16,7 @@ import {
   restorePreservedReasoning,
   restorePreservedServiceTier,
 } from "./preserved-agent-settings"
+import { replaceFileWithCopy } from "./file-replace"
 import { purgeRetiredManagedAgentFiles } from "./retired-managed-agent-purge"
 import { installDefaultAgentRole } from "./default-agent-role"
 
@@ -142,17 +143,16 @@ async function discoverBundledAgents(pluginRoot: string): Promise<readonly strin
 }
 
 async function replaceWithCopy(linkPath: string, target: string): Promise<void> {
-  await prepareReplacement(linkPath)
-  await copyFile(target, linkPath)
+  await assertReplaceable(linkPath)
+  await replaceFileWithCopy(linkPath, target)
 }
 
-async function prepareReplacement(linkPath: string): Promise<void> {
+async function assertReplaceable(linkPath: string): Promise<void> {
   if (!(await exists(linkPath))) return
   const entryStat = await lstat(linkPath)
   if (entryStat.isDirectory() && !entryStat.isSymbolicLink()) {
     throw new Error(`${linkPath} already exists and is a directory; refusing to replace`)
   }
-  await rm(linkPath, { force: true })
 }
 
 async function writeManifest(pluginRoot: string, agentPaths: readonly string[]): Promise<void> {
