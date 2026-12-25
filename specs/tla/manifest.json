@@ -655,6 +655,15 @@
         "crates/omo-computer-session/src/grant/origin.rs"
       ],
       "description": "A leased Windows call sends only input its guard knows, checks before each half of a click, ends at an Escape or a lost presence surface, records the Escape whenever it came, and leaves nothing pressed"
+    },
+    {
+      "id": "sync-resume",
+      "spec": "specs/tla/sync-resume.tla.ts",
+      "watch": [
+        "packages/omo-senpi/src/components/memory/sync-runner.ts",
+        "packages/omo-senpi/src/components/memory/sync-runner.test.ts"
+      ],
+      "description": "A session that opens while sync is on gets a running engine, also after another process turned sync off and on, and a repository never has two engines"
     }
   ]
 }
