@@ -7,6 +7,9 @@
 // `down`). Windows asks the hooks about one event at a time, so nothing else happens to the key in
 // between. A drain of a lease before the last one is that same key.
 //
+// One key only. That each key keeps the limit of the lease that withheld it is shown on the real guard,
+// with a key per lease (guard/tests/takeover.rs): a second key here would multiply the states.
+//
 // Every lease holds, so no press ends it by itself.
 type Session = "idle" | "armed"
 type Watcher = "watching" | "removing" | "done"
