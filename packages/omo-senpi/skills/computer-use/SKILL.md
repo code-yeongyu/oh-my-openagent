@@ -115,7 +115,8 @@ The same calls are allowed in all three. A system that cannot do one refuses it.
 
 - `computer.ComputerCellStopped`: an input was sent or refused and its effect does not hold. That is `partial`, `suspected_noop`, `refused`, a delivery that is `not_delivered`, uncertain or unknown, or a value the element does not show.
 - `computer.ComputerError`: the call failed. `code` and `reason` say why. With `InputBusy` nothing was sent at `error.step`, but earlier steps of a batch were: do not repeat those.
-- Both have `step` (from 1; null when every step ran and only the result was lost: repeat nothing), `report`, `reports` and `auditIds`. `observation.generation`, when it is there, names a fresh read; its text is not in the error.
+- Both have `step` (from 1), `report`, `reports` and `auditIds`. `observation.generation`, when it is there, names a fresh read; its text is not in the error.
+- A null `step` blames no step. With empty `reports` no input was sent, and `code` says what is wrong. Otherwise every step ran and only the result was lost: repeat no input, observe.
 - After a failed or stopped input to a window, input to every window is refused with `ControlRequired` and `needs_observe` until you observe the window of the failed input. Catching the error changes nothing. A screenshot does not count.
 - First `app.observe()` the same window and compare. Then send only what is missing.
 - Never repeat an input whose result is unknown until the window shows that it did not arrive. This also holds after a timeout, a cancel or an engine that ended.
