@@ -1,4 +1,4 @@
-//! `setValue` on the text fields of a web page. Safari puts a value into the field that has the
+//! `setValue` on the controls of a web page. Safari puts a value into the field that has the
 //! focus, whichever field it was sent to, and answers that all went well.
 
 use omo_computer_core::ax::{walk, AxHandle, AxReader, Limits};
@@ -108,4 +108,47 @@ fn a_native_text_field_takes_a_value_without_the_focus() {
     let (mut ax, quantity) = form("", None);
     assert_eq!(ax.set_value(quantity, "3"), Ok(ONE));
     assert_eq!(ax.server().writes, one_write());
+}
+
+fn give_role(ax: &mut MacAx<FakeAx>, role: &str) {
+    let quantity = ax.server_mut().nodes.get_mut(&QUANTITY).expect("quantity");
+    quantity.0.role = role.into();
+}
+
+/// The control shows the value because it did before the write, which would go into the other one.
+#[test]
+fn a_page_control_of_any_role_without_the_focus_is_refused_with_nothing_written() {
+    let (mut ax, quantity) = form("3", Some(NAME));
+    give_role(&mut ax, "AXIncrementor");
+    let refused = Refusal::new(EngineCode::AxUnsupported, Reason::PerformUnsupported);
+    assert_eq!(ax.set_value(quantity, "3"), Err(refused));
+    assert_eq!(ax.server().writes, []);
+    assert_eq!(shown(&ax, NAME), Some("Mina"));
+}
+
+#[test]
+fn a_page_control_of_any_role_that_loses_the_focus_is_unconfirmed() {
+    let (mut ax, quantity) = form("3", Some(QUANTITY));
+    give_role(&mut ax, "AXIncrementor");
+    ax.server_mut().focus_moves_to = Some(NAME);
+    assert_eq!(ax.set_value(quantity, "3"), UNCONFIRMED);
+    assert_eq!(ax.server().writes, one_write());
+}
+
+#[test]
+fn a_native_control_takes_a_value_when_the_way_to_its_window_is_unread() {
+    let (mut ax, quantity) = form("", None);
+    give_role(&mut ax, "AXIncrementor");
+    ax.server_mut().is_chain_unread = true;
+    assert_eq!(ax.set_value(quantity, "3"), Ok(ONE));
+    assert_eq!(ax.server().writes, one_write());
+}
+
+#[test]
+fn an_unfocused_text_field_is_not_written_when_the_way_to_its_window_is_unread() {
+    let (mut ax, quantity) = form("", None);
+    ax.server_mut().is_chain_unread = true;
+    let failed = Err(Refusal::bare(EngineCode::AxFailed));
+    assert_eq!(ax.set_value(quantity, "3"), failed);
+    assert_eq!(ax.server().writes, []);
 }
