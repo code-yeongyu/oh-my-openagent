@@ -307,25 +307,24 @@ fn without_a_runtime_directory(home: &Path) -> Vec<Value> {
         .spawn()
         .expect("engine");
     let mut input = child.stdin.take().expect("stdin");
-    for (method, params) in [
+    let mut output = BufReader::new(child.stdout.take().expect("stdout")).lines();
+    let replies = [
         ("engine.hello", json!({})),
         ("session.open", json!({"reportMode": "object"})),
         ("displays", json!({})),
         ("click", json!({"x": 1, "y": 1})),
         ("diagnose", json!({})),
-    ] {
+    ]
+    .map(|(method, params)| {
         let request = json!({"jsonrpc": "2.0", "id": method, "method": method, "params": params});
         writeln!(input, "{request}").expect("request");
-    }
+        let reply = output.next().expect("answered").expect("reply");
+        serde_json::from_str(&reply).expect("JSON")
+    });
     drop(input);
-    let output = child.wait_with_output().expect("exits");
-    assert!(output.status.success(), "{output:?}");
+    assert!(child.wait().expect("exits").success());
     assert!(!home.join("missing").exists());
-    let replies = String::from_utf8(output.stdout).expect("UTF-8");
-    replies
-        .lines()
-        .map(|line| serde_json::from_str(line).expect("reply"))
-        .collect()
+    replies.into()
 }
 
 #[cfg(target_os = "linux")]

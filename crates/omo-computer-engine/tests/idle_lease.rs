@@ -1,5 +1,5 @@
 //! Observe cleanup through the fake desktop without waking the engine with another request.
-use std::io::Write;
+use std::io::{BufRead, Read, Write};
 use std::path::Path;
 use std::time::{Duration, Instant};
 use std::{fs, thread};
@@ -111,7 +111,9 @@ fn blocked_reply(queue_release: bool) {
         )
         .unwrap();
     }
-    drop(input);
+    output.fill_buf().expect("the reply is under way");
+    // The end of the input is a second way out of the lease, so the first case keeps it open.
+    let held_open = queue_release.then_some(input);
     let released = if queue_release {
         // The queued release cannot surface while the reply is blocked, so only the idle
         // deadline can release; allow a wide margin after the 10 s mark.
@@ -125,7 +127,12 @@ fn blocked_reply(queue_release: bool) {
     let held = slot.try_exists().unwrap();
     let before = fs::read_to_string(&path).unwrap();
     let mut replies = String::new();
-    std::io::Read::read_to_string(&mut output, &mut replies).unwrap();
+    output.read_line(&mut replies).unwrap();
+    if queue_release {
+        output.read_line(&mut replies).unwrap();
+    }
+    drop(held_open);
+    output.read_to_string(&mut replies).unwrap();
     assert!(child.wait().unwrap().success());
     assert!(!held, "lease still held before draining after {elapsed:?}");
     assert!(released);

@@ -183,6 +183,11 @@ impl Session {
         }
     }
 
+    #[must_use]
+    pub const fn is_open(&self) -> bool {
+        self.opened.is_some()
+    }
+
     /// Closes the session whatever becomes of its held input.
     ///
     /// # Errors

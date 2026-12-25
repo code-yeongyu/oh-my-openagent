@@ -44,39 +44,61 @@ pub fn head(line: &[u8]) -> Head {
     Head::Line(id)
 }
 
+#[derive(Debug, Default)]
+struct Call {
+    is_running: bool,
+    id: Option<RequestId>,
+    is_host_gone: bool,
+}
+
 #[derive(Debug)]
 pub struct Running {
-    id: Mutex<Option<RequestId>>,
+    call: Mutex<Call>,
     cancel: Cancel,
 }
 
 impl Running {
     /// `cancel` is the session's own handle.
-    pub const fn new(cancel: Cancel) -> Self {
+    pub fn new(cancel: Cancel) -> Self {
         Self {
-            id: Mutex::new(None),
+            call: Mutex::default(),
             cancel,
         }
     }
 
-    fn id(&self) -> MutexGuard<'_, Option<RequestId>> {
-        self.id.lock().unwrap_or_else(PoisonError::into_inner)
+    fn call(&self) -> MutexGuard<'_, Call> {
+        self.call.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    pub fn begin(&self, id: Option<RequestId>) {
-        *self.id() = id;
+    /// Answers whether there is still a host to run the call for.
+    pub fn begin(&self, id: Option<RequestId>) -> bool {
+        let mut call = self.call();
+        call.is_running = true;
+        call.id = id;
+        !call.is_host_gone
     }
 
     /// From here on a cancel of the call is too late: its reply is made.
     pub fn end(&self) {
-        *self.id() = None;
+        let mut call = self.call();
+        call.is_running = false;
+        call.id = None;
+    }
+
+    /// The input ended: cancels whatever runs. A call that begins later hears it from [`Self::begin`].
+    pub fn host_gone(&self) {
+        let mut call = self.call();
+        call.is_host_gone = true;
+        if call.is_running {
+            self.cancel.request();
+        }
     }
 
     /// Cancels the running call when it is `id`. An ID that ran before, or never, cancels nothing.
     pub fn cancel(&self, id: &RequestId) {
         // Requested under the lock, so it cannot reach the call after this one.
-        let running = self.id();
-        if running.as_ref() == Some(id) {
+        let call = self.call();
+        if call.id.as_ref() == Some(id) {
             self.cancel.request();
         }
     }
@@ -104,6 +126,21 @@ mod tests {
         running.begin(Some(RequestId::Text("a".to_owned())));
         running.cancel(&RequestId::Text("a".to_owned()));
         assert!(cancel.is_requested());
+    }
+
+    #[test]
+    fn a_host_that_is_gone_cancels_what_runs_and_gets_no_further_call() {
+        let cancel = Cancel::default();
+        let running = Running::new(cancel.clone());
+        assert!(running.begin(None));
+        running.host_gone();
+        assert!(cancel.is_requested(), "a line without an ID runs too");
+        cancel.clear();
+        running.end();
+        assert!(!running.begin(Some(number(1))));
+        let idle = Running::new(cancel.clone());
+        idle.host_gone();
+        assert!(!cancel.is_requested(), "nothing ran");
     }
 
     #[test]

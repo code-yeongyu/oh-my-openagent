@@ -1,4 +1,4 @@
-use std::io::Write;
+use std::io::{BufRead, BufReader, Write};
 use std::process::{Command, Stdio};
 
 use omo_computer_core::results::Diagnosis;
@@ -16,22 +16,21 @@ fn requests(backend: &str, lines: &str) -> Vec<Value> {
         .env("OMO_COMPUTER_BACKEND", backend)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
         .spawn()
         .expect("start engine");
-    let sent = child
-        .stdin
-        .take()
-        .expect("stdin")
-        .write_all(lines.as_bytes());
-    let output = child.wait_with_output().expect("engine exits");
-    assert!(output.status.success(), "{output:?}");
-    sent.expect("send requests");
-    String::from_utf8(output.stdout)
-        .expect("UTF-8")
+    let mut input = child.stdin.take().expect("stdin");
+    let mut output = BufReader::new(child.stdout.take().expect("stdout")).lines();
+    let replies = lines
         .lines()
-        .map(|line| serde_json::from_str(line).expect("RPC reply"))
-        .collect()
+        .map(|line| {
+            writeln!(input, "{line}").expect("request");
+            let reply = output.next().expect("answered").expect("reply");
+            serde_json::from_str(&reply).expect("RPC reply")
+        })
+        .collect();
+    drop(input);
+    assert!(child.wait().expect("engine exits").success());
+    replies
 }
 
 #[test]

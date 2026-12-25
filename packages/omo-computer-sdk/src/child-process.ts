@@ -30,7 +30,7 @@ export interface EngineProcess {
   readonly pid: number | undefined
   readonly exited: Promise<void>
   write(line: string): void
-  /** Ends stdin. The engine finishes the call it is running, closes its session and exits. */
+  /** Ends stdin. The engine cancels the call it is running, gives the desktop back, closes its session and exits. */
   end(): void
   /** Stops the process at once and drops whatever it still had to say. */
   kill(): void
