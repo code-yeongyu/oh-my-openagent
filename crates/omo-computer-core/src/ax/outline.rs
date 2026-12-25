@@ -58,7 +58,7 @@ pub fn label(node: &NodeRead) -> Option<&str> {
 pub fn root_suffix(root: &RootRead) -> String {
     format!(
         " app={} win={}/{}/{}",
-        bare(&root.app), root.window.id, root.window.pid, root.window.process_start
+        bare(&root.app), bare(&root.window.id), root.window.pid, root.window.process_start
     )
 }
 

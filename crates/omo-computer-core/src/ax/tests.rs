@@ -139,7 +139,7 @@ fn one_line_and_one_ref(forged: &str, end: char) {
         ..NodeRead::default()
     };
     let suffix = root_suffix(&RootRead {
-        window: WindowKey { id: "101".into(), pid: 1, process_start: 2 },
+        window: WindowKey { id: forged.into(), pid: 1, process_start: 2 },
         app: forged.into(),
         focused: false,
         node: NodeRead::default(),
