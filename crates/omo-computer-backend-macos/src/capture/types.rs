@@ -46,7 +46,7 @@ pub struct DisplayRecord {
     pub main: bool,
 }
 
-/// The RGBA pixels of one capture.
+/// The RGBA pixels of one SkyLight capture, colour premultiplied by alpha.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RawFrame {
     pub width: u32,

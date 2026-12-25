@@ -45,6 +45,38 @@ export const APPLIED_SCRIPT = {
   ],
 }
 
+// The child edits the checkout and a submodule: the first is merged back, the second is named and kept.
+export const SUBMODULE_SCRIPT = {
+  parentSteps: parentSteps("isosubmodule"),
+  childSteps: [
+    { type: "tool_call", name: "write", arguments: { path: "hello.txt", content: "hi\n" } },
+    { type: "tool_call", name: "write", arguments: { path: "libs/sub/inside.txt", content: "inside\n" } },
+    { type: "text", text: CHILD_FINAL },
+  ],
+}
+
+// The checkout has a gitignored repository of its own, which a plain copy does not contain (#17819).
+export const NESTED_SCRIPT = {
+  parentSteps: parentSteps("isonested"),
+  childSteps: [
+    { type: "tool_call", name: "write", arguments: { path: "hello.txt", content: "hi\n" } },
+    { type: "text", text: CHILD_FINAL },
+  ],
+}
+
+// The child leaves a checkout whose changes git cannot read, so its copy is all there is of the work (#17820).
+export const ONLY_COPY_SCRIPT = {
+  parentSteps: parentSteps("isoonlycopy"),
+  childSteps: [
+    { type: "tool_call", name: "write", arguments: { path: "hello.txt", content: "hi\n" } },
+    { type: "tool_call", name: "write", arguments: { path: ".git/HEAD", content: "damaged\n" } },
+    { type: "text", text: CHILD_FINAL },
+  ],
+}
+
+/** The second session: another project, on the same machine, with nothing to do. */
+export const IDLE_SCRIPT = { parentSteps: [{ type: "text", text: PARENT_FINAL }], childSteps: [] }
+
 // The conflict case: the child writes hello.txt inside its clone AND, standing in for a concurrent
 // human edit, writes a different hello.txt into the parent checkout while it still runs. Merge-back
 // therefore replays "create hello.txt" onto a tree that already has a different hello.txt.
@@ -150,6 +182,24 @@ export function assertApplied(sandbox) {
   ]
 }
 
+/** Every copy of the child's hello.txt below the clone root, after the other project's session has started. */
+export function assertOnlyCopyKept(sandbox) {
+  const isolation = latestIsolation(sandbox)?.isolation
+  const root = typeof isolation?.base_dir === "string" ? dirname(isolation.base_dir) : undefined
+  const names = root !== undefined && existsSync(root) ? readdirSync(root) : []
+  const copies = names.map((name) => join(root, name, "m", "hello.txt")).filter((file) => existsSync(file))
+  return [
+    check("merge_result.kind", "retained", isolation?.merge_result?.kind),
+    check("nothing reached the parent checkout", false, existsSync(join(sandbox.cwd, "hello.txt"))),
+    check("the other project's session ended normally", 0, sandbox.secondExit),
+    check(
+      "the child's work is still there",
+      ["hi\n"],
+      copies.map((file) => readFileSync(file, "utf8")),
+    ),
+  ]
+}
+
 /** A retaining kind renames the sandbox aside rather than deleting it (isolation-core retainIsolation). */
 function retainedSiblings(baseDir) {
   if (typeof baseDir !== "string") return []
@@ -190,6 +240,20 @@ export function assertNotApplied(sandbox) {
       typeof merge?.manualCommand === "string" && merge.manualCommand.includes("git apply"),
     ),
     check("the clone was retained aside for recovery", 1, retainedSiblings(record?.isolation?.base_dir).length),
+  ]
+}
+
+export function assertSubmoduleKept(sandbox) {
+  const merge = latestIsolation(sandbox)?.isolation?.merge_result
+  const read = (dir, path) => {
+    const file = typeof dir === "string" ? join(dir, path) : undefined
+    return file !== undefined && existsSync(file) ? readFileSync(file, "utf8") : null
+  }
+  return [
+    check("merge_result.kind", "applied", merge?.kind),
+    check("parent checkout gained hello.txt", "hi\n", read(sandbox.cwd, "hello.txt")),
+    check("the submodule is named", ["libs/sub"], merge?.omittedSubmodules),
+    check("the edit is in the kept checkout", "inside\n", read(merge?.retainedDir, "libs/sub/inside.txt")),
   ]
 }
 

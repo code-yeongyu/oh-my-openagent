@@ -482,6 +482,42 @@
       "description": "Observation diffs keep a baseline the caller still has, and refs dropped by a compaction are never sent"
     },
     {
+      "id": "computer-lease-telemetry",
+      "spec": "specs/tla/computer-lease-telemetry.tla.ts",
+      "watch": [
+        "crates/omo-computer-session/src/telemetry/mod.rs",
+        "crates/omo-computer-session/src/telemetry/tests/mod.rs",
+        "crates/omo-computer-session/src/telemetry/tests/schema.rs",
+        "crates/omo-computer-session/schema/telemetry.schema.json",
+        "crates/omo-computer-session/src/presence.rs",
+        "crates/omo-computer-session/src/intervention/lease_hook.rs",
+        "crates/omo-computer-session/src/mutate/funnel/finish.rs",
+        "script/qa/computer/telemetry/schema.ts",
+        "script/qa/computer/telemetry/t3-telemetry.ts"
+      ],
+      "description": "Exactly one content-free lease_end observation per ended foreground lease, none for an end with no lease and no second one after expiry"
+    },
+    {
+      "id": "computer-win32-presence",
+      "spec": "specs/tla/computer-win32-presence.tla.ts",
+      "watch": [
+        "crates/omo-computer-backend-win32/src/presence/raise.rs",
+        "crates/omo-computer-backend-win32/src/presence/surface.rs"
+      ],
+      "description": "Windows presence marks follow monitor changes, are gone once lowered, and are never kept for a caller that stopped waiting"
+    },
+    {
+      "id": "computer-windows-capture-lifecycle",
+      "spec": "specs/tla/computer-windows-capture-lifecycle.tla.ts",
+      "watch": [
+        "crates/omo-computer-backend-win32/src/capture/device.rs",
+        "crates/omo-computer-backend-win32/src/capture/tests/device.rs",
+        "crates/omo-computer-backend-win32/src/capture/os/mod.rs",
+        "crates/omo-computer-backend-win32/src/capture/os/wgc.rs"
+      ],
+      "description": "Windows capture replaces a faulted Direct3D device and closes every capture session it opens"
+    },
+    {
       "id": "ulw-loop-continuation-steer",
       "spec": "specs/tla/ulw-loop-continuation-steer.tla.ts",
       "watch": [
@@ -489,6 +525,28 @@
         "packages/omo-senpi/src/components/ulw-loop/index.test.ts"
       ],
       "description": "Epoch-fenced ulw-loop continuation status reads discard stale user-steer candidates"
+    },
+    {
+      "id": "omo-native-bundled-shell",
+      "spec": "specs/tla/omo-native-bundled-shell.tla.ts",
+      "watch": [
+        "packages/omo-native/compile-runtime.ts",
+        "packages/omo-native/compile-runtime.test.ts",
+        "packages/omo-native/launcher-provision.ts",
+        "packages/omo-native/launcher-provision.test.ts"
+      ],
+      "description": "The optional bundled shell is provisioned last, never blocks a start and is marked only when complete"
+    },
+    {
+      "id": "recall-text-store",
+      "spec": "specs/tla/recall-text-store.tla.ts",
+      "watch": [
+        "packages/memory-core/src/recall/text-store.ts",
+        "packages/memory-core/src/recall/text-segment.ts",
+        "packages/memory-core/src/recall/provider.ts",
+        "packages/memory-core/src/recall/text-store.test.ts"
+      ],
+      "description": "Recall note text in immutable segments shared by concurrent sessions: exact answers, one write per blob, no removal of the only live copy"
     }
   ]
 }

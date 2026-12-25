@@ -2,7 +2,8 @@
 // child inherits at the context budget, the jittered backoff after a failure, and disposal.
 
 import { KIBITZER_REJECTED_AFTER_WAKES } from "./sidecar-contract"
-import { describe, type SidecarCore } from "./sidecar-core"
+import { describe } from "./describe-error"
+import type { SidecarCore } from "./sidecar-core"
 import { backoffDelayMs } from "./wake-policy"
 
 export interface SidecarRecovery {

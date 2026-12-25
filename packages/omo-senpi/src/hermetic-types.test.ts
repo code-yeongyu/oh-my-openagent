@@ -10,7 +10,7 @@ type JsonObject = Record<string, unknown>
 const packageRoot = new URL("../", import.meta.url)
 const repoRoot = new URL("../../../", import.meta.url)
 const packageDir = fileURLToPath(packageRoot)
-const tsgo = fileURLToPath(new URL("node_modules/@typescript/native-preview/bin/tsgo", repoRoot))
+const tsc = fileURLToPath(new URL("node_modules/typescript/bin/tsc", repoRoot))
 const scratch = realpathSync(mkdtempSync(join(tmpdir(), "omo-hermetic-types-")))
 
 afterAll(() => rmSync(scratch, { recursive: true, force: true }))
@@ -87,7 +87,7 @@ async function decoyProject(
 
 async function listNodeTypesUnderDecoyParent(name: string, linkPackageNodeTypes: boolean): Promise<DecoyListing> {
   const { decoy, project } = await decoyProject(name, linkPackageNodeTypes, "export const probe = 1\n")
-  const proc = Bun.spawn([process.execPath, tsgo, "-p", join(project, "tsconfig.json"), "--listFilesOnly"], {
+  const proc = Bun.spawn([process.execPath, tsc, "-p", join(project, "tsconfig.json"), "--listFilesOnly"], {
     stdout: "pipe",
     stderr: "pipe",
   })
@@ -129,7 +129,7 @@ async function bunCheckUnderDecoyParent(
   return { exitCode, errors }
 }
 
-// A frozen install may leave the root's overridden @types/node out of node_modules, and tsc/tsgo then walks up to a
+// A frozen install may leave the root's overridden @types/node out of node_modules, and tsc then walks up to a
 // parent folder's @types (a different version), so the same commit typechecked differently by checkout location (#10320).
 describe("omo-senpi typecheck resolves only its own type packages", () => {
   test("#given the package manifest #when its type packages are read #then @types/node and bun-types are declared at the root's pinned versions", async () => {
@@ -149,7 +149,7 @@ describe("omo-senpi typecheck resolves only its own type packages", () => {
     expect(nodeTypes.filter((file) => file.startsWith(decoy))).toEqual([])
   }, 60_000)
 
-  test("#given a decoy @types/node in a parent folder and no local @types/node #when the program is listed #then tsgo reports node types as missing and never loads the decoy", async () => {
+  test("#given a decoy @types/node in a parent folder and no local @types/node #when the program is listed #then tsc reports node types as missing and never loads the decoy", async () => {
     const { decoy, exitCode, stdout, stderr, files, nodeTypes } = await listNodeTypesUnderDecoyParent(
       "missing-install",
       false,

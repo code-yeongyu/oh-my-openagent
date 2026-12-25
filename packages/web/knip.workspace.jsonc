@@ -32,7 +32,7 @@
         "app/**/{default,error,forbidden,loading,not-found,unauthorized}.{js,jsx,ts,tsx}",
         "app/**/{layout,page,route,template}.{js,jsx,ts,tsx}",
         "pages/**/*.{js,jsx,ts,tsx}",
-        "eslint.config.mjs",
+        "scripts/navigation-rule.mjs",
         "i18n/request.ts",
         "next.config.ts",
         "postcss.config.mjs",
@@ -59,28 +59,18 @@
       ],
       "ignoreDependencies": [
         // pre-existing at origin dev 4686e425b5: a declared devDependency nothing imports
-        "@biomejs/biome",
-        // pre-existing at origin dev 4686e425b5: a declared devDependency nothing imports
         "@opennextjs/cloudflare",
         // pre-existing at origin dev 4686e425b5: a declared dependency nothing imports
         "@radix-ui/react-separator",
         // pre-existing at origin dev 4686e425b5: a declared devDependency nothing imports
         "@types/react-dom",
-        // pre-existing at origin dev 4686e425b5: a declared devDependency nothing imports
-        "eslint",
-        // pre-existing at origin dev 4686e425b5: a declared devDependency nothing imports
-        "eslint-plugin-prettier",
-        // pre-existing at origin dev 4686e425b5: a declared devDependency nothing imports
-        "globals",
-        // pre-existing at origin dev 4686e425b5: a declared devDependency nothing imports
-        "prettier",
         // pre-existing at origin dev 4686e425b5: a declared dependency nothing imports
         "react-dom",
         // pre-existing at origin dev 4686e425b5: a declared devDependency nothing imports
         "wrangler",
       ],
       // pre-existing at origin dev 4686e425b5: executables this package runs that it does not declare
-      "ignoreBinaries": ["eslint", "next", "opennextjs-cloudflare", "prettier", "wrangler"],
+      "ignoreBinaries": ["next", "opennextjs-cloudflare", "wrangler"],
       "ignoreIssues": {
         // pre-existing at origin dev 4686e425b5: duplicate export(s) GraphHero, default
         "components/landing/graph/graph-hero.tsx": ["duplicates"],
@@ -178,8 +168,6 @@
     // pre-existing at origin dev 4686e425b5: unused export(s) buttonVariants
     "packages/web/components/ui/button.tsx": ["buttonVariants"],
     // pre-existing at origin dev 4686e425b5: unused export(s) default
-    "packages/web/eslint.config.mjs": ["default"],
-    // pre-existing at origin dev 4686e425b5: unused export(s) default
     "packages/web/i18n/request.ts": ["default"],
     // pre-existing at origin dev 4686e425b5: unused export(s) redirect, useRouter, getPathname
     "packages/web/i18n/routing.ts": ["redirect", "useRouter", "getPathname"],
@@ -198,6 +186,8 @@
     // pre-existing at origin dev 4686e425b5: unused export(s) default
     "packages/web/playwright.reading.config.ts": ["default"],
     // pre-existing at origin dev 4686e425b5: unused export(s) default
-    "packages/web/postcss.config.mjs": ["default"]
+    "packages/web/postcss.config.mjs": ["default"],
+    // Bun loads the JS rule plugin directly from the web lint configuration.
+    "packages/web/scripts/navigation-rule.mjs": ["default"]
   }
 }

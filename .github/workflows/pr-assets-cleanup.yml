@@ -4,8 +4,11 @@ name: PR assets cleanup
 # branch, and the PR body embeds them by commit-pinned URL. A merged PR keeps its ref so that evidence stays readable; a PR
 # closed without merging has nothing to keep, so its ref is deleted here. Only that one ref is touched, and no PR code is
 # checked out or run.
+#
+# GitHub blocks pull_request_target on public repositories by default (#17700). On pull_request a fork or Dependabot gets a
+# read-only token, so their refs stay; a leftover ref costs only its images.
 on:
-  pull_request_target:
+  pull_request:
     types: [closed]
 
 permissions:
@@ -14,7 +17,9 @@ permissions:
 jobs:
   delete:
     name: Delete the assets ref of a PR closed without merge
-    if: github.event.pull_request.merged == false
+    if: >-
+      github.event.pull_request.merged == false &&
+      github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]'
     runs-on: ubuntu-26.04
     # One API call; the floor covers runner start.
     timeout-minutes: 10
