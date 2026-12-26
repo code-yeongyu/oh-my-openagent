@@ -788,6 +788,7 @@
     "packages/omo-codex/plugin/components/ulw-loop/tsconfig.json",
     "packages/omo-codex/plugin/package.json",
     "packages/omo-codex/src/install/agent-model-overrides.ts",
+    "packages/omo-codex/src/install/as-home-owner.ts",
     "packages/omo-codex/src/install/codex-agent-config.ts",
     "packages/omo-codex/src/install/codex-cache-bins.ts",
     "packages/omo-codex/src/install/codex-cache-bundled-mcps.ts",
