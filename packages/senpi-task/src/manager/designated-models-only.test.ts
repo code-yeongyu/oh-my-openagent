@@ -94,6 +94,45 @@ describe("a child runs only on its designated models, never on the parent's mode
     expect(world.calls.map((call) => call.model)).toEqual([PRIMARY, SECOND])
   }, 30_000)
 
+  test("#given a proxy whose credential pool is momentarily empty #when the first rung answers 400 unknown provider for model and then works #then the same rung is retried once and the task completes there", async () => {
+    // given / when
+    const { record, world } = await runCategoryChild({
+      category: "deep",
+      chain: [PRIMARY, SECOND],
+      scripts: { [PRIMARY]: ["unknownProvider", "complete"] },
+    })
+
+    // then
+    expect(record.status).toBe("completed")
+    expect(world.calls.map((call) => call.model)).toEqual([PRIMARY, PRIMARY])
+  })
+
+  test("#given a proxy whose pool stays empty #when the first rung answers 400 unknown provider for model twice #then it is retried exactly once and the chain moves on to the second rung", async () => {
+    // given / when
+    const { record, world } = await runCategoryChild({
+      category: "deep",
+      chain: [PRIMARY, SECOND],
+      scripts: { [PRIMARY]: ["unknownProvider", "unknownProvider"] },
+    })
+
+    // then
+    expect(record.status).toBe("completed")
+    expect(world.calls.map((call) => call.model)).toEqual([PRIMARY, PRIMARY, SECOND])
+  })
+
+  test("#given a model_not_found whose message is not the proxy's empty-pool wording #when the first rung answers it #then that rung is not retried", async () => {
+    // given / when
+    const { record, world } = await runCategoryChild({
+      category: "deep",
+      chain: [PRIMARY, SECOND],
+      scripts: { [PRIMARY]: ["missingUnavailable"] },
+    })
+
+    // then
+    expect(record.status).toBe("completed")
+    expect(world.calls.map((call) => call.model)).toEqual([PRIMARY, SECOND])
+  })
+
   test("#given a two-model chain whose first model is not served by its route #when it answers model_not_found #then the second designated model runs and the task completes (#11355)", async () => {
     // given / when
     const { record, world } = await runCategoryChild({
