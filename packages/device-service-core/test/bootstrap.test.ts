@@ -2,9 +2,14 @@ import { afterEach, describe, expect, test } from "bun:test"
 import { generateKeyPairSync } from "node:crypto"
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
-import { join } from "node:path"
+import { basename, join } from "node:path"
 import { bootstrapDeviceService, type BootstrapDependencies, forgetDeviceService } from "../src/bootstrap.ts"
-import { connectDeviceService, type DeviceCredential, type DeviceService } from "../src/index.ts"
+import {
+  connectDeviceService,
+  deviceServiceEndpointPath,
+  type DeviceCredential,
+  type DeviceService,
+} from "../src/index.ts"
 import type { AccountShowResult } from "../src/account-state.ts"
 import { writeToken } from "../src/local-api/access.ts"
 import { LocalApiError } from "../src/local-api/errors.ts"
@@ -404,7 +409,7 @@ describe("omo logout and the device service", () => {
     })
 
   test("a dead service that left its endpoint file forgets through its program, too", async () => {
-    const s = stopped(["device-identity.json", "service.sock"])
+    const s = stopped(["device-identity.json", basename(deviceServiceEndpointPath(""))])
     expect(await s.logout()).toBe("forgotten")
     expect([s.calls.connect, s.runs.length]).toEqual([1, 1])
   })
