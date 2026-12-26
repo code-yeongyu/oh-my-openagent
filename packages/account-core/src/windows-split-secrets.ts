@@ -4,6 +4,9 @@ import type { SecretApi } from "./keystore"
 /** CRED_MAX_CREDENTIAL_BLOB_SIZE: Windows Credential Manager refuses a longer entry with error 1783 (#17817). */
 export const WINDOWS_ENTRY_BYTES = 2560
 
+/** Over 120 KB, far more than any sign-in. A store that answers for every name is reported instead of counted without end. */
+const MAX_PARTS = 64
+
 type Slot = "a" | "b"
 type Manifest = { readonly omoSplit: 1; readonly slot: Slot; readonly count: number; readonly sha256: string }
 type Key = { readonly service: string; readonly name: string }
@@ -54,11 +57,12 @@ export function splitWindowsSecrets(entries: SecretApi): SecretApi {
         await entries.set({ ...key, value })
         return removeUnused(key, undefined)
       }
+      const encoded = Buffer.from(value).toString("base64")
+      const count = Math.ceil(encoded.length / WINDOWS_ENTRY_BYTES)
+      if (count > MAX_PARTS) throw new Error("The sign-in is too long for the credential store.")
       await entries.set({ ...writing(key), value: String(Date.now()) })
       const slot = await freeSlot(key, manifestOf(await entries.get(key))?.slot)
       await clearSlot(key, slot)
-      const encoded = Buffer.from(value).toString("base64")
-      const count = Math.ceil(encoded.length / WINDOWS_ENTRY_BYTES)
       for (let index = 0; index < count; index += 1) {
         const start = index * WINDOWS_ENTRY_BYTES
         await entries.set({ ...part(key, slot, index), value: encoded.slice(start, start + WINDOWS_ENTRY_BYTES) })
@@ -150,7 +154,10 @@ async function clearSlotOf(
   free: () => Promise<boolean> = async () => true,
 ): Promise<boolean> {
   let count = 0
-  while ((await entries.get(part(key, slot, count))) !== null) count += 1
+  while ((await entries.get(part(key, slot, count))) !== null) {
+    count += 1
+    if (count > MAX_PARTS) throw new Error("The credential store names more parts than a sign-in can have.")
+  }
   while (count > 0) {
     if (!(await free())) return false
     await entries.delete(part(key, slot, --count))

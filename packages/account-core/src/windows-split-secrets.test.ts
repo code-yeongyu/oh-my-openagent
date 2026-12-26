@@ -181,6 +181,68 @@ test("a refused write names the store's code and number and never the secret", a
   expect(failure).not.toContain(grant.refreshToken)
 })
 
+// A store that answers every name with the same value has parts without end; counting them must not wait for one to be missing.
+describe("a store that never runs out of parts", () => {
+  const endless = () => {
+    const windows = credentialManager()
+    let reads = 0
+    const secrets: SecretApi = {
+      ...windows.secrets,
+      get: async (entry) => {
+        reads += 1
+        if (reads > 10_000) throw new Error("the count did not stop by itself")
+        // Gives the test's own deadline a turn.
+        if (reads % 500 === 0) await new Promise((resolve) => setImmediate(resolve))
+        return /\.[ab]\.\d+$/.test(entry.name) ? "again" : windows.secrets.get(entry)
+      },
+    }
+    return { windows, secrets, reads: () => reads }
+  }
+
+  test("#given such a store #when the person signs out #then the sign-out fails and says so", async () => {
+    const { windows, secrets, reads } = endless()
+    await windows.store().write(signIn(1000))
+
+    const failure = await windows
+      .store(secrets)
+      .clear()
+      .then(
+        () => "signed out",
+        (error: Error) => error.message,
+      )
+
+    expect(failure).toContain("Cannot access Windows Credential Manager")
+    expect(reads()).toBeLessThan(200)
+  })
+
+  test("#given such a store #when omo starts #then the clean-up ends with an error", async () => {
+    const { secrets, reads } = endless()
+    const home = await temporaryHome()
+
+    const failure = await tidyWindowsSignIn(api, { platform: "win32", secrets, home }).then(
+      () => "done",
+      (error: Error) => error.message,
+    )
+
+    expect(failure).toBe("The credential store names more parts than a sign-in can have.")
+    expect(reads()).toBeLessThan(200)
+  })
+})
+
+test("#given a sign-in that is too long for the parts allowed #when it is stored #then that fails before anything is written", async () => {
+  const windows = credentialManager()
+  const refused = await windows
+    .store()
+    .write(signIn(300_000))
+    .then(
+      () => "stored",
+      () => "refused",
+    )
+
+  expect(refused).toBe("refused")
+  expect([...windows.entries.keys()]).toEqual([])
+})
+
 describe("the clean-up at omo's start", () => {
   // Another omo does not run in the lock holder's async context.
   const outside = AsyncResource.bind((run: () => Promise<void>) => run())
