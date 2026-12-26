@@ -123,6 +123,8 @@ describe.skipIf(POSIX_ONLY)("installed entry self-rewrite (#15865)", () => {
 
   test("#given racing launches #then the entry ends as one valid executable file with one shebang", async () => {
     const fixture = createFixture("rewrite-race", "npm-global")
+    // Checkout modes vary with umask; this assertion covers the rewrite, not the source checkout.
+    chmodSync(fixture.launcher, 0o755)
     const shipped = readFileSync(fixture.launcher, "utf8")
     const moduleUrl = pathToFileURL(join(SOURCE_ROOT, "bin", "lib", "bun-bin-shim.js")).href
     const script = `import(${JSON.stringify(moduleUrl)}).then((m) => process.stdout.write(m.ensureBunBinShim({ scriptPath: ${JSON.stringify(fixture.launcher)} }).action))`
