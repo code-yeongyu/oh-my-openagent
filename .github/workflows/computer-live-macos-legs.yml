@@ -87,8 +87,9 @@ jobs:
           rustup toolchain install "$toolchain" --profile minimal
           rustup default "$toolchain"
       # A leg that fails does not fail this step: only a run that stopped early does. The next job counts.
+      # The screen of a runner that nobody touches goes off and locks, which stops the run (51949006904, macos-15).
       - name: Run every leg behind the sentinel's self-test
-        run: bun script/qa/computer/macos-legs.ts --out "$RUNNER_TEMP/macos-live"
+        run: caffeinate -di bun script/qa/computer/macos-legs.ts --out "$RUNNER_TEMP/macos-live"
       - name: Upload the records and transcripts
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
