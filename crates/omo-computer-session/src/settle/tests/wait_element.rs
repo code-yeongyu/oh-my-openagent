@@ -85,6 +85,50 @@ fn an_element_that_left_the_window_is_gone() {
     assert_eq!(result.outcome, WaitOutcome::Matched);
 }
 
+/// A label that counts up is the same element: it is gone when it left, not at its first change.
+#[test]
+fn an_element_with_a_new_label_is_not_gone() {
+    let loading = |title: &str| {
+        window(&json!([{
+            "role": "button", "native_role": "AXButton", "native_id": "progress", "title": title,
+        }]))
+    };
+    let timeline = json!([
+        {"t_ms": 1_100, "window": "101", "kind": "AXValueChanged"},
+        {"t_ms": 1_200, "window": "101", "kind": "AXValueChanged"},
+    ]);
+    for (last, outcome) in [
+        (loading("Loading 5%"), WaitOutcome::Timeout),
+        (window(&json!([])), WaitOutcome::Matched),
+    ] {
+        let mut rig = Rig::new(json!({
+            "ax": {"101": loading("Loading 3%"), "102": window(&json!([]))},
+            "ax_versions": {"101": [loading("Loading 4%"), last]},
+            "ax_notification_timeline": timeline,
+        }));
+        let tree = rig
+            .session
+            .observe(params(json!({"target": "101"})))
+            .expect("observe")
+            .tree;
+        let tree = tree.expect("tree");
+        let line = tree
+            .lines()
+            .find(|line| line.contains("Loading"))
+            .expect("line");
+        let reference = line
+            .split("[ref=")
+            .nth(1)
+            .and_then(|rest| rest.split(']').next())
+            .expect("ref");
+        let result = rig
+            .session
+            .wait_for(params(wait(reference, "gone")))
+            .expect("waitFor");
+        assert_eq!(result.outcome, outcome);
+    }
+}
+
 /// Missing from a read that stopped early, or one of two that look the same: neither proves that
 /// the element left.
 #[test]

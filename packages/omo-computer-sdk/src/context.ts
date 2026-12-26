@@ -1,4 +1,4 @@
-import type { Observation } from "@oh-my-opencode/omo-computer-protocol"
+import type { AppHandle, Observation } from "@oh-my-opencode/omo-computer-protocol"
 
 import { EngineTransportError, UNCERTAIN } from "./errors.ts"
 import type { ActionReply, StepResult } from "./session.ts"
@@ -57,10 +57,12 @@ export class VisibleContext {
       case "observe":
         if (!isObservation(value)) return
         this.#show(observationRefs(value))
-        this.#baselines.set(
-          step.params.target,
-          (this.#baselines.get(step.params.target) ?? new Set()).add(value.generation),
-        )
+        this.#baseline(step.params.target, value.generation)
+        return
+      case "apps.get":
+        if (!isAppHandle(value)) return
+        this.#show(observationRefs(value.observation))
+        for (const target of [value.id, value.window.id]) this.#baseline(target, value.observation.generation)
         return
       case "ax.drill":
         if (isObservation(value)) this.#show(observationRefs(value))
@@ -82,6 +84,10 @@ export class VisibleContext {
     }
   }
 
+  #baseline(target: string, generation: number): void {
+    this.#baselines.set(target, (this.#baselines.get(target) ?? new Set()).add(generation))
+  }
+
   #show(refs: readonly string[]): void {
     for (const ref of refs) this.#refs.add(ref)
   }
@@ -89,6 +95,10 @@ export class VisibleContext {
 
 export function isObservation(value: StepResult | ActionReply): value is Observation {
   return value !== null && "generation" in value && "cuts" in value
+}
+
+export function isAppHandle(value: StepResult | ActionReply): value is AppHandle {
+  return value !== null && "reused" in value
 }
 
 /** The reply to `step`, unless it is a diff the step did not ask for: nobody could say what it is against. */

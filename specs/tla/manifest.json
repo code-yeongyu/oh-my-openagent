@@ -496,6 +496,31 @@
       "description": "Observation diffs keep a baseline the caller still has, and refs dropped by a compaction are never sent"
     },
     {
+      "id": "computer-app-handle",
+      "spec": "specs/tla/computer-app-handle.tla.ts",
+      "watch": [
+        "crates/omo-computer-session/src/apps/mod.rs",
+        "crates/omo-computer-session/src/apps/get.rs",
+        "crates/omo-computer-session/src/apps/handle.rs",
+        "packages/omo-computer-sdk/src/session.ts",
+        "packages/omo-computer-sdk/src/apps.ts",
+        "packages/omo-computer-tool/src/eval-tools.ts",
+        "packages/omo-senpi/src/components/computer-use/eval-binding.ts"
+      ],
+      "description": "Only a getApp call whose answer reached the caller keeps a handle and a reservation, giving one back takes nothing from another call, and no handle outlives its turn"
+    },
+    {
+      "id": "computer-app-handle-use",
+      "spec": "specs/tla/computer-app-handle-use.tla.ts",
+      "watch": [
+        "crates/omo-computer-session/src/apps/mod.rs",
+        "crates/omo-computer-session/src/mutate/funnel/last_pass.rs",
+        "crates/omo-computer-session/src/mutate/funnel/readmit.rs",
+        "crates/omo-computer-session/src/mutate/funnel/send.rs"
+      ],
+      "description": "Nothing opens and no input goes out when the consent, or the app of the handle, changed before the last check"
+    },
+    {
       "id": "computer-lease-telemetry",
       "spec": "specs/tla/computer-lease-telemetry.tla.ts",
       "watch": [
@@ -607,6 +632,7 @@
       "watch": [
         "packages/memory-core/src/recall/text-store.ts",
         "packages/memory-core/src/recall/text-segment.ts",
+        "packages/memory-core/src/recall/note-load.ts",
         "packages/memory-core/src/recall/provider.ts",
         "packages/memory-core/src/recall/text-store.test.ts"
       ],

@@ -132,7 +132,8 @@ async function withGrandchild(engine: Awaited<ReturnType<typeof rogue>>, body: (
     expect(isRunning(engine.pid)).toBe(false)
     expect(isRunning(grandchild)).toBe(true)
   } finally {
-    process.kill(grandchild, "SIGKILL")
+    // One that is gone already failed the check above, whose error must not be replaced here.
+    if (isRunning(grandchild)) process.kill(grandchild, "SIGKILL")
   }
 }
 
@@ -157,6 +158,17 @@ test.each([
   ["silent", { startTimeoutMs: 1 }, "COMPUTER_ENGINE_START_TIMEOUT"],
 ])("a launch over a %s engine is refused", async (mode, options, code) => {
   await expect(rogue(mode, options)).rejects.toMatchObject({ code })
+})
+
+test("a start that is given up is a cancel and leaves no process", async () => {
+  const controller = new AbortController()
+  const start = rogue("silent", { signal: controller.signal })
+  controller.abort(new Error("stop"))
+  await expect(start).rejects.toMatchObject({
+    code: "COMPUTER_CANCELLED",
+    disposition: NOT_SENT,
+    cause: new Error("stop"),
+  })
 })
 
 test("a command that does not exist is a typed exit", async () => {

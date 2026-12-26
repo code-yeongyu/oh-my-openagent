@@ -4,6 +4,7 @@
 //! defines, `$/cancel`, has nothing to cancel on this serial loop.
 
 use omo_computer_core::methods::Method;
+use omo_computer_core::requests::read_apps_release;
 use omo_computer_session::Session;
 use serde::de::DeserializeOwned;
 use serde_json::{json, Map, Value};
@@ -108,9 +109,15 @@ fn method_not_found(name: &str) -> Failure {
     )
 }
 
-fn dispatch(session: &mut Session, name: &str, params: Value) -> Result<Value, Failure> {
+fn dispatch(session: &mut Session, name: &str, mut params: Value) -> Result<Value, Failure> {
     let not_found = || method_not_found(name);
     let method = Method::from_name(name).ok_or_else(not_found)?;
+    // One place for every method that takes a target: a handle stands for its window or refuses.
+    let target = match params.get_mut("target") {
+        Some(Value::String(target)) => Some(target),
+        _ => None,
+    };
+    session.bind_target(target).map_err(|r| refused_call(&r))?;
     let value = match method {
         Method::EngineHello => {
             parse::<omo_computer_core::params::EmptyParams>(params)?;
@@ -163,6 +170,16 @@ fn dispatch(session: &mut Session, name: &str, params: Value) -> Result<Value, F
         Method::Observe => json!(session
             .observe(parse(params)?)
             .map_err(|u| unresolved(&u))?),
+        Method::WaitFor => json!(session
+            .wait_for(parse(params)?)
+            .map_err(|u| unresolved(&u))?),
+        Method::AppsGet => json!(session
+            .get_app(parse(params)?)
+            .map_err(|r| refused_call(&r))?),
+        Method::AppsRelease => {
+            session.release_app(&read_apps_release(parse(params)?));
+            Value::Null
+        }
         Method::AxDrill => json!(session.drill(parse(params)?).map_err(|u| unresolved(&u))?),
         Method::AxNode => json!(session
             .ax_node(parse(params)?)
