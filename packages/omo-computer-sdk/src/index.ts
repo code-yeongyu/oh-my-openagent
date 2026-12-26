@@ -15,10 +15,12 @@ export {
 } from "./errors.ts"
 export type { Picture } from "./picture.ts"
 export {
+  type Accept,
   createComputerSdk,
   type ComputerEngine,
   // The name the tool package still imports for any engine it is given.
   type ComputerEngine as FakeEngine,
+  type ReturnedObservation,
 } from "./session.ts"
 export type { StopLift } from "./stop-path.ts"
 export { type ComputerStep, type EngineStep, invalidArguments } from "./steps.ts"

@@ -1,13 +1,22 @@
 #!/usr/bin/env node
 import assert from "node:assert/strict"
+import { once } from "node:events"
 import { readFileSync } from "node:fs"
-import { isAbsolute } from "node:path"
-import { flatAdoptionMutations } from "./flat-adoption-mutations.mjs"
-import { pathToFileURL } from "node:url"
+import { availableParallelism } from "node:os"
+import { Worker } from "node:worker_threads"
 import { autoModeMutations } from "./auto-mode-mutations.mjs"
+import { computerDesktopMutations } from "./computer-desktop-mutations.mjs"
+import { computerSessionMutations } from "./computer-session-mutations.mjs"
+import { configMigrationLockMutations } from "./config-migration-lock-mutations.mjs"
+import { flatAdoptionMutations } from "./flat-adoption-mutations.mjs"
+import { postMutationFormatterMutations } from "./post-mutation-formatter-mutations.mjs"
+import { evaluateModels } from "./review-evidence.mjs"
+import { continuationSteerMutations } from "./ulw-loop-continuation-steer-mutations.mjs"
 
 // #17383: Change one transition at a time. Require both the property and the action that exposes the fault.
 const faults = {
+  ...computerDesktopMutations,
+  ...computerSessionMutations,
   "omo-native-bundled-shell": [
     [
       '  } else phase[id] = bash === build ? "rest" : AFTER_SHELL',
@@ -75,92 +84,29 @@ const faults = {
     ],
     ["  leftover = { p1: false, p2: false }\n", "", "sweepRemovesOwnLeftover", "sweepLeftovers"],
   ],
+  "recall-text-store": [
+    ["  if (lock === (second ? 2 : 1)) return\n", "", "writeEmptiesHeap", "release"],
+    [
+      '  if (oldFile === "published" && oldHolds === revision) return "old"\n',
+      '  if (oldFile === "published") return "old"\n',
+      "answersAreExact",
+      "read",
+    ],
+    [
+      '  if (oldFile === "published" && oldHolds === revision) return "old"\n',
+      '  if (oldFile !== "absent" && oldHolds === revision) return "old"\n',
+      "adoptedFilesAreComplete",
+      "load",
+    ],
+    ['  if (find(revision) !== "heap") return\n', "", "blobWrittenOnce", "publish"],
+    ["  if (!covered) return\n", "", "liveTextKept", "removeOld"],
+  ],
   "lsp-daemon-lock": [
     [
       "if (GUARDED_PROTOCOL ? !guard : guard) return",
       "if (false) return",
       "atMostOneDaemonOwner",
       "cPublishesDuringTombstone",
-    ],
-  ],
-  "computer-lease-end": [
-    ['    if (front === "lease") giveBack()\n', "    giveBack()\n", "neverOverTheUsersSwitch", "engineEnds"],
-    ['    if (front === "lease") giveBack()\n', "", "theDesktopIsNotLeftInSilence", "engineEnds"],
-    ["  if (held) {\n", "  {\n", "everyLeaseIsRestoredOnceOrReported", "engineEnds"],
-    ["  if (held) told = true\n", "", "everyLeaseIsRestoredOnceOrReported", "kill"],
-    ["  if (!approved) return\n", "", "noLeaseWithoutALiveApproval", "takeLease"],
-    ["  if (cancelled || userEnded || released) approved = false\n", "", "noLeaseWithoutALiveApproval", "takeLease"],
-    ["  if (over || calling ||", "  if (calling ||", "noRequestOfEndedWorkIsServed", "sendCall"],
-    ["  isDown = false\n  if (cancelled", "  if (cancelled", "noKeyStaysDownInALivingEngine", "engineEnds"],
-    [
-      "/** @fair */\nexport function engineEnds",
-      "export function engineEnds",
-      "anEndIsActedOn",
-      "userSteps",
-      "liveness-violation",
-    ],
-    [
-      "/** @fair */\nexport function kill",
-      "export function kill",
-      "anEndIsActedOn",
-      "engineHangs",
-      "liveness-violation",
-    ],
-  ],
-  "computer-run-approval": [
-    ['  grant = "none"\n  answer = "none"\n', '  grant = "none"\n', "noInputWithoutAYesInThisRun", "sendInput"],
-    [
-      '  grant = "none"\n  answer = "none"\n',
-      '  answer = "none"\n',
-      "theScreenIsNotUsedWithoutAYesInThisRun",
-      "useScreen",
-    ],
-    [
-      '  grant = "none"\n  answer = "none"\n',
-      '  if (grant === "held") grant = "none"\n  answer = "none"\n',
-      "theScreenIsNotUsedWithoutAYesInThisRun",
-      "useScreen",
-    ],
-    [
-      "  if (!late) return\n  late = false\n",
-      '  if (!late) return\n  late = false\n  answer = "approved"\n',
-      "noInputWithoutAYesInThisRun",
-      "sendInput",
-    ],
-    ["  isNoticed = false\n  knows = false\n", "  knows = false\n", "everyRefusalAfterAStopIsExplained", "callEnds"],
-    [
-      "  isCalling = false\n",
-      "  isCalling = false\n  if (wroteDuringCall) lift()\n",
-      "aStopOutlivesAnEarlierMessage",
-      "callEnds",
-    ],
-    ['  answer = "stopped"\n  isSilenced', "  isSilenced", "nothingIsAskedAfterAStop", "firstCalls"],
-    ['  if (wasStopped) answer = "stopped"\n', "", "nothingIsAskedAfterAStop", "firstCalls"],
-    ['  isSilenced = true\n  answer = "stopped"\n', "  isSilenced = true\n", "nothingIsAskedAfterAStop", "firstCalls"],
-    [
-      "  if (!first) return\n  first = false\n  if (!first && !second) withdraw()\n",
-      "  if (!first) return\n  first = false\n  withdraw()\n",
-      "nobodyWaitsWithoutAQuestion",
-      "firstGivesUp",
-    ],
-    [
-      "  if (!first) return\n  first = false\n  if (!first && !second) withdraw()\n",
-      "  if (!first) return\n  first = false\n",
-      "aQuestionHasACaller",
-      "firstGivesUp",
-    ],
-    [
-      "  if (!isKeyed) return\n  endAnswers()\n  isKeyStopped = true\n}",
-      "  if (!isKeyed) return\n  endAnswers()\n  resume()\n}",
-      "onlyTheUserTakesTheStopKeyBack",
-      "aCellMeetsTheStopKey",
-    ],
-    ["  if (!isTakenBack) return\n", "", "onlyTheUserTakesTheStopKeyBack", "engineResumes"],
-    [
-      "  endAnswers()\n  isKeyStopped = true\n  isLifting = true\n",
-      "  isKeyStopped = true\n  isLifting = true\n",
-      "noInputWithoutAYesInThisRun",
-      "sendInput",
     ],
   ],
   "computer-lease-origin": [
@@ -177,33 +123,6 @@ const faults = {
       "release",
     ],
   ],
-  "computer-macos-background-pointer": [
-    ["  if (aimVersion !== windowVersion) return\n", "", "neverPressesAChangedWindow", "press"],
-    ["  if (!onSpace) return // press\n", "", "onlyAReleaseIsSentOffSpace", "press"],
-    ["  if (!onSpace) return // drag\n", "", "onlyAReleaseIsSentOffSpace", "drag"],
-    ["  if (held && refusing) return\n  if (held) {", "  if (held && !refusing) {", "aStopLeavesNothingDown", "stop"],
-    [
-      "  if (refusing) return\n  held = false\n  releases = releases + 1",
-      "  if (refusing) return\n  releases = releases + 1",
-      "everyPressOwesOneRelease",
-      "lift",
-    ],
-  ],
-  "computer-macos-key-stroke": [
-    ['const elsewhere = key !== "target"', "const elsewhere = false", "keysReachOnlyTheTarget", "press"],
-    [
-      '  if (phase !== "recorded") return\n  justClicked = false\n  if (front === "app" && userActive) {',
-      '  if (phase !== "recorded") return\n  justClicked = false\n  if (false) {',
-      "theUsersKeyboardIsNotTaken",
-      "keyWindowRecords",
-    ],
-    [
-      'const taken = (front === "app" && !appWasFront) || raised',
-      "const taken = false",
-      "theWindowTheUserPickedStays",
-      "handBack",
-    ],
-  ],
   "computer-macos-space-visit": [
     ['  if (shown !== "target") return\n', "", "inputReachesOnlyAProvenWindow", "input"],
     ['if (front !== "target" || shown === "user") {', 'if (front !== "target") {', "theUsersSpaceStays", "release"],
@@ -216,30 +135,6 @@ const faults = {
       "deadline",
     ],
     ['  shown = "home"\n  front = direct', "  front = direct", "nothingOfTheVisitStays", "release"],
-  ],
-  "computer-macos-app-open": [
-    [
-      '  if (front === "app") {\n    cameForward()\n    return\n  }\n  sawUserElsewhere',
-      "  sawUserElsewhere",
-      "successLeavesTheApplicationBehind",
-      "read",
-    ],
-    ["  if (windowReads < 2) return\n", "", "theFrontIsWatchedAfterTheWindow", "read"],
-    ["  if (!hasWindow) return\n  windowReads", "  windowReads", "successNeedsAWindow", "read"],
-    [
-      '  if (sawUserElsewhere) {\n    phase = "done"\n    return\n  }\n',
-      "",
-      "aUserWhoMovedOnIsLeftAlone",
-      "activationLands",
-    ],
-    ['  phase = "returning"', '  phase = "watching"', "theFrontGoesBackAtMostOnce", "read"],
-    [
-      '  outcome = "noWindow"\n  phase = "done"',
-      '  outcome = "noWindow"',
-      "everyCallEnds",
-      "read",
-      "liveness-violation",
-    ],
   ],
   "team-lock-publish": [
     [
@@ -430,6 +325,33 @@ const faults = {
       'if (updatePhase !== "idle") return',
       "noResurrection",
       "writeUpdate",
+    ],
+  ],
+  "session-window": [
+    [
+      "  if (added === 1 && codeAt(length - 1) === 3) return -1\n  if (added === 2 && (codeAt(length - 2) === 3 || codeAt(length - 1) === 3)) return -1\n",
+      "",
+      "factsMatchPresent",
+      "hookReadFinish",
+    ],
+    [
+      "      // same position: the newest leaf may still be streaming and is re-read\n      readHead = knownHead\n      readTail = expectedTail()",
+      "      // same position: the newest leaf may still be streaming and is re-read\n      readHead = knownHead\n      readTail = knownTail",
+      "factsMatchPresent",
+      "hookReadFinish",
+    ],
+    [
+      "          const knownLength = (knownHead >= 0 ? 1 : 0) + 1\n          settledHead = codeAt(knownLength - 1)",
+      "          const knownLength = (knownHead >= 0 ? 1 : 0) + 1\n          settledHead = knownTail",
+      "factsMatchPresent",
+      "hookReadFinish",
+    ],
+    ["    if (presentLeaf() !== leaf) return -1", "    if (false) return -1", "factsMatchPresent", "hookReadFinish"],
+    [
+      "  if (readLeaf !== presentLeaf() || readCount !== count) {",
+      "  if (false) {",
+      "factsMatchPresent",
+      "hookReadFinish",
     ],
   ],
   "memory-subscription-stream": [
@@ -629,248 +551,6 @@ const faults = {
       "otherEnd",
     ],
   ],
-  "computer-eval-admission-replay": [
-    [
-      "  if (seq <= highWater) return",
-      "  if (seq <= highWater) { if (activeLease) { activeLease = false; spuriousLeaseTeardown = true } return }",
-      "rejectedReplayNeverTearsDownValidLease",
-      "admitEval",
-    ],
-  ],
-  "computer-engine-transport": [
-    ['first = cancelledFirst ? "cancelled" : "result"', 'first = "result"', "cancelledCallNeverCompletes", "reply"],
-    [
-      '  if (first === "queued") send(1)\n  else if (second === "queued") send(2)',
-      '  if (second === "queued") send(2)\n  else if (first === "queued") send(1)',
-      "requestsKeepTheirOrder",
-      "earlierCallReplies",
-    ],
-    [
-      "if (earlier || active !== 0 || ended) return",
-      "if (earlier || ended) return",
-      "requestsKeepTheirOrder",
-      "submitSecond",
-    ],
-    [
-      '  if (second === "queued") second = "unsent"\n}\n\nexport function reply',
-      "}\n\nexport function reply",
-      "cancelledQueuedCallIsNeverSent",
-      "reply",
-    ],
-    ["auditSecond = id", "auditSecond = 1", "resultCarriesItsOwnAuditId", "reply"],
-    ["  active = 0\n  rejectQueue()", "  active = 0", "exitSettlesEveryCall", "exit"],
-    ["if (!closeRequested || running) return", "if (!closeRequested) return", "closeLeavesNoOrphan", "closeResolves"],
-  ],
-  "computer-observation-context": [
-    ["  ref1 = false\n  ref2 = false\n  ref3 = false\n", "", "noStaleRefIsSent", "useFirstRef"],
-    ["  if (!ref1) return\n", "", "noStaleRefIsSent", "useFirstRef"],
-    ["  base1 = false\n  base2 = false\n  base3 = false\n", "", "theSdkNeverClaimsMoreThanTheCallerHas", "compact"],
-    ["  if (against === 1 && !base1) against = 0\n", "", "everyDiffHasItsBaseline", "returnRead"],
-    [
-      "export function dropRead(): void {\n  if (reading === 0) return\n",
-      "export function dropRead(): void {\n  if (reading === 0) return\n  base1 = true\n",
-      "theSdkNeverClaimsMoreThanTheCallerHas",
-      "dropRead",
-    ],
-    ["against = since > orderedAfter ? since : 0", "against = since", "noDiffSpansAReorder", "observeSinceFirst"],
-  ],
-  "computer-app-handle": [
-    [
-      "  reserved = before\n  if (!reusing) handle = 0\n",
-      "  if (!reusing) handle = 0\n",
-      "onlyADeliveredCallKeepsAReservation",
-      "releaseCancelled",
-    ],
-    [
-      "  reserved = before\n  if (!reusing) handle = 0\n",
-      "  reserved = false\n  if (!reusing) handle = 0\n",
-      "anUndeliveredCallEndsNoEarlierReservation",
-      "releaseCancelled",
-    ],
-    [
-      "  reserved = before\n  finish()\n",
-      "  reserved = false\n  finish()\n",
-      "anUndeliveredCallEndsNoEarlierReservation",
-      "observeFails",
-    ],
-    ["  if (!reusing) handle = 0\n", "", "onlyADeliveredCallKeepsAHandle", "releaseCancelled"],
-    [
-      "  if (replaced || closed || revoked || expired) {",
-      "  if (replaced || closed || expired) {",
-      "noInputIsAcceptedOnAnInvalidHandle",
-      "sendInput",
-    ],
-    [
-      "  if (replaced || closed || revoked || expired) {",
-      "  if (closed || revoked || expired) {",
-      "noInputIsAcceptedOnAnInvalidHandle",
-      "sendInput",
-    ],
-    ["  if (handle === 2) return\n", "", "noInputIsAcceptedOnAnInvalidHandle", "sendInput"],
-    [
-      "  if (step !== 1 || !missing || !approved) return\n",
-      "  if (step !== 1 || !missing) return\n",
-      "nothingOpensBeforeItIsApproved",
-      "openApp",
-    ],
-    [
-      "  begin()\n  finish()\n",
-      "  begin()\n  reserved = true\n  finish()\n",
-      "onlyADeliveredCallKeepsAReservation",
-      "resolveAmbiguous",
-    ],
-  ],
-  "computer-verified-cell": [
-    ["  engineLatch = true\n  hostLatch = false\n", "", "nothingIsSentAfterAnUnprovenStep", "sendStep"],
-    [
-      "  unproven = true\n  engineLatch = true\n  advance()\n",
-      "  unproven = true\n  advance()\n",
-      "nothingIsSentAfterAnUnprovenStep",
-      "sendStep",
-    ],
-    ["  hostLatch = true\n  advance()\n", "  advance()\n", "nothingIsSentAfterAnUnprovenStep", "sendStep"],
-    ["  if (engineLatch) hostLatch = true\n", "", "nothingIsSentAfterAnUnprovenStep", "sendStep"],
-    [
-      "next === 5 || engineLatch || hostLatch",
-      "next === 5 || engineLatch",
-      "nothingIsSentAfterAnUnprovenStep",
-      "sendStep",
-    ],
-    [
-      "  hostLatch = true\n  advance()\n",
-      "  hostLatch = true\n  copies = 2\n",
-      "anUnknownStepIsNeverSentTwice",
-      "answerLost",
-    ],
-    [
-      "  unproven = true\n  engineLatch = true\n  advance()\n",
-      "  unproven = true\n  engineLatch = true\n  sent = false\n",
-      "anUnknownStepIsNeverSentTwice",
-      "sendStep",
-    ],
-  ],
-  "computer-macos-input-guard": [
-    ["  if (!repeat) withheld = true\n", "  withheld = true\n", "noUserKeyStaysDown", "release"],
-    ["    appDown = true\n    withheld = false\n", "    appDown = true\n", "noUserKeyStaysDown", "release"],
-    [
-      '  if (phase === "ended" && tapOn) {\n    engineWithheld = true\n    return\n  }\n',
-      "",
-      "theEngineStopsAtTheEnd",
-      "enginePress",
-    ],
-    ['  signal = "escape"\n', '  if (signal === "none") signal = "escape"\n', "escapeOutranksAKey", "escape"],
-    ["  if (!hold) {\n", "  {\n", "holdEndsOnlyOnEscape", "press"],
-    ["/** @fair */\n", "", "anEndGivesTheInputBack", "enginePress", "liveness-violation"],
-  ],
-  "computer-macos-lease-waits": [
-    ["  recorded = true\n", "  recorded = !end\n", "theDesktopComesBack", "returned"],
-    ["  if (end && overdue > 0) return\n", "", "noWaitOutlivesTheLease", "waitOn"],
-    [
-      '  signal = "none"\n  isDown = false\n',
-      '  signal = "none"\n  end = false\n  isDown = false\n',
-      "noWaitOutlivesTheLease",
-      "waitOn",
-    ],
-    ['  signal = "none"\n  end = false\n', '  signal = "none"\n', "noLeaseEndsForAnEarlierOne", "takeLease"],
-    [
-      '  if (!userEnded) gaveUpForNothing = true\n  if (signal === "escape") stopped = true\n',
-      "  if (!userEnded) gaveUpForNothing = true\n",
-      "escapeIsRemembered",
-      "overlayGivesUp",
-    ],
-    ['  signal = "none"\n  isDown = false\n', '  signal = "none"\n', "nothingStaysDown", "returned"],
-    ["  if (pressed) latched = true\n  dropped", "  dropped", "noStopPressIsDropped", "replaceListener"],
-  ],
-  "computer-macos-stop-listener": [
-    [
-      "  owed = true\n  pressed = true\n",
-      "  owed = true\n  pressed = !leased\n",
-      "aPressWhileArmedIsNeverLost",
-      "userPressesTheChord",
-    ],
-    [
-      "  lossUntold = false\n  read()",
-      "  lossUntold = false\n  pressed = false\n  read()",
-      "aPressWhileArmedIsNeverLost",
-      "start",
-    ],
-    ['const hears = tap === "on" && !secure', 'const hears = tap === "on"', "noInputWhileDeaf", "send"],
-    ['const hears = tap === "on" && !secure', "const hears = !secure", "noInputWhileDeaf", "send"],
-    ['    tap = "gone"\n    due = false\n', '    tap = "gone"\n    due = true\n', "noInputWhileDeaf", "send"],
-    ["const isOwn = true", "const isOwn = false", "onlyTheUserStops", "engineSendsTheChord"],
-    ["const isWithheld = leased", "const isWithheld = true", "theUserKeepsTheKeyOutsideALease", "userPressesTheChord"],
-  ],
-  "computer-macos-cursor-path": [
-    ["  if (leaseHeld) return\n  if (helper", "  if (helper", "aLostBorderIsNeverHidden", "beginPath"],
-    ["  leaseHeld = false\n  borderShown = false", "  leaseHeld = false", "theBorderGoesWithItsLease", "endLease"],
-    ["  if (owed > 0) return\n", "", "theHelperOwesOneAnswerAtMost", "offerSample"],
-    [
-      '  if (path !== "running") return\n  path = "idle"',
-      '  if (path !== "running" || helper !== "up") return\n  path = "idle"',
-      "theInputGoesOutWhateverTheHelperDoes",
-      "helperDies",
-      "liveness-violation",
-    ],
-    [
-      "  if (!leaseHeld) return\n  if (owed > 0) helper",
-      "  if (!leaseHeld || owed > 0) return\n  if (owed > 0) helper",
-      "anUnansweredSampleDoesNotKeepTheLease",
-      "sendInput",
-      "liveness-violation",
-    ],
-  ],
-  "computer-presence-renderer": [
-    ['  still = "taking"', '  still = "taking"\n  markShown = false', "leaseEndKeepsTheMark", "beginStill"],
-    ['still = excluded ? "shipped" : "refused"', 'still = "shipped"', "shippedStillHoldsNoOverlay", "finishStill"],
-    ["  if (!drawn) {\n    retire()\n    return\n  }\n", "", "onlySeenSamplesAreTraced", "draw"],
-    [
-      "  leaseHeld = false\n  leaseShown = false\n}\n\n// Timeout",
-      "  leaseHeld = false\n  leaseShown = false\n  markShown = false\n}\n\n// Timeout",
-      "leaseEndKeepsTheMark",
-      "hide",
-    ],
-    ['  renderer = "retired"\n  helperAlive = false', '  renderer = "retired"', "retiredHelperIsReaped", "draw"],
-  ],
-  "computer-win32-presence": [
-    ["  if (monitors === placedFor) {", "  if (true) {", "followedMarksMatchTheMonitors", "answer"],
-    [
-      '  if (caller === "waiting") {\n    caller = "up"',
-      '  if (true) {\n    if (caller === "waiting") caller = "up"',
-      "anAbandonedSurfaceIsNeverKept",
-      "answer",
-    ],
-    [
-      '  if (caller !== "lowering" || worker !== "ended") return',
-      '  if (caller !== "lowering") return',
-      "loweredMarksAreGone",
-      "lowered",
-    ],
-  ],
-  "computer-win32-input-guard": [
-    ['    phase = "stopped"\n', "", "escapeGivesTheInputBack", "userInput"],
-    ['  if (phase !== "guarding") return\n', "", "theEngineStopsWithTheLease", "enginePress"],
-    [
-      '  if (closed || thread === "answers") return\n  closed = true\n  hooked = false',
-      '  if (closed || thread === "answers") return\n  closed = true',
-      "aClosedGuardKeepsNothing",
-      "watcherSeesTheLoss",
-    ],
-    ["  if (closed) {\n    disarm()\n    return\n  }\n", "", "aLostGuardIsNeverHealthy", "poll"],
-    [
-      '  if (closed || thread === "answers") return',
-      '  if (closed || thread !== "back") return',
-      "awayThreadLosesItsHooks",
-      "threadStalls",
-      "liveness-violation",
-    ],
-    [
-      '  if (phase !== "yielded") return',
-      '  if (phase !== "yielded" || armed) return',
-      "aBusySessionCannotKeepTheInput",
-      "userInput",
-      "liveness-violation",
-    ],
-  ],
   "computer-windows-capture-lifecycle": [
     [
       '  slot = "none"\n  held = "none"\n  sessionOpen = false\n  lastFaulted = true',
@@ -880,67 +560,13 @@ const faults = {
     ],
     ["  sessionOpen = false\n  lastFaulted = true", "  lastFaulted = true", "noSessionOutlivesItsCapture", "fault"],
   ],
-  "computer-win32-foreground-lease": [
+  "computer-eval-admission-replay": [
     [
-      '  if (front === "origin") {\n    front = "target"\n    phase = "switching"\n  } else {\n    phase = "refused"\n  }',
-      '  front = "target"\n  phase = "switching"',
-      "theUsersWindowStaysInFront",
-      "activate",
+      "  if (seq <= highWater) return",
+      "  if (seq <= highWater) { if (activeLease) { activeLease = false; spuriousLeaseTeardown = true } return }",
+      "rejectedReplayNeverTearsDownValidLease",
+      "admitEval",
     ],
-    [
-      '  if (front === "target") front = "origin"\n  phase = "refused"',
-      '  phase = "refused"',
-      "aRefusedEntryLeavesNothingBehind",
-      "giveBack",
-    ],
-    [
-      '  if (phase !== "releasing") return\n  down = false',
-      '  if (phase !== "releasing") return',
-      "nothingIsDraggedBack",
-      "pointerBack",
-    ],
-    [
-      '  if (front === "target") {\n    front = "origin"\n    desktop = "home"\n  }',
-      '  front = "origin"\n  desktop = "home"',
-      "theUsersWindowStaysInFront",
-      "takeBack",
-    ],
-  ],
-  "computer-win32-lease-assembly": [
-    ["  leaseTag = armedTag\n", "  if (leaseTag === 0) leaseTag = armedTag\n", "theGuardKnowsTheLeasesInput", "press"],
-    ["  if (escaped || !up) return\n  sentTag", "  if (escaped) return\n  sentTag", "nothingIsSentUnseen", "press"],
-    ["  pressed = false\n  held = false", "  held = false", "nothingStaysPressed", "finishCall"],
-    [
-      '  finish(escaped ? "escape" : "lost")',
-      '  finish(up ? "escape" : "lost")',
-      "anEscapeIsNeverReportedAsALoss",
-      "poll",
-    ],
-    ["  if (interrupted) return\n", "", "aCallNeverTakesTheLeaseBack", "acquire"],
-    [
-      "  if (!held || (!escaped && up)) return",
-      "  if (!held || !escaped) return",
-      "aLostSurfaceEndsTheLease",
-      "surfaceGoes",
-      "liveness-violation",
-    ],
-  ],
-  "recall-text-store": [
-    ["  if (lock === (second ? 2 : 1)) return\n", "", "writeEmptiesHeap", "release"],
-    [
-      '  if (oldFile === "published" && oldHolds === revision) return "old"\n',
-      '  if (oldFile === "published") return "old"\n',
-      "answersAreExact",
-      "read",
-    ],
-    [
-      '  if (oldFile === "published" && oldHolds === revision) return "old"\n',
-      '  if (oldFile !== "absent" && oldHolds === revision) return "old"\n',
-      "adoptedFilesAreComplete",
-      "load",
-    ],
-    ['  if (find(revision) !== "heap") return\n', "", "blobWrittenOnce", "publish"],
-    ["  if (!covered) return\n", "", "liveTextKept", "removeOld"],
   ],
   "computer-lease-telemetry": [
     [
@@ -968,6 +594,361 @@ const faults = {
       "lateEnd",
     ],
   ],
+  "post-mutation-formatter": postMutationFormatterMutations,
+  "config-migration-lock": configMigrationLockMutations,
+  "ulw-loop-continuation-steer": continuationSteerMutations,
+  "computer-win32-presence": [
+    ["  if (monitors === placedFor) {", "  if (true) {", "followedMarksMatchTheMonitors", "answer"],
+    [
+      '  if (caller === "waiting") {\n    caller = "up"',
+      '  if (true) {\n    if (caller === "waiting") caller = "up"',
+      "anAbandonedSurfaceIsNeverKept",
+      "answer",
+    ],
+    [
+      '  if (caller !== "lowering" || worker !== "ended") return',
+      '  if (caller !== "lowering") return',
+      "loweredMarksAreGone",
+      "lowered",
+    ],
+  ],
+  "computer-win32-input-guard": [
+    [
+      "  if (closed || ended) {\n    isDrained(kind)",
+      '  if (kind !== "escape" && (closed || ended)) {\n    isDrained(kind)',
+      "everyEscapeIsToldOrPasses",
+      "settle",
+    ],
+    [
+      "  if (closed || ended) {\n    isDrained(kind)",
+      '  if (closed || ended) {\n    if (kind === "escape") unread = true\n    else isDrained(kind)',
+      "everyEscapeIsToldOrPasses",
+      "settle",
+    ],
+    ["  if (escape) unread = false\n", "", "everyEscapeIsToldOrPasses", "disarm"],
+    [
+      '  closed = true\n  watcher = "removing"',
+      '  closed = true\n  escape = false\n  watcher = "removing"',
+      "everyEscapeIsToldOrPasses",
+      "disarm",
+    ],
+    [
+      "    escape = false\n    unread = false\n",
+      "    escape = false\n    closed = false\n    unread = false\n",
+      "aClosedGuardKeepsNothing",
+      "pollTakes",
+    ],
+    [
+      '    unread = true\n    phase = "stopped"\n',
+      "    unread = true\n",
+      "theEngineStopsWithTheLease",
+      "enginePresses",
+    ],
+    ['  if (lossRead) {\n    session = "ending"\n    return\n  }\n', "", "aLostGuardIsNeverHealthy", "pollTakes"],
+    ['  thread = "answers"\n  closed = true\n}', '  thread = "answers"\n}', "noUserKeyStaysDown", "settle"],
+    [
+      '  if (down && kind !== "escape" && !closed && !limit) {\n',
+      '  if (down && kind === "press" && !closed && !limit) {\n',
+      "aDrainedKeyIsNotSeen",
+      "settle",
+    ],
+    [
+      "  ended = true\n  limit = false\n  phase",
+      '  ended = true\n  watcher = "done"\n  limit = false\n  phase',
+      "hooksOutliveALeaseOnlyToDrain",
+      "disarm",
+    ],
+    [
+      '  if (thread === "answers" && !closed && !(',
+      '  if (thread !== "ended" && !closed && !(',
+      "awayThreadLosesItsHooks",
+      "userPressesTheKey",
+      "liveness-violation",
+    ],
+    [" && !(ended && (limit || !down))) return", ") return", "aDrainEnds", "settle", "liveness-violation"],
+    [
+      '(phase === "guarding" && !ended)) return\n  limit',
+      "!ended) return\n  limit",
+      "aBusySessionCannotKeepTheInput",
+      "theKeyRepeats",
+      "liveness-violation",
+    ],
+    [
+      '(kind !== "press" || !down || limit)',
+      '(kind !== "press" || !down)',
+      "aHeldKeyComesBack",
+      "settle",
+      "liveness-violation",
+    ],
+    ["    const keep = down && !before\n", "    const keep = down || before\n", "noUserKeyStaysDown", "settle"],
+  ],
+  "computer-win32-lease-handover": [
+    [
+      "  taken = lives && (last || takenDrains())\n",
+      "  taken = false\n",
+      "aKeyTakenOverIsNoInputOfTheNextLease",
+      "oldThreadSettles",
+    ],
+    [
+      '  if (kind === "release") taken = false\n  if (!keep)',
+      "  if (!keep)",
+      "aNewPressIsNeverTakenForAnOldOne",
+      "settle",
+    ],
+    [
+      '  const lives = !closed && thread === "answers"\n',
+      "  const lives = !closed\n",
+      "aNewPressIsNeverTakenForAnOldOne",
+      "settle",
+    ],
+    ['  if (!keep && kind === "press") before = true\n', "", "noUserKeyStaysDown", "settle"],
+    ["  before = true\n  taken = false\n", "  taken = false\n", "noUserKeyStaysDown", "settle"],
+    [
+      "  if (down && !closed && !limit) {\n",
+      '  if (down && kind === "press" && !closed && !limit) {\n',
+      "aDrainedKeyIsNotSeen",
+      "settle",
+    ],
+    [
+      "  ended = true\n  limit = false\n  session",
+      '  ended = true\n  watcher = "done"\n  limit = false\n  session',
+      "hooksOutliveALeaseOnlyToDrain",
+      "disarm",
+    ],
+    [
+      " && !(ended && (limit || !(down || takenDrains())))) return",
+      ") return",
+      "aDrainEnds",
+      "theKeyRepeats",
+      "liveness-violation",
+    ],
+    [
+      '  if (kind === "press" && takenLimit) taken = false\n',
+      '  if (kind === "press" && takenLimit) return\n',
+      "aKeyIsTheUsersPastTheOldLimit",
+      "theKeyRepeats",
+      "liveness-violation",
+    ],
+    ['  if (kind === "press" && takenLimit) taken = false\n', "", "aPressPastTheOldLimitIsThisLeasesInput", "settle"],
+    [
+      '  if (kind === "press" && isEscape && !ended && !closed) taken = false\n',
+      "",
+      "anEscapeIsAlwaysOneToThisLease",
+      "settle",
+    ],
+    [
+      "  if (!before) down = true\n  heard",
+      "  if (!before && !isEscape) down = true\n  heard",
+      "theReleaseOfAWithheldPressReachesNoApp",
+      "settle",
+    ],
+  ],
+  "computer-win32-held-keys": [
+    [
+      '/** judge.rs, `put`. @fair */\nexport function put() {\n  if (press !== "weighed") return\n  press = second ? "repeated" : "added"\n  second = true\n}\n\n/** judge.rs, `conclude`, with `Report::record`, one compare-and-swap. @fair */\nexport function record() {\n  if (press !== "added" && press !== "repeated") return\n  if ((!ended && !lost) || (press === "repeated" && !lost && !limit)) {\n    press = "recorded"\n    return\n  }\n  press = "refused"\n  second = false\n}\n\n/** os.rs, `withholds` returns, and the hook procedure after it. @fair */\nexport function answer() {\n  if (press !== "recorded" && press !== "refused") return\n  secondIsKept = press === "recorded"\n  secondIsSeen = press === "refused"\n  press = "none"\n}',
+      '/** @fair */\nexport function record() {\n  if (press !== "weighed") return\n  press = "added"\n  if (ended || lost) press = second && !lost && !limit ? "recorded" : "refused"\n  if (press === "refused") second = false\n}\n\n/** @fair */\nexport function add() {\n  if (press !== "added") return\n  press = "recorded"\n  second = true\n}\n\n/** @fair */\nexport function answer() {\n  if (press !== "recorded" && press !== "refused") return\n  secondIsKept = press === "recorded"\n  secondIsSeen = press === "refused"\n  press = "none"\n}',
+      "aWithheldKeyKeepsTheHooks",
+      "answer",
+    ],
+    [
+      "// mod.rs, `disarm`: `Report::end`, one swap.\nexport function end() {\n  if (ended) return\n  ended = true\n}\n\n/** mod.rs, `disarm`: `Report::is_over`. @fair */\nexport function look() {\n  if (!ended || looked) return\n  looked = true\n  if (isEmpty()) hooked = false\n}",
+      "export function look() {\n  if (looked) return\n  looked = true\n  if (isEmpty()) hooked = false\n}\n\n/** @fair */\nexport function end() {\n  if (!looked || ended) return\n  ended = true\n}",
+      "aWithheldKeyKeepsTheHooks",
+      "firstGoesDown",
+    ],
+    [
+      "  looked = true\n  if (isEmpty()) hooked = false\n",
+      "  looked = true\n  hooked = false\n",
+      "aWithheldKeyKeepsTheHooks",
+      "look",
+    ],
+    [
+      '/** judge.rs, `put`. @fair */\nexport function put() {\n  if (press !== "weighed") return\n  press = second ? "repeated" : "added"\n  second = true\n}\n\n/** judge.rs, `conclude`, with `Report::record`, one compare-and-swap. @fair */\nexport function record() {\n  if (press !== "added" && press !== "repeated") return\n  if ((!ended && !lost) || (press === "repeated" && !lost && !limit)) {\n    press = "recorded"\n    return\n  }\n  press = "refused"\n  second = false\n}\n\n/** os.rs, `withholds` returns, and the hook procedure after it. @fair */\nexport function answer() {\n  if (press !== "recorded" && press !== "refused") return\n  secondIsKept = press === "recorded"\n  secondIsSeen = press === "refused"\n  press = "none"\n}\n\nconst isEmpty = () => !first && !second\n\n// drain.rs, `go_on`, in the hooks of the next lease.\nexport function firstComesUp() {\n  if (!nextIsIn || !first) return\n  first = false\n  firstIsKept = false\n}',
+      '/** @fair */\nexport function record() {\n  if (press !== "weighed") return\n  press = "added"\n  if (ended || lost) press = second && !lost && !limit ? "recorded" : "refused"\n  if (press === "refused") second = false\n  if (press === "added") recorded = true\n}\n\n/** @fair */\nexport function add() {\n  if (press !== "added") return\n  press = "recorded"\n  second = true\n}\n\n/** @fair */\nexport function answer() {\n  if (press !== "recorded" && press !== "refused") return\n  secondIsKept = press === "recorded"\n  secondIsSeen = press === "refused"\n  press = "none"\n}\n\nlet recorded = false\nlet sawNone = false\nlet cleared = false\nconst isEmpty = () => cleared || !(recorded || first || second)\n\nexport function firstComesUp() {\n  if (!nextIsIn || !first) return\n  first = false\n  firstIsKept = false\n  sawNone = !second\n}\n\n/** @fair */\nexport function clearTheBit() {\n  if (!sawNone) return\n  sawNone = false\n  cleared = true\n}',
+      "aWithheldKeyKeepsTheHooks",
+      "beat",
+    ],
+    ['  press = "refused"\n  second = false\n', '  press = "refused"\n', "aPressThatPassedIsNotKept", "answer"],
+    [
+      '(press === "repeated" && !lost && !limit)) {\n    press = "recorded"\n    return\n  }',
+      '(press === "repeated" && !lost && !limit)) {\n    if (ended) second = false\n    press = "recorded"\n    return\n  }',
+      "onlyItsOwnKeyIsTakenOut",
+      "record",
+    ],
+    ["!(limit || isEmpty())", "!isEmpty()", "theHooksGo", "nextLeaseBegins", "liveness-violation"],
+  ],
+  "computer-win32-foreground-lease": [
+    [
+      '  if (front === "user") {\n    finish()\n    return\n  }\n  if (isAgain()',
+      "  if (isAgain()",
+      "theUsersWindowStaysInFront",
+      "activate",
+    ],
+    [
+      'const grants = () => lastInput === "engine"',
+      "const grants = () => true",
+      "theUsersWindowStaysInFront",
+      "activate",
+    ],
+    [
+      '  if (userPointed || phase === "pointerRead") return',
+      "  if (userPointed) return",
+      "theUsersPointerStays",
+      "movePointerBack",
+    ],
+    [
+      '  if (entering) leg = "giveBack"\n  else if',
+      '  if (entering) {\n    phase = "refused"\n    return\n  }\n  if',
+      "aRefusedEntryLeavesNothingBehind",
+      "tryOnceMore",
+    ],
+    [
+      '  readBack = desktop\n  readFront = front\n  phase = "done"\n}\n\n/** A desktop',
+      '  readFront = front\n  phase = "done"\n}\n\n/** A desktop',
+      "anEndedLeaseGivesEverythingBack",
+      "checkTheFront",
+    ],
+    [
+      '  if (phase !== "waiting" || settling) return',
+      '  if (phase !== "waiting") return',
+      "anEntryTheUserLeftAloneSucceeds",
+      "seeTheFront",
+    ],
+    ["  if (tries === 2) {", "  if (tries === 2 || !entering) {", "aLeaseTheUserLeftAloneComesHome", "seeTheFront"],
+    ["  if (tries === 2) {", "  if (tries === 3) {", "thereIsOneRetry", "tryOnceMore"],
+    ["  if (disturbed || typed || isShort) {", "  if (isShort) {", "noRetryAgainstTheUser", "tryOnceMore"],
+    [
+      '  if (phase !== "releasing") return\n  down = false',
+      '  if (phase !== "releasing") return',
+      "nothingIsDraggedBack",
+      "movePointerBack",
+    ],
+    [
+      '  if (phase !== "arriving" || desktop !== (entering ? "away" : "home")) return',
+      '  if (phase !== "arriving") return',
+      "inputWaitsForTheTargetsDesktop",
+      "press",
+    ],
+    ["    if (isShort) {\n      finish()\n      return\n    }\n", "", "aRetryNeverOutlivesTheAttempt", "activate"],
+    [
+      '  if (isAgain() && typed) {\n    if (leg === "handBack") giveUp()\n    else finish()\n    return\n  }\n',
+      "",
+      "noRetryAgainstTheUser",
+      "checkTheFront",
+    ],
+    [
+      '  else if (front === "origin" && !disturbed && !typed) leg = "turnBack"\n',
+      "",
+      "theWindowInFrontIsSeen",
+      "tryOnceMore",
+    ],
+    [
+      'leg === "giveBack" && !gaveBackAgain',
+      'leg === "giveBack" && gaveBackAgain',
+      "aRefusedEntryLeavesNothingBehind",
+      "activate",
+    ],
+    [
+      '  if (phase !== "showing" || !(seen || typed)) return',
+      '  if (phase !== "showing") return',
+      "anEntryTheUserLeftAloneSucceeds",
+      "seeTheFront",
+    ],
+  ],
+
+  "computer-win32-lease-assembly": [
+    [
+      "  leaseTag = armedTag\n",
+      "  if (leaseTag === 0) leaseTag = armedTag\n",
+      "theGuardKnowsTheLeasesInput",
+      "pressTheButton",
+    ],
+    [
+      '  if (lease !== "releasing") return\n  pressed = false\n',
+      '  if (lease !== "releasing") return\n',
+      "nothingStaysPressed",
+      "lastWord",
+    ],
+    [
+      '    check = "none"\n    lease = "releasing"\n',
+      '    check = "passed"\n',
+      "nothingIsSentAfterTheLossIsSeen",
+      "pressTheButton",
+    ],
+    ['sentUnseen += 1\n  check = "none"\n', "sentUnseen += 1\n", "onlyOneUnitIsSentUnseen", "releaseTheButton"],
+    [
+      '  end = escaped ? "escape" : asked\n',
+      '  end = asked === "lost" ? "lost" : escaped ? "escape" : asked\n',
+      "anEscapeIsNeverReportedAsALoss",
+      "lastWord",
+    ],
+    ['  end = escaped ? "escape" : asked\n', "  end = asked\n", "escapeIsRecorded", "lastWord"],
+    [" || leases === 2 || interrupted) return", " || leases === 2) return", "aCallNeverTakesTheLeaseBack", "arm"],
+    [
+      "  if (sawEscape || !up) {",
+      '  if (!sawEscape && !up) {\n    check = "none"\n    return\n  }\n  if (sawEscape) {',
+      "aLostSurfaceEndsTheLease",
+      "checkTheInput",
+      "liveness-violation",
+    ],
+    [
+      "  sawEscape = escaped\n",
+      "  sawEscape = false\n",
+      "anEscapeEndsTheLease",
+      "checkTheSurface",
+      "liveness-violation",
+    ],
+  ],
+  "computer-wayland-stop-chord": [
+    // The engine introduced itself once, to the first portal: after a restart it stayed deaf.
+    ['met === now ? "open"', 'met > 0 ? "open"', "armingAtAPortalThatStaysWorks", "open"],
+    ["    met = named\n", "", "armingAtAPortalThatStaysWorks", "open"],
+    ["  heard = seen\n", "  if (heard === 0) heard = seen\n", "armingAtAPortalThatStaysWorks", "meet"],
+    ["  heard = seen\n  chord = false\n", "  heard = seen\n", "anArmedChordIsListenedFor", "hear"],
+    ["  if (ours || rival) return\n", "  if (rival) return\n", "anArmedChordIsListenedFor", "rivalArms"],
+    // The introduction itself started the portal: the bus kept it, handed it over after the engine
+    // had given up, and the next one was rejected.
+    ["  // Nothing is left behind.\n", "  late = now + 1\n", "armingAtAPortalThatStaysWorks", "register"],
+    ["registered === now && asked !== now", "registered === now", "armingAtAPortalThatStaysWorks", "register"],
+    ["  if (named !== found) {\n", "  if (true) {\n", "armingAtAPortalThatStaysWorks", "register"],
+  ],
+  "computer-presence-renderer": [
+    ['  still = "taking"', '  still = "taking"\n  markShown = false', "leaseEndKeepsTheMark", "beginStill"],
+    ['still = excluded ? "shipped" : "refused"', 'still = "shipped"', "shippedStillHoldsNoOverlay", "finishStill"],
+    ["  if (!drawn) {\n    retire()\n    return\n  }\n", "", "onlySeenSamplesAreTraced", "draw"],
+    [
+      "  leaseHeld = false\n  leaseShown = false\n}\n\n// Timeout",
+      "  leaseHeld = false\n  leaseShown = false\n  markShown = false\n}\n\n// Timeout",
+      "leaseEndKeepsTheMark",
+      "hide",
+    ],
+    ['  renderer = "retired"\n  helperAlive = false', '  renderer = "retired"', "retiredHelperIsReaped", "draw"],
+  ],
+  "computer-macos-input-guard": [
+    ["  if (!repeat) withheld = true\n", "  withheld = true\n", "noUserKeyStaysDown", "release"],
+    ["    appDown = true\n    withheld = false\n", "    appDown = true\n", "noUserKeyStaysDown", "release"],
+    [
+      '  if (phase === "ended" && tapOn) {\n    engineWithheld = true\n    return\n  }\n',
+      "",
+      "theEngineStopsAtTheEnd",
+      "enginePress",
+    ],
+    ['  signal = "escape"\n', '  if (signal === "none") signal = "escape"\n', "escapeOutranksAKey", "escape"],
+    ["  if (!hold) {\n", "  {\n", "holdEndsOnlyOnEscape", "press"],
+    ["/** @fair */\n", "", "anEndGivesTheInputBack", "enginePress", "liveness-violation"],
+  ],
+  "sync-resume": [
+    ['  else if (entry === "idle") entry = "starting"\n', "", "openedSessionSyncs", "openSession"],
+    ['  entry = lookAgain ? "starting" : "idle"', '  entry = "idle"', "openedSessionSyncs", "settle"],
+    ["  if (closing) arriving += 1\n  else enter()", "  enter()", "oneEngineAtATime", "readSwitch"],
+    [
+      '  if (entry !== "idle" || !on || closing) return',
+      '  if (entry !== "idle" || !on) return',
+      "oneEngineAtATime",
+      "readSwitch",
+    ],
+    ['  entry = "absent"\n  lookAgain = false', "  lookAgain = false", "heldExactlyBySessions", "closeSession"],
+  ],
 }
 
 const { models } = JSON.parse(readFileSync("specs/tla/manifest.json", "utf8"))
@@ -978,33 +959,47 @@ assert.deepEqual(
   "Expected controls for every registered model and no extras",
 )
 
-const modulePath = process.env.TLA_PACKAGE_PATH ?? "tla"
-const tla = await import(isAbsolute(modulePath) ? pathToFileURL(modulePath).href : modulePath)
-
-async function check(source, fileName, checkDeadlock) {
-  const compiled = await tla.compile({ source, fileName })
-  const options = { ...compiled, workers: 1 }
-  if (checkDeadlock === true) {
-    options.config = { ...tla.parseConfig(compiled.config), checkDeadlock: true }
-  }
-  return tla.check(options)
-}
-
-for (const { id, spec, checkDeadlock } of models) {
+const checks = models.flatMap(({ id, spec, checkDeadlock }) => {
   assert.ok(faults[id].length > 0, `${id}: no mutations`)
   const source = readFileSync(spec, "utf8")
-  const baseline = await check(source, spec, checkDeadlock)
-  assert.equal(baseline.status, "success", `${id}: baseline failed: ${baseline.failure?.message ?? baseline.status}`)
-  for (const [before, after, property, action, kind = "invariant-violation"] of faults[id]) {
+  const baseline = { id, spec, checkDeadlock, source, label: `${id}: baseline`, expected: { status: "success" } }
+  const mutants = faults[id].map(([before, after, property, action, status = "invariant-violation"]) => {
     const label = `${id}: ${before} -> ${after}`
     const parts = source.split(before)
     assert.equal(parts.length, 2, `${label}: expected exactly one mutation target`)
-    const result = await check(parts.join(after), spec, checkDeadlock)
-    assert.equal(result.status, kind, `${label}: expected ${property}, got ${result.status}`)
-    const { name, trace } = result.violation
-    assert.equal(name, property, `${label}: unexpected property`)
-    const actions = trace.slice(1).map((step) => step.action)
-    assert.equal(actions.at(-1), action, `${label}: unexpected counterexample`)
-    console.log(`${id}: ${kind} ${name} via ${actions.join(" -> ")}`)
+    return { id, spec, checkDeadlock, source: parts.join(after), label, expected: { status, property, action } }
+  })
+  return [baseline, ...mutants]
+})
+
+// A model with many states outlasts all the small ones, so the slots are shared by checks, not by models.
+const MAX_WORKERS = 4
+const idle = []
+
+async function run({ id, spec, checkDeadlock, source, label, expected }) {
+  const worker = idle.pop() ?? new Worker(new URL("./tla-mutation-worker.mjs", import.meta.url))
+  worker.postMessage({ source, spec, checkDeadlock })
+  const [{ status, property, actions, error, distinctStates, seconds }] = await once(worker, "message")
+  idle.push(worker)
+  const found = status === "success" ? { status } : { status, property, action: actions?.at(-1) }
+  // Several endless runs can break a liveness property, and the Node.js version decides which one the checker shows.
+  if (status === "liveness-violation") found.action = expected.action
+  try {
+    assert.deepEqual(found, expected, `${label}: ${error ?? "unexpected result"}`)
+  } catch (failure) {
+    return failure.message
   }
+  const answer = status === "success" ? "baseline holds" : `${status} ${property} via ${actions.join(" -> ")}`
+  console.log(`${id}: ${answer} (${distinctStates} states, ${seconds.toFixed(1)} s)`)
+  return undefined
 }
+
+const startedAt = performance.now()
+const slots = Math.min(MAX_WORKERS, availableParallelism())
+const failures = (await evaluateModels(checks, run, slots)).filter((failure) => failure !== undefined)
+await Promise.all(idle.map((worker) => worker.terminate()))
+const seconds = Math.round((performance.now() - startedAt) / 1000)
+console.log(
+  `${models.length} models, ${checks.length - models.length} faults, ${failures.length} failures, ${slots} workers, ${seconds} s`,
+)
+assert.equal(failures.length, 0, failures.join("\n\n"))

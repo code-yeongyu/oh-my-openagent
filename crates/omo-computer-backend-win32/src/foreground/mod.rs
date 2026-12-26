@@ -5,11 +5,13 @@
 //! can tell it from the user's. The pointer is therefore never moved with `SetCursorPos`, which
 //! a hook sees untagged.
 
+mod arrival;
 pub mod desk;
 pub mod entry;
 pub mod input;
 pub mod keys;
 pub mod lease;
+pub mod spaces;
 pub mod text;
 
 #[cfg(windows)]

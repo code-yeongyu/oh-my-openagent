@@ -2,7 +2,7 @@
 // Do not edit by hand; run `bun run --cwd packages/omo-computer-protocol generate`.
 
 /** sha256 of the schema file this module was generated from; the schema-drift test compares it. */
-export const SCHEMA_SHA256 = "7687bae65463791faa681adce3b09ef942ce9972affcd0c71e13d8bfc5260e80" as const
+export const SCHEMA_SHA256 = "c53838a9be022b8035c5a22ebd6deabf5d03215d50c0fec66299e0bd22aa2680" as const
 
 /** The wire protocol version `engine.hello` reports. */
 export const PROTOCOL_VERSION = "1" as const

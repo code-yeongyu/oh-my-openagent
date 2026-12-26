@@ -45,6 +45,8 @@ pub enum Held {
 }
 
 impl Held {
+    pub const ESCAPE: Self = Self::Key(ESCAPE);
+
     /// How many bits [`Self::bit`] needs.
     pub const COUNT: usize = 0x105;
 
@@ -84,7 +86,7 @@ pub fn read(raw: RawEvent, engine: Option<u64>) -> (Act, GuardInput) {
             (mouse(message, Held::Extra(data >> 16)), whole(tag, engine))
         }
     };
-    let kind = if act == Act::Press(Held::Key(ESCAPE)) {
+    let kind = if act == Act::Press(Held::ESCAPE) {
         InputKind::Escape
     } else {
         InputKind::Other

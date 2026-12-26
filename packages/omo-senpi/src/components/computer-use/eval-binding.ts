@@ -42,18 +42,22 @@ export type ComputerEvalAdmissionProvider = (
 
 export interface ComputerEvalLoader {
   load(): Promise<{
-    /** `lifetimes` outlive the call: what it took for its cell, kernel or turn is given back when they end. */
+    /**
+     * `lifetimes` outlive the call: what it took for its cell, kernel or turn is given back when they end. A result counts
+     * as delivered once `accept` returned. When it throws, the call gives back what it took.
+     */
     dispatch(
       toolCallId: string,
       input: unknown,
       signal: AbortSignal,
       lifetimes: ComputerEvalBindingScope["lifecycle"],
+      accept: () => Promise<void>,
     ): Promise<unknown>
   }>
 }
 
 const DOCUMENTATION = `computer: use apps on this desktop. Each call passes the user's consent and safety checks. Read the computer-use skill before the first cell that uses it: this is the short list, and the skill says what each result allows.
-- await computer.getApp(name, { window }?) finds an app by exact name or app key, opens it in the background when it has no window, and returns { id, window, observation, tips } with the helpers below. It lasts for this turn. When several windows fit, the error's candidates list them; pass one id as window.
+- await computer.getApp(name, { window }?) finds an app by exact name or app key, opens it in the background when it has no window, and returns { id, window, observation, tips } with the helpers below. It lasts for this turn. When several windows fit, the error's candidates list them; pass one id as window. When several apps have the name, pass one candidate's appKey as name.
 - computer.window(id) and an app have observe({ since, query, settle }?), screenshot(), click(x, y), doubleClick(x, y), scroll(x, y, dx, dy), drag({ x, y }, { x, y }), type(text), pressKey(chord), batch(actions).
 - computer.ax.node(ref), computer.ax.children(ref), computer.ax.drill(ref), computer.ax.performAction(ref, name), computer.ax.setValue(ref, value); computer.displays(); computer.capabilities()
 - await computer.diagnose() when a call cannot start or is refused: value.problems says what is missing on this computer, each with the action the user has to take. Tell the user; it asks for nothing and changes nothing.
@@ -164,10 +168,22 @@ export function registerComputerEvalBinding(
           if (execution.signal.aborted) {
             throw execution.signal.reason ?? new Error("Computer binding scope revoked")
           }
-          const result = await loaded.dispatch(scope.cellId, input, execution.signal, scope.lifecycle)
-          if (!enabled()) throw new Error("Computer use is off")
-          assertLiveScope(scope)
-          assertHostContext(scope, freshContext)
+          const assertWanted = () => {
+            if (!enabled()) throw new Error("Computer use is off")
+            assertLiveScope(scope)
+            assertHostContext(scope, freshContext)
+          }
+          let accepted = false
+          const result = await loaded.dispatch(scope.cellId, input, execution.signal, scope.lifecycle, async () => {
+            assertWanted()
+            // A host may end the admission's signal with its release. That is no cancel of a call that is done.
+            execution.dropAdmission()
+            await releaseAdmission(admission)
+            assertWanted()
+            accepted = true
+          })
+          // An accepted result is the kernel's. Any other answer hands nothing over and may still be refused.
+          if (!accepted) assertWanted()
           return result
         } finally {
           execution.dispose()

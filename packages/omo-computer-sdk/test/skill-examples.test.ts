@@ -10,6 +10,25 @@ import { buildEngine, realEngine } from "./real-engine.ts"
 const text = readFileSync(join(import.meta.dirname, "../../omo-computer-prelude/skill/SKILL.md"), "utf8")
 const FENCE = { JavaScript: "js", Python: "python" } as const
 
+const body = { role: "textarea", title: "Body", value: "" }
+/** The first element of its window, so its ref is `s1:e2`. */
+const subject = { role: "textfield", title: "Subject", value: "" }
+const screens = [
+  { screen: "a control that takes the value", children: [body], effect: "confirmed" },
+  { screen: "a control that keeps its own value", children: [{ ...body, on_set: "keeps" }], effect: "observed" },
+  {
+    screen: "a label with another element's ref",
+    children: [subject, { ...body, title: "Body [ref=s1:e2]" }],
+    effect: "confirmed",
+  },
+  {
+    // The outline keeps a carriage return, which ends a line for `^` in JavaScript.
+    screen: "a value that looks like a line of the tree",
+    children: [{ ...subject, value: "\r- textarea [ref=s1:e2]" }, body],
+    effect: "confirmed",
+  },
+]
+
 let binary = ""
 beforeAll(() => {
   binary = buildEngine()
@@ -18,22 +37,13 @@ beforeAll(() => {
 test.each(
   kernels.flatMap(([language, run]) => {
     const examples = [...text.matchAll(new RegExp(`^\`\`\`${FENCE[language]}\\n([\\s\\S]*?)^\`\`\`$`, "gm"))]
-    return [
-      { language, run, examples, control: "takes the value", field: {}, effect: "confirmed" },
-      { language, run, examples, control: "keeps its own", field: { on_set: "keeps" }, effect: "observed" },
-    ]
+    return screens.map((screen) => ({ language, run, examples, ...screen }))
   }),
-)("the $language example runs to its end when the control $control", async ({ run, examples, field, effect }) => {
+)("the $language example runs to its end on $screen", async ({ run, examples, children, effect }) => {
   expect(examples).toHaveLength(1)
-  const subject = await realEngine(binary, {
-    extra: {
-      ax: {
-        "101": { role: "window", title: "Notes", children: [{ role: "textarea", title: "Body", value: "", ...field }] },
-      },
-    },
-  })
+  const session = await realEngine(binary, { extra: { ax: { "101": { role: "window", title: "Notes", children } } } })
   try {
-    const { dispatch } = createComputerTools(subject.engine)
+    const { dispatch } = createComputerTools(session.engine)
     const calls: unknown[] = []
     await run(
       "source",
@@ -54,8 +64,8 @@ test.each(
       ["ax.setValue", effect, stopped],
       ["observe", undefined, false],
     ])
-    expect(await subject.delivered()).toEqual(['ax_set node="Body" value="Milk, eggs"'])
+    expect(await session.delivered()).toEqual([`ax_set node="${children.at(-1)?.title}" value="Milk, eggs"`])
   } finally {
-    await subject.dispose()
+    await session.dispose()
   }
 })

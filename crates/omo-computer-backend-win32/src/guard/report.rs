@@ -73,9 +73,11 @@ pub struct Report {
     /// The user's presses this guard let through and that are still down. The next lease's hooks may
     /// go in while one is on its way to an app.
     pub seen: Keys,
-    /// When the hooks' thread last ran, in nanoseconds since it first did.
+    /// When the hooks' thread last ran, in nanoseconds since the lease began.
     began: OnceLock<Instant>,
     ran: AtomicU64,
+    /// The user's presses, releases and wheel turns, whatever became of them.
+    user_input: AtomicU64,
     /// Drains of earlier leases this one took over, each with a limit of its own.
     earlier: Vec<Arc<Self>>,
 }
@@ -92,18 +94,21 @@ const fn strongest(word: u8) -> Option<GuardSignal> {
 }
 
 impl Report {
-    /// The report of a lease that goes on withholding what `last` still does.
+    /// The report of a lease that goes on withholding what `last` still does. It is made before the
+    /// hooks go in, so a thread that stalls from the start is away from `now` on.
     pub fn taking_over(last: Option<&Arc<Self>>, now: Instant) -> Self {
         let drains = last
             .into_iter()
             .flat_map(|last| last.earlier.iter().chain([last]));
-        Self {
+        let report = Self {
             earlier: drains
                 .filter(|drain| !drain.is_over(now))
                 .cloned()
                 .collect(),
             ..Self::default()
-        }
+        };
+        report.runs(now);
+        report
     }
 
     /// The drain that was taken over with `key` still down.
@@ -112,6 +117,17 @@ impl Report {
             .iter()
             .find(|drain| drain.down.has(key))
             .cloned()
+    }
+
+    /// Counted before the event is answered, so before any app can have it.
+    pub fn user_acts(&self) {
+        self.user_input.fetch_add(1, Ordering::SeqCst);
+    }
+
+    /// `None` once the lease ended or the guard was lost: an event may have gone by uncounted.
+    pub fn user_input(&self) -> Option<u64> {
+        let count = self.user_input.load(Ordering::SeqCst);
+        (!self.has(ENDED | CLOSED)).then_some(count)
     }
 
     pub fn runs(&self, now: Instant) {

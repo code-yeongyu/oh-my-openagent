@@ -4,7 +4,7 @@ use omo_computer_core::params::Button;
 
 use super::kit::{point, tagged, Fake, HOME, OTHER, TAG, TARGET};
 use crate::foreground::desk::{Desk, Pixel};
-use crate::foreground::entry::Steps;
+use crate::foreground::entry::{SecondTry, Steps, Tried, TryEnd};
 use crate::foreground::input::{self, Packet};
 use crate::foreground::lease::Lease;
 
@@ -184,6 +184,77 @@ fn a_window_chosen_on_the_visited_desktop_ends_the_lease_without_a_wait() {
     assert_eq!((desk.front, after.spaces), (Some(OTHER), observed.spaces));
 }
 
+/// A lease that just jumped to the target's desktop, so the shell drops the restore's switch.
+fn just_jumped(desk: &mut Fake) -> (Lease, Origin) {
+    desk.app(TARGET).desktop = Some("two");
+    desk.settle_ms = 500;
+    let mut lease = Lease::default();
+    lease.set_tag(TAG);
+    let origin = lease.origin(desk).expect("the origin");
+    lease.enter(desk, &TARGET.id()).expect("enters");
+    desk.sent.clear();
+    desk.activations.clear();
+    (lease, origin)
+}
+
+/// The guard lets the user's keys through again soon after the lease ended.
+#[test]
+fn a_user_who_types_keeps_their_window_whatever_the_shell_does() {
+    for front_ms in [0, 20, 100, 240] {
+        let mut desk = Fake::new();
+        let (mut lease, origin) = just_jumped(&mut desk);
+        desk.front_ms = front_ms;
+        desk.is_typing = true;
+        restored(&mut lease, &mut desk, &origin);
+        assert_eq!(desk.activations, [HOME], "{front_ms} ms");
+        assert_eq!(desk.front, Some(HOME), "{front_ms} ms");
+        let home = desk.typed_into.iter().position(|window| *window == HOME);
+        let after = &desk.typed_into[home.expect("typed into their window")..];
+        assert!(after.iter().all(|window| *window == HOME), "{front_ms} ms");
+    }
+}
+
+/// One key is enough, whenever it comes before the second activation.
+#[test]
+fn a_key_at_any_step_of_the_second_try_stops_it() {
+    let steps: [(usize, &[_], _); 2] = [(2, &[HOME], HOME), (3, &[HOME, TARGET], TARGET)];
+    for (claim, activations, front) in steps {
+        let mut desk = Fake::new();
+        let (mut lease, origin) = just_jumped(&mut desk);
+        desk.on_later_claim(claim, Fake::types);
+        restored(&mut lease, &mut desk, &origin);
+        assert_eq!(desk.activations, activations, "claim {claim}");
+        assert_eq!(desk.front, Some(front), "claim {claim}");
+    }
+}
+
+#[test]
+fn without_a_guard_there_is_no_second_try() {
+    let mut desk = Fake::new();
+    let (mut lease, origin) = just_jumped(&mut desk);
+    desk.user_input = None;
+    restored(&mut lease, &mut desk, &origin);
+    assert_eq!(desk.activations, [HOME]);
+}
+
+/// A window in front on a desktop nobody sees takes the user's keys unseen.
+#[test]
+fn a_restore_that_cannot_change_the_desktop_leaves_the_window_there_in_front() {
+    let late: fn(&mut Fake) = |desk| desk.settle_ms = 5_000;
+    let denied: fn(&mut Fake) = |desk| desk.allows.extend([true, false]);
+    let slow: fn(&mut Fake) = |desk| {
+        desk.pause_ms = 800;
+    };
+    for (case, fault) in [("late", late), ("denied", denied), ("slow", slow)] {
+        let mut desk = Fake::new();
+        let (mut lease, origin) = just_jumped(&mut desk);
+        fault(&mut desk);
+        let after = restored(&mut lease, &mut desk, &origin);
+        assert_eq!((desk.front, desk.desktop), (Some(TARGET), "two"), "{case}");
+        assert_eq!(after.front_window, Some(TARGET.id()), "{case}");
+    }
+}
+
 #[test]
 fn a_restore_right_after_the_entry_switch_is_tried_once_more() {
     let mut desk = Fake::new();
@@ -209,13 +280,18 @@ fn a_restore_right_after_the_entry_switch_is_tried_once_more() {
         attempt.steps,
         Steps {
             front_ms: Some(0),
-            desktop_ms: Some(640),
+            desktop_ms: Some(690),
+            second_try: SecondTry::Tried(Tried {
+                hand_back_ms: Some(600),
+                activated_ms: Some(650),
+                end: TryEnd::Switched,
+            }),
         }
     );
 }
 
 #[test]
-fn a_slow_front_in_a_restore_leaves_the_visited_window_in_front() {
+fn a_slow_front_in_a_restore_nobody_disturbs_leaves_the_visited_window_in_front() {
     let mut desk = Fake::new();
     desk.app(TARGET).desktop = Some("two");
     desk.settle_ms = 500;
@@ -240,6 +316,11 @@ fn a_slow_front_in_a_restore_leaves_the_visited_window_in_front() {
         Steps {
             front_ms: Some(240),
             desktop_ms: Some(840),
+            second_try: SecondTry::Tried(Tried {
+                hand_back_ms: Some(840),
+                activated_ms: None,
+                end: TryEnd::TooLittleTime,
+            }),
         }
     );
     for _ in 0..25 {

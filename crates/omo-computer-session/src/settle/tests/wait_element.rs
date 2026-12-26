@@ -85,6 +85,50 @@ fn an_element_that_left_the_window_is_gone() {
     assert_eq!(result.outcome, WaitOutcome::Matched);
 }
 
+/// A label that counts up is the same element: it is gone when it left, not at its first change.
+#[test]
+fn an_element_with_a_new_label_is_not_gone() {
+    let loading = |title: &str| {
+        window(&json!([{
+            "role": "button", "native_role": "AXButton", "native_id": "progress", "title": title,
+        }]))
+    };
+    let timeline = json!([
+        {"t_ms": 1_100, "window": "101", "kind": "AXValueChanged"},
+        {"t_ms": 1_200, "window": "101", "kind": "AXValueChanged"},
+    ]);
+    for (last, outcome) in [
+        (loading("Loading 5%"), WaitOutcome::Timeout),
+        (window(&json!([])), WaitOutcome::Matched),
+    ] {
+        let mut rig = Rig::new(json!({
+            "ax": {"101": loading("Loading 3%"), "102": window(&json!([]))},
+            "ax_versions": {"101": [loading("Loading 4%"), last]},
+            "ax_notification_timeline": timeline,
+        }));
+        let tree = rig
+            .session
+            .observe(params(json!({"target": "101"})))
+            .expect("observe")
+            .tree;
+        let tree = tree.expect("tree");
+        let line = tree
+            .lines()
+            .find(|line| line.contains("Loading"))
+            .expect("line");
+        let reference = line
+            .split("[ref=")
+            .nth(1)
+            .and_then(|rest| rest.split(']').next())
+            .expect("ref");
+        let result = rig
+            .session
+            .wait_for(params(wait(reference, "gone")))
+            .expect("waitFor");
+        assert_eq!(result.outcome, outcome);
+    }
+}
+
 /// Missing from a read that stopped early, or one of two that look the same: neither proves that
 /// the element left.
 #[test]
@@ -103,6 +147,45 @@ fn an_element_a_read_could_not_settle_is_not_gone() {
             .wait_for(params(wait(&reference, "gone")))
             .expect("waitFor");
         assert_eq!(result.outcome, WaitOutcome::Timeout, "{scenario}");
+    }
+}
+
+/// The wait ends on a full observation, which is what an ambiguous read asks for.
+#[test]
+fn a_wait_that_timed_out_on_ambiguous_reads_leaves_the_window_open_for_input() {
+    let twin = || json!({"role": "button", "title": "Bold", "native_role": "AXButton"});
+    let events: Vec<Value> = (1..=3)
+        .map(|i| json!({"t_ms": 1_000 * i, "window": "101", "kind": "AXValueChanged"}))
+        .collect();
+    let mut rig = Rig::new(json!({
+        "ax_versions": {"101": [window(&json!([twin(), twin()]))]},
+        "ax_notification_timeline": events,
+    }));
+    let reference = bold(&mut rig);
+    let result = rig
+        .session
+        .wait_for(params(wait(&reference, "visible")))
+        .expect("waitFor");
+    assert_eq!(result.outcome, WaitOutcome::Timeout);
+    assert_eq!(rig.session.refs.exec_gate("101"), Ok(()));
+    rig.click().expect("the window takes input");
+}
+
+#[test]
+fn a_wait_ends_at_its_deadline_while_events_keep_coming() {
+    for predicate in [
+        json!({"text": "never"}),
+        json!({"window": {"state": "appeared", "title": "never"}}),
+    ] {
+        let mut rig = Rig::new(json!({}));
+        rig.flood();
+        let result = rig
+            .session
+            .wait_for(params(
+                json!({"target": "101", "predicate": predicate, "timeout": 1_000}),
+            ))
+            .expect("waitFor");
+        assert_eq!(result.outcome, WaitOutcome::Timeout, "{predicate}");
     }
 }
 

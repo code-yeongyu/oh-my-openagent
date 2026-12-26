@@ -77,6 +77,8 @@ impl Session {
         }
         let mut packet = read?;
         packet.settle = settled.as_ref().map(crate::settle::Settled::wire);
+        self.recheck_bound_handle()
+            .map_err(|refused| refused.refusal)?;
         self.observed_target(&request.target);
         Ok(packet)
     }

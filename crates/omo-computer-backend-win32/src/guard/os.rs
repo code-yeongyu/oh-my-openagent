@@ -2,6 +2,7 @@
 //! the thread that installed it, so that thread does nothing but wait for messages and beat.
 
 use std::cell::RefCell;
+use std::io::Write as _;
 use std::sync::atomic::{AtomicPtr, Ordering};
 use std::sync::mpsc::{channel, Sender};
 use std::sync::Arc;
@@ -126,8 +127,12 @@ impl Installed {
             }
             // SAFETY: a handle SetWindowsHookExW gave, taken out of its slot by this call alone.
             if let Err(error) = unsafe { UnhookWindowsHookEx(HHOOK(hook)) } {
-                // Windows also takes it out when the hooks' thread ends.
-                eprintln!("omo-computer: a lease input hook was not removed: {error}");
+                // Windows also takes it out when the hooks' thread ends. eprintln! would panic
+                // once a dead host has taken stderr with it, cutting the remaining hooks short.
+                let _ = writeln!(
+                    std::io::stderr(),
+                    "omo-computer: a lease input hook was not removed: {error}"
+                );
             }
         }
     }

@@ -25,6 +25,59 @@ pub struct Steps {
     pub front_ms: Option<u64>,
     /// From the window in front to its desktop as the current one.
     pub desktop_ms: Option<u64>,
+    pub second_try: SecondTry,
+}
+
+/// What became of the second try of a desktop switch.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum SecondTry {
+    /// The desktop came in time, or the attempt ended before it was waited for.
+    #[default]
+    NotNeeded,
+    Skipped(Skipped),
+    Tried(Tried),
+}
+
+/// The first thing that spoke against a second try.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Skipped {
+    /// Nothing was in front before, so there is no window to hand the front back to.
+    NoWindowBefore,
+    /// Another window has the front.
+    Front,
+    Pointer,
+    /// The current desktop is neither the old nor the wanted one.
+    Desktop,
+    UserInput,
+    /// No guard hears the user's input.
+    NobodyCanTell,
+    TooLittleTime,
+}
+
+/// A second try. The times count from the window's first landing in front.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Tried {
+    pub hand_back_ms: Option<u64>,
+    /// `None` when the window was not activated again.
+    pub activated_ms: Option<u64>,
+    pub end: TryEnd,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TryEnd {
+    Switched,
+    /// The window has the front again, and its desktop did not follow this time either.
+    NotSwitched,
+    /// The front stayed where it was.
+    HandBackDenied,
+    /// The front was handed back and stayed there.
+    ActivationDenied,
+    /// The user's input stopped it.
+    UserInput,
+    /// Another window came to the front.
+    Overtaken,
+    /// The hand-back took too long to go on.
+    TooLittleTime,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

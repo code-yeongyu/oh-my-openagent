@@ -17,6 +17,7 @@ mod secure;
 mod standalone;
 mod strokes;
 mod swallowed;
+mod unanswered;
 mod valued;
 
 use omo_computer_core::error::Reason;

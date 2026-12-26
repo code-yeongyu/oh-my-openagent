@@ -75,6 +75,8 @@ impl Session {
         // Read on both sides of the pixels: a password prompt can open or close while they are taken.
         let before = self.image_withheld(mode);
         let frame = self.capture_scaled(&target, cursor, crosshair, &scale)?;
+        self.recheck_bound_handle()
+            .map_err(|refused| refused.refusal)?;
         let delivery = match before.or_else(|| self.image_withheld(mode)) {
             Some(reason) => Err(reason),
             None => Ok(ladder(frame.bytes.bytes.clone(), budget, encoder)),

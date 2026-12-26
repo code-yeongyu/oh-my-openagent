@@ -1,6 +1,7 @@
 import { once } from "node:events"
 
 import {
+  type Accept,
   cancelled,
   type ChildEngine,
   InputLatch,
@@ -228,7 +229,13 @@ export function createComputerEvalRuntime(
       return lift
     },
     /** Always answers with a receipt; what a kernel error would lose is in it. */
-    async dispatch(toolCallId: string, input: unknown, cell: AbortSignal, lifetimes: CellLifetimes): Promise<unknown> {
+    async dispatch(
+      toolCallId: string,
+      input: unknown,
+      cell: AbortSignal,
+      lifetimes: CellLifetimes,
+      accept?: Accept,
+    ): Promise<unknown> {
       const signal = AbortSignal.any([cell, work.signal])
       try {
         if (isDiagnosis(input))
@@ -248,7 +255,7 @@ export function createComputerEvalRuntime(
         await tellEngine()
         if (needs.foreground) await screen.take(engine, signal)
         usedForeground = true
-        const receipt = await tools.dispatch(toolCallId, input, signal)
+        const receipt = await tools.dispatch(toolCallId, input, signal, accept)
         usedForeground = mayUseForeground(receipt)
         const stop = stopOf(receipt)
         if (stop !== undefined) stopAll(stop)

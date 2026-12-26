@@ -61,7 +61,8 @@ function endingWork(admit: ComputerEvalAdmissionProvider, endWork: () => void): 
     try {
       const admission = (await admit(name, input, scope)) as ComputerEvalAdmission | undefined
       const signal = admission?.signal
-      if (admission === undefined || signal === undefined) return admission
+      // One without a release is no admission. The binding refuses it, so it must stay as it is.
+      if (signal === undefined || typeof admission?.release !== "function") return admission
       if (signal.aborted) endWork()
       signal.addEventListener("abort", endWork, { once: true })
       return {

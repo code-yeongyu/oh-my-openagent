@@ -1,138 +1,132 @@
 // Computer Use observation context. One caller reads one window up to three times while its context can be
-// compacted at any point, also while a read is running.
+// compacted at almost any point, also while a cell is running.
 // Models packages/omo-computer-sdk/src/context.ts and session.ts over crates/omo-computer-session/src/diff.rs.
 //
-// `seen` is the truth: the snapshots the caller's context still holds. `base` and `ref` are what the SDK
-// believes. The caller may name any earlier snapshot or ref, because its own variables survive a compaction.
+// `seen` is the truth: the reads the caller's context holds. `base` and `ref` are what the SDK believes. The host
+// changes the first and only then tells the SDK, and the SDK records a read before the caller has it, so the two
+// differ in between. The caller may name any earlier read or ref, because its own variables survive a compaction.
+//
+// Assumed, not checked: nobody acts on the new context before the host has told the SDK of it, and no compaction
+// falls between the end of a cell and the arrival of its value.
 
-type Generation = 0 | 1 | 2 | 3
+type Read = "r1" | "r2" | "r3"
+type Reads = Record<Read, boolean>
 
-let latest: Generation = 0
-let seen1 = false
-let seen2 = false
-let seen3 = false
-let base1 = false
-let base2 = false
-let base3 = false
-let ref1 = false
-let ref2 = false
-let ref3 = false
+const NO_READS: Reads = { r1: false, r2: false, r3: false }
 
-// The read whose value the caller does not have yet: its generation and, for a diff, its baseline.
-let reading: Generation = 0
-let against: Generation = 0
-// The newest generation read before the elements last changed their order.
-let orderedAfter: Generation = 0
+let seen: Reads = { ...NO_READS }
+let base: Reads = { ...NO_READS }
+let ref: Reads = { ...NO_READS }
+let latest: "none" | Read = "none"
+// The host dropped the context and has not told the SDK yet.
+let untold = false
 
-let diffWithoutBaseline = false
-let diffAcrossReorder = false
+// The order of the elements on the screen, and in each read.
+let screen: "a" | "b" = "a"
+let order: Record<Read, "a" | "b"> = { r1: "a", r2: "a", r3: "a" }
+
+// The cell that runs: its read, the baseline the engine was given, and the one its answer is a diff against.
+let phase: "idle" | "walked" | "answered" | "again" | "returned" = "idle"
+let reading: Read = "r1"
+let asked: "none" | Read = "none"
+let against: "none" | Read = "none"
+// What the cell did after its read, whether the answer shows the effect of that, and whether it says so.
+let later: "nothing" | "read" | "input" = "nothing"
+let showsLaterInput = false
+let marked = false
 let staleRefSent = false
 
-function mint(): Generation {
-  if (latest === 0) return 1
-  if (latest === 1) return 2
-  return 3
+export function observe(since: "none" | Read): void {
+  if (phase !== "idle" || untold || latest === "r3") return
+  reading = latest === "none" ? "r1" : latest === "r1" ? "r2" : "r3"
+  latest = reading
+  asked = since !== "none" && base[since] ? since : "none"
+  against = "none"
+  later = "nothing"
+  showsLaterInput = false
+  marked = false
+  order[reading] = screen
+  phase = "walked"
 }
 
-/** The engine answers a diff only when the survivors kept their order. */
-function read(since: Generation): void {
-  latest = mint()
-  reading = latest
-  against = since > orderedAfter ? since : 0
-  if (against !== 0 && against <= orderedAfter) diffAcrossReorder = true
-}
-
-export function observe(): void {
-  if (reading !== 0 || latest === 3) return
-  read(0)
-}
-
-export function observeSinceFirst(): void {
-  if (reading !== 0 || latest < 1 || latest === 3) return
-  read(base1 ? 1 : 0)
-}
-
-export function observeSinceSecond(): void {
-  if (reading !== 0 || latest !== 2) return
-  read(base2 ? 2 : 0)
+/** The engine compares two reads it holds. What the screen does meanwhile is in neither. */
+export function decide(): void {
+  if (phase !== "walked") return
+  if (asked !== "none" && order[asked] === order[reading]) against = asked
+  phase = "answered"
 }
 
 export function reorder(): void {
-  if (reading !== 0 || orderedAfter === latest) return
-  orderedAfter = latest
+  screen = screen === "a" ? "b" : "a"
+}
+
+export function laterStep(kind: "read" | "input"): void {
+  if (phase !== "answered" || later === "input") return
+  later = kind
 }
 
 export function compact(): void {
-  if (latest === 0) return
-  seen1 = false
-  seen2 = false
-  seen3 = false
-  base1 = false
-  base2 = false
-  base3 = false
-  ref1 = false
-  ref2 = false
-  ref3 = false
+  if (latest === "none" || untold || phase === "returned") return
+  seen = { ...NO_READS }
+  untold = true
 }
 
-/** The caller gets the value. A diff that lost its baseline on the way is read again in full first. */
-export function returnRead(): void {
-  if (reading === 0) return
-  if (against === 1 && !base1) against = 0
-  if (against === 2 && !base2) against = 0
-  if (against === 1 && !seen1) diffWithoutBaseline = true
-  if (against === 2 && !seen2) diffWithoutBaseline = true
-  if (reading === 1) {
-    seen1 = true
-    base1 = true
-    ref1 = true
-  } else if (reading === 2) {
-    seen2 = true
-    base2 = true
-    ref2 = true
-  } else {
-    seen3 = true
-    base3 = true
-    ref3 = true
+export function tellTheSdk(): void {
+  if (!untold) return
+  base = { ...NO_READS }
+  ref = { ...NO_READS }
+  untold = false
+}
+
+/** The cell is done. A diff that lost its baseline on the way is read again in full first. */
+export function handOver(): void {
+  if (phase !== "answered" || untold) return
+  if (against !== "none" && !base[against]) {
+    phase = "again"
+    return
   }
-  reading = 0
-  against = 0
+  base[reading] = true
+  ref[reading] = true
+  phase = "returned"
+}
+
+/** The full read takes the place of the lost diff. It is as late as the end of the cell. */
+export function readAgain(): void {
+  if (phase !== "again") return
+  order[reading] = screen
+  against = "none"
+  showsLaterInput = later === "input"
+  marked = later !== "nothing"
+  phase = "answered"
+}
+
+export function arrive(): void {
+  if (phase !== "returned") return
+  seen[reading] = true
+  phase = "idle"
 }
 
 /** The cell failed, or the read was not the last step of a chain: its value never reaches the caller. */
-export function dropRead(): void {
-  if (reading === 0) return
-  reading = 0
-  against = 0
+export function drop(): void {
+  if (phase === "idle" || phase === "returned") return
+  phase = "idle"
 }
 
-export function useFirstRef(): void {
-  if (!ref1) return
-  if (!seen1) staleRefSent = true
+export function useRef(read: Read): void {
+  if (untold || phase === "returned") return
+  if (!ref[read]) return
+  if (!seen[read]) staleRefSent = true
 }
 
-export function useSecondRef(): void {
-  if (!ref2) return
-  if (!seen2) staleRefSent = true
-}
+const claimsTooMuch = (read: Read) => (base[read] || ref[read]) && !seen[read]
 
-export function useThirdRef(): void {
-  if (!ref3) return
-  if (!seen3) staleRefSent = true
-}
+export const theSdkNeverClaimsMoreThanTheCallerHas = () =>
+  untold || phase === "returned" || !(claimsTooMuch("r1") || claimsTooMuch("r2") || claimsTooMuch("r3"))
 
-export function everyDiffHasItsBaseline(): boolean {
-  return !diffWithoutBaseline
-}
+export const everyDiffHasItsBaseline = () => phase !== "returned" || against === "none" || seen[against]
 
-export function noDiffSpansAReorder(): boolean {
-  return !diffAcrossReorder
-}
+export const noDiffSpansAReorder = () => against === "none" || order[against] === order[reading]
 
-export function noStaleRefIsSent(): boolean {
-  return !staleRefSent
-}
+export const aReadOfALaterScreenSaysSo = () => !showsLaterInput || marked
 
-export function theSdkNeverClaimsMoreThanTheCallerHas(): boolean {
-  return (!base1 || seen1) && (!base2 || seen2) && (!base3 || seen3)
-}
+export const noStaleRefIsSent = () => !staleRefSent

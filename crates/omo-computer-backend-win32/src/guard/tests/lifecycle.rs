@@ -48,6 +48,7 @@ fn a_lost_beat_gives_the_input_back_with_no_poll_and_ends_the_lease() {
     let losses: [(&str, Duration, Lose); 3] = [
         ("stopped answering", Duration::from_millis(1), |_| {}),
         ("was away too long", NEVER, |thread| {
+            thread.beats();
             let beats = thread.beats.as_ref().expect("beats");
             beats
                 .send(thread.clock.now() + NEVER * 2)
@@ -66,6 +67,18 @@ fn a_lost_beat_gives_the_input_back_with_no_poll_and_ends_the_lease() {
         assert_eq!(lost.reason, Some(Reason::Deaf), "the thread {loss}");
         assert!(guard.poll().is_err(), "it stays lost: the thread {loss}");
     }
+}
+
+/// Windows may have dropped the hooks by the time their thread runs for the first time.
+#[test]
+fn a_thread_that_stalls_before_its_first_beat_is_lost() {
+    let (mut guard, started) = guard(NEVER);
+    guard.arm(HOLD).expect("arms");
+    let mut thread = started.recv().expect("hooks");
+    thread.clock.pass(NEVER * 2);
+    assert_eq!(thread.sees(KEY), Fate::Pass);
+    let lost = guard.poll().expect_err("lost");
+    assert_eq!(lost.reason, Some(Reason::Deaf));
 }
 
 #[test]

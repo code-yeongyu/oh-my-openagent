@@ -344,4 +344,3 @@ fn a_lost_border_ends_the_lease_on_the_next_poll() {
     assert!(!rig.s.holds_lease());
     assert_eq!(rig.ended(), Some(LeaseEnd::PresenceLost));
 }
-

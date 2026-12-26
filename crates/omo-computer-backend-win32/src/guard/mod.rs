@@ -18,6 +18,7 @@ mod judge;
 mod limit;
 mod report;
 mod seam;
+mod user_input;
 
 #[cfg(windows)]
 pub mod os;
@@ -35,6 +36,9 @@ use beat::End;
 use judge::{Judge, DRAIN_WITHIN};
 use report::Report;
 use seam::{HookServer, Hooks};
+use user_input::ArmedReport;
+
+pub use user_input::{HearsTheUser, UserInput};
 
 /// Windows gave no hooks.
 const NO_HOOKS: Refusal = Refusal::new(EngineCode::StopPathUnavailable, Reason::NoListener);
@@ -67,30 +71,17 @@ pub struct Win32InputGuard<S: HookServer> {
     armed: Option<Armed<S::Hooks>>,
     /// The last lease. Its hooks are in until what they withheld is up.
     last: Option<Armed<S::Hooks>>,
+    user_input: ArmedReport,
 }
 
 impl<S: HookServer> Win32InputGuard<S> {
-    pub const fn new(server: S) -> Self {
+    pub fn new(server: S) -> Self {
         Self {
             server,
             armed: None,
             last: None,
+            user_input: ArmedReport::default(),
         }
-    }
-
-    /// Ends the lease and answers the strongest signal no poll did, also when the guard was lost.
-    /// `None` when nothing was armed. What was withheld and is still down stays so until it comes
-    /// up or [`DRAIN_WITHIN`] has passed.
-    #[must_use = "an unread Escape is the user's stop"]
-    pub fn disarm(&mut self) -> Option<GuardSignal> {
-        let armed = self.armed.take()?;
-        let now = self.server.now();
-        let unread = armed.report.end(now + DRAIN_WITHIN);
-        if armed.report.is_over(now) {
-            armed.give_back();
-        }
-        self.last = Some(armed);
-        unread
     }
 
     /// Gives all of the input back at once.
@@ -149,6 +140,7 @@ impl<S: HookServer> InputGuard for Win32InputGuard<S> {
             last.report.hand_over();
             last.hooks.remove();
         }
+        self.user_input.set(Arc::clone(&armed.report));
         self.armed = Some(armed);
         Ok(())
     }
@@ -163,8 +155,22 @@ impl<S: HookServer> InputGuard for Win32InputGuard<S> {
         }
     }
 
+    /// Withholds for [`DRAIN_WITHIN`] at most after the lease.
     fn disarm(&mut self) -> Option<GuardSignal> {
-        Self::disarm(self)
+        let armed = self.armed.take()?;
+        let now = self.server.now();
+        let unread = armed.report.end(now + DRAIN_WITHIN);
+        if armed.report.is_over(now) {
+            armed.give_back();
+        }
+        self.last = Some(armed);
+        unread
+    }
+}
+
+impl<S: HookServer> HearsTheUser for Win32InputGuard<S> {
+    fn user_input(&self) -> Box<dyn UserInput> {
+        Box::new(self.user_input.clone())
     }
 }
 

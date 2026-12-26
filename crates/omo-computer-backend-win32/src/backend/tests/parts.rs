@@ -11,6 +11,7 @@ use crate::capture::seam::CaptureOs;
 use crate::capture::session::SessionCondition;
 use crate::capture::types::{CaptureFault, RawFrame, WindowFacts};
 use crate::displays::Monitor;
+use crate::guard::{HearsTheUser, UserInput};
 use crate::uia::handlers::HandlerSet;
 use crate::uia::seam::{Change, Element, Owner, Props, UiaServer};
 
@@ -47,6 +48,10 @@ impl Foreground for Surface {
 impl LeaseSurface for Surface {
     fn set_tag(&mut self, tag: u64) {
         self.0.log(format!("tag {tag}"));
+    }
+
+    fn listen(&mut self, user_input: Box<dyn UserInput>) {
+        self.0.lock().user_input = Some(user_input);
     }
 
     fn post(&mut self, input: &TaggedInput) -> BackendResult<Delivered> {
@@ -139,6 +144,22 @@ impl UiaServer for Automation {
 
 /// A guard that only notes what reaches it.
 pub struct Hooks(pub Script);
+
+/// Hooks that hear nobody.
+#[derive(Debug)]
+struct Deaf;
+
+impl UserInput for Deaf {
+    fn count(&self) -> Option<u64> {
+        None
+    }
+}
+
+impl HearsTheUser for Hooks {
+    fn user_input(&self) -> Box<dyn UserInput> {
+        Box::new(Deaf)
+    }
+}
 
 impl InputGuard for Hooks {
     fn arm(&mut self, policy: GuardPolicy) -> BackendResult<()> {

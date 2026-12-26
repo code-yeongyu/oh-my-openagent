@@ -10,6 +10,8 @@ use crate::foreground::tests::kit::{Fake, HOME, OTHER, TARGET};
 const LATE_MS: [u64; 2] = [600, 1_000];
 /// Less than an activation may take is left of the attempt from here on.
 const SHORT_MS: u64 = 760;
+/// How long the lease lets the shell see the window that got the front back.
+const SEEN_MS: u64 = 50;
 const USERS: Pixel = Pixel { x: 50, y: 60 };
 
 struct Step {
@@ -27,6 +29,9 @@ pub struct Stage {
     is_users_input_last: bool,
     /// When the attempt's first activation landed, and how often it was late since.
     landed_ms: Option<u64>,
+    /// When the lease last saw the front it asked for.
+    seen_ms: u64,
+    has_typed: bool,
     lates: usize,
 }
 
@@ -50,6 +55,8 @@ impl Stage {
             is_down: false,
             is_users_input_last: false,
             landed_ms: None,
+            seen_ms: 0,
+            has_typed: false,
             lates: 0,
         }
     }
@@ -105,6 +112,11 @@ impl Stage {
                     self.fake.front = Some(OTHER);
                     self.is_users_input_last = true;
                 }
+                "userTypes" => {
+                    self.fake.types();
+                    self.has_typed = true;
+                    self.is_users_input_last = true;
+                }
                 "userPoints" => self.fake.pointer = Some(USERS),
                 "shellChangesTheDesktop" => {
                     let is_home = self.fake.desktop == "one";
@@ -116,7 +128,10 @@ impl Stage {
                         self.fake.pause();
                     }
                 }
-                "desktopWasChanged" | "somebodyVisitsAnotherDesktop" | "shellSettles" => {}
+                "desktopWasChanged"
+                | "somebodyVisitsAnotherDesktop"
+                | "shellSettles"
+                | "shellSeesTheFront" => {}
                 _ => return,
             }
             self.did(&action);
@@ -131,6 +146,7 @@ impl Desk for Stage {
         for action in ["checkTheFront", "seeTheFront", "goHome"] {
             if self.next() == Some(action) {
                 self.did(action);
+                self.seen_ms = self.fake.now_ms();
                 break;
             }
         }
@@ -157,7 +173,10 @@ impl Desk for Stage {
 
     fn activate(&mut self, window: Window) -> bool {
         self.others_act();
-        let is_granted = !self.is_users_input_last && self.fake.activate(window);
+        if self.is_users_input_last {
+            self.fake.allows.push_front(false);
+        }
+        let is_granted = self.fake.activate(window);
         self.did("activate");
         let now = self.fake.now_ms();
         self.landed_ms.get_or_insert(now);
@@ -185,6 +204,10 @@ impl Desk for Stage {
 
     fn send(&mut self, packets: &[Packet], tag: u64) -> usize {
         self.others_act();
+        if self.has_typed || self.fake.now_ms() >= self.seen_ms + SEEN_MS {
+            self.did("letTheShellSee");
+            self.others_act();
+        }
         let taken = self.fake.send(packets, tag);
         self.is_users_input_last = false;
         for packet in packets {
@@ -199,6 +222,10 @@ impl Desk for Stage {
             }
         }
         taken
+    }
+
+    fn user_input(&mut self) -> Option<u64> {
+        self.fake.user_input()
     }
 
     fn now_ms(&mut self) -> u64 {

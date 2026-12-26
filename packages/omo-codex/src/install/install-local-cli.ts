@@ -97,6 +97,7 @@ export async function runLazyCodexInstallLocalCli(input: {
 
 function logInstalled(log: (line: string) => void, result: CodexInstallResult): void {
   log(`Installed ${result.installed.length} plugin(s) from ${result.marketplaceName}.`)
+  for (const notice of result.legacyClaudeNotices) log(notice)
   log("")
   for (const line of TELEMETRY_INSTALL_DISCLOSURE_LINES) log(line)
 }

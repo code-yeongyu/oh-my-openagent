@@ -1,5 +1,6 @@
 import { type Credentials, credentialSchema } from "../protocol"
-import type { DeviceServiceHandoff, Session } from "../session"
+import { type DeviceServiceHandoff, type Session, SessionEnded } from "../session"
+import { handOverSignIn } from "../hand-over-sign-in"
 import { type Audited, audited, type CustodyLog } from "./custody-log"
 import { type CallOutcome, ok, refusedWith } from "./outcome"
 
@@ -13,7 +14,7 @@ type Device = { readonly id: string; readonly name: string }
 export type AdoptDependencies = {
   /** Reads the handed-over credential's text, once. */
   readonly read: () => Promise<string>
-  readonly session: Pick<Session, "update" | "discard" | "clearSignedOutMarker">
+  readonly session: Pick<Session, "update" | "discard" | "clearSignedOutMarker" | "accessSnapshot">
   readonly store: { readonly write: (value: Credentials) => Promise<void> }
   /** Which keychain the sign-in now lives in (calls/store.ts storeOf). */
   readonly storage: () => "omo" | "login"
@@ -64,8 +65,12 @@ async function adopt(
     { replaceInvalid: replace },
   )
   if ("conflict" in result) return refusedWith({ code: "conflict" as const, device: result.conflict })
-  // After the marker is gone, from the value in memory: the keys go to this device's service as `omo account adopt`'s do.
-  await deps.deviceService?.adopt(result.adopted)
+  // After the marker is gone: the keys go to this device's service as `omo account adopt`'s do.
+  if (
+    deps.deviceService !== undefined &&
+    (await handOverSignIn(deps.deviceService, deps.session, result.adopted)) === "signed_out"
+  )
+    throw new SessionEnded("another process signed this device out during the hand-over", false, "signed_out")
   return ok({ device: deviceOf(incoming), storage: deps.storage() })
 }
 

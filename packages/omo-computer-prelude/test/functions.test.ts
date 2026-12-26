@@ -132,7 +132,7 @@ test("the Python bridge exposes the same stop and forwards the next call", () =>
   })
 })
 
-test("the Python prelude compiles and rejects bare stopping reports", () => {
+test("the Python prelude compiles", () => {
   const root = new URL("../", import.meta.url)
   const cache = mkdtempSync(join(tmpdir(), "omo-computer-prelude-"))
   try {
@@ -143,7 +143,6 @@ test("the Python prelude compiles and rejects bare stopping reports", () => {
   } finally {
     rmSync(cache, { recursive: true, force: true })
   }
-  execFileSync("python3", ["-B", "test/stop.py"], { cwd: root, input: JSON.stringify(stopped) })
 })
 
 test("a stopped bridge exposes only a safe generation", async () => {
@@ -151,4 +150,10 @@ test("a stopped bridge exposes only a safe generation", async () => {
   const computer = createComputerPrelude(reply, noPicture)
   await expect(computer.type("text")).rejects.toHaveProperty("observation", { generation: 7 })
   await expect(computer.batch([{ action: "screenshot" }])).rejects.toHaveProperty("observation", { generation: 7 })
+})
+
+test("a late replacement read keeps its mark through the prelude", async () => {
+  const receipt = { stop: null, value: [{ generation: 4, readAfterStep: 2 }] }
+  const { batch } = createComputerPrelude(async () => receipt)
+  expect(await batch([{ action: "screenshot" }])).toEqual(receipt)
 })

@@ -27,7 +27,10 @@ fn an_escape_before_the_close_survives_a_lost_tap_and_later_input_passes() {
     let mut guard = desk.armed(false);
     assert!(!desk.send(0, key(KEY_DOWN, ESCAPE)));
     let _ = desk.send(1, key(0xFFFF_FFFE, 0));
-    assert!(desk.send(2, key(KEY_DOWN, A)), "a lost tap withholds nothing");
+    assert!(
+        desk.send(2, key(KEY_DOWN, A)),
+        "a lost tap withholds nothing"
+    );
     assert_eq!(desk.down(), [A]);
     assert_eq!(guard.disarm(), Some(GuardSignal::Escape));
 }

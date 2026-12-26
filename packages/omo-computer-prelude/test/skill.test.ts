@@ -37,31 +37,49 @@ test("a changed source is stale until it is generated, and a text the kernels di
 })
 
 test("a helper only one kernel has is reported", async () => {
-  const { javascript, python } = await kernelHelpers()
+  const kernels = await kernelHelpers()
+  const { javascript, python } = kernels
   const without = (names: readonly string[], name: string) => names.filter((other) => other !== name)
-  expect(disagreements({ javascript, python: { ...python, ax: without(python.ax, "children") } }, text)).toEqual([
+  expect(disagreements({ ...kernels, python: { ...python, ax: without(python.ax, "children") } }, text)).toEqual([
     "ax.children is only in the JavaScript kernel",
   ])
   expect(
-    disagreements({ javascript: { ...javascript, app: without(javascript.app, "observe") }, python }, text),
+    disagreements({ ...kernels, javascript: { ...javascript, app: without(javascript.app, "observe") } }, text),
   ).toEqual(["app.observe is only in the Python kernel"])
 })
 
 test("a helper the text leaves out, and one it names that is gone, are reported", async () => {
-  const { javascript, python } = await kernelHelpers()
+  const kernels = await kernelHelpers()
+  const { javascript, python } = kernels
   const added = {
+    ...kernels,
     javascript: { ...javascript, computer: [...javascript.computer, "newHelper"] },
     python: { ...python, computer: [...python.computer, "new_helper"] },
   }
   expect(disagreements(added, text)).toEqual(["computer.newHelper is not in the text"])
   // Naming an element's helper on a window does not document it.
-  expect(disagreements({ javascript, python }, text.replaceAll("computer.ax.drill(", "app.drill("))).toEqual([
+  expect(disagreements(kernels, text.replaceAll("computer.ax.drill(", "app.drill("))).toEqual([
     "ax.drill is not in the text",
     "app.drill is in the text but in no kernel",
   ])
   const gone = `${text}\n\`app.setValue(ref)\`\n\`\`\`python\ncomputer.old_helper()\n\`\`\`\n`
-  expect(disagreements({ javascript, python }, gone).sort()).toEqual([
+  expect(disagreements(kernels, gone).sort()).toEqual([
     "app.setValue is in the text but in no kernel",
     "computer.old_helper is in the text but in no kernel",
   ])
+})
+
+test.each([
+  ["another variable", "const notes = await computer.getApp(name)\nawait notes.oldHelper()", "app.oldHelper"],
+  ["another variable of a window", "sheet = computer.window(id)\nsheet.old_helper()", "window.old_helper"],
+  ["no parentheses", "computer.ax.oldHelper", "ax.oldHelper"],
+])("a helper that is gone is reported when it is named with %s", async (_how, code, name) => {
+  expect(disagreements(await kernelHelpers(), `${text}\n\`\`\`\n${code}\n\`\`\`\n`)).toEqual([
+    `${name} is in the text but in no kernel`,
+  ])
+})
+
+test("fields and other objects are not taken for helpers", async () => {
+  const code = "app.window.placement; app.observation.tree; app.tips; notes.oldHelper(); value.window.gone()"
+  expect(disagreements(await kernelHelpers(), `${text}\n\`${code}\`\n`)).toEqual([])
 })

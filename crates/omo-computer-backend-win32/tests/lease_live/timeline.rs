@@ -7,7 +7,7 @@ use omo_computer_backend_win32::desktop::{PlacementReader, WindowsPlacementReade
 
 use crate::desktop::{activate, chord, front};
 
-/// How often a watch reads the desktop.
+/// How often a wait reads the desktop.
 pub const SAMPLE: Duration = Duration::from_millis(10);
 /// How long a keyboard return waits for Windows to notice.
 const SWITCH_PATIENCE: Duration = Duration::from_millis(1_500);
@@ -117,51 +117,6 @@ fn cloaked(hwnd: u32) -> Option<u32> {
         .map(|()| flag)
 }
 
-/// Whether the switch a probe wanted is visible: target current and origin not.
-fn switched(state: &State) -> bool {
-    state.target_here == Some(true) && state.origin_here == Some(false)
-}
-
-pub struct Watched {
-    pub switched_at_ms: Option<u64>,
-}
-
-fn elapsed_ms(started: Instant) -> u64 {
-    u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX)
-}
-
-/// Samples the desktop until `span` after `started` (or until the switch, when `early` is set),
-/// printing a line whenever a value changes.
-pub fn watch(
-    label: &str,
-    places: &mut Places,
-    started: Instant,
-    span: Duration,
-    early: bool,
-) -> Watched {
-    let mut last: Option<State> = None;
-    let mut switched_at_ms = None;
-    loop {
-        let state = places.state();
-        let ms = elapsed_ms(started);
-        if last.as_ref() != Some(&state) {
-            state.print(label, Some(ms));
-            if switched_at_ms.is_none() && switched(&state) {
-                switched_at_ms = Some(ms);
-            }
-            last = Some(state);
-            if early && switched_at_ms.is_some() {
-                break;
-            }
-        }
-        if started.elapsed() >= span {
-            break;
-        }
-        std::thread::sleep(SAMPLE);
-    }
-    Watched { switched_at_ms }
-}
-
 /// Waits until `done` holds, at most `limit`; whether it did. Never panics.
 pub fn wait_until(limit: Duration, mut done: impl FnMut() -> bool) -> bool {
     let deadline = Instant::now() + limit;
@@ -224,21 +179,22 @@ fn write_animation(on: bool) -> bool {
 /// Puts client-area animation to the asked value and restores the old value on drop, also on
 /// panic.
 pub struct Animation {
-    original: Option<bool>,
+    original: bool,
     requested: bool,
 }
 
 impl Animation {
-    pub fn set(on: bool) -> Self {
-        let original = read_animation();
+    /// `None`, with nothing changed, when the setting cannot be read: it could not be put back.
+    pub fn set(on: bool) -> Option<Self> {
+        let original = read_animation()?;
         let written = write_animation(on);
         println!(
-            "LEG lease-desktop animation set requested={on} original={original:?} written={written}"
+            "LEG lease-desktop animation set requested={on} original={original} written={written}"
         );
-        Self {
+        Some(Self {
             original,
             requested: on,
-        }
+        })
     }
 
     /// Reads the setting back; the value Windows reports.
@@ -253,11 +209,10 @@ impl Animation {
 
     /// Puts the old value back now and says whether Windows reads it again; the drop guard still
     /// writes it when this was not called (a panic, or a test that stops early).
-    pub fn restore(mut self) -> bool {
-        let Some(original) = self.original.take() else {
-            return true;
-        };
-        put_back(original)
+    pub fn restore(self) -> bool {
+        let is_back = put_back(self.original);
+        std::mem::forget(self);
+        is_back
     }
 }
 
@@ -274,10 +229,11 @@ fn put_back(original: bool) -> bool {
 
 impl Drop for Animation {
     fn drop(&mut self) {
-        if let Some(original) = self.original.take() {
-            if !put_back(original) {
-                println!("UNMEASURED lease-desktop animation restore failed original={original}");
-            }
+        if !put_back(self.original) {
+            println!(
+                "UNMEASURED lease-desktop animation restore failed original={}",
+                self.original
+            );
         }
     }
 }

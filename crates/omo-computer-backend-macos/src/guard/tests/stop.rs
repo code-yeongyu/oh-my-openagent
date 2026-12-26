@@ -150,7 +150,10 @@ fn a_chord_withheld_by_a_lease_reaches_the_listener_again_during_the_drain() {
     let mut armed = Armed::on(Desk::new());
     armed.path.set_chord("ctrl+alt+k").expect("a chord");
     armed.guard.arm(policy(false)).expect("armed");
-    assert!(!armed.desk.send(1, chord_k()), "the guard withholds the chord");
+    assert!(
+        !armed.desk.send(1, chord_k()),
+        "the guard withholds the chord"
+    );
     assert_eq!(armed.poll(), Ok(true), "the first press latches");
     assert_eq!(armed.guard.disarm(), Some(GuardSignal::Escape));
     assert!(

@@ -196,3 +196,40 @@ test("a stop ends when its window turns out to be closed", async () => {
   await sdk.chain("after", [press("101")])
   expect(sent).toEqual(["press", "press"])
 })
+
+test("a read the caller never got does not let input through", async () => {
+  const { sdk, sent } = answering(lost)
+  await expect(sdk.chain("lost", [press("101")])).rejects.toMatchObject({ code: "COMPUTER_ENGINE_EXITED" })
+  const refuse = () => {
+    throw new Error("too large")
+  }
+  await expect(sdk.chain("read", [observe("101")], undefined, refuse)).rejects.toThrow("too large")
+  await expect(sdk.chain("caught", [press("101")])).rejects.toMatchObject(blocked)
+  await sdk.chain("look and go on", [observe("101"), press("101")])
+  await sdk.chain("after", [press("101")])
+  expect(sent).toHaveLength(3)
+})
+
+test("a read taken before an answer was lost does not answer for it, however late the caller gets it", async () => {
+  const { sdk, sent } = answering(lost)
+  const loseMeanwhile = async () => {
+    await expect(sdk.chain("lost", [press("101")])).rejects.toMatchObject({ code: "COMPUTER_ENGINE_EXITED" })
+  }
+  await sdk.chain("read", [observe("101")], undefined, loseMeanwhile)
+  await expect(sdk.chain("caught", [press("101")])).rejects.toMatchObject(blocked)
+  expect(sent).toHaveLength(1)
+})
+
+test("an engine's stop outlives a read that cleared it there and never reached the caller", async () => {
+  // The engine drops its own rule with the read, so it would take the next input.
+  const { sdk, sent } = answering(() => ({ ...unknown, cellStop: { generation: 7 } }))
+  await expect(sdk.chain("stop", [press("101")])).rejects.toMatchObject({ code: "COMPUTER_CELL_STOPPED" })
+  const refuse = () => {
+    throw new Error("too large")
+  }
+  await expect(sdk.chain("read", [observe("101")], undefined, refuse)).rejects.toThrow("too large")
+  await expect(sdk.chain("caught", [press("101")])).rejects.toMatchObject(blocked)
+  await sdk.chain("read", [observe("101")])
+  await sdk.chain("after", [press("101")])
+  expect(sent).toHaveLength(2)
+})

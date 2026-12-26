@@ -99,8 +99,16 @@ impl Session {
             Err(unresolved) => unresolved,
         };
         match (unresolved.refusal.code, unresolved.refusal.reason) {
+            // Absent as it was read. The newest observation may still hold it under a new label.
             (EngineCode::StaleRef, Some(Reason::SavedRefAbsent)) => {
-                Ok(state == ElementState::Gone && complete)
+                match self.refs.newest_by_number(reference) {
+                    None => Ok(state == ElementState::Gone && complete),
+                    Some(newest) if newest != *reference => {
+                        *reference = newest;
+                        self.element_in(reference, state, complete)
+                    }
+                    Some(_) => Ok(false),
+                }
             }
             // The element could not be told apart this time; the next read may tell.
             (EngineCode::Timeout | EngineCode::AmbiguousTarget, _) => Ok(false),

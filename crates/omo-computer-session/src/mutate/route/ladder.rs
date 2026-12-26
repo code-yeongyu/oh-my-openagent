@@ -28,6 +28,9 @@ impl Window<'_> {
                 .then_some(Route::Ax)
                 .ok_or(Reason::Toolkit);
         }
+        if self.facts.unaddressable {
+            return Err(Reason::WaylandWindowTargeting);
+        }
         if self.user_in_sibling {
             return Err(Reason::UserActiveInTarget);
         }

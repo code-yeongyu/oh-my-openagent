@@ -14,8 +14,8 @@ use super::seam::{Attributes, AxServer, AxStatus, Element};
 pub const ROLE: &str = "AXPopUpButton";
 const OPTION_ROLE: &str = "AXMenuItem";
 
-/// The time each of the two steps may take: reading the options, and waiting for the popup to
-/// report the chosen one.
+/// The time each of the two steps may take: reading the options, and waiting for the control to
+/// report what it was given.
 pub const STEP_MS: u64 = 500;
 
 const FAILED: Refusal = Refusal::bare(EngineCode::AxFailed);
@@ -107,13 +107,13 @@ impl<S: AxServer> MacAx<S> {
         }
     }
 
-    /// Waits on the observer feed until `popup` shows `title`; read once more at the deadline
+    /// Waits on the observer feed until `element` shows `value`; read once more at the deadline
     /// for an app that notifies nothing.
-    fn reported(&mut self, popup: Element, title: &str) -> BackendResult<Delivered> {
+    pub(super) fn reported(&mut self, element: Element, value: &str) -> BackendResult<Delivered> {
         let until = self.server.now_ms().saturating_add(STEP_MS);
         let mut last = false;
         loop {
-            if self.shows(popup, title) {
+            if self.shows(element, value) {
                 return Ok(ONE);
             }
             if last {

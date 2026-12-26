@@ -1,5 +1,6 @@
 import { classifyCallChain, METHODS } from "@oh-my-opencode/omo-computer-protocol"
 import {
+  type Accept,
   type ComputerEngine,
   type ComputerStep,
   createComputerSdk,
@@ -7,7 +8,7 @@ import {
 } from "@oh-my-opencode/omo-computer-sdk"
 
 import { type Fields, isRecord, only, parseActions, parseCall } from "./arguments.ts"
-import { Pictures } from "./pictures.ts"
+import { naming, Pictures } from "./pictures.ts"
 
 const MiB = 1024 * 1024
 
@@ -23,15 +24,10 @@ function checkInput(input: unknown) {
   }
 }
 
-function checkResult<T extends { readonly value: unknown }>(result: T, limit: number): T {
+function checkResult(result: unknown, limit: number) {
   if (bytes(result) > limit) {
-    const { value: _value, ...evidence } = result
-    throw Object.assign(new RangeError(`Result exceeds ${limit} bytes`), {
-      code: "COMPUTER_RESULT_TOO_LARGE",
-      ...evidence,
-    })
+    throw Object.assign(new RangeError(`Result exceeds ${limit} bytes`), { code: "COMPUTER_RESULT_TOO_LARGE" })
   }
-  return result
 }
 
 type ToolOptions = Parameters<typeof createComputerSdk>[1] & {
@@ -111,15 +107,21 @@ export function createComputerTools(
 ) {
   const sdk = createComputerSdk(engine, options)
   const pictures = new Pictures()
+  // The kernel gets the name of a picture, so only that counts for the size.
+  const carried =
+    (accept: Accept | undefined): Accept =>
+    (result) => {
+      checkResult(naming(result), maxResultBytes)
+      return accept?.(result)
+    }
   const tools = {
-    async computer(toolCallId: string, input: unknown, signal?: AbortSignal) {
+    async computer(toolCallId: string, input: unknown, signal?: AbortSignal, accept?: Accept) {
       checkInput(input)
-      return checkResult(pictures.keep(await sdk.chain(toolCallId, parseCall(input), signal)), maxResultBytes)
+      return pictures.keep(await sdk.chain(toolCallId, parseCall(input), signal, carried(accept)))
     },
-    async computer_actions(toolCallId: string, input: unknown, signal?: AbortSignal) {
+    async computer_actions(toolCallId: string, input: unknown, signal?: AbortSignal, accept?: Accept) {
       checkInput(input)
-      const steps = parseActions(input)
-      return checkResult(pictures.keep(await sdk.batch(toolCallId, steps, signal)), maxResultBytes)
+      return pictures.keep(await sdk.batch(toolCallId, parseActions(input), signal, carried(accept)))
     },
     /** The pixels behind the `picture` of an earlier receipt, once. */
     async computer_picture(input: Fields) {
@@ -130,10 +132,10 @@ export function createComputerTools(
   return {
     ...tools,
     /** The one entry of the eval binding: what the preludes send, answered with a receipt either way. */
-    dispatch(toolCallId: string, input: unknown, signal?: AbortSignal) {
+    dispatch(toolCallId: string, input: unknown, signal?: AbortSignal, accept?: Accept) {
       if (isPicture(input)) return tools.computer_picture(input).catch(failedReceipt)
       const call = isRecord(input) && input.action === "batch" ? tools.computer_actions : tools.computer
-      return call(toolCallId, input, signal).catch(failedReceipt)
+      return call(toolCallId, input, signal, accept).catch(failedReceipt)
     },
     contextCompacted: sdk.contextCompacted,
     dropApps() {

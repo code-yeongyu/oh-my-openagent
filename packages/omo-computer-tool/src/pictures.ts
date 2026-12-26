@@ -10,20 +10,25 @@ interface DisplayImage {
   readonly mimeType: Picture["mime"]
 }
 
+/** The receipt as the kernel gets it: a picture is named, its pixels are not in it. */
+export function naming<R extends { readonly picture?: Picture }>({ picture, ...receipt }: R) {
+  return picture === undefined ? receipt : { ...receipt, picture: { frameId: picture.frameId } }
+}
+
 /** The pictures of answered calls until the kernel fetches them, which it does once and right away. */
 export class Pictures {
   readonly #waiting = new Map<string, DisplayImage>()
 
   /** Keeps the pixels and answers the receipt that names them. */
-  keep<R extends { readonly picture?: Picture }>({ picture, ...receipt }: R) {
-    if (picture === undefined) return receipt
-    const { frameId, data, mime } = picture
+  keep<R extends { readonly picture?: Picture }>(receipt: R) {
+    if (receipt.picture === undefined) return naming(receipt)
+    const { frameId, data, mime } = receipt.picture
     this.#waiting.set(frameId, { type: "image", data, mimeType: mime })
     for (const oldest of this.#waiting.keys()) {
       if (this.#waiting.size <= KEPT) break
       this.#waiting.delete(oldest)
     }
-    return { ...receipt, picture: { frameId } }
+    return naming(receipt)
   }
 
   take(frameId: unknown): DisplayImage {

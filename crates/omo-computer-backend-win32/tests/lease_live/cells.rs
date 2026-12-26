@@ -3,7 +3,6 @@
 use std::time::{Duration, Instant};
 
 use omo_computer_backend_win32::desktop::{PlacementReader, WindowsPlacementReader};
-use omo_computer_backend_win32::foreground::Win32Foreground;
 use omo_computer_core::backend::foreground::Foreground;
 use omo_computer_core::backend::{InputEvent, TaggedInput};
 use omo_computer_core::params::{Button, Point};
@@ -12,7 +11,8 @@ use serde_json::{json, Value};
 use crate::desktop::{bring_to_front, front, put_pointer, Fixture};
 use crate::signals::{is_display_on, require_a_readable_clipboard, Signals};
 use crate::{
-    on_a_disposable_desktop, restore, ORIGIN_LEFT, ORIGIN_POINTER, PRESS, TAG, TARGET_LEFT,
+    on_a_disposable_desktop, restore, unguarded_lease, ORIGIN_LEFT, ORIGIN_POINTER, PRESS, TAG,
+    TARGET_LEFT,
 };
 
 /// How long the origin's own window may take to have its focus back after a restore.
@@ -70,8 +70,7 @@ fn leased_cells_leave_the_desktop_as_it_was() {
             is_here(&target).ok()
         ))
     };
-    let mut lease = Win32Foreground::default();
-    lease.set_tag(TAG);
+    let mut lease = unguarded_lease();
     let cells: [(&str, Act); 2] = [("click", click), ("typeText", type_text)];
     for (action, act) in cells {
         bring_to_front(origin.hwnd);
