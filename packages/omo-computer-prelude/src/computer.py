@@ -13,37 +13,6 @@ Request = Mapping[str, str | Sequence[Step] | Sequence[Action]]
 Send = Callable[[Request], Result]
 
 
-_NOT_HELD = frozenset({"partial", "suspected_noop", "refused"})
-
-
-def _stops(report: object) -> bool:
-    if not isinstance(report, Mapping):
-        return False
-    effect = report.get("effect")
-    disposition = report.get("disposition")
-    return (isinstance(effect, str) and effect in _NOT_HELD) or (
-        isinstance(disposition, Mapping)
-        and disposition.get("delivery") == "delivery_uncertain"
-    )
-
-
-def _derived_stop(
-    receipt: Mapping[str, object], report: Mapping[str, object]
-) -> dict[str, object]:
-    step = receipt.get("step")
-    if not (isinstance(step, int) and not isinstance(step, bool)):
-        reports = receipt.get("reports")
-        if (
-            isinstance(reports, Sequence)
-            and not isinstance(reports, (str, bytes))
-            and reports
-        ):
-            step = len(reports)
-        else:
-            step = 1
-    return {"step": step, "effect": report.get("effect")}
-
-
 def _freshness(snapshot: object) -> dict[str, int] | None:
     """Error receipts carry freshness, not screen contents."""
     generation = snapshot.get("generation") if isinstance(snapshot, Mapping) else None
@@ -57,13 +26,10 @@ class ComputerCellStopped(Exception):
 
     def __init__(self, receipt: Mapping[str, object]) -> None:
         super().__init__("Computer cell stopped")
-        report = receipt.get("report")
         stop = receipt.get("stop")
-        if stop is None and isinstance(report, Mapping) and _stops(report):
-            stop = _derived_stop(receipt, report)
         self.stop = stop
         self.step = stop.get("step") if isinstance(stop, Mapping) else None
-        self.report = report
+        self.report = receipt.get("report")
         self.observation = _freshness(receipt.get("observation"))
         self.toolCallId = receipt.get("toolCallId")
         self.reports = receipt.get("reports")
@@ -94,13 +60,13 @@ class ComputerError(Exception):
 
 
 def _checked(receipt: Result) -> Result:
+    """Only the host decides what stops a cell. A report is evidence, not a second decision."""
     if isinstance(receipt, Mapping):
-        failure = receipt.get("failure")
-        if receipt.get("stop") is None and isinstance(failure, Mapping):
-            raise ComputerError(receipt, failure)
-        report = receipt.get("report")
-        if receipt.get("stop") is not None or _stops(report):
+        if receipt.get("stop") is not None:
             raise ComputerCellStopped(receipt)
+        failure = receipt.get("failure")
+        if isinstance(failure, Mapping):
+            raise ComputerError(receipt, failure)
     return receipt
 
 
@@ -142,6 +108,11 @@ class _Target(Generic[Result]):
     def type(self, text: str) -> Result:
         return self._call("type", text)
 
+    def press_key(self, chord: str) -> Result:
+        """Keys like "Return" or "cmd+l", to the window's focus. Return in an address field waits
+        for its page."""
+        return self._call("pressKey", chord)
+
     def batch(self, actions: Sequence[Action]) -> Result:
         target = "desktop" if self._window_id is None else self._window_id
         return _checked(
@@ -153,19 +124,28 @@ class _Accessibility(Generic[Result]):
     def __init__(self, send: Send[Result]) -> None:
         self._send: Send[Result] = send
 
-    def _read(self, method: str, ref: str) -> Result:
+    def _call(self, method: str, *args: str) -> Result:
         return _checked(
-            self._send({"action": "call", "chain": [{"method": method, "args": [ref]}]})
+            self._send({"action": "call", "chain": [{"method": method, "args": args}]})
         )
 
     def node(self, ref: str) -> Result:
-        return self._read("ax.node", ref)
+        return self._call("ax.node", ref)
 
     def children(self, ref: str) -> Result:
-        return self._read("ax.children", ref)
+        return self._call("ax.children", ref)
 
     def drill(self, ref: str) -> Result:
-        return self._read("ax.drill", ref)
+        return self._call("ax.drill", ref)
+
+    def perform_action(self, ref: str, name: str) -> Result:
+        """One of the element's own actions, as `node(ref)` lists them."""
+        return self._call("ax.perform", ref, name)
+
+    def set_value(self, ref: str, value: str) -> Result:
+        """The report's evidence says what the element shows afterwards; another value stops the
+        cell."""
+        return self._call("ax.setValue", ref, value)
 
 
 class App(_Target[Result]):
