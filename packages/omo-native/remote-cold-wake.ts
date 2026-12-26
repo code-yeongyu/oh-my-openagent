@@ -1,6 +1,4 @@
-import { existsSync, realpathSync } from "node:fs"
 import { homedir } from "node:os"
-import { join, resolve } from "node:path"
 
 import {
   type ColdWakeHost,
@@ -12,16 +10,17 @@ import {
   installedSessionHostRuntimeVersions,
   LEGACY_PRIMARY_HOST_LABEL,
   type LegacyAgentOutcome,
+  ownOmoHome,
   readColdWake,
   refreshColdWake,
   retireLegacyPrimaryHost,
   runCommand,
   SERVICE_API_URL_ENV,
+  servedOmoHome,
   SessionHostLaunch,
   uninstallColdWake,
   type UnitState,
 } from "../device-service-core/src/index.ts"
-import { omoHomeDir } from "../utils/src/home-directory"
 
 // omo#13594: the cold-wake unit of this device. `omo remote bootstrap` and `enable` install it, `disable` removes it, and a
 // bootstrap on a device whose remote sessions are off removes it too, so it never comes back while they stay off.
@@ -80,18 +79,6 @@ function coldWakeHost(platform: NodeJS.Platform, env: Env, home?: string): ColdW
 // The state dir every `omo remote` path talks to (remote-entry's deviceServiceStateDir()), unless a test names a home.
 const instanceStateDir = (platform: NodeJS.Platform, env: Env, home: string | undefined): string =>
   home === undefined ? deviceServiceStateDir(platform, env) : deviceServiceStateDir(platform, env, home)
-
-/** The omo home `env` names, when it is not the default one. */
-const ownOmoHome = (env: Env, home: string = homedir()): string | undefined =>
-  omoHomeDir(env, home) === omoHomeDir({}, home) ? undefined : omoHomeDir(env, home)
-
-/** The launch's own omo home, unless its agent dir lies elsewhere: a unit for the default agent dir must never name it. */
-function servedOmoHome(launch: { readonly agentDir: string; readonly env?: Env; readonly home?: string }) {
-  const omoHome = ownOmoHome(launch.env ?? process.env, launch.home)
-  if (omoHome === undefined) return undefined
-  const real = (path: string): string => (existsSync(path) ? realpathSync(path) : resolve(path))
-  return real(join(omoHome, "agent")) === real(launch.agentDir) ? omoHome : undefined
-}
 
 /** This device's service manager and the session host start for `binaryPath`; undefined off Linux and macOS. */
 function deviceColdWake(options: ColdWakeOptions) {
@@ -172,6 +159,8 @@ function coldWakeNotice(outcome: ColdWakeOutcome): string | undefined {
       return `Cold wake is not set up: the device service's OMO_RELAYD_SERVICES table cannot be read (${outcome.reason}). Fix or remove it, then run omo remote bootstrap.`
     case "service_replaced":
       return "Cold wake is not in the state omo set: OmO Desktop reinstalled the device service while omo restarted it, and the reinstalled service's OMO_RELAYD_SERVICES table does not carry omo's change to the cold-wake entry. omo's own session host part is done. Quit or update OmO Desktop so it stops reinstalling the device service, then run omo remote bootstrap again."
+    case "other_home":
+      return `Remote sessions of this omo home are not set up: the session host unit ${outcome.unit} belongs to the omo home ${outcome.omoHome}, and two omo homes cannot share it yet.`
     case "failed":
       return `Cold wake could not be set up (${outcome.step}: ${outcome.detail}). Messages to this device's sessions need a running omo until it is.`
   }
@@ -201,7 +190,7 @@ export async function refreshColdWakeAtLaunch(
       runtime: options.runtime,
       isOlder: options.isOlder,
       agentDir: options.agentDir,
-      omoHome: servedOmoHome(options),
+      omoHome: servedOmoHome(options.agentDir, options.env ?? process.env, options.home),
     })
     const notice = outcome === undefined ? undefined : coldWakeNotice(outcome)
     if (notice !== undefined) error(notice)
@@ -247,8 +236,9 @@ export async function applyColdWake(
   error: (line: string) => void,
 ): Promise<ColdWakeOutcome> {
   const outcome = await (enabled ? coldWake.install() : coldWake.uninstall())
-  // Removing finds nothing to remove when the device service is not installed: that is not worth a notice.
-  const notice = !enabled && outcome.kind === "service_not_installed" ? undefined : coldWakeNotice(outcome)
+  // Without a device service, or with another omo home's unit, this one has nothing to remove: not worth a notice.
+  const nothingToRemove = outcome.kind === "service_not_installed" || outcome.kind === "other_home"
+  const notice = !enabled && nothingToRemove ? undefined : coldWakeNotice(outcome)
   if (notice !== undefined) error(notice)
   return outcome
 }

@@ -34,7 +34,7 @@ const INSTALLED: ColdWakeOutcome = { kind: "installed", serviceRestarted: false 
 const unitFilesDir = (host: ColdWakeHost): string =>
   host.platform === "darwin" ? join(host.home, "Library", "LaunchAgents") : unitDir(host.home)
 
-const sessionHostUnitPath = (host: ColdWakeHost): string =>
+export const sessionHostUnitPath = (host: ColdWakeHost): string =>
   host.platform === "darwin"
     ? plistPath(host.home, host.units.sessionHostLaunchdLabel)
     : join(unitDir(host.home), host.units.sessionHostSystemdUnit)

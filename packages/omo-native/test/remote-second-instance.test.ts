@@ -12,7 +12,7 @@ import { startFakeOwner } from "../../device-service-core/test/local-api/conform
 import { defaultWorld } from "../../device-service-core/test/local-api/conformance/world.ts"
 import { sessionHostUnitPath } from "../device-service-diagnostics"
 import { runLoginSetup } from "../remote-bootstrap"
-import { coldWakeSetup, refreshColdWakeAtLaunch } from "../remote-cold-wake"
+import { applyColdWake, coldWakeSetup, refreshColdWakeAtLaunch } from "../remote-cold-wake"
 import { localRemoteDependencies } from "../remote-local"
 import { owners, privateDir, run, SIGNED_IN, testBootstrap, useRemoteCliCleanup } from "./remote-cli-harness"
 
@@ -142,10 +142,10 @@ describe.skipIf(process.platform !== "linux")("a second device service instance 
   })
 
   test("the session host of an omo home of its own is started for that home, and the default's unit names none (#12978)", async () => {
-    const home = privateDir()
-    const unitDir = join(home, ".config", "systemd", "user")
-    serviceManagerStandIn(unitDir)
     const unitFor = async (omoHome: string | undefined): Promise<string> => {
+      const home = privateDir()
+      const unitDir = join(home, ".config", "systemd", "user")
+      serviceManagerStandIn(unitDir)
       const env = { HOME: home, PATH: process.env.PATH, ...(omoHome === undefined ? {} : { OMO_HOME: omoHome }) }
       const units = deviceServiceUnitNames(deviceServiceStateDir("linux", env, home), { platform: "linux", env, home })
       mkdirSync(unitDir, { recursive: true })
@@ -158,6 +158,23 @@ describe.skipIf(process.platform !== "linux")("a second device service instance 
 
     expect(await unitFor(bundled)).toContain(`Environment="OMO_HOME=${bundled}"`)
     expect(await unitFor(undefined)).not.toContain("OMO_HOME")
+  })
+
+  test("turning remote sessions on beside another omo home's unit says so in one line, turning them off says nothing (#12978)", async () => {
+    const home = privateDir()
+    serviceManagerStandIn(join(home, ".config", "systemd", "user"))
+    const omoHome = join(privateDir(), "bundled")
+    const env = { HOME: home, PATH: process.env.PATH }
+    const setup = { binaryPath: omoWithNoHost(), platform: "linux", home } as const
+    await coldWakeSetup({ ...setup, agentDir: join(home, ".omo", "agent"), env }).install()
+    const bundled = coldWakeSetup({ ...setup, agentDir: join(omoHome, "agent"), env: { ...env, OMO_HOME: omoHome } })
+    const lines: string[] = []
+
+    expect((await applyColdWake(bundled, true, (line) => lines.push(line))).kind).toBe("other_home")
+    expect(lines).toHaveLength(1)
+    expect(lines[0]).toContain(join(home, ".omo"))
+    expect((await applyColdWake(bundled, false, (line) => lines.push(line))).kind).toBe("other_home")
+    expect(lines).toHaveLength(1)
   })
 
   test("an update names the omo home in an older unit only when the unit's agent dir is that home's (#12978)", async () => {
