@@ -109,7 +109,7 @@ export async function finalizationFixture(integrate = true, dream?: TargetedDrea
     timedOut: false,
   })
   const validation = await validateCompletion(worktree, worktree.baseSha, worktree.exec, {
-    mayCondense: dream !== undefined,
+    kind: dream === undefined ? "reflection" : "dream",
   })
   if (validation.status !== "valid") throw new Error(`expected valid worktree: ${validation.status}`)
   if (integrate) {

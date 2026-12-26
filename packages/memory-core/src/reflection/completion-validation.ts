@@ -69,8 +69,11 @@ export function validateDreamTokenBudget(input: {
 }
 
 export interface CompletionValidationOptions {
-  /** A dream may condense a note to a summary; in any other run, a note cut to less than half that lost most of its lines is restored. */
-  readonly mayCondense?: boolean
+  /**
+   * A dream may condense a note to a summary and archive facts. In any other run (the default), a note cut to less than
+   * half that lost most of its lines is restored, and so is everything under `notes/facts/` (#16207).
+   */
+  readonly kind?: "reflection" | "dream"
 }
 
 export async function validateCompletion(
@@ -140,7 +143,7 @@ const MAX_REPAIR_ROUNDS = 3
  * the dropped paths), also when a caller only probes eligibility, and also on a later failure: a run that then
  * fails is discarded, so the rewrite is never merged. The squashed commit carries one
  * `Omo-Completion-Dropped` trailer per dropped entry, so validating the same tip again reports them. Each round collects
- * every per-entry failure (secret-like content or name, invalid frontmatter, most of a note lost); when there are any,
+ * every per-entry failure (secret-like content or name, invalid frontmatter, a protected note, most of a note lost); when there are any,
  * the branch is rewritten without those entries and screened again. Structural refusals (a path
  * escaping the repository, no changed paths) still fail the whole run.
  */
@@ -151,7 +154,7 @@ async function screenEntries(
   startTip: string,
   options: CompletionValidationOptions,
 ): Promise<CompletionValidation> {
-  const { findSecretLikeFailures, findShrunkNotes } = await import("#memory-completion-links")
+  const { findProtectedNotes, findSecretLikeFailures, findShrunkNotes } = await import("#memory-completion-links")
   const dir = worktree.dir
   const dropped = new Map<string, string>()
   const droppedList = (): { dropped?: DroppedEntry[] } =>
@@ -183,8 +186,11 @@ async function screenEntries(
     }
     const secrets = await findSecretLikeFailures((argv, stdin) => run(exec, dir, argv, stdin), recordedBase, tipSha)
     const invalid = await findFrontmatterFailures(exec, dir, recordedBase, tipSha, changedPaths)
+    const kind = options.kind ?? "reflection"
+    const kept = await findProtectedNotes((argv) => git(exec, dir, argv), recordedBase, tipSha, kind)
+    for (const [path, reason] of kept) invalid.set(path, reason)
     // Checked on the notes that will land: an entry about to be dropped is out of the branch in the next round.
-    if (!options.mayCondense && secrets.length === 0 && invalid.size === 0) {
+    if (kind !== "dream" && secrets.length === 0 && invalid.size === 0) {
       const shrunk = await findShrunkNotes((argv) => git(exec, dir, argv), recordedBase, tipSha)
       for (const [path, reason] of shrunk) invalid.set(path, reason)
     }

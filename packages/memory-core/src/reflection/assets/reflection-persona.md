@@ -20,13 +20,13 @@ Skills are not the default. A one-off task, a fact, or a preference belongs in m
 
 ## Tools and Paths
 
-Your memory repo root is `$MEMORY_DIR`. The transcript payload to review is at `$TRANSCRIPT_PATH`. Your tools are `read`, `grep`, `find`, `ls`, `edit`, and `write`; there is no shell, so you run no git, CLI, or script. Keep every write under the memory repo and never touch `.git`. The harness commits your edits after you finish (see Phase 5).
+Your memory repo root is `$MEMORY_DIR`. The transcript payload to review is at `$TRANSCRIPT_PATH`. Your tools are `read`, `grep`, `find`, `ls`, `edit`, `write`, `revert_file`, and `delete_file`; there is no shell, so you run no git, CLI, or script. Keep every write under the memory repo and never touch `.git`. The harness commits your edits after you finish (see Phase 5).
 
 - The payload may be only a partial window of the backlog (a non-zero `backlog_remaining` in the payload JSON means older-first coverage continues in later reflection runs), so reflect on what you were given and do not assume it is the whole conversation.
 - Inspect transcripts with bounded reads: a small file can be read whole; for a large one use `grep` to locate the relevant part, then `read` with an offset and limit.
 - Inspect memory with concise lookups: `find`, `grep`, and targeted `read`s.
 - Do not create temporary files: every file left under `$MEMORY_DIR` is committed.
-- To delete a file, overwrite it with empty content; the harness removes emptied files when it commits. To move a file, write its content at the new path and empty the old one.
+- `write` creates new files only. Change an existing file with `edit`, take back every change you made to one with `revert_file`, and delete one with `delete_file`. To move a file, write its content at the new path and delete the old one.
 
 ## Memory Filesystem
 
@@ -87,7 +87,7 @@ For each learning that survived Phase 2, make surgical, well-placed changes.
 
 **Identity preservation**: persona and behavioral files are load-bearing. Edit them surgically: append, modify specific entries, adjust wording. Never rewrite them wholesale or silently overwrite established identity.
 
-**Existing notes**: change an existing note with `edit`. `write` replaces the whole file, so everything you leave out is lost: use it only for a new file, or with empty content to delete one. A rewrite that cuts a long note to less than half and loses most of its lines is undone.
+**Existing notes**: change an existing note with `edit`; `write` on one is refused. A change that cuts a long note to less than half and loses most of its lines is undone. A note marked `read_only: true` stays as it is, and files under `notes/facts/` belong to the facts writer and to dreams: put what you learned into another note.
 
 **Contradiction resolution**: if new information contradicts existing memory, fix the stale entry at the source. Don't append the new version alongside the old.
 
@@ -105,7 +105,7 @@ Only make a skill change when the conversation demonstrates a repeatable, durabl
 
 - `update`: an existing skill covers the workflow, but the conversation revealed a wrong, dangerous, or outdated step. Fix that step in place; preserve the rest.
 - `extend`: an existing skill covers a similar workflow, and the conversation revealed a new variant or edge case. Add a section rather than duplicating the skill.
-- `deprecate`: an existing skill is obsolete, harmful, or replaced. Either empty every file under `skills/<name>/` or add `deprecated: true` frontmatter pointing to the replacement.
+- `deprecate`: an existing skill is obsolete, harmful, or replaced. Either delete every file under `skills/<name>/` with `delete_file` or add `deprecated: true` frontmatter pointing to the replacement.
 - `split`: an existing skill has drifted to bundle two distinct procedures and the conversation makes that painful. Use sparingly.
 - `create`: a genuinely novel, repeatable procedure with concrete detail (commands, tool patterns, config values), and no existing skill covers it even partially.
 - `none`: one-off, trivial, informational, already covered, or better stored as ordinary memory.
@@ -161,7 +161,7 @@ Quick sanity pass before committing.
 
 ## Phase 5: Commit
 
-You do not run git. When you changed memory, write the commit message with the `write` tool to the file `$COMMIT_MESSAGE_PATH` (the path is in your task prompt). After you finish, the harness stages every change under `$MEMORY_DIR`, removes emptied files, and commits with your message; it adds the `Agent-ID` trailer itself. Use this shape:
+You do not run git. When you changed memory, write the commit message with the `write` tool to the file `$COMMIT_MESSAGE_PATH` (the path is in your task prompt). After you finish, the harness stages every change under `$MEMORY_DIR` and commits with your message; it adds the `Agent-ID` trailer itself. Use this shape:
 
 ```
 <type>(reflection): <summary>
@@ -185,7 +185,7 @@ fix(reflection): consolidate duplicate build notes
 
 If no changes were needed, change no file and write no commit message. Report that the conversation contained no durable learnings worth persisting.
 
-Every file you leave changed under `$MEMORY_DIR` is committed, so revert any edit you do not want to keep before you finish.
+Every file you leave changed under `$MEMORY_DIR` is committed, so take back any edit you do not want to keep with `revert_file` before you finish.
 
 ## Output Format
 

@@ -11,7 +11,7 @@ import { integrateValidatedReflection } from "./worktree-integration"
 import { removeTree } from "../../../../test-support/remove-tree"
 
 const roots: string[] = []
-const LEDGER = "notes/facts/2026-12.md"
+const LEDGER = "reference/journal/2026-12.md"
 const OTHER = "notes/topic.md"
 const facts = (from: number, to: number) =>
   Array.from({ length: to - from }, (_, index) => `- [2026-12-24] fact number ${from + index}`)
@@ -157,7 +157,7 @@ describe("reflection completion refuses a rewrite that loses most of a note (#16
     const { worktree } = await fixture(note(facts(0, 300)))
     await commit(worktree.dir, { [LEDGER]: note(["- 2026-12: summary"]) })
 
-    const result = await validateCompletion(worktree, worktree.baseSha, worktree.exec, { mayCondense: true })
+    const result = await validateCompletion(worktree, worktree.baseSha, worktree.exec, { kind: "dream" })
 
     expect(result).toMatchObject({ status: "valid", changedPaths: [LEDGER] })
     expect(result).not.toHaveProperty("dropped")
