@@ -11,6 +11,8 @@ import {
   hiddenFiles,
 } from "./submodules"
 
+import { captureSubmoduleTraces, type SubmoduleTraces } from "./submodule-traces"
+
 export type { BaselineCaptureOptions, BaselineReadRetryDetails } from "./baseline-read"
 
 export const ISOLATION_BASELINE_MAX_CONTENT_BYTES = 1024 * 1024 * 1024
@@ -39,6 +41,7 @@ export interface WorktreeBaseline {
   nested: { relativePath: string; baseline: RepoBaseline }[]
   /** The submodules of the child's own copy before it ran (`withSubmoduleStates`). */
   submodules?: SubmoduleBaseline[]
+  submoduleTraces?: SubmoduleTraces[]
 }
 /** The other fields are absent for a submodule that is not checked out, cannot be read or is too large to compare. */
 export interface SubmoduleBaseline extends SubmoduleState {
@@ -155,7 +158,7 @@ export async function withSubmoduleStates(baseline: WorktreeBaseline, isolationD
       submodules.push(state)
     }
   }
-  return { ...baseline, submodules }
+  return { ...baseline, submodules, submoduleTraces: await captureSubmoduleTraces(submodules) }
 }
 
 export function nestedPaths(baseline: Pick<WorktreeBaseline, "nested">): string[] {

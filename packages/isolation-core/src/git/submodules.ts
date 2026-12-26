@@ -9,6 +9,8 @@ export interface SubmoduleState {
   readonly path: string
   /** The commit the repository above it records in its index. */
   readonly commit: string
+  /** Its git directory, also without a checkout. Absent when there is none. */
+  readonly gitDir?: string
   /** Changes with the recorded commit and with all work in the submodule. Null when git or the disk refused to tell. */
   readonly state: string | null
 }
@@ -67,8 +69,9 @@ export async function captureSubmoduleStates(root: string, nested: readonly stri
       const dir = join(root, path)
       try {
         const checkedOut = await exists(join(dir, ".git"))
-        const state = checkedOut ? await submoduleState(dir, commit) : await absentState(join(root, repo), name, commit)
-        states.push({ path, commit, state })
+        const gitDir = await submoduleGitDir(join(root, repo), name, checkedOut)
+        const state = checkedOut ? await submoduleState(dir, commit) : await absentState(dir, gitDir, commit)
+        states.push({ path, commit, ...(gitDir === undefined ? {} : { gitDir }), state })
         if (checkedOut) await visit(path)
       } catch (error) {
         // One damaged submodule must not cost the child the rest of its work.
@@ -113,14 +116,19 @@ async function submoduleState(dir: string, commit: string): Promise<string> {
   return hash.digest("hex")
 }
 
+async function submoduleGitDir(repoRoot: string, name: string, checkedOut: boolean): Promise<string | undefined> {
+  const args = checkedOut
+    ? ["rev-parse", "--absolute-git-dir"]
+    : ["rev-parse", "--git-path", `modules/${(await submoduleNames(repoRoot)).get(name) ?? name}`]
+  const { stdout } = await runBaselineRead(args, { cwd: checkedOut ? join(repoRoot, name) : repoRoot })
+  const gitDir = resolve(repoRoot, stdout.toString().replace(/\r?\n$/, ""))
+  return (await exists(join(gitDir, "HEAD"))) ? gitDir : undefined
+}
+
 /** A submodule without a checkout: files put there by hand, and commits left behind in its git directory. */
-async function absentState(repoRoot: string, name: string, commit: string): Promise<string> {
-  const dir = join(repoRoot, name)
+async function absentState(dir: string, gitDir: string | undefined, commit: string): Promise<string> {
   if (!(await exists(dir))) return "the folder is missing"
-  const modules = ["rev-parse", "--git-path", `modules/${(await submoduleNames(repoRoot)).get(name) ?? name}`]
-  const location = (await runBaselineRead(modules, { cwd: repoRoot })).stdout.toString().replace(/\r?\n$/, "")
-  const gitDir = resolve(repoRoot, location)
-  const parked = (await exists(join(gitDir, "HEAD"))) ? await parkedCommits(gitDir, commit.split(" "), true) : []
+  const parked = gitDir === undefined ? [] : await parkedCommits(gitDir, commit.split(" "), true)
   if (parked.length === 0 && (await readdir(dir)).length === 0) return `${UNTOUCHED}${commit}`
   const hash = createHash("sha256").update(`${commit}\0${parked.join("\n")}\0`)
   await hashPath(hash, dir)
@@ -147,10 +155,14 @@ export async function hiddenFiles(dir: string): Promise<string> {
 export async function parkedCommits(dir: string, known: readonly string[], isGitDir = false): Promise<string[]> {
   const local = ["--exclude=refs/remotes/*", "--exclude=refs/tags/*", "--all", "--reflog"]
   const args = ["rev-list", "--ignore-missing", ...local, "--not", "--remotes", ...known]
-  // The configured work tree of a git directory may be gone, and git refuses to start then.
-  const env = isGitDir ? { GIT_DIR: dir, GIT_WORK_TREE: dir } : undefined
-  return (await runBaselineRead(args, { cwd: dir, env })).stdout.toString().split("\n").filter(Boolean)
+  return (await runBaselineRead(args, { cwd: dir, env: isGitDir ? gitDirEnv(dir) : undefined })).stdout
+    .toString()
+    .split("\n")
+    .filter(Boolean)
 }
+
+/** For git in a git directory: the work tree it is configured with may be gone, and git refuses to start then. */
+export const gitDirEnv = (gitDir: string) => ({ GIT_DIR: gitDir, GIT_WORK_TREE: gitDir })
 
 /** Git or the file system refused; anything else is a defect of ours. */
 export function isUnreadable(error: unknown): boolean {

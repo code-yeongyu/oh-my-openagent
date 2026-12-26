@@ -17,6 +17,7 @@ import {
   type SubmoduleState,
   hiddenFiles,
 } from "./submodules"
+import { leftTraces } from "./submodule-traces"
 import { writeSyntheticTree } from "./synthetic-tree"
 
 export interface DeltaPatchResult {
@@ -117,6 +118,17 @@ async function captureSubmoduleChanges(
       start === undefined || end === undefined ? undefined : await captureSubmodule(isolationDir, start, end)
     if (captured?.change !== undefined) submoduleChanges.push(captured.change)
     if (captured?.complete !== true) omittedSubmodules.push(path)
+  }
+  if (baseline.submoduleTraces !== undefined) {
+    for (const submodule of after) {
+      if (omittedSubmodules.includes(submodule.path)) continue
+      try {
+        if (!(await leftTraces(submodule, baseline.submoduleTraces))) continue
+      } catch (error) {
+        if (!isUnreadable(error)) throw error
+      }
+      omittedSubmodules.push(submodule.path)
+    }
   }
   omittedSubmodules.push(...(await ownRepos(isolationDir, baseline)))
   return { submoduleChanges, omittedSubmodules: [...new Set(omittedSubmodules)].sort() }
