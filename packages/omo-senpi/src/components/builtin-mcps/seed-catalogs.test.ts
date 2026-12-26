@@ -3,7 +3,8 @@
 import { createHash } from "node:crypto"
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
-import { join } from "node:path"
+import { join, resolve } from "node:path"
+import { pathToFileURL } from "node:url"
 import { describe, expect, it } from "bun:test"
 
 import { canonicalJson, canonicalToolList, type SeedTool } from "../../../../../script/mcp-seed-catalog.ts"
@@ -91,15 +92,13 @@ describe("builtin-mcps seed catalog loader", () => {
   })
 
   it("#given a bundled and a source importer #when resolved #then the bundled one reads the sidecar beside omo.js and the source one the generated capture", () => {
-    expect(resolveBuiltinMcpSeedCatalogPath({ importerUrl: "file:///plugin/extensions/omo.js", bundled: true })).toBe(
-      join("/plugin/extensions", "mcp-seed-catalogs.json"),
-    )
-    expect(
-      resolveBuiltinMcpSeedCatalogPath({
-        importerUrl: "file:///repo/packages/omo-senpi/src/components/builtin-mcps/seed-catalogs.ts",
-        bundled: false,
-      }),
-    ).toBe(join("/repo/packages/omo-senpi/src/components/builtin-mcps", "seed-catalogs.generated.json"))
+    // Resolved, so that the address has a drive on Windows.
+    const extensions = resolve("/plugin/extensions")
+    const source = resolve("/repo/packages/omo-senpi/src/components/builtin-mcps")
+    const resolvedFrom = (importer: string, bundled: boolean) =>
+      resolveBuiltinMcpSeedCatalogPath({ importerUrl: pathToFileURL(importer).href, bundled })
+    expect(resolvedFrom(join(extensions, "omo.js"), true)).toBe(join(extensions, "mcp-seed-catalogs.json"))
+    expect(resolvedFrom(join(source, "seed-catalogs.ts"), false)).toBe(join(source, "seed-catalogs.generated.json"))
   })
 
   it("#given a missing file #when loaded #then the failure is reported and nothing throws", () => {
