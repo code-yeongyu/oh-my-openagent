@@ -1,4 +1,5 @@
 import type { EffectiveModelRecord, EffectiveModelSource, ResolvedModelRecord, TaskRecord } from "../state"
+import { inheritReasoning } from "../state/resolved-reasoning"
 import { type ManagedChildEvent } from "./child-handle"
 
 export type ModelEventStore = {
@@ -54,8 +55,14 @@ function applyFallbackApplied(store: ResolvedModelEventStore, taskId: string, ev
   const selector = readEventString(event, "to")
   const record = store.load(taskId)
   if (selector === undefined || record == null) return
-  const resolvedModel = parseModelSelector(selector, record.resolved_model?.source ?? "category")
-  if (resolvedModel === undefined) return
+  const applied = parseModelSelector(selector, record.resolved_model?.source ?? "category")
+  if (applied === undefined) return
+  // The event names the model without its level. Without a reported one it is the chain entry's own, else the running one.
+  const entry = record.fallback_models?.find((model) => sameModel(model, applied))
+  const resolvedModel = inheritReasoning(
+    inheritReasoning(atReportedLevel(applied, record), entry),
+    record.resolved_model,
+  )
   const fallbackModels = remainingFallbacks(record.fallback_models, resolvedModel)
   const fallbackAttempts = appendFallbackAttempts(record.fallback_attempts, record.resolved_model, resolvedModel)
   store.replace({
@@ -75,10 +82,14 @@ function applyFallbackReverted(store: ResolvedModelEventStore, taskId: string, e
   const selector = readEventString(event, "to")
   // Host truth first (the controller emits the original selector); the record's own attempt
   // history answers when the event carries none.
-  const restored =
+  const original =
     (selector !== undefined ? parseModelSelector(selector, record.resolved_model?.source ?? "category") : undefined) ??
     record.fallback_attempts?.[0]
-  if (restored === undefined) return
+  if (original === undefined) return
+  const restored = inheritReasoning(
+    atReportedLevel(original, record),
+    record.fallback_attempts?.find((model) => sameModel(model, original)),
+  )
   store.replace({
     ...record,
     model: restored.display,
@@ -151,14 +162,26 @@ function parseModelSelector(selector: string, source: ResolvedModelRecord["sourc
   }
 }
 
+/** `model` at the level the engine named for it in `model_changed` just before: only the engine knows what it lowered it to. */
+function atReportedLevel(model: ResolvedModelRecord, record: TaskRecord): ResolvedModelRecord {
+  const running = record.effective_model
+  return running?.reasoning !== undefined && sameModel(running, model)
+    ? { ...model, reasoning: running.reasoning }
+    : model
+}
+
+type ModelId = Pick<ResolvedModelRecord, "provider" | "model_id">
+
+function sameModel(left: ModelId, right: ModelId): boolean {
+  return left.provider === right.provider && left.model_id === right.model_id
+}
+
 function remainingFallbacks(
   candidates: readonly ResolvedModelRecord[] | undefined,
   selected: ResolvedModelRecord,
 ): readonly ResolvedModelRecord[] | undefined {
   if (candidates === undefined) return undefined
-  const selectedIndex = candidates.findIndex(
-    (candidate) => candidate.provider === selected.provider && candidate.model_id === selected.model_id,
-  )
+  const selectedIndex = candidates.findIndex((candidate) => sameModel(candidate, selected))
   return selectedIndex === -1 ? candidates : candidates.slice(selectedIndex + 1)
 }
 
@@ -169,10 +192,7 @@ function appendFallbackAttempts(
 ): readonly ResolvedModelRecord[] {
   const next = [...(attempts ?? [])]
   for (const candidate of [previous, selected]) {
-    if (
-      candidate !== undefined &&
-      !next.some((attempt) => attempt.provider === candidate.provider && attempt.model_id === candidate.model_id)
-    ) {
+    if (candidate !== undefined && !next.some((attempt) => sameModel(attempt, candidate))) {
       next.push(candidate)
     }
   }

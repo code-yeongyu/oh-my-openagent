@@ -6,6 +6,9 @@ import json
 import re
 import sys
 
+# Windows would read the calls' UTF-8 in its own code page.
+sys.stdin.reconfigure(encoding="utf-8")
+
 
 def binding(name, input):
     print(json.dumps({"input": input}), file=sys.__stdout__, flush=True)

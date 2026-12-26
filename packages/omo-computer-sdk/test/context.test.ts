@@ -108,18 +108,17 @@ test("compaction turns the next diff into the full tree and refuses the refs it 
   }
 })
 
-test("a compaction while the caller takes a diff makes it take the full tree", async () => {
+test("a diff that a compaction overtakes while the caller takes it is asked for again, never read again", async () => {
   const { sdk, read, dispose } = await open(TITLE_CHANGE)
   try {
     const { generation } = await read()
-    const offered: Observation[] = []
-    const { value } = await sdk.chain("late", [observe({ since: generation })], undefined, (result) => {
-      offered.push(observation(result.value))
-      if (offered.length === 1) sdk.contextCompacted()
+    const late = sdk.chain("late", [observe({ since: generation })], undefined, () => sdk.contextCompacted())
+    await expect(late).rejects.toMatchObject({
+      code: "COMPUTER_STALE_REF",
+      message: expect.stringContaining("observe the window again"),
+      disposition: { delivery: "not_delivered", retry: "safe" },
     })
-    expect(offered).toMatchObject([{ diff: expect.any(String) }, { tree: expect.any(String) }])
-    expect(value).toEqual(offered[1])
-    expect(observation(value).diff).toBeUndefined()
+    expect(await read()).toMatchObject({ tree: expect.any(String) })
   } finally {
     await dispose()
   }

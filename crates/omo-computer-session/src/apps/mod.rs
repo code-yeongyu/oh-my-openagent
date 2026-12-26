@@ -13,6 +13,7 @@ pub(crate) use handle::Handles;
 
 use omo_computer_core::backend::Refusal;
 use omo_computer_core::error::{EngineCode, Reason};
+use omo_computer_core::listing::WindowInfo;
 
 use crate::liveness::WINDOW_NOT_FOUND;
 use crate::mutate::Refused;
@@ -45,7 +46,7 @@ impl Session {
         }
         self.reconcile_stop();
         let window = self.check_handle(target)?;
-        self.handles.bound = Some(std::mem::replace(target, window));
+        self.handles.bound = Some(std::mem::replace(target, window.id));
         Ok(())
     }
 
@@ -79,7 +80,7 @@ impl Session {
 
     /// A handle that is refused once stays refused: the same window id may come back for
     /// something else.
-    fn check_handle(&mut self, id: &str) -> Result<String, Refused> {
+    fn check_handle(&mut self, id: &str) -> Result<WindowInfo, Refused> {
         let entry = self.handles.entry(id).ok_or(UNKNOWN_HANDLE)?;
         if let Some(refusal) = &entry.refused {
             return Err(refusal.clone().into());
@@ -95,7 +96,7 @@ impl Session {
                 APP_REPLACED
             }
             Some(_) if permissions != entry.permissions => PERMISSIONS_CHANGED,
-            Some(_) => return Ok(window),
+            Some(row) => return Ok(row),
         };
         entry.refused = Some(refusal.clone());
         Err(refusal.into())

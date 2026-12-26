@@ -154,7 +154,7 @@ impl AxServer for FakeAx {
     }
 
     fn is_in_page(&mut self, _element: Element, _slice_ms: u64) -> Option<bool> {
-        Some(self.page_focus.is_some())
+        (!self.is_chain_unread).then_some(self.page_focus.is_some())
     }
 
     fn process_of_bundle(&mut self, bundle: &str) -> Option<u32> {
