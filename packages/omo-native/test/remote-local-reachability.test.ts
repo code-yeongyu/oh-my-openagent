@@ -154,7 +154,7 @@ async function graph(root: string): Promise<Record<string, Input>> {
   // not to the `root` option, so normalize every file path to repo-root-relative; scheme-prefixed
   // and bare specifiers stay as written. The pinned sets below then match from any cwd (#15090).
   const toRepoPath = (path: string): string =>
-    path.startsWith("node:") || path.startsWith("bun:") || !path.includes("/")
+    path.startsWith("node:") || path.startsWith("bun:") || !/[\\/]/.test(path)
       ? path
       : relative(repoRoot, resolve(process.cwd(), path)).replaceAll("\\", "/")
   return Object.fromEntries(
