@@ -122,8 +122,16 @@ ensure_path() { # ensure_path <dir>; prints the profile that puts <dir> on PATH,
   mkdir -p "$(dirname "$profile")"
   touch "$profile"
   tmp="$(mktemp "${profile}.omo.XXXXXX")"
-  awk -v b="$MARK_BEGIN" -v e="$MARK_END" '$0==b{skip=1;next} $0==e{skip=0;next} !skip' "$profile" >"$tmp"
-  printf '%s\n%s\n%s\n' "$MARK_BEGIN" "$line" "$MARK_END" >>"$tmp"
+  if ! awk -v b="$MARK_BEGIN" -v e="$MARK_END" '
+    $0 == b { if (skip) exit 1; skip = 1; next }
+    $0 == e { if (!skip) exit 1; skip = 0; next }
+    !skip
+    END { if (skip) exit 1 }
+  ' "$profile" >"$tmp" || ! printf '%s\n%s\n%s\n' "$MARK_BEGIN" "$line" "$MARK_END" >>"$tmp"; then
+    rm -f "$tmp"
+    say "Warning: could not safely update ${profile}. Check the omo installer markers or add ${dir} to PATH manually."
+    return 0
+  fi
   if cmp -s "$tmp" "$profile"; then rm -f "$tmp"; else cat "$tmp" >"$profile" && rm -f "$tmp"; fi
   printf '%s\n' "$profile"
 }
