@@ -278,6 +278,94 @@ describe("the clean-up at omo's start", () => {
     expect([...windows.entries.keys()]).toEqual([])
   })
 
+  // An app that ships its own omo gives it a home of its own (OMO_HOME): the same stored sign-in, another lock.
+  test("#given an omo with another home is just storing a sign-in #when omo starts #then the sign-in is kept although the lock is free here", async () => {
+    const windows = credentialManager()
+    const [theirs, ours] = [await temporaryHome(), await temporaryHome()]
+    const current = signIn(6000)
+    const partsWritten = Promise.withResolvers<void>()
+    const goOn = Promise.withResolvers<void>()
+    const paused: SecretApi = {
+      ...windows.secrets,
+      set: async (entry) => {
+        if (entry.value.startsWith('{"omoSplit"')) {
+          partsWritten.resolve()
+          await goOn.promise
+        }
+        return windows.secrets.set(entry)
+      },
+    }
+    const writing = createCredentialStore(api, { platform: "win32", secrets: paused, home: theirs }).write(current)
+    await partsWritten.promise
+
+    await tidyWindowsSignIn(api, { platform: "win32", secrets: windows.secrets, home: ours })
+    goOn.resolve()
+    await writing
+
+    expect(await windows.store().read()).toMatchObject({ accessToken: current.accessToken })
+  })
+
+  test("#given parts to remove #when an omo with another home stores a new sign-in in their place meanwhile #then the new parts are kept", async () => {
+    const windows = credentialManager()
+    const [theirs, ours] = [await temporaryHome(), await temporaryHome()]
+    await windows.store().write(signIn(6000))
+    for (const name of windows.entries.keys())
+      if (!partsOf(windows.entries).includes(name)) windows.entries.delete(name)
+    const current = signIn(6000, { refreshToken: "a-new-one".padEnd(64, "x") })
+    let stored = false
+    const meanwhile: SecretApi = {
+      ...windows.secrets,
+      delete: async (entry) => {
+        if (!stored) {
+          stored = true
+          await createCredentialStore(api, { platform: "win32", secrets: windows.secrets, home: theirs }).write(current)
+        }
+        return windows.secrets.delete(entry)
+      },
+    }
+
+    await tidyWindowsSignIn(api, { platform: "win32", secrets: meanwhile, home: ours })
+
+    expect(await windows.store().read()).toMatchObject({ accessToken: current.accessToken })
+  })
+
+  test("#given parts of a sign-in at another account service #when omo starts #then they stay", async () => {
+    const windows = credentialManager()
+    const home = await temporaryHome()
+    await createCredentialStore("https://other.example.test", {
+      platform: "win32",
+      secrets: windows.secrets,
+      home,
+    }).write(signIn(6000))
+    for (const name of windows.entries.keys())
+      if (!partsOf(windows.entries).includes(name)) windows.entries.delete(name)
+    const theirs = [...windows.entries]
+    expect(theirs.length).toBeGreaterThan(1)
+
+    await tidyWindowsSignIn(api, { platform: "win32", secrets: windows.secrets, home })
+
+    expect([...windows.entries]).toEqual(theirs)
+  })
+
+  test("#given a write that was cut off long ago #when omo starts #then what it left is removed", async () => {
+    const windows = credentialManager()
+    const home = await temporaryHome()
+    windows.crashAfter(4)
+    await windows
+      .store()
+      .write(signIn(6000))
+      .catch(() => undefined)
+    windows.recover()
+    expect(windows.entries.size).toBeGreaterThan(1)
+    const later = Date.now() + 60 * 60_000
+    const clock = spyOn(Date, "now").mockImplementation(() => later)
+    onTestFinished(() => clock.mockRestore())
+
+    await tidyWindowsSignIn(api, { platform: "win32", secrets: windows.secrets, home })
+
+    expect([...windows.entries.keys()]).toEqual([])
+  })
+
   test("#given nothing to tidy up #when omo starts #then it changes nothing and does not wait for the sign-in lock", async () => {
     const windows = credentialManager()
     const home = await temporaryHome()

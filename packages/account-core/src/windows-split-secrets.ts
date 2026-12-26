@@ -54,7 +54,8 @@ export function splitWindowsSecrets(entries: SecretApi): SecretApi {
         await entries.set({ ...key, value })
         return removeUnused(key, undefined)
       }
-      const slot = manifestOf(await entries.get(key))?.slot === "a" ? "b" : "a"
+      await entries.set({ ...writing(key), value: String(Date.now()) })
+      const slot = await freeSlot(key, manifestOf(await entries.get(key))?.slot)
       await clearSlot(key, slot)
       const encoded = Buffer.from(value).toString("base64")
       const count = Math.ceil(encoded.length / WINDOWS_ENTRY_BYTES)
@@ -70,12 +71,20 @@ export function splitWindowsSecrets(entries: SecretApi): SecretApi {
       const deleted = await entries.delete(key)
       // Remove every part of a split credential on sign-out; a failed removal is the caller's to report.
       for (const slot of SLOTS) await clearSlot(key, slot)
+      await entries.delete(writing(key))
       return deleted
     },
+  }
+  // An empty slot, if there is one: a clean-up by an omo that holds another lock may be emptying the other.
+  const freeSlot = async (key: Key, named: Slot | undefined): Promise<Slot> => {
+    const free = SLOTS.filter((slot) => slot !== named)
+    for (const slot of free) if ((await entries.get(part(key, slot, 0))) === null) return slot
+    return free[0] ?? "a"
   }
   const removeUnused = async (key: Key, inUse: Slot | undefined): Promise<void> => {
     try {
       for (const slot of SLOTS) if (slot !== inUse) await clearSlot(key, slot)
+      await entries.delete(writing(key))
     } catch {
       // The new value is already stored, so this write succeeded. The next write or a sign-out removes the rest.
     }
@@ -85,8 +94,9 @@ export function splitWindowsSecrets(entries: SecretApi): SecretApi {
 }
 
 /**
- * Removes the parts that the main entry does not name. `underLock` must be the lock that every writer holds: a write puts
- * its parts in place before the main entry that names them.
+ * Removes the parts that the main entry does not name. A write puts its parts in place before the main entry that names
+ * them, so `underLock` must be the lock that every writer of this omo home holds. An omo with another home (OMO_HOME)
+ * shares these entries but not that lock: while it writes, its `writing` entry stops the clean-up.
  */
 export async function removeUnnamedParts(
   entries: SecretApi,
@@ -94,18 +104,26 @@ export async function removeUnnamedParts(
   underLock: (action: () => Promise<void>) => Promise<void>,
 ): Promise<void> {
   const unnamed = async (): Promise<Slot[]> => {
-    const named = manifestOf(await entries.get(key))?.slot
     const found: Slot[] = []
-    for (const slot of SLOTS) if (slot !== named && (await entries.get(part(key, slot, 0))) !== null) found.push(slot)
-    return found
+    for (const slot of SLOTS) if ((await entries.get(part(key, slot, 0))) !== null) found.push(slot)
+    const since = Number((await entries.get(writing(key))) ?? Number.NaN)
+    if (Date.now() - since < WRITE_MS) return []
+    // Read last: whatever was found above and is named by now belongs to a finished write.
+    const named = manifestOf(await entries.get(key))?.slot
+    return found.filter((slot) => slot !== named)
   }
   // The usual start finds none and takes no lock.
   if ((await unnamed()).length === 0) return
   await underLock(async () => {
-    for (const slot of await unnamed()) await clearSlotOf(entries, key, slot)
+    const slots = await unnamed()
+    for (const slot of slots) await clearSlotOf(entries, key, slot)
+    if (slots.length > 0) await entries.delete(writing(key))
   })
 }
 
+/** Far longer than any write takes; an entry older than this was left by one that was cut off. */
+const WRITE_MS = 10 * 60_000
+const writing = (key: Key): Key => ({ ...key, name: `${key.name}.writing` })
 const part = (key: Key, slot: Slot, index: number): Key => ({ ...key, name: `${key.name}.${slot}.${index}` })
 
 // Parts are written from the first and removed from the last, so whatever an interruption leaves starts at 0.
