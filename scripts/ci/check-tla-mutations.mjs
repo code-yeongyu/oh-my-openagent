@@ -5,6 +5,7 @@ import { readFileSync } from "node:fs"
 import { availableParallelism } from "node:os"
 import { Worker } from "node:worker_threads"
 import { autoModeMutations } from "./auto-mode-mutations.mjs"
+import { computerSessionMutations } from "./computer-session-mutations.mjs"
 import { configMigrationLockMutations } from "./config-migration-lock-mutations.mjs"
 import { flatAdoptionMutations } from "./flat-adoption-mutations.mjs"
 import { postMutationFormatterMutations } from "./post-mutation-formatter-mutations.mjs"
@@ -13,6 +14,7 @@ import { continuationSteerMutations } from "./ulw-loop-continuation-steer-mutati
 
 // #17383: Change one transition at a time. Require both the property and the action that exposes the fault.
 const faults = {
+  ...computerSessionMutations,
   "omo-native-bundled-shell": [
     [
       '  } else phase[id] = bash === build ? "rest" : AFTER_SHELL',
@@ -644,9 +646,8 @@ const faults = {
     [
       '  thread = "answers"\n  closed = true\n}',
       '  thread = "answers"\n}',
-      "awayThreadLosesItsHooks",
-      "timeIsOver",
-      "liveness-violation",
+      "noUserKeyStaysDown",
+      "settle",
     ],
     [
       '  if (down && kind !== "escape" && !closed && !limit) {\n',
@@ -664,7 +665,7 @@ const faults = {
       '  if (thread === "answers" && !closed && !(',
       '  if (thread !== "ended" && !closed && !(',
       "awayThreadLosesItsHooks",
-      "userPressesTheKey",
+      "timeIsOver",
       "liveness-violation",
     ],
     [" && !(ended && (limit || !down))) return", ") return", "aDrainEnds", "settle", "liveness-violation"],
@@ -672,7 +673,7 @@ const faults = {
       '(phase === "guarding" && !ended)) return\n  limit',
       "!ended) return\n  limit",
       "aBusySessionCannotKeepTheInput",
-      "theKeyRepeats",
+      "userPressesTheKey",
       "liveness-violation",
     ],
     [
