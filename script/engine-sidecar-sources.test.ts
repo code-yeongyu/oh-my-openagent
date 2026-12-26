@@ -462,6 +462,18 @@ describe("sidecar parity set", () => {
   }, 60_000)
 })
 
+describe("the Windows process list script ships beside the release binary (#17735)", () => {
+  test("#given the installed terminal package #when each Windows payload is resolved #then the script is where the engine looks for it", () => {
+    const name = "windows-process-list.jscript"
+    const source = engineSidecarSources().find((entry) => entry.to === `native/${name}`)
+    expect(source?.required).toBe(true)
+    expect(readFileSync(source?.from ?? "", "utf8")).toContain("Win32_Process")
+    const windows = RELEASE_BINARY_TARGETS.filter((target) => target.target.includes("windows"))
+    expect(windows.length).toBeGreaterThan(0)
+    for (const target of windows) expect(resolveExpectedSidecarRelPaths(target)).toContain(`native/${name}`)
+  })
+})
+
 describe("the imagegen skill ships beside every release binary (senpi#8545)", () => {
   test("#given each release target #when its sidecar payload is resolved #then skill/SKILL.md is in it, copied from the installed engine", () => {
     const engineSkill = installedSenpiRequire.resolve("./dist/core/extensions/builtin/imagegen/skill/SKILL.md")
