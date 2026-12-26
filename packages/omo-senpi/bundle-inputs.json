@@ -253,6 +253,7 @@
     "packages/isolation-core/src/merge/index.ts",
     "packages/isolation-core/src/merge/patch-mode.ts",
     "packages/isolation-core/src/merge/shared.ts",
+    "packages/isolation-core/src/merge/submodules.ts",
     "packages/isolation-core/src/owner.ts",
     "packages/isolation-core/src/process-identity.ts",
     "packages/isolation-core/src/sweep.ts",

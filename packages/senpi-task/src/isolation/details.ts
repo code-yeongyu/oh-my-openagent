@@ -56,7 +56,7 @@ export function isolationLine(details: IsolationDetails): string {
   const omitted =
     details.omitted_submodules === undefined
       ? ""
-      : `; NOT carried back: changes in submodule ${details.omitted_submodules.join(", ")}`
+      : `; NOT carried back: work in submodule ${details.omitted_submodules.join(", ")}`
   const kept = details.retained_dir === undefined ? "" : `; the child's checkout is kept in ${details.retained_dir}`
   return `isolation: ${details.kind} via ${details.backend}${target}${omitted}${kept}`
 }

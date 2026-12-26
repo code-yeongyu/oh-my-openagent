@@ -1,15 +1,40 @@
 import { join, posix } from "node:path"
-import { captureRepoBaseline, nestedPaths, type RepoBaseline, type WorktreeBaseline } from "./baseline"
+import {
+  captureRepoBaseline,
+  IsolationBaselineTooLargeError,
+  nestedPaths,
+  type RepoBaseline,
+  type SubmoduleBaseline,
+  type WorktreeBaseline,
+} from "./baseline"
 import { nestedPath } from "../merge/shared"
 import { exists, runGit } from "./command"
-import { captureSubmoduleStates, changedSubmodules } from "./submodules"
+import {
+  captureSubmoduleStates,
+  changedSubmodules,
+  isUnreadable,
+  parkedCommits,
+  type SubmoduleState,
+  hiddenFiles,
+} from "./submodules"
 import { writeSyntheticTree } from "./synthetic-tree"
 
 export interface DeltaPatchResult {
   rootPatch: string
   nestedPatches: { relativePath: string; patch: string }[]
-  /** Submodules the child changed and repositories it made. No patch carries them, so the caller keeps the copy. */
+  submoduleChanges: SubmoduleChange[]
+  /**
+   * Submodules the child changed in a way that cannot be carried back, and repositories it made. The caller keeps the
+   * child's copy for them.
+   */
   omittedSubmodules: string[]
+}
+/** `patch` leads from the child's start to its end, commits included; `before` and `after` are the checked-out commits. */
+export interface SubmoduleChange {
+  path: string
+  patch: string
+  before: string
+  after: string
 }
 async function diffTrees(repoRoot: string, base: string, head: string): Promise<string> {
   return (
@@ -44,7 +69,7 @@ async function captureRepoDeltaPatch(repoDir: string, baseline: RepoBaseline): P
  * Repositories the child made itself. Git lists each as one untracked directory, so no patch carries them. Those in
  * node_modules are left out, as they are when a baseline is taken.
  */
-async function ownRepos(isolationDir: string, baseline: WorktreeBaseline): Promise<string[]> {
+async function ownRepos(isolationDir: string, baseline: Pick<WorktreeBaseline, "nested">): Promise<string[]> {
   const known = nestedPaths(baseline)
   const found: string[] = []
   for (const repo of ["", ...known]) {
@@ -74,10 +99,54 @@ export async function captureDeltaPatch(isolationDir: string, baseline: Worktree
     const patch = await captureRepoDeltaPatch(dir, nested)
     if (patch.trim()) nestedPatches.push({ relativePath, patch })
   }
-  const submodules = await captureSubmoduleStates(isolationDir, nestedPaths(baseline))
-  const omitted = [
-    ...changedSubmodules(baseline.submodules ?? [], submodules),
-    ...(await ownRepos(isolationDir, baseline)),
-  ]
-  return { rootPatch, nestedPatches, omittedSubmodules: [...new Set(omitted)].sort() }
+  return { rootPatch, nestedPatches, ...(await captureSubmoduleChanges(isolationDir, baseline)) }
+}
+
+async function captureSubmoduleChanges(
+  isolationDir: string,
+  baseline: WorktreeBaseline,
+): Promise<Pick<DeltaPatchResult, "submoduleChanges" | "omittedSubmodules">> {
+  const before = baseline.submodules ?? []
+  const after = await captureSubmoduleStates(isolationDir, nestedPaths(baseline))
+  const submoduleChanges: SubmoduleChange[] = []
+  const omittedSubmodules: string[] = []
+  for (const path of changedSubmodules(before, after)) {
+    const start = before.find((submodule) => submodule.path === path)
+    const end = after.findLast((submodule) => submodule.path === path)
+    const captured =
+      start === undefined || end === undefined ? undefined : await captureSubmodule(isolationDir, start, end)
+    if (captured?.change !== undefined) submoduleChanges.push(captured.change)
+    if (captured?.complete !== true) omittedSubmodules.push(path)
+  }
+  omittedSubmodules.push(...(await ownRepos(isolationDir, baseline)))
+  return { submoduleChanges, omittedSubmodules: [...new Set(omittedSubmodules)].sort() }
+}
+
+/** What the child has checked out comes back. `complete` is false when it also left work that is not checked out. */
+async function captureSubmodule(
+  isolationDir: string,
+  start: SubmoduleBaseline,
+  end: SubmoduleState,
+): Promise<{ change?: SubmoduleChange; complete: boolean } | undefined> {
+  const dir = join(isolationDir, end.path)
+  if (start.baseline === undefined || end.state === null || !(await exists(join(dir, ".git")))) return undefined
+  try {
+    const after = (await runGit(["rev-parse", "HEAD"], { cwd: dir })).stdout.toString().trim()
+    // The checked-out commit is what comes back. A recorded commit that names a third one would be lost.
+    if (end.commit !== start.commit && end.commit !== after) return undefined
+    const known = new Set(start.parked)
+    const parked = await parkedCommits(dir, [...start.commit.split(" "), start.baseline.headCommit, after])
+    const patch = await captureRepoDeltaPatch(dir, { ...start.baseline, repoRoot: dir })
+    const before = start.baseline.headCommit
+    const complete =
+      parked.every((commit) => known.has(commit)) &&
+      (await hiddenFiles(dir)) === start.hidden &&
+      (await ownRepos(dir, { nested: [] })).length === 0
+    return patch.trim() || after !== before
+      ? { change: { path: end.path, patch, before, after }, complete }
+      : { complete }
+  } catch (error) {
+    if (!(error instanceof IsolationBaselineTooLargeError) && !isUnreadable(error)) throw error
+    return undefined
+  }
 }

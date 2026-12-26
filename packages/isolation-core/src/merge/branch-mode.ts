@@ -94,7 +94,9 @@ export async function commitToBranchLocked(
   // Ref creation is non-forcing, including retries with a retained branch of this id.
   await runGit(["branch", branchName, baseSha], { cwd: repoRoot })
   if (!dirty && head !== baseSha) {
-    await runGit(["fetch", "--no-tags", isolationDir, `HEAD:refs/heads/${branchName}`], { cwd: repoRoot })
+    // Following a submodule pointer the child committed would look for that commit where it is not yet.
+    const refspec = `HEAD:refs/heads/${branchName}`
+    await runGit(["fetch", "--no-tags", "--no-recurse-submodules", isolationDir, refspec], { cwd: repoRoot })
     const leftovers = await captureDeltaPatch(isolationDir, {
       root: {
         repoRoot: isolationDir,

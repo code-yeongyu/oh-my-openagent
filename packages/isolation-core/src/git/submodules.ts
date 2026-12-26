@@ -1,12 +1,14 @@
 import { createHash, type Hash } from "node:crypto"
 import { createReadStream } from "node:fs"
 import { lstat, readdir, readlink } from "node:fs/promises"
-import { join, posix } from "node:path"
+import { join, posix, resolve } from "node:path"
 import { runBaselineRead } from "./baseline-read"
 import { exists, GitCommandError } from "./command"
 
 export interface SubmoduleState {
   readonly path: string
+  /** The commit the repository above it records in its index. */
+  readonly commit: string
   /** Changes with the recorded commit and with all work in the submodule. Null when git or the disk refused to tell. */
   readonly state: string | null
 }
@@ -16,7 +18,7 @@ export interface SubmoduleState {
  * `git submodule`, a shell script that starts well over a dozen processes even when there are none and hung on
  * Windows (#17710).
  */
-async function indexSubmodules(repoRoot: string): Promise<Map<string, string>> {
+export async function indexSubmodules(repoRoot: string): Promise<Map<string, string>> {
   const index = (await runBaselineRead(["ls-files", "--stage", "-z"], { cwd: repoRoot })).stdout.toString()
   const commits = new Map<string, string>()
   for (const entry of index.split("\0")) {
@@ -29,20 +31,26 @@ async function indexSubmodules(repoRoot: string): Promise<Map<string, string>> {
   return commits
 }
 
-/** An index entry that `.gitmodules` does not map is refused, as `git submodule` does. */
-export async function submodulePaths(repoRoot: string): Promise<Set<string>> {
-  const paths = new Set((await indexSubmodules(repoRoot)).keys())
-  if (paths.size === 0) return paths
+/** The name `.gitmodules` gives each path. */
+async function submoduleNames(repoRoot: string): Promise<Map<string, string>> {
   const config = await runBaselineRead(
     ["config", "--file", ".gitmodules", "-z", "--get-regexp", "^submodule\\..*\\.path$"],
     { cwd: repoRoot, allowedExitCodes: [0, 1] },
   )
-  const mapped = new Set(
-    config.stdout
-      .toString()
-      .split("\0")
-      .map((entry) => entry.slice(entry.indexOf("\n") + 1)),
+  const entries = config.stdout.toString().split("\0").filter(Boolean)
+  return new Map(
+    entries.map((entry) => {
+      const end = entry.indexOf("\n")
+      return [entry.slice(end + 1), entry.slice("submodule.".length, end - ".path".length)]
+    }),
   )
+}
+
+/** An index entry that `.gitmodules` does not map is refused, as `git submodule` does. */
+export async function submodulePaths(repoRoot: string): Promise<Set<string>> {
+  const paths = new Set((await indexSubmodules(repoRoot)).keys())
+  if (paths.size === 0) return paths
+  const mapped = await submoduleNames(repoRoot)
   for (const path of paths) {
     if (!mapped.has(path))
       throw new Error(`cannot isolate ${repoRoot}: no submodule mapping found in .gitmodules for path '${path}'`)
@@ -58,12 +66,14 @@ export async function captureSubmoduleStates(root: string, nested: readonly stri
       const path = posix.join(repo, name)
       const dir = join(root, path)
       try {
-        states.push({ path, state: await submoduleState(dir, commit) })
-        if (await exists(join(dir, ".git"))) await visit(path)
+        const checkedOut = await exists(join(dir, ".git"))
+        const state = checkedOut ? await submoduleState(dir, commit) : await absentState(join(root, repo), name, commit)
+        states.push({ path, commit, state })
+        if (checkedOut) await visit(path)
       } catch (error) {
         // One damaged submodule must not cost the child the rest of its work.
-        if (!(error instanceof GitCommandError) && !isSystemError(error)) throw error
-        states.push({ path, state: null })
+        if (!isUnreadable(error)) throw error
+        states.push({ path, commit, state: null })
       }
     }
   }
@@ -91,17 +101,11 @@ export function changedSubmodules(before: readonly SubmoduleState[], after: read
 const UNTOUCHED = "untouched "
 
 async function submoduleState(dir: string, commit: string): Promise<string> {
-  const hash = createHash("sha256").update(commit)
-  if (!(await exists(join(dir, ".git")))) {
-    // Not checked out here: whatever lies in the folder was put there by hand.
-    if (!(await exists(dir)) || (await readdir(dir)).length === 0) return `${UNTOUCHED}${commit}`
-    await hashPath(hash, dir)
-    return hash.digest("hex")
-  }
   const { head, entries } = await readStatus(dir)
-  const parked = await parkedCommits(dir, commit)
-  if (head === commit && entries.length === 0 && parked === "") return `${UNTOUCHED}${commit}`
-  hash.update(`${head}\0${parked}\0`)
+  const parked = (await parkedCommits(dir, commit.split(" "))).join("\n")
+  const hidden = await hiddenFiles(dir)
+  if (head === commit && entries.length === 0 && parked === "" && hidden === "") return `${UNTOUCHED}${commit}`
+  const hash = createHash("sha256").update(`${commit}\0${head}\0${parked}\0${hidden}\0`)
   for (const { entry, path } of entries) {
     hash.update(`${entry}\0`)
     await hashPath(hash, join(dir, path))
@@ -109,15 +113,48 @@ async function submoduleState(dir: string, commit: string): Promise<string> {
   return hash.digest("hex")
 }
 
-/** Commits on other branches, in the stash or only in a reflog that neither a remote nor the recorded commit has. */
-async function parkedCommits(dir: string, commit: string): Promise<string> {
-  const local = ["--exclude=refs/remotes/*", "--exclude=refs/tags/*", "--all", "--reflog"]
-  const args = ["rev-list", "--ignore-missing", ...local, "--not", "--remotes", ...commit.split(" ")]
-  return (await runBaselineRead(args, { cwd: dir })).stdout.toString()
+/** A submodule without a checkout: files put there by hand, and commits left behind in its git directory. */
+async function absentState(repoRoot: string, name: string, commit: string): Promise<string> {
+  const dir = join(repoRoot, name)
+  if (!(await exists(dir))) return "the folder is missing"
+  const modules = ["rev-parse", "--git-path", `modules/${(await submoduleNames(repoRoot)).get(name) ?? name}`]
+  const location = (await runBaselineRead(modules, { cwd: repoRoot })).stdout.toString().replace(/\r?\n$/, "")
+  const gitDir = resolve(repoRoot, location)
+  const parked = (await exists(join(gitDir, "HEAD"))) ? await parkedCommits(gitDir, commit.split(" "), true) : []
+  if (parked.length === 0 && (await readdir(dir)).length === 0) return `${UNTOUCHED}${commit}`
+  const hash = createHash("sha256").update(`${commit}\0${parked.join("\n")}\0`)
+  await hashPath(hash, dir)
+  return hash.digest("hex")
 }
 
-function isSystemError(error: unknown): boolean {
-  return error instanceof Error && "code" in error && "syscall" in error
+/** The content of files git was told not to look at (`assume-unchanged`, `skip-worktree`), or "" without any. */
+export async function hiddenFiles(dir: string): Promise<string> {
+  const listed = (await runBaselineRead(["ls-files", "-v", "-z"], { cwd: dir })).stdout.toString().split("\0")
+  const paths = listed.filter((entry) => /^[a-zS] /.test(entry)).map((entry) => entry.slice(2))
+  const hash = createHash("sha256")
+  let found = false
+  for (const path of paths) {
+    // A sparse checkout marks the files it leaves out in the same way.
+    if (!(await exists(join(dir, path)))) continue
+    found = true
+    hash.update(`${path}\0`)
+    await hashPath(hash, join(dir, path))
+  }
+  return found ? hash.digest("hex") : ""
+}
+
+/** Commits on any branch, in the stash or only in a reflog that neither a remote nor one of the `known` commits has. */
+export async function parkedCommits(dir: string, known: readonly string[], isGitDir = false): Promise<string[]> {
+  const local = ["--exclude=refs/remotes/*", "--exclude=refs/tags/*", "--all", "--reflog"]
+  const args = ["rev-list", "--ignore-missing", ...local, "--not", "--remotes", ...known]
+  // The configured work tree of a git directory may be gone, and git refuses to start then.
+  const env = isGitDir ? { GIT_DIR: dir, GIT_WORK_TREE: dir } : undefined
+  return (await runBaselineRead(args, { cwd: dir, env })).stdout.toString().split("\n").filter(Boolean)
+}
+
+/** Git or the file system refused; anything else is a defect of ours. */
+export function isUnreadable(error: unknown): boolean {
+  return error instanceof GitCommandError || (error instanceof Error && "code" in error && "syscall" in error)
 }
 
 /** Fields before the path in one `git status --porcelain=v2` entry, by its first character. */

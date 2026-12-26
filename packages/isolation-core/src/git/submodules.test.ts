@@ -24,13 +24,16 @@ async function isolatedCopy(gitmodules?: string) {
   await cp(parent.repoRoot, copy, { recursive: true })
   return { copy, baseline: await withSubmoduleStates(await captureBaseline(parent.repoRoot), copy) }
 }
-const omitted = async ({ copy, baseline }: Awaited<ReturnType<typeof isolatedCopy>>) =>
-  (await captureDeltaPatch(copy, baseline)).omittedSubmodules
+/** Every submodule the child changed, whether it can be carried back or not. */
+const changed = async ({ copy, baseline }: Awaited<ReturnType<typeof isolatedCopy>>) => {
+  const delta = await captureDeltaPatch(copy, baseline)
+  return [...delta.submoduleChanges.map((change) => change.path), ...delta.omittedSubmodules].sort()
+}
 
 test("a child that leaves submodules alone names none, edits from before it ran included", async () => {
   const isolated = await isolatedCopy()
   await writeFile(join(isolated.copy, "tracked"), "child\n")
-  expect(await omitted(isolated)).toEqual([])
+  expect(await changed(isolated)).toEqual([])
 })
 test("a repository the child makes itself is named, one in node_modules from before it ran is not", async () => {
   const parent = await repo()
@@ -43,23 +46,23 @@ test("a repository the child makes itself is named, one in node_modules from bef
   const copy = join(parent.root, "child")
   await cp(parent.repoRoot, copy, { recursive: true })
   const isolated = { copy, baseline: await withSubmoduleStates(await captureBaseline(parent.repoRoot), copy) }
-  expect(await omitted(isolated)).toEqual([])
+  expect(await changed(isolated)).toEqual([])
   await make(join(copy, "tools/own tool"))
   await make(join(copy, "committed"))
   await git(join(copy, "committed"), "add", ".")
   await git(join(copy, "committed"), ...identity, "commit", "-m", "child")
-  expect(await omitted(isolated)).toEqual(["committed", "tools/own tool"])
+  expect(await changed(isolated)).toEqual(["committed", "tools/own tool"])
 })
 test("a further edit to a file that was already edited is noticed", async () => {
   const isolated = await isolatedCopy()
   await writeFile(join(isolated.copy, "libs/b/tracked"), "edited by the child too\n")
-  expect(await omitted(isolated)).toEqual(["libs/b"])
+  expect(await changed(isolated)).toEqual(["libs/b"])
 })
 test("a commit inside a submodule and a new file in a submodule of a submodule are noticed", async () => {
   const isolated = await isolatedCopy()
   await git(join(isolated.copy, "libs/a"), ...identity, "commit", "--allow-empty", "-m", "child")
   await writeFile(join(isolated.copy, "libs/a/inner/new file"), "child\n")
-  expect(await omitted(isolated)).toEqual(["libs/a", "libs/a/inner"])
+  expect(await changed(isolated)).toEqual(["libs/a", "libs/a/inner"])
 })
 const identity = ["-c", "user.name=Child", "-c", "user.email=child@example.invalid"]
 for (const [where, park] of [
@@ -87,8 +90,22 @@ for (const [where, park] of [
     await writeFile(join(dir, "tracked"), "child\n")
     for (const args of park) await git(dir, ...args)
     expect(await git(dir, "status", "--porcelain")).toBe("")
-    expect(await omitted(isolated)).toEqual(["libs/a"])
+    expect(await changed(isolated)).toEqual(["libs/a"])
   })
+test("a commit is noticed after the child removes the checkout that made it", async () => {
+  const isolated = await isolatedCopy()
+  for (const path of ["libs/a", "libs/b"])
+    await git(join(isolated.copy, path), ...identity, "commit", "--allow-empty", "-m", "child")
+  await git(isolated.copy, "submodule", "deinit", "--force", "libs/a")
+  await rm(join(isolated.copy, "libs/b"), { recursive: true })
+  expect((await captureDeltaPatch(isolated.copy, isolated.baseline)).omittedSubmodules).toEqual(["libs/a", "libs/b"])
+})
+test("an edit to a file git was told to ignore is noticed", async () => {
+  const isolated = await isolatedCopy()
+  await git(join(isolated.copy, "libs/a"), "update-index", "--assume-unchanged", "tracked")
+  await writeFile(join(isolated.copy, "libs/a/tracked"), "child\n")
+  expect((await captureDeltaPatch(isolated.copy, isolated.baseline)).omittedSubmodules).toEqual(["libs/a"])
+})
 test("a submodule git cannot read is named and the child's other changes are still captured", async () => {
   const isolated = await isolatedCopy()
   await rm(join(isolated.copy, ".git/modules/libs/b"), { recursive: true })
@@ -102,15 +119,16 @@ test("checking submodules out is no change, and an edit after that is one", asyn
   await git(copy, "submodule", "deinit", "--force", "--all")
   const isolated = { copy, baseline: await withSubmoduleStates(baseline, copy) }
   await git(copy, "-c", "protocol.file.allow=always", "submodule", "update", "--init", "--recursive")
-  expect(await omitted(isolated)).toEqual([])
+  expect(await changed(isolated)).toEqual([])
   await writeFile(join(copy, "libs/a/inner/tracked"), "child\n")
-  expect(await omitted(isolated)).toEqual(["libs/a/inner"])
+  expect(await changed(isolated)).toEqual(["libs/a/inner"])
 })
 test("a submodule pointer the child moves without touching the submodule is noticed", async () => {
   const isolated = await isolatedCopy()
   const other = await git(join(isolated.copy, "libs/b"), "rev-parse", "HEAD")
   await git(isolated.copy, "update-index", "--cacheinfo", `160000,${other},libs/a`)
-  expect(await omitted(isolated)).toEqual(["libs/a"])
+  // Nothing is checked out at that commit, so it cannot be carried back.
+  expect((await captureDeltaPatch(isolated.copy, isolated.baseline)).omittedSubmodules).toEqual(["libs/a"])
 })
 // Git itself reads neither mapping, so `git submodule` refuses these repositories.
 for (const [damage, gitmodules] of [
@@ -123,5 +141,5 @@ for (const [damage, gitmodules] of [
   test(`a child's edit is noticed with a damaged .gitmodules: ${damage}`, async () => {
     const isolated = await isolatedCopy(gitmodules)
     await writeFile(join(isolated.copy, "libs/a/new"), "child\n")
-    expect(await omitted(isolated)).toEqual(["libs/a"])
+    expect(await changed(isolated)).toEqual(["libs/a"])
   })
