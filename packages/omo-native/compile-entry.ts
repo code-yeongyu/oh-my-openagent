@@ -50,6 +50,7 @@ import { buildSenpiArgs, shouldPrintCompiledBanner, trustLaunchKind } from "./co
 import { registerHelperCandidates } from "../account-core/src/keychain-helper/darwin-backend"
 import { spawnSync } from "node:child_process"
 import { refuseRetiredCommand } from "./bin/lib/retired-command.js"
+import { refuseSignInPrompt } from "./bin/lib/sign-in-hint.js"
 import { ExtraCaCertificatesError, parseExtraCaCertificates } from "./compiled-ca-trust"
 import { adoptedEngineTrust, buildTrustLaunchEnvironment } from "@code-yeongyu/senpi/engine-trust"
 import { runTrustStage } from "./trust-stage"
@@ -257,7 +258,7 @@ export async function runCompiledLauncher(
     process.exitCode = 2
     return true
   }
-  if (refuseRetiredCommand(args)) return true
+  if (refuseRetiredCommand(args) || refuseSignInPrompt(args)) return true
   if (operatorHostLaunch(args, canonicalAgentDir())) {
     if (takeRawHostLaunch(process.env, process.ppid)) return false
     const answer = await launchOperatorHost(args, execDir)

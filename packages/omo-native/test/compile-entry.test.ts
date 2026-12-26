@@ -216,6 +216,21 @@ describe("compiled omo entry launcher parity", () => {
     }
   })
 
+  test("the words for signing in are refused before the engine is imported (#17659)", async () => {
+    const execDir = temp()
+    writeFileSync(join(execDir, "package.json"), JSON.stringify({ version: "1.2.3-test.0" }))
+    const savedExitCode = process.exitCode
+    try {
+      for (const args of [["signin"], ["sign-in"], ["sign", "in"]]) {
+        process.exitCode = 0
+        const handled = await runCompiledLauncher(args, execDir)
+        expect({ args, handled, exitCode: process.exitCode }).toEqual({ args, handled: true, exitCode: 2 })
+      }
+    } finally {
+      process.exitCode = savedExitCode ?? 0
+    }
+  })
+
   test("main commands prepend the provisioned plugin extension", () => {
     expect(buildSenpiArgs(["chat"], "/provisioned")).toEqual(["--extension", join("/provisioned", "plugin"), "chat"])
   })
