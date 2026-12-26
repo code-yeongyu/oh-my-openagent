@@ -656,6 +656,18 @@ const faults = {
     ["  if (!hold) {\n", "  {\n", "holdEndsOnlyOnEscape", "press"],
     ["/** @fair */\n", "", "anEndGivesTheInputBack", "enginePress", "liveness-violation"],
   ],
+  "sync-resume": [
+    ['  else if (entry === "idle") entry = "starting"\n', "", "openedSessionSyncs", "openSession"],
+    ['  entry = lookAgain ? "starting" : "idle"', '  entry = "idle"', "openedSessionSyncs", "settle"],
+    ["  if (closing) arriving += 1\n  else enter()", "  enter()", "oneEngineAtATime", "readSwitch"],
+    [
+      '  if (entry !== "idle" || !on || closing) return',
+      '  if (entry !== "idle" || !on) return',
+      "oneEngineAtATime",
+      "readSwitch",
+    ],
+    ['  entry = "absent"\n  lookAgain = false', "  lookAgain = false", "heldExactlyBySessions", "closeSession"],
+  ],
 }
 
 const { models } = JSON.parse(readFileSync("specs/tla/manifest.json", "utf8"))

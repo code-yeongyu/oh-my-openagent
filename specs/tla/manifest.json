@@ -612,6 +612,15 @@
         "packages/memory-core/src/recall/text-store.test.ts"
       ],
       "description": "Recall note text in immutable segments shared by concurrent sessions: exact answers, one write per blob, no removal of the only live copy"
+    },
+    {
+      "id": "sync-resume",
+      "spec": "specs/tla/sync-resume.tla.ts",
+      "watch": [
+        "packages/omo-senpi/src/components/memory/sync-runner.ts",
+        "packages/omo-senpi/src/components/memory/sync-runner.test.ts"
+      ],
+      "description": "A session that opens while sync is on gets a running engine, also after another process turned sync off and on, and a repository never has two engines"
     }
   ]
 }
