@@ -8,11 +8,19 @@ use super::{
 use objc2::{rc::autoreleasepool, MainThreadMarker};
 use objc2_app_kit::{NSApplication, NSApplicationActivationPolicy, NSScreen};
 use objc2_foundation::{NSDate, NSRunLoop};
-use std::io;
 use std::fs::File;
+use std::io;
 use std::path::Path;
-use std::sync::mpsc::{sync_channel, TryRecvError};
+use std::sync::mpsc::{sync_channel, RecvTimeoutError};
 use std::time::{Duration, Instant};
+
+const POLL_INTERVAL: Duration = Duration::from_millis(16);
+
+fn flush_runloop(runloop: &NSRunLoop) {
+    autoreleasepool(|_| {
+        runloop.runUntilDate(&NSDate::dateWithTimeIntervalSinceNow(0.0));
+    });
+}
 
 pub(crate) fn run() -> io::Result<()> {
     if let Err(error) = crate::parent_death::exit_with_parent() {
@@ -32,6 +40,7 @@ pub(crate) fn run() -> io::Result<()> {
     let lock_path = coordination::path()?;
     let mut visible = None;
     let mut registered = false;
+    let mut last_frame = None;
     let (send, receive) = sync_channel(1);
     let reader = std::thread::Builder::new()
         .name("cursor-overlay-ipc".to_owned())
@@ -48,45 +57,10 @@ pub(crate) fn run() -> io::Result<()> {
     let started = Instant::now();
     let mut hidden: Option<(u64, Instant)> = None;
     let runloop = NSRunLoop::mainRunLoop();
-    runloop.runUntilDate(&NSDate::dateWithTimeIntervalSinceNow(1.0 / 60.0));
+    flush_runloop(&runloop);
     wire::write(&mut output, &panel.reply(0)?)?;
     loop {
         let now_ms = started.elapsed().as_secs_f64() * 1000.0;
-        match receive.try_recv() {
-            Ok(command) => {
-                let token = command.token();
-                match command {
-                    Command::Probe { .. } => wire::write(&mut output, &panel.reply(token)?)?,
-                    Command::Target { x, y, .. } => {
-                        if !x.is_finite() || !y.is_finite() {
-                            return Err(io::Error::other("non-finite cursor target"));
-                        }
-                        motion.target(x, y, now_ms);
-                        render(&panel, motion.frame(now_ms), mtm, &mut visible, &mut registered, &lock_path)?;
-                        wire::write(&mut output, &panel.reply(token)?)?;
-                    }
-                    Command::Hide { .. } => {
-                        motion.suspend(token);
-                        panel.orderOut(None);
-                        visible = None;
-                        hidden = Some((token, Instant::now()));
-                    }
-                    Command::Resume { .. } => {
-                        motion.resume(token);
-                        render(&panel, motion.frame(now_ms), mtm, &mut visible, &mut registered, &lock_path)?;
-                        wire::write(&mut output, &panel.reply(token)?)?;
-                    }
-                }
-            }
-            Err(TryRecvError::Empty) => {}
-            Err(TryRecvError::Disconnected) => {
-                panel.orderOut(None);
-                reader
-                    .join()
-                    .map_err(|_| io::Error::other("overlay reader panicked"))?;
-                return Ok(());
-            }
-        }
         if let Some((token, since)) = hidden {
             // A pipe ACK is not a compositor fence: check WindowServer absence
             // and let its compositor settle before acknowledging capture.
@@ -99,11 +73,112 @@ pub(crate) fn run() -> io::Result<()> {
                 hidden = None;
             }
         }
-        autoreleasepool(|_| {
-            render(&panel, motion.frame(now_ms), mtm, &mut visible, &mut registered, &lock_path)?;
-            runloop.runUntilDate(&NSDate::dateWithTimeIntervalSinceNow(1.0 / 60.0));
-            Ok::<(), io::Error>(())
+        let frame = motion.frame(now_ms);
+        let mutated = autoreleasepool(|_| {
+            render(
+                &panel,
+                frame,
+                mtm,
+                &mut visible,
+                &mut registered,
+                &mut last_frame,
+                &lock_path,
+            )
         })?;
+        if mutated || hidden.is_some() {
+            flush_runloop(&runloop);
+        }
+        let active = frame.is_some_and(|frame| frame.alpha > 0.0);
+        let wait = if hidden.is_some() || (!registered && active) {
+            Some(POLL_INTERVAL)
+        } else {
+            motion.next_delay(now_ms)
+        };
+        let command = match wait {
+            None => match receive.recv() {
+                Ok(command) => Some(command),
+                Err(_) => {
+                    if last_frame.is_some() || panel.isVisible() {
+                        panel.orderOut(None);
+                        flush_runloop(&runloop);
+                    }
+                    reader
+                        .join()
+                        .map_err(|_| io::Error::other("overlay reader panicked"))?;
+                    return Ok(());
+                }
+            },
+            Some(delay) => match receive.recv_timeout(delay) {
+                Ok(command) => Some(command),
+                Err(RecvTimeoutError::Timeout) => None,
+                Err(RecvTimeoutError::Disconnected) => {
+                    if last_frame.is_some() || panel.isVisible() {
+                        panel.orderOut(None);
+                        flush_runloop(&runloop);
+                    }
+                    reader
+                        .join()
+                        .map_err(|_| io::Error::other("overlay reader panicked"))?;
+                    return Ok(());
+                }
+            },
+        };
+        if let Some(command) = command {
+            let now_ms = started.elapsed().as_secs_f64() * 1000.0;
+            let token = command.token();
+            match command {
+                Command::Probe { .. } => wire::write(&mut output, &panel.reply(token)?)?,
+                Command::Target { x, y, .. } => {
+                    if !x.is_finite() || !y.is_finite() {
+                        return Err(io::Error::other("non-finite cursor target"));
+                    }
+                    motion.target(x, y, now_ms);
+                    let changed = autoreleasepool(|_| {
+                        render(
+                            &panel,
+                            motion.frame(now_ms),
+                            mtm,
+                            &mut visible,
+                            &mut registered,
+                            &mut last_frame,
+                            &lock_path,
+                        )
+                    })?;
+                    if changed {
+                        flush_runloop(&runloop);
+                    }
+                    wire::write(&mut output, &panel.reply(token)?)?;
+                }
+                Command::Hide { .. } => {
+                    motion.suspend(token);
+                    if last_frame.is_some() || panel.isVisible() {
+                        panel.orderOut(None);
+                        flush_runloop(&runloop);
+                    }
+                    last_frame = None;
+                    visible = None;
+                    hidden = Some((token, Instant::now()));
+                }
+                Command::Resume { .. } => {
+                    motion.resume(token);
+                    let changed = autoreleasepool(|_| {
+                        render(
+                            &panel,
+                            motion.frame(now_ms),
+                            mtm,
+                            &mut visible,
+                            &mut registered,
+                            &mut last_frame,
+                            &lock_path,
+                        )
+                    })?;
+                    if changed {
+                        flush_runloop(&runloop);
+                    }
+                    wire::write(&mut output, &panel.reply(token)?)?;
+                }
+            }
+        }
     }
 }
 
@@ -113,31 +188,47 @@ fn render(
     mtm: MainThreadMarker,
     visible: &mut Option<File>,
     registered: &mut bool,
+    last_frame: &mut Option<Frame>,
     lock_path: &Path,
-) -> io::Result<()> {
-    if !frame.as_ref().is_some_and(|frame| frame.alpha > 0.0) {
-        panel.render(None, mtm)?;
+) -> io::Result<bool> {
+    let Some(active) = frame.filter(|frame| frame.alpha > 0.0) else {
         *visible = None;
-        return Ok(());
-    }
+        if last_frame.take().is_some() || panel.isVisible() {
+            panel.render(None, mtm)?;
+            return Ok(true);
+        }
+        return Ok(false);
+    };
     if !*registered && visible.is_none() {
         *visible = coordination::visible(coordination::open(lock_path)?)?;
         if visible.is_none() {
-            return panel.render(None, mtm);
+            if last_frame.take().is_some() || panel.isVisible() {
+                panel.render(None, mtm)?;
+                return Ok(true);
+            }
+            return Ok(false);
         }
     }
-    panel.render(frame, mtm)?;
+    let mut mutated = false;
+    if *last_frame != Some(active) || !*registered {
+        panel.render(Some(active), mtm)?;
+        *last_frame = Some(active);
+        mutated = true;
+    }
     if !*registered {
         let window_id = panel.reply(0)?.window_id;
         *registered = crate::focus::window_info()
             .map_err(|e| io::Error::other(e.to_string()))?
             .iter()
-            .any(|window| window.window_number == window_id
-                && window.pid == std::process::id() && window.cursor_overlay);
+            .any(|window| {
+                window.window_number == window_id
+                    && window.pid == std::process::id()
+                    && window.cursor_overlay
+            });
         if *registered {
             // First publication is complete. Future frames reuse this excluded window ID.
             *visible = None;
         }
     }
-    Ok(())
+    Ok(mutated)
 }

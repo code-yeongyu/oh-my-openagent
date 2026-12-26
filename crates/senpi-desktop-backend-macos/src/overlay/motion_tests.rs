@@ -71,3 +71,33 @@ fn cocoa_coordinates_preserve_negative_display_origins_and_points() {
     assert_eq!(cocoa_origin(-1400.0, -120.0, 900.0, 42.0), (-1400.0, 978.0));
     assert_eq!(cocoa_origin(320.0, 180.0, 900.0, 42.0), (320.0, 678.0));
 }
+
+#[test]
+fn next_delay_parks_when_idle_or_suspended_and_sleeps_through_stationary_hold() {
+    use std::time::Duration;
+
+    let mut cursor = Motion::default();
+    assert_eq!(cursor.next_delay(0.0), None);
+
+    // First target starts at the destination, so it sleeps directly to the fade start.
+    cursor.target(100.0, 100.0, 0.0);
+    assert_eq!(cursor.next_delay(0.0), Some(Duration::from_millis(1000)));
+
+    // Retargeting to a different point glides at ~60 Hz until GLIDE_MS, then sleeps to IDLE_MS.
+    cursor.target(200.0, 100.0, 10.0);
+    let glide_delay = cursor.next_delay(50.0).unwrap();
+    assert!(glide_delay <= Duration::from_millis(17));
+    assert_eq!(cursor.next_delay(190.0), Some(Duration::from_millis(820)));
+
+    // During fade-out it ticks at ~60 Hz, then parks indefinitely once faded out.
+    let fade_delay = cursor.next_delay(1050.0).unwrap();
+    assert!(fade_delay <= Duration::from_millis(17));
+    assert_eq!(cursor.next_delay(1190.0), None);
+
+    // Suspended during capture parks immediately until resumed.
+    cursor.target(300.0, 100.0, 2000.0);
+    cursor.suspend(1);
+    assert_eq!(cursor.next_delay(2050.0), None);
+    cursor.resume(1);
+    assert!(cursor.next_delay(2050.0).is_some());
+}
