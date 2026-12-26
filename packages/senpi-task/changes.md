@@ -1,3 +1,15 @@
+## 2026-12-26 - Let the child's session decide whether a message joins a run or starts one (#18006)
+
+Both RPC runners send a steer with `whenIdle: "start"` and keep a settled outcome until the new run's `agent_start`, so the finished record reopens. The in-process handle sends a message to a child that may be running through `prompt()` with `streamingBehavior`, because `steer()` and `followUp()` leave it on an idle session when the run ends first. A turn's outcome is read once the messages sent during it have settled; an abort does not wait for them. A message that starts with `/` goes out as a prompt with the options of `runners/message-text.ts`, so it is read as text.
+
+## 2026-12-24 - One place decides a child's reasoning level (#17844)
+
+First start, rebuild and fallback hop take the level from `state/resolved-reasoning.ts`: `reasoning`, else
+`reasoning_effort`, else `variant`. `ManagedStartSpec` has `reasoning`, and `variant` counts only without it (#17843).
+A hop to a model without a level keeps the running one, as before and as the engine does; `inheritReasoning` now puts it
+on the record, too. The engine reports its own hop without a level, so the record takes the one from `model_changed` just before, else from the
+chain.
+
 ## 2026-12-24 - An isolated task takes no message once it ends (#17835)
 
 `sendToTask` answers `admission_refused` with `isolated_not_revivable` for an isolated task that has ended, or whose

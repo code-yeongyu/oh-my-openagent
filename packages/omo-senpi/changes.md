@@ -1,3 +1,20 @@
+## 2026-12-24 - Renew the TUI turn heartbeat in the background (#17872)
+
+Only the first write of a turn stays synchronous, because the provider can block the event loop right after it (#16631). One renewal runs at a time and at most one waits. The end of a turn and a newer publish remove the renewal's unfinished file first, so a late rename cannot bring the old record back. Terminals that are already running need a restart.
+
+## 2026-12-26 - A notice the engine still holds is not sent again after a reload (#17985)
+
+`refused-batches.ts` counts a batch as delivered at a session's end also while its re-send has no answer yet, and sends every
+first refusal again at once unless the queue was cleared. Before, only a usage limit counted, so a reload added a second copy.
+
+## 2026-12-25 - The computer eval binding runs on the new engine (#17906)
+
+`registerComputerEvalBinding` drives `omo-computer-engine` through the computer SDK and takes typed steps only. An accepted compaction drops the snapshots and refs the model lost. If `computer.engine_path` names the desktop engine, a call fails with `COMPUTER_ENGINE_INCOMPATIBLE` and sends nothing.
+
+## 2026-12-22 - The computer eval binding refuses code (#17661)
+
+`registerComputerEvalBinding` rejects `{ action: "run" }` and any input with a `code` field with `COMPUTER_INVALID_ARGUMENTS`, before admission and before the runtime loads.
+
 ## 2026-12-25 - A refused wake batch is sent again under one engine ticket (#17883)
 
 At a usage limit senpi keeps a message whose turn it refused, so each plain re-send was one more copy. `refused-batches.ts`
