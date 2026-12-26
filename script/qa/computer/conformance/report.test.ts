@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test"
 
 import { type Cell, cellId, type CellResult, type SignalId, type SignalSummary } from "./catalog.ts"
+import { type LeaseObservation } from "./vocabulary.ts"
 import { buildReport, summaryLine } from "./report.ts"
 
 const deliverCell: Cell = {
@@ -53,6 +54,20 @@ function happened(...ids: SignalId[]): Record<SignalId, SignalSummary> {
   return journal
 }
 
+function foregroundLease(): LeaseObservation {
+  const values: Record<SignalId, string> = {
+    key_focus: "focus-origin",
+    window_raised: "raise-origin",
+    typing: "typing-origin",
+    pointer: "pointer-origin",
+    clipboard: "clipboard-origin",
+    space: "space-origin",
+    dialog: "dialog-origin",
+    activation: "activation-origin",
+  }
+  return { mode: "foreground", displayVisible: true, origin: values, afterLease: { ...values } }
+}
+
 function delivered(cell: Cell, journal = quiet()): CellResult {
   return {
     id: cellId(cell),
@@ -60,6 +75,7 @@ function delivered(cell: Cell, journal = quiet()): CellResult {
     oracle: { observed: cell.oracle.equals },
     durationMs: 40,
     journal,
+    ...(cell.mode === "foreground" ? { lease: foregroundLease() } : {}),
   }
 }
 

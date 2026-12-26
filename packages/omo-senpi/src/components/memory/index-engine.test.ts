@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test"
+import { afterAll, beforeAll, describe, expect, test } from "bun:test"
 import { spawn } from "node:child_process"
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs"
 import { createRequire } from "node:module"
@@ -17,7 +17,19 @@ const senpiCli = join(
   "bundle",
   "cli.js",
 )
-const fixture = fileURLToPath(new URL("./index-engine.fixture.ts", import.meta.url))
+// The engine loads one bundled file, as it does with the shipped extension. From source, each launch resolved and
+// compiled the whole memory graph again: 20 to 84 s on a Windows runner, and past the bound below on a busy one (#16842).
+const bundle = mkdtempSync(join(tmpdir(), "omo-memsync-fixture-"))
+const fixture = join(bundle, "index-engine.fixture.js")
+beforeAll(async () => {
+  await Bun.build({
+    entrypoints: [fileURLToPath(new URL("./index-engine.fixture.ts", import.meta.url))],
+    external: ["@code-yeongyu/senpi", "@code-yeongyu/senpi/*"],
+    outdir: bundle,
+    target: "bun",
+  })
+})
+afterAll(() => rmSync(bundle, { recursive: true, force: true }))
 
 type Frame = {
   readonly id: number

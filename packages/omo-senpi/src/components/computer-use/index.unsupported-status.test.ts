@@ -6,7 +6,7 @@ import { resolveComputerSettings } from "@oh-my-opencode/senpi-desktop-tool"
 import { FakeExtensionAPI } from "../../../test-support/fake-extension-api"
 import { defaultEngineChild, describeEngineSource } from "./engine-source"
 import { createComputerUseComponent } from "./index"
-import { createComputerUseRuntime } from "./runtime"
+import { createComputerEvalRuntime, createComputerUseRuntime } from "./runtime"
 import { describeEnginePermissions } from "./permission-status"
 
 class Host extends FakeExtensionAPI {
@@ -46,6 +46,7 @@ test.each([
         return defaultEngineChild({}, locator)(undefined)()
       },
       loadRuntime: async () => ({
+        createComputerEvalRuntime,
         createComputerUseRuntime: (options) => ({
           ...createComputerUseRuntime(options),
           describeEngineSource: () => describeEngineSource(undefined, {}, locator),

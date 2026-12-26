@@ -201,6 +201,9 @@ function classifyRecord(line: string): TailVerdict {
   if (isRecord(parsed) && parsed.type === "custom" && parsed.customType === "session-lifecycle")
     return { kind: "lifecycle", work: readLifecyclePendingWork(parsed.data) ?? undefined }
   if (isNamedBookkeepingEntry(parsed)) return { kind: "skip" }
+  // A compaction shortens the next request, not the transcript: the turn before its row is still the last one. The
+  // usage row is what a model call outside the conversation used, such as a compaction's (senpi#9672).
+  if (isRecord(parsed) && (parsed.type === "usage" || parsed.type === "compaction")) return { kind: "skip" }
   return { kind: "stop" }
 }
 

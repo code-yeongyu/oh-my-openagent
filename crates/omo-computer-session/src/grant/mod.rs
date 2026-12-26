@@ -15,6 +15,8 @@ mod input_guard_rig;
 #[cfg(test)]
 mod input_guard_tests;
 mod lease_hook;
+#[cfg(test)]
+mod lease_order_tests;
 mod origin;
 mod preview;
 #[cfg(test)]
@@ -84,16 +86,26 @@ pub enum GrantKind {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ForegroundGrant {
     held: Option<(GrantKind, u64)>,
+    /// Counts every time the grant was given or lost.
+    revision: u64,
 }
 
 impl ForegroundGrant {
     /// `control.grant`: a human grant under the current stop epoch.
     pub fn grant(&mut self, confirmation_id: Option<String>, stop_epoch: u64) {
         self.held = Some((GrantKind::Human { confirmation_id }, stop_epoch));
+        self.revision += 1;
     }
 
     pub fn revoke(&mut self) {
-        self.held = None;
+        if self.held.take().is_some() {
+            self.revision += 1;
+        }
+    }
+
+    #[must_use]
+    pub const fn revision(&self) -> u64 {
+        self.revision
     }
 
     /// Reconciles the grant with the stop epoch: a grant from an earlier epoch is gone.
@@ -103,7 +115,7 @@ impl ForegroundGrant {
             .as_ref()
             .is_some_and(|(_, epoch)| *epoch != stop_epoch)
         {
-            self.held = None;
+            self.revoke();
         }
     }
 

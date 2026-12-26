@@ -3,6 +3,7 @@ import { modelSelector } from "../runners/in-process/runtime-fallback-settings"
 import { PersonaTooLargeError } from "../runners/rpc/persona-args"
 import type { RpcPersona, RpcRunnerSpec } from "../runners/types"
 import type { TaskRecord } from "../state"
+import { resolvedReasoningFields } from "../state/resolved-reasoning"
 import { launchToolAllowlist, type BuildRespawnManagedSpecResult } from "./manager-helpers"
 import { failure } from "./respawn-failure"
 import { rpcPersona } from "./runner"
@@ -22,7 +23,7 @@ export function respawnLaunchFacts(
 ): RespawnLaunchFacts {
   return {
     model: record.model,
-    ...(record.resolved_model?.variant === undefined ? {} : { variant: record.resolved_model.variant }),
+    ...resolvedReasoningFields(record.resolved_model),
     ...(record.fallback_models === undefined ? {} : { fallbackModels: record.fallback_models.map(modelSelector) }),
     ...(trusted?.extensions === undefined ? {} : { extensions: trusted.extensions }),
     ...(trusted?.memberEnv === undefined ? {} : { memberEnv: trusted.memberEnv }),

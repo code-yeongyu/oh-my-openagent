@@ -94,6 +94,9 @@ async function loadNotes(
   }
 
   await store.refresh()
+  // A memory whose notes are all stored writes nothing, and only a write removes what earlier revisions left behind.
+  // Without this those files stayed on the disk and in the index of every session. It never waits for the lock.
+  if (await store.hasStale(live)) await write(() => Promise.resolve(), 0)
   // Read until the notes are known to be a small memory, which stays in the heap, or a large one, which never may.
   const oids = missing()
   let blobs = new Map<string, string>()
@@ -131,7 +134,8 @@ async function loadNotes(
       if (parsed?.description !== undefined) {
         const from = text ?? (parsed.body as string)
         if (known instanceof Note) known.moveTo(from)
-        document = known ?? new Note(path, parsed.description, from)
+        // The path is a slice of the whole tree listing, which the note would keep for as long as it lives.
+        document = known ?? new Note(ownedString(path), parsed.description, from)
       }
     }
     loaded.set(path, { oid, document })
