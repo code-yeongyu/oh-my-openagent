@@ -2,6 +2,9 @@
 
 import json
 import sys
+
+# Windows would read the calls' UTF-8 in its own code page.
+sys.stdin.reconfigure(encoding="utf-8")
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "omo-computer-prelude/src"))
