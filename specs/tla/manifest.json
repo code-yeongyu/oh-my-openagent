@@ -632,6 +632,7 @@
       "watch": [
         "packages/memory-core/src/recall/text-store.ts",
         "packages/memory-core/src/recall/text-segment.ts",
+        "packages/memory-core/src/recall/note-load.ts",
         "packages/memory-core/src/recall/provider.ts",
         "packages/memory-core/src/recall/text-store.test.ts"
       ],
