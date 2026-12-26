@@ -4,14 +4,15 @@ use std::sync::mpsc::{channel, Receiver};
 use std::time::{Duration, Instant};
 
 use windows::core::w;
-use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
+use windows::Win32::Foundation::{HWND, LPARAM, POINT, WPARAM};
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DispatchMessageW, GetMessageW, PostThreadMessageW, MSG, WINDOW_EX_STYLE,
-    WM_KEYDOWN, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEWHEEL, WM_QUIT,
-    WS_EX_TOPMOST, WS_POPUP, WS_VISIBLE,
+    CreateWindowExW, DispatchMessageW, GetCursorPos, GetMessageW, PostThreadMessageW,
+    WindowFromPoint, MSG, WINDOW_EX_STYLE, WM_KEYDOWN, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN,
+    WM_LBUTTONUP, WM_MOUSEWHEEL, WM_QUIT, WS_EX_TOPMOST, WS_POPUP, WS_VISIBLE,
 };
 
 use super::foremost::bring_to_front;
+use super::front::name_of;
 use super::post::{motion, post};
 
 const PATIENCE: Duration = Duration::from_secs(10);
@@ -107,8 +108,29 @@ impl App {
 
     /// Every button and wheel message that arrived, up to and with `last`.
     pub fn pointed_up_to(&self, last: u32) -> Vec<u32> {
-        up_to(|| self.pointed.recv_timeout(PATIENCE).ok(), last)
+        // Read now: a window that lay over the app may be gone once the wait is over.
+        let under = under_pointer();
+        let next = || self.pointed.recv_timeout(PATIENCE);
+        up_to(
+            || {
+                next()
+                    .inspect_err(|_| println!("LEG under the pointer: {under}"))
+                    .ok()
+            },
+            last,
+        )
     }
+}
+
+/// The window that gets a click now.
+fn under_pointer() -> String {
+    let mut at = POINT::default();
+    // SAFETY: `at` is a live local; the other call takes it by value.
+    let window = unsafe {
+        GetCursorPos(&raw mut at).expect("the pointer is somewhere");
+        WindowFromPoint(at)
+    };
+    name_of(window)
 }
 
 fn up_to<T: Copy + PartialEq + std::fmt::LowerHex + std::fmt::Debug>(
