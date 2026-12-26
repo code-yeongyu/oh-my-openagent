@@ -90,7 +90,7 @@ export function installCommittedSenpi(root, version) {
 }
 
 /** The resolved packages of the family in bun.lock: name, version and integrity, whatever key they are installed under. */
-export function senpiLockEntries(lock) {
+function senpiLockEntries(lock) {
   return [
     ...lock.matchAll(/^ *"[^"]+": \["(@code-yeongyu\/senpi(?:-[a-z0-9-]+)?)@([^"]+)".*?(?:"(sha512-[^"]+)")?\],?$/gm),
   ].map(([, name, version, integrity]) => ({ name, version, integrity }))
