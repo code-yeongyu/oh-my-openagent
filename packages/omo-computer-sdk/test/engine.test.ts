@@ -132,7 +132,8 @@ async function withGrandchild(engine: Awaited<ReturnType<typeof rogue>>, body: (
     expect(isRunning(engine.pid)).toBe(false)
     expect(isRunning(grandchild)).toBe(true)
   } finally {
-    process.kill(grandchild, "SIGKILL")
+    // One that is gone already failed the check above, whose error must not be replaced here.
+    if (isRunning(grandchild)) process.kill(grandchild, "SIGKILL")
   }
 }
 
