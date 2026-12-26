@@ -41,6 +41,9 @@ export const REQUIRED_PLUGIN_ARTIFACTS: readonly string[] = [
   join("extensions", "omo-desktop-toolkit.js"),
   join("extensions", "omo-claim-receipt.js"),
   join("extensions", "omo-builtin-mcps.js"),
+  join("extensions", "omo-init-deep-advisor.js"),
+  join("extensions", "omo-onboarding-scan.js"),
+  join("extensions", "omo-side-panel.js"),
   join("extensions", "assets.generated.json"),
   // The built-in MCP seed lists the extension reads beside omo.js.
   join("extensions", "mcp-seed-catalogs.json"),
