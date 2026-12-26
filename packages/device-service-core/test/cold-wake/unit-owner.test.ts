@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test"
-import { existsSync, readFileSync } from "node:fs"
+import { existsSync, mkdirSync, readFileSync, symlinkSync } from "node:fs"
 import { join } from "node:path"
 
 import { type ColdWakeHost, installColdWake, uninstallColdWake } from "../../src/cold-wake/index.ts"
@@ -55,6 +55,26 @@ describe.each(["linux", "darwin"] as const)("the session host unit on %s", (plat
     expect((await installColdWake(second.host, bundled)).kind).toBe("other_home")
     expect((await installColdWake(second.host, second.users)).kind).toBe("installed")
     expect((await installColdWake(host, users)).kind).toBe("other_home")
+  })
+
+  test("#given one home by two spellings #when each sets up the unit #then it is one home's", async () => {
+    const { host, users } = world(platform)
+    const root = join(host.home, "apps")
+    mkdirSync(join(root, "bundled"), { recursive: true })
+    mkdirSync(join(host.home, ".omo"))
+    symlinkSync(join(root, "bundled"), join(root, "link"), "junction")
+    symlinkSync(join(host.home, ".omo"), join(root, "default"), "junction")
+    for (const omoHome of [join(root, "bundled"), join(root, "link"), `${join(root, "bundled")}/`]) {
+      const launch = launchOf(omoHome, join(root, "bundled", "agent"))
+      expect([omoHome, (await installColdWake(host, launch)).kind]).toEqual([omoHome, "installed"])
+    }
+    expect((await uninstallColdWake(host, launchOf(join(root, "link"), join(root, "link", "agent")))).kind).toBe(
+      "removed",
+    )
+
+    await installColdWake(host, users)
+    const linked = launchOf(join(root, "default"), join(root, "default", "agent"))
+    expect((await installColdWake(host, linked)).kind).toBe("installed")
   })
 
   test("#given one home #when its agent dir changes #then it still sets up and removes its own unit", async () => {
