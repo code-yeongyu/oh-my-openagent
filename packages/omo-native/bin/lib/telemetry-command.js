@@ -4,7 +4,18 @@
  * and `false` there is a hard off no project file or profile turns back on. The edit keeps the file's own text.
  */
 
-import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs"
+import {
+  closeSync,
+  existsSync,
+  fchmodSync,
+  lstatSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  renameSync,
+  statSync,
+  writeFileSync,
+} from "node:fs"
 import { userInfo } from "node:os"
 import { join } from "node:path"
 import { JsoncEditRefusal, setJsoncMember } from "./jsonc-edit.js"
@@ -42,9 +53,14 @@ function writeSwitch(path, enabled) {
   mkdirSync(join(path, ".."), { recursive: true })
   const temporary = `${path}.${process.pid}.tmp`
   const mode = existed ? statSync(path).mode & 0o777 : 0o600
-  writeFileSync(temporary, next, { mode, flag: "wx" })
-  // The open mode is masked by the umask; chmod keeps the existing mode exactly (#16632).
-  chmodSync(temporary, mode)
+  const file = openSync(temporary, "wx", mode)
+  try {
+    writeFileSync(file, next)
+    // The open mode is masked by the umask (#16632). Changed through the descriptor, a file swapped in at this path keeps its own mode.
+    fchmodSync(file, mode)
+  } finally {
+    closeSync(file)
+  }
   renameSync(temporary, path)
 }
 
