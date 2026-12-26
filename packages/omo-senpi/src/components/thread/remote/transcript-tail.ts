@@ -90,7 +90,7 @@ export async function readContextTail(
       sessionId,
       maxBytes: PAGE_BYTES,
       ...rpc,
-    })
+    }, { direct: true })
     return outcome.kind === "ok" ? pageOf(replyData(outcome.response)) : outcome
   }
   const failed = (outcome: Refusal): ContextTailRead => {
