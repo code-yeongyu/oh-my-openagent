@@ -48,6 +48,7 @@ fn a_lost_beat_gives_the_input_back_with_no_poll_and_ends_the_lease() {
     let losses: [(&str, Duration, Lose); 3] = [
         ("stopped answering", Duration::from_millis(1), |_| {}),
         ("was away too long", NEVER, |thread| {
+            thread.beats();
             let beats = thread.beats.as_ref().expect("beats");
             beats
                 .send(thread.clock.now() + NEVER * 2)
