@@ -128,11 +128,11 @@ describe("builtin MCP seed catalog drift check", () => {
   })
 })
 
-describe("emergency release policy", () => {
-  it("#given a confirmed changed list #when checked for an emergency release #then it only warns and still names the refresh command", async () => {
+describe("a run that only warns", () => {
+  it("#given a confirmed changed list #when checked by a run that only warns #then it only warns and still names the refresh command", async () => {
     const run = await checkWith(
       LIVE_TOOLS.filter((tool) => tool.name === "search"),
-      { emergency: true },
+      { warnOnly: true },
     )
     expect(run.exitCode).toBe(0)
     expect(run.results[0]?.outcome).toBe("warn")
@@ -141,26 +141,26 @@ describe("emergency release policy", () => {
     const text = run.output.join("\n")
     expect(text).toContain('::warning::fixture: tool "lookup" is in the shipped list but missing from the live list')
     expect(text).toContain("::warning::fixture: the live tool list differs from the shipped seed")
-    expect(text).toContain("emergency release: reported as a warning only")
+    expect(text).toContain("this run only warns")
     expect(text).toContain(REFRESH_COMMAND)
     expect(run.output.filter((line) => line.startsWith("::error::"))).toEqual([])
   })
 
-  it("#given an equal list #when checked for an emergency release #then it passes as an ordinary release does", async () => {
-    const run = await checkWith(LIVE_TOOLS, { emergency: true })
+  it("#given an equal list #when checked by a run that only warns #then it passes as an ordinary release does", async () => {
+    const run = await checkWith(LIVE_TOOLS, { warnOnly: true })
     expect(run.exitCode).toBe(0)
     expect(run.results[0]?.outcome).toBe("pass")
   })
 
   it.each([
-    { label: "ordinary", emergency: false },
-    { label: "emergency", emergency: true },
+    { label: "blocking", warnOnly: false },
+    { label: "warning", warnOnly: true },
   ])(
     "#given a $label release #when the live server answers 5xx, times out or refuses #then every failure warns and passes",
-    async ({ emergency }) => {
+    async ({ warnOnly }) => {
       const serverError = await startMockMcpServer({ status: 503 })
       try {
-        const run = await checkShippedCatalogs(shippedFor(serverError.url), { emergency })
+        const run = await checkShippedCatalogs(shippedFor(serverError.url), { warnOnly })
         expect(run.exitCode).toBe(0)
         expect(run.results[0]?.outcome).toBe("warn")
         expect(run.output.join("\n")).toContain("server error (HTTP 503)")
@@ -170,7 +170,7 @@ describe("emergency release policy", () => {
 
       const slow = await startMockMcpServer({ tools: LIVE_TOOLS, delayMs: 200 })
       try {
-        const run = await checkShippedCatalogs(shippedFor(slow.url), { emergency, timeoutMs: 25 })
+        const run = await checkShippedCatalogs(shippedFor(slow.url), { warnOnly, timeoutMs: 25 })
         expect(run.exitCode).toBe(0)
         expect(run.results[0]?.outcome).toBe("warn")
         expect(run.output.join("\n")).toContain("timed out after 25ms")
@@ -181,7 +181,7 @@ describe("emergency release policy", () => {
       const gone = await startMockMcpServer({ tools: LIVE_TOOLS })
       const url = gone.url
       await gone.close()
-      const run = await checkShippedCatalogs(shippedFor(url), { emergency, timeoutMs: 2000 })
+      const run = await checkShippedCatalogs(shippedFor(url), { warnOnly, timeoutMs: 2000 })
       expect(run.exitCode).toBe(0)
       expect(run.results[0]?.outcome).toBe("warn")
       expect(run.output.join("\n")).toContain("network error")

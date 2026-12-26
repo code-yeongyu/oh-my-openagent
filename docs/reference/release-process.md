@@ -10,7 +10,7 @@ Before publishing a release, maintainers verify:
 - Targeted tests for changed code pass.
 - `bun run typecheck` passes.
 - User-facing documentation covers new public behavior.
-- The shipped MCP seed catalogs (`context7`, `grep_app`) match the live servers, or the servers did not return a usable, complete 200 tool list: `release-metadata` runs `bun script/check-mcp-seed-catalogs.ts --source <source sha>` (with `--emergency` for an emergency release). A confirmed 200 list difference stops an ordinary release and only warns in an emergency release; 429, timeouts, network errors, 5xx, an empty list and an unconfirmed paginated list warn and pass in every release. Refresh the shipped lists by hand with `bun script/refresh-mcp-seed-catalogs.ts`.
+- The shipped MCP seed catalogs (`context7`, `grep_app`) match the live servers, or the servers did not return a usable, complete 200 tool list: `release-metadata` runs `bun script/check-mcp-seed-catalogs.ts --source <source sha>` (with `--warn-only` for an emergency release, a LazyCodex-only release, and the tagged child of any release: the tag is out by then, and its parent has checked). A confirmed 200 list difference stops an ordinary release before the tag and only warns in those runs; 429, timeouts, network errors, 5xx, an empty list and an unconfirmed paginated list warn and pass in every release. Refresh the shipped lists by hand with `bun script/refresh-mcp-seed-catalogs.ts`.
 - Known issues are documented before the release notes are finalized.
 
 CI green is required for release readiness, but CI does not replace manual verification for bugs whose reproducer depends on timing, providers, models, or external OpenCode behavior.

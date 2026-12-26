@@ -1,10 +1,12 @@
-import { execFileSync } from "node:child_process"
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { execFileSync, spawnSync } from "node:child_process"
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { describe, expect, it } from "bun:test"
 
 import { parseSeedCheckArgs } from "./check-mcp-seed-catalogs.ts"
+import { hermeticBashEnv, POSIX_WORKFLOW_ONLY } from "./fixtures/workflow-shell"
+import type { Workflow } from "./fixtures/publish-workflow-graph"
 import { checkShippedCatalogs, runSeedCatalogCheck } from "./mcp-seed-catalog-check.ts"
 import { parseShippedSeedCatalogs, toolListSha256 } from "./mcp-seed-catalog.ts"
 import { LIVE_TOOLS, SHIPPED_TOOLS, shippedFor } from "./mcp-seed-catalog-test-fixtures.ts"
@@ -156,10 +158,10 @@ describe("check-mcp-seed-catalogs CLI arguments", () => {
     })
   })
 
-  it("#given --emergency #when parsed #then emergency mode is set", () => {
-    expect(parseSeedCheckArgs(["--source", "origin/dev", "--emergency"])).toEqual({
+  it("#given --warn-only #when parsed #then a difference only warns", () => {
+    expect(parseSeedCheckArgs(["--source", "origin/dev", "--warn-only"])).toEqual({
       sourceRef: "origin/dev",
-      emergency: true,
+      warnOnly: true,
     })
   })
 
@@ -169,5 +171,43 @@ describe("check-mcp-seed-catalogs CLI arguments", () => {
 
   it("#given --source without a value #when parsed #then it throws", () => {
     expect(() => parseSeedCheckArgs(["--source"])).toThrow("--source needs a git ref")
+  })
+})
+
+// Runs the shipped step with bun replaced by a function that prints its arguments.
+describe.skipIf(POSIX_WORKFLOW_ONLY)("the check in publish.yml", () => {
+  const workflow = Bun.YAML.parse(
+    readFileSync(new URL("../.github/workflows/publish.yml", import.meta.url), "utf8"),
+  ) as Workflow
+  const step = workflow.jobs["release-metadata"]?.steps?.find((candidate) =>
+    candidate.run?.includes("script/check-mcp-seed-catalogs.ts"),
+  )
+
+  it.each([
+    { label: "an ordinary release", inputs: {}, warnOnly: false },
+    { label: "the tagged child", inputs: { prepared_release_sha: "a".repeat(40) }, warnOnly: true },
+    { label: "an emergency release", inputs: { emergency_prs: "15700" }, warnOnly: true },
+    { label: "a LazyCodex-only release", inputs: { lazycodex_only: "true" }, warnOnly: true },
+  ])("#given $label #when the step runs #then a changed list only warns: $warnOnly", ({ inputs, warnOnly }) => {
+    const given: Record<string, string | undefined> = { lazycodex_only: "false", ...inputs }
+    const env = Object.fromEntries(
+      Object.entries(step?.env ?? {}).map(([name, value]) => {
+        const input = /^\$\{\{ inputs\.(\w+) \}\}$/.exec(String(value))?.[1]
+        return [name, input === undefined ? "source-ref" : (given[input] ?? "")]
+      }),
+    )
+    const temp = mkdtempSync(join(tmpdir(), "seed-check-step-"))
+    try {
+      const run = spawnSync("bash", ["-eo", "pipefail", "-c", `bun() { echo "$*"; }\n${step?.run}`], {
+        encoding: "utf8",
+        env: hermeticBashEnv(temp, env),
+      })
+      expect(run.status, run.stderr).toBe(0)
+      expect(run.stdout.trim()).toBe(
+        `script/check-mcp-seed-catalogs.ts --source source-ref${warnOnly ? " --warn-only" : ""}`,
+      )
+    } finally {
+      rmSync(temp, { recursive: true, force: true })
+    }
   })
 })

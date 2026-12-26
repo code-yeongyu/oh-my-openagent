@@ -1167,15 +1167,19 @@ jobs:
           export PIN_GUARD_LAST_PIN_BRANCH="$(jq -r '.headRefName // ""' <<< "$last")"
           bun script/senpi-pin-guard.ts release
 
-      # A confirmed 200 tool-list difference stops an ordinary release; in an emergency release it only warns.
-      # 429, timeouts, network errors, 5xx and an unconfirmed list warn and pass in every release.
+      # A confirmed 200 tool-list difference stops an ordinary release here, before its tag. The tagged child runs this
+      # job again and only warns: its parent has decided, and the lists are part of the tag. An emergency release and a
+      # LazyCodex-only release, which doesn't ship the lists, only warn too. 429, timeouts, network errors, 5xx and an
+      # unconfirmed list warn and pass in every release.
       - name: Check shipped MCP seed catalogs against the live servers
         env:
           MCP_SEED_CHECK_SOURCE_SHA: ${{ inputs.prepared_release_sha || inputs.source_sha || github.sha }}
-          MCP_SEED_CHECK_EMERGENCY: ${{ inputs.emergency_prs != '' }}
+          PREPARED_RELEASE_SHA: ${{ inputs.prepared_release_sha }}
+          EMERGENCY_PRS: ${{ inputs.emergency_prs }}
+          LAZYCODEX_ONLY: ${{ inputs.lazycodex_only }}
         run: |
           args=(--source "$MCP_SEED_CHECK_SOURCE_SHA")
-          if [ "$MCP_SEED_CHECK_EMERGENCY" = "true" ]; then args+=(--emergency); fi
+          if [ -n "$PREPARED_RELEASE_SHA" ] || [ -n "$EMERGENCY_PRS" ] || [ "$LAZYCODEX_ONLY" = true ]; then args+=(--warn-only); fi
           bun script/check-mcp-seed-catalogs.ts "${args[@]}"
 
       - name: Calculate version

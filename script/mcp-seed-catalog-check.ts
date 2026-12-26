@@ -113,7 +113,7 @@ export interface SeedCheckResult {
 
 export interface SeedCheckOptions extends LiveFetchOptions {
   readonly now?: () => number
-  readonly emergency?: boolean
+  readonly warnOnly?: boolean
 }
 
 async function checkSeedServer(
@@ -143,7 +143,7 @@ async function checkSeedServer(
   const comparison = compareSeedCatalog(shipped, live)
   const confirmedDifference = comparison.failures.length > 0
   const summary = `${live.tools.length} tools, live sha256 ${toolListSha256(live.tools)}`
-  if (confirmedDifference && options.emergency === true) {
+  if (confirmedDifference && options.warnOnly === true) {
     return {
       server: name,
       url: shipped.url,
@@ -201,7 +201,7 @@ export async function checkShippedCatalogs(
       output.push(
         workflowCommandLine(
           "warning",
-          `${name}: the live tool list differs from the shipped seed (${result.summary}); emergency release: reported as a warning only; refresh it with bun script/refresh-mcp-seed-catalogs.ts`,
+          `${name}: the live tool list differs from the shipped seed (${result.summary}); this run only warns; refresh it with bun script/refresh-mcp-seed-catalogs.ts`,
         ),
       )
     } else {
@@ -219,7 +219,7 @@ export async function runSeedCatalogCheck(
     readonly fetchImpl?: typeof fetch
     readonly timeoutMs?: number
     readonly maxPages?: number
-    readonly emergency?: boolean
+    readonly warnOnly?: boolean
     readonly now?: () => number
   } = {},
 ): Promise<SeedCatalogCheckRun> {
