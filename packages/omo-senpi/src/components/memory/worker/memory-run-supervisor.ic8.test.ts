@@ -401,6 +401,24 @@ describe("memory run supervisor IC-8 containment", () => {
     expect(existsSync(join(runDir, "outcome.json"))).toBe(false)
   })
 
+  test("#given injected Windows and a bootstrap whose clock stays behind #when the deadline arrives #then the supervisor alone ends the model", async () => {
+    const { runDir, clockPath, childExited } = await makeRun("stubborn")
+    const behind = await createTestClock(join(runDir, "bootstrap"), 1_000)
+    const supervisor = launchSupervisor(runDir, clockPath, "win32", undefined, splitSupervisorClocks(behind))
+    const exit = waitForExit(supervisor)
+    await waitForPath(join(runDir, "child-started.json"))
+    const { childPid } = JSON.parse(await readFile(join(runDir, "ledger.json"), "utf8")) as {
+      readonly childPid: number
+    }
+
+    await advanceClock(clockPath, 2_000)
+    await waitForPath(join(runDir, `win32-graceful-${supervisor.pid}.json`))
+    await childExited
+    expect(await exit).toEqual({ code: 0, signal: null })
+    expect(JSON.parse(await readFile(join(runDir, "outcome.json"), "utf8"))).toMatchObject({ timedOut: true })
+    expect(existsSync(join(runDir, `win32-graceful-${childPid}.json`))).toBe(false)
+  }, 60_000)
+
   for (const enforcer of ["bootstrap", "supervisor"] as const) {
     test(`#given a POSIX grandchild ignoring TERM #when ${enforcer} acts alone #then the socket closes`, async () => {
       if (process.platform === "win32") return
@@ -482,8 +500,16 @@ describe("memory run supervisor IC-8 containment", () => {
       // when
       await advanceClock(clockPath, 2_000)
       if (supervisor.pid === undefined) throw new Error("supervisor pid is required")
-      if (platform === "win32") await waitForPath(join(runDir, `win32-graceful-${supervisor.pid}.json`))
-      else {
+      if (platform === "win32") {
+        // Supervisor and bootstrap both watch the deadline. The first one ends the model's tree, and the other may then
+        // finish before its own timer runs, so either record will do (#13079).
+        await waitForFilesystemState(
+          runDir,
+          async () => (await readdir(runDir)).some((name) => name.startsWith("win32-graceful-")) || undefined,
+          IC8_WAIT_MS,
+          "an enforcer's deadline record",
+        )
+      } else {
         const { childPid } = JSON.parse(await readFile(join(runDir, "ledger.json"), "utf8"))
         // A TERM delivered on the supervisor's behalf, independently of the bootstrap's own timer.
         await waitForFilesystemState(
