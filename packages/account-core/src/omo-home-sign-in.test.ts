@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, test } from "bun:test"
 import { createHash } from "node:crypto"
-import { mkdir, symlink } from "node:fs/promises"
+import { mkdir, symlink, writeFile } from "node:fs/promises"
 import { join } from "node:path"
-import { createCredentialStore, type SecretApi, tidyWindowsSignIn } from "./keystore"
+import { createCredentialStore, credentialEntryName, credentialId, type SecretApi, tidyWindowsSignIn } from "./keystore"
 import { grant, privateKeys, temporaryHome } from "./test-support"
 
 // An omo with an OMO_HOME of its own has a sign-in of its own (#12978, docs/reference/omo-home.md): its lock lies in that
@@ -102,6 +102,15 @@ describe("the sign-in of an omo home", () => {
 
     // Older versions on the same computer look for this name; another one would sign them out, and this one after them.
     expect([...os.entries.keys()]).toEqual([`omo-cli/${createHash("sha256").update(api).digest("hex")}`])
+  })
+
+  test("#given a file system that cannot answer for the default home #when it signs in #then it still has its entry", async () => {
+    const blocked = join(await temporaryHome(), "a file")
+    await writeFile(blocked, "")
+
+    // Any path below a file fails with another error than "not there".
+    delete process.env.OMO_HOME
+    expect(credentialEntryName(api, join(blocked, "home"))).toBe(credentialId(api))
   })
 
   test("#given a home that does not exist yet #when it is created later #then the sign-in stays the same one", async () => {

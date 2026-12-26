@@ -32,8 +32,12 @@ export const lockDirectoryIn = (home: string): string => join(omoHomeDir(process
  * are one home, and a home keeps its name when it is created later.
  */
 export function ownOmoHome(home: string): string | undefined {
-  const omoHome = realDirectory(omoHomeDir(process.env, home))
-  return omoHome === realDirectory(omoHomeDir({}, home)) ? undefined : omoHome
+  const named = omoHomeDir(process.env, home)
+  const usual = omoHomeDir({}, home)
+  // Asked of the names first: the default home never depends on a file system that cannot answer.
+  if (named === usual) return undefined
+  const omoHome = realDirectory(named)
+  return omoHome === realDirectory(usual) ? undefined : omoHome
 }
 
 /** Its real path; for a directory that does not exist yet, the real path of the nearest one above it that does. */
