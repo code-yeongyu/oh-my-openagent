@@ -3055,9 +3055,9 @@ jobs:
 
       - name: Create GitHub release
         id: github-release
-        # Always a full release, never `--prerelease`, on every channel: the npm
-        # dist-tag (beta/next) already carries the channel semantics, and every
-        # shipping version is `5.0.0-beta.N`.
+        # A beta is a pre-release until promote-finish makes it stable, and its page says so in the first line (#18025).
+        # Its version looks like any other because the promoted build is the tested build itself (#16562). Everything else
+        # is a full release: the npm dist-tag carries the channel of an explicit `X.Y.Z-beta.N`.
         #
         # The Latest badge is decided by `script/release-latest-flag.ts` from the
         # highest ALREADY PUBLISHED semver, not by creation order. `gh release
@@ -3093,8 +3093,6 @@ jobs:
           fi
 
           LATEST_FLAG="$(gh release list --exclude-drafts --limit 1000 --json tagName --jq '.[].tagName' | bun script/release-latest-flag.ts "$VERSION")"
-          # A beta (#16562) takes the badge only when it is promoted (promote-finish).
-          if [ "${CHANNEL:-stable}" = beta ]; then LATEST_FLAG=--latest=false; fi
           if gh release view "v${VERSION}" >/dev/null 2>&1; then
             echo "created=false" >> "$GITHUB_OUTPUT"
             if [ -z "$DIST_TAG" ]; then
@@ -3103,7 +3101,15 @@ jobs:
               printf '%s\n' "$RECOVERY_NOTICE" >> "$GITHUB_STEP_SUMMARY"
             fi
           else
-            gh release create "v${VERSION}" "$LATEST_FLAG" --verify-tag --title "v${VERSION}" --notes-file /tmp/changelog.md
+            if [ "${CHANNEL:-stable}" = beta ]; then
+              # promote-finish drops the first line again: it matches the opening "> **Beta.**".
+              {
+                printf '> **Beta.** This version is still being checked and may never become stable. For the [stable version](https://github.com/%s/releases/latest), run `curl -fsSL https://get.omo.dev/install.sh | bash`, or on Windows `irm https://get.omo.dev/install.ps1 | iex`.\n\n' "$GITHUB_REPOSITORY"
+                cat /tmp/changelog.md
+              } | gh release create "v${VERSION}" --prerelease --latest=false --verify-tag --title "v${VERSION}" --notes-file -
+            else
+              gh release create "v${VERSION}" "$LATEST_FLAG" --verify-tag --title "v${VERSION}" --notes-file /tmp/changelog.md
+            fi
             echo "created=true" >> "$GITHUB_OUTPUT"
           fi
 
@@ -4195,12 +4201,16 @@ jobs:
           token: ${{ secrets.GH_PAT }}
 
       - name: Give the promoted release the Latest badge, mirror it to master and announce it
+        id: finish
         env:
           VERSION: ${{ inputs.promote_version }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          gh release edit "v${VERSION}" --latest
+          # One edit drops the pre-release mark and sets Latest (#18025). It comes before the announcement, which skips
+          # pre-releases. The beta notice leaves the page with it.
+          notes="$(gh release view "v${VERSION}" --json body --jq .body | tr -d '\r' | awk 'NR == 1 && /^> \*\*Beta\.\*\*/ { cut = 1; next } NR == 2 && cut && !NF { next } { print }')"
+          printf '%s\n' "$notes" | gh release edit "v${VERSION}" --prerelease=false --latest --notes-file -
           git fetch --force --tags
           git push origin "v${VERSION}^{commit}:refs/heads/master"
           gh workflow run refresh-release-state.yml --repo "$GITHUB_REPOSITORY" --ref dev
@@ -4213,7 +4223,7 @@ jobs:
           JOB_SUMMARY_TITLE: Promotion - release
           JOB_SUMMARY_STATUS: ${{ job.status }}
           JOB_SUMMARY_DETAILS: |
-            - Gives the promoted release the Latest badge, mirrors it to master and dispatches its announcement.
+            - Takes the pre-release mark off the promoted release, gives it the Latest badge, mirrors it to master and dispatches its announcement.
           JOB_SUMMARY_NEXT: Rerun this job; npm latest already moved.
         run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
 

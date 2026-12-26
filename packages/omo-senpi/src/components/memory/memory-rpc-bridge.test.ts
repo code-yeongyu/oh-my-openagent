@@ -63,8 +63,8 @@ function stubRepo(overrides: Partial<MemoryRpcGitRepo> = {}): MemoryRpcGitRepo {
     headCommitTimestamp: async () => Date.parse("2026-08-10T00:00:00.000Z") / 1000,
     headSubject: async () => "memory: record the plan",
     status: async () => "",
-    lsTree: async () => [],
-    show: async () => "",
+    lsTreeBlobs: async () => [],
+    readBlobs: async () => new Map(),
     ...overrides,
   }
 }

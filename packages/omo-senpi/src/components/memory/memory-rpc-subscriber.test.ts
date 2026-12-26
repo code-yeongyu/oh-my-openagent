@@ -74,8 +74,8 @@ function generation(context: MemoryIdentityContext) {
       headCommitTimestamp: async () => null,
       headSubject: async () => null,
       status: async () => "",
-      lsTree: async () => [],
-      show: async () => "",
+      lsTreeBlobs: async () => [],
+      readBlobs: async () => new Map(),
     }),
   })
   return {

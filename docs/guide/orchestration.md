@@ -275,7 +275,7 @@ Team mode is for overlapping lanes that need to exchange discoveries mid-flight.
 }
 ```
 
-Agent entries accept `model`, `models` (ordered fallback chain), `reasoning`, `tools`, `allowed_subagents`, `disallowed_tools`, `max_turns`, `temperature`, and `disable`. Category entries carry the `models` chain the category worker is built from. The full schema is in the [omo.json reference](../reference/omo-json.md).
+Agent entries accept `model`, `models` (ordered fallback chain), `reasoning`, `tools`, `allowed_subagents`, `disallowed_tools`, `max_turns`, `temperature`, and `disable`. Category entries carry the `models` chain the category worker is built from, and a tool set to `false` under a category's `tools` is withheld from that worker. The full schema is in the [omo.json reference](../reference/omo-json.md).
 
 ---
 
