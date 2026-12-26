@@ -20,7 +20,7 @@ import {
 import { installToolCaptureRegistry } from "./tool-capture-registry"
 import { createPrewarmDiagnostics } from "./prewarm-diagnostics"
 import { absentSenpiSeamsNotice, installRemoteWakeRefusal } from "./senpi-seams"
-import { projectReplayContext } from "./context-text-transform"
+import { onSharedContext, projectReplayContext } from "./context-text-transform"
 import type { ComponentContext, ComponentLogger, OmoSenpiComponent, SenpiExtensionAPI } from "./types"
 import { releaseHerdrAgentHint } from "./herdr-agent-hint"
 import { applyPythonBytecodeCacheDefault, prunePythonBytecodeCache } from "./python-bytecode-cache"
@@ -141,7 +141,7 @@ export function composeOmoSenpiExtension(
       return
     }
 
-    pi.on("context", projectReplayContext)
+    onSharedContext(pi, projectReplayContext)
 
     const absentSeams = absentSenpiSeamsNotice(pi)
     if (absentSeams !== undefined) logger.warn(absentSeams)
