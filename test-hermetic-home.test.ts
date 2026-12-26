@@ -1,6 +1,7 @@
 import { afterAll, afterEach, describe, expect, test } from "bun:test"
 import { spawn, spawnSync } from "node:child_process"
 import { randomUUID } from "node:crypto"
+import { once } from "node:events"
 import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { createServer } from "node:net"
 import { tmpdir } from "node:os"
@@ -237,10 +238,18 @@ describe("stopRunTaskHosts (#11630)", () => {
     return dir
   }
 
+  const exits = new Map<number, Promise<unknown>>()
+  /** Kills a sleeper and waits until it is gone: a killed process can stay visible for longer than a test's deadline. */
+  async function end(pid: number): Promise<void> {
+    process.kill(pid, "SIGKILL")
+    await exits.get(pid)
+  }
+
   function sleeper(): number {
     const child = spawn("sleep", ["30"], { stdio: "ignore" })
     if (child.pid === undefined) throw new Error("sleep did not start")
     children.push(child.pid)
+    exits.set(child.pid, once(child, "exit"))
     return child.pid
   }
 
@@ -324,16 +333,11 @@ describe("stopRunTaskHosts (#11630)", () => {
     const childPid = sleeper()
     writeFileSync(join(genDir, "host.pid"), JSON.stringify({ pid: supPid }))
     writeFileSync(join(genDir, "host-child.pid"), JSON.stringify({ pid: childPid }))
+    await end(supPid)
 
     const error = await stopRunTaskHosts(agentDir, {
       deadlineMs: 200,
-      loadEngine: async () =>
-        engine({
-          stopHost: async () => {
-            process.kill(supPid, "SIGKILL")
-            return { action: "stopped", pid: supPid }
-          },
-        }),
+      loadEngine: async () => engine({ stopHost: async () => ({ action: "stopped", pid: supPid }) }),
     }).catch((caught: unknown) => caught)
     expect(String(error)).toContain("#11630")
     expect(String(error)).toContain(`pid ${childPid}`)
@@ -380,15 +384,10 @@ describe("stopRunTaskHosts (#11630)", () => {
     symlinkSync(externalDir, join(agentDir, "rpc-host-daemon", "escaped-endpoint"))
 
     const supPid = sleeper()
+    await end(supPid)
     await stopRunTaskHosts(agentDir, {
       deadlineMs: 500,
-      loadEngine: async () =>
-        engine({
-          stopHost: async () => {
-            process.kill(supPid, "SIGKILL")
-            return { action: "stopped", pid: supPid }
-          },
-        }),
+      loadEngine: async () => engine({ stopHost: async () => ({ action: "stopped", pid: supPid }) }),
     })
     expect(alive(externalPid)).toBe(true)
   })
