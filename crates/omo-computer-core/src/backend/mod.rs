@@ -5,6 +5,7 @@
 
 pub mod foreground;
 pub mod input_guard;
+pub mod launcher;
 mod refusal;
 mod refusing;
 mod settle_source;
@@ -98,6 +99,11 @@ pub trait Backend: Send {
     }
 
     fn foreground(&mut self) -> Option<&mut dyn foreground::Foreground> {
+        None
+    }
+
+    /// Opens apps in the background; `None` (the default) reads [`launcher::LAUNCH_NEEDS_USER`].
+    fn launcher(&mut self) -> Option<&mut dyn launcher::AppLauncher> {
         None
     }
 

@@ -13,6 +13,8 @@ use omo_computer_core::error::EngineCode;
 
 use crate::ax_tree::{NODES_PER_MS, PAD_ROLE};
 use crate::backend::FakeBackend;
+use crate::faults::Fault;
+use crate::method::FakeMethod;
 use crate::scenario::FakeAxNode;
 use crate::state::FakeState;
 
@@ -146,6 +148,10 @@ impl AxReader for FakeBackend {
         let Some(listed) = listed.filter(|_| !state.exited.contains(window)) else {
             return Err(Refusal::bare(EngineCode::WindowNotFound));
         };
+        // The first read of a walk is this backend's `ax_snapshot`.
+        if let Fault::Fail { code, reason } = state.faults.pop(FakeMethod::AxSnapshot) {
+            return Err(Fault::refusal(code, reason));
+        }
         *state.ax_reads.entry(window.to_owned()).or_insert(0) += 1;
         let (node, _) =
             Self::node_at(&state, window, 0).ok_or(Refusal::bare(EngineCode::AxFailed))?;

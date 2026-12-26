@@ -1,9 +1,17 @@
-import { classifyCallChain, isFields, type MethodParams } from "@oh-my-opencode/omo-computer-protocol"
+import {
+  type AppsGetParams,
+  type AppsReleaseParams,
+  classifyCallChain,
+  isFields,
+  type MethodParams,
+} from "@oh-my-opencode/omo-computer-protocol"
 
 // Only methods implemented by the fake stdio router, with authority fields kept host-side.
 type Inputs = {
   capabilities: MethodParams["capabilities"]
   displays: MethodParams["displays"]
+  /** An app by its exact name or key; `window` picks one of the candidates of an ambiguous name. */
+  "apps.get": Pick<AppsGetParams, "name" | "window">
   capture: Pick<MethodParams["capture"], "target">
   observe: Pick<MethodParams["observe"], "target"> & {
     screenshot?: boolean
@@ -30,6 +38,12 @@ type Inputs = {
 export type ComputerStep = {
   [M in keyof Inputs]: { readonly method: M; readonly params: Readonly<Inputs[M]> }
 }[keyof Inputs]
+
+/** What the SDK sends: the caller's steps with the call's own facts, and the release of an app nobody received. */
+export type EngineStep =
+  | Exclude<ComputerStep, { method: "apps.get" }>
+  | { readonly method: "apps.get"; readonly params: AppsGetParams }
+  | { readonly method: "apps.release"; readonly params: AppsReleaseParams }
 
 export function invalidArguments(reason: string): never {
   throw Object.assign(new TypeError(reason), { code: "COMPUTER_INVALID_ARGUMENTS" })
@@ -63,6 +77,12 @@ function valid(step: ComputerStep): boolean {
     case "capabilities":
     case "displays":
       return keys(params)
+    case "apps.get":
+      return (
+        keys(params, "name", "window") &&
+        identifier(params.name) &&
+        (params.window === undefined || identifier(params.window))
+      )
     case "capture":
       return keys(params, "target") && identifier(params.target)
     case "observe":

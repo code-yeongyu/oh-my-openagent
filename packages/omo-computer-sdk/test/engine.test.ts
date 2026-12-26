@@ -159,6 +159,17 @@ test.each([
   await expect(rogue(mode, options)).rejects.toMatchObject({ code })
 })
 
+test("a start that is given up is a cancel and leaves no process", async () => {
+  const controller = new AbortController()
+  const start = rogue("silent", { signal: controller.signal })
+  controller.abort(new Error("stop"))
+  await expect(start).rejects.toMatchObject({
+    code: "COMPUTER_CANCELLED",
+    disposition: NOT_SENT,
+    cause: new Error("stop"),
+  })
+})
+
 test("a command that does not exist is a typed exit", async () => {
   await expect(launchEngine({ command: join(import.meta.dirname, "missing") })).rejects.toMatchObject({
     code: "COMPUTER_ENGINE_EXITED",
