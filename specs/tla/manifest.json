@@ -473,6 +473,17 @@
       "description": "Host-owned eval admission validates replay sequence and target resolution before committing or releasing a foreground lease"
     },
     {
+      "id": "computer-engine-transport",
+      "spec": "specs/tla/computer-engine-transport.tla.ts",
+      "watch": [
+        "packages/omo-computer-sdk/src/engine.ts",
+        "packages/omo-computer-sdk/src/child-process.ts",
+        "packages/omo-computer-sdk/test/engine.test.ts",
+        "packages/omo-computer-sdk/test/corpus.test.ts"
+      ],
+      "description": "Engine transport request order, audit ID ownership, cancel, late replies, child exit and close without orphans"
+    },
+    {
       "id": "computer-lease-telemetry",
       "spec": "specs/tla/computer-lease-telemetry.tla.ts",
       "watch": [
