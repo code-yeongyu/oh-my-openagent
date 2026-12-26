@@ -32,6 +32,7 @@ export {
   KeychainLockedError,
   quietNotice,
   SecretServiceUnavailableError,
+  tidyWindowsSignIn,
 } from "./keystore"
 export { RecoveryExhausted, RecoveryPending } from "./owned-refresh"
 export {

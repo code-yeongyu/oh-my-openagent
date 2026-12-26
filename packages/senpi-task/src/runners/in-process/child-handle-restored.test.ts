@@ -19,7 +19,12 @@ function createFakeSession(sessionId = "restored-session-1"): FakeSessionControl
   let settle: (() => void) | undefined
   const session: ChildSession = {
     sessionId,
-    prompt() {
+    async prompt(text, options) {
+      if (options?.streamingBehavior !== undefined) {
+        await session[options.streamingBehavior](text)
+        options.preflightResult?.(true)
+        return
+      }
       counters.promptCalls += 1
       return new Promise<void>((resolve) => {
         settle = resolve
