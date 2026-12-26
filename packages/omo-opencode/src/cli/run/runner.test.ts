@@ -1,6 +1,6 @@
 /// <reference types="bun-types" />
 
-import { afterEach, beforeEach, describe, expect, it, mock, spyOn } from "bun:test"
+import { afterEach, beforeEach, describe, expect, it, jest, mock, spyOn } from "bun:test"
 import { OhMyOpenCodeConfigSchema, type OhMyOpenCodeConfig } from "../../config"
 import { resolveRunAgent } from "./agent-resolver"
 
@@ -99,37 +99,44 @@ describe("resolveRunAgent", () => {
 })
 
 describe("waitForEventProcessorShutdown", () => {
-  it("returns quickly when event processor completes", async () => {
+  afterEach(() => {
+    jest.useRealTimers()
+  })
+
+  it("returns when event processor completes, before the timeout", async () => {
     //#given
     const { waitForEventProcessorShutdown } = await import("./runner")
+    jest.useFakeTimers()
+    let complete = () => {}
     const eventProcessor = new Promise<void>((resolve) => {
-      setTimeout(() => {
-        resolve()
-      }, 25)
+      complete = resolve
     })
-    const start = performance.now()
+    const shutdown = waitForEventProcessorShutdown(eventProcessor, 200)
 
     //#when
-    await waitForEventProcessorShutdown(eventProcessor, 200)
+    complete()
 
-    //#then
-    const elapsed = performance.now() - start
-    expect(elapsed).toBeLessThan(200)
+    //#then the clock never moves, so only the processor can have ended the wait
+    await shutdown
   })
 
   it("times out and continues when event processor does not complete", async () => {
     //#given
     const { waitForEventProcessorShutdown } = await import("./runner")
-    const eventProcessor = new Promise<void>(() => {})
-    const timeoutMs = 200
-    const start = performance.now()
+    jest.useFakeTimers()
+    let settled = false
+    const shutdown = waitForEventProcessorShutdown(new Promise<void>(() => {}), 200).then(() => {
+      settled = true
+    })
 
     //#when
-    await waitForEventProcessorShutdown(eventProcessor, timeoutMs)
+    jest.advanceTimersByTime(199)
+    for (let turn = 0; turn < 10; turn += 1) await Promise.resolve()
+    expect(settled).toBe(false)
+    jest.advanceTimersByTime(1)
 
     //#then
-    const elapsed = performance.now() - start
-    expect(elapsed).toBeGreaterThanOrEqual(timeoutMs - 50)
+    await shutdown
   })
 })
 

@@ -11,3 +11,20 @@ crate-type = ["rlib"]
 omo-computer-core = { path = "../omo-computer-core" }
 omo-computer-safety = { path = "../omo-computer-safety" }
 omo-computer-backend-atspi = { path = "../omo-computer-backend-atspi" }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+image.workspace = true
+rustix.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+wayland-client.workspace = true
+wayland-protocols = { workspace = true, features = ["client"] }
+wayland-protocols-wlr = { workspace = true, features = ["client"] }
+zbus.workspace = true
+
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+omo-computer-session = { path = "../omo-computer-session" }
+tempfile.workspace = true
+wayland-protocols = { workspace = true, features = ["server"] }
+wayland-protocols-wlr = { workspace = true, features = ["server"] }
+wayland-server.workspace = true

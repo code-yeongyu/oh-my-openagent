@@ -37,6 +37,9 @@ impl AxServer for NoTokens {
     fn menu_bar(&mut self, pid: u32) -> Option<Element> {
         self.0.menu_bar(pid)
     }
+    fn focused(&mut self, pid: u32, slice_ms: u64) -> Option<Element> {
+        self.0.focused(pid, slice_ms)
+    }
     fn read(&mut self, element: Element, slice_ms: u64) -> Slice<Option<Attributes>> {
         self.0.read(element, slice_ms)
     }
@@ -60,6 +63,9 @@ impl AxServer for NoTokens {
     }
     fn set(&mut self, element: Element, attribute: &str, value: AxValue) -> AxStatus {
         self.0.set(element, attribute, value)
+    }
+    fn is_in_page(&mut self, element: Element, slice_ms: u64) -> Option<bool> {
+        self.0.is_in_page(element, slice_ms)
     }
     fn process_of_bundle(&mut self, bundle: &str) -> Option<u32> {
         self.0.process_of_bundle(bundle)

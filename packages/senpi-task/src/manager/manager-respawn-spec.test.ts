@@ -188,6 +188,7 @@ describe("buildRespawnManagedSpec", () => {
       rootSessionId: original.rootSessionId,
       model: original.model,
       resolvedModel: RESOLVED,
+      reasoning: original.reasoning,
       variant: "high",
       agentType: "explore",
       instructions: "planner instructions",

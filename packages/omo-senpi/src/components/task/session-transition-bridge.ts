@@ -22,6 +22,7 @@ export interface SessionTransitionBridgeDeps {
 export interface SessionTransitionBridge {
   onBeforeSwitch(sessionId: string | undefined): void
   onBeforeCompact(sessionId: string | undefined): void
+  /** The compaction ended: applied, refused, stopped or failed. */
   onCompact(sessionId: string | undefined): void
   onShutdown(sessionId: string | undefined): void
   onSessionStart(sessionId: string | undefined): void
@@ -37,18 +38,18 @@ export interface SessionTransitionBridge {
  * DIFFERENT session taking over flushes-as-dropped (the notification_dropped path).
  */
 export function createSessionTransitionBridge(deps: SessionTransitionBridgeDeps): SessionTransitionBridge {
-  let transitioningSessionId: string | undefined
+  let marked: { readonly transition: ParentTransition; readonly sessionId: string | undefined } | undefined
 
   function mark(transition: Exclude<ParentTransition, undefined>, sessionId: string | undefined): void {
     deps.runtime.setTransition(transition)
-    transitioningSessionId = sessionId
+    marked = { transition, sessionId }
   }
 
   // Resolve a resume edge: deliver the buffer when the same session returns, drop it when replaced.
   function resolve(currentSessionId: string | undefined): void {
-    const buffered = transitioningSessionId
+    const buffered = marked?.sessionId
     deps.runtime.setTransition(undefined)
-    transitioningSessionId = undefined
+    marked = undefined
     if (buffered === undefined) return
     const replaced = currentSessionId === undefined || currentSessionId !== buffered
     deps.notifier.flushBuffered({ sessionId: buffered, replaced })
@@ -58,8 +59,11 @@ export function createSessionTransitionBridge(deps: SessionTransitionBridgeDeps)
     onBeforeSwitch: (sessionId) => mark("session_switching", sessionId),
     onBeforeCompact: (sessionId) => mark("compacting", sessionId),
     onShutdown: (sessionId) => mark("session_shutdown", sessionId),
-    // Compaction resumes the SAME session, so its completion buffer is delivered, never dropped.
-    onCompact: (sessionId) => resolve(sessionId),
+    // Compaction resumes the SAME session, so its completion buffer is delivered, never dropped. A compaction the
+    // shutdown or a switch cut short ends too, and must not open the session those are closing.
+    onCompact: (sessionId) => {
+      if (marked?.transition === "compacting") resolve(sessionId)
+    },
     onSessionStart: (sessionId) => resolve(sessionId),
   }
 }

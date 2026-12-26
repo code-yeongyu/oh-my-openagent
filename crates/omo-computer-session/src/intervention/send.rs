@@ -3,9 +3,11 @@
 //! (physical input in the target under policy `pause`) and the target's liveness. Nothing is
 //! sent after the unit at which either fires, and nothing is ever re-sent.
 
+use omo_computer_core::backend::launcher::LAUNCH_NEEDS_USER;
 use omo_computer_core::backend::{Backend, InputEvent, Refusal, Route, TaggedInput};
 use omo_computer_core::error::EngineCode;
 use omo_computer_core::intervention::{scalars, TargetLiveness};
+use omo_computer_core::listing::AppInfo;
 use omo_computer_core::report::Disposition;
 
 use super::MidSend;
@@ -116,6 +118,20 @@ impl Session {
         } else {
             Stop::Refused(refusal)
         })
+    }
+
+    /// Opens `app` in the background: one effect, done or refused.
+    pub(crate) fn open_watched(&mut self, app: &AppInfo) -> Outcome {
+        let opened = self
+            .backend
+            .launcher()
+            .ok_or(LAUNCH_NEEDS_USER)
+            .and_then(|launcher| launcher.open(app));
+        Outcome {
+            count: u32::from(opened.is_ok()),
+            of: 1,
+            stop: opened.err().map(Stop::Refused),
+        }
     }
 
     pub(crate) fn send_watched(
