@@ -61,7 +61,9 @@ Promote a beta to stable with one dispatch; nothing is rebuilt:
 gh workflow run publish.yml --ref dev -f promote_version=X.Y.Z
 ```
 
-`promote` moves every package's `latest` tag to `X.Y.Z` with `npm-dist-tag-move.sh` (admin or maintain only), which reads every moved tag back. `promote-installer` then moves the installer `latest` channel, and `promote-finish` gives `vX.Y.Z` the Latest badge, mirrors it to `master` and dispatches its announcement.
+`promote` moves every package's `latest` tag to `X.Y.Z` with `npm-dist-tag-move.sh` (admin or maintain only), which reads every moved tag back. `promote-installer` then moves the installer `latest` channel, and `promote-finish` takes the pre-release mark and the beta notice off `vX.Y.Z` in the same edit that gives it the Latest badge, mirrors it to `master` and dispatches its announcement.
+
+Until then a beta is a GitHub pre-release whose first line says so (#18025). Its version number stays the plain `X.Y.Z`, because the promoted build is the tested build itself.
 
 The tag moves use npm trusted publishing: each package except `omo-ai` has **Allow npm dist-tag** enabled for `publish.yml` on npmjs.com, and `NODE_AUTH_TOKEN` is only the fallback. npm plans to expire tokens like that one on 2027-02-28. `npm-dist-tag-rollback.yml` and `npm-deprecate-version.yml` still need the token.
 

@@ -1,7 +1,7 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs"
 import { dirname } from "node:path"
 
-import type { RunCommand } from "../install.ts"
+import type { RunCommand } from "../run-command.ts"
 import type { DeviceServiceUnitNames } from "../instance-names.ts"
 import type { ServicePlatform } from "./service-table.ts"
 

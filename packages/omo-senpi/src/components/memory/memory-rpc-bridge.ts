@@ -37,8 +37,8 @@ export interface MemoryRpcGitRepo {
   headCommitTimestamp(): Promise<number | null>
   headSubject(): Promise<string | null>
   status(paths?: readonly string[]): Promise<string>
-  lsTree(revision?: string, path?: string): Promise<string[]>
-  show(revision: string, path: string): Promise<string>
+  lsTreeBlobs(revision: string): Promise<readonly { readonly path: string; readonly oid: string }[]>
+  readBlobs(oids: readonly string[]): Promise<ReadonlyMap<string, string>>
   /** Optional: whole-tree sizes. Absent on hosts/stubs that predate the size fields. */
   lsTreeSized?(revision?: string): Promise<readonly GitTreeSizedEntry[]>
   /** Optional: `git rev-list --count --since=<iso> HEAD`. */
