@@ -3,10 +3,11 @@ import * as NodeChildProcess from "node:child_process"
 import * as NodeFS from "node:fs"
 import * as NodePath from "node:path"
 import { pathToFileURL } from "node:url"
-import * as NodeUtil from "node:util"
 
-const execFileAsync = NodeUtil.promisify(NodeChildProcess.execFile)
 const MAX_CONCURRENT_MODELS = 2
+const DEFAULT_TLA_TIMEOUT_MS = 120_000
+const TLA_LINE_PREFIX = "@@tla "
+const TLA_WORKER = NodePath.join(import.meta.dirname, "review-evidence-worker.mjs")
 const STICKY_MARKER = "<!-- sisyphus-verify-card -->"
 
 function globToRegex(pattern) {
@@ -163,54 +164,156 @@ function buildTraceSteps(rawTrace) {
   return steps
 }
 
-async function runSingleTlaModelViaNode(specPath, tlaModulePath, opts) {
-  const runnerCode = [
-    'import { readFileSync } from "node:fs";',
-    'import { pathToFileURL } from "node:url";',
-    "const specPath = process.argv[1];",
-    "const tlaModPath = process.argv[2];",
-    'const checkDeadlock = process.argv[3] === "true";',
-    'const workers = Number(process.argv[4] || "1");',
-    'const mod = await import(tlaModPath.startsWith("/") ? pathToFileURL(tlaModPath).href : tlaModPath);',
-    'const source = readFileSync(specPath, "utf8");',
-    "const compiled = await mod.compile({ source, fileName: specPath });",
-    "const checkOpts = { ...compiled, workers };",
-    "if (checkDeadlock) checkOpts.config = { ...mod.parseConfig(compiled.config), checkDeadlock: true };",
-    "const res = await mod.check(checkOpts);",
-    "const out = {",
-    '  status: String(res.status ?? "error"),',
-    "  generatedStates: Number(res.generatedStates ?? 0),",
-    "  distinctStates: Number(res.distinctStates ?? 0),",
-    "  depth: Number(res.depth ?? 0),",
-    "};",
-    "if (res.violation) {",
-    '  out.violationName = String(res.violation.name ?? "invariant");',
-    "  out.violationTrace = (res.violation.trace ?? []).map((s) => {",
-    "    const state = {};",
-    "    for (const [k, v] of Object.entries(s.state ?? {})) {",
-    "      state[k] = mod.formatValue(v);",
-    "    }",
-    '    return { action: String(s.action ?? "Init"), state };',
-    "  });",
-    "}",
-    "if (res.failure?.message) out.error = String(res.failure.message);",
-    "process.stdout.write(JSON.stringify(out));",
-  ].join("\n")
+function createTlaWorker(tlaModulePath, timeoutMs = DEFAULT_TLA_TIMEOUT_MS) {
+  let child = null
+  let loaded = false
+  let loadError = null
+  let pendingLine = ""
+  let stderr = ""
+  let inflight = null
 
-  const { stdout } = await execFileAsync(
-    "node",
-    [
-      "--input-type=module",
-      "-e",
-      runnerCode,
-      specPath,
-      tlaModulePath,
-      String(Boolean(opts.checkDeadlock)),
-      String(opts.workers ?? 1),
-    ],
-    { maxBuffer: 10 * 1024 * 1024, timeout: 120_000 },
-  )
-  return JSON.parse(stdout)
+  const killChild = () => {
+    const current = child
+    child = null
+    loaded = false
+    pendingLine = ""
+    stderr = ""
+    if (!current) return
+    try {
+      current.kill("SIGKILL")
+    } catch {
+      // already exited
+    }
+    current.stdin?.destroy()
+    current.stdout?.destroy()
+    current.stderr?.destroy()
+  }
+
+  const failInflight = (err) => {
+    const current = inflight
+    if (!current) return
+    inflight = null
+    clearTimeout(current.timer)
+    current.reject(err)
+  }
+
+  const startChild = () =>
+    new Promise((resolve, reject) => {
+      const proc = NodeChildProcess.spawn(process.execPath, [TLA_WORKER, tlaModulePath, TLA_LINE_PREFIX], {
+        stdio: ["pipe", "pipe", "pipe"],
+      })
+      child = proc
+      loaded = false
+      pendingLine = ""
+      stderr = ""
+
+      const failLoad = (reason) => {
+        if (child === proc) killChild()
+        const err = new Error(reason)
+        if (!loaded) loadError = err
+        failInflight(err)
+      }
+
+      const loadTimer = setTimeout(() => {
+        failLoad(`TLA-ts worker did not load within ${timeoutMs} ms`)
+      }, timeoutMs)
+
+      inflight = {
+        timer: loadTimer,
+        resolve: () => {
+          loaded = true
+          resolve()
+        },
+        reject,
+      }
+
+      const handleLine = (line) => {
+        if (!line.startsWith(TLA_LINE_PREFIX)) return
+        let msg
+        try {
+          msg = JSON.parse(line.slice(TLA_LINE_PREFIX.length))
+        } catch {
+          killChild()
+          failInflight(new Error("The TLA-ts worker wrote an unreadable result"))
+          return
+        }
+        const current = inflight
+        if (!current) return
+        if (!loaded && msg?.ready === true) {
+          inflight = null
+          clearTimeout(current.timer)
+          current.resolve()
+        } else if (loaded && msg && typeof msg.result === "object" && msg.result !== null) {
+          inflight = null
+          clearTimeout(current.timer)
+          current.resolve(msg.result)
+        } else {
+          killChild()
+          failInflight(new Error("The TLA-ts worker wrote an unexpected protocol message"))
+        }
+      }
+
+      proc.stdout.setEncoding("utf8")
+      proc.stdout.on("data", (chunk) => {
+        if (child !== proc) return
+        pendingLine += chunk
+        const lines = pendingLine.split("\n")
+        pendingLine = lines.pop() ?? ""
+        for (const line of lines) handleLine(line)
+      })
+      proc.stderr.setEncoding("utf8")
+      proc.stderr.on("data", (chunk) => {
+        if (child === proc && stderr.length < 8000) stderr += chunk
+      })
+      proc.on("error", (err) => {
+        if (child !== proc) return
+        failLoad(`Could not start TLA-ts worker: ${err.message}`)
+      })
+      proc.on("close", (code, signal) => {
+        if (child !== proc) return
+        const how = signal === null ? `exited with code ${code}` : `was killed by ${signal}`
+        const errorLine = stderr.split("\n").find((line) => /error/i.test(line)) ?? stderr.trim().split("\n").at(-1)
+        const detail = errorLine ? `: ${errorLine.trim().slice(0, 300)}` : ""
+        const reason = `The TLA-ts worker ${how} before reporting a result${detail}`
+        if (!loaded) {
+          failLoad(reason)
+        } else {
+          killChild()
+          failInflight(new Error(reason))
+        }
+      })
+    })
+
+  return {
+    async run(specPath, opts) {
+      if (loadError) throw loadError
+      if (!child || !loaded) {
+        await startChild()
+      }
+      const proc = child
+      return await new Promise((resolve, reject) => {
+        const timer = setTimeout(() => {
+          killChild()
+          failInflight(new Error(`TLA-ts model timed out after ${timeoutMs} ms`))
+        }, timeoutMs)
+        inflight = { timer, resolve, reject }
+        const payload = JSON.stringify({
+          path: specPath,
+          checkDeadlock: Boolean(opts.checkDeadlock),
+          workers: opts.workers ?? 1,
+        })
+        proc.stdin.write(`${payload}\n`, (err) => {
+          if (err && child === proc) {
+            killChild()
+            failInflight(err)
+          }
+        })
+      })
+    },
+    close() {
+      killChild()
+    },
+  }
 }
 
 function matchModel(entry, changedSet, normalizedChanged) {
@@ -219,7 +322,7 @@ function matchModel(entry, changedSet, normalizedChanged) {
   return { entry, specChanged, matchedFiles }
 }
 
-async function evaluateModelEntry({ entry, specChanged, matchedFiles }, params, tlaMod) {
+async function evaluateModelEntry({ entry, specChanged, matchedFiles }, params, worker) {
   const shouldRun = params.runAll || specChanged || matchedFiles.length > 0
   const drift = !params.runAll && matchedFiles.length > 0 && !specChanged
 
@@ -257,11 +360,11 @@ async function evaluateModelEntry({ entry, specChanged, matchedFiles }, params, 
   }
 
   try {
-    const result = await runSingleTlaModelViaNode(absSpec, tlaMod, {
+    const result = await worker.run(absSpec, {
       checkDeadlock: entry.checkDeadlock,
       workers: entry.workers,
     })
-    const durationMs = Date.now() - t0
+    const durationMs = typeof result.durationMs === "number" ? result.durationMs : Date.now() - t0
     // A vacuous Init or @constraint "succeeds" without checking a single state.
     if (result.status === "success" && !(result.distinctStates > 0)) {
       return {
@@ -344,18 +447,18 @@ async function evaluateModelEntry({ entry, specChanged, matchedFiles }, params, 
 }
 
 export async function evaluateModels(models, evaluate) {
-  // Each selected model starts a Node compiler. Share the iterator so a free slot
+  // Share the iterator across persistent worker slots so a free slot
   // can take the next model without waiting for its slower neighbour.
   const pending = models.entries()
   const outcomes = new Array(models.length)
-  async function runWorker() {
+  async function runWorker(slot) {
     for (const [index, model] of pending) {
-      outcomes[index] = await evaluate(model, index)
+      outcomes[index] = await evaluate(model, index, slot)
     }
   }
 
   const slots = Math.min(MAX_CONCURRENT_MODELS, models.length)
-  await Promise.all(Array.from({ length: slots }, runWorker))
+  await Promise.all(Array.from({ length: slots }, (_unused, slot) => runWorker(slot)))
   return outcomes
 }
 
@@ -384,8 +487,14 @@ async function runTlaVerification(params) {
   const matches = manifest.models.map((entry) => matchModel(entry, changedSet, normalizedChanged))
   // Select a real suite even for changes outside every watch list.
   const runAll = params.runAll || !matches.some((m) => m.specChanged || m.matchedFiles.length > 0)
-  const evaluate = (match) => evaluateModelEntry(match, { cwd: params.cwd, runAll }, tlaMod)
-  const outcomes = await evaluateModels(matches, evaluate)
+  const pool = Array.from({ length: MAX_CONCURRENT_MODELS }, () => createTlaWorker(tlaMod))
+  const evaluate = (match, _index, slot) => evaluateModelEntry(match, { cwd: params.cwd, runAll }, pool[slot])
+  let outcomes
+  try {
+    outcomes = await evaluateModels(matches, evaluate)
+  } finally {
+    for (const worker of pool) worker.close()
+  }
 
   return {
     manifestPath: params.manifestPath,

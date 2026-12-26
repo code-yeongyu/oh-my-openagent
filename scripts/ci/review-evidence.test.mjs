@@ -107,3 +107,49 @@ test(
     assert.equal(status, 1)
   },
 )
+
+test("persistent worker pool reuses at most 2 workers across models and recovers from a worker crash", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "review-worker-pool-"))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const log = join(dir, "imports.log")
+  const fakeTla = join(dir, "fake-tla.mjs")
+  writeFileSync(
+    fakeTla,
+    [
+      'import { appendFileSync } from "node:fs"',
+      `appendFileSync(${JSON.stringify(log)}, \`import \${process.pid}\\n\`)`,
+      'export const parseConfig = () => ({ checkDeadlock: false })',
+      'export const formatValue = (v) => JSON.stringify(v)',
+      'export const compile = async ({ source }) => ({ mode: source.trim(), config: "CHECK_DEADLOCK FALSE\\n" })',
+      'export const check = async ({ mode }) => {',
+      '  if (mode === "crash") process.exit(3)',
+      '  return { status: "success", generatedStates: 3, distinctStates: 2, depth: 1 }',
+      '}',
+    ].join("\n"),
+  )
+
+  const okNames = ["m1", "m2", "m3", "m4", "m5", "m6"]
+  for (const id of okNames) writeFileSync(join(dir, `${id}.tla.ts`), "pass")
+  const okModels = okNames.map((id) => ({ id, spec: join(dir, `${id}.tla.ts`), watch: [] }))
+  const okRun = review(okModels, "--all", "--tla-module", fakeTla)
+  assert.equal(okRun.status, 0)
+  assert.equal(okRun.report.tla.passed, 6)
+  const importPids = readFileSync(log, "utf8").trim().split("\n").filter(Boolean)
+  assert.ok(importPids.length >= 1 && importPids.length <= 2, `expected <=2 worker spawns, got ${importPids.length}`)
+
+  writeFileSync(join(dir, "crash.tla.ts"), "crash")
+  const crashModels = [
+    { id: "m1", spec: join(dir, "m1.tla.ts"), watch: [] },
+    { id: "crash", spec: join(dir, "crash.tla.ts"), watch: [] },
+    { id: "m2", spec: join(dir, "m2.tla.ts"), watch: [] },
+    { id: "m3", spec: join(dir, "m3.tla.ts"), watch: [] },
+  ]
+  const crashRun = review(crashModels, "--all", "--tla-module", fakeTla)
+  assert.equal(crashRun.status, 1)
+  const byId = Object.fromEntries(crashRun.report.tla.models.map((m) => [m.id, m]))
+  assert.equal(byId.m1.status, "pass")
+  assert.equal(byId.crash.status, "error")
+  assert.match(byId.crash.error, /exited with code 3/)
+  assert.equal(byId.m2.status, "pass")
+  assert.equal(byId.m3.status, "pass")
+})
