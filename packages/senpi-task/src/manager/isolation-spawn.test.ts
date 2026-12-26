@@ -49,7 +49,8 @@ function nestedRepo(repoRoot: string): string {
 /**
  * The real runtime, except that the clone is built while `file` momentarily holds its committed
  * content: the clone then lacks one uncommitted parent change that the captured baseline holds. How
- * a real clone can come to diverge is not modelled; only the divergence itself is.
+ * a real clone can come to diverge is not modelled; only the divergence itself is. The clone is a copy whatever the
+ * machine offers: an overlay shows the parent's file as it is now, so nothing would differ.
  */
 function divergingRuntime(
   homeDir: string,
@@ -64,7 +65,7 @@ function divergingRuntime(
     ensure: async (input) => {
       writeFileSync(file.path, file.committed)
       try {
-        const handle = await real.ensure(input)
+        const handle = await real.ensure({ ...input, preferred: "rcopy" })
         handles.push(handle)
         return handle
       } finally {
