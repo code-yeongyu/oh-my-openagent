@@ -90,6 +90,17 @@ export function engineReplaced(): void {
   engineLatch = false
 }
 
+/**
+ * The engine answered a read, and the caller never got it: too large, or cancelled. The engine takes its own read for
+ * the look and lets input through again, so the host refuses from here on.
+ */
+export function readNotDelivered(): void {
+  if (sent) return
+  if (engineLatch) hostLatch = true
+  engineLatch = false
+}
+
+/** The caller has the read. */
 export function observeWindow(): void {
   if (sent) return
   unproven = false
