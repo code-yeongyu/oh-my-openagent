@@ -1,3 +1,4 @@
+import { errorReason } from "../error-reason"
 import { engineTurnCapOf, type GatewayAdmissionKind, type SessionRuntimePort } from "./adapter"
 import { decideDelivery, effectiveLaneOf, type DeliveryDecision } from "./decision"
 import { deliverySender, renderDeliveryDisplayText, renderDeliveryText } from "./provenance"
@@ -99,7 +100,7 @@ export function createClaimedAdmitter(deps: AdmitterDeps): ClaimedAdmitter {
       }
     } catch (error) {
       await record(row, { kind: "requeue" })
-      deps.log?.(`admission closed for ${deps.durableId}: ${error instanceof Error ? error.message : String(error)}`)
+      deps.log?.(`admission closed for ${deps.durableId}: ${errorReason(error)}`)
       return "stop"
     }
     deps.afterAdmit?.(claimedRow, result.kind)
