@@ -1,11 +1,19 @@
-import { classifyCallChain, type MethodParams } from "@oh-my-opencode/omo-computer-protocol"
+import { classifyCallChain, isFields, type MethodParams } from "@oh-my-opencode/omo-computer-protocol"
 
 // Only methods implemented by the fake stdio router, with authority fields kept host-side.
 type Inputs = {
   capabilities: MethodParams["capabilities"]
   displays: MethodParams["displays"]
   capture: Pick<MethodParams["capture"], "target">
-  observe: Pick<MethodParams["observe"], "target"> & { screenshot?: boolean }
+  observe: Pick<MethodParams["observe"], "target"> & {
+    screenshot?: boolean
+    /** The generation of an observation this session returned: the reply is a diff when one is shorter and lossless. */
+    since?: number
+    /** Only the elements that match, each with all its ancestors. */
+    query?: string
+    /** Every observe waits for quiet first. This changes how long, never what quiet means. */
+    settle?: { quietMs?: number; timeoutMs?: number }
+  }
   "ax.node": MethodParams["ax.node"]
   "ax.children": MethodParams["ax.children"]
   "ax.drill": Pick<MethodParams["ax.drill"], "ref">
@@ -35,6 +43,19 @@ function identifier(value: unknown): boolean {
   return typeof value === "string" && value.trim().length > 0
 }
 
+function count(value: unknown): boolean {
+  return value === undefined || (Number.isSafeInteger(value) && Number(value) >= 0)
+}
+
+/** The longest settle the engine takes: the `maximum` of `SettleOptions` in its schema. */
+export const MAX_SETTLE_MS = 120_000
+
+function settle(value: unknown): boolean {
+  if (value === undefined) return true
+  if (!isFields(value) || !keys(value, "quietMs", "timeoutMs")) return false
+  return [value.quietMs, value.timeoutMs].every((wait) => count(wait) && Number(wait ?? 0) <= MAX_SETTLE_MS)
+}
+
 function valid(step: ComputerStep): boolean {
   const { method, params } = step
   if (!params || typeof params !== "object" || Array.isArray(params)) return false
@@ -46,9 +67,12 @@ function valid(step: ComputerStep): boolean {
       return keys(params, "target") && identifier(params.target)
     case "observe":
       return (
-        keys(params, "target", "screenshot") &&
+        keys(params, "target", "screenshot", "since", "query", "settle") &&
         identifier(params.target) &&
-        (params.screenshot === undefined || typeof params.screenshot === "boolean")
+        (params.screenshot === undefined || typeof params.screenshot === "boolean") &&
+        count(params.since) &&
+        (params.query === undefined || identifier(params.query)) &&
+        settle(params.settle)
       )
     case "ax.node":
     case "ax.children":

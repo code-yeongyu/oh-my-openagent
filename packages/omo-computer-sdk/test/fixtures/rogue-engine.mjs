@@ -47,6 +47,9 @@ createInterface({ input: process.stdin }).on("line", (line) => {
   const { id, method, params } = JSON.parse(line)
   if (mode === "silent") return
   if (method === "engine.hello") return send({ id, result: hello })
+  if (method === "observe" || method.startsWith("ax.")) {
+    return send({ id, result: JSON.parse(params.target ?? params.ref) })
+  }
   if (method !== "typeText") return id === undefined || send({ id, result: null })
   const act = text[params.text]
   if (act) act(id)
