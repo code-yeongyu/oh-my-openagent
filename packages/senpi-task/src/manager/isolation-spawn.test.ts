@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test"
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs"
-import { basename, dirname, join } from "node:path"
+import { basename, dirname, join, relative } from "node:path"
 
 import { buildCompletionDetails, completionMessageLines } from "../completion"
 import type { DagNodeId, DagRunId } from "../dag/types"
@@ -48,13 +48,12 @@ function nestedRepo(repoRoot: string): string {
 }
 
 /**
- * The real runtime, except that the clone is built while `file` momentarily holds its committed
- * content: the clone then lacks one uncommitted parent change that the captured baseline holds. How
- * a real clone can come to diverge is not modelled; only the divergence itself is.
+ * The real runtime, except that the clone gets `file` with its committed content: it then lacks one uncommitted
+ * parent change that the captured baseline holds. How a real clone can come to diverge is not modelled.
  */
 function divergingRuntime(
   homeDir: string,
-  file: { readonly path: string; readonly committed: string; readonly uncommitted: string },
+  file: { readonly path: string; readonly committed: string },
   cleanup?: IsolationRuntime["cleanup"],
 ): IsolationRuntime & { readonly handles: IsolationHandle[] } {
   const real = createIsolationRuntime({ homeDir })
@@ -63,14 +62,11 @@ function divergingRuntime(
     ...real,
     handles,
     ensure: async (input) => {
-      writeFileSync(file.path, file.committed)
-      try {
-        const handle = await real.ensure(input)
-        handles.push(handle)
-        return handle
-      } finally {
-        writeFileSync(file.path, file.uncommitted)
-      }
+      const handle = await real.ensure(input)
+      handles.push(handle)
+      // Written into the clone: an overlay clone shows whatever is written to the parent after it was made.
+      writeFileSync(join(handle.mergedDir, relative(input.repoRoot, file.path)), file.committed)
+      return handle
     },
     ...(cleanup === undefined ? {} : { cleanup }),
   }
@@ -418,7 +414,7 @@ describe("isolated child spawn", () => {
       const fixture = tempGitRepo()
       const path = target(fixture.repoRoot)
       writeFileSync(path, "work\n")
-      const isolation = divergingRuntime(fixture.homeDir, { path, committed, uncommitted: "work\n" })
+      const isolation = divergingRuntime(fixture.homeDir, { path, committed })
       const runner = new WritingRunner()
       const { manager, store } = makeIsolationManager({ fixture, runner, isolation })
 
@@ -445,7 +441,7 @@ describe("isolated child spawn", () => {
     const fixture = tempGitRepo()
     const path = join(fixture.repoRoot, "seed.txt")
     writeFileSync(path, "work\n")
-    const isolation = divergingRuntime(fixture.homeDir, { path, committed: "seed\n", uncommitted: "work\n" }, () =>
+    const isolation = divergingRuntime(fixture.homeDir, { path, committed: "seed\n" }, () =>
       Promise.reject(new Error("device busy")),
     )
     const { manager } = makeIsolationManager({ fixture, runner: new WritingRunner(), isolation })
