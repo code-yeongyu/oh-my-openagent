@@ -48,7 +48,6 @@ describe("MemoryBlockCache", () => {
     const repos = [repo, new GitMemoryRepo({ dir: other, agentId: "cache-agent" })]
     const cache = new MemoryBlockCache()
 
-
     // when
     const compileAt = (revision: string | null) =>
       Promise.all(repos.map((each) => cache.compile(each, "template", { agentId: "cache-agent" }, revision)))
