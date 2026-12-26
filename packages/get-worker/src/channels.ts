@@ -26,9 +26,15 @@ async function fromR2(ctx: RequestContext, channel: Channel): Promise<string | n
 // The R2 pointer only moves after a verified mirror; before the first mirror it is absent, so the
 // channel falls back to the npm dist-tag, which carries the same latest/beta meaning.
 async function fromNpm(channel: Channel): Promise<string | null> {
-  const response = await fetch(NPM_DIST_TAGS, { headers: { Accept: "application/json" } })
-  if (!response.ok) return null
-  const tags: unknown = await response.json()
+  let tags: unknown
+  try {
+    const response = await fetch(NPM_DIST_TAGS, { headers: { Accept: "application/json" } })
+    if (!response.ok) return null
+    tags = await response.json()
+  } catch (error) {
+    if (error instanceof Error) return null
+    throw error
+  }
   const npmVersion = typeof tags === "object" && tags !== null ? Reflect.get(tags, channel) : undefined
   if (typeof npmVersion !== "string") return null
   const version = releaseVersionOfNpmVersion(npmVersion)
