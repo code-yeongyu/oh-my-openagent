@@ -1,3 +1,4 @@
+import { KERNEL_SOURCE } from "@oh-my-opencode/omo-computer-prelude"
 import type { ComputerHostContext } from "@oh-my-opencode/senpi-desktop-tool/registration"
 import {
   abortError,
@@ -39,42 +40,36 @@ export type ComputerEvalAdmissionProvider = (
   scope: ComputerEvalBindingScope,
 ) => Promise<unknown>
 
-export interface ComputerEvalRuntime {
+export interface ComputerEvalLoader {
   load(): Promise<{
-    readonly computerTool: {
-      execute(
-        toolCallId: string,
-        input: Readonly<Record<string, unknown>>,
-        signal: AbortSignal | undefined,
-        onUpdate: unknown,
-        context: ComputerHostContext,
-      ): Promise<{ readonly details: { readonly value?: unknown } }>
-    }
+    /** A result counts as delivered once `accept` returned. When it throws, the call gives back what it took. */
+    dispatch(toolCallId: string, input: unknown, signal: AbortSignal, accept: () => Promise<void>): Promise<unknown>
   }>
 }
 
+const DOCUMENTATION = `computer: use apps on this desktop. Each call passes the user's consent and safety checks.
+- await computer.getApp(name, { window }?) finds an app by exact name or app key, opens it in the background when it has no window, and returns { id, window, observation, tips } with the helpers below. It lasts for this turn. When several windows fit, the error's candidates list them; pass one id as window. When several apps have the name, pass one candidate's appKey as name.
+- computer.window(id) and an app have observe({ since, query, settle }?), screenshot(), click(x, y), doubleClick(x, y), type(text), batch(actions).
+- computer.ax.node(ref), computer.ax.children(ref), computer.ax.drill(ref); computer.displays(); computer.capabilities()
+Every call returns a receipt whose value is the result. A failed call throws computer.ComputerError or computer.ComputerCellStopped with code, reason, step and auditIds; observe before you send more input.
+Python: the same without await, with keyword arguments (getApp(name, window=...), observe(since=..., query=..., settle=...)) and double_click.`
+
 /** A step is data. The nested VM behind `run` must not be reachable from a kernel that already runs code. */
 function assertStepData(input: unknown): void {
-  const step: { readonly action?: unknown } = Object(input)
-  if ("code" in step || step.action === "run") {
-    throw Object.assign(new TypeError("Computer binding takes typed steps, not code"), {
-      code: "COMPUTER_INVALID_ARGUMENTS",
-    })
-  }
+  if (typeof input !== "object" || input === null) return
+  if (!("code" in input) && !("action" in input && input.action === "run")) return
+  throw Object.assign(new TypeError("Computer binding takes typed steps, not code"), {
+    code: "COMPUTER_INVALID_ARGUMENTS",
+  })
 }
-
-const revoked = (signal: AbortSignal): unknown => signal.reason ?? new Error("Computer binding scope revoked")
 
 export function registerComputerEvalBinding(
   host: ComputerEvalBindingHost,
-  runtime: ComputerEvalRuntime,
+  runtime: ComputerEvalLoader,
   context: () => ComputerHostContext | undefined,
   enabled: () => boolean,
   admissionProvider: ComputerEvalAdmissionProvider | undefined,
 ): void {
-  const assertEnabled = (): void => {
-    if (!enabled()) throw new Error("Computer use is off")
-  }
   const assertLiveScope = (scope: ComputerEvalBindingScope): void => {
     if (scopeAborted(scope)) throw abortError(scope)
   }
@@ -93,16 +88,16 @@ export function registerComputerEvalBinding(
 
   host.registerEvalBinding({
     name: "computer",
-    documentation: "computer(input) drives the desktop with consent and read/write safety controls",
-    javascript: 'globalThis.computer = (input) => tool.__eval_binding__({ name: "computer", input })',
-    python: 'def computer(input): return tool["__eval_binding__"](name="computer", input=input)',
+    documentation: DOCUMENTATION,
+    ...KERNEL_SOURCE,
     dispatch: async (input, scope) => {
-      assertEnabled()
+      if (!enabled()) throw new Error("Computer use is off")
       if (!validScope(scope)) throw new Error("Computer binding scope is stale")
       assertLiveScope(scope)
       const currentContext = assertHostContext(scope, undefined)
       assertStepData(input)
       if (typeof admissionProvider !== "function") throw new Error("Computer binding host admission is unavailable")
+      let cancelled = false
       let released = false
       const releaseAdmission = async (value: unknown): Promise<void> => {
         if (released) return
@@ -115,14 +110,21 @@ export function registerComputerEvalBinding(
       const admissionPromise = admissionProvider("computer", input, scope)
       const cancellation = composedSignal(scope)
       const cancellationPromise = new Promise<never>((_, reject) => {
-        const cancel = () => reject(revoked(cancellation.signal))
-        if (cancellation.signal.aborted) cancel()
-        else cancellation.signal.addEventListener("abort", cancel, { once: true })
+        if (cancellation.signal.aborted) {
+          reject(cancellation.signal.reason ?? new Error("Computer binding scope revoked"))
+          return
+        }
+        cancellation.signal.addEventListener(
+          "abort",
+          () => reject(cancellation.signal.reason ?? new Error("Computer binding scope revoked")),
+          { once: true },
+        )
       })
       let admission: unknown
       try {
         admission = await Promise.race([admissionPromise, cancellationPromise])
       } catch (error: unknown) {
+        cancelled = true
         void admissionPromise.then(
           (value) => releaseAdmission(value).catch(() => undefined),
           () => undefined,
@@ -131,7 +133,7 @@ export function registerComputerEvalBinding(
       } finally {
         cancellation.dispose()
       }
-      if (scopeAborted(scope)) {
+      if (cancelled || scopeAborted(scope)) {
         await releaseAdmission(admission)
         throw abortError(scope)
       }
@@ -143,26 +145,34 @@ export function registerComputerEvalBinding(
         throw new Error("Computer binding host admission is malformed")
       }
       try {
-        assertEnabled()
+        if (!enabled()) throw new Error("Computer use is off")
         assertLiveScope(scope)
         const loaded = await runtime.load()
-        assertEnabled()
+        if (!enabled()) throw new Error("Computer use is off")
         assertLiveScope(scope)
         const freshContext = assertHostContext(scope, currentContext)
         const execution = composedSignal(scope, admission as ComputerEvalAdmission)
         try {
-          if (execution.signal.aborted) throw revoked(execution.signal)
-          const result = await loaded.computerTool.execute(
-            "eval-binding",
-            input as Readonly<Record<string, unknown>>,
-            execution.signal,
-            undefined,
-            freshContext,
-          )
-          assertEnabled()
-          assertLiveScope(scope)
-          assertHostContext(scope, freshContext)
-          return result.details.value ?? result
+          if (execution.signal.aborted) {
+            throw execution.signal.reason ?? new Error("Computer binding scope revoked")
+          }
+          const assertWanted = () => {
+            if (!enabled()) throw new Error("Computer use is off")
+            assertLiveScope(scope)
+            assertHostContext(scope, freshContext)
+          }
+          let accepted = false
+          const result = await loaded.dispatch(scope.cellId, input, execution.signal, async () => {
+            assertWanted()
+            // A host may end the admission's signal with its release. That is no cancel of a call that is done.
+            execution.dropAdmission()
+            await releaseAdmission(admission)
+            assertWanted()
+            accepted = true
+          })
+          // An accepted result is the kernel's. Any other answer hands nothing over and may still be refused.
+          if (!accepted) assertWanted()
+          return result
         } finally {
           execution.dispose()
         }

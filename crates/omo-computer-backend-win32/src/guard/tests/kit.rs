@@ -77,7 +77,8 @@ impl Clock {
     }
 }
 
-/// The hooks' thread of one lease, played by the test.
+/// The hooks' thread of one lease, played by the test. It beats only when the test says so: the
+/// watcher acts on a beat whenever it gets to it, so one of the fake's own would end a drain at any step.
 pub struct HookThread {
     pub judge: Judge,
     /// `None` once the thread ended.
@@ -142,7 +143,6 @@ impl HookServer for FakeServer {
         if self.refuses {
             return None;
         }
-        beats.send(self.clock.now()).expect("the first beat");
         let (tell, removed) = channel();
         let thread = HookThread {
             judge,

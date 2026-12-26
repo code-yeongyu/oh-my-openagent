@@ -40,7 +40,7 @@ export function fakeEngine() {
           return JSON.parse('{"frameId":"fake"}')
         case "observe":
           blocked = false
-          return JSON.parse(`{"generation":${++generation}}`)
+          return JSON.parse(`{"generation":${++generation},"cuts":[]}`)
         case "typeText":
           admit()
           return deliver(`text ${step.params.text}`)

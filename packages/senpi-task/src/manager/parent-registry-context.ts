@@ -78,7 +78,8 @@ export function createParentRegistrySessionContext(
       }
       const modelRuntime = registry.modelRuntime
       const thinkingLevel =
-        asSenpiThinkingLevel(spec.variant) ?? asSenpiThinkingLevel(splitModelDecorators(spec.model).thinkingLevel)
+        asSenpiThinkingLevel(spec.reasoning ?? spec.variant) ??
+        asSenpiThinkingLevel(splitModelDecorators(spec.model).thinkingLevel)
       return {
         ...trust(),
         modelRegistry: registry,
@@ -89,7 +90,7 @@ export function createParentRegistrySessionContext(
       }
     }
     const modelRuntime = registry.modelRuntime
-    const thinkingLevel = asSenpiThinkingLevel(spec.variant)
+    const thinkingLevel = asSenpiThinkingLevel(spec.reasoning ?? spec.variant)
     return {
       ...trust(),
       modelRegistry: registry,
@@ -160,7 +161,7 @@ export function resolveResumeContext(
   }
 
   const modelRuntime = registry.modelRuntime
-  const thinkingLevel = asSenpiThinkingLevel(spec.variant)
+  const thinkingLevel = asSenpiThinkingLevel(spec.reasoning ?? spec.variant)
   const context: InProcessSessionContext = {
     modelRegistry: registry,
     authStorage: registry.authStorage,

@@ -12,10 +12,10 @@ import {
 } from "@oh-my-opencode/omo-computer-protocol"
 
 import { type EngineProcess, spawnEngine } from "./child-process.ts"
-import { EngineTransportError, type EngineTransportCode, NOT_SENT, UNCERTAIN } from "./errors.ts"
+import { cancelled, EngineTransportError, type EngineTransportCode, NOT_SENT, UNCERTAIN } from "./errors.ts"
 import { acceptHello, isStepResult, refusal } from "./replies.ts"
 import type { ActionReply, StepResult } from "./session.ts"
-import type { ComputerStep } from "./steps.ts"
+import type { EngineStep } from "./steps.ts"
 
 /** What the host decides about its engine. None of it can come from a step. */
 export interface LaunchOptions {
@@ -32,12 +32,16 @@ export interface LaunchOptions {
   readonly cancelGraceMs?: number
   /** How long the engine may take to exit after its stdin ends before it is killed. */
   readonly closeGraceMs?: number
+  /** Gives up the start: the process is killed and nothing was sent to the desktop. */
+  readonly signal?: AbortSignal
 }
 
 export interface ChildEngine {
   readonly backend: "child"
   readonly pid: number | undefined
-  request(step: ComputerStep, signal?: AbortSignal): Promise<StepResult | ActionReply>
+  /** Resolves when the process is gone, whoever ended it. */
+  readonly exited: Promise<void>
+  request(step: EngineStep, signal?: AbortSignal): Promise<StepResult | ActionReply>
   /** Resolves once the process is gone. A call already sent still gets its reply when it comes in time. */
   close(): Promise<void>
 }
@@ -57,8 +61,11 @@ interface Call {
 const HANDSHAKE_LIMITS = { maxRequestBytes: 65_536, maxResponseBytes: 65_536 }
 
 /** Starts an engine, checks that it speaks this protocol and opens its one session. */
-export async function launchEngine(options: LaunchOptions): Promise<ChildEngine> {
+export async function launchEngine({ signal, ...options }: LaunchOptions): Promise<ChildEngine> {
+  if (signal?.aborted) throw cancelledBeforeSend(signal)
   const connection = new Connection(options)
+  const giveUp = () => connection.fail("COMPUTER_CANCELLED", "The engine start was cancelled")
+  signal?.addEventListener("abort", giveUp, { once: true })
   const timer = setTimeout(
     () => connection.fail("COMPUTER_ENGINE_START_TIMEOUT", "The engine did not start in time"),
     options.startTimeoutMs ?? 10_000,
@@ -77,13 +84,15 @@ export async function launchEngine(options: LaunchOptions): Promise<ChildEngine>
     if (options.stopPath !== undefined) await connection.call("stopPath.start", options.stopPath)
   } catch (error) {
     await connection.kill()
-    throw error
+    throw signal?.aborted ? cancelledBeforeSend(signal) : error
   } finally {
     clearTimeout(timer)
+    signal?.removeEventListener("abort", giveUp)
   }
   return {
     backend: "child",
     pid: connection.pid,
+    exited: connection.exited,
     async request({ method, params }, signal) {
       const result = await connection.call(method, params, signal)
       if (isStepResult(method, result)) return result
@@ -126,6 +135,10 @@ class Connection {
 
   get pid(): number | undefined {
     return this.#process.pid
+  }
+
+  get exited(): Promise<void> {
+    return this.#process.exited
   }
 
   call<M extends MethodName>(method: M, params: Readonly<MethodParams[M]>, signal?: AbortSignal): Promise<unknown> {
@@ -244,25 +257,30 @@ function outcome(line: Reply) {
   return line.kind === "result" ? { value: line.result } : { error: refusal(line) }
 }
 
-function cancelled(
-  signal: AbortSignal | undefined,
-  disposition: EngineTransportError["disposition"],
-  report: EngineTransportError["report"] = null,
-) {
-  return new EngineTransportError("COMPUTER_CANCELLED", "The call was cancelled", disposition, {
-    cause: signal?.reason,
-    report,
-  })
-}
-
 const cancelledBeforeSend = (signal: AbortSignal | undefined) => cancelled(signal, NOT_SENT)
 
 /** A late reply never completes a cancelled call. It only says what the call did before it stopped. */
 function cancelledWithReply(call: Call, line: Reply): EngineTransportError {
-  if (line.kind === "refusal") return cancelled(call.signal, refusal(line).disposition ?? UNCERTAIN)
-  if (call.method !== "click" && call.method !== "typeText") return cancelled(call.signal, NOT_SENT)
-  const report = isStepResult(call.method, line.result) ? line.result : null
-  return report && "disposition" in report
-    ? cancelled(call.signal, report.disposition, report)
-    : cancelled(call.signal, UNCERTAIN)
+  if (line.kind === "refusal") {
+    const { disposition, report } = refusal(line)
+    return cancelled(call.signal, report?.disposition ?? disposition ?? UNCERTAIN, report)
+  }
+  switch (call.method) {
+    case "click":
+    case "typeText": {
+      const report = isStepResult(call.method, line.result) ? line.result : null
+      return report && "disposition" in report
+        ? cancelled(call.signal, report.disposition, report)
+        : cancelled(call.signal, UNCERTAIN)
+    }
+    case "apps.get": {
+      if (!isStepResult(call.method, line.result) || !line.result || !("launch" in line.result)) {
+        return cancelled(call.signal, isStepResult(call.method, line.result) ? NOT_SENT : UNCERTAIN)
+      }
+      const { launch } = line.result
+      return cancelled(call.signal, launch?.disposition ?? NOT_SENT, launch)
+    }
+    default:
+      return cancelled(call.signal, NOT_SENT)
+  }
 }

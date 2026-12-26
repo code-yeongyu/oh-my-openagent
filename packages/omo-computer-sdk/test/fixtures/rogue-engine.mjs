@@ -36,8 +36,11 @@ const text = {
     send({ id, result: report })
   },
   grandchild: (id) => {
+    // Detached, or on Windows Node ends it together with this process, and nothing holds the output open any more.
     const child = spawn(process.execPath, ["-e", "setInterval(() => {}, 1 << 30)"], {
+      detached: true,
       stdio: ["ignore", "inherit", "ignore"],
+      windowsHide: true,
     })
     send({ id, result: { ...report, note: String(child.pid) } })
   },
@@ -47,6 +50,9 @@ createInterface({ input: process.stdin }).on("line", (line) => {
   const { id, method, params } = JSON.parse(line)
   if (mode === "silent") return
   if (method === "engine.hello") return send({ id, result: hello })
+  if (method === "observe" || method.startsWith("ax.")) {
+    return send({ id, result: JSON.parse(params.target ?? params.ref) })
+  }
   if (method !== "typeText") return id === undefined || send({ id, result: null })
   const act = text[params.text]
   if (act) act(id)
