@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { spawnSync } from "node:child_process"
 import { existsSync } from "node:fs"
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { delimiter, dirname, join } from "node:path"
 import test from "node:test"
@@ -172,6 +172,10 @@ const POWERSHELL = WINDOWS
       .split(delimiter)
       .map((directory) => join(directory, "pwsh"))
       .find((file) => existsSync(file))
+// Without its cache, Windows PowerShell reads every installed module when it looks for node and finds none: 17 to 40 s.
+const MODULE_CACHE =
+  process.env.PSModuleAnalysisCachePath ??
+  join(process.env.LOCALAPPDATA ?? "", "Microsoft", "Windows", "PowerShell", "ModuleAnalysisCache")
 const OVERRIDE = join("custom", "bash.exe")
 const PROGRAM_FILES = join("pf", "Git", "bin", "bash.exe")
 const PROGRAM_FILES_X86 = join("pf86", "Git", "bin", "bash.exe")
@@ -210,7 +214,8 @@ for (const { name, files = [], override, where, found, saved } of GIT_BASH_CASES
   const title = `#given no Node and ${name} #when bootstrap.ps1 runs #then it resolves ${found ?? "no Git Bash"}`
   test(title, { skip: POWERSHELL === undefined && !process.env.CI && "pwsh is not installed" }, async () => {
     assert.ok(POWERSHELL, "CI must run these cases, and pwsh is not on PATH")
-    const host = await mkdtemp(join(tmpdir(), "omo-bootstrap-ps-"))
+    // where.exe answers with long names, and the temp folder of a Windows runner has a short one (RUNNER~1).
+    const host = await realpath(await mkdtemp(join(tmpdir(), "omo-bootstrap-ps-")))
     try {
       for (const file of where === undefined ? files : [where]) {
         await mkdir(dirname(join(host, file)), { recursive: true })
@@ -248,6 +253,7 @@ for (const { name, files = [], override, where, found, saved } of GIT_BASH_CASES
           ProgramFiles: join(host, "pf"),
           "ProgramFiles(x86)": join(host, "pf86"),
           DOTNET_SYSTEM_GLOBALIZATION_INVARIANT: "1",
+          ...(WINDOWS ? { PSModuleAnalysisCachePath: MODULE_CACHE } : {}),
           ...(override === undefined ? {} : { OMO_CODEX_GIT_BASH_PATH: join(host, override) }),
         },
       })
