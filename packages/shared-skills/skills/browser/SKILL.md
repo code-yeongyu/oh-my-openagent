@@ -16,8 +16,12 @@ One library, two engines. omowright ships inside this skill; choose the engine b
 
 **Anything that needs the user's logins is attached.** It works in an Agent Window inside the user's own
 profile, never a copy, and exists only where the user enabled the BrowserSkill extension. Never
-substitute one engine for the other silently, and **never launch a headless browser because the
-attached one is missing**: it has none of the user's sessions. Run the doctor, relay its one step.
+substitute one engine for the other silently. **Never launch a headless browser when the
+attached one is missing**: it has none of the user's sessions. If the browser is missing, run the
+doctor (`browser-doctor.mjs`), perform the automatable install steps (`browser-install.mjs`), and
+relay the final human step; do not hand off to the user prematurely. The doctor's `ready` state
+means the browser is available; all other states are documented in
+[references/install.md](references/install.md).
 
 ```js
 const { loadOmowright } = await import("<skill-root>/scripts/omowright.mjs")
@@ -138,7 +142,9 @@ the extension's automation settings.
 ## Rules
 
 - **Never read credentials through the page.** No `evaluate` that extracts a password, token,
-  cookie or recovery code. The value of the attached engine is that the browser is already signed in.
+  cookie or recovery code. **Exception:** when a user-requested product skill (e.g. 1Password) moves
+  a sign-in into a vault or manager without printing it, you may drive that flow. The value of the
+  attached engine is that the browser is already signed in.
 - **Never clear cookies, cache or site data.** It is the user's real profile; clearing it logs them
   out everywhere. No flow here needs it.
 - **Bot-scored or WAF targets never go through the attached engine** — route them to the
