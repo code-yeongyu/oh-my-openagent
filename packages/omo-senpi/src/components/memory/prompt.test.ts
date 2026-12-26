@@ -296,22 +296,15 @@ describe("createMemoryPromptHandler", () => {
   }, 30_000)
 
   test("#given the estimate's own read fails #when the pressure line is compiled #then memory is omitted rather than reported as under budget", async () => {
-    // given - the block compiles from the first listing; only the estimate's own read fails, so this
+    // given - the block compiles from its own listing; only the estimate's read fails, so this
     // isolates the estimator from the compile path. Answering 0 here would report "no pressure" for a
     // repository whose size is simply unknown, which silences the advisory exactly when it cannot be
     // trusted, and an error is not the same answer as a genuine zero.
     const advisory = 30_000
     const { repo, context } = await fixtureAtSystemTokens(Math.floor(MEMORY_PRESSURE_SOFT_RATIO * advisory))
-    let listings = 0
     const failingAfterCompile = new Proxy(repo, {
       get(target, property) {
-        if (property === "lsTree") {
-          return (...args: [string?, string?]) => {
-            listings += 1
-            if (listings > 1) return Promise.reject(new Error("tree unreadable"))
-            return target.lsTree(...args)
-          }
-        }
+        if (property === "lsTreeBlobs") return () => Promise.reject(new Error("tree unreadable"))
         const value = Reflect.get(target, property)
         return typeof value === "function" ? value.bind(target) : value
       },
@@ -546,8 +539,7 @@ describe("createMemoryPromptHandler", () => {
   test("#given pressure advisory enabled and an unchanged HEAD #when the handler runs twice #then the tree is listed and the system blobs are read once, not once per prompt", async () => {
     // given — the production configuration: resolveCompileWarnTokens is wired (wiring-static.ts:85), so the
     // pressure estimate runs on every prompt. The compiled block is HEAD-cached; the estimate must be too,
-    // or a 2.7k-commit identity pays lsTree + one show per system file on every Enter (measured: 45 git
-    // spawns between Enter and the provider request).
+    // or every Enter pays for the tree listing and the system blobs again.
     const { repo, context } = await fixture()
     const pi = new FakeExtensionAPI()
     pi.on(
@@ -561,15 +553,14 @@ describe("createMemoryPromptHandler", () => {
 
     // when
     const first = await dispatchEvent(pi, beforeAgentStart("BASE PROMPT"), eventContext("session-1", liveBranch(1)))
-    const afterFirst = { lsTree: repo.lsTreeCalls, show: repo.showCalls }
+    const afterFirst = { lsTree: repo.lsTreeCalls, show: repo.showCalls, batch: repo.batchCalls }
+    // one listing and one read of every system blob
+    expect(afterFirst.batch).toBe(2)
     const second = await dispatchEvent(pi, beforeAgentStart("BASE PROMPT"), eventContext("session-1", liveBranch(1)))
 
     // then — same bytes, and the second prompt added no tree listing and no blob reads
     expect(second?.systemPrompt).toBe(first?.systemPrompt)
-    expect({ lsTree: repo.lsTreeCalls - afterFirst.lsTree, show: repo.showCalls - afterFirst.show }).toEqual({
-      lsTree: 0,
-      show: 0,
-    })
+    expect({ lsTree: repo.lsTreeCalls, show: repo.showCalls, batch: repo.batchCalls }).toEqual(afterFirst)
   }, 30_000)
 
   test("#given a configured per-directory limit #when before_agent_start compiles #then the projection shows that many names and counts the rest", async () => {
