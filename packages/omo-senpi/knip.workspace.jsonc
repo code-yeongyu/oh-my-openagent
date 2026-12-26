@@ -465,6 +465,8 @@
         "src/components/memory/worker/__fixtures__/supervisor-runtime-env.mjs",
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
         "src/components/memory/worker/__fixtures__/supervisor-slot-child.ts",
+        // spawned by path as the supervisor in supervisor-stderr-diagnostics.test.ts
+        "src/components/memory/worker/__fixtures__/supervisor-stderr-before-outcome.ts",
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
         "src/components/memory/worker/__fixtures__/supervisor-taskkill.ts",
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
