@@ -24,8 +24,8 @@ fn params<T: DeserializeOwned>(value: Value) -> Result<T, String> {
     serde_json::from_value(value).map_err(|error| error.to_string())
 }
 
-/// Takes a lease, has a second process press `keycode` and waits as the engine's loop does.
-pub fn end_by(keycode: u16, hold: bool) -> Result<Ended, String> {
+/// A session with a grant, a live stop path and the real guard, before it takes a lease.
+pub fn session(hold: bool) -> Result<Session, String> {
     let scenario = json!({"consent": {"foregroundInputLock": hold, "stopHotkey": null}});
     let scenario = FakeScenario::from_value(&scenario).map_err(|error| format!("{error:?}"))?;
     let backend = FakeBackend::new(scenario).with_stop_path(StopPathScript::Live);
@@ -36,6 +36,12 @@ pub fn end_by(keycode: u16, hold: bool) -> Result<Ended, String> {
         .map_err(|refusal| format!("{refusal:?}"))?;
     session.stop_path_start(params(json!({}))?);
     session.control_grant(params(json!({"reason": "hosted acceptance"}))?);
+    Ok(session)
+}
+
+/// Takes a lease, has a second process press `keycode` and waits as the engine's loop does.
+pub fn end_by(keycode: u16, hold: bool) -> Result<Ended, String> {
+    let mut session = session(hold)?;
     session
         .control_acquire()
         .map_err(|refused| format!("{refused:?}"))?;
