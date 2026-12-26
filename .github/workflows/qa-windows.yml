@@ -1,0 +1,28 @@
+name: qa windows user
+on:
+  push:
+    branches: [qa/windows-user]
+permissions:
+  contents: read
+jobs:
+  update-as-user:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false }
+      - shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory C:\qa | Out-Null; Copy-Item qa-user.mjs, qa-user.ps1 C:\qa; New-Item C:\qa\out.txt, C:\qa\err.txt | Out-Null
+          $left = (Invoke-RestMethod https://api.github.com/rate_limit).resources.core.remaining
+          Write-Output "USR anonymous GitHub requests left here: $left"
+          if ($left -lt 5) { Write-Output 'USR RESULT NOT RUN: no anonymous GitHub requests left on this machine'; exit 1 }
+          Rename-Item 'C:\Program Files\Git' 'Git.off'; if (Test-Path 'C:\msys64') { Rename-Item 'C:\msys64' 'msys64.off' }
+          $pw = ConvertTo-SecureString ("Aa1!" + [guid]::NewGuid().ToString('N')) -AsPlainText -Force
+          New-LocalUser qauser -Password $pw | Out-Null; Add-LocalGroupMember -Group Users -Member qauser -ErrorAction SilentlyContinue
+          $c = [pscredential]::new('qauser', $pw)
+          $x = Start-Process (Get-Command pwsh).Source -Credential $c -LoadUserProfile -WorkingDirectory C:\qa -ArgumentList '-NoProfile','-File','C:\qa\qa-user.ps1','-Want','5.1.194' -RedirectStandardOutput C:\qa\out.txt -RedirectStandardError C:\qa\err.txt -Wait -PassThru
+          Get-Content C:\qa\out.txt; Get-Content C:\qa\err.txt | Where-Object { $_ -notmatch '#\s+[\d.]+%' } | ForEach-Object { "ERR $_" }
+          Rename-Item 'C:\Program Files\Git.off' 'Git'
+          exit $x.ExitCode
