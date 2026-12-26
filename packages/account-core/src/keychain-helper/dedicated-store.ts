@@ -1,4 +1,5 @@
 import { lstatSync } from "node:fs"
+import { accountHome, ownOmoHome } from "../account-home"
 import { userInfo } from "node:os"
 import { join } from "node:path"
 import type { HelperReply } from "./client"
@@ -28,6 +29,10 @@ export function dedicatedStoreState(home?: string): DedicatedStoreState {
     return error instanceof Error && "code" in error && error.code === "ENOENT" ? missing : "unreadable"
   }
 }
+
+/** The keychain as the sign-in of this process sees it: an omo home other than the default one never uses OmO's own (#12978). */
+export const signInKeychainState = (): DedicatedStoreState =>
+  ownOmoHome(accountHome()) === undefined ? dedicatedStoreState() : "absent"
 
 const folderRefusal = (reason: string): string =>
   `OmO's own keychain at ${dedicatedStoreRoot()} ${reason}. omo never repairs it or falls back to the login keychain. Check ownership and restore owner-only permissions (chmod 700 on the folder, 600 on files).`

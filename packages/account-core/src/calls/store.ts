@@ -1,3 +1,4 @@
+import { accountHome, ownOmoHome } from "../account-home"
 import { withCredentialLock } from "../credential-lock"
 import type { HelperAccess } from "../keychain-helper/access"
 import { type DedicatedStoreState, dedicatedStoreRoot } from "../keychain-helper/dedicated-store"
@@ -82,18 +83,28 @@ export function storeSwitchPort(deps: StoreDependencies): StorePort {
       return refusedWith({ code: "switch_failed", message: error.message, store: storeOf(deps.state()) })
     }
   }
+  // OmO's own keychain is the default omo home's alone: another home that erased it would take that sign-in along.
+  const ownHome = () => ownOmoHome(deps.home ?? accountHome()) !== undefined
+  const notHere = {
+    code: "switch_failed",
+    message:
+      "OmO's own keychain belongs to the default omo home. Run this command without OMO_HOME and without --omo-home.",
+    store: "login",
+  } as const
   return {
     platform: deps.platform,
     available: async () => (await deps.access()).kind === "ready",
     status: () => {
-      const state = deps.platform === "darwin" ? deps.state() : "absent"
+      const state = deps.platform === "darwin" && !ownHome() ? deps.state() : "absent"
       return { store: storeOf(state), state, path: dedicatedStoreRoot() }
     },
     enable: async () => {
+      if (ownHome()) return refusedWith(notHere)
       const enabled = await switching((switcher) => switcher.enable())
       return enabled.kind === "ok" ? ok({ store: "omo" as const, ...enabled.value }) : enabled
     },
     disable: async ({ discard }) => {
+      if (ownHome()) return refusedWith(notHere)
       const disabled = await switching((switcher) => switcher.disable(discard))
       return disabled.kind === "ok" ? ok({ store: "login" as const, ...disabled.value }) : disabled
     },

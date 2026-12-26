@@ -358,6 +358,7 @@ export function createSealedStore<T>(
     namespace,
     secrets,
     key,
+    ownHome: ownOmoHome(home ?? accountHome()) !== undefined,
     background: wait.kind === "bounded",
     origin: api,
     notice,
