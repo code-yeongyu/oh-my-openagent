@@ -103,7 +103,9 @@ function wrap(proc: ChildProcess): SpawnedProcess {
 }
 
 export function killProcessTree(proc: ChildProcess, signal: NodeJS.Signals): void {
-  if (process.platform === "win32" && proc.pid) {
+  // On Node before 24.22 / 26.10, kill() of a child that never started signals our own process group (#10571).
+  if (proc.pid === undefined) return
+  if (process.platform === "win32") {
     const result = spawnSync("taskkill", ["/pid", String(proc.pid), "/f", "/t"], {
       stdio: "ignore",
       windowsHide: true,
@@ -112,7 +114,7 @@ export function killProcessTree(proc: ChildProcess, signal: NodeJS.Signals): voi
     if (result.error) reportKillError("windows process tree kill", result.error)
   }
 
-  if (process.platform !== "win32" && proc.pid) {
+  if (process.platform !== "win32") {
     try {
       process.kill(-proc.pid, signal)
       return
