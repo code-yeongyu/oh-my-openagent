@@ -876,6 +876,44 @@ test("#given a start replaced at its deadline whose replacement runs #when the d
 
 // #16582 F9: the desktop account's signal lives as long as the account and is reused by every start; each engine's
 // sign-in-ended listener must leave it when that engine stops, not only when the account ends.
+
+test("#given a memory repo created in-session #when the engine starts without the HEAD reflog #then the HEAD watch is armed and unwatch cleans up without crash (#17183)", async () => {
+  const root = await mkdtemp(join(tmpdir(), "omo-sync-runner-reflog-"))
+  dirs.push(root)
+  const paths = buildIdentityPaths(root, "agent")
+  // Create only .git directory without .git/logs/HEAD to simulate in-session repo creation
+  await mkdir(join(paths.repo, ".git"), { recursive: true })
+  // DO NOT create .git/logs/HEAD - it will be created by git commit later
+
+  const fake = fakeOpen()
+  let headWatchedPath = ""
+  let headWatchCalls = 0
+  let headWatchClosed = 0
+
+  const runner = createSyncRunner({
+    logger,
+    resolveSession: async () => session,
+    open: fake.open,
+    watchHead: (gitDir, onChange, warn) => {
+      headWatchedPath = gitDir
+      headWatchCalls += 1
+      return Object.assign(new EventEmitter(), {
+        close: () => {
+          headWatchClosed += 1
+        },
+      }) as unknown as returnType<typeof watchHeadLog>
+    },
+  })
+  await runner.acquire("agent", paths, { enabled: true })
+  // watchHead was called for initial watch (which will fail without reflog)
+  expect(headWatchedPath).toBe(join(paths.repo, ".git"))
+  expect(headWatchCalls).toBe(1)
+
+  // Clean up - unwatch should be callable without crash even though reflog doesn't exist
+  await runner.release(paths.repo)
+  expect(headWatchClosed).toBe(1)
+})
+
 test("#given one desktop account kept across engines #when three engines start and release #then the account's signal holds no listener of theirs", async () => {
   const paths = await identity()
   const fake = fakeOpen()
