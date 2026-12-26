@@ -1,7 +1,7 @@
-import { lstat, readFile, unlink } from "@oh-my-opencode/memory-core/fs"
+import { lstat, readFile, unlink, writeFile } from "@oh-my-opencode/memory-core/fs"
 import { join } from "node:path"
 
-import type { ReflectionWorktree } from "@oh-my-opencode/memory-core"
+import { quoteUnsafeDescription, type ReflectionWorktree } from "@oh-my-opencode/memory-core"
 
 const GIT_TIMEOUT_MS = 30_000
 const MAX_MESSAGE_CHARS = 16 * 1024
@@ -14,7 +14,8 @@ export type ChildEditsCommit =
 /**
  * A reflection or dream child runs with file tools only (#16172): no shell, so no git. The parent stages and
  * commits what it left in its worktree before the completion gate validates the run. An emptied file is the
- * child's deletion, since no file tool can remove one. The message is the child's; the Agent-ID trailer is the
+ * child's deletion, since no file tool can remove one. A description it left unquoted is quoted, because the commit hook
+ * would refuse the whole run for it (#17959). The message is the child's; the Agent-ID trailer is the
  * parent's to state. A clean worktree, or one whose git administration files the child changed, is left untouched
  * so the completion gate decides it: no git command runs against a tampered worktree.
  */
@@ -27,7 +28,7 @@ export async function commitReflectionChildEdits(
   if (status.code !== 0) return failed("git status", status.stderr)
   const paths = porcelainPaths(status.stdout)
   if (paths.length === 0) return { status: "untouched" }
-  for (const path of paths) await removeIfEmptied(join(worktree.dir, path))
+  for (const path of paths) await settleEdit(join(worktree.dir, path), path)
   const added = await git(worktree, ["add", "-A", "--", "."])
   if (added.code !== 0) return failed("git add", added.stderr)
   const staged = await git(worktree, ["diff", "--cached", "--quiet"])
@@ -68,10 +69,14 @@ function porcelainPaths(stdout: string): string[] {
   return paths
 }
 
-async function removeIfEmptied(path: string): Promise<void> {
+async function settleEdit(file: string, path: string): Promise<void> {
   try {
-    const stats = await lstat(path)
-    if (stats.isFile() && stats.size === 0) await unlink(path)
+    const stats = await lstat(file)
+    if (!stats.isFile()) return
+    if (stats.size === 0) return await unlink(file)
+    if (!path.endsWith(".md")) return
+    const quoted = quoteUnsafeDescription(await readFile(file, "utf8"))
+    if (quoted !== undefined) await writeFile(file, quoted, "utf8")
   } catch (error) {
     if (errorCode(error) !== "ENOENT") throw error
   }
