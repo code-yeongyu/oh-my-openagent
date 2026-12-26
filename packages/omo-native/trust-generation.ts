@@ -179,12 +179,67 @@ async function createPrivateDirectory(path: string): Promise<void> {
   await privateDirectory(path)
 }
 
+
+/**
+ * Reclaim sibling `omo-engine-trust-*` fallback directories under TMPDIR that have no live leases and
+ * are older than `MIN_AGE_MS`. A directory with any lease whose pid is still alive is left alone, so a
+ * concurrent omo process is never disturbed. The current directory is never removed.
+ */
+const MIN_FALLBACK_AGE_MS = 60 * 60 * 1000
+const LEASE_PATTERN = /^([0-9a-f]{64})\.([1-9][0-9]*)$/
+
+function hasLiveLease(directory: string): Promise<boolean> {
+  return fs.readdir(join(directory, "leases")).then(
+    (entries) =>
+      Promise.all(
+        entries
+          .filter((entry) => LEASE_PATTERN.test(entry))
+          .map(async (entry) => {
+            const pid = Number(LEASE_PATTERN.exec(entry)?.[2])
+            try {
+              process.kill(pid, 0)
+              return true
+            } catch (error) {
+              return error instanceof Error && "code" in error && error.code === "EPERM"
+            }
+          }),
+      ).then((alive) => alive.some(Boolean)),
+    () => false,
+  )
+}
+
+async function sweepTrustFallbacks(current: string): Promise<number> {
+  const directory = dirname(current)
+  const entries = await fs.readdir(directory)
+  let removed = 0
+  for (const entry of entries) {
+    if (!entry.startsWith("omo-engine-trust-")) continue
+    const candidate = join(directory, entry)
+    if (candidate === current) continue
+    try {
+      const stat = await fs.lstat(candidate)
+      if (!stat.isDirectory() || stat.isSymbolicLink()) continue
+      if (Date.now() - stat.mtimeMs < MIN_FALLBACK_AGE_MS) continue
+      if (await hasLiveLease(candidate)) continue
+      await fs.rm(candidate, { recursive: true, force: true })
+      removed++
+    } catch {
+      // A vanished or unreadable entry is not an error for a best-effort sweep.
+    }
+  }
+  return removed
+}
+
 export async function temporaryTrustDirectory(platform: NodeJS.Platform): Promise<string> {
   const directory = await fs.mkdtemp(join(await fs.realpath(tmpdir()), "omo-engine-trust-"))
   try {
     await fs.chmod(directory, 0o700)
     await privateDirectory(directory)
     if (directory.includes(platform === "win32" ? ";" : ":")) throw new TrustStorageError("trust-path-unrepresentable")
+    // Design 5.4: reclaim abandoned fallbacks from earlier launches; best effort, never fails the start.
+    try {
+      await sweepTrustFallbacks(directory)
+    } catch {}
     return directory
   } catch (error) {
     // Until the caller takes ownership, a rejected fallback should still be empty.
