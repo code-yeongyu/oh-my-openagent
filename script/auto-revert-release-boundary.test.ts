@@ -45,6 +45,7 @@ printf '%s\\n' "$*" >> "$FIXTURE_ROOT/gh-calls.log"
 case "$*" in
   *"/actions/workflows/ci-platform.yml/runs"*) cat "$FIXTURE_ROOT/runs.json" ;;
   *"/actions/workflows/ci.yml/runs"*) printf '[]\\n' ;;
+  *"/attempts/"*"/jobs"*) printf '{"id":7,"name":"platform / macos-combined-1"}\\n{"id":8,"name":"platform / test-windows-1"}\\n' ;;
   *"/actions/runs/"*"/jobs"*) cat "$FIXTURE_ROOT/jobs.json" ;;
   *"/git/ref/heads/"*) exit 1 ;;
   "pr list "*) printf '[]\\n' ;;
@@ -55,6 +56,17 @@ esac
 `,
   )
   chmodSync(join(bin, "gh"), 0o755)
+  // Job 8's runner died, so it has no log; job 7 is judged all the same.
+  writeFileSync(
+    join(bin, "curl"),
+    `#!/bin/sh
+case "$*" in
+  *"/jobs/8/logs"*) printf '{"message":"Not Found"}\\n404' ;;
+  *) printf '(fail) a real defect [1.00ms]\\n200' ;;
+esac
+`,
+  )
+  chmodSync(join(bin, "curl"), 0o755)
 
   const git = (cwd: string, ...args: string[]) => {
     const res = spawnSync("git", args, { cwd, env, encoding: "utf8", timeout: TIMEOUT_MS, windowsHide: true })
@@ -89,8 +101,8 @@ esac
     writeFileSync(
       runsJson,
       JSON.stringify([
-        { id: 50890916290, headSha: redHead, conclusion: "failure" },
-        { id: 50890000000, headSha: baseGreen, conclusion: "success" },
+        { id: 50890916290, headSha: redHead, conclusion: "failure", attempt: 2 },
+        { id: 50890000000, headSha: baseGreen, conclusion: "success", attempt: 1 },
       ]),
     )
     writeFileSync(
