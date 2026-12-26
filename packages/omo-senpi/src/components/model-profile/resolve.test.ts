@@ -103,6 +103,52 @@ describe("resolveModelProfile", () => {
     })
   })
 
+  // #17742: a tag behind a colon is part of the model's name unless it is a reasoning level.
+  describe("model names that carry a colon", () => {
+    const TAGGED = "ollama/deepseek-v4.1-flash:1214"
+    const BASE = "ollama/deepseek-v4.1-flash"
+    const lane = (model: string | { model: string; reasoning: string }) => ({
+      profiles: { mine: { models: [model] } },
+      active: "mine",
+    })
+
+    for (const [name, input, expected] of [
+      ["a literal pin", { active: TAGGED }, { modelId: "deepseek-v4.1-flash:1214" }],
+      ["a pin with a level", { active: `${TAGGED}:high` }, { modelId: "deepseek-v4.1-flash:1214", reasoning: "high" }],
+      ["a profile entry", lane(TAGGED), { modelId: "deepseek-v4.1-flash:1214" }],
+      ["an entry with a level", lane(`${TAGGED}:high`), { modelId: "deepseek-v4.1-flash:1214", reasoning: "high" }],
+      [
+        "an object entry",
+        lane({ model: TAGGED, reasoning: "high" }),
+        { modelId: "deepseek-v4.1-flash:1214", reasoning: "high" },
+      ],
+      ["a bare name", lane("deepseek-v4.1-flash:1214"), { modelId: "deepseek-v4.1-flash:1214" }],
+    ] as const) {
+      it(`keeps the tag of ${name} although the untagged model is listed too`, () => {
+        const result = resolveModelProfile({ ...input, availableModels: [BASE, TAGGED] })
+
+        expect(result).toMatchObject({ kind: "resolved", provider: "ollama", ...expected })
+        if (!("reasoning" in expected)) expect(result).not.toHaveProperty("reasoning")
+      })
+    }
+
+    it("keeps a listed name whole even when it ends in a reasoning level", () => {
+      const result = resolveModelProfile({
+        active: "ollama/model:max",
+        availableModels: ["ollama/model", "ollama/model:max"],
+      })
+
+      expect(result).toMatchObject({ kind: "resolved", modelId: "model:max" })
+      expect(result).not.toHaveProperty("reasoning")
+    })
+
+    it("still reads a level behind a name the registry lists without it", () => {
+      const result = resolveModelProfile({ active: `${BASE}:max`, availableModels: [BASE] })
+
+      expect(result).toMatchObject({ kind: "resolved", modelId: "deepseek-v4.1-flash", reasoning: "max" })
+    })
+  })
+
   it("reports a pin the registry cannot serve as unavailable", () => {
     const result = resolveModelProfile({ active: OPUS, availableModels: [FLASH] })
 
@@ -576,5 +622,19 @@ describe("builtin chain routing", () => {
     })
 
     expect(result.kind).toBe("unavailable")
+  })
+
+  it.each([
+    ["ollama/deepseek-v4.1-flash:priority", undefined],
+    ["ollama/deepseek-v4.1-flash:high:priority", "high"],
+    ["ollama/deepseek-v4.1-flash:High", "high"],
+  ])("runs the listed model for %s in a pin and in a profile entry", (name, reasoning) => {
+    const availableModels = ["ollama/deepseek-v4.1-flash"]
+    const profiles = { mine: { models: [name] } }
+    for (const input of [{ active: name }, { active: "mine", profiles }]) {
+      const result = resolveModelProfile({ ...input, availableModels })
+      expect(result).toMatchObject({ kind: "resolved", modelId: "deepseek-v4.1-flash" })
+      expect(result.kind === "resolved" ? result.reasoning : "none").toBe(reasoning)
+    }
   })
 })

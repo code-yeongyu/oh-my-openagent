@@ -103,4 +103,24 @@ describe("applyModelEvent operator attribution (F12)", () => {
       model_id: "kimi-for-coding-highspeed-unlocked",
     })
   })
+
+  test("#given a model whose name carries a tag #when the engine falls back to it and back #then the tag stays and only a level is read off (#17742)", () => {
+    for (const [selector, reasoning] of [
+      ["ollama/deepseek-v4.1-flash:1214", undefined],
+      ["ollama/deepseek-v4.1-flash:1214:high", "high"],
+    ] as const) {
+      const store = storeOver(baseRecord())
+      for (const type of ["retry_fallback_applied", "retry_fallback_reverted"]) {
+        const hop = { type, from: KIMI, to: selector }
+        applyModelEvent(store, "st_model_event_unit", hop)
+        const resolved = store.load("st_model_event_unit")?.resolved_model
+        expect(resolved).toMatchObject({
+          provider: "ollama",
+          model_id: "deepseek-v4.1-flash:1214",
+          display: "ollama/deepseek-v4.1-flash:1214",
+        })
+        expect(resolved?.reasoning).toBe(reasoning)
+      }
+    }
+  })
 })
