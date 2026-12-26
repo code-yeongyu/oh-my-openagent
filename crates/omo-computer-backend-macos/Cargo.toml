@@ -23,9 +23,6 @@ tempfile = { workspace = true }
 [target.'cfg(loom)'.dev-dependencies]
 loom = "=0.7.3"
 
-[target.'cfg(loom)'.dev-dependencies]
-loom = "=0.7.3"
-
 [target.'cfg(target_os = "macos")'.dependencies]
 libc = { workspace = true }
 

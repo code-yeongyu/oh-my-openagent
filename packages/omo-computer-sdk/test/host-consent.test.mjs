@@ -44,6 +44,7 @@ async function session(rules, extra = {}) {
         getPermissionPreset: () => "full-access",
         getFlag: () => undefined,
       },
+      telemetry: () => false,
     },
     async ({ command: _command, ...options }) => {
       desktop = await realEngine(binary, {

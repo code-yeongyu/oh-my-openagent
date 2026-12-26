@@ -216,7 +216,6 @@ fn owner_ok(_file: &File) -> bool {
     true
 }
 
-
 #[cfg(unix)]
 fn euid() -> u32 {
     // SAFETY: geteuid has no preconditions and cannot fail.
