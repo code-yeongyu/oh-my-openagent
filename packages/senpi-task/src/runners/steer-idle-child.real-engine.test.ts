@@ -70,6 +70,26 @@ describe.each(["host", "process", "in-process"] as const)("steering a %s child t
     expect(world.calls).toHaveLength(2)
   })
 
+  // `/goal` is a command of the child's own session; a parent's message must reach the model and never run one.
+  test.each(["/review the diff please", "/goal pause", " /goal pause", "\n/goal pause", "/skill:not-loaded do it"])(
+    "#given a child whose turn settled #when it is steered with %j #then the model reads it as text",
+    async (text) => {
+      // given
+      const { child, world } = await settledChild(kind)
+      const answered = Promise.withResolvers<void>()
+      child.subscribe((event) => {
+        if (event.type === "agent_end" && world.calls.length === 2) answered.resolve()
+      })
+
+      // when
+      await within(child.steer(text), "accepted steer")
+
+      // then
+      await within(answered.promise, "answer to the message")
+      expect(world.calls).toHaveLength(2)
+    },
+  )
+
   test("#given a child whose turn is closing #when it is steered #then the message is answered once", async () => {
     // given
     const { child, world } = await settledChild(kind)

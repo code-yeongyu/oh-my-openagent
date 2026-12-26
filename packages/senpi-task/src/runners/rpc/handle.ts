@@ -24,6 +24,7 @@ import { createTurnTracking } from "./turn-tracking"
 import { createInputEffects } from "../input-effects"
 import { readStdioAdmissions } from "../input-admission-read"
 import { createInputDelivery } from "../input-delivery"
+import { slashTextOptions } from "../message-text"
 import { createRpcRunPause } from "./native-run-pause"
 import { createTurnClaim } from "./turn-claim"
 import { createTaskParentControl } from "../task-parent-control"
@@ -201,8 +202,15 @@ export function createRpcChildHandle(options: CreateRpcChildHandleOptions): Trac
   const inputEffects = createInputEffects({
     taskId,
     store: options.inputStore,
-    send: (command) =>
-      writeCommand(command.type === "steer" ? { ...command, type: "steer", whenIdle: "start" } : command, command.type),
+    send: (command) => {
+      const message = command.type === "steer" || command.streamingBehavior === "followUp"
+      const asText = message ? slashTextOptions(command.message) : undefined
+      if (command.type !== "steer") return writeCommand({ ...command, ...asText }, command.type)
+      // A steer cannot be told to read `/text` as text; a prompt that steers can, and it starts or joins a run the same way.
+      if (asText !== undefined)
+        return writeCommand({ ...command, type: "prompt", streamingBehavior: "steer", ...asText }, command.type)
+      return writeCommand({ ...command, type: "steer", whenIdle: "start" }, command.type)
+    },
     read: (ids) => readStdioAdmissions(client, ids),
   })
 

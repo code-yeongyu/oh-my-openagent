@@ -1,3 +1,4 @@
+import { slashTextOptions } from "../message-text"
 import type { HostSessionCommand } from "./session-client-contract"
 import type { HostPromptDisposition, HostQueuedInputDisposition, HostRpcClient } from "./session-transport"
 
@@ -15,13 +16,21 @@ export function dispatchHostCommand(
       return client
         .prompt(command.message, {
           ...(command.streamingBehavior === undefined ? {} : { streamingBehavior: command.streamingBehavior }),
+          ...(command.streamingBehavior === "followUp" ? slashTextOptions(command.message) : undefined),
           ...(command.clientMessageId === undefined ? {} : { clientMessageId: command.clientMessageId }),
         })
         .then(ignoreHostDisposition)
-    case "steer":
+    case "steer": {
+      // A steer cannot be told to read `/text` as text; a prompt that steers can, and it starts or joins a run the same way.
+      const asText = slashTextOptions(command.message)
+      if (asText !== undefined)
+        return client
+          .prompt(command.message, { streamingBehavior: "steer", ...asText, clientMessageId: command.clientMessageId })
+          .then(ignoreHostDisposition)
       return client
         .steer(command.message, undefined, { clientMessageId: command.clientMessageId, whenIdle: "start" })
         .then(ignoreHostDisposition)
+    }
     case "followUp":
       return client
         .followUp(command.message, undefined, { clientMessageId: command.clientMessageId })

@@ -9,6 +9,7 @@ import type { TaskStartFailureKind, TaskStartFailureReason } from "../../state/s
 import { createInProcessAsyncWork, type AsyncWorkSession, type InProcessAsyncWorkOptions } from "./async-work-turn"
 import { observeTurnEvent, settledSessionOutcome, turnOutcome, type TurnObservation } from "./turn-observation"
 import type { PendingWorkEvidence } from "../pending-async-work"
+import { type MessageTextOptions, slashTextOptions } from "../message-text"
 import { shutDownChildSession } from "./child-session-shutdown"
 
 /** How the engine settled a steer/follow-up: delivered to the running turn, or queued behind it. */
@@ -28,14 +29,12 @@ export type ChildExtensionRunner = {
 }
 
 /** Input for a session that may be running: the engine decides in one step whether it joins that run or starts one. */
-export type JoinOptions = {
+export type JoinOptions = MessageTextOptions & {
   readonly streamingBehavior?: "steer" | "followUp"
   /** Called once the engine has queued the input or started a run with it, long before `prompt()` resolves. */
   readonly preflightResult?: (accepted: boolean) => void
   /** Drops input that the engine has not accepted yet. */
   readonly signal?: AbortSignal
-  /** Text that starts with a slash but names no command goes to the model. */
-  readonly unknownCommandAsText?: boolean
 }
 
 /**
@@ -173,11 +172,11 @@ async function runTurn(
   isAborted: () => boolean,
   observation: TurnObservation,
   completion: ChildCompletionPolicy,
-  identity: InputIdentity | undefined,
+  options: (Partial<InputIdentity> & MessageTextOptions) | undefined,
   joined: () => Promise<void>,
 ): Promise<RunnerOutcome> {
   try {
-    await session.prompt(text, identity)
+    await session.prompt(text, options)
     await joined()
   } catch (error) {
     if (isAborted()) return { status: "cancelled" }
@@ -263,11 +262,11 @@ function createTrackedChildHandle(
 
   // Start a fresh tracked turn and mark it active until it settles. waitForIdle() always returns the
   // CURRENT turn, so a revive follow-up re-arms it to the new turn instead of a stale resolved one.
-  const beginTurn = (text: string, identity?: InputIdentity): void => {
+  const beginTurn = (text: string, options?: Partial<InputIdentity> & MessageTextOptions): void => {
     aborted = false
     turnActive = true
     resetObservation()
-    const turn = runTurn(session, text, () => aborted, observation, completion, identity, joined).then((outcome) => {
+    const turn = runTurn(session, text, () => aborted, observation, completion, options, joined).then((outcome) => {
       turnActive = false
       return asyncWork.settle(outcome)
     })
@@ -311,10 +310,16 @@ function createTrackedChildHandle(
       streamingBehavior,
       preflightResult: (ok) => ok && accepted.resolve(),
       signal: stopJoining.signal,
-      unknownCommandAsText: true,
+      ...slashTextOptions(text),
     })
-    joining.add(run)
-    run.then(accepted.resolve, accepted.reject).finally(() => joining.delete(run))
+    run.then(accepted.resolve, accepted.reject)
+    // An abort leaves the input behind: an input handler that hangs must not hold the end of the turn.
+    const { signal } = stopJoining
+    const left = Promise.withResolvers<void>()
+    signal.addEventListener("abort", () => left.resolve(), { once: true })
+    const settled = Promise.race([run, left.promise])
+    joining.add(settled)
+    settled.catch(() => undefined).finally(() => joining.delete(settled))
     return accepted.promise
   }
 
@@ -322,7 +327,7 @@ function createTrackedChildHandle(
   // another that is still on its way takes the same path, or it would overtake it.
   const deliver = async (mode: "steer" | "followUp", text: string, identity?: InputIdentity): Promise<void> => {
     if (turnActive || session.isStreaming === true || joining.size > 0) await join(mode, text, identity)
-    else beginTurn(text, identity)
+    else beginTurn(text, { ...identity, ...slashTextOptions(text) })
   }
 
   const handle: ChildHandle = {

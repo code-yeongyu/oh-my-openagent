@@ -97,6 +97,7 @@ describe("input that reaches the engine's queue after the run it was sent to", (
     ["steer", "one more thing"],
     ["followUp", "one more thing"],
     ["steer", "/etc/hosts is the file I meant"],
+    ["steer", "/goal pause"],
   ] as const)(
     "#given a %s of %j sent while the child runs #when the engine queues it only after that run settled #then the child answers it and that is the outcome",
     async (mode, text) => {
@@ -126,6 +127,23 @@ describe("input that reaches the engine's queue after the run it was sent to", (
     await within(late.accepted, "accepted message")
     expect(await within(late.child.waitForIdle(), "outcome")).toMatchObject({ finalResponse: "answered the message" })
     await late.child.dispose()
+  })
+
+  test("#given a message held by an input handler that hangs #when the child is aborted #then the abort ends the child without waiting for the handler", async () => {
+    // given
+    const late = await childSentDuringRun("steer", "one more thing")
+    late.accepted.catch(() => undefined)
+
+    // when
+    await within(late.child.abort(), "abort")
+
+    // then
+    expect(await within(late.child.waitForIdle(), "outcome while the handler hangs")).toMatchObject({
+      status: "cancelled",
+    })
+    late.release()
+    await late.child.dispose()
+    expect(late.requests()).toBe(1)
   })
 
   test("#given a message still on its way into the engine #when the child is aborted first #then the message starts no turn", async () => {
