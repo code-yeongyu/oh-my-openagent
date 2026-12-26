@@ -16,6 +16,16 @@ function canonicalizeModelIDForDuplicateCheck(modelID: string): string {
   return modelID.toLowerCase().replace(/\./g, "-")
 }
 
+const CLAUDE_MODEL = /claude/i
+const ASTRA_MODEL = /gpt-6(?:\.\d+)?-astra/i
+
+// A built-in chain never moves a Claude session to Astra by itself (#17533). A user-written
+// session chain is followed as written.
+function builtinChainForModel(fallbackChain: FallbackEntry[], currentModelID: string): FallbackEntry[] {
+  if (!CLAUDE_MODEL.test(currentModelID)) return fallbackChain
+  return fallbackChain.filter((entry) => !ASTRA_MODEL.test(entry.model))
+}
+
 function isSameFailedModel(state: ModelFallbackStateLike, providerID: string, modelID: string): boolean {
   return (
     state.providerID.toLowerCase() === providerID.toLowerCase() &&
@@ -70,7 +80,10 @@ export function createModelFallbackStateController(input: {
   ): boolean {
     const agentKey = getAgentConfigKey(agentName)
     const requirements = AGENT_MODEL_REQUIREMENTS[agentKey]
-    const fallbackChain = sessionFallbackChains.get(sessionID) ?? requirements?.fallbackChain
+    const sessionChain = sessionFallbackChains.get(sessionID)
+    const fallbackChain =
+      sessionChain ??
+      (requirements?.fallbackChain ? builtinChainForModel(requirements.fallbackChain, currentModelID) : undefined)
 
     if (!fallbackChain?.length) {
       log(`[model-fallback] No fallback chain for agent: ${agentName} (key: ${agentKey})`)
