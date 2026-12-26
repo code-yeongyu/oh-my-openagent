@@ -23,7 +23,12 @@ export function owesIsolatedWork(record: TaskRecord, terminal: (record: TaskReco
   if (record.isolation === undefined) return false
   const merge = record.isolation.merge_result
   if (!terminal(record) || merge?.summaryPath === undefined) return true
-  return UNLANDED_KINDS.has(merge.kind) || merge.omittedSubmodules !== undefined || merge.parkedWork !== undefined
+  return (
+    UNLANDED_KINDS.has(merge.kind) ||
+    merge.omittedSubmodules !== undefined ||
+    merge.parkedWork !== undefined ||
+    merge.childMayRun === true
+  )
 }
 
 /**

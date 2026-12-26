@@ -1,8 +1,12 @@
 import type { OmoTaskSettings } from "@oh-my-opencode/omo-config-core"
+import { processOwnerProbe } from "@oh-my-opencode/isolation-core"
 import { log } from "@oh-my-opencode/utils"
 
 import {
+  insideChildStarted,
+  insideTurnEnded,
   prepareIsolation,
+  runsInside,
   settleIsolation,
   type IsolationHandle,
   type IsolationOwner,
@@ -85,7 +89,8 @@ export function createIsolationWiring(ports: IsolationWiringPorts): IsolationWir
     async stamp(taskId, handle) {
       const binding = bindings.get(taskId)
       const child = childOwner(handle)
-      if (binding === undefined || ports.runtime === undefined || child === undefined) return
+      if (binding === undefined || ports.runtime === undefined) return
+      if (child === undefined) return insideChildStarted(binding.handle.baseDir)
       await ports.runtime
         .writeOwner(binding.handle.baseDir, taskId, { host: { pid: ports.hostPid }, child })
         .catch((error: unknown) => log("senpi-task isolation owner stamp failed", { taskId, error: String(error) }))
@@ -110,6 +115,10 @@ export function createIsolationWiring(ports: IsolationWiringPorts): IsolationWir
         applying.add(taskId)
         return true
       }
+      const { base_dir: baseDir } = isolation
+      insideTurnEnded(baseDir)
+      const childMayRun = () =>
+        runtime.mayStillWrite(baseDir, processOwnerProbe, { hostPid: ports.hostPid, runsHere: runsInside(baseDir) })
       settling.add(taskId)
       try {
         const merge_result = await settleIsolation({
@@ -117,7 +126,7 @@ export function createIsolationWiring(ports: IsolationWiringPorts): IsolationWir
           stateDir: ports.store.stateDir,
           taskId,
           isolation,
-          ...(merge ? { claimApply } : { reason: "child did not complete" }),
+          ...(merge ? { claimApply } : { reason: "child did not complete", childMayRun }),
           ...(binding === undefined ? {} : { baseline: binding.baseline, handle: binding.handle }),
         })
         ports.store.mutate(taskId, (fresh) =>

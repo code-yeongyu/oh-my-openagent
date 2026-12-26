@@ -12,12 +12,16 @@ export type SettleIsolationInput = {
   readonly runtime: IsolationRuntime
   readonly stateDir: string
   readonly taskId: string
+  /** Where the artifacts go, when not beside the task's own. */
+  readonly artifactsId?: string
   readonly isolation: TaskIsolationSpec
   /** Claim the right to change the parent after delta capture. Without a claim, only save artifacts. */
   readonly claimApply?: () => boolean
   readonly reason?: string
   readonly baseline?: WorktreeBaseline
   readonly handle?: IsolationHandle
+  /** Whether the child may still write into the clone. Then it stays, for a second look (`saveLateWork`). */
+  readonly childMayRun?: () => Promise<boolean>
 }
 
 export async function settleIsolation(input: SettleIsolationInput): Promise<IsolationMergeResult> {
@@ -48,7 +52,7 @@ export async function settleIsolation(input: SettleIsolationInput): Promise<Isol
       isolationDir: input.isolation.merged_dir,
       baseline,
       delta,
-      id: input.taskId,
+      id: input.artifactsId ?? input.taskId,
       artifactsDir: input.stateDir,
     })
   } catch (error) {
@@ -58,7 +62,9 @@ export async function settleIsolation(input: SettleIsolationInput): Promise<Isol
   const result = project(core, Date.now() - started, input.reason)
   if (result.omittedSubmodules !== undefined) return dispose(input, result, "submodule-changes")
   if (result.parkedWork !== undefined) return dispose(input, result, "parked-work")
-  return dispose(input, result, UNLANDED_KINDS.has(result.kind) ? result.kind : undefined)
+  if (UNLANDED_KINDS.has(result.kind)) return dispose(input, result, result.kind)
+  if ((await input.childMayRun?.()) === true) return { ...result, childMayRun: true }
+  return dispose(input, result, undefined)
 }
 
 /** Without `keep`, the reason to keep the clone, it is removed. */

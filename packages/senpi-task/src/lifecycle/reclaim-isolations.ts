@@ -1,6 +1,14 @@
 import { log } from "@oh-my-opencode/utils"
 import { processOwnerProbe, type OwnerProbe, type OwnerStatus } from "@oh-my-opencode/isolation-core"
-import { needsCrashSalvage, salvageCrashedIsolation, sweepIsolations } from "../isolation"
+import {
+  insideSessionEnded,
+  type IsolationRuntime,
+  needsCrashSalvage,
+  runsInside,
+  salvageCrashedIsolation,
+  saveLateWork,
+  sweepIsolations,
+} from "../isolation"
 import type { TaskRecord } from "../state"
 import { TERMINAL_STATUSES, type LifecycleContext } from "./context"
 import { isHostSessionRecord } from "./host-session"
@@ -12,23 +20,44 @@ export async function reclaimIsolations(context: LifecycleContext): Promise<void
   if (runtime === undefined) return
   const records = context.store.list().records
   const probe = context.isolationProbe ?? lifecycleOwnerProbe(context, records)
-  for (const record of records) {
-    if (record.isolation === undefined || !needsCrashSalvage(record, terminal)) continue
-    try {
-      // A child that could not be stopped may still write, and what is captured now would not be all of its work. A
-      // later start captures it.
-      const here = { hostPid: context.hostPid, runsHere: context.registry.get(record.task_id) !== undefined }
-      if (await runtime.mayStillWrite(record.isolation.base_dir, probe, here)) continue
-      await salvageCrashedIsolation({ runtime, stateDir: context.store.stateDir, mutate: context.store.mutate }, record)
-    } catch (error) {
-      log("senpi-task isolation crash salvage failed", { taskId: record.task_id, error: String(error) })
-    }
-  }
+  for (const record of records) await saveIfEnded(context, runtime, record, probe)
   const current = context.store.list().records
   try {
     await sweepIsolations(runtime, current, context.isolationProbe ?? lifecycleOwnerProbe(context, current), terminal)
   } catch (error) {
     log("senpi-task isolation sweep failed", { error: String(error) })
+  }
+}
+
+/** After the teardown of a child: what it wrote since its turn ended is saved, and its clone goes. */
+export async function saveAfterTeardown(context: LifecycleContext, taskId: string): Promise<void> {
+  const record = context.store.load(taskId)
+  if (context.isolation === undefined || record?.isolation === undefined) return
+  insideSessionEnded(record.isolation.base_dir)
+  if (record.isolation.merge_result?.childMayRun !== true) return
+  const probe = context.isolationProbe ?? lifecycleOwnerProbe(context, [record])
+  await saveIfEnded(context, context.isolation, record, probe)
+}
+
+async function saveIfEnded(
+  context: LifecycleContext,
+  runtime: IsolationRuntime,
+  record: TaskRecord,
+  probe: OwnerProbe,
+): Promise<void> {
+  if (record.isolation === undefined) return
+  const { base_dir: baseDir, merge_result } = record.isolation
+  const again = merge_result?.childMayRun === true
+  if (!again && !needsCrashSalvage(record, terminal)) return
+  try {
+    // A child that could not be stopped may still write, and what is captured now would not be all of its work. A
+    // later start captures it.
+    const runsHere = context.registry.get(record.task_id) !== undefined || runsInside(baseDir)
+    if (await runtime.mayStillWrite(baseDir, probe, { hostPid: context.hostPid, runsHere })) return
+    const ports = { runtime, stateDir: context.store.stateDir, mutate: context.store.mutate }
+    await (again ? saveLateWork(ports, record) : salvageCrashedIsolation(ports, record))
+  } catch (error) {
+    log("senpi-task isolation crash salvage failed", { taskId: record.task_id, error: String(error) })
   }
 }
 
