@@ -3,7 +3,7 @@
 // `trust-tmpdir-unsafe` refusal and one stderr line that names the first unsafe directory, what is wrong with it, and
 // what to do, instead of dying with an uncaught error and a stack trace. A private ancestor reaches the next stage.
 import { afterAll, afterEach, beforeAll, describe, expect, mock, test } from "bun:test"
-import { chmod, mkdir, mkdtemp, readdir, realpath, rm, writeFile } from "node:fs/promises"
+import { chmod, mkdir, mkdtemp, readdir, realpath, rm, symlink, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { delimiter, join } from "node:path"
 import { runTrustStage } from "../trust-stage"
@@ -112,6 +112,47 @@ test.skipIf(process.platform === "win32")(
     expect(stderr.split("\n").filter((line) => line !== "")).toEqual([
       `omo: trust-tmpdir-unsafe: ${shared} is group-writable; run chmod go-w ${shared}, or set TMPDIR to a private directory, and start omo again`,
     ])
+  },
+)
+
+// omo#16494: a refused trust directory still starts from a temporary one, so the line is the only thing that tells the
+// user which directory to fix.
+test.skipIf(process.platform === "win32")(
+  "#given a group-writable omo home and a private TMPDIR #when the trust stage runs #then it starts and one line names that directory and the chmod",
+  async () => {
+    // given
+    const { home, temporary } = await layout("writable-home", 0o700)
+    const omoHome = join(home, ".omo")
+    await mkdir(omoHome)
+    await chmod(omoHome, 0o775)
+
+    // when
+    const { result, stderr } = await stage(home, temporary)
+
+    // then
+    expect(result).toEqual({ action: "import-exec" })
+    expect(stderr).toBe(
+      `omo: trust-dir-unsafe: ${omoHome} is group-writable, so omo keeps its trust files in a temporary directory on every start; run chmod go-w ${omoHome}\n`,
+    )
+  },
+)
+
+test.skipIf(process.platform === "win32")(
+  "#given an omo home that is a symbolic link #when the trust stage runs #then the line names the link and does not offer chmod",
+  async () => {
+    // given
+    const { home, temporary } = await layout("linked-home", 0o700)
+    const target = join(home, "elsewhere")
+    await mkdir(target, { mode: 0o700 })
+    await symlink(target, join(home, ".omo"))
+
+    // when
+    const { result, stderr } = await stage(home, temporary)
+
+    // then
+    expect(result).toEqual({ action: "import-exec" })
+    expect(stderr).toContain(`omo: trust-dir-unsafe: ${join(home, ".omo")} is a symbolic link or not a directory`)
+    expect(stderr).not.toContain("chmod")
   },
 )
 
