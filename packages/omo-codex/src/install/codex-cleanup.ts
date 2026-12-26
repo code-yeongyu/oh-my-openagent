@@ -11,6 +11,8 @@ import { readInstalledCodexBinDir } from "./codex-installed-bin-dir"
 import { repairProjectLocalCodexArtifactsBestEffort } from "./codex-project-local-cleanup-best-effort"
 import type { SkippedCleanupPath } from "./codex-cleanup-safety"
 import type { ProjectLocalCodexCleanupResult } from "./codex-project-local-cleanup"
+import { removeAgentModelReceipts } from "./agent-model-overrides"
+import { defaultAgentRoleOwner, defaultAgentRolePath, removeDefaultAgentRole } from "./default-agent-role"
 import { cleanLegacyClaudeInstall } from "./legacy-claude-install"
 
 const INSTALLED_AGENTS_MANIFEST = ".installed-agents.json"
@@ -48,8 +50,19 @@ export async function cleanupCodexLight(input: CodexCleanupOptions = {}): Promis
   const installedBinDir = await readInstalledCodexBinDir(codexHome)
 
   const agentPaths = await collectInstalledAgentPaths(codexHome, configPath)
-  const configCleanup = await cleanupCodexConfig(configPath, input.now)
-  const agentCleanup = await removeManifestListedAgentLinks(codexHome, agentPaths)
+  // Decided before the config changes: a default role of the user keeps its registration.
+  const atRoot = codexHomeResolvesToFilesystemRoot(codexHome)
+  const defaultRoleOwner = atRoot ? "nobody" : await defaultAgentRoleOwner(codexHome)
+  const configCleanup = await cleanupCodexConfig(configPath, input.now, {
+    ownsDefaultRole: defaultRoleOwner === "installer",
+  })
+  const defaultRole = defaultAgentRolePath(codexHome)
+  const agentCleanup = await removeManifestListedAgentLinks(
+    codexHome,
+    agentPaths.filter((path) => path !== defaultRole),
+  )
+  if (defaultRoleOwner === "installer") await removeDefaultAgentRole(codexHome)
+  if (!atRoot) await removeAgentModelReceipts(codexHome)
 
   const removedPaths: string[] = []
   const skippedPaths: SkippedCleanupPath[] = []
@@ -76,9 +89,7 @@ export async function cleanupCodexLight(input: CodexCleanupOptions = {}): Promis
     codexHome,
     env,
   })
-  const removedBinLinks = codexHomeResolvesToFilesystemRoot(codexHome)
-    ? []
-    : await removeManagedCodexBins(binDir, input.platform ?? process.platform)
+  const removedBinLinks = atRoot ? [] : await removeManagedCodexBins(binDir, input.platform ?? process.platform)
 
   const projectDirectory = input.projectDirectory ?? env.OMO_CODEX_PROJECT ?? process.cwd()
   const projectCleanup = await repairProjectLocalCodexArtifactsBestEffort({
@@ -95,8 +106,8 @@ export async function cleanupCodexLight(input: CodexCleanupOptions = {}): Promis
     configBackupPath: configCleanup.backupPath,
     removedPaths,
     skippedPaths,
-    removedAgentLinks: agentCleanup.removed,
-    skippedAgentLinks: agentCleanup.skipped,
+    removedAgentLinks: [...agentCleanup.removed, ...(defaultRoleOwner === "installer" ? [defaultRole] : [])],
+    skippedAgentLinks: [...agentCleanup.skipped, ...(defaultRoleOwner === "user" ? [defaultRole] : [])],
     removedBinLinks,
     projectCleanup,
     legacyClaudeNotices: await cleanLegacyClaudeInstall(codexHome, env),

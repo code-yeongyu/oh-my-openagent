@@ -1,5 +1,6 @@
 import { readCodexConfig, writeCodexConfig } from "./codex-config-atomic-write"
 import { parseAgentHeaderName, parseHookStateHeaderKey, parsePluginHeaderKey } from "./codex-config-toml-sections"
+import { withoutDefaultAgentRole } from "./default-agent-role"
 
 const MANAGED_MARKETPLACES = ["sisyphuslabs", "lazycodex", "code-yeongyu-codex-plugins"] as const
 
@@ -34,13 +35,14 @@ export function cleanupCodexLightConfigText(config: string): string {
 export async function cleanupCodexConfig(
   configPath: string,
   now: (() => Date) | undefined,
+  options: { readonly ownsDefaultRole?: boolean } = {},
 ): Promise<{
   readonly changed: boolean
   readonly backupPath?: string
 }> {
   const original = readCodexConfig(configPath)
   if (original === undefined) return { changed: false }
-  const next = cleanupCodexLightConfigText(original)
+  const next = cleanupCodexLightConfigText(options.ownsDefaultRole ? withoutDefaultAgentRole(original) : original)
   if (next === original) return { changed: false }
 
   const backupPath = `${configPath}.backup-${formatBackupTimestamp(now?.() ?? new Date())}`
