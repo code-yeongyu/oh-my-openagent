@@ -219,7 +219,25 @@ export interface PanelMemorySource {
 }
 
 /** Semantic colour names; the body resolves them against the host theme. */
-export type PanelColor = "text" | "muted" | "dim" | "accent" | "warning" | "error" | "success"
+export type PanelMcpTransport = "stdio" | "http" | "sse" | "other"
+
+export interface PanelSkill {
+  readonly name: string
+  /** True when this session can use it: parsable frontmatter and not disabled by config. */
+  readonly available: boolean
+  readonly scope: string
+}
+
+export interface PanelMcpServer {
+  readonly name: string
+  readonly transport: PanelMcpTransport
+  readonly enabled: boolean
+  /** True when this session's host reports the server as registered (the engine connected it). */
+  readonly connected?: boolean
+  readonly lifecycle?: string
+}
+
+export type PanelColor = "text" | "white" | "orange" | "muted" | "dim" | "accent" | "warning" | "error" | "success"
 
 /** One painted line. Sections emit these, so they stay theme-free and testable without a host. */
 export interface PanelRow {
@@ -227,6 +245,10 @@ export interface PanelRow {
   readonly color?: PanelColor
   /** What a click on this row opens. A row without one is painted as plain text. */
   readonly action?: PanelAction
+  /** Pinned to the bottom of the column, above the editor line. */
+  readonly sticky?: boolean
+  /** Per-part colours: the label stays bright while its value reads as secondary. */
+  readonly segments?: readonly { readonly text: string; readonly color?: PanelColor }[]
 }
 
 /** The slice of pi-tui's theme the panel needs; absent on hosts that hand no theme to a widget. */

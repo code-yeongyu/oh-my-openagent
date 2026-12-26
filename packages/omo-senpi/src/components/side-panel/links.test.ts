@@ -76,4 +76,15 @@ describe("panel action urls", () => {
     expect(linked.startsWith("\u001b]8;;omo-panel:file/file.ts\u0007")).toBe(true)
     expect(linked.endsWith("\u001b]8;;\u0007")).toBe(true)
   })
+
+  test("a section heading round-trips into a toggle action", () => {
+    // given
+    const url = panelActionUrl({ kind: "section", id: "mcp" })
+
+    // when
+    const parsed = parsePanelActionUrl(url)
+
+    // then
+    expect(parsed).toEqual({ kind: "section", id: "mcp" })
+  })
 })

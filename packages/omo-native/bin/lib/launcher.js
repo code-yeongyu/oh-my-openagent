@@ -13,6 +13,7 @@ import { migrateLegacyBunGlobalManifest } from "./legacy-bun-global-migration.js
 import { cleanupLegacyServiceCredentials } from "./legacy-service-credentials.js"
 import { adoptLegacyFlatState, canonicalAgentDir } from "./agent-dir.js"
 import { senpiEnvironment } from "./engine-environment.js"
+import { withAutoResume } from "./auto-resume.js"
 import { withHerdrAgentHint } from "./herdr-agent-hint.js"
 import { version } from "./install-calls.js"
 import { withPinnedColdStart } from "./pinned-session-host.js"
@@ -43,8 +44,11 @@ async function bootsWithMemorySyncClaim(args, env) {
 
 async function spawnSenpi(args, withExtension, captureStdout = false, operatorAgentDir = undefined) {
   const senpi = preparedSenpi()
-  const finalArgs = withExtension ? ["--extension", join(packageRoot, "plugin"), ...args] : args
+  const resumed = withAutoResume(args, { agentDir: canonicalAgentDir(), cwd: process.cwd() })
+  const finalArgs = withExtension ? ["--extension", join(packageRoot, "plugin"), ...resumed] : resumed
   const engineEnv = senpiEnvironment(senpi.packageRoot)
+  // Tell the engine this launch opened existing history, so it can skip the welcome screen.
+  if (resumed.length > args.length) engineEnv.OMO_RESUMED = "1"
   const env = operatorAgentDir === undefined ? engineEnv : withPinnedColdStart(engineEnv, operatorAgentDir)
   if (withExtension) withHerdrAgentHint(env, args)
   const handoff = privateFdHandoff(env)

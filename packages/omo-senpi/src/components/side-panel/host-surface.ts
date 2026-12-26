@@ -1,3 +1,4 @@
+import { visibleWidth } from "@earendil-works/pi-tui"
 import { createPanelBody } from "./body"
 import { isRecord } from "./guards"
 import { parsePanelActionUrl } from "./links"
@@ -33,7 +34,22 @@ import type {
 export function createPanelHostSurface(deps: PanelHostSurfaceDeps): PanelHostSurface {
   let theme: PanelTheme | undefined
   const clickable = (): boolean => deps.clickable && deps.onAction !== undefined
-  const body = createPanelBody(deps.source, () => theme, clickable)
+  const body = createPanelBody(deps.source, () => theme, clickable, undefined, undefined)
+  // The whole column is one surface: paint every row edge to edge, then pad 2 cells of air on each side.
+  const columnBackground = "\u001b[48;5;233m"
+	// Two columns of air on each side, inside the tint: the sidebar reads as one surface instead of
+	// a patchwork of row backgrounds.
+	const column: PanelComponent = {
+		render: (width: number) => {
+			const innerWidth = Math.max(0, width - 4)
+			return body.render(innerWidth).map((line) => {
+				const padded = `${line}${" ".repeat(Math.max(0, innerWidth - visibleWidth(line)))}`
+				const painted = padded.replaceAll("\u001b[0m", `\u001b[0m${columnBackground}`)
+				return `${columnBackground}  ${painted}  \u001b[49m`
+			})
+		},
+		invalidate: () => body.invalidate?.(),
+	}
   const defer = deps.defer ?? queueMicrotask
   let kind: PanelSurfaceKind = "dark"
   let installed: InstalledColumn | undefined
@@ -89,7 +105,7 @@ export function createPanelHostSurface(deps: PanelHostSurfaceDeps): PanelHostSur
   }
 
   const mountWidget = (candidate: unknown): PanelSurfaceKind => {
-    deps.context.ui.setWidget(SIDE_PANEL_WIDGET_KEY, () => body, { placement: "aboveEditor" })
+    deps.context.ui.setWidget(SIDE_PANEL_WIDGET_KEY, () => column, { placement: "aboveEditor" })
     widgetMounted = true
     widgetHost = candidate
     kind = "widget"
@@ -120,7 +136,7 @@ export function createPanelHostSurface(deps: PanelHostSurfaceDeps): PanelHostSur
     }
     // The original root is installed by identity: it is itself a layout component,
     // and wrapping it in an adapter would strip its own scroll layout.
-    const root = createColumnRoot(originalRoot, body, candidate, deps)
+    const root = createColumnRoot(originalRoot, column, candidate, deps)
     candidate.setLayoutRoot(root)
     installed = { tui: candidate, originalRoot, root }
     kind = "column"

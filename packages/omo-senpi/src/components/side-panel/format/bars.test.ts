@@ -47,7 +47,7 @@ describe("bar", () => {
     expect(rendered).toBe("████░░░░")
   })
 
-  test("#given a sub-cell ratio #when rendered #then a partial block carries it", () => {
+  test("#given a sub-cell ratio #when rendered #then it rounds to whole cells", () => {
     // given
     const ratio = 0.06
 
@@ -55,7 +55,7 @@ describe("bar", () => {
     const rendered = bar(ratio, 10)
 
     // then
-    expect(rendered).toBe("▋░░░░░░░░░")
+    expect(rendered).toBe("█░░░░░░░░░")
   })
 
   test("#given a ratio too small to round to a cell #when rendered #then a sliver still shows", () => {
@@ -66,7 +66,7 @@ describe("bar", () => {
     const rendered = bar(ratio, 10)
 
     // then
-    expect(rendered.startsWith("▏")).toBe(true)
+    expect(rendered.startsWith("█")).toBe(true)
     expect(rendered).toHaveLength(10)
   })
 

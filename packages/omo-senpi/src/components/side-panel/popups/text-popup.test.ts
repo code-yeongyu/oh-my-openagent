@@ -17,7 +17,7 @@ function tui(rows: number): PopupTui & { renders: number } {
 }
 
 const long = (count: number): readonly PanelRow[] =>
-  Array.from({ length: count }, (_, index) => ({ text: `line ${index}`, color: "text" as const }))
+  Array.from({ length: count }, (_, index) => ({ text: `line ${index}`, color: "white" as const }))
 
 function popup(terminalRows: number, rows: readonly PanelRow[], onKey?: (data: string) => boolean) {
   const closed: boolean[] = []

@@ -19,6 +19,11 @@ const OmoSidePanelSectionsShape = {
   agents: z.boolean(),
   /** Recent tool activity. */
   tools: z.boolean(),
+  mcp: z.boolean(),
+  skills: z.boolean(),
+  tokens: z.boolean(),
+  todos: z.boolean(),
+  diagnostics: z.boolean(),
   /** Files changed according to git status. */
   files: z.boolean(),
   /** Memory identity and reflection backlog. */
@@ -33,15 +38,20 @@ export const OmoSidePanelSectionsSchema = OmoSidePanelSectionsLayerSchema.extend
   context: z.boolean().default(true),
   usage: z.boolean().default(false),
   agents: z.boolean().default(true),
-  tools: z.boolean().default(true),
-  files: z.boolean().default(true),
+  tools: z.boolean().default(false),
+  mcp: z.boolean().default(true),
+  skills: z.boolean().default(true),
+  tokens: z.boolean().default(true),
+  todos: z.boolean().default(true),
+  diagnostics: z.boolean().default(true),
+  files: z.boolean().default(false),
   memory: z.boolean().default(true),
 }).strict()
 
 const OmoSidePanelSettingsShape = {
   /** Render the side panel (default: false). It rearranges the whole screen, so it is opt-in. */
   enabled: z.boolean(),
-  /** Panel width as a column count or a percentage of the terminal width (default: "26%"). */
+  /** Panel width as a column count or a percentage of the terminal width (default: "24%"). */
   width: OmoSidePanelWidthSchema,
   /** Terminals narrower than this keep the classic single-column layout (default: 120). */
   min_columns: z.number().int().min(60).max(400),
@@ -59,9 +69,9 @@ const OmoSidePanelSettingsShape = {
 export const OmoSidePanelSettingsLayerSchema = z.object(OmoSidePanelSettingsShape).partial().strict()
 
 export const OmoSidePanelSettingsSchema = OmoSidePanelSettingsLayerSchema.extend({
-  enabled: z.boolean().default(false),
-  width: OmoSidePanelWidthSchema.default("26%"),
-  min_columns: z.number().int().min(60).max(400).default(120),
+  enabled: z.boolean().default(true),
+  width: OmoSidePanelWidthSchema.default("24%"),
+  min_columns: z.number().int().min(40).max(400).default(80),
   clickable: z.boolean().default(true),
   usage_poll_seconds: z.number().int().min(60).max(3600).default(150),
   sections: OmoSidePanelSectionsSchema.default({
@@ -70,8 +80,13 @@ export const OmoSidePanelSettingsSchema = OmoSidePanelSettingsLayerSchema.extend
     context: true,
     usage: false,
     agents: true,
-    tools: true,
-    files: true,
+    tools: false,
+    mcp: true,
+    skills: true,
+    tokens: true,
+    todos: true,
+    diagnostics: true,
+    files: false,
     memory: true,
   }),
 }).strict()

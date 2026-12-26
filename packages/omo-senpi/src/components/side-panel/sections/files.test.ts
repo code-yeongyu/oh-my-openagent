@@ -25,7 +25,7 @@ describe("buildFileRows", () => {
 
     // then
     expect(rows).toEqual([
-      "FILES  5 changed",
+      "Files  5 changed",
       " D gone.txt  +0/-1",
       "R  renamed-new.txt  +0/-0",
       " M tracked.txt  +2/-1",
@@ -34,7 +34,7 @@ describe("buildFileRows", () => {
     ])
   })
 
-  test("#given more files than the cap #when built #then the rest is counted in the heading", () => {
+  test("#given more files than the cap #when built #then the heading counts every changed file", () => {
     // given
     const git = status()
 
@@ -42,7 +42,7 @@ describe("buildFileRows", () => {
     const rows = texts(buildFileRows(git, 40, 2))
 
     // then
-    expect(rows[0]).toBe("FILES  5 changed · +3 more")
+    expect(rows[0]).toBe("Files  5 changed")
     expect(rows).toHaveLength(3)
   })
 

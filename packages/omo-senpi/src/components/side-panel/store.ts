@@ -4,6 +4,8 @@ import { AGENT_ROW_CAP, TOOL_ROW_CAP } from "./constants"
 export interface PanelChild {
   readonly id: string
   readonly name: string
+  /** The agent that ran this task; the Agents row identity, while name is the task summary. */
+  readonly agent?: string
   readonly category?: string
   /** The model the child actually runs on (`provider/model:effort`), a fallback hop included. */
   readonly model?: string
@@ -27,6 +29,8 @@ export type PanelChildStatus = "queued" | "running" | "resuming" | "ending" | "f
 export interface PanelChildUpdate {
   readonly id: string
   readonly name?: string
+  /** The agent that ran the task, which is the row a light belongs to; name is the task summary. */
+  readonly agent?: string
   readonly category?: string
   readonly model?: string
   readonly status?: PanelChildStatus
@@ -102,6 +106,7 @@ export function createPanelStore(now: () => number = Date.now): PanelStore {
       const merged: PanelChild = {
         id: update.id,
         name: update.name ?? previous?.name ?? update.id,
+        agent: update.agent ?? previous?.agent,
         category: update.category ?? previous?.category,
         model: update.model ?? previous?.model,
         status,

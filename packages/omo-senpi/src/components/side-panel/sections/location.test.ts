@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 
-import { buildLocationRows } from "./location"
+import { buildLocationRows, buildProductRows } from "./location"
 import type { PanelRow } from "../types"
 
 const texts = (rows: readonly PanelRow[]): string[] => rows.map((row) => row.text)
@@ -47,7 +47,7 @@ describe("buildLocationRows", () => {
     const rows = texts(buildLocationRows(location, 40))
 
     // then
-    expect(rows).toEqual(["/srv/app · feat/side-panel"])
+    expect(rows).toEqual(["/srv/app:feat/side-panel"])
   })
 
   test("#given an empty branch #when built #then no separator is rendered", () => {
@@ -95,5 +95,22 @@ describe("buildLocationRows", () => {
 
     // then
     expect(rows).toEqual([])
+  })
+})
+
+describe("buildProductRows", () => {
+  test("#given a product #when built #then it is the sticky footer", () => {
+    const rows = buildProductRows({ cwd: "/srv/app", product: "OmO 5.1.106" }, 40)
+
+    expect(texts(rows)).toEqual(["● OmO 5.1.106"])
+    expect(rows[0]?.sticky).toBe(true)
+  })
+
+  test("#given no product #when built #then nothing is rendered", () => {
+    expect(buildProductRows({ cwd: "/srv/app" }, 40)).toEqual([])
+  })
+
+  test("#given no width #when built #then nothing is rendered", () => {
+    expect(buildProductRows({ cwd: "/srv/app", product: "OmO 5.1.106" }, 0)).toEqual([])
   })
 })

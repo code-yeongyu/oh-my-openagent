@@ -1,6 +1,12 @@
 import { isDevBuildRuntime } from "../agent-home/dev-build-runtime"
 
 const NATIVE_BADGE_STATUS_KEY = "  omo-native"
+
+/**
+ * The composer's own status rows carry the mode and the shortcuts; the badge only repeated the
+ * product name on the last line, which the user asked to remove.
+ */
+const NATIVE_BADGE_ENABLED = false
 const NATIVE_BADGE_TEXT = "(😺 OmO Native by Q Kim)"
 const NATIVE_BADGE_DEV_BUILD_TEXT = "(☕ OmO Native by Q Kim)"
 
@@ -21,6 +27,7 @@ function uiFromContext(value: unknown): NativeBadgeUi | undefined {
   if (!isRecord(value)) return undefined
   const ui = value["ui"]
   if (!isRecord(ui)) return undefined
+  if (!NATIVE_BADGE_ENABLED) return undefined
   const setStatus = ui["setStatus"]
   if (typeof setStatus !== "function") return undefined
   return {

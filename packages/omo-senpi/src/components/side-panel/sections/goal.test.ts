@@ -21,8 +21,8 @@ describe("buildGoalRows", () => {
     const rows = buildGoalRows(goal(), 40)
 
     // then the folded read already answers \"is it running, and how long\"
-    expect(rows[0]?.text.startsWith("GOAL  active")).toBe(true)
-    expect(rows[0]?.text.length).toBeGreaterThan("GOAL  active".length)
+    expect(rows[0]?.text.startsWith("Goal  active")).toBe(true)
+    expect(rows[0]?.text.length).toBeGreaterThan("Goal  active".length)
   })
 
   test("#given a long objective #when built #then it is cut to the column and stays clickable", () => {

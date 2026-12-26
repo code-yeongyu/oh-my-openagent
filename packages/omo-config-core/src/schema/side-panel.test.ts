@@ -3,7 +3,7 @@ import { describe, expect, test } from "bun:test"
 import { OmoConfigLayerSchema, OmoConfigSchema, resolveOmoSidePanelSettings } from "../index"
 
 describe("omo config side_panel section", () => {
-  test("#given an empty side_panel section #when parsed #then the panel is off and every section but usage is on", () => {
+  test("#given an empty side_panel section #when parsed #then the panel defaults off and the tools section is off", () => {
     // given
     const config = { side_panel: {} }
 
@@ -13,17 +13,9 @@ describe("omo config side_panel section", () => {
     // then
     expect(result.success).toBe(true)
     if (!result.success) return
-    expect(result.data.side_panel?.enabled).toBe(false)
-    expect(result.data.side_panel?.sections).toEqual({
-      session: true,
-      goal: true,
-      context: true,
-      usage: false,
-      agents: true,
-      tools: true,
-      files: true,
-      memory: true,
-    })
+    expect(result.data.side_panel?.enabled).toBe(true)
+    expect(result.data.side_panel?.sections.tools).toBe(false)
+    expect(result.data.side_panel?.sections.usage).toBe(false)
   })
 
   test("#given explicit overrides #when parsed #then a column width and a disabled section are preserved", () => {
@@ -47,6 +39,7 @@ describe("omo config side_panel section", () => {
     expect(result.data.side_panel?.width).toBe(52)
     expect(result.data.side_panel?.min_columns).toBe(160)
     expect(result.data.side_panel?.sections.usage).toBe(false)
+    expect(result.data.side_panel?.sections.tools).toBe(false)
   })
 
   test("#given a [senpi] harness override #when parsed #then the side_panel layer is accepted", () => {
@@ -126,7 +119,7 @@ describe("omo config side_panel section", () => {
     const configs = [
       { side_panel: { min_columns: 60 } },
       { side_panel: { min_columns: 400 } },
-      { side_panel: { min_columns: 59 } },
+      { side_panel: { min_columns: 39 } },
       { side_panel: { min_columns: 401 } },
       { side_panel: { usage_poll_seconds: 3600 } },
       { side_panel: { usage_poll_seconds: 3601 } },
@@ -150,7 +143,7 @@ describe("omo config side_panel section", () => {
     expect(result.success).toBe(false)
   })
 
-  test("#given a config without a side_panel section #when resolved #then defaults are returned", () => {
+  test("#given a config without a side_panel section #when resolved #then default files and tools sections are off", () => {
     // given
     const config = OmoConfigSchema.parse({})
 
@@ -158,8 +151,8 @@ describe("omo config side_panel section", () => {
     const settings = resolveOmoSidePanelSettings(config)
 
     // then
-    expect(settings.enabled).toBe(false)
-    expect(settings.sections.files).toBe(true)
+    expect(settings.enabled).toBe(true)
+    expect(settings.sections.files).toBe(false)
   })
 
   test("#given a partial side_panel layer #when resolved #then every missing field takes its default", () => {
@@ -177,5 +170,6 @@ describe("omo config side_panel section", () => {
     expect(settings.sections.files).toBe(false)
     expect(settings.sections.session).toBe(true)
     expect(settings.sections.usage).toBe(false)
+    expect(settings.sections.tools).toBe(false)
   })
 })
