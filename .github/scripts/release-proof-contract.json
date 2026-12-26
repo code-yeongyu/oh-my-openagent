@@ -1,5 +1,5 @@
 {
-  "workflowSha256": "456a8817163ae9e961958f1950ba7f85e1c60ca000242661a539d22b6228eefe",
+  "workflowSha256": "0dc404859307ced5b3ca021f4787477450b6323e6f23317069235b3c04556d64",
   "jobs": {
     "Lint ratchet": [
       "Run actions/checkout@v7",
@@ -34,6 +34,8 @@
       "Create the second local user for the DACL tests",
       "Run vendored lsp-daemon tests",
       "Prepare the Python kernel for the in-process child tests",
+      "Build the Rust targets the script tests use",
+      "Build the binary for the bundled shell test",
       "Run root test shard 2a with Windows telemetry",
       "Run root test shard 2b with Windows telemetry",
       "Upload Windows post-test telemetry",
@@ -51,6 +53,8 @@
       "Create the second local user for the DACL tests",
       "Run vendored lsp-daemon tests",
       "Prepare the Python kernel for the in-process child tests",
+      "Build the Rust targets the script tests use",
+      "Build the binary for the bundled shell test",
       "Run root test shard 2a with Windows telemetry",
       "Run root test shard 2b with Windows telemetry",
       "Upload Windows post-test telemetry",
@@ -656,18 +660,20 @@
     },
     {
       "job": "test-windows-2 (a)",
-      "reason": "Part a runs only shard 2a; part b runs shard 2b with the DACL user and the LSP daemon tests its packages use.",
+      "reason": "Part a runs only shard 2a; part b runs shard 2b with the DACL user, the LSP daemon tests and the binary its packages use.",
       "steps": [
         "Create the second local user for the DACL tests",
         "Run vendored lsp-daemon tests",
+        "Build the binary for the bundled shell test",
         "Run root test shard 2b with Windows telemetry"
       ]
     },
     {
       "job": "test-windows-2 (b)",
-      "reason": "Part b runs shard 2b. Only part a prepares Python and runs shard 2a.",
+      "reason": "Part b runs shard 2b. Only part a prepares Python, builds the Rust targets and runs shard 2a.",
       "steps": [
         "Prepare the Python kernel for the in-process child tests",
+        "Build the Rust targets the script tests use",
         "Run root test shard 2a with Windows telemetry"
       ]
     },

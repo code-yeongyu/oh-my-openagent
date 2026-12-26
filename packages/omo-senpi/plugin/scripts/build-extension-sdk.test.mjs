@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 
-import { isSplitWrapperInput } from "./build-extension-sdk.mjs"
+import { chunkNamesImported, isSplitWrapperInput, pruneChunkExports } from "./build-extension-sdk.mjs"
 
 // The bundler's metafile names the split build's temporary entry wrappers in whatever form the platform hands back.
 // Each form below is one a CI run of #16355 produced; a resolved-path prefix check missed the first two, so a deleted
@@ -34,4 +34,13 @@ test("a repo source is not a wrapper, nor is another build's work directory", ()
   expect(isSplitWrapperInput("packages/omo-senpi/src/extension/omo-sdk.ts", work)).toBe(false)
   expect(isSplitWrapperInput("/tmp/omo-sdk-runtime-split-OTHER1/entries/account.ts", work)).toBe(false)
   expect(isSplitWrapperInput("packages/x/entries/account.ts", work)).toBe(false)
+})
+
+test("minified consumers retain renamed exports but not imports removed by the minifier", () => {
+  const name = "chunk-abc.js"
+  const built = new Map([["sdk.js", 'import{kept as k}from"./chunk-abc.js";']])
+  const chunk = "export{a as kept,b as dropped};"
+  expect(pruneChunkExports(chunk, chunkNamesImported(built).get(name))).toBe("export{a as kept};")
+  built.set("lazy.js", 'import("./chunk-abc.js")')
+  expect(pruneChunkExports(chunk, chunkNamesImported(built).get(name))).toBe(chunk)
 })

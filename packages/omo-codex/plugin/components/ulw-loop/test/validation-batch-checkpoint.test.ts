@@ -11,11 +11,14 @@ const batch = { batchId: "VB001", memberIds: ["G001", "G002"], finalGoalId: "G00
 describe("validation-batch checkpoint enforcement", () => {
 	it("#given an open batch member #when completing the batch final goal #then rejects with batch open", async () => {
 		const repo = await repoWith(
-			plan([
-				goal({ id: "G001", status: "pending" }),
-				goal({ id: "G002", status: "in_progress" }),
-				goal({ id: "G003", status: "pending" }),
-			], { validationBatches: [batch] }),
+			plan(
+				[
+					goal({ id: "G001", status: "pending" }),
+					goal({ id: "G002", status: "in_progress" }),
+					goal({ id: "G003", status: "pending" }),
+				],
+				{ validationBatches: [batch] },
+			),
 		);
 
 		await expectCode(
@@ -33,11 +36,14 @@ describe("validation-batch checkpoint enforcement", () => {
 
 	it("#given complete members but no gate #when completing the batch final goal #then requires a batch gate", async () => {
 		const repo = await repoWith(
-			plan([
-				goal({ id: "G001", status: "complete" }),
-				goal({ id: "G002", status: "in_progress" }),
-				goal({ id: "G003", status: "pending" }),
-			], { validationBatches: [batch] }),
+			plan(
+				[
+					goal({ id: "G001", status: "complete" }),
+					goal({ id: "G002", status: "in_progress" }),
+					goal({ id: "G003", status: "pending" }),
+				],
+				{ validationBatches: [batch] },
+			),
 		);
 
 		await expectCode(
@@ -54,11 +60,22 @@ describe("validation-batch checkpoint enforcement", () => {
 
 	it("#given a member criterion pending #when the batch gate is present #then rejects pending criteria", async () => {
 		const repo = await repoWith(
-			plan([
-				goal({ id: "G001", status: "complete", successCriteria: [criterion("C001", "pass"), criterion("C002", "pending")] }),
-				goal({ id: "G002", status: "in_progress", successCriteria: [criterion("C001", "pass"), criterion("C002", "pass")] }),
-				goal({ id: "G003", status: "pending" }),
-			], { validationBatches: [batch] }),
+			plan(
+				[
+					goal({
+						id: "G001",
+						status: "complete",
+						successCriteria: [criterion("C001", "pass"), criterion("C002", "pending")],
+					}),
+					goal({
+						id: "G002",
+						status: "in_progress",
+						successCriteria: [criterion("C001", "pass"), criterion("C002", "pass")],
+					}),
+					goal({ id: "G003", status: "pending" }),
+				],
+				{ validationBatches: [batch] },
+			),
 		);
 
 		const gateJson = await qualityGateJson(repo, undefined, "G002");
@@ -77,11 +94,22 @@ describe("validation-batch checkpoint enforcement", () => {
 
 	it("#given all member criteria pass #when coverage counts mismatch #then rejects the gate", async () => {
 		const repo = await repoWith(
-			plan([
-				goal({ id: "G001", status: "complete", successCriteria: [criterion("C001", "pass"), criterion("C002", "pass")] }),
-				goal({ id: "G002", status: "in_progress", successCriteria: [criterion("C001", "pass"), criterion("C002", "pass")] }),
-				goal({ id: "G003", status: "pending" }),
-			], { validationBatches: [batch] }),
+			plan(
+				[
+					goal({
+						id: "G001",
+						status: "complete",
+						successCriteria: [criterion("C001", "pass"), criterion("C002", "pass")],
+					}),
+					goal({
+						id: "G002",
+						status: "in_progress",
+						successCriteria: [criterion("C001", "pass"), criterion("C002", "pass")],
+					}),
+					goal({ id: "G003", status: "pending" }),
+				],
+				{ validationBatches: [batch] },
+			),
 		);
 
 		const gateJson = await qualityGateJson(repo, undefined, "G002");
@@ -100,11 +128,14 @@ describe("validation-batch checkpoint enforcement", () => {
 
 	it("#given batch-final goal is also run-final #when completing it #then closes batch and aggregate", async () => {
 		const repo = await repoWith(
-			plan([
-				goal({ id: "G001", status: "complete", successCriteria: [criterion("C001", "pass")] }),
-				goal({ id: "G002", status: "complete", successCriteria: [criterion("C001", "pass")] }),
-				goal({ id: "G003", status: "in_progress", successCriteria: [criterion("C001", "pass")] }),
-			], { validationBatches: [{ batchId: "VB002", memberIds: ["G002", "G003"], finalGoalId: "G003" }] }),
+			plan(
+				[
+					goal({ id: "G001", status: "complete", successCriteria: [criterion("C001", "pass")] }),
+					goal({ id: "G002", status: "complete", successCriteria: [criterion("C001", "pass")] }),
+					goal({ id: "G003", status: "in_progress", successCriteria: [criterion("C001", "pass")] }),
+				],
+				{ validationBatches: [{ batchId: "VB002", memberIds: ["G002", "G003"], finalGoalId: "G003" }] },
+			),
 		);
 
 		const gate = JSON.parse(await qualityGateJson(repo, undefined, "G003"));
@@ -124,11 +155,14 @@ describe("validation-batch checkpoint enforcement", () => {
 
 	it("#given all batch checks pass #when completing final member #then appends batch closed", async () => {
 		const repo = await repoWith(
-			plan([
-				goal({ id: "G001", status: "complete", successCriteria: [criterion("C001", "pass")] }),
-				goal({ id: "G002", status: "in_progress", successCriteria: [criterion("C001", "pass")] }),
-				goal({ id: "G003", status: "pending" }),
-			], { validationBatches: [batch] }),
+			plan(
+				[
+					goal({ id: "G001", status: "complete", successCriteria: [criterion("C001", "pass")] }),
+					goal({ id: "G002", status: "in_progress", successCriteria: [criterion("C001", "pass")] }),
+					goal({ id: "G003", status: "pending" }),
+				],
+				{ validationBatches: [batch] },
+			),
 		);
 
 		const gate = JSON.parse(await qualityGateJson(repo, undefined, "G002"));

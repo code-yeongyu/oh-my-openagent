@@ -26,11 +26,11 @@ Registration runs at **extension load**, not `session_start`. Senpi builtin exte
 
 Both outcomes are expected states, so they log on `ctx.logger.debug?.` (`x-search skipped: no xAI credential` / `x-search registered`), never `info`: the default `ComponentLogger` writes `info` to `console.info`, and components register before the TUI takes over stdout, so an `info` line greets the user on every startup. On success it registers the tool and contributes the skill path on `resources_discover`, so a machine without xAI never pays for the skill in the skills index. `resolveContributedSkill` (`bundled-skills/contributed-skill.ts`) withholds the path when `disabled_skills` names `x-search` or a same-name skill is already loaded; senpi keeps the first skill of a name and would otherwise report ours as a collision (#9160).
 
-`resolveXSearchSkillPath` prefers `plugin/skills-conditional/x-search/SKILL.md` (from the bundled `plugin/extensions/omo.js` URL), falls back to `./skill/SKILL.md` for source-tree runs, and returns `undefined` when neither exists — from the bundle the fallback would be `plugin/extensions/skill/SKILL.md`, which senpi reports as `skill path does not exist`. With no resolvable skill the tool still registers, no `resources_discover` handler is attached, and one `warn` names the broken payload. `plugin/scripts/stage-x-search-skill.mjs` copies the source into `skills-conditional/` (into `$OMO_SENPI_PLUGIN_OUTPUT` for staging builds); that directory is in the plugin `files` list, in the payload allowlists of `script/build-omo-native.ts` and `script/build-omo-binary.ts`, and in the required-artifact lists — but **must not** join `pi.skills`.
+`resolveXSearchSkillPath` prefers `plugin/skills-conditional/x-search/SKILL.md` (from the bundled `plugin/extensions/omo.js` URL), falls back to `./skill/SKILL.md` for source-tree runs, and returns `undefined` when neither exists; from the bundle the fallback would be `plugin/extensions/skill/SKILL.md`, which senpi reports as `skill path does not exist`. With no resolvable skill the tool still registers, no `resources_discover` handler is attached, and one `warn` names the broken payload. `plugin/scripts/stage-x-search-skill.mjs` copies the source into `skills-conditional/` (into `$OMO_SENPI_PLUGIN_OUTPUT` for staging builds); that directory is in the plugin `files` list, in the payload allowlists of `script/build-omo-native.ts` and `script/build-omo-binary.ts`, and in the required-artifact lists, but it must not join `pi.skills`.
 
-Per-call auth is independent of the load-time gate: `execute` resolves the bearer through `ctx.modelRegistry` (store first, then `XAI_API_KEY`) so a mid-session OAuth refresh is picked up. Do not cache the token at register time.
+Per-call auth is independent of the load-time gate: `execute` resolves the bearer through `ctx.modelRegistry`, so a mid-session OAuth refresh is picked up. `XAI_API_KEY` is used only when the store has no `xai` entry; a stored entry that fails to resolve is an `AUTH` error. Do not cache the token at register time.
 
-In-process task children have no `tool_search` builtin. `CHILD_DIRECT_EXPOSURE_TOOL_NAMES` in `packages/senpi-task` remaps `x_search` from `exposure: "search"` to `"direct"` so a child that inherited the parent tool can call it. It is not in `TASK_CHILD_UI_ONLY_TOOL_NAMES` (that list is the memory tools).
+In-process task children have no `tool_search` builtin. `CHILD_DIRECT_EXPOSURE_TOOL_NAMES` in `packages/senpi-task` remaps `x_search` from `exposure: "search"` to `"direct"` so a child that inherited the parent tool can call it. Keep it out of `TASK_CHILD_UI_ONLY_TOOL_NAMES`, which withholds the parent-UI question tools from children.
 
 ## Contract
 
@@ -51,11 +51,11 @@ Parameters (`additionalProperties: false`):
 
 | Param | Rule |
 |-------|------|
-| `query` | required string, 1–2000 chars, not blank |
+| `query` | required string, 1-2000 chars, not blank |
 | `from_date` / `to_date` | optional `YYYY-MM-DD`, real calendar dates; `from_date <= to_date` |
-| `allowed_x_handles` / `excluded_x_handles` | optional unique arrays, 1–20 handles matching `^[A-Za-z0-9_]{1,15}$`; mutually exclusive |
+| `allowed_x_handles` / `excluded_x_handles` | optional unique arrays, 1-20 handles matching `^[A-Za-z0-9_]{1,15}$`; mutually exclusive |
 | `mode` | `latest` (default) or `top` |
-| `max_results` | integer 1–30, default 10 |
+| `max_results` | integer 1-30, default 10 |
 | `enable_image_understanding` / `enable_video_understanding` | optional bool, default false |
 
 Success text is `x_search results: N` plus `[i] title / URL / Snippet` blocks and a `Queries used:` trailer (the exact server-side queries). Empty: `x_search results: 0\n(no matching X posts)`. Errors set `isError: true` and `details.code`.
@@ -71,8 +71,8 @@ Success text is `x_search results: N` plus `[i] title / URL / Snippet` blocks an
 | `INVALID_DATE_RANGE` | `from_date > to_date` |
 | `AUTH` | no bearer at execute time, or HTTP 401/403 |
 | `RATE_LIMITED` | HTTP 429 (optional `retryAfter`) |
-| `UPSTREAM` | other non-OK HTTP or network throw |
-| `TIMEOUT` | abort after 60s (or caller signal) |
+| `UPSTREAM` | other non-OK HTTP, network throw, or cancellation by the caller |
+| `TIMEOUT` | the request's own 60s deadline |
 | `PROTOCOL` | non-JSON success body |
 
 Error text is always `x_search error [<CODE>]: <message>`.

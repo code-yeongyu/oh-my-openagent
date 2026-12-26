@@ -23,7 +23,11 @@ test("writeArtifacts refuses artifact destinations redirected by a pre-existing 
   await mkdir(join(artifactsDir, "isolation"), { recursive: true })
   // The task id is pre-planted as a symlink pointing outside the artifacts tree.
   await symlink(f.root, join(artifactsDir, "isolation", "test"))
-  const delta = { rootPatch: "diff --git a/x b/x\n--- a/x\n+++ b/x\n@@ -1 +1 @@\n-a\n+b\n", nestedPatches: [] }
+  const delta = {
+    rootPatch: "diff --git a/x b/x\n--- a/x\n+++ b/x\n@@ -1 +1 @@\n-a\n+b\n",
+    nestedPatches: [],
+    omittedSubmodules: [],
+  }
   await expect(writeArtifacts(delta, { id: "test", artifactsDir })).rejects.toThrow()
 })
 

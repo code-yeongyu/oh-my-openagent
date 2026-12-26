@@ -3,6 +3,7 @@ import { appendFileSync, chmodSync, mkdtempSync, readFileSync, rmSync, writeFile
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
+import { PLANT_NOUN } from "../selftest-judge.ts"
 import { Helper } from "./helper.ts"
 import { runSelfTest } from "./selftest.ts"
 import type { MacSession } from "./session.ts"
@@ -37,7 +38,10 @@ let dir = ""
 beforeAll(() => {
   dir = mkdtempSync(join(tmpdir(), "sentinel-selftest-"))
   writeFileSync(join(dir, "fake.mjs"), FAKE)
-  writeFileSync(join(dir, "latency.json"), JSON.stringify({ host: "qa", p99Ms: { raise: 100 } }))
+  writeFileSync(
+    join(dir, "latency.json"),
+    JSON.stringify({ host: "qa", p99Ms: Object.fromEntries(Object.values(PLANT_NOUN).map((noun) => [noun, 100])) }),
+  )
 })
 afterAll(() => rmSync(dir, { recursive: true, force: true }))
 

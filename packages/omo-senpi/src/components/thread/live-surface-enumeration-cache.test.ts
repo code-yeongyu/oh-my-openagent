@@ -10,6 +10,7 @@ import { createSurfaceDialer } from "./live-surface-dial"
 import { HOST_ENDPOINTS_CACHE_TTL_MS, HOST_ENDPOINTS_ENUMERATION_DEADLINE_MS } from "./live-surface-enumeration"
 import type { HostEndpointReport } from "./live-surface-host-status"
 import { createEndpointLister } from "./live-surface-listing"
+import { awaitWithinTestBudget } from "../../../../../test-support/test-deadline"
 
 const SLOW_ENUMERATION_MS = HOST_ENDPOINTS_CACHE_TTL_MS + 1_000
 
@@ -43,19 +44,6 @@ function slowHost(firstAnswer: readonly HostEndpointReport[] = []) {
       for (const done of pending.splice(0)) done()
     },
     enumerating: () => pending.length > 0,
-  }
-}
-
-/** Circuit breaker only: a call that waits on the stuck enumeration fails here instead of hanging the run. */
-async function within<T>(work: Promise<T>, label: string): Promise<T> {
-  let timer: ReturnType<typeof setTimeout> | undefined
-  const breaker = new Promise<never>((_, fail) => {
-    timer = setTimeout(() => fail(new Error(`waited 5s for ${label}, it never settled`)), 5_000)
-  })
-  try {
-    return await Promise.race([work, breaker])
-  } finally {
-    clearTimeout(timer)
   }
 }
 
@@ -122,7 +110,10 @@ describe("live thread surface endpoint cache", () => {
     try {
       // when
       host.advance(10 * 60_000)
-      const fresh = await within(host.surface.listView({ offline: true }), "a view behind a stuck enumeration")
+      const fresh = await awaitWithinTestBudget(
+        host.surface.listView({ offline: true }),
+        "a view behind a stuck enumeration",
+      )
 
       // then
       expect(host.calls()).toBe(2)
@@ -148,7 +139,7 @@ describe("live thread surface endpoint cache", () => {
       for (let turn = 0; turn < 20; turn++) await Promise.resolve()
       const sharedCalls = host.calls()
       host.advance(1)
-      await within(host.surface.listView({ offline: true }), "a view at the enumeration deadline")
+      await awaitWithinTestBudget(host.surface.listView({ offline: true }), "a view at the enumeration deadline")
 
       // then
       expect(sharedCalls).toBe(1)
@@ -170,7 +161,7 @@ describe("live thread surface endpoint cache", () => {
       await untilEnumerating(host)
       try {
         // when
-        const target = await within(
+        const target = await awaitWithinTestBudget(
           host.surface.listTarget("durable-13009", {
             kind,
             socket: "/tmp/omo-enum-cache-owner.sock",
@@ -263,7 +254,10 @@ describe("live thread surface endpoint cache", () => {
         // when
         const other = sharedHost(enumerations, "/tmp/omo-enum-shared-a")
         other.advance(HOST_ENDPOINTS_ENUMERATION_DEADLINE_MS)
-        await within(other.surface.listView({ offline: true }), "a second session behind a stuck shared enumeration")
+        await awaitWithinTestBudget(
+          other.surface.listView({ offline: true }),
+          "a second session behind a stuck shared enumeration",
+        )
 
         // then
         expect(other.counter.calls).toBe(1)
@@ -345,7 +339,10 @@ describe("live thread surface endpoint cache", () => {
       const old = surface.listView({ offline: true })
       for (let turn = 0; turn < 100 && calls === 0; turn++) await Promise.resolve()
       clock += HOST_ENDPOINTS_ENUMERATION_DEADLINE_MS
-      await within(surface.listView({ offline: true }), "the view that replaced the abandoned enumeration")
+      await awaitWithinTestBudget(
+        surface.listView({ offline: true }),
+        "the view that replaced the abandoned enumeration",
+      )
 
       // when
       releaseOld()
@@ -400,7 +397,7 @@ describe("live thread surface endpoint cache", () => {
       const old = waiting.listView({ offline: true })
       for (let turn = 0; turn < 100 && calls === 0; turn++) await Promise.resolve()
       clock += HOST_ENDPOINTS_ENUMERATION_DEADLINE_MS
-      await within(surfaceOf([]).listView({ offline: true }), "the other surface's newer enumeration")
+      await awaitWithinTestBudget(surfaceOf([]).listView({ offline: true }), "the other surface's newer enumeration")
 
       // when
       releaseOld()
@@ -473,13 +470,19 @@ describe("live thread surface endpoint cache", () => {
         )
 
       // when
-      await within(surfaceFor("/tmp/omo-enum-a", "/bin/true").listView({ offline: true }), "a view of agent dir a")
-      await within(
+      await awaitWithinTestBudget(
+        surfaceFor("/tmp/omo-enum-a", "/bin/true").listView({ offline: true }),
+        "a view of agent dir a",
+      )
+      await awaitWithinTestBudget(
         surfaceFor("/tmp/omo-enum-a", "/bin/false").listView({ offline: true }),
         "a second view of agent dir a",
       )
       const shared = enumerations.size
-      await within(surfaceFor("/tmp/omo-enum-b", "/bin/true").listView({ offline: true }), "a view of agent dir b")
+      await awaitWithinTestBudget(
+        surfaceFor("/tmp/omo-enum-b", "/bin/true").listView({ offline: true }),
+        "a view of agent dir b",
+      )
 
       // then
       expect([shared, enumerations.size]).toEqual([1, 2])

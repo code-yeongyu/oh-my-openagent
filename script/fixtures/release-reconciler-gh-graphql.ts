@@ -113,15 +113,19 @@ export function handleGraphql(fixture: string, args: readonly string[], faults: 
       {},
     )
     const allReleases = releasesDoc.data?.repository?.releases?.nodes ?? []
-    const devOid = faults.overrideDevOid ?? gitOrigin(fixture, "rev-parse", "refs/heads/dev")
-    const masterOid = faults.overrideMasterOid ?? gitOrigin(fixture, "rev-parse", "refs/heads/master")
-    const refRows = gitOrigin(fixture, "for-each-ref", "--format=%(refname:strip=3) %(objectname)", "refs/heads/release/")
+    const heads = gitOrigin(fixture, "for-each-ref", "--format=%(refname:strip=2) %(objectname)", "refs/heads/")
       .split("\n")
       .filter(Boolean)
       .map((line) => {
         const [name, oid] = line.split(" ")
-        return { name: (name ?? "").replace(/^release\//, ""), target: { oid: oid ?? "" } }
+        return { name: name ?? "", target: { oid: oid ?? "" } }
       })
+    const headOid = (branch: string) => heads.find((head) => head.name === branch)?.target.oid ?? ""
+    const devOid = faults.overrideDevOid ?? headOid("dev")
+    const masterOid = faults.overrideMasterOid ?? headOid("master")
+    const refRows = heads
+      .filter((head) => head.name.startsWith("release/"))
+      .map((head) => ({ ...head, name: head.name.slice("release/".length) }))
     const repo: Record<string, unknown> = {}
     if (query.includes("devRef:")) repo["devRef"] = { target: { oid: devOid } }
     if (query.includes("masterRef:")) repo["masterRef"] = { target: { oid: masterOid } }

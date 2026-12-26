@@ -1,0 +1,106 @@
+name: Bundled shell arm64
+
+# The bundled bash.exe on Windows arm64 (#17368): provisioned on its own, and called by a built omo binary. The ci.yml
+# Windows jobs run the same two files on x64 only.
+on:
+  push:
+    branches: [dev]
+    paths:
+      - ".github/workflows/bundled-shell-arm64.yml"
+      - "bun.lock"
+      - "package.json"
+      - "packages/omo-native/compile-entry.ts"
+      - "packages/omo-native/compile-runtime.ts"
+      - "packages/omo-native/launcher-provision.ts"
+      - "packages/omo-native/trust-retention.ts"
+      - "packages/omo-native/test/bundled-shell*.windows.test.ts"
+      - "script/build-omo-binary.ts"
+      - "script/bundled-shell-sidecar.ts"
+      - "script/release-binary-shell-fixture.json"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/dev' }}
+
+env:
+  # Stall limits for git and npm (#16412), as in ci.yml.
+  GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+  GIT_HTTP_LOW_SPEED_TIME: "60"
+  npm_config_fetch_timeout: "60000"
+  npm_config_fetch_retries: "3"
+
+jobs:
+  bundled-shell:
+    runs-on: windows-11-arm
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: "1.5.0"
+
+      # The tests take their target from process.arch, so an x64 Bun under emulation would prove the wrong shell.
+      - name: Require a native arm64 Bun
+        shell: bash
+        run: test "$(bun -p process.arch)" = arm64
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Build the binary for the bundled shell test
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $toolchain = [regex]::Match((Get-Content -Raw rust-toolchain.toml), 'channel *= *"(.*)"').Groups[1].Value
+          rustup toolchain install $toolchain --profile minimal
+          rustup target add aarch64-pc-windows-msvc --toolchain $toolchain
+          cargo build --release -p senpi-desktop-engine --locked --target aarch64-pc-windows-msvc
+          cargo build --release -p omo-engine-trust-helper --locked --target aarch64-pc-windows-msvc
+          $env:RUSTFLAGS = "-C target-feature=+crt-static"
+          cargo build --release -p omo-git-job-helper --locked --target aarch64-pc-windows-msvc
+          $out = Join-Path $env:RUNNER_TEMP "bundled-shell-binary"
+          bun script/build-omo-binary.ts --target windows-arm64 --omo-version 0.0.0-test --omo-ai-version 0.0.0-test --out-dir $out
+          "OMO_SHELL_TEST_BINARY=$(Join-Path $out "omo-windows-arm64.exe")" >> $env:GITHUB_ENV
+
+      - name: Run the bundled shell tests
+        id: tests
+        shell: pwsh
+        run: |
+          bun test --timeout 30000 --reporter=junit "--reporter-outfile=$env:RUNNER_TEMP\bundled-shell.xml" `
+            ./packages/omo-native/test/bundled-shell.windows.test.ts `
+            ./packages/omo-native/test/bundled-shell-binary.windows.test.ts
+          exit $LASTEXITCODE
+
+      # A case that a changed promise skips still leaves the run green, so the report has to name both files with
+      # at least one case each, no failure and no skip.
+      - name: Require both files in the report, with no case skipped
+        id: report
+        shell: bash
+        run: |
+          for file in bundled-shell bundled-shell-binary; do
+            grep -E "<testsuite name=\"[^\"]*[/\\]$file\.windows\.test\.ts\" [^>]*tests=\"[1-9][0-9]*\" [^>]*failures=\"0\" skipped=\"0\"" \
+              "$RUNNER_TEMP/bundled-shell.xml" || { echo "::error::$file.windows.test.ts did not pass every case"; exit 1; }
+          done
+
+      - name: Write job summary
+        if: always()
+        shell: bash
+        env:
+          JOB_SUMMARY_TITLE: Bundled shell (windows-arm64)
+          JOB_SUMMARY_STATUS: ${{ job.status }}
+          JOB_SUMMARY_DETAILS: |
+            - Tests: ${{ steps.tests.outcome }}. Report check: ${{ steps.report.outcome }}.
+            - Runs the provisioned bash.exe, then one bash tool call from a windows-arm64 binary built from this commit.
+          JOB_SUMMARY_NEXT: Read the failed step; the test prints the tool result it got.
+        run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh

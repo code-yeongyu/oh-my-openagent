@@ -7,7 +7,8 @@ import type { MacSession } from "./session.ts"
 // event (not a warp) opens it, so Mission Control is opened first and the planter then moves the pointer there. The
 // result is reported, never assumed: the Space plant itself checks the count again. Mission Control takes a
 // machine-dependent time to show (a loaded guest took about 3 s), so the setup waits for the Dock to report its
-// group, under a deadline, instead of a fixed pause.
+// group, under a deadline, instead of a fixed pause. macOS 27 shows Mission Control without that group, so a host
+// there needs its second Space beforehand; a host that already has one is left as it is.
 
 const MISSION_CONTROL_DEADLINE_MS = 10_000
 const MISSION_CONTROL_SHOWN = `tell application "System Events" to tell process "Dock" to exists group "Mission Control"`
@@ -104,6 +105,10 @@ export async function ensureSecondSpace(session: MacSession): Promise<string> {
   const { planter } = session
   if (planter === undefined) return "no_planter"
   const hotkeys = await enableSpaceHotkeys()
+  const counted = planter.next((line) => line.ctl === "spaces", 3_000, "the number of Spaces")
+  planter.send("spaces")
+  const { count } = await counted
+  if (typeof count === "number" && count >= 2) return `already_${count} ${hotkeys}`
   const opened = await output(["/usr/bin/open", "-a", "Mission Control"])
   if (opened.code !== 0) return `mission_control_failed:${opened.text}`
   if (!(await missionControlShown(MISSION_CONTROL_DEADLINE_MS))) {
@@ -120,4 +125,21 @@ export async function ensureSecondSpace(session: MacSession): Promise<string> {
   await Bun.sleep(1_000)
   const added = clicked.code === 0 ? `add_desktop_clicked=${clicked.text}` : `add_desktop_failed:${clicked.text}`
   return `${added} ${hotkeys}`
+}
+
+const ARROW = { left: 123, right: 124 } as const
+
+/** Moves one Space with Control-Arrow, posted by the planter behind its console check. */
+export async function moveSpace(session: MacSession, direction: keyof typeof ARROW): Promise<void> {
+  const { planter } = session
+  if (planter === undefined) throw new Error("no planter to move Spaces with")
+  const moved = planter.next((line) => line.ctl === "space_moved", 5_000, `the Space to the ${direction}`)
+  planter.send(`move-space ${ARROW[direction]}`)
+  if ((await moved).switched !== true) throw new Error(`no Space to the ${direction} was shown`)
+}
+
+/** Leaves the windows that are open now on the first desktop and shows the second one. */
+export async function secondDesktop(session: MacSession): Promise<void> {
+  console.log(`SETUP spaces=${await ensureSecondSpace(session)}`)
+  await moveSpace(session, "right")
 }

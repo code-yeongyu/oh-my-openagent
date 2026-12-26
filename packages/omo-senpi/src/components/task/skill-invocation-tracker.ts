@@ -18,6 +18,7 @@ import {
   type ToolResultEvent,
   USER_REQUEST_PATTERNS,
   userText,
+  writtenFilesFromDetails,
 } from "./skill-invocation-events"
 import {
   depositSessionHandoff,
@@ -40,8 +41,8 @@ import {
 //   plan. Input whose `source` is "extension" is programmatically injected by an extension and is
 //   therefore agent-manufacturable, so it never feeds this channel.
 // - plan artifact: a successful read/write/edit on a .omo/plans/*.md path at ANY root (worktrees
-//   and external checkouts included), an apply_patch whose patch body touches one, or an eval
-//   result whose details.writtenFiles.files touches one. Touches are counted per normalized path
+//   and external checkouts included), an apply_patch whose patch body touches one, or a replayed
+//   eval result whose details.writtenFiles.files touches one. Touches are counted per normalized path
 //   (backslashes become forward slashes; roots stay distinct) with a monotonic per-tracker sequence
 //   for recency, feeding planArtifactReferences.
 // load_skills on a task spawn arms the CHILD only and is deliberately not a parent-session record.
@@ -219,9 +220,9 @@ export function createSkillInvocationTracker(pi: SenpiExtensionAPI): SkillInvoca
           toolName: call.name,
           input: call.args,
           isError: message["isError"],
-          details: message["details"],
         })
-        if (event !== undefined) observeToolResult(event, sessionId)
+        if (event === undefined) continue
+        observeToolResult({ ...event, writtenFiles: writtenFilesFromDetails(message["details"]) }, sessionId)
       }
     }
     restore(sessionId, kept)

@@ -31,7 +31,7 @@ pub struct Blocked {
 
 const fn window_of<'a>(target: &TargetRef<'a>) -> Option<&'a str> {
     match target {
-        TargetRef::Desktop => None,
+        TargetRef::Desktop | TargetRef::App(_) => None,
         TargetRef::Window(id) => Some(id),
     }
 }

@@ -4,10 +4,11 @@
 use omo_computer_core::backend::Refusal;
 
 use super::helper::{HelperFrame, HelperRequest};
+use super::placement::SpaceReader;
 use super::types::{AxWindowFacts, CaptureFault, CgWindow, DisplayRecord, RawFrame};
 
 /// The OS side of capture.
-pub trait CaptureOs: Send {
+pub trait CaptureOs: SpaceReader + Send {
     /// `CGWindowListCopyWindowInfo(kCGWindowListOptionAll)`, front to back.
     ///
     /// # Errors
@@ -23,14 +24,12 @@ pub trait CaptureOs: Send {
     fn frontmost_pid(&mut self) -> Option<u32>;
     /// The accessibility facts of the window; `None` when AX cannot match it.
     fn ax_window(&mut self, window: &CgWindow) -> Option<AxWindowFacts>;
-    /// The Space of the window through the probed SkyLight symbol; `None` when unresolved.
-    fn space_of(&mut self, number: u32) -> Option<String>;
     /// `CGGetActiveDisplayList` with each display's bounds and backing size.
     ///
     /// # Errors
     /// The display list cannot be read.
     fn displays(&mut self) -> Result<Vec<DisplayRecord>, Refusal>;
-    /// The SkyLight window-capture route when its symbol resolved; `None` otherwise.
+    /// The SkyLight window-capture route when its symbols resolved; `None` otherwise.
     fn skylight(&mut self) -> Option<&mut dyn SkylightCapture>;
     /// The running capture helper, started on first use.
     ///

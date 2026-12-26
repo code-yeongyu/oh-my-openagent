@@ -1,49 +1,15 @@
-# .opencode/ — Project-Scope Skills & Commands
+# .opencode/ - Legacy Project Skills and Commands
 
-**Generated:** 2026-08-24
+OpenCode's project-scope directory, kept while the repository moves to [`.agents/`](../.agents/AGENTS.md). It is frozen: change it only to mirror `.agents/`.
 
-## OVERVIEW
+- `skills/` holds copies of `work-with-pr`, `github-triage` and `pre-publish-review`. Keep each byte-identical to its `.agents/skills/` copy, in the same commit. OpenCode loads the copy here when both exist.
+- `command/` holds the slash commands `/get-unpublished-changes`, `/omomomo`, `/publish`, `/remove-deadcode` and `/security-research`. This is the copy OpenCode discovers; mirror it in `.agents/command/`.
+- `background-tasks.json` is old tracked runtime state.
 
-Project-scope OpenCode configuration: 4 skills and 5 slash commands committed alongside the source. Picked up by [`packages/omo-opencode/src/features/opencode-skill-loader/`](../packages/omo-opencode/src/features/opencode-skill-loader/) and the slash-command discovery pipeline.
+## Rules
 
-**Relationship to `.agents/`:** `.agents/` is the migration target during the `oh-my-opencode` → `oh-my-openagent` rename. It is a SUPERSET of `.opencode/` (mirrors all 4 skills + adds 9 more, mirrors the 5 commands). Both directories load during the transition; consumers should prefer `.agents/`.
-
-## SKILLS (4)
-
-| Skill | Purpose |
-|-------|---------|
-| `work-with-pr/` | Full PR lifecycle skill: worktree → implement → atomic commits → PR → verification loop → merge. |
-| `github-triage/` | Read-only triage of issues + PRs. 1 item = 1 background task. Writes evidence-backed reports. Never takes GitHub actions. |
-| `hyperplan/` | Adversarial multi-agent planning. 5 hostile category members cross-critique, lead synthesizes. |
-| `pre-publish-review/` | Nuclear-grade 12-agent pre-publish release gate. Runs `/get-unpublished-changes`, spawns unspecified-high agents per change, oracle for synthesis. |
-
-Each skill follows the standard layout (`SKILL.md` + optional `scripts/`, `references/`, `assets/`).
-
-## COMMANDS (5 slash commands)
-
-| Command | Purpose |
-|---------|---------|
-| `/get-unpublished-changes` | Compare HEAD with the latest published npm version and list unpublished changes. |
-| `/omomomo` | Easter-egg command — about oh-my-opencode. |
-| `/publish` | Publish via GitHub Actions workflow. Argument: `<patch|minor|major|explicit-semver>`. |
-| `/remove-deadcode` | Remove unused code with LSP-verified safety + atomic commits. |
-| `/security-research` | Run the Team Mode security-research audit with 3 vulnerability hunters and 2 PoC engineers. |
-
-## OTHER CONTENTS
-
-- `background-tasks.json` — Runtime state for active background tasks (gitignored from sensitive content but tracked structurally).
-- `bun.lock`, `package.json`, `node_modules/` — Skill dependencies (some skills install their own packages).
-- `.gitignore` — Local scope ignore patterns.
-
-## CONVENTIONS
-
-- **Skill YAML frontmatter is mandatory.** [`opencode-skill-loader`](../packages/omo-opencode/src/features/opencode-skill-loader/) rejects skills without `name` + `description`.
-- **Project-scope > user-scope.** A skill at `.opencode/skills/X/` overrides `~/.config/opencode/skills/X/` of the same name.
-- **Trigger words** in the skill description determine when OpenCode loads the skill. Be specific.
-- **Commands are user-visible.** Name them with a leading `/` (the loader normalizes filename → command).
-
-## ANTI-PATTERNS
-
-- Never duplicate a built-in skill from `packages/skills-loader-core/src/features/builtin-skills/` here without a clear reason.
+- Never add a skill here that does not also exist in `.agents/`; new skills go to `.agents/` only.
+- Give every `SKILL.md` a `name` and a `description`. The loader falls back to the directory name and an empty description, and the description decides when a skill is loaded.
+- A project skill replaces a user skill or built-in skill of the same name. Never duplicate a built-in from `packages/skills-loader-core/src/features/builtin-skills/` here without a clear reason.
 - Never commit `background-tasks.json` contents that include session IDs or token secrets.
-- Never write a skill that calls `session.promptAsync` directly — go through `dispatchInternalPrompt` (see root AGENTS.md "Internal message injection is dangerous").
+- Never write a skill that calls `session.promptAsync` directly; go through `dispatchInternalPrompt` (root `AGENTS.md`, "Internal message injection is dangerous").

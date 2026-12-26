@@ -1,3 +1,13 @@
+## 2026-12-22 - Optional bundled shell pass in runtime provisioning (#17368)
+
+`provisionBundledShell` unpacks `native/shell/**` as the last step of `provisionLauncher`, after the main payload, the
+copy of the executable and the install receipts. Each file is written to a temporary name and renamed, and
+`native/shell/<host>/.provisioned` appears only when every file is in place. A start skips the pass when that marker matches
+and every shell file still has its size. A file lost under a valid marker is put back once per build, recorded in
+`.restored`; a later loss is only reported until the folder is deleted (#17717). A pass first removes the temporary files
+that ended processes left in that folder. A manifest entry may name a zstd-compressed `stored` asset; both the stored and the unpacked bytes are
+checked. Bytes that differ from the manifest still stop the start.
+
 ## 2026-12-20 - Refresh remote conversation clients (#17412)
 
 Regenerated the bundled clients so they release stopped watches on reused connections.

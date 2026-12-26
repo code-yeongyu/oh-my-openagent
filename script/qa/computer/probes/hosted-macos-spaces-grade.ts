@@ -1,6 +1,6 @@
 // The target stays on its original desktop while the full-screen fixture
 // takes the display to a different Space. Visibility alone cannot establish either membership.
-import { type LedgerRow, parseLedger, type Verdict } from "./hosted-macos-live-ledger.ts"
+import type { LedgerRow } from "./hosted-macos-live-ledger.ts"
 
 type Answer = Pick<LedgerRow, "verdict" | "evidence">
 const confirms = (evidence: string): Answer => ({ verdict: "CONFIRMS", evidence })
@@ -17,6 +17,7 @@ export const SPACE_ROWS = [
   "ax-windows-off-space",
   "ax-press-off-space",
   "space-visit-activate",
+  "space-return-activate",
 ] as const
 export type SpaceRow = (typeof SPACE_ROWS)[number]
 
@@ -40,13 +41,13 @@ type Press =
   | { readonly kind: "pressed"; readonly lookup: string; readonly toggles: number; readonly note: string }
   | { readonly kind: "not-found" | "error"; readonly note: string }
 
-type Visit =
+/** One activation and whether its window's Space came up. */
+type Move =
   | {
       readonly kind: "tried"
       readonly before: Placement
       readonly method: string
-      readonly switched: boolean
-      readonly returned: boolean
+      readonly arrived: boolean
       readonly note: string
     }
   | { readonly kind: "error"; readonly note: string }
@@ -88,7 +89,8 @@ export type Observations = {
     readonly sck: Bracketed<Frame>
     readonly axWindows: Bracketed<AxWindows>
     readonly axPress: Bracketed<Press>
-    readonly visit: Visit
+    readonly visit: Move
+    readonly comeback: Move
   }
 }
 
@@ -175,9 +177,9 @@ function axPressOff(o: Observations): Answer {
   return contradicts(evidence)
 }
 
-function visitAnswer(visit: Extract<Visit, { kind: "tried" }>): Answer {
-  const evidence = `${visit.method}: switched=${visit.switched} returned=${visit.returned}; ${visit.note}`
-  return visit.switched && visit.returned ? confirms(evidence) : contradicts(evidence)
+function moveAnswer(move: Extract<Move, { kind: "tried" }>): Answer {
+  const evidence = `${move.method}: arrived=${move.arrived}; ${move.note}`
+  return move.arrived ? confirms(evidence) : contradicts(evidence)
 }
 
 export function gradeSpaces(o: Observations): Map<SpaceRow, Answer> {
@@ -217,6 +219,15 @@ export function gradeSpaces(o: Observations): Map<SpaceRow, Answer> {
     return answer
   }
 
+  function comeback(move: Move): Answer {
+    if (proof.verdict !== "CONFIRMS") return missing
+    if (move.kind === "error") return unmeasured(move.note)
+    const { targetOnScreen, active, target } = move.before
+    return targetOnScreen === true && active === before.spaces.active && onlySpace(target, active)
+      ? moveAnswer(move)
+      : unmeasured(`the return did not start on the target's desktop: ${JSON.stringify(move.before)}`)
+  }
+
   return new Map<SpaceRow, Answer>([
     ["second-space-fullscreen", second],
     ["copy-spaces", onActive ? contradicts(second.evidence) : proof],
@@ -235,11 +246,12 @@ export function gradeSpaces(o: Observations): Map<SpaceRow, Answer> {
     [
       "space-visit-activate",
       after.visit.kind === "tried"
-        ? bracket(after.visit, visitAnswer(after.visit))
+        ? bracket(after.visit, moveAnswer(after.visit))
         : second.verdict === "CONFIRMS"
           ? unmeasured(after.visit.note)
           : missing,
     ],
+    ["space-return-activate", comeback(after.comeback)],
   ])
 }
 
@@ -251,22 +263,4 @@ export function spaceRows(graded: Map<SpaceRow, Answer>, image: string, runLink?
     evidence: runLink ? answer.evidence : `synthetic replay only: ${answer.evidence}`,
     rerun: runLink ?? `computer-live-macos-probe.yml (spaces, ${image})`,
   }))
-}
-
-export function compareLedgers(committed: string, measured: string): string[] {
-  function index(text: string) {
-    const rows = new Map<string, Verdict>()
-    for (const row of parseLedger(text, SPACE_ROWS)) {
-      const key = `${row.question}@${row.image}`
-      if (rows.has(key)) throw new Error(`duplicate ledger row ${key}`)
-      rows.set(key, row.verdict)
-    }
-    return rows
-  }
-  const was = index(committed)
-  const now = index(measured)
-  const keys = [...new Set([...was.keys(), ...now.keys()])]
-  return keys
-    .filter((key) => was.get(key) !== now.get(key))
-    .map((key) => `${key}: committed ${was.get(key) ?? "nothing"}, measured ${now.get(key) ?? "nothing"}`)
 }

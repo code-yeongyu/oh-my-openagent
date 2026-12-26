@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto"
 import { lstat, readFile, rm } from "node:fs/promises"
 import { join } from "node:path"
-import { writeFileAtomic } from "./codex-config-atomic-write"
+import { writeCodexConfig, writeFileAtomic } from "./codex-config-atomic-write"
 import { hasForeignAgentRegistration } from "./codex-config-agents"
 import { parseAgentHeaderName, splitTomlSections } from "./codex-config-toml-sections"
 import type { LinkedAgent } from "./link-cached-plugin-agents"
@@ -39,7 +39,7 @@ export async function installDefaultAgentRole(input: {
           .filter((section) => section.header === null || parseAgentHeaderName(section.header) !== "default")
           .map((section) => section.text)
           .join("")
-        if (next !== config) await writeFileAtomic(configPath, next)
+        if (next !== config) await writeCodexConfig(configPath, next)
       }
       await rm(target)
       await rm(receipt)

@@ -333,4 +333,30 @@ describe("createSkillInvocationTracker - replay on session_start (omo#10378 2b)"
     expect(evaluateInvocationGuard("plan-consultant", state)).toEqual({ kind: "allow" })
     expect(evaluateInvocationGuard("plan-reviewer", state)).toEqual({ kind: "allow" })
   })
+
+  test("#given a live eval cell that reports its nested plan write #when both tool results arrive #then the plan touch counts once, live and after a replay", async () => {
+    // given
+    const pi = new FakeExtensionAPI()
+    const tracker = createSkillInvocationTracker(pi)
+    const details = { writtenFiles: { files: [PLAN], total: 1, hooked: 1 } }
+    const ctx = resumedCtx("sess-live-eval", [
+      toolCall("ev1", "eval", { language: "js", code: "write(plan, '# plan')" }),
+      toolResult("ev1", "eval", false, details),
+    ])
+    const counts = () =>
+      tracker
+        .stateFor("sess-live-eval")
+        .planArtifactReferences()
+        .map((ref) => [ref.path, ref.count])
+
+    // when
+    await pi.dispatch("tool_result", { type: "tool_result", toolName: "write", input: { path: PLAN } }, ctx)
+    await pi.dispatch("tool_result", { type: "tool_result", toolName: "eval", input: {}, details }, ctx)
+    const live = counts()
+    await pi.dispatch("session_start", { type: "session_start", reason: "reload" }, ctx)
+
+    // then
+    expect(live).toEqual([[PLAN, 1]])
+    expect(counts()).toEqual([[PLAN, 1]])
+  })
 })

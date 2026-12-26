@@ -2,7 +2,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs"
 import { hostname } from "node:os"
 
 import { ConsoleLostError, OffConsoleError } from "../console.ts"
-import { admitWindow, type LatencyRecord, p99 } from "../latency.ts"
+import { admitWindow, type LatencyRecord, p99, unmeasured } from "../latency.ts"
 import { observeCell } from "../observe-cell.ts"
 import {
   judgeAxSheetTrial,
@@ -14,6 +14,7 @@ import {
 } from "../selftest-judge.ts"
 import { dialogHits, SIGNALS, type Signal } from "../summary.ts"
 import { withSentinel } from "../with-sentinel.ts"
+import { hiddenSpaceControl } from "./hidden-space.ts"
 import { plant } from "./plants.ts"
 import { type HelperPaths, MacSession, receiptsOf } from "./session.ts"
 
@@ -99,7 +100,11 @@ async function axOnlyDialogTrial(session: MacSession, options: SelfTestOptions):
 }
 
 async function judge(session: MacSession, options: SelfTestOptions): Promise<number> {
-  const latency = recordedLatency(options.latencyFile) ?? (await calibrate(session, options))
+  const recorded = recordedLatency(options.latencyFile)
+  const nouns = Object.values(PLANT_NOUN)
+  const isComplete = recorded !== undefined && unmeasured(recorded, nouns).length === 0
+  const latency = isComplete ? recorded : await calibrate(session, options)
+  const uncalibrated = unmeasured(latency, nouns)
   const admission = admitWindow(options.windowMs, latency)
   if (!admission.ok) {
     console.log(`sentinel: refusing to judge negatives: ${admission.reason}`)
@@ -117,9 +122,11 @@ async function judge(session: MacSession, options: SelfTestOptions): Promise<num
   for (const line of observerFailureLines(session.events)) console.log(line)
   const retries = observerRetryProblems(session.events)
   for (const line of retries) console.log(`SENTINEL_OBSERVER_RETRY ${line}`)
-  const result = judgeSelfTest(trials, control.observed.signals)
+  const hidden = await hiddenSpaceControl(session, options.windowMs)
+  const result = judgeSelfTest(trials, control.observed.signals, hidden)
   for (const line of result.lines) console.log(line)
-  return retries.length > 0 ? 1 : result.exitCode
+  if (uncalibrated.length > 0) console.log(`SENTINEL_UNCALIBRATED ${uncalibrated.join(", ")}`)
+  return retries.length > 0 || uncalibrated.length > 0 ? 1 : result.exitCode
 }
 
 // Exit 2 means nothing was judged: the window was not admitted, or the login session does not hold the console.

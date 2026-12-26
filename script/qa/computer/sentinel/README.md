@@ -13,6 +13,8 @@ console the self-test exits 2 without posting; when the console is lost midway t
 - `with-sentinel.ts`: `withSentinel(scenario, fn, { session, windowMs })` for scenario sets.
 - `observe-cell.ts`: the per-cell desktop observer the conformance catalog attaches to every background cell.
 - `console.ts`: names why a login session may not post input.
+- `macos/hidden-space.ts`: the control the self-test cannot pass without. The display sleeps, the Space changes, and the
+  recording must not read clean.
 - `summary.ts` / `events.ts`: the pure reducer and the recorder's JSONL wire format.
 
 ## Adding a recorder for another OS

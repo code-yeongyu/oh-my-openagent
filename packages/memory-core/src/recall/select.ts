@@ -4,7 +4,7 @@
 // path. matchScore is reused over a description+body haystack (the SearchDocument
 // projection does not fit recall files, so the haystack is composed directly).
 
-import { matchScoreNormalized, parseQuery, type ParsedQuery } from "../search"
+import { parseQuery, type ParsedQuery } from "../search"
 import {
   isHanCharacter,
   rankRecallDocumentsBm25,
@@ -14,9 +14,9 @@ import {
   type RecallQueryExpansions,
 } from "./bm25"
 import { buildExcerpt } from "./excerpt"
-import { normalizedHaystack } from "./haystack"
 import type { RecallDocument } from "./provider"
 import { chooseRecallStrategy, hasCjk, type RecallStrategy } from "./strategy"
+import { type SubstringMatch, substringMatches } from "./substring-matches"
 
 export interface RecallCandidate {
   readonly path: string
@@ -69,9 +69,16 @@ export function selectRecallCandidates(
   const parsedQueries = queries.map(parseQuery).filter((query) => query.terms.length > 0 || query.phrases.length > 0)
   if (maxItems === 0 || parsedQueries.length === 0) return []
   const strategy = options.strategy ?? chooseRecallStrategy(documents, queries)
-  const unwidened = rankByStrategy(documents, queries, parsedQueries, options, strategy)
+  const matches =
+    strategy === "bm25"
+      ? []
+      : substringMatches(
+          documents.filter((document) => !isExcluded(document.path, options)),
+          parsedQueries,
+        )
+  const unwidened = rankByStrategy(documents, queries, parsedQueries, matches, options, strategy)
   const ranked = addsTerms(queries, options.expansions)
-    ? widenCandidates(documents, queries, parsedQueries, options, strategy, unwidened)
+    ? widenCandidates(documents, queries, parsedQueries, matches, options, strategy, unwidened)
     : unwidened
   return ranked.slice(0, maxItems).map((candidate) => ({ ...candidate, excerpt: candidate.excerpt() }))
 }
@@ -90,6 +97,7 @@ function rankByStrategy(
   documents: readonly RecallDocument[],
   queries: readonly string[],
   parsedQueries: readonly ParsedQuery[],
+  matches: readonly SubstringMatch[],
   options: SelectRecallOptions,
   strategy: RecallStrategy,
 ): RankedCandidate[] {
@@ -97,12 +105,12 @@ function rankByStrategy(
   if (strategy === "hybrid")
     return pinPhraseLeader(
       fuseCandidates(
-        rankSubstringCandidates(documents, parsedQueries, options),
+        rankSubstringCandidates(matches, parsedQueries),
         rankBm25(documents, queries, options, undefined).candidates,
       ),
-      phraseLeaderPath(documents, parsedQueries, options),
+      phraseLeaderPath(matches, parsedQueries),
     )
-  return rankSubstringCandidates(documents, parsedQueries, options)
+  return rankSubstringCandidates(matches, parsedQueries)
 }
 
 /**
@@ -117,6 +125,7 @@ function widenCandidates(
   documents: readonly RecallDocument[],
   queries: readonly string[],
   parsedQueries: readonly ParsedQuery[],
+  matches: readonly SubstringMatch[],
   options: SelectRecallOptions,
   strategy: RecallStrategy,
   unwidened: readonly RankedCandidate[],
@@ -124,8 +133,7 @@ function widenCandidates(
   const widened = rankBm25(documents, queries, options, options.expansions)
   const holdsEveryWord = new Set(widened.fullMatches)
   if (strategy !== "bm25") {
-    for (const candidate of rankSubstringCandidates(documents, parsedQueries, options))
-      holdsEveryWord.add(candidate.path)
+    for (const candidate of rankSubstringCandidates(matches, parsedQueries)) holdsEveryWord.add(candidate.path)
   }
   const kept = unwidened.filter((candidate) => holdsEveryWord.has(candidate.path))
   const keptPaths = new Set(kept.map((candidate) => candidate.path))
@@ -138,26 +146,15 @@ function isExcluded(path: string, options: SelectRecallOptions): boolean {
   return options.surfaced.has(path) || options.excludePaths?.has(path) === true
 }
 
-/** Every substring match after exclusions, best first; callers apply the cap. */
+/** Every substring match, best first; the matches hold no excluded note, and callers apply the cap. */
 function rankSubstringCandidates(
-  documents: readonly RecallDocument[],
+  matches: readonly SubstringMatch[],
   parsedQueries: readonly ParsedQuery[],
-  options: SelectRecallOptions,
 ): RankedCandidate[] {
   const queryTerms = collectQueryTerms(parsedQueries)
   const scored: RankedCandidate[] = []
-  for (const document of documents) {
-    if (isExcluded(document.path, options)) continue
-
-    const haystack = normalizedHaystack(document)
-    let best: number | null = null
-    for (const parsed of parsedQueries) {
-      const score = matchScoreNormalized(haystack, parsed)
-      if (score === null) continue
-      if (best === null || score < best) best = score
-    }
-    if (best === null) continue
-
+  for (const { document, scores } of matches) {
+    const best = Math.min(...scores.filter((score) => score !== null))
     scored.push({
       path: document.path,
       description: document.description,
@@ -228,7 +225,7 @@ function fuseCandidates(substring: readonly RankedCandidate[], bm25: readonly Ra
     }
   }
   for (const candidate of substring) vote(candidate, 1 / (RRF_K + 1), Number.POSITIVE_INFINITY)
-  bm25.forEach((candidate, rank) => vote(candidate, 1 / (RRF_K + rank + 1), rank))
+  for (const [rank, candidate] of bm25.entries()) vote(candidate, 1 / (RRF_K + rank + 1), rank)
   return [...fused.values()]
     .sort(
       (left, right) =>
@@ -252,19 +249,14 @@ function isNonCjkMultiWord(parsed: ParsedQuery): boolean {
  * hit. CJK queries are left to fusion, since substring matching is what fails on inflected Korean.
  */
 function phraseLeaderPath(
-  documents: readonly RecallDocument[],
+  matches: readonly SubstringMatch[],
   parsedQueries: readonly ParsedQuery[],
-  options: SelectRecallOptions,
 ): string | undefined {
-  const multiWord = parsedQueries.filter(isNonCjkMultiWord)
-  if (multiWord.length === 0) return undefined
+  const isMultiWord = parsedQueries.map(isNonCjkMultiWord)
   let leader: { path: string; score: number } | undefined
-  for (const document of documents) {
-    if (isExcluded(document.path, options)) continue
-    const haystack = normalizedHaystack(document)
-    for (const parsed of multiWord) {
-      const score = matchScoreNormalized(haystack, parsed)
-      if (score === null) continue
+  for (const { document, scores } of matches) {
+    for (const [query, score] of scores.entries()) {
+      if (score === null || isMultiWord[query] !== true) continue
       if (
         leader === undefined ||
         score < leader.score ||

@@ -23,30 +23,56 @@ export function driveHostSessionCancel(
 
 async function runDriver(context: LifecycleContext, record: TaskRecord, sink: HostSessionCancelSink): Promise<void> {
   const stillOurs = () => sink.active() && ownsPendingStop(record, context.store.load(record.task_id))
+  // Monotonic confirmation latch across the whole driver (#17468): tracks any in-flight handle
+  // close AND every pending close returned by retry passes so a late confirmation arriving after
+  // retry #1 starts is never overwritten or lost.
+  const lateConfirmed = Promise.withResolvers<boolean>()
+  let hasPending = false
+  let confirmedLate = false
+  const watchPending = (settled: Promise<boolean>): void => {
+    hasPending = true
+    void settled.then(
+      (closed) => {
+        if (!closed) return
+        confirmedLate = true
+        lateConfirmed.resolve(true)
+      },
+      () => undefined,
+    )
+  }
+  if (sink.pendingConfirm !== undefined) watchPending(sink.pendingConfirm)
   try {
     // The caller just ran a pass: start by waiting, joining only a close it left in flight.
-    let end = (await inFlightHostSessionEnd(context, record)?.catch(() => NOT_STARTED)) ?? NOT_STARTED
+    const existing = inFlightHostSessionEnd(context, record)
+    let end: HostSessionEnd =
+      existing === undefined
+        ? NOT_STARTED
+        : await Promise.race([existing.catch(() => NOT_STARTED), lateConfirmed.promise.then(() => LATE_ENDED)])
+    if (end.kind === "pending") watchPending(end.settled)
     for (const backoffMs of context.hostRetry.deferredRetryBackoffMs) {
       if (!stillOurs()) return
-      if (end.kind === "ended") return await sink.ended()
+      if (confirmedLate || end.kind === "ended") return await sink.ended()
       const wait = context.hostRetry.wait(backoffMs)
-      if (end.kind === "pending" && (await settledFirst(end.settled, wait))) {
+      if (hasPending && (await settledFirst(lateConfirmed.promise, wait))) {
         if (stillOurs()) await sink.ended()
         return
       }
       await wait
       if (!stillOurs()) return
-      end = await endOnce(context, record, sink.active)
+      if (confirmedLate) return await sink.ended()
+      end = await Promise.race([endOnce(context, record, sink.active), lateConfirmed.promise.then(() => LATE_ENDED)])
+      if (end.kind === "pending") watchPending(end.settled)
     }
     if (!stillOurs()) return
-    if (end.kind === "ended") return await sink.ended()
-    if (end.kind === "pending") finishOnLateClose(record, end.settled, sink, stillOurs)
+    if (confirmedLate || end.kind === "ended") return await sink.ended()
+    if (hasPending) finishOnLateClose(record, lateConfirmed.promise, sink, stillOurs)
   } finally {
     if (!retriesDisposed(context)) sink.settle()
   }
 }
 
 const NOT_STARTED: HostSessionEnd = { kind: "not_ended", reason: "driver_start" }
+const LATE_ENDED: HostSessionEnd = { kind: "ended", via: "close_session" }
 
 async function endOnce(context: LifecycleContext, record: TaskRecord, active: () => boolean): Promise<HostSessionEnd> {
   try {

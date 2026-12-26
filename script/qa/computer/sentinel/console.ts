@@ -12,7 +12,7 @@ export type ConsoleFacts = {
   readonly screenLocked: boolean
 }
 
-export type ConsoleLoss = { readonly input: string; readonly console: ConsoleFacts }
+type ConsoleLoss = { readonly input: string; readonly console: ConsoleFacts }
 
 export function isConsoleFacts(value: unknown): value is ConsoleFacts {
   return (

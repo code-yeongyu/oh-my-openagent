@@ -4,9 +4,9 @@ on:
   workflow_dispatch:
     inputs:
       probe:
-        description: "spaces: synthetic placement replay only; spaces-live: manual Spaces probe with sanitized TSV artifact only; live: existing live probe suite"
+        description: "spaces: synthetic placement replay only; spaces-live: manual Spaces probe with sanitized TSV artifact only; space-placement: the macOS backend's Space placement on the Spaces fixture; off-space-capture: the macOS backend's capture of a window on another Space; ax-press-off-space: its accessibility press on another desktop, under the disturbance sentinel; lease-space-visit: the Spaces probe, then the macOS backend's visit to another Space and back; live: existing live probe suite; presence: the overlay's cursor glide; input-guard: real keys and clicks against the lease input guard"
         type: choice
-        options: [live, spaces, spaces-live]
+        options: [live, spaces, spaces-live, space-placement, off-space-capture, ax-press-off-space, lease-space-visit, presence, input-guard]
         default: live
         required: true
   pull_request:
@@ -50,13 +50,13 @@ jobs:
           test "$RUNNER_ENVIRONMENT" = github-hosted
           scratch=$(mktemp -d "$RUNNER_TEMP/p1.XXXXXX")
           trap 'rm -rf "$scratch"' EXIT
-          cp script/qa/computer/probes/hosted-macos-{spaces,spaces-grade,spaces-grade.test,live-ledger,live-ledger.test}.ts "$scratch/"
+          cp script/qa/computer/probes/hosted-macos-{spaces,spaces-grade,spaces-grade.test,spaces-safe-ledger,live-ledger,live-ledger.test}.ts "$scratch/"
           cd "$scratch"
           bun test ./hosted-macos-spaces-grade.test.ts ./hosted-macos-live-ledger.test.ts
           bun ./hosted-macos-spaces.ts | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Probe live Spaces placement (manual opt-in, sanitized TSV artifact only)
-        if: github.event_name == 'workflow_dispatch' && inputs.probe == 'spaces-live'
+        if: github.event_name == 'workflow_dispatch' && (inputs.probe == 'spaces-live' || inputs.probe == 'lease-space-visit')
         shell: bash
         env:
           PROBE_IMAGE: ${{ matrix.os }}
@@ -94,6 +94,7 @@ jobs:
               "ax-windows-off-space",
               "ax-press-off-space",
               "space-visit-activate",
+              "space-return-activate",
             ])
             writeFileSync(output, sanitizeSpaceLedger(raw, image, link))
           ' "$out/ledger.tsv" "$safe/spaces.${PROBE_IMAGE}.tsv"
@@ -123,12 +124,112 @@ jobs:
           fi
 
       - name: Upload sanitized Spaces ledger
-        if: always() && github.event_name == 'workflow_dispatch' && inputs.probe == 'spaces-live'
+        if: always() && github.event_name == 'workflow_dispatch' && (inputs.probe == 'spaces-live' || inputs.probe == 'lease-space-visit')
         uses: actions/upload-artifact@v7
         with:
           name: hosted-macos-spaces-ledger-${{ matrix.os }}
           path: ${{ runner.temp }}/p1-spaces-live-ledger-*/spaces.${{ matrix.os }}.tsv
           if-no-files-found: error
+
+      # A ledger that drifted does not keep the backend from being measured.
+      - name: Accept the backend on the Spaces fixture (manual opt-in)
+        if: "!cancelled() && github.event_name == 'workflow_dispatch' && (inputs.probe == 'space-placement' || inputs.probe == 'off-space-capture' || inputs.probe == 'lease-space-visit')"
+        shell: bash
+        env:
+          PROBE: ${{ inputs.probe }}
+          PROBE_IMAGE: ${{ matrix.os }}
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          case "$PROBE" in
+            space-placement) live_test=a_window_behind_a_full_screen_space_is_on_another_space want=3 ;;
+            off-space-capture) live_test=a_window_on_another_space_is_captured_through_skylight want=4 ;;
+            lease-space-visit) live_test=lease_space_visit::a_lease_visits_another_space_and_returns want=5 ;;
+            *) exit 1 ;;
+          esac
+          toolchain=$(sed -n 's/^channel *= *"\(.*\)"/\1/p' rust-toolchain.toml)
+          rustup toolchain install "$toolchain" --profile minimal --component clippy
+          rustup default "$toolchain"
+          cargo clippy -p omo-computer-backend-macos --all-targets --locked -- -D warnings
+          cargo test -p omo-computer-backend-macos --locked
+          OMO_SPACES_SCRATCH=$(mktemp -d "$RUNNER_TEMP/space-placement.XXXXXX")
+          trap 'rm -rf "$OMO_SPACES_SCRATCH"' EXIT
+          export OMO_SPACES_SCRATCH OMO_SPACES_FIXTURE="$OMO_SPACES_SCRATCH/fixture"
+          probes=script/qa/computer/probes
+          xcrun swiftc -j 2 -o "$OMO_SPACES_FIXTURE" "$probes"/hosted-macos-live/{accessibility,capture,output,symbols}.swift "$probes"/hosted-macos-spaces-{fixture,read}.swift
+          cargo test -p omo-computer-backend-macos --locked --test space_placement_live -- --ignored --exact --nocapture "$live_test" 2>&1 | tee "$OMO_SPACES_SCRATCH/log"
+          rows=$(grep -o 'ROW.*' "$OMO_SPACES_SCRATCH/log")
+          printf '### %s (%s)\n\n```text\n%s\n```\n' "$PROBE" "$PROBE_IMAGE" "$rows" >>"$GITHUB_STEP_SUMMARY"
+          test "$(wc -l <<<"$rows")" -eq "$want"
+
+      - name: Accept the backend's off-Space accessibility press (manual opt-in)
+        if: github.event_name == 'workflow_dispatch' && inputs.probe == 'ax-press-off-space'
+        shell: bash
+        env:
+          PROBE_IMAGE: ${{ matrix.os }}
+        run: |
+          set -euo pipefail
+          toolchain=$(sed -n 's/^channel *= *"\(.*\)"/\1/p' rust-toolchain.toml)
+          rustup toolchain install "$toolchain" --profile minimal --component clippy
+          rustup default "$toolchain"
+          cargo clippy -p omo-computer-backend-macos --all-targets --locked -- -D warnings
+          cargo test -p omo-computer-backend-macos --locked
+          out=$(mktemp -d "$RUNNER_TEMP/ax-press.XXXXXX")
+          trap 'rm -rf "$out"' EXIT
+          fixture=$(bash script/qa/computer/conformance/fixtures/native-macos/build.sh "$out")
+          status=0
+          bun script/qa/computer/probes/hosted-macos-ax-press.ts "$fixture" \
+            cargo test -p omo-computer-backend-macos --locked --test ax_press_live -- --ignored --nocapture --exact \
+            2>&1 | tee "$out/log" || status=$?
+          {
+            printf '### Off-Space accessibility press (%s)\n\n```text\n' "$PROBE_IMAGE"
+            grep -oE '(ROW|LEG|SENTINEL|SENTINEL_FAULT)[[:space:]].*' "$out/log" || echo "no measured row"
+            printf '```\n'
+          } >>"$GITHUB_STEP_SUMMARY"
+          test "$(grep -oE 'ROW[[:space:]].*' "$out/log" | wc -l)" -eq 2 || status=1
+          exit "$status"
+
+      - name: Glide the overlay under live capture
+        if: inputs.probe == 'presence'
+        env:
+          PROBE_IMAGE: ${{ matrix.os }}
+        run: bun script/qa/computer/presence/macos-cursor-glide.ts --out "$RUNNER_TEMP/cursor-glide"
+
+      - name: Upload cursor-glide rows and samples
+        if: always() && inputs.probe == 'presence'
+        uses: actions/upload-artifact@v7
+        with:
+          name: cursor-glide-${{ matrix.os }}
+          path: ${{ runner.temp }}/cursor-glide
+          if-no-files-found: error
+
+      - name: Withhold real input under the lease input guard
+        if: github.event_name == 'workflow_dispatch' && inputs.probe == 'input-guard'
+        shell: bash
+        env:
+          PROBE_IMAGE: ${{ matrix.os }}
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          toolchain=$(sed -n 's/^channel *= *"\(.*\)"/\1/p' rust-toolchain.toml)
+          rustup toolchain install "$toolchain" --profile minimal --component clippy
+          rustup default "$toolchain"
+          cargo clippy -p omo-computer-backend-macos --all-targets --locked -- -D warnings
+          cargo test -p omo-computer-backend-macos --locked guard::
+          scratch=$(mktemp -d "$RUNNER_TEMP/input-guard.XXXXXX")
+          trap 'rm -rf "$scratch"' EXIT
+          xcrun swiftc -parse-as-library -o "$scratch/fixture" script/qa/computer/probes/hosted-macos-guard-fixture.swift
+          status=0
+          cargo run -p omo-computer-backend-macos --locked --example input_guard_live -- run "$scratch/fixture" 2>&1 | tee "$scratch/log" || status=1
+          # The same tap, made to listen only, has to let the key through.
+          options=crates/omo-computer-backend-macos/src/guard/os/ffi.rs
+          sed -i '' 's/WITHHOLDING: u32 = 0;/WITHHOLDING: u32 = 1;/' "$options"
+          grep -q 'WITHHOLDING: u32 = 1;' "$options"
+          cargo run -p omo-computer-backend-macos --locked --example input_guard_live -- listen-only-control "$scratch/fixture" 2>&1 | tee -a "$scratch/log" || status=1
+          rows=$(grep '^ROW' "$scratch/log")
+          printf '### Lease input guard (%s)\n\n```text\n%s\n```\n' "$PROBE_IMAGE" "$rows" >>"$GITHUB_STEP_SUMMARY"
+          test "$(wc -l <<<"$rows")" -eq 13
+          exit "$status"
 
       - name: Probe live accessibility, input and capture
         if: inputs.probe == 'live'
@@ -174,7 +275,7 @@ jobs:
     name: hosted macos live ledger
     needs: [probe]
     if: always() && github.event_name != 'pull_request' && inputs.probe == 'live'
-    runs-on: ${{ github.repository == 'code-yeongyu/oh-my-openagent' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'instabox-small' || 'ubuntu-26.04' }}
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
