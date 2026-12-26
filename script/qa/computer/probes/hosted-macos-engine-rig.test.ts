@@ -3,7 +3,7 @@ import { deflateSync } from "node:zlib"
 
 import type { Engine, Json, JsonObject } from "../linux/lib/engine.ts"
 import { borderInk, inkNear } from "./hosted-macos-engine-leases.ts"
-import { aim, fixtureColour, refOf } from "./hosted-macos-engine-rig.ts"
+import { aim, engineEnv, fixtureColour, refOf } from "./hosted-macos-engine-rig.ts"
 
 /** An engine that answers from `replies` and refuses anything else. */
 function engine(replies: Readonly<Record<string, Json>>) {
@@ -56,6 +56,11 @@ function png(pixels: readonly (readonly [number, number, number])[]): Uint8Array
   const row = deflateSync(Buffer.from([0, ...pixels.flat()]))
   return Buffer.concat([signature, chunk("IHDR", header), chunk("IDAT", row), chunk("IEND", Buffer.alloc(0))])
 }
+
+test("the engine gets none of this run's own variables, which it would refuse", () => {
+  const env = { PATH: "/bin", OMO_COMPUTER_QA_SESSION: "1", OMO_COMPUTER_BACKEND: "fake" }
+  expect(engineEnv(env)).toEqual({ PATH: "/bin", OMO_COMPUTER_BACKEND: "macos" })
+})
 
 test("the share of a frame in the fixture's orange leaves white, red and transparent black out", () => {
   const orange = [255, 128, 0] as const

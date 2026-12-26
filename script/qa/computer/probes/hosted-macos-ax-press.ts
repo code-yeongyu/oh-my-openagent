@@ -9,7 +9,7 @@ import { ConsoleLostError, OffConsoleError } from "../sentinel/console.ts"
 import { buildHelpers } from "../sentinel/macos/build.ts"
 import { Helper } from "../sentinel/macos/helper.ts"
 import { MacSession } from "../sentinel/macos/session.ts"
-import { moveSpace, secondDesktop } from "../sentinel/macos/spaces.ts"
+import { onSecondDesktop, secondDesktop } from "../sentinel/macos/spaces.ts"
 import { withSentinel } from "../sentinel/with-sentinel.ts"
 import { unsupportedHostReason } from "./hosted-macos-live-ledger.ts"
 
@@ -58,22 +58,23 @@ async function accept(executable: string, act: readonly string[], scratch: strin
     const targetPids = [fixture.pid]
     const session = await MacSession.open({ helpers, targetPids, withPlanter: true, beforeTypist: secondDesktop })
     try {
-      let accepted = true
-      for (const { scenario, test, presses } of ACTS) {
-        const before = pressCount(report)
-        const env = { OMO_FIXTURE_PID: String(fixture.pid) }
-        const { result, summary, verdict } = await withSentinel(scenario, () => run([...act, test], env), {
-          session,
-          windowMs: WINDOW_MS,
-        })
-        const after = pressCount(report)
-        const passed = result === 0 && verdict === "clean" && after - before === presses
-        for (const fault of summary.faults) console.log(`SENTINEL_FAULT ${scenario} ${fault}`)
-        console.log(`LEG ${scenario} ${passed ? "PASS" : "FAIL"} pressCount=${before}->${after} act=${result}`)
-        accepted &&= passed
-      }
-      await moveSpace(session, "left")
-      return accepted
+      return await onSecondDesktop(session, async () => {
+        let accepted = true
+        for (const { scenario, test, presses } of ACTS) {
+          const before = pressCount(report)
+          const env = { OMO_FIXTURE_PID: String(fixture.pid) }
+          const { result, summary, verdict } = await withSentinel(scenario, () => run([...act, test], env), {
+            session,
+            windowMs: WINDOW_MS,
+          })
+          const after = pressCount(report)
+          const passed = result === 0 && verdict === "clean" && after - before === presses
+          for (const fault of summary.faults) console.log(`SENTINEL_FAULT ${scenario} ${fault}`)
+          console.log(`LEG ${scenario} ${passed ? "PASS" : "FAIL"} pressCount=${before}->${after} act=${result}`)
+          accepted &&= passed
+        }
+        return accepted
+      })
     } finally {
       for (const receipt of await session.close()) console.log(receipt)
     }
