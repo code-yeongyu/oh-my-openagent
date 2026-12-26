@@ -53,6 +53,7 @@ import {
 } from "./observe-paths"
 import { KIBITZER_SIDECAR_RETENTION_MS, pruneKibitzerSidecars } from "./observe-prune"
 import { WAKE_MODEL_MAX_CHARS, capped, kibitzerWakeRecord, redactKibitzerWakeReason } from "./observe-record"
+import type { KibitzerSessionModelNotice } from "./sidecar-model"
 import type { KibitzerWakeOutcome } from "./sidecar-outcome"
 
 export {
@@ -101,6 +102,8 @@ export interface KibitzerObservability {
   own(sessionId: string, context: MemoryIdentityContext): void
   /** One settled wake: one ndjson line, then the diagnostic streak. Synchronous, never throws. */
   onWake(outcome: KibitzerWakeOutcome, context: MemoryIdentityContext, recall?: KibitzerWakeRecall): void
+  /** A child runs on the session's own model: said once per session, like the unavailable notice it replaces. */
+  onSessionModel(sessionId: string, notice: KibitzerSessionModelNotice): void
   /**
    * Makes the session's queued records durable, releases its directory, forgets its streak and
    * sweeps the identity's aged sidecar directories (detached; `whenIdle` covers it).
@@ -222,12 +225,22 @@ export function createKibitzerObservability(options: KibitzerObservabilityOption
   /** ONE warning per session for a permanent configuration state; never counted into the streak. */
   function noticeConfiguration(outcome: KibitzerWakeOutcome): void {
     const configuration = outcome.configuration
-    if (configuration === undefined || configurationNotified.has(outcome.sessionId)) return
-    configurationNotified.add(outcome.sessionId)
+    if (configuration !== undefined) noticeOnce(outcome.sessionId, configuration)
+  }
+
+  function noticeOnce(
+    sessionId: string,
+    configuration: Pick<KibitzerUnavailableRecord, "category" | "cause" | "model" | "missingProviders">,
+  ): void {
+    if (configurationNotified.has(sessionId)) return
+    configurationNotified.add(sessionId)
     const record: KibitzerUnavailableRecord = {
       version: 1,
       category: capped(redactKibitzerEventText(configuration.category), WAKE_MODEL_MAX_CHARS),
       cause: configuration.cause,
+      ...(configuration.model === undefined
+        ? {}
+        : { model: capped(redactKibitzerEventText(configuration.model), WAKE_MODEL_MAX_CHARS) }),
       // A chain can list a dozen providers; the entry is stored bounded, exactly as the renderer draws it.
       ...(configuration.missingProviders === undefined
         ? {}
@@ -241,7 +254,7 @@ export function createKibitzerObservability(options: KibitzerObservabilityOption
       options.appendEntry(UNAVAILABLE_ENTRY_TYPE, record)
     } catch (error) {
       warn("omo-senpi kibitzer unavailable notice append failed", {
-        sessionId: outcome.sessionId,
+        sessionId,
         error: describe(error),
       })
     }
@@ -312,6 +325,7 @@ export function createKibitzerObservability(options: KibitzerObservabilityOption
   return {
     own,
     onWake,
+    onSessionModel: (sessionId, notice) => noticeOnce(sessionId, { cause: "session_model", ...notice }),
     async onSessionShutdown(sessionId, context): Promise<void> {
       streaks.delete(sessionId)
       configurationNotified.delete(sessionId)
