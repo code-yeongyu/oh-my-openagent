@@ -49,6 +49,7 @@ export const HARNESS_IDS: typeof Eager.HARNESS_IDS = ["codex", "opencode", "omo"
 export const IsolationBackendKindSchema: typeof Eager.IsolationBackendKindSchema = createLazySchema(
   () => loadEager().IsolationBackendKindSchema,
 )
+export const isolationDefaults: typeof Eager.isolationDefaults = createLazySchema(() => loadEager().isolationDefaults)
 export const OMO_CONFIG_HARNESS_IDS: typeof Eager.OMO_CONFIG_HARNESS_IDS = [
   "opencode",
   "native",
