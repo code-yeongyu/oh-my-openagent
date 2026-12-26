@@ -218,6 +218,17 @@ describe("pruneProvisionedRuntimes", () => {
 })
 
 describe("removeReplacedLauncher", () => {
+  test("#given Windows case differences between launcher spelling and .old files on disk #when removing replaced launchers #then case-folded matches are removed (#17672)", () => {
+    // given
+    writeFileSync(join(root, "omo.exe.old"), "old")
+    writeFileSync(join(root, "omo.exe.old-12345678-1234-1234-1234-123456789abc"), "rollback")
+    // when
+    removeReplacedLauncher(join(root, "OMO.EXE"), "win32")
+    // then
+    expect(existsSync(join(root, "omo.exe.old"))).toBe(false)
+    expect(existsSync(join(root, "omo.exe.old-12345678-1234-1234-1234-123456789abc"))).toBe(false)
+  })
+
   test("#given unique rollback executables from completed Windows updates #then the next launch removes them while preserving unrelated files", () => {
     const launcher = join(root, "omo.exe")
     const rollback = `${launcher}.old-12345678-1234-1234-1234-123456789abc`

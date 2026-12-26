@@ -1,7 +1,19 @@
-import { readdirSync, renameSync, rmSync } from "node:fs"
-import { basename, dirname, join, sep } from "node:path"
+import { readdirSync, readlinkSync, renameSync, rmSync } from "node:fs"
+import { basename, dirname, join } from "node:path"
 import { listProcesses } from "./bin/lib/process-list.js"
 import { RELEASE_VERSION } from "./release-version"
+import {
+  createProcessSnapshot,
+  foldCase,
+  inspectTargetFolder,
+  isTargetInUse,
+  normalizeComparisonPath,
+  parsePruneVersion,
+  resolveRootIdentity,
+  type RunningProcess,
+  type RunningProcessInput,
+  type TargetFolder,
+} from "./runtime-prune-identity"
 
 // Every release provisions ~/.omo/binary-runtime/<version>/ (~250MB) and nothing removed the old ones,
 // so a standalone install grew by one runtime per update. A launch prunes the versions older than its
@@ -17,10 +29,11 @@ export type RuntimePruneResult = {
 }
 
 /**
- * Command lines of the processes running on this machine, or undefined when they cannot be listed.
- * An unknown answer prunes nothing: deleting the runtime of a live session would break it mid-run.
+ * Running processes (command lines or structured entries with pid/exe) on this machine, or undefined
+ * when they cannot be listed. An unknown answer prunes nothing: deleting the runtime of a live
+ * session would break it mid-run.
  */
-export type ListRunningCommands = () => readonly string[] | undefined
+export type ListRunningCommands = () => readonly RunningProcessInput[] | undefined
 
 export function pruneProvisionedRuntimes(options: {
   readonly root: string
@@ -31,6 +44,8 @@ export function pruneProvisionedRuntimes(options: {
   readonly keep?: readonly string[]
 }): RuntimePruneResult {
   const platform = options.platform ?? process.platform
+  // `platform` selects the policy; the root is a real folder, so a Windows host spells its paths the Windows way.
+  const pathPlatform = process.platform === "win32" ? "win32" : platform
   const result = { removed: [] as string[], kept: [] as string[], failed: [] as { version: string; reason: string }[] }
   let entries: string[]
   try {
@@ -38,47 +53,76 @@ export function pruneProvisionedRuntimes(options: {
   } catch {
     return result
   }
-  // A prune interrupted between its rename and its delete leaves a renamed tree that nothing runs from.
-  // A live pruner's tree is skipped: it may still rename that tree back to a runtime in use.
-  for (const entry of entries.filter((name) => name.startsWith(PRUNE_PREFIX))) {
-    if (pruneOwnerAlive(entry)) continue
-    try {
-      rmSync(join(options.root, entry), { recursive: true, force: true })
-    } catch {
-      // Still held (a Windows handle closes late); the next prune retries it.
-    }
-  }
-  const named = new Set(options.keep ?? [])
   const older = entries
     .filter((name) => RELEASE_VERSION.test(name) && Bun.semver.order(name, options.current) < 0)
     .sort((left, right) => Bun.semver.order(right, left))
+  // Resolve the canonical root once. If the real path cannot be resolved, fail closed and prune nothing.
+  const rootIdentity = resolveRootIdentity(options.root, pathPlatform)
+  if (rootIdentity === undefined) {
+    result.kept.push(...older)
+    return result
+  }
+  const deadLeftovers = entries.filter((name) => name.startsWith(PRUNE_PREFIX) && !pruneOwnerAlive(name))
+  const named = new Set(options.keep ?? [])
   // A named runtime is kept on its own account, outside the one rollback runtime.
   result.kept.push(...older.filter((name) => named.has(name)))
   const unnamed = older.filter((name) => !named.has(name))
   result.kept.push(...unnamed.slice(0, RETAINED_PREVIOUS_RUNTIMES))
   const candidates = unnamed.slice(RETAINED_PREVIOUS_RUNTIMES)
-  if (candidates.length === 0) return result
+  if (deadLeftovers.length === 0 && candidates.length === 0) return result
+
   // Windows refuses to rename a directory while a file inside it is open, which covers a running
   // runtime without a CIM query that costs seconds on every launch.
-  const list = platform === "win32" ? () => [] : (options.listRunning ?? listRunningCommands)
+  const list = platform === "win32" ? () => [] : (options.listRunning ?? (() => listRunningProcesses(platform)))
   const running = list()
   if (running === undefined) {
     result.kept.push(...candidates)
     return result
   }
-  const renamed: { version: string; directory: string; pruning: string }[] = []
+  const targetHints = [
+    ...candidates,
+    ...deadLeftovers,
+    ...deadLeftovers.map((entry) => parsePruneVersion(entry)).filter((value): value is string => value !== undefined),
+  ]
+  const snapshot = createProcessSnapshot(running, pathPlatform, targetHints)
+
+  // A prune interrupted between its rename and its delete leaves a renamed tree. Check both its owner
+  // pid (above) and whether any live process still runs from it before removing (#17672).
+  for (const entry of deadLeftovers) {
+    const inspected = inspectTargetFolder(rootIdentity.realRoot, entry, pathPlatform)
+    if (inspected.kind !== "ok") continue
+    const leftoverVersion = parsePruneVersion(entry)
+    if (isTargetInUse(snapshot, rootIdentity, inspected.target, leftoverVersion, pathPlatform)) continue
+    try {
+      rmSync(join(rootIdentity.realRoot, entry), { recursive: true, force: true })
+    } catch {
+      // Still held (a Windows handle closes late); the next prune retries it.
+    }
+  }
+
+  if (candidates.length === 0) return result
+  const renamed: { version: string; directory: string; pruning: string; target: TargetFolder }[] = []
   for (const version of candidates) {
-    const directory = join(options.root, version)
-    if (runsFrom(running, directory)) {
+    const directory = join(rootIdentity.realRoot, version)
+    const inspected = inspectTargetFolder(rootIdentity.realRoot, version, pathPlatform)
+    if (inspected.kind === "missing") {
+      result.removed.push(version)
+      continue
+    }
+    if (inspected.kind === "unknown") {
+      result.kept.push(version)
+      continue
+    }
+    if (isTargetInUse(snapshot, rootIdentity, inspected.target, version, pathPlatform)) {
       result.kept.push(version)
       continue
     }
     // Rename first so a launch of this version that races the delete re-provisions a whole runtime
     // instead of running from a half-deleted one.
-    const pruning = join(options.root, `${PRUNE_PREFIX}${version}-${process.pid}`)
+    const pruning = join(rootIdentity.realRoot, `${PRUNE_PREFIX}${version}-${process.pid}`)
     try {
       renameSync(directory, pruning)
-      renamed.push({ version, directory, pruning })
+      renamed.push({ version, directory, pruning, target: inspected.target })
     } catch (error) {
       // Gone since the listing: a concurrent pruner renamed it first and is removing it.
       if (errorCode(error) === "ENOENT") {
@@ -90,12 +134,19 @@ export function pruneProvisionedRuntimes(options: {
     }
   }
   if (renamed.length === 0) return result
-  // A runtime started between the listing above and its rename still runs from the old path. Once
-  // renamed, nothing new can start there, so one more listing catches every such process; its runtime
-  // goes back before it loads a file lazily. An unreadable second listing keeps every runtime.
+  // A runtime started between the listing above and its rename still runs from the old path or the
+  // renamed inode. Once renamed, nothing new can start there, so one more listing catches every such
+  // process; its runtime goes back before it loads a file lazily. An unreadable second listing keeps
+  // every runtime.
   const after = list()
-  for (const { version, directory, pruning } of renamed) {
-    if (after === undefined || runsFrom(after, directory)) {
+  const afterHints = renamed.flatMap(({ version, pruning }) => [version, basename(pruning)])
+  const afterSnapshot = after === undefined ? undefined : createProcessSnapshot(after, pathPlatform, afterHints)
+  for (const { version, directory, pruning, target } of renamed) {
+    const targetAfter: TargetFolder = {
+      ...target,
+      normPruningPath: normalizeComparisonPath(pruning, pathPlatform),
+    }
+    if (afterSnapshot === undefined || isTargetInUse(afterSnapshot, rootIdentity, targetAfter, version, pathPlatform)) {
       try {
         renameSync(pruning, directory)
         result.kept.push(version)
@@ -114,11 +165,6 @@ export function pruneProvisionedRuntimes(options: {
   return result
 }
 
-// The launcher execs the runtime by its absolute path, so argv[0] starts with the runtime directory.
-function runsFrom(commands: readonly string[], directory: string): boolean {
-  return commands.some((command) => command.startsWith(`${directory}${sep}`))
-}
-
 /**
  * The Windows replace command `omo update` prints moves the running launcher aside to `<launcher>.old`,
  * because Windows cannot overwrite a running executable. A launch of the new version removes it.
@@ -126,7 +172,7 @@ function runsFrom(commands: readonly string[], directory: string): boolean {
 export function removeReplacedLauncher(launcher: string, platform: NodeJS.Platform = process.platform): void {
   if (platform !== "win32") return
   const directory = dirname(launcher)
-  const prefix = `${basename(launcher)}.old`
+  const prefix = foldCase(`${basename(launcher)}.old`, platform)
   let entries: string[]
   try {
     entries = readdirSync(directory)
@@ -134,11 +180,12 @@ export function removeReplacedLauncher(launcher: string, platform: NodeJS.Platfo
     return
   }
   for (const entry of entries) {
+    const folded = foldCase(entry, platform)
     if (
-      entry !== prefix &&
+      folded !== prefix &&
       !(
-        entry.startsWith(`${prefix}-`) &&
-        /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(entry.slice(prefix.length + 1))
+        folded.startsWith(`${prefix}-`) &&
+        /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(folded.slice(prefix.length + 1))
       )
     )
       continue
@@ -150,10 +197,28 @@ export function removeReplacedLauncher(launcher: string, platform: NodeJS.Platfo
   }
 }
 
-// doctor's `ps` listing; an empty one never comes from a real host (this process is running).
-function listRunningCommands(): readonly string[] | undefined {
-  const commands = listProcesses().map((entry: { command: string }) => entry.command)
-  return commands.length === 0 ? undefined : commands
+function readProcExe(pid: number): string | undefined {
+  if (!Number.isSafeInteger(pid) || pid <= 0) return undefined
+  try {
+    return readlinkSync(`/proc/${pid}/exe`)
+  } catch {
+    return undefined
+  }
+}
+
+// doctor's `ps` listing enriched with /proc/<pid>/exe on Linux; an empty one never comes from a real
+// host (this process is running).
+function listRunningProcesses(platform: NodeJS.Platform): readonly RunningProcess[] | undefined {
+  const entries = listProcesses()
+  if (entries.length === 0) return undefined
+  if (platform !== "linux") {
+    return entries.map((entry: { pid: number; command: string }) => ({ pid: entry.pid, command: entry.command }))
+  }
+  return entries.map((entry: { pid: number; command: string }) => ({
+    pid: entry.pid,
+    command: entry.command,
+    exe: readProcExe(entry.pid),
+  }))
 }
 
 // `.prune-<version>-<pid>`: signal 0 probes the pid without touching it; EPERM means it exists.
