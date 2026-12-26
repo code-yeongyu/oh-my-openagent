@@ -1,16 +1,16 @@
 import { existsSync, watch } from "node:fs"
-import { readFile, writeFile } from "node:fs/promises"
+import { readFile } from "node:fs/promises"
 import { createConnection } from "node:net"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
+import { writeRunJsonAtomic } from "../run-artifacts"
 import { waitForFilesystemState } from "../supervisor-test-signals"
 
 const [mode, runDir] = process.argv.slice(2)
 if (mode === undefined || runDir === undefined) throw new Error("mode and runDir are required")
 
-const writeMarker = async (name: string, value: unknown): Promise<void> => {
-  await writeFile(join(runDir, name), `${JSON.stringify(value)}\n`, "utf8")
-}
+// The tests parse a marker as soon as its name appears, so it must never be visible half written (#17791).
+const writeMarker = (name: string, value: unknown): Promise<void> => writeRunJsonAtomic(join(runDir, name), value)
 
 if (mode === "inspect") {
   const ledger = JSON.parse(await readFile(join(runDir, "ledger.json"), "utf8")) as Record<string, unknown>
