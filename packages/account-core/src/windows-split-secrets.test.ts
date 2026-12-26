@@ -366,6 +366,46 @@ describe("the clean-up at omo's start", () => {
     expect([...windows.entries.keys()]).toEqual([])
   })
 
+  test("#given a long sign-in is stored #when the write is done, and again when the person signs out #then no note of the write is left", async () => {
+    const windows = credentialManager()
+    const notes = () => [...windows.entries.keys()].filter((name) => name.endsWith(".writing"))
+
+    await windows.store().write(signIn(6000))
+    expect(notes()).toEqual([])
+    // A write that was cut off, then a sign-out.
+    windows.crashAfter(2)
+    await windows
+      .store()
+      .write(signIn(6000))
+      .catch(() => undefined)
+    windows.recover()
+    expect(notes()).toHaveLength(1)
+    await windows.store().clear()
+
+    expect([...windows.entries.keys()]).toEqual([])
+  })
+
+  test("#given a write that was cut off before its first part #when omo starts #then its note goes after ten minutes, not before", async () => {
+    const windows = credentialManager()
+    const home = await temporaryHome()
+    windows.crashAfter(1)
+    await windows
+      .store()
+      .write(signIn(6000))
+      .catch(() => undefined)
+    windows.recover()
+    const started = Date.now()
+    const clock = spyOn(Date, "now")
+    onTestFinished(() => clock.mockRestore())
+    const startAfter = async (minutes: number) => {
+      clock.mockImplementation(() => started + minutes * 60_000)
+      await tidyWindowsSignIn(api, { platform: "win32", secrets: windows.secrets, home })
+      return windows.entries.size
+    }
+
+    expect([await startAfter(9), await startAfter(11)]).toEqual([1, 0])
+  })
+
   test("#given nothing to tidy up #when omo starts #then it changes nothing and does not wait for the sign-in lock", async () => {
     const windows = credentialManager()
     const home = await temporaryHome()

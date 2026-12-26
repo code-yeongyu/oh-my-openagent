@@ -103,21 +103,24 @@ export async function removeUnnamedParts(
   key: Key,
   underLock: (action: () => Promise<void>) => Promise<void>,
 ): Promise<void> {
-  const unnamed = async (): Promise<Slot[]> => {
+  /** The slots to empty; null when there is nothing to tidy up, or a write is going on. */
+  const unnamed = async (): Promise<Slot[] | null> => {
     const found: Slot[] = []
     for (const slot of SLOTS) if ((await entries.get(part(key, slot, 0))) !== null) found.push(slot)
-    const since = Number((await entries.get(writing(key))) ?? Number.NaN)
-    if (Date.now() - since < WRITE_MS) return []
+    const since = await entries.get(writing(key))
+    if (since !== null && Date.now() - Number(since) < WRITE_MS) return null
     // Read last: whatever was found above and is named by now belongs to a finished write.
     const named = manifestOf(await entries.get(key))?.slot
-    return found.filter((slot) => slot !== named)
+    const slots = found.filter((slot) => slot !== named)
+    return slots.length === 0 && since === null ? null : slots
   }
   // The usual start finds none and takes no lock.
-  if ((await unnamed()).length === 0) return
+  if ((await unnamed()) === null) return
   await underLock(async () => {
     const slots = await unnamed()
+    if (slots === null) return
     for (const slot of slots) await clearSlotOf(entries, key, slot)
-    if (slots.length > 0) await entries.delete(writing(key))
+    await entries.delete(writing(key))
   })
 }
 
