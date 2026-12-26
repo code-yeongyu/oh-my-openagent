@@ -413,11 +413,12 @@ jobs:
           $toolchain = [regex]::Match((Get-Content -Raw rust-toolchain.toml), 'channel *= *"(.*)"').Groups[1].Value
           rustup toolchain install $toolchain --profile minimal
           rustup target add x86_64-pc-windows-msvc --toolchain $toolchain
-          # The same three calls as native-binary-parity: the binary embeds these executables and does not build without them.
+          # The same four calls as native-binary-parity: the binary embeds these executables and does not build without them.
           cargo build --release -p senpi-desktop-engine --locked --target x86_64-pc-windows-msvc
           cargo build --release -p omo-engine-trust-helper --locked --target x86_64-pc-windows-msvc
           $env:RUSTFLAGS = "-C target-feature=+crt-static"
           cargo build --release -p omo-git-job-helper --locked --target x86_64-pc-windows-msvc
+          cargo build --release -p omo-memory-file-helper --locked --target x86_64-pc-windows-msvc
           $out = Join-Path $env:RUNNER_TEMP "bundled-shell-binary"
           bun script/build-omo-binary.ts --target windows-x64 --omo-version 0.0.0-test --omo-ai-version 0.0.0-test --out-dir $out
           "OMO_SHELL_TEST_BINARY=$(Join-Path $out "omo-windows-x64.exe")" >> $env:GITHUB_ENV
@@ -2478,7 +2479,10 @@ jobs:
           # It stages the git job helper on Windows only (omo#10391); its own call, static CRT as released.
           if [[ "${{ matrix.target }}" == windows-* ]]; then
             RUSTFLAGS="-C target-feature=+crt-static" cargo build --release -p omo-git-job-helper --locked --target ${{ matrix.rust-target }}
+            export RUSTFLAGS="-C target-feature=+crt-static"
           fi
+          # The memory file helper ships on every target (omo#16293), on Windows with a static CRT as released.
+          cargo build --release -p omo-memory-file-helper --locked --target ${{ matrix.rust-target }}
 
       # build-omo-binary embeds the keychain helper into darwin binaries (#11262); the release lane
       # signs it, this parity leg embeds an unsigned build.
