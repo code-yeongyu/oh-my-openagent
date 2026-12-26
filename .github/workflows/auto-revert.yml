@@ -6,7 +6,9 @@ name: Auto-revert
 # (script/auto-revert-culprit.ts picks it), enables auto-merge on it and comments on the culprit's PR. One revert PR per
 # culprit, and a revert is never reverted. Per-commit runs finish out of order, so a red run whose range still holds an
 # unfinished ancestor defers; that ancestor's completion settles it (red: it is judged; green: it re-judges the nearest
-# red head after it), which is why green runs trigger this too.
+# red head after it), which is why green runs trigger this too. A first red run proves little on hosted runners (#16906):
+# its failed jobs run once more, the verdict waits for that second attempt, and only a failure that comes back (the same
+# test, or the same job when no test ran) reverts a merge (script/auto-revert-repeat.ts).
 on:
   workflow_run:
     workflows: [CI, CI platform]
@@ -85,6 +87,7 @@ jobs:
           JOB_SUMMARY_DETAILS: |
             - Trigger CI run (${{ github.event.workflow_run.conclusion }}): ${{ github.event.workflow_run.html_url }} at `${{ github.event.workflow_run.head_sha }}`.
             - Picks the merge that turned dev red (first red head after the last green head; the newest when several merges share the range), opens `auto-revert/<sha>` with auto-merge and comments on the culprit PR.
+            - Runs the failed jobs of a first red attempt once more, and reverts only when the same test, or the same job without tests, fails again. A failure that did not come back is listed as cleared.
             - Defers while a run inside the red range has not finished; a green run re-judges the nearest red head after it.
             - Skips when the culprit is a revert, a published release-state landing, already has a revert branch or PR, or is already reverted on dev.
           JOB_SUMMARY_NEXT: On a conflict, fix forward or revert by hand; the culprit PR has a comment with the red run.

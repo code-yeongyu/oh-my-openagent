@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use omo_computer_core::backend::{BackendResult, Presence, PRESENCE_UNAVAILABLE};
 
-use super::mark::Fault;
+use super::mark::{Colour, Fault};
 use super::raise::{serve, Desktop, Reports, Stopper};
 
 /// The window thread that owns the marks.
@@ -50,7 +50,7 @@ impl<D: Desktop> Surface<D> {
     /// # Errors
     /// The fault that kept a mark off the screen; no mark is left behind.
     pub fn raise(&mut self) -> Result<(), Fault> {
-        if self.worker.as_ref().is_some_and(|worker| open(&worker.up)) {
+        if self.is_up() {
             return Ok(());
         }
         self.lower()?;
@@ -112,6 +112,14 @@ impl<D: Desktop> Drop for Surface<D> {
 }
 
 impl<D: Desktop> Presence for Surface<D> {
+    fn set_colour(&mut self, colour: Colour) {
+        D::paint(&mut self.spec, colour);
+    }
+
+    fn is_up(&mut self) -> bool {
+        self.worker.as_ref().is_some_and(|worker| open(&worker.up))
+    }
+
     fn show(&mut self) -> BackendResult<()> {
         self.raise().map_err(|_| PRESENCE_UNAVAILABLE)
     }

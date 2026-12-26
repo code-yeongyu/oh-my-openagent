@@ -3,8 +3,8 @@
 **Status: OPEN.** This ledger is part 1 of the Windows live tier. The row it belongs to closes only when every
 acceptance line passes, and part 2 still owes two of them:
 
-- each leg's scenario run through the Windows live driver (`script/qa/computer/windows.ts`, added by the Windows
-  driver rows), with `SET windows-full tier=<t> ...` and `blocked reason=backend_not_built` until a scenario exists;
+- a hosted run of the Windows live set (`script/qa/computer/windows.ts`), which counts elevated and mixed DPI with the
+  other Windows legs and reports lock, disconnect and secure desktop as owed;
 - an owned Windows guest for every leg that does not read `CONFIRMS` here, with the guest job and its
   `runner_unavailable` watchdog. Placing that guest is a maintainers' decision; no machine is rented.
 
