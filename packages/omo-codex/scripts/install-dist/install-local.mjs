@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// omo-codex-install:f85189f32d3e031401abe4d8f2f1d9f9421ab9efac5212299ef977536581cf4d:11c925bd03b7cf1fbbe23759a79814db6d22bf23568b976a1ca621cf69daaeb9
+// omo-codex-install:d679595ea6f638e818078879811affc67542fc8a29a124c293cf942ef214607d:7c399da72674044de4a8e4903248439f1942bced48192d47f8c0c5b33ff1296c
 var __defProp = Object.defineProperty;
 var __getOwnPropNames = Object.getOwnPropertyNames;
 var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
@@ -7738,6 +7738,7 @@ __export(exports_eager, {
   isGithubCliReminderEnabled: () => isGithubCliReminderEnabled,
   isOmoDeviceServiceEnabled: () => isOmoDeviceServiceEnabled,
   isOmoTelemetryEnabled: () => isOmoTelemetryEnabled,
+  isolationDefaults: () => isolationDefaults,
   normalizeLegacyModelEntry: () => normalizeLegacyModelEntry,
   normalizeLegacyModelFields: () => normalizeLegacyModelFields,
   resolveErrorStreakSettings: () => resolveErrorStreakSettings,
@@ -7783,11 +7784,12 @@ function loadEager() {
   }
   return cachedEager;
 }
-var cachedEager, HARNESS_IDS2, IsolationBackendKindSchema2, OMO_CONFIG_HARNESS_IDS2, OMO_CONFIG_LEGACY_HARNESS_ALIASES2, OMO_CONFIG_LEGACY_HARNESS_IDS2, OmoAgentDefSchema2, OmoCategoryConfigSchema2, OmoConfigLayerSchema2, OmoConfigProfileSchema2, OmoConfigSchema2, OmoGitMasterSettingsLayerSchema2, OmoGitMasterSettingsSchema2, OmoKeywordDetectorSettingsSchema2, OmoMemoryRecallSchema2, OmoMemorySettingsSchema2, OmoReasoningSchema2, OmoSidePanelSettingsSchema2, OmoTaskSettingsSchema2, OmoTypedHarnessConfigSchema2, canonicalHarnessName2 = (...args) => loadEager().canonicalHarnessName(...args), canonicalizeLegacyCategoryNames2 = (...args) => loadEager().canonicalizeLegacyCategoryNames(...args), canonicalizeLegacyHarnessBlocks2 = (...args) => loadEager().canonicalizeLegacyHarnessBlocks(...args), harnessBlockKey2 = (harness) => `[${harness}]`, isOmoTelemetryEnabled2 = (...args) => loadEager().isOmoTelemetryEnabled(...args), resolveOmoTaskSettings2 = (...args) => loadEager().resolveOmoTaskSettings(...args);
+var cachedEager, HARNESS_IDS2, IsolationBackendKindSchema2, isolationDefaults2, OMO_CONFIG_HARNESS_IDS2, OMO_CONFIG_LEGACY_HARNESS_ALIASES2, OMO_CONFIG_LEGACY_HARNESS_IDS2, OmoAgentDefSchema2, OmoCategoryConfigSchema2, OmoConfigLayerSchema2, OmoConfigProfileSchema2, OmoConfigSchema2, OmoGitMasterSettingsLayerSchema2, OmoGitMasterSettingsSchema2, OmoKeywordDetectorSettingsSchema2, OmoMemoryRecallSchema2, OmoMemorySettingsSchema2, OmoReasoningSchema2, OmoSidePanelSettingsSchema2, OmoTaskSettingsSchema2, OmoTypedHarnessConfigSchema2, canonicalHarnessName2 = (...args) => loadEager().canonicalHarnessName(...args), canonicalizeLegacyCategoryNames2 = (...args) => loadEager().canonicalizeLegacyCategoryNames(...args), canonicalizeLegacyHarnessBlocks2 = (...args) => loadEager().canonicalizeLegacyHarnessBlocks(...args), harnessBlockKey2 = (harness) => `[${harness}]`, isOmoTelemetryEnabled2 = (...args) => loadEager().isOmoTelemetryEnabled(...args), resolveOmoTaskSettings2 = (...args) => loadEager().resolveOmoTaskSettings(...args);
 var init_schema = __esm(() => {
   init_lazy_schema();
   HARNESS_IDS2 = ["codex", "opencode", "omo"];
   IsolationBackendKindSchema2 = createLazySchema(() => loadEager().IsolationBackendKindSchema);
+  isolationDefaults2 = createLazySchema(() => loadEager().isolationDefaults);
   OMO_CONFIG_HARNESS_IDS2 = [
     "opencode",
     "native",
