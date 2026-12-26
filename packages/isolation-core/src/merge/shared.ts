@@ -21,7 +21,7 @@ export interface MergeState {
 export interface IsolationMergeResult extends MergeState {
   patch_path?: string
   nested_patch_paths?: string[]
-  /** Submodules the child changed that no patch carries. */
+  /** Submodules the child changed whose changes did not reach the parent. */
   omitted_submodules?: string[]
   summary_path: string
   files_changed: number
@@ -123,10 +123,15 @@ export async function writeArtifacts(delta: DeltaPatchResult, options: ArtifactO
     for (const path of nested.patch.split("\n").flatMap(parseDiffGitLinePaths))
       files.add(`${nested.relativePath}/${path}`)
   }
+  for (const change of delta.submoduleChanges) {
+    for (const path of change.patch.split("\n").flatMap(parseDiffGitLinePaths)) files.add(`${change.path}/${path}`)
+  }
+  // Until they are applied, all of them count as left out.
+  const omitted = [...new Set([...delta.omittedSubmodules, ...delta.submoduleChanges.map(({ path }) => path)])].sort()
   return {
     patch_path,
     nested_patch_paths,
-    ...(delta.omittedSubmodules.length ? { omitted_submodules: delta.omittedSubmodules } : {}),
+    ...(omitted.length ? { omitted_submodules: omitted } : {}),
     summary_path: join(dir, "isolation-summary.md"),
     files_changed: files.size,
   }
