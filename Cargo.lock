@@ -2152,6 +2152,7 @@ name = "omo-computer-session"
 version = "0.0.0"
 dependencies = [
  "arc-swap",
+ "image",
  "libc",
  "omo-computer-backend-fake",
  "omo-computer-core",

@@ -1,4 +1,4 @@
-use std::io::Write;
+use std::io::{BufRead, BufReader, Write};
 use std::process::{Command, Stdio};
 
 use omo_computer_core::results::Diagnosis;
@@ -16,26 +16,25 @@ fn requests(backend: &str, lines: &str) -> Vec<Value> {
         .env("OMO_COMPUTER_BACKEND", backend)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
         .spawn()
         .expect("start engine");
-    let sent = child
-        .stdin
-        .take()
-        .expect("stdin")
-        .write_all(lines.as_bytes());
-    let output = child.wait_with_output().expect("engine exits");
-    assert!(output.status.success(), "{output:?}");
-    sent.expect("send requests");
-    String::from_utf8(output.stdout)
-        .expect("UTF-8")
+    let mut input = child.stdin.take().expect("stdin");
+    let mut output = BufReader::new(child.stdout.take().expect("stdout")).lines();
+    let replies = lines
         .lines()
-        .map(|line| serde_json::from_str(line).expect("RPC reply"))
-        .collect()
+        .map(|line| {
+            writeln!(input, "{line}").expect("request");
+            let reply = output.next().expect("answered").expect("reply");
+            serde_json::from_str(&reply).expect("RPC reply")
+        })
+        .collect();
+    drop(input);
+    assert!(child.wait().expect("engine exits").success());
+    replies
 }
 
 #[test]
-fn macos_launch_serves_only_permission_diagnosis() {
+fn a_macos_launch_answers_diagnosis_everywhere_and_opens_a_session_only_on_a_mac() {
     let replies = requests(
         "macos",
         r#"{"jsonrpc":"2.0","id":1,"method":"diagnose"}
@@ -64,8 +63,12 @@ fn macos_launch_serves_only_permission_diagnosis() {
         assert!(capture.relaunch_required.is_some());
     }
     assert_eq!(replies[1]["error"]["code"], -32602);
-    assert_eq!(replies[2]["error"]["code"], -32601);
-    assert_eq!(replies[3]["error"]["code"], -32601);
+    // Without a Mac behind it the launch knows no other method.
+    let is_mac = cfg!(target_os = "macos");
+    assert_eq!(replies[2]["result"].is_object(), is_mac, "{}", replies[2]);
+    for reply in &replies[2..4] {
+        assert_eq!(reply["error"]["code"] != -32601, is_mac, "{reply}");
+    }
 }
 
 #[test]

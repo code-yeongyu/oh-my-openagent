@@ -4,7 +4,7 @@ import type { ComputerHostContext } from "@oh-my-opencode/senpi-desktop-tool/reg
 import { resolveComputerSettings } from "@oh-my-opencode/senpi-desktop-tool"
 
 import { registerComputerEvalBinding } from "./eval-binding"
-import { bindingOf, HOST_CONTEXT, host, scope } from "./eval-binding.test-support"
+import { bindingOf, HOST_CONTEXT, host, scope, UNASKED } from "./eval-binding.test-support"
 import { createComputerEvalRuntime } from "./eval-engine"
 
 const app = {
@@ -19,6 +19,7 @@ function bound(onApp: () => void, release: () => Promise<void> = async () => {},
   const sent: string[] = []
   const state = { enabled: true, context: HOST_CONTEXT as ComputerHostContext }
   const engine: ChildEngine = {
+    ...UNASKED,
     backend: "child",
     pid: 1,
     exited: new Promise(() => {}),

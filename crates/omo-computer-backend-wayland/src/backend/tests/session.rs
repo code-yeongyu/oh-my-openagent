@@ -133,7 +133,7 @@ fn the_stop_chord_suspends_the_session() {
 fn a_closed_session_keeps_only_its_stop_chord_and_an_ended_engine_nothing() {
     let mut run = run(Script::default(), true);
     run.refuses_typing_unasked("desktop");
-    run.session.close();
+    run.session.close().expect("closes");
     run.rig.only_the_chord_is_open();
     drop(run.session);
     run.rig.nothing_is_open();

@@ -103,6 +103,33 @@ fn two_fitting_windows_ask_for_a_choice_and_the_choice_is_kept() {
     assert_eq!(why(&wrong).0, EngineCode::WindowNotFound);
 }
 
+/// macOS lists windows that an app keeps and draws nowhere, some as wide as its menu bar.
+#[test]
+fn a_window_that_nobody_can_see_is_no_choice() {
+    let mut unseen = window("103", "Safari", 9, false);
+    unseen["hidden"] = json!(true);
+    unseen["title"] = json!("");
+    let shown = window("101", "Safari", 9, false);
+    let tree = json!({ "role": "window", "title": "one" });
+    let ax = json!({ "101": tree, "103": tree });
+    let mut one = desk(
+        &json!({ "windows": [shown, unseen], "ax": ax, "apps": [] }),
+        None,
+    );
+    let app = one
+        .get(json!({ "name": "Safari" }))
+        .expect("the one window");
+    assert_eq!(app.window.id, "101");
+    let mut named = unseen.clone();
+    named["title"] = json!("Behind");
+    let mut two = desk(
+        &json!({ "windows": [shown, named], "ax": ax, "apps": [] }),
+        None,
+    );
+    let refused = two.get(json!({ "name": "Safari" })).expect_err("refused");
+    assert_eq!(why(&refused).1, Some(Reason::Ambiguous));
+}
+
 #[test]
 fn an_app_that_opens_two_windows_reports_the_open_beside_the_candidates() {
     let apps = json!([{ "app": "Safari", "windows": [

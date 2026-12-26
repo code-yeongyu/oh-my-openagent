@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
-use omo_computer_core::backend::{EpochChange, Refusal};
+use omo_computer_core::backend::{Colour, EpochChange, Refusal};
 use omo_computer_core::error::{EngineCode, Reason};
 use omo_computer_core::params::Point;
 
@@ -18,6 +18,14 @@ pub enum CallOutcome {
     Proceed,
     /// An AX write goes out and is never answered.
     CannotComplete,
+}
+
+/// The stop listener fails: once `after` more units went out, for its next `polls` polls and arms.
+#[derive(Debug)]
+pub struct StopLoss {
+    pub after: u32,
+    pub polls: u32,
+    pub refusal: Refusal,
 }
 
 #[derive(Debug)]
@@ -37,6 +45,10 @@ pub struct FakeState {
     pub epochs: VecDeque<EpochChange>,
     pub cursor: Option<Point>,
     pub held: BTreeSet<String>,
+    /// The keys and buttons the engine itself pressed and has not released, as the sink names them.
+    pub engine_down: BTreeSet<String>,
+    /// Events posted so far, texts aside.
+    pub posted: u32,
     pub clipboard: Option<String>,
     pub focus_read_pos: BTreeMap<String, usize>,
     pub focus_record_pos: BTreeMap<FocusRecordKind, usize>,
@@ -50,7 +62,12 @@ pub struct FakeState {
     /// Foreground posts an open input tap has not read yet.
     pub tap_open: bool,
     pub tapped_posts: VecDeque<crate::input_tap::TappedInput>,
+    /// When the shown presence surface goes away, from the scenario's start.
+    pub presence_lost_at: Option<u64>,
+    pub presence_hangs_ms: Option<u64>,
+    pub presence_colour: Option<Colour>,
     pub stop_pressed: bool,
+    pub stop_loss: Option<StopLoss>,
     /// How many `stop_timeline` presses have fired.
     pub stop_press_pos: usize,
     /// How many times a live stop listener was polled.
@@ -61,6 +78,20 @@ pub struct FakeState {
 }
 
 impl FakeState {
+    /// One event or one scalar of a text went out.
+    pub fn unit_sent(&mut self) {
+        if let Some(loss) = &mut self.stop_loss {
+            loss.after = loss.after.saturating_sub(1);
+        }
+    }
+
+    /// What the stop listener fails with now.
+    pub fn stop_fault(&mut self) -> Option<Refusal> {
+        let loss = self.stop_loss.as_mut().filter(|loss| loss.after == 0)?;
+        loss.polls = loss.polls.checked_sub(1)?;
+        Some(loss.refusal.clone())
+    }
+
     pub fn new(mut scenario: FakeScenario, start_ms: u64) -> Self {
         scenario
             .ax_notification_timeline
@@ -98,6 +129,8 @@ impl FakeState {
             user_inputs: timeline::absolute(&scenario.user_input_timeline, start_ms),
             epochs: VecDeque::new(),
             cursor: scenario.cursor,
+            engine_down: BTreeSet::new(),
+            posted: 0,
             held: BTreeSet::new(),
             clipboard: scenario.clipboard.as_ref().and_then(|c| c.text.clone()),
             focus_read_pos: BTreeMap::new(),
@@ -108,7 +141,11 @@ impl FakeState {
             page_loads: Vec::new(),
             tap_open: false,
             tapped_posts: VecDeque::new(),
+            presence_lost_at: None,
+            presence_hangs_ms: None,
+            presence_colour: None,
             stop_pressed: false,
+            stop_loss: None,
             stop_press_pos: 0,
             stop_polls: 0,
             stop_queues: Vec::new(),

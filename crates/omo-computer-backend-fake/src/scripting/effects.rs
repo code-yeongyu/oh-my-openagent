@@ -9,6 +9,7 @@ use crate::backend::FakeBackend;
 use crate::method::FakeMethod;
 use crate::scenario::{FocusRecordKind, FocusRecordOutcome, FrameAxis};
 use crate::sink::quoted;
+use crate::state::StopLoss;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ClipboardRead {
@@ -169,6 +170,16 @@ impl FakeBackend {
     /// The user presses the stop chord: the live listener's next poll reports it.
     pub fn press_stop_chord(&self) {
         self.lock().stop_pressed = true;
+    }
+
+    /// The stop listener is lost once `after` more units went out: its next `polls` polls and arms
+    /// answer `refusal`.
+    pub fn lose_stop_listener(&self, after: u32, polls: u32, refusal: Refusal) {
+        self.lock().stop_loss = Some(StopLoss {
+            after,
+            polls,
+            refusal,
+        });
     }
 
     /// Sends a preview frame to the subscriber; returns whether one is subscribed.

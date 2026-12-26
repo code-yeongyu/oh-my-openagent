@@ -1,7 +1,7 @@
 //! JSON-RPC 2.0 framing: parses one request line, dispatches it to the session and answers
 //! one reply line. A well-formed request without an id is a notification: it gets no reply
 //! and never reaches the session, so it can send nothing. The one notification the protocol
-//! defines, `$/cancel`, has nothing to cancel on this serial loop.
+//! defines, `$/cancel`, is taken by the reader (`crate::running`) while the call still runs.
 
 use omo_computer_core::methods::Method;
 use omo_computer_core::requests::read_apps_release;
@@ -134,9 +134,12 @@ fn dispatch(session: &mut Session, name: &str, mut params: Value) -> Result<Valu
             .stop_path_start_checked(parse(params)?)
             .map_err(|r| refused(&r))?),
         Method::StopPathStop => json!(session.stop_path_stop(parse(params)?)),
+        Method::StopPathResume => json!(session
+            .stop_path_resume(parse(params)?)
+            .map_err(|r| refused(&r))?),
         Method::StopPathStatus => {
             parse::<omo_computer_core::params::EmptyParams>(params)?;
-            json!(session.stop_path_status())
+            json!(session.stop_path_status_now())
         }
         Method::StopPathHeartbeat => {
             parse::<omo_computer_core::params::EmptyParams>(params)?;
@@ -145,12 +148,16 @@ fn dispatch(session: &mut Session, name: &str, mut params: Value) -> Result<Valu
         }
         Method::SessionClose => {
             parse::<omo_computer_core::params::EmptyParams>(params)?;
-            session.close();
+            session.close().map_err(|r| refused(&r))?;
             Value::Null
         }
         Method::Capabilities => {
             parse::<omo_computer_core::params::EmptyParams>(params)?;
             json!(session.capabilities())
+        }
+        Method::Diagnose => {
+            parse::<omo_computer_core::params::EmptyParams>(params)?;
+            json!(session.diagnose().ok_or_else(not_found)?)
         }
         Method::Displays => {
             parse::<omo_computer_core::params::EmptyParams>(params)?;
@@ -164,6 +171,10 @@ fn dispatch(session: &mut Session, name: &str, mut params: Value) -> Result<Valu
         Method::Click => json!(session
             .click(parse(params)?)
             .map_err(|r| refused_call(&r))?),
+        Method::Scroll => json!(session
+            .scroll(parse(params)?)
+            .map_err(|r| refused_call(&r))?),
+        Method::Drag => json!(session.drag(parse(params)?).map_err(|r| refused_call(&r))?),
         Method::TypeText => json!(session
             .type_text(parse(params)?)
             .map_err(|r| refused_call(&r))?),

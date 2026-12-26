@@ -5,6 +5,7 @@ import { readFileSync } from "node:fs"
 import { availableParallelism } from "node:os"
 import { Worker } from "node:worker_threads"
 import { autoModeMutations } from "./auto-mode-mutations.mjs"
+import { computerDesktopMutations } from "./computer-desktop-mutations.mjs"
 import { computerSessionMutations } from "./computer-session-mutations.mjs"
 import { configMigrationLockMutations } from "./config-migration-lock-mutations.mjs"
 import { flatAdoptionMutations } from "./flat-adoption-mutations.mjs"
@@ -14,6 +15,7 @@ import { continuationSteerMutations } from "./ulw-loop-continuation-steer-mutati
 
 // #17383: Change one transition at a time. Require both the property and the action that exposes the fault.
 const faults = {
+  ...computerDesktopMutations,
   ...computerSessionMutations,
   "omo-native-bundled-shell": [
     [
