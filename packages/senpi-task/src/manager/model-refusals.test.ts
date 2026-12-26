@@ -20,7 +20,7 @@ describe("observeModelRefusals with a tag in the model's name (#17742)", () => {
       const observe = observeModelRefusals({
         store: {
           load: () => record,
-          mutate: (_taskId, change) => {
+          mutate: (_taskId: string, change: (record: TaskRecord) => TaskRecord | undefined) => {
             record = change(record) ?? record
           },
         } as unknown as TaskRecordStore,
