@@ -98,9 +98,10 @@ function isPreviewEvent(event: unknown): boolean {
 
 /** Asks the app for a toolkit it hosts for this session's thread; only toolkits listed in `omo_toolkits` are requested. */
 export function createDesktopToolkitRuntime(
-  options: { readonly timeoutMs?: number; readonly loadSdk?: LoadSdk } = {},
+  options: { readonly discoveryTimeoutMs?: number; readonly timeoutMs?: number; readonly loadSdk?: LoadSdk } = {},
 ): OmoSenpiComponent {
-  const timeoutMs = options.timeoutMs ?? DEFAULT_ACQUIRE_TIMEOUT_MS
+  const discoveryTimeoutMs = options.discoveryTimeoutMs ?? DEFAULT_ACQUIRE_TIMEOUT_MS
+  const timeoutMs = options.timeoutMs ?? discoveryTimeoutMs
   return {
     name: "desktop-toolkit",
     register(pi: SenpiExtensionAPI, ctx: ComponentContext): void {
@@ -139,7 +140,7 @@ export function createDesktopToolkitRuntime(
         }
         const requestId = crypto.randomUUID()
         return new Promise<Settled>((resolve) => {
-          const timer = setTimeout(() => settle({ ok: false, reason: "timeout" }), timeoutMs)
+          const timer = setTimeout(() => settle({ ok: false, reason: "timeout" }), discoveryTimeoutMs)
           const onAbort = () => settle({ ok: false, reason: "cancelled" })
           const settle = (value: Settled) => {
             clearTimeout(timer)
