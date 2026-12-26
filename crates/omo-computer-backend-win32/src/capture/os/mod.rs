@@ -2,7 +2,7 @@
 //! and the session.
 
 mod gdi;
-mod integrity;
+pub(crate) mod integrity;
 mod wgc;
 
 use omo_computer_core::backend::Refusal;
@@ -54,7 +54,7 @@ fn frame_bounds(window: HWND) -> Option<PhysRect> {
     attribute::<RECT>(window, DWMWA_EXTENDED_FRAME_BOUNDS).map(PhysRect::from)
 }
 
-fn session_active() -> Tristate {
+pub(crate) fn session_active() -> Tristate {
     let mut buffer = PWSTR::null();
     let mut bytes = 0u32;
     // SAFETY: both are out-parameters; the buffer is freed below.
@@ -80,6 +80,20 @@ fn session_active() -> Tristate {
     unsafe { WTSFreeMemory(buffer.0.cast()) };
     state.map_or(Tristate::Unknown(UnknownLiteral::Unknown), |state| {
         Tristate::Known(state == WTSActive)
+    })
+}
+
+/// `None` once the window is gone.
+pub(crate) fn facts(window: HWND) -> Option<WindowFacts> {
+    let elevated = integrity::elevated(window)?;
+    Some(WindowFacts {
+        // SAFETY: IsIconic accepts any window handle value.
+        iconic: unsafe { IsIconic(window) }.as_bool(),
+        cloaked: attribute::<u32>(window, DWMWA_CLOAKED).is_some_and(|cloak| cloak != 0),
+        // SAFETY: IsHungAppWindow accepts any window handle value.
+        hung: unsafe { IsHungAppWindow(window) }.as_bool(),
+        frame_bounds: frame_bounds(window)?,
+        elevated,
     })
 }
 
@@ -110,17 +124,7 @@ impl CaptureOs for Os {
     }
 
     fn window(&mut self, handle: isize) -> Option<WindowFacts> {
-        let window = window(handle);
-        let elevated = integrity::elevated(window)?;
-        Some(WindowFacts {
-            // SAFETY: IsIconic accepts any window handle value.
-            iconic: unsafe { IsIconic(window) }.as_bool(),
-            cloaked: attribute::<u32>(window, DWMWA_CLOAKED).is_some_and(|cloak| cloak != 0),
-            // SAFETY: IsHungAppWindow accepts any window handle value.
-            hung: unsafe { IsHungAppWindow(window) }.as_bool(),
-            frame_bounds: frame_bounds(window)?,
-            elevated,
-        })
+        facts(window(handle))
     }
 
     fn wgc_window(&mut self, handle: isize, cursor: bool) -> Result<RawFrame, CaptureFault> {

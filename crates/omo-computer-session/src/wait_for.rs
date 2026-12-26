@@ -148,7 +148,10 @@ impl Session {
         let mut observation = if target_gone {
             self.nothing_observed(&target)
         } else {
-            self.observe_now(&target)?
+            let observation = self.observe_now(&target)?;
+            self.recheck_bound_handle()
+                .map_err(|refused| refused.refusal)?;
+            observation
         };
         observation.settle = settled.as_ref().map(Settled::wire);
         Ok(WaitResult {

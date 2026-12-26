@@ -1,4 +1,12 @@
+import type { SenpiExtensionAPI } from "./types"
+
 type ContextTextTransform = (text: string, segment?: Record<string, unknown>) => string
+
+// Senpi deep-copies the whole transcript for every model request unless each context hook declares that it
+// never writes to a message it is given. Register omo's context hooks here: they return new objects for what they change.
+export function onSharedContext(pi: SenpiExtensionAPI, handler: Parameters<SenpiExtensionAPI["on"]>[1]): void {
+  pi.on("context", handler, { mutatesMessages: false })
+}
 
 // Senpi skips incomplete blocks when rewriting replay headers, but leaves them
 // for the image scan and provider. Filter only the provider view, not session history.
@@ -18,7 +26,7 @@ export function projectReplayContext(payload: unknown): { messages: unknown[] } 
     }
     projected?.push(message)
   }
-  return projected === undefined ? undefined : { messages: projected }
+  return projected && { messages: projected }
 }
 
 function isIncompleteReplayBlock(block: unknown): boolean {
@@ -38,7 +46,7 @@ export function transformContextText(
     : isRecord(details) && Array.isArray(details["items"])
       ? details["items"]
       : undefined
-  if (message["customType"] !== "omo-senpi:wake" || segments === undefined)
+  if (message["customType"] !== "omo-senpi:wake" || !segments)
     return { ...message, content: transform(content, message) }
   let cursor = 0
   let selected = ""

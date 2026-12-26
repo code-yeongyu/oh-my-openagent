@@ -1,10 +1,11 @@
 // #17746. Two processes share one memory repository. Note texts live in immutable segment files addressed by git blob
 // id; each process keeps a text it cannot find in a segment in its own heap. HEAD moves once (blob "a" becomes "b").
 // A process loads (list segments, adopt what they hold, read the rest from git), writes a segment under a lock it may
-// also never get, and removes a segment a newer one has covered for the grace period. A process can die while
+// also never get, and removes a segment a newer one has covered for the grace period. A load with nothing to write takes
+// the lock for that removal alone. A process can die while
 // writing. Text is a number: 1 for blob "a", 2 for blob "b", 0 for a file that is gone or incomplete.
 type Place = "none" | "heap" | "old" | "new"
-type Phase = "listed" | "writing" | "written"
+type Phase = "listed" | "writing" | "written" | "cleaning"
 type File = "absent" | "temp" | "published" | "removed"
 
 let head = 1
@@ -88,6 +89,17 @@ export function acquire(second: boolean) {
   phase = "listed"
 }
 
+function oldCovered(): boolean {
+  return oldFile === "published" && (oldHolds !== head || (newSettled && newHolds === head))
+}
+
+// The check runs before the lock is taken, so removeOld makes it again.
+export function acquireToClean(second: boolean) {
+  if (lock !== 0 || (second ? revision2 : revision1) === 0 || !oldCovered()) return
+  lock = second ? 2 : 1
+  phase = "cleaning"
+}
+
 // Under the lock the segments are listed again: another process may have written this blob meanwhile.
 export function beginWrite(second: boolean) {
   if (lock !== (second ? 2 : 1) || phase !== "listed") return
@@ -150,8 +162,8 @@ export function gracePasses() {
 }
 
 export function removeOld(second: boolean) {
-  if (lock !== (second ? 2 : 1) || phase !== "listed" || oldFile !== "published") return
-  const covered = oldHolds !== head || (newSettled && newHolds === head)
+  if (lock !== (second ? 2 : 1) || (phase !== "listed" && phase !== "cleaning") || oldFile !== "published") return
+  const covered = oldCovered()
   if (!covered) return
   oldFile = "removed"
 }

@@ -78,6 +78,17 @@ fn only_automatic_delivery_with_authority_can_escalate_a_pre_send_refusal() {
         ),
         (Method::Move, normal, None, false, true, Reason::PointerHw),
         (
+            Method::TypeText,
+            WindowRouteFacts {
+                unaddressable: true,
+                ..normal
+            },
+            None,
+            true,
+            true,
+            Reason::WaylandWindowTargeting,
+        ),
+        (
             Method::Click,
             WindowRouteFacts {
                 raises_window: true,

@@ -39,7 +39,7 @@ fn token(line: &str, needle: &str) -> bool {
 }
 
 fn settle_owned(path: &Path) -> bool {
-    let text = path.to_string_lossy();
+    let text = path.to_string_lossy().replace('\\', "/");
     ["/settle/", "/wait_for.rs", "/wait_for/", "/attribution.rs"]
         .iter()
         .any(|owned| text.contains(owned))

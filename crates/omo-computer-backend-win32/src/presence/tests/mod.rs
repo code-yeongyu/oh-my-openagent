@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use omo_computer_core::backend::{Presence, PRESENCE_UNAVAILABLE};
 
-use super::mark::{prove, Facts, Fault, Monitor, EXCLUDED_FROM_CAPTURE, INERT};
+use super::mark::{prove, Colour, Facts, Fault, Monitor, EXCLUDED_FROM_CAPTURE, INERT};
 use super::surface::Surface;
 use kit::{Bench, Fake, Os, Step, LEFT, RESIZED, RIGHT};
 
@@ -204,4 +204,24 @@ fn the_session_reads_every_fault_as_no_presence_surface() {
     assert_eq!(bench.alive(), [LEFT]);
     assert_eq!(presence.hide(), Ok(()));
     assert_eq!(bench.alive(), []);
+}
+
+#[test]
+fn the_session_colours_the_surface_and_hears_when_it_is_gone() {
+    let bench = Bench::new(&[&[LEFT]]);
+    let colour = Colour::parse("#009689").expect("a colour");
+    let mut presence: Box<dyn Presence> = Box::new(bench.surface());
+    presence.set_colour(colour);
+    assert!(!presence.is_up(), "nothing is shown yet");
+    presence.show().expect("shown");
+    assert!(presence.is_up());
+    bench.set(|os| assert_eq!(os.opened_in, Some(colour)));
+    bench.until(Step::Idle);
+    bench.set(|os| os.refuse_create = Some(RESIZED));
+    bench.displays_change(&[RESIZED]);
+    bench.until(Step::Destroyed(LEFT));
+    assert!(!presence.is_up(), "it could not follow the monitors");
+    bench.set(|os| os.refuse_create = None);
+    presence.show().expect("shown again");
+    assert!(presence.is_up());
 }

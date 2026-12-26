@@ -3,7 +3,11 @@
 //! property taken off the same window, where the border must be captured and must eat the click.
 #![cfg(windows)]
 
+#[path = "../front/mod.rs"]
+mod front;
 mod screen;
+#[path = "../front/uncovered.rs"]
+mod uncovered;
 
 use std::io::{BufRead, BufReader};
 use std::path::PathBuf;
@@ -11,9 +15,11 @@ use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{channel, Receiver};
 use std::time::{Duration, Instant};
 
+use front::composed;
 use omo_computer_backend_win32::presence::{lease_border, Colour};
 use omo_computer_core::backend::Presence;
-use screen::{click, composed, gdi, marks, wgc, window_at, Area, Frame, Rgb};
+use screen::{click, gdi, marks, wgc, window_at, Area, Frame, Rgb};
+use uncovered::uncover;
 use windows::Win32::Foundation::HWND;
 use windows::Win32::UI::HiDpi::{
     SetThreadDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
@@ -28,6 +34,8 @@ const BORDER: Rgb = [0x15, 0x5d, 0xfc];
 const GREEN: Rgb = [0x00, 0xc8, 0x53];
 /// The fixture's control form.
 const CONTROL: Area = Area(600, 200, 800, 400);
+/// The fixture's target form.
+const TARGET: Area = Area(0, 200, 300, 500);
 /// The left border where it crosses the fixture's target form.
 const EDGE: Area = Area(0, 200, 4, 500);
 const EDGE_PIXELS: usize = 4 * 300;
@@ -39,6 +47,8 @@ const SETTLE: Duration = Duration::from_secs(10);
 struct Fixture {
     child: Child,
     lines: Receiver<String>,
+    target: HWND,
+    control: HWND,
 }
 
 impl Fixture {
@@ -63,8 +73,20 @@ impl Fixture {
                 }
             }
         });
-        let fixture = Self { child, lines };
-        assert_eq!(fixture.line(), "READY");
+        let mut fixture = Self {
+            child,
+            lines,
+            target: HWND::default(),
+            control: HWND::default(),
+        };
+        let ready = fixture.line();
+        let handle = |word: &str| word.parse().ok().map(std::ptr::without_provenance_mut);
+        let words: Vec<&str> = ready.split(' ').collect();
+        let ["READY", target, control] = words[..] else {
+            panic!("the fixture said {ready:?}");
+        };
+        fixture.target = HWND(handle(target).expect("the target's handle"));
+        fixture.control = HWND(handle(control).expect("the control's handle"));
         fixture
     }
 
@@ -86,6 +108,21 @@ impl Drop for Fixture {
             stopped.is_ok() || std::thread::panicking(),
             "fixture cleanup: {stopped:?}"
         );
+    }
+}
+
+/// Puts both forms on the screen and checks that they are there.
+fn show_forms(fixture: &Fixture) {
+    for (name, window, area, colour) in [
+        ("target", fixture.target, TARGET, GREEN),
+        ("control", fixture.control, CONTROL, BORDER),
+    ] {
+        let Area(left, top, right, bottom) = area;
+        let pixels = (right - left) * (bottom - top);
+        if let Err(why) = uncover(window, || gdi().count(area, colour) == pixels) {
+            panic!("UNMEASURED: the {name} form is {why}");
+        }
+        println!("LEG presence form={name} visible=true");
     }
 }
 
@@ -199,7 +236,7 @@ fn the_lease_border_is_left_out_of_monitor_frames_and_lets_clicks_through() {
     // SAFETY: changes only this thread's DPI context, so frames and clicks are physical pixels.
     let _ = unsafe { SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
     let fixture = Fixture::start();
-    settle(GREEN);
+    show_forms(&fixture);
     left_out("before");
     let front = foreground();
 

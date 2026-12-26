@@ -212,8 +212,21 @@ export class RecallTextStore {
     return sparse.filter(({ oid }) => !full.has(oid))
   }
 
-  /** Removes the temp files of dead writes, and segments whose live notes newer segments have held for a while. */
+  /** Whether a write would remove files. It looks without the lock; the write looks again under it. */
+  async hasStale(live: ReadonlySet<string>): Promise<boolean> {
+    return (await this.staleNames(live)).length > 0
+  }
+
   private async removeStale(live: ReadonlySet<string>): Promise<void> {
+    for (const name of await this.staleNames(live)) {
+      await this.remove(name)
+      this.segments.delete(name)
+    }
+  }
+
+  /** The temp files of dead writes, and segments whose live notes newer segments have held for a while. */
+  private async staleNames(live: ReadonlySet<string>): Promise<string[]> {
+    const stale: string[] = []
     const now = Date.now()
     const ages = new Map<string, number>()
     for (const name of await this.names()) {
@@ -223,7 +236,7 @@ export class RecallTextStore {
       ages.set(name, age)
       const rejected = this.rejected.get(name)
       const isUseless = rejected?.identity === fileIdentity(info) && (rejected.isDamaged || age > FOREIGN_SEGMENT_MS)
-      if (isUseless || (name.endsWith(".tmp") && age > STALE_TEMP_MS)) await this.remove(name)
+      if (isUseless || (name.endsWith(".tmp") && age > STALE_TEMP_MS)) stale.push(name)
     }
     const settled = [...this.segments]
       .filter(([name]) => (ages.get(name) ?? 0) > SEGMENT_GRACE_MS)
@@ -231,15 +244,13 @@ export class RecallTextStore {
     const covered = new Set<string>()
     for (const [name, segment] of settled) {
       const serves = [...segment.texts.keys()].filter((oid) => live.has(oid) && !covered.has(oid))
-      if (serves.length === 0) {
-        await this.remove(name)
-        this.segments.delete(name)
-      }
+      if (serves.length === 0) stale.push(name)
       for (const oid of serves) covered.add(oid)
     }
+    return stale
   }
 
-  /** Windows refuses while a reader has the file open, and a read-only disk always; the next write tries again. */
+  /** Windows refuses while a reader has the file open, and a read-only disk always; the next load tries again. */
   private async remove(name: string): Promise<void> {
     await rm(join(this.dir, name), { force: true }).catch(this.onError)
   }

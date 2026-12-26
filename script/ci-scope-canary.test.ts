@@ -22,8 +22,8 @@ const merge = (name: string, pr: number): Commit => ({
 // dev: m3 (red) <- m2 <- m1 (green). m3 changed Windows-only code, m2 a lockfile.
 const history = [merge("m3", 30), merge("m2", 20), merge("m1", 10)]
 const runs: CiRun[] = [
-  { id: 3, headSha: sha("m3"), conclusion: "failure" },
-  { id: 1, headSha: sha("m1"), conclusion: "success" },
+  { id: 3, headSha: sha("m3"), conclusion: "failure", attempt: 2 },
+  { id: 1, headSha: sha("m1"), conclusion: "success", attempt: 1 },
 ]
 const changes: Record<string, Record<string, string>> = {
   [sha("m3")]: { "packages/utils/src/shell.ts": "export const shell = 'powershell'\n" },

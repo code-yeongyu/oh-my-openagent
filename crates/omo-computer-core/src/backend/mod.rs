@@ -16,7 +16,8 @@ pub use refusal::{BackendResult, Refusal};
 pub use refusing::{refusing_capabilities, unknown_session_state};
 pub use settle_source::{NotificationFingerprint, SettleSource, NO_NOTIFICATION_SURFACE};
 pub use sources::{
-    AxEventSource, BackendClock, EpochSource, NoAxEvents, NoEpochSource, Presence, StopListener,
+    AxEventSource, BackendClock, Colour, EpochSource, NoAxEvents, NoEpochSource, Presence,
+    StopListener,
 };
 pub use types::{
     AxEvent, AxSnapshot, CaptureOptions, Delivered, EpochChange, FrameBytes, InputEvent,
@@ -248,6 +249,8 @@ pub trait Backend: Send {
 /// Additional facts a backend can prove for this window and the requested points.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct WindowRouteFacts {
+    /// The desktop lets no client address a window it did not create (Wayland).
+    pub unaddressable: bool,
     pub raises_window: bool,
     pub opens_surface: bool,
     pub cross_window: bool,
