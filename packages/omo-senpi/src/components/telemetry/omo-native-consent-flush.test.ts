@@ -291,6 +291,45 @@ describe("omo-native queued events after a consent withdrawal (#10226 M1)", () =
     })
   })
 
+  test("#given a drop that failed once and then went through #when a later drop fails #then it is reported and retried like the first one", async () => {
+    await withPostHogSink(async (sink) => {
+      await withTempAgentDir(async (agentDir) => {
+        const session = startSession(agentDir, sink)
+        await session.pi.dispatch("session_start", { type: "session_start", reason: "startup" }, context("two-drops"))
+        jest.useFakeTimers()
+        try {
+          const withdraw = async () => {
+            session.setConsent(true)
+            await session.pi.dispatch("turn_end", turnEnd(), context("two-drops"))
+            session.failNextFlush()
+            session.setConsent(false)
+            await session.pi.dispatch("turn_end", turnEnd(), context("two-drops"))
+            const failedAt = session.flushes()
+            for (let second = 0; session.flushes() === failedAt; second += 1) {
+              expect(second).toBeLessThan(3_600)
+              jest.advanceTimersByTime(1_000)
+              for (let turn = 0; turn < 20; turn += 1) await Promise.resolve()
+              if (session.flushes() > failedAt) return second
+            }
+            return 0
+          }
+
+          const first = await withdraw()
+          jest.useRealTimers()
+          await flush(session.nativeTransport())
+          jest.useFakeTimers()
+          const second = await withdraw()
+
+          expect(second).toBe(first)
+          expect(session.diagnostics.filter(({ event }) => event === "telemetry_drop_flush_failed")).toHaveLength(2)
+          expect(native(sink.posted)).toEqual([])
+        } finally {
+          jest.useRealTimers()
+        }
+      })
+    })
+  })
+
   test("#given a drop flush that never succeeds #when an hour passes #then its retries back off, stop, are reported once, and nothing is posted", async () => {
     await withPostHogSink(async (sink) => {
       await withTempAgentDir(async (agentDir) => {

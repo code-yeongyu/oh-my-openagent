@@ -431,6 +431,7 @@ function sharedTransportFactory(
       transport.flush().then(
         () => {
           dropping -= 1
+          dropRetries = 0
         },
         (error: unknown) => {
           if (dropRetries === 0) {

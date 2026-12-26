@@ -77,8 +77,8 @@ function stubRepo(overrides: Partial<MemoryRpcGitRepo> = {}): MemoryRpcGitRepo {
     headCommitTimestamp: async () => Date.parse("2026-08-10T00:00:00.000Z") / 1000,
     headSubject: async () => "memory: record the plan",
     status: async () => "",
-    lsTree: async () => [],
-    show: async () => "",
+    lsTreeBlobs: async () => [],
+    readBlobs: async () => new Map(),
     ...overrides,
   }
 }
@@ -237,9 +237,9 @@ describe("buildMemorySnapshot system token estimate", () => {
     const receipts = `<!-- agreement-event: ${"a".repeat(64)} -->\n`.repeat(1500)
     const ledger = renderMemoryFile({ description: "Ledger" }, receipts)
     const repo = stubRepo({
-      lsTree: async () => [AGREEMENTS_PATH],
+      lsTreeBlobs: async () => [{ path: AGREEMENTS_PATH, oid: "ledger" }],
       lsTreeSized: async () => [{ path: AGREEMENTS_PATH, bytes: Buffer.byteLength(ledger) }],
-      show: async () => ledger,
+      readBlobs: async () => new Map([["ledger", ledger]]),
     })
 
     // when
@@ -259,11 +259,11 @@ describe("buildMemorySnapshot after a failed estimate", () => {
     let head = "a".repeat(40)
     const repo = stubRepo({
       head: async () => head,
-      lsTree: async () => ["system/persona.md"],
-      show: async (revision) => {
-        if (revision !== "a".repeat(40)) throw new Error("git show failed")
-        return persona
+      lsTreeBlobs: async (revision) => {
+        if (revision !== "a".repeat(40)) throw new Error("git ls-tree failed")
+        return [{ path: "system/persona.md", oid: "persona" }]
       },
+      readBlobs: async () => new Map([["persona", persona]]),
     })
     const deps = snapshotDeps(repo)
     const known = await buildMemorySnapshot(context, "session-1", deps)

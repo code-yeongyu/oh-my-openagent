@@ -824,8 +824,9 @@ describe("refreshMemoryStatus", () => {
     const fakeRepo: GitRepoForStatus = {
       head: async () => "abcdef1234567890",
       headCommitTimestamp: async () => null,
-      lsTree: async () => [AGREEMENTS_PATH],
-      show: async () => renderMemoryFile({ description: "Ledger" }, `${agreement}\n${receipts}`),
+      ...committedFiles({
+        [AGREEMENTS_PATH]: renderMemoryFile({ description: "Ledger" }, `${agreement}\n${receipts}`),
+      }),
       status: async () => "",
     }
     const recorder = recordingUi()

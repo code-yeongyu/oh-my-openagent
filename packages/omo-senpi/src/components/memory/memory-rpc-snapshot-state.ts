@@ -218,9 +218,9 @@ export function createMemoryRpcGitRepo(repoPath: string): MemoryRpcGitRepo & Mem
     headCommitTimestamp: () => repo.headCommitTimestamp(),
     headSubject: async () => (await repo.log({ limit: 1 }))[0]?.subject ?? null,
     status: (paths) => repo.status(paths ?? []),
-    lsTree: (revision, path) => repo.lsTree(revision, path),
+    lsTreeBlobs: (revision) => repo.lsTreeBlobs(revision),
     lsTreeSized: (revision) => repo.lsTreeSized(revision),
-    show: (revision, path) => repo.show(revision, path),
+    readBlobs: (oids) => repo.readBlobs(oids),
     countCommitsSince: (sinceISO) => countCommitsSince(repoPath, sinceISO),
     recentCommits: (limit) => repo.log({ limit }),
   }
