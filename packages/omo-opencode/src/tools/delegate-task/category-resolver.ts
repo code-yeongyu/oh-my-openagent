@@ -226,14 +226,14 @@ Available categories: ${allCategoryNames}`)
 
   if (!categoryModel && !actualModel && !isModelResolutionSkipped) {
     const categoryNames = Object.keys(enabledCategories)
-    return categoryResolutionError(`Model not configured for category "${args.category}".
+    return categoryResolutionError(`Model not configured for category "${categoryName}".
 
 Configure in one of:
 1. OpenCode: Set "model" in opencode.json
 2. Oh-My-OpenCode: Set category model in .omo/omo.jsonc
 3. Provider: Connect a provider with available models
 
-Current category: ${args.category}
+Current category: ${categoryName}
 Available categories: ${categoryNames.join(", ")}`)
   }
 
