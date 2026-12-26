@@ -414,6 +414,7 @@
     "packages/account-core/src/state-file-store.ts",
     "packages/account-core/src/sync-pin-retire.ts",
     "packages/account-core/src/terminal-text.ts",
+    "packages/account-core/src/windows-split-secrets.ts",
     "packages/device-service-core/src/background-setup.ts",
     "packages/device-service-core/src/background-transport.ts",
     "packages/device-service-core/src/bootstrap.ts",

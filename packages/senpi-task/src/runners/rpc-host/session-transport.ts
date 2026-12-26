@@ -13,6 +13,7 @@ import { designatedChainOf } from "../designated-fallback-profile"
 import { personaPolicy, type PersonaPolicy } from "../rpc/persona-args"
 import type { RpcEntriesResult, RpcPersona, RpcSwitchSessionResult } from "../types"
 import { HostUnavailableError, TASK_DAEMON_PROTOCOL_VERSION, TASK_DAEMON_REQUIRED_CAPABILITIES } from "./daemon"
+import type { MessageTextOptions } from "../message-text"
 import type { HostRunHoldClient } from "./task-parent-wire"
 
 /**
@@ -38,12 +39,12 @@ export interface HostRpcClient extends HostRunHoldClient {
   sendExtensionUIResponse(response: RpcExtensionUIResponse): Promise<void>
   prompt(
     message: string,
-    options?: { streamingBehavior?: "steer" | "followUp"; clientMessageId?: string },
+    options?: { streamingBehavior?: "steer" | "followUp"; clientMessageId?: string } & MessageTextOptions,
   ): Promise<HostPromptDisposition>
   steer(
     message: string,
     images?: undefined,
-    recovery?: { clientMessageId?: string },
+    recovery?: { clientMessageId?: string; whenIdle?: "start" },
   ): Promise<HostQueuedInputDisposition>
   followUp(
     message: string,
