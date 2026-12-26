@@ -339,3 +339,228 @@ fn frame_refusals_precede_the_identity_check_and_follow_the_lock() {
     assert_eq!(identity.code, ErrorCode::WindowNotFound);
     assert_eq!(identity.report.and_then(|report| report.reason).as_deref(), Some("identity_changed"));
 }
+
+#[test]
+fn frame_id_as_str_returns_constructed_value() {
+    assert_eq!(FrameId::new("frame-42").as_str(), "frame-42");
+    assert_eq!(FrameId::new("").as_str(), "");
+}
+
+#[test]
+fn every_frame_refusal_preserves_wire_reason_and_message() {
+    use super::FrameRefusal;
+
+    let cases = [
+        (FrameRefusal::FrameRequired, "frame_required", "no capture yet"),
+        (FrameRefusal::WrongTarget, "wrong_target", "another target"),
+        (FrameRefusal::NoCapture, "no_capture", "no capture yet"),
+        (FrameRefusal::Superseded, "superseded", "latest capture"),
+        (FrameRefusal::Consumed, "consumed", "consumed"),
+    ];
+    for (refusal, expected_reason, expected_phrase) in cases {
+        assert_eq!(refusal.as_str(), expected_reason);
+        let err = GateError::FrameRefused { reason: refusal };
+        assert_eq!(err.code(), ErrorCode::InvalidCoordinateFrame);
+        assert_eq!(err.reason(), Some(expected_reason));
+        let msg = err.to_string();
+        assert!(msg.contains(expected_phrase), "unexpected message for {refusal:?}: {msg}");
+        let wire = DesktopError::from(err);
+        assert_eq!(wire.code, ErrorCode::InvalidCoordinateFrame);
+        assert!(wire.to_string().contains(expected_phrase));
+        assert_eq!(wire.report.and_then(|report| report.reason).as_deref(), Some(expected_reason));
+    }
+}
+
+#[test]
+fn host_relay_only_refusal_still_reports_secure_input_failure() {
+    let mut scene = Scene::with(&[StopPathId::HostRelay]);
+    scene.policy = StopPolicy { allow_host_relay_only: false };
+    scene
+        .supervisor
+        .note_global_failure(Some(crate::supervisor::StopPathFailure::SecureInput));
+    assert_eq!(
+        scene.run(MutatingAction::Click, Some("f1")),
+        stop_path_unavailable(StopPathReason::SecureInputActive)
+    );
+}
+
+mod property_tests {
+    use std::sync::Arc;
+
+    use proptest::prelude::*;
+    use senpi_desktop_core::error::{DesktopError, ErrorCode, TccPermission};
+
+    use super::{
+        gate, FrameContext, FrameId, GateError, LockState, MutatingAction, PermissionGate, StopPathId,
+        StopPathReason, StopPolicy, StopSource, Supervisor, HEARTBEAT_FRESH_MS,
+    };
+    use crate::{
+        clock::FakeClock,
+        gate::FrameRefusal,
+        supervisor::StopPathFailure,
+    };
+
+    struct PropPerms(bool);
+    impl PermissionGate for PropPerms {
+        fn input_granted(&self) -> bool {
+            self.0
+        }
+    }
+
+    struct PropFrames {
+        lock: LockState,
+        is_latest: bool,
+        refusal: Option<FrameRefusal>,
+        identity_changed: bool,
+    }
+    impl FrameContext for PropFrames {
+        fn screen_locked(&self) -> LockState {
+            self.lock
+        }
+        fn is_latest(&self, _frame: &FrameId) -> bool {
+            self.is_latest
+        }
+        fn frame_refusal(&self, _frame: Option<&FrameId>) -> Option<FrameRefusal> {
+            self.refusal
+        }
+        fn identity_changed(&self) -> bool {
+            self.identity_changed
+        }
+    }
+
+    fn arb_lock() -> impl Strategy<Value = LockState> {
+        prop_oneof![
+            Just(LockState::Unlocked),
+            Just(LockState::Locked),
+            Just(LockState::Unknown),
+        ]
+    }
+
+    fn arb_failure() -> impl Strategy<Value = Option<StopPathFailure>> {
+        prop_oneof![
+            Just(None),
+            Just(Some(StopPathFailure::AccessibilityDenied)),
+            Just(Some(StopPathFailure::SecureInput)),
+            Just(Some(StopPathFailure::Unavailable)),
+        ]
+    }
+
+    fn arb_refusal() -> impl Strategy<Value = Option<FrameRefusal>> {
+        prop_oneof![
+            Just(None),
+            Just(Some(FrameRefusal::FrameRequired)),
+            Just(Some(FrameRefusal::WrongTarget)),
+            Just(Some(FrameRefusal::NoCapture)),
+            Just(Some(FrameRefusal::Superseded)),
+            Just(Some(FrameRefusal::Consumed)),
+        ]
+    }
+
+    fn arb_action() -> impl Strategy<Value = MutatingAction> {
+        prop::sample::select(MutatingAction::ALL.to_vec())
+    }
+
+    proptest! {
+        #![proptest_config(ProptestConfig::with_cases(512))]
+
+        #[test]
+        fn gate_enforces_fail_closed_precedence_across_all_input_combinations(
+            suspended in any::<bool>(),
+            global_live in any::<bool>(),
+            relay_live in any::<bool>(),
+            stale in any::<bool>(),
+            global_failure in arb_failure(),
+            allow_host_relay_only in any::<bool>(),
+            lock in arb_lock(),
+            input_granted in any::<bool>(),
+            action in arb_action(),
+            refusal in arb_refusal(),
+            has_expected_frame in any::<bool>(),
+            is_latest in any::<bool>(),
+            identity_changed in any::<bool>(),
+        ) {
+            let clock = Arc::new(FakeClock::new(10_000));
+            let supervisor = Supervisor::new(clock.clone());
+            if global_live {
+                supervisor.set_live(StopPathId::Global, true);
+            }
+            if relay_live {
+                supervisor.set_live(StopPathId::HostRelay, true);
+            }
+            supervisor.note_global_failure(global_failure);
+            if stale {
+                clock.advance(HEARTBEAT_FRESH_MS + 1);
+            }
+            if suspended {
+                supervisor.trigger_stop(StopSource::Api);
+            }
+
+            let policy = StopPolicy { allow_host_relay_only };
+            let perms = PropPerms(input_granted);
+            let frames = PropFrames { lock, is_latest, refusal, identity_changed };
+            let expected_frame = has_expected_frame.then(|| FrameId::new("f1"));
+
+            let actual = gate(&action, &supervisor, &policy, &perms, &frames, expected_frame);
+
+            let expected = if suspended {
+                Err(GateError::Suspended)
+            } else if !global_live && !relay_live {
+                match global_failure {
+                    Some(StopPathFailure::AccessibilityDenied) => Err(GateError::PermissionDenied {
+                        permission: TccPermission::Accessibility,
+                    }),
+                    Some(StopPathFailure::SecureInput) => Err(GateError::StopPathUnavailable {
+                        reason: StopPathReason::SecureInputActive,
+                    }),
+                    _ => Err(GateError::StopPathUnavailable {
+                        reason: StopPathReason::NoGlobalListener,
+                    }),
+                }
+            } else if !global_live && relay_live && !allow_host_relay_only {
+                match global_failure {
+                    Some(StopPathFailure::AccessibilityDenied) => Err(GateError::PermissionDenied {
+                        permission: TccPermission::Accessibility,
+                    }),
+                    Some(StopPathFailure::SecureInput) => Err(GateError::StopPathUnavailable {
+                        reason: StopPathReason::SecureInputActive,
+                    }),
+                    _ => Err(GateError::StopPathUnavailable {
+                        reason: StopPathReason::HostRelayNotAllowed,
+                    }),
+                }
+            } else if stale {
+                Err(GateError::StopPathUnavailable {
+                    reason: StopPathReason::HeartbeatStale,
+                })
+            } else if lock != LockState::Unlocked {
+                Err(GateError::ScreenLocked)
+            } else if !input_granted {
+                Err(GateError::PermissionDenied {
+                    permission: TccPermission::Accessibility,
+                })
+            } else if !action.is_coordinate() {
+                Ok(())
+            } else if let Some(reason) = refusal {
+                Err(GateError::FrameRefused { reason })
+            } else if has_expected_frame && !is_latest {
+                Err(GateError::InvalidCoordinateFrame)
+            } else if identity_changed {
+                Err(GateError::IdentityChanged)
+            } else {
+                Ok(())
+            };
+
+            prop_assert_eq!(actual, expected);
+
+            if let Err(err) = actual {
+                let wire = DesktopError::from(err);
+                prop_assert_eq!(wire.code, err.code());
+                let wire_reason = wire.report.and_then(|report| report.reason);
+                prop_assert_eq!(wire_reason.as_deref(), err.reason());
+                if err == GateError::IdentityChanged {
+                    prop_assert_eq!(wire.code, ErrorCode::WindowNotFound);
+                }
+            }
+        }
+    }
+}

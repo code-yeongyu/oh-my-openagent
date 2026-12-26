@@ -63,3 +63,20 @@ impl Clock for FakeClock {
         self.now_ms.load(Ordering::SeqCst)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::{thread, time::Duration};
+
+    use super::{Clock, MonotonicClock};
+
+    #[test]
+    fn monotonic_clock_advances_monotonically_past_one_ms() {
+        let clock = MonotonicClock::default();
+        let start = clock.now_ms();
+        thread::sleep(Duration::from_millis(5));
+        let later = clock.now_ms();
+        assert!(later >= start, "clock moved backwards: {later} < {start}");
+        assert!(later >= 2, "expected elapsed monotonic ms >= 2, got {later}");
+    }
+}

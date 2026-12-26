@@ -2751,6 +2751,7 @@ version = "0.0.0"
 dependencies = [
  "libc",
  "parking_lot",
+ "proptest",
  "senpi-desktop-backend-fake",
  "senpi-desktop-core",
  "thiserror",
