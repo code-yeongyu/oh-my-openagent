@@ -332,6 +332,12 @@ describe("publish-platform.yml wiring (#16569)", () => {
     expect(JSON.stringify(watcher)).not.toContain("secrets.")
   })
 
+  // Its last act can be to cancel the run, and a skipped watcher (operator artifacts) must not stop the release (#17721).
+  test("#then publishing starts only when the watcher has ended, also when it was skipped", () => {
+    expect(jobs["publish"]?.needs).toContain("instabox-start-watch")
+    expect(jobs["publish"]?.if).toStartWith("always() && !cancelled()")
+  })
+
   test("#then it expects exactly the instabox-macos jobs this workflow starts", () => {
     // The darwin chain's macOS jobs have no matrix: each is one instabox-macos job, started one after another.
     const macosJobs = Object.entries(jobs).filter(([, job]) => job["runs-on"] === "instabox-macos")
