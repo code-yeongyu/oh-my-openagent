@@ -59,7 +59,7 @@ export async function cleanupIsolationProjects(): Promise<void> {
   }
 }
 
-function run(cwd: string, argv: readonly string[]): void {
+export function run(cwd: string, argv: readonly string[]): void {
   const result = Bun.spawnSync([...argv], { cwd, stdout: "pipe", stderr: "pipe" })
   if (result.exitCode !== 0) throw new Error(`${argv.join(" ")} failed: ${result.stderr.toString()}`)
 }

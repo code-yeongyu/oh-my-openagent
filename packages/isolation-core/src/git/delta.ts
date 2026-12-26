@@ -19,6 +19,7 @@ import {
   captureUncarriedRepos,
   changedRepos,
 } from "./submodules"
+import { parkedWork } from "./parked-work"
 import { leftTraces } from "./submodule-traces"
 import { writeSyntheticTree } from "./synthetic-tree"
 
@@ -31,6 +32,8 @@ export interface DeltaPatchResult {
    * child's copy for them.
    */
   omittedSubmodules: string[]
+  /** Stashes, branches and commits the child left in the project or a nested repository. The copy is kept for them. */
+  parkedWork: string[]
 }
 /** `patch` leads from the child's start to its end, commits included; `before` and `after` are the checked-out commits. */
 export interface SubmoduleChange {
@@ -84,7 +87,17 @@ export async function captureDeltaPatch(isolationDir: string, baseline: Worktree
     const patch = await captureRepoDeltaPatch(dir, nested)
     if (patch.trim()) nestedPatches.push({ relativePath, patch })
   }
-  return { rootPatch, nestedPatches, ...(await captureSubmoduleChanges(isolationDir, baseline)) }
+  const parked: string[] = []
+  for (const [path, before] of Object.entries(baseline.parkedStates ?? {})) {
+    const found = await parkedWork(join(isolationDir, path), before)
+    parked.push(...found.map((name) => (path === "" ? name : `${path}: ${name}`)))
+  }
+  return {
+    rootPatch,
+    nestedPatches,
+    parkedWork: parked,
+    ...(await captureSubmoduleChanges(isolationDir, baseline)),
+  }
 }
 
 async function captureSubmoduleChanges(

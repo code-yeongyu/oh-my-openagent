@@ -23,6 +23,8 @@ export interface IsolationMergeResult extends MergeState {
   nested_patch_paths?: string[]
   /** Submodules the child changed whose changes did not reach the parent. */
   omitted_submodules?: string[]
+  /** What the child left in a stash, on another branch or in a commit that is not checked out. */
+  parked_work?: string[]
   summary_path: string
   files_changed: number
 }
@@ -132,6 +134,7 @@ export async function writeArtifacts(delta: DeltaPatchResult, options: ArtifactO
     patch_path,
     nested_patch_paths,
     ...(omitted.length ? { omitted_submodules: omitted } : {}),
+    ...(delta.parkedWork.length ? { parked_work: delta.parkedWork } : {}),
     summary_path: join(dir, "isolation-summary.md"),
     files_changed: files.size,
   }

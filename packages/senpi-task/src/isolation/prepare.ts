@@ -61,7 +61,7 @@ export async function prepareIsolation(input: PrepareIsolationInput): Promise<Is
   }
 
   try {
-    baseline = await input.runtime.recordSubmodules(baseline, handle.mergedDir)
+    baseline = await input.runtime.recordCopyState(baseline, handle.mergedDir)
     writeBaseline(input.stateDir, input.taskId, baseline)
   } catch (error) {
     await input.runtime.cleanup(handle).catch(() => undefined)

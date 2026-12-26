@@ -13,6 +13,7 @@ import {
   type UncarriedRepos,
 } from "./submodules"
 
+import { type ParkedState, readParkedState } from "./parked-work"
 import { captureSubmoduleTraces, type SubmoduleTraces } from "./submodule-traces"
 
 export type { BaselineCaptureOptions, BaselineReadRetryDetails } from "./baseline-read"
@@ -41,10 +42,12 @@ export interface RepoBaseline {
 export interface WorktreeBaseline {
   root: RepoBaseline
   nested: { relativePath: string; baseline: RepoBaseline }[]
-  /** The submodules of the child's own copy before it ran (`withSubmoduleStates`). */
+  /** The submodules of the child's own copy before it ran (`withCopyState`). */
   submodules?: SubmoduleBaseline[]
   submoduleTraces?: SubmoduleTraces[]
   uncarried?: UncarriedRepos
+  /** By path, "" for the project itself: what the child's own copy held besides its checkout before it ran. */
+  parkedStates?: Readonly<Record<string, ParkedState>>
 }
 /** The other fields are absent for a submodule that is not checked out, cannot be read or is too large to compare. */
 export interface SubmoduleBaseline extends SubmoduleState {
@@ -145,8 +148,8 @@ export async function captureBaseline(
   return { root, nested }
 }
 
-/** Records the submodules of the copy a child is about to run in, so that its delta can name the ones it changed. */
-export async function withSubmoduleStates(baseline: WorktreeBaseline, isolationDir: string): Promise<WorktreeBaseline> {
+/** Records what the copy a child is about to run in holds beside its files, so that its delta can name what it left there. */
+export async function withCopyState(baseline: WorktreeBaseline, isolationDir: string): Promise<WorktreeBaseline> {
   const submodules: SubmoduleBaseline[] = []
   for (const state of await captureSubmoduleStates(isolationDir, nestedPaths(baseline))) {
     const dir = join(isolationDir, state.path)
@@ -169,7 +172,11 @@ export async function withSubmoduleStates(baseline: WorktreeBaseline, isolationD
     }
   }
   const uncarried = await captureUncarriedRepos(isolationDir, nestedPaths(baseline))
-  return { ...baseline, submodules, uncarried, submoduleTraces: await captureSubmoduleTraces(submodules) }
+  const parkedStates: Record<string, ParkedState> = {}
+  for (const path of ["", ...nestedPaths(baseline)])
+    parkedStates[path] = await readParkedState(join(isolationDir, path))
+  const submoduleTraces = await captureSubmoduleTraces(submodules)
+  return { ...baseline, submodules, uncarried, parkedStates, submoduleTraces }
 }
 
 export function nestedPaths(baseline: Pick<WorktreeBaseline, "nested">): string[] {

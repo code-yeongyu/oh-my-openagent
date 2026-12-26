@@ -146,6 +146,12 @@ and the child's checkout is kept at `isolation.retained_dir`, also when
 everything else was merged. Delete the kept `<clone>.retained-<timestamp>`
 directory once you have taken what you need.
 
+Only what the child has checked out comes back. If it left work in a stash, on
+another branch or in a commit it checked something else out from, the result
+names each in `isolation.parked_work`, for example `stash@{0}` or
+`branch topic`, and keeps the child's checkout in the same way. Stashes and
+branches that were there before the task do not count.
+
 A repository that cannot be cloned refuses the spawn with
 `isolation_unavailable` rather than quietly running the child against the real
 checkout, and an isolated child is never revived: once settled its clone is

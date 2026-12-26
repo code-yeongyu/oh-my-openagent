@@ -337,7 +337,7 @@ describe("startup isolation reclamation", () => {
         preferred: "auto",
         owner: { host: { pid: 9999 } },
       })
-      writeBaseline(store.stateDir, "st_30000002", await runtime.recordSubmodules(captured, handle.mergedDir))
+      writeBaseline(store.stateDir, "st_30000002", await runtime.recordCopyState(captured, handle.mergedDir))
       writeFileSync(join(handle.mergedDir, "crashed.txt"), "work in flight\n")
       damageClone(handle.mergedDir)
       const seeded = seedRecord(store, {

@@ -28,6 +28,7 @@ test("writeArtifacts refuses artifact destinations redirected by a pre-existing 
     nestedPatches: [],
     submoduleChanges: [],
     omittedSubmodules: [],
+    parkedWork: [],
   }
   await expect(writeArtifacts(delta, { id: "test", artifactsDir })).rejects.toThrow()
 })
