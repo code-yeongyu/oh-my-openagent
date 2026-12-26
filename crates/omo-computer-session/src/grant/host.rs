@@ -101,9 +101,13 @@ impl Session {
         if self.funnel.control.consent.is_foreground_stopped() {
             return Err(ConsentRefusal::UserStopped.refusal().into());
         }
+        // As for a foreground call: the user is not asked for what cannot happen here.
+        let control = &self.funnel.control;
+        if let Some(refusal) = control.no_lease_here(self.backend.as_mut()) {
+            return Err(refusal.refusal().into());
+        }
         // The grant's own checks, as a foreground call runs them: `foreground: never`, a remote
         // hand (`headless_host`), then a live grant.
-        let control = &self.funnel.control;
         control
             .grant
             .admit(

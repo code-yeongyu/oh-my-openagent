@@ -1,6 +1,6 @@
 import type { ComputerHostContext } from "@oh-my-opencode/senpi-desktop-tool/registration"
 
-import type { ComputerEvalBindingHost, ComputerEvalBindingScope, ComputerEvalRuntime } from "./eval-binding"
+import type { ComputerEvalBindingHost, ComputerEvalBindingScope, ComputerEvalLoader } from "./eval-binding"
 
 export type ListenerCounts = { added: number; removed: number; active: number }
 
@@ -111,15 +111,10 @@ export function bindingOf(hostValue: ComputerEvalBindingHost & { binding?: TestB
   return hostValue.binding
 }
 
-export function runtime(sink: (signal: AbortSignal) => Promise<unknown>): ComputerEvalRuntime {
+export function runtime(sink: (signal: AbortSignal) => Promise<unknown>): ComputerEvalLoader {
   return {
     load: async () => ({
-      computerTool: {
-        execute: async (_name: string, _input: unknown, signal: AbortSignal | undefined) => {
-          if (signal === undefined) throw new Error("expected a composed signal")
-          return { details: { value: await sink(signal) } }
-        },
-      },
+      dispatch: (_toolCallId: string, _input: unknown, signal: AbortSignal) => sink(signal),
     }),
   }
 }

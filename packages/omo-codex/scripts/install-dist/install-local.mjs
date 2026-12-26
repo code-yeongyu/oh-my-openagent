@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// omo-codex-install:973ab0690a29e331ed4e4f58aa4b16feb7bb07e6420a67b03a4116eebc2f1213:c2f6f11a5e560c9b15608bb41209354897754e05ab80830840b3c14a6f7b25ec
+// omo-codex-install:f85189f32d3e031401abe4d8f2f1d9f9421ab9efac5212299ef977536581cf4d:11c925bd03b7cf1fbbe23759a79814db6d22bf23568b976a1ca621cf69daaeb9
 var __defProp = Object.defineProperty;
 var __getOwnPropNames = Object.getOwnPropertyNames;
 var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
@@ -22574,7 +22574,7 @@ var package_default;
 var init_package = __esm(() => {
   package_default = {
     name: "@oh-my-opencode/omo-codex",
-    version: "5.1.193",
+    version: "5.1.195",
     type: "module",
     private: true,
     description: "Codex harness adapter for oh-my-openagent. Vendored Codex plugin namespace (omo) + TypeScript installer + telemetry.",
@@ -28809,7 +28809,7 @@ function shellQuote(value) {
 }
 
 // packages/omo-codex/src/install/lazycodex-manual-update.ts
-import { spawn as spawn3, spawnSync as spawnSync2 } from "node:child_process";
+import { spawnSync as spawnSync2 } from "node:child_process";
 import { readFileSync as readFileSync8 } from "node:fs";
 import { dirname as dirname13, join as join46 } from "node:path";
 import { createInterface as createInterface2 } from "node:readline/promises";
@@ -28856,9 +28856,9 @@ var KNOWN_LAZYCODEX_BUN_TRUST_PREFIXES = ["@oh-my-opencode/", "oh-my-openagent-"
 async function runLazyCodexManualUpdate(input = {}) {
   const env = input.env ?? process.env;
   const log = input.log ?? console.log;
-  const commandRunner = input.runCommand ?? defaultRunCommandForManualUpdate;
+  const commandRunner = input.runCommand ?? defaultRunCommand;
   const currentVersion = resolveCurrentVersion(env);
-  const latestVersion = resolveLatestVersion(env);
+  const latestVersion = resolveLatestVersion(env, log);
   const plan = resolveLazyCodexUpdatePlan({
     currentVersion,
     latestVersion,
@@ -28933,15 +28933,15 @@ function resolveCurrentVersion(env) {
   const pluginRoot = dirname13(dirname13(fileURLToPath(import.meta.url)));
   return readVersionManifest(resolveInstalledVersionPath(env, pluginRoot)) ?? readVersionManifest(join46(pluginRoot, "..", "..", "..", "package.json")) ?? readVersionManifest(join46(pluginRoot, ".codex-plugin", "plugin.json"));
 }
-function resolveLatestVersion(env) {
+function resolveLatestVersion(env, log) {
   if (env.LAZYCODEX_LATEST_VERSION?.trim())
     return env.LAZYCODEX_LATEST_VERSION.trim();
-  const result = spawnSync2("npm", ["view", "lazycodex-ai", "version", "--silent"], {
-    encoding: "utf8",
-    stdio: ["ignore", "pipe", "ignore"]
-  });
-  if (result.status !== 0)
+  const npm = resolveRunCommandInvocation("npm", ["view", "lazycodex-ai", "version", "--silent"]);
+  const result = spawnSync2(npm.command, npm.args, { encoding: "utf8", env, stdio: ["ignore", "pipe", "ignore"] });
+  if (result.status !== 0) {
+    log(`npm view lazycodex-ai version failed: ${result.error?.message ?? `exit code ${result.status}`}`);
     return;
+  }
   const version = result.stdout.trim();
   return version.length > 0 ? version : undefined;
 }
@@ -28995,24 +28995,6 @@ function isKnownLazyCodexBunTrustPackage(packageName) {
 }
 function isBunGlobalEntrypoint(invokedPath, env) {
   return isBunGlobalEntrypointPath(invokedPath, env);
-}
-function defaultRunCommandForManualUpdate(command, args, options) {
-  return new Promise((resolve, reject) => {
-    const child = spawn3(command, args, {
-      cwd: options.cwd,
-      env: options.env,
-      stdio: "inherit",
-      shell: false
-    });
-    child.once("error", reject);
-    child.once("close", (code) => {
-      if (code === 0) {
-        resolve();
-        return;
-      }
-      reject(new Error(`${command} ${args.join(" ")} exited with ${code ?? "unknown status"}`));
-    });
-  });
 }
 function parseVersion(version) {
   if (typeof version !== "string")

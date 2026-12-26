@@ -143,6 +143,35 @@ describe("trusted eval admission lifecycle", () => {
     expect(releases).toBe(1)
   })
 
+  test.each([
+    { action: "run", code: "return await desktop.windows()" },
+    { action: "run" },
+    { action: "call", chain: [{ method: "displays" }], code: "return 1" },
+  ])("refuses code from the kernel before admission or the runtime %#", async (input) => {
+    const h = host()
+    let admissions = 0
+    let loads = 0
+    registerComputerEvalBinding(
+      h,
+      {
+        load: async () => {
+          loads += 1
+          return runtime(async () => ({ ok: true })).load()
+        },
+      },
+      () => HOST_CONTEXT,
+      () => true,
+      async () => {
+        admissions += 1
+        return { release() {} }
+      },
+    )
+    await expect(bindingOf(h).dispatch(input, scope().scope)).rejects.toMatchObject({
+      code: "COMPUTER_INVALID_ARGUMENTS",
+    })
+    expect([admissions, loads]).toEqual([0, 0])
+  })
+
   test("fails closed when the trusted service is unavailable", async () => {
     const h = host()
     registerComputerEvalBinding(

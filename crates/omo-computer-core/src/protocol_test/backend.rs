@@ -78,6 +78,16 @@ fn backend_defaults_refuse() {
         "COMPUTER_UNAVAILABLE",
         Reason::EpochSourceUnsupported,
     );
+    assert!(
+        bare.launcher().is_none(),
+        "no way to open an app by default"
+    );
+    assert_eq!(
+        crate::backend::launcher::LAUNCH_NEEDS_USER
+            .computer_code()
+            .map(ComputerCode::wire),
+        Ok("COMPUTER_UNAVAILABLE")
+    );
     assert!(bare.presence().is_none(), "no presence surface by default");
     assert_eq!(
         PRESENCE_UNAVAILABLE.computer_code().map(ComputerCode::wire),

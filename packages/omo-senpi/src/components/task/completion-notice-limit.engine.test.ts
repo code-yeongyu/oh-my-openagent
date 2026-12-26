@@ -136,23 +136,26 @@ async function parent(root: string, model: Provider, store: ReturnType<typeof re
   mkdirSync(agentDir, { recursive: true })
   mkdirSync(sessions, { recursive: true })
   const settingsManager = SettingsManager.inMemory({ defaultProjectTrust: "always", enabledBuiltinExtensions: [] })
-  const registry = new ModelRegistry(ModelRuntime.createSync({ modelsPath: null }))
-  registry.registerProvider("limited", {
-    api: "openai-completions",
-    baseUrl: model.url,
-    apiKey: "fixture-key",
-    models: [
-      {
-        id: "m",
-        name: "m",
-        reasoning: false,
-        input: ["text"],
-        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-        contextWindow: 100_000,
-        maxTokens: 4096,
-      },
-    ],
-  })
+  const runtime = ModelRuntime.createSync({ modelsPath: null })
+  const registry = new ModelRegistry(runtime)
+  const signIn = () =>
+    registry.registerProvider("limited", {
+      api: "openai-completions",
+      baseUrl: model.url,
+      apiKey: "fixture-key",
+      models: [
+        {
+          id: "m",
+          name: "m",
+          reasoning: false,
+          input: ["text"],
+          cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+          contextWindow: 100_000,
+          maxTokens: 4096,
+        },
+      ],
+    })
+  signIn()
   const captured: { pi?: SenpiExtensionAPI } = {}
   const loader = new DefaultResourceLoader({
     cwd: root,
@@ -184,26 +187,31 @@ async function parent(root: string, model: Provider, store: ReturnType<typeof re
   const pi = captured.pi
   if (pi === undefined) throw new Error("the extension was not loaded")
   const retries = timers()
-  const coordinator = new IdleInjectionCoordinator((message, options) =>
-    deliverItems((native, delivery) => pi.sendMessage(native, delivery), { ...options, message }),
-  )
-  coordinator.refusedBatches = createRefusedBatches(pi, retries.schedule)
-  const notifier = createCompletionNotifier({
-    notifier: createParentNotifier(
-      pi,
-      coordinator,
-      () => session.isStreaming,
-      (taskIds, error) => notifier.recordDeliveryFailure({ taskIds, error }),
-    ),
-    store,
-    schedule: retries.schedule,
-    getCurrentSessionId: () => "parent",
-  })
+  /** What omo loads into the session, at its start and again after a reload. */
+  const load = () => {
+    const coordinator = new IdleInjectionCoordinator((message, options) =>
+      deliverItems((native, delivery) => pi.sendMessage(native, delivery), { ...options, message }),
+    )
+    coordinator.refusedBatches = createRefusedBatches(pi, retries.schedule)
+    const notifier = createCompletionNotifier({
+      notifier: createParentNotifier(
+        pi,
+        coordinator,
+        () => session.isStreaming,
+        (taskIds, error) => notifier.recordDeliveryFailure({ taskIds, error }),
+      ),
+      store,
+      schedule: retries.schedule,
+      getCurrentSessionId: () => "parent",
+    })
+    return { coordinator, notifier }
+  }
+  let omo = load()
   let open = true
   const close = async () => {
     if (!open) return
     open = false
-    await coordinator.retire()
+    await omo.coordinator.retire()
     session.dispose()
     await session.whenToolChildClosed()
   }
@@ -211,15 +219,30 @@ async function parent(root: string, model: Provider, store: ReturnType<typeof re
   return {
     session,
     retries,
+    signIn: async () => {
+      signIn()
+      await runtime.refresh({ allowNetwork: false })
+    },
+    signOut: async () => {
+      registry.unregisterProvider("limited")
+      await runtime.refresh({ allowNetwork: false })
+    },
+    queued: () => session.agent.peekQueuedMessages({ all: true }).length,
     close,
     /** What session_shutdown does on a reload: the engine session goes on. */
-    retire: () => coordinator.retire(),
+    retire: () => omo.coordinator.retire(),
+    /** The runtime a reload puts in place of the retired one; it asks for the notices still owed. */
+    loadAgain: () => {
+      omo = load()
+      omo.notifier.reconcileUnnotifiedNotifications({ sessionId: "parent", parentState: { kind: "idle" } })
+    },
     finish: (taskId: string) => {
       const record = store.load(taskId)
       if (record === null) throw new Error(`no record ${taskId}`)
-      notifier.notifyTerminal({ record, parentState: { kind: "idle" }, runInBackground: true })
+      omo.notifier.notifyTerminal({ record, parentState: { kind: "idle" }, runInBackground: true })
     },
-    reconcile: () => notifier.reconcileUnnotifiedNotifications({ sessionId: "parent", parentState: { kind: "idle" } }),
+    reconcile: () =>
+      omo.notifier.reconcileUnnotifiedNotifications({ sessionId: "parent", parentState: { kind: "idle" } }),
   }
 }
 
@@ -333,6 +356,56 @@ describe("a finished task's notice at the usage limit (#17834)", () => {
       expect(copies(model.requests.at(-1), "st_1")).toBe(1)
     },
   )
+
+  // The engine queues a notice whatever refused its turn, and it holds a re-send it has not answered yet (#17884).
+  test("#given the parent's sign-in refuses the notice's turn #when omo is reloaded #then the notice comes once", async () => {
+    const model = provider()
+    const world = await parent(newRoot(), model, recordStore([completed("st_1")]))
+    await world.session.prompt("hello")
+    await world.signOut()
+    const asked = model.requests.length
+    world.finish("st_1")
+    await settle()
+    expect([model.requests.length - asked, world.queued()]).toEqual([0, 1])
+
+    await world.retire()
+    world.loadAgain()
+    await settle()
+    await world.signIn()
+    await world.session.prompt("signed in again")
+    await world.session.waitForIdle()
+
+    expect(copies(model.requests.at(-1), "st_1")).toBe(1)
+  })
+
+  test("#given a cleared notice was sent again into a running turn #when omo is reloaded before the turn takes it #then the notice comes once", async () => {
+    const model = provider()
+    const world = await parent(newRoot(), model, recordStore([completed("st_1")]))
+    await world.session.prompt("hello")
+    const answering = Promise.withResolvers<void>()
+    const asked = Promise.withResolvers<void>()
+    model.respond = async () => {
+      asked.resolve()
+      await answering.promise
+    }
+    const turn = world.session.prompt("a long turn")
+    await asked.promise
+    world.finish("st_1")
+    await settle()
+    world.session.clearQueue()
+    await settle()
+    await world.retries.fire()
+
+    await world.retire()
+    world.loadAgain()
+    await settle()
+    model.respond = undefined
+    answering.resolve()
+    await turn
+    await world.session.waitForIdle()
+
+    expect(copies(model.requests.at(-1), "st_1")).toBe(1)
+  })
 
   test("#given the notice waits in the queue of a running turn #when the queue is cleared #then the retry delivers it exactly once", async () => {
     const model = provider()

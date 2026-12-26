@@ -9,6 +9,7 @@ import {
 import { closingPorts } from "./testing/closing-ports"
 import type { JsonObject, RemoteResync, RemoteSessionRow, RemoteThreadSurface, RemoteWatchHandlers } from "./ports"
 import { followRemote } from "./follow-remote"
+import { awaitWithinTestBudget } from "../../../../../../test-support/test-deadline"
 
 type AttachEvent = Parameters<Parameters<RemoteAttach["onEvent"]>[0]>[0]
 type AttachRecord = Extract<AttachEvent, { readonly kind: "records" }>["records"][number]
@@ -208,12 +209,10 @@ function recorder() {
   }
   const until = (n: number): Promise<void> => {
     if (log.length >= n) return Promise.resolve()
-    let timer: ReturnType<typeof setTimeout> | undefined
     const reached = new Promise<void>((resolve) => waiters.push({ n, resolve }))
-    const bound = new Promise<never>((_, reject) => {
-      timer = setTimeout(() => reject(new Error(`waited 5s for ${n} watch events, saw ${JSON.stringify(log)}`)), 5_000)
+    return awaitWithinTestBudget(reached, `${n} watch events`).catch((error: unknown) => {
+      throw new Error(`saw only ${JSON.stringify(log)}`, { cause: error })
     })
-    return Promise.race([reached, bound]).finally(() => clearTimeout(timer))
   }
   const resynced = (resync: RemoteResync) =>
     note(
@@ -642,13 +641,7 @@ describe("watch v2 (#12719): a remote session followed across drops, restarts an
     first.stop()
     const afterOne = device.current().detaches
     second.stop()
-    let timer: ReturnType<typeof setTimeout> | undefined
-    await Promise.race([
-      device.current().detachCalled,
-      new Promise<never>((_, reject) => {
-        timer = setTimeout(() => reject(new Error("waited 5s, the attach was never detached")), 5_000)
-      }),
-    ]).finally(() => clearTimeout(timer))
+    await awaitWithinTestBudget(device.current().detachCalled, "the attach to be detached")
     expect([afterOne, device.current().detaches, device.attaches]).toEqual([0, 1, ["s1"]])
   })
 
@@ -706,13 +699,7 @@ describe("watch v2 (#12719): a remote session followed across drops, restarts an
     device.records(1, [{ type: "agent_start" }])
     engine.state = IDLE
     device.current().end("peer_detached")
-    let timer: ReturnType<typeof setTimeout> | undefined
-    const settled = await Promise.race([
-      follow.settled,
-      new Promise<string>((resolve) => {
-        timer = setTimeout(() => resolve("waited 5s, never settled"), 5_000)
-      }),
-    ]).finally(() => clearTimeout(timer))
+    const settled = await awaitWithinTestBudget(follow.settled, "the followed turn to settle")
     follow.stop()
     expect(settled).toBe("peer_detached")
   })

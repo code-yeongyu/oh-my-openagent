@@ -58,6 +58,8 @@ impl Session {
             .map_or(INLINE_BUDGET_BYTES, |max| max.min(INLINE_BUDGET_BYTES));
         let crosshair = crosshair.map(|at| Point { x: at.x, y: at.y });
         let frame = self.capture_frame(&target, cursor, crosshair)?;
+        self.recheck_bound_handle()
+            .map_err(|refused| refused.refusal)?;
         let delivery = ladder(frame.bytes.bytes.clone(), budget, &NoJpeg);
         self.capture_reply(mode, frame, delivery)
     }

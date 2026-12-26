@@ -1,3 +1,7 @@
+## 2026-12-25 - The computer-use engine follows the user's telemetry setting (#17905)
+
+`session.open` takes an optional `telemetry` boolean. `true` appends to `telemetry.jsonl` in the state directory as before. `false` writes nothing there and removes the file and its rotation; a file that cannot be removed is reported as a warning on the engine's stderr. Without the member the engine writes no file and removes none.
+
 ## 2026-12-22 - Content-free computer-use telemetry for routes, escalations and lease ends (#17687)
 
 The computer-use engine records one closed-vocabulary telemetry observation per routed input and one per ended foreground lease. Root-backed sessions append the observations to `telemetry.jsonl` under the state root, and the generated schema rejects free-form strings and unknown members. The computer-engine workflow runs a real-engine QA driver against the schema.

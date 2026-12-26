@@ -52,6 +52,8 @@ export type ManagedStartSpec = {
   // The canonical resolved model (provider + model_id) chosen at plan time. Resume-time resolution
   // matches on this pair - never on the human display string, which need not be a registry id.
   readonly resolvedModel?: ResolvedModelRecord
+  // The child's thinking level. `variant` is its older spelling and counts only without `reasoning`.
+  readonly reasoning?: string
   readonly variant?: string
   readonly agentType?: string
   readonly instructions?: string

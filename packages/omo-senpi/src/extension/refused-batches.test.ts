@@ -68,7 +68,7 @@ async function settled(): Promise<void> {
 
 describe("a batch the engine refuses (#17834)", () => {
   test("#given a refused batch and a later one #when the refused one is retried #then it goes again whole, under its own ticket, and is reported once", async () => {
-    const host = world([new Error("boom"), undefined])
+    const host = world([CLEARED, undefined])
     host.enqueue("a")
     host.enqueue("b")
     await host.flush()
@@ -108,10 +108,10 @@ describe("a batch the engine refuses (#17834)", () => {
   })
 
   test.each([
-    // The engine queued this one, so it was sent again at once: that send hears whether the queue is cleared.
+    // Whatever the engine may have queued is sent again at once: that send hears whether the queue is cleared.
     ["the engine keeps at a usage limit", LIMIT, "flushed:a", 2],
+    ["met an error nobody knows", new Error("boom"), "failed:a", 2],
     ["was cleared from the queue", CLEARED, "failed:a", 1],
-    ["met an error nobody knows", new Error("boom"), "failed:a", 1],
   ])(
     "#given a batch that %s #when the session shuts down before the retry #then its producer hears the right end",
     async (_name, error, receipt, sends) => {

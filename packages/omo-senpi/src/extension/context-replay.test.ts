@@ -1,7 +1,11 @@
 import { expect, test } from "bun:test"
 import { ExtensionRunner } from "@code-yeongyu/senpi"
 
+import { deepFreeze } from "../../test-support/deep-freeze"
 import { FakeExtensionAPI, withInertSenpiSeams } from "../../test-support/fake-extension-api"
+import { wireDagVerificationContext } from "../components/task/dag-verification-context"
+import { TaskRuntimeContext } from "../components/task/runtime-context"
+import { createSessionArming, createUltraworkComponent } from "../components/ultrawork"
 import {
   AuthStorage,
   convertToLlm,
@@ -12,6 +16,7 @@ import {
   SessionManager,
 } from "../senpi-test-runtime"
 import { composeOmoSenpiExtension } from "./compose"
+import type { OmoSenpiComponent } from "./types"
 
 type ReplayMessage = Parameters<ExtensionRunner["emitContext"]>[0][number]
 type AssistantMessage = Extract<ReplayMessage, { role: "assistant" }>
@@ -37,11 +42,11 @@ function assistant(content: unknown[]): AssistantMessage {
   }
 }
 
-async function contextRunner(): Promise<ExtensionRunner> {
+async function contextRunner(components: OmoSenpiComponent[] = []): Promise<ExtensionRunner> {
   const cwd = process.cwd()
   const runtime = createExtensionRuntime()
   const bus = createEventBus()
-  const extension = await loadExtensionFromFactory(composeOmoSenpiExtension([], { env: {} }), cwd, bus, runtime)
+  const extension = await loadExtensionFromFactory(composeOmoSenpiExtension(components, { env: {} }), cwd, bus, runtime)
   return new ExtensionRunner(
     [extension],
     runtime,
@@ -65,6 +70,37 @@ test("#given an assistant turn with only incomplete text #when Senpi replays it 
 
   expect(convertToLlm(context)).toEqual([nextUser])
   expect(history).toEqual(original)
+})
+
+test("#given every omo context hook and a frozen transcript #when Senpi prepares a request #then the hooks read the live messages and Senpi makes no copy", async () => {
+  const runner = await contextRunner([
+    createUltraworkComponent(createSessionArming()),
+    {
+      name: "dag-verification-context",
+      register: (pi) => wireDagVerificationContext(pi, new TaskRuntimeContext(process.cwd())),
+    },
+  ])
+  const errors: unknown[] = []
+  runner.onError((error) => errors.push(error))
+  const history = deepFreeze([assistant([signedText]), { ...nextUser }])
+
+  const context = await runner.emitContext(history)
+
+  expect(errors).toEqual([])
+  expect(context).toHaveLength(history.length)
+  expect(context[0]).toBe(history[0])
+  expect(context[1]).toBe(history[1])
+})
+
+test("#given a frozen transcript with an incomplete block #when Senpi replays it #then the rewrite is a new message beside the untouched ones", async () => {
+  const runner = await contextRunner()
+  const history = deepFreeze([assistant([signedText, { type: "text" }]), { ...nextUser }])
+
+  const context = await runner.emitContext(history)
+
+  expect(context[0]).not.toBe(history[0])
+  expect(convertToLlm(context)).toEqual([{ ...history[0], content: [signedText] }, nextUser])
+  expect(context[1]).toBe(history[1])
 })
 
 test("#given a legacy tool marker and partial blocks #when Senpi rewrites replay #then valid blocks and metadata survive", async () => {
