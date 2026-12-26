@@ -332,6 +332,18 @@ fn the_program_answers_with_one_json_line_and_an_exit_code() {
         fs::read_to_string(scratch.root.join("ä b").join("n.md")).unwrap(),
         "텍스트"
     );
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = |name: &str| {
+            fs::metadata(scratch.root.join(name))
+                .unwrap()
+                .permissions()
+                .mode()
+                & 0o777
+        };
+        assert_eq!((mode("ä b"), mode("ä b/n.md")), (0o700, 0o600));
+    }
     let (status, answer) = helper(&["write", "--root", root, "../out.md"], "x");
     let answer: serde_json::Value = serde_json::from_str(&answer).unwrap();
     assert_eq!(
@@ -341,6 +353,7 @@ fn the_program_answers_with_one_json_line_and_an_exit_code() {
     let gone = scratch.base.join("gone");
     let (status, answer) = helper(&["write", "--root", gone.to_str().unwrap(), "a.md"], "x");
     assert!(status == 1 && answer.contains("root_unavailable") && !gone.exists());
+    assert!(answer.contains("\"os_error\":2"), "{answer}");
     for args in [
         vec![],
         vec!["write"],

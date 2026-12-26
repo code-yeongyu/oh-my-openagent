@@ -51,6 +51,14 @@ impl Failure {
         }
     }
 
+    /// The operating system's number for the failure, where it has one.
+    pub fn os_error(&self) -> Option<i32> {
+        match self {
+            Self::OutsideRoot(_) => None,
+            Self::Root(error) | Self::Io(error) => error.raw_os_error(),
+        }
+    }
+
     pub fn detail(&self) -> String {
         match self {
             Self::OutsideRoot(path) => format!("{} is not inside the folder", path.display()),

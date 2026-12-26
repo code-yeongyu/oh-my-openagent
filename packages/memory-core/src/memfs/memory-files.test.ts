@@ -1,0 +1,152 @@
+import { afterEach, describe, expect, spyOn, test } from "bun:test"
+import * as childProcess from "node:child_process"
+import * as fs from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+
+import { memoryFiles } from "./memory-files"
+import { MemoryPathError } from "./paths"
+
+const undo: (() => void)[] = []
+afterEach(() => {
+  for (const step of undo.splice(0).reverse()) step()
+})
+
+const DIR_LINK = process.platform === "win32" ? "junction" : "dir"
+
+/** A memory folder with one note, and a neighbour that nothing may reach. */
+function scratch() {
+  const base = fs.realpathSync.native(fs.mkdtempSync(join(tmpdir(), "omo-memory-files-")))
+  undo.push(() => fs.rmSync(base, { recursive: true, force: true }))
+  const root = join(base, "root")
+  const outside = join(base, "outside")
+  for (const folder of [join(root, "system"), join(outside, "sub")]) fs.mkdirSync(folder, { recursive: true })
+  for (const folder of [join(root, "system"), outside, join(outside, "sub")])
+    fs.writeFileSync(join(folder, "note.md"), "old")
+  return { root, outside }
+}
+const tree = (folder: string) =>
+  Object.fromEntries(
+    fs
+      .readdirSync(folder, { recursive: true, encoding: "utf8" })
+      .map((name) => name.replaceAll("\\", "/"))
+      .sort()
+      .map((name) => {
+        const path = join(folder, name)
+        return [name, fs.statSync(path).isDirectory() ? "folder" : fs.readFileSync(path, "utf8")]
+      }),
+  )
+const NEIGHBOUR = { "note.md": "old", sub: "folder", "sub/note.md": "old" }
+
+/** Built by `cargo build -p omo-memory-file-helper`; the desktop-engine workflow names it on every platform. */
+const built = process.env.OMO_MEMORY_FILE_HELPER_TEST_BINARY
+
+const installations: [string, string][] = [["without a helper that starts", join(import.meta.dir, "no-such-helper")]]
+if (built !== undefined) installations.push(["with the helper", built])
+
+describe.each(installations)("memoryFiles %s", (_, helper) => {
+  test("#given a memory folder #when files are written, moved and removed #then missing folders appear and only the owner can read them", async () => {
+    const { root, outside } = scratch()
+    const files = memoryFiles(root, helper)
+
+    await files.write(join(root, "reference", "ä b", "new.md"), "텍스트")
+    await files.write(join(root, "system", "note.md"), "x")
+    await files.move(join(root, "system", "note.md"), join(root, "people", "one.md"))
+    expect(tree(root)).toEqual({
+      people: "folder",
+      "people/one.md": "x",
+      reference: "folder",
+      "reference/ä b": "folder",
+      "reference/ä b/new.md": "텍스트",
+      system: "folder",
+    })
+    if (process.platform !== "win32") {
+      const mode = (name: string) => (fs.statSync(join(root, name)).mode & 0o777).toString(8)
+      expect([mode("reference/ä b/new.md"), mode("reference"), mode("people")]).toEqual(["600", "700", "700"])
+    }
+
+    await files.remove(join(root, "people", "one.md"))
+    await files.removeTree(join(root, "reference"))
+    expect(tree(root)).toEqual({ people: "folder", system: "folder" })
+    expect(tree(outside)).toEqual(NEIGHBOUR)
+  })
+
+  test("#given a taken name or a missing file #when it is moved or removed #then the caller sees the usual codes", async () => {
+    const { root } = scratch()
+    const files = memoryFiles(root, helper)
+
+    expect(files.remove(join(root, "system", "gone.md"))).rejects.toMatchObject({ code: "ENOENT" })
+    expect(files.move(join(root, "system", "gone.md"), join(root, "a.md"))).rejects.toMatchObject({ code: "ENOENT" })
+  })
+
+  test("#given a folder link that leads out #when a file behind it is changed #then nothing changes", async () => {
+    const { root, outside } = scratch()
+    fs.symlinkSync(outside, join(root, "link"), DIR_LINK)
+    const files = memoryFiles(root, helper)
+
+    for (const change of [
+      () => files.write(join(root, "link", "note.md"), "new"),
+      () => files.move(join(root, "link", "note.md"), join(root, "mine.md")),
+      () => files.move(join(root, "system", "note.md"), join(root, "link", "mine.md")),
+      () => files.remove(join(root, "link", "note.md")),
+      () => files.removeTree(join(root, "link", "sub")),
+    ])
+      expect(change()).rejects.toBeInstanceOf(MemoryPathError)
+
+    expect(tree(outside)).toEqual(NEIGHBOUR)
+    expect(fs.readFileSync(join(root, "system", "note.md"), "utf8")).toBe("old")
+  })
+})
+
+test("#given no helper that starts #when a file behind a link inside memory is changed #then it is refused too", async () => {
+  const { root } = scratch()
+  fs.symlinkSync(join(root, "system"), join(root, "alias"), DIR_LINK)
+
+  const change = memoryFiles(root, join(root, "no-such-helper")).write(join(root, "alias", "note.md"), "new")
+
+  expect(change).rejects.toThrow("alias is a link")
+  await change.catch(() => undefined)
+  expect(fs.readFileSync(join(root, "system", "note.md"), "utf8")).toBe("old")
+})
+
+describe.skipIf(built === undefined)("memoryFiles while the folders change", () => {
+  test("#given a link inside memory #when a file behind it is changed #then it is changed", async () => {
+    const { root } = scratch()
+    fs.symlinkSync(join(root, "system"), join(root, "alias"), DIR_LINK)
+
+    await memoryFiles(root, built).write(join(root, "alias", "note.md"), "new")
+
+    expect(fs.readFileSync(join(root, "system", "note.md"), "utf8")).toBe("new")
+  })
+
+  type Files = ReturnType<typeof memoryFiles>
+  test.each<[string, (files: Files, root: string) => Promise<void>]>([
+    ["write", (files, root) => files.write(join(root, "system", "note.md"), "new")],
+    ["write of a new file", (files, root) => files.write(join(root, "system", "deep", "er.md"), "new")],
+    ["move away", (files, root) => files.move(join(root, "system", "note.md"), join(root, "mine.md"))],
+    ["remove", (files, root) => files.remove(join(root, "system", "note.md"))],
+    ["removal of a folder", (files, root) => files.removeTree(join(root, "system", "sub"))],
+  ])(
+    "#given a folder replaced by a link after the checks #when the %s runs #then the neighbour is untouched",
+    async (_, change) => {
+      const { root, outside } = scratch()
+      fs.mkdirSync(join(root, "system", "sub"))
+      const spawn = childProcess.spawn
+      let swapped = 0
+      const spy = spyOn(childProcess, "spawn").mockImplementation(((...args: Parameters<typeof spawn>) => {
+        if (swapped++ === 0) {
+          fs.renameSync(join(root, "system"), join(root, "before"))
+          fs.symlinkSync(outside, join(root, "system"), DIR_LINK)
+        }
+        return spawn(...args)
+      }) as typeof spawn)
+      undo.push(() => spy.mockRestore())
+
+      const result = await change(memoryFiles(root, built), root).catch((error: unknown) => error)
+
+      expect(swapped).toBe(1)
+      expect(result).toBeInstanceOf(MemoryPathError)
+      expect(tree(outside)).toEqual(NEIGHBOUR)
+    },
+  )
+})

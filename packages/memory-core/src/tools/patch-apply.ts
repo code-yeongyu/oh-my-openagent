@@ -1,7 +1,8 @@
-import { access, mkdir, readFile, unlink, writeFile } from "../fs/resilient"
-import { dirname, relative } from "node:path"
+import { access, readFile } from "../fs/resilient"
+import { relative } from "node:path"
 
 import { isMissingFrontmatterError, parseMemoryFile, renderMemoryFile } from "../memfs/frontmatter"
+import { memoryFiles } from "../memfs/memory-files"
 import { MemoryPathError, validateMemoryPath } from "../memfs/paths"
 import type { ClaimReceipt } from "../provenance"
 import { checkPatchVersions, type MemoryObservedVersions } from "./observed-versions"
@@ -129,13 +130,11 @@ async function applyOperations(
     }
   }
 
-  for (const [path, content] of pendingWrites) {
-    await mkdir(dirname(path), { recursive: true })
-    await writeFile(path, Buffer.from(content, "utf8"))
-  }
+  const files = memoryFiles(root)
+  for (const [path, content] of pendingWrites) await files.write(path, content)
   for (const path of pendingDeletes) {
     if (!pendingWrites.has(path)) {
-      if (await exists(path)) await unlink(path)
+      if (await exists(path)) await files.remove(path)
       else affectedPaths.delete(relative(root, path).replace(/\\/g, "/"))
     }
   }

@@ -1,6 +1,6 @@
 //! `omo-memory-file-helper <operation> --root <folder> <path> [<new path>]`. `write` reads the content from stdin.
-//! One JSON line on stdout answers: `{"ok":true}`, or `{"ok":false,"code":…,"detail":…}` with exit code 1. A call that is
-//! not understood exits 2 and changes nothing.
+//! One JSON line on stdout answers: `{"ok":true}`, or `{"ok":false,"code":…,"detail":…,"os_error":…}` with exit code 1.
+//! A call that is not understood exits 2 and changes nothing.
 
 use crate::{run, Operation};
 use serde_json::json;
@@ -27,7 +27,7 @@ pub fn main_with(
     let (answer, code) = match run(&root, &operation, input) {
         Ok(()) => (json!({ "ok": true }), 0),
         Err(failure) => (
-            json!({ "ok": false, "code": failure.code(), "detail": failure.detail() }),
+            json!({ "ok": false, "code": failure.code(), "detail": failure.detail(), "os_error": failure.os_error() }),
             1,
         ),
     };

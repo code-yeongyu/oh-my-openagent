@@ -16,3 +16,6 @@ path = "src/main.rs"
 [dependencies]
 cap-std = { workspace = true }
 serde_json = { workspace = true }
+
+[target.'cfg(unix)'.dependencies]
+rustix = { workspace = true, features = ["process"] }

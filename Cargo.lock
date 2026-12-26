@@ -2221,6 +2221,7 @@ name = "omo-memory-file-helper"
 version = "0.0.0"
 dependencies = [
  "cap-std",
+ "rustix 1.1.5",
  "serde_json",
 ]
 

@@ -1,0 +1,130 @@
+import { spawn } from "node:child_process"
+import { basename, dirname, isAbsolute, join, relative, sep } from "node:path"
+
+import { existsSync, lstat, mkdir, realpath, rename, rm, unlink, writeFile } from "../fs/resilient"
+import { renameWithContentionRetry } from "../fs/rename-contention"
+import { fsErrorCode } from "../fs/retry"
+import { MemoryPathError } from "./paths"
+
+/** Changes files of one memory folder. Every path is absolute and already validated. */
+export interface MemoryFiles {
+  /** Replaces the file's content, creating the file and missing folders. */
+  write(path: string, content: string): Promise<void>
+  /** Renames a file, creating missing folders above its new name. */
+  move(from: string, to: string): Promise<void>
+  /** Removes one file, or a link itself. */
+  remove(path: string): Promise<void>
+  removeTree(path: string): Promise<void>
+}
+
+/**
+ * Changes go through omo-memory-file-helper, which cannot leave `root`, whatever happens to the folders meanwhile
+ * (#16293). Where no helper is shipped or it does not start, a path with a link in it is refused and the rest is changed
+ * directly.
+ */
+export function memoryFiles(root: string, helper: string | undefined = shippedHelper()): MemoryFiles {
+  const through = async (args: readonly string[], paths: readonly string[], content?: string): Promise<boolean> =>
+    helper !== undefined && (await runHelper(helper, [...args, "--root", root, ...paths], content))
+  return {
+    async write(path, content) {
+      if (await through(["write"], [await inside(root, path)], content)) return
+      await refuseLinks(root, path)
+      await mkdir(dirname(path), { recursive: true })
+      await writeFile(path, content, "utf8")
+    },
+    async move(from, to) {
+      const names = [await insideEntry(root, from), await insideEntry(root, to)]
+      const moved = { done: false }
+      const viaHelper = async () => {
+        moved.done = await through(["move"], names)
+      }
+      await renameWithContentionRetry(from, to, { platform: process.platform, rename: viaHelper })
+      if (moved.done) return
+      await refuseLinks(root, dirname(from))
+      await refuseLinks(root, dirname(to))
+      await mkdir(dirname(to), { recursive: true })
+      await rename(from, to)
+    },
+    async remove(path) {
+      if (await through(["remove"], [await insideEntry(root, path)])) return
+      await refuseLinks(root, dirname(path))
+      await unlink(path)
+    },
+    async removeTree(path) {
+      if (await through(["remove-tree"], [await insideEntry(root, path)])) return
+      await refuseLinks(root, dirname(path))
+      await rm(path, { recursive: true, force: false })
+    },
+  }
+}
+
+/** The program a compiled omo extracts beside its engine. Absent for the npm package and on musl. */
+function shippedHelper(): string | undefined {
+  const runtimeDir = process.env.OMO_PACKAGE_DIR
+  if (!runtimeDir) return undefined
+  const name = process.platform === "win32" ? "omo-memory-file-helper.exe" : "omo-memory-file-helper"
+  const path = join(runtimeDir, "native", "prebuilds", `${process.platform}-${process.arch}`, name)
+  return existsSync(path) ? path : undefined
+}
+
+/** The file `path` stands for, relative to the root. Links that stay inside are resolved here; the helper meets none. */
+async function inside(root: string, path: string): Promise<string> {
+  const found = relative(await realpath(root), await realName(path))
+  if (found === "" || found === ".." || found.startsWith(`..${sep}`) || isAbsolute(found)) {
+    throw new MemoryPathError("memory path: path escapes memory root through a symlink")
+  }
+  return found
+}
+
+/** Like `inside`, for changes to the name itself: a link there is not resolved. */
+async function insideEntry(root: string, path: string): Promise<string> {
+  const parent = dirname(path)
+  return parent === root ? basename(path) : join(await inside(root, parent), basename(path))
+}
+
+async function realName(path: string): Promise<string> {
+  try {
+    return await realpath(path)
+  } catch (error) {
+    if (fsErrorCode(error) !== "ENOENT" || dirname(path) === path) throw error
+    return join(await realName(dirname(path)), basename(path))
+  }
+}
+
+async function refuseLinks(root: string, path: string): Promise<void> {
+  for (let part = path; part !== root && dirname(part) !== part; part = dirname(part)) {
+    const stats = await lstat(part).catch((error: unknown) => {
+      if (fsErrorCode(error) === "ENOENT") return undefined
+      throw error
+    })
+    if (!stats?.isSymbolicLink()) continue
+    throw new MemoryPathError(
+      `memory path: ${relative(root, part)} is a link, and this omo installation cannot change memory files behind links`,
+    )
+  }
+}
+
+/** The helper's stable failure names (crates/omo-memory-file-helper/src/lib.rs) as the codes callers know from fs. */
+const FAILURE_CODES: Readonly<Record<string, string>> = { not_found: "ENOENT", already_exists: "EEXIST" }
+/** Access denied, sharing violation, lock violation: how Windows answers while another program holds the file. */
+const WINDOWS_BUSY = new Set([5, 32, 33])
+
+/** False when the helper did not answer: it cannot start on this system. */
+async function runHelper(helper: string, args: readonly string[], content = ""): Promise<boolean> {
+  const answer = await new Promise<string>((resolve) => {
+    const child = spawn(helper, args, { stdio: ["pipe", "pipe", "ignore"], windowsHide: true })
+    let output = ""
+    child.stdout.setEncoding("utf8").on("data", (chunk: string) => (output += chunk))
+    child.once("error", () => resolve(""))
+    child.once("close", () => resolve(output))
+    // A refused path is answered before the content is read.
+    child.stdin.once("error", () => undefined).end(content, "utf8")
+  })
+  if (answer === "") return false
+  const result = JSON.parse(answer) as
+    { ok: true } | { ok: false; code: string; detail: string; os_error: number | null }
+  if (result.ok) return true
+  if (result.code === "outside_root") throw new MemoryPathError(`memory path: ${result.detail}`)
+  const busy = process.platform === "win32" && WINDOWS_BUSY.has(result.os_error ?? 0)
+  throw Object.assign(new Error(result.detail), { code: busy ? "EBUSY" : (FAILURE_CODES[result.code] ?? result.code) })
+}
