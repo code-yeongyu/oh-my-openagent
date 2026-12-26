@@ -3,16 +3,26 @@ import { join } from "node:path"
 
 const fakeStoreUrl = process.env.OMO_TEST_KEYSTORE_URL
 if (!fakeStoreUrl?.startsWith("http://127.0.0.1:")) throw new Error("local fake keystore required")
-const get = async () => {
+// The API holds one value, the sign-in. On Windows the store also asks for the entries of a split sign-in, by name
+// (account-core/src/windows-split-secrets.ts). A stand-in that answered those with the sign-in would never run out.
+const splitEntries = new Map<string, string>()
+const isSplitEntry = (name: string) => /\.(?:writing|[ab]\.\d+)$/.test(name)
+const get = async (key?: { readonly name: string }) => {
+  if (key !== undefined && isSplitEntry(key.name)) return splitEntries.get(key.name) ?? null
   const response = await fetch(fakeStoreUrl, { proxy: "" })
   const value: unknown = await response.json()
   if (value !== null && typeof value !== "string") throw new Error("invalid fake keystore value")
   return value
 }
-const set = async ({ value }: { readonly value: string }) => {
+const set = async ({ name, value }: { readonly name: string; readonly value: string }) => {
+  if (isSplitEntry(name)) {
+    splitEntries.set(name, value)
+    return
+  }
   await fetch(fakeStoreUrl, { method: "PUT", body: value, proxy: "" })
 }
-const remove = async () => {
+const remove = async ({ name }: { readonly name: string }) => {
+  if (isSplitEntry(name)) return splitEntries.delete(name)
   await fetch(fakeStoreUrl, { method: "DELETE", proxy: "" })
   return true
 }
