@@ -79,6 +79,26 @@ test("a commit inside a submodule comes back as that commit, with later edits on
   expect(await git(target, "status", "--porcelain")).toBe("?? later\n?? wip")
   expect(await git(f.repoRoot, "diff", "--submodule=short", "--", "libs/b")).toContain(`+Subproject commit ${commit}`)
 })
+test("an amended commit comes back without a report about the one it replaced", async () => {
+  const f = await child()
+  const copy = join(f.copy, "libs/b")
+  for (const amend of [[], ["--amend"], ["--amend"]]) {
+    await writeFile(join(copy, "tracked"), `child ${amend.length}\n`)
+    await git(copy, ...identity, "commit", "--allow-empty", "-am", "child", ...amend)
+  }
+  const commit = await git(copy, "rev-parse", "HEAD")
+  expect((await f.merge()).omitted_submodules).toBeUndefined()
+  expect(await git(join(f.repoRoot, "libs/b"), "rev-parse", "HEAD")).toBe(commit)
+})
+test("a commit the child dropped after an amend is still named", async () => {
+  const f = await child()
+  const copy = join(f.copy, "libs/b")
+  await git(copy, ...identity, "commit", "--allow-empty", "-m", "one")
+  await git(copy, ...identity, "commit", "--allow-empty", "--amend", "-m", "one, amended")
+  await git(copy, ...identity, "commit", "--allow-empty", "-m", "two")
+  await git(copy, "reset", "--hard", "HEAD~1")
+  expect((await f.merge()).omitted_submodules).toEqual(["libs/b"])
+})
 test("a repository the child makes inside a submodule is not lost", async () => {
   const f = await child()
   const own = join(f.copy, "libs/a/own")

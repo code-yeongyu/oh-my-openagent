@@ -1,4 +1,4 @@
-import { join, posix } from "node:path"
+import { join } from "node:path"
 import {
   captureRepoBaseline,
   IsolationBaselineTooLargeError,
@@ -16,6 +16,8 @@ import {
   parkedCommits,
   type SubmoduleState,
   hiddenFiles,
+  captureUncarriedRepos,
+  changedRepos,
 } from "./submodules"
 import { leftTraces } from "./submodule-traces"
 import { writeSyntheticTree } from "./synthetic-tree"
@@ -66,24 +68,6 @@ async function captureRepoDeltaPatch(repoDir: string, baseline: RepoBaseline): P
   ])
   return diffTrees(baseline.repoRoot, baselineTree, currentTree)
 }
-/**
- * Repositories the child made itself. Git lists each as one untracked directory, so no patch carries them. Those in
- * node_modules are left out, as they are when a baseline is taken.
- */
-async function ownRepos(isolationDir: string, baseline: Pick<WorktreeBaseline, "nested">): Promise<string[]> {
-  const known = nestedPaths(baseline)
-  const found: string[] = []
-  for (const repo of ["", ...known]) {
-    const { stdout } = await runGit(["ls-files", "--others", "--exclude-standard", "-z"], {
-      cwd: join(isolationDir, repo),
-    })
-    for (const entry of stdout.toString().split("\0")) {
-      const path = posix.join(repo, entry.replace(/\/$/, ""))
-      if (entry.endsWith("/") && !known.includes(path) && !path.split("/").includes("node_modules")) found.push(path)
-    }
-  }
-  return found
-}
 export async function captureDeltaPatch(isolationDir: string, baseline: WorktreeBaseline): Promise<DeltaPatchResult> {
   const rootPatch = await captureRepoDeltaPatch(isolationDir, baseline.root)
   const nestedPatches: DeltaPatchResult["nestedPatches"] = []
@@ -130,7 +114,8 @@ async function captureSubmoduleChanges(
       omittedSubmodules.push(submodule.path)
     }
   }
-  omittedSubmodules.push(...(await ownRepos(isolationDir, baseline)))
+  const uncarried = await captureUncarriedRepos(isolationDir, nestedPaths(baseline))
+  omittedSubmodules.push(...changedRepos(baseline.uncarried, uncarried))
   return { submoduleChanges, omittedSubmodules: [...new Set(omittedSubmodules)].sort() }
 }
 
@@ -153,7 +138,7 @@ async function captureSubmodule(
     const complete =
       parked.every((commit) => known.has(commit)) &&
       (await hiddenFiles(dir)) === start.hidden &&
-      (await ownRepos(dir, { nested: [] })).length === 0
+      changedRepos(start.uncarried, await captureUncarriedRepos(dir, [])).length === 0
     return patch.trim() || after !== before
       ? { change: { path: end.path, patch, before, after }, complete }
       : { complete }

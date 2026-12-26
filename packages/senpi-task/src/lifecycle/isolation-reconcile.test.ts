@@ -504,6 +504,42 @@ describe("startup isolation reclamation", () => {
       expect(existsSync(handle.baseDir)).toBe(false)
     })
 
+  for (const [owner, stamp, pids, captured] of [
+    [
+      "the omo that started it still runs",
+      { host: { pid: 9999 }, child: { kind: "process", pid: 777 } },
+      [[9999, "alive"]],
+      true,
+    ],
+    ["it ran inside this omo", { host: { pid: hostPid } }, [[hostPid, "alive"]], true],
+    ["it runs inside another omo", { host: { pid: 9999 } }, [[9999, "alive"]], false],
+  ] as const)
+    test(`#given a stopped task whose child has no live process of its own and ${owner} #when a session starts #then its work is captured now: ${captured}`, async () => {
+      const fixture = tempGitRepo()
+      const store = tempStore()
+      const id = "st_30000006"
+      const runtime = createIsolationRuntime({ homeDir: fixture.homeDir })
+      const handle = await runtime.ensure({ repoRoot: fixture.repoRoot, id, preferred: "auto" })
+      writeBaseline(store.stateDir, id, await runtime.captureBaseline(fixture.repoRoot))
+      await runtime.writeOwner(handle.baseDir, id, stamp)
+      writeFileSync(join(handle.mergedDir, "work.txt"), "child work\n")
+      store.replace({
+        ...seedRecord(store, { task_id: id, status: "lost" }),
+        isolation: {
+          backend: handle.backend,
+          merged_dir: handle.mergedDir,
+          base_dir: handle.baseDir,
+          mode: "patch",
+          apply: true,
+        },
+      })
+
+      const probe = fakeProbe({ pids: new Map<number, OwnerStatus>(pids) })
+      await makeLifecycle(store, { homeDir: fixture.homeDir, probe }).reconcileOnSessionStart("later")
+
+      expect(store.load(id)?.isolation?.merge_result !== undefined).toBe(captured)
+    })
+
   test("#given expired records that still have clones #when TTL cleans #then a captured clone goes with its record and an uncaptured one keeps it", async () => {
     const fixture = tempGitRepo()
     const store = tempStore()
