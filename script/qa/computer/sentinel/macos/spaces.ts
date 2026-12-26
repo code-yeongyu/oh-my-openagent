@@ -130,7 +130,7 @@ export async function ensureSecondSpace(session: MacSession): Promise<string> {
 const ARROW = { left: 123, right: 124 } as const
 
 /** Moves one Space with Control-Arrow, posted by the planter behind its console check. */
-export async function moveSpace(session: MacSession, direction: keyof typeof ARROW): Promise<void> {
+async function moveSpace(session: MacSession, direction: keyof typeof ARROW): Promise<void> {
   const { planter } = session
   if (planter === undefined) throw new Error("no planter to move Spaces with")
   const moved = planter.next((line) => line.ctl === "space_moved", 5_000, `the Space to the ${direction}`)
