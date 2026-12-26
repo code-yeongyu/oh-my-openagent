@@ -30,6 +30,7 @@ const run = (name: string, conclusion: string, matrix = true): CiRun => ({
   id: matrix ? ++runIds : -++runIds,
   headSha: sha(name),
   conclusion,
+  attempt: conclusion === "failure" ? 2 : 1,
 })
 // A run with a negative id stands for one whose macOS/Windows legs did not run.
 const legsRan = (candidate: CiRun) => candidate.id > 0

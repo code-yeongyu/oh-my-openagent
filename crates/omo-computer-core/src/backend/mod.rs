@@ -16,7 +16,8 @@ pub use refusal::{BackendResult, Refusal};
 pub use refusing::{refusing_capabilities, unknown_session_state};
 pub use settle_source::{NotificationFingerprint, SettleSource, NO_NOTIFICATION_SURFACE};
 pub use sources::{
-    AxEventSource, BackendClock, EpochSource, NoAxEvents, NoEpochSource, Presence, StopListener,
+    AxEventSource, BackendClock, Colour, EpochSource, NoAxEvents, NoEpochSource, Presence,
+    StopListener,
 };
 pub use types::{
     AxEvent, AxSnapshot, CaptureOptions, Delivered, EpochChange, FrameBytes, InputEvent,
