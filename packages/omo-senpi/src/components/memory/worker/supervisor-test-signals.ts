@@ -89,8 +89,10 @@ export async function advanceTestClock(clockDir: string, value: number): Promise
 
 /** Give only the bootstrap a separate clock; neither enforcer nor its real timers are suspended. */
 export function splitSupervisorClocks(bootstrapClock: string) {
+  // BUN_OPTIONS drops backslashes, so a Windows path has to be written with slashes.
+  const preload = require.resolve("./__fixtures__/supervisor-split-clock.cjs").replaceAll("\\", "/")
   return {
-    BUN_OPTIONS: `--preload ${require.resolve("./__fixtures__/supervisor-split-clock.cjs")}`,
+    BUN_OPTIONS: `--preload ${preload}`,
     TEST_BOOTSTRAP_CLOCK: bootstrapClock,
   }
 }
