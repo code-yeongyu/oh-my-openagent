@@ -343,7 +343,7 @@ async function evaluateModelEntry({ entry, specChanged, matchedFiles }, params, 
   }
 }
 
-export async function evaluateModels(models, evaluate) {
+export async function evaluateModels(models, evaluate, maxConcurrent = MAX_CONCURRENT_MODELS) {
   // Each selected model starts a Node compiler. Share the iterator so a free slot
   // can take the next model without waiting for its slower neighbour.
   const pending = models.entries()
@@ -354,7 +354,7 @@ export async function evaluateModels(models, evaluate) {
     }
   }
 
-  const slots = Math.min(MAX_CONCURRENT_MODELS, models.length)
+  const slots = Math.min(maxConcurrent, models.length)
   await Promise.all(Array.from({ length: slots }, runWorker))
   return outcomes
 }
