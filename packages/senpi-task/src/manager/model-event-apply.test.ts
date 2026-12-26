@@ -109,7 +109,8 @@ describe("applyModelEvent operator attribution (F12)", () => {
     ["ollama/deepseek-v4.1-flash:1214:high", "high"],
   ])("#given a hop to %s #when it applies #then the tag stays in the model's id (#17742)", (to, level) => {
     const store = storeOver(baseRecord())
-    applyModelEvent(store, "st_model_event_unit", { type: "retry_fallback_applied", from: "openai/gpt-6-sol", to })
+    const hop = { type: "retry_fallback_applied", from: "openai/gpt-6-sol", to }
+    applyModelEvent(store, "st_model_event_unit", hop)
     const resolved = store.load("st_model_event_unit")?.resolved_model
     expect(resolved).toMatchObject({ provider: "ollama", model_id: "deepseek-v4.1-flash:1214" })
     if (level !== undefined) expect(resolved?.reasoning).toBe(level)
