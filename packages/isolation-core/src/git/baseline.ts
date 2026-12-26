@@ -2,7 +2,18 @@ import { lstat, readdir } from "node:fs/promises"
 import { join, relative, sep } from "node:path"
 import { runBaselineRead, type BaselineCaptureOptions } from "./baseline-read"
 import { exists } from "./command"
-import { captureSubmoduleStates, submodulePaths, type SubmoduleState } from "./submodules"
+import {
+  captureSubmoduleStates,
+  isUnreadable,
+  parkedCommits,
+  submodulePaths,
+  type SubmoduleState,
+  hiddenFiles,
+  captureUncarriedRepos,
+  type UncarriedRepos,
+} from "./submodules"
+
+import { captureSubmoduleTraces, type SubmoduleTraces } from "./submodule-traces"
 
 export type { BaselineCaptureOptions, BaselineReadRetryDetails } from "./baseline-read"
 
@@ -31,7 +42,18 @@ export interface WorktreeBaseline {
   root: RepoBaseline
   nested: { relativePath: string; baseline: RepoBaseline }[]
   /** The submodules of the child's own copy before it ran (`withSubmoduleStates`). */
-  submodules?: SubmoduleState[]
+  submodules?: SubmoduleBaseline[]
+  submoduleTraces?: SubmoduleTraces[]
+  uncarried?: UncarriedRepos
+}
+/** The other fields are absent for a submodule that is not checked out, cannot be read or is too large to compare. */
+export interface SubmoduleBaseline extends SubmoduleState {
+  baseline?: RepoBaseline
+  /** Commits outside the recorded one that were there before the child. */
+  parked?: string[]
+  /** `hiddenFiles` before the child. */
+  hidden?: string
+  uncarried?: UncarriedRepos
 }
 export async function discoverNestedRepos(repoRoot: string): Promise<string[]> {
   const submodules = await submodulePaths(repoRoot)
@@ -125,10 +147,32 @@ export async function captureBaseline(
 
 /** Records the submodules of the copy a child is about to run in, so that its delta can name the ones it changed. */
 export async function withSubmoduleStates(baseline: WorktreeBaseline, isolationDir: string): Promise<WorktreeBaseline> {
-  return { ...baseline, submodules: await captureSubmoduleStates(isolationDir, nestedPaths(baseline)) }
+  const submodules: SubmoduleBaseline[] = []
+  for (const state of await captureSubmoduleStates(isolationDir, nestedPaths(baseline))) {
+    const dir = join(isolationDir, state.path)
+    if (state.state === null || !(await exists(join(dir, ".git")))) {
+      submodules.push(state)
+      continue
+    }
+    try {
+      const parked = await parkedCommits(dir, state.commit.split(" "))
+      submodules.push({
+        ...state,
+        baseline: await captureRepoBaseline(dir),
+        parked,
+        hidden: await hiddenFiles(dir),
+        uncarried: await captureUncarriedRepos(dir, []),
+      })
+    } catch (error) {
+      if (!(error instanceof IsolationBaselineTooLargeError) && !isUnreadable(error)) throw error
+      submodules.push(state)
+    }
+  }
+  const uncarried = await captureUncarriedRepos(isolationDir, nestedPaths(baseline))
+  return { ...baseline, submodules, uncarried, submoduleTraces: await captureSubmoduleTraces(submodules) }
 }
 
-export function nestedPaths(baseline: WorktreeBaseline): string[] {
+export function nestedPaths(baseline: Pick<WorktreeBaseline, "nested">): string[] {
   return baseline.nested.map((nested) => nested.relativePath)
 }
 

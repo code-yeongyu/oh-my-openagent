@@ -57,7 +57,8 @@ export async function runGitBashCommand(input: GitBashRunInput): Promise<GitBash
     let timedOut = false
     const timeout = setTimeout(() => {
       timedOut = true
-      child.kill()
+      // On Node before 24.22 / 26.10, kill() of a child that never started signals our own process group (#10571).
+      if (child.pid !== undefined) child.kill()
     }, input.timeoutMs)
     timeout.unref()
 
