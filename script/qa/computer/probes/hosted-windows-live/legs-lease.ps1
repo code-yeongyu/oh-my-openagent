@@ -21,8 +21,13 @@ function Wait-Until([scriptblock]$check, [int]$timeoutMs) {
 	return -1
 }
 
-# The three ways a lease may take the foreground, tried in order until one lands; every attempt is recorded.
+# The windows of the leg's own fixtures.
+$LeaseForms = New-Object 'Collections.Generic.List[IntPtr]'
+
+# The three ways a lease may take the foreground, tried in order until one lands; every attempt is recorded. All of them
+# failing is a refusal only while a fixture of the leg has the front; behind any other window it measures nothing.
 function Invoke-Foreground([IntPtr]$h) {
+	& $ClearFront -Window $h.ToInt64() | Out-Host
 	$tries = @(
 		@{ name = 'plain'; act = { [void][OmoHwl.Lease.Win]::SetForegroundWindow($h) } },
 		@{ name = 'alt-tap'; act = { [void][OmoHwl.Lease.Send]::Keys([uint16[]]@($VK.Alt), $LeaseTag); [void][OmoHwl.Lease.Win]::SetForegroundWindow($h) } },
@@ -35,12 +40,16 @@ function Invoke-Foreground([IntPtr]$h) {
 		$out += @{ name = $t.name; landed = $ms -ge 0; ms = $ms }
 		if ($ms -ge 0) { break }
 	}
+	if (-not $out[-1].landed -and -not $LeaseForms.Contains([OmoHwl.Lease.Win]::GetForegroundWindow())) {
+		throw "no fixture has the front: $((& $ClearFront -Window $h.ToInt64()) -join '; ')"
+	}
 	return , $out
 }
 
 function Start-LeaseFixture([string]$dir, [string]$name) {
 	$id = [OmoHwl.Token]::Start((Child-Command 'fixture' "$dir\$name.txt"), $KeepLabel)
 	$parts = (Wait-File "$dir\$name.txt" 30000 "$dir\$name.txt").Split(' ')
+	$LeaseForms.Add([IntPtr][long]$parts[0])
 	return @{ pid = $id; form = [IntPtr][long]$parts[0]; edit = [IntPtr][long]$parts[1] }
 }
 
@@ -146,6 +155,7 @@ function Child-Overlay {
 	$control = & $make 520 ([Drawing.Color]::FromArgb(0, 255, 255))
 	$flagged.Add_Shown({
 		$control.Show()
+		$cleared = @(foreach ($f in @($flagged, $control)) { & $ClearFront -Window $f.Handle.ToInt64() })
 		foreach ($f in @($flagged, $control)) { [OmoHwl.Lease.Win]::MakeOverlay($f.Handle) }
 		$rect = { param($h) $r = New-Object OmoHwl.Lease.Rect; if (-not [OmoHwl.Lease.Win]::GetWindowRect($h, [ref]$r)) { throw 'GetWindowRect failed' }; @($r.Left, $r.Top, $r.Right, $r.Bottom) }
 		$rects = @{ flagged = (& $rect $flagged.Handle); control = (& $rect $control.Handle) }
@@ -164,7 +174,7 @@ function Child-Overlay {
 		}
 		$ok = [OmoHwl.Lease.Win]::SetWindowDisplayAffinity($flagged.Handle, 0x11); $err = [Runtime.InteropServices.Marshal]::GetLastWin32Error()
 		$aff = [uint32]0; $read = [OmoHwl.Lease.Win]::GetWindowDisplayAffinity($flagged.Handle, [ref]$aff)
-		$report = @{ setOk = $ok; error = $(if ($ok) { 0 } else { $err }); readback = if ($read) { $aff } else { $null }; flagged = $rects.flagged; control = $rects.control; preAffinity = $pre }
+		$report = @{ setOk = $ok; error = $(if ($ok) { 0 } else { $err }); readback = if ($read) { $aff } else { $null }; flagged = $rects.flagged; control = $rects.control; preAffinity = $pre; cleared = $cleared }
 		[IO.File]::WriteAllText($WorkerOut, ($report | ConvertTo-Json -Compress))
 	})
 	[System.Windows.Forms.Application]::Run($flagged)
@@ -176,11 +186,20 @@ function Capture-Gdi($report) {
 	return @{ route = 'gdi'; flagged = $m.flagged; control = $m.control; width = $shot.width; height = $shot.height }
 }
 
+# Built beside the run directory, whose files are labelled Low: a program started from one runs at Low integrity, and the
+# tool built in there was denied the monitor.
 function Capture-Wgc([string]$dir, $report) {
+	$tool = "$dir-wgc"
+	try { return Read-Wgc $tool $dir $report } finally {
+		if ([IO.Directory]::Exists($tool)) { [IO.Directory]::Delete($tool, $true) }
+	}
+}
+
+function Read-Wgc([string]$tool, [string]$dir, $report) {
 	$ErrorActionPreference = 'Continue'
-	$build = & dotnet build (Join-Path $Here 'wgc\omo-hwl-wgc.csproj') -c Release -o "$dir\wgc" --nologo -v q 2>&1 | Out-String
+	$build = & dotnet build (Join-Path $Here 'wgc\omo-hwl-wgc.csproj') -c Release -o $tool --nologo -v q 2>&1 | Out-String
 	$ErrorActionPreference = 'Stop'
-	$exe = "$dir\wgc\omo-hwl-wgc.exe"
+	$exe = "$tool\omo-hwl-wgc.exe"
 	if (-not [IO.File]::Exists($exe)) {
 		$tail = $build.Trim() -replace '\s+', ' '
 		if ($tail.Length -gt 400) { $tail = $tail.Substring($tail.Length - 400) }
@@ -199,6 +218,7 @@ function Leg-CaptureExclusion {
 		[void][OmoHwl.Lease.Win]::SetProcessDpiAwarenessContext([IntPtr](-4))
 		$overlay = [OmoHwl.Token]::Start((Child-Command 'overlay' "$dir\overlay.json"), $KeepLabel)
 		$report = (Wait-File "$dir\overlay.json" 30000 "$dir\overlay.json") | ConvertFrom-Json
+		$report.cleared | Out-Host
 		Start-Sleep -Milliseconds 500
 		$facts = Lease-Base 'capture-exclusion'
 		$facts.affinity = @{ setOk = $report.setOk; error = $report.error; readback = $report.readback }

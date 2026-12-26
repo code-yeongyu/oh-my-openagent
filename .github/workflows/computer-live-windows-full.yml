@@ -25,8 +25,6 @@ concurrency:
 
 env:
   PROBE: script/qa/computer/probes/hosted-windows-live.ps1
-  # VirtualDrivers/Virtual-Display-Driver 24.10.27, VirtualDisplayDriver-x64.zip (MIT); the leg refuses any other bytes.
-  VDD_SHA256: b7a36f341f2a0ce43cc2afe7894d30dd8fef7b6f60ef9491aab2ef77663a42fd
 
 jobs:
   host:
@@ -76,7 +74,7 @@ jobs:
 
       - name: q4 mixed DPI (driver install, removed again)
         shell: powershell
-        run: '& $env:PROBE -Leg mixed-dpi -Run 1 -VddSha256 $env:VDD_SHA256 -Out "$env:RUNNER_TEMP\hwl\host.jsonl"'
+        run: '& $env:PROBE -Leg mixed-dpi -Run 1 -Out "$env:RUNNER_TEMP\hwl\host.jsonl"'
 
       - name: Upload facts
         if: always()
