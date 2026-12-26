@@ -111,7 +111,7 @@ function isListedName(name: string, availableModels: ReadonlySet<string>): boole
  * user's label.
  */
 export function mergeModelProfiles(
-  profiles?: Readonly<Record<string, OmoModelProfile>> | undefined,
+  profiles: Readonly<Record<string, OmoModelProfile>> | undefined,
   availableModels: ReadonlySet<string>,
 ): Readonly<Record<string, ModelProfileDefinition>> {
   const merged = new Map<string, ModelProfileDefinition>()
