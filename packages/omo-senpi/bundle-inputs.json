@@ -2850,6 +2850,7 @@
     "packages/senpi-task/src/runners/input-admission-read.ts",
     "packages/senpi-task/src/runners/input-delivery.ts",
     "packages/senpi-task/src/runners/input-effects.ts",
+    "packages/senpi-task/src/runners/message-text.ts",
     "packages/senpi-task/src/runners/parent-link.ts",
     "packages/senpi-task/src/runners/pending-async-work.ts",
     "packages/senpi-task/src/runners/pinned-model-equivalence.ts",

@@ -9,13 +9,11 @@ import type { TaskStartFailureKind, TaskStartFailureReason } from "../../state/s
 import { createInProcessAsyncWork, type AsyncWorkSession, type InProcessAsyncWorkOptions } from "./async-work-turn"
 import { observeTurnEvent, settledSessionOutcome, turnOutcome, type TurnObservation } from "./turn-observation"
 import type { PendingWorkEvidence } from "../pending-async-work"
+import { type MessageTextOptions, slashTextOptions } from "../message-text"
 import { shutDownChildSession } from "./child-session-shutdown"
 
 /** How the engine settled a steer/follow-up: delivered to the running turn, or queued behind it. */
 export type QueuedInputDisposition = Awaited<ReturnType<AgentSession["steer"]>>
-
-// ChildHandle.steer settles with no value: the manager does not consume the engine disposition.
-const ignoreQueuedInputDisposition = (_disposition: QueuedInputDisposition): void => undefined
 
 export type ChildSessionEvent = {
   readonly type: string
@@ -30,6 +28,15 @@ export type ChildExtensionRunner = {
   emit(event: { readonly type: "session_shutdown"; readonly reason: "quit" }): Promise<unknown>
 }
 
+/** Input for a session that may be running: the engine decides in one step whether it joins that run or starts one. */
+export type JoinOptions = MessageTextOptions & {
+  readonly streamingBehavior?: "steer" | "followUp"
+  /** Called once the engine has queued the input or started a run with it, long before `prompt()` resolves. */
+  readonly preflightResult?: (accepted: boolean) => void
+  /** Drops input that the engine has not accepted yet. */
+  readonly signal?: AbortSignal
+}
+
 /**
  * Structural subset of senpi's AgentSession that the handle drives. The default seam returns a
  * live AgentSession; fakes implement only these members. `model` is what the session actually
@@ -40,9 +47,13 @@ export type ChildSession = RunHoldSession &
     readonly sessionId: string
     readonly model?: CatalogModelIdentity
     readonly effectiveServiceTier?: string
-    prompt(text: string, options?: InputIdentity): Promise<void>
+    /** Whether a run is active; a live AgentSession sets it before its `agent_start` reaches listeners. */
+    readonly isStreaming?: boolean
+    prompt(text: string, options?: Partial<InputIdentity> & JoinOptions): Promise<void>
     steer(text: string, images?: undefined, options?: InputIdentity): Promise<QueuedInputDisposition>
     followUp(text: string, images?: undefined, options?: InputIdentity): Promise<QueuedInputDisposition>
+    /** Absent on fakes; a live AgentSession resolves it once no run and no queued continuation is left. */
+    waitForSessionWork?(): Promise<void>
     abort(): Promise<void>
     subscribe(listener: ChildSessionListener): () => void
     getLastAssistantText(): string | undefined
@@ -161,10 +172,12 @@ async function runTurn(
   isAborted: () => boolean,
   observation: TurnObservation,
   completion: ChildCompletionPolicy,
-  identity: InputIdentity | undefined,
+  options: (Partial<InputIdentity> & MessageTextOptions) | undefined,
+  joined: () => Promise<void>,
 ): Promise<RunnerOutcome> {
   try {
-    await session.prompt(text, identity)
+    await session.prompt(text, options)
+    await joined()
   } catch (error) {
     if (isAborted()) return { status: "cancelled" }
     if (error instanceof Error) {
@@ -199,6 +212,18 @@ function createTrackedChildHandle(
   let aborted = false
   let disposed = false
   let turnActive = false
+  // Input on its way into the engine, until the engine has queued it or its run has ended.
+  const joining = new Set<Promise<void>>()
+  let stopJoining = new AbortController()
+  // Input sent during a run can start another run after it, so a turn's outcome is read once that input has settled.
+  const joined = async (): Promise<void> => {
+    while (joining.size > 0) {
+      await Promise.allSettled(joining)
+      await session.waitForSessionWork?.()
+    }
+  }
+  const whenJoined = <T>(read: () => T | Promise<T>): T | Promise<T> =>
+    joining.size === 0 ? read() : joined().then(read)
   // Seeded for the restored case; createChildHandle's beginTurn replaces it immediately.
   let running: Promise<RunnerOutcome> = Promise.resolve(settledSessionOutcome(session, completion, workEvidence))
   const observation: TurnObservation = {
@@ -228,6 +253,7 @@ function createTrackedChildHandle(
       turnActive = true
       resetObservation()
     },
+    whenJoined,
     engineTurnOutcome: () => {
       turnActive = false
       return aborted ? { status: "cancelled" } : turnOutcome(session, observation, completion)
@@ -236,20 +262,14 @@ function createTrackedChildHandle(
 
   // Start a fresh tracked turn and mark it active until it settles. waitForIdle() always returns the
   // CURRENT turn, so a revive follow-up re-arms it to the new turn instead of a stale resolved one.
-  const beginTurn = (text: string, identity?: InputIdentity): void => {
+  const beginTurn = (text: string, options?: Partial<InputIdentity> & MessageTextOptions): void => {
     aborted = false
     turnActive = true
     resetObservation()
-    const prompted = runTurn(session, text, () => aborted, observation, completion, identity)
-    void prompted.then(
-      () => {
-        turnActive = false
-      },
-      () => {
-        turnActive = false
-      },
-    )
-    const turn = prompted.then(asyncWork.settle)
+    const turn = runTurn(session, text, () => aborted, observation, completion, options, joined).then((outcome) => {
+      turnActive = false
+      return asyncWork.settle(outcome)
+    })
     asyncWork.supersede(turn)
     running = turn
   }
@@ -269,9 +289,11 @@ function createTrackedChildHandle(
         running = settled.promise
       } else if (event.type === "agent_end" && started) {
         unsubscribe()
-        turnActive = false
         settled.resolve(
-          asyncWork.settle(aborted ? { status: "cancelled" } : turnOutcome(session, observation, completion)),
+          whenJoined(() => {
+            turnActive = false
+            return asyncWork.settle(aborted ? { status: "cancelled" } : turnOutcome(session, observation, completion))
+          }),
         )
       }
     })
@@ -279,23 +301,46 @@ function createTrackedChildHandle(
   }
   const runPause = createInProcessRunPause(session, watchEngineTurn)
 
+  // The engine queues input only after its input handlers, and the run can end meanwhile. steer() and followUp() would leave
+  // it in a queue that an idle session never reads; prompt() with streamingBehavior starts a run for it instead.
+  const join = (streamingBehavior: "steer" | "followUp", text: string, identity?: InputIdentity): Promise<void> => {
+    const accepted = Promise.withResolvers<void>()
+    const run = session.prompt(text, {
+      ...identity,
+      streamingBehavior,
+      preflightResult: (ok) => ok && accepted.resolve(),
+      signal: stopJoining.signal,
+      ...slashTextOptions(text),
+    })
+    run.then(accepted.resolve, accepted.reject)
+    // An abort leaves the input behind: an input handler that hangs must not hold the end of the turn.
+    const { signal } = stopJoining
+    const left = Promise.withResolvers<void>()
+    signal.addEventListener("abort", () => left.resolve(), { once: true })
+    const settled = Promise.race([run, left.promise])
+    joining.add(settled)
+    settled.catch(() => undefined).finally(() => joining.delete(settled))
+    return accepted.promise
+  }
+
+  // A run the engine started is active before its agent_start arrives here, so the session is asked as well. Input behind
+  // another that is still on its way takes the same path, or it would overtake it.
+  const deliver = async (mode: "steer" | "followUp", text: string, identity?: InputIdentity): Promise<void> => {
+    if (turnActive || session.isStreaming === true || joining.size > 0) await join(mode, text, identity)
+    else beginTurn(text, { ...identity, ...slashTextOptions(text) })
+  }
+
   const handle: ChildHandle = {
     task_id: taskId,
     sessionId: session.sessionId,
     ...(runPause === undefined ? {} : { runPause }),
     effectiveModel: () => reportedEffectiveModel(session.model, session.effectiveServiceTier),
-    steer: (text, identity) => session.steer(text, undefined, identity).then(ignoreQueuedInputDisposition),
-    followUp: async (text, identity) => {
-      // While a turn is running, a follow-up is queued and delivered when the agent settles. Once
-      // the child is idle/resident, a follow-up REVIVES it: drive a fresh turn and re-arm tracking.
-      if (turnActive) {
-        await session.followUp(text, undefined, identity)
-        return
-      }
-      beginTurn(text, identity)
-    },
+    steer: (text, identity) => deliver("steer", text, identity),
+    followUp: (text, identity) => deliver("followUp", text, identity),
     abort: async () => {
       aborted = true
+      stopJoining.abort()
+      stopJoining = new AbortController()
       asyncWork.abort()
       await session.abort()
     },
@@ -306,6 +351,7 @@ function createTrackedChildHandle(
     dispose: async () => {
       if (disposed) return
       disposed = true
+      stopJoining.abort()
       asyncWork.abandon()
       asyncWork.dispose()
       unsubscribeObserver()

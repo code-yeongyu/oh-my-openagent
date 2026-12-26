@@ -5,6 +5,7 @@ import { isBusyChildRejection, type RpcStreamingBehavior } from "./rpc/delivery-
 export function createInputDelivery(input: {
   readonly effects: InputEffects
   readonly beginTurn: () => void
+  readonly turnSettled: () => boolean
   readonly promptFailed: (error: unknown) => void
 }) {
   // A caller's own id travels with the input; a busy refusal admitted nothing, so its fallback keeps it.
@@ -37,7 +38,9 @@ export function createInputDelivery(input: {
       }
     },
     async steer(message: string, clientMessageId?: string): Promise<void> {
-      input.beginTurn()
+      // Steering an idle session starts a new run. Once the turn settled, its outcome stays until that run's
+      // agent_start, which is what tells the manager to reopen the finished record.
+      if (!input.turnSettled()) input.beginTurn()
       try {
         await input.effects.send({
           type: "steer",
