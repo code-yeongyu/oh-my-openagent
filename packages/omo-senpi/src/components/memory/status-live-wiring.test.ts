@@ -78,8 +78,8 @@ function stubRepo(overrides: Partial<GitRepoForStatus> = {}): GitRepoForStatus {
   return {
     head: async () => "sha-1",
     headCommitTimestamp: async () => Date.parse("2026-08-10T00:00:00.000Z") / 1000,
-    lsTree: async () => [],
-    show: async () => "",
+    lsTreeBlobs: async () => [],
+    readBlobs: async () => new Map(),
     status: async () => "",
     ...overrides,
   }

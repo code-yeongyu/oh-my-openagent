@@ -261,6 +261,82 @@ describe("scanSecretLikeMaterial / redactSecretLikeMaterial with format and cont
     })
   })
 
+  describe("#given a character the scan normalises as the only one in the text", () => {
+    it("#then every control and format character that splits a vendor prefix still leaves the token masked whole", () => {
+      // given
+      const kept = new Set(["\t", "\n"])
+      const splitters = Array.from({ length: 0x110000 }, (_, codePoint) => String.fromCodePoint(codePoint)).filter(
+        (char) => (char < " " && !kept.has(char)) || /\p{Cf}/u.test(char),
+      )
+
+      // when
+      const unmasked = splitters.filter(
+        (char) => redactSecretLikeMaterial(`before gh${char}p_AAAABBBBCCCCDDDD1111 after`) !== "before *** after",
+      )
+
+      // then
+      expect(splitters.length).toBeGreaterThan(150)
+      expect(unmasked).toEqual([])
+    })
+
+    it("#then a value that reads as a reference only once the character is dropped is still masked up to it", () => {
+      // given
+      const embedded = "before token=tr\u0000ue after"
+
+      // when
+      const masked = redactSecretLikeMaterial(embedded)
+
+      // then
+      expect(masked).toBe("before ***\u0000ue after")
+    })
+
+    it("#then a non-breaking space in a PEM label does not hide the block", () => {
+      // given
+      const pem = "note -----BEGIN RSA\u00a0PRIVATE KEY-----\nMIIEvgIBADANBg\n-----END RSA PRIVATE KEY----- tail"
+
+      // when
+      const masked = redactSecretLikeMaterial(pem)
+
+      // then
+      expect(masked).toBe("note *** tail")
+    })
+  })
+
+  describe("#given a text that holds no character the scan normalises", () => {
+    // The facts launch masks megabytes of waiting transcript on the main thread right after a turn, so testing each
+    // character of plain text froze the session. Counted by work, not time: the walk goes through
+    // RegExp.prototype.test once or more per character. Patched only for this synchronous call.
+    it("#then it is masked without testing each character", () => {
+      const characterTests = (input: string) => {
+        const test = RegExp.prototype.test
+        let calls = 0
+        let masked = ""
+        RegExp.prototype.test = function (this: RegExp, value: string) {
+          calls += 1
+          return test.call(this, value)
+        }
+        try {
+          masked = redactSecretLikeMaterial(input)
+        } finally {
+          RegExp.prototype.test = test
+        }
+        expect(masked).toEndWith(" ***")
+        return calls
+      }
+      // given
+      const plain = `${"plain text \uac00 \u{1f600}\n".repeat(500)} token=abc123456def`
+
+      // when
+      const plainTests = characterTests(plain)
+      const normalisedTests = characterTests(`\u200b${plain}`)
+
+      // then
+      expect(plainTests).toBeLessThan(10)
+      // The walk still goes through RegExp.prototype.test, so the low count above is a skipped walk, not an unseen one.
+      expect(normalisedTests).toBeGreaterThan(plain.length / 2)
+    })
+  })
+
   describe("#given a control character gluing a word character to a secret", () => {
     it("#then the secret is still detected and only the secret is masked", () => {
       // given
