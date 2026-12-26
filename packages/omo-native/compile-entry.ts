@@ -14,6 +14,7 @@ import {
   type EmbeddedManifest,
 } from "./compile-runtime"
 import { handOffToProvisionedRuntime, planProvisionedLaunch, type ProvisionedLaunch } from "./provisioned-handoff"
+import { installFixedProgram } from "./fixed-program"
 import { provisionLauncher } from "./launcher-provision"
 import { parseBuildInfo, parseEngineBuildStamp, versionLines } from "./build-info"
 import {
@@ -540,6 +541,9 @@ async function main(): Promise<void> {
       omoHome: omoHomeDir(),
     })
   }
+  // Started from the fixed path (fixed-program.ts), which the next update replaces: everything this process starts
+  // from its own executable must stay on its own version.
+  if (!launch.handOff && process.platform === "darwin") process.execPath = expected
   const args = process.argv.slice(2)
   if (args.length === 1 && args[0] === "--help") {
     console.log(STATIC_HELP)
@@ -553,6 +557,9 @@ async function main(): Promise<void> {
     }
     return
   }
+  const program = launch.handOff
+    ? installFixedProgram({ runtime: expected, version: manifest.omoAiVersion, omoHome: omoHomeDir() })
+    : undefined
   const helperPath = resolveEngineTrustHelperPath({ OMO_PACKAGE_DIR: dirname(expected) })
   const helperEntry =
     helperPath === null
@@ -566,7 +573,7 @@ async function main(): Promise<void> {
     ...(launch.handOff
       ? {
           exec: (file: string, argv: string[], env: NodeJS.ProcessEnv) =>
-            handOffToProvisionedRuntime(file, { argv, env, launcher: launch.launcher }),
+            handOffToProvisionedRuntime(file, { argv, env, launcher: launch.launcher, program }),
         }
       : {}),
   })
@@ -613,6 +620,7 @@ async function main(): Promise<void> {
     await handOffToProvisionedRuntime(expected, {
       env: buildTrustLaunchEnvironment(process.env, { marker, hop: false, platform: process.platform }),
       launcher: launch.launcher,
+      program,
     })
     return
   }

@@ -1,3 +1,5 @@
+import { dirname } from "node:path"
+import { sweepReplacedPrograms } from "./fixed-program"
 import { runtimeGate } from "./release-version"
 import { sessionHostRuntimeVersions } from "./remote-cold-wake"
 import { refreshSessionHostUnit } from "./remote-entry"
@@ -35,5 +37,6 @@ export async function pruneRuntimesAtLaunch(launch: {
   }
   if (unitKnown)
     reportRuntimePrune(pruneProvisionedRuntimes({ root: launch.root, current: launch.version, keep: unitRuntimes }))
+  sweepReplacedPrograms(dirname(launch.root))
   removeReplacedLauncher(launch.launcher)
 }
