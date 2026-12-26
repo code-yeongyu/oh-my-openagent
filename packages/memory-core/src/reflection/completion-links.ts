@@ -11,6 +11,10 @@ import { literalPathspecRunner, readDroppedTrailers, type Run } from "./completi
 import { listTree, must, removedPaths } from "./link-removals"
 import { repointLinks } from "./link-rewrite"
 
+// Loaded with the link repair, only when a run is finalized.
+export { findSecretLikeFailures } from "./completion-secret-scan"
+export { findShrunkNotes } from "./completion-shrink"
+
 /** The gate's link-repair commit sitting on a run tip, recognised by recomputing it (#12642). */
 export interface RecognizedLinkRepair {
   readonly tipSha: string

@@ -1,2 +1,8 @@
+<<<<<<<< HEAD:packages/omo-senpi/plugin/runtime/omo-sdk/chunk-0mzdd74w-EAhT9gCCOlmLAGxq.js
 // omo:aUrluQeuXAOGdm_xw9qdp_FpDwYHwn1TBkVgoz7fMcU:Fm_K_TSdkPjecQcwLBBZ3MDj3Ob87ppvbXsjuim_Um4
+|||||||| e4b56101b8:packages/omo-senpi/plugin/runtime/omo-sdk/chunk-0mzdd74w-s5Z_VKQOYtDSr52B.js
+// omo:KkwLcAJ45k1i2Fiy9nTMW5Zs7Q1DNGUPyXtv4xz5__c:Fm_K_TSdkPjecQcwLBBZ3MDj3Ob87ppvbXsjuim_Um4
+========
+// omo:m3x__vFt4uUgqRREWFKoAzzn7RKuF7Bp3fGq1eAp7xk:Fm_K_TSdkPjecQcwLBBZ3MDj3Ob87ppvbXsjuim_Um4
+>>>>>>>> ext/17839:packages/omo-senpi/plugin/runtime/omo-sdk/chunk-0mzdd74w-k1d32Lrlv673so87.js
 import{execFileSync as o}from"node:child_process";import{win32 as t}from"node:path";var e=/^S-1-5-\d+(?:-\d+)*$/,r=o=>"string"==typeof o&&e.test(o),i="this process's account SID could not be read (whoami /user); without it there is no default principal";var s,n=()=>s??=function(o){if(void 0!==o.getuid)return{uid:o.getuid()};let e,s=(o=>void 0!==o&&t.isAbsolute(o)?t.join(o,"System32","whoami.exe"):void 0)(o.systemRoot);if(void 0===s)throw TypeError(`${i}: SystemRoot is not an absolute path`);try{e=function(o){let t=/^"[^"\r\n]+","([^"\r\n]+)"$/.exec(o.trim())?.[1];return r(t)?t:void 0}(o.run(s,["/user","/fo","csv","/nh"]))}catch(o){throw TypeError(i,{cause:o})}if(void 0===e)throw TypeError(i);return{sid:e}}({getuid:process.getuid?.bind(process),systemRoot:process.env.SystemRoot,run:(t,e)=>o(t,e,{encoding:"utf8",windowsHide:!0})}),d=()=>{return"uid"in(o=n())?o.uid:o.sid;var o};export{n as Ci,r as Pi,d as sa};

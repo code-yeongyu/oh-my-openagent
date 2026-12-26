@@ -87,6 +87,8 @@ For each learning that survived Phase 2, make surgical, well-placed changes.
 
 **Identity preservation**: persona and behavioral files are load-bearing. Edit them surgically: append, modify specific entries, adjust wording. Never rewrite them wholesale or silently overwrite established identity.
 
+**Existing notes**: change an existing note with `edit`. `write` replaces the whole file, so everything you leave out is lost: use it only for a new file, or with empty content to delete one. A rewrite that cuts a long note to less than half and loses most of its lines is undone.
+
 **Contradiction resolution**: if new information contradicts existing memory, fix the stale entry at the source. Don't append the new version alongside the old.
 
 **Time-boxed content**: anything true only until a known instant (an outage, a freeze, a temporary workaround) goes in its own `system/` file with frontmatter `expires: <ISO 8601>`: a UTC date (`2026-10-28`, the start of that day) or an instant with `Z` or an offset (`2026-10-27T06:33Z`). The compiler stops projecting the file at that instant; a value without an offset is ignored. Never add a temporary section to a durable file, and never append a durable fact to a temporary file. A `system/` file whose `expires` has passed is no longer in context: move it to `reference/` (keep its dates in the body) instead of deleting it.
