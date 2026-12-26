@@ -125,7 +125,7 @@ describe("a follow-up that the session refuses", () => {
     // given
     const { port, handle, refuse } = refusing()
     const found = handle.reconcileTurn({})
-    await port.answerState({ isStreaming: true })
+    await port.answerState({ sessionId: "child", isStreaming: true })
     expect(await found).toBe("streaming")
     refuse()
 
