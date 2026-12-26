@@ -17,7 +17,7 @@ use super::post::{motion, post};
 const PATIENCE: Duration = Duration::from_secs(10);
 
 pub struct App {
-    pressed: Receiver<u16>,
+    pressed: Receiver<(u16, Instant)>,
     pointed: Receiver<u32>,
     thread: u32,
     worker: Option<std::thread::JoinHandle<()>>,
@@ -66,7 +66,7 @@ impl App {
                 let is_heard = match message.message {
                     WM_KEYDOWN => {
                         let code = u16::try_from(message.wParam.0).expect("a virtual key");
-                        press.send(code).is_ok()
+                        press.send((code, Instant::now())).is_ok()
                     }
                     WM_LBUTTONDOWN | WM_LBUTTONUP | WM_LBUTTONDBLCLK | WM_MOUSEWHEEL => {
                         point.send(message.message).is_ok()
@@ -97,23 +97,27 @@ impl App {
 
     /// Every key that arrived, up to and with `last`.
     pub fn pressed_up_to(&self, last: u16) -> Vec<u16> {
-        up_to(&self.pressed, last)
+        up_to(|| Some(self.pressed.recv_timeout(PATIENCE).ok()?.0), last)
+    }
+
+    /// The next key that arrived, and when it did.
+    pub fn next_press(&self) -> (u16, Instant) {
+        self.pressed.recv_timeout(PATIENCE).expect("a key arrives")
     }
 
     /// Every button and wheel message that arrived, up to and with `last`.
     pub fn pointed_up_to(&self, last: u32) -> Vec<u32> {
-        up_to(&self.pointed, last)
+        up_to(|| self.pointed.recv_timeout(PATIENCE).ok(), last)
     }
 }
 
 fn up_to<T: Copy + PartialEq + std::fmt::LowerHex + std::fmt::Debug>(
-    arrived: &Receiver<T>,
+    arrived: impl Fn() -> Option<T>,
     last: T,
 ) -> Vec<T> {
     let mut all = Vec::new();
     while all.last() != Some(&last) {
-        let next = arrived.recv_timeout(PATIENCE);
-        all.push(next.unwrap_or_else(|_| panic!("{last:#x} never arrived after {all:x?}")));
+        all.push(arrived().unwrap_or_else(|| panic!("{last:#x} never arrived after {all:x?}")));
     }
     all
 }
