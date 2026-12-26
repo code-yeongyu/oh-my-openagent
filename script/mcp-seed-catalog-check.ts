@@ -14,9 +14,10 @@ function truncate(text: string, max = 180): string {
   return text.length <= max ? text : `${text.slice(0, max - 3)}...`
 }
 
-// Workflow command lines are decoded by the runner: escape %, CR and LF so server text cannot start a new output line.
+// The runner reads commands from the output: "::name::" at the start of a line and "##[name]" anywhere in one. Escaped,
+// server text can neither start a line nor carry a marker.
 export function escapeWorkflowText(text: string): string {
-  return text.replaceAll("%", "%25").replaceAll("\r", "%0D").replaceAll("\n", "%0A")
+  return text.replaceAll("%", "%25").replaceAll("\r", "%0D").replaceAll("\n", "%0A").replaceAll("##[", "## [")
 }
 
 function workflowCommandLine(level: "error" | "warning" | "notice", message: string): string {

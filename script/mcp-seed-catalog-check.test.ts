@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test"
 
-import { checkShippedCatalogs } from "./mcp-seed-catalog-check.ts"
+import { checkShippedCatalogs, escapeWorkflowText } from "./mcp-seed-catalog-check.ts"
 import {
   LIVE_TOOLS,
   LOOKUP_INPUT_SCHEMA,
@@ -187,4 +187,11 @@ describe("emergency release policy", () => {
       expect(run.output.join("\n")).toContain("network error")
     },
   )
+})
+
+describe("escapeWorkflowText", () => {
+  it("#given server text with line breaks and command markers #when escaped #then no command can start in it", () => {
+    const escaped = escapeWorkflowText("a%b\r\n::notice::c ##[group]d ###[group]e")
+    expect(escaped).toBe("a%25b%0D%0A::notice::c ## [group]d ### [group]e")
+  })
 })
