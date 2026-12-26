@@ -1,6 +1,7 @@
 //! The assembled backend over an in-memory display.
 
 mod parts;
+mod unheard;
 
 use omo_computer_core::backend::InputEvent;
 use omo_computer_core::observation::CursorMode;
