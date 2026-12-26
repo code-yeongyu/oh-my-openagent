@@ -1747,7 +1747,9 @@ jobs:
         run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
 
   publish:
-    needs: [build, build-darwin, smoke-linux-arm64, darwin-smoke]
+    # The start watch cancels the run when it cannot reach GitHub, which must not hit twelve publishes halfway (#17721).
+    # It ends by itself once the last macOS job has started, and is skipped when there is no macOS job to wait for.
+    needs: [build, build-darwin, smoke-linux-arm64, darwin-smoke, instabox-start-watch]
     # A dispatch with dry_run proves the build on its runners without publishing anything; a workflow_call has no
     # dry_run input, so publish.yml's call always publishes.
     if: always() && !cancelled() && github.repository == 'code-yeongyu/oh-my-openagent' && !inputs.dry_run
