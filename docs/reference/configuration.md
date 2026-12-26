@@ -1101,6 +1101,25 @@ To configure custom language servers, create `.opencode/lsp.json`, `.omo/lsp.jso
 `packages/lsp-tools-mcp` vendored package (upstream:
 [code-yeongyu/lsp-tools-mcp](https://github.com/code-yeongyu/lsp-tools-mcp)).
 
+An entry for a builtin server id keeps that server's builtin `initialization` options. The entry's
+own keys win, and option objects are merged key by key, so
+`{ "initialization": { "tsserver": { "path": "/path/to/tsserver.js" } } }` still starts the
+TypeScript server with the builtin `tsserver.useSyntaxServer: "never"`. An array, `null` or a plain
+value replaces the builtin value whole. In a user-level config file, an entry that sets its own
+`command` gets no builtin options. A project file cannot change a server's command, so its entries
+always keep them.
+
+The builtin options of `typescript-language-server` are `tsserver.useSyntaxServer: "never"` (no
+second, syntax-only `tsserver`) and `disableAutomaticTypingAcquisition: true` (no typings
+installer). A TypeScript 7 project is served by its own `tsc --lsp` instead, which gets only the
+options the entry sets. The second builtin option has a cost: in a plain JavaScript project that
+uses packages without bundled types or installed `@types/*`, hover and go-to-definition know less.
+To turn acquisition back on:
+
+```jsonc
+{ "lsp": { "typescript": { "initialization": { "disableAutomaticTypingAcquisition": false } } } }
+```
+
 To disable the LSP MCP entirely:
 
 ```json
