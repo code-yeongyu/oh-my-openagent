@@ -99,12 +99,6 @@ export function materializeProvisionedExecutable(
   destinationPath: string,
   platform = process.platform,
 ): void {
-  if (platform === "win32") {
-    if (existsSync(destinationPath)) return
-    copyFileSync(sourcePath, destinationPath)
-    chmodSync(destinationPath, 0o755)
-    return
-  }
   if (provisionedExecutableMatches(sourcePath, destinationPath)) return
   if (existsSync(destinationPath)) {
     try {
@@ -114,11 +108,15 @@ export function materializeProvisionedExecutable(
     }
   }
   // Workers and separate PID namespaces can share a PID and runtime directory.
+  // On Windows the rename may fail with EPERM when the destination is a running executable;
+  // in that case, an in-place copy of identical bytes is acceptable.
   const temporaryPath = `${destinationPath}.tmp-${process.pid}-${randomUUID()}`
   try {
     copyFileSync(sourcePath, temporaryPath, constants.COPYFILE_EXCL)
     chmodSync(temporaryPath, 0o755)
     renameSync(temporaryPath, destinationPath)
+  } catch (error) {
+    if (!existsSync(destinationPath) || !provisionedExecutableMatches(sourcePath, destinationPath)) throw error
   } finally {
     rmSync(temporaryPath, { force: true })
   }
