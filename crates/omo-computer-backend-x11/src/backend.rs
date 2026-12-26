@@ -31,7 +31,7 @@ use omo_computer_core::results::DisplayInfo;
 use serde_json::Value;
 
 pub use self::parts::accessibility_tree;
-use self::parts::{part, Parts};
+use self::parts::{heard, part, Parts};
 pub use self::reads::Windows;
 use self::reads::{list, Clock, Pending};
 use crate::capture::server::XServer;
@@ -163,9 +163,10 @@ impl<S: XServer> Backend for X11Backend<S> {
         if self.parts.deaf {
             capabilities.stop_path.deaf = true;
             capabilities.stop_path.deaf_reason = Some(DeafReason::Xi2RawUnavailable);
-            capabilities.window_input.reason = Some(Reason::Deaf.wire().to_owned());
         }
-        if self.parts.pointer.is_some() {
+        if self.parts.is_unheard(self.clock.now_ms()) {
+            capabilities.window_input.reason = Some(Reason::Deaf.wire().to_owned());
+        } else if self.parts.pointer.is_some() {
             capabilities.delivery_modes = vec![DeliveryMode::Background];
             capabilities.window_input = available;
             capabilities.background_window_input = true;
@@ -200,6 +201,7 @@ impl<S: XServer> Backend for X11Backend<S> {
         self.capture.as_ref().ok_or_else(no_display)?;
         let unsupported = Refusal::new(EngineCode::Internal, Reason::InputUnsupported);
         let pointer = self.parts.pointer.as_mut().ok_or(unsupported)?;
+        heard(self.parts.watch.as_ref(), self.clock.now_ms())?;
         pointer.post(&input.event, &route, &self.listed)
     }
 

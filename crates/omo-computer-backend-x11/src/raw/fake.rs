@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use super::{KeyMap, Lost, RawEvent, RawServer};
+use super::{KeyMap, Lost, OpenRaw, RawEvent, RawServer};
 
 pub const KEYBOARD: u16 = 7;
 pub const XTEST: u16 = 5;
@@ -38,6 +38,12 @@ impl FakeRaw {
             lost: false,
             held: Vec::new(),
         })))
+    }
+
+    /// Opens a connection that reads this script.
+    pub fn opener(&self) -> OpenRaw {
+        let raw = self.clone();
+        Box::new(move || Ok(Box::new(raw.clone()) as Box<dyn RawServer>))
     }
 
     pub fn script(&self) -> MutexGuard<'_, Script> {

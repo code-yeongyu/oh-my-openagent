@@ -5,6 +5,8 @@ use std::io::Write as _;
 
 use omo_computer_backend_atspi::{AtspiTree, LiveBus};
 use omo_computer_core::ax::AxReader;
+use omo_computer_core::backend::{BackendResult, Refusal};
+use omo_computer_core::error::{EngineCode, Reason};
 
 use super::reads::Windows;
 use crate::capture::server::XError;
@@ -12,16 +14,14 @@ use crate::capture::{X11Capture, X11Connection};
 use crate::input::{BackgroundPointer, InputConnection};
 use crate::mark::{CursorMark, XMark};
 use crate::raw::watch::UserWatch;
-use crate::raw::{RawServer, Xi2Server};
-
-/// Opens one raw-event connection per listener.
-pub type OpenRaw = Box<dyn Fn() -> Result<Box<dyn RawServer>, XError> + Send>;
+use crate::raw::{OpenRaw, RawServer, Xi2Server};
 
 /// What works beside capture. A part the display cannot give is absent, and what needs it
 /// refuses.
 #[derive(Default)]
 pub struct Parts {
     pub pointer: Option<BackgroundPointer>,
+    /// Opens a connection for each stop listener.
     pub raw: Option<OpenRaw>,
     /// The display does not get every key the user types, so nothing here can hear them.
     pub deaf: bool,
@@ -42,7 +42,29 @@ pub fn part<T>(name: &str, opened: Result<T, XError>) -> Option<T> {
         .ok()
 }
 
+/// Unheard, the user could be typing in the target. A gap since the last look refuses too, also one
+/// that is over by now: the session asked what the user does before it.
+///
+/// # Errors
+/// `BackgroundUnavailable{deaf}`.
+pub fn heard(watch: Option<&RefCell<UserWatch>>, now_ms: u64) -> BackendResult<()> {
+    watch
+        .is_some_and(|watch| watch.borrow_mut().hears(now_ms))
+        .then_some(())
+        .ok_or(Refusal::new(
+            EngineCode::BackgroundUnavailable,
+            Reason::Deaf,
+        ))
+}
+
 impl Parts {
+    /// Whether input is held back because nobody hears the user. A lost watch connects again on the
+    /// first look, and the second tells whether that worked.
+    pub fn is_unheard(&self, now_ms: u64) -> bool {
+        let look = || heard(self.watch.as_ref(), now_ms);
+        self.deaf || (self.pointer.is_some() && look().or_else(|_| look()).is_err())
+    }
+
     /// What is left on a display that cannot hear the user: no input, and no word on what they do.
     pub fn deafened(self) -> Self {
         Self {
@@ -54,10 +76,12 @@ impl Parts {
     }
 
     pub fn live(display: &str, gdk_scale: Option<&str>, session_bus: Option<&str>) -> Self {
-        let name = display.to_owned();
-        let open: OpenRaw = Box::new(move || {
-            Xi2Server::connect(&name).map(|server| Box::new(server) as Box<dyn RawServer>)
-        });
+        let open = || -> OpenRaw {
+            let name = display.to_owned();
+            Box::new(move || {
+                Xi2Server::connect(&name).map(|server| Box::new(server) as Box<dyn RawServer>)
+            })
+        };
         let tree = session_bus
             .filter(|address| !address.is_empty())
             .and_then(|address| {
@@ -70,8 +94,8 @@ impl Parts {
         Self {
             pointer: part("background input", InputConnection::connect(display))
                 .map(|server| BackgroundPointer::new(Box::new(server))),
-            watch: part("user watch", open()).map(|raw| RefCell::new(UserWatch::new(raw))),
-            raw: Some(open),
+            watch: Some(RefCell::new(UserWatch::new(open()))),
+            raw: Some(open()),
             deaf: false,
             mark: part("cursor mark", XMark::connect(display))
                 .map(|server| CursorMark::new(Box::new(server))),

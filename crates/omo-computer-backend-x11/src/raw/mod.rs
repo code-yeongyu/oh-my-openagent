@@ -14,7 +14,7 @@ pub mod watch;
 mod xi2;
 
 pub use self::xi2::Xi2Server;
-use crate::capture::server::XServer;
+use crate::capture::server::{XError, XServer};
 
 /// Whether the server gets every key the user types. Xwayland does not: its compositor passes it the
 /// keys typed into its own windows and nothing about the others. Asked of the server itself, since
@@ -68,6 +68,9 @@ impl KeyMap {
 /// The connection broke.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Lost;
+
+/// Opens one raw-event connection.
+pub type OpenRaw = Box<dyn Fn() -> Result<Box<dyn RawServer>, XError> + Send>;
 
 pub trait RawServer: Send {
     /// # Errors

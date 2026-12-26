@@ -132,7 +132,7 @@ fn a_chord_is_modifiers_and_one_key() {
 fn the_watch_dates_input_and_gives_it_to_the_window_in_front() {
     let raw = FakeRaw::new();
     raw.script().fronts = VecDeque::from([Some(100), Some(200)]);
-    let mut watch = UserWatch::new(Box::new(raw.clone()));
+    let mut watch = UserWatch::new(raw.opener());
     raw.script().now = 50;
     raw.keys(KEYBOARD, &[LETTER], true);
     raw.script().events.push_back(RawEvent::FrontChanged);
@@ -158,8 +158,23 @@ fn the_watch_dates_input_and_gives_it_to_the_window_in_front() {
 fn the_watch_ignores_injected_input_and_releases() {
     let raw = FakeRaw::new();
     raw.script().fronts = VecDeque::from([Some(100)]);
-    let mut watch = UserWatch::new(Box::new(raw.clone()));
+    let mut watch = UserWatch::new(raw.opener());
     raw.keys(XTEST, &[LETTER], true);
     raw.keys(KEYBOARD, &[LETTER], false);
     assert_eq!(watch.last_input(100, 10_000), None);
+}
+
+/// What the user did while nobody listened is unknown, so the application in front was just used.
+#[test]
+fn a_watch_that_was_lost_connects_again_and_takes_the_front_as_used() {
+    let raw = FakeRaw::new();
+    raw.script().fronts = VecDeque::from([Some(100)]);
+    let mut watch = UserWatch::new(raw.opener());
+    assert!(watch.hears(1_000));
+    raw.script().lost = true;
+    assert!(!watch.hears(2_000));
+    raw.script().lost = false;
+    assert!(watch.hears(3_000), "connected again");
+    assert_eq!(watch.last_input(100, 3_000), Some(2_000));
+    assert_eq!(watch.last_input(200, 3_000), None);
 }

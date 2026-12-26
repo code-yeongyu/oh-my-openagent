@@ -15,7 +15,6 @@ use crate::input::BackgroundPointer;
 use crate::mark::MarkServer;
 use crate::raw::fake::{FakeRaw, ALT, CTRL, ESCAPE, KEYBOARD, LETTER, SHIFT};
 use crate::raw::watch::UserWatch;
-use crate::raw::RawServer;
 use omo_computer_backend_atspi::process::ClientProcess;
 use std::cell::RefCell;
 
