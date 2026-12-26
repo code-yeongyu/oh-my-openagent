@@ -53,6 +53,8 @@ export function createInProcessAsyncWork(input: {
   readonly options?: InProcessAsyncWorkOptions
   readonly engineTurnStarted: () => void
   readonly engineTurnOutcome: () => RunnerOutcome
+  /** Calls `read` once the input sent during a run has settled: it can start another run, whose answer is the last. */
+  readonly whenJoined: <T>(read: () => T | Promise<T>) => T | Promise<T>
 }): InProcessAsyncWork {
   const { session } = input
   let release: Release | undefined
@@ -112,8 +114,7 @@ export function createInProcessAsyncWork(input: {
           hold.disarm()
           input.engineTurnStarted()
         } else if (engineTurn && endsTurn(event)) {
-          const next = input.engineTurnOutcome()
-          own(Promise.resolve().then(() => settle(next)))
+          own(Promise.resolve().then(() => input.whenJoined(() => settle(input.engineTurnOutcome()))))
         }
       })
       release?.("abandoned")
