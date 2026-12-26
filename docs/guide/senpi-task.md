@@ -137,6 +137,11 @@ the workspace beside its original as `<clone>.retained-<timestamp>`. The
 outcome rides every result surface as `isolation`, and the completion
 notification renders it as `isolation: <kind> via <backend>`.
 
+A cancelled or failed child can run on for a while. Its clone then stays until
+it has stopped. If it wrote more in the meantime, that work is saved in
+`<state dir>/isolation/<task id>-late/`, which the result names in
+`isolation.late_work_dir`; the first patch stays as it was.
+
 Changes a child makes inside a git submodule come back uncommitted, into the
 same submodule. If the child committed there, the submodule moves to that commit.
 Some changes cannot come back: they conflict with yours, or the child committed
