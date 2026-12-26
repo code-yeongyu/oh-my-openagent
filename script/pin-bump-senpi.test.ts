@@ -220,7 +220,7 @@ describe("REG-016 atomic Senpi pin bump", () => {
     }
     const pinned = JSON.stringify(manifest, null, 2) + "\n"
     writeFileSync(join(root, "package.json"), pinned)
-    // Only the regeneration, its two checks and two recording endpoints are stand-ins. Bun installs this local workspace.
+    // Only the regeneration, its check and two recording endpoints are stand-ins. Bun installs this local workspace.
     const engine = join(root, "engine")
     mkdirSync(join(engine, "dist/bundle"), { recursive: true })
     writeFileSync(join(engine, "package.json"), JSON.stringify({ name: "@code-yeongyu/senpi", version }))
@@ -238,10 +238,6 @@ describe("REG-016 atomic Senpi pin bump", () => {
         `import { appendFileSync } from "node:fs"; import { basename } from "node:path"; appendFileSync("steps", basename(import.meta.filename) + "\\n")`,
       )
     }
-    writeFileSync(
-      join(scripts, "build-service-auth.test.ts"),
-      `import { test } from "bun:test"; test("fresh", () => {})`,
-    )
     const git = (...args: string[]) => spawnSync("git", args, { cwd: root, encoding: "utf8" })
     expect(git("add", "package.json", "engine/package.json", "packages").status).toBe(0)
     const replay = spawnSync("bun", ["run", "pin-bump:senpi", version], {

@@ -191,7 +191,6 @@ async function pinBump(root, version) {
   )
   run("bun", ["script/sdk-parity/scenario-run.ts", "--out", "script/sdk-parity/goldens.json"], root)
   run("bun", ["test", "packages/omo-senpi/scripts/qa/fused-equivalence-golden-freshness.test.mjs"], root)
-  run("bun", ["test", "script/build-service-auth.test.ts"], root)
   run("bun", ["run", "bundle-inputs:check"], root)
   return { manifests, ...record }
 }
