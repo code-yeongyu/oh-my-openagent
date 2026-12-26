@@ -88,7 +88,9 @@ async function main(): Promise<number> {
       tools: live.tools,
     })
     console.log(
-      `${endpoint.name}: HTTP ${live.httpStatus}, serverInfo.version ${live.serverVersion}, ${live.tools.length} tools (${live.tools.map((tool) => tool.name).join(", ")}), sha256 ${toolListSha256(live.tools)}, fetchedAt ${new Date(fetchedAt).toISOString()}`,
+      escapeWorkflowText(
+        `${endpoint.name}: HTTP ${live.httpStatus}, serverInfo.version ${live.serverVersion}, ${live.tools.length} tools (${live.tools.map((tool) => tool.name).join(", ")}), sha256 ${toolListSha256(live.tools)}, fetchedAt ${new Date(fetchedAt).toISOString()}`,
+      ),
     )
   }
   const text = renderSeedCatalogFile(captured, Date.now())
