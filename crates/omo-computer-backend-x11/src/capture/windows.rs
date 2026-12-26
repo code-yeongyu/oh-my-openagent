@@ -2,9 +2,6 @@
 //! processStart}` and logical bounds on the monitor holding its centre. Minimized windows are
 //! listed, never filtered.
 
-use std::fs;
-use std::os::unix::fs::MetadataExt;
-
 use omo_computer_core::backend::{WindowFilter, WindowList};
 use omo_computer_core::listing::{Placement, Rect, WindowIdentity, WindowInfo};
 use omo_computer_core::untrusted::UntrustedText;
@@ -12,31 +9,7 @@ use omo_computer_core::untrusted::UntrustedText;
 use super::server::ClientWindow;
 use crate::displays::display_id;
 use crate::monitors::MonitorReading;
-
-/// What `/proc` says about a client's process.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub struct ProcessFacts {
-    /// `starttime` of `/proc/<pid>/stat` (clock ticks since boot).
-    pub start: u64,
-    /// The process belongs to another uid than this engine's.
-    pub elevated: bool,
-}
-
-/// Reads `/proc/<pid>`; a process gone or unreadable reads as start 0, not elevated.
-#[must_use]
-pub fn process_facts(pid: u32) -> ProcessFacts {
-    let start = fs::read_to_string(format!("/proc/{pid}/stat"))
-        .ok()
-        .and_then(|stat| {
-            let after_comm = stat.rsplit_once(')')?.1;
-            after_comm.split_whitespace().nth(19)?.parse().ok()
-        })
-        .unwrap_or(0);
-    let owner = fs::metadata(format!("/proc/{pid}")).map(|meta| meta.uid());
-    let own = fs::metadata("/proc/self").map(|meta| meta.uid());
-    let elevated = matches!((owner, own), (Ok(owner), Ok(own)) if owner != own);
-    ProcessFacts { start, elevated }
-}
+use omo_computer_backend_atspi::process::ProcessFacts;
 
 fn matches(filter: &WindowFilter, client: &ClientWindow) -> bool {
     let app = filter
@@ -51,10 +24,16 @@ fn matches(filter: &WindowFilter, client: &ClientWindow) -> bool {
     app && title && pid
 }
 
-fn monitor_of<'a>(readings: &'a [MonitorReading], client: &ClientWindow) -> Option<&'a MonitorReading> {
+fn monitor_of<'a>(
+    readings: &'a [MonitorReading],
+    client: &ClientWindow,
+) -> Option<&'a MonitorReading> {
     let rect = client.placement.rect;
     let half = |extent: u32| i32::try_from(extent / 2).unwrap_or(i32::MAX);
-    let (x, y) = (rect.x.saturating_add(half(rect.width)), rect.y.saturating_add(half(rect.height)));
+    let (x, y) = (
+        rect.x.saturating_add(half(rect.width)),
+        rect.y.saturating_add(half(rect.height)),
+    );
     readings
         .iter()
         .find(|reading| reading.monitor.rect.contains(x, y))
@@ -92,11 +71,17 @@ fn info(
             width: f64::from(rect.width) / scale,
             height: f64::from(rect.height) / scale,
         },
-        display: monitor.map(|reading| display_id(&reading.monitor)).unwrap_or_default(),
+        display: monitor
+            .map(|reading| display_id(&reading.monitor))
+            .unwrap_or_default(),
         focused: client.focused,
         is_on_screen: client.placement.viewable && !client.placement.minimized && on_screen,
         space: client.desktop.map(|desktop| desktop.to_string()),
-        placement: Placement::Unknown,
+        placement: match client.on_current_desktop {
+            Some(true) => Placement::Current,
+            Some(false) => Placement::Other,
+            None => Placement::Unknown,
+        },
         in_use: false,
         minimized: client.placement.minimized,
         elevated: process.elevated,
@@ -108,7 +93,10 @@ fn info(
 fn overlaps(a: super::server::PixelRect, b: super::server::PixelRect) -> bool {
     let right = |r: super::server::PixelRect| i64::from(r.x) + i64::from(r.width);
     let bottom = |r: super::server::PixelRect| i64::from(r.y) + i64::from(r.height);
-    i64::from(a.x) < right(b) && i64::from(b.x) < right(a) && i64::from(a.y) < bottom(b) && i64::from(b.y) < bottom(a)
+    i64::from(a.x) < right(b)
+        && i64::from(b.x) < right(a)
+        && i64::from(a.y) < bottom(b)
+        && i64::from(b.y) < bottom(a)
 }
 
 /// The filtered listing; `z` counts every client, so it is the stacking index.
@@ -137,6 +125,7 @@ mod tests {
     use crate::capture::fake::{FakeX, GREEN};
     use crate::capture::server::{PixelRect, WindowPlacement};
     use crate::monitors;
+    use omo_computer_backend_atspi::process::process_facts;
 
     fn client(xid: u32, title: &str, minimized: bool) -> ClientWindow {
         ClientWindow {
@@ -146,6 +135,7 @@ mod tests {
             pid: Some(4242),
             focused: xid == 2,
             desktop: Some(0),
+            on_current_desktop: Some(!minimized),
             placement: WindowPlacement {
                 rect: PixelRect {
                     x: 1400,
@@ -163,10 +153,22 @@ mod tests {
 
     #[test]
     fn windows_carry_identity_scale_and_list_minimized() {
-        let server = FakeX::two_screens().with_window(5, PixelRect { x: 0, y: 0, width: 10, height: 10 }, GREEN);
+        let server = FakeX::two_screens().with_window(
+            5,
+            PixelRect {
+                x: 0,
+                y: 0,
+                width: 10,
+                height: 10,
+            },
+            GREEN,
+        );
         let readings = monitors::read(&server, None).expect("monitors");
         let clients = [client(2, "top", false), client(3, "hidden", true)];
-        let facts = |_| ProcessFacts { start: 777, elevated: false };
+        let facts = |_| ProcessFacts {
+            start: 777,
+            elevated: false,
+        };
         let list = list_windows(&clients, &readings, &WindowFilter::default(), &facts);
         assert_eq!(list.windows.len(), 2);
         let top = &list.windows[0];
@@ -175,6 +177,10 @@ mod tests {
         assert_eq!((top.identity.pid, top.identity.process_start), (4242, 777));
         assert_eq!(top.display, "HDMI-1");
         assert!(top.is_on_screen);
+        assert_eq!(
+            (top.placement, list.windows[1].placement),
+            (Placement::Current, Placement::Other)
+        );
         let hidden = &list.windows[1];
         assert!(hidden.minimized && !hidden.is_on_screen);
         let only = WindowFilter {

@@ -8,7 +8,7 @@ import type { Processes } from "./procs.ts"
 export type Admit = "os" | "host-relay" | "none"
 const ADMITS: readonly Admit[] = ["os", "host-relay", "none"]
 
-const SESSIONS = ["xvfb", "xvfb-nobus", "none", "xorg", "sway", "weston", "gnome", "kde"] as const
+const SESSIONS = ["xvfb", "xvfb-nobus", "xvnc", "none", "xorg", "sway", "weston", "gnome", "kde"] as const
 export type SessionName = (typeof SESSIONS)[number]
 
 /** What a started session gives a scenario: the display and the environment its tools need. */
@@ -32,6 +32,11 @@ export interface Scenario {
   readonly sessions: readonly SessionName[]
   /** The host executables the scenario runs; a missing one blocks it rather than failing it. */
   readonly requires: readonly string[]
+  /**
+   * What the scenario drives. The engine binary by default; `live-session` is the same session over
+   * the same backend with a consent view, for the input the engine binary refuses without one.
+   */
+  readonly program?: "engine" | "live-session"
   run(ctx: Context): Promise<Checked>
 }
 

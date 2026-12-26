@@ -4,7 +4,7 @@
 import { expect, test } from "bun:test"
 
 import { verdict, type Scenario } from "./scenario.ts"
-import { ALL_BLOCKED_EXIT, admission, type Outcome, setExitCode, setLine } from "./set.ts"
+import { admission, BLOCKED_EXIT, type Outcome, owes, setExitCode, setLine } from "./set.ts"
 
 function scenario(name: string, sessions: Scenario["sessions"], requires: readonly string[] = []): Scenario {
   return {
@@ -32,7 +32,10 @@ test("a failing scenario counts fail=1 and makes the set exit non-zero", () => {
 test("a scenario the session cannot admit counts blocked with its reason, never pass", () => {
   const reason = admission(scenario("no-display", ["none"]), "xvfb", undefined)
   expect(reason).toBeDefined()
-  const outcomes: Outcome[] = [ran("a", true), { kind: "blocked", scenario: "no-display", reason: reason ?? "" }]
+  const outcomes: Outcome[] = [
+    ran("a", true),
+    { kind: "blocked", scenario: "no-display", reason: reason ?? "", owed: false },
+  ]
   expect(setLine("xvfb", outcomes)).toBe("SET linux/xvfb pass=1 fail=0 blocked=1")
   expect(setExitCode(outcomes)).toBe(0)
 })
@@ -51,13 +54,23 @@ test("a scenario whose host tool is missing counts blocked naming the tool, neve
   expect(admission(needs, "xvfb", undefined, () => true)).toBeUndefined()
 })
 
+test("a blocked scenario of the session itself fails the set, and one of another session does not", () => {
+  const blocked = (sessions: Scenario["sessions"]): Outcome => {
+    const needs = scenario("athena", sessions, ["xmessage"])
+    const reason = admission(needs, "xvnc", undefined, () => false) ?? ""
+    return { kind: "blocked", scenario: needs.name, reason, owed: owes(needs, "xvnc") }
+  }
+  expect(setExitCode([ran("a", true), blocked(["xvfb"])])).toBe(0)
+  expect(setExitCode([ran("a", true), blocked(["xvfb", "xvnc"])])).toBe(BLOCKED_EXIT)
+})
+
 test("a set in which nothing passed and nothing failed exits non-zero with its own code, so it never reads as green", () => {
   const blocked: Outcome[] = [
-    { kind: "blocked", scenario: "a", reason: "this host lacks xfwm4" },
-    { kind: "blocked", scenario: "b", reason: "this host lacks xfwm4" },
+    { kind: "blocked", scenario: "a", reason: "this host lacks xfwm4", owed: true },
+    { kind: "blocked", scenario: "b", reason: "this host lacks xfwm4", owed: true },
   ]
   expect(setLine("xvfb", blocked)).toBe("SET linux/xvfb pass=0 fail=0 blocked=2")
-  expect(setExitCode(blocked)).toBe(ALL_BLOCKED_EXIT)
+  expect(setExitCode(blocked)).toBe(BLOCKED_EXIT)
   expect(setExitCode([ran("a", false), ...blocked])).toBe(1)
-  expect(setExitCode([])).toBe(ALL_BLOCKED_EXIT)
+  expect(setExitCode([])).toBe(BLOCKED_EXIT)
 })

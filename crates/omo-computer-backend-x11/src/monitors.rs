@@ -6,6 +6,8 @@ use crate::capture::server::{Monitor, PixelRect, XError, XServer};
 
 pub const BASE_DPI: f64 = 96.0;
 const MM_PER_INCH: f64 = 25.4;
+/// Far above any display. A larger value is a mistake in its source, which then says nothing.
+const MAX_SCALE: f64 = 16.0;
 
 /// Where a monitor's scale came from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -64,14 +66,20 @@ fn physical_scale(monitor: &Monitor) -> Option<f64> {
 
 /// The scale of `monitor` and its source.
 #[must_use]
-pub fn scale_of(monitor: &Monitor, resources: Option<&str>, gdk: Option<&str>) -> (f64, ScaleSource) {
-    if let Some(dpi) = resources.and_then(xft_dpi) {
-        return (dpi / BASE_DPI, ScaleSource::XftDpi);
+pub fn scale_of(
+    monitor: &Monitor,
+    resources: Option<&str>,
+    gdk: Option<&str>,
+) -> (f64, ScaleSource) {
+    let xft = || resources.and_then(xft_dpi).map(|dpi| dpi / BASE_DPI);
+    let believed = |scale: &f64| *scale <= MAX_SCALE;
+    if let Some(scale) = xft().filter(believed) {
+        return (scale, ScaleSource::XftDpi);
     }
-    if let Some(scale) = gdk_scale(gdk) {
+    if let Some(scale) = gdk_scale(gdk).filter(believed) {
         return (scale, ScaleSource::GdkScale);
     }
-    if let Some(scale) = physical_scale(monitor) {
+    if let Some(scale) = physical_scale(monitor).filter(believed) {
         return (scale, ScaleSource::RandrMm);
     }
     (1.0, ScaleSource::Assumed)
@@ -159,6 +167,15 @@ mod tests {
         let (scale, source) = scale_of(&monitor(3840, 344), None, Some("0"));
         assert_eq!((scale, source), (3.0, ScaleSource::RandrMm));
         let (scale, source) = scale_of(&monitor(1920, 0), None, None);
+        assert_eq!((scale, source), (1.0, ScaleSource::Assumed));
+    }
+
+    #[test]
+    fn a_scale_no_display_has_is_not_believed() {
+        let absurd = "Xft.dpi: 6291456\n";
+        let (scale, source) = scale_of(&monitor(1920, 508), Some(absurd), Some("2"));
+        assert_eq!((scale, source), (2.0, ScaleSource::GdkScale));
+        let (scale, source) = scale_of(&monitor(1920, 1), Some(absurd), Some("70000"));
         assert_eq!((scale, source), (1.0, ScaleSource::Assumed));
     }
 

@@ -102,6 +102,8 @@ pub struct ClientWindow {
     pub pid: Option<u32>,
     pub focused: bool,
     pub desktop: Option<u32>,
+    /// `None` when the window manager has no desktops or does not say.
+    pub on_current_desktop: Option<bool>,
     pub placement: WindowPlacement,
 }
 
@@ -138,6 +140,15 @@ pub trait XServer: Send {
     /// Whether the Composite extension answered its version query.
     fn composite_available(&self) -> bool;
 
+    /// Whether the server names itself Xwayland by the extension made for that.
+    fn has_xwayland_extension(&self) -> bool;
+
+    /// The names of the RandR outputs; empty when RandR is absent.
+    ///
+    /// # Errors
+    /// The request failed.
+    fn output_names(&self) -> Result<Vec<String>, XError>;
+
     /// RandR active monitors; empty when RandR is absent.
     ///
     /// # Errors
@@ -173,11 +184,8 @@ pub trait XServer: Send {
     ///
     /// # Errors
     /// The request failed.
-    fn window_pixmap(
-        &self,
-        window: u32,
-        placement: &WindowPlacement,
-    ) -> Result<PixmapRead, XError>;
+    fn window_pixmap(&self, window: u32, placement: &WindowPlacement)
+        -> Result<PixmapRead, XError>;
 
     /// `_NET_CLIENT_LIST_STACKING` (else `_NET_CLIENT_LIST`), topmost first; a client that
     /// vanished during the walk is left out.

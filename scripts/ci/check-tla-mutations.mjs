@@ -600,6 +600,24 @@ const faults = {
       "lowered",
     ],
   ],
+  "computer-x11-background-click": [
+    ['press = "waiting"\n', 'press = "waiting"\n  downs += 1\n', "noButtonIsLeftDown", "pressDown"],
+    [
+      'if (stopped || !aimed || press !== "waiting") return',
+      'if (!aimed || press !== "waiting") return',
+      "nothingIsSentAfterAStop",
+      "release",
+    ],
+    ['  if (owner !== "listed") return\n', "", "nothingIsSentToAnotherProcess", "release"],
+    [
+      '  press = "none"\n}\n\nexport function pressDown',
+      "}\n\nexport function pressDown",
+      "aClickBelongsToOneCall",
+      "release",
+    ],
+    ["reading = true\n  shown = false", "reading = true", "noFrameHoldsTheMark", "finishRead"],
+    ["  shown = wanted\n", "  shown = true\n", "aReadLeavesTheMarkAsItWas", "finishRead"],
+  ],
   "computer-win32-input-guard": [
     [
       "  if (closed || ended) {\n    isDrained(kind)",

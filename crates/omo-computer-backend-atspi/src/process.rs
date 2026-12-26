@@ -1,8 +1,25 @@
-//! Which process is behind a window, whether it is still that process, and the file it runs. The
-//! Wayland backend checks a window's owner with it; the X11 backend reads its own facts.
+//! Which process is behind a window, whether it is still that process, and the file it runs. Both
+//! Linux backends check a window's owner with it.
 
 use std::fs;
 use std::os::unix::fs::MetadataExt;
+
+/// A client process: the pid and what tells it apart from a later process with the same pid.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ClientProcess {
+    pub pid: u32,
+    pub facts: ProcessFacts,
+}
+
+impl ClientProcess {
+    #[must_use]
+    pub fn read(pid: u32) -> Self {
+        Self {
+            pid,
+            facts: process_facts(pid),
+        }
+    }
+}
 
 /// What `/proc` says about a client's process.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]

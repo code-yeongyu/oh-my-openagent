@@ -117,9 +117,15 @@ export class Processes {
     return pids
   }
 
-  async stopAll(): Promise<string[]> {
+  /** How many processes were started so far: the `from` of a later stopFrom. */
+  get started(): number {
+    return this.tracked.length
+  }
+
+  /** Stops the processes started after the first `from`, the last one first. */
+  async stopFrom(from: number): Promise<string[]> {
     const receipts: string[] = []
-    for (const entry of this.tracked.splice(0).reverse()) {
+    for (const entry of this.tracked.splice(from).reverse()) {
       const pid = entry.child.pid
       if (pid === undefined || entry.child.exitCode !== null || entry.child.signalCode !== null) continue
       const exited = new Promise<void>((resolve) => entry.child.once("exit", () => resolve()))
@@ -129,6 +135,11 @@ export class Processes {
       clearTimeout(timer)
       receipts.push(`stopped ${entry.name} pid ${pid}`)
     }
+    return receipts
+  }
+
+  async stopAll(): Promise<string[]> {
+    const receipts = await this.stopFrom(0)
     for (const pid of this.marked()) {
       signalGroup(pid, "SIGKILL")
       receipts.push(`killed straggler pid ${pid}`)

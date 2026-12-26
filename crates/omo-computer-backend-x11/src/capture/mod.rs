@@ -2,10 +2,12 @@
 //! frames from the window's own Composite pixmap (occluders excluded), and the XFixes
 //! cursor composited in device pixels. A root crop is the annotated last tier only.
 
-pub(crate) mod damage_wait;
 mod connection;
+pub(crate) mod damage_wait;
 mod ewmh;
+mod live;
 mod pixels;
+mod pixmap;
 pub mod server;
 mod window;
 mod windows;
@@ -14,6 +16,8 @@ mod windows;
 pub(crate) mod fake;
 #[cfg(test)]
 mod tests;
+
+use std::io::Write as _;
 
 use image::{imageops, RgbaImage};
 use omo_computer_core::backend::{CaptureOptions, Refusal, Target};
@@ -26,9 +30,10 @@ use omo_computer_core::results::DisplayInfo;
 
 pub use self::connection::X11Connection;
 pub use self::pixels::png;
-pub use self::windows::{list_windows, process_facts, ProcessFacts};
 use self::pixels::{blend_cursor, crosshair, decode};
 use self::server::{XError, XServer};
+pub(crate) use self::window::parse_xid;
+pub use self::windows::list_windows;
 use crate::displays::{display_id, display_infos};
 use crate::monitors::{self, MonitorReading};
 
@@ -51,7 +56,7 @@ pub struct X11Capture<S = X11Connection> {
 }
 
 pub(crate) fn failed(error: &XError) -> Refusal {
-    eprintln!("omo-computer-backend-x11: {error}");
+    let _ = writeln!(std::io::stderr(), "omo-computer-backend-x11: {error}");
     Refusal::bare(EngineCode::CaptureFailed)
 }
 
@@ -95,7 +100,9 @@ impl<S: XServer> X11Capture<S> {
     ) -> Result<CapturedFrame, Refusal> {
         let (mut frame, origin, scale) = match target {
             Target::Desktop => self.capture_displays(&DisplaySelector::All, options)?,
-            Target::Display(id) => self.capture_displays(&DisplaySelector::Id(id.clone()), options)?,
+            Target::Display(id) => {
+                self.capture_displays(&DisplaySelector::Id(id.clone()), options)?
+            }
             Target::Window(id) => self.capture_window(id, options)?,
         };
         if let Some(at) = options.crosshair {
@@ -114,8 +121,8 @@ impl<S: XServer> X11Capture<S> {
     ) -> Result<(CapturedFrame, Rect, f64), Refusal> {
         let readings = self.readings()?;
         let displays = display_infos(&readings);
-        let plan = composite(&displays, selector, None)
-            .ok_or(Refusal::bare(EngineCode::InvalidTarget))?;
+        let plan =
+            composite(&displays, selector, None).ok_or(Refusal::bare(EngineCode::InvalidTarget))?;
         let mut canvas = RgbaImage::new(plan.width, plan.height);
         let mut placed = Vec::with_capacity(plan.shown.len());
         for (shown, region) in plan.shown.iter().zip(&plan.regions) {
@@ -128,21 +135,37 @@ impl<S: XServer> X11Capture<S> {
                 .root_image(reading.monitor.rect)
                 .map_err(|error| failed(&error))?;
             let mut image = decode(&raw).map_err(|error| failed(&error))?;
-            let (width, height) = (round_size(region.pixel.width), round_size(region.pixel.height));
+            let (width, height) = (
+                round_size(region.pixel.width),
+                round_size(region.pixel.height),
+            );
             if (image.width(), image.height()) != (width, height) {
                 image = imageops::resize(&image, width, height, imageops::FilterType::Triangle);
             }
-            imageops::replace(&mut canvas, &image, round_px(region.pixel.x), round_px(region.pixel.y));
+            imageops::replace(
+                &mut canvas,
+                &image,
+                round_px(region.pixel.x),
+                round_px(region.pixel.y),
+            );
             placed.push((reading.monitor.rect, *region));
         }
         let mut cursor = CursorMode::None;
         if options.cursor {
             if let Some(image) = self.server.cursor().map_err(|error| failed(&error))? {
-                if let Some((rect, region)) = placed.iter().find(|(rect, _)| rect.contains(image.x, image.y)) {
+                if let Some((rect, region)) = placed
+                    .iter()
+                    .find(|(rect, _)| rect.contains(image.x, image.y))
+                {
                     let ratio = region.pixel.width / f64::from(rect.width.max(1));
                     let x = round_px(region.pixel.x + f64::from(image.x - rect.x) * ratio);
                     let y = round_px(region.pixel.y + f64::from(image.y - rect.y) * ratio);
-                    blend_cursor(&mut canvas, &image, x - i64::from(image.xhot), y - i64::from(image.yhot));
+                    blend_cursor(
+                        &mut canvas,
+                        &image,
+                        x - i64::from(image.xhot),
+                        y - i64::from(image.yhot),
+                    );
                     cursor = CursorMode::Engine;
                 }
             }
@@ -179,7 +202,10 @@ impl<S: XServer> X11Capture<S> {
 fn crop(image: &RgbaImage, region: &Rect, origin: &Rect, scale: f64) -> Result<RgbaImage, Refusal> {
     let x = round_px((region.x - origin.x) * scale);
     let y = round_px((region.y - origin.y) * scale);
-    let (width, height) = (round_size(region.width * scale), round_size(region.height * scale));
+    let (width, height) = (
+        round_size(region.width * scale),
+        round_size(region.height * scale),
+    );
     let (Ok(x), Ok(y)) = (u32::try_from(x), u32::try_from(y)) else {
         return Err(Refusal::bare(EngineCode::CaptureFailed));
     };
