@@ -22,7 +22,7 @@ export function remapSenpiEnvironment(
   env.SENPI_CODING_AGENT_DIR = agentDir
   // The engine resolves its package dir from PACKAGE_DIR before falling back to
   // dirname(process.execPath). Provisioning can complete without a re-exec (and the
-  // size guard in materializeProvisionedExecutable makes that path common), so
+  // check in materializeProvisionedExecutable makes that path common), so
   // execPath may stay at the user's install path while the payload lives under
   // execDir - pin the root explicitly rather than trusting the running image.
   env.OMO_PACKAGE_DIR = execDir

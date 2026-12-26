@@ -621,10 +621,23 @@
       "watch": [
         "packages/omo-native/compile-runtime.ts",
         "packages/omo-native/compile-runtime.test.ts",
+        "packages/omo-native/provisioned-executable.ts",
+        "packages/omo-native/provisioned-file.ts",
+        "packages/omo-native/test/compile-runtime-provisioning.test.ts",
         "packages/omo-native/launcher-provision.ts",
         "packages/omo-native/launcher-provision.test.ts"
       ],
-      "description": "The optional bundled shell is provisioned last, never blocks a start and is marked only when complete"
+      "description": "A killed start leaves nothing partial that runs or is marked, and the optional bundled shell comes last and never blocks a start"
+    },
+    {
+      "id": "bundled-shell-session-loss",
+      "spec": "specs/tla/bundled-shell-session-loss.tla.ts",
+      "watch": [
+        "packages/omo-native/compile-runtime.ts",
+        "packages/omo-native/compile-runtime.test.ts",
+        "packages/omo-native/test/bundled-shell-binary.windows.test.ts"
+      ],
+      "description": "A shell file that antivirus software takes during a session is named, never lost silently"
     },
     {
       "id": "recall-text-store",

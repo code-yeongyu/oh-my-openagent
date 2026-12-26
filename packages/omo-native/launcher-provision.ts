@@ -1,6 +1,5 @@
 import { dirname } from "node:path"
 import {
-  materializeProvisionedExecutable,
   provisionBundledShell,
   provisionEmbeddedRuntime,
   type EmbeddedFile,
@@ -9,6 +8,7 @@ import {
 import { releaseAssetName } from "./compiled-update"
 import { releaseVersionOf } from "./compiled-update-install"
 import { reconcileInstallReceipts } from "./install-receipt"
+import { materializeProvisionedExecutable } from "./provisioned-executable"
 
 /**
  * What a start from an installed launcher leaves on disk before it answers anything, the informational
@@ -19,7 +19,7 @@ import { reconcileInstallReceipts } from "./install-receipt"
  * It runs before the fast path on purpose. The release smoke test asserts the provisioned binary exists after
  * `--version`, and the installers and `omo update` all end with `<launcher> --version`: that one start is what
  * makes the runtime ready and the receipt true before any of them returns. An already-provisioned install pays
- * two marker reads, two stats and at most two small receipt reads.
+ * a few marker and receipt reads, one stat per shell file and, on Windows, a listing of the folders it sweeps.
  */
 export async function provisionLauncher(input: {
   readonly manifest: EmbeddedManifest

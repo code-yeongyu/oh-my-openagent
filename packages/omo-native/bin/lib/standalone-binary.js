@@ -5,7 +5,7 @@ import { omoHomeDir } from "./agent-dir.js"
 const SAMPLE_BYTES = 64 * 1024
 
 // A compiled omo copies itself to ~/.omo/binary-runtime/<version>/omo on its first run
-// (materializeProvisionedExecutable in compile-runtime.ts), so a standalone binary that has run
+// (materializeProvisionedExecutable in provisioned-executable.ts), so a standalone binary that has run
 // once is that file or a byte-identical copy of it. Copies are compared by size and a bounded
 // head+tail sample: these binaries are ~100 MB and the doctor must stay fast.
 export function standaloneBinaryVersion(binPath, homeDir, isWindows) {

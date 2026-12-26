@@ -1,21 +1,17 @@
-import { createHash, randomUUID } from "node:crypto"
-import {
-  chmodSync,
-  constants,
-  copyFileSync,
-  existsSync,
-  mkdirSync,
-  readdirSync,
-  readFileSync,
-  realpathSync,
-  renameSync,
-  rmSync,
-  statSync,
-  writeFileSync,
-} from "node:fs"
+import { mkdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs"
 import { dirname, join, posix, win32 } from "node:path"
 import { zstdDecompressSync } from "node:zlib"
-import { pidAnswersSignalZero } from "./trust-retention"
+import {
+  fileErrorCode,
+  holdsFile,
+  installFile,
+  matchesDigest,
+  readFileIfExists,
+  removeAbandonedTemporaries,
+  renameWhenReleased,
+  type FileDigest,
+  type RuntimeFileWrites,
+} from "./provisioned-file"
 
 export type EmbeddedFile = Blob & {
   name: string
@@ -81,49 +77,6 @@ export function isProvisionedExecutable(
   )
 }
 
-/**
- * True when the destination already holds this exact executable. The binary is ~114MB, so
- * re-copying it on every launch costs real wall-clock time for no benefit; size equality is
- * sufficient here because the destination is only ever written from this same source.
- */
-function provisionedExecutableMatches(sourcePath: string, destinationPath: string): boolean {
-  try {
-    return statSync(destinationPath).size === statSync(sourcePath).size
-  } catch {
-    return false
-  }
-}
-
-export function materializeProvisionedExecutable(
-  sourcePath: string,
-  destinationPath: string,
-  platform = process.platform,
-): void {
-  if (platform === "win32") {
-    if (existsSync(destinationPath)) return
-    copyFileSync(sourcePath, destinationPath)
-    chmodSync(destinationPath, 0o755)
-    return
-  }
-  if (provisionedExecutableMatches(sourcePath, destinationPath)) return
-  if (existsSync(destinationPath)) {
-    try {
-      statSync(sourcePath)
-    } catch {
-      return
-    }
-  }
-  // Workers and separate PID namespaces can share a PID and runtime directory.
-  const temporaryPath = `${destinationPath}.tmp-${process.pid}-${randomUUID()}`
-  try {
-    copyFileSync(sourcePath, temporaryPath, constants.COPYFILE_EXCL)
-    chmodSync(temporaryPath, 0o755)
-    renameSync(temporaryPath, destinationPath)
-  } finally {
-    rmSync(temporaryPath, { force: true })
-  }
-}
-
 export function stripDeletedExecSuffix(execPath: string): string {
   return execPath.endsWith(" (deleted)") ? execPath.slice(0, -" (deleted)".length) : execPath
 }
@@ -164,30 +117,28 @@ export async function selectRuntimeManifest(embedded: EmbeddedFile[]): Promise<E
   return undefined
 }
 
-export type RuntimeFileWrites = {
-  readonly writeFileSync: (path: string, data: string | Uint8Array, options: { readonly mode: number }) => void
-  readonly renameSync: (from: string, to: string) => void
-}
-
-type FileDigest = Pick<EmbeddedManifestEntry, "sha256" | "size">
-
-/** Unpacks the main payload, everything but the bundled shell. Any failure stops the start. */
+/**
+ * Unpacks the main payload, everything but the bundled shell. Any failure stops the start. Another start may have
+ * finished meanwhile, so a file is never written in place: the marker would vouch for a part of it (#17738).
+ */
 export async function provisionEmbeddedRuntime(
   manifest: EmbeddedManifest,
   embedded: EmbeddedFile[],
   runtimeDir: string,
-  writes: RuntimeFileWrites = { writeFileSync, renameSync },
+  writes: RuntimeFileWrites = { writeFileSync, renameSync: renameWhenReleased },
 ): Promise<void> {
   mkdirSync(runtimeDir, { recursive: true })
   const marker = join(runtimeDir, ".provisioned")
   if (readFileIfExists(marker)?.trim() === manifest.manifestSha) return
+  // Another build's marker must not vouch for the files replaced below.
+  rmSync(marker, { force: true })
   const byPath = embeddedByPath(embedded)
   for (const entry of manifest.entries.filter((candidate) => !isBundledShellEntry(candidate))) {
-    const bytes = await verifiedBytes(entry, byPath)
     const destination = join(runtimeDir, entry.relPath)
-    mkdirSync(dirname(destination), { recursive: true })
-    writes.writeFileSync(destination, bytes, { mode: entry.mode })
-    chmodSync(destination, entry.mode)
+    // Windows does not let a file that another start already uses be replaced.
+    if (holdsFile(destination, entry)) continue
+    const bytes = await verifiedBytes(entry, byPath)
+    installFile({ ...entry, destination, temporaryDir: runtimeDir }, bytes, writes)
   }
   writes.writeFileSync(marker, `${manifest.manifestSha}\n`, { mode: 0o644 })
 }
@@ -205,7 +156,10 @@ function isBundledShellEntry(entry: EmbeddedManifestEntry): boolean {
  * reported and retried on the next start. Embedded bytes that differ from the manifest mean a corrupt binary and throw.
  *
  * A file that disappears afterwards is put back once per build (#17717). Antivirus software may take it again, so the
- * next loss is only reported. Both markers are in the shell's own folder: deleting it asks for a fresh copy.
+ * next loss is only reported, once: whoever has another shell never needs this one, and the bash tool names the file
+ * whenever it does (#17738). The markers are in the shell's own folder: deleting it asks for a fresh copy.
+ *
+ * Installed files are compared by size only, because reading ~76MB at every start costs more than it finds.
  */
 export async function provisionBundledShell(
   manifest: EmbeddedManifest,
@@ -219,28 +173,34 @@ export async function provisionBundledShell(
   const shellDir = join(runtimeDir, ...first.relPath.split("/").slice(0, 3))
   const marker = join(shellDir, ".provisioned")
   const restoredMarker = join(shellDir, ".restored")
+  const reportedMarker = join(shellDir, ".reported")
+  // Every start, also one with a complete shell: a killed start can leave a file as large as bash.exe.
+  const kept = removeAbandonedTemporaries(runtimeDir, new Set(entries.map((entry) => posix.dirname(entry.relPath))))
   // Read before .provisioned: a repair removes that one first, so another start's first repair is not taken for a past one.
   const restored = readFileIfExists(restoredMarker)?.trim() === manifest.manifestSha
   const marked = readFileIfExists(marker)?.trim() === manifest.manifestSha
   const lost = entries.find((entry) => fileSize(join(runtimeDir, entry.relPath)) !== entry.size)
   if (marked && lost === undefined) return
-  if (marked && restored && lost !== undefined) {
-    process.stderr.write(
-      `omo: bundled_shell_removed_again ${join(runtimeDir, lost.relPath)}: allow it in your antivirus software, delete ${shellDir} and start omo again\n`,
-    )
-    return
-  }
-  if (existsSync(shellDir)) attemptShellWrite(shellDir, () => removeAbandonedTemporaries(shellDir))
-  // Another build's marker must not vouch for the files replaced below.
-  if (!attemptShellWrite(marker, () => rmSync(marker, { force: true }))) return
   const writeMarker = (path: string) =>
     attemptShellWrite(path, () => writes.writeFileSync(path, `${manifest.manifestSha}\n`, { mode: 0o644 }))
+  if (marked && restored && lost !== undefined) {
+    if (readFileIfExists(reportedMarker)?.trim() === manifest.manifestSha) return
+    process.stderr.write(
+      `omo: bundled_shell_missing_or_changed_again ${join(runtimeDir, lost.relPath)}: allow it in your antivirus software, delete ${shellDir} and start omo again\n`,
+    )
+    writeMarker(reportedMarker)
+    return
+  }
+  for (const { path, code } of kept) process.stderr.write(`omo: bundled_shell_leftover_kept ${path}: ${code}\n`)
+  // Another build's marker must not vouch for the files replaced below.
+  if (!attemptShellWrite(marker, () => rmSync(marker, { force: true }))) return
   if (marked && !writeMarker(restoredMarker)) return
   const byPath = embeddedByPath(embedded)
   for (const entry of entries) {
     const bytes = await verifiedBytes(entry, byPath)
     const destination = join(runtimeDir, entry.relPath)
-    if (!attemptShellWrite(destination, () => installShellFile(destination, bytes, entry, writes))) return
+    const file = { ...entry, destination, temporaryDir: dirname(destination) }
+    if (!attemptShellWrite(destination, () => installFile(file, bytes, writes))) return
   }
   writeMarker(marker)
 }
@@ -250,37 +210,8 @@ function attemptShellWrite(path: string, write: () => void): boolean {
     write()
     return true
   } catch (error) {
-    if (!(error instanceof Error && "code" in error)) throw error
-    process.stderr.write(`omo: bundled_shell_provision_failed ${path}: ${String(error.code)}\n`)
+    process.stderr.write(`omo: bundled_shell_provision_failed ${path}: ${fileErrorCode(error)}\n`)
     return false
-  }
-}
-
-/** A start killed before its rename, or refused the removal, leaves the temporary file of installShellFile behind. */
-function removeAbandonedTemporaries(shellDir: string): void {
-  for (const name of readdirSync(shellDir, { recursive: true, encoding: "utf8" })) {
-    const pid = /\.tmp-(\d+)-[0-9a-f-]{36}$/.exec(name)?.[1]
-    if (pid !== undefined && !pidAnswersSignalZero(Number(pid))) rmSync(join(shellDir, name), { force: true })
-  }
-}
-
-function installShellFile(
-  destination: string,
-  bytes: Uint8Array,
-  entry: EmbeddedManifestEntry,
-  writes: RuntimeFileWrites,
-): void {
-  const temporaryPath = `${destination}.tmp-${process.pid}-${randomUUID()}`
-  try {
-    mkdirSync(dirname(destination), { recursive: true })
-    writes.writeFileSync(temporaryPath, bytes, { mode: entry.mode })
-    chmodSync(temporaryPath, entry.mode)
-    writes.renameSync(temporaryPath, destination)
-  } catch (error) {
-    // Windows refuses to replace a running bash.exe; the same bytes from another process are as good.
-    if (!existsSync(destination) || !matchesDigest(readFileSync(destination), entry)) throw error
-  } finally {
-    rmSync(temporaryPath, { force: true })
   }
 }
 
@@ -300,21 +231,9 @@ function requireDigest(bytes: Uint8Array, expected: FileDigest & { readonly relP
   return bytes
 }
 
-function matchesDigest(bytes: Uint8Array, expected: FileDigest): boolean {
-  return bytes.byteLength === expected.size && createHash("sha256").update(bytes).digest("hex") === expected.sha256
-}
-
 function fileSize(path: string): number | undefined {
   try {
     return statSync(path).size
-  } catch {
-    return undefined
-  }
-}
-
-function readFileIfExists(path: string): string | undefined {
-  try {
-    return readFileSync(path, "utf8")
   } catch {
     return undefined
   }
