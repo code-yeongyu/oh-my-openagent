@@ -16,12 +16,13 @@ const seeded = JSON.stringify({
 })
 const mode = process.env.OMO_TEST_STORE ?? "empty"
 const values = new Map<string, string>()
-const seededForAnySlot = mode === "seed"
+// The seed is the sign-in of any service, never an entry that Windows keeps beside a long one (`<name>.a.0`).
+const seededFor = (name: string) => mode === "seed" && /^[0-9a-f]{64}$/.test(name)
 const slot = ({ service, name }: { readonly service: string; readonly name: string }) => `${service}\n${name}`
 Object.defineProperty(Bun, "secrets", {
   value: {
     get: async (key: { readonly service: string; readonly name: string }) =>
-      seededForAnySlot ? seeded : (values.get(slot(key)) ?? null),
+      seededFor(key.name) ? seeded : (values.get(slot(key)) ?? null),
     set: async (key: { readonly service: string; readonly name: string; readonly value: string }) => {
       process.stderr.write("KEYSTORE_WRITE\n")
       values.set(slot(key), key.value)
