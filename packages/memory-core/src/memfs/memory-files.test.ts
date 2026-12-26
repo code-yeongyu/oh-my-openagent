@@ -71,6 +71,35 @@ describe.each(installations)("memoryFiles %s", (_, helper) => {
     expect(tree(outside)).toEqual(NEIGHBOUR)
   })
 
+  test("#given a note that shares its file with another name #when it is written #then the other name keeps its text", async () => {
+    const { root, outside } = scratch()
+    const note = join(root, "system", "note.md")
+    fs.rmSync(note)
+    fs.linkSync(join(outside, "note.md"), note)
+
+    await memoryFiles(root, helper).write(note, "new")
+
+    expect(tree(root)).toEqual({ system: "folder", "system/note.md": "new" })
+    expect(tree(outside)).toEqual(NEIGHBOUR)
+  })
+
+  test.skipIf(process.platform === "win32")(
+    "#given a script and a protected note #when they are written #then the script stays executable and the note stays",
+    async () => {
+      const { root } = scratch()
+      const [script, note] = [join(root, "run.sh"), join(root, "system", "note.md")]
+      fs.writeFileSync(script, "old", { mode: 0o755 })
+      fs.chmodSync(note, 0o400)
+      const files = memoryFiles(root, helper)
+
+      await files.write(script, "new")
+      expect((fs.statSync(script).mode & 0o777).toString(8)).toBe("700")
+      // The superuser may write to anything.
+      if (process.getuid?.() !== 0) expect(files.write(note, "new")).rejects.toBeInstanceOf(Error)
+      expect(fs.readdirSync(join(root, "system"))).toEqual(["note.md"])
+    },
+  )
+
   test("#given a taken name or a missing file #when it is moved or removed #then the caller sees the usual codes", async () => {
     const { root } = scratch()
     const files = memoryFiles(root, helper)

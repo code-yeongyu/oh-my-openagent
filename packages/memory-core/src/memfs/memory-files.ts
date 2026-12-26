@@ -1,14 +1,26 @@
 import { spawn } from "node:child_process"
+import { randomUUID } from "node:crypto"
 import { basename, dirname, isAbsolute, join, relative, sep } from "node:path"
 
-import { existsSync, lstat, mkdir, realpath, rename, rm, unlink, writeFile } from "../fs/resilient"
+import {
+  existsSync,
+  lstat,
+  mkdir,
+  open,
+  OWNER_FILE_MODE,
+  realpath,
+  rename,
+  rm,
+  unlink,
+  writeFile,
+} from "../fs/resilient"
 import { renameWithContentionRetry } from "../fs/rename-contention"
 import { fsErrorCode } from "../fs/retry"
 import { MemoryPathError } from "./paths"
 
 /** Changes files of one memory folder. Every path is absolute and already validated. */
 export interface MemoryFiles {
-  /** Replaces the file's content, creating the file and missing folders. */
+  /** Replaces the file as a whole or not at all, creating missing folders. */
   write(path: string, content: string): Promise<void>
   /** Renames a file, creating missing folders above its new name. */
   move(from: string, to: string): Promise<void>
@@ -27,19 +39,15 @@ export function memoryFiles(root: string, helper: string | undefined = shippedHe
     helper !== undefined && (await runHelper(helper, [...args, "--root", root, ...paths], content))
   return {
     async write(path, content) {
-      if (await through(["write"], [await inside(root, path)], content)) return
+      const args = [await inside(root, path), String(Buffer.byteLength(content))]
+      if (await whileBusy(path, () => through(["write"], args, content))) return
       await refuseLinks(root, path)
       await mkdir(dirname(path), { recursive: true })
-      await writeFile(path, content, "utf8")
+      await replaceFile(path, content)
     },
     async move(from, to) {
       const names = [await insideEntry(root, from), await insideEntry(root, to)]
-      const moved = { done: false }
-      const viaHelper = async () => {
-        moved.done = await through(["move"], names)
-      }
-      await renameWithContentionRetry(from, to, { platform: process.platform, rename: viaHelper })
-      if (moved.done) return
+      if (await whileBusy(to, () => through(["move"], names))) return
       await refuseLinks(root, dirname(from))
       await refuseLinks(root, dirname(to))
       await mkdir(dirname(to), { recursive: true })
@@ -55,6 +63,35 @@ export function memoryFiles(root: string, helper: string | undefined = shippedHe
       await refuseLinks(root, dirname(path))
       await rm(path, { recursive: true, force: false })
     },
+  }
+}
+
+/** Repeats a change that Windows refuses while another program holds the file. */
+async function whileBusy(path: string, change: () => Promise<boolean>): Promise<boolean> {
+  const answer = { done: false }
+  const rename = async () => {
+    answer.done = await change()
+  }
+  await renameWithContentionRetry(path, path, { platform: process.platform, rename })
+  return answer.done
+}
+
+/** Like the helper's write: beside the file, then renamed over it. */
+async function replaceFile(path: string, content: string): Promise<void> {
+  // Opened without changing it: what may not be written to, or is a folder, is refused.
+  const old = await open(path, "r+").catch((error: unknown) => {
+    if (fsErrorCode(error) === "ENOENT") return undefined
+    throw error
+  })
+  const mode = old === undefined ? OWNER_FILE_MODE : (await old.stat()).mode & 0o700
+  await old?.close()
+  const staged = join(dirname(path), `.omo-write-${randomUUID()}`)
+  try {
+    await writeFile(staged, content, { encoding: "utf8", flag: "wx", mode })
+    await rename(staged, path)
+  } catch (error) {
+    await rm(staged, { force: true })
+    throw error
   }
 }
 

@@ -11,7 +11,8 @@ use std::time::{Duration, Instant};
 use support::{helper, link_dir, link_file, Scratch};
 
 fn write(root: &Path, path: &str, text: &str) -> Result<(), Failure> {
-    run(root, &Operation::Write(path.into()), &mut text.as_bytes())
+    let operation = Operation::Write(path.into(), text.len() as u64);
+    run(root, &operation, &mut text.as_bytes())
 }
 
 fn code(result: Result<(), Failure>) -> &'static str {
@@ -40,6 +41,57 @@ fn writes_create_missing_folders_and_replace_the_whole_file() {
 }
 
 #[test]
+fn a_write_gives_the_name_a_file_of_its_own() {
+    let scratch = Scratch::new();
+    let (note, other) = (scratch.root.join("note.md"), scratch.base.join("other.md"));
+    fs::write(&other, "other").unwrap();
+    fs::hard_link(&other, &note).unwrap();
+    assert_eq!(code(write(&scratch.root, "note.md", "note")), "ok");
+    assert_eq!(fs::read_to_string(&note).unwrap(), "note");
+    assert_eq!(fs::read_to_string(&other).unwrap(), "other");
+}
+
+#[test]
+fn a_text_that_ends_early_leaves_everything_as_it_was() {
+    let scratch = Scratch::new();
+    write(&scratch.root, "note.md", "the whole old text").unwrap();
+    for path in ["note.md", "new.md"] {
+        let operation = Operation::Write(path.into(), 100);
+        assert_eq!(
+            code(run(&scratch.root, &operation, &mut &b"half"[..])),
+            "incomplete"
+        );
+    }
+    let names: Vec<_> = fs::read_dir(&scratch.root)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name())
+        .collect();
+    assert_eq!(names, ["note.md"]);
+    assert_eq!(
+        fs::read_to_string(scratch.root.join("note.md")).unwrap(),
+        "the whole old text"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_script_stays_executable_and_a_protected_file_stays_protected() {
+    use std::os::unix::fs::PermissionsExt;
+    let scratch = Scratch::new();
+    let script = scratch.root.join("run.sh");
+    fs::write(&script, "old").unwrap();
+    fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
+    assert_eq!(code(write(&scratch.root, "run.sh", "new")), "ok");
+    assert_eq!(
+        fs::metadata(&script).unwrap().permissions().mode() & 0o777,
+        0o700
+    );
+    fs::set_permissions(&script, fs::Permissions::from_mode(0o400)).unwrap();
+    assert_eq!(code(write(&scratch.root, "run.sh", "changed")), "io");
+    assert_eq!(fs::read_to_string(&script).unwrap(), "new");
+}
+
+#[test]
 fn a_path_that_leads_out_changes_nothing() {
     let scratch = Scratch::new();
     fs::write(scratch.outside.join("kept.md"), "kept").unwrap();
@@ -55,7 +107,7 @@ fn a_path_that_leads_out_changes_nothing() {
     ] {
         for operation in [
             Operation::Mkdir(path.into()),
-            Operation::Write(path.into()),
+            Operation::Write(path.into(), 7),
             Operation::Remove(path.into()),
             Operation::RemoveTree(path.into()),
             Operation::Move(path.into(), "stolen.md".into()),
@@ -325,7 +377,7 @@ fn the_program_answers_with_one_json_line_and_an_exit_code() {
     let scratch = Scratch::new();
     let root = scratch.root.to_str().unwrap();
     assert_eq!(
-        helper(&["write", "--root", root, "ä b/n.md"], "텍스트"),
+        helper(&["write", "--root", root, "ä b/n.md", "9"], "텍스트"),
         (0, "{\"ok\":true}\n".into())
     );
     assert_eq!(
@@ -344,20 +396,25 @@ fn the_program_answers_with_one_json_line_and_an_exit_code() {
         };
         assert_eq!((mode("ä b"), mode("ä b/n.md")), (0o700, 0o600));
     }
-    let (status, answer) = helper(&["write", "--root", root, "../out.md"], "x");
+    let (status, answer) = helper(&["write", "--root", root, "../out.md", "1"], "x");
     let answer: serde_json::Value = serde_json::from_str(&answer).unwrap();
     assert_eq!(
         (status, &answer["ok"], &answer["code"]),
         (1, &false.into(), &"outside_root".into())
     );
     let gone = scratch.base.join("gone");
-    let (status, answer) = helper(&["write", "--root", gone.to_str().unwrap(), "a.md"], "x");
+    let (status, answer) = helper(
+        &["write", "--root", gone.to_str().unwrap(), "a.md", "1"],
+        "x",
+    );
     assert!(status == 1 && answer.contains("root_unavailable") && !gone.exists());
     assert!(answer.contains("\"os_error\":2"), "{answer}");
     for args in [
         vec![],
         vec!["write"],
         vec!["write", "--root", root],
+        vec!["write", "--root", root, "a"],
+        vec!["write", "--root", root, "a", "many"],
         vec!["copy", "--root", root, "a"],
         vec!["move", "--root", root, "a"],
         vec!["remove", "--root", root, "a", "b"],

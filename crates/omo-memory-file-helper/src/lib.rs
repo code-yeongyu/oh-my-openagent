@@ -8,18 +8,20 @@ mod cli;
 pub use cli::main_with;
 
 use cap_std::ambient_authority;
-use cap_std::fs::Dir;
+use cap_std::fs::{Dir, File, OpenOptions, Permissions};
 use std::ffi::OsStr;
 use std::io::{self, Read};
 use std::path::{Component, Path, PathBuf};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 /// One change, with paths relative to the root.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Operation {
     /// Creates the folder and every missing one above it.
     Mkdir(PathBuf),
-    /// Replaces the file's content with `input`, creating the file and missing folders.
-    Write(PathBuf),
+    /// Replaces the file with one that holds the given number of bytes from `input`, creating missing folders. The old
+    /// file stays until the new one is whole.
+    Write(PathBuf, u64),
     /// Renames a file or folder, creating missing folders above the new name. An existing destination is an error.
     Move(PathBuf, PathBuf),
     /// Removes one file, or a link itself.
@@ -32,6 +34,8 @@ pub enum Operation {
 pub enum Failure {
     /// The path leads out of the root. Nothing was changed.
     OutsideRoot(PathBuf),
+    /// `input` ended early: whoever sent the text is gone. The file was not changed.
+    Incomplete,
     /// The root itself cannot be opened as a folder.
     Root(io::Error),
     Io(io::Error),
@@ -42,6 +46,7 @@ impl Failure {
     pub fn code(&self) -> &'static str {
         match self {
             Self::OutsideRoot(_) => "outside_root",
+            Self::Incomplete => "incomplete",
             Self::Root(_) => "root_unavailable",
             Self::Io(error) => match error.kind() {
                 io::ErrorKind::NotFound => "not_found",
@@ -54,7 +59,7 @@ impl Failure {
     /// The operating system's number for the failure, where it has one.
     pub fn os_error(&self) -> Option<i32> {
         match self {
-            Self::OutsideRoot(_) => None,
+            Self::OutsideRoot(_) | Self::Incomplete => None,
             Self::Root(error) | Self::Io(error) => error.raw_os_error(),
         }
     }
@@ -62,6 +67,7 @@ impl Failure {
     pub fn detail(&self) -> String {
         match self {
             Self::OutsideRoot(path) => format!("{} is not inside the folder", path.display()),
+            Self::Incomplete => "the text ended early".into(),
             Self::Root(error) => format!("the folder cannot be opened: {error}"),
             Self::Io(error) => error.to_string(),
         }
@@ -76,12 +82,10 @@ pub fn run(root: &Path, operation: &Operation, input: &mut dyn Read) -> Result<(
             named(path)?;
             create_folders(&dir, path)
         }
-        Operation::Write(path) => {
+        Operation::Write(path, size) => {
             named(path)?;
             create_parents(&dir, path)?;
-            let mut file = dir.create(path).map_err(at(path))?;
-            io::copy(input, &mut file).map_err(Failure::Io)?;
-            Ok(())
+            write_whole(&dir, path, *size, input)
         }
         Operation::Move(from, to) => {
             named(from)?;
@@ -114,6 +118,63 @@ pub fn run(root: &Path, operation: &Operation, input: &mut dyn Read) -> Result<(
             dir.remove_dir_all(path).map_err(at(path))
         }
     }
+}
+
+/// Writes beside the file and renames over it: a reader sees the old text or the new one, and other names the old file
+/// has keep their text.
+fn write_whole(dir: &Dir, path: &Path, size: u64, input: &mut dyn Read) -> Result<(), Failure> {
+    let linked = dir
+        .symlink_metadata(path)
+        .is_ok_and(|entry| entry.is_symlink());
+    let target = if linked {
+        dir.canonicalize(path).map_err(at(path))?
+    } else {
+        path.to_path_buf()
+    };
+    // Opened without changing it: what may not be written to, or is a folder, is refused as before.
+    let old = match dir.open_with(&target, OpenOptions::new().write(true)) {
+        Ok(file) => Some(file.metadata().map_err(Failure::Io)?.permissions()),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => None,
+        Err(error) => return Err(at(&target)(error)),
+    };
+    // The time as well: a process number comes back, and a write that was killed may have left its file.
+    let started = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |time| time.as_nanos());
+    let staged = target.with_file_name(format!(".omo-write-{}-{started}", std::process::id()));
+    let mut file = dir
+        .open_with(&staged, OpenOptions::new().write(true).create_new(true))
+        .map_err(at(&staged))?;
+    let result = fill(&mut file, size, input, old).and_then(|()| {
+        drop(file);
+        dir.rename(&staged, dir, &target).map_err(at(&target))
+    });
+    if result.is_err() {
+        let _ = dir.remove_file(&staged);
+    }
+    result
+}
+
+fn fill(
+    file: &mut File,
+    size: u64,
+    input: &mut dyn Read,
+    old: Option<Permissions>,
+) -> Result<(), Failure> {
+    if io::copy(&mut input.take(size), file).map_err(Failure::Io)? < size {
+        return Err(Failure::Incomplete);
+    }
+    // A script in memory stays executable, for its owner.
+    #[cfg(unix)]
+    if let Some(old) = old {
+        use cap_std::fs::PermissionsExt;
+        let mode = old.mode() & 0o700;
+        file.set_permissions(Permissions::from_mode(mode))
+            .map_err(Failure::Io)?;
+    }
+    #[cfg(not(unix))]
+    let _ = old;
+    Ok(())
 }
 
 /// Refuses what names the root itself or is not relative: no operation here may act on the root.

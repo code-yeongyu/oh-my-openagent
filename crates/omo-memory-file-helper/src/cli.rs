@@ -1,4 +1,5 @@
-//! `omo-memory-file-helper <operation> --root <folder> <path> [<new path>]`. `write` reads the content from stdin.
+//! `omo-memory-file-helper <operation> --root <folder> <path> [<new path> or <bytes>]`. `write` reads that many bytes from
+//! stdin; if fewer arrive, the file stays as it was.
 //! One JSON line on stdout answers: `{"ok":true}`, or `{"ok":false,"code":…,"detail":…,"os_error":…}` with exit code 1.
 //! A call that is not understood exits 2 and changes nothing.
 
@@ -8,7 +9,7 @@ use std::ffi::OsString;
 use std::io::{Read, Write};
 use std::path::PathBuf;
 
-const USAGE: &str = "usage: omo-memory-file-helper mkdir|write|remove|remove-tree --root <folder> <path>\n       omo-memory-file-helper move --root <folder> <path> <new path>\n       omo-memory-file-helper selftest";
+const USAGE: &str = "usage: omo-memory-file-helper mkdir|remove|remove-tree --root <folder> <path>\n       omo-memory-file-helper write --root <folder> <path> <bytes>\n       omo-memory-file-helper move --root <folder> <path> <new path>\n       omo-memory-file-helper selftest";
 
 pub fn main_with(
     args: impl IntoIterator<Item = OsString>,
@@ -54,7 +55,7 @@ fn parse(args: Vec<OsString>) -> Option<(PathBuf, Operation)> {
     }
     let operation = match (name.to_str()?, second) {
         ("mkdir", None) => Operation::Mkdir(path),
-        ("write", None) => Operation::Write(path),
+        ("write", Some(size)) => Operation::Write(path, size.to_str()?.parse().ok()?),
         ("remove", None) => Operation::Remove(path),
         ("remove-tree", None) => Operation::RemoveTree(path),
         ("move", Some(to)) => Operation::Move(path, to),
@@ -70,14 +71,14 @@ fn selftest(output: &mut dyn Write) -> i32 {
     let ok = std::fs::create_dir_all(&root).is_ok()
         && run(
             &root,
-            &Operation::Write("a/b.md".into()),
+            &Operation::Write("a/b.md".into(), 8),
             &mut &b"selftest"[..],
         )
         .is_ok()
         && std::fs::read(root.join("a").join("b.md")).is_ok_and(|text| text == b"selftest")
         && run(
             &root,
-            &Operation::Write("../out.md".into()),
+            &Operation::Write("../out.md".into(), 2),
             &mut &b"no"[..],
         )
         .is_err_and(|failure| failure.code() == "outside_root")
