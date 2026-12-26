@@ -53,6 +53,18 @@ export interface ComputerEvalRuntime {
   }>
 }
 
+/** A step is data. The nested VM behind `run` must not be reachable from a kernel that already runs code. */
+function assertStepData(input: unknown): void {
+  const step: { readonly action?: unknown } = Object(input)
+  if ("code" in step || step.action === "run") {
+    throw Object.assign(new TypeError("Computer binding takes typed steps, not code"), {
+      code: "COMPUTER_INVALID_ARGUMENTS",
+    })
+  }
+}
+
+const revoked = (signal: AbortSignal): unknown => signal.reason ?? new Error("Computer binding scope revoked")
+
 export function registerComputerEvalBinding(
   host: ComputerEvalBindingHost,
   runtime: ComputerEvalRuntime,
@@ -60,6 +72,9 @@ export function registerComputerEvalBinding(
   enabled: () => boolean,
   admissionProvider: ComputerEvalAdmissionProvider | undefined,
 ): void {
+  const assertEnabled = (): void => {
+    if (!enabled()) throw new Error("Computer use is off")
+  }
   const assertLiveScope = (scope: ComputerEvalBindingScope): void => {
     if (scopeAborted(scope)) throw abortError(scope)
   }
@@ -82,12 +97,12 @@ export function registerComputerEvalBinding(
     javascript: 'globalThis.computer = (input) => tool.__eval_binding__({ name: "computer", input })',
     python: 'def computer(input): return tool["__eval_binding__"](name="computer", input=input)',
     dispatch: async (input, scope) => {
-      if (!enabled()) throw new Error("Computer use is off")
+      assertEnabled()
       if (!validScope(scope)) throw new Error("Computer binding scope is stale")
       assertLiveScope(scope)
       const currentContext = assertHostContext(scope, undefined)
+      assertStepData(input)
       if (typeof admissionProvider !== "function") throw new Error("Computer binding host admission is unavailable")
-      let cancelled = false
       let released = false
       const releaseAdmission = async (value: unknown): Promise<void> => {
         if (released) return
@@ -100,21 +115,14 @@ export function registerComputerEvalBinding(
       const admissionPromise = admissionProvider("computer", input, scope)
       const cancellation = composedSignal(scope)
       const cancellationPromise = new Promise<never>((_, reject) => {
-        if (cancellation.signal.aborted) {
-          reject(cancellation.signal.reason ?? new Error("Computer binding scope revoked"))
-          return
-        }
-        cancellation.signal.addEventListener(
-          "abort",
-          () => reject(cancellation.signal.reason ?? new Error("Computer binding scope revoked")),
-          { once: true },
-        )
+        const cancel = () => reject(revoked(cancellation.signal))
+        if (cancellation.signal.aborted) cancel()
+        else cancellation.signal.addEventListener("abort", cancel, { once: true })
       })
       let admission: unknown
       try {
         admission = await Promise.race([admissionPromise, cancellationPromise])
       } catch (error: unknown) {
-        cancelled = true
         void admissionPromise.then(
           (value) => releaseAdmission(value).catch(() => undefined),
           () => undefined,
@@ -123,7 +131,7 @@ export function registerComputerEvalBinding(
       } finally {
         cancellation.dispose()
       }
-      if (cancelled || scopeAborted(scope)) {
+      if (scopeAborted(scope)) {
         await releaseAdmission(admission)
         throw abortError(scope)
       }
@@ -135,17 +143,15 @@ export function registerComputerEvalBinding(
         throw new Error("Computer binding host admission is malformed")
       }
       try {
-        if (!enabled()) throw new Error("Computer use is off")
+        assertEnabled()
         assertLiveScope(scope)
         const loaded = await runtime.load()
-        if (!enabled()) throw new Error("Computer use is off")
+        assertEnabled()
         assertLiveScope(scope)
         const freshContext = assertHostContext(scope, currentContext)
         const execution = composedSignal(scope, admission as ComputerEvalAdmission)
         try {
-          if (execution.signal.aborted) {
-            throw execution.signal.reason ?? new Error("Computer binding scope revoked")
-          }
+          if (execution.signal.aborted) throw revoked(execution.signal)
           const result = await loaded.computerTool.execute(
             "eval-binding",
             input as Readonly<Record<string, unknown>>,
@@ -153,7 +159,7 @@ export function registerComputerEvalBinding(
             undefined,
             freshContext,
           )
-          if (!enabled()) throw new Error("Computer use is off")
+          assertEnabled()
           assertLiveScope(scope)
           assertHostContext(scope, freshContext)
           return result.details.value ?? result
