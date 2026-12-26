@@ -100,8 +100,8 @@ function isPreviewEvent(event: unknown): boolean {
 export function createDesktopToolkitRuntime(
   options: { readonly discoveryTimeoutMs?: number; readonly timeoutMs?: number; readonly loadSdk?: LoadSdk } = {},
 ): OmoSenpiComponent {
-  const discoveryTimeoutMs = options.discoveryTimeoutMs ?? DEFAULT_ACQUIRE_TIMEOUT_MS
-  const timeoutMs = options.timeoutMs ?? discoveryTimeoutMs
+  const timeoutMs = options.timeoutMs ?? DEFAULT_ACQUIRE_TIMEOUT_MS
+  const discoveryTimeoutMs = options.discoveryTimeoutMs ?? timeoutMs
   return {
     name: "desktop-toolkit",
     register(pi: SenpiExtensionAPI, ctx: ComponentContext): void {
