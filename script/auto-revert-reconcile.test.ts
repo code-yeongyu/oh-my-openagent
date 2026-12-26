@@ -12,7 +12,12 @@ const merge = (name: string, pr: number): Commit => ({
   message: `Merge pull request #${pr} from code-yeongyu/feature-${pr}\n\nfeat: change ${pr}`,
 })
 let ids = 100
-const run = (name: string, conclusion: string): CiRun => ({ id: ++ids, headSha: sha(name), conclusion })
+const run = (name: string, conclusion: string): CiRun => ({
+  id: ++ids,
+  headSha: sha(name),
+  conclusion,
+  attempt: conclusion === "failure" ? 2 : 1,
+})
 
 // dev, newest first: B (whose Linux run failed) on A on the baseline G (#16565 review, P1 on auto-revert.yml:30).
 const history = [merge("b", 1), merge("a", 2), merge("g", 3)]

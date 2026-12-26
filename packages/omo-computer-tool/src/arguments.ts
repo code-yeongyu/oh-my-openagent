@@ -1,8 +1,8 @@
 import { type ComputerStep, invalidArguments } from "@oh-my-opencode/omo-computer-sdk"
 
-type Fields = Readonly<Record<string, unknown>>
+export type Fields = Readonly<Record<string, unknown>>
 
-function isRecord(data: unknown): data is Fields {
+export function isRecord(data: unknown): data is Fields {
   return (
     typeof data === "object" &&
     data !== null &&
@@ -20,6 +20,14 @@ function target(value: unknown): string {
   return value
 }
 
+/** The options a helper takes. The SDK checks their values. */
+function options(value: unknown, ...allowed: string[]): Fields {
+  if (value === undefined) return {}
+  if (!isRecord(value)) invalidArguments("Expected options")
+  only(value, ...allowed)
+  return value
+}
+
 function step(method: unknown, args: readonly unknown[]): ComputerStep {
   const [id, first, second, button = "left"] = args
   switch (method) {
@@ -32,7 +40,14 @@ function step(method: unknown, args: readonly unknown[]): ComputerStep {
       if (args.length <= 1) return { method: "capture", params: { target: args.length ? target(id) : "desktop" } }
       break
     case "observe":
-      if (args.length === 1) return { method, params: { target: target(id) } }
+      if (args.length === 1 || args.length === 2) {
+        return { method, params: { ...options(first, "since", "query", "settle"), target: target(id) } }
+      }
+      break
+    case "getApp":
+      if (args.length === 1 || args.length === 2) {
+        return { method: "apps.get", params: { ...options(first, "window"), name: target(id) } }
+      }
       break
     case "ax.node":
     case "ax.children":
