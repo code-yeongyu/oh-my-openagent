@@ -5,10 +5,11 @@
 import { mkdtempSync, readFileSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { ConsoleLostError, OffConsoleError } from "../sentinel/console.ts"
 import { buildHelpers } from "../sentinel/macos/build.ts"
 import { Helper } from "../sentinel/macos/helper.ts"
 import { MacSession } from "../sentinel/macos/session.ts"
-import { ensureSecondSpace } from "../sentinel/macos/spaces.ts"
+import { moveSpace, secondDesktop } from "../sentinel/macos/spaces.ts"
 import { withSentinel } from "../sentinel/with-sentinel.ts"
 import { unsupportedHostReason } from "./hosted-macos-live-ledger.ts"
 
@@ -49,12 +50,6 @@ async function run(command: readonly string[], env: Readonly<Record<string, stri
   return Bun.spawn([...command], { env: { ...process.env, ...env }, stdout: "inherit", stderr: "inherit" }).exited
 }
 
-async function secondDesktop(session: MacSession): Promise<void> {
-  console.log(`SETUP spaces=${await ensureSecondSpace(session)}`)
-  const right = `tell application "System Events" to key code 124 using control down`
-  if ((await run(["/usr/bin/osascript", "-e", right])) !== 0) throw new Error("cannot switch to the second desktop")
-}
-
 async function accept(executable: string, act: readonly string[], scratch: string): Promise<boolean> {
   const helpers = await buildHelpers(scratch)
   const report = join(scratch, "fixture.json")
@@ -77,6 +72,7 @@ async function accept(executable: string, act: readonly string[], scratch: strin
         console.log(`LEG ${scenario} ${passed ? "PASS" : "FAIL"} pressCount=${before}->${after} act=${result}`)
         accepted &&= passed
       }
+      await moveSpace(session, "left")
       return accepted
     } finally {
       for (const receipt of await session.close()) console.log(receipt)
@@ -103,6 +99,9 @@ if (refusal !== null) {
   const scratch = mkdtempSync(join(tmpdir(), "ax-press-"))
   try {
     process.exitCode = (await accept(executable, act, scratch)) ? 0 : 1
+  } catch (error) {
+    console.error(error)
+    process.exitCode = error instanceof OffConsoleError || error instanceof ConsoleLostError ? 2 : 1
   } finally {
     rmSync(scratch, { recursive: true, force: true })
   }

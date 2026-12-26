@@ -16,11 +16,11 @@ const ECHO_MS = 2_000
 
 type Rig = { invoke: ReturnType<typeof directInvoke>; fixture: Fixture; frame: readonly number[] }
 
-export function lines(file: string): string[] {
+function lines(file: string): string[] {
   return existsSync(file) ? readFileSync(file, "utf8").split("\n").filter(Boolean) : []
 }
 
-export function safeFixture(fixture: Fixture, frame: readonly number[]): void {
+function safeFixture(fixture: Fixture, frame: readonly number[]): void {
   if (!Number.isSafeInteger(fixture.pid) || fixture.pid <= 0) throw new Error("fixture pid was not a positive integer")
   if (!Number.isSafeInteger(fixture.windowNumber) || fixture.windowNumber <= 0)
     throw new Error("fixture window number was not a positive integer")
@@ -97,7 +97,7 @@ async function matrix(rig: Rig, firstTag: number): Promise<Cell[]> {
 }
 
 /** Compiles and ad-hoc signs the Swift fixture and helper; returns the binary's path. */
-export function buildFixture(scratch: string): string {
+function buildFixture(scratch: string): string {
   const binary = join(scratch, "omo-p2-fixture")
   const sourceDir = join(import.meta.dir, "hosted-macos-live")
   const sources = [
