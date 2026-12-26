@@ -153,18 +153,17 @@ fn a_press_recorded_just_before_disarm_is_in_the_drain() {
     watch.hook = Some(Box::new(move |step, _report| {
         if step == Step::AfterRecord {
             hook_report.held().own().close(at);
-            *hook_closed.lock().expect("closed") = hook_report.close();
+            let signal = hook_report.close();
+            // What a new lease takes over is decided now, before the judge goes on.
+            let is_held = !hook_report.held().is_over(at);
+            *hook_closed.lock().expect("closed") = Some((signal, is_held));
         }
     }));
     assert_eq!(watch.on_event(key(KEY_DOWN, A), at), Fate::Withhold);
     assert_eq!(
         *closed.lock().expect("closed"),
-        Some(GuardSignal::Human),
-        "the record before the swap is the answer"
-    );
-    assert!(
-        !report.held().own().is_empty(),
-        "disarm sees the key after its swap"
+        Some((Some(GuardSignal::Human), true)),
+        "the record before the swap is the answer, and disarm sees the key after it"
     );
     assert_eq!(
         watch.on_event(repeat(A), at + Duration::from_millis(10)),
@@ -285,6 +284,29 @@ impl TapServer for Handover {
 
 #[test]
 fn a_key_up_during_the_handover_is_not_missed() {
+    let (desk, mut guard) = released_during_the_handover();
+    assert!(
+        !desk.send(60, key(KEY_DOWN, A)),
+        "the first press is judged by the new lease"
+    );
+    assert_eq!(
+        guard.poll().expect("live"),
+        Some(GuardSignal::Human),
+        "the new lease ends as Human, nothing swallowed"
+    );
+}
+
+/// Both leases know of the key-up, so nothing is left to withhold and no tap stays for the limit.
+#[test]
+fn a_key_up_during_the_handover_leaves_no_drain_behind() {
+    let (desk, mut guard) = released_during_the_handover();
+    assert_eq!(guard.disarm(), None);
+    desk.advance(60);
+    assert_eq!(desk.taps(), 0);
+}
+
+/// The second lease of a guard, armed while the key the first one withheld came up.
+fn released_during_the_handover() -> (Desk, MacInputGuard<Handover>) {
     let desk = Desk::new();
     let during = Arc::new(AtomicBool::new(false));
     let sent = Arc::new(Mutex::new(None));
@@ -306,13 +328,5 @@ fn a_key_up_during_the_handover_is_not_missed() {
         Some(false),
         "the old drain withheld the release during the handover"
     );
-    assert!(
-        !desk.send(60, key(KEY_DOWN, A)),
-        "the first press is judged by the new lease"
-    );
-    assert_eq!(
-        guard.poll().expect("live"),
-        Some(GuardSignal::Human),
-        "the new lease ends as Human, nothing swallowed"
-    );
+    (desk, guard)
 }
