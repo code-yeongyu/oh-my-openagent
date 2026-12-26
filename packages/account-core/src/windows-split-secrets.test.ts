@@ -329,6 +329,49 @@ describe("the clean-up at omo's start", () => {
     expect(await windows.store().read()).toMatchObject({ accessToken: current.accessToken })
   })
 
+  // One slot in use, the other left by a write that was cut off: the other omo has to take the slot being emptied.
+  test.each(["is still storing", "has stored"])(
+    "#given the clean-up is emptying a slot #when an omo with another home %s a new sign-in there #then the new sign-in is kept",
+    async (state) => {
+      const windows = credentialManager()
+      const [theirs, ours] = [await temporaryHome(), await temporaryHome()]
+      await windows.store().write(signIn(6000))
+      for (const name of partsOf(windows.entries)) windows.entries.set(name.replace(".a.", ".b."), "earlier")
+      const current = signIn(6000, { refreshToken: "a-new-one".padEnd(64, "x") })
+      const partsWritten = Promise.withResolvers<void>()
+      const goOn = Promise.withResolvers<void>()
+      if (state === "has stored") goOn.resolve()
+      const paused: SecretApi = {
+        ...windows.secrets,
+        set: async (entry) => {
+          if (entry.value.startsWith('{"omoSplit"')) {
+            partsWritten.resolve()
+            await goOn.promise
+          }
+          return windows.secrets.set(entry)
+        },
+      }
+      let writing: Promise<void> | undefined
+      const meanwhile: SecretApi = {
+        ...windows.secrets,
+        delete: async (entry) => {
+          const deleted = await windows.secrets.delete(entry)
+          if (writing === undefined) {
+            writing = createCredentialStore(api, { platform: "win32", secrets: paused, home: theirs }).write(current)
+            await (state === "has stored" ? writing : partsWritten.promise)
+          }
+          return deleted
+        },
+      }
+
+      await tidyWindowsSignIn(api, { platform: "win32", secrets: meanwhile, home: ours })
+      goOn.resolve()
+      await writing
+
+      expect(await windows.store().read()).toMatchObject({ accessToken: current.accessToken })
+    },
+  )
+
   test("#given parts of a sign-in at another account service #when omo starts #then they stay", async () => {
     const windows = credentialManager()
     const home = await temporaryHome()

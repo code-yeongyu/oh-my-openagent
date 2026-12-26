@@ -21,7 +21,7 @@ export function splitWindowsSecrets(entries: SecretApi): SecretApi {
   const known = wrapped.get(entries)
   if (known !== undefined) return known
 
-  const clearSlot = (key: Key, slot: Slot): Promise<void> => clearSlotOf(entries, key, slot)
+  const clearSlot = (key: Key, slot: Slot): Promise<boolean> => clearSlotOf(entries, key, slot)
   const join = async (key: Key, manifest: Manifest): Promise<string | null> => {
     const parts: string[] = []
     for (let index = 0; index < manifest.count; index += 1) {
@@ -103,24 +103,36 @@ export async function removeUnnamedParts(
   key: Key,
   underLock: (action: () => Promise<void>) => Promise<void>,
 ): Promise<void> {
+  /** The slot in use, and whether a cut-off write left its note; null while a write is going on. */
+  const settled = async (): Promise<{ readonly named: Slot | undefined; readonly note: boolean } | null> => {
+    const since = await entries.get(writing(key))
+    if (since !== null && Date.now() - Number(since) < WRITE_MS) return null
+    // Read last: a write that has ended since the note was read is named here.
+    return { named: manifestOf(await entries.get(key))?.slot, note: since !== null }
+  }
   /** The slots to empty; null when there is nothing to tidy up, or a write is going on. */
   const unnamed = async (): Promise<Slot[] | null> => {
     const found: Slot[] = []
     for (const slot of SLOTS) if ((await entries.get(part(key, slot, 0))) !== null) found.push(slot)
-    const since = await entries.get(writing(key))
-    if (since !== null && Date.now() - Number(since) < WRITE_MS) return null
-    // Read last: whatever was found above and is named by now belongs to a finished write.
-    const named = manifestOf(await entries.get(key))?.slot
-    const slots = found.filter((slot) => slot !== named)
-    return slots.length === 0 && since === null ? null : slots
+    const state = await settled()
+    if (state === null) return null
+    const slots = found.filter((slot) => slot !== state.named)
+    return slots.length === 0 && !state.note ? null : slots
   }
   // The usual start finds none and takes no lock.
   if ((await unnamed()) === null) return
   await underLock(async () => {
     const slots = await unnamed()
     if (slots === null) return
-    for (const slot of slots) await clearSlotOf(entries, key, slot)
-    await entries.delete(writing(key))
+    for (const slot of slots) {
+      // An omo with another home may have begun or ended a write into this slot since.
+      const free = async () => {
+        const state = await settled()
+        return state !== null && state.named !== slot
+      }
+      if (!(await clearSlotOf(entries, key, slot, free))) return
+    }
+    if ((await settled()) !== null) await entries.delete(writing(key))
   })
 }
 
@@ -129,11 +141,21 @@ const WRITE_MS = 10 * 60_000
 const writing = (key: Key): Key => ({ ...key, name: `${key.name}.writing` })
 const part = (key: Key, slot: Slot, index: number): Key => ({ ...key, name: `${key.name}.${slot}.${index}` })
 
-// Parts are written from the first and removed from the last, so whatever an interruption leaves starts at 0.
-async function clearSlotOf(entries: SecretApi, key: Key, slot: Slot): Promise<void> {
+// Parts are written from the first and removed from the last, so whatever an interruption leaves starts at 0. Asks
+// `free` before every removal, and answers false when it stopped for that.
+async function clearSlotOf(
+  entries: SecretApi,
+  key: Key,
+  slot: Slot,
+  free: () => Promise<boolean> = async () => true,
+): Promise<boolean> {
   let count = 0
   while ((await entries.get(part(key, slot, count))) !== null) count += 1
-  while (count > 0) await entries.delete(part(key, slot, --count))
+  while (count > 0) {
+    if (!(await free())) return false
+    await entries.delete(part(key, slot, --count))
+  }
+  return true
 }
 
 const digest = (value: string): string => createHash("sha256").update(value).digest("hex")
