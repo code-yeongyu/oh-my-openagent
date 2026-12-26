@@ -14,6 +14,7 @@ import {
   writeFileSync,
 } from "node:fs"
 import { dirname, join } from "node:path"
+import { PRIVATE_FDS_ENV } from "./bin/lib/private-fd-table.js"
 
 // macOS files a permission under the real path of the program that asked. The runtime's own copy has the version in
 // its path, so every update looked like a new program and asked again (#17902). A launch therefore starts the same
@@ -62,6 +63,27 @@ export function installFixedProgram(input: {
     removeStaged(staged)
     return undefined
   }
+}
+
+/**
+ * The fixed file for a service that launchd started from the versioned copy, or undefined where it goes on as it is. A
+ * service unit names the versioned copy, so without this the service would ask again after every update. It only takes a
+ * file of its own version: installing one is a launch's work, and an older service must not undo it.
+ */
+export function serviceProgram(input: {
+  readonly version: string
+  readonly omoHome: string
+  readonly env: NodeJS.ProcessEnv
+  readonly platform?: NodeJS.Platform
+  readonly parentPid?: number
+}): string | undefined {
+  if ((input.platform ?? process.platform) !== "darwin" || (input.parentPid ?? process.ppid) !== 1) return undefined
+  // execve closes descriptors a start was handed (provisioned-handoff.ts); launchd hands over none.
+  if (input.env[PRIVATE_FDS_ENV] !== undefined || input.env["SENPI_RPC_HOST_STARTUP_EVENTS"] !== undefined)
+    return undefined
+  const fixed = fixedProgramPath(input.omoHome)
+  const installed = readStamp(`${fixed}.json`)
+  return installed?.version === input.version && isStamped(fixed, installed) ? fixed : undefined
 }
 
 /** Whatever kept the program from being installed may keep this from working too; the launch goes on either way. */

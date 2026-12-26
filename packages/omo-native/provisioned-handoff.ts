@@ -144,3 +144,19 @@ export async function handOffToProvisionedRuntime(
     process.off("SIGINT", waitForChild)
   }
 }
+
+/** Goes on as `program` under the name `expected`; returns only where this image cannot be replaced, which then goes on. */
+export function replaceWithServiceProgram(
+  program: string,
+  expected: string,
+  options: { argv?: string[]; env?: NodeJS.ProcessEnv; execve?: ReexecOptions["execve"] } = {},
+): void {
+  const execve = options.execve === undefined ? process.execve : options.execve
+  if (typeof execve !== "function") return
+  const env = { ...(options.env ?? process.env), [PROVISIONED_HANDOFF_ENV]: expected }
+  try {
+    execve(program, [expected, ...(options.argv ?? process.argv.slice(2))], env)
+  } catch {
+    // The versioned copy is the same program; only macOS' permissions tell the two apart.
+  }
+}

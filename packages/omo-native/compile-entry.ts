@@ -13,8 +13,14 @@ import {
   type EmbeddedFile,
   type EmbeddedManifest,
 } from "./compile-runtime"
-import { handOffToProvisionedRuntime, planProvisionedLaunch, type ProvisionedLaunch } from "./provisioned-handoff"
-import { installFixedProgram } from "./fixed-program"
+import {
+  handOffToProvisionedRuntime,
+  planProvisionedLaunch,
+  PROVISIONED_HANDOFF_ENV,
+  replaceWithServiceProgram,
+  type ProvisionedLaunch,
+} from "./provisioned-handoff"
+import { installFixedProgram, serviceProgram } from "./fixed-program"
 import { provisionLauncher } from "./launcher-provision"
 import { parseBuildInfo, parseEngineBuildStamp, versionLines } from "./build-info"
 import {
@@ -528,7 +534,13 @@ async function main(): Promise<void> {
     manifest.omoAiVersion,
     process.platform === "win32" ? "omo.exe" : "omo",
   )
+  const handedOff = process.env[PROVISIONED_HANDOFF_ENV] === expected
   const launch = planProvisionedLaunch(runningExecutable, expected)
+  const service =
+    handedOff || launch.handOff
+      ? undefined
+      : serviceProgram({ version: manifest.omoAiVersion, omoHome: omoHomeDir(), env: process.env })
+  if (service !== undefined) replaceWithServiceProgram(service, expected)
   // Provision BEFORE answering the informational fast-path (launcher-provision.ts says why). Provisioning used to
   // be a side effect of the (now-skipped) re-exec; only the re-exec (relocate) is deferred here, so an
   // already-provisioned install keeps the fast-path's no-re-exec speed.

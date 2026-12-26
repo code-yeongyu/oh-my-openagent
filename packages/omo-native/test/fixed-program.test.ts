@@ -3,8 +3,8 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { removeTreeSync } from "../../../test-support/remove-tree"
-import { fixedProgramPath, installFixedProgram, sweepReplacedPrograms } from "../fixed-program"
-import { reexecProvisionedRuntime } from "../provisioned-handoff"
+import { fixedProgramPath, installFixedProgram, serviceProgram, sweepReplacedPrograms } from "../fixed-program"
+import { reexecProvisionedRuntime, replaceWithServiceProgram } from "../provisioned-handoff"
 
 const homes: string[] = []
 afterEach(() => {
@@ -83,6 +83,47 @@ describe("installFixedProgram", () => {
     const home = omoHome()
     writeFileSync(join(home, "runtime"), "a file where the folder belongs")
     expect(install(home, "5.1.200")).toBeUndefined()
+  })
+})
+
+describe("serviceProgram", () => {
+  const started = (home: string, version: string, over: Partial<Parameters<typeof serviceProgram>[0]> = {}) =>
+    serviceProgram({ version, omoHome: home, env: {}, platform: "darwin", parentPid: 1, ...over })
+
+  test("#given a service of the installed release #when launchd starts it #then it goes on from the fixed path", () => {
+    const home = omoHome()
+    const fixed = install(home, "5.1.200")
+    expect(started(home, "5.1.200")).toBe(fixed)
+
+    const calls: unknown[] = []
+    replaceWithServiceProgram(fixed ?? "", "/runtime/5.1.200/omo", {
+      argv: ["daemon", "run"],
+      env: { KEPT: "1" },
+      execve: (file, argv, env) => void calls.push({ file, argv, env }),
+    })
+    expect(calls).toEqual([
+      {
+        file: fixed,
+        argv: ["/runtime/5.1.200/omo", "daemon", "run"],
+        env: { KEPT: "1", OMO_PROVISIONED_HANDOFF: "/runtime/5.1.200/omo" },
+      },
+    ])
+  })
+
+  test("#given a service of another release #when launchd starts it #then it stays on its own copy and the file is left alone", () => {
+    const home = omoHome()
+    const fixed = install(home, "5.1.201") ?? ""
+    expect(started(home, "5.1.200")).toBeUndefined()
+    expect(readFileSync(fixed, "utf8")).toBe("program 5.1.201")
+  })
+
+  test("#given a start that is not launchd's, is not on macOS or was handed descriptors #then it goes on as it is", () => {
+    const home = omoHome()
+    install(home, "5.1.200")
+    expect(started(home, "5.1.200", { parentPid: 4711 })).toBeUndefined()
+    expect(started(home, "5.1.200", { platform: "linux" })).toBeUndefined()
+    expect(started(home, "5.1.200", { env: { SENPI_RPC_HOST_STARTUP_EVENTS: "1" } })).toBeUndefined()
+    expect(started(home, "5.1.200", { env: { SENPI_PRIVATE_FDS: "[]" } })).toBeUndefined()
   })
 })
 
