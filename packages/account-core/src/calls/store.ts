@@ -7,7 +7,7 @@ import {
   StoreSwitchError,
   storeSwitch,
 } from "../keychain-helper/dedicated-switch"
-import { credentialId } from "../keystore"
+import { credentialEntryName } from "../keystore"
 import { type Audited, audited, type CustodyLog } from "./custody-log"
 import { type CallOutcome, ok, refusedWith } from "./outcome"
 
@@ -72,7 +72,8 @@ export function storeSwitchPort(deps: StoreDependencies): StorePort {
       return ok(
         await withCredentialLock(
           deps.api,
-          (lease) => run(storeSwitch({ access, account: credentialId(deps.api), lease, state: deps.state })),
+          (lease) =>
+            run(storeSwitch({ access, account: credentialEntryName(deps.api, deps.home), lease, state: deps.state })),
           deps.home,
         ),
       )
