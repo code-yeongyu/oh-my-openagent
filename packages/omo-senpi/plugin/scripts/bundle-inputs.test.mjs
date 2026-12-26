@@ -327,7 +327,6 @@ describe("the trace preload", () => {
     expect(rows.some((r) => r.kind === "module" && portable(r.path).endsWith("/gen.mjs"))).toBe(true)
   })
 
-  // build-install spawns bun with shell: true on win32, which joins argv unquoted.
   test("under a shell spawn, a metafile path with spaces stays one argument", () => {
     const dir = mkdtempSync(join(tmpdir(), "omo-bundle-inputs-test-"))
     try {

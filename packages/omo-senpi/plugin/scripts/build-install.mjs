@@ -40,7 +40,6 @@ export async function buildInstallCli(options = {}) {
     ],
     {
       cwd: repoRoot,
-      shell: process.platform === "win32",
       stdio: "inherit",
     },
   )

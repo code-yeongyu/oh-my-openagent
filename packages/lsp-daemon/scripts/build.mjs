@@ -14,10 +14,12 @@ const tempDist = join(tempParent, "dist")
 const backupDist = `${distDir}.backup-${process.pid}`
 
 function run(command, args) {
-  const result = spawnSync(command, args, {
+  const shell = shouldUseShellForCommand(command)
+  const argv = shell ? args.map((arg) => (/\s/.test(arg) ? `"${arg}"` : arg)) : args
+  const result = spawnSync(command, argv, {
     cwd: packageRoot,
     stdio: "inherit",
-    shell: shouldUseShellForCommand(command),
+    shell,
   })
   if (result.error) throw result.error
   if (result.status !== 0) process.exit(result.status ?? 1)
