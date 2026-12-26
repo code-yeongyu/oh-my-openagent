@@ -8,7 +8,7 @@ import {
   type ComputerEngineLocatorOptions,
   isComputerEngineHost,
 } from "@oh-my-opencode/omo-computer-engine"
-import { EngineTransportError, type LaunchOptions } from "@oh-my-opencode/omo-computer-sdk"
+import { EngineTransportError, type EngineVariable, type LaunchOptions } from "@oh-my-opencode/omo-computer-sdk"
 import { isSignedRelease } from "@oh-my-opencode/senpi-desktop-engine"
 import type { ComputerSettings } from "@oh-my-opencode/senpi-desktop-tool/registration"
 import { omoHomeDir, userHomeDir } from "@oh-my-opencode/utils/home-directory"
@@ -22,7 +22,16 @@ const SIGNING_IDENTIFIER = "ai.sisyphuslabs.omo-computer-engine"
 const HELPERS = [
   { file: COMPUTER_CAPTURE_HELPER, variable: "OMO_COMPUTER_CAPTURE_HELPER" },
   { file: COMPUTER_PRESENCE_HELPER, variable: "OMO_COMPUTER_PRESENCE_HELPER" },
-] as const
+] as const satisfies readonly { file: string; variable: EngineVariable }[]
+
+/**
+ * The engine starts what these variables name, with the permissions the user gave it. So a name from the environment this
+ * process was started in, a project's or another engine's, is never passed on.
+ */
+function namingNoHelper(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  const inherited: ReadonlySet<string> = new Set(HELPERS.map(({ variable }) => variable))
+  return Object.fromEntries(Object.entries(env).filter(([name]) => !inherited.has(name)))
+}
 
 export type EngineStart = Required<Pick<LaunchOptions, "command" | "env">>
 
@@ -100,7 +109,7 @@ export async function startEngine<T>(
 ): Promise<Awaited<T>> {
   const { path, release, files } = await findEngine(enginePath, options)
   const { platform = process.platform, arch = process.arch } = options
-  const env = namingTheDesktop(options.env ?? process.env, platform)
+  const env = namingTheDesktop(namingNoHelper(options.env ?? process.env), platform)
   if (enginePath !== undefined) {
     try {
       return await launch({ command: path, env })

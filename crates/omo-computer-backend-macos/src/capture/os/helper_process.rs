@@ -5,6 +5,8 @@
 use std::path::PathBuf;
 use std::process::{Child, ChildStdin, Command, Stdio};
 
+use omo_computer_core::env::CAPTURE_HELPER_SEAM;
+
 use crate::capture::helper::{HelperOutput, LineHelper};
 use crate::capture::seam::CaptureHelper;
 use crate::capture::types::CaptureFault;
@@ -12,7 +14,6 @@ use crate::guard::GuardView;
 use crate::helper_path::helper_path;
 
 pub const HELPER_NAME: &str = "omo-computer-capture-helper";
-pub const HELPER_ENV: &str = "OMO_COMPUTER_CAPTURE_HELPER";
 
 type Pipe = LineHelper<HelperOutput, ChildStdin>;
 
@@ -24,7 +25,7 @@ pub struct HelperProcess {
 }
 
 pub(crate) fn path() -> Option<PathBuf> {
-    helper_path(HELPER_NAME, HELPER_ENV)
+    helper_path(HELPER_NAME, CAPTURE_HELPER_SEAM)
 }
 
 impl HelperProcess {

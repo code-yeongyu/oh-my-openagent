@@ -1,10 +1,13 @@
-import { chmod, mkdtemp, readdir, rm } from "node:fs/promises"
+import { chmod, mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterEach, beforeAll, describe, expect, test } from "vitest"
 
 import { handOverConsent } from "../../omo-senpi/src/components/computer-use/consent-file.ts"
+import { startEngine } from "../../omo-senpi/src/components/computer-use/engine-launch.ts"
 import { createComputerEvalRuntime } from "../../omo-senpi/src/components/computer-use/eval-engine.ts"
+import { computerEngineFiles, computerEnginePayloadDir } from "../../omo-computer-engine/src/index.ts"
+import { executableHeader } from "../../omo-computer-engine/test/executable-header.ts"
 import { resolveComputerSettings } from "../../senpi-desktop-tool/src/settings.ts"
 import { buildEngine, isRunning, realEngine } from "./real-engine.ts"
 
@@ -74,6 +77,39 @@ async function session(rules, extra = {}) {
     pid: () => desktop.pid,
   }
 }
+
+test("the engine accepts every variable the host starts a release of it with", async () => {
+  const root = await mkdtemp(join(tmpdir(), "omo-host-release-"))
+  cleanups.push(() => rm(root, { recursive: true, force: true }))
+  const host = "darwin-arm64"
+  const payload = join(root, computerEnginePayloadDir(host))
+  await mkdir(payload, { recursive: true })
+  await writeFile(join(root, "package.json"), JSON.stringify({ name: "omo", version: "5.2.0" }))
+  for (const file of computerEngineFiles(host))
+    await writeFile(join(payload, file), executableHeader(host), { mode: 0o755 })
+  const allowed = { settings: { enabled: true }, permissions: { read: "allow", exec: "allow" } }
+  const consent = await handOverConsent(allowed, root)
+
+  const release = { platform: "darwin", arch: "arm64", release: "23.0.0", packageDirs: [root], isSigned: () => true }
+  const env = { ...consent.env, OMO_PACKAGE_DIR: root, HOME: join(root, "home") }
+  const given = await startEngine(undefined, { ...release, env }, (engine) => engine.env)
+
+  expect(
+    Object.keys(given)
+      .filter((name) => name.startsWith("OMO_COMPUTER_"))
+      .toSorted(),
+  ).toEqual([
+    "OMO_COMPUTER_BACKEND",
+    "OMO_COMPUTER_CAPTURE_HELPER",
+    "OMO_COMPUTER_CONSENT_FILE",
+    "OMO_COMPUTER_CONSENT_KEY",
+    "OMO_COMPUTER_PRESENCE_HELPER",
+  ])
+  // The scripted desktop in place of the Mac's; everything else as given.
+  const desktop = await realEngine(binary, { env: { ...given, OMO_COMPUTER_BACKEND: "fake" } })
+  cleanups.push(desktop.dispose)
+  expect(isRunning(desktop.pid)).toBe(true)
+})
 
 test("the engine follows the user's rule for input from call to call, and its file ends with it", async () => {
   const rules = { computer: "allow" }

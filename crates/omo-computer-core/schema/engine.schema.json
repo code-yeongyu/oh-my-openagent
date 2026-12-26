@@ -1099,6 +1099,18 @@
       "purpose": "the key of this launch that seals the consent file, 64 hex digits; read by the session"
     },
     {
+      "name": "OMO_COMPUTER_CAPTURE_HELPER",
+      "phase": "launch",
+      "fakeOnly": false,
+      "purpose": "the capture helper of this engine's release; without it the one beside the engine"
+    },
+    {
+      "name": "OMO_COMPUTER_PRESENCE_HELPER",
+      "phase": "launch",
+      "fakeOnly": false,
+      "purpose": "the overlay helper of this engine's release; without it the one beside the engine"
+    },
+    {
       "name": "OMO_COMPUTER_FAKE_CLOCK",
       "phase": "launch",
       "fakeOnly": true,

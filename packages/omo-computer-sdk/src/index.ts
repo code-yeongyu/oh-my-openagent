@@ -1,4 +1,4 @@
-import { packageName as protocolPackageName } from "@oh-my-opencode/omo-computer-protocol"
+import { type ENV_SEAMS, packageName as protocolPackageName } from "@oh-my-opencode/omo-computer-protocol"
 
 export type { AppState } from "./apps.ts"
 export { type ActionReply, type CellStop, ComputerCellStopped, InputLatch } from "./cell-stop.ts"
@@ -24,6 +24,9 @@ export {
 } from "./session.ts"
 export type { StopLift } from "./stop-path.ts"
 export { type ComputerStep, type EngineStep, invalidArguments } from "./steps.ts"
+
+/** A variable the engine reads. It refuses to start with any other `OMO_COMPUTER_*` in its environment. */
+export type EngineVariable = (typeof ENV_SEAMS)[number]
 
 export const packageName = "@oh-my-opencode/omo-computer-sdk" as const
 

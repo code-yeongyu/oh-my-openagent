@@ -1,4 +1,5 @@
 import { writeStateFile } from "@oh-my-opencode/account-core/state-file-store"
+import type { EngineVariable } from "@oh-my-opencode/omo-computer-sdk"
 import { createHmac, randomBytes } from "node:crypto"
 import { mkdtemp, rm, truncate } from "node:fs/promises"
 import { tmpdir } from "node:os"
@@ -20,7 +21,7 @@ export interface ConsentDecisions {
 
 export interface ConsentHandover {
   /** For the engine's launch environment and nothing else: it holds the key of the seal. */
-  readonly env: Readonly<Record<string, string>>
+  readonly env: Readonly<Partial<Record<EngineVariable, string>>>
   /** Why nothing could be handed over, for the host's log. The engine then starts read-only and says so itself. */
   readonly failure?: unknown
   /**
