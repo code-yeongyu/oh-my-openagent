@@ -417,7 +417,7 @@ describe("memory run supervisor IC-8 containment", () => {
     expect(await exit).toEqual({ code: 0, signal: null })
     expect(JSON.parse(await readFile(join(runDir, "outcome.json"), "utf8"))).toMatchObject({ timedOut: true })
     expect(existsSync(join(runDir, `win32-graceful-${childPid}.json`))).toBe(false)
-  }, 60_000)
+  })
 
   for (const enforcer of ["bootstrap", "supervisor"] as const) {
     test(`#given a POSIX grandchild ignoring TERM #when ${enforcer} acts alone #then the socket closes`, async () => {
