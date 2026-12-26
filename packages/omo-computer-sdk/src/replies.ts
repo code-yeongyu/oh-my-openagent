@@ -52,6 +52,27 @@ function isActionReport(value: unknown): value is ActionReport {
   )
 }
 
+function isRefHolder(value: unknown): boolean {
+  return isFields(value) && typeof value.ref === "string"
+}
+
+function isText(value: unknown): boolean {
+  return value === undefined || value === null || typeof value === "string"
+}
+
+/** Checks what a later diff or ref is judged on. */
+function isObservation(value: unknown): boolean {
+  return (
+    isFields(value) &&
+    Number.isSafeInteger(value.generation) &&
+    isText(value.tree) &&
+    isText(value.diff) &&
+    (value.focused === undefined || value.focused === null || isRefHolder(value.focused)) &&
+    Array.isArray(value.cuts) &&
+    value.cuts.every(isRefHolder)
+  )
+}
+
 type StepMethod = ComputerStep["method"]
 
 /** Whether `result` has the shape `method` answers with. */
@@ -61,13 +82,16 @@ export function isStepResult(method: StepMethod, result: unknown): result is Met
     case "typeText":
       return isActionReport(result)
     case "displays":
-    case "ax.children":
       return Array.isArray(result) && result.every(isFields)
+    case "ax.children":
+      return Array.isArray(result) && result.every(isRefHolder)
+    case "ax.node":
+      return isRefHolder(result)
+    case "observe":
+    case "ax.drill":
+      return isObservation(result)
     case "capabilities":
     case "capture":
-    case "observe":
-    case "ax.node":
-    case "ax.drill":
       return isFields(result)
     default:
       return method satisfies never

@@ -123,6 +123,15 @@ impl RefRegistry {
         self.windows.get(window)?.latest_top()
     }
 
+    /// The token of a resolved element in the window's newest full observation, or `None` when
+    /// that observation does not hold it.
+    #[must_use]
+    pub fn newest_token(&self, found: &Resolved) -> Option<String> {
+        let entry = &self.generation(&found.window, found.generation)?.entries[found.index];
+        let latest = self.latest(&found.window)?;
+        latest.same_as(entry).map(|index| latest.token(index))
+    }
+
     /// The generation and entry `token` names, before any re-identification. On an
     /// object-mode session a bare `e<n>` is refused; on a null-mode session it names the
     /// newest generation that holds `n`.
