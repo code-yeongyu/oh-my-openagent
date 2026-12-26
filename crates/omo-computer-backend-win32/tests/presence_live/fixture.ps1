@@ -1,5 +1,6 @@
 # Two topmost forms of another process, without any capture flag: a green target on the left screen
 # edge, under the lease border, that prints every press it gets, and a control in the border's colour.
+# Prints both handles once shown.
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 Add-Type -Namespace Omo -Name Dpi -MemberDefinition '[DllImport("user32.dll")] public static extern bool SetProcessDpiAwarenessContext(IntPtr context);'
@@ -25,7 +26,7 @@ $target.Add_Shown({
 	$control.Show()
 	$control.Refresh()
 	$target.Refresh()
-	[Console]::Out.WriteLine('READY')
+	[Console]::Out.WriteLine("READY $($target.Handle.ToInt64()) $($control.Handle.ToInt64())")
 	[Console]::Out.Flush()
 })
 [System.Windows.Forms.Application]::Run($target)

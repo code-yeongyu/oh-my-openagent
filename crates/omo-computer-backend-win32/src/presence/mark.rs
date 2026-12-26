@@ -12,12 +12,7 @@ pub const INERT: u32 = 0x0008_0000 | 0x0000_0020 | 0x0800_0000 | 0x0000_0008 | 0
 /// The border's thickness at 96 DPI.
 const THICKNESS: i32 = 4;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Colour {
-    pub red: u8,
-    pub green: u8,
-    pub blue: u8,
-}
+pub use omo_computer_core::backend::Colour;
 
 /// A monitor in physical pixels of the virtual desktop.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
