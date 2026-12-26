@@ -643,12 +643,7 @@ const faults = {
       "enginePresses",
     ],
     ['  if (lossRead) {\n    session = "ending"\n    return\n  }\n', "", "aLostGuardIsNeverHealthy", "pollTakes"],
-    [
-      '  thread = "answers"\n  closed = true\n}',
-      '  thread = "answers"\n}',
-      "noUserKeyStaysDown",
-      "settle",
-    ],
+    ['  thread = "answers"\n  closed = true\n}', '  thread = "answers"\n}', "noUserKeyStaysDown", "settle"],
     [
       '  if (down && kind !== "escape" && !closed && !limit) {\n',
       '  if (down && kind === "press" && !closed && !limit) {\n',

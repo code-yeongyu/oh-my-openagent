@@ -14,7 +14,12 @@ export const computerSessionMutations = {
       "onlyADeliveredCallKeepsAReservation",
       "observeFails",
     ],
-    ["  else reserved = before[id]\n", "  else reserved = false\n", "anUndeliveredCallEndsNoOtherReservation", "giveBack"],
+    [
+      "  else reserved = before[id]\n",
+      "  else reserved = false\n",
+      "anUndeliveredCallEndsNoOtherReservation",
+      "giveBack",
+    ],
     [
       "  if (id === 1 && isHolding(2)) before[2] = before[1]\n  else reserved = before[id]\n",
       "  reserved = before[id]\n",
@@ -62,12 +67,7 @@ export const computerSessionMutations = {
       "requestsKeepTheirOrder",
       "earlierCallReplies",
     ],
-    [
-      'first = cancelledFirst ? "cancelled" : "result"',
-      'first = "result"',
-      "cancelledCallNeverCompletes",
-      "reply",
-    ],
+    ['first = cancelledFirst ? "cancelled" : "result"', 'first = "result"', "cancelledCallNeverCompletes", "reply"],
     [
       '  cancelledFirst = true\n  if (first === "queued") first = "unsent"\n',
       "  cancelledFirst = true\n",
