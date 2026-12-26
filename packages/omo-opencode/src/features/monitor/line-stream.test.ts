@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 
-import { LineStream, stripAnsi } from "./line-stream"
+import { LineStream } from "./line-stream"
 
 const encoder = new TextEncoder()
 
@@ -78,17 +78,6 @@ describe("LineStream", () => {
   })
 
   describe("#given ANSI-colored text", () => {
-    test("#when stripping ANSI escapes #then it returns plain text", () => {
-      // given
-      const text = "\x1b[31mERR\x1b[0m"
-
-      // when
-      const result = stripAnsi(text)
-
-      // then
-      expect(result).toBe("ERR")
-    })
-
     test("#when feeding ANSI-colored text #then text is stripped and rawText is preserved", () => {
       // given
       const stream = new LineStream({ lineMaxBytes: 64 })
