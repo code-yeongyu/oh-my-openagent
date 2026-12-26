@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test"
 import { generateKeyPairSync } from "node:crypto"
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { bootstrapDeviceService, type BootstrapDependencies, forgetDeviceService } from "../src/bootstrap.ts"
@@ -357,77 +357,71 @@ describe("omo logout and the device service", () => {
     expect(owner.state.status.device).toBeNull()
   })
 
-  test("with no endpoint and no identity file, logout is silent", async () => {
-    const stateDir = home()
-    const { deps, calls } = harness(stateDir)
-    const logs: string[] = []
-    expect(
-      await forgetDeviceService({ stateDir: deps.stateDir, connect: deps.connect, log: (line) => logs.push(line) }),
-    ).toBe("not_running")
-    expect(calls.connect).toBe(0)
-    expect(logs).toEqual([])
-  })
-
-  test("with no endpoint but identity file exists, logout clears it and logs", async () => {
+  /** A state dir a sign-in left behind, with the installed program recorded instead of run. */
+  const stopped = (files: readonly string[], versions: readonly string[] = [PIN]) => {
     const stateDir = home()
     mkdirSync(stateDir, { recursive: true, mode: 0o700 })
-    writeFileSync(join(stateDir, "device-identity.json"), "{}")
+    for (const file of files) writeFileSync(join(stateDir, file), "{}")
+    for (const version of versions) {
+      mkdirSync(join(stateDir, "bin", version), { recursive: true })
+      writeFileSync(join(stateDir, "bin", version, "omo-device-service"), "")
+    }
     const { deps, calls } = harness(stateDir)
-    const logs: string[] = []
-    expect(
-      await forgetDeviceService({ stateDir: deps.stateDir, connect: deps.connect, log: (line) => logs.push(line) }),
-    ).toBe("not_running")
-    expect(calls.connect).toBe(0)
-    expect(logs).toEqual(["OmO device service: it was not running during logout; cleared the local device identity"])
-    expect(existsSync(join(stateDir, "device-identity.json"))).toBe(false)
-  })
-
-  test("with endpoint but service not running and owner not running, logout clears identity (via connectOrNotRunning log)", async () => {
-    const stateDir = home()
-    // Create endpoint file to simulate a stopped service
-    mkdirSync(stateDir, { recursive: true, mode: 0o700 })
-    writeFileSync(join(stateDir, "service.sock"), "{}")
-    writeFileSync(join(stateDir, "device-identity.json"), "{}")
-    const { deps, calls } = harness(stateDir)
-    const logs: string[] = []
-    // No owner is running, so ownerRuns returns false
-    const ownerRunsAlwaysFalse = () => false
-    expect(
-      await forgetDeviceService({
-        stateDir: deps.stateDir,
+    const lines: string[] = []
+    const runs: (readonly string[])[] = []
+    const logout = (answer = { exitCode: 0, output: "forgotten\n" }) =>
+      forgetDeviceService({
+        stateDir,
         connect: deps.connect,
-        log: (line) => logs.push(line),
-        ownerRuns: ownerRunsAlwaysFalse,
-      }),
-    ).toBe("not_running")
-    // connectOrNotRunning logs the failure
-    expect(logs.some(line => line.includes("dead_endpoint") || line.includes("treated as not running"))).toBe(true)
-    expect(existsSync(join(stateDir, "device-identity.json"))).toBe(false)
-    expect(calls.connect).toBeGreaterThan(0)
+        log: (line) => lines.push(line),
+        run: async (argv) => {
+          runs.push(argv)
+          return answer
+        },
+      })
+    return {
+      stateDir,
+      calls,
+      lines,
+      runs,
+      logout,
+      program: (v: string) => join(stateDir, "bin", v, "omo-device-service"),
+    }
+  }
+
+  test("a stopped service that holds no device is left alone, silently", async () => {
+    const s = stopped([])
+    expect(await s.logout()).toBe("not_running")
+    expect([s.calls.connect, s.runs, s.lines]).toEqual([0, [], []])
   })
 
-  test("with endpoint but service not running and owner appears running, logout logs warning", async () => {
-    const stateDir = home()
-    // Create endpoint file to simulate a stopped service
-    mkdirSync(stateDir, { recursive: true, mode: 0o700 })
-    writeFileSync(join(stateDir, "service.sock"), "{}")
-    writeFileSync(join(stateDir, "device-identity.json"), "{}")
-    const { deps, calls } = harness(stateDir)
-    const logs: string[] = []
-    // Simulate owner appearing to run (edge case: stale owner.info with live PID)
-    const ownerRunsAlwaysTrue = () => true
-    expect(
-      await forgetDeviceService({
-        stateDir: deps.stateDir,
-        connect: deps.connect,
-        log: (line) => logs.push(line),
-        ownerRuns: ownerRunsAlwaysTrue,
-      }),
-    ).toBe("not_running")
-    // The warning message is logged since we think the state might be in use
-    expect(logs.some(line => line.includes("another process may be using the state"))).toBe(true)
-    expect(existsSync(join(stateDir, "device-identity.json"))).toBe(true) // Not deleted
-    expect(calls.connect).toBeGreaterThan(0)
+  for (const file of ["device-identity.json", "device-identity.pending"])
+    test(`a stopped service with ${file} forgets through its newest program, silently (omo#17814)`, async () => {
+      const s = stopped([file], ["0.1.9", "0.1.57", "staging"])
+      expect(await s.logout()).toBe("forgotten")
+      expect(s.runs).toEqual([[s.program("0.1.57"), "forget", "--state-dir", s.stateDir]])
+      expect([s.calls.connect, s.lines]).toEqual([0, []])
+    })
+
+  test("a dead service that left its endpoint file forgets through its program, too", async () => {
+    const s = stopped(["device-identity.json", "service.sock"])
+    expect(await s.logout()).toBe("forgotten")
+    expect([s.calls.connect, s.runs.length]).toEqual([1, 1])
   })
 
+  test("a program that refuses gives one line with its reason and the command to run", async () => {
+    const s = stopped(["device-identity.json"])
+    expect(await s.logout({ exitCode: 1, output: "forget_failed {service_unreachable}\n" })).toBe("not_running")
+    expect(s.lines).toHaveLength(1)
+    expect(s.lines[0]).toContain("forget_failed {service_unreachable}")
+    expect(s.lines[0]).toContain(`"${s.program(PIN)}" forget --state-dir "${s.stateDir}"`)
+  })
+
+  test("with no program installed the line names the file to delete", async () => {
+    const s = stopped(["device-identity.json"], [])
+    expect(await s.logout()).toBe("not_running")
+    expect(s.runs).toEqual([])
+    expect(s.lines).toHaveLength(1)
+    expect(s.lines[0]).toContain(JSON.stringify(join(s.stateDir, "device-identity.json")))
+  })
 })

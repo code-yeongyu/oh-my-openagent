@@ -34,7 +34,8 @@ export {
   SessionHostLaunch,
   uninstallColdWake,
 } from "./cold-wake/index.ts"
-export { installDeviceService, runCommand } from "./install.ts"
+export { installDeviceService } from "./install.ts"
+export { runCommand } from "./run-command.ts"
 export { type DeviceServiceUnitNames, deviceServiceInstanceId, deviceServiceUnitNames } from "./instance-names.ts"
 export { DEVICE_SERVICE_VERSION } from "./pin.ts"
 export { type AgentDirRegistrant, type RegistrantEvent, startAgentDirRegistrant } from "./registrant.ts"

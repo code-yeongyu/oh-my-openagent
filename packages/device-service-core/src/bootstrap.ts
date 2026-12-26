@@ -1,12 +1,12 @@
-import { existsSync, rmSync } from "node:fs"
+import { existsSync } from "node:fs"
 import { setTimeout } from "node:timers/promises"
 import { type AccountShowResult, type AccountState, accountStateNotice, classifyAccountShow } from "./account-state.ts"
 import { type DeviceService, deviceServiceEndpointPath, LocalApiError, type Status } from "./device-service.ts"
+import { forgetStoppedService } from "./forget-stopped-service.ts"
 import { connectOrNotRunning } from "./hand-device-keys.ts"
-import { join } from "node:path"
-import { DEVICE_IDENTITY_FILE } from "./background-setup.ts"
 import type { InstallOutcome } from "./install.ts"
 import { compareVersions } from "./release/version.ts"
+import type { RunCommand } from "./run-command.ts"
 import { deviceServiceOwnerRuns } from "./state-dir-owner.ts"
 
 const BOOTSTRAP_STOPPED_EXIT = 3
@@ -181,53 +181,18 @@ export const bootstrapDeviceService = async (deps: BootstrapDependencies): Promi
 }
 
 /**
- * Every local end of a sign-in: a running service forgets this device. With no service answering (none running, or a
- * dead one that left its endpoint file) there is nothing to tell; that is logged, never thrown.
+ * Every local end of a sign-in: a running service forgets this device. One that does not run or does not answer is made
+ * to forget it through its own program (forget-stopped-service.ts); what could not be done is logged, never thrown.
  */
 export const forgetDeviceService = async (options: {
   readonly stateDir: string
   readonly connect: () => Promise<DeviceService>
   readonly log?: (line: string) => void
-  readonly platform?: NodeJS.Platform
-  readonly ownerRuns?: () => boolean
+  readonly run?: RunCommand
 }): Promise<"forgotten" | "not_running"> => {
-  const platform = options.platform ?? process.platform
-  const ownerRunsFn = options.ownerRuns ?? (() => deviceServiceOwnerRuns(options.stateDir, platform))
-  const endpointExists = existsSync(deviceServiceEndpointPath(options.stateDir))
-
-  // If no endpoint file exists, check if there's anything to clear
-  if (!endpointExists) {
-    if (existsSync(join(options.stateDir, DEVICE_IDENTITY_FILE))) {
-      try {
-        rmSync(join(options.stateDir, DEVICE_IDENTITY_FILE), { force: true })
-        options.log?.("OmO device service: it was not running during logout; cleared the local device identity")
-      } catch {
-        // Ignore filesystem errors to maintain non-throwing contract
-      }
-    }
-    return "not_running"
-  }
-
-  // Endpoint exists - check if we can connect
+  if (!existsSync(deviceServiceEndpointPath(options.stateDir))) return forgetStoppedService(options)
   const service = await connectOrNotRunning(options.connect, options.log)
-  if (service === "not_running") {
-    // Endpoint exists but service is not running (dead endpoint or stopped service)
-    // Check if the service daemon process is actually alive via owner.info
-    if (ownerRunsFn()) {
-      // Service appears to be running (PID in owner.info is alive and matches service binary)
-      // This is an edge case where we can't safely delete state
-      options.log?.("OmO device service: it is not running but another process may be using the state; try again later")
-      return "not_running"
-    }
-    // Safe to clear - owner is not running (service is truly stopped/crashed)
-    try {
-      rmSync(join(options.stateDir, DEVICE_IDENTITY_FILE), { force: true })
-    } catch {
-      // Ignore filesystem errors to maintain non-throwing contract
-    }
-    return "not_running"
-  }
-
+  if (service === "not_running") return forgetStoppedService(options)
   try {
     await service.forget()
   } finally {
@@ -235,4 +200,3 @@ export const forgetDeviceService = async (options: {
   }
   return "forgotten"
 }
-

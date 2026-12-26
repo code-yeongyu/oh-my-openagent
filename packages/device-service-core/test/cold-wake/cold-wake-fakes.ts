@@ -4,7 +4,7 @@ import { dirname, join } from "node:path"
 
 import type { ColdWakeHost } from "../../src/cold-wake/index.ts"
 import { SessionHostLaunch } from "../../src/cold-wake/session-host-unit.ts"
-import type { RunCommand } from "../../src/install.ts"
+import type { RunCommand } from "../../src/run-command.ts"
 import { deviceServiceUnitNames } from "../../src/instance-names.ts"
 
 // The fakes the cold-wake suites share: they keep the state systemd, launchd and plutil would keep, over a temp home.
