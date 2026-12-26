@@ -4,7 +4,16 @@ import type { ComputerHostContext } from "@oh-my-opencode/senpi-desktop-tool/reg
 import { resolveComputerSettings } from "@oh-my-opencode/senpi-desktop-tool"
 
 import { registerComputerEvalBinding } from "./eval-binding"
-import { bindingOf, HOST_CONTEXT, host, scope } from "./eval-binding.test-support"
+import {
+  ALLOWING_HOST,
+  bindingOf,
+  HOST_CONTEXT,
+  host,
+  neverStopped,
+  noConsentFile,
+  notDiagnosed,
+  scope,
+} from "./eval-binding.test-support"
 import { createComputerEvalRuntime } from "./eval-engine"
 
 const app = {
@@ -28,9 +37,21 @@ function bound(onApp: () => void, release: () => Promise<void> = async () => {},
       onApp()
       return JSON.parse(JSON.stringify(app))
     },
+    appInFront: async () => undefined,
+    isStopped: async () => false,
+    diagnose: notDiagnosed,
+    liftStop: neverStopped,
+    grantForeground: async () => {},
+    userMessage: async () => {},
+    releaseDesktop: async () => {},
     close: async () => {},
   }
-  const runtime = createComputerEvalRuntime(resolveComputerSettings({ enginePath: "/engine" }), async () => engine)
+  const runtime = createComputerEvalRuntime(
+    resolveComputerSettings({ enginePath: "/engine" }),
+    ALLOWING_HOST,
+    async () => engine,
+    noConsentFile,
+  )
   const h = host()
   registerComputerEvalBinding(
     h,
@@ -94,7 +115,13 @@ test("a cancel still reaches a call whose admission is released before its resul
   const current = scope()
   let cancelled: boolean | undefined
   const load = async () => ({
-    async dispatch(_id: string, _input: unknown, signal: AbortSignal, accept: () => Promise<void>) {
+    async dispatch(
+      _id: string,
+      _input: unknown,
+      signal: AbortSignal,
+      _lifetimes: unknown,
+      accept: () => Promise<void>,
+    ) {
       await accept()
       current.turn.controller.abort(new Error("turn over"))
       cancelled = signal.aborted

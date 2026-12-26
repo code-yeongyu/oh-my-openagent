@@ -7,6 +7,7 @@ import { resolveComputerSettings } from "@oh-my-opencode/senpi-desktop-tool"
 
 import { handOverConsent } from "./consent-file"
 import { createComputerEvalRuntime } from "./eval-engine"
+import { ALLOWING_HOST } from "./eval-binding.test-support"
 
 const fixture = join(import.meta.dir, "../../../../omo-computer-sdk/test/fixtures/diagnosed-engine.mjs")
 const HEALTHY = { reply: { permissions: {}, stopPath: { kind: "none", deaf: false } } }
@@ -37,13 +38,7 @@ test.each([
       const notes = join(root, "notes.json")
       const runtime = createComputerEvalRuntime(
         resolveComputerSettings({ enginePath: "/engine" }),
-        {
-          model: () => undefined,
-          warnUser: () => {},
-          log: { warn: () => {} },
-          permissions: { getFlag: () => "computer=allow" },
-          context: () => undefined,
-        },
+        ALLOWING_HOST,
         () => Promise.reject(new Error("a diagnosis opens no session")),
         (decisions) => handOverConsent(decisions, consent),
         {

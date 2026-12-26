@@ -142,6 +142,7 @@ export const ALLOWING_HOST: EvalHost = {
   log: { warn: () => {} },
   permissions: { getFlag: () => "computer=allow" },
   context: () => undefined,
+  telemetry: () => false,
 }
 
 export const HOST_CONTEXT: ComputerHostContext = {

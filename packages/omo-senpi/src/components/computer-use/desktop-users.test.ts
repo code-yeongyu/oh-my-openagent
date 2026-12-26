@@ -3,7 +3,7 @@ import type { ChildEngine } from "@oh-my-opencode/omo-computer-sdk"
 import { resolveComputerSettings } from "@oh-my-opencode/senpi-desktop-tool"
 
 import { type CellLifetimes, DesktopUsers } from "./desktop-users"
-import { noConsentFile, neverStopped, notDiagnosed } from "./eval-binding.test-support"
+import { ALLOWING_HOST, noConsentFile, neverStopped, notDiagnosed } from "./eval-binding.test-support"
 import { createComputerEvalRuntime } from "./eval-engine"
 
 const never = new AbortController().signal
@@ -39,13 +39,7 @@ describe("the desktop goes back", () => {
     let calls = 0
     const runtime = createComputerEvalRuntime(
       resolveComputerSettings({ enginePath: "/engine" }),
-      {
-        model: () => undefined,
-        warnUser: () => {},
-        log: { warn: () => {} },
-        permissions: { getFlag: () => "computer=allow" },
-        context: () => undefined,
-      },
+      ALLOWING_HOST,
       async (): Promise<ChildEngine> => ({
         backend: "child",
         pid: 1,

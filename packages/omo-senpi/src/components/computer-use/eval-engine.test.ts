@@ -18,20 +18,14 @@ import { resolveComputerSettings } from "@oh-my-opencode/senpi-desktop-tool"
 import type { ComputerSettings } from "@oh-my-opencode/senpi-desktop-tool/registration"
 
 import { executableHeader } from "../../../../omo-computer-engine/test/executable-header"
-import { noConsentFile, neverStopped, notDiagnosed } from "./eval-binding.test-support"
+import { ALLOWING_HOST, noConsentFile, neverStopped, notDiagnosed } from "./eval-binding.test-support"
 import { createComputerEvalRuntime, type EvalHost } from "./eval-engine"
 
 const displays = { action: "call", chain: [{ method: "displays" }] }
 const never = new AbortController().signal
 
 const idle = { cell: never, turn: never, kernel: never, context: never, session: never }
-const host = {
-  model: () => undefined,
-  warnUser: () => {},
-  log: { warn: () => {} },
-  permissions: { getFlag: () => "computer=allow" },
-  context: () => undefined,
-}
+const host = ALLOWING_HOST
 
 const runtimeOver = (options: ComputerSettings, session: EvalHost, launch?: typeof launchEngine) =>
   createComputerEvalRuntime(options, session, launch, noConsentFile)
@@ -138,6 +132,17 @@ describe("computer eval engine", () => {
         },
       },
     ])
+  })
+
+  test("every engine is told what the user's telemetry setting says when it starts", async () => {
+    const fake = engines()
+    let telemetry = false
+    const runtime = runtimeOver(settings, { ...host, telemetry: () => telemetry }, fake.launch)
+    await runtime.dispatch("1", displays, never, idle)
+    await runtime.close()
+    telemetry = true
+    await runtime.dispatch("2", displays, never, idle)
+    expect(fake.starts.map(({ session }) => session?.telemetry)).toEqual([false, true])
   })
 
   test("each frame is asked for in the size the model of that moment can aim in", async () => {

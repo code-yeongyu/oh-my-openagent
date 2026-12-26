@@ -52,11 +52,15 @@ export function namingTheDesktop(env: NodeJS.ProcessEnv, platform: string = proc
   return platform === "darwin" ? { OMO_COMPUTER_BACKEND: "macos", ...env } : env
 }
 
-/** The safety choices of the user's settings. The stop chord comes from the engine's own consent file. */
+/**
+ * The safety choices of the user's settings, and whether the user lets omo keep telemetry: the engine then writes its
+ * own file, and removes it when told no. The stop chord comes from the engine's own consent file.
+ */
 export function launchOptions(
   settings: ComputerSettings,
   signal: AbortSignal,
   onDesktopLeft: (message: string) => void,
+  telemetry: boolean,
 ): Omit<LaunchOptions, "command"> {
   return {
     session: {
@@ -65,6 +69,7 @@ export function launchOptions(
       intervention: settings.intervention,
       macosKeyPriming: settings.macosKeyPriming,
       trace: settings.trace,
+      telemetry,
       settings: {
         audit_log: settings.auditLog,
         screenshot_gc: {

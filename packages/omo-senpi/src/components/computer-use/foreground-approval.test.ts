@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test"
 import { cancelled, type ChildEngine, NOT_SENT } from "@oh-my-opencode/omo-computer-sdk"
 import { resolveComputerSettings } from "@oh-my-opencode/senpi-desktop-tool"
 
-import { HOST_CONTEXT, noConsentFile, neverStopped, notDiagnosed } from "./eval-binding.test-support"
+import { ALLOWING_HOST, HOST_CONTEXT, noConsentFile, neverStopped, notDiagnosed } from "./eval-binding.test-support"
 import { createComputerEvalRuntime } from "./eval-engine"
 
 const never = new AbortController().signal
@@ -44,9 +44,8 @@ function subject({ app = "Notes", rule = "allow", hasUI = true }: Script = {}) {
   const runtime = createComputerEvalRuntime(
     resolveComputerSettings({ enginePath: "/engine" }),
     {
-      model: () => undefined,
+      ...ALLOWING_HOST,
       warnUser: (message) => void told.push(message),
-      log: { warn: () => {} },
       permissions: {
         getSettings: () => ({ permission: rules }),
         getPermissionPreset: () => "full-access",

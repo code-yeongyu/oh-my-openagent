@@ -6,7 +6,7 @@ import type { ChildEngine, LaunchOptions } from "@oh-my-opencode/omo-computer-sd
 import { resolveComputerSettings } from "@oh-my-opencode/senpi-desktop-tool"
 
 import { handOverConsent } from "./consent-file"
-import { neverStopped, notDiagnosed } from "./eval-binding.test-support"
+import { ALLOWING_HOST, neverStopped, notDiagnosed } from "./eval-binding.test-support"
 import { createComputerEvalRuntime } from "./eval-engine"
 
 const never = new AbortController().signal
@@ -62,8 +62,7 @@ async function subject({ failsToStart = false, runtimeDir = "" } = {}) {
   const runtime = createComputerEvalRuntime(
     resolveComputerSettings({ enginePath: "/engine" }),
     {
-      model: () => undefined,
-      warnUser: () => {},
+      ...ALLOWING_HOST,
       log: { warn: (message) => void logged.push(message) },
       context: () => undefined,
       permissions: {

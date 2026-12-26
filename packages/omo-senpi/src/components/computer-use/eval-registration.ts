@@ -8,6 +8,7 @@ import {
 
 import type { ComponentLogger, SenpiExtensionAPI } from "../../extension/types"
 import { type ContributedSkill, contributeSkill, packagedSkillPath } from "../bundled-skills/contributed-skill"
+import { isOmoNativeTelemetryEnabled } from "../telemetry/omo-native-session"
 import {
   type ComputerEvalAdmission,
   type ComputerEvalAdmissionProvider,
@@ -115,6 +116,7 @@ export function registerComputerEval(options: {
       log: options.log,
       permissions: pi,
       context: () => context,
+      telemetry: () => isOmoNativeTelemetryEnabled({}, context, options.env),
     })
     return runtime
   }

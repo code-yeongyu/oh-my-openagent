@@ -57,6 +57,8 @@ export interface EvalHost {
   readonly permissions: PermissionSource
   /** The session's own context, for a question to the user. There is none before it starts and after it ends. */
   readonly context: () => ComputerHostContext | undefined
+  /** Whether the user lets omo keep telemetry now. Each engine is told when it starts. */
+  readonly telemetry: () => boolean
 }
 
 /**
@@ -65,7 +67,7 @@ export interface EvalHost {
  */
 export function createComputerEvalRuntime(
   settings: ComputerSettings,
-  { model, warnUser, log, permissions, context }: EvalHost,
+  { model, warnUser, log, permissions, context, telemetry }: EvalHost,
   launch: typeof launchEngine = launchEngine,
   handOver: typeof handOverConsent = handOverConsent,
   brief: typeof BRIEF_ENGINE = BRIEF_ENGINE,
@@ -178,7 +180,7 @@ export function createComputerEvalRuntime(
   async function start(signal: AbortSignal): Promise<EvalSession> {
     // The engine is told the user's decisions and which helpers are its own.
     const consent = await EngineConsent.handOver(decisions(), handOver, log)
-    const options = launchOptions(settings, signal, warnUser)
+    const options = launchOptions(settings, signal, warnUser, telemetry())
     const engine = await startAt(settings.enginePath, { signal, env: consent.env }, (engine) =>
       launch({ ...options, ...engine }),
     ).catch(async (error: unknown) => {

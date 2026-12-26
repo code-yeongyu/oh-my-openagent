@@ -13,7 +13,7 @@ import type { ConsentDecisions } from "./consent-file"
 import { diagnosisOf } from "./diagnosis"
 import { askEngine } from "./engine-diagnosis"
 import { createComputerEvalRuntime, type EvalHost } from "./eval-engine"
-import { neverStopped } from "./eval-binding.test-support"
+import { ALLOWING_HOST, neverStopped } from "./eval-binding.test-support"
 import { computerRules } from "./permission-rules"
 
 const never = new AbortController().signal
@@ -70,9 +70,7 @@ function computer({ rules = "computer=allow", ...options }: Computer) {
   const runtime = createComputerEvalRuntime(
     resolveComputerSettings("enginePath" in options ? {} : { enginePath: "/engine" }),
     {
-      model: () => undefined,
-      warnUser: () => {},
-      log: { warn: () => {} },
+      ...ALLOWING_HOST,
       permissions: { getFlag: () => rules },
       context: options.context ?? context,
     },

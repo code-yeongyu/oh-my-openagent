@@ -4,7 +4,7 @@ import type { ChildEngine } from "@oh-my-opencode/omo-computer-sdk"
 import { resolveComputerSettings } from "@oh-my-opencode/senpi-desktop-tool"
 
 import type { ConsentDecisions } from "./consent-file"
-import { HOST_CONTEXT, noConsentFile, neverStopped, notDiagnosed } from "./eval-binding.test-support"
+import { ALLOWING_HOST, HOST_CONTEXT, noConsentFile, neverStopped, notDiagnosed } from "./eval-binding.test-support"
 import { createComputerEvalRuntime } from "./eval-engine"
 
 const never = new AbortController().signal
@@ -40,9 +40,7 @@ function subject(rule: string | object | undefined = undefined, preset = "full-a
   const runtime = createComputerEvalRuntime(
     resolveComputerSettings({ enginePath: "/engine" }),
     {
-      model: () => undefined,
-      warnUser: () => {},
-      log: { warn: () => {} },
+      ...ALLOWING_HOST,
       permissions: {
         getSettings: () => ({ permission: rules }),
         getPermissionPreset: () => preset,
