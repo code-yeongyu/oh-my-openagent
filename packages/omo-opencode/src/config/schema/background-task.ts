@@ -22,6 +22,8 @@ export const BackgroundTaskConfigSchema = z.object({
   sessionGoneTimeoutMs: z.number().min(10000).optional(),
   /** Delay before removing completed/cancelled/errored tasks from memory and deleting completed sync subagent sessions, in milliseconds (default: 600000 = 10 minutes, minimum: 60000 = 1 minute). */
   taskCleanupDelayMs: z.number().min(60000).optional(),
+  /** Keep finished subagent sessions (completed, cancelled, or errored) in the session list when their task is cleaned up (default: false). */
+  retainFinishedSessions: z.boolean().optional(),
   syncPollTimeoutMs: z.number().min(60000).optional(),
   /** Maximum tool calls per subagent task before circuit breaker triggers (default: 200, minimum: 10). Prevents runaway loops from burning unlimited tokens. */
   maxToolCalls: z.number().int().min(10).optional(),

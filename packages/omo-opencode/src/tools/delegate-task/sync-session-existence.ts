@@ -22,5 +22,5 @@ export async function isSyncSessionDeleted(client: OpencodeClient, sessionID: st
 }
 
 export function formatDeletedSyncSessionError(sessionID: string): string {
-  return `Error: Session ${sessionID} no longer exists, so this task cannot be continued. Completed sync task sessions are deleted after background_task.taskCleanupDelayMs (default 10 minutes). Start a new task with subagent_type or category instead of passing this task_id.`
+  return `Error: Session ${sessionID} no longer exists, so this task cannot be continued. Completed sync task sessions are removed after background_task.taskCleanupDelayMs (default 10 minutes), unless background_task.retainFinishedSessions is enabled. Start a new task with subagent_type or category instead of passing this task_id.`
 }
