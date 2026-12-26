@@ -49,6 +49,9 @@ const COMPARED = [
   "not",
   "dependentRequired",
   "dependentSchemas",
+  // The SDK's own keywords: a callback's arguments and answer, and an answer that carries nothing.
+  "x-callback",
+  "x-nothing",
 ] as const
 
 // A tool's parameters cut to the fields one binding reads, which is all that binding answers for.
