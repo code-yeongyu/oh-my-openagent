@@ -8,7 +8,7 @@
 
 ## Tests
 
-The `*.test.mjs` files use `node:test` with real temporary directories and subprocesses, and run under plain Node. The root `bun test` excludes this directory, and `bun run test:codex` names each file, so add a new suite to that script in the root `package.json` or it never runs. The suites import from `install-dist/install-local.mjs`, so they test the committed bundle: rebuild it before trusting a result. `install-generated-bundle.test.mjs` and `install-local-entrypoint.test.mjs` pin its exports.
+The `*.test.mjs` files use `node:test` with real temporary directories and subprocesses, and run under plain Node. The root `bun test` excludes this directory; `bun run test:codex` runs every `*.test.mjs` file in it, so a new suite needs no registration. The suites import from `install-dist/install-local.mjs`, so they test the committed bundle: rebuild it before trusting a result. `install-generated-bundle.test.mjs` and `install-local-entrypoint.test.mjs` pin its exports.
 
 ```bash
 node --test packages/omo-codex/scripts/*.test.mjs
