@@ -74,7 +74,7 @@ export function splitWindowsSecrets(entries: SecretApi): SecretApi {
     },
     async delete(key) {
       const deleted = await entries.delete(key)
-      // Signed out from here on. A part that stays behind holds a secret, so its failure is the caller's to report.
+      // Signed out from here on. Removing the rest belongs to the sign-out, so a failure is the caller's to report.
       for (const slot of SLOTS) await clearSlot(key, slot)
       return deleted
     },
