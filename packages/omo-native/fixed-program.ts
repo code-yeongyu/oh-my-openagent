@@ -3,10 +3,7 @@ import {
   chmodSync,
   constants,
   copyFileSync,
-  existsSync,
-  linkSync,
   mkdirSync,
-  readdirSync,
   readFileSync,
   renameSync,
   rmSync,
@@ -20,8 +17,6 @@ import { PRIVATE_FDS_ENV } from "./bin/lib/private-fd-table.js"
 // its path, so every update looked like a new program and asked again (#17902). A launch therefore starts the same
 // bytes from one path without a version, and names its versioned copy as argv[0]: process lists, the prune and doctor
 // go on seeing which version runs.
-const OLD_PREFIX = "omo.old-"
-
 type Stamp = { readonly version: string; readonly size: number; readonly ino: number }
 
 export function fixedProgramPath(omoHome: string): string {
@@ -52,7 +47,8 @@ export function installFixedProgram(input: {
     mkdirSync(dirname(fixed), { recursive: true })
     copyFileSync(input.runtime, staged, constants.COPYFILE_EXCL | constants.COPYFILE_FICLONE)
     chmodSync(staged, 0o755)
-    keepReplacedProgram(fixed, installed)
+    // Renamed over, never moved aside or linked: macOS checks what a running session starts under the path its file has
+    // now, so any other name would take the session's permissions away (measured on macOS 15 and 26, #17902).
     renameSync(staged, fixed)
     const { size, ino } = statSync(fixed)
     writeFileSync(stampPath, `${JSON.stringify({ version: input.version, size, ino } satisfies Stamp)}\n`)
@@ -92,37 +88,6 @@ function removeStaged(path: string): void {
     rmSync(path, { force: true })
   } catch {
     // Reported above; the file, if there is one, is harmless.
-  }
-}
-
-/** A running program that loses its last name loses its permissions on macOS, so the replaced file keeps one. */
-function keepReplacedProgram(fixed: string, installed: Stamp | undefined): void {
-  const version = installed !== undefined && isStamped(fixed, installed) ? installed.version : "unknown"
-  try {
-    linkSync(fixed, join(dirname(fixed), `${OLD_PREFIX}${version}-${randomUUID()}`))
-  } catch (error) {
-    if (!(error instanceof Error && "code" in error && error.code === "ENOENT")) throw error
-  }
-}
-
-/**
- * Removes a replaced program once its version's runtime is gone: the prune removes a runtime only when nothing runs from
- * it, and a program started here is listed under its runtime's path.
- */
-export function sweepReplacedPrograms(omoHome: string): void {
-  const directory = dirname(fixedProgramPath(omoHome))
-  let names: string[]
-  try {
-    names = readdirSync(directory)
-  } catch {
-    return
-  }
-  for (const name of names) {
-    const version = /^omo\.old-(.+)-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.exec(name)?.[1]
-    // The version of an unstamped file is not known, so nothing can say that it is unused.
-    if (version === undefined || version === "unknown") continue
-    if (existsSync(join(omoHome, "binary-runtime", version))) continue
-    rmSync(join(directory, name), { force: true })
   }
 }
 

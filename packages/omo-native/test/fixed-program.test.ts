@@ -1,9 +1,21 @@
 import { afterEach, describe, expect, test } from "bun:test"
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs"
+import {
+  closeSync,
+  existsSync,
+  fstatSync,
+  mkdirSync,
+  mkdtempSync,
+  openSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { removeTreeSync } from "../../../test-support/remove-tree"
-import { fixedProgramPath, installFixedProgram, serviceProgram, sweepReplacedPrograms } from "../fixed-program"
+import { fixedProgramPath, installFixedProgram, serviceProgram } from "../fixed-program"
 import { reexecProvisionedRuntime, replaceWithServiceProgram } from "../provisioned-handoff"
 
 const homes: string[] = []
@@ -27,8 +39,6 @@ function provision(home: string, version: string): string {
 const install = (home: string, version: string, platform: NodeJS.Platform = "darwin") =>
   installFixedProgram({ runtime: provision(home, version), version, omoHome: home, platform })
 
-const replaced = (home: string) => readdirSync(join(home, "runtime")).filter((name) => name.startsWith("omo.old-"))
-
 describe("installFixedProgram", () => {
   test("#given two releases #when each starts #then both run from the same path with their own bytes", () => {
     const home = omoHome()
@@ -47,7 +57,6 @@ describe("installFixedProgram", () => {
     const { ino } = statSync(path)
     install(home, "5.1.200")
     expect(statSync(path).ino).toBe(ino)
-    expect(replaced(home)).toEqual([])
   })
 
   test("#given a file that is not the stamped one #when the release starts #then its own program is put back", () => {
@@ -59,18 +68,17 @@ describe("installFixedProgram", () => {
     expect(readFileSync(path, "utf8")).toBe("program 5.1.200")
   })
 
-  test("#given a session of the old release #when an update replaces its program #then its file keeps a name until its runtime is gone", () => {
+  // macOS follows a running program to every other name its file gets, and asks again under it (#17902).
+  test("#given a session of the old release #when an update replaces its program #then the old file keeps no other name", () => {
     const home = omoHome()
-    const { ino } = statSync(install(home, "5.1.200") ?? "")
-    install(home, "5.1.201")
-    const [old] = replaced(home)
-    expect(statSync(join(home, "runtime", old ?? "")).ino).toBe(ino)
-
-    sweepReplacedPrograms(home)
-    expect(replaced(home)).toEqual([old ?? ""])
-    rmSync(join(home, "binary-runtime", "5.1.200"), { recursive: true })
-    sweepReplacedPrograms(home)
-    expect(replaced(home)).toEqual([])
+    const before = openSync(install(home, "5.1.200") ?? "", "r")
+    try {
+      install(home, "5.1.201")
+      expect(fstatSync(before).nlink).toBe(0)
+      expect(readdirSync(join(home, "runtime")).sort()).toEqual(["omo", "omo.json"])
+    } finally {
+      closeSync(before)
+    }
   })
 
   test.each(["linux", "win32"] as const)("#given %s #when a release starts #then nothing changes", (platform) => {
