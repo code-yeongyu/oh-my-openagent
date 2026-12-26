@@ -36,8 +36,11 @@ const text = {
     send({ id, result: report })
   },
   grandchild: (id) => {
+    // Detached, or on Windows Node ends it together with this process, and nothing holds the output open any more.
     const child = spawn(process.execPath, ["-e", "setInterval(() => {}, 1 << 30)"], {
+      detached: true,
       stdio: ["ignore", "inherit", "ignore"],
+      windowsHide: true,
     })
     send({ id, result: { ...report, note: String(child.pid) } })
   },
