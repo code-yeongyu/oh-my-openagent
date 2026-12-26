@@ -129,12 +129,12 @@ export async function readRunTextTail(path: string, maxBytes: number): Promise<s
     // Do not turn a sliced UTF-8 continuation byte into a larger replacement character.
     let start = 0
     if (size > maxBytes) {
-      while (start < buffer.length && (buffer[start]! & 0xc0) === 0x80) start += 1
+      while (start < buffer.length && ((buffer[start] ?? 0) & 0xc0) === 0x80) start += 1
     }
     const decoded = Buffer.from(buffer.subarray(start).toString("utf8"), "utf8")
     // Invalid bytes elsewhere also expand when decoded. Keep the serialized diagnostic bounded.
     start = Math.max(0, decoded.length - maxBytes)
-    while (start < decoded.length && (decoded[start]! & 0xc0) === 0x80) start += 1
+    while (start < decoded.length && ((decoded[start] ?? 0) & 0xc0) === 0x80) start += 1
     const text = decoded.subarray(start).toString("utf8")
     return size > maxBytes || start > 0 ? `[truncated to last ${maxBytes} bytes]\n${text}` : text
   } finally {

@@ -83,7 +83,7 @@ describe("#8095 supervisor stderr diagnostics", () => {
     expect(supervisorStderr).toContain("intentional supervisor pre-child failure")
     expect(supervisorStderr).toContain("diagnostic-noise")
     await expect(access(join(runDir, "child-stderr.log"))).rejects.toThrow()
-  }, 30_000)
+  })
 
   test("#given supervisor stderr larger than the configured output budget #when the supervisor fails #then the durable diagnostic stays bounded to a tail", async () => {
     const runDir = await mkdtemp(join(tmpdir(), "supervisor-stderr-bounded-"))
@@ -100,7 +100,7 @@ describe("#8095 supervisor stderr diagnostics", () => {
     expect(Buffer.byteLength(supervisorStderr, "utf8")).toBeLessThanOrEqual(320)
     expect(supervisorStderr).toContain("intentional supervisor pre-child failure")
     expect(supervisorStderr).not.toContain("diagnostic-noise")
-  }, 30_000)
+  })
 })
 
 describe("supervisor stderr cause shapes", () => {
