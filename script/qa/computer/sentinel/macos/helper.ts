@@ -9,9 +9,12 @@ export type ControlLine = Readonly<Record<string, unknown>> & { readonly ctl: st
 const isControl = (value: unknown): value is ControlLine =>
   typeof value === "object" && value !== null && "ctl" in value && typeof value.ctl === "string"
 
+type Waiter = { readonly see: (line: ControlLine) => void; readonly fail: (error: Error) => void }
+
 export class Helper {
   readonly pid: number
-  private readonly waiters = new Set<(line: ControlLine) => void>()
+  private readonly waiters = new Set<Waiter>()
+  private unsent: Error | undefined
   private stderr = ""
 
   private constructor(
@@ -28,7 +31,7 @@ export class Helper {
         onEventLine(line)
         return
       }
-      if (isControl(value)) for (const waiter of [...this.waiters]) waiter(value)
+      if (isControl(value)) for (const waiter of [...this.waiters]) waiter.see(value)
       else onEventLine(line)
     })
     void this.pump(process.stderr, (line) => {
@@ -56,26 +59,56 @@ export class Helper {
     }
   }
 
+  /** Throws when the helper no longer reads. A write that fails later fails every reply waited for, now or afterwards. */
   send(command: string): void {
-    this.process.stdin.write(`${command}\n`)
-    void this.process.stdin.flush()
+    if (this.unsent !== undefined) throw this.unsent
+    const failed = (cause: unknown): Error => {
+      const why = cause instanceof Error ? cause.message : String(cause)
+      const shown = command.slice(0, 80)
+      return new Error(`${this.role}: could not send "${shown}": ${why}${this.diagnostics()}`, { cause })
+    }
+    try {
+      this.process.stdin.write(`${command}\n`)
+      const flushed = this.process.stdin.flush()
+      if (flushed instanceof Promise)
+        flushed.catch((cause) => {
+          this.unsent = failed(cause)
+          for (const waiter of [...this.waiters]) waiter.fail(this.unsent)
+        })
+    } catch (cause) {
+      throw failed(cause)
+    }
   }
 
   /** Subscribe before triggering: the returned promise only sees lines that arrive after this call. */
   next(match: (line: ControlLine) => boolean, timeoutMs: number, what: string): Promise<ControlLine> {
-    return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => {
-        this.waiters.delete(waiter)
-        reject(new Error(`${this.role}: waited ${timeoutMs} ms for ${what}, never came${this.diagnostics()}`))
-      }, timeoutMs)
-      const waiter = (line: ControlLine): void => {
-        if (!match(line)) return
+    const reply = new Promise<ControlLine>((resolve, reject) => {
+      if (this.unsent !== undefined) return reject(this.unsent)
+      const settle = (): void => {
         clearTimeout(timer)
         this.waiters.delete(waiter)
-        resolve(line)
       }
+      const waiter: Waiter = {
+        see: (line) => {
+          if (!match(line)) return
+          settle()
+          resolve(line)
+        },
+        fail: (error) => {
+          settle()
+          reject(error)
+        },
+      }
+      const timer = setTimeout(
+        () =>
+          waiter.fail(new Error(`${this.role}: waited ${timeoutMs} ms for ${what}, never came${this.diagnostics()}`)),
+        timeoutMs,
+      )
       this.waiters.add(waiter)
     })
+    // Whoever awaits the reply still gets its failure; a run that ended first leaves it unawaited.
+    reply.catch(() => undefined)
+    return reply
   }
 
   private diagnostics(): string {
@@ -85,7 +118,9 @@ export class Helper {
 
   async stop(): Promise<void> {
     if (this.process.exitCode !== null) return
-    this.send("quit")
+    // End of input is "quit" to every helper. It may fail, or never drain, on a helper that is already going away; only
+    // the exit below decides whether the helper stopped.
+    Promise.try(() => this.process.stdin.end()).catch(() => undefined)
     const quit = await Promise.race([this.process.exited.then(() => true), Bun.sleep(3_000).then(() => false)])
     if (!quit) {
       this.process.kill(9)

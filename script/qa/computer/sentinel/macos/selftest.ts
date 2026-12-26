@@ -1,6 +1,7 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs"
 import { hostname } from "node:os"
 
+import { ConsoleLostError, OffConsoleError } from "../console.ts"
 import { admitWindow, type LatencyRecord, p99 } from "../latency.ts"
 import { observeCell } from "../observe-cell.ts"
 import {
@@ -14,8 +15,7 @@ import {
 import { dialogHits, SIGNALS, type Signal } from "../summary.ts"
 import { withSentinel } from "../with-sentinel.ts"
 import { plant } from "./plants.ts"
-import { type HelperPaths, MacSession } from "./session.ts"
-import { ensureSecondSpace } from "./spaces.ts"
+import { type HelperPaths, MacSession, receiptsOf } from "./session.ts"
 
 type SelfTestOptions = {
   readonly helpers: HelperPaths
@@ -23,6 +23,7 @@ type SelfTestOptions = {
   readonly calibrationTrials: number
   readonly latencyFile: string
   readonly drop?: Signal
+  readonly setUpSpaces: (session: MacSession) => Promise<string>
 }
 
 async function trial(
@@ -97,40 +98,50 @@ async function axOnlyDialogTrial(session: MacSession, options: SelfTestOptions):
   return { plant: "dialog", summary: run.summary }
 }
 
+async function judge(session: MacSession, options: SelfTestOptions): Promise<number> {
+  const latency = recordedLatency(options.latencyFile) ?? (await calibrate(session, options))
+  const admission = admitWindow(options.windowMs, latency)
+  if (!admission.ok) {
+    console.log(`sentinel: refusing to judge negatives: ${admission.reason}`)
+    return 2
+  }
+  const trials: Trial[] = [await trial(session, null, options)]
+  for (const signal of SIGNALS) trials.push(await trial(session, signal, options))
+  trials.push(await axOnlyDialogTrial(session, options))
+  const control = await observeCell(session, () => plant(session, options.helpers, "warp"), options.windowMs)
+  const status = "failed" in control.status ? `failed: ${control.status.failed}` : "planted"
+  console.log(`SENTINEL_OBSERVER negative_control=${status} pointer_moved=${control.observed.pointerMoved}`)
+  const unregistered = session.events.filter((event) => event.kind === "observer_failed").length
+  const lateRegistered = session.events.filter((event) => event.kind === "observer_late").length
+  console.log(`SENTINEL_OBSERVERS failed=${unregistered} late=${lateRegistered}`)
+  for (const line of observerFailureLines(session.events)) console.log(line)
+  const retries = observerRetryProblems(session.events)
+  for (const line of retries) console.log(`SENTINEL_OBSERVER_RETRY ${line}`)
+  const result = judgeSelfTest(trials, control.observed.signals)
+  for (const line of result.lines) console.log(line)
+  return retries.length > 0 ? 1 : result.exitCode
+}
+
+// Exit 2 means nothing was judged: the window was not admitted, or the login session does not hold the console.
 export async function runSelfTest(options: SelfTestOptions): Promise<{ exitCode: number; receipts: string[] }> {
-  const session = await MacSession.open({
-    helpers: options.helpers,
-    targetPids: [],
-    withPlanter: true,
-    beforeTypist: async (opened) => {
-      const spaces = await ensureSecondSpace(opened)
-      console.log(`SENTINEL_SETUP spaces=${spaces}`)
-    },
-  })
+  let session: MacSession | undefined
   try {
-    const latency = recordedLatency(options.latencyFile) ?? (await calibrate(session, options))
-    const admission = admitWindow(options.windowMs, latency)
-    if (!admission.ok) {
-      console.log(`sentinel: refusing to judge negatives: ${admission.reason}`)
-      return { exitCode: 2, receipts: await session.close() }
+    session = await MacSession.open({
+      helpers: options.helpers,
+      targetPids: [],
+      withPlanter: true,
+      beforeTypist: async (opened) => {
+        const spaces = await options.setUpSpaces(opened)
+        console.log(`SENTINEL_SETUP spaces=${spaces}`)
+      },
+    })
+    return { exitCode: await judge(session, options), receipts: await session.close() }
+  } catch (caught) {
+    const error = session === undefined ? caught : await session.closeAfter(caught)
+    if (error instanceof OffConsoleError || error instanceof ConsoleLostError) {
+      console.log(`sentinel: ${error.message}`)
+      return { exitCode: 2, receipts: receiptsOf(error) }
     }
-    const trials: Trial[] = [await trial(session, null, options)]
-    for (const signal of SIGNALS) trials.push(await trial(session, signal, options))
-    trials.push(await axOnlyDialogTrial(session, options))
-    const control = await observeCell(session, () => plant(session, options.helpers, "warp"), options.windowMs)
-    const status = "failed" in control.status ? `failed: ${control.status.failed}` : "planted"
-    console.log(`SENTINEL_OBSERVER negative_control=${status} pointer_moved=${control.observed.pointerMoved}`)
-    const unregistered = session.events.filter((event) => event.kind === "observer_failed").length
-    const lateRegistered = session.events.filter((event) => event.kind === "observer_late").length
-    console.log(`SENTINEL_OBSERVERS failed=${unregistered} late=${lateRegistered}`)
-    for (const line of observerFailureLines(session.events)) console.log(line)
-    const retries = observerRetryProblems(session.events)
-    for (const line of retries) console.log(`SENTINEL_OBSERVER_RETRY ${line}`)
-    const result = judgeSelfTest(trials, control.observed.signals)
-    for (const line of result.lines) console.log(line)
-    return { exitCode: retries.length > 0 ? 1 : result.exitCode, receipts: await session.close() }
-  } catch (error) {
-    const receipts = await session.close()
-    throw Object.assign(error instanceof Error ? error : new Error(String(error)), { receipts })
+    throw error
   }
 }

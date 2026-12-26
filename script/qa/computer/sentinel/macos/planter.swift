@@ -22,24 +22,27 @@ final class Planter: NSObject {
   func restored(_ plant: String) { emit(["ctl": "restored", "plant": plant]) }
   func failed(_ plant: String, _ detail: String) { emit(["ctl": "plant_failed", "plant": plant, "detail": detail]) }
 
-  func postMove(to point: CGPoint) {
-    CGEvent(mouseEventSource: source, mouseType: .mouseMoved, mouseCursorPosition: point, mouseButton: .left)?
-      .post(tap: .cghidEventTap)
+  @discardableResult
+  func postMove(to point: CGPoint) -> Bool {
+    ConsoleInput.post(
+      CGEvent(mouseEventSource: source, mouseType: .mouseMoved, mouseCursorPosition: point, mouseButton: .left), "pointer")
+  }
+
+  func postKey(_ code: CGKeyCode, down: Bool, flags: CGEventFlags = []) -> Bool {
+    let event = CGEvent(keyboardEventSource: source, virtualKey: code, keyDown: down)
+    event?.flags = flags
+    return ConsoleInput.post(event, "key")
   }
 
   // A system hotkey (Control-Arrow switches Spaces) is matched on real modifier key events, so the Control key itself
   // goes down before the arrow and up after it, as a keyboard would send them.
-  func postControlChord(_ code: CGKeyCode) {
+  func postControlChord(_ code: CGKeyCode) -> Bool {
     let control: CGKeyCode = 59
     let arrow: CGEventFlags = [.maskControl, .maskNumericPad, .maskSecondaryFn]
     let sequence: [(CGKeyCode, Bool, CGEventFlags)] = [
       (control, true, .maskControl), (code, true, arrow), (code, false, arrow), (control, false, []),
     ]
-    for (key, down, flags) in sequence {
-      let event = CGEvent(keyboardEventSource: source, virtualKey: key, keyDown: down)
-      event?.flags = flags
-      event?.post(tap: .cghidEventTap)
-    }
+    return sequence.allSatisfy { key, down, flags in postKey(key, down: down, flags: flags) }
   }
 
   // Polls the active Space every 50 ms until it differs from `from` or the deadline passes; a switch that lands late is
@@ -69,18 +72,22 @@ final class Planter: NSObject {
     case "hover-top":
       if let screen = NSScreen.screens.first {
         postMove(to: CGPoint(x: screen.frame.midX, y: 40))
-        postMove(to: CGPoint(x: screen.frame.midX, y: 1))
+        guard postMove(to: CGPoint(x: screen.frame.midX, y: 1)) else { return }
       }
       emit(["ctl": "hovered"])
+    case "escape":
+      let escape: CGKeyCode = 53
+      guard postKey(escape, down: true), postKey(escape, down: false) else { return }
+      emit(["ctl": "escaped"])
     case "pointer", "warp":
       let plant = words.first == "warp" ? "warp" : "pointer"
       guard let start = pointerLocation() else { return failed(plant, "cursor position unreadable") }
       let away = CGPoint(x: start.x + 50, y: start.y)
-      if plant == "warp" { CGWarpMouseCursorPosition(away) } else { postMove(to: away) }
+      let move = { (point: CGPoint) in plant == "warp" ? ConsoleInput.warp(to: point) : self.postMove(to: point) }
+      guard move(away) else { return failed(plant, "the console was lost") }
       planted(plant)
       after(plant == "warp" ? 0.15 : 0.3) {
-        if plant == "warp" { CGWarpMouseCursorPosition(start) } else { self.postMove(to: start) }
-        self.restored(plant)
+        if move(start) { self.restored(plant) }
       }
     case "pasteboard":
       let board = NSPasteboard.general
@@ -97,11 +104,11 @@ final class Planter: NSObject {
       guard let before = activeSpaceId() else { return failed("space", "active Space id unreadable") }
       guard (managedSpaceCount() ?? 0) >= 2 else { return failed("space", "fewer than two Spaces exist") }
       let postedAt = uptimeMs()
-      postControlChord(124)
+      guard postControlChord(124) else { return failed("space", "the console was lost") }
       waitForSpaceChange(from: before, deadline: uptimeMs() + 2_000) { switched in
         guard switched else { return self.failed("space", "Control-Right did not change the active Space within 2 s") }
         self.planted("space", at: postedAt)
-        self.postControlChord(123)
+        guard self.postControlChord(123) else { return }
         self.waitForSpaceChange(from: activeSpaceId() ?? before, deadline: uptimeMs() + 2_000) { _ in
           self.restored("space")
         }

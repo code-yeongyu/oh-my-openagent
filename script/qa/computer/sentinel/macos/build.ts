@@ -9,8 +9,8 @@ import type { HelperPaths } from "./session.ts"
 
 const SOURCES = {
   recorder: ["wire.swift", "recorder.swift", "recorder-observers.swift", "recorder-samples.swift"],
-  typist: ["wire.swift", "typist.swift"],
-  planter: ["wire.swift", "planter.swift"],
+  typist: ["wire.swift", "console.swift", "typist.swift"],
+  planter: ["wire.swift", "console.swift", "planter.swift"],
 } as const
 
 async function run(command: readonly string[], what: string): Promise<void> {

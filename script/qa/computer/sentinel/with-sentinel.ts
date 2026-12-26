@@ -25,6 +25,7 @@ export async function withSentinel<T>(
   if (result === undefined) throw new Error(`sentinel: scenario ${scenario} never completed`)
   const summary = summarize(events, options.drop === undefined ? {} : { drop: options.drop })
   const judged = verdict(summary)
-  console.log(`SENTINEL ${scenario} verdict=${judged} ${formatSignals(summary)}`)
+  const faults = judged === "invalid" ? ` faults=${JSON.stringify(summary.faults)}` : ""
+  console.log(`SENTINEL ${scenario} verdict=${judged} ${formatSignals(summary)}${faults}`)
   return { result: result.value, summary, verdict: judged, events }
 }
