@@ -1,0 +1,213 @@
+//! The Wayland `Backend`. It reads the desktop and hears the stop chord. It has no input: Wayland
+//! lets no program address a window, and typing into whichever window has the focus needs a guard
+//! that withholds the user's own keys, which no Wayland desktop gives.
+
+mod capture;
+mod offered;
+mod reads;
+mod seat;
+
+use std::path::Path;
+use std::sync::Arc;
+
+use omo_computer_backend_atspi::{AtspiTree, LiveBus, Toplevels};
+use omo_computer_core::ax::AxReader;
+use omo_computer_core::backend::{
+    Backend, BackendClock, BackendResult, CaptureOptions, Delivered, EpochChange, EpochSource,
+    FrameBytes, Presence, Refusal, Route, StopListener, TaggedInput, Target, WindowFilter,
+    WindowList, WindowRouteFacts, DEFAULT_STOP_CHORD,
+};
+use omo_computer_core::capabilities::Capabilities;
+use omo_computer_core::error::{EngineCode, Reason};
+use omo_computer_core::frame::EpochReason;
+use omo_computer_core::intervention::InterventionSource;
+use omo_computer_core::params::Point;
+use omo_computer_core::report::Platform;
+use omo_computer_core::results::DisplayInfo;
+use serde_json::Value;
+
+use self::reads::{Clock, Pending};
+use self::seat::Seat;
+use crate::portal::shortcuts::trigger;
+use crate::portal::CALL;
+use crate::screens::Border;
+use crate::stop::{PortalStop, DEAF};
+use crate::windows::{Desktop, TreeWindows, Windows};
+
+/// The `OMO_COMPUTER_BACKEND` value that selects this backend.
+pub const WAYLAND_BACKEND: &str = "wayland";
+
+const NO_DISPLAY: Refusal = Refusal::new(EngineCode::Internal, Reason::NoDisplayServer);
+/// Wayland has no way to send input to one window.
+const NO_TARGETING: Refusal = Refusal::new(
+    EngineCode::BackgroundUnavailable,
+    Reason::WaylandWindowTargeting,
+);
+const NO_INPUT: Refusal = Refusal::new(EngineCode::Internal, Reason::InputUnsupported);
+
+pub struct WaylandBackend {
+    seat: Option<Seat>,
+    windows: Option<Windows>,
+    tree: Option<Box<dyn AxReader + Send>>,
+    /// The stop chord as the portal spells it.
+    chord: String,
+    clock: Clock,
+    /// The consent view the host wrote. None reaches the engine yet, and without one the session
+    /// reads and never acts.
+    consent: Option<Value>,
+}
+
+impl WaylandBackend {
+    /// Connects to the compositor `display` names under `runtime` and to the bus at
+    /// `session_bus`. Without both there is a backend that refuses; no default display or bus is
+    /// tried, since either may belong to another desktop.
+    #[must_use]
+    pub fn from_env(
+        display: Option<&str>,
+        runtime: Option<&str>,
+        session_bus: Option<&str>,
+    ) -> Self {
+        let given =
+            |value: Option<&str>| value.filter(|value| !value.is_empty()).map(str::to_owned);
+        let (display, bus) = (given(display), given(session_bus));
+        // An absolute display stands on its own; any other is a name in the runtime directory.
+        let socket = display.and_then(|display| {
+            let path = Path::new(&display);
+            let path = if path.is_absolute() {
+                path.to_owned()
+            } else {
+                Path::new(&given(runtime)?).join(path)
+            };
+            std::os::unix::net::UnixStream::connect(path).ok()
+        });
+        let seat = socket
+            .zip(bus.as_deref())
+            .and_then(|(socket, bus)| Seat::open(socket, bus, CALL));
+        let Some((seat, bus)) = seat.zip(bus) else {
+            return Self::with(None, None, None);
+        };
+        let desktop = || Toplevels::new(LiveBus::new(bus.clone()));
+        let tree = AtspiTree::new(LiveBus::new(bus.clone()), TreeWindows(desktop()));
+        Self::with(Some(seat), Some(Box::new(desktop())), Some(Box::new(tree)))
+    }
+
+    fn with(
+        seat: Option<Seat>,
+        desktop: Option<Box<dyn Desktop>>,
+        tree: Option<Box<dyn AxReader + Send>>,
+    ) -> Self {
+        Self {
+            seat,
+            windows: desktop.map(Windows::new),
+            tree,
+            chord: trigger(DEFAULT_STOP_CHORD)
+                .unwrap_or_else(|| unreachable!("the default chord has a spelling")),
+            clock: Clock::default(),
+            consent: None,
+        }
+    }
+
+    fn seat(&self) -> BackendResult<&Seat> {
+        self.seat.as_ref().ok_or(NO_DISPLAY)
+    }
+}
+
+impl Backend for WaylandBackend {
+    fn capabilities(&self) -> Capabilities {
+        offered::capabilities(self)
+    }
+
+    fn windows(&mut self, filter: &WindowFilter) -> BackendResult<WindowList> {
+        self.windows.as_mut().ok_or(NO_DISPLAY)?.list(filter)
+    }
+
+    fn displays(&mut self) -> BackendResult<Vec<DisplayInfo>> {
+        Ok(self.seat()?.screens.displays())
+    }
+
+    fn capture(&mut self, target: &Target, options: &CaptureOptions) -> BackendResult<FrameBytes> {
+        capture::capture(self.seat()?, target, options)
+    }
+
+    fn post_input(&mut self, _input: &TaggedInput, route: Route) -> BackendResult<Delivered> {
+        self.seat()?;
+        Err(match route {
+            Route::Ax | Route::BackgroundWindow { .. } | Route::BackgroundPid { .. } => {
+                NO_TARGETING
+            }
+            Route::ForegroundHid => NO_INPUT,
+        })
+    }
+
+    fn stop_listener(&mut self) -> BackendResult<Box<dyn StopListener>> {
+        let Ok(seat) = self.seat() else {
+            return Err(Refusal::new(
+                EngineCode::StopPathUnavailable,
+                Reason::NoListener,
+            ));
+        };
+        let (link, portal) = (Arc::clone(&seat.link), Arc::clone(&seat.portal));
+        Ok(Box::new(PortalStop::arm(link, portal, &self.chord)?))
+    }
+
+    fn set_stop_chord(&mut self, chord: Option<&str>) -> BackendResult<()> {
+        self.chord = trigger(chord.unwrap_or(DEFAULT_STOP_CHORD)).ok_or(DEAF)?;
+        Ok(())
+    }
+
+    fn epoch_source(&mut self) -> Box<dyn EpochSource> {
+        let changed = self
+            .seat
+            .as_ref()
+            .is_some_and(|seat| std::mem::take(&mut seat.link.lock().screen_changed));
+        Box::new(Pending(changed.then(|| EpochChange {
+            reason: EpochReason::Display.wire().to_owned(),
+        })))
+    }
+
+    /// The border, where the compositor lets a program keep one above the windows.
+    fn presence(&mut self) -> Option<Box<dyn Presence>> {
+        let screens = &self.seat.as_ref()?.screens;
+        screens
+            .can_mark()
+            .then(|| Box::new(Border(Arc::clone(screens))) as Box<dyn Presence>)
+    }
+
+    fn intervention(&self) -> Option<&dyn InterventionSource> {
+        self.seat
+            .is_some()
+            .then_some(self as &dyn InterventionSource)
+    }
+
+    fn ax_reader(&mut self) -> Option<&mut dyn AxReader> {
+        let tree = self.tree.as_mut()?;
+        Some(tree.as_mut() as &mut dyn AxReader)
+    }
+
+    fn executable_path(&self, pid: u32) -> Option<String> {
+        let path = omo_computer_backend_atspi::process::executable(pid)?;
+        path.into_os_string().into_string().ok()
+    }
+
+    fn host_consent(&self) -> Option<Value> {
+        self.consent.clone()
+    }
+
+    fn platform(&self) -> Option<Platform> {
+        Some(Platform::Wayland)
+    }
+
+    fn clock(&self) -> Option<&dyn BackendClock> {
+        Some(&self.clock)
+    }
+
+    fn window_route_facts(&self, _window: &str, _points: &[Point]) -> WindowRouteFacts {
+        WindowRouteFacts {
+            unaddressable: true,
+            ..WindowRouteFacts::default()
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;

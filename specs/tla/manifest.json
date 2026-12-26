@@ -304,6 +304,19 @@
       "description": "Cancellation, merge handoff, workspace disposal and terminal receipts for an isolated task"
     },
     {
+      "id": "session-window",
+      "spec": "specs/tla/session-window.tla.ts",
+      "watch": [
+        "packages/omo-senpi/src/components/memory/session-window.ts",
+        "packages/omo-senpi/src/components/memory/recall-session-read.ts",
+        "packages/omo-senpi/src/components/memory/recall-session-read.test-support.ts",
+        "packages/omo-senpi/src/components/memory/session-window.test.ts",
+        "packages/omo-senpi/src/components/memory/session-window-differential.test.ts",
+        "packages/omo-senpi/src/components/memory/session-window-reads.test.ts"
+      ],
+      "description": "Incremental bounded session window: appended entries, newest-leaf re-read, branch switch, compaction and overtaken reads"
+    },
+    {
       "id": "memory-subscription-stream",
       "spec": "specs/tla/memory-subscription-stream.tla.ts",
       "watch": [
@@ -460,6 +473,54 @@
       "description": "Host-owned eval admission validates replay sequence and target resolution before committing or releasing a foreground lease"
     },
     {
+      "id": "computer-engine-transport",
+      "spec": "specs/tla/computer-engine-transport.tla.ts",
+      "watch": [
+        "packages/omo-computer-sdk/src/engine.ts",
+        "packages/omo-computer-sdk/src/child-process.ts",
+        "packages/omo-computer-sdk/test/engine.test.ts",
+        "packages/omo-computer-sdk/test/corpus.test.ts"
+      ],
+      "description": "Engine transport request order, audit ID ownership, cancel, late replies, child exit and close without orphans"
+    },
+    {
+      "id": "computer-observation-context",
+      "spec": "specs/tla/computer-observation-context.tla.ts",
+      "watch": [
+        "packages/omo-computer-sdk/src/context.ts",
+        "packages/omo-computer-sdk/src/session.ts",
+        "packages/omo-computer-sdk/test/context.test.ts",
+        "packages/omo-computer-sdk/test/hand-over.test.ts",
+        "crates/omo-computer-session/src/diff.rs"
+      ],
+      "description": "Observation diffs keep a baseline the caller still has, and refs dropped by a compaction are never sent"
+    },
+    {
+      "id": "computer-app-handle",
+      "spec": "specs/tla/computer-app-handle.tla.ts",
+      "watch": [
+        "crates/omo-computer-session/src/apps/mod.rs",
+        "crates/omo-computer-session/src/apps/get.rs",
+        "crates/omo-computer-session/src/apps/handle.rs",
+        "packages/omo-computer-sdk/src/session.ts",
+        "packages/omo-computer-sdk/src/apps.ts",
+        "packages/omo-computer-tool/src/eval-tools.ts",
+        "packages/omo-senpi/src/components/computer-use/eval-binding.ts"
+      ],
+      "description": "Only a getApp call whose answer reached the caller keeps a handle and a reservation, giving one back takes nothing from another call, and no handle outlives its turn"
+    },
+    {
+      "id": "computer-app-handle-use",
+      "spec": "specs/tla/computer-app-handle-use.tla.ts",
+      "watch": [
+        "crates/omo-computer-session/src/apps/mod.rs",
+        "crates/omo-computer-session/src/mutate/funnel/last_pass.rs",
+        "crates/omo-computer-session/src/mutate/funnel/readmit.rs",
+        "crates/omo-computer-session/src/mutate/funnel/send.rs"
+      ],
+      "description": "Nothing opens and no input goes out when the consent, or the app of the handle, changed before the last check"
+    },
+    {
       "id": "computer-lease-telemetry",
       "spec": "specs/tla/computer-lease-telemetry.tla.ts",
       "watch": [
@@ -496,6 +557,34 @@
       "description": "Windows capture replaces a faulted Direct3D device and closes every capture session it opens"
     },
     {
+      "id": "computer-wayland-stop-chord",
+      "spec": "specs/tla/computer-wayland-stop-chord.tla.ts",
+      "watch": [
+        "crates/omo-computer-backend-wayland/src/link.rs",
+        "crates/omo-computer-backend-wayland/src/stop.rs",
+        "crates/omo-computer-backend-wayland/src/portal/identity.rs",
+        "crates/omo-computer-backend-wayland/src/portal/meeting.rs",
+        "crates/omo-computer-backend-wayland/src/portal/mod.rs",
+        "crates/omo-computer-backend-wayland/src/portal/reader.rs",
+        "crates/omo-computer-backend-wayland/src/portal/shortcuts.rs",
+        "crates/omo-computer-backend-wayland/src/backend/tests/chord.rs",
+        "crates/omo-computer-backend-wayland/src/backend/tests/late.rs"
+      ],
+      "description": "Wayland stop chord: armed only while the desktop portal that is running listens for it, and armed again after the portal was started again"
+    },
+    {
+      "id": "computer-macos-space-visit",
+      "spec": "specs/tla/computer-macos-space-visit.tla.ts",
+      "watch": [
+        "crates/omo-computer-backend-macos/src/foreground/enter.rs",
+        "crates/omo-computer-backend-macos/src/foreground/restore.rs",
+        "crates/omo-computer-backend-macos/src/foreground/tests/components.rs",
+        "crates/omo-computer-backend-macos/src/foreground/tests/enter.rs",
+        "crates/omo-computer-backend-macos/src/foreground/tests/restore.rs"
+      ],
+      "description": "macOS foreground entry: input waits for a proven window on a shown Space, a failed visit is taken back, and a restore never moves an application or Space the user chose"
+    },
+    {
       "id": "ulw-loop-continuation-steer",
       "spec": "specs/tla/ulw-loop-continuation-steer.tla.ts",
       "watch": [
@@ -503,6 +592,28 @@
         "packages/omo-senpi/src/components/ulw-loop/index.test.ts"
       ],
       "description": "Epoch-fenced ulw-loop continuation status reads discard stale user-steer candidates"
+    },
+    {
+      "id": "computer-presence-renderer",
+      "spec": "specs/tla/computer-presence-renderer.tla.ts",
+      "watch": [
+        "crates/omo-computer-backend-macos/src/presence/mod.rs",
+        "crates/omo-computer-backend-macos/src/presence/client.rs",
+        "crates/omo-computer-backend-macos/src/presence/tests.rs",
+        "crates/omo-computer-backend-macos/native/omo-computer-presence-helper.m"
+      ],
+      "description": "macOS overlay lifecycle: helper retirement, acknowledged trace samples, lease border and display stills that never hide or hold the mark"
+    },
+    {
+      "id": "computer-macos-input-guard",
+      "spec": "specs/tla/computer-macos-input-guard.tla.ts",
+      "watch": [
+        "crates/omo-computer-backend-macos/src/guard/mod.rs",
+        "crates/omo-computer-backend-macos/src/guard/pulse.rs",
+        "crates/omo-computer-backend-macos/src/guard/watch.rs",
+        "crates/omo-computer-backend-macos/src/guard/os/tap.rs"
+      ],
+      "description": "macOS input guard tap: withheld, repeated and released keys, Escape, a busy session, engine input after the end and a tap the system turned off"
     },
     {
       "id": "omo-native-bundled-shell",
@@ -521,10 +632,87 @@
       "watch": [
         "packages/memory-core/src/recall/text-store.ts",
         "packages/memory-core/src/recall/text-segment.ts",
+        "packages/memory-core/src/recall/note-load.ts",
         "packages/memory-core/src/recall/provider.ts",
         "packages/memory-core/src/recall/text-store.test.ts"
       ],
       "description": "Recall note text in immutable segments shared by concurrent sessions: exact answers, one write per blob, no removal of the only live copy"
+    },
+    {
+      "id": "computer-win32-input-guard",
+      "spec": "specs/tla/computer-win32-input-guard.tla.ts",
+      "watch": [
+        "crates/omo-computer-backend-win32/src/guard/beat.rs",
+        "crates/omo-computer-backend-win32/src/guard/judge.rs",
+        "crates/omo-computer-backend-win32/src/guard/judge/drain.rs",
+        "crates/omo-computer-backend-win32/src/guard/mod.rs",
+        "crates/omo-computer-backend-win32/src/guard/os.rs",
+        "crates/omo-computer-backend-win32/src/guard/report.rs",
+        "crates/omo-computer-backend-win32/src/guard/tests/replay.rs",
+        "crates/omo-computer-backend-win32/src/guard/tests/replay.txt"
+      ],
+      "description": "Every Escape under a Windows lease is answered to the session or reaches the app, a withheld key stays withheld until it is up or its time is over, also after the end of the lease, and no loss of the hooks keeps the input"
+    },
+    {
+      "id": "computer-win32-lease-handover",
+      "spec": "specs/tla/computer-win32-lease-handover.tla.ts",
+      "watch": [
+        "crates/omo-computer-backend-win32/src/guard/judge.rs",
+        "crates/omo-computer-backend-win32/src/guard/judge/drain.rs",
+        "crates/omo-computer-backend-win32/src/guard/mod.rs",
+        "crates/omo-computer-backend-win32/src/guard/report.rs",
+        "crates/omo-computer-backend-win32/src/guard/tests/replay.rs",
+        "crates/omo-computer-backend-win32/src/guard/tests/handover.txt"
+      ],
+      "description": "A Windows lease that begins while the last one still withholds a key goes on with it under the old limit, takes it for no input of its own before that unless it is Escape, and leaves no key down in an app"
+    },
+    {
+      "id": "computer-win32-held-keys",
+      "spec": "specs/tla/computer-win32-held-keys.tla.ts",
+      "watch": [
+        "crates/omo-computer-backend-win32/src/guard/judge.rs",
+        "crates/omo-computer-backend-win32/src/guard/judge/drain.rs",
+        "crates/omo-computer-backend-win32/src/guard/mod.rs",
+        "crates/omo-computer-backend-win32/src/guard/report.rs",
+        "crates/omo-computer-backend-win32/src/guard/tests/held_keys.rs"
+      ],
+      "description": "The Windows lease hooks stay in while a key they withheld is down, whatever step the judge, the next judge and the end of the lease stop at"
+    },
+    {
+      "id": "computer-win32-foreground-lease",
+      "spec": "specs/tla/computer-win32-foreground-lease.tla.ts",
+      "watch": [
+        "crates/omo-computer-backend-win32/src/foreground/lease.rs",
+        "crates/omo-computer-backend-win32/src/foreground/arrival.rs",
+        "crates/omo-computer-backend-win32/src/foreground/spaces.rs",
+        "crates/omo-computer-backend-win32/src/guard/user_input.rs",
+        "crates/omo-computer-backend-win32/src/foreground/input.rs",
+        "crates/omo-computer-backend-win32/src/foreground/tests/replay.rs",
+        "crates/omo-computer-backend-win32/src/foreground/tests/replay/stage.rs",
+        "crates/omo-computer-backend-win32/src/foreground/tests/replay.txt"
+      ],
+      "description": "A Windows foreground lease gives back the window, desktop, pointer and held input, never takes them from the user, and tries a desktop change the shell dropped once more, in time and never after the user's input"
+    },
+    {
+      "id": "computer-win32-lease-assembly",
+      "spec": "specs/tla/computer-win32-lease-assembly.tla.ts",
+      "watch": [
+        "crates/omo-computer-backend-win32/src/backend/lease.rs",
+        "crates/omo-computer-backend-win32/src/backend/tests/replay.rs",
+        "crates/omo-computer-backend-win32/src/backend/tests/replay.txt",
+        "crates/omo-computer-session/src/grant/input_guard.rs",
+        "crates/omo-computer-session/src/grant/origin.rs"
+      ],
+      "description": "A leased Windows call sends only input its guard knows, checks before each half of a click, ends at an Escape or a lost presence surface, records the Escape whenever it came, and leaves nothing pressed"
+    },
+    {
+      "id": "sync-resume",
+      "spec": "specs/tla/sync-resume.tla.ts",
+      "watch": [
+        "packages/omo-senpi/src/components/memory/sync-runner.ts",
+        "packages/omo-senpi/src/components/memory/sync-runner.test.ts"
+      ],
+      "description": "A session that opens while sync is on gets a running engine, also after another process turned sync off and on, and a repository never has two engines"
     }
   ]
 }

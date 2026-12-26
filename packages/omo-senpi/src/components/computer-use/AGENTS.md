@@ -11,6 +11,16 @@ Registers desktop computer use on macOS, Linux and Windows when `computer.enable
 
 Registration happens at extension load, not at `session_start`, because tool search indexes the catalog when the session starts.
 
+## The eval binding
+
+Passing `registerEval: registerComputerEval` registers no tool. The composer passes it so that `omo.js` does not carry the kernels' source; `bundle-size.test.ts` holds that limit. `eval-registration.ts` wires the binding, `/computer` and the session events; `eval-engine.ts` (in the lazy entry) owns the one `omo-computer-engine` process, started by the first call.
+
+- `eval-binding.ts` is the host boundary: scope, `/computer` state and the admission are checked before the engine is reached. A refused or revoked admission also ends the app handles of `getApp`.
+- A result counts as delivered once `accept` returned. Whatever can still keep it from the kernel (size, scope, `/computer` state, the admission's release) runs inside `accept`, never after `dispatch`: a call that fails there gives its apps back.
+- The run's end (`agent_end`) ends the app handles. An accepted `session_compact` drops the snapshots and refs the model lost; a rejected one reports the same event and changes nothing.
+- The kernels' source is generated in `packages/omo-computer-prelude`. An error loses all but its message and code on the bridge, so a failed call is answered with a receipt and thrown by the prelude.
+- The engine comes from `computer.engine_path` only, until a release ships the binary. The `computer` tool reads the same key for the desktop engine; the binding refuses that one by its handshake (`COMPUTER_ENGINE_INCOMPATIBLE`).
+
 ## Lazy loading
 
 - `index.ts` is the registration shell and all that `omo.js` carries. The desktop service, engine child, handle and `execute` live in `runtime.ts`, shipped as `extensions/omo-computer-use.js` and imported on the first `/computer`, tool activation or tool call (#9113). A failed import is not cached.
@@ -27,6 +37,7 @@ Registration happens at extension load, not at `session_start`, because tool sea
 
 ## QA
 
+- `scripts/qa/computer-eval-e2e.mjs`: the eval binding in the real Senpi with both kernels, a real compaction and an abort, over the real engine on its fake desktop.
 - `scripts/qa/computer-use-e2e.mjs`: the real Senpi and engine on the fake backend.
 - `scripts/qa/computer-control-rpc-e2e.mjs`: the foreground-control confirm over RPC.
 - `scripts/qa/computer-control-live-macos.mjs`: the same grant against the real macOS backend.

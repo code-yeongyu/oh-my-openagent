@@ -1,5 +1,6 @@
 //! Method replies and notification params.
 
+mod apps;
 mod diagnosis;
 mod cursor_trace;
 mod exec;
@@ -7,6 +8,7 @@ mod notifications;
 mod reads;
 mod v1;
 
+pub use apps::AppHandle;
 pub use diagnosis::{
     AttachVia, ChainLink, ChainRole, ConsentAuthority, Diagnosis, IdentityMatch, IdentityReport,
     PermissionReport, PermissionState, SpawnPath,

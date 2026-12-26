@@ -1,7 +1,7 @@
 //! An object-mode session over the fake backend, with the stop path armed, behind a wrapper
 //! that counts `windows()` listings.
 
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::Arc;
 
 use omo_computer_backend_fake::{
@@ -9,11 +9,13 @@ use omo_computer_backend_fake::{
 };
 use omo_computer_core::ax::AxReader;
 use omo_computer_core::backend::{
-    Backend, BackendClock, BackendResult, CaptureOptions, Delivered, EpochSource, FrameBytes,
-    PermissionProbe, Presence, Route, SettleSource, StopListener, TaggedInput, Target,
-    WindowFilter, WindowList,
+    AxEvent, Backend, BackendClock, BackendResult, CaptureOptions, Delivered, EpochSource,
+    FrameBytes, PermissionProbe, Presence, Refusal, Route, SettleSource, StopListener, TaggedInput,
+    Target, WindowFilter, WindowList,
 };
 use omo_computer_core::capabilities::Capabilities;
+use omo_computer_core::error::EngineCode;
+use omo_computer_core::observation::BusyIndicator;
 use omo_computer_core::results::{DisplayInfo, ExecReply};
 use serde_json::{json, Value};
 
@@ -33,9 +35,34 @@ const BASE: &str = r#"{
   }
 }"#;
 
+/// A settle source whose queue is never empty: every wait answers an event of 101 at once, whatever
+/// its deadline. It gives up long after a bounded wait has ended.
+struct Flood {
+    clock: FakeClock,
+}
+
+impl SettleSource for Flood {
+    fn wait_event(&mut self, _until_ms: u64) -> BackendResult<Option<AxEvent>> {
+        self.clock.advance(100);
+        if self.clock.now_ms() > 60_000 {
+            return Err(Refusal::bare(EngineCode::Internal));
+        }
+        Ok(Some(AxEvent {
+            kind: "AXValueChanged".to_owned(),
+            window: "101".to_owned(),
+        }))
+    }
+
+    fn busy(&mut self, _window: &str) -> BackendResult<Option<BusyIndicator>> {
+        Ok(None)
+    }
+}
+
 /// The fake behind a wrapper that counts `windows()` listings.
 struct Counting {
     inner: FakeBackend,
+    clock: FakeClock,
+    flooded: Arc<AtomicBool>,
     windows: Arc<AtomicU32>,
     /// Listings from this one on (1-based) are refused with `fail_with`; 0 never refuses.
     fail_from: Arc<AtomicU32>,
@@ -113,6 +140,11 @@ impl Backend for Counting {
     }
 
     fn settle_source(&mut self) -> Option<Box<dyn SettleSource>> {
+        if self.flooded.load(Ordering::SeqCst) {
+            return Some(Box::new(Flood {
+                clock: self.clock.clone(),
+            }));
+        }
         Backend::settle_source(&mut self.inner)
     }
 }
@@ -122,6 +154,7 @@ pub struct Rig {
     pub clock: FakeClock,
     pub sink: RecordingSink,
     pub windows: Arc<AtomicU32>,
+    flooded: Arc<AtomicBool>,
     fail_from: Arc<AtomicU32>,
     fail_with: Arc<std::sync::Mutex<omo_computer_core::backend::Refusal>>,
 }
@@ -137,6 +170,7 @@ impl Rig {
         let (clock, sink) = (FakeClock::default(), RecordingSink::default());
         let fake = FakeBackend::with_parts(scenario, clock.clone(), sink.clone())
             .with_stop_path(StopPathScript::Live);
+        let flooded = Arc::new(AtomicBool::new(false));
         let windows = Arc::new(AtomicU32::new(0));
         let fail_from = Arc::new(AtomicU32::new(0));
         let fail_with = Arc::new(std::sync::Mutex::new(
@@ -146,6 +180,8 @@ impl Rig {
         ));
         let backend = Counting {
             inner: fake,
+            clock: clock.clone(),
+            flooded: flooded.clone(),
             windows: windows.clone(),
             fail_from: fail_from.clone(),
             fail_with: fail_with.clone(),
@@ -159,10 +195,16 @@ impl Rig {
             session,
             clock,
             sink,
+            flooded,
             windows,
             fail_from,
             fail_with,
         }
+    }
+
+    /// From now on events of 101 never stop coming.
+    pub fn flood(&self) {
+        self.flooded.store(true, Ordering::SeqCst);
     }
 
     /// Listings from the `nth` one after now on are refused with `refusal`.

@@ -57,6 +57,7 @@ impl crate::Session {
             opened: None,
             funnel,
             refs: crate::refs::RefRegistry::default(),
+            handles: crate::apps::Handles::default(),
             frames: crate::frames::FrameStore::default(),
             trace: crate::trace::Trace::default(),
             settle: crate::settle::SettleState::default(),

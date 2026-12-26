@@ -28,7 +28,7 @@ pub use guard::{
 };
 pub use latch::SuspendReason;
 pub use marker::{FileMarker, MarkerState, MarkerStore, MemoryMarker};
-pub use resolve::TargetRef;
+pub use resolve::{AppRef, TargetRef};
 pub use self_set::HostAdditions;
 pub use stop_path::{StopPathFailure, StopPathKind, StopPathView, StopPolicy, Transport};
 pub use supervisor::{Exit, Holds, NoHolds, ProcessExit, StopOutcome, Supervisor};

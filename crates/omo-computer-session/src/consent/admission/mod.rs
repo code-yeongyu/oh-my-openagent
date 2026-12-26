@@ -135,7 +135,7 @@ impl Session {
         let target_ref = TargetRef::read(request.target.as_deref());
         // Resolve and verify target identity strictly BEFORE committing any lease.
         let snapshot = match target_ref {
-            TargetRef::Desktop => None,
+            TargetRef::Desktop | TargetRef::App(_) => None,
             TargetRef::Window(id) => self.snapshot_eval_target(id),
         };
         if request.target.is_some() && snapshot.is_none() {

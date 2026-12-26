@@ -3,6 +3,9 @@ import { type DialogHit, type SentinelEvent, type SentinelSummary, SIGNALS, type
 // The self-test is the proof that every detector can fail: each planted disturbance must read `happened` on exactly
 // its own signal, a null run must read `none` on all eight, and the 50 px warp-and-return must be seen.
 
+/** What the recorder reports for a value it could not read: never a value to compare. */
+export const UNREAD: ReadonlySet<string> = new Set(["unreadable", "unknown", ""])
+
 export const PLANT_NOUN: Readonly<Record<Signal, string>> = {
   key_focus: "focus steal",
   window_raised: "raise",
@@ -19,6 +22,13 @@ export type Trial =
   | { readonly plant: Signal; readonly failed: string }
 
 type SelfTestResult = { readonly lines: readonly string[]; readonly exitCode: 0 | 1 }
+
+export type HiddenDisplaySpaceControl = {
+  readonly displayVisible: boolean
+  readonly originSpace: string
+  readonly finalSpace: string
+  readonly reportedPass: boolean
+}
 
 const happenedOn = (summary: SentinelSummary): Signal[] =>
   SIGNALS.filter((signal) => summary.signals[signal].signal === "happened")
@@ -72,11 +82,16 @@ export function observerRetryProblems(events: readonly SentinelEvent[]): string[
   )
 }
 
-export function judgeSelfTest(trials: readonly Trial[], negativeControl: SentinelSummary): SelfTestResult {
+export function judgeSelfTest(
+  trials: readonly Trial[],
+  negativeControl: SentinelSummary,
+  hiddenDisplayControl?: HiddenDisplaySpaceControl,
+): SelfTestResult {
   const lines: string[] = []
   let detected = 0
   let falsePositives = 0
   let complete = true
+  let hiddenDisplaySafe = true
 
   const nulls = trials.filter((trial) => trial.plant === null)
   if (nulls.length === 0) {
@@ -111,7 +126,20 @@ export function judgeSelfTest(trials: readonly Trial[], negativeControl: Sentine
       ? "detected"
       : "missed"
   lines.push(`SENTINEL_NEGATIVE_CONTROL pointer_warp_50px=${controlState}`)
+  if (hiddenDisplayControl === undefined) lines.push("SENTINEL_OFF_SPACE control=missing")
+  else if (
+    hiddenDisplayControl.displayVisible ||
+    hiddenDisplayControl.originSpace === hiddenDisplayControl.finalSpace ||
+    UNREAD.has(hiddenDisplayControl.originSpace) ||
+    UNREAD.has(hiddenDisplayControl.finalSpace)
+  ) {
+    lines.push("SENTINEL_OFF_SPACE control=void")
+    hiddenDisplaySafe = false
+  } else if (hiddenDisplayControl.reportedPass) {
+    lines.push("SENTINEL_OFF_SPACE hidden-display Space change was reported PASS")
+    hiddenDisplaySafe = false
+  }
   lines.push(`SENTINEL_SELFTEST signals=${SIGNALS.length} detected=${detected} null_false_positives=${falsePositives}`)
-  const pass = complete && controlSeen && detected === SIGNALS.length && falsePositives === 0
+  const pass = complete && controlSeen && detected === SIGNALS.length && falsePositives === 0 && hiddenDisplaySafe
   return { lines, exitCode: pass ? 0 : 1 }
 }
