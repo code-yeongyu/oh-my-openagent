@@ -121,6 +121,23 @@ describe("a follow-up that the session refuses", () => {
     await handle.dispose()
   })
 
+  test("#given a child that omo found at work after a restart #when it refuses a follow-up #then the turn ends with the child's own answer", async () => {
+    // given
+    const { port, handle, refuse } = refusing()
+    const found = handle.reconcileTurn({})
+    await port.answerState({ isStreaming: true })
+    expect(await found).toBe("streaming")
+    refuse()
+
+    // when
+    await expect(handle.followUp("one more thing")).rejects.toThrow("refused while it compacts")
+    finish(port, "the work is done")
+
+    // then
+    expect(await handle.waitForOutcome()).toMatchObject({ status: "completed", finalResponse: "the work is done" })
+    await handle.dispose()
+  })
+
   test("#given a child whose turn ended #when it refuses the message that was to wake it #then the new run fails", async () => {
     // given
     const { port, handle, refuse } = refusing()

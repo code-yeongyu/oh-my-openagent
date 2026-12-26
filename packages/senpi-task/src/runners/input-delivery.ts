@@ -22,10 +22,13 @@ export function createInputDelivery(input: {
       await input.effects.send({ type: "prompt", message, streamingBehavior: "followUp", ...identity })
     }
   }
-  // A turn that this side started and the child accepted runs until it settles, whatever becomes of later messages.
+  // A turn the child accepted, or was found at after a restart, runs until it settles, whatever becomes of later messages.
   let accepted = false
   return {
     prompt,
+    foundAtWork: () => {
+      accepted = true
+    },
     async runPrompt(
       message: string,
       streamingBehavior: RpcStreamingBehavior = "steer",

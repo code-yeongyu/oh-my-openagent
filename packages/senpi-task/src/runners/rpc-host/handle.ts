@@ -428,8 +428,12 @@ export function createHostSessionHandle(options: HostSessionHandleOptions): Host
     pendingHostEnd: stop.pendingHostEnd,
     stopWhenReachable: stop.stopWhenReachable,
     ...listeners.registrations,
-    reconcileTurn: (record) =>
-      reconciliation.reconcile(identity.current().sessionPath, record, false, openDisposition === "reopened"),
+    reconcileTurn: async (record) => {
+      const reopened = openDisposition === "reopened"
+      const found = await reconciliation.reconcile(identity.current().sessionPath, record, false, reopened)
+      if (found === "streaming") delivery.foundAtWork()
+      return found
+    },
     onReconciled: reconciliation.subscribe,
     continuationDelivered: () => continuationDelivered,
     adoptFinishedTurn: async (finalResponse, evidence) => {
