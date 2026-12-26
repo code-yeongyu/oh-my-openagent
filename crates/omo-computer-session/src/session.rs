@@ -50,6 +50,7 @@ pub struct Session {
     pub(crate) opened: Option<Opened>,
     pub(crate) funnel: Funnel,
     pub(crate) refs: crate::refs::RefRegistry,
+    pub(crate) handles: crate::apps::Handles,
     pub(crate) frames: crate::frames::FrameStore,
     pub(crate) trace: crate::trace::Trace,
     /// The session-scoped display-awake hold (design row C22).
@@ -97,6 +98,7 @@ impl Session {
             self.close_control();
         }
         self.opened = None;
+        self.handles = crate::apps::Handles::default();
         self.eval_click_high_water = 0;
         self.reset_cell();
         self.funnel.set_telemetry(request.telemetry);
@@ -198,6 +200,7 @@ impl Session {
     }
 
     pub fn close(&mut self) {
+        self.handles = crate::apps::Handles::default();
         self.eval_click_high_water = 0;
         self.reset_cell();
         self.close_control();

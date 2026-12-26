@@ -9,7 +9,7 @@ import {
 } from "@oh-my-opencode/omo-computer-protocol"
 
 import { EngineRefusal } from "./errors.ts"
-import type { ComputerStep } from "./steps.ts"
+import type { EngineStep } from "./steps.ts"
 
 const EFFECTS: ReadonlySet<unknown> = new Set<ActionReport["effect"]>([
   "confirmed",
@@ -52,7 +52,41 @@ function isActionReport(value: unknown): value is ActionReport {
   )
 }
 
-type StepMethod = ComputerStep["method"]
+function isRefHolder(value: unknown): boolean {
+  return isFields(value) && typeof value.ref === "string"
+}
+
+function isText(value: unknown): boolean {
+  return value === undefined || value === null || typeof value === "string"
+}
+
+/** Checks what a later diff or ref is judged on. */
+function isObservation(value: unknown): boolean {
+  return (
+    isFields(value) &&
+    Number.isSafeInteger(value.generation) &&
+    isText(value.tree) &&
+    isText(value.diff) &&
+    (value.focused === undefined || value.focused === null || isRefHolder(value.focused)) &&
+    Array.isArray(value.cuts) &&
+    value.cuts.every(isRefHolder)
+  )
+}
+
+function isAppHandle(value: unknown): boolean {
+  return (
+    isFields(value) &&
+    typeof value.id === "string" &&
+    isFields(value.window) &&
+    typeof value.window.id === "string" &&
+    typeof value.window.app === "string" &&
+    typeof value.window.appKey === "string" &&
+    (value.launch === undefined || value.launch === null || isActionReport(value.launch)) &&
+    isObservation(value.observation)
+  )
+}
+
+type StepMethod = EngineStep["method"]
 
 /** Whether `result` has the shape `method` answers with. */
 export function isStepResult(method: StepMethod, result: unknown): result is MethodResults[StepMethod] {
@@ -60,14 +94,21 @@ export function isStepResult(method: StepMethod, result: unknown): result is Met
     case "click":
     case "typeText":
       return isActionReport(result)
+    case "apps.get":
+      return isAppHandle(result)
+    case "apps.release":
+      return result === null
     case "displays":
-    case "ax.children":
       return Array.isArray(result) && result.every(isFields)
+    case "ax.children":
+      return Array.isArray(result) && result.every(isRefHolder)
+    case "ax.node":
+      return isRefHolder(result)
+    case "observe":
+    case "ax.drill":
+      return isObservation(result)
     case "capabilities":
     case "capture":
-    case "observe":
-    case "ax.node":
-    case "ax.drill":
       return isFields(result)
     default:
       return method satisfies never
@@ -80,6 +121,8 @@ export function refusal({ rpcCode, data }: Extract<EngineLine, { kind: "refusal"
     reason: typeof data.reason === "string" ? data.reason : null,
     disposition: isDisposition(data.disposition) ? data.disposition : null,
     ...(data.observation === undefined ? {} : { observation: data.observation }),
+    ...(Array.isArray(data.candidates) ? { candidates: data.candidates } : {}),
+    ...(isActionReport(data.report) ? { report: data.report } : {}),
   })
 }
 

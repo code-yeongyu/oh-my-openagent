@@ -11,10 +11,15 @@ export function killProcess(pid) {
   }
 }
 
+/** Whether `pid` names one process. 0 and negative numbers name a group, and the group of 1 is every process. */
+export function isProcessId(pid) {
+  return Number.isSafeInteger(pid) && pid > 1
+}
+
 export async function terminateProcessTree(pid, operations = {}) {
   const platform = operations.platform ?? process.platform
-  if (!Number.isSafeInteger(pid) || pid <= 0) {
-    return { kind: "failed", pid, platform, status: null, error: "pid must be a positive safe integer" }
+  if (!isProcessId(pid)) {
+    return { kind: "failed", pid, platform, status: null, error: "pid must be a safe integer above 1" }
   }
   const processAlive = operations.isProcessAlive ?? isProcessAlive
   if (!processAlive(pid)) return { kind: "already-exited", pid, platform }
