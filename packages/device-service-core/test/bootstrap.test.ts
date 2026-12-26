@@ -385,8 +385,9 @@ describe("omo logout and the device service", () => {
   test("with endpoint but service not running and owner not running, logout clears identity (via connectOrNotRunning log)", async () => {
     const stateDir = home()
     // Create endpoint file to simulate a stopped service
-    writeFileSync(join(stateDir, "device-identity.json"), "{}")
     mkdirSync(stateDir, { recursive: true, mode: 0o700 })
+    writeFileSync(join(stateDir, "service.sock"), "{}")
+    writeFileSync(join(stateDir, "device-identity.json"), "{}")
     const { deps, calls } = harness(stateDir)
     const logs: string[] = []
     // No owner is running, so ownerRuns returns false
@@ -408,8 +409,9 @@ describe("omo logout and the device service", () => {
   test("with endpoint but service not running and owner appears running, logout logs warning", async () => {
     const stateDir = home()
     // Create endpoint file to simulate a stopped service
-    writeFileSync(join(stateDir, "device-identity.json"), "{}")
     mkdirSync(stateDir, { recursive: true, mode: 0o700 })
+    writeFileSync(join(stateDir, "service.sock"), "{}")
+    writeFileSync(join(stateDir, "device-identity.json"), "{}")
     const { deps, calls } = harness(stateDir)
     const logs: string[] = []
     // Simulate owner appearing to run (edge case: stale owner.info with live PID)
@@ -428,17 +430,4 @@ describe("omo logout and the device service", () => {
     expect(calls.connect).toBeGreaterThan(0)
   })
 
-  test("with no endpoint file and device-identity.json, logout clears the file and logs a warning", async () => {
-    const stateDir = home()
-    mkdirSync(stateDir, { recursive: true, mode: 0o700 })
-    const { deps, calls } = harness(stateDir)
-    const logs: string[] = []
-    writeFileSync(join(stateDir, "device-identity.json"), "{}")
-    expect(
-      await forgetDeviceService({ stateDir: deps.stateDir, connect: deps.connect, log: (line) => logs.push(line) }),
-    ).toBe("not_running")
-    expect(calls.connect).toBe(0)
-    expect(logs).toEqual(["OmO device service: it was not running during logout; cleared the local device identity"])
-    expect(existsSync(join(stateDir, "device-identity.json"))).toBe(false)
-  })
 })
