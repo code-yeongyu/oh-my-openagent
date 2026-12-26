@@ -8,6 +8,7 @@ import {
   openSync,
   readdirSync,
   readFileSync,
+  renameSync,
   rmSync,
   statSync,
   writeFileSync,
@@ -15,7 +16,7 @@ import {
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { removeTreeSync } from "../../../test-support/remove-tree"
-import { fixedProgramPath, installFixedProgram, serviceProgram } from "../fixed-program"
+import { fixedProgramPath, installFixedProgram, overtakenProgram, serviceProgram } from "../fixed-program"
 import { reexecProvisionedRuntime, replaceWithServiceProgram } from "../provisioned-handoff"
 
 const homes: string[] = []
@@ -69,6 +70,26 @@ describe.skipIf(process.platform === "win32")("installFixedProgram", () => {
     expect(readFileSync(path, "utf8")).toBe("program 5.1.200")
   })
 
+  test("#given another release that takes the path right after this one's rename #when this release starts again #then its own program is put back", () => {
+    const home = omoHome()
+    const path = fixedProgramPath(home)
+    const rename: typeof renameSync = (from, to) => {
+      renameSync(from, to)
+      install(home, "5.1.201")
+    }
+    installFixedProgram({
+      runtime: provision(home, "5.1.200"),
+      version: "5.1.200",
+      omoHome: home,
+      platform: "darwin",
+      rename,
+    })
+    expect(readFileSync(path, "utf8")).toBe("program 5.1.201")
+
+    install(home, "5.1.200")
+    expect(readFileSync(path, "utf8")).toBe("program 5.1.200")
+  })
+
   // macOS follows a running program to every other name its file gets, and asks again under it (#17902).
   test("#given a session of the old release #when an update replaces its program #then the old file keeps no other name", () => {
     const home = omoHome()
@@ -93,6 +114,21 @@ describe.skipIf(process.platform === "win32")("installFixedProgram", () => {
     writeFileSync(join(home, "runtime"), "a file where the folder belongs")
     expect(install(home, "5.1.200")).toBeUndefined()
   })
+})
+
+test("#given a start whose program another version replaced #when that version runs #then the copy the start was meant for goes on", () => {
+  const home = omoHome()
+  const mine = provision(home, "5.1.200")
+  const winner = provision(home, "5.1.201")
+  const running = install(home, "5.1.201") ?? ""
+  const from = (over: Partial<Parameters<typeof overtakenProgram>[0]> = {}) =>
+    overtakenProgram({ running, expected: winner, omoHome: home, meant: mine, platform: "darwin", ...over })
+  expect(from()).toBe(mine)
+  expect(from({ meant: winner })).toBeUndefined()
+  expect(from({ meant: undefined })).toBeUndefined()
+  expect(from({ meant: join(home, "binary-runtime", "5.1.199", "omo") })).toBeUndefined()
+  expect(from({ running: join(home, "bin", "omo") })).toBeUndefined()
+  expect(from({ platform: "linux" })).toBeUndefined()
 })
 
 describe("serviceProgram", () => {

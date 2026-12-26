@@ -17,10 +17,11 @@ import {
   handOffToProvisionedRuntime,
   planProvisionedLaunch,
   PROVISIONED_HANDOFF_ENV,
+  PROVISIONED_LAUNCHER_ENV,
   replaceWithServiceProgram,
   type ProvisionedLaunch,
 } from "./provisioned-handoff"
-import { installFixedProgram, serviceProgram } from "./fixed-program"
+import { installFixedProgram, overtakenProgram, serviceProgram } from "./fixed-program"
 import { provisionLauncher } from "./launcher-provision"
 import { parseBuildInfo, parseEngineBuildStamp, versionLines } from "./build-info"
 import {
@@ -534,7 +535,14 @@ async function main(): Promise<void> {
     manifest.omoAiVersion,
     process.platform === "win32" ? "omo.exe" : "omo",
   )
-  const handedOff = process.env[PROVISIONED_HANDOFF_ENV] === expected
+  const meant = process.env[PROVISIONED_HANDOFF_ENV]
+  const overtaken = overtakenProgram({ running: runningExecutable, expected, omoHome: omoHomeDir(), meant })
+  if (overtaken !== undefined) {
+    // The hand-off, not a bare execve: a start can carry private descriptors that only a child process keeps.
+    await handOffToProvisionedRuntime(overtaken, { launcher: process.env[PROVISIONED_LAUNCHER_ENV] })
+    return
+  }
+  const handedOff = meant === expected
   const launch = planProvisionedLaunch(runningExecutable, expected)
   const service =
     handedOff || launch.handOff

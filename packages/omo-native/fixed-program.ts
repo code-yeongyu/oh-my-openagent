@@ -3,14 +3,16 @@ import {
   chmodSync,
   constants,
   copyFileSync,
+  existsSync,
   mkdirSync,
   readFileSync,
+  realpathSync,
   renameSync,
   rmSync,
   statSync,
   writeFileSync,
 } from "node:fs"
-import { dirname, join } from "node:path"
+import { basename, dirname, join } from "node:path"
 import { PRIVATE_FDS_ENV } from "./bin/lib/private-fd-table.js"
 
 // macOS files a permission under the real path of the program that asked. The runtime's own copy has the version in
@@ -28,7 +30,7 @@ export function fixedProgramPath(omoHome: string): string {
  * started as before: on other systems, and when the path cannot be written.
  *
  * No lock: the file is replaced by one rename, so a start sees the old program or the new one, whole. If another
- * version wins the race, that version starts, finds a hand-off that is not its own and launches itself normally.
+ * version wins the race, that version starts and hands the start back to the copy it was meant for (overtakenProgram).
  */
 export function installFixedProgram(input: {
   /** This version's own copy, `<omo home>/binary-runtime/<version>/omo`. */
@@ -36,6 +38,7 @@ export function installFixedProgram(input: {
   readonly version: string
   readonly omoHome: string
   readonly platform?: NodeJS.Platform
+  readonly rename?: typeof renameSync
 }): string | undefined {
   if ((input.platform ?? process.platform) !== "darwin") return undefined
   const fixed = fixedProgramPath(input.omoHome)
@@ -49,8 +52,9 @@ export function installFixedProgram(input: {
     chmodSync(staged, 0o755)
     // Renamed over, never moved aside or linked: macOS checks what a running session starts under the path its file has
     // now, so any other name would take the session's permissions away (measured on macOS 15 and 26, #17902).
-    renameSync(staged, fixed)
-    const { size, ino } = statSync(fixed)
+    // Read before the rename, which keeps both: afterwards the path may already be another version's.
+    const { size, ino } = statSync(staged)
+    ;(input.rename ?? renameSync)(staged, fixed)
     writeFileSync(stampPath, `${JSON.stringify({ version: input.version, size, ino } satisfies Stamp)}\n`)
     return fixed
   } catch (error) {
@@ -80,6 +84,36 @@ export function serviceProgram(input: {
   const fixed = fixedProgramPath(input.omoHome)
   const installed = readStamp(`${fixed}.json`)
   return installed?.version === input.version && isStamped(fixed, installed) ? fixed : undefined
+}
+
+/**
+ * The versioned copy a start was meant for, when another version was put at the fixed path in the moment before it: the
+ * hand-off names that copy, so the version that was started goes on and not the one that won.
+ */
+export function overtakenProgram(input: {
+  readonly running: string
+  readonly expected: string
+  readonly omoHome: string
+  /** The copy the hand-off names. */
+  readonly meant: string | undefined
+  readonly platform?: NodeJS.Platform
+}): string | undefined {
+  const { meant } = input
+  if ((input.platform ?? process.platform) !== "darwin" || meant === undefined || meant === input.expected)
+    return undefined
+  return basename(input.running) === "omo" &&
+    isSameFolder(input.running, fixedProgramPath(input.omoHome)) &&
+    existsSync(meant)
+    ? meant
+    : undefined
+}
+
+function isSameFolder(left: string, right: string): boolean {
+  try {
+    return realpathSync(dirname(left)) === realpathSync(dirname(right))
+  } catch {
+    return false
+  }
 }
 
 /** Whatever kept the program from being installed may keep this from working too; the launch goes on either way. */
