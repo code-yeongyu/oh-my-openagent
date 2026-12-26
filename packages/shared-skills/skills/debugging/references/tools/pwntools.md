@@ -26,7 +26,7 @@ pip install pwntools
 python -c 'from pwn import *; print("ok")'
 ```
 
-On some Linux distros you may need build deps: `apt install python3-dev libssl-dev`.
+On some Linux distros you may need build deps: `apt install python3-dev libssl-dev` (Debian/Ubuntu), `sudo zypper install python3-devel libopenssl-devel` (openSUSE).
 
 ---
 
