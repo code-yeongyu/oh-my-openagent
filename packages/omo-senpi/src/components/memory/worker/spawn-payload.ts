@@ -11,7 +11,7 @@ import {
 import { estimateSystemTokens } from "../commands/tokens"
 import type { PrepareReflectionSpawnInput, ReflectionSpawnArgs, ReflectionSpawnPaths } from "./spawn-types"
 import { CHILD_COMMIT_MESSAGE_FILENAME } from "./child-edits-commit"
-import { CHILD_WRITE_CONFINEMENT_FILENAME, writeChildWriteConfinement } from "./child-write-confinement"
+import { CHILD_WRITE_CONFINEMENT_FILENAME } from "./child-write-confinement"
 import { withoutRepositoryCredentials } from "./child-credential-env"
 import { withAdoptedEngineTrust } from "./child-engine-trust-env"
 import { resolveDreamTarget } from "./dream-target"
@@ -68,6 +68,7 @@ export async function prepareReflectionSpawn(input: PrepareReflectionSpawnInput)
       }
     }),
   )
+  const { writeChildWriteConfinement } = await import("#omo-memory-commands-runtime")
   // A retry reuses the run directory; a message an earlier attempt left must not describe this attempt's edits.
   await rm(commitMessage, { force: true })
   await Promise.all([
