@@ -3,7 +3,7 @@ import type { OhMyOpenCodeConfig } from "../../config"
 import type { BackgroundManager } from "../../features/background-agent"
 import type { ModelCacheState } from "../../plugin-state"
 import type { PluginContext } from "../types"
-import { createSessionHooks } from "./create-session-hooks"
+import { createSessionHooks, resolveSessionNotificationConfig } from "./create-session-hooks"
 import { unsafeTestValue } from "../../../../../test-support/unsafe-test-value"
 
 const mockContext = unsafeTestValue<PluginContext>({
@@ -138,5 +138,53 @@ describe("createSessionHooks", () => {
 
     // then
     expect(result.astGrepSgProvision).not.toBeNull()
+  })
+  it("passes the configured session cap to the notification factory", () => {
+    // given
+    const received: unknown[] = []
+
+    // when
+    const result = createSessionHooks({
+      ctx: mockContext,
+      pluginConfig: unsafeTestValue<OhMyOpenCodeConfig>({ notification: { max_tracked_sessions: 7 } }),
+      modelCacheState: mockModelCacheState,
+      backgroundManager: mockBackgroundManager,
+      isHookEnabled: (hookName) => hookName === "session-notification",
+      safeHookEnabled: true,
+      deps: {
+        createSessionNotification: (_ctx: unknown, config: unknown) => {
+          received.push(config)
+          return async () => {}
+        },
+      },
+    })
+
+    // then
+    expect(result.sessionNotification).not.toBeNull()
+    expect(received).toEqual([{ maxTrackedSessions: 7 }])
+  })
+})
+
+describe("resolveSessionNotificationConfig", () => {
+  it("returns undefined when max_tracked_sessions is not set", () => {
+    // given
+    const pluginConfig = unsafeTestValue<OhMyOpenCodeConfig>({})
+
+    // when
+    const result = resolveSessionNotificationConfig(pluginConfig)
+
+    // then
+    expect(result).toBeUndefined()
+  })
+
+  it("passes the configured session cap to the notification hook", () => {
+    // given
+    const pluginConfig = unsafeTestValue<OhMyOpenCodeConfig>({ notification: { max_tracked_sessions: 1 } })
+
+    // when
+    const result = resolveSessionNotificationConfig(pluginConfig)
+
+    // then
+    expect(result).toEqual({ maxTrackedSessions: 1 })
   })
 })
