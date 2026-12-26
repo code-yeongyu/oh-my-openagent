@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test"
 import { join } from "node:path"
 import { storeSwitchPort } from "../calls/store"
-import { createCredentialStore, credentialEntryName, INTERACTIVE_READ_WAIT } from "../keystore"
+import { createCredentialStore, credentialEntryName, INTERACTIVE_READ_WAIT, KeychainLockedError } from "../keystore"
 import { temporaryHome } from "../test-support"
 import { dedicatedFake } from "./dedicated-fake.test-support"
 import { API, credentials } from "./fake-keychain.test-support"
@@ -70,6 +70,27 @@ describe("OmO's own keychain and an omo with a home of its own", () => {
     expect((await storeOn(fake).read())?.device.id).toBe(credentials.device.id)
     useHome("bundled")
     expect((await storeOn(fake).read())?.device.id).toBe(credentials.device.id)
+  })
+
+  test("#given the login keychain is locked #when such an omo reads or stores its sign-in #then it says why and what to do", async () => {
+    const fake = dedicatedFake({ loginLocked: true })
+    useHome("bundled")
+
+    for (const attempt of [() => storeOn(fake).read(), () => storeOn(fake).write(credentials, "fresh-sign-in")]) {
+      const failure: unknown = await attempt().catch((error: unknown) => error)
+      expect(failure).toBeInstanceOf(KeychainLockedError)
+      expect(String(failure)).toContain("security unlock-keychain")
+      expect(String(failure)).toContain("OMO_HOME")
+      expect(String(failure)).not.toContain("omo account store enable")
+    }
+    useHome(undefined)
+    expect(
+      String(
+        await storeOn(fake)
+          .read()
+          .catch((error: unknown) => error),
+      ),
+    ).toContain("omo account store enable")
   })
 
   test("#given such an omo #when it is asked to switch the keychain #then it refuses, touches nothing and names the login keychain", async () => {
