@@ -25,10 +25,12 @@ afterEach(async () => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true })
 })
 
-async function settledChild(kind: RunnerKind) {
+const modelOf = (kind: RunnerKind) => (kind === "in-process" ? `${ALT}/rung` : "deepseek/deepseek-flash")
+
+async function startedChild(kind: RunnerKind, scripts: Parameters<typeof createModelChainWorld>[0] = {}) {
   const root = mkdtempSync(join(tmpdir(), "steer-idle-"))
   roots.push(root)
-  const world = await createModelChainWorld({})
+  const world = await createModelChainWorld(scripts)
   worlds.push(world)
   const runner = kind === "in-process" ? world.runner() : await world.engineRunner(kind)
   const child = await runner.start({
@@ -39,8 +41,13 @@ async function settledChild(kind: RunnerKind) {
     parentSessionId: "parent-1",
     rootSessionId: "root-1",
     prompt: "do the work",
-    model: kind === "in-process" ? `${ALT}/rung` : "deepseek/deepseek-flash",
+    model: modelOf(kind),
   })
+  return { child, world }
+}
+
+async function settledChild(kind: RunnerKind) {
+  const { child, world } = await startedChild(kind)
   expect((await within(child.waitForOutcome(), "first outcome")).status).toBe("completed")
   expect(world.calls).toHaveLength(1)
   return { child, world }
@@ -87,6 +94,38 @@ describe.each(["host", "process", "in-process"] as const)("steering a %s child t
       // then
       await within(answered.promise, "answer to the message")
       expect(world.calls).toHaveLength(2)
+    },
+  )
+
+  // The engine refused input while it compacted in the middle of a turn (senpi#9593).
+  test.each([
+    ["steer", "one more thing"],
+    ["steer", "/review one more thing"],
+    ["followUp", "one more thing"],
+    ["followUp", "/review one more thing"],
+  ] as const)(
+    "#given a child that compacts in the middle of its turn #when it gets a %s with %j #then the model reads it once",
+    async (mode, text) => {
+      // given
+      const full = kind === "in-process" ? 190_000 : 985_000
+      const steps = [{ tool: "ls" }, { tool: "ls", contextTokens: full }]
+      const { child, world } = await startedChild(kind, { [modelOf(kind)]: steps })
+      const accepted = Promise.withResolvers<void>()
+      const answered = Promise.withResolvers<void>()
+      let sent = false
+      child.subscribe((event) => {
+        if (event.type === "agent_end" && world.contexts.at(-1)?.includes(text)) answered.resolve()
+        if (event.type !== "compaction_start" || sent) return
+        sent = true
+        child[mode](text).then(accepted.resolve, accepted.reject)
+      })
+
+      // when
+      await within(accepted.promise, "accepted message")
+
+      // then
+      await within(answered.promise, "answer to the message")
+      expect(world.contexts.at(-1)?.split(text)).toHaveLength(2)
     },
   )
 

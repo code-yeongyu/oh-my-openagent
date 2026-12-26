@@ -36,6 +36,7 @@ export type EngineInput = {
 export type EngineRunner = {
   readonly runner: ManagedRunner
   readonly calls: readonly ProviderCall[]
+  readonly contexts: readonly string[]
   stop(): Promise<void>
 }
 
@@ -79,6 +80,7 @@ export async function startEngineRunner(kind: EngineRunnerKind, input: EngineInp
     return {
       runner: engine.runner,
       calls: providers.calls,
+      contexts: providers.contexts,
       stop: async () => {
         await engine.stop()
         await providers.stop()
@@ -90,7 +92,7 @@ export async function startEngineRunner(kind: EngineRunnerKind, input: EngineInp
   }
 }
 
-type Engine = Omit<EngineRunner, "calls">
+type Engine = Omit<EngineRunner, "calls" | "contexts">
 
 function processEngine(env: Readonly<Record<string, string>>, hiddenCapabilities: readonly string[]): Engine {
   const children: ChildProcess[] = []

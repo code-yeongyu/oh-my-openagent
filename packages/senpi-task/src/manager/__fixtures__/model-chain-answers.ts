@@ -39,7 +39,8 @@ export type Step =
   | keyof typeof ERRORS
   | "complete"
   | "silent"
-  | { readonly tool: string }
+  /** `contextTokens`: what the provider reports as used, so a full context makes the engine compact before it goes on. */
+  | { readonly tool: string; readonly contextTokens?: number }
   | { readonly partialTool: string }
   | { readonly quotaMessage: string }
 
@@ -106,7 +107,15 @@ export function answer(provider: string, model: string, step: Step) {
   }
   if ("quotaMessage" in step)
     return stream([], { ...base, content: [], stopReason: "error" as const, errorMessage: step.quotaMessage })
-  if ("tool" in step) return stream([], { ...base, content: [toolCall(step.tool)], stopReason: "toolUse" as const })
+  if ("tool" in step) {
+    const input = step.contextTokens ?? 0
+    return stream([], {
+      ...base,
+      usage: { ...base.usage, input, totalTokens: input },
+      content: [toolCall(step.tool)],
+      stopReason: "toolUse" as const,
+    })
+  }
   // The limit lands while the call is still streaming: the provider had opened it, then errored.
   const partial = { ...base, content: [toolCall(step.partialTool)], stopReason: "toolUse" as const }
   return stream(
