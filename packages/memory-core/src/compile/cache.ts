@@ -53,10 +53,14 @@ export interface MemoryBlockCacheOptions {
 
 const DEFAULT_STORE_BUDGET_MS = 25
 
-/** A compiled block and every `expires` instant its revision declares, passed or not. */
+/**
+ * A compiled block, every `expires` instant its revision declares (passed or not), and why a degraded compile fell
+ * back. A degraded result's `expiries` may be partial and it is never cached or stored.
+ */
 export interface CompiledMemoryBlock {
   readonly block: string
   readonly expiries: readonly MemoryExpiry[]
+  readonly degraded: readonly string[]
 }
 
 /**
@@ -139,7 +143,7 @@ export class MemoryBlockCache {
       } else if (slot !== undefined && entry.blocks.get(slot) === pending) {
         entry.blocks.delete(slot)
       }
-      return { block, expiries }
+      return { block, expiries, degraded }
     })
     if (slot === undefined) entry.first = pending
     else entry.blocks.set(slot, pending)
@@ -172,7 +176,7 @@ export class MemoryBlockCache {
     revision: string,
     options: CompileMemoryBlockOptions,
     asOfMs: number,
-  ): Promise<CompiledMemoryBlock & { readonly degraded: readonly string[] }> {
+  ): Promise<CompiledMemoryBlock> {
     const store = this.options.store === undefined ? undefined : await this.storeWithin(repo.dir)
     const key = this.persistKey(revision, name)
     const stored = store === undefined ? undefined : await store.getBlock(key)

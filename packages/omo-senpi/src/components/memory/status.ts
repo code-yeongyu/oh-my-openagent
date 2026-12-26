@@ -4,6 +4,7 @@ import { join } from "node:path"
 import {
   GitMemoryRepo,
   createLockRecord,
+  measureSystemProjection,
   memoryWriterLockPath,
   readReflectionParkFile,
   withLock,
@@ -224,9 +225,8 @@ async function readStreak(context: MemoryIdentityContext): Promise<number> {
 }
 
 /**
- * The same estimate, computed once per commit. A commit is immutable, so a second caller at the same
- * HEAD is owed the identical number and nothing has to be re-read to produce it; the prompt path asks
- * on every turn and would otherwise list the tree and read every system blob each time.
+ * Pressure checks can reuse HEAD until a file expires. Only cache revisions with no pending expiry;
+ * pinned prompts have their own cache keyed by the pin's expiry slot.
  *
  * A failed read is NOT cached and NOT swallowed. Reporting zero for a repository whose size is merely
  * unknown is the one answer that silences the advisory exactly when it cannot be trusted.
@@ -238,8 +238,9 @@ export async function estimateSystemTokensCached(
 ): Promise<number> {
   const cached = cache.get(head)
   if (cached !== undefined) return cached
-  const estimate = await estimateSystemTokens(repo, head)
-  cache.set(head, estimate)
+  const { totalBytes, hasPendingExpiry } = await committedSystemProjection(repo, head)
+  const estimate = Math.floor(totalBytes / 4)
+  if (!hasPendingExpiry) cache.set(head, estimate)
   return estimate
 }
 
@@ -257,19 +258,26 @@ export async function systemPressureReached(
   )
 }
 
-export async function estimateSystemTokens(repo: GitRepoForStatus, head: string): Promise<number> {
-  const oids = (await repo.lsTreeBlobs(head)).filter(({ path }) => isSystemMarkdown(path)).map(({ oid }) => oid)
-  const contents = await repo.readBlobs(oids)
-  let totalBytes = 0
-  for (const oid of oids) {
-    const content = contents.get(oid)
-    if (content === undefined) throw new Error(`memory blob ${oid} is missing`)
-    totalBytes += Buffer.byteLength(content, "utf8")
-  }
-  return Math.floor(totalBytes / 4)
+export async function estimateSystemTokens(repo: GitRepoForStatus, head: string, asOfMs?: number): Promise<number> {
+  return Math.floor((await committedSystemProjection(repo, head, asOfMs)).totalBytes / 4)
 }
 
-function isSystemMarkdown(path: string): boolean {
+export async function committedSystemProjection(
+  repo: Pick<GitRepoForStatus, "lsTreeBlobs" | "readBlobs">,
+  head: string,
+  asOfMs?: number,
+) {
+  const files = (await repo.lsTreeBlobs(head)).filter(({ path }) => isSystemMarkdown(path))
+  const contents = await repo.readBlobs(files.map(({ oid }) => oid))
+  const sources = files.map(({ path, oid }) => {
+    const content = contents.get(oid)
+    if (content === undefined) throw new Error(`memory blob ${oid} is missing`)
+    return { path, content }
+  })
+  return measureSystemProjection(sources, asOfMs)
+}
+
+export function isSystemMarkdown(path: string): boolean {
   return path.startsWith("system/") && path.endsWith(".md")
 }
 
