@@ -72,7 +72,7 @@ describe("repo.compare", () => {
       behind: 1,
       mergeBase: SHA,
       commits: [{ subject: "fix: x", author: "Ann" }],
-      files: [{ path: "a.ts" }],
+      files: [{ path: "a.ts", status: "modified" }],
       truncated: true,
     });
     expect(new URL(seen[0]?.url ?? "").pathname).toBe("/repos/acme/widgets/compare/dev...feat%2Fx");
