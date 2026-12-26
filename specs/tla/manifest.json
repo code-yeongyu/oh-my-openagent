@@ -590,6 +590,73 @@
       "description": "Recall note text in immutable segments shared by concurrent sessions: exact answers, one write per blob, no removal of the only live copy"
     },
     {
+      "id": "computer-win32-input-guard",
+      "spec": "specs/tla/computer-win32-input-guard.tla.ts",
+      "watch": [
+        "crates/omo-computer-backend-win32/src/guard/beat.rs",
+        "crates/omo-computer-backend-win32/src/guard/judge.rs",
+        "crates/omo-computer-backend-win32/src/guard/judge/drain.rs",
+        "crates/omo-computer-backend-win32/src/guard/mod.rs",
+        "crates/omo-computer-backend-win32/src/guard/os.rs",
+        "crates/omo-computer-backend-win32/src/guard/report.rs",
+        "crates/omo-computer-backend-win32/src/guard/tests/replay.rs",
+        "crates/omo-computer-backend-win32/src/guard/tests/replay.txt"
+      ],
+      "description": "Every Escape under a Windows lease is answered to the session or reaches the app, a withheld key stays withheld until it is up or its time is over, also after the end of the lease, and no loss of the hooks keeps the input"
+    },
+    {
+      "id": "computer-win32-lease-handover",
+      "spec": "specs/tla/computer-win32-lease-handover.tla.ts",
+      "watch": [
+        "crates/omo-computer-backend-win32/src/guard/judge.rs",
+        "crates/omo-computer-backend-win32/src/guard/judge/drain.rs",
+        "crates/omo-computer-backend-win32/src/guard/mod.rs",
+        "crates/omo-computer-backend-win32/src/guard/report.rs",
+        "crates/omo-computer-backend-win32/src/guard/tests/replay.rs",
+        "crates/omo-computer-backend-win32/src/guard/tests/handover.txt"
+      ],
+      "description": "A Windows lease that begins while the last one still withholds a key goes on with it under the old limit, takes it for no input of its own before that unless it is Escape, and leaves no key down in an app"
+    },
+    {
+      "id": "computer-win32-held-keys",
+      "spec": "specs/tla/computer-win32-held-keys.tla.ts",
+      "watch": [
+        "crates/omo-computer-backend-win32/src/guard/judge.rs",
+        "crates/omo-computer-backend-win32/src/guard/judge/drain.rs",
+        "crates/omo-computer-backend-win32/src/guard/mod.rs",
+        "crates/omo-computer-backend-win32/src/guard/report.rs",
+        "crates/omo-computer-backend-win32/src/guard/tests/held_keys.rs"
+      ],
+      "description": "The Windows lease hooks stay in while a key they withheld is down, whatever step the judge, the next judge and the end of the lease stop at"
+    },
+    {
+      "id": "computer-win32-foreground-lease",
+      "spec": "specs/tla/computer-win32-foreground-lease.tla.ts",
+      "watch": [
+        "crates/omo-computer-backend-win32/src/foreground/lease.rs",
+        "crates/omo-computer-backend-win32/src/foreground/arrival.rs",
+        "crates/omo-computer-backend-win32/src/foreground/spaces.rs",
+        "crates/omo-computer-backend-win32/src/guard/user_input.rs",
+        "crates/omo-computer-backend-win32/src/foreground/input.rs",
+        "crates/omo-computer-backend-win32/src/foreground/tests/replay.rs",
+        "crates/omo-computer-backend-win32/src/foreground/tests/replay/stage.rs",
+        "crates/omo-computer-backend-win32/src/foreground/tests/replay.txt"
+      ],
+      "description": "A Windows foreground lease gives back the window, desktop, pointer and held input, never takes them from the user, and tries a desktop change the shell dropped once more, in time and never after the user's input"
+    },
+    {
+      "id": "computer-win32-lease-assembly",
+      "spec": "specs/tla/computer-win32-lease-assembly.tla.ts",
+      "watch": [
+        "crates/omo-computer-backend-win32/src/backend/lease.rs",
+        "crates/omo-computer-backend-win32/src/backend/tests/replay.rs",
+        "crates/omo-computer-backend-win32/src/backend/tests/replay.txt",
+        "crates/omo-computer-session/src/grant/input_guard.rs",
+        "crates/omo-computer-session/src/grant/origin.rs"
+      ],
+      "description": "A leased Windows call sends only input its guard knows, checks before each half of a click, ends at an Escape or a lost presence surface, records the Escape whenever it came, and leaves nothing pressed"
+    },
+    {
       "id": "sync-resume",
       "spec": "specs/tla/sync-resume.tla.ts",
       "watch": [
