@@ -6209,7 +6209,7 @@
     {
      "type": "session",
      "version": 3,
-     "engineVersion": "2026.12.26",
+     "engineVersion": "2026.12.26-5",
      "id": "<uuid:1>",
      "timestamp": "<ts:entries.timestamp:1>",
      "cwd": "<sandbox>/work"
