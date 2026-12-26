@@ -229,6 +229,26 @@ describe("a store that never runs out of parts", () => {
   })
 })
 
+test("#given a main entry that names more parts than a sign-in can have #when it is read #then the parts are not read at all", async () => {
+  const windows = credentialManager()
+  await windows.store().write(signIn(6000))
+  const main = [...windows.entries.keys()].find((name) => !name.includes(".")) ?? ""
+  windows.entries.set(main, (windows.entries.get(main) ?? "").replace(/"count":\d+/, '"count":1000000'))
+  let parts = 0
+  const secrets: SecretApi = {
+    ...windows.secrets,
+    get: async (entry) => {
+      if (!entry.name.includes(".")) return windows.secrets.get(entry)
+      parts += 1
+      if (parts > 10_000) throw new Error("the read did not stop by itself")
+      return "again"
+    },
+  }
+
+  await expect(windows.store(secrets).read()).rejects.toThrow("can't be read")
+  expect(parts).toBe(0)
+})
+
 test("#given a sign-in that is too long for the parts allowed #when it is stored #then that fails before anything is written", async () => {
   const windows = credentialManager()
   const refused = await windows

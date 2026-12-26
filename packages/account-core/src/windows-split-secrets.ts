@@ -171,8 +171,9 @@ function manifestOf(main: string | null): Manifest | null {
   if (main === null || !main.startsWith('{"omoSplit":1,')) return null
   try {
     const { slot, count, sha256 } = JSON.parse(main) as Partial<Manifest>
-    if ((slot !== "a" && slot !== "b") || !Number.isSafeInteger(count) || typeof sha256 !== "string") return null
-    return { omoSplit: 1, slot, count: count as number, sha256 }
+    if ((slot !== "a" && slot !== "b") || typeof sha256 !== "string") return null
+    if (count === undefined || !Number.isSafeInteger(count) || count < 1 || count > MAX_PARTS) return null
+    return { omoSplit: 1, slot, count, sha256 }
   } catch {
     return null
   }
