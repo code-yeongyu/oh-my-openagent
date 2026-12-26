@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test"
+import { createHash } from "node:crypto"
 import { mkdir, symlink } from "node:fs/promises"
 import { join } from "node:path"
 import { createCredentialStore, type SecretApi, tidyWindowsSignIn } from "./keystore"
@@ -93,6 +94,14 @@ describe("the sign-in of an omo home", () => {
 
     for (const same of [join(home, ".omo"), `${join(home, ".omo")}/`, join(home, "link"), " "])
       expect(await omoWith(same, os, home).token()).toBe("the user's")
+  })
+
+  test("#given the default home #when it signs in #then the entry has the name every earlier omo gave it", async () => {
+    const [home, os] = [await temporaryHome(), osStore()]
+    await omoWith(undefined, os, home).write("the user's")
+
+    // Older versions on the same computer look for this name; another one would sign them out, and this one after them.
+    expect([...os.entries.keys()]).toEqual([`omo-cli/${createHash("sha256").update(api).digest("hex")}`])
   })
 
   test("#given a home that does not exist yet #when it is created later #then the sign-in stays the same one", async () => {
