@@ -22,6 +22,9 @@ afterEach(async () => {
 })
 
 const never = new AbortController().signal
+// The host hands no permissions to an engine on Windows yet: nothing there checks the file's owner. It drives no Windows
+// desktop either, so only the scripted one takes input there. `consent-file.test.ts` holds what Windows gets.
+const handsOver = test.skipIf(process.platform === "win32")
 const lifetimes = { cell: never, turn: never, kernel: never, context: never, session: never }
 
 // Plain JavaScript: the type checks of this package are stricter than those of the Senpi component it loads.
@@ -79,7 +82,7 @@ async function session(rules, extra = {}) {
   }
 }
 
-test("the engine accepts every variable the host starts a release of it with", async () => {
+handsOver("the engine accepts every variable the host starts a release of it with", async () => {
   const root = await mkdtemp(join(tmpdir(), "omo-host-release-"))
   cleanups.push(() => rm(root, { recursive: true, force: true }))
   const host = "darwin-arm64"
@@ -112,7 +115,7 @@ test("the engine accepts every variable the host starts a release of it with", a
   expect(isRunning(desktop.pid)).toBe(true)
 })
 
-test("the engine follows the user's rule for input from call to call, and its file ends with it", async () => {
+handsOver("the engine follows the user's rule for input from call to call, and its file ends with it", async () => {
   const rules = { computer: "allow" }
   const { runtime, look, type, past, delivered, left } = await session(rules)
   expect(await type("one")).toHaveProperty("reports.0.effect")
@@ -128,7 +131,7 @@ test("the engine follows the user's rule for input from call to call, and its fi
 })
 
 describe("a rule that is taken back while its file cannot be replaced", () => {
-  test("the engine refuses input all the same", async () => {
+  handsOver("the engine refuses input all the same", async () => {
     const rules = { computer: "allow" }
     const { type, past, delivered, own, pid } = await session(rules)
     await type("one")
@@ -143,7 +146,7 @@ describe("a rule that is taken back while its file cannot be replaced", () => {
     expect(isRunning(pid())).toBe(true)
   })
 
-  test("an engine whose old file cannot even be emptied is ended", async () => {
+  handsOver("an engine whose old file cannot even be emptied is ended", async () => {
     const rules = { computer: "allow" }
     const { type, past, delivered, own, pid } = await session(rules)
     await type("one")
@@ -159,7 +162,7 @@ describe("a rule that is taken back while its file cannot be replaced", () => {
   })
 })
 
-test("one answer lets input through for one run, and then the engine refuses it", async () => {
+handsOver("one answer lets input through for one run, and then the engine refuses it", async () => {
   const { runtime, asked, look, type, past, delivered } = await session({})
   await type("one")
   await type("two")

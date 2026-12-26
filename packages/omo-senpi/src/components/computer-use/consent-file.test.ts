@@ -46,7 +46,7 @@ describe("#given the files the engine's own tests read", () => {
   })
 })
 
-describe("#given a host that launches an engine", () => {
+describe.skipIf(process.platform === "win32")("#given a host that launches an engine", () => {
   test("#when it hands the consent over #then one private file in a directory of its own holds it", async () => {
     const root = await runtimeDir()
     const [one, two] = await Promise.all([handOverConsent(allowed, root), handOverConsent(allowed, root)])
@@ -106,3 +106,14 @@ describe("#given a host that launches an engine", () => {
     expect(await readdir(dirname(missing))).toEqual([])
   })
 })
+
+test.skipIf(process.platform !== "win32")(
+  "#given Windows #when input is allowed #then no file is written and the engine is told nothing",
+  async () => {
+    const root = await runtimeDir()
+    const consent = await handOverConsent(allowed, root)
+    await consent.update(allowed)
+    expect(consent.env).toEqual({})
+    expect(await readdir(root)).toEqual([])
+  },
+)
