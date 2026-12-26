@@ -42,7 +42,7 @@ There are two entry points. Check both when you change launcher behavior:
 
 ## Launcher modules (`bin/lib/`)
 
-- `engine-prepare.js`: prepares the installed engine at postinstall and again before every engine start, because install scripts are often blocked (#8713). A failure warns and never blocks the launch.
+- `engine-prepare.js`: prepares the installed engine at postinstall and again before every engine start, because install scripts are often blocked (#8713). Preparation includes the pinned engine's exact Devin catch-all retry-classifier bridge. A failure warns and never blocks the launch.
 - `launch-spec-mode.js`: strips group and world write bits from `plugin/daemon-launch-spec.json`. The task host refuses a writable spec, and package extraction applies the installer's umask (#9208). Change only a regular file this user owns, and never follow a symlink. `omo doctor` reports a spec the host would still refuse.
 - `diagnostics.js`: the one implementation behind the SDK `diagnostics` namespace. `omo doctor` (`doctor.js`) only parses arguments, calls it and renders, for both entry points. Its contract is `diagnostics-contract.d.ts`.
 - `engine-processes.js` and `reapStaleEngines`: terminate only pids that were named explicitly and are still stale at request time. Pattern-killing is forbidden.
