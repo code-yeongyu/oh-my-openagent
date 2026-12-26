@@ -20,7 +20,7 @@ import { probeSecretServiceLock, type SecretServiceLockProbe } from "./secret-se
 import { heldCredentialLease, withCredentialLock } from "./credential-lock"
 import { type KeyringRelation, type OpenKeyringState, routeLinuxStore } from "./linux-store-route"
 import { createStateFileStore } from "./state-file-store"
-import { splitWindowsSecrets } from "./windows-split-secrets"
+import { removeUnnamedParts, splitWindowsSecrets } from "./windows-split-secrets"
 
 type SecretKey = { readonly service: string; readonly name: string }
 export type SecretApi = {
@@ -251,6 +251,19 @@ export function createCredentialStore(
     ...(store.migrationPending === undefined ? {} : { migrationPending: store.migrationPending }),
     ...(store.storage === undefined ? {} : { storage: store.storage }),
   }
+}
+
+/** Once at omo's start, on Windows: tidies up entries of a split sign-in that an interrupted write or an older omo left. */
+export async function tidyWindowsSignIn(
+  api: string,
+  options: { readonly secrets?: SecretApi; readonly platform?: NodeJS.Platform; readonly home?: string } = {},
+): Promise<void> {
+  if ((options.platform ?? process.platform) !== "win32") return
+  const secrets = options.secrets ?? (typeof Bun === "undefined" ? undefined : Bun.secrets)
+  if (secrets === undefined) return
+  await removeUnnamedParts(secrets, { service: "omo-cli", name: credentialId(api) }, (action) =>
+    withCredentialLock(api, action, options.home),
+  )
 }
 
 export function createSealedStore<T>(

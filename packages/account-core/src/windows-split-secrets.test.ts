@@ -1,9 +1,11 @@
+import { AsyncResource } from "node:async_hooks"
 import { describe, expect, onTestFinished, spyOn, test } from "bun:test"
-import { createCredentialStore, type SecretApi } from "./keystore"
+import { createCredentialStore, type SecretApi, tidyWindowsSignIn } from "./keystore"
 import type { Credentials } from "./protocol"
 import { createSession } from "./session"
 import { grant, noOwnDevice, privateKeys, temporaryHome } from "./test-support"
-import { WINDOWS_ENTRY_BYTES } from "./windows-split-secrets"
+import { withCredentialLock } from "./credential-lock"
+import { removeUnnamedParts, WINDOWS_ENTRY_BYTES } from "./windows-split-secrets"
 
 const api = "https://windows.example.test"
 
@@ -177,4 +179,119 @@ test("a refused write names the store's code and number and never the secret", a
   const failure = String(await store.write(signIn(600)).catch((error: unknown) => error))
   expect(failure).toContain("Cannot access Windows Credential Manager (ERR_SECRETS_PLATFORM_ERROR, 1783).")
   expect(failure).not.toContain(grant.refreshToken)
+})
+
+describe("the clean-up at omo's start", () => {
+  // Another omo does not run in the lock holder's async context.
+  const outside = AsyncResource.bind((run: () => Promise<void>) => run())
+  const partsOf = (entries: ReadonlyMap<string, string>) =>
+    [...entries.keys()].filter((name) => /\.[ab]\.\d+$/.test(name))
+
+  test("#given parts without a main entry #when omo starts #then they are gone", async () => {
+    const windows = credentialManager()
+    const home = await temporaryHome()
+    await windows.store().write(signIn(6000))
+    // What an omo that knows only the main entry does on sign-out.
+    for (const name of windows.entries.keys())
+      if (!partsOf(windows.entries).includes(name)) windows.entries.delete(name)
+    expect(partsOf(windows.entries).length).toBeGreaterThan(1)
+
+    await tidyWindowsSignIn(api, { platform: "win32", secrets: windows.secrets, home })
+
+    expect([...windows.entries.keys()]).toEqual([])
+  })
+
+  test("#given a split sign-in and parts of an earlier one #when omo starts #then only the earlier parts go and the sign-in reads as before", async () => {
+    const windows = credentialManager()
+    const home = await temporaryHome()
+    const current = signIn(3000)
+    await windows.store().write(current)
+    const named = partsOf(windows.entries)
+    for (const name of named) windows.entries.set(name.replace(".a.", ".b."), "earlier")
+
+    await tidyWindowsSignIn(api, { platform: "win32", secrets: windows.secrets, home })
+
+    expect(partsOf(windows.entries)).toEqual(named)
+    expect(await windows.store().read()).toMatchObject({ accessToken: current.accessToken })
+  })
+
+  test("#given a sign-in that is just being stored, its parts written and its main entry not yet #when a second omo starts #then the sign-in is kept", async () => {
+    const windows = credentialManager()
+    const home = await temporaryHome()
+    const current = signIn(6000)
+    const partsWritten = Promise.withResolvers<string>()
+    const goOn = Promise.withResolvers<void>()
+    const paused: SecretApi = {
+      ...windows.secrets,
+      set: async (entry) => {
+        if (entry.value.startsWith('{"omoSplit"')) {
+          partsWritten.resolve(entry.name)
+          await goOn.promise
+        }
+        return windows.secrets.set(entry)
+      },
+    }
+    const writing = createCredentialStore(api, { platform: "win32", secrets: paused, home }).write(current)
+    const key = { service: "omo-cli", name: await partsWritten.promise }
+
+    // The writer holds the lock, so whoever asks for it gets it only once the main entry is written.
+    await removeUnnamedParts(windows.secrets, key, async (action) => {
+      goOn.resolve()
+      await writing
+      await action()
+    })
+    goOn.resolve()
+    await writing
+
+    expect(await windows.store().read()).toMatchObject({ accessToken: current.accessToken })
+  })
+
+  test("#given another omo holds the sign-in lock #when omo starts with parts to remove #then it removes them only after the lock is free", async () => {
+    const windows = credentialManager()
+    const home = await temporaryHome()
+    await windows.store().write(signIn(6000))
+    const parts = partsOf(windows.entries)
+    for (const name of windows.entries.keys()) if (!parts.includes(name)) windows.entries.delete(name)
+    let tidying = Promise.resolve()
+
+    await withCredentialLock(
+      api,
+      async () => {
+        const looked = Promise.withResolvers<void>()
+        const secrets: SecretApi = {
+          ...windows.secrets,
+          get: async (entry) => {
+            if (entry.name.endsWith(".b.0")) looked.resolve()
+            return windows.secrets.get(entry)
+          },
+        }
+        tidying = outside(() => tidyWindowsSignIn(api, { platform: "win32", secrets, home }))
+        await looked.promise
+        // Everything the clean-up does without waiting for the lock is done by the next turn of the event loop.
+        await new Promise((resolve) => setImmediate(resolve))
+        expect(partsOf(windows.entries)).toEqual(parts)
+      },
+      home,
+    )
+    await tidying
+
+    expect([...windows.entries.keys()]).toEqual([])
+  })
+
+  test("#given nothing to tidy up #when omo starts #then it changes nothing and does not wait for the sign-in lock", async () => {
+    const windows = credentialManager()
+    const home = await temporaryHome()
+    await windows.store().write(signIn(6000))
+    windows.crashAfter(1000)
+
+    await withCredentialLock(
+      api,
+      async () => {
+        await outside(() => tidyWindowsSignIn(api, { platform: "win32", secrets: windows.secrets, home }))
+      },
+      home,
+    )
+
+    expect(windows.changes()).toBe(0)
+  })
 })

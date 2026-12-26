@@ -21,13 +21,7 @@ export function splitWindowsSecrets(entries: SecretApi): SecretApi {
   const known = wrapped.get(entries)
   if (known !== undefined) return known
 
-  const part = (key: Key, slot: Slot, index: number): Key => ({ ...key, name: `${key.name}.${slot}.${index}` })
-  // Parts are written from the first and removed from the last, so whatever an interruption leaves starts at 0.
-  const clearSlot = async (key: Key, slot: Slot): Promise<void> => {
-    let count = 0
-    while ((await entries.get(part(key, slot, count))) !== null) count += 1
-    while (count > 0) await entries.delete(part(key, slot, --count))
-  }
+  const clearSlot = (key: Key, slot: Slot): Promise<void> => clearSlotOf(entries, key, slot)
   const join = async (key: Key, manifest: Manifest): Promise<string | null> => {
     const parts: string[] = []
     for (let index = 0; index < manifest.count; index += 1) {
@@ -74,7 +68,7 @@ export function splitWindowsSecrets(entries: SecretApi): SecretApi {
     },
     async delete(key) {
       const deleted = await entries.delete(key)
-      // Signed out from here on. Removing the rest belongs to the sign-out, so a failure is the caller's to report.
+      // Remove every part of a split credential on sign-out; a failed removal is the caller's to report.
       for (const slot of SLOTS) await clearSlot(key, slot)
       return deleted
     },
@@ -88,6 +82,37 @@ export function splitWindowsSecrets(entries: SecretApi): SecretApi {
   }
   wrapped.set(entries, split)
   return split
+}
+
+/**
+ * Removes the parts that the main entry does not name. `underLock` must be the lock that every writer holds: a write puts
+ * its parts in place before the main entry that names them.
+ */
+export async function removeUnnamedParts(
+  entries: SecretApi,
+  key: Key,
+  underLock: (action: () => Promise<void>) => Promise<void>,
+): Promise<void> {
+  const unnamed = async (): Promise<Slot[]> => {
+    const named = manifestOf(await entries.get(key))?.slot
+    const found: Slot[] = []
+    for (const slot of SLOTS) if (slot !== named && (await entries.get(part(key, slot, 0))) !== null) found.push(slot)
+    return found
+  }
+  // The usual start finds none and takes no lock.
+  if ((await unnamed()).length === 0) return
+  await underLock(async () => {
+    for (const slot of await unnamed()) await clearSlotOf(entries, key, slot)
+  })
+}
+
+const part = (key: Key, slot: Slot, index: number): Key => ({ ...key, name: `${key.name}.${slot}.${index}` })
+
+// Parts are written from the first and removed from the last, so whatever an interruption leaves starts at 0.
+async function clearSlotOf(entries: SecretApi, key: Key, slot: Slot): Promise<void> {
+  let count = 0
+  while ((await entries.get(part(key, slot, count))) !== null) count += 1
+  while (count > 0) await entries.delete(part(key, slot, --count))
 }
 
 const digest = (value: string): string => createHash("sha256").update(value).digest("hex")
