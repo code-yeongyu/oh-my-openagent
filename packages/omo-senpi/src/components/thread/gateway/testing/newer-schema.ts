@@ -17,8 +17,11 @@ export function storeMigratedByNewerBuild(
   mkdirSync(gatewayRootDirectory(agentDir), { recursive: true })
   const db = new Database(gatewayDatabasePath(agentDir))
   try {
-    for (const step of GATEWAY_MIGRATIONS) for (const statement of step) db.exec(statement)
-    db.exec(`PRAGMA user_version = ${gateway}`)
+    // One commit in all: one per statement took minutes on a Windows runner with a busy disk (#16528).
+    db.transaction(() => {
+      for (const step of GATEWAY_MIGRATIONS) for (const statement of step) db.exec(statement)
+      db.exec(`PRAGMA user_version = ${gateway}`)
+    })()
   } finally {
     db.close()
   }

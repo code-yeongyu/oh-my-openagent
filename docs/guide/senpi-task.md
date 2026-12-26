@@ -137,6 +137,12 @@ the workspace beside its original as `<clone>.retained-<timestamp>`. The
 outcome rides every result surface as `isolation`, and the completion
 notification renders it as `isolation: <kind> via <backend>`.
 
+Changes a child makes inside a git submodule are not merged back. The result
+names those submodules in `isolation.omitted_submodules`, the notification says
+so, and the child's checkout is kept at `isolation.retained_dir`, also when
+everything else was merged. Delete the kept `<clone>.retained-<timestamp>`
+directory once you have taken what you need.
+
 A repository that cannot be cloned refuses the spawn with
 `isolation_unavailable` rather than quietly running the child against the real
 checkout, and an isolated child is never revived: once settled its clone is

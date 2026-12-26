@@ -21,6 +21,8 @@ export interface MergeState {
 export interface IsolationMergeResult extends MergeState {
   patch_path?: string
   nested_patch_paths?: string[]
+  /** Submodules the child changed that no patch carries. */
+  omitted_submodules?: string[]
   summary_path: string
   files_changed: number
 }
@@ -121,7 +123,13 @@ export async function writeArtifacts(delta: DeltaPatchResult, options: ArtifactO
     for (const path of nested.patch.split("\n").flatMap(parseDiffGitLinePaths))
       files.add(`${nested.relativePath}/${path}`)
   }
-  return { patch_path, nested_patch_paths, summary_path: join(dir, "isolation-summary.md"), files_changed: files.size }
+  return {
+    patch_path,
+    nested_patch_paths,
+    ...(delta.omittedSubmodules.length ? { omitted_submodules: delta.omittedSubmodules } : {}),
+    summary_path: join(dir, "isolation-summary.md"),
+    files_changed: files.size,
+  }
 }
 /** A pre-existing symlink on the owned artifact path would redirect every write.
  * Only components at or below the caller's artifacts directory are ours to judge:

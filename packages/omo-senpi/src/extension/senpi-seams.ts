@@ -23,6 +23,8 @@ export const SENPI_SEAMS = {
   hostVersion: "string",
   lifecycle: "object",
   "lifecycle.markRunCompleted": "function",
+  // "property": reading it throws until the session is bound, and this list is checked before that.
+  "lifecycle.obligations": "property",
   on: "function",
   provideEvalHandleHost: "function",
   registerFilesystemPolicy: "function",

@@ -75,6 +75,8 @@ export function parseOptionalIsolation(record: Record<string, unknown>): Isolati
   const summaryPath = readOptionalString(mergeResult, "summaryPath")
   const filesChanged = readOptionalNumber(mergeResult, "filesChanged")
   const nestedPatchPaths = readOptionalStringArray(mergeResult, "nestedPatchPaths")
+  const omittedSubmodules = readOptionalStringArray(mergeResult, "omittedSubmodules")
+  const retainedDir = readOptionalString(mergeResult, "retainedDir")
   const branchName = readOptionalString(mergeResult, "branchName")
   const partial = readOptionalBoolean(mergeResult, "partial")
   const conflict = readOptionalString(mergeResult, "conflict")
@@ -89,6 +91,8 @@ export function parseOptionalIsolation(record: Record<string, unknown>): Isolati
     ...(summaryPath === undefined ? {} : { summaryPath }),
     ...(filesChanged === undefined ? {} : { filesChanged }),
     ...(nestedPatchPaths === undefined ? {} : { nestedPatchPaths }),
+    ...(omittedSubmodules === undefined ? {} : { omittedSubmodules }),
+    ...(retainedDir === undefined ? {} : { retainedDir }),
     ...(branchName === undefined ? {} : { branchName }),
     ...(partial === undefined ? {} : { partial }),
     ...(conflict === undefined ? {} : { conflict }),

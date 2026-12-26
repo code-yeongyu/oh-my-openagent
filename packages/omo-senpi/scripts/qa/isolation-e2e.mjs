@@ -5,7 +5,7 @@
 // is needed and the real ~/.senpi/agent is never read or written.
 //
 // Usage: node isolation-e2e.mjs [--evidence-dir <d>] [--plugin-root <p>] [--senpi-cli <p>]
-//                               [--only applied,conflict,control] [--keep-sandbox] [--self-test]
+//                               [--only applied,conflict,submodule,nested,only-copy,control] [--keep-sandbox] [--self-test]
 import { spawnSync } from "node:child_process"
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs"
 import { delimiter, dirname, join, resolve } from "node:path"
@@ -15,10 +15,16 @@ import { createSandbox } from "./drive.mjs"
 import {
   APPLIED_SCRIPT,
   CONFLICT_SCRIPT,
+  IDLE_SCRIPT,
+  NESTED_SCRIPT,
   OMO_CONFIG,
+  ONLY_COPY_SCRIPT,
+  SUBMODULE_SCRIPT,
   assertApplied,
   assertIsolatedRejected,
   assertNotApplied,
+  assertOnlyCopyKept,
+  assertSubmoduleKept,
 } from "./isolation-e2e-scenarios.mjs"
 import { isolatedChildEnv } from "./sandbox-child-env.mjs"
 
@@ -47,7 +53,7 @@ function git(cwd, ...args) {
   return result.stdout
 }
 
-function seed(sandbox, pluginRoot, script) {
+function seed(sandbox, pluginRoot, script, submodule) {
   for (const dir of [
     sandbox.cwd,
     sandbox.agentDir,
@@ -70,6 +76,13 @@ function seed(sandbox, pluginRoot, script) {
   writeFileSync(join(sandbox.cwd, "README.md"), "isolation e2e fixture\n")
   git(sandbox.cwd, "add", "README.md")
   git(sandbox.cwd, "commit", "-q", "-m", "seed")
+  if (submodule !== undefined) {
+    // Any repository serves as the source; a clone of the seed commit is one.
+    const source = join(sandbox.root, "submodule-source")
+    git(sandbox.root, "clone", "-q", sandbox.cwd, source)
+    git(sandbox.cwd, "-c", "protocol.file.allow=always", "submodule", "--quiet", "add", source, submodule)
+    git(sandbox.cwd, "commit", "-q", "-m", "submodule")
+  }
   mkdirSync(join(sandbox.cwd, ".omo"), { recursive: true })
   writeFileSync(join(sandbox.cwd, ".omo", "omo.json"), `${JSON.stringify(OMO_CONFIG, null, 2)}\n`)
   writeFileSync(join(sandbox.cwd, "mock-script.json"), `${JSON.stringify(script, null, 2)}\n`)
@@ -97,12 +110,35 @@ function runSenpi(senpiBin, sandbox, prompt) {
   })
 }
 
-function scenario({ name, script, assert, senpiBin, pluginRoot, keepSandbox }) {
+/** A gitignored repository inside the checkout, as a scratch folder of the user's. */
+function addIgnoredRepo(sandbox) {
+  const inner = join(sandbox.cwd, ".scratch", "inner")
+  mkdirSync(inner, { recursive: true })
+  git(inner, "init", "-q", "-b", "main")
+  writeFileSync(join(inner, "note.txt"), "the user's\n")
+  git(inner, "add", ".")
+  git(inner, "-c", "user.name=QA", "-c", "user.email=qa@example.invalid", "commit", "-q", "-m", "inner")
+  writeFileSync(join(sandbox.cwd, ".gitignore"), ".scratch/\n")
+  git(sandbox.cwd, "add", ".gitignore")
+  git(sandbox.cwd, "commit", "-q", "-m", "ignore")
+}
+
+/** Starts a session in another project of the same user. Its startup sweep sees the clone, but no record of it. */
+function startOtherProject(sandbox, senpiBin, pluginRoot) {
+  const cwd = join(sandbox.root, "other-project")
+  const other = { ...sandbox, cwd, canonicalCwd: cwd }
+  seed(other, pluginRoot, IDLE_SCRIPT)
+  sandbox.secondExit = runSenpi(senpiBin, other, "say you are done").status
+}
+
+function scenario({ name, script, submodule, prepare, after, assert, senpiBin, pluginRoot, keepSandbox }) {
   const sandbox = createSandbox()
   const started = Date.now()
   try {
-    seed(sandbox, pluginRoot, script)
+    seed(sandbox, pluginRoot, script, submodule)
+    prepare?.(sandbox)
     const run = runSenpi(senpiBin, sandbox, "spawn the isolated child now")
+    after?.(sandbox, senpiBin, pluginRoot)
     const checks = assert(sandbox, run)
     return {
       name,
@@ -139,7 +175,7 @@ function main() {
   const pluginRoot = resolve(arg("--plugin-root", defaultPluginRoot))
   const controlPluginRoot = arg("--control-plugin-root")
   const keepSandbox = process.argv.includes("--keep-sandbox")
-  const only = String(arg("--only", "applied,conflict,control")).split(",")
+  const only = String(arg("--only", "applied,conflict,submodule,nested,only-copy,control")).split(",")
 
   const results = []
   if (only.includes("applied")) {
@@ -153,6 +189,45 @@ function main() {
         name: "conflict-not-applied",
         script: CONFLICT_SCRIPT,
         assert: assertNotApplied,
+        senpiBin,
+        pluginRoot,
+        keepSandbox,
+      }),
+    )
+  }
+  if (only.includes("submodule")) {
+    results.push(
+      scenario({
+        name: "submodule-kept",
+        script: SUBMODULE_SCRIPT,
+        submodule: "libs/sub",
+        assert: assertSubmoduleKept,
+        senpiBin,
+        pluginRoot,
+        keepSandbox,
+      }),
+    )
+  }
+  if (only.includes("nested")) {
+    results.push(
+      scenario({
+        name: "ignored-nested-repository",
+        script: NESTED_SCRIPT,
+        prepare: addIgnoredRepo,
+        assert: assertApplied,
+        senpiBin,
+        pluginRoot,
+        keepSandbox,
+      }),
+    )
+  }
+  if (only.includes("only-copy")) {
+    results.push(
+      scenario({
+        name: "only-copy-survives-another-project",
+        script: ONLY_COPY_SCRIPT,
+        after: startOtherProject,
+        assert: assertOnlyCopyKept,
         senpiBin,
         pluginRoot,
         keepSandbox,

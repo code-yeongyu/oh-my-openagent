@@ -13,6 +13,16 @@ on:
         type: boolean
         required: true
         default: false
+      run_presence:
+        description: Run the lease border capture and click-through probe on disposable Windows runners
+        type: boolean
+        required: true
+        default: false
+      run_capture:
+        description: Run the capture-marker-pixels and capture-session0-refused legs on windows-latest only
+        type: boolean
+        required: true
+        default: false
 
 permissions:
   contents: read
@@ -100,7 +110,7 @@ jobs:
           persist-credentials: false
       - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: "1.4.4"
+          bun-version: "1.5.0"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: windows-lease-facts-*
@@ -173,3 +183,161 @@ jobs:
             - The guard requires exactly one intended native test to pass and rejects zero, wrong, or multiple tests.
           JOB_SUMMARY_NEXT: Review the native probe and guard output before changing the opt-in workflow.
         run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
+
+  presence:
+    if: inputs.run_presence
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: windows-latest
+            target: x86_64-pc-windows-msvc
+          - runner: windows-11-arm
+            target: aarch64-pc-windows-msvc
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: "8.0.x"
+      - name: Setup Rust
+        shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          set -euo pipefail
+          toolchain=$(sed -n 's/^channel *= *"\(.*\)"/\1/p' rust-toolchain.toml)
+          rustup toolchain install "$toolchain" --profile minimal
+          rustup target add "$TARGET"
+      - name: Build the monitor capture tool
+        shell: bash
+        run: dotnet build script/qa/computer/probes/hosted-windows-live/wgc/omo-hwl-wgc.csproj -c Release -o "$RUNNER_TEMP/wgc" --nologo -v q
+      # The ARM64 image starts under the first sign-in privacy screen, above every topmost window
+      # (actions/runner-images#14677). Ends it, and the search and start hosts it leaves open.
+      - name: Clear the first sign-in screen
+        if: matrix.runner == 'windows-11-arm'
+        shell: powershell
+        run: |
+          Add-Type -Namespace Omo -Name Hit -MemberDefinition @'
+          [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(long point);
+          [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr window, out uint id);
+          public static int Owner(int x, int y) { uint id; GetWindowThreadProcessId(WindowFromPoint(((long)y << 32) | (uint)x), out id); return (int)id; }
+          '@
+          $first = 'WWAHost', 'UserOOBEBroker', 'SearchHost', 'StartMenuExperienceHost'
+          foreach ($try in 1..10) {
+            $over = @((1, 300), (700, 300) | ForEach-Object { Get-Process -Id ([Omo.Hit]::Owner($_[0], $_[1])) })
+            Write-Host "over the probe area: $($over.Name -join ', ')"
+            $shell = @($over | Where-Object { $first -contains $_.Name } | Sort-Object Id -Unique)
+            if ($shell.Count -eq 0) { exit 0 }
+            foreach ($process in $shell) { $process.Kill(); [void]$process.WaitForExit(10000) }
+          }
+          throw 'the first sign-in screen would not go'
+      - name: Lease border presence probe
+        id: probe
+        shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
+          TEST: the_lease_border_is_left_out_of_monitor_frames_and_lets_clicks_through
+        run: |
+          set -euo pipefail
+          export OMO_WGC_TOOL="$RUNNER_TEMP/wgc/omo-hwl-wgc.exe"
+          log="$RUNNER_TEMP/presence.log"
+          cargo test -p omo-computer-backend-win32 --test presence_live --target "$TARGET" --locked -- \
+            --ignored --exact "$TEST" --nocapture 2>&1 | tee "$log"
+          ./script/qa/computer/pool/windows-placement-reader-guard.sh "$log" "$TEST"
+      - name: Write job summary
+        if: always()
+        shell: bash
+        env:
+          LABEL: ${{ matrix.runner }}
+          RESULT: ${{ steps.probe.outcome }}
+        run: |
+          {
+            echo "### Windows presence: $LABEL ($RESULT)"
+            if [[ -f "$RUNNER_TEMP/presence.log" ]]; then
+              awk '/^(LEG|UNMEASURED) presence/ { print "- " $0 }' "$RUNNER_TEMP/presence.log"
+            else
+              echo 'UNMEASURED: the probe did not run.'
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  capture:
+    if: inputs.run_capture
+    runs-on: windows-latest
+    timeout-minutes: 20
+    env:
+      GUARD: ./script/qa/computer/pool/windows-placement-reader-guard.sh
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Setup Rust
+        shell: bash
+        run: |
+          set -euo pipefail
+          toolchain=$(sed -n 's/^channel *= *"\(.*\)"/\1/p' rust-toolchain.toml)
+          rustup toolchain install "$toolchain" --profile minimal
+          rustup target add x86_64-pc-windows-msvc
+      - name: Build the capture legs
+        id: build
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo test -p omo-computer-backend-win32 --test capture_live \
+            --target x86_64-pc-windows-msvc --locked --no-run --message-format=json >"$RUNNER_TEMP/build.jsonl"
+          legs=$(jq -r 'select(.target.name? == "capture_live") | .executable // empty' "$RUNNER_TEMP/build.jsonl")
+          cp "$legs" "$RUNNER_TEMP/capture-live.exe"
+      # A single test prints its name after its rows only when libtest runs more than one thread.
+      - name: capture-marker-pixels
+        shell: bash
+        run: |
+          set -euo pipefail
+          log="$RUNNER_TEMP/capture-marker-pixels.log"
+          "$RUNNER_TEMP/capture-live.exe" --ignored --exact capture_marker_pixels \
+            --nocapture --test-threads=2 2>&1 | tee "$log"
+          "$GUARD" "$log" capture_marker_pixels
+      # A scheduled task of the SYSTEM account runs in Session 0.
+      - name: Run capture-session0-refused as SYSTEM
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $log = Join-Path $env:RUNNER_TEMP 'capture-session0-refused.log'
+          $script = Join-Path $env:RUNNER_TEMP 'session0.cmd'
+          Set-Content -Encoding ascii $script @(
+            '@echo off'
+            "`"$env:RUNNER_TEMP\capture-live.exe`" --ignored --exact capture_session0_refused --nocapture --test-threads=2 > `"$log`" 2>&1"
+            "echo done > `"$env:RUNNER_TEMP\session0.done`""
+          )
+          $watcher = New-Object IO.FileSystemWatcher $env:RUNNER_TEMP, 'session0.done'
+          Register-ObjectEvent $watcher Created -SourceIdentifier session0
+          $watcher.EnableRaisingEvents = $true
+          $action = New-ScheduledTaskAction -Execute 'cmd.exe' -Argument "/c `"$script`""
+          Register-ScheduledTask -TaskName omo-capture-session0 -Action $action -User 'NT AUTHORITY\SYSTEM' | Out-Null
+          try {
+            Start-ScheduledTask -TaskName omo-capture-session0
+            if ($null -eq (Wait-Event -SourceIdentifier session0 -Timeout 300)) { throw 'the Session 0 task did not finish' }
+          } finally {
+            Unregister-ScheduledTask -TaskName omo-capture-session0 -Confirm:$false
+          }
+      - name: capture-session0-refused
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          log="$RUNNER_TEMP/capture-session0-refused.log"
+          cat "$log"
+          "$GUARD" "$log" capture_session0_refused
+      - name: Write job summary
+        if: always()
+        shell: bash
+        run: |
+          {
+            echo "### Windows capture legs at $GITHUB_SHA: ${{ job.status }}"
+            for leg in capture-marker-pixels capture-session0-refused; do
+              grep -h "^LEG $leg " "$RUNNER_TEMP/$leg.log" | sed 's/^/- /' || echo "- UNMEASURED: $leg printed no row"
+            done
+          } >>"$GITHUB_STEP_SUMMARY"

@@ -80,7 +80,7 @@ export type BeforeKeysDiscarded = ((discarded: DiscardedCredential) => Promise<v
 }
 
 /**
- * This machine's device service, told about the sign-in from memory (design D r9 sections 4-5): `adopt` gets a fresh
+ * This machine's device service, told about the sign-in (design D r9 sections 4-5): `adopt` gets a
  * sign-in's credential after the signed-out marker is gone, `forget` runs at every local end of a sign-in (logout on
  * every path, forget, a session the service ended). Neither ever reads the credential store, and neither throws: a
  * device service that is down or refuses never fails a sign-in or a sign-out.
@@ -91,7 +91,11 @@ export type MachineDeviceState =
   | { readonly kind: "unknown"; readonly reason: string; readonly endpoint?: string }
 
 export type DeviceServiceHandoff = {
-  readonly adopt: (credentials: Credentials) => Promise<void>
+  /**
+   * `renew` answers a stored sign-in with a live token, null once signed out. It is asked only when a service runs and
+   * the sign-in names no account, which is the one case that needs the token (#16675).
+   */
+  readonly adopt: (credentials: Credentials, renew?: () => Promise<Credentials | null>) => Promise<void>
   readonly forget: () => Promise<void>
   /**
    * What this machine's device service holds (#6503): `absent` only when no service runs or it holds no device;

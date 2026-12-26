@@ -16,12 +16,15 @@ import { pathToFileURL } from "node:url"
 export const INSTABOX_START_TIMEOUT_MINUTES = 10
 // Any other macOS label (GitHub-hosted macos-latest / macos-15, or a dedicated Blacksmith label) waits in a shared
 // pool: the account has five hosted macOS runners for every repository (#16737), so a few minutes in the queue is
-// normal. 30 minutes is about one macOS leg's own step budget, so past it the wait already costs more than the leg;
-// and a ci.yml run holds the ci-platform concurrency group meanwhile, so every newer platform run is cancelled behind
-// it (run 49675306944 held it ~70 minutes with two legs never started). Cancelling releases the group.
-const HOSTED_MACOS_START_TIMEOUT_MINUTES = 30
+// normal. On dev's 40 platform runs up to 2026-12-22 the legs that got a runner waited up to 28 minutes, and a 30-minute
+// deadline cancelled 7 runs with their Windows verdicts (#17721), so the deadline is about twice the longest wait seen.
+// It stays bounded because a ci.yml run holds the ci-platform concurrency group meanwhile, and every newer platform run
+// is cancelled behind it (run 49675306944 held it ~70 minutes with two legs never started). Cancelling releases it.
+export const HOSTED_MACOS_START_TIMEOUT_MINUTES = 60
 export const INSTABOX_MACOS_LABEL = "instabox-macos"
 const POLL_MS = 30_000
+/** Requests in a row that may fail, one per poll, before the watch gives up: about five minutes. */
+export const MAX_FAILED_REQUESTS = 10
 
 function startTimeoutMinutes(label) {
   return label === INSTABOX_MACOS_LABEL ? INSTABOX_START_TIMEOUT_MINUTES : HOSTED_MACOS_START_TIMEOUT_MINUTES
@@ -77,6 +80,19 @@ function expirySummary(expired) {
   ].join("\n")
 }
 
+/** One refused or broken answer must not end the watch: nothing else ends a run whose leg never starts (#17721). */
+async function persist(request, { sleep, pollMs, log }) {
+  for (let failures = 1; ; failures += 1) {
+    try {
+      return await request()
+    } catch (error) {
+      if (failures === MAX_FAILED_REQUESTS) throw error
+      log(`::warning::GitHub request failed (${failures} of ${MAX_FAILED_REQUESTS} in a row): ${error}`)
+      await sleep(pollMs)
+    }
+  }
+}
+
 /** The loop, with every effect injected: returns the process exit code. */
 export async function watch({
   mode,
@@ -92,8 +108,18 @@ export async function watch({
   writeSummary = (_markdown) => {},
   pollMs = POLL_MS,
 }) {
+  const retry = { sleep, pollMs, log }
   for (;;) {
-    const verdict = judgeStarts(await listJobs(), now(), { expect, self, labels })
+    let jobs
+    try {
+      jobs = await persist(listJobs, retry)
+    } catch (error) {
+      if (mode === "fallback") throw error
+      log(`::error::The macOS start watch could not read this run's jobs, so it cancels the run: ${error}`)
+      await persist(cancelRun, retry)
+      return 1
+    }
+    const verdict = judgeStarts(jobs, now(), { expect, self, labels })
     if (verdict.expired.length > 0) {
       writeSummary(expirySummary(verdict.expired))
       if (mode === "fallback") {
@@ -102,7 +128,7 @@ export async function watch({
         return 0
       }
       for (const line of expiryLines(verdict.expired)) log(`::error::${line}`)
-      await cancelRun()
+      await persist(cancelRun, retry)
       return 1
     }
     if (verdict.done) {

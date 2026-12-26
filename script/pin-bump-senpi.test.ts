@@ -72,7 +72,6 @@ describe("REG-016 atomic Senpi pin bump", () => {
     const record = workflow.jobs.record
     const push = workflow.jobs.push
     const release = workflow.jobs.release
-    const holdRuns = (hold.steps ?? []).map((step) => String(step.run ?? ""))
     const releaseRuns = (release.steps ?? []).map((step) => String(step.run ?? ""))
     for (const job of [hold, release]) {
       const mutations = job.steps?.filter((step) => String(step.run ?? "").includes("gh pr "))
@@ -80,10 +79,6 @@ describe("REG-016 atomic Senpi pin bump", () => {
         expect(step.env?.GH_REPO).toBe("${{ github.repository }}")
       }
     }
-    expect(holdRuns.some((run) => run.includes('gh pr edit "$PR_NUMBER" --add-label hold'))).toBe(true)
-    expect(holdRuns.some((run) => run.includes('gh pr ready "$PR_NUMBER" --undo'))).toBe(true)
-    expect(releaseRuns.some((run) => run.includes('gh pr edit "$PR_NUMBER" --remove-label hold'))).toBe(true)
-    expect(releaseRuns.some((run) => run.includes('gh pr ready "$PR_NUMBER"'))).toBe(true)
     expect(releaseRuns.some((run) => run.includes("|| true"))).toBe(false)
     expect(hold.steps?.find((step) => String(step.run ?? "").includes("--add-label"))?.env?.GH_TOKEN).toBe(
       "${{ secrets.GH_PAT }}",

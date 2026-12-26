@@ -128,7 +128,7 @@ describe("credentials of workflow pushes (#16952)", () => {
     }
   })
 
-  test("#given pin-bump-goldens #when it edits the hold label #then hold and release use the PR PAT and only push uses the App token", () => {
+  test("#given pin-bump-goldens #when it edits its label #then hold and release use the PR PAT and only push uses the App token", () => {
     const workflow = jobsOf("pin-bump-goldens.yml")
     const hold = workflow.hold
     const record = workflow.record
@@ -136,7 +136,7 @@ describe("credentials of workflow pushes (#16952)", () => {
     const release = workflow.release
     const labelEdits = [hold, record, push, release]
       .flatMap((job) => job?.steps ?? [])
-      .filter((step) => /gh pr edit .*--(?:add|remove)-label\s+hold/.test(String(step.run ?? "")))
+      .filter((step) => /gh pr edit .*--(?:add|remove)-label\s/.test(String(step.run ?? "")))
     expect(labelEdits).toHaveLength(2)
     expect(labelEdits.map((step) => step.env?.GH_TOKEN)).toEqual(["\${{ secrets.GH_PAT }}", "\${{ secrets.GH_PAT }}"])
     expect((record?.steps ?? []).some((step) => APP_TOKEN_ACTION.test(step.uses ?? ""))).toBe(false)

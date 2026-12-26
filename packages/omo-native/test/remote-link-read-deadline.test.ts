@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, jest, test } from "bun:test"
 
 import { KeychainApprovalPendingError } from "../../account-core/src/keystore"
-import { readLinkCredentials } from "../remote-entry"
+import { readLinkCredentials } from "../device-service-handoff"
 
 // An OS store whose read never answers, as an open keychain approval dialog behaves (#11262).
 function unansweredSecrets() {

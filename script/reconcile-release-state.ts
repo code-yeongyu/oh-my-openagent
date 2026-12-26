@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process"
 import { appendFileSync, readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { generateLanding, git, inspectStamp, resolve, verifyLanding } from "./release-state-generation.ts"
+import { commitAt } from "./release-state-paths.mjs"
 import {
   buildPlanLeaseKey,
   clearLeaseState,
@@ -123,12 +124,9 @@ function verify(dir: string, output: string): void {
         return stale()
       }
     }
-    if (head && (input.proof.remaining.length || resolve(`${head}^1`) === base)) {
+    if (head && (input.proof.remaining.length || commitAt(head).parents[0] === base)) {
       try {
-        if (
-          git("merge-tree", "--write-tree", "--no-messages", base, head).trim() ===
-          git("rev-parse", `${landing}^{tree}`).trim()
-        )
+        if (git("merge-tree", "--write-tree", "--no-messages", base, head).trim() === commitAt(landing).tree)
           landing = head
       } catch (error) {
         if (!(error instanceof Error && "status" in error && error.status === 1)) throw error

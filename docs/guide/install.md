@@ -26,6 +26,8 @@ powershell -ExecutionPolicy Bypass -c "irm https://get.omo.dev/install.ps1 | iex
 
 The script picks the build for your OS, CPU and C library, checks it against the release `SHA256SUMS`, and installs it at `~/.local/bin/omo` (`%USERPROFILE%\.local\bin\omo.exe` on Windows). On WSL, run the macOS/Linux command inside your Linux distribution; it installs the Linux build there. The script refuses to run under `sudo` or as Administrator, so run it as your own user. A shell whose only user is root (proot-distro on Android, a container) installs into root's home without any override.
 
+On Windows, omo runs commands in Bash. It uses your Git Bash or another installed Bash, and from v5.1.190 its own bundled shell when it finds none. An older version needs [Git for Windows](https://git-scm.com/download/win) or another Bash. If you have neither, check `omo --version`: when the `latest` channel gives you an older version than v5.1.190, [install the beta channel](#pick-a-channel-or-version). Working with Git repositories needs `git` with every version. To choose the shell yourself, see [which shell runs](https://github.com/code-yeongyu/senpi/blob/main/packages/coding-agent/docs/windows.md#which-shell-runs).
+
 Binaries come from get.omo.dev, a CDN copy of each GitHub release. When get.omo.dev can't serve a file, the script downloads the same file from GitHub Releases and checks it the same way.
 
 ## Check the install

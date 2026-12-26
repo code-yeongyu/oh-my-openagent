@@ -18,12 +18,15 @@ pub use admission::{EvalAdmission, EvalOperation, EvalRequest};
 pub use denied::{denied_app_seeds, is_denied_app};
 pub use identity::{Binding, BoundIdentity, IdentityChanged, IDENTITY_UNAVAILABLE};
 pub use memory::{Memory, Part};
-pub use scope::bind_scope;
+pub use scope::{bind_scope, UNBOUND_SCOPE};
 pub use tier::{covers, Tier};
 pub use view::{default_stop_hotkey, AppEntry, Apps, ConsentView, ForegroundPolicy, StopChord};
 
+use omo_computer_core::backend::Backend;
+use omo_computer_core::listing::WindowInfo;
 use omo_computer_safety::gate::verdicts::ConsentRefusal;
 use omo_computer_safety::protected::Os;
+use omo_computer_safety::AppRef;
 use serde_json::{json, Value};
 
 use crate::mutate::LOCAL_HAND;
@@ -35,7 +38,25 @@ pub struct AppTarget {
     pub bound: BoundIdentity,
 }
 
+impl From<AppRef<'_>> for AppTarget {
+    fn from(app: AppRef<'_>) -> Self {
+        Self {
+            app_key: app.key.to_owned(),
+            bound: BoundIdentity::new(app.path.map(str::to_owned), app.identity.cloned()),
+        }
+    }
+}
+
 impl AppTarget {
+    /// The app that owns `window`.
+    pub(crate) fn owner_of(backend: &dyn Backend, window: &WindowInfo) -> Self {
+        let pid = window.identity.pid;
+        Self {
+            app_key: window.app_key.clone(),
+            bound: BoundIdentity::new(backend.executable_path(pid), backend.code_identity(pid)),
+        }
+    }
+
     fn key(&self) -> String {
         self.bound.memory_key(&self.app_key)
     }
@@ -78,6 +99,8 @@ pub struct Consent {
     os: Os,
     memory: Memory,
     approvals: Vec<AppEntry>,
+    /// Counts every change of what this consent admits.
+    revision: u64,
 }
 
 impl Default for Consent {
@@ -95,6 +118,7 @@ impl Consent {
             os,
             memory: Memory::default(),
             approvals: Vec::new(),
+            revision: 0,
         }
     }
 
@@ -104,12 +128,18 @@ impl Consent {
     }
 
     #[must_use]
+    pub const fn revision(&self) -> u64 {
+        self.revision
+    }
+
+    #[must_use]
     pub fn hand(&self) -> &str {
         &self.hand
     }
 
     /// The host's prompt for `part` was denied (on `app`, for the app-scope and per-app parts).
     pub fn record_denial(&mut self, part: Part, app: Option<&AppTarget>) {
+        self.revision += 1;
         self.memory
             .deny(part, &app.map(AppTarget::key).unwrap_or_default());
     }
@@ -122,16 +152,45 @@ impl Consent {
 
     /// The presence surface's "Stop computer use in <app>".
     pub fn stop_app(&mut self, app: &AppTarget) {
+        self.revision += 1;
         self.memory.stop_app(&app.key());
+    }
+
+    /// Escape during a foreground lease: `app` is stopped, or every foreground call when the
+    /// lease named no app.
+    pub(crate) fn stop_foreground(&mut self, app: Option<&AppTarget>) {
+        match app {
+            Some(app) => self.stop_app(app),
+            None => {
+                self.revision += 1;
+                self.memory.stop_foreground();
+            }
+        }
+    }
+
+    pub(crate) const fn is_foreground_stopped(&self) -> bool {
+        self.memory.is_foreground_stopped()
+    }
+
+    /// Whether a stop covers a foreground call on `app`. A desktop or display call cannot show
+    /// that it misses a stopped app, so any stopped app covers it.
+    pub(crate) fn foreground_stopped(&self, app: Option<&AppTarget>) -> bool {
+        self.is_foreground_stopped()
+            || app.map_or_else(
+                || self.memory.has_stopped_app(),
+                |app| self.memory.is_stopped(&app.key()),
+            )
     }
 
     /// A newer user message: denial memory and per-app stops end.
     pub fn user_message(&mut self) {
+        self.revision += 1;
         self.memory.user_message();
     }
 
     /// The user approved `app` (again) in the host: the entry is re-bound to what it reads now.
     pub fn approve_app(&mut self, app: &AppTarget) {
+        self.revision += 1;
         self.approvals
             .retain(|entry| !entry.app_key.eq_ignore_ascii_case(&app.app_key));
         self.approvals.push(AppEntry {

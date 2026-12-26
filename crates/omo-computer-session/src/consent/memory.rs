@@ -16,6 +16,8 @@ pub enum Part {
 pub struct Memory {
     denied: BTreeSet<(Part, String)>,
     stopped: BTreeSet<String>,
+    /// Escape under a lease that named no app stops every foreground call.
+    foreground: bool,
 }
 
 impl Memory {
@@ -39,9 +41,24 @@ impl Memory {
         self.stopped.contains(subject)
     }
 
-    /// A newer user message clears both.
+    #[must_use]
+    pub fn has_stopped_app(&self) -> bool {
+        !self.stopped.is_empty()
+    }
+
+    pub fn stop_foreground(&mut self) {
+        self.foreground = true;
+    }
+
+    #[must_use]
+    pub const fn is_foreground_stopped(&self) -> bool {
+        self.foreground
+    }
+
+    /// A newer user message clears all of it.
     pub fn user_message(&mut self) {
         self.denied.clear();
         self.stopped.clear();
+        self.foreground = false;
     }
 }

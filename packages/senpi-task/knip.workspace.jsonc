@@ -15,6 +15,8 @@
         "src/runners/in-process/__fixtures__/bridge-run.ts",
         // run by path by src/runners/in-process/cancel-active-turn.integration.test.ts (Bun.spawn), one fresh process per case (#15191)
         "src/runners/in-process/__fixtures__/cancel-run.ts",
+        // run by path by src/lifecycle/isolation-two-projects.test.ts (Bun.spawn), one process per session (#17820)
+        "src/lifecycle/__fixtures__/isolation-project-child.ts",
       ],
       "ignoreFiles": [
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs

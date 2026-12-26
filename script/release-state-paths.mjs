@@ -84,25 +84,119 @@ export const isReleaseNotesPath = (path) => matches(PROSE_PATHS, path)
 
 const git = (args) => execFileSync("git", args, { encoding: "utf8", maxBuffer: 256 * 1024 * 1024 })
 
-// Every `<commit>:<path>` blob a check reads, in one `git cat-file --batch`: a `git show` per manifest made the spawn
-// count grow with the release inventory, and on a loaded Windows runner each git start costs hundreds of milliseconds
-// (#16336). A missing path is absent from the map; any other non-blob is an error.
+// A revision written as a full object id, with or without parent or tree suffixes, always names the same object. What was
+// read through one is kept for the life of the process: a landing is proven against the same few commits again and again,
+// and each repeat used to start its own git (#17704). Any other revision, a branch or HEAD, is read anew every time.
+const isFixedRevision = (rev) => /^[0-9a-f]{40}(?:\^\d*|\^\{tree\})*$/.test(rev)
+
+function remembering(read) {
+  const known = new Map()
+  return (rev, run = git) => {
+    if (known.has(rev)) return known.get(rev)
+    const value = read(rev, run)
+    if (isFixedRevision(rev)) known.set(rev, value)
+    return value
+  }
+}
+
+/** Every file of a commit: path to `{ mode, type, oid }`, in git's order. */
+export const treeAt = remembering((rev, run) => {
+  const files = new Map()
+  for (const line of run(["ls-tree", "-rz", "--full-tree", rev]).split("\0")) {
+    if (!line) continue
+    const tab = line.indexOf("\t")
+    const [mode, type, oid] = line.slice(0, tab).split(" ")
+    let path = line.slice(tab + 1)
+    // Names that are not valid UTF-8 can read alike. Each keeps an entry of its own, under a name no check accepts.
+    while (files.has(path)) path += "\uFFFD"
+    files.set(path, { mode, type, oid })
+  }
+  return files
+})
+
+/** A commit's tree and parents. */
+export const commitAt = remembering((rev, run) => {
+  const [tree, parents] = run(["show", "-s", "--format=%T%n%P", rev]).split("\n")
+  return { tree, parents: parents.split(" ").filter(Boolean) }
+})
+
+const byBytes = (a, b) => Buffer.compare(Buffer.from(a), Buffer.from(b))
+
+/** `git diff --no-renames --name-status base head`, from the two file lists. */
+export function changesBetween(base, head, run = git) {
+  const [before, after] = [treeAt(base, run), treeAt(head, run)]
+  // Two names that are not valid UTF-8 can read alike, so a rename between them would not show. git compares the bytes.
+  if ([...before.keys(), ...after.keys()].some((path) => path.includes("\uFFFD"))) {
+    const fields = run(["diff", "--no-renames", "--name-status", "-z", base, head]).split("\0").filter(Boolean)
+    return fields.flatMap((status, index) => (index % 2 ? [] : [{ status, path: fields[index + 1] }]))
+  }
+  const changes = []
+  for (const [path, old] of before) {
+    const now = after.get(path)
+    if (now === undefined) changes.push({ status: "D", path })
+    else if (now.mode.slice(0, 3) !== old.mode.slice(0, 3)) changes.push({ status: "T", path })
+    else if (now.oid !== old.oid || now.mode !== old.mode) changes.push({ status: "M", path })
+  }
+  for (const path of after.keys()) if (!before.has(path)) changes.push({ status: "A", path })
+  return changes.sort((a, b) => byBytes(a.path, b.path))
+}
+
+const knownBlobs = new Map()
+
+// The object a `<commit>:<path>` names, through the commit's file list; undefined when that list cannot say.
+function fixedObject(spec) {
+  if (/^[0-9a-f]{40}$/.test(spec)) return { oid: spec }
+  const colon = spec.indexOf(":")
+  const rev = spec.slice(0, colon)
+  const path = spec.slice(colon + 1)
+  if (colon < 0 || !isFixedRevision(rev)) return undefined
+  const files = treeAt(rev)
+  const file = files.get(path)
+  if (file?.type === "blob") return { oid: file.oid }
+  for (const other of files.keys()) if (other.startsWith(`${path}/`)) return undefined
+  return { oid: undefined }
+}
+
+// Every `<commit>:<path>` or blob id a check reads, in at most one `git cat-file --batch`: a `git show` per manifest made
+// the spawn count grow with the release inventory, and on a loaded Windows runner each git start costs hundreds of
+// milliseconds (#16336). A missing path is absent from the map; any other non-blob is an error.
 export function readBlobs(specs) {
   const unique = [...new Set(specs)]
+  const objects = new Map(unique.map((spec) => [spec, fixedObject(spec)]))
+  const requests = new Set()
+  for (const [spec, object] of objects) {
+    if (object === undefined) requests.add(spec)
+    else if (object.oid !== undefined && !knownBlobs.has(object.oid)) requests.add(object.oid)
+  }
+  const read = catFiles([...requests])
+  for (const [spec, object] of objects) {
+    if (object?.oid !== undefined && read.has(object.oid)) knownBlobs.set(object.oid, read.get(object.oid))
+  }
+  const blobs = new Map()
+  for (const spec of unique) {
+    const object = objects.get(spec)
+    const text = object === undefined ? read.get(spec) : knownBlobs.get(object.oid)
+    if (text !== undefined) blobs.set(spec, text)
+  }
+  return blobs
+}
+
+function catFiles(names) {
+  const blobs = new Map()
+  if (!names.length) return blobs
   const out = execFileSync("git", ["cat-file", "--batch"], {
-    input: unique.map((spec) => `${spec}\n`).join(""),
+    input: names.map((name) => `${name}\n`).join(""),
     maxBuffer: 256 * 1024 * 1024,
   })
-  const blobs = new Map()
   let offset = 0
-  for (const spec of unique) {
+  for (const name of names) {
     const end = out.indexOf(10, offset)
     const header = out.toString("utf8", offset, end)
     offset = end + 1
-    if (header === `${spec} missing`) continue
+    if (header === `${name} missing`) continue
     const [, type, size] = header.split(" ")
-    if (type !== "blob") throw new Error(`git cat-file ${spec}: ${header}`)
-    blobs.set(spec, out.toString("utf8", offset, offset + Number(size)))
+    if (type !== "blob") throw new Error(`git cat-file ${name}: ${header}`)
+    blobs.set(name, out.toString("utf8", offset, offset + Number(size)))
     offset += Number(size) + 1
   }
   return blobs
@@ -129,7 +223,7 @@ export function versionRefusals(pin, stamp, version, nativeVersion) {
     "packages/omo-codex/plugin/.codex-plugin/plugin.json",
   ])
   for (const commit of [pin, stamp]) {
-    for (const path of git(["ls-tree", "-rz", "--name-only", commit, "--", "packages"]).split("\0")) {
+    for (const path of treeAt(commit).keys()) {
       if (/^packages\/(?:oh-my-opencode-[^/]+|omo-codex\/plugin\/components\/[^/]+)\/package\.json$/.test(path))
         required.add(path)
     }
@@ -192,12 +286,11 @@ function stampedLock(original, { rootVersion, rootStamp, nativeVersion, nativeSt
 // Every reason base..head is not a release stamp; empty when it is one. Renames are listed as a delete plus an add, so a
 // source file moved into a listed path still shows its deletion.
 export function stampRefusals(base, head) {
-  const fields = git(["diff", "--no-renames", "--name-status", "-z", base, head]).split("\0").filter(Boolean)
+  const changes = changesBetween(base, head)
   const nativeManifest = "packages/omo-native/package.json"
-  const stamped = []
-  for (let index = 0; index < fields.length; index += 2) {
-    if (fields[index] === "M" && matches(VERSION_STAMPED_PATHS, fields[index + 1])) stamped.push(fields[index + 1])
-  }
+  const stamped = changes
+    .filter(({ status, path }) => status === "M" && isVersionStampedPath(path))
+    .map(({ path }) => path)
   const blobs = readBlobs(
     ["package.json", nativeManifest, ...stamped].flatMap((path) => [`${base}:${path}`, `${head}:${path}`]),
   )
@@ -206,8 +299,7 @@ export function stampRefusals(base, head) {
   const nativeVersion = versionIn(blobs, `${base}:${nativeManifest}`)
   const nativeStamp = versionIn(blobs, `${head}:${nativeManifest}`)
   const refusals = []
-  for (let index = 0; index < fields.length; index += 2) {
-    const [status, path] = [fields[index], fields[index + 1]]
+  for (const { status, path } of changes) {
     if (!isReleaseStatePath(path)) refusals.push(`${path}: outside RELEASE_STATE_PATHS`)
     else if (!matches(VERSION_STAMPED_PATHS, path)) continue
     else if (status !== "M") refusals.push(`${path}: ${status === "A" ? "added" : "deleted"}, a stamp only edits it`)
@@ -230,14 +322,11 @@ export function olderLandingRefusals(base, head, projection) {
   if (!projection.older) return ["not an older release"]
   if (projection.remaining.length === 0) {
     if (!projection.coverage.length) return ["no proven fragment coverage"]
-    return git(["rev-parse", `${base}^{tree}`]) === git(["rev-parse", `${head}^{tree}`])
-      ? []
-      : ["a fully covered landing must keep the exact base tree"]
+    return commitAt(base).tree === commitAt(head).tree ? [] : ["a fully covered landing must keep the exact base tree"]
   }
-  return git(["diff", "--name-only", "--no-renames", "-z", base, head])
-    .split("\0")
-    .filter((path) => path && !isReleaseNotesPath(path))
-    .map((path) => `${path}: an older release can land only its remaining notes`)
+  return changesBetween(base, head)
+    .filter(({ path }) => !isReleaseNotesPath(path))
+    .map(({ path }) => `${path}: an older release can land only its remaining notes`)
 }
 
 if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href) {

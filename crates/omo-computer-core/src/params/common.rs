@@ -1,7 +1,23 @@
 //! Option types shared by several methods' params.
 
 use schemars::JsonSchema;
-use serde::{Deserialize, Serialize};
+use serde::de::Error;
+use serde::{Deserialize, Deserializer, Serialize};
+
+use crate::intervention::DEFAULT_PAUSE_CEILING_MS;
+
+/// The longest `settle` one call may ask for: no call waits longer for the screen than for the user.
+const MAX_SETTLE_MS: u64 = DEFAULT_PAUSE_CEILING_MS;
+
+fn settle_ms<'de, D: Deserializer<'de>>(value: D) -> Result<Option<u64>, D::Error> {
+    let wait = Option::<u64>::deserialize(value)?;
+    match wait {
+        Some(ms) if ms > MAX_SETTLE_MS => Err(D::Error::custom(format!(
+            "a settle of {ms} ms is longer than {MAX_SETTLE_MS} ms"
+        ))),
+        _ => Ok(wait),
+    }
+}
 
 /// No params: `{}`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
@@ -43,9 +59,19 @@ pub enum OcrMode {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct SettleOptions {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "settle_ms"
+    )]
+    #[schemars(range(max = MAX_SETTLE_MS))]
     pub quiet_ms: Option<u64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "settle_ms"
+    )]
+    #[schemars(range(max = MAX_SETTLE_MS))]
     pub timeout_ms: Option<u64>,
 }
 

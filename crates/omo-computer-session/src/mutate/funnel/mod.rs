@@ -14,6 +14,7 @@ mod landing;
 mod last_pass;
 mod lock;
 mod readmit;
+pub(crate) use readmit::gate_refused;
 mod refusal;
 mod send;
 
@@ -52,10 +53,6 @@ impl Attempted {
             result: Err(refused),
             sent: false,
         }
-    }
-
-    fn after_send(result: Result<ExecReply, Refused>) -> Self {
-        Self { result, sent: true }
     }
 }
 

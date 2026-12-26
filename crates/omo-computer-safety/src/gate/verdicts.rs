@@ -62,8 +62,11 @@ verdicts! {
 }
 
 verdicts! {
-    /// Gate 8: the foreground grant, the presence surface, the locks and reservations.
-    LeaseRefusal [12] {
+    /// Gate 8: the input guard, the presence surface, the foreground grant, the locks and
+    /// reservations.
+    LeaseRefusal [13] {
+        /// Nothing on this host withholds the user's own input from a lease.
+        NoInputGuard => StopPathUnavailable(NoListener),
         Grant => ControlRequired,
         HeadlessHost => ControlRequired(HeadlessHost),
         LeaseMissing => ControlRequired(LeaseMissing),

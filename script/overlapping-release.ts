@@ -1,5 +1,5 @@
 import { CHANGELOG_PATHSPECS } from "./release-state-landing.ts"
-import { isReleaseStatePath, readBlobs } from "./release-state-paths.mjs"
+import { changesBetween, commitAt, isReleaseStatePath, readBlobs, treeAt } from "./release-state-paths.mjs"
 import {
   type Cut,
   type Notes,
@@ -13,24 +13,30 @@ import { RELEASE_VERSION_PATTERN } from "./release-latest-flag.ts"
 
 type Git = (...args: string[]) => string
 
-// ls-tree does not support the gate's :(glob) pathspec. Keep exactly its four path groups.
+// The gate's four path groups: CHANGELOG_PATHSPECS as a test on one path.
+const isNotesPath = (path: string) =>
+  /^(?:CHANGELOG\.md|changes\.md|changes(?:\/.*)?|packages\/[^/]+\/changes\.md)$/s.test(path)
+
 function notesTree(git: Git, rev: string): Notes {
   const tree = new Map<string, string>()
-  const listing = git("ls-tree", "-rz", rev, "--", "CHANGELOG.md", "changes.md", "changes", "packages")
-  for (const line of listing.split("\0")) {
-    if (!line) continue
-    const path = line.slice(line.indexOf("\t") + 1)
-    if (path.startsWith("packages/") && !/^packages\/[^/]+\/changes\.md$/.test(path)) continue
-    if (path.includes("\uFFFD") || tree.has(path)) throw new Error("ambiguous release-note path")
-    const oid = /^100644 blob ([a-f0-9]{40})\t/.exec(line)?.[1]
-    if (!oid) throw new Error(`expected a regular release-note blob: ${path}`)
+  for (const [path, { mode, type, oid }] of treeAt(rev, (args) => git(...args))) {
+    if (!isNotesPath(path)) continue
+    if (path.includes("\uFFFD")) throw new Error("ambiguous release-note path")
+    if (mode !== "100644" || type !== "blob") throw new Error(`expected a regular release-note blob: ${path}`)
     tree.set(path, oid)
   }
   return tree
 }
 
+/** The text a `<commit>:<path>` names. A missing one fails with git's own error. */
+export function textAt(git: Git, spec: string): string {
+  const colon = spec.indexOf(":")
+  const file = treeAt(spec.slice(0, colon), (args) => git(...args)).get(spec.slice(colon + 1))
+  return (file?.type === "blob" ? readBlobs([spec]).get(spec) : undefined) ?? git("show", spec)
+}
+
 function version(git: Git, rev: string): string {
-  const value = JSON.parse(git("show", `${rev}:package.json`)).version
+  const value = JSON.parse(textAt(git, `${rev}:package.json`)).version
   if (typeof value !== "string" || !RELEASE_VERSION_PATTERN.test(value)) throw new Error(`invalid version at ${rev}`)
   return value
 }
@@ -39,7 +45,7 @@ function version(git: Git, rev: string): string {
 // ancestor (#15779). Start the log replay at the last original pick. Never transplant the picked code. Only
 // the matching hotfix ref (including the local one in a dry run) is eligible for this exception.
 function replayStart(git: Git, pin: string, stamp: string, tag: string, base: string): string {
-  if (git("merge-base", pin, base).trim() === pin) return pin
+  if (pin === base || git("merge-base", pin, base).trim() === pin) return pin
   const refs = git(
     "for-each-ref",
     "--format=%(objectname)",
@@ -64,9 +70,8 @@ function replayStart(git: Git, pin: string, stamp: string, tag: string, base: st
 }
 
 function requireReleasePaths(git: Git, from: string, to: string) {
-  const paths = git("diff", "--name-only", "--no-renames", "-z", from, to).split("\0").filter(Boolean)
-  const unexpected = paths.find((path) => !isReleaseStatePath(path))
-  if (unexpected) throw new Error(`non-release file: ${unexpected}`)
+  const unexpected = changesBetween(from, to, (args) => git(...args)).find(({ path }) => !isReleaseStatePath(path))
+  if (unexpected) throw new Error(`non-release file: ${unexpected.path}`)
 }
 
 type PendingRevert = {
@@ -105,7 +110,7 @@ export function projectRelease(git: Git, stamp: string, base: string, tag: strin
     return value
   }
   function cutAt(commit: string, name: string, onto: string) {
-    const [, pin, second] = git("rev-list", "--parents", "-n", "1", commit).trim().split(" ")
+    const [pin, second] = commitAt(commit, (args) => git(...args)).parents
     if (!pin || second || `v${version(git, commit)}` !== name) throw new Error(`not a release stamp: ${name}`)
     const start = replayStart(git, pin, commit, name, onto)
     requireReleasePaths(git, pin, commit)
@@ -168,7 +173,7 @@ export function projectRelease(git: Git, stamp: string, base: string, tag: strin
       }
       let cut: Cut | undefined
       if (previous.get("CHANGELOG.md") !== after.get("CHANGELOG.md")) {
-        const afterVersion = releaseHeading(git("show", `${rev}:CHANGELOG.md`)).version
+        const afterVersion = releaseHeading(textAt(git, `${rev}:CHANGELOG.md`)).version
         const prevChangelog = previous.get("CHANGELOG.md")
         const beforeVersion = prevChangelog ? releaseHeading(git("cat-file", "blob", prevChangelog)).version : undefined
         if (beforeVersion !== undefined && Bun.semver.order(afterVersion, beforeVersion) < 0) {

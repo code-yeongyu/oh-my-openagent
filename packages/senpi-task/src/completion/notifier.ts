@@ -85,7 +85,8 @@ export function createCompletionNotifier(deps: CompletionNotifierDeps): Completi
 
     const delivered = deliverWithRetry(deps.notifier, buildDeliveryMessage([entry.details], decision))
     if (delivered.ok) {
-      finishRetryChain(entry)
+      // Only QUEUED: the count stays, because the failure of this very attempt may still come back through
+      // recordDeliveryFailure. Starting over at one there is what sent the same notice about every second (#17834).
       persistNotified(deps.store, fresh.task_id, entry.epoch)
       return
     }
@@ -238,7 +239,7 @@ function defaultSchedule(fn: () => void, delayMs: number): () => void {
   return () => clearTimeout(timer)
 }
 
-function retryDelay(retryNumber: number): number {
+export function retryDelay(retryNumber: number): number {
   const exponent = Math.min(retryNumber - 1, 8)
   const backoffMs = RETRY_BASE_MS * 2 ** exponent
   const jitterMs = Math.floor(Math.random() * RETRY_JITTER_MS)

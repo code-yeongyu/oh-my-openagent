@@ -27,18 +27,6 @@
       8000
     ]
   },
-  "packages/ast-grep-mcp/src/sg-runner.test.ts": {
-    "timeout": [
-      4000,
-      4000,
-      4000,
-      4000,
-      4000,
-      4000,
-      4000,
-      4000
-    ]
-  },
   "packages/ast-grep-mcp/src/tools/scan.test.ts": {
     "timeout": [
       15000

@@ -48,6 +48,45 @@ fn loading_indicator_clears_before_observe_returns() {
     );
 }
 
+/// A spinner that appears without an observer event leaves the tree quiet. Quiet under a loading
+/// indicator is not settled: the window starts again once the indicator is gone.
+#[test]
+fn an_indicator_that_appears_during_the_quiet_window_is_not_settled() {
+    let mut stuck = Rig::new(json!({"busy_timeline": [
+        {"t_ms": 200, "window": "101", "busy": true, "indicator": "spinner"}
+    ]}));
+    let observation = stuck
+        .session
+        .observe(params(json!({"target": "101"})))
+        .expect("a read never refuses on busy");
+    assert_eq!(
+        observation.settle,
+        Some(ObservationSettle {
+            outcome: SettleOutcome::Timeout,
+            indicator: Some(BusyIndicator::Spinner),
+            quiet_ms: 500,
+            waited_ms: 1_000,
+            regime: Some(SettleRegime::Unchanged),
+        })
+    );
+    let mut cleared = Rig::new(json!({"busy_timeline": [
+        {"t_ms": 200, "window": "101", "busy": true, "indicator": "spinner"},
+        {"t_ms": 600, "window": "101", "busy": false}
+    ]}));
+    let observation = cleared
+        .session
+        .observe(params(
+            json!({"target": "101", "settle": {"timeoutMs": 2_000}}),
+        ))
+        .expect("observe");
+    let settle = observation.settle.expect("the settle it ran");
+    assert_eq!(settle.outcome, SettleOutcome::Settled);
+    assert!(
+        settle.waited_ms >= 1_080,
+        "500 ms of quiet after the last sample that showed the indicator: {settle:?}"
+    );
+}
+
 #[test]
 fn busy_target_at_regime_cap_returns_settle_timeout_with_indicator() {
     let mut rig = Rig::new(json!({

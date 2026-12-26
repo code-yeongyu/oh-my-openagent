@@ -11,6 +11,7 @@ import type { GatewayStore } from "../gateway/store"
 import { startDeliveryConsumer } from "./consumer-start"
 import { writeSessionFile } from "./testing/fake-wake-host"
 import { shortTempDir } from "../../../../test-support/short-tmp"
+import { awaitWithinTestBudget } from "../../../../../../test-support/test-deadline"
 
 // The consumer start's contracts: it is acknowledged as serving before its startup pending sweep (that sweep reads
 // `session_wake.same_device` for each swept session's OWN cwd, #13455's LOW with #13456's LOW 3), a start that fails
@@ -99,13 +100,7 @@ describe("startDeliveryConsumer", () => {
 
     failNow = true
     timers.at(-1)?.()
-    let timer: ReturnType<typeof setTimeout> | undefined
-    const line = await Promise.race([
-      logged,
-      new Promise<never>((_, reject) => {
-        timer = setTimeout(() => reject(new Error("waited 5s for the settlement failure in the log")), 5_000)
-      }),
-    ]).finally(() => clearTimeout(timer))
+    const line = await awaitWithinTestBudget(logged, "the settlement failure in the log")
     expect(line).toContain("store worker gone")
     serving?.close()
   })

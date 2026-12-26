@@ -1,5 +1,5 @@
 import { fakeRemoteClient } from "../thread-remote-fixture"
-import { describe, expect, spyOn, test } from "bun:test"
+import { describe, expect, jest, onTestFinished, spyOn, test } from "bun:test"
 import {
   LocalApiError,
   type CommandResult,
@@ -9,6 +9,7 @@ import {
 import { closingPorts } from "./testing/closing-ports"
 import type { JsonObject, RemoteResync, RemoteSessionRow, RemoteThreadSurface, RemoteWatchHandlers } from "./ports"
 import { followRemote } from "./follow-remote"
+import { awaitWithinTestBudget } from "../../../../../../test-support/test-deadline"
 
 type AttachEvent = Parameters<Parameters<RemoteAttach["onEvent"]>[0]>[0]
 type AttachRecord = Extract<AttachEvent, { readonly kind: "records" }>["records"][number]
@@ -37,6 +38,7 @@ function fakeDevice(
   const connections: Array<() => void> = []
   let connects = 0
   const locate: { key?: string } = {}
+  const soloSent = Promise.withResolvers<void>()
   const missing = new Set<string>()
   const dial = async (): Promise<DeviceService> => {
     connects += 1
@@ -57,6 +59,7 @@ function fakeDevice(
       ...(options.soloHeld === undefined ? {} : { takesSingleLocate: true }),
       locate: async (_device: string, _id: string, opts?: { readonly single?: boolean }) => {
         if (opts?.single === true) {
+          soloSent.resolve()
           await options.soloHeld
           throw new LocalApiError("session_not_found", "no such session on the solo device")
         }
@@ -177,7 +180,19 @@ function fakeDevice(
   const records = (attachId: number, records: readonly Readonly<Record<string, string>>[], seqs?: number[]) =>
     current().emit({ kind: "records", attach_id: attachId, records, ...(seqs === undefined ? {} : { seqs }) })
   const connect = async () => ({ conn: await dial(), owned: true as const })
-  return { connect, attaches, live, locate, missing, current, snapshot, records, connections, connects: () => connects }
+  return {
+    soloSent: soloSent.promise,
+    connect,
+    attaches,
+    live,
+    locate,
+    missing,
+    current,
+    snapshot,
+    records,
+    connections,
+    connects: () => connects,
+  }
 }
 
 // Each handler call lands in `log`; `until(n)` waits (bounded) for the n-th, subscribed before the trigger fires.
@@ -194,12 +209,10 @@ function recorder() {
   }
   const until = (n: number): Promise<void> => {
     if (log.length >= n) return Promise.resolve()
-    let timer: ReturnType<typeof setTimeout> | undefined
     const reached = new Promise<void>((resolve) => waiters.push({ n, resolve }))
-    const bound = new Promise<never>((_, reject) => {
-      timer = setTimeout(() => reject(new Error(`waited 5s for ${n} watch events, saw ${JSON.stringify(log)}`)), 5_000)
+    return awaitWithinTestBudget(reached, `${n} watch events`).catch((error: unknown) => {
+      throw new Error(`saw only ${JSON.stringify(log)}`, { cause: error })
     })
-    return Promise.race([reached, bound]).finally(() => clearTimeout(timer))
   }
   const resynced = (resync: RemoteResync) =>
     note(
@@ -508,6 +521,17 @@ describe("watch v2 (#12719): a remote session followed across drops, restarts an
     const engine = { state: RUNNING as JsonObject }
     let releaseSolo: () => void = () => {}
     const device = fakeDevice(engine, { soloHeld: new Promise<void>((resolve) => (releaseSolo = resolve)) })
+    // The port frees its fence after four lookup caps of real time (#16669), so the caps run on a clock the test moves.
+    jest.useFakeTimers()
+    onTestFinished(() => void jest.useRealTimers())
+    const nextTimer = async (arm: () => void): Promise<void> => {
+      const before = jest.getTimerCount()
+      arm()
+      for (let turn = 0; jest.getTimerCount() <= before; turn++) {
+        if (turn === 1_000) throw new Error("no timer was armed")
+        await Promise.resolve()
+      }
+    }
     const delays: number[] = []
     const port = sessionsPort({
       version: "0.0.0-test",
@@ -520,14 +544,16 @@ describe("watch v2 (#12719): a remote session followed across drops, restarts an
     })
     const seen = recorder()
     const watch = await watching(port, seen.handlers)
-    expect(await port.lookupAlone?.("c", "0195f0c2-1a2b-7c3d-8e4f-00000000c0a1", 5_000)).toEqual({
-      kind: "silent",
-      reason: "lookup_timeout",
-    })
+    const solo = device.soloSent
+    const answer = port.lookupAlone?.("c", "0195f0c2-1a2b-7c3d-8e4f-00000000c0a1", 5_000)
+    await solo
+    jest.advanceTimersByTime(20)
+    expect(await answer).toEqual({ kind: "silent", reason: "lookup_timeout" })
     engine.state = IDLE
     device.locate.key = "s1-after"
-    device.current().end("session_replaced")
-    await seen.until(2)
+    await nextTimer(() => device.current().end("session_replaced"))
+    jest.advanceTimersByTime(20)
+    for (let turn = 0; seen.log.length < 2 && turn < 1_000; turn++) await Promise.resolve()
     watch.stop()
     expect([seen.log, device.attaches, delays]).toEqual([
       ["lost lookup_fence_timeout", "resync running -> idle settled=[7] restarted"],
@@ -615,13 +641,7 @@ describe("watch v2 (#12719): a remote session followed across drops, restarts an
     first.stop()
     const afterOne = device.current().detaches
     second.stop()
-    let timer: ReturnType<typeof setTimeout> | undefined
-    await Promise.race([
-      device.current().detachCalled,
-      new Promise<never>((_, reject) => {
-        timer = setTimeout(() => reject(new Error("waited 5s, the attach was never detached")), 5_000)
-      }),
-    ]).finally(() => clearTimeout(timer))
+    await awaitWithinTestBudget(device.current().detachCalled, "the attach to be detached")
     expect([afterOne, device.current().detaches, device.attaches]).toEqual([0, 1, ["s1"]])
   })
 
@@ -679,13 +699,7 @@ describe("watch v2 (#12719): a remote session followed across drops, restarts an
     device.records(1, [{ type: "agent_start" }])
     engine.state = IDLE
     device.current().end("peer_detached")
-    let timer: ReturnType<typeof setTimeout> | undefined
-    const settled = await Promise.race([
-      follow.settled,
-      new Promise<string>((resolve) => {
-        timer = setTimeout(() => resolve("waited 5s, never settled"), 5_000)
-      }),
-    ]).finally(() => clearTimeout(timer))
+    const settled = await awaitWithinTestBudget(follow.settled, "the followed turn to settle")
     follow.stop()
     expect(settled).toBe("peer_detached")
   })

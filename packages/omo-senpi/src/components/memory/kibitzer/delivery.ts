@@ -1,3 +1,4 @@
+import { describe } from "./describe-error"
 import { renderNudgeBlock, type RecallLedger, type RecallNudge, type PendingNudges } from "@oh-my-opencode/memory-core"
 
 import type { IdleInjectionCoordinator } from "../../../extension/idle-injection-coordinator"
@@ -148,7 +149,7 @@ export function createKibitzerDelivery(options: KibitzerDeliveryOptions): Kibitz
     } catch (error: unknown) {
       warn("omo-senpi kibitzer steer delivery failed", {
         sessionId,
-        error: error instanceof Error ? error.message : String(error),
+        error: describe(error),
       })
     } finally {
       state.steering = false

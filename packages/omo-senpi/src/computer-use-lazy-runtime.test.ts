@@ -150,6 +150,7 @@ describe("computer-use lazy runtime (#9113)", () => {
       expect(exitCode, `driver failed:\n${stderr}`).toBe(0)
       const steps = JSON.parse(stdout.trim().split("\n").at(-1) ?? "{}") as DriverSteps
       expect(steps.registered.tools).toEqual(["computer"])
+      expect(steps.registered.bindings).toEqual([])
       expect(steps.registered.evaluations).toBe(0)
       expect(steps.startup).toBe(0)
       expect(steps.executed).toEqual({ evaluations: 1, text: "Closed the desktop session." })
@@ -167,7 +168,12 @@ function copyRuntime(realRuntime: string, dir: string): string {
 }
 
 interface DriverSteps {
-  readonly registered: { readonly evaluations: number; readonly tools: readonly string[] }
+  readonly registered: {
+    readonly evaluations: number
+    readonly tools: readonly string[]
+    /** The host offers eval bindings. The shipped registration does not use them. */
+    readonly bindings: readonly string[]
+  }
   readonly startup: number
   readonly executed: { readonly evaluations: number; readonly text: string }
   readonly status: { readonly evaluations: number; readonly notice: string }
@@ -180,6 +186,7 @@ const count = () => globalThis.${EVALUATIONS} ?? 0
 const mod = await import(pathToFileURL(process.argv[2]).href)
 const component = mod.omoSenpiComponents.find((candidate) => candidate.name === "computer-use")
 const tools = new Map()
+const bindings = []
 const commands = new Map()
 const handlers = new Map()
 const notices = []
@@ -192,6 +199,9 @@ const pi = {
   getActiveTools: () => [...active],
   setActiveTools: (names) => { active = [...names] },
   executeTool: async () => ({ content: [] }),
+  registerEvalBinding: ({ name }) => void bindings.push(name),
+  getEvalBindings: () => bindings.map((name) => ({ name })),
+  dispatchEvalBinding: async () => { throw new Error("no binding is registered") },
 }
 const ctx = {
   cwd: process.cwd(),
@@ -204,7 +214,7 @@ const emit = async (event, payload) => {
 }
 const logger = { debug() {}, info() {}, warn() {}, error() {} }
 await component.register(pi, { logger, config: { getFlag: () => undefined } })
-const steps = { registered: { evaluations: count(), tools: [...tools.keys()] } }
+const steps = { registered: { evaluations: count(), tools: [...tools.keys()], bindings: [...bindings] } }
 await emit("session_start", { type: "session_start", reason: "startup" })
 await emit("resources_discover", {})
 await emit("tool_activated", { type: "tool_activated", toolNames: ["read"] })

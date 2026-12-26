@@ -51,17 +51,21 @@ impl crate::Session {
         funnel: crate::mutate::Funnel,
     ) -> Self {
         let guard = guard.in_world_of(backend.as_ref());
-        with_display_awake(Self {
+        let mut session = Self {
             backend,
             guard,
             opened: None,
             funnel,
             refs: crate::refs::RefRegistry::default(),
+            handles: crate::apps::Handles::default(),
             frames: crate::frames::FrameStore::default(),
             trace: crate::trace::Trace::default(),
             settle: crate::settle::SettleState::default(),
             eval_click_high_water: 0,
             display_awake: crate::intervention::SharedHold::default(),
-        })
+        };
+        let telemetry = session.funnel.telemetry.clone();
+        session.funnel.control.presence.attach_telemetry(telemetry);
+        with_display_awake(session)
     }
 }

@@ -1,0 +1,154 @@
+import { createHash, type Hash } from "node:crypto"
+import { createReadStream } from "node:fs"
+import { lstat, readdir, readlink } from "node:fs/promises"
+import { join, posix } from "node:path"
+import { runBaselineRead } from "./baseline-read"
+import { exists, GitCommandError } from "./command"
+
+export interface SubmoduleState {
+  readonly path: string
+  /** Changes with the recorded commit and with all work in the submodule. Null when git or the disk refused to tell. */
+  readonly state: string | null
+}
+
+/**
+ * The submodules git's index names: entries with mode 160000, with the commit recorded for each. This replaces
+ * `git submodule`, a shell script that starts well over a dozen processes even when there are none and hung on
+ * Windows (#17710).
+ */
+async function indexSubmodules(repoRoot: string): Promise<Map<string, string>> {
+  const index = (await runBaselineRead(["ls-files", "--stage", "-z"], { cwd: repoRoot })).stdout.toString()
+  const commits = new Map<string, string>()
+  for (const entry of index.split("\0")) {
+    if (!entry.startsWith("160000 ")) continue
+    const tab = entry.indexOf("\t")
+    const path = entry.slice(tab + 1)
+    // An unresolved conflict lists one path at several stages.
+    commits.set(path, [commits.get(path), entry.slice(7, tab - 2)].filter(Boolean).join(" "))
+  }
+  return commits
+}
+
+/** An index entry that `.gitmodules` does not map is refused, as `git submodule` does. */
+export async function submodulePaths(repoRoot: string): Promise<Set<string>> {
+  const paths = new Set((await indexSubmodules(repoRoot)).keys())
+  if (paths.size === 0) return paths
+  const config = await runBaselineRead(
+    ["config", "--file", ".gitmodules", "-z", "--get-regexp", "^submodule\\..*\\.path$"],
+    { cwd: repoRoot, allowedExitCodes: [0, 1] },
+  )
+  const mapped = new Set(
+    config.stdout
+      .toString()
+      .split("\0")
+      .map((entry) => entry.slice(entry.indexOf("\n") + 1)),
+  )
+  for (const path of paths) {
+    if (!mapped.has(path))
+      throw new Error(`cannot isolate ${repoRoot}: no submodule mapping found in .gitmodules for path '${path}'`)
+  }
+  return paths
+}
+
+/** Every submodule below `root`, including those inside submodules and inside the given nested repositories. */
+export async function captureSubmoduleStates(root: string, nested: readonly string[]): Promise<SubmoduleState[]> {
+  const states: SubmoduleState[] = []
+  const visit = async (repo: string): Promise<void> => {
+    for (const [name, commit] of await indexSubmodules(join(root, repo))) {
+      const path = posix.join(repo, name)
+      const dir = join(root, path)
+      try {
+        states.push({ path, state: await submoduleState(dir, commit) })
+        if (await exists(join(dir, ".git"))) await visit(path)
+      } catch (error) {
+        // One damaged submodule must not cost the child the rest of its work.
+        if (!(error instanceof GitCommandError) && !isSystemError(error)) throw error
+        states.push({ path, state: null })
+      }
+    }
+  }
+  for (const repo of ["", ...nested]) await visit(repo)
+  return states
+}
+
+/** Submodules that differ from `before`. Without a recorded state every submodule counts, so none is passed over. */
+export function changedSubmodules(before: readonly SubmoduleState[], after: readonly SubmoduleState[]): string[] {
+  const from = new Map(before.map(({ path, state }) => [path, state]))
+  const to = new Map(after.map(({ path, state }) => [path, state]))
+  const inBoth = [...from.keys()].filter((path) => to.has(path))
+  const changed = (path: string): boolean => {
+    const old = from.get(path)
+    const now = to.get(path)
+    if (from.has(path) && to.has(path)) return old === null || now === null || old !== now
+    // Checking a submodule out, or removing that checkout, also shows or hides the untouched ones inside it.
+    const untouched = (old ?? now)?.startsWith(UNTOUCHED) === true
+    return !(untouched && inBoth.some((outer) => path.startsWith(`${outer}/`)))
+  }
+  return [...new Set([...from.keys(), ...to.keys()])].filter(changed).sort()
+}
+
+/** The recorded commit and nothing else, whether it is checked out or the folder is still empty. */
+const UNTOUCHED = "untouched "
+
+async function submoduleState(dir: string, commit: string): Promise<string> {
+  const hash = createHash("sha256").update(commit)
+  if (!(await exists(join(dir, ".git")))) {
+    // Not checked out here: whatever lies in the folder was put there by hand.
+    if (!(await exists(dir)) || (await readdir(dir)).length === 0) return `${UNTOUCHED}${commit}`
+    await hashPath(hash, dir)
+    return hash.digest("hex")
+  }
+  const { head, entries } = await readStatus(dir)
+  const parked = await parkedCommits(dir, commit)
+  if (head === commit && entries.length === 0 && parked === "") return `${UNTOUCHED}${commit}`
+  hash.update(`${head}\0${parked}\0`)
+  for (const { entry, path } of entries) {
+    hash.update(`${entry}\0`)
+    await hashPath(hash, join(dir, path))
+  }
+  return hash.digest("hex")
+}
+
+/** Commits on other branches, in the stash or only in a reflog that neither a remote nor the recorded commit has. */
+async function parkedCommits(dir: string, commit: string): Promise<string> {
+  const local = ["--exclude=refs/remotes/*", "--exclude=refs/tags/*", "--all", "--reflog"]
+  const args = ["rev-list", "--ignore-missing", ...local, "--not", "--remotes", ...commit.split(" ")]
+  return (await runBaselineRead(args, { cwd: dir })).stdout.toString()
+}
+
+function isSystemError(error: unknown): boolean {
+  return error instanceof Error && "code" in error && "syscall" in error
+}
+
+/** Fields before the path in one `git status --porcelain=v2` entry, by its first character. */
+const STATUS_FIELDS: Readonly<Record<string, number>> = { "1": 8, u: 10, "?": 1 }
+
+async function readStatus(dir: string): Promise<{ head: string; entries: { entry: string; path: string }[] }> {
+  const status = await runBaselineRead(
+    ["status", "--porcelain=v2", "--branch", "--untracked-files=all", "--no-renames", "--ignore-submodules=all", "-z"],
+    { cwd: dir },
+  )
+  const lines = status.stdout.toString().split("\0")
+  const head = lines.find((line) => line.startsWith("# branch.oid "))?.slice("# branch.oid ".length) ?? ""
+  const entries = lines.flatMap((entry) => {
+    const fields = STATUS_FIELDS[entry.charAt(0)]
+    return fields === undefined ? [] : [{ entry, path: entry.split(" ").slice(fields).join(" ") }]
+  })
+  return { head, entries }
+}
+
+async function hashPath(hash: Hash, path: string): Promise<void> {
+  if (!(await exists(path))) return
+  const info = await lstat(path)
+  if (info.isSymbolicLink()) hash.update(await readlink(path))
+  else if (info.isDirectory()) {
+    for (const name of (await readdir(path)).sort()) {
+      if (name === ".git") continue
+      hash.update(`${name}\0`)
+      await hashPath(hash, join(path, name))
+    }
+  } else if (info.isFile()) {
+    hash.update(`${info.size}\0`)
+    for await (const chunk of createReadStream(path)) hash.update(chunk)
+  }
+}

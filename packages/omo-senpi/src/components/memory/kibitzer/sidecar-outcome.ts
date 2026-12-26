@@ -8,6 +8,7 @@
 // CONFIGURATION state, not a transient failure. It is reported non-diagnostically and answered with
 // one actionable `omo-kibitzer:unavailable` notice per session instead of the streak.
 
+import { describe } from "./describe-error"
 import type { RecallNudge } from "@oh-my-opencode/memory-core"
 import type { RunnerOutcome } from "@oh-my-opencode/senpi-task"
 
@@ -134,7 +135,7 @@ export function startFailureEnd(
   error: unknown,
   configuration?: KibitzerWakeConfiguration,
 ): Extract<KibitzerWakeEnd, { readonly status: "failed" }> {
-  const reason = normalizeGateReason(error instanceof Error ? error.message : String(error))
+  const reason = normalizeGateReason(describe(error))
   return {
     status: "failed",
     cause: "start_failed",
