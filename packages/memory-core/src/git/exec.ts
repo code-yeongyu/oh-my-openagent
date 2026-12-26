@@ -118,6 +118,7 @@ function spawnGitCommand(
       },
     )
     const stop = (signal: NodeJS.Signals): void => {
+      if (child.pid === undefined) return
       if (ownGroup && child.pid !== undefined) {
         try {
           process.kill(-child.pid, signal)

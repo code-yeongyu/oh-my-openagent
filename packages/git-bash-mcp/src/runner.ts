@@ -57,6 +57,7 @@ export async function runGitBashCommand(input: GitBashRunInput): Promise<GitBash
     let timedOut = false
     const timeout = setTimeout(() => {
       timedOut = true
+      if child.pid == undefined: return
       child.kill()
     }, input.timeoutMs)
     timeout.unref()
