@@ -67,17 +67,24 @@ function transitionResidency(transition: TaskTransition, current: ResidencyState
 
 function applyTransitionFields(record: TaskRecord, transition: TaskTransition): TaskRecord {
   switch (transition.type) {
-    case "start":
+    case "start": {
+      const { launch_state: _waiting, ...withoutLaunchState } = record
       return {
-        ...record,
+        ...withoutLaunchState,
         started_at: transition.timestamp,
         ...(transition.pid === undefined ? {} : { pid: transition.pid }),
         ...(transition.child_session_id === undefined ? {} : { child_session_id: transition.child_session_id }),
       }
+    }
     case "complete":
       return { ...record, final_response: transition.final_response, ...runStatsField(transition.run_stats) }
     case "fail": {
-      const { failure_kind: _failureKind, failure_reason: _failureReason, ...withoutFailureFacts } = record
+      const {
+        failure_kind: _failureKind,
+        failure_reason: _failureReason,
+        launch_state: _waiting,
+        ...withoutFailureFacts
+      } = record
       return {
         ...withoutFailureFacts,
         error_message: transition.error_message,
@@ -89,12 +96,14 @@ function applyTransitionFields(record: TaskRecord, transition: TaskTransition): 
     }
     case "lose":
       return { ...record, error_message: transition.error_message }
-    case "cancel":
+    case "cancel": {
+      const { launch_state: _waiting, ...withoutLaunchState } = record
       return {
-        ...record,
+        ...withoutLaunchState,
         ...(transition.error_message === undefined ? {} : { error_message: transition.error_message }),
         ...runStatsField(transition.run_stats),
       }
+    }
     case "interrupt": {
       const { interrupt_cause: _staleCause, ...withoutCause } = record
       return {
@@ -166,7 +175,7 @@ export function transitionTaskRecord(record: TaskRecord, transition: TaskTransit
     }
   }
 
-  if (!isStatusTransitionAllowed(record.status, transition)) {
+  if (!isStatusTransitionAllowed(record.status, transition, record.launch_state)) {
     return {
       applied: false,
       record,
@@ -250,7 +259,11 @@ export function markRecordLostForReconciliation(
   }
 }
 
-function isStatusTransitionAllowed(current: TaskStatus, transition: TaskTransition): boolean {
+function isStatusTransitionAllowed(
+  current: TaskStatus,
+  transition: TaskTransition,
+  launchState?: TaskRecord["launch_state"],
+): boolean {
   switch (transition.type) {
     case "start":
       return current === "pending"
@@ -266,7 +279,8 @@ function isStatusTransitionAllowed(current: TaskStatus, transition: TaskTransiti
     case "fail":
       return (
         current === "running" ||
-        (current === "pending" && transition.failure_kind === "suspended_unresumable") ||
+        (current === "pending" &&
+          (transition.failure_kind === "suspended_unresumable" || launchState === "waiting_for_host")) ||
         // A paused child its run's Resume could not restore ends here instead of staying paused (#12249).
         (current === "paused" && transition.failure_kind === "session_unavailable")
       )

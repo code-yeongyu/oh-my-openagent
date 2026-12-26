@@ -103,6 +103,7 @@ export type RpcHostRunnerOptions = {
   // (#6189 F2c-F2e). Absent: dialogs get the safe deny/cancel default and the child keeps its own mode.
   readonly dialogs?: ChildDialogForwarder
   readonly parentPermission?: ParentPermissionMode
+  readonly onHostReachable?: (socket: string) => void
 }
 
 /** Whether a started child lives on the daemon (a session) or in its own process (the fallback). */
@@ -228,7 +229,9 @@ export class RpcHostRunner {
           }
           await recordSidecarStore(this.endpoint, socket)
           try {
-            return await this.sessionOpener.openChild(keyed, socket, sessionPath)
+            const handle = await this.sessionOpener.openChild(keyed, socket, sessionPath)
+            this.options.onHostReachable?.(socket)
+            return handle
           } catch (error) {
             if (RunnerError.is(error)) throw error
             // A recorded session never falls back to another endpoint, even when this host's

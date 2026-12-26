@@ -23,12 +23,26 @@ export function parseOptionalAwaitingInput(record: Record<string, unknown>): Tas
   return { reason: reason as NonNullable<TaskRecord["awaiting_input"]>["reason"], since: readString(value, "since") }
 }
 
+export function parseOptionalLaunchState(record: Record<string, unknown>): TaskRecord["launch_state"] {
+  const value = readOptionalString(record, "launch_state")
+  if (value === undefined) return undefined
+  if (value === "waiting_for_host") return value
+  throw new Error(`Invalid launch_state: ${value}`)
+}
+
 export function parseOptionalCancelRequest(record: Record<string, unknown>): TaskRecord["cancel_requested"] {
   const value = record["cancel_requested"]
   if (value === undefined) return undefined
   if (!isRecord(value)) throw new Error("cancel_requested is not an object")
   const reason = readOptionalString(value, "reason")
-  return { requested_at: readString(value, "requested_at"), ...(reason === undefined ? {} : { reason }) }
+  const unconfirmedAt = readOptionalString(value, "unconfirmed_at")
+  const unconfirmedReason = readOptionalString(value, "unconfirmed_reason")
+  return {
+    requested_at: readString(value, "requested_at"),
+    ...(reason === undefined ? {} : { reason }),
+    ...(unconfirmedAt === undefined ? {} : { unconfirmed_at: unconfirmedAt }),
+    ...(unconfirmedReason === undefined ? {} : { unconfirmed_reason: unconfirmedReason }),
+  }
 }
 
 export function parseOptionalClosingChild(record: Record<string, unknown>): TaskRecord["fallback_closing_child"] {

@@ -2,15 +2,25 @@ import { isolationDetails, type IsolationDetails } from "../../isolation/details
 import type { ExecutionMode, StartResult } from "../../manager"
 import type { ToolProgressDetails } from "../../progress"
 import type { TaskRecord } from "../../state"
+import { cancelPresentation, launchPresentation } from "../../state/cancel-presentation"
 import type { TaskToolParamsStatic } from "./params"
 import type { TaskHandleDetails, TaskSkillSummary, TaskToolDetails, TaskToolMode } from "./types"
 
 export type SingleSpawnParams = Omit<TaskToolParamsStatic, "prompt" | "tasks"> & { readonly prompt: string }
 
 export function recordSummary(record: TaskRecord, includeLifecycle?: boolean) {
+  const cancel = cancelPresentation(record)
+  const launch = launchPresentation(record)
   return {
     task_id: record.task_id,
     status: record.status,
+    ...(launch === undefined ? {} : { launch_state: launch.state }),
+    ...(cancel === undefined
+      ? {}
+      : {
+          cancel_state: cancel.state,
+          ...(cancel.warning === undefined ? {} : { cancel_warning: cancel.warning }),
+        }),
     task_summary: record.task_summary,
     name: record.name,
     category: record.category,

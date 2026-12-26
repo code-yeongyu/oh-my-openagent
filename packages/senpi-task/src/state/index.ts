@@ -42,6 +42,7 @@ export type {
   SuspensionReason,
   TaskAwaitingInput,
   TaskNotification,
+  LaunchState,
   CancelRequest,
   TaskRecord,
   TaskRecordInput,

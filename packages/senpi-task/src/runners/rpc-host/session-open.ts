@@ -87,6 +87,7 @@ export function createHostSessionOpener(input: HostSessionOpenerInput): HostSess
       const client = input.createClient(socket, spec.task_id)
       if (spec.resumeSessionPath === undefined) await mkdir(dirname(sessionPath), { recursive: true })
       const opened = await openAdmitted(client, spec, sessionPath)
+      spec.onHostSessionAccepted?.()
       const handle = createHostSessionHandle({
         ...(spec.taskStoreDir === undefined
           ? {}

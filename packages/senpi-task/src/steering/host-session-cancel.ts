@@ -1,6 +1,7 @@
 import { log } from "@oh-my-opencode/utils"
 
-import { isHostSessionRecord, ownsPendingStop, type HostSessionEnd } from "../lifecycle/host-session"
+import { CANCEL_UNCONFIRMED_BOUND_MS, ownsPendingStop, type HostSessionCancelDriver } from "../lifecycle/host-session"
+import { firstHostSessionEnd } from "./host-session-cancel-first-end"
 import type { ManagedChildHandle } from "../manager/child-handle"
 import type { TaskRecord } from "../state"
 import { withDroppedSteeringNotice } from "../state/queued-steering"
@@ -17,6 +18,7 @@ type HostSessionCancelDeps = {
 type CancelAttempt = {
   readonly record: TaskRecord
   readonly current: () => boolean
+  driver?: HostSessionCancelDriver
   pendingReason?: string
 }
 
@@ -38,8 +40,30 @@ export function createHostSessionCancel(deps: HostSessionCancelDeps) {
     const taskId = record.task_id
     const epoch = record.notification.run_epoch
     const previous = active.get(taskId)
-    if (previous?.current() && ownsPendingStop(previous.record, record))
+    if (previous?.current() && ownsPendingStop(previous.record, record)) {
+      if (record.cancel_requested?.unconfirmed_at !== undefined && previous.driver !== undefined) {
+        const retried = await previous.driver.retryNow()
+        if (retried.kind === "ended" && port.store.load(taskId)?.status === "cancelled") {
+          return {
+            kind: "cancelled",
+            task_id: taskId,
+            previous_status: record.status,
+            ...((record.pending_steering?.length ?? 0) > 0
+              ? { undelivered_messages: record.pending_steering?.length }
+              : {}),
+          }
+        }
+        return deps.cancelPending(
+          record,
+          retried.kind === "pending"
+            ? "close_pending"
+            : retried.kind === "not_ended"
+              ? retried.reason
+              : previous.pendingReason,
+        )
+      }
       return deps.cancelPending(record, previous.pendingReason)
+    }
     const recovering = handle?.transportRecovering?.() === true
     let requested = false
     const fresh =
@@ -47,10 +71,12 @@ export function createHostSessionCancel(deps: HostSessionCancelDeps) {
         ? port.store.mutate(taskId, (current) => {
             if (!ownsPendingStop(record, current) || current.cancel_requested !== undefined) return current
             requested = true
+            const timestamp = nowIso()
             const message = withDroppedSteeringNotice(reason, current.pending_steering?.length ?? 0)
             return {
               ...current,
-              cancel_requested: { requested_at: nowIso(), ...(message !== undefined ? { reason: message } : {}) },
+              updated_at: timestamp,
+              cancel_requested: { requested_at: timestamp, ...(message !== undefined ? { reason: message } : {}) },
             }
           })
         : record
@@ -69,14 +95,46 @@ export function createHostSessionCancel(deps: HostSessionCancelDeps) {
     active.set(taskId, attempt)
     port.stopRequested?.(taskId)
     let confirmedOwner: string | undefined
+    let cancelBoundTimer: (() => void) | undefined
+    const disarmBound = (): void => {
+      cancelBoundTimer?.()
+      cancelBoundTimer = undefined
+    }
     const settle = (): void => {
+      if (confirmedOwner !== undefined || port.store.load(taskId)?.cancel_requested?.unconfirmed_at !== undefined) {
+        disarmBound()
+      }
       if (active.get(taskId) !== attempt) return
       active.delete(taskId)
       port.stopSettled?.(taskId, confirmedOwner)
     }
+    const markUnconfirmed = (unconfirmedReason: string): void => {
+      disarmBound()
+      if (!current() || !ownsPendingStop(record, port.store.load(taskId))) return
+      const timestamp = nowIso()
+      let marked = false
+      port.store.mutate(taskId, (latest) => {
+        if (!ownsPendingStop(record, latest) || latest.cancel_requested === undefined) return latest
+        if (latest.cancel_requested.unconfirmed_at !== undefined) return latest
+        marked = true
+        return {
+          ...latest,
+          updated_at: timestamp,
+          cancel_requested: {
+            ...latest.cancel_requested,
+            unconfirmed_at: timestamp,
+            unconfirmed_reason: unconfirmedReason,
+          },
+        }
+      })
+      if (!marked) return
+      if (port.releaseUnconfirmedStop !== undefined) port.releaseUnconfirmedStop(taskId)
+      else port.releaseTaskLeases?.(taskId)
+    }
     let cancelPendingHandle: (() => Promise<void>) | undefined
     let finishRun: Promise<boolean> | undefined
     const finishOnce = (): Promise<boolean> => {
+      disarmBound()
       finishRun ??= (async (): Promise<boolean> => {
         if (!current() || !ownsPendingStop(record, port.store.load(taskId))) {
           void cancelPendingHandle?.()
@@ -109,11 +167,21 @@ export function createHostSessionCancel(deps: HostSessionCancelDeps) {
       })()
       return finishRun
     }
+    const requestedAtMs = Date.parse(fresh.cancel_requested?.requested_at ?? "")
+    if (fresh.cancel_requested?.unconfirmed_at === undefined && cancel?.armUnconfirmedBound !== undefined) {
+      const elapsed = Number.isFinite(requestedAtMs) ? Math.max(0, port.now() - requestedAtMs) : 0
+      const remaining = Math.max(0, CANCEL_UNCONFIRMED_BOUND_MS - elapsed)
+      if (remaining === 0) markUnconfirmed("cancel_bound_expired")
+      else
+        cancelBoundTimer = cancel.armUnconfirmedBound(remaining, () =>
+          markUnconfirmed(attempt.pendingReason ?? "cancel_bound_expired"),
+        )
+    }
     const run = async (): Promise<CancelOutcome> => {
       let driving = false
       try {
         if (!current()) return deps.cancelPending(record)
-        const first = await firstEnd(port, record, current, handle)
+        const first = await firstHostSessionEnd(port, record, current, handle)
         cancelPendingHandle = first.pendingHandle?.cancel
         const end = first.end
         if (!current()) {
@@ -126,12 +194,17 @@ export function createHostSessionCancel(deps: HostSessionCancelDeps) {
             return deps.cancelPending(record)
           }
           attempt.pendingReason = end.kind === "pending" ? "close_pending" : end.reason
+          const elapsedMs = Number.isFinite(requestedAtMs) ? Math.max(0, port.now() - requestedAtMs) : 0
+          const remainingUnconfirmedMs = Math.max(0, CANCEL_UNCONFIRMED_BOUND_MS - elapsedMs)
+          if (remainingUnconfirmedMs === 0) markUnconfirmed(attempt.pendingReason)
           if (cancel !== undefined) {
-            cancel.drive(record, {
+            attempt.driver = cancel.drive(fresh, {
               active: current,
               ended: async () => {
                 await finishOnce()
               },
+              remainingUnconfirmedMs,
+              onUnconfirmed: markUnconfirmed,
               ...(first.pendingHandle === undefined ? {} : { pendingConfirm: first.pendingHandle.settled }),
               settle: () => {
                 void cancelPendingHandle?.()
@@ -185,56 +258,4 @@ export function createHostSessionCancel(deps: HostSessionCancelDeps) {
     })
     return deps.cancelPending(record)
   }
-}
-
-type FirstEndResult = {
-  readonly end: HostSessionEnd | { readonly kind: "ended"; readonly via: "handle" }
-  readonly pendingHandle?: { readonly settled: Promise<boolean>; readonly cancel: () => Promise<void> }
-}
-
-async function firstEnd(
-  port: SteeringPort,
-  record: TaskRecord,
-  current: () => boolean,
-  handle?: ManagedChildHandle,
-): Promise<FirstEndResult> {
-  const taskId = record.task_id
-  if (handle?.stopWhenReachable !== undefined && handle.hasExited?.() !== true) {
-    try {
-      await handle.stopWhenReachable()
-      // A non-host runner with a deferred stop has no separate daemon session to prove.
-      if (!isHostSessionRecord(record)) return { end: { kind: "ended", via: "handle" } }
-    } catch (error) {
-      log("senpi-task host session stop did not reach its child", { taskId, error: String(error) })
-    }
-  }
-  if (handle?.hostEndAnswered?.() === true) return { end: { kind: "ended", via: "handle" } }
-  const pendingHandle = handle?.pendingHostEnd?.()
-  if (!current() || !ownsPendingStop(record, port.store.load(taskId))) {
-    void pendingHandle?.cancel()
-    return { end: { kind: "not_ended", reason: "owner_changed" } }
-  }
-  const cancel = port.destruction.hostSessionCancel
-  if (cancel === undefined) {
-    if (pendingHandle !== undefined) {
-      return { end: { kind: "pending", settled: pendingHandle.settled }, pendingHandle }
-    }
-    return { end: { kind: "not_ended", reason: "host_unknown" } }
-  }
-  // Dual-path confirmation (#17468): keep listening on the old connection AND start the
-  // fresh-connection check in parallel at closeGraceMs. First valid proof wins immediately.
-  const freshEnd = cancel.end(record, current).catch((error: unknown): HostSessionEnd => {
-    log("senpi-task host session cancel could not confirm the end", { taskId, error: String(error) })
-    return { kind: "not_ended", reason: "end_failed" }
-  })
-  if (pendingHandle === undefined) return { end: await freshEnd }
-  const handleConfirmed = new Promise<FirstEndResult>((resolve) => {
-    void pendingHandle.settled.then(
-      (closed) => {
-        if (closed) resolve({ end: { kind: "ended", via: "handle" }, pendingHandle })
-      },
-      () => undefined,
-    )
-  })
-  return await Promise.race([handleConfirmed, freshEnd.then((end): FirstEndResult => ({ end, pendingHandle }))])
 }

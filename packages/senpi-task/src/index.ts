@@ -434,6 +434,15 @@ export { loadPiTui } from "./lazy/pi-tui"
 export { recoveryPresentation } from "./state/recovery-presentation"
 export { resolvedReasoningFields } from "./state/resolved-reasoning"
 export {
+  cancelPresentation,
+  launchPresentation,
+  STOP_UNCONFIRMED_WARNING,
+  type CancelPresentation,
+  type CancelPresentationState,
+  type LaunchPresentation,
+} from "./state/cancel-presentation"
+export type { LaunchState } from "./state/record-types"
+export {
   buildCompletionDetails,
   buildCompletionMessage,
   completionMessageLines,

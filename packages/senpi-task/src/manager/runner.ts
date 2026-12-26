@@ -89,6 +89,7 @@ export function createRpcManagedRunner(runner: RpcRunnerLike): ManagedRunner {
     async start(spec: ManagedStartSpec): Promise<ManagedChildHandle> {
       const rpcSpec: RpcRunnerSpec = {
         ...(spec.probeProviderRequest === true ? { probeProviderRequest: true } : {}),
+        ...(spec.onHostSessionAccepted === undefined ? {} : { onHostSessionAccepted: spec.onHostSessionAccepted }),
         task_id: spec.taskId,
         cwd: spec.cwd,
         state_dir: spec.stateDir,

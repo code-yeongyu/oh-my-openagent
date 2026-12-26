@@ -90,3 +90,35 @@ export async function cancelUnreachable(lane: CancelLane, record: TaskRecord): P
   if (cancelled.details.kind !== "cancel_pending")
     throw new Error(`expected cancel_pending, got ${cancelled.details.kind}`)
 }
+
+export function createBackoffGate() {
+  const pending: Array<{ readonly ms: number; readonly resolve: () => void }> = []
+  let onEnter: (() => void) | undefined
+  return {
+    wait: (ms: number): Promise<void> =>
+      new Promise<void>((resolve) => {
+        pending.push({ ms, resolve })
+        onEnter?.()
+        onEnter = undefined
+      }),
+    nextWait: async (): Promise<{ readonly ms: number; readonly resolve: () => void }> => {
+      if (pending.length === 0) {
+        await new Promise<void>((resolve) => {
+          onEnter = resolve
+        })
+      }
+      const next = pending.shift()
+      if (next === undefined) throw new Error("expected a scheduled retry wait")
+      return next
+    },
+    pendingCount: () => pending.length,
+  }
+}
+
+export async function waitForCondition(predicate: () => boolean, label: string): Promise<void> {
+  for (let tick = 0; tick < 200; tick += 1) {
+    if (predicate()) return
+    await new Promise((resolve) => setImmediate(resolve))
+  }
+  throw new Error(`condition never held: ${label}`)
+}

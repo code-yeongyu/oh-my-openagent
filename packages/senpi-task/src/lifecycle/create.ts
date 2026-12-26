@@ -25,6 +25,12 @@ import type { SuspendInput, TaskLifecycle } from "./types"
 import { startLiveParentRecovery } from "./live-parent-recovery"
 import { createRevivalPasses } from "./revival-pending"
 import { retrySuspendedClosures } from "./suspended-closures"
+import {
+  disposeRestartCancelTimers,
+  hasUnconfirmedCancels,
+  retryUnconfirmedCancels,
+  scheduleCancelBound,
+} from "./unconfirmed-cancels"
 
 /**
  * Bind the lifecycle operations to a store + residency registry + config. The returned object is the
@@ -37,6 +43,7 @@ export function createTaskLifecycle(deps: LifecycleDeps): TaskLifecycle {
   const generations = new Map<string | undefined, number>()
   const cleanup = async () => {
     retrySuspendedClosures(context)
+    await retryUnconfirmedCancels(context)
     return cleanupExpiredRecords(context)
   }
   const passes = createRevivalPasses()
@@ -47,6 +54,7 @@ export function createTaskLifecycle(deps: LifecycleDeps): TaskLifecycle {
   const stopRecovery = () => {
     if (disposed) return
     disposed = true
+    disposeRestartCancelTimers(context)
     recovery.dispose()
     disposeScopedRetries(context)
   }
@@ -64,6 +72,7 @@ export function createTaskLifecycle(deps: LifecycleDeps): TaskLifecycle {
       },
       end: (record, active) => endHostSessionChild(context, record, active),
       drive: (record, sink) => driveHostSessionCancel(context, record, sink),
+      armUnconfirmedBound: (ms, onExpire) => scheduleCancelBound(context, ms, onExpire),
     },
     // Parent shutdown: the kernel that owns every granted closure dies with this engine, so the
     // whole runtime binding map goes too - no strong reference to a disposed kernel survives.
@@ -73,6 +82,10 @@ export function createTaskLifecycle(deps: LifecycleDeps): TaskLifecycle {
       context.kernelToolBindings?.releaseAll()
     },
     admitResident: (parentSessionId: string) => admitResident(context, parentSessionId),
+    notifyHostReachable: async (socket: string) => {
+      if (disposed) return []
+      return retryUnconfirmedCancels(context, { socket })
+    },
     reconcileOnSessionStart: async (parentSessionId?: string, signal?: AbortSignal) => {
       if (disposed || signal?.aborted) return { outcomes: [] }
       const generation = generations.get(parentSessionId) ?? 0
@@ -81,10 +94,32 @@ export function createTaskLifecycle(deps: LifecycleDeps): TaskLifecycle {
       const pass = { ...context, reconcileActive: active }
       if (parentSessionId !== undefined) resumeScopedRetries(context, parentSessionId)
       retrySuspendedClosures(context, parentSessionId)
+      const pendingCancelScope = {
+        ...(parentSessionId === undefined ? {} : { parentSessionId }),
+        includePending: true,
+      }
       const result = await recovery.reconcile(async () => {
-        const initial = await reconcileOnSessionStart(pass, parentSessionId)
-        if (!active()) return { outcomes: [] }
-        return { outcomes: await reconcileDeferredDeadChildren(pass, initial.outcomes, parentSessionId) }
+        const handledCancels = hasUnconfirmedCancels(pass, pendingCancelScope)
+          ? await retryUnconfirmedCancels(pass, pendingCancelScope)
+          : []
+        if (!active()) return { outcomes: handledCancels }
+        const passForReconcile =
+          handledCancels.length === 0
+            ? pass
+            : {
+                ...pass,
+                reconcileAdmission: {
+                  ...pass.reconcileAdmission,
+                  excludeTaskIds: new Set([
+                    ...(pass.reconcileAdmission.excludeTaskIds ?? []),
+                    ...handledCancels.map((outcome) => outcome.task_id),
+                  ]),
+                },
+              }
+        const initial = await reconcileOnSessionStart(passForReconcile, parentSessionId)
+        if (!active()) return { outcomes: [...handledCancels, ...initial.outcomes] }
+        const deferred = await reconcileDeferredDeadChildren(passForReconcile, initial.outcomes, parentSessionId)
+        return { outcomes: handledCancels.length === 0 ? deferred : [...handledCancels, ...deferred] }
       })
       if (!active()) return { outcomes: [] }
       retryDeferredHostSessions(context, result.outcomes, parentSessionId)

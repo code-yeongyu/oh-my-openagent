@@ -7,6 +7,7 @@ import { shouldNotifyStatus } from "../../completion/routing"
 import type { ListScope, ListedTask } from "../../manager"
 import { inSession } from "../../manager/manager-helpers"
 import type { TaskRecord } from "../../state"
+import { cancelPresentation, launchPresentation } from "../../state/cancel-presentation"
 import { hostLivenessText } from "../../state/host-liveness"
 import { isolationLine } from "../../isolation/details"
 import { defaultResolveCallerSessionId, toolResult } from "../control"
@@ -36,8 +37,6 @@ export const TaskOutputParams = Type.Object({
 export type TaskOutputInput = Static<typeof TaskOutputParams>
 
 const DEFAULT_TAIL_LINES = 60
-const STOP_PENDING_EXPLANATION =
-  "cancel requested, child unreachable: it is stopped on its host before it runs anything else"
 const MAX_STATUS_READS = 1024
 const BLOCKING_REMOVED_GUIDANCE = 'blocking removed - completion arrives as a notification; use mode:"tail" to peek.'
 
@@ -82,6 +81,9 @@ export function runTaskOutput(
       digestField(record.final_response),
       digestField(record.error_message),
       record.killed ?? null,
+      record.launch_state ?? null,
+      record.cancel_requested?.requested_at ?? null,
+      record.cancel_requested?.unconfirmed_at ?? null,
       digestField(record.run_stats),
     ])
     if (statusReads.get(key) === fingerprint) return Promise.resolve(noProgress(record))
@@ -107,13 +109,13 @@ function hasLegacyBlockingParam(params: object): boolean {
 function outputForRecord(deps: TaskOutputDeps, record: TaskRecord, params: TaskOutputInput): TaskOutputToolResult {
   const now = (deps.now ?? Date.now)()
   const lease = deps.manager.concurrency?.leaseState(record.task_id, record.notification.run_epoch)
-  // Only a still-running child can be waiting on its cancel; a cancelled record says so itself.
-  const stop =
-    record.status === "running" && record.cancel_requested !== undefined ? { stop: STOP_PENDING_EXPLANATION } : {}
+  const cancel = cancelPresentation(record)
+  const launch = launchPresentation(record)
   const snapshot = {
     ...buildTaskSnapshot(record, deps.stateDir, now),
     ...(lease === undefined ? {} : { lease }),
-    ...stop,
+    ...(launch === undefined ? {} : { launch_state: launch.state }),
+    ...(cancel === undefined ? {} : { cancel_state: cancel.state, stop: cancel.text }),
   }
   const mode = params.mode ?? "status"
 
@@ -189,7 +191,15 @@ function withNotices(text: string, deps: TaskOutputDeps): string {
 }
 
 function statusText(snapshot: TaskSnapshot): string {
-  const parts = [`${snapshot.task_id} [${snapshot.status}] ${taskOutputModelText(snapshot)}`]
+  const headerStatus =
+    snapshot.cancel_state === "stop_unconfirmed"
+      ? "stop unconfirmed - retry"
+      : snapshot.cancel_state === "cancelling"
+        ? "cancelling"
+        : snapshot.launch_state === "waiting_for_host"
+          ? "waiting for host"
+          : snapshot.status
+  const parts = [`${snapshot.task_id} [${headerStatus}] ${taskOutputModelText(snapshot)}`]
   if (snapshot.host_liveness !== undefined && snapshot.host_liveness.state !== "running")
     parts.push(hostLivenessText(snapshot.host_liveness))
   if (snapshot.lease !== undefined) parts.push(`lease: ${snapshot.lease}`)

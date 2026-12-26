@@ -21,7 +21,17 @@ export interface PanelChild {
   readonly cost?: number
 }
 
-export type PanelChildStatus = "queued" | "running" | "resuming" | "ending" | "finished" | "failed" | "cancelled"
+export type PanelChildStatus =
+  | "queued"
+  | "waiting_for_host"
+  | "running"
+  | "cancelling"
+  | "stop_unconfirmed"
+  | "resuming"
+  | "ending"
+  | "finished"
+  | "failed"
+  | "cancelled"
 
 /** A child update carries only what the source knows; absent fields keep their previous value. */
 export interface PanelChildUpdate {
@@ -95,9 +105,15 @@ export function createPanelStore(now: () => number = Date.now): PanelStore {
     upsertChild(update): boolean {
       const previous = children.get(update.id)
       const status = update.status ?? previous?.status ?? "queued"
-      // A reason only describes a parked child: once it runs or ends, the old reason is history.
+      // A reason only describes a parked or cancelling child: once it runs or ends, the old reason is history.
       const parkedReason =
-        status === "resuming" || status === "ending" ? (update.parkedReason ?? previous?.parkedReason) : undefined
+        status === "resuming" ||
+        status === "ending" ||
+        status === "cancelling" ||
+        status === "stop_unconfirmed" ||
+        status === "waiting_for_host"
+          ? (update.parkedReason ?? previous?.parkedReason)
+          : undefined
       const host = update.host ?? previous?.host
       const merged: PanelChild = {
         id: update.id,

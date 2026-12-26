@@ -448,7 +448,7 @@ describe("task start against a busy host (#10042)", () => {
       }
 
       expect(parked).toMatchObject({
-        status: "running",
+        status: "pending",
         residency_state: "persisted_only",
         spawn_spec: expect.any(Object),
       })

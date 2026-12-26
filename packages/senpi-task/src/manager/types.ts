@@ -38,6 +38,7 @@ export type { ExecutionMode, ExecutionModeGate } from "./execution-mode"
 export type ManagedStartSpec = {
   readonly onProviderRequest?: () => void
   readonly probeProviderRequest?: boolean
+  readonly onHostSessionAccepted?: () => void
   readonly admission?: StartAdmission
   readonly taskId: string
   readonly cwd: string

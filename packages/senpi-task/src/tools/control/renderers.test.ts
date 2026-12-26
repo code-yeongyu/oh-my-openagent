@@ -213,6 +213,7 @@ describe("control tool renderers", () => {
     expect(call).not.toContain("[toolTitle]")
     expect(lines.join("\n")).toContain("cancelled st_1")
     expect(lines[1]).toStartWith("[warning]")
+    expect(lines[1]).toContain("cancelling")
     expect(lines[1]).toContain("pending st_2: child unreachable")
     expect(lines.join("\n")).toContain("[warning]")
     expect(lines.join("\n")).toContain("[error]")

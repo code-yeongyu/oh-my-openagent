@@ -5,12 +5,14 @@ import type { TaskManager } from "../../manager"
 import type {
   StartQueued,
   EffectiveModelRecord,
+  LaunchState,
   ResolvedModelRecord,
   ResidencyState,
   TaskRunStats,
   TaskStatus,
   AwaitingInputReason,
 } from "../../state"
+import type { CancelPresentationState } from "../../state/cancel-presentation"
 import type { CallerSessionResolver } from "../control"
 
 export type OutputManager = Pick<TaskManager, "get" | "list" | "concurrency">
@@ -57,7 +59,10 @@ export type TaskSnapshot = {
   // A reattach flagged the resumed session as unable to continue on its own (senpi#3266):
   // "resumed, waiting for input" names why and the one-step actions.
   readonly awaiting_input?: AwaitingInputDetails
+  // Present while a process child has a concurrency slot and awaits host session open confirmation (#17620).
+  readonly launch_state?: LaunchState
   // A cancel waits for this child's lost connection; it may still be running on its host.
+  readonly cancel_state?: CancelPresentationState
   readonly stop?: string
   // The child has not launched yet: its start-time fallback model is waiting for a lane slot.
   readonly start_queued?: StartQueued

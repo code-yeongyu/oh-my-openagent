@@ -13,7 +13,7 @@ import {
 import { delayToNextLoadingSpinnerFrame } from "@oh-my-opencode/utils/loading-spinner"
 
 import type { CapturedUi } from "./runtime-context"
-import { backgroundWidgetRows, buildWidgetRows, isSuspended, isTerminal } from "./status-row-format"
+import { backgroundWidgetRows, buildWidgetRows, isStillWidgetRow, isTerminal } from "./status-row-format"
 import { createTreeCostFeed } from "./subagent-cost-feed"
 import type { StoreMutation } from "./store-mutation-observer"
 
@@ -158,7 +158,7 @@ export function createTaskStatusUi(deps: TaskStatusUiDeps): TaskStatusUi {
     // Only a live child needs the repaint; a parked one renders a still row.
     if (
       deps.manager.wasBackground !== undefined &&
-      background.some((record) => !isTerminal(record.status) && !isSuspended(record))
+      background.some((record) => !isTerminal(record.status) && !isStillWidgetRow(record))
     ) {
       scheduleLiveRefresh()
     } else clearLiveRefresh()

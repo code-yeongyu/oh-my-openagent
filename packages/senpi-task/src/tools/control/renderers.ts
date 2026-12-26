@@ -251,7 +251,7 @@ function taskCancelResultRow(details: CancelResultDetails): ResultRow {
         text: `task_cancel cancelled ${details.task_id} (${details.previous_status} -> ${details.status})`,
       }
     case "cancel_pending":
-      return { color: "warning", text: `task_cancel pending ${details.task_id}: ${details.reason}` }
+      return { color: "warning", text: `task_cancel cancelling · pending ${details.task_id}: ${details.reason}` }
     case "noop":
       return {
         color: statusThemeColor(details.status),

@@ -20,6 +20,7 @@ import {
   parseOptionalAwaitingInput,
   parseOptionalCancelRequest,
   parseOptionalClosingChild,
+  parseOptionalLaunchState,
   parseOptionalReviveDeliveryUncertainty,
   parseOptionalStartQueued,
   readOptionalBackgroundMode,
@@ -114,6 +115,7 @@ export function parseTaskRecord(value: unknown, path: string, warnings?: string[
   const fallbackHandoffEpoch = readOptionalNumber(value, "fallback_handoff_epoch")
   const closingChild = parseOptionalClosingChild(value)
   const residencyClaim = readOptionalString(value, "residency_claim")
+  const launchState = parseOptionalLaunchState(value)
   const cancelRequested = parseOptionalCancelRequest(value)
   const awaitingInput = parseOptionalAwaitingInput(value)
   const provisionalExit = parseOptionalProvisionalExit(value)
@@ -199,6 +201,7 @@ export function parseTaskRecord(value: unknown, path: string, warnings?: string[
     ...(fallbackHandoffEpoch === undefined ? {} : { fallback_handoff_epoch: fallbackHandoffEpoch }),
     ...(closingChild === undefined ? {} : { fallback_closing_child: closingChild }),
     ...(residencyClaim === undefined ? {} : { residency_claim: residencyClaim }),
+    ...(launchState === undefined ? {} : { launch_state: launchState }),
     ...(cancelRequested === undefined ? {} : { cancel_requested: cancelRequested }),
     ...(awaitingInput === undefined ? {} : { awaiting_input: awaitingInput }),
     ...(provisionalExit === undefined ? {} : { provisional_exit: provisionalExit }),

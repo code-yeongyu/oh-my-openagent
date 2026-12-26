@@ -164,7 +164,15 @@ export function createSidePanelController(
   }
 
   const anyChildRunning = (): boolean =>
-    store.state().children.some((child) => child.status === "running" || child.status === "queued")
+    store
+      .state()
+      .children.some(
+        (child) =>
+          child.status === "running" ||
+          child.status === "queued" ||
+          child.status === "waiting_for_host" ||
+          child.status === "cancelling",
+      )
 
   const stopLiveRefresh = (): void => {
     if (liveTimer === undefined) return
@@ -172,13 +180,15 @@ export function createSidePanelController(
     liveTimer = undefined
   }
 
-  // A running child's elapsed time has to tick without an event to hang it on; when nothing
-  // is running the timer stops, so an idle session costs no wakeups.
+  // A running or cancelling child's elapsed time and background state transitions (e.g. 180s
+  // stop_unconfirmed or queued promotion) have to update without a parent turn event; when nothing
+  // is active the timer stops, so an idle session costs no wakeups.
   const scheduleLiveRefresh = (): void => {
     if (liveTimer !== undefined || surface === undefined || !anyChildRunning()) return
     liveTimer = timers.set(() => {
       liveTimer = undefined
       surface?.requestRender()
+      background(refreshChildren())
       scheduleLiveRefresh()
     }, LIVE_REFRESH_MS)
   }
