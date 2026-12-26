@@ -227,7 +227,7 @@ describe("redactUrl", () => {
         // Some of these inputs contain a masked value and some do not; here only the time is judged.
         expect({ family, bounded: elapsed < 2_000 }).toEqual({ family, bounded: true })
       }
-    }, 30_000)
+    })
   })
 
   describe("#given an empty url", () => {

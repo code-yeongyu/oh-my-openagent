@@ -143,10 +143,30 @@ describe("session-manager tools", () => {
   test("#given newer sessions outside the to_date window #when session_list runs with to_date and limit #then the limit applies after the date filter and no session body is read", async () => {
     //#given
     const newestFirst: SessionMetadata[] = [
-      { id: "ses_new_1", projectID: "project-1", directory: projectDir, time: { created: 1, updated: Date.parse("2025-12-15T00:00:00Z") } },
-      { id: "ses_new_2", projectID: "project-1", directory: projectDir, time: { created: 1, updated: Date.parse("2025-12-10T00:00:00Z") } },
-      { id: "ses_old_1", projectID: "project-1", directory: projectDir, time: { created: 1, updated: Date.parse("2025-11-20T00:00:00Z") } },
-      { id: "ses_old_2", projectID: "project-1", directory: projectDir, time: { created: 1, updated: Date.parse("2025-11-10T00:00:00Z") } },
+      {
+        id: "ses_new_1",
+        projectID: "project-1",
+        directory: projectDir,
+        time: { created: 1, updated: Date.parse("2025-12-15T00:00:00Z") },
+      },
+      {
+        id: "ses_new_2",
+        projectID: "project-1",
+        directory: projectDir,
+        time: { created: 1, updated: Date.parse("2025-12-10T00:00:00Z") },
+      },
+      {
+        id: "ses_old_1",
+        projectID: "project-1",
+        directory: projectDir,
+        time: { created: 1, updated: Date.parse("2025-11-20T00:00:00Z") },
+      },
+      {
+        id: "ses_old_2",
+        projectID: "project-1",
+        directory: projectDir,
+        time: { created: 1, updated: Date.parse("2025-11-10T00:00:00Z") },
+      },
     ]
     let infoCalls = 0
     const { session_list } = createSessionManagerTools(mockCtx, {

@@ -137,9 +137,24 @@ describe("session-manager utils", () => {
   test("filterSessionsByUpdatedDate filters on metadata time.updated without reading messages", () => {
     // given
     const sessions: SessionMetadata[] = [
-      { id: "ses_old", projectID: "p", directory: "/x", time: { created: 1, updated: Date.parse("2025-11-15T00:00:00Z") } },
-      { id: "ses_mid", projectID: "p", directory: "/x", time: { created: 1, updated: Date.parse("2025-12-01T00:00:00Z") } },
-      { id: "ses_new", projectID: "p", directory: "/x", time: { created: 1, updated: Date.parse("2025-12-15T00:00:00Z") } },
+      {
+        id: "ses_old",
+        projectID: "p",
+        directory: "/x",
+        time: { created: 1, updated: Date.parse("2025-11-15T00:00:00Z") },
+      },
+      {
+        id: "ses_mid",
+        projectID: "p",
+        directory: "/x",
+        time: { created: 1, updated: Date.parse("2025-12-01T00:00:00Z") },
+      },
+      {
+        id: "ses_new",
+        projectID: "p",
+        directory: "/x",
+        time: { created: 1, updated: Date.parse("2025-12-15T00:00:00Z") },
+      },
     ]
 
     // when
