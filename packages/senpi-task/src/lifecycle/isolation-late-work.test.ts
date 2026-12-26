@@ -58,6 +58,7 @@ async function world(options: { readonly own: boolean; readonly obeys?: boolean 
       get: (taskId) => (taskId === id && resident() ? handle : undefined),
       entries: () => (resident() ? [handle] : []),
       forget: (taskId, forgotten) => manager.forget(taskId, forgotten),
+      hasPendingSends: () => false,
     }
   }
   const lifecycle = (resident: () => boolean) =>
