@@ -724,6 +724,16 @@
         "crates/omo-computer-backend-macos/src/keys/tests/*.rs"
       ],
       "description": "Background key stroke priming, per-key focus proof, user takeover and one hand-back of the borrowed focus"
+    },
+    {
+      "id": "computer-macos-background-pointer",
+      "spec": "specs/tla/computer-macos-background-pointer.tla.ts",
+      "watch": [
+        "crates/omo-computer-backend-macos/src/pointer/route.rs",
+        "crates/omo-computer-backend-macos/src/pointer/tests/admission.rs",
+        "crates/omo-computer-backend-macos/src/pointer/tests/holds.rs"
+      ],
+      "description": "macOS background pointer: a press needs a live aim on an unchanged window on the current Space and owes exactly one release, which a stop pays"
     }
   ]
 }
