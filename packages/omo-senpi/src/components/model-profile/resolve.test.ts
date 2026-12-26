@@ -577,4 +577,54 @@ describe("builtin chain routing", () => {
 
     expect(result.kind).toBe("unavailable")
   })
+
+  // #17742: only a known level or service tier may be cut off a model's name.
+  const FLASH_BASE = "ollama/deepseek-v4.1-flash"
+  it.each([
+    ["a tag", `${FLASH_BASE}:1214`, [`${FLASH_BASE}:1214`, FLASH_BASE], "deepseek-v4.1-flash:1214", undefined],
+    [
+      "a tag and a level",
+      `${FLASH_BASE}:1214:high`,
+      [`${FLASH_BASE}:1214`, FLASH_BASE],
+      "deepseek-v4.1-flash:1214",
+      "high",
+    ],
+    ["a level", `${FLASH_BASE}:high`, [FLASH_BASE], "deepseek-v4.1-flash", "high"],
+    [
+      "a listed name that ends like a level",
+      "ollama/model:max",
+      ["ollama/model:max", "ollama/model"],
+      "model:max",
+      undefined,
+    ],
+    ["a level the listed name does not have", "ollama/model:max", ["ollama/model"], "model", "max"],
+    ["a service tier", `${FLASH_BASE}:priority`, [FLASH_BASE], "deepseek-v4.1-flash", undefined],
+  ])("reads %s the same way in a pin and in a profile row", (_, name, availableModels, modelId, reasoning) => {
+    const expected = { kind: "resolved", provider: "ollama", modelId, reasoning }
+
+    expect({ reasoning: undefined, ...resolveModelProfile({ active: name, availableModels }) }).toMatchObject(expected)
+    const profiles = { mine: { models: [name] } }
+    expect({
+      reasoning: undefined,
+      ...resolveModelProfile({ profiles, active: "mine", availableModels }),
+    }).toMatchObject(expected)
+  })
+
+  it("keeps the tag of a row in object form and of a row without a provider", () => {
+    const availableModels = [`${FLASH_BASE}:1214`, FLASH_BASE]
+    for (const model of [`${FLASH_BASE}:1214`, "deepseek-v4.1-flash:1214"]) {
+      const profiles = { mine: { models: [{ model, reasoning: "high" as const }] } }
+      expect(resolveModelProfile({ profiles, active: "mine", availableModels })).toMatchObject({
+        provider: "ollama",
+        modelId: "deepseek-v4.1-flash:1214",
+        reasoning: "high",
+      })
+    }
+  })
+
+  it("does not run the untagged model in place of a tagged one that is missing", () => {
+    expect(resolveModelProfile({ active: `${FLASH_BASE}:1214`, availableModels: [FLASH_BASE] }).kind).toBe(
+      "unavailable",
+    )
+  })
 })

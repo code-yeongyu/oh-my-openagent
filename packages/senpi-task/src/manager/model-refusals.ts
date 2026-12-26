@@ -1,3 +1,4 @@
+import { splitModelDecorators } from "../senpi/model-decorators"
 import type { ModelRefusal, ModelRefusalReason, TaskRecord, TaskRunStats } from "../state"
 import type { TaskRecordStore } from "../store"
 import type { ManagedChildEvent } from "./child-handle"
@@ -85,7 +86,7 @@ function buildModelRefusal(input: {
   const detail = input.message === undefined ? undefined : firstLine(input.message)
   const resets = input.message === undefined ? undefined : resetsOf(input.message)
   return {
-    model: baseSelector(input.model),
+    model: splitModelDecorators(input.model).base,
     reason: input.reason,
     at: input.at,
     ...(detail === undefined ? {} : { detail }),
@@ -148,7 +149,7 @@ export function observeModelRefusals(input: {
     failed = undefined
     store.mutate(taskId, (fresh) => withRefusal(fresh, refusal))
     const hopped = readString(event, "from")
-    const from = hopped === undefined ? undefined : baseSelector(hopped)
+    const from = hopped === undefined ? undefined : splitModelDecorators(hopped).base
     const rung = chain.find((model) => model !== undefined && `${model.provider}/${model.model_id}` === from)
     if (rung !== undefined && message !== undefined && usageLimitScope(message) !== undefined) {
       input.onUsageLimitHop?.(rung.provider, rung.model_id, message)
@@ -263,10 +264,4 @@ function withoutUnbalancedParen(value: string | undefined): string | undefined {
   const opened = value.split("(").length - 1
   const closed = value.split(")").length - 1
   return closed > opened && value.endsWith(")") ? value.slice(0, -1).trim() : value
-}
-
-function baseSelector(selector: string): string {
-  const slash = selector.indexOf("/")
-  const colon = selector.lastIndexOf(":")
-  return colon > slash ? selector.slice(0, colon) : selector
 }
