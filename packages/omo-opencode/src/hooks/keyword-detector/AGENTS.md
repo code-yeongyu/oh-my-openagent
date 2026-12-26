@@ -1,104 +1,37 @@
-# src/hooks/keyword-detector/ -- Mode Keyword Injection
+# Keyword detector
 
-**Generated:** 2026-07-17
+Detects mode keywords in user messages on `chat.message` and appends the matching mode prompt to the message text. The Transform composer creates it, but it has no `messages.transform` handler.
 
-## OVERVIEW
+## Keywords
 
-Transform Tier hook on `messages.transform`. Scans the first user message for mode keywords and injects mode-specific system prompts. The detector and routing logic stay in `src/hooks/keyword-detector/`; prompt bodies now live in [`packages/prompts-core/prompts/`](../../../../prompts-core/prompts) so they can be shared by future harness adapters.
+| Type | Trigger | Effect |
+|------|---------|--------|
+| `ultrawork` | `ultrawork`, `ulw` | Ultrawork prompt chosen by agent and model |
+| `team` | `team mode`, `team-mode`, `team_mode`, `teammode` | Team mode prompt |
+| `hyperplan` | `hyperplan`, `hpp` | Loads the `hyperplan` skill |
+| `hyperplan-ultrawork` | the two keywords adjacent, in either order | Combined banner plus the ultrawork prompt; replaces the two separate ones |
 
-This matches the package layering direction in [`ROADMAP.md`](../../../../../ROADMAP.md): `packages/prompts-core` owns static prompt content, while this OpenCode hook owns keyword detection, model routing, and message injection.
+Two patterns have deliberate exclusions. `ulw-*` skill names do not trigger ultrawork, and a leading dot keeps `.hpp` file names from triggering hyperplan (#4215). Text inside code blocks and inline code is ignored.
 
-## KEYWORDS
+## Where the text lives
 
-| Keyword | Pattern | Effect |
-|---------|---------|--------|
-| `ultrawork` / `ulw` | `ULTRAWORK_PATTERN` (from `constants.ts`; ignores `ulw-*` skill names, shared with the model override) | Full orchestration mode: parallel agents, deep exploration, relentless execution |
-| Team mode | `TEAM_PATTERN` (from `team/`) | Forces orchestration via `team_*` tools when user invokes `team mode` / `team-mode` / `team_mode` / `teammode`; instructs user to enable `team_mode.enabled` if tools are absent and reminds lead to run the closure sequence once every task is terminal |
-| Hyperplan mode | `HYPERPLAN_PATTERN` (from `hyperplan/`) | Loads the `hyperplan` skill and injects adversarial planning mode guidance |
-| Hyperplan-ultrawork combo | `HYPERPLAN_ULTRAWORK_PATTERN` (from `constants.ts`) | Prepends the combo banner, requires the `hyperplan` skill, then appends the routed ultrawork message |
+Prompt bodies are Markdown in `packages/prompts-core/prompts/ultrawork/` and `packages/prompts-core/prompts/mode/`, imported through `@oh-my-opencode/prompts-core`. The files under `ultrawork/`, `team/` and `hyperplan/` here hold only triggers and thin loaders. Edit the wording in prompts-core.
 
-## STRUCTURE
+`ultrawork/source-detector.ts` picks the variant in this order: planner agent, GPT, Gemini, GLM, default. `ultrawork/ultrawork-source-routing.test.ts` pins the routing.
 
-```
-keyword-detector/
-├── index.ts           # Barrel export
-├── hook.ts            # createKeywordDetectorHook() chat.message handler
-├── detector.ts        # detectKeywordsWithType() + extractPromptText()
-├── constants.ts       # KEYWORD_DETECTORS array, re-exports from submodules
-├── types.ts           # KeywordDetector, DetectedKeyword types
-├── ultrawork/
-│   ├── index.ts       # getUltraworkMessage() router
-│   ├── source-detector.ts # agent/model routing helpers
-│   ├── default.ts     # thin loader for prompts-core/prompts/ultrawork/default.md
-│   ├── gpt.ts         # thin loader for prompts-core/prompts/ultrawork/gpt.md
-│   ├── gemini.ts      # thin loader for prompts-core/prompts/ultrawork/gemini.md
-│   ├── glm.ts         # thin loader for prompts-core/prompts/ultrawork/glm.md
-│   └── planner.ts     # thin loader for prompts-core/prompts/ultrawork/planner.md
-├── team/
-│   ├── index.ts
-│   └── default.ts     # TEAM_PATTERN + TEAM_MESSAGE from prompts-core mode prompt
-└── hyperplan/
-    ├── index.ts
-    └── default.ts     # HYPERPLAN_PATTERN + HYPERPLAN_MESSAGE from prompts-core mode prompt
-```
+## Who receives an injection
 
-## PROMPT CONTENT LOCATIONS
+- Never: synthetic or internal messages, system directives, slash commands, OpenCode's own `builder` and `plan` agents, and background subagent sessions.
+- Planner agents receive only `team`. The ultrawork and hyperplan types are filtered out.
+- Sessions other than the main one receive only `ultrawork` and `hyperplan-ultrawork`.
+- The agent comes from `getSessionAgent()` first; the event's `agent` field can be stale.
 
-| Prompt family | Markdown source |
-|---------------|-----------------|
-| Ultrawork default | [`packages/prompts-core/prompts/ultrawork/default.md`](../../../../prompts-core/prompts/ultrawork/default.md) |
-| Ultrawork GPT | [`packages/prompts-core/prompts/ultrawork/gpt.md`](../../../../prompts-core/prompts/ultrawork/gpt.md) |
-| Ultrawork Gemini | [`packages/prompts-core/prompts/ultrawork/gemini.md`](../../../../prompts-core/prompts/ultrawork/gemini.md) |
-| Ultrawork GLM | [`packages/prompts-core/prompts/ultrawork/glm.md`](../../../../prompts-core/prompts/ultrawork/glm.md) |
-| Ultrawork planner | [`packages/prompts-core/prompts/ultrawork/planner.md`](../../../../prompts-core/prompts/ultrawork/planner.md) |
-| Team mode | [`packages/prompts-core/prompts/mode/team.md`](../../../../prompts-core/prompts/mode/team.md) |
-| Hyperplan mode | [`packages/prompts-core/prompts/mode/hyperplan.md`](../../../../prompts-core/prompts/mode/hyperplan.md) |
+## Session state
 
-The `src/hooks/keyword-detector/{team,hyperplan}/default.ts` files keep the regex triggers in the hook layer and import the markdown-backed constants from `@oh-my-opencode/prompts-core`. The ultrawork files import markdown with Bun's `.md` text loader so the exact prompt bytes are bundled into `dist/index.js`.
+- An explicit ultrawork keyword keeps the mode active for the session. Later messages get a short marker, or the full prompt again when the model variant changes.
+- After `session.compacted`, `src/plugin/system-transform.ts` calls `getSystemTransformGuidance` to restore the full prompt until the next message.
+- `/stop-continuation` clears the mode, and `session.deleted` clears all state.
 
-## ULTRAWORK VARIANT ROUTING
+## Config
 
-[`ultrawork/source-detector.ts`](ultrawork/source-detector.ts) decides the ultrawork source in priority order:
-
-1. Planner agents (`prometheus`, `planner`, or normalized `plan`) route to `planner.md`.
-2. GPT family models, as detected by `isGptModel(modelID)`, route to `gpt.md`.
-3. Gemini family models, as detected by `isGeminiModel(modelID)`, route to `gemini.md`.
-4. GLM family models, as detected by `isGlmModel(modelID)`, route to `glm.md`.
-5. Everything else routes to `default.md`.
-
-[`ultrawork/index.ts`](ultrawork/index.ts) exposes `getUltraworkMessage(agentName, modelID)`, switches on that source, and returns the loaded markdown body.
-
-## DETECTION LOGIC
-
-```
-chat.message (user input)
-  -> extractPromptText(parts)
-  -> isSystemDirective? skip
-  -> removeSystemReminders(text)  # strip <SYSTEM_REMINDER> blocks
-  -> detectKeywordsWithType(cleanText, agentName, modelID, disabledKeywords)
-  -> isNonOmoAgent(agentName)? filter keyword injection
-  -> isPlannerAgent(agentName)? filter standalone ultrawork
-  -> for each detected keyword: inject mode message into output
-```
-
-## CONFIG
-
-```jsonc
-{
-  "keyword_detector": {
-    // Skip injection for any keyword in this list.
-    "disabled_keywords": ["team", "hyperplan"]
-  }
-}
-```
-
-Default: empty/missing means every detector is active. Schema lives at [`src/config/schema/keyword-detector.ts`](../../config/schema/keyword-detector.ts).
-
-## GUARDS
-
-- **System directive skip**: Messages tagged as system directives are not scanned (prevents infinite loops)
-- **Planner agent filter**: Prometheus/plan agents do not receive `ultrawork` injection
-- **Non-OMO agent filter**: OpenCode built-in Builder/Plan agents do not receive keyword injection
-- **Session agent tracking**: Uses `getSessionAgent()` to get actual agent (not just input hint)
-- **Model-aware messages**: `getUltraworkMessage(agentName, modelID)` adapts message to active model
-- **Ultrawork source routing**: `ultrawork/ultrawork-source-routing.test.ts` pins agent/model-to-prompt-source routing for `getUltraworkSource`
+`keyword_detector.disabled_keywords` turns types off, and `keyword_detector.enabled_expansions` is an allowlist. Disabling `ultrawork` or `hyperplan` also disables the combined type. The schema is `OmoKeywordDetectorSettingsSchema` in `packages/omo-config-core`, shared with OmO Native.

@@ -3,6 +3,7 @@ import { irreversible, numberField, repoField, writes } from "./fields.ts";
 import type { GitHub } from "./http.ts";
 import { commentOp, editLabels } from "./issues-write.ts";
 import { deleteHead, mergeOp } from "./merge.ts";
+import { guardOp } from "./merge-guard.ts";
 import { pullNodeId } from "./pulls-read.ts";
 import { at, bool, num, optStr, str } from "./read.ts";
 
@@ -159,6 +160,7 @@ export const pullWriteOps = (gh: GitHub) => ({
     "Add a conversation comment to a PR, or edit one of yours by id. Replaces `gh pr comment`.",
   ),
   merge: mergeOp(gh),
+  guard: guardOp(gh),
   ready: op({
     description:
       "Mark a draft PR ready for review, or with undo turn it back into a draft. Replaces `gh pr ready [--undo]`.",

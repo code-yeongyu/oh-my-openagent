@@ -17,6 +17,7 @@ import {
 } from "./runtime"
 import { HOST_STAMPED, FINISHED, startFakeEngineHost, type FakeEngineHost } from "./testing/fake-engine-host"
 import { writeSessionFile } from "./testing/fake-wake-host"
+import { awaitWithinTestBudget } from "../../../../../../test-support/test-deadline"
 
 // Fault injection for the held-session reports: a session on THIS device that no endpoint lists (a host restart parked
 // it, or the carrier handed it back after a woken turn), under a dev engine whose version is a dev stamp on top of a
@@ -42,17 +43,6 @@ afterEach(async () => {
   await harness?.dispose()
   harness = undefined
 })
-
-/** Races `signal` against a 5 s circuit breaker that fails with `what`. */
-async function within<T>(signal: Promise<T>, what: string): Promise<T> {
-  let timer: ReturnType<typeof setTimeout> | undefined
-  return await Promise.race([
-    signal,
-    new Promise<never>((_, reject) => {
-      timer = setTimeout(() => reject(new Error(`waited 5s for ${what}, never fired`)), 5_000)
-    }),
-  ]).finally(() => clearTimeout(timer))
-}
 
 /** A one-shot signal armed before its trigger: `next()` returns the promise of the next value `fire` receives. */
 function signals<T>(): { readonly next: () => Promise<T>; readonly fire: (value: T) => void } {
@@ -153,7 +143,7 @@ async function parkedSession() {
     await drain.drain({ reason: "command", delivery_ids: [deliveryId] })
     const admitted = (await store.deliveryView(deliveryId))?.row
     // The started turn emits the delivery's entry and ends cleanly; the emitted pass settles the row applied.
-    await within(emitted, `the engine's entry for ${deliveryId}`)
+    await awaitWithinTestBudget(emitted, `the engine's entry for ${deliveryId}`)
     runtime.endTurn()
     await drain.drain({ reason: "emitted" })
     drain.stop()
@@ -166,7 +156,9 @@ async function parkedSession() {
     if (answer.kind !== "ok" || answer.delivery_id === undefined)
       throw new Error(`the send failed: ${JSON.stringify(answer)}`)
     expect(answer.delivery).toEqual({ kind: "follow_up", queue_position: 1, waiting_on: { kind: "wake" } })
-    expect(await within(woken, `the carrier's wake of ${PARKED} for ${key}`)).toMatchObject({ kind: "open" })
+    expect(await awaitWithinTestBudget(woken, `the carrier's wake of ${PARKED} for ${key}`)).toMatchObject({
+      kind: "open",
+    })
     expect(await store.woken.list()).toMatchObject([{ durable_id: PARKED, state: "open" }])
     const { admitted, settled } = await drainOnWake(answer.delivery_id)
     expect(admitted).toMatchObject({ state: "admitted", admission_kind: "started" })
@@ -176,7 +168,7 @@ async function parkedSession() {
   const handBack = async () => {
     const ended = ends.next()
     fake.emitLifecycle(parkedPath)
-    expect(await within(ended, `the carrier's hand-back of ${PARKED}`)).toEqual({ kind: "ended" })
+    expect(await awaitWithinTestBudget(ended, `the carrier's hand-back of ${PARKED}`)).toEqual({ kind: "ended" })
     expect(await store.woken.list()).toEqual([])
   }
   return { fake, store, parkedPath, running, deliverAndResume, handBack }

@@ -6,7 +6,7 @@ import { join, win32 } from "node:path"
 import { GitNotFoundError } from "./errors"
 import { resolveHooksDir } from "./git-dir"
 import { createNodeGitExec, type GitExecResult, type NodeGitExecRuntime } from "./exec"
-import { GitBatchArgumentError } from "./win32-git-launch"
+import { GitBatchArgumentError, resolveWin32GitSync } from "./win32-git-launch"
 import { resolveWin32Executable } from "./win32-executable"
 
 type Runner = NonNullable<NodeGitExecRuntime["runCommand"]>
@@ -233,6 +233,17 @@ describe("memory git on Windows starts from PATH only (#12146, #15784)", () => {
       rmSync(cwd, { recursive: true, force: true })
     }
   })
+
+  for (const [name, root, git] of [
+    ["ProgramFiles", "C:\\Program Files", "C:\\Program Files\\Git\\cmd\\git.exe"],
+    ["ProgramW6432", "D:\\Program Files", "D:\\Program Files\\Git\\cmd\\git.exe"],
+    ["ProgramFiles(x86)", "C:\\Program Files (x86)", "C:\\Program Files (x86)\\Git\\cmd\\git.exe"],
+    ["LOCALAPPDATA", "C:\\Users\\ann\\AppData\\Local", "C:\\Users\\ann\\AppData\\Local\\Programs\\Git\\cmd\\git.exe"],
+  ] as const) {
+    test(`#given git only under ${name} #when a synchronous caller resolves git #then that install is found`, () => {
+      expect(resolveWin32GitSync({ PATH: "C:\\Windows\\System32", [name]: root }, onDisk([git]))).toBe(git)
+    })
+  }
 
   test("#given linux or darwin #when memory git runs #then the bare name is handed over unchanged", async () => {
     for (const platform of ["linux", "darwin"] as const) {

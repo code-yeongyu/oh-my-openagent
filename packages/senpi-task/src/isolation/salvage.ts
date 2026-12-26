@@ -1,7 +1,7 @@
-import { dirname } from "node:path"
+import { dirname, resolve } from "node:path"
 
 import type { TaskRecord } from "../state"
-import { settleIsolation } from "./settle"
+import { settleIsolation, UNLANDED_KINDS } from "./settle"
 import type { IsolationRuntime, OwnerProbe, SweepResult } from "./runtime"
 
 export type SalvagePorts = {
@@ -12,6 +12,18 @@ export type SalvagePorts = {
 
 export function needsCrashSalvage(record: TaskRecord, terminal: (record: TaskRecord) => boolean): boolean {
   return record.isolation !== undefined && record.isolation.merge_result === undefined && terminal(record)
+}
+
+/**
+ * Whether a clone may still be the only copy of the child's work. An unfinished task's always is. A finished
+ * one's is until its delta reached the artifacts (which always write a summary), its merge did not fail and no
+ * submodule was left out.
+ */
+export function owesIsolatedWork(record: TaskRecord, terminal: (record: TaskRecord) => boolean): boolean {
+  if (record.isolation === undefined) return false
+  const merge = record.isolation.merge_result
+  if (!terminal(record) || merge?.summaryPath === undefined) return true
+  return UNLANDED_KINDS.has(merge.kind) || merge.omittedSubmodules !== undefined
 }
 
 /**
@@ -46,6 +58,12 @@ export function sweepIsolations(
   runtime: IsolationRuntime,
   records: readonly TaskRecord[],
   probe: OwnerProbe,
+  terminal: (record: TaskRecord) => boolean,
 ): Promise<SweepResult> {
-  return runtime.sweep(sweepRootsFor(runtime, records), probe)
+  const saved = new Set(
+    records.flatMap((record) =>
+      record.isolation === undefined || owesIsolatedWork(record, terminal) ? [] : [resolve(record.isolation.base_dir)],
+    ),
+  )
+  return runtime.sweep(sweepRootsFor(runtime, records), probe, saved)
 }

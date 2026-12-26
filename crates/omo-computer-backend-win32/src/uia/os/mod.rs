@@ -5,7 +5,7 @@
 
 mod cached;
 mod listeners;
-mod owner;
+pub(crate) mod owner;
 mod thread;
 
 #[cfg(test)]

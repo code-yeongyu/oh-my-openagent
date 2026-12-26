@@ -1,5 +1,5 @@
 name: publish
-run-name: "${{ github.event_name == 'workflow_run' && format('beta trigger {0}', github.event.workflow_run.head_sha) || github.event_name == 'schedule' && 'beta sweep' || inputs.promote_version && format('promote {0}', inputs.promote_version) || format('release {0}{1}{2}{3}{4}', inputs.version || inputs.bump, inputs.channel == 'beta' && ' beta' || '', inputs.skip_omo_ai && ' skip_omo_ai' || '', inputs.emergency_prs && ' emergency' || '', inputs.dry_run && ' dry run' || '') }}"
+run-name: "${{ github.event_name == 'workflow_run' && format('beta trigger {0}', github.event.workflow_run.head_sha) || github.event_name == 'schedule' && 'beta sweep' || inputs.promote_version && format('promote {0}{1}', inputs.promote_version, inputs.skip_omo_ai && ' skip_omo_ai' || '') || format('release {0}{1}{2}{3}{4}', inputs.version || inputs.bump, inputs.channel == 'beta' && ' beta' || '', inputs.skip_omo_ai && ' skip_omo_ai' || '', inputs.emergency_prs && ' emergency' || '', inputs.dry_run && ' dry run' || '') }}"
 
 on:
   # #16562: green dev push CI wakes the beta selector (job beta-from-green-dev).
@@ -53,7 +53,7 @@ on:
         default: false
       # TEMPORARY (#17310): remove once npm restores trusted publishing; target 2026-12-27.
       skip_omo_ai:
-        description: "TEMPORARY: skip omo-ai trusted-publisher, publish, and registry waits. Only beta is allowed; never promotes latest or moves get.omo.dev."
+        description: "TEMPORARY: skip omo-ai trusted-publisher, publish, registry waits and dist-tags. Allowed for a beta and for promote_version; the get.omo.dev channels still move."
         required: false
         type: boolean
         default: false
@@ -1115,7 +1115,6 @@ jobs:
         env:
           SKIP_OMO_AI: ${{ inputs.skip_omo_ai }}
           CHANNEL: ${{ inputs.channel }}
-          PROMOTE_VERSION: ${{ inputs.promote_version }}
           LAZYCODEX_ONLY: ${{ inputs.lazycodex_only }}
           EMERGENCY_PRS: ${{ inputs.emergency_prs || inputs.emergency_base_tag || inputs.emergency_reason || inputs.emergency_incident }}
         run: |
@@ -1125,9 +1124,8 @@ jobs:
               echo "::error::skip_omo_ai=true is only available for a normal beta, not emergency or LazyCodex-only releases."
               exit 1
             fi
-            [ -z "${PROMOTE_VERSION}" ] || { echo "::error::skip_omo_ai=true cannot promote a beta to latest."; exit 1; }
-            [ "${CHANNEL:-stable}" = "beta" ] || { echo "::error::skip_omo_ai=true is allowed only for channel=beta; it must not publish latest or move get.omo.dev."; exit 1; }
-            echo "::warning::skip_omo_ai=true: omo-ai publish and all get.omo.dev channel moves are disabled (#17310; remove by 2026-12-27)."
+            [ "${CHANNEL:-stable}" = "beta" ] || { echo "::error::skip_omo_ai=true is allowed only for channel=beta; publish a beta, then promote it with promote_version."; exit 1; }
+            echo "::warning::skip_omo_ai=true: omo-ai is not published and its dist-tags stay put (#17310; remove by 2026-12-27)."
           fi
 
       - name: Assert omo bin ownership
@@ -1684,7 +1682,7 @@ jobs:
 
       - name: Upload the stamp bundle
         if: steps.prepare.outputs.needs_push == 'true'
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-stamp-bundle
           path: ${{ runner.temp }}/release-stamp/release-stamp.bundle
@@ -1918,7 +1916,7 @@ jobs:
 
       - name: Upload the release's own CI receipt
         if: needs.pin-ci.outputs.ci_run_id != ''
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-ci-receipt-${{ needs.pin-ci.outputs.source_sha }}-${{ needs.prepare-release-state.outputs.release_sha }}-${{ needs.pin-ci.outputs.ci_run_id }}
           path: ${{ runner.temp }}/release-ci-receipt.txt
@@ -1941,7 +1939,7 @@ jobs:
 
       - name: Upload emergency child authority
         if: inputs.emergency_prs != ''
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ steps.emergency_authority.outputs.name }}
           path: ${{ runner.temp }}/emergency-authority.txt
@@ -2704,7 +2702,7 @@ jobs:
           cat "$RUNNER_TEMP/release-notes/changelog.md"
 
       - name: Upload the release notes
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-notes
           path: ${{ runner.temp }}/release-notes
@@ -2904,7 +2902,7 @@ jobs:
           echo "sha256=$(sha256sum "$dir/SHA256SUMS" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
 
       - name: Upload the release hand-off
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-handoff
           path: ${{ runner.temp }}/release-handoff
@@ -3066,13 +3064,17 @@ jobs:
           # must fail the step instead of silently mis-assigning the badge.
           set -euo pipefail
 
-          # --target only applies when GitHub creates the tag, so an existing tag must already be the prepared source.
-          if git rev-parse -q --verify "refs/tags/v${VERSION}" >/dev/null; then
-            TAG_SHA="$(git rev-list --max-count=1 "v${VERSION}")"
-            if [ "$TAG_SHA" != "$RELEASE_SHA" ]; then
-              echo "::error::Existing tag v${VERSION} points to ${TAG_SHA}, not prepared release SHA ${RELEASE_SHA}."
-              exit 1
-            fi
+          # tag-prepared-source made the tag before anything was published. Never pass --target: for a commit whose workflow
+          # files differ from the default branch, GitHub then wants the workflows permission, which GITHUB_TOKEN cannot
+          # have, and answers 403 (cli/cli#9514).
+          if ! git rev-parse -q --verify "refs/tags/v${VERSION}" >/dev/null; then
+            echo "::error::Release tag v${VERSION} does not exist."
+            exit 1
+          fi
+          TAG_SHA="$(git rev-list --max-count=1 "v${VERSION}")"
+          if [ "$TAG_SHA" != "$RELEASE_SHA" ]; then
+            echo "::error::Existing tag v${VERSION} points to ${TAG_SHA}, not prepared release SHA ${RELEASE_SHA}."
+            exit 1
           fi
 
           LATEST_FLAG="$(gh release list --exclude-drafts --limit 1000 --json tagName --jq '.[].tagName' | bun script/release-latest-flag.ts "$VERSION")"
@@ -3086,7 +3088,7 @@ jobs:
               printf '%s\n' "$RECOVERY_NOTICE" >> "$GITHUB_STEP_SUMMARY"
             fi
           else
-            gh release create "v${VERSION}" "$LATEST_FLAG" --target "$RELEASE_SHA" --title "v${VERSION}" --notes-file /tmp/changelog.md
+            gh release create "v${VERSION}" "$LATEST_FLAG" --verify-tag --title "v${VERSION}" --notes-file /tmp/changelog.md
             echo "created=true" >> "$GITHUB_OUTPUT"
           fi
 
@@ -3319,12 +3321,12 @@ jobs:
   installer-mirror:
     needs: [release-metadata, release, installer-mirror-assets, post-publish-verify]
     # Last release step: move the installer channel to the mirrored release. It waits for post-publish-verify so the
-    # channel only follows an npm dist-tag that is already live. A failure leaves the GitHub release and npm untouched
-    # and keeps get.omo.dev on the previous version; re-run installer-mirror.yml for this tag to finish it.
+    # channel only follows npm packages that are already live. The binaries do not come from omo-ai, so skip_omo_ai does
+    # not hold the channel back (#17766). A failure leaves the GitHub release and npm untouched and keeps get.omo.dev on
+    # the previous version; re-run installer-mirror.yml for this tag to finish it.
     if: >-
       always() &&
       inputs.prepared_release_sha != '' &&
-      inputs.skip_omo_ai != true &&
       inputs.lazycodex_only != true &&
       inputs.skip_platform != true &&
       needs.release.result == 'success' &&
@@ -3829,6 +3831,15 @@ jobs:
               fi
 
               if ! npx_install_output=$(npx -y "$package_spec" --dry-run install --no-tui --codex-autonomous 2>&1); then
+                # npm view can show a version seconds before npx finds it (v5.1.192). Only this package's own missing
+                # version is propagation; a dependency's, or any other error, is a broken install.
+                if printf '%s' "$npx_install_output" | grep -qF "No matching version found for ${package_spec}."; then
+                  echo "Waiting for ${package_spec} registry propagation (attempt ${attempt}/${SMOKE_READINESS_ATTEMPTS}, ${SMOKE_READINESS_INTERVAL_SECONDS}s; npm view shows it, npx does not yet)"
+                  cd "$GITHUB_WORKSPACE"
+                  rm -rf "$SMOKE_DIR"
+                  sleep "$SMOKE_READINESS_INTERVAL_SECONDS"
+                  continue
+                fi
                 echo "::error::Published LazyCodex install dry-run failed after ${package_spec} became visible (registry=${registry_version})"
                 echo "$npx_install_output" >&2
                 cd "$GITHUB_WORKSPACE"
@@ -4064,6 +4075,8 @@ jobs:
     timeout-minutes: 20
     permissions:
       contents: read
+      # npm dist-tag authenticates with trusted publishing (npm >= 11.21.0); NODE_AUTH_TOKEN is the fallback.
+      id-token: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -4078,16 +4091,11 @@ jobs:
         id: refuse-dry-run
         env:
           DRY_RUN: ${{ inputs.dry_run }}
-          SKIP_OMO_AI: ${{ inputs.skip_omo_ai }}
           VERSION: ${{ inputs.promote_version }}
         run: |
           # A promotion has no read-only rehearsal: every later step writes npm, the installer, the badge or master.
           if [ "$VERSION" = 5.1.165 ]; then
             echo "::error::5.1.165 is an incomplete beta (#17310); nothing was moved."
-            exit 1
-          fi
-          if [ "$SKIP_OMO_AI" = true ]; then
-            echo "::error::skip_omo_ai=true cannot promote to latest or move a get.omo.dev channel."
             exit 1
           fi
           if [ "$DRY_RUN" = true ]; then
@@ -4124,6 +4132,7 @@ jobs:
           REASON: promote beta v${{ inputs.promote_version }} to latest (#16562)
           MOVE_BETA: "false"
           INSTALLER_CHANNEL: "false"
+          SKIP_OMO_AI: ${{ inputs.skip_omo_ai }}
           ACTOR: ${{ github.actor }}
           TRIGGERING_ACTOR: ${{ github.triggering_actor }}
           REPOSITORY: ${{ github.repository }}

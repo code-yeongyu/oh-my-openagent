@@ -135,7 +135,8 @@ describe("project memory in Kibitzer recall (#10044)", () => {
     const documents = (await w.scope.recallCorpora(SESSION))[0]?.documents
     if (documents === undefined) throw new Error("missing project corpus")
     expect(documents).toHaveLength(221)
-    expect(recallTermIndex.access.current(documents[0]!)).toBeUndefined()
+    // The terms are made while the corpus is prepared, not inside the ranking.
+    expect(recallTermIndex.access.current(documents[0]!)).toBeDefined()
 
     const first = await w.recall.collectCandidates(ASK)
     await w.cache.settled()

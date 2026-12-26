@@ -31,6 +31,8 @@
         "src/{index,cli,main}.{js,cjs,mjs,jsx,ts,cts,mts,tsx}",
         "**/*.{test,spec}.{js,cjs,mjs,jsx,ts,cts,mts,tsx}",
         "**/*.test-d.ts",
+        "scripts/qa/computer-eval-e2e.mjs",
+        "scripts/qa/computer-eval-extension.ts",
         "scripts/qa/fused-equivalence-e2e.mjs",
         // run by path as live QA drivers whose scenario modules are unit-tested by team-e2e-isolation.test.ts
         "scripts/qa/isolation-e2e.mjs",
@@ -477,6 +479,8 @@
         "src/components/thread/gateway/store-worker.ts",
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
         "src/components/thread/gateway/testing/extension-sdk-smoke.mjs",
+        // run as a child process by bundled-config-loader.test.ts, never imported
+        "src/extension/testing/bundled-config-loader-probe.ts",
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
         "src/extension/__fixtures__/cold-pi-tui-probe.ts",
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
@@ -506,6 +510,8 @@
   "preExistingExports": {
     // pre-existing at origin dev 4686e425b5: unused export(s) REASON, TARGET_TITLE, jsonLines, auditActions, sessionFiles, toolResults
     "packages/omo-senpi/scripts/qa/computer-control-live-macos-scenarios.mjs": ["sessionFiles"],
+    // Senpi loads this extension by path (senpi -e) in scripts/qa/computer-eval-e2e.mjs
+    "packages/omo-senpi/scripts/qa/computer-eval-extension.ts": ["default"],
     // pre-existing at origin dev 4686e425b5: unused export(s) EXPECTED_EXPLORE_TOOL_ALLOW, EXPLORE_PERSONA_SENTINEL, EXPLORE_TASK_SENTINEL, analyzeCuratedSandboxFiles
     "packages/omo-senpi/scripts/qa/curated-agents-e2e-analysis.mjs": ["EXPECTED_EXPLORE_TOOL_ALLOW", "EXPLORE_PERSONA_SENTINEL", "EXPLORE_TASK_SENTINEL", "analyzeCuratedSandboxFiles"],
     // pre-existing at origin dev 4686e425b5: unused export(s) registerFixture
@@ -664,8 +670,8 @@
     "packages/omo-senpi/src/components/memory/kibitzer/sidecar.test-support.ts": ["branchOf", "manualTimers"],
     // pre-existing at origin dev 4686e425b5: unused export(s) KIBITZER_REJECTED_AFTER_WAKES
     "packages/omo-senpi/src/components/memory/kibitzer/sidecar.ts": ["KIBITZER_REJECTED_AFTER_WAKES"],
-    // pre-existing at origin dev 4686e425b5: unused export(s) DEFAULT_KIBITZER_TOOL_CAPS, createSessionBranchSnapshot, HIDDEN_SESSION_CUSTOM_TYPES
-    "packages/omo-senpi/src/components/memory/kibitzer/tools/index.ts": ["DEFAULT_KIBITZER_TOOL_CAPS", "createSessionBranchSnapshot", "HIDDEN_SESSION_CUSTOM_TYPES"],
+    // pre-existing at origin dev 4686e425b5: unused export(s) DEFAULT_KIBITZER_TOOL_CAPS, HIDDEN_SESSION_CUSTOM_TYPES
+    "packages/omo-senpi/src/components/memory/kibitzer/tools/index.ts": ["DEFAULT_KIBITZER_TOOL_CAPS", "HIDDEN_SESSION_CUSTOM_TYPES"],
     // pre-existing at origin dev 4686e425b5: unused export(s) IDENTITY, AUTHOR
     "packages/omo-senpi/src/components/memory/kibitzer/tools/test-support.ts": ["IDENTITY", "AUTHOR"],
     // pre-existing at origin dev 4686e425b5: unused export(s) KIBITZER_TELEMETRY_OBSERVERS_KEY
@@ -698,8 +704,6 @@
     "packages/omo-senpi/src/components/memory/palace/template.ts": ["PALACE_DATA_ELEMENT_ID"],
     // pre-existing at origin dev 4686e425b5: unused export(s) PROJECT_MEMORY_RECALL_MAX_PROJECTS, formatProjectMemoryNudge
     "packages/omo-senpi/src/components/memory/project-memory-nudge.ts": ["PROJECT_MEMORY_RECALL_MAX_PROJECTS", "formatProjectMemoryNudge"],
-    // pre-existing at origin dev 4686e425b5: unused export(s) RECALL_TEXT_WINDOW, userText
-    "packages/omo-senpi/src/components/memory/recall-session-read.ts": ["RECALL_TEXT_WINDOW", "userText"],
     // pre-existing at origin dev 4686e425b5: unused export(s) ROLLOUTS_DESCRIPTION, ROLLOUTS_BODY
     "packages/omo-senpi/src/components/memory/recall-wiring.test-support.ts": ["ROLLOUTS_DESCRIPTION", "ROLLOUTS_BODY"],
     // pre-existing at origin dev 4686e425b5: unused export(s) DEFAULT_RECEIPTS_PORT

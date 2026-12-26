@@ -10,10 +10,7 @@ export interface Producer {
   readonly outputs: readonly RegExp[]
   readonly regenerate?: readonly string[]
   readonly unreproducible?: string
-  readonly releaseTrainOnly?: boolean
 }
-
-export type Scope = "pr" | "push"
 
 export interface StaleOutput {
   readonly path: string
@@ -40,9 +37,8 @@ function changedPaths(root: string): string[] {
 export function regenerateGenerated(options: {
   readonly root: string
   readonly producers: readonly Producer[]
-  readonly scope?: Scope
 }): RegenerateResult {
-  const producers = options.producers.filter((producer) => options.scope !== "pr" || producer.releaseTrainOnly !== true)
+  const { producers } = options
   const failed: RegenerateResult["failed"][number][] = []
   for (const producer of producers) {
     if (producer.regenerate === undefined) continue
@@ -71,8 +67,7 @@ function main(): number {
     }
     return 0
   }
-  const scope: Scope = process.argv.includes("--scope=pr") ? "pr" : "push"
-  const result = regenerateGenerated({ root, producers: GENERATED_PRODUCERS, scope })
+  const result = regenerateGenerated({ root, producers: GENERATED_PRODUCERS })
   for (const failure of result.failed) {
     console.error(`::error::producer failed (exit ${failure.status}): ${failure.command}`)
   }

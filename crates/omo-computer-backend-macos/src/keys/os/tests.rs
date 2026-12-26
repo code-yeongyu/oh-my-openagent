@@ -3,6 +3,7 @@
 use super::event::{Authentication, Poster, USER_DATA_FIELD};
 use super::Desk;
 use crate::capture::os::cf::CfRef;
+use crate::guard::GuardView;
 use crate::keys::keymap::{COMMAND, SHIFT};
 use crate::keys::seam::{FocusRead, KeyDesk, KeyEvent, KeyTarget};
 
@@ -66,7 +67,7 @@ fn a_built_event_takes_an_authentication_message() {
 
 #[test]
 fn the_desk_opens_and_an_unknown_window_reads_as_gone() {
-    let mut desk = Desk::open().expect("every required symbol resolves");
+    let mut desk = Desk::open(GuardView::default()).expect("every required symbol resolves");
     let nowhere = KeyTarget {
         pid: std::process::id(),
         window: u32::MAX,
@@ -82,7 +83,7 @@ fn the_desk_opens_and_an_unknown_window_reads_as_gone() {
 
 #[test]
 fn a_wait_without_a_focus_change_ends_at_its_deadline() {
-    let mut desk = Desk::open().expect("every required symbol resolves");
+    let mut desk = Desk::open(GuardView::default()).expect("every required symbol resolves");
     let until = desk.now_ms() + 20;
     desk.wait_focus_change(std::process::id(), until);
     assert!(desk.now_ms() >= until);

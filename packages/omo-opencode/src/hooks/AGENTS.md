@@ -1,152 +1,65 @@
-# src/hooks/ -- ~54 Lifecycle Hooks Across 60 Dirs
+# src/hooks/ - OpenCode lifecycle hooks
 
-**Generated:** 2026-07-17
+Each hook is a directory (or a top-level `*.ts` file) that exports a `createXXXHook(deps)` factory. The factory returns an object keyed by OpenCode event name. Hooks are created by the composers in `src/plugin/hooks/` and called from the handlers in `src/plugin/`.
 
-## OVERVIEW
+## Two separate wirings
 
-54 base registered hooks on default config (61 with team-mode; `monitor-status-injector` adds 1 more with `monitor.enabled` → 62 max), composed from 54 `index.ts` hook dirs (52 wired; `task-reminder/` and `ralph-loop/` unwired) plus 5 standalone hook `.ts` files at the `src/hooks/` top level (bash-file-read-guard, empty-task-response-detector, preemptive-compaction, session-notification, tool-output-truncator). The 60 directories = 54 with `index.ts` + 6 without (`shared/`, `team-session-events/`, and 4 `zauc-mocks-*`/`zauc-sync-mocks`). 5-tier composition wired in `src/plugin/hooks/`. All hooks follow `createXXXHook(deps) -> HookFunction` factory pattern.
+Creating a hook does not run it. A hook works only when both of these exist:
 
-**Unwired WIP (do not modify casually):** `task-reminder/` (has `index.ts` + `createTaskReminderHook` but NOT exported from barrel, NOT imported by any composer) and `ralph-loop/` (exported from barrel but NOT imported by any composer; retained for migration, superseded by `goal/`). Treat as orphaned until wired in.
+1. A composer creates it: `create-session-hooks.ts`, `create-tool-guard-hooks.ts`, `create-transform-hooks.ts`, `create-continuation-hooks.ts` or `create-skill-hooks.ts`. The composer's return object is the authoritative list of hooks in that tier.
+2. A handler calls it by name. The handlers contain explicit call lists, so invocation order is the order of those lines, not the registration order in the composer.
 
-## TIER COMPOSITION
+| OpenCode event | Call list |
+|------|-----------|
+| `event` | `src/plugin/event-hook-dispatcher.ts` |
+| `chat.message` | `src/plugin/chat-message.ts` |
+| `tool.execute.before` / `tool.execute.after` | `src/plugin/tool-execute-before.ts`, `src/plugin/tool-execute-after.ts` |
+| `command.execute.before` | `src/plugin/command-execute-before.ts` |
+| `experimental.chat.messages.transform` | `MESSAGES_TRANSFORM_HOOKS` in `src/plugin/messages-transform.ts` |
+| `experimental.session.compacting` and autocontinue | `src/plugin/session-compacting.ts` |
+| `tool.definition` | `src/plugin/tool-definition.ts` |
 
-| Tier | Composer | Base | With team-mode | Where |
-|------|----------|------|----------------|-------|
-| **Session** | `create-session-hooks.ts` | 24 | 24 | OpenCode session lifecycle + chat.params + chat.message |
-| **Tool Guard** | `create-tool-guard-hooks.ts` | 17 | 18 | Pre/post tool execution (+1: `team-tool-gating`) |
-| **Transform** | `create-transform-hooks.ts` | 4 | 6 | `experimental.chat.messages.transform` (+2: `team-mode-status-injector`, `team-mailbox-injector`; `monitor-status-injector` is a further +1 gated on `monitor.enabled`, not team-mode) |
-| **Continuation** | `create-continuation-hooks.ts` | 7 | 7 | Boulder/atlas/compaction/notification |
-| **Skill** | `create-skill-hooks.ts` | 2 | 2 | Skill awareness (categorySkillReminder, autoSlashCommand) |
-| **Direct event handlers** | `src/plugin/event.ts` | 0 | +4 | `team-session-events/` sub-files: `team-idle-wake-hint`, `team-lead-orphan-handler`, `team-member-error-handler`, `team-member-status-handler` |
+A tier name says which composer owns the hook, not which event it uses. For example, `keywordDetector` is in the Transform tier but runs on `chat.message`.
 
-Total exposed hooks: **54 base, 61 with team-mode, 62 with team-mode + monitor** (counts the 4 team-session-events handlers individually).
+## Adding a hook
 
-Hook name allowlist for `disabled_hooks`: all configurable hook names enumerated in [`src/config/schema/hooks.ts`](../config/schema/hooks.ts) `HookNameSchema`. Team-session-event sub-hooks are not individually listed in the schema -- they activate together with `team_mode.enabled`.
+1. Create `src/hooks/{name}/index.ts` and export the factory from `src/hooks/index.ts`.
+2. Add the name to `HookNameSchema` in `src/config/schema/hooks.ts`. `disabled_hooks` accepts any string, so a name missing from the enum is not reported at load time.
+3. Create it in the matching composer, guarded by `isHookEnabled(name)` and `safeHook(...)`.
+4. Add the call to every handler whose event the hook implements.
+5. If it owns timers or process-wide state, return `dispose` and add it to `disposeCreatedHooks` in `src/create-hooks.ts`. Only hooks listed there are disposed.
+6. Add a co-located `*.test.ts` in the given/when/then style.
 
-### Tier 1: Session Hooks (24)
+## Error handling
 
-| Hook | Event | Purpose |
-|------|-------|---------|
-| `preemptiveCompaction` | session.idle | Trigger compaction before limit |
-| `sessionNotification` | session.idle | OS notifications on completion |
-| `thinkMode` | chat.params | Model variant switching for extended thinking |
-| `anthropicContextWindowLimitRecovery` | session.error | Multi-strategy context recovery (truncation, compaction, dedup) |
-| `autoUpdateChecker` | session.created | Check npm for plugin updates |
-| `astGrepSgProvision` | session.created | Provision the ast-grep `sg` binary for the bundled skill |
-| `agentUsageReminder` | chat.message | Remind about available agents |
-| `nonInteractiveEnv` | chat.message | Adjust behavior for `run` command |
-| `interactiveBashSession` | tool.execute | Tmux session lifecycle for interactive_bash tool |
-| `goal` | event | Persistent per-session objective; idle continuation + usage accounting. Replaces `ralphLoop` (see [`goal/AGENTS.md`](goal/AGENTS.md)) |
-| `editErrorRecovery` | tool.execute.after | Retry failed file edits |
-| `delegateTaskRetry` | tool.execute.after | Retry failed task delegations |
-| `ulwExecute` | chat.message | `/ulw-execute` command handler |
-| `prometheusMdOnly` | tool.execute.before | Enforce .md-only writes for Prometheus |
-| `sisyphusJuniorNotepad` | chat.message | Notepad injection for subagents |
-| `questionLabelTruncator` | tool.execute.before | Truncate long Question tool labels |
-| `taskResumeInfo` | chat.message | Inject task context on resume |
-| `modelFallback` | chat.params | Provider-level proactive model fallback |
-| `noSisyphusGpt` | chat.message | Block Sisyphus from non-GPT providers (with warning toast) |
-| `noHephaestusNonGpt` | chat.message | Block Hephaestus from non-GPT models |
-| `hephaestusAgentsMdInjector` | chat.message | Inject walk-up AGENTS.md context for Hephaestus deep-work sessions |
-| `runtimeFallback` | event | Reactive auto-switch on API provider errors |
-| `legacyPluginToast` | chat.message | Show toast when legacy plugin name detected |
+- `safeHook` protects creation only. It does not wrap the returned handlers.
+- `event` calls and `messages.transform` calls are isolated per hook, so one failure does not stop the rest. `btwSideContextInjector` is marked `fatal` and is the exception.
+- `tool.execute.before` is not isolated. Throwing is how a guard blocks a tool call, and it also skips every later hook in the list.
+- `tool.execute.after` catches errors around the whole list. A throwing hook does not fail the tool call, but every later hook is skipped.
 
-### Tier 2: Tool Guard Hooks (17)
+## Gates that make a hook absent
 
-| Hook | Event | Purpose |
-|------|-------|---------|
-| `commentChecker` | tool.execute.after | Block AI-slop comment patterns (binary: `@code-yeongyu/comment-checker`) |
-| `toolOutputTruncator` | tool.execute.after | Truncate oversized tool output |
-| `directoryAgentsInjector` | tool.execute.before | Inject dir-local AGENTS.md into context |
-| `directoryReadmeInjector` | tool.execute.before | Inject dir-local README.md into context |
-| `emptyTaskResponseDetector` | tool.execute.after | Detect empty task results |
-| `rulesInjector` | tool.execute.before | Conditional rules injection (AGENTS.md, .rules) |
-| `tasksTodowriteDisabler` | tool.execute.before | Disable TodoWrite when Sisyphus task system active |
-| `writeExistingFileGuard` | tool.execute.before | Require Read before Write/Edit on existing files |
-| `bashFileReadGuard` | tool.execute.before | Guard bash commands that read files (cat/head/tail) |
-| `readImageResizer` | tool.execute.after | Resize large images for context efficiency |
-| `todoDescriptionOverride` | tool.execute.before | Override todo item descriptions |
-| `webfetchRedirectGuard` | tool.execute.before | Guard webfetch redirect behavior |
-| `hashlineReadEnhancer` | tool.execute.after | Tag every Read output with `LINE#ID` content hashes |
-| `jsonErrorRecovery` | tool.execute.after | Detect JSON parse errors, inject correction reminder |
-| `fsyncSkipWarning` | tool.execute.after | Warn when fsync is skipped for atomic writes |
-| `notepadWriteGuard` | tool.execute.before | Block `Write` to append-only notepad paths (`.omo/notepads`, `.sisyphus/notepads`) |
-| `planFormatValidator` | tool.execute.before | Validate plan/todo checkbox format on `Write`/`Edit` of boulder plans |
+- `preemptiveCompaction` needs `experimental.preemptive_compaction`.
+- `modelFallback` needs `model_fallback`. When `runtime_fallback` is enabled, it takes over from model-fallback in both `src/plugin/event-model-fallback.ts` and `src/plugin/chat-message.ts`.
+- `goal` needs `goal.enabled`. `interactiveBashSession` needs tmux integration.
+- `monitorStatusInjector` needs `monitor.enabled`.
+- `sessionNotification` is skipped when an external notifier plugin is detected, unless `notification.force_enable` is set.
+- `directoryAgentsInjector` is disabled when OpenCode itself injects AGENTS.md (`OPENCODE_NATIVE_AGENTS_INJECTION_VERSION`).
+- `teamModeStatusInjector`, `teamMailboxInjector` and the four `team-session-events/` handlers need `team_mode.enabled` and have no `disabled_hooks` name. `src/plugin/event-team-handlers.ts` creates the four handlers outside the composers.
+- `teamToolGating` is always created and returns early when team mode is off.
 
-### Tier 3: Transform Hooks (4 base + 1 monitor-gated)
+## Hooks whose name is misleading
 
-| Hook | Event | Purpose |
-|------|-------|---------|
-| `claudeCodeHooks` | messages.transform | Claude Code settings.json compatibility |
-| `keywordDetector` | messages.transform | Detect ultrawork/search/analyze/team modes; inject mode-specific prompt |
-| `contextInjectorMessagesTransform` | messages.transform | Inject AGENTS.md/README.md into context |
-| `toolPairValidator` | messages.transform | Validate tool call/result pairing |
-| `monitorStatusInjector` | messages.transform | Inject running Monitor watch status into context (`monitor.enabled`) |
+- `bashFileReadGuard` only adds a warning. It does not block.
+- `writeExistingFileGuard` covers `write` only, not `edit`. One read permits one overwrite; `.omo/` paths are exempt.
+- `notepadWriteGuard` blocks `write` to `.omo/notepads` and `.sisyphus/notepads`, because notepads are append-only.
+- `planFormatValidator` runs after the write to `.omo/plans/*.md`. It warns about malformed checkboxes and can rewrite the plan's Effort line.
+- `noSisyphusGpt` allows GPT models that have native Sisyphus support. For the others it switches the session to Hephaestus when that agent is registered.
+- `todoDescriptionOverride` replaces the todo tool's description, not the todo items.
+- `rulesInjector` injects rule files, not AGENTS.md. See `rules-injector/AGENTS.md`.
 
-### Tier 4: Continuation Hooks (7)
+## Directories that are not live hooks
 
-| Hook | Event | Purpose |
-|------|-------|---------|
-| `stopContinuationGuard` | chat.message | `/stop-continuation` command handler |
-| `compactionContextInjector` | session.compacted | Re-inject context after compaction |
-| `compactionTodoPreserver` | session.compacted | Preserve todos through compaction |
-| `todoContinuationEnforcer` | session.idle | **Boulder** -- force continuation on incomplete todos |
-| `unstableAgentBabysitter` | session.idle | Monitor unstable agent behavior |
-| `backgroundNotificationHook` | event | Background task completion notifications |
-| `atlasHook` | event | Master orchestrator for boulder/background sessions |
-
-### Tier 5: Skill Hooks (2)
-
-| Hook | Event | Purpose |
-|------|-------|---------|
-| `categorySkillReminder` | chat.message | Hint to load skills before invoking categories |
-| `autoSlashCommand` | chat.message | Auto-execute matching `/command` from user message |
-
-### Team-mode Hooks (conditional, only when `team_mode.enabled: true`)
-
-| Hook | Tier | Registered In | Purpose |
-|------|------|---------------|---------|
-| `team-mode-status-injector` | Transform | [`create-transform-hooks.ts`](../plugin/hooks/create-transform-hooks.ts) | Inject `<team_mode_status>` block into messages |
-| `team-mailbox-injector` | Transform | [`create-transform-hooks.ts`](../plugin/hooks/create-transform-hooks.ts) | Pull pending team mailbox messages into agent context |
-| `team-tool-gating` | Tool Guard | [`create-tool-guard-hooks.ts`](../plugin/hooks/create-tool-guard-hooks.ts) | Restrict `team_*` tools based on member role + permissions |
-| `team-idle-wake-hint` | event handler | [`src/plugin/event.ts`](../plugin/event.ts) | Nudge idle team members back to work |
-| `team-lead-orphan-handler` | event handler | [`src/plugin/event.ts`](../plugin/event.ts) | Detect lead departure → orphan members |
-| `team-member-error-handler` | event handler | [`src/plugin/event.ts`](../plugin/event.ts) | React to member session errors |
-| `team-member-status-handler` | event handler | [`src/plugin/event.ts`](../plugin/event.ts) | Track member status transitions |
-
-The 4 `team-session-events/` handlers live in `src/hooks/team-session-events/` (separate files: `team-idle-wake-hint.ts`, `team-lead-orphan-handler.ts`, `team-member-error-handler.ts`, `team-member-status-handler.ts`) and are wired into `src/plugin/event.ts` directly, not through a tier composer.
-
-## STRUCTURE
-
-```
-hooks/
-├── shared/                                  # Cross-hook helpers (timing, prompt builders, etc.)
-├── team-session-events/                     # 4 team event handlers (wired via src/plugin/event.ts)
-├── (54 index.ts hook directories incl. `task-reminder/` and `ralph-loop/` unwired -- see tier tables above)
-├── zauc-mocks-{bg,cache,ws}, zauc-sync-mocks  # 4 test mocks (NOT hooks; named for sort-order isolation)
-└── (each hook dir)/
-    ├── index.ts        # createXXXHook factory + barrel
-    ├── *.ts            # implementation
-    └── *.test.ts       # bun:test
-```
-
-## ADDING A NEW HOOK
-
-1. `mkdir src/hooks/{name}` + `index.ts` exporting `createXXXHook(deps)`
-2. Pick the right tier:
-   - Session lifecycle? → `create-session-hooks.ts`
-   - Pre/post tool? → `create-tool-guard-hooks.ts`
-   - Message transform? → `create-transform-hooks.ts`
-   - Continuation/idle? → `create-continuation-hooks.ts`
-   - Skill awareness? → `create-skill-hooks.ts`
-   - Team-mode-only? → register inside the team-mode conditional block
-3. Add hook name to [`config/schema/hooks.ts`](../config/schema/hooks.ts) `HookNameSchema`
-4. Cover with co-located `*.test.ts` (given/when/then style)
-
-## NOTES
-
-- **Tier order matters within a phase:** within Session tier the registration order in `create-session-hooks.ts` determines invocation order -- earlier hooks see un-mutated input, later hooks see accumulated output.
-- **Mock files** (`zauc-mocks-*`, `zauc-sync-mocks`) are NOT hooks. They are placed inside `src/hooks/` purely so `bun:test` discovers them with the hook test fixtures.
-- **`atlasHook` vs `todoContinuationEnforcer`:** atlas handles boulder/ralph/subagent sessions, todoContinuationEnforcer handles the main Sisyphus session. Both fire on `session.idle` but check session type first.
-- **`runtime-fallback` vs `model-fallback`:** enabling runtime fallback suppresses model-fallback recovery in `../plugin/event-model-fallback.ts`. Check `../plugin/chat-message.ts` for the corresponding chat routing.
-- **`goal` replaces `ralphLoop` (PR #6184):** `ralphLoop` was removed from `HookNameSchema` and `create-session-hooks.ts`; the `/ralph-loop`, `/ulw-loop`, `/cancel-ralph` builtin commands were removed. The `ralph-loop/` dir + `createRalphLoopHook` factory remain for migration (barrel export kept); `ralph_loop` config is a deprecated passthrough. See [`goal/AGENTS.md`](goal/AGENTS.md).
+- `task-reminder/` is unwired work in progress. `ralph-loop/` is retired but `src/cli/run/continuation-state.ts` still reads its storage. Do not modify either casually.
+- `shared/` holds cross-hook helpers. Send internal prompts through `shared/prompt-async-gate.ts`; a repository audit rejects raw `session.promptAsync` calls.
+- `zauc-mocks-*` and `zauc-sync-mocks` hold `auto-update-checker` tests that use `mock.module()`. The prefix controls `bun test` file order, so do not rename them.

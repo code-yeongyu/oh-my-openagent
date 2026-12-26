@@ -14,6 +14,7 @@ import {
 } from "./hosted-macos-spaces-grade.ts"
 
 type Before = Observations["before"]
+type Move = Observations["after"]["visit"]
 type Window = { window: number; child: Bun.Subprocess; count: string; outcome: FullScreenOutcome; note: string }
 const unavailable = (note: string) => ({ kind: "error", note }) as const
 function ids(value: unknown): number[] | null {
@@ -131,23 +132,29 @@ async function observe(binary: string, start: (role: string) => Promise<Window |
     const end = current()
     return { result: valid(end) ? result : unavailable("lost placement"), around: { before: start, after: end } }
   }
-  async function visit(): Promise<Observations["after"]["visit"]> {
+  const activate = (window?: Window) => typeof call("activate", window).activated === "boolean"
+  const method = "NSRunningApplication.activate"
+  async function visit(): Promise<Move> {
     const start = current()
     if (!full || !valid(start)) return unavailable("unverified visit origin")
-    const activation = call("activate")
-    const during = await until(current, onDesktop, 5000)
-    const switched = onDesktop(during)
-    if (typeof activation.activated !== "boolean" || (!switched && !valid(during))) return unavailable(short(during))
-    if (switched) call("activate", full)
-    const back = await until(current, valid, 5000)
-    return {
-      kind: "tried",
-      before: start,
-      method: "NSRunningApplication.activate",
-      switched,
-      returned: valid(back),
-      note: `during ${short(during)}; back ${short(back)}`,
-    }
+    const asked = activate()
+    const end = await until(current, onDesktop, 5000)
+    const arrived = onDesktop(end)
+    if (!asked || (!arrived && !valid(end))) return unavailable(short(end))
+    return { kind: "tried", before: start, method, arrived, note: short(end) }
+  }
+  // The return is measured even when the visit failed: the window server's own call then takes the
+  // display to the desktop first.
+  async function comeback(): Promise<Move> {
+    if (!full) return unavailable("no window to return to")
+    if (!onDesktop(current())) call("front")
+    const start = await until(current, onDesktop, 5000)
+    if (!onDesktop(start)) return unavailable(`no way to the desktop: ${short(start)}`)
+    const asked = activate(full)
+    const end = await until(current, valid, 5000)
+    const arrived = valid(end)
+    if (!asked || (!arrived && !onDesktop(end))) return unavailable(short(end))
+    return { kind: "tried", before: start, method, arrived, note: short(end) }
   }
   return {
     before: control,
@@ -159,6 +166,7 @@ async function observe(binary: string, start: (role: string) => Promise<Window |
       axWindows: await bracket(windows),
       axPress: await bracket(press),
       visit: await visit(),
+      comeback: await comeback(),
     },
   }
 }

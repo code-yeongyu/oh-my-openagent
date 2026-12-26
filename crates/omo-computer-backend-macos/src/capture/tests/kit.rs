@@ -10,6 +10,7 @@ use omo_computer_core::listing::Rect;
 use crate::capture::helper::{
     FilterKind, FrameSource, HelperFrame, HelperReply, HelperRequest, ShotTarget,
 };
+use crate::capture::placement::{ManagedDisplay, SpaceFault, SpaceReader};
 use crate::capture::seam::{CaptureHelper, CaptureOs, SkylightCapture};
 use crate::capture::types::{AxWindowFacts, CaptureFault, CgWindow, DisplayRecord, RawFrame};
 
@@ -125,18 +126,28 @@ impl CaptureHelper for FakeHelper {
     }
 }
 
+/// The SkyLight fake: one pixel repeated, or a fault.
 pub struct FakeSkylight {
     pub calls: u32,
-    pub alpha: u8,
+    pub answer: Result<[u8; 4], CaptureFault>,
+}
+
+impl FakeSkylight {
+    pub const OPAQUE: Self = Self::answering(Ok([10, 20, 30, 255]));
+    pub const TRANSPARENT: Self = Self::answering(Ok([0, 0, 0, 0]));
+
+    pub const fn answering(answer: Result<[u8; 4], CaptureFault>) -> Self {
+        Self { calls: 0, answer }
+    }
 }
 
 impl SkylightCapture for FakeSkylight {
     fn capture_window(&mut self, _number: u32) -> Result<RawFrame, CaptureFault> {
         self.calls += 1;
-        Ok(RawFrame {
+        self.answer.map(|pixel| RawFrame {
             width: 4,
             height: 2,
-            rgba: [10, 20, 30, self.alpha].repeat(8),
+            rgba: pixel.repeat(8),
         })
     }
 }
@@ -149,7 +160,11 @@ pub struct FakeOs {
     pub start_reads: BTreeMap<u32, u32>,
     pub ax: BTreeMap<u32, AxWindowFacts>,
     pub frontmost: Option<u32>,
-    pub spaces: BTreeMap<u32, String>,
+    /// Unscripted windows and displays read as a missing SkyLight symbol.
+    pub spaces: BTreeMap<u32, Vec<u64>>,
+    pub managed: Option<Vec<ManagedDisplay>>,
+    /// What the displays read after the next window's memberships: the person changes Space.
+    pub switch: Option<Vec<ManagedDisplay>>,
     pub displays: Vec<DisplayRecord>,
     pub skylight: Option<FakeSkylight>,
     pub helper: FakeHelper,
@@ -178,6 +193,20 @@ impl FakeOs {
     }
 }
 
+impl SpaceReader for FakeOs {
+    fn window_spaces(&mut self, number: u32) -> Result<Vec<u64>, SpaceFault> {
+        if let Some(displays) = self.switch.take() {
+            self.managed = Some(displays);
+        }
+        let ids = self.spaces.get(&number).cloned();
+        ids.ok_or(SpaceFault::SymbolMissing)
+    }
+
+    fn managed_displays(&mut self) -> Result<Vec<ManagedDisplay>, SpaceFault> {
+        self.managed.clone().ok_or(SpaceFault::SymbolMissing)
+    }
+}
+
 impl CaptureOs for FakeOs {
     fn window_list(&mut self) -> Result<Vec<CgWindow>, Refusal> {
         Ok(self.windows.clone())
@@ -198,10 +227,6 @@ impl CaptureOs for FakeOs {
 
     fn ax_window(&mut self, window: &CgWindow) -> Option<AxWindowFacts> {
         self.ax.get(&window.number).cloned()
-    }
-
-    fn space_of(&mut self, number: u32) -> Option<String> {
-        self.spaces.get(&number).cloned()
     }
 
     fn displays(&mut self) -> Result<Vec<DisplayRecord>, Refusal> {

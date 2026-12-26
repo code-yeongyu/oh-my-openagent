@@ -1,10 +1,16 @@
 //! Key names to macOS virtual key codes (`HIToolbox/Events.h`, the ANSI layout).
 
+use omo_computer_core::backend::Refusal;
+use omo_computer_core::error::{EngineCode, Reason};
+
 /// `CGEventFlags` of each modifier.
 pub const SHIFT: u64 = 1 << 17;
 pub const CONTROL: u64 = 1 << 18;
 pub const OPTION: u64 = 1 << 19;
 pub const COMMAND: u64 = 1 << 20;
+
+/// A name this keyboard has no key for.
+pub const UNKNOWN_KEY: Refusal = Refusal::new(EngineCode::InvalidKey, Reason::UnknownKey);
 
 /// One key of the keyboard; `flag` is its modifier flag, 0 for any other key.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

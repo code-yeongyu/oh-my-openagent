@@ -22,17 +22,31 @@ import { iso, ULW_LOOP_STEERING_MUTATION_KINDS, ULW_LOOP_SUCCESS_CRITERION_USER_
 import { batchUpdateLedgerEntry } from "./validation-batch.js";
 
 const SOURCES = ["user_prompt_submit", "finding", "cli"] as const satisfies readonly UlwLoopSteeringSource[];
-const PROTECTED = new Set(["aggregateCompletion", "codexObjective", "codexObjectiveAliases", "acknowledgedDriverObjectives", "originalConstraints", "qualityGate", "status", "completedAt", "completionStatus"]);
-const isObject = (value: unknown): value is object => typeof value === "object" && value !== null; const isPlain = (value: unknown): value is object => isObject(value) && !Array.isArray(value);
+const PROTECTED = new Set([
+	"aggregateCompletion",
+	"codexObjective",
+	"codexObjectiveAliases",
+	"acknowledgedDriverObjectives",
+	"originalConstraints",
+	"qualityGate",
+	"status",
+	"completedAt",
+	"completionStatus",
+]);
+const isObject = (value: unknown): value is object => typeof value === "object" && value !== null;
+const isPlain = (value: unknown): value is object => isObject(value) && !Array.isArray(value);
 const read = (value: object, key: string): unknown => Object.entries(value).find(([name]) => name === key)?.[1];
 const isText = (value: unknown): value is string => typeof value === "string" && value.trim().length > 0;
 const text = (value: object, key: string): string | undefined => {
 	const candidate = read(value, key);
 	return isText(candidate) ? candidate.trim() : undefined;
 };
-const isKind = (value: unknown): value is UlwLoopSteeringMutationKind => typeof value === "string" && ULW_LOOP_STEERING_MUTATION_KINDS.some((kind) => kind === value);
-const isSource = (value: unknown): value is UlwLoopSteeringSource => typeof value === "string" && SOURCES.some((source) => source === value);
-const isModel = (value: unknown): value is UlwLoopSuccessCriterionUserModel => typeof value === "string" && ULW_LOOP_SUCCESS_CRITERION_USER_MODELS.some((model) => model === value);
+const isKind = (value: unknown): value is UlwLoopSteeringMutationKind =>
+	typeof value === "string" && ULW_LOOP_STEERING_MUTATION_KINDS.some((kind) => kind === value);
+const isSource = (value: unknown): value is UlwLoopSteeringSource =>
+	typeof value === "string" && SOURCES.some((source) => source === value);
+const isModel = (value: unknown): value is UlwLoopSuccessCriterionUserModel =>
+	typeof value === "string" && ULW_LOOP_SUCCESS_CRITERION_USER_MODELS.some((model) => model === value);
 const texts = (value: object, key: string): string[] => {
 	const candidate = read(value, key);
 	return Array.isArray(candidate) && candidate.every((item) => typeof item === "string") ? candidate : [];
@@ -48,7 +62,8 @@ const after = (proposal: object): object | undefined => {
 	const candidate = read(proposal, "after");
 	return isPlain(candidate) ? candidate : undefined;
 };
-const revised = (proposal: object, direct: string, nested: string): string | undefined => text(proposal, direct) ?? text(after(proposal) ?? proposal, nested);
+const revised = (proposal: object, direct: string, nested: string): string | undefined =>
+	text(proposal, direct) ?? text(after(proposal) ?? proposal, nested);
 
 function child(value: unknown): UlwLoopSteeringChildGoal | null {
 	if (!isPlain(value)) return null;
@@ -73,7 +88,8 @@ const pendingOrder = (proposal: object): string[] => {
 
 function hasProtected(value: unknown): boolean {
 	if (!isObject(value)) return false;
-	for (const [key, childValue] of Object.entries(value)) if (PROTECTED.has(key) || key.toLowerCase().includes("complete") || hasProtected(childValue)) return true;
+	for (const [key, childValue] of Object.entries(value))
+		if (PROTECTED.has(key) || key.toLowerCase().includes("complete") || hasProtected(childValue)) return true;
 	return false;
 }
 
@@ -84,7 +100,10 @@ function allText(value: unknown): string {
 
 function weakens(value: unknown): boolean {
 	const valueText = allText(value).toLowerCase();
-	return /\b(skip|bypass|weaken|remove|omit|auto[-\s]?complete|mark complete|complete faster)\b/.test(valueText) && /\b(test|tests|verification|review|quality gate|complete|completion)\b/.test(valueText);
+	return (
+		/\b(skip|bypass|weaken|remove|omit|auto[-\s]?complete|mark complete|complete faster)\b/.test(valueText) &&
+		/\b(test|tests|verification|review|quality gate|complete|completion)\b/.test(valueText)
+	);
 }
 
 function auditFor(proposal: unknown, reasons: string[]): UlwLoopSteeringAudit {
@@ -93,7 +112,21 @@ function auditFor(proposal: unknown, reasons: string[]): UlwLoopSteeringAudit {
 	const sourceRaw = object === undefined ? undefined : read(object, "source");
 	const evidence = object === undefined ? "" : (text(object, "evidence") ?? "");
 	const rationale = object === undefined ? "" : (text(object, "rationale") ?? "");
-	const audit: UlwLoopSteeringAudit = { kind: isKind(kindRaw) ? kindRaw : "annotate_ledger", source: isSource(sourceRaw) ? sourceRaw : "cli", targetGoalIds: object === undefined ? [] : targets(object), evidence, rationale, invariant: { accepted: reasons.length === 0, structuralInvariantAccepted: reasons.length === 0, evidenceBackedNecessity: evidence.length > 0 && rationale.length > 0, noEasierCompletion: !weakens(proposal), rejectedReasons: reasons, reasons } };
+	const audit: UlwLoopSteeringAudit = {
+		kind: isKind(kindRaw) ? kindRaw : "annotate_ledger",
+		source: isSource(sourceRaw) ? sourceRaw : "cli",
+		targetGoalIds: object === undefined ? [] : targets(object),
+		evidence,
+		rationale,
+		invariant: {
+			accepted: reasons.length === 0,
+			structuralInvariantAccepted: reasons.length === 0,
+			evidenceBackedNecessity: evidence.length > 0 && rationale.length > 0,
+			noEasierCompletion: !weakens(proposal),
+			rejectedReasons: reasons,
+			reasons,
+		},
+	};
 	if (object === undefined) return audit;
 	const criterionId = text(object, "criterionId");
 	const directiveText = text(object, "directiveText");
@@ -128,20 +161,41 @@ function goal(plan: UlwLoopPlan, id: string | undefined): UlwLoopItem | undefine
 
 function validateKind(plan: UlwLoopPlan, proposal: object, kind: UlwLoopSteeringMutationKind, reasons: string[]): void {
 	const target = goal(plan, targets(proposal)[0]);
-	if (kind === "add_subgoal" && (text(proposal, "title") === undefined || text(proposal, "objective") === undefined)) reasons.push("add_subgoal requires title/objective");
-	if ((kind === "split_subgoal" || kind === "revise_pending_wording" || kind === "mark_blocked_superseded") && target === undefined) reasons.push(`${kind} requires target`);
-	if ((kind === "split_subgoal" || kind === "revise_pending_wording") && target !== undefined && target.status !== "pending") reasons.push(`${kind} requires pending target`);
+	if (kind === "add_subgoal" && (text(proposal, "title") === undefined || text(proposal, "objective") === undefined))
+		reasons.push("add_subgoal requires title/objective");
+	if (
+		(kind === "split_subgoal" || kind === "revise_pending_wording" || kind === "mark_blocked_superseded") &&
+		target === undefined
+	)
+		reasons.push(`${kind} requires target`);
+	if (
+		(kind === "split_subgoal" || kind === "revise_pending_wording") &&
+		target !== undefined &&
+		target.status !== "pending"
+	)
+		reasons.push(`${kind} requires pending target`);
 	const rawChildren = childValues(proposal);
 	if (kind === "split_subgoal" && rawChildren.length === 0) reasons.push("split_subgoal requires children");
-	if ((kind === "split_subgoal" || kind === "mark_blocked_superseded") && rawChildren.some((item) => child(item) === null)) reasons.push(`${kind} children require title/objective`);
+	if (
+		(kind === "split_subgoal" || kind === "mark_blocked_superseded") &&
+		rawChildren.some((item) => child(item) === null)
+	)
+		reasons.push(`${kind} children require title/objective`);
 	if (kind === "reorder_pending") validateOrder(plan, proposal, reasons);
-	if (kind === "revise_pending_wording" && revised(proposal, "revisedTitle", "title") === undefined && revised(proposal, "revisedObjective", "objective") === undefined) reasons.push("revise_pending_wording requires update");
+	if (
+		kind === "revise_pending_wording" &&
+		revised(proposal, "revisedTitle", "title") === undefined &&
+		revised(proposal, "revisedObjective", "objective") === undefined
+	)
+		reasons.push("revise_pending_wording requires update");
 	if (kind === "revise_criterion") validateCriterion(plan, proposal, reasons);
 }
 
 function validateOrder(plan: UlwLoopPlan, proposal: object, reasons: string[]): void {
 	const requested = pendingOrder(proposal);
-	const pending = plan.goals.filter((item) => item.status === "pending" && item.steeringStatus === undefined).map((item) => item.id);
+	const pending = plan.goals
+		.filter((item) => item.status === "pending" && item.steeringStatus === undefined)
+		.map((item) => item.id);
 	if (requested.length === 0) reasons.push("reorder_pending requires ids");
 	if (new Set(requested).size !== requested.length) reasons.push("duplicate pending id");
 	if (requested.some((id) => !pending.includes(id))) reasons.push("unknown pending id");
@@ -151,34 +205,68 @@ function validateCriterion(plan: UlwLoopPlan, proposal: object, reasons: string[
 	const target = goal(plan, targets(proposal)[0]);
 	const criterionId = text(proposal, "criterionId");
 	if (target === undefined) reasons.push("revise_criterion requires goalId");
-	else if (criterionId === undefined || target.successCriteria.every((item) => item.id !== criterionId)) reasons.push("revise_criterion requires criterionId");
+	else if (criterionId === undefined || target.successCriteria.every((item) => item.id !== criterionId))
+		reasons.push("revise_criterion requires criterionId");
 	const model = read(proposal, "userModel");
-	if (read(proposal, "scenario") === undefined && read(proposal, "expectedEvidence") === undefined && model === undefined) reasons.push("revise_criterion requires update");
+	if (
+		read(proposal, "scenario") === undefined &&
+		read(proposal, "expectedEvidence") === undefined &&
+		model === undefined
+	)
+		reasons.push("revise_criterion requires update");
 	if (model !== undefined && !isModel(model)) reasons.push("invalid userModel");
 }
 
-export function applySteeringMutation(plan: UlwLoopPlan, proposal: UlwLoopSteeringProposal, audit: UlwLoopSteeringAudit, surface: UlwLoopToolkitSurface = "lazycodex"): UlwLoopPlan {
+export function applySteeringMutation(
+	plan: UlwLoopPlan,
+	proposal: UlwLoopSteeringProposal,
+	audit: UlwLoopSteeringAudit,
+	surface: UlwLoopToolkitSurface = "lazycodex",
+): UlwLoopPlan {
 	const next = structuredClone(plan);
 	if (!audit.invariant.accepted) return next;
 	const now = proposal.now?.toISOString() ?? iso();
-	if (proposal.kind === "add_subgoal") next.goals.push(makeGoal(next, { title: proposal.title ?? "", objective: proposal.objective ?? "" }, proposal.evidence, now, 1, surface));
+	if (proposal.kind === "add_subgoal")
+		next.goals.push(
+			makeGoal(
+				next,
+				{ title: proposal.title ?? "", objective: proposal.objective ?? "" },
+				proposal.evidence,
+				now,
+				1,
+				surface,
+			),
+		);
 	if (proposal.kind === "reorder_pending") {
 		const order = pendingOrder(proposal);
-		next.goals = [...order.map((id) => goal(next, id)).filter((item): item is UlwLoopItem => item !== undefined), ...next.goals.filter((item) => !order.includes(item.id))];
+		next.goals = [
+			...order.map((id) => goal(next, id)).filter((item): item is UlwLoopItem => item !== undefined),
+			...next.goals.filter((item) => !order.includes(item.id)),
+		];
 	}
 	if (proposal.kind === "revise_pending_wording") reviseWording(next, proposal, now);
-	if (proposal.kind === "split_subgoal" || proposal.kind === "mark_blocked_superseded") splitOrBlock(next, proposal, now, surface);
+	if (proposal.kind === "split_subgoal" || proposal.kind === "mark_blocked_superseded")
+		splitOrBlock(next, proposal, now, surface);
 	if (proposal.kind === "revise_criterion") reviseCriterion(next, proposal, now);
 	if (proposal.kind !== "annotate_ledger") next.updatedAt = now;
 	return next;
 }
 
 function isProposal(value: unknown): value is UlwLoopSteeringProposal {
-	return isPlain(value) && isKind(read(value, "kind")) && isSource(read(value, "source")) && isText(read(value, "evidence")) && isText(read(value, "rationale"));
+	return (
+		isPlain(value) &&
+		isKind(read(value, "kind")) &&
+		isSource(read(value, "source")) &&
+		isText(read(value, "evidence")) &&
+		isText(read(value, "rationale"))
+	);
 }
 
 export function parseUlwLoopSteeringDirective(text: string): UlwLoopSteeringProposal | null {
-	const match = /(?:^|\s)(?:OMO_ULW_LOOP_STEER|omo\.ulw-loop\.steer|omo ulw-loop steer|omo-agent-toolkit ulw-loop steer):\s*([\s\S]+)$/u.exec(text);
+	const match =
+		/(?:^|\s)(?:OMO_ULW_LOOP_STEER|omo\.ulw-loop\.steer|omo ulw-loop steer|omo-agent-toolkit ulw-loop steer):\s*([\s\S]+)$/u.exec(
+			text,
+		);
 	if (match?.[1] === undefined) return null;
 	try {
 		const parsed: unknown = JSON.parse(match[1].trim());
@@ -189,7 +277,12 @@ export function parseUlwLoopSteeringDirective(text: string): UlwLoopSteeringProp
 	}
 }
 
-export async function steerUlwLoop(repoRoot: string, proposal: UlwLoopSteeringProposal, scope?: UlwLoopScope, surface: UlwLoopToolkitSurface = "lazycodex"): Promise<SteerUlwLoopResult> {
+export async function steerUlwLoop(
+	repoRoot: string,
+	proposal: UlwLoopSteeringProposal,
+	scope?: UlwLoopScope,
+	surface: UlwLoopToolkitSurface = "lazycodex",
+): Promise<SteerUlwLoopResult> {
 	return withUlwLoopMutationLock(repoRoot, scope, async () => {
 		const plan = await readUlwLoopPlan(repoRoot, scope);
 		const key = proposal.idempotencyKey ?? proposal.promptSignature;
@@ -214,12 +307,29 @@ export async function steerUlwLoop(repoRoot: string, proposal: UlwLoopSteeringPr
 		const entries = [ledgerEntry(proposal, finalAudit, at)];
 		if (batchEntry !== null) entries.push(batchEntry);
 		await commit(repoRoot, scope, { plan: next, entries });
-		return { plan: next, accepted, audit: finalAudit, rejectedReasons: audit.invariant.rejectedReasons, deduped: false };
+		return {
+			plan: next,
+			accepted,
+			audit: finalAudit,
+			rejectedReasons: audit.invariant.rejectedReasons,
+			deduped: false,
+		};
 	});
 }
 
 function ledgerEntry(proposal: UlwLoopSteeringProposal, audit: UlwLoopSteeringAudit, at: string): UlwLoopLedgerEntry {
-	const entry: UlwLoopLedgerEntry = { at, kind: audit.invariant.accepted ? (proposal.kind === "revise_criterion" ? "criteria_revised" : "steering_accepted") : "steering_rejected", evidence: proposal.evidence, message: proposal.rationale, steering: audit, mutationKind: proposal.kind };
+	const entry: UlwLoopLedgerEntry = {
+		at,
+		kind: audit.invariant.accepted
+			? proposal.kind === "revise_criterion"
+				? "criteria_revised"
+				: "steering_accepted"
+			: "steering_rejected",
+		evidence: proposal.evidence,
+		message: proposal.rationale,
+		steering: audit,
+		mutationKind: proposal.kind,
+	};
 	const goalId = audit.targetGoalIds[0];
 	if (goalId !== undefined) entry.goalId = goalId;
 	if (proposal.criterionId !== undefined) entry.criterionId = proposal.criterionId;

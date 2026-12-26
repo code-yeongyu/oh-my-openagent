@@ -50,6 +50,10 @@ function loadTypescriptFromCaller(): TsModule {
   // the caller so the script uses the project it audits.
   const callerRequire = createRequire(path.join(process.cwd(), "no-excuse-anchor.cjs"))
   try {
+    // Look before requiring: without a node_modules folder Bun would auto-install the package into its global cache,
+    // where TypeScript 7 cannot find its platform binary.
+    const lookupDirs = callerRequire.resolve.paths("typescript") ?? []
+    if (!lookupDirs.some((dir) => fs.existsSync(path.join(dir, "typescript")))) return reportMissingTypescript()
     const api: Partial<TsApiModule> = callerRequire("typescript/async")
     const ast: Partial<TsAstModule> = callerRequire("typescript/ast")
     if (typeof api.API === "function" && typeof ast.isAsExpression === "function") {

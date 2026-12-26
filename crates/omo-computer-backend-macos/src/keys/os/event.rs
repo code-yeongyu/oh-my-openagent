@@ -9,7 +9,7 @@ use crate::keys::seam::KeyEvent;
 /// `kCGEventSourceStateCombinedSessionState`.
 const COMBINED_SESSION_STATE: i32 = 0;
 /// `kCGEventSourceUserData`.
-pub(super) const USER_DATA_FIELD: u32 = 42;
+pub(crate) const USER_DATA_FIELD: u32 = 42;
 /// Where a `CGEvent` keeps the pointer to its record (ledger row `auth-offsets`).
 const EVENT_RECORD_AT: usize = 24;
 
@@ -64,7 +64,7 @@ impl Poster {
         true
     }
 
-    pub(super) fn build(&self, key: &KeyEvent) -> Option<Owned> {
+    pub(crate) fn build(&self, key: &KeyEvent) -> Option<Owned> {
         // SAFETY: a live source; +1 event or null.
         let event = Owned::new(unsafe {
             CGEventCreateKeyboardEvent(self.source.get(), key.code, key.down)

@@ -1,6 +1,6 @@
 import type { JSX } from "react"
 import NextLink from "next/link"
-import { getTranslations } from "next-intl/server"
+import { getNow, getTranslations } from "next-intl/server"
 
 import { DISCORD_URL, GITHUB_URL, RELEASES_URL, X_URL } from "@/components/home/links"
 import { LanguageLinks } from "@/components/home/language-links"
@@ -20,7 +20,7 @@ export async function HomeFooter({
   readonly onHome?: boolean
 } = {}): Promise<JSX.Element> {
   const t = await getTranslations("home.footer")
-  const year = new Date().getUTCFullYear().toString()
+  const year = (await getNow()).getUTCFullYear().toString()
 
   return (
     <footer className="footer">

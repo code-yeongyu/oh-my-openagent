@@ -223,6 +223,18 @@ fn the_priming_table() {
     }
 }
 
+/// The lease the stroke runs beside is over: the session has to come back to give it up.
+#[test]
+fn a_lease_that_ends_stops_the_priming_at_the_next_look() {
+    let mut server = FakeServer::new();
+    server.effects = [Effect::Ignored; 4].into();
+    server.ended_at = Some(10_060);
+    let refused = KeyRoute::new(&mut server).key(TARGET, "a", true, TAG);
+    assert_eq!(refused, Err(UNPROVEN));
+    assert!(server.received.is_empty());
+    assert!(server.elapsed() <= 60 + 120, "{} ms", server.elapsed());
+}
+
 #[test]
 fn an_unproven_window_gives_up_within_its_budget() {
     let mut server = FakeServer::new();

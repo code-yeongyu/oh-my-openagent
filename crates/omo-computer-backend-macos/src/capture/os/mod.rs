@@ -1,11 +1,12 @@
 //! The macOS implementation of [`CaptureOs`].
 
-mod ax;
+pub(crate) mod ax;
 pub(crate) mod cf;
 mod helper_process;
 pub(crate) mod listing;
 pub(crate) mod process;
 mod skylight;
+pub(crate) mod spaces;
 pub(crate) mod symbols;
 
 use omo_computer_core::backend::Refusal;
@@ -56,11 +57,6 @@ impl CaptureOs for Os {
 
     fn ax_window(&mut self, window: &CgWindow) -> Option<AxWindowFacts> {
         ax::facts(window)
-    }
-
-    /// The Space read belongs to row 45 (`spaces.rs`); until then every window reads `None`.
-    fn space_of(&mut self, _number: u32) -> Option<String> {
-        None
     }
 
     fn displays(&mut self) -> Result<Vec<DisplayRecord>, Refusal> {

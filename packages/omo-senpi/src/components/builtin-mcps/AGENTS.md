@@ -7,7 +7,7 @@ Registers the two remote MCP servers the OpenCode edition injects at runtime (`p
 | `context7` | `http` | `https://mcp.context7.com/mcp` | anonymous; `bearer` via `bearerTokenEnv: CONTEXT7_API_KEY` when that variable holds a real key |
 | `grep_app` | `http` | `https://mcp.grep.app` | none |
 
-Both are declared `enabled: true`, `lifecycle: "lazy"`, so nothing connects until a tool call needs it.
+Both are declared `enabled: true`, `lifecycle: "lazy"` and `exposure: "search"`. Nothing connects until a tool call needs it, and the tool schemas stay out of the resident tool list. Keep the search exposure: few sessions use these servers, and their schemas would cost prompt tokens on every request.
 
 ## Rules
 
@@ -21,7 +21,7 @@ Both are declared `enabled: true`, `lifecycle: "lazy"`, so nothing connects unti
 
 Three switches, in precedence order:
 
-1. Any trusted `mcp.json` entry with the same name wins over the extension declaration (`mergeExtensionMcpServers` in senpi `core/extensions/builtin/mcp/config.ts`). Turn a server off with, in user/global or project `mcp.json`:
+1. Any trusted `mcp.json` entry with the same name wins over the extension declaration (senpi's `mergeExtensionMcpServers`). Turn a server off with, in user/global or project `mcp.json`:
    ```json
    { "mcpServers": { "context7": { "enabled": false } } }
    ```

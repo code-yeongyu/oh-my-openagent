@@ -7,6 +7,7 @@
 // ChildSpec is the normative tool registry: exactly the five read-only closures, bare envelopes
 // (the seed IS the first user message), and turn completion (a silent turn is a finished turn).
 
+import { describe } from "./describe-error"
 import { loadKibitzerPersona, PERSONA_ASSET_FILENAMES } from "@oh-my-opencode/memory-core"
 import type { OmoConfig } from "@oh-my-opencode/omo-config-core"
 
@@ -319,8 +320,4 @@ export function createKibitzerSidecarChildStarter(
     }
     throw new KibitzerSidecarStartError("session_create_failed", describe(lastError), { cause: lastError })
   }
-}
-
-function describe(error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
 }

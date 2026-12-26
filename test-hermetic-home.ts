@@ -7,6 +7,7 @@ import { join, resolve } from "node:path"
 import { TEST_AGENT_DIR_GUARD_ENV, TEST_USE_REAL_AGENT_DIR_ENV } from "./packages/omo-native/bin/lib/agent-dir.js"
 import { systemAccountFacts, useAccountFacts } from "@oh-my-opencode/account-core/account-home"
 import { markTestInfrastructureDir, observeTestTempEntries, runTestTempRootTeardown } from "./test-temp-root"
+import { processTree } from "./test-support/live-process-tree"
 
 const AGENT_DIR_ENV_NAMES = ["OMO_CODING_AGENT_DIR", "SENPI_CODING_AGENT_DIR", "PI_CODING_AGENT_DIR"] as const
 
@@ -276,6 +277,58 @@ async function within<T>(work: Promise<T>, ms: number): Promise<T | undefined> {
   ]).finally(() => clearTimeout(timer))
 }
 
+const HOST_STATE_PID_KEYS = [
+  "pid",
+  "targetPid",
+  "target_pid",
+  "supervisorPid",
+  "supervisor_pid",
+  "hostPid",
+  "host_pid",
+] as const
+
+function isTuiEndpointDir(dir: string): boolean {
+  const endpointFile = join(dir, "endpoint.json")
+  if (!existsSync(endpointFile)) return false
+  try {
+    const parsed: unknown = JSON.parse(readFileSync(endpointFile, "utf8"))
+    return typeof parsed === "object" && parsed !== null && Reflect.get(parsed, "endpoint_kind") === "tui"
+  } catch {
+    return false
+  }
+}
+
+function collectEndpointStatePids(agentDir: string): number[] {
+  const root = join(agentDir, "rpc-host-daemon")
+  const pids = new Set<number>()
+  const walk = (dir: string): void => {
+    if (!existsSync(dir) || isTuiEndpointDir(dir)) return
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      if (entry.isSymbolicLink()) continue
+      const full = join(dir, entry.name)
+      if (entry.isDirectory()) {
+        walk(full)
+        continue
+      }
+      if (!entry.name.endsWith(".pid") && !entry.name.endsWith(".json")) continue
+      try {
+        const parsed: unknown = JSON.parse(readFileSync(full, "utf8"))
+        if (typeof parsed !== "object" || parsed === null) continue
+        for (const key of HOST_STATE_PID_KEYS) {
+          const value = Reflect.get(parsed, key)
+          if (typeof value === "number" && Number.isInteger(value) && value > 1 && value !== process.pid) {
+            pids.add(value)
+          }
+        }
+      } catch {
+        continue
+      }
+    }
+  }
+  walk(root)
+  return [...pids]
+}
+
 async function stopOne(
   engine: TaskHostEngine,
   probe: (socket: string, timeoutMs: number) => Promise<SocketState>,
@@ -284,16 +337,32 @@ async function stopOne(
   deadline: number,
   progress: (state: string) => void,
 ): Promise<string | undefined> {
+  const statePids = collectEndpointStatePids(agentDir)
+  // The worker can sit below the process host-child.pid names and outlive it (#17676).
+  const beforePids = [...statePids, ...processTree(statePids).map((entry) => entry.pid)]
   const result = await engine.stopHost({ socket, agentDir, force: true, timeoutMs: ENGINE_CALL_TIMEOUT_MS })
+  const trackedPids = new Set<number>([...beforePids, ...collectEndpointStatePids(agentDir)])
+  if (result.pid !== undefined && Number.isInteger(result.pid) && result.pid > 1 && result.pid !== process.pid) {
+    trackedPids.add(result.pid)
+  }
   if (result.action === "stopped" && result.pid !== undefined) {
-    progress(`pid ${result.pid} signalled, not exited`)
-    if (await exitedBy(result.pid, deadline)) return undefined
-    return `${socket} (pid ${result.pid} did not exit after SIGTERM)`
+    const ordered = [result.pid, ...[...trackedPids].filter((pid) => pid !== result.pid)]
+    for (const pid of ordered) {
+      progress(`pid ${pid} signalled, not exited`)
+      if (!(await exitedBy(pid, deadline))) return `${socket} (pid ${pid} did not exit after SIGTERM)`
+    }
+    return undefined
   }
   const refusal = result.reason ?? result.action
   progress(`stop refused (${refusal}), connecting to its socket`)
   const state = await probe(socket, ENGINE_CALL_TIMEOUT_MS)
-  if (state === "gone") return undefined
+  if (state === "gone") {
+    for (const pid of trackedPids) {
+      progress(`pid ${pid} still live after stop refusal (${refusal})`)
+      if (!(await exitedBy(pid, deadline))) return `${socket} (pid ${pid} did not exit after stop refusal ${refusal})`
+    }
+    return undefined
+  }
   return state === "listening"
     ? `${socket} (stop refused: ${refusal}; a host still listens on the socket)`
     : `${socket} (stop refused: ${refusal}; the socket did not answer a connect within ${ENGINE_CALL_TIMEOUT_MS}ms, so the host may still be running)`

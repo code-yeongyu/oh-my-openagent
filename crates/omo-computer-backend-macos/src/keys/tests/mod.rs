@@ -2,7 +2,7 @@
 
 mod hand_back;
 mod keymap;
-mod kit;
+pub(crate) mod kit;
 mod priming;
 mod records;
 mod route;

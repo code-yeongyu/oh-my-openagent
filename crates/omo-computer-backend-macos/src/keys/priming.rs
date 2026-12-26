@@ -14,7 +14,7 @@ const USER_ACTIVE: Refusal = Refusal::new(
     EngineCode::BackgroundUnavailable,
     Reason::UserActiveInTarget,
 );
-const GONE: Refusal = Refusal::bare(EngineCode::WindowNotFound);
+pub(super) const GONE: Refusal = Refusal::bare(EngineCode::WindowNotFound);
 
 /// How long a move is given to show in the application's focus.
 pub(super) const CONFIRM_MS: u64 = 40;
@@ -134,6 +134,9 @@ fn borrow(desk: &mut impl KeyDesk, target: KeyTarget, focus: Focus) -> Borrowed 
 
 fn move_key(desk: &mut impl KeyDesk, target: KeyTarget) -> BackendResult<()> {
     for step in MOVES {
+        if desk.is_interrupted() {
+            break;
+        }
         // A refused record may still have been delivered in part, so the read decides every time.
         let confirm_ms = match step {
             Move::Records {
@@ -178,7 +181,7 @@ pub(super) fn settled<D: KeyDesk, T>(
         if let Some(decided) = read(desk) {
             return Some(decided);
         }
-        if desk.now_ms() >= until {
+        if desk.now_ms() >= until || desk.is_interrupted() {
             return None;
         }
         desk.wait_focus_change(pid, until);

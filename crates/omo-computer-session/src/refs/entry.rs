@@ -93,6 +93,24 @@ impl Generation {
         self.index.get(&n).copied()
     }
 
+    /// The one entry that is the element `other` read: by its number, or by its evidence when a
+    /// backend without native objects numbered it again. Evidence that fits more than one element
+    /// names none: an unread label, a twin at `other`'s own read, or two native objects.
+    #[must_use]
+    pub fn same_as(&self, other: &RefEntry) -> Option<usize> {
+        self.position(other.n).or_else(|| {
+            let mut alike = (0..self.entries.len())
+                .filter(|index| self.entries[*index].identity.may_match(&other.identity));
+            let index = alike.next().filter(|_| alike.next().is_none())?;
+            let entry = &self.entries[index];
+            let certain = other.identity.unique_at_capture
+                && !other.identity.stable_text_unknown
+                && !entry.identity.stable_text_unknown
+                && (other.object.is_none() || entry.object.is_none());
+            certain.then_some(index)
+        })
+    }
+
     #[must_use]
     pub fn token(&self, index: usize) -> String {
         RefToken::Qualified {
