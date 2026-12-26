@@ -623,4 +623,18 @@ describe("builtin chain routing", () => {
 
     expect(result.kind).toBe("unavailable")
   })
+
+  it.each([
+    ["ollama/deepseek-v4.1-flash:priority", undefined],
+    ["ollama/deepseek-v4.1-flash:high:priority", "high"],
+    ["ollama/deepseek-v4.1-flash:High", "high"],
+  ])("runs the listed model for %s in a pin and in a profile entry", (name, reasoning) => {
+    const availableModels = ["ollama/deepseek-v4.1-flash"]
+    const profiles = { mine: { models: [name] } }
+    for (const input of [{ active: name }, { active: "mine", profiles }]) {
+      const result = resolveModelProfile({ ...input, availableModels })
+      expect(result).toMatchObject({ kind: "resolved", modelId: "deepseek-v4.1-flash" })
+      expect(result.kind === "resolved" ? result.reasoning : "none").toBe(reasoning)
+    }
+  })
 })

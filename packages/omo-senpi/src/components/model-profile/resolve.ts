@@ -1,6 +1,7 @@
 import { resolveModelForDelegateTask, type DelegateFallbackEntry } from "@oh-my-opencode/delegate-core"
 import { splitReasoningSuffix } from "@oh-my-opencode/model-core"
 import type { OmoFallbackModelObject, OmoModelProfile } from "@oh-my-opencode/omo-config-core"
+import { splitModelDecorators } from "@oh-my-opencode/senpi-task/model-decorators"
 
 import { BUILTIN_MODEL_PROFILES } from "./builtin-profiles"
 import type { DeclaredModelProvider } from "./custom-providers"
@@ -78,7 +79,7 @@ function userRung(entry: string | OmoFallbackModelObject, availableModels: Reado
   const raw = typeof entry === "string" ? entry.trim() : entry.model.trim()
   const { base: selector, level } = isListedName(raw, availableModels)
     ? { base: raw, level: undefined }
-    : splitReasoningSuffix(raw, { allowMaxSuffix: true })
+    : splitDecorators(raw)
   const reasoning = (typeof entry === "string" ? undefined : entry.reasoning) ?? level
 
   const separatorIndex = selector.indexOf("/")
@@ -88,6 +89,14 @@ function userRung(entry: string | OmoFallbackModelObject, availableModels: Reado
     model: scoped ? selector.slice(separatorIndex + 1) : selector,
     ...(reasoning !== undefined && reasoning.length > 0 ? { reasoning } : {}),
   }
+}
+
+/** A service tier (`:priority`) is no part of the name either; a session's profile does not set one. */
+function splitDecorators(name: string): { readonly base: string; readonly level?: string | undefined } {
+  const { base, thinkingLevel, serviceTier } = splitModelDecorators(name)
+  return serviceTier === undefined
+    ? splitReasoningSuffix(name, { allowMaxSuffix: true })
+    : { base, level: thinkingLevel }
 }
 
 function isListedName(name: string, availableModels: ReadonlySet<string>): boolean {
@@ -103,7 +112,7 @@ function isListedName(name: string, availableModels: ReadonlySet<string>): boole
  */
 export function mergeModelProfiles(
   profiles?: Readonly<Record<string, OmoModelProfile>> | undefined,
-  availableModels: ReadonlySet<string> = new Set(),
+  availableModels: ReadonlySet<string>,
 ): Readonly<Record<string, ModelProfileDefinition>> {
   const merged = new Map<string, ModelProfileDefinition>()
   for (const [id, builtin] of Object.entries(BUILTIN_MODEL_PROFILES)) {
