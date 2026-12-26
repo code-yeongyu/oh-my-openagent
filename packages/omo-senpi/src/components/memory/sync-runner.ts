@@ -6,8 +6,9 @@
 // memory tools, reflection merges, a person's git commit - reach the engine through a watch on the
 // repository's HEAD reflog.
 
-import { watch } from "@oh-my-opencode/memory-core/fs"
+import { existsSync, watch } from "@oh-my-opencode/memory-core/fs"
 import { join } from "node:path"
+import { watchPathCreated } from "./device-session/path-created-watch"
 
 import type { MemoryIdentityPaths } from "@oh-my-opencode/memory-core"
 import type {
@@ -416,15 +417,40 @@ export function createSyncRunner(options: SyncRunnerOptions): SyncRunner {
       return null
     }
     device.engine.start()
-    idleSaid.delete(paths.repo)
-    const stopHead = watchHead(
+    let stopHead = watchHead(
       join(paths.repo, ".git"),
       () => device.notifyLocalCommit(),
       (message) => logger.warn(message, { identity }),
     )
+    // If watchHeadLog could not arm because .git/logs/HEAD does not exist yet,
+    // set up a re-arm watch that will arm watchHeadLog once the reflog file is created.
+    let reArmStop: (() => void) | undefined
+    const gitLogsHead = join(paths.repo, ".git", "logs", "HEAD")
+    if (!existsSync(gitLogsHead)) {
+      const stopReArm = watchPathCreated(
+        gitLogsHead,
+        () => {
+          // Re-arm watchHeadLog now that the reflog exists.
+          const newStop = watchHead(
+            join(paths.repo, ".git"),
+            () => device.notifyLocalCommit(),
+            (message) => logger.warn(message, { identity }),
+          )
+          // Compose: the new stop replaces the old one; both are cleaned up by unwatch.
+          const oldStop = stopHead
+          stopHead = newStop
+          ;(reArmStop = () => {
+            oldStop()
+            newStop()
+          })()
+        },
+      )
+      reArmStop = stopReArm
+    }
     const stopEnded = session.onEnded?.(() => void endSession(identity, paths.repo))
     const unwatch = (): void => {
       stopHead()
+      reArmStop?.()
       stopEnded?.()
     }
     // A watch is armed some time after it is created (measured: an append right after creation was
