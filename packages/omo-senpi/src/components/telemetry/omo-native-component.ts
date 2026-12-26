@@ -90,8 +90,10 @@ export type OmoNativeTelemetryComponentOptions = OmoNativeSessionOptions & {
 export const CONSENT_CACHE_MS = 5_000
 /** How often a persisted window re-checks consent, so an opt-out deletes it even if no turn follows. */
 export const CONSENT_CHECK_INTERVAL_MS = 5_000
-/** How long a failed drop flush waits before draining the still-queued events again; the gate stays closed meanwhile. */
+/** How long the first failed drop flush waits before draining the still-queued events again; every later wait doubles. */
 const DROP_RETRY_MS = 5_000
+/** After this many retries in a session a failed drain is given up; its hold keeps the gate closed until shutdown. */
+const MAX_DROP_RETRIES = 5
 /** What a session hashes to while consent is off: no salt is read or created, and no event carrying it is sent. */
 const OPTED_OUT_SESSION_HASH = "opted-out"
 
@@ -405,6 +407,7 @@ function sharedTransportFactory(
     // The SDK sends its interval, batch-size and shutdown flushes through this one fetch, so the gate
     // read here stops an event that was queued while consented and is still unsent at withdrawal.
     let dropping = 0
+    let dropRetries = 0
     let dropRetry: ReturnType<typeof setTimeout> | undefined
     const transport = factory(apiKey, {
       ...transportOptions,
@@ -421,7 +424,7 @@ function sharedTransportFactory(
     })
     // Holds the gate closed until one drain of the queue has finished. A drop flush that fails keeps
     // its hold and drains again later: whatever it left queued was captured before the withdrawal, so no
-    // later flush may send it, even after consent comes back.
+    // later flush may send it, even after consent comes back. Only the first failure is reported.
     const drainUnsent = (): void => {
       if (transport.flush === undefined) return
       dropping += 1
@@ -430,18 +433,24 @@ function sharedTransportFactory(
           dropping -= 1
         },
         (error: unknown) => {
-          options.diagnostics?.({
-            event: "telemetry_drop_flush_failed",
-            source: "omo-native-component",
-            error,
-            errorKind: error instanceof Error ? "error" : "non_error",
-          })
-          dropRetry = setTimeout(() => {
-            dropRetry = undefined
-            dropping -= 1
-            drainUnsent()
-          }, DROP_RETRY_MS)
+          if (dropRetries === 0) {
+            options.diagnostics?.({
+              event: "telemetry_drop_flush_failed",
+              source: "omo-native-component",
+              error,
+              errorKind: error instanceof Error ? "error" : "non_error",
+            })
+          }
+          if (dropRetries === MAX_DROP_RETRIES) return
+          dropRetry = setTimeout(
+            () => {
+              dropping -= 1
+              drainUnsent()
+            },
+            DROP_RETRY_MS * 2 ** dropRetries,
+          )
           dropRetry.unref?.()
+          dropRetries += 1
         },
       )
     }
@@ -463,7 +472,6 @@ function sharedTransportFactory(
           await transport.shutdown()
         } finally {
           clearTimeout(dropRetry)
-          dropRetry = undefined
           state.dropQueued = undefined
           if (state.traces === transport.traces) state.traces = undefined
           if (state.capture !== undefined) {
