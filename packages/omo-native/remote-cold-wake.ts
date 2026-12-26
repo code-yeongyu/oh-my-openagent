@@ -1,4 +1,6 @@
+import { existsSync, realpathSync } from "node:fs"
 import { homedir } from "node:os"
+import { join, resolve } from "node:path"
 
 import {
   type ColdWakeHost,
@@ -19,6 +21,7 @@ import {
   uninstallColdWake,
   type UnitState,
 } from "../device-service-core/src/index.ts"
+import { omoHomeDir } from "../utils/src/home-directory"
 
 // omo#13594: the cold-wake unit of this device. `omo remote bootstrap` and `enable` install it, `disable` removes it, and a
 // bootstrap on a device whose remote sessions are off removes it too, so it never comes back while they stay off.
@@ -78,6 +81,18 @@ function coldWakeHost(platform: NodeJS.Platform, env: Env, home?: string): ColdW
 const instanceStateDir = (platform: NodeJS.Platform, env: Env, home: string | undefined): string =>
   home === undefined ? deviceServiceStateDir(platform, env) : deviceServiceStateDir(platform, env, home)
 
+/** The omo home `env` names, when it is not the default one. */
+const ownOmoHome = (env: Env, home: string = homedir()): string | undefined =>
+  omoHomeDir(env, home) === omoHomeDir({}, home) ? undefined : omoHomeDir(env, home)
+
+/** The launch's own omo home, unless its agent dir lies elsewhere: a unit for the default agent dir must never name it. */
+function servedOmoHome(launch: { readonly agentDir: string; readonly env?: Env; readonly home?: string }) {
+  const omoHome = ownOmoHome(launch.env ?? process.env, launch.home)
+  if (omoHome === undefined) return undefined
+  const real = (path: string): string => (existsSync(path) ? realpathSync(path) : resolve(path))
+  return real(join(omoHome, "agent")) === real(launch.agentDir) ? omoHome : undefined
+}
+
 /** This device's service manager and the session host start for `binaryPath`; undefined off Linux and macOS. */
 function deviceColdWake(options: ColdWakeOptions) {
   const env = options.env ?? process.env
@@ -88,7 +103,10 @@ function deviceColdWake(options: ColdWakeOptions) {
   const instance =
     host.units.instanceId === undefined
       ? {}
-      : { stateDir: instanceStateDir(host.platform, env, options.home), serviceApiUrl: env[SERVICE_API_URL_ENV] }
+      : {
+          stateDir: instanceStateDir(host.platform, env, options.home),
+          serviceApiUrl: env[SERVICE_API_URL_ENV],
+        }
   const launchOf = (): SessionHostLaunch | ColdWakeOutcome => {
     try {
       return SessionHostLaunch.from({
@@ -98,6 +116,7 @@ function deviceColdWake(options: ColdWakeOptions) {
         path: env.PATH,
         preferredRuntime: env.SENPI_RUNTIME,
         ...instance,
+        omoHome: ownOmoHome(env, options.home),
       })
     } catch (error) {
       if (error instanceof ColdWakeUnitError) return { kind: "failed", step: "unit", detail: error.message }
@@ -182,6 +201,7 @@ export async function refreshColdWakeAtLaunch(
       runtime: options.runtime,
       isOlder: options.isOlder,
       agentDir: options.agentDir,
+      omoHome: servedOmoHome(options),
     })
     const notice = outcome === undefined ? undefined : coldWakeNotice(outcome)
     if (notice !== undefined) error(notice)
