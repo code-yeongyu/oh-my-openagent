@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto"
 import { lstat, readFile, rm } from "node:fs/promises"
 import { join } from "node:path"
-import { writeCodexConfig, writeFileAtomic } from "./codex-config-atomic-write"
+import { readCodexConfig, writeCodexConfig, writeFileAtomic } from "./codex-config-atomic-write"
 import { hasForeignAgentRegistration } from "./codex-config-agents"
 import { parseAgentHeaderName, splitTomlSections } from "./codex-config-toml-sections"
 import type { LinkedAgent } from "./link-cached-plugin-agents"
@@ -18,7 +18,7 @@ export async function installDefaultAgentRole(input: {
   const target = join(input.codexHome, "agents", "default.toml")
   const receipt = join(input.codexHome, "agents", ".lazycodex-default.sha256")
   const configPath = join(input.codexHome, "config.toml")
-  const config = await readIfPresent(configPath)
+  const config = readCodexConfig(configPath) ?? null
   const entry = await lstat(target).catch((error: unknown) => {
     if (error instanceof Error && "code" in error && error.code === "ENOENT") return null
     throw error
@@ -39,7 +39,7 @@ export async function installDefaultAgentRole(input: {
           .filter((section) => section.header === null || parseAgentHeaderName(section.header) !== "default")
           .map((section) => section.text)
           .join("")
-        if (next !== config) await writeCodexConfig(configPath, next)
+        if (next !== config) writeCodexConfig(configPath, next)
       }
       await rm(target)
       await rm(receipt)

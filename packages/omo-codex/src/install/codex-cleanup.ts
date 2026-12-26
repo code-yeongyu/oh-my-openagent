@@ -4,6 +4,7 @@ import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
 import { isAbsolute, join, relative, resolve } from "node:path"
 import { removeManagedCodexBins } from "./codex-cleanup-bins"
 import { cleanupCodexConfig, MANAGED_CODEX_AGENT_NAMES } from "./codex-cleanup-config"
+import { readCodexConfig } from "./codex-config-atomic-write"
 import { codexHomeResolvesToFilesystemRoot, validateManagedCleanupTarget } from "./codex-cleanup-safety"
 import { resolveCodexInstallerBinDir } from "./codex-installer-bin-dir"
 import { readInstalledCodexBinDir } from "./codex-installed-bin-dir"
@@ -232,8 +233,8 @@ async function collectInstalledAgentPaths(codexHome: string, configPath: string)
 }
 
 async function readManagedAgentPathsFromConfig(codexHome: string, configPath: string): Promise<readonly string[]> {
-  if (!(await exists(configPath))) return []
-  const config = await readFile(configPath, "utf8")
+  const config = readCodexConfig(configPath)
+  if (config === undefined) return []
   return MANAGED_CODEX_AGENT_NAMES.filter((agentName) =>
     config.includes(`config_file = ${JSON.stringify(`./agents/${agentName}.toml`)}`),
   ).map((agentName) => join(codexHome, "agents", `${agentName}.toml`))

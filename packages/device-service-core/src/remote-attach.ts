@@ -284,16 +284,22 @@ export function openAttach(
                 reject(error)
               })
           }),
-        read: (options = {}) =>
-          withDeadline(
+        read: (options = {}) => {
+          const controller = new AbortController()
+          return withDeadline(
             client.read(attach, {
               ...(options.before === undefined ? {} : { before_entry_id: options.before }),
               ...(options.tail === undefined ? {} : { tail: options.tail }),
+              signal: controller.signal,
             }),
             timers,
             ATTACH_READ_WAIT_MS,
-            () => new LocalApiError("request_timeout", "session read timed out"),
-          ),
+            () => {
+              controller.abort()
+              return new LocalApiError("request_timeout", "session read timed out")
+            },
+          )
+        },
         // The local side ends whatever the service answers: a refused or timed-out detach still rejects, so the caller
         // knows the remote attachment may live on, but this attach no longer holds the connection's subscription.
         detach: async () => {
