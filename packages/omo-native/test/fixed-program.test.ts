@@ -39,7 +39,8 @@ function provision(home: string, version: string): string {
 const install = (home: string, version: string, platform: NodeJS.Platform = "darwin") =>
   installFixedProgram({ runtime: provision(home, version), version, omoHome: home, platform })
 
-describe("installFixedProgram", () => {
+// Permission bits and the number of a file's names: what macOS looks at, and Windows does not have.
+describe.skipIf(process.platform === "win32")("installFixedProgram", () => {
   test("#given two releases #when each starts #then both run from the same path with their own bytes", () => {
     const home = omoHome()
     const first = install(home, "5.1.200")
