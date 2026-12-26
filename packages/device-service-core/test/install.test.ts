@@ -53,11 +53,20 @@ const installRelease = (stateDir: string, files: ReadonlyMap<string, Uint8Array>
 }
 
 describe("installing the device service", () => {
-  test("runs install-service --from the verified release directory", async () => {
+  test("installs the verified release in the requested state directory rather than the user's default", async () => {
     const { options, runs, stateDir } = setup()
     expect(await installDeviceService(options)).toEqual({ ok: true })
     const releaseDir = join(stateDir, "bin", PIN_VERSION)
-    expect(runs).toEqual([[join(releaseDir, deviceServiceAssetName(HOST)), "install-service", "--from", releaseDir]])
+    expect(runs).toEqual([
+      [
+        join(releaseDir, deviceServiceAssetName(HOST)),
+        "install-service",
+        "--from",
+        releaseDir,
+        "--state-dir",
+        stateDir,
+      ],
+    ])
   })
 
   test("a refused acquisition never runs a binary and carries the update action", async () => {

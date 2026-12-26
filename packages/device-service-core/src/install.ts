@@ -87,7 +87,15 @@ export const installDeviceService = async (
     }
   const after = await newerRefusal()
   if (after !== undefined) return after
-  const result = await (options.run ?? runCommand)([acquired.binary, "install-service", "--from", acquired.releaseDir])
+  // Unlike client commands, install-service ignores the state-dir environment override.
+  const result = await (options.run ?? runCommand)([
+    acquired.binary,
+    "install-service",
+    "--from",
+    acquired.releaseDir,
+    "--state-dir",
+    options.stateDir,
+  ])
   if (result.exitCode === 0) return { ok: true }
   const reason = REASON.exec(firstLine(result.output))?.[1]
   return {

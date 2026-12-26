@@ -380,7 +380,16 @@ describe("omo remote bootstrap: this build's install", () => {
     const { code, result, runs, stateDir } = await bootstrapWith({ releaseKeys: [key.publicHex], fetch: served.fetch })
     expect([code, result.state]).toEqual([REMOTE_EXIT.ok, "connected"])
     const releaseDir = join(stateDir, "bin", DEVICE_SERVICE_VERSION)
-    expect(runs).toEqual([[join(releaseDir, deviceServiceAssetName(HOST)), "install-service", "--from", releaseDir]])
+    expect(runs).toEqual([
+      [
+        join(releaseDir, deviceServiceAssetName(HOST)),
+        "install-service",
+        "--from",
+        releaseDir,
+        "--state-dir",
+        stateDir,
+      ],
+    ])
     expect(existsSync(join(releaseDir, deviceServiceAssetName(HOST)))).toBe(true)
   })
 
