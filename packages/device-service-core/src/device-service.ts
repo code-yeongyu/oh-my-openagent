@@ -451,13 +451,13 @@ export async function connectDeviceService(options: ConnectDeviceServiceOptions)
     },
     thisDevice: async () => (await client.request("device.info", {})).device,
     devices: async () => (await client.request("devices.list", {})).devices,
-    sessions: (filter, onRevision) =>
-      withDeadline(
-        listRows(filter, onRevision),
-        timers,
-        LISTING_ROUND_WAIT_MS,
-        () => new LocalApiError("request_timeout", "listing round timed out"),
-      ),
+    sessions: (filter, onRevision) => {
+      const controller = new AbortController()
+      return withDeadline(listRows(filter, onRevision, controller.signal), timers, LISTING_ROUND_WAIT_MS, () => {
+        controller.abort()
+        return new LocalApiError("request_timeout", "listing round timed out")
+      })
+    },
     // The mark rides only to a service that carries it; below that, every command keeps today's bytes.
     attach: async (device, sessionId) => {
       const attached = await openAttach(client, device, sessionId, timers)
