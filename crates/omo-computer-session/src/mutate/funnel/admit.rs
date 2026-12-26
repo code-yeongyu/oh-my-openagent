@@ -28,6 +28,7 @@ impl Session {
         self.funnel.audit().admit()?;
         let call_id = mutation.call_id.clone().unwrap_or_else(mint_call_id);
         self.reconcile_stop();
+        self.funnel.control.interrupted = None;
         let mut epoch = self.guard.supervisor().stop_epoch();
         let target = target_id(&mutation.call.target);
         let secure = self.funnel.secure.secure(self.backend.as_ref(), target);
@@ -54,6 +55,11 @@ impl Session {
                     && out.refusal.code
                         == omo_computer_core::error::EngineCode::BackgroundUnavailable
                     && out.refusal != super::super::route::UNADDRESSED_BACKGROUND
+                    && self
+                        .funnel
+                        .control
+                        .no_lease_here(self.backend.as_mut())
+                        .is_none()
                 {
                     out.detail = Some(Box::new(
                         serde_json::json!({"nextCall":"computer.control.acquire({ reason })"}),

@@ -119,6 +119,21 @@ export function buildRevived(record: TaskRecord, timestamp: string): TaskRecord 
   }
 }
 
+/**
+ * An isolated child's checkout is captured, merged and removed when its run ends. A child that worked on after that
+ * would write where nobody looks, under a record that says its changes were applied (#17825).
+ */
+export function closedIsolationDenial(record: TaskRecord, settling: boolean): SendOutcome | undefined {
+  if (record.isolation === undefined) return undefined
+  const open = record.status === "pending" || record.status === "running" || record.status === "paused"
+  if (open && !settling && record.isolation.merge_result === undefined) return undefined
+  return {
+    kind: "admission_refused",
+    task_id: record.task_id,
+    reason: `isolated_not_revivable: Task ${record.task_id} worked in a separate checkout that was closed when the task ended, so nothing was sent. Read its result with task_output and start a new task for further work.`,
+  }
+}
+
 export function evictionRefusal(taskId: string): SendOutcome {
   return {
     kind: "not_continuable",

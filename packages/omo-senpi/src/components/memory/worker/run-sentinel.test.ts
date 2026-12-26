@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, jest, test } from "bun:test"
+import { afterEach, describe, expect, jest, mock, spyOn, test } from "bun:test"
 import { existsSync, readFileSync } from "node:fs"
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
@@ -16,6 +16,45 @@ async function tempRoot(prefix: string): Promise<string> {
   const root = await mkdtemp(join(tmpdir(), prefix))
   roots.push(root)
   return root
+}
+
+/**
+ * Starts fake timers and returns how many of them run-sentinel.ts still holds. `jest.getTimerCount()` counts the whole
+ * process, so a timer started meanwhile by anything else failed these tests (#16906).
+ */
+function useFakeSentinelTimers(): () => number {
+  jest.useFakeTimers()
+  const live = new Set<unknown>()
+  const { setTimeout, setInterval, clearTimeout, clearInterval } = globalThis
+  const track = <T>(timer: T): T => {
+    if (/[\\/]run-sentinel\.ts/.test(new Error().stack ?? "")) live.add(timer)
+    return timer
+  }
+  spyOn(globalThis, "setTimeout").mockImplementation(((run: () => void, ms?: number) => {
+    const timer = track(
+      setTimeout(() => {
+        live.delete(timer)
+        run()
+      }, ms),
+    )
+    return timer
+  }) as typeof setTimeout)
+  spyOn(globalThis, "setInterval").mockImplementation(((run: () => void, ms?: number) =>
+    track(setInterval(run, ms))) as typeof setInterval)
+  spyOn(globalThis, "clearTimeout").mockImplementation(((timer: Timer | undefined) => {
+    live.delete(timer)
+    clearTimeout(timer)
+  }) as typeof clearTimeout)
+  spyOn(globalThis, "clearInterval").mockImplementation(((timer: Timer | undefined) => {
+    live.delete(timer)
+    clearInterval(timer)
+  }) as typeof clearInterval)
+  return () => live.size
+}
+
+function useRealTimers(): void {
+  mock.restore()
+  jest.useRealTimers()
 }
 
 describe("run completion sentinel", () => {
@@ -101,7 +140,7 @@ describe("run completion sentinel", () => {
   })
 
   test("#given a queued run admitted mid-wait #when the admitted deadline arrives #then the wait times out at that deadline", async () => {
-    jest.useFakeTimers()
+    const sentinelTimers = useFakeSentinelTimers()
     try {
       // given
       const runDir = await tempRoot("run-sentinel-admitted-")
@@ -135,14 +174,14 @@ describe("run completion sentinel", () => {
 
       // then
       expect(await pending).toBe("timeout")
-      expect(jest.getTimerCount()).toBe(0)
+      expect(sentinelTimers()).toBe(0)
     } finally {
-      jest.useRealTimers()
+      useRealTimers()
     }
   })
 
   test("#given a queued wait with an armed deadline #when it is cancelled #then no timer or callback survives settlement", async () => {
-    jest.useFakeTimers()
+    const sentinelTimers = useFakeSentinelTimers()
     try {
       // given
       const runDir = await tempRoot("run-sentinel-cancel-")
@@ -161,7 +200,7 @@ describe("run completion sentinel", () => {
         controller.signal,
       )
       jest.advanceTimersByTime(1_000)
-      expect(jest.getTimerCount()).toBeGreaterThan(0)
+      expect(sentinelTimers()).toBeGreaterThan(0)
 
       // when
       controller.abort()
@@ -169,16 +208,16 @@ describe("run completion sentinel", () => {
       // then
       expect(await pending).toBe("timeout")
       const callsAtSettlement = deadlineCalls
-      expect(jest.getTimerCount()).toBe(0)
+      expect(sentinelTimers()).toBe(0)
       jest.advanceTimersByTime(60_000)
       expect(deadlineCalls).toBe(callsAtSettlement)
     } finally {
-      jest.useRealTimers()
+      useRealTimers()
     }
   })
 
   test("#given a fixed deadline #when it expires #then the wait times out once and releases its timers", async () => {
-    jest.useFakeTimers()
+    const sentinelTimers = useFakeSentinelTimers()
     try {
       // given
       const runDir = await tempRoot("run-sentinel-deadline-")
@@ -198,9 +237,9 @@ describe("run completion sentinel", () => {
 
       // then
       expect(await pending).toBe("timeout")
-      expect(jest.getTimerCount()).toBe(0)
+      expect(sentinelTimers()).toBe(0)
     } finally {
-      jest.useRealTimers()
+      useRealTimers()
     }
   })
 
@@ -229,7 +268,7 @@ describe("run completion sentinel", () => {
   })
 
   test("#given the watch directory is absent at start #when the outcome publishes before the backstop #then the bounded backstop completes the wait", async () => {
-    jest.useFakeTimers()
+    const sentinelTimers = useFakeSentinelTimers()
     try {
       // given
       const root = await tempRoot("run-sentinel-missing-dir-")
@@ -259,9 +298,9 @@ describe("run completion sentinel", () => {
 
       // then
       expect(await pending).toBe("present")
-      expect(jest.getTimerCount()).toBe(0)
+      expect(sentinelTimers()).toBe(0)
     } finally {
-      jest.useRealTimers()
+      useRealTimers()
     }
   })
 })

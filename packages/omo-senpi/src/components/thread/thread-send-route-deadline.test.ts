@@ -189,9 +189,9 @@ describe("thread_send's reply-route selection runs under the call's deadline (#1
   test("#given this device's id read never answers and the call's budget runs out meanwhile #when the reply goes on #then thread_send ends typed at once and nothing reaches any route (#14226)", async () => {
     setSystemTime(new Date("2026-11-18T00:00:00.000Z"))
     const run = await replyingRun(TOOL_CALL_BUDGET_MS + 1, true)
-    // Circuit breaker only: the fixed path settles on the budget's expiry, which has already passed.
-    const breaker = new Promise<"unsettled">((resolve) => setTimeout(() => resolve("unsettled"), 3_000).unref())
-    expect(await Promise.race([run.reply(), breaker])).toMatchObject({
+    // Decided by the reply alone: the budget's expiry, which has already passed, ends it. A stopwatch beside it lost to a
+    // busy Windows runner (#16696); a reply that hangs is reported by the test's own time limit.
+    expect(await run.reply()).toMatchObject({
       kind: "error",
       error: { code: "device_unavailable", details: { reason: "request_timeout" } },
     })

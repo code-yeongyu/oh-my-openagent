@@ -1,3 +1,9 @@
+## 2026-12-25 - A refused wake batch is sent again under one engine ticket (#17883)
+
+At a usage limit senpi keeps a message whose turn it refused, so each plain re-send was one more copy. `refused-batches.ts`
+now sends the same batch again under one `pi.lifecycle.obligations` ticket, at most 8 times. The first re-send goes out at
+once: only a send that waits on the queued message hears that the queue was cleared.
+
 ## 2026-12-21 - Resume through consecutive Anthropic gateway rejections (#17527)
 
 The pinned engine includes senpi#9299. Payload recovery stays inside the engine. Pin recording jobs target the repository explicitly when running without a checkout.

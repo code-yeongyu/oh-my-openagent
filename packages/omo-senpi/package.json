@@ -1,6 +1,6 @@
 {
   "name": "@oh-my-opencode/omo-senpi",
-  "version": "5.1.189",
+  "version": "5.1.193",
   "type": "module",
   "private": true,
   "description": "Senpi harness adapter for oh-my-openagent.",
@@ -73,7 +73,7 @@
   },
   "dependencies": {
     "@code-yeongyu/lsp-daemon": "file:../lsp-daemon",
-    "@earendil-works/pi-tui": "npm:@code-yeongyu/senpi-tui@2026.12.23-12",
+    "@earendil-works/pi-tui": "npm:@code-yeongyu/senpi-tui@2026.12.26",
     "@oh-my-opencode/account-core": "workspace:*",
     "@oh-my-opencode/ast-grep-mcp": "workspace:*",
     "@oh-my-opencode/boulder-state": "workspace:*",
@@ -83,6 +83,9 @@
     "@oh-my-opencode/device-service-core": "workspace:*",
     "@oh-my-opencode/lsp-core": "workspace:*",
     "@oh-my-opencode/model-core": "workspace:*",
+    "@oh-my-opencode/omo-computer-prelude": "workspace:*",
+    "@oh-my-opencode/omo-computer-sdk": "workspace:*",
+    "@oh-my-opencode/omo-computer-tool": "workspace:*",
     "@oh-my-opencode/omo-config-core": "workspace:*",
     "@oh-my-opencode/omo-opencode": "workspace:*",
     "@oh-my-opencode/prompts-core": "workspace:*",
@@ -100,7 +103,7 @@
     "typebox": "1.4.11"
   },
   "peerDependencies": {
-    "@code-yeongyu/senpi": "2026.12.23-12"
+    "@code-yeongyu/senpi": "2026.12.26"
   },
   "peerDependenciesMeta": {
     "@code-yeongyu/senpi": {
@@ -108,10 +111,10 @@
     }
   },
   "devDependencies": {
-    "@code-yeongyu/senpi": "2026.12.23-12",
-    "@code-yeongyu/senpi-codemode": "2026.12.23-12",
-    "@code-yeongyu/senpi-agent-core": "2026.12.23-12",
-    "@earendil-works/pi-ai": "npm:@code-yeongyu/senpi-ai@2026.12.23-12",
+    "@code-yeongyu/senpi": "2026.12.26",
+    "@code-yeongyu/senpi-codemode": "2026.12.26",
+    "@code-yeongyu/senpi-agent-core": "2026.12.26",
+    "@earendil-works/pi-ai": "npm:@code-yeongyu/senpi-ai@2026.12.26",
     "@oh-my-opencode/senpi-desktop-sdk": "workspace:*",
     "@types/node": "26.6.12",
     "@types/proper-lockfile": "4.1.4",

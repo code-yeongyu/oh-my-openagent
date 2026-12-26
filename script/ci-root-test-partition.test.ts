@@ -146,6 +146,13 @@ describe("root test CI partition", () => {
     expect(steps[tests]?.env).toMatchObject({ TEMP: "${{ runner.temp }}", TMP: "${{ runner.temp }}" })
   })
 
+  // #12918: the omob refresh cases compile a ~100 MB program each, and on drive C: 8 of 356 builds took 11 to 20 s.
+  test("#given Windows shard 2b #when its tests start #then temporary files are on the work drive", () => {
+    const tests = workflowJobs["test-windows-2"]?.steps?.find((step) => step.id === "root-tests-windows-2b")
+
+    expect(tests?.env).toMatchObject({ TEMP: "${{ runner.temp }}", TMP: "${{ runner.temp }}" })
+  })
+
   test("#given required status check names #when the root matrix is declared #then only os and shard appear", () => {
     for (const [statusId, parts, shard] of [
       ["windows-test-1-status", "test-windows-1", "1/2"],

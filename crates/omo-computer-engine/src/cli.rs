@@ -11,7 +11,9 @@ pub enum Mode {
     /// Prints the committed protocol schema.
     Schema,
     /// Drives a fake-backend session through the RPC layer and reports the checks.
-    Selftest { json: bool },
+    Selftest {
+        json: bool,
+    },
     Version,
 }
 
@@ -42,7 +44,10 @@ mod tests {
         assert_eq!(parse(&args(&[])), Ok(Mode::Stdio));
         assert_eq!(parse(&args(&["--stdio"])), Ok(Mode::Stdio));
         assert_eq!(parse(&args(&["--schema"])), Ok(Mode::Schema));
-        assert_eq!(parse(&args(&["--selftest", "--json"])), Ok(Mode::Selftest { json: true }));
+        assert_eq!(
+            parse(&args(&["--selftest", "--json"])),
+            Ok(Mode::Selftest { json: true })
+        );
         assert!(parse(&args(&["--serve"])).is_err());
         assert!(parse(&args(&["--stdio", "--schema"])).is_err());
     }

@@ -306,16 +306,32 @@ describe("bundled shell provisioning", () => {
     expect(sha256(readFileSync(at(`${SHELL}/bash.exe`)))).toBe(sha256(BASH))
   })
 
-  test("a second start writes nothing", async () => {
+  test("an intact second start writes nothing and reads no payload", async () => {
     await provision(payload())
+    // Same size, other bytes: a start that looked into the installed file would replace it.
+    const altered = "x".repeat(BASH.length)
+    writeFileSync(at(`${SHELL}/bash.exe`), altered)
+    const { manifest, embedded } = payload()
+    const read: string[] = []
+    const watched = embedded.map((file) => {
+      const bytes = () => {
+        read.push(file.name)
+        return new Blob([file]).bytes()
+      }
+      return Object.assign(file, { bytes, arrayBuffer: async () => (await bytes()).buffer })
+    })
     const written: string[] = []
 
-    await provision(payload(), {
-      writeFileSync: (path) => void written.push(String(path)),
-      renameSync: (_from, to) => void written.push(String(to)),
-    })
+    await provision(
+      { manifest, embedded: watched },
+      {
+        writeFileSync: (path) => void written.push(String(path)),
+        renameSync: (_from, to) => void written.push(String(to)),
+      },
+    )
 
-    expect(written).toEqual([])
+    expect({ read, written }).toEqual({ read: [], written: [] })
+    expect(readFileSync(at(`${SHELL}/bash.exe`), "utf8")).toBe(altered)
   })
 
   test("a pass removes the temporary files of ended processes and keeps those of live ones", async () => {

@@ -7,13 +7,14 @@ use omo_computer_core::ax::{
     AxHandle, AxReader, NodeRead, RootRead, Slice, WindowKey, DEADLINE_MS,
 };
 use omo_computer_core::backend::{BackendResult, Refusal};
-use omo_computer_core::error::{EngineCode, Reason};
+use omo_computer_core::error::EngineCode;
 
 use super::attributes::{may_be_wrapper, node};
 use super::chromium;
 use super::handles::{Handles, Retained};
 use super::notifications::Surface;
 use super::seam::{Attributes, AxServer, Element, WindowOwner};
+use super::windows;
 
 /// Children one children IPC asks for.
 pub const CHILD_BATCH: u32 = 64;
@@ -75,10 +76,7 @@ impl<S: AxServer> MacAx<S> {
         let not_found = Refusal::bare(EngineCode::WindowNotFound);
         let number: u32 = id.parse().map_err(|_| not_found.clone())?;
         let owner = self.server.window_owner(number).ok_or(not_found)?;
-        let element = self.server.window(owner.pid, number).ok_or(Refusal::new(
-            EngineCode::AxUnsupported,
-            Reason::SnapshotUnsupported,
-        ))?;
+        let element = windows::resolve(&mut self.server, owner.pid, number)?;
         Ok((number, owner, element))
     }
 

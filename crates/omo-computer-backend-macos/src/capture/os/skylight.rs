@@ -1,5 +1,5 @@
-//! The SkyLight window capture (`SLSHWCaptureWindowList`, ledger row `hwcapture`, UNMEASURED):
-//! one window's own pixels, behind its per-symbol probe and the session's opt-in.
+//! The SkyLight window capture (`SLSHWCaptureWindowList`, hosted probe rows `hwcapture` and
+//! `hwcapture-off-space`): one window's own pixels on any Space, behind its per-symbol probe.
 
 use std::ffi::c_void;
 
@@ -8,6 +8,8 @@ use super::symbols;
 use crate::capture::seam::SkylightCapture;
 use crate::capture::types::{CaptureFault, RawFrame};
 
+/// The launch seam that turns this route off when it is `1`.
+const DISABLE_ENV: &str = "OMO_COMPUTER_DISABLE_SKYLIGHT";
 /// `kCGSCaptureIgnoreGlobalClipShape` | best resolution.
 const CAPTURE_OPTIONS: u32 = (1 << 11) | (1 << 8);
 /// `kCGImageAlphaPremultipliedLast` | `kCGBitmapByteOrder32Big`: RGBA8888.
@@ -40,8 +42,11 @@ pub struct Skylight {
 }
 
 impl Skylight {
-    /// Both symbols, or `None` when either does not resolve.
+    /// Both symbols, or `None` when either does not resolve or [`DISABLE_ENV`] is set.
     pub fn probe() -> Option<Self> {
+        if std::env::var_os(DISABLE_ENV).is_some_and(|value| value == "1") {
+            return None;
+        }
         Some(Self {
             connection: symbols::lookup(c"SLSMainConnectionID")?,
             capture: symbols::lookup(c"SLSHWCaptureWindowList")?,
@@ -102,4 +107,32 @@ fn rgba(image: CfRef) -> Result<RawFrame, CaptureFault> {
         height: u32::try_from(height).map_err(|_| CaptureFault::NullFrame)?,
         rgba: buffer,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use std::process::Command;
+
+    use super::{Skylight, DISABLE_ENV};
+
+    /// The seam is read at launch, so the test runs itself again with the seam set.
+    #[test]
+    fn the_launch_seam_turns_the_route_off() {
+        const NAME: &str = "capture::os::skylight::tests::the_launch_seam_turns_the_route_off";
+        const CHILD: &str = "SKYLIGHT_SEAM_CHILD";
+        if std::env::var_os(CHILD).is_some() {
+            assert!(Skylight::probe().is_none(), "the seam is set");
+            return;
+        }
+        assert!(Skylight::probe().is_some(), "the symbols resolve");
+        let test = std::env::current_exe().expect("test binary");
+        let child = Command::new(test)
+            .args([NAME, "--exact"])
+            .env(CHILD, "1")
+            .env(DISABLE_ENV, "1")
+            .output()
+            .expect("child run");
+        let log = String::from_utf8_lossy(&child.stdout);
+        assert!(child.status.success() && log.contains("1 passed"), "{log}");
+    }
 }

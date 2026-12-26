@@ -9,6 +9,10 @@ name: Senpi pin-bump goldens
 # The push uses the bundle bot GitHub App's installation token, because a push made with GITHUB_TOKEN starts no workflow
 # and left the pull request head without CI (#16952). The App key lives only in the push job, which runs no code from
 # the pull request: record runs the branch's code without a write credential and hands over the goldens as a patch.
+#
+# Meanwhile the pull request is a draft. The label RECORDING_LABEL says that this workflow made it one; "hold" and a
+# draft made by a person are never touched (#17879). The label and GitHub's events carry that from run to run, because
+# the push of the goldens starts a run that cancels this one.
 on:
   pull_request:
     branches: [dev]
@@ -25,6 +29,7 @@ concurrency:
 env:
   GIT_HTTP_LOW_SPEED_LIMIT: "1000"
   GIT_HTTP_LOW_SPEED_TIME: "60"
+  RECORDING_LABEL: recording-goldens
   npm_config_fetch_timeout: "60000"
   npm_config_fetch_retries: "3"
 
@@ -64,8 +69,14 @@ jobs:
           PR_NUMBER: ${{ github.event.pull_request.number }}
         run: |
           set -euo pipefail
+          # A draft is a person's, or this workflow's from an earlier run: the label tells, and release checks it.
+          draft=$(gh pr view "$PR_NUMBER" --json isDraft | jq .isDraft)
+          if [ "$draft" = true ]; then exit 0; fi
+          gh label create "$RECORDING_LABEL" --force --color ededed --description "Draft made by pin-bump-goldens.yml while it records"
+          # Off and on again: release reads the draft events after the newest time the label was added.
+          gh pr edit "$PR_NUMBER" --remove-label "$RECORDING_LABEL"
+          gh pr edit "$PR_NUMBER" --add-label "$RECORDING_LABEL"
           gh pr ready "$PR_NUMBER" --undo
-          gh pr edit "$PR_NUMBER" --add-label hold
 
       # Inline, not .github/scripts/write-job-summary.sh: this guard job does not check out the branch.
       - name: Write job summary
@@ -77,7 +88,7 @@ jobs:
           {
             echo "### Senpi pin-bump hold: ${JOB_STATUS}"
             echo "- Senpi pin changed: \`${SENPI_CHANGED:-unknown}\`."
-            echo "- Protects the pull request with draft and hold-label state before golden recording."
+            echo "- Makes the pull request a draft before golden recording, unless it is one already."
           } >> "$GITHUB_STEP_SUMMARY"
 
   record:
@@ -237,7 +248,10 @@ jobs:
   release:
     name: release pin-bump pull request
     needs: [hold, record, push]
-    if: needs.hold.outputs.changed == 'true' && always() && needs.push.result == 'success'
+    # Not after a push of new goldens: that head is unchecked, and the run it starts releases it. Also when the pull
+    # request no longer changes the pin: an earlier run may have left its draft behind.
+    # A cancelled run leaves the decision to the run that cancelled it.
+    if: ${{ !cancelled() && ((needs.push.result == 'success' && needs.record.outputs.stale == 'false') || needs.hold.outputs.changed == 'false') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -252,8 +266,22 @@ jobs:
           PR_NUMBER: ${{ github.event.pull_request.number }}
         run: |
           set -euo pipefail
-          gh pr edit "$PR_NUMBER" --remove-label hold
-          gh pr ready "$PR_NUMBER"
+          # The draft is this workflow's if it is the only one made since the label was added, by the same account and within
+          # a minute. A person who marked the pull request ready and made it a draft again made a second one, and a run
+          # that was cancelled between label and draft left the first one to anybody.
+          own_draft=$(gh api --paginate "repos/$GH_REPO/issues/$PR_NUMBER/events?per_page=100" | jq -s --arg name "$RECORDING_LABEL" '
+            add | (map(.event == "labeled" and .label.name == $name) | rindex(true)) as $added
+            | if $added == null then false else .[$added] as $label
+              | .[$added + 1:] | map(select(.event == "convert_to_draft"))
+              | length == 1 and .[0].actor.login == $label.actor.login
+                and (.[0].created_at | fromdate) - ($label.created_at | fromdate) <= 60 end')
+          # Read last, so that a "hold" set meanwhile still counts.
+          pr=$(gh pr view "$PR_NUMBER" --json labels)
+          has_label() { jq -e --arg name "$1" 'any(.labels[]; .name == $name)' <<< "$pr" > /dev/null; }
+          has_label "$RECORDING_LABEL" || exit 0
+          # With "hold" on, the draft stays as well: a label alone does not keep auto-merge from merging.
+          if [ "$own_draft" = true ] && ! has_label hold; then gh pr ready "$PR_NUMBER"; fi
+          gh pr edit "$PR_NUMBER" --remove-label "$RECORDING_LABEL"
 
       # Inline, not .github/scripts/write-job-summary.sh: this guard job does not check out the branch.
       - name: Write job summary
@@ -263,6 +291,6 @@ jobs:
         run: |
           {
             echo "### Senpi pin-bump release: ${JOB_STATUS}"
-            echo "- Removes the hold label and marks the pull request ready after the freshness pass."
+            echo "- Marks the pull request ready if this workflow made it a draft and nobody put it on hold."
           } >> "$GITHUB_STEP_SUMMARY"
 

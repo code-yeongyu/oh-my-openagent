@@ -1,0 +1,129 @@
+import {
+  COMPUTER_COMMAND_USAGE,
+  type ComputerHostContext,
+  type ComputerSettings,
+} from "@oh-my-opencode/senpi-desktop-tool/registration"
+
+import type { SenpiExtensionAPI } from "../../extension/types"
+import {
+  type ComputerEvalAdmission,
+  type ComputerEvalAdmissionProvider,
+  type ComputerEvalBindingHost,
+  registerComputerEvalBinding,
+} from "./eval-binding"
+import type { ComputerEvalRuntime } from "./eval-engine"
+import type { ComputerLifecycleSource } from "./registration-support"
+import type { ComputerUseRuntimeModule } from "./runtime-loader"
+
+export interface ComputerEvalRegistration {
+  /** Runs one `/computer` subcommand and returns the text for the user. */
+  command(args: string): Promise<string>
+}
+
+/** Whether Senpi replaced the transcript. A rejected compaction reports the same event and changed nothing. */
+function isAcceptedCompaction(event: unknown): boolean {
+  return typeof event === "object" && event !== null && "accepted" in event && event.accepted === true
+}
+
+/** An admission the user refuses, or takes back while it is in use, also ends the app handles given out before. */
+function endingApps(admit: ComputerEvalAdmissionProvider, dropApps: () => void): ComputerEvalAdmissionProvider {
+  return async (name, input, scope) => {
+    try {
+      const admission = (await admit(name, input, scope)) as ComputerEvalAdmission | undefined
+      const signal = admission?.signal
+      // One without a release is no admission. The binding refuses it, so it must stay as it is.
+      if (signal === undefined || typeof admission?.release !== "function") return admission
+      if (signal.aborted) dropApps()
+      signal.addEventListener("abort", dropApps, { once: true })
+      return {
+        signal,
+        release() {
+          signal.removeEventListener("abort", dropApps)
+          return admission.release()
+        },
+      }
+    } catch (error) {
+      dropApps()
+      throw error
+    }
+  }
+}
+
+/**
+ * Computer use as an eval binding: no tool is registered, and nothing is loaded or started before the first call.
+ */
+export function registerComputerEval(options: {
+  readonly pi: SenpiExtensionAPI
+  readonly host: ComputerEvalBindingHost
+  readonly settings: ComputerSettings
+  readonly loadRuntime: () => Promise<ComputerUseRuntimeModule>
+  readonly admission: ComputerEvalAdmissionProvider | undefined
+  readonly lifecycle: ComputerLifecycleSource
+}): ComputerEvalRegistration {
+  const { pi, settings } = options
+  let context: ComputerHostContext | undefined
+  let on = true
+  /** Set by the user's stop. Only the user's resume clears it. */
+  let stopped = false
+  let runtime: ComputerEvalRuntime | undefined
+
+  const load = async (): Promise<ComputerEvalRuntime> => {
+    const module = await options.loadRuntime()
+    runtime ??= module.createComputerEvalRuntime(settings)
+    return runtime
+  }
+
+  registerComputerEvalBinding(
+    options.host,
+    { load },
+    () => context,
+    () => on && !stopped,
+    options.admission && endingApps(options.admission, () => runtime?.dropApps()),
+  )
+
+  pi.on("session_start", (_event, eventContext) => {
+    on = true
+    context = eventContext as ComputerHostContext
+  })
+  pi.on("session_compact", (event) => {
+    if (isAcceptedCompaction(event)) runtime?.contextCompacted()
+  })
+  options.lifecycle.onRunEnd(async () => runtime?.dropApps())
+  options.lifecycle.onClose(async () => {
+    context = undefined
+    await runtime?.close()
+  })
+
+  function status(): string {
+    const pid = runtime?.enginePid()
+    return [
+      `Computer use: ${stopped ? "stopped (/computer resume)" : on ? "on" : "off"}`,
+      `engine: ${pid === undefined ? "not started" : `running (pid ${pid})`} (${settings.enginePath ?? "none configured"})`,
+    ].join("\n")
+  }
+
+  return {
+    async command(args) {
+      switch (args.trim().toLowerCase() || "status") {
+        case "on":
+          on = true
+          return status()
+        case "off":
+          on = false
+          await runtime?.close()
+          return status()
+        case "stop":
+          stopped = true
+          await runtime?.close()
+          return status()
+        case "resume":
+          stopped = false
+          return status()
+        case "status":
+          return status()
+        default:
+          return COMPUTER_COMMAND_USAGE
+      }
+    },
+  }
+}

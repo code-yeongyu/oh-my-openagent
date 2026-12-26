@@ -53,7 +53,9 @@ jobs:
             git fetch --no-tags --depth 1 origin "+refs/heads/$BASE_REF:refs/remotes/origin/$BASE_REF"
           fi
           git archive "refs/remotes/origin/$BASE_REF" script | tar -x -C "$gate"
-          bun "$gate/script/senpi-pin-guard.ts" pr
+          # The guard runs in its own folder and reads the pull request through git.
+          git_dir="$(git rev-parse --absolute-git-dir)"
+          (cd "$gate" && GIT_DIR="$git_dir" bun "$gate/script/senpi-pin-guard.ts" pr)
 
       # REG-016: keep the runtime identity check in this fast (~40s) guard so a stale buildId is red before merge,
       # instead of waiting for the long senpi-eq leg after the branch has already landed.

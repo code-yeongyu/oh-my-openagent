@@ -4,7 +4,8 @@
 // once on whichever exit comes first; a wait that yields no lease is turned into the offer result.
 
 import type { KibitzerOfferResult } from "./sidecar-contract"
-import { describe, type SidecarCore, type Turn } from "./sidecar-core"
+import { describe } from "./describe-error"
+import type { SidecarCore, Turn } from "./sidecar-core"
 import { startFailureEnd } from "./sidecar-outcome"
 import type { SidecarRecovery } from "./sidecar-recovery"
 import type { TurnLifecycle } from "./sidecar-turn"

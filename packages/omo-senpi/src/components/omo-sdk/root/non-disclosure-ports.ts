@@ -89,6 +89,7 @@ export function canaryPorts(fault: boolean, home: string): OmoSdkPorts {
           : async <T>(change: (current: null) => Promise<T>): Promise<T> => change(null),
         discard: async () => undefined,
         clearSignedOutMarker: async () => undefined,
+        accessSnapshot: async () => null,
       },
       store: { write: fault ? failing(CANARIES.privateKey) : async () => undefined },
       deviceService: { adopt: async () => undefined },

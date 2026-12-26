@@ -445,6 +445,9 @@ const HOSTED_ALLOWED: Readonly<Record<string, string>> = {
   "computer-live-windows-lease.yml/lease windows-11-arm": WINDOWS,
   "computer-live-windows-lease.yml/lease windows-latest": WINDOWS,
   "computer-live-windows-lease.yml/placement-reader windows-latest": WINDOWS,
+  "computer-live-windows-lease.yml/capture windows-latest": WINDOWS,
+  "computer-live-windows-lease.yml/presence windows-11-arm": WINDOWS,
+  "computer-live-windows-lease.yml/presence windows-latest": WINDOWS,
   "computer-uia-settle.yml/uia-settle windows-11-arm": WINDOWS,
   "computer-uia-settle.yml/uia-settle windows-latest": WINDOWS,
   "computer-sentinel-macos.yml/sentinel-selftest macos-15": MACOS,
@@ -878,6 +881,22 @@ describe("macOS and Windows runner switches (#16412, #16742)", () => {
     if (!isRecord(probe)) throw new Error("placement-reader probe step missing")
     const run = String(probe["run"] ?? "")
     expect(run).toContain("./script/qa/computer/pool/windows-placement-reader-guard.sh")
+  })
+
+  test("#then the opt-in capture legs are graded by the one shared single-test guard", () => {
+    const workflow = workflows.get("computer-live-windows-lease.yml")
+    const dispatch = workflow?.on ?? workflow?.true
+    const inputs = isRecord(dispatch) && isRecord(dispatch["workflow_dispatch"]) ? dispatch["workflow_dispatch"] : {}
+    expect(inputs["inputs"]).toMatchObject({ run_capture: { type: "boolean", required: true, default: false } })
+
+    const job = workflow?.jobs?.["capture"]
+    expect(job).toMatchObject({
+      if: "inputs.run_capture",
+      env: { GUARD: "./script/qa/computer/pool/windows-placement-reader-guard.sh" },
+    })
+    const steps = Array.isArray(job?.["steps"]) ? job["steps"].filter(isRecord) : []
+    const graded = steps.flatMap((step) => String(step["run"] ?? "").match(/^"\$GUARD" "\$log" \S+$/gm) ?? [])
+    expect(graded).toEqual(['"$GUARD" "$log" capture_marker_pixels', '"$GUARD" "$log" capture_session0_refused'])
   })
 
   test.skipIf(POSIX_WORKFLOW_ONLY)(

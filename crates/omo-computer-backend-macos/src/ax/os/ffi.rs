@@ -9,6 +9,7 @@ pub const AX_INVALID_ELEMENT: i32 = -25202;
 pub const AX_CANNOT_COMPLETE: i32 = -25204;
 pub const AX_ATTRIBUTE_UNSUPPORTED: i32 = -25205;
 pub const AX_ACTION_UNSUPPORTED: i32 = -25206;
+pub const AX_NO_VALUE: i32 = -25212;
 
 /// `kCFRunLoopRunFinished`: the mode has no source or timer to run.
 pub const RUN_LOOP_FINISHED: i32 = 1;
