@@ -10,6 +10,8 @@ export const ENGINE_MODELS: Readonly<Record<string, readonly string[]>> = {
 
 export type HttpProviders = {
   readonly calls: readonly ProviderCall[]
+  /** What each request gave the model to read, serialized, in the order of `calls`. */
+  readonly contexts: readonly string[]
   readonly modelsJson: string
   /** Resolves when the held model's first request arrives; that request is answered only after `release()`. */
   readonly held: Promise<void>
@@ -52,6 +54,7 @@ export function startHttpProviders(
 ): HttpProviders {
   const remaining = new Map(Object.entries(scripts).map(([model, steps]) => [model, [...steps]]))
   const calls: ProviderCall[] = []
+  const contexts: string[] = []
   const held = Promise.withResolvers<void>()
   const released = Promise.withResolvers<void>()
   let holding = options.holdModel
@@ -65,6 +68,7 @@ export function startHttpProviders(
         typeof body === "object" && body !== null && "model" in body && typeof body.model === "string" ? body.model : ""
       const key = `${provider}/${model}`
       calls.push({ model: key, toolResults: toolResults(body) })
+      contexts.push(JSON.stringify(body))
       if (key === holding) {
         holding = undefined
         held.resolve()
@@ -84,6 +88,7 @@ export function startHttpProviders(
   )
   return {
     calls,
+    contexts,
     modelsJson: JSON.stringify({ providers }, null, 2),
     held: held.promise,
     release: () => released.resolve(),
@@ -117,7 +122,8 @@ function respond(model: string, step: Step): Response {
   }
   const chunk = (delta: object, finish: string | null) =>
     `data: ${JSON.stringify({ id: "chain", object: "chat.completion.chunk", created: 1, model, choices: [{ index: 0, delta, finish_reason: finish }] })}\n\n`
-  const usage = `data: ${JSON.stringify({ id: "chain", object: "chat.completion.chunk", created: 1, model, choices: [], usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 } })}\n\n`
+  const prompt = typeof step === "string" ? 1 : (step.contextTokens ?? 1)
+  const usage = `data: ${JSON.stringify({ id: "chain", object: "chat.completion.chunk", created: 1, model, choices: [], usage: { prompt_tokens: prompt, completion_tokens: 1, total_tokens: prompt + 1 } })}\n\n`
   const body =
     typeof step === "string"
       ? `${chunk({ content: `${model} completed` }, null)}${chunk({}, "stop")}`
