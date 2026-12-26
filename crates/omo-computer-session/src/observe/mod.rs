@@ -12,6 +12,7 @@ mod tests;
 
 pub use project::Style;
 pub use query::Criteria;
+pub(crate) use verbs::NO_CAPTURE;
 
 use omo_computer_core::ax::{walk, AxReader, Limits, RootRead};
 use omo_computer_core::backend::{unknown_session_state, Refusal};

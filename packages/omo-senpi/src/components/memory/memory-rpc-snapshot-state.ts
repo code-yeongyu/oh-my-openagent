@@ -1,4 +1,3 @@
-import { readFile, readdir } from "@oh-my-opencode/memory-core/fs"
 import { join } from "node:path"
 
 import { GitMemoryRepo, createNodeGitExec, type GitTreeSizedEntry } from "@oh-my-opencode/memory-core"
@@ -9,7 +8,7 @@ import { readMemoryRpcJournalState } from "./memory-rpc-journal-state"
 import { readMemoryRpcSync } from "./memory-rpc-sync"
 import { MEMORY_HEALTH_SCAN_LIMIT } from "./status"
 import type { SyncStatusReader } from "./sync-status-surface"
-import { readReflectionHealth } from "./worker/health"
+import { readHealthRecords, readReflectionHealth } from "./worker/health"
 
 const GIT_QUERY_TIMEOUT_MS = 30_000
 
@@ -100,32 +99,13 @@ async function readPreviousEntryAt(repo: MemoryRpcGitRepo): Promise<string | und
 
 /** Newest `merged` reflection completion; the only outcome that changed committed memory. */
 async function readLastConsolidationAt(context: MemoryIdentityContext): Promise<string | undefined> {
-  const dir = join(context.identityPaths.reflection, "completions")
-  let names: string[]
-  try {
-    names = (await readdir(dir)).filter((name) => name.endsWith(".json"))
-  } catch {
-    return undefined
-  }
-  const finishedAts = await Promise.all(names.map((name) => mergedFinishedAt(join(dir, name))))
+  const records = await readHealthRecords(join(context.identityPaths.reflection, "completions"))
   let newest: string | undefined
-  for (const finishedAt of finishedAts) {
-    if (finishedAt === undefined) continue
+  for (const { outcome, finishedAt } of records) {
+    if (outcome !== "merged" || !Number.isFinite(Date.parse(finishedAt))) continue
     if (newest === undefined || Date.parse(finishedAt) > Date.parse(newest)) newest = finishedAt
   }
   return newest
-}
-
-async function mergedFinishedAt(path: string): Promise<string | undefined> {
-  try {
-    const parsed: unknown = JSON.parse(await readFile(path, "utf8"))
-    if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) return undefined
-    const record = parsed as Record<string, unknown>
-    if (record.outcome !== "merged" || typeof record.finishedAt !== "string") return undefined
-    return Number.isFinite(Date.parse(record.finishedAt)) ? record.finishedAt : undefined
-  } catch {
-    return undefined
-  }
 }
 
 export async function readMemoryRpcRepoState(
@@ -244,27 +224,14 @@ interface HealthState {
 }
 
 export async function readMemoryRpcHealth(context: MemoryIdentityContext): Promise<HealthState> {
-  try {
-    const health = await readReflectionHealth(join(context.identityPaths.reflection, "completions"), {
-      limit: MEMORY_HEALTH_SCAN_LIMIT,
-    })
-    const last = health.lastOutcome
-    return {
-      streak: health.streak,
-      ...(health.fingerprint.length === 0 ? {} : { fingerprint: health.fingerprint }),
-      ...(last === undefined
-        ? {}
-        : {
-            lastOutcome: {
-              runId: last.runId,
-              outcome: last.outcome,
-              ...(last.reason === undefined ? {} : { reason: last.reason }),
-              finishedAt: last.finishedAt,
-            },
-          }),
-    }
-  } catch {
-    return { streak: 0 }
+  const { streak, fingerprint, lastOutcome } = await readReflectionHealth(
+    join(context.identityPaths.reflection, "completions"),
+    { limit: MEMORY_HEALTH_SCAN_LIMIT },
+  )
+  return {
+    streak,
+    ...(fingerprint.length === 0 ? {} : { fingerprint }),
+    ...(lastOutcome === undefined ? {} : { lastOutcome }),
   }
 }
 

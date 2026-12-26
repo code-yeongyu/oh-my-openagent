@@ -31,7 +31,7 @@ The working-agreement ledger with violation counting (`system/agreements.md`, #1
 | `sync-*.ts` | End-to-end encrypted memory sync between the account's devices, and its RPC surface. |
 | `memory-maintenance.ts` / `memory-retention-pass.ts` | Background packing and runtime retention. |
 | `soul-notice.ts` / `agreement-notice.ts` / `memory-notice-wiring.ts` | Notices for the person that never enter model context. |
-| `status*.ts` / `memory-rpc-*.ts` | Footer line, and the `omo.memory.updated` push and `omo.memory.status` pull. A host without `pi.rpc` is a silent no-op. |
+| `status*.ts` / `memory-rpc-*.ts` | Footer line, and the `omo.memory.updated` push and `omo.memory.status` pull. A host without `pi.rpc` is a silent no-op, and pushes are built only after an RPC client subscribes. |
 
 ## Identity and storage
 

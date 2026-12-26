@@ -18,9 +18,9 @@ Run them from `packages/web/`. Bun installs and runs the scripts; the deployed W
 ```bash
 bun install --frozen-lockfile
 bun run dev              # next dev
-bun run format:check     # Prettier; bun run format rewrites
-bun run lint             # ESLint; bun run lint:fix rewrites
-bun run type-check       # regenerates the docs content, then tsgo --noEmit
+bun run format:check     # bun fmt; bun run format rewrites
+bun run lint             # bun lint; bun run lint:fix rewrites
+bun run type-check       # regenerates the docs content, then tsc --noEmit
 bun run test             # bun test lib
 bun run build            # prebuild, then bun --bun next build
 bun run preview          # OpenNext build and local Worker preview

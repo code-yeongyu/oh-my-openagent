@@ -6,6 +6,7 @@ import { join } from "node:path"
 
 import { claimedSessionPaths } from "./endpoint-registry"
 import { createLiveThreadSurface } from "./live-surface"
+import { awaitWithinTestBudget } from "../../../../../test-support/test-deadline"
 
 // #13581 review L1: a dead endpoint's listing reads its claim files and then its session files ONE AT A TIME, so a host
 // that died holding many claims costs time, not file descriptors (#13579, #13584). A FIFO shows it without a seam: its
@@ -33,22 +34,9 @@ function readerHolds(path: string): boolean {
   }
 }
 
-/** Circuit breaker only: a reader that never opens the FIFO fails here instead of hanging the run. */
-async function within<T>(work: Promise<T>, label: string): Promise<T> {
-  let timer: ReturnType<typeof setTimeout> | undefined
-  const breaker = new Promise<never>((_, fail) => {
-    timer = setTimeout(() => fail(new Error(`waited 5s for ${label}, it never happened`)), 5_000)
-  })
-  try {
-    return await Promise.race([work, breaker])
-  } finally {
-    clearTimeout(timer)
-  }
-}
-
 /** Waits until the reader opens `path`, then hands it `text` and closes, so the reader reaches end of file. */
 async function feed(path: string, text: string, label: string): Promise<void> {
-  const writer = await within(open(path, "w"), label)
+  const writer = await awaitWithinTestBudget(open(path, "w"), label)
   try {
     await writer.writeFile(text)
   } finally {
@@ -72,7 +60,7 @@ describe.skipIf(process.platform === "win32")("a dead endpoint's files are read 
 
     // when
     const reading = claimedSessionPaths(dir)
-    const firstWriter = await within(open(first, "w"), "the first claim to be opened")
+    const firstWriter = await awaitWithinTestBudget(open(first, "w"), "the first claim to be opened")
     const secondOpenEarly = readerHolds(second)
     await firstWriter.writeFile(JSON.stringify({ sessionPath: "/s/a.jsonl" }))
     await firstWriter.close()
@@ -112,11 +100,11 @@ describe.skipIf(process.platform === "win32")("a dead endpoint's files are read 
       writer,
       firstStillHeld: readerHolds(firstSession),
     }))
-    const firstWriter = await within(open(firstSession, "w"), "the first session file to be opened")
+    const firstWriter = await awaitWithinTestBudget(open(firstSession, "w"), "the first session file to be opened")
     await firstWriter.close()
-    const second = await within(secondWriter, "the second session file to be opened")
+    const second = await awaitWithinTestBudget(secondWriter, "the second session file to be opened")
     await second.writer.close()
-    await within(listing, "the dead endpoint's listing")
+    await awaitWithinTestBudget(listing, "the dead endpoint's listing")
 
     // then
     expect(second.firstStillHeld).toBe(false)

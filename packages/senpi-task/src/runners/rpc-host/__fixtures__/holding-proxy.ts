@@ -18,6 +18,10 @@ export interface HoldingProxy {
   nextHeldReply(type: string): Promise<void>
   /** Hold the host's replies to `type` until the returned release runs; release delivers them in order. */
   holdReplies(type: string): () => void
+  /** Keep the next `type` command from reaching the host until the returned release runs. */
+  holdNextCommand(type: string): () => void
+  /** Resolves once the host's next reply to `type` has been passed on to its client. */
+  nextReply(type: string): Promise<void>
   cut(): void
   stop(): Promise<void>
 }
@@ -53,6 +57,8 @@ export async function startHoldingProxy(hostSocket: string): Promise<HoldingProx
   const counts = new Map<string, number>()
   const waiters = new Map<string, (() => void)[]>()
   const heldWaiters = new Map<string, (() => void)[]>()
+  const replyWaiters = new Map<string, (() => void)[]>()
+  const commandGates = new Map<string, Promise<void>>()
   const held = new Map<string, { client: Socket; line: string }[]>()
 
   const sawCommand = (type: string): void => {
@@ -69,15 +75,24 @@ export async function startHoldingProxy(hostSocket: string): Promise<HoldingProx
       client.destroy()
       upstream.destroy()
     }
+    let gates: Promise<void>[] = []
     const recordCommands = lines((line) => {
       const command = parsed(line)
       if (typeof command?.["type"] !== "string") return
       if (command["id"] !== undefined) pair.pending.set(command["id"], command["type"])
       sawCommand(command["type"])
+      const gate = commandGates.get(command["type"])
+      if (gate !== undefined) gates.push(gate)
+      commandGates.delete(command["type"])
     })
     client.on("data", (chunk: Buffer) => {
+      gates = []
       recordCommands(chunk)
-      upstream.write(chunk)
+      if (gates.length === 0) upstream.write(chunk)
+      else
+        void Promise.all(gates).then(() => {
+          if (!upstream.destroyed) upstream.write(chunk)
+        })
     })
     upstream.on(
       "data",
@@ -88,7 +103,10 @@ export async function startHoldingProxy(hostSocket: string): Promise<HoldingProx
         if (holding !== undefined) {
           holding.push({ client, line })
           if (type !== undefined) for (const wake of heldWaiters.get(type)?.splice(0) ?? []) wake()
-        } else if (!client.destroyed) client.write(`${line}\n`)
+        } else if (!client.destroyed) {
+          client.write(`${line}\n`)
+          if (type !== undefined) for (const wake of replyWaiters.get(type)?.splice(0) ?? []) wake()
+        }
       }),
     )
     client.on("close", close)
@@ -119,6 +137,16 @@ export async function startHoldingProxy(hostSocket: string): Promise<HoldingProx
         held.delete(type)
         for (const { client, line } of queue.splice(0)) if (!client.destroyed) client.write(`${line}\n`)
       }
+    },
+    holdNextCommand: (type) => {
+      const { promise, resolve } = Promise.withResolvers<void>()
+      commandGates.set(type, promise)
+      return resolve
+    },
+    nextReply: (type) => {
+      const { promise, resolve } = Promise.withResolvers<void>()
+      replyWaiters.set(type, [...(replyWaiters.get(type) ?? []), resolve])
+      return promise
     },
     cut: () => {
       for (const pair of [...pairs]) {

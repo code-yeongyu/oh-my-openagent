@@ -44,9 +44,15 @@ describe("ulw-loop*Path helpers", () => {
 
 	it("#given a session id #when composing artifact filenames #then returns session-scoped paths", () => {
 		// when/then
-		expect(ulwLoopBriefPath("/r", { sessionId: "session-A" })).toBe(join("/r", ".omo", "ulw-loop", "session-A", "brief.md"));
-		expect(ulwLoopGoalsPath("/r", { sessionId: "session-A" })).toBe(join("/r", ".omo", "ulw-loop", "session-A", "goals.json"));
-		expect(ulwLoopLedgerPath("/r", { sessionId: "session-A" })).toBe(join("/r", ".omo", "ulw-loop", "session-A", "ledger.jsonl"));
+		expect(ulwLoopBriefPath("/r", { sessionId: "session-A" })).toBe(
+			join("/r", ".omo", "ulw-loop", "session-A", "brief.md"),
+		);
+		expect(ulwLoopGoalsPath("/r", { sessionId: "session-A" })).toBe(
+			join("/r", ".omo", "ulw-loop", "session-A", "goals.json"),
+		);
+		expect(ulwLoopLedgerPath("/r", { sessionId: "session-A" })).toBe(
+			join("/r", ".omo", "ulw-loop", "session-A", "ledger.jsonl"),
+		);
 	});
 });
 

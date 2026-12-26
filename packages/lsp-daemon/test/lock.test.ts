@@ -89,7 +89,9 @@ describe("daemon lock", () => {
 		utimesSync(lockPath, staleTime, staleTime);
 		let contender: ReturnType<typeof tryAcquireLock> = null;
 		const owner = tryAcquireLock(lockPath, process.pid, {
-			afterReapRename: () => { contender = tryAcquireLock(lockPath); },
+			afterReapRename: () => {
+				contender = tryAcquireLock(lockPath);
+			},
 		});
 
 		expect(owner).not.toBeNull();

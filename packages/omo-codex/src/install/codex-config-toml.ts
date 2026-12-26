@@ -1,7 +1,7 @@
 import { mkdir, readFile, rm } from "node:fs/promises"
 import { dirname } from "node:path"
 import { ensureAgentConfig, removeStaleManagedAgentBlocks } from "./codex-config-agents"
-import { writeFileAtomic } from "./codex-config-atomic-write"
+import { writeCodexConfig } from "./codex-config-atomic-write"
 import { planLibrarianRetirement } from "./retired-managed-agent-purge"
 import { ensureFeatureEnabled, removeFeature } from "./codex-config-features"
 import {
@@ -87,7 +87,7 @@ export async function updateCodexConfig(input: {
     input.marketplaceName === "sisyphuslabs" && pluginSet.has("omo") && roles.has("explorer") && !roles.has("librarian")
       ? await planLibrarianRetirement(config, dirname(input.configPath))
       : undefined
-  await writeFileAtomic(input.configPath, `${(retirement?.config ?? config).trimEnd()}\n`)
+  await writeCodexConfig(input.configPath, `${(retirement?.config ?? config).trimEnd()}\n`)
   if (retirement?.removeAfterWrite) await rm(retirement.removeAfterWrite, { force: true })
 }
 

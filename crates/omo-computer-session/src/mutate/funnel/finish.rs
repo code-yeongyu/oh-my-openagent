@@ -13,6 +13,7 @@ use super::super::Stamps;
 use super::{Admitted, Refused};
 use crate::intervention::{Ended, Outcome, Stop};
 use crate::session_state::sample;
+use crate::telemetry::{EscalationReason, Observation, RouteKind, RouteOutcome};
 use crate::Session;
 
 impl Session {
@@ -36,6 +37,16 @@ impl Session {
         let object = report_mode == ReportMode::Object;
         let target = target_id(&mutation.call.target);
         let (count, of) = (outcome.count, outcome.of);
+        let route_outcome = match &outcome.stop {
+            None => RouteOutcome::Delivered,
+            Some(Stop::Refused(_)) if count == 0 => RouteOutcome::Refused,
+            Some(_) => RouteOutcome::Interrupted,
+        };
+        self.funnel.telemetry.record(Observation::Route {
+            route: RouteKind::from(&route),
+            escalation: EscalationReason::of(escalation.as_ref()),
+            outcome: route_outcome,
+        });
         if count > 0 {
             if let Some(now) = self.backend.clock().map(BackendClock::now_ms) {
                 self.display_awake.exec(now, hold_limits);

@@ -10,6 +10,13 @@
         "src/{index,cli,main}.{js,cjs,mjs,jsx,ts,cts,mts,tsx}",
         "**/*.{test,spec}.{js,cjs,mjs,jsx,ts,cts,mts,tsx}",
         "**/*.test-d.ts",
+        "test/cells.ts",
+        "test/corpus.ts",
+        "test/fake-engine.ts",
+        "test/fixtures/held-engine.mjs",
+        "test/fixtures/host.mjs",
+        "test/fixtures/rogue-engine.mjs",
+        "test/real-engine.ts",
         "vitest.config.ts",
       ],
     }

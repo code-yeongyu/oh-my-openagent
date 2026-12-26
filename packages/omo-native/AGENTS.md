@@ -55,7 +55,8 @@ There are two entry points. Check both when you change launcher behavior:
 `install-receipt.ts` and `launcher-provision.ts` keep `.omo-install.json` (beside the launcher) and `~/.omo/install.json` true. The contract is `docs/reference/omo-install-contract.md`.
 
 - `provisionLauncher` runs on every compiled launcher start, before the `--version` fast path. The installers and `omo update` rely on that by finishing with `<launcher> --version`.
-- It never creates a receipt, never edits one that names another launcher, and never throws into the start.
+- Its order is the main payload, the copy of the executable, the receipts, then the bundled Windows shell. The shell is optional and can fill the disk, so keep it last: a refused shell write is reported and retried on the next start, and a shell file that is lost later is put back once per build. A failure in the main payload or the copy, or embedded bytes that differ from the manifest, stops the start.
+- The receipt step never creates a receipt, never edits one that names another launcher, and never throws into the start.
 
 ## `omo daemon`
 

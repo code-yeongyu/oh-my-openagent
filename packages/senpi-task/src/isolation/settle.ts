@@ -1,8 +1,12 @@
+import { existsSync } from "node:fs"
+import { join, relative } from "node:path"
+
 import type { IsolationMergeResult, TaskIsolationSpec } from "../state"
 import { readBaseline } from "./baseline-store"
 import type { CoreMergeResult, IsolationHandle, IsolationRuntime, WorktreeBaseline } from "./runtime"
 
-const RETAINING_KINDS = new Set(["not-applied", "branch-merge-failed"])
+/** The merge kinds whose changes did not land: the clone is renamed aside, or still in place if that failed. */
+export const UNLANDED_KINDS: ReadonlySet<string> = new Set(["not-applied", "branch-merge-failed"])
 
 export type SettleIsolationInput = {
   readonly runtime: IsolationRuntime
@@ -19,15 +23,20 @@ export type SettleIsolationInput = {
 export async function settleIsolation(input: SettleIsolationInput): Promise<IsolationMergeResult> {
   const started = Date.now()
   const baseline = input.baseline ?? readBaseline(input.stateDir, input.taskId)
-  if (baseline === null) {
-    return {
-      kind: "retained",
-      changesApplied: false,
-      duration_ms: Date.now() - started,
-      error: "isolation baseline is unavailable; the clone is left for manual inspection",
-      ...(input.reason === undefined ? {} : { reason: input.reason }),
-    }
-  }
+  /** Nothing was saved from the clone, so it stays, marked so that no later sweep takes it. */
+  const unsettled = (error: string): Promise<IsolationMergeResult> =>
+    dispose(
+      input,
+      {
+        kind: "retained",
+        changesApplied: false,
+        duration_ms: Date.now() - started,
+        error,
+        ...(input.reason === undefined ? {} : { reason: input.reason }),
+      },
+      "unsettled",
+    )
+  if (baseline === null) return unsettled("isolation baseline is unavailable; the clone is left for manual inspection")
 
   let core: CoreMergeResult
   try {
@@ -43,25 +52,35 @@ export async function settleIsolation(input: SettleIsolationInput): Promise<Isol
       artifactsDir: input.stateDir,
     })
   } catch (error) {
-    return {
-      kind: "retained",
-      changesApplied: false,
-      duration_ms: Date.now() - started,
-      error: error instanceof Error ? error.message : String(error),
-      ...(input.reason === undefined ? {} : { reason: input.reason }),
-    }
+    return unsettled(error instanceof Error ? error.message : String(error))
   }
 
   const result = project(core, Date.now() - started, input.reason)
+  if (result.omittedSubmodules !== undefined) return dispose(input, result, "submodule-changes")
+  return dispose(input, result, UNLANDED_KINDS.has(result.kind) ? result.kind : undefined)
+}
+
+/** Without `keep`, the reason to keep the clone, it is removed. */
+async function dispose(
+  input: SettleIsolationInput,
+  result: IsolationMergeResult,
+  keep: string | undefined,
+): Promise<IsolationMergeResult> {
   try {
-    await disposeWorkspace(input, result)
+    const retainedDir = await disposeWorkspace(input, keep)
+    return retainedDir === undefined ? result : { ...result, retainedDir }
   } catch (error) {
     // The merge already finished. A busy workspace cannot undo changes in the parent.
     const message = error instanceof Error ? error.message : String(error)
     const warning = `Workspace disposal failed: ${message}`
-    return { ...result, error: result.error ? `${result.error}\n${warning}` : warning }
+    return {
+      ...result,
+      ...(keep !== undefined && existsSync(input.isolation.merged_dir)
+        ? { retainedDir: input.isolation.merged_dir }
+        : {}),
+      error: result.error ? `${result.error}\n${warning}` : warning,
+    }
   }
-  return result
 }
 
 function project(core: CoreMergeResult, durationMs: number, reason: string | undefined): IsolationMergeResult {
@@ -73,6 +92,7 @@ function project(core: CoreMergeResult, durationMs: number, reason: string | und
     filesChanged: core.files_changed,
     ...(core.patch_path === undefined ? {} : { patchPath: core.patch_path }),
     ...(core.nested_patch_paths === undefined ? {} : { nestedPatchPaths: core.nested_patch_paths }),
+    ...(core.omitted_submodules === undefined ? {} : { omittedSubmodules: core.omitted_submodules }),
     ...(core.branch_name === undefined ? {} : { branchName: core.branch_name }),
     ...(core.partial === undefined ? {} : { partial: core.partial }),
     ...(core.conflict === undefined ? {} : { conflict: core.conflict }),
@@ -84,15 +104,21 @@ function project(core: CoreMergeResult, durationMs: number, reason: string | und
 
 /**
  * A clone whose changes could not land is the user's only copy of that work, so it is renamed aside
- * instead of deleted. Without a handle (a crash salvaged by a later process) nothing is touched: the
- * startup sweep owns reclamation once the dead owner is proven.
+ * instead of deleted, and the new place of the checkout is returned. Without a handle (a crash
+ * salvaged by a later process) any other clone is left alone: the startup sweep owns reclamation once
+ * the dead owner is proven.
  */
-async function disposeWorkspace(input: SettleIsolationInput, result: IsolationMergeResult): Promise<void> {
-  const handle = input.handle
-  if (handle === undefined) return
-  if (RETAINING_KINDS.has(result.kind)) {
-    await input.runtime.retain(handle, result.kind)
-    return
+async function disposeWorkspace(input: SettleIsolationInput, keep: string | undefined): Promise<string | undefined> {
+  const { base_dir: baseDir, merged_dir: mergedDir, backend } = input.isolation
+  if (keep !== undefined) {
+    const retained = await input.runtime.retain({ baseDir, backend }, keep)
+    return join(retained, relative(baseDir, mergedDir))
   }
-  await input.runtime.cleanup(handle)
+  try {
+    await input.runtime.markSaved(baseDir)
+  } finally {
+    // On a full disk the mark fails, and removing the clone is what helps.
+    if (input.handle !== undefined) await input.runtime.cleanup(input.handle)
+  }
+  return undefined
 }

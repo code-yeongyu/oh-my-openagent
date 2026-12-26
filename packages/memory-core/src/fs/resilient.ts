@@ -152,10 +152,12 @@ export const {
 
 export const {
   accessSync,
+  fstatSync,
   fsyncSync,
   linkSync,
   lstatSync,
   readFileSync,
+  readSync,
   readdirSync,
   realpathSync,
   renameSync,
