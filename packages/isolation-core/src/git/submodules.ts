@@ -237,6 +237,8 @@ async function hashPath(hash: Hash, path: string): Promise<void> {
   const info = await lstat(path)
   if (info.isSymbolicLink()) hash.update(await readlink(path))
   else if (info.isDirectory()) {
+    // A repository inside: its commits and stashes are work as well, with or without a changed file.
+    if (await exists(join(path, ".git"))) hash.update(await submoduleState(path, ""))
     for (const name of (await readdir(path)).sort()) {
       if (name === ".git") continue
       hash.update(`${name}\0`)

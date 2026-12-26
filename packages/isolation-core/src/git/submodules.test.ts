@@ -72,6 +72,32 @@ test("a repository that lay inside a nested one or a submodule before the child 
   await writeFile(join(copy, "sub/deep/file"), "child\n")
   expect((await captureDeltaPatch(copy, isolated.baseline)).omittedSubmodules).toEqual(["inner/deep", "sub"])
 })
+test("work without a changed file is noticed in a repository inside a submodule and two levels down", async () => {
+  const parent = await repo()
+  await add(parent.repoRoot, (await repo()).repoRoot, "sub")
+  await git(parent.repoRoot, "commit", "-m", "submodule")
+  const inside = ["inner", "inner/deep", "inner/deep/deeper", "sub/deep"]
+  for (const dir of inside) {
+    await mkdir(join(parent.repoRoot, dir), { recursive: true })
+    await git(join(parent.repoRoot, dir), "init")
+    await writeFile(join(parent.repoRoot, dir, "file"), "user\n")
+    await git(join(parent.repoRoot, dir), "add", "file")
+    await git(join(parent.repoRoot, dir), ...identity, "commit", "-m", "user")
+  }
+  const copy = join(parent.root, "child")
+  await cp(parent.repoRoot, copy, { recursive: true })
+  const isolated = { copy, baseline: await withSubmoduleStates(await captureBaseline(parent.repoRoot), copy) }
+  expect(await changed(isolated)).toEqual([])
+
+  await writeFile(join(copy, "sub/deep/file"), "child\n")
+  await git(join(copy, "sub/deep"), ...identity, "stash")
+  const deeper = join(copy, "inner/deep/deeper")
+  await git(deeper, "switch", "-c", "side")
+  await git(deeper, ...identity, "commit", "--allow-empty", "-m", "child")
+  await git(deeper, "switch", "-")
+
+  expect(await changed(isolated)).toEqual(["inner/deep", "sub"])
+})
 test("a further edit to a file that was already edited is noticed", async () => {
   const isolated = await isolatedCopy()
   await writeFile(join(isolated.copy, "libs/b/tracked"), "edited by the child too\n")
