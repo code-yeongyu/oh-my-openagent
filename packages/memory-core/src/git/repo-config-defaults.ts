@@ -22,7 +22,7 @@ export async function ensureRepoConfigDefaults(
   run: RepoGitRunner,
   authorName: string,
 ): Promise<void> {
-  // Every open runs this, so the six keys come from one `git config --list` instead of one git process
+  // Every open runs this, so the eight keys come from one `git config --list` instead of one git process
   // per key: each process costs tens of ms on an idle host and hundreds on a loaded one (#12103).
   const local = await readLocalConfig(run)
   const configGet = (key: string): Promise<string | null> =>
@@ -32,6 +32,11 @@ export async function ensureRepoConfigDefaults(
   if (!(await configGet("user.name"))) await port.configSet("user.name", authorName)
   if ((await configGet("commit.gpgsign")) === null) await port.configSet("commit.gpgsign", "false")
   if ((await configGet("gc.auto")) === null) await port.configSet("gc.auto", "0")
+  // Core durability: prevent 0-byte loose objects after crash by flushing immediately.
+  // Git's default is "committed,-loose-object" which risks losing work on unclean shutdown.
+  // Guard for older git versions (fsync introduced in git 2.36.0): the key absence check handles
+  // unsupported versions gracefully; they simply won't have the setting available.
+  if ((await configGet("core.fsync")) === null) await port.configSet("core.fsync", "committed")
   // Forced, not defaulted: a memory repository is machine-owned and must keep note bytes exactly.
   // The repair never fails init(); an incomplete repair leaves the key unset so the next open retries.
   // The single guard for the whole repair: a rejected git call (spawn error, timeout, abort) counts as incomplete.
