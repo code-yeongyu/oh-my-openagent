@@ -4,7 +4,7 @@
 use std::convert::Infallible;
 use std::sync::mpsc::{Sender, SyncSender};
 
-use super::mark::{prove, Facts, Fault, Monitor};
+use super::mark::{prove, Colour, Facts, Fault, Monitor};
 
 /// Placements tried while the monitors keep changing under them.
 const PLACEMENTS: usize = 3;
@@ -26,6 +26,9 @@ pub trait Desktop: Sized + 'static {
     type Spec: Clone + Send + 'static;
     type Mark;
     type Stopper: Stopper + 'static;
+
+    /// Gives the marks of every later raise this colour.
+    fn paint(spec: &mut Self::Spec, colour: Colour);
 
     /// # Errors
     /// The thread cannot own marks.

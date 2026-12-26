@@ -64,6 +64,8 @@ pub struct FakeAx {
     pub failing: Vec<Element>,
     /// A web page: a value lands in the field that has the focus, whichever field it was sent to.
     pub page_focus: Option<Element>,
+    /// The way up from an element to its window cannot be read in time.
+    pub is_chain_unread: bool,
     /// The field the page's focus moves to just before the next write lands.
     pub focus_moves_to: Option<Element>,
     /// What the page makes of the next value it takes.

@@ -1,11 +1,12 @@
 //! What ends a guarded lease between calls, what the policy keeps, and a host without a guard.
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 use omo_computer_backend_fake::{FakeBackend, FakeClock, RecordingSink, StopPathScript};
 use omo_computer_core::backend::foreground::Foreground;
 use omo_computer_core::backend::{
-    Backend, BackendClock, BackendResult, Presence, StopListener, WindowFilter, WindowList,
+    Backend, BackendClock, BackendResult, Delivered, PermissionProbe, Presence, Route,
+    StopListener, TaggedInput, WindowFilter, WindowList,
 };
 use omo_computer_core::capabilities::Capabilities;
 use serde_json::{json, Value};
@@ -155,38 +156,55 @@ fn a_lost_guard_ends_the_lease() {
 }
 
 /// A desktop that is not the fake by name, so nothing excuses a missing guard.
-struct Unguarded(FakeBackend);
+pub(super) struct Unguarded {
+    pub(super) fake: FakeBackend,
+    /// The presence surface went away.
+    pub(super) faded: Arc<AtomicBool>,
+}
 
 impl Backend for Unguarded {
     fn capabilities(&self) -> Capabilities {
         Capabilities {
             backend: "native".to_owned(),
-            ..self.0.capabilities()
+            ..self.fake.capabilities()
         }
     }
 
     fn windows(&mut self, filter: &WindowFilter) -> BackendResult<WindowList> {
-        self.0.windows(filter)
+        self.fake.windows(filter)
+    }
+
+    fn post_input(&mut self, input: &TaggedInput, route: Route) -> BackendResult<Delivered> {
+        self.fake.post_input(input, route)
+    }
+
+    fn probe_permissions(&self) -> PermissionProbe {
+        self.fake.probe_permissions()
+    }
+
+    fn set_stop_chord(&mut self, chord: Option<&str>) -> BackendResult<()> {
+        self.fake.set_stop_chord(chord)
     }
 
     fn foreground(&mut self) -> Option<&mut dyn Foreground> {
-        self.0.foreground()
+        self.fake.foreground()
     }
 
     fn presence(&mut self) -> Option<Box<dyn Presence>> {
-        self.0.presence()
+        let faded = self.faded.load(Ordering::SeqCst);
+        self.fake.presence().filter(|_| !faded)
     }
 
     fn stop_listener(&mut self) -> BackendResult<Box<dyn StopListener>> {
-        self.0.stop_listener()
+        self.fake.stop_listener()
     }
 
     fn host_consent(&self) -> Option<Value> {
-        self.0.host_consent()
+        self.fake.host_consent()
     }
 
     fn clock(&self) -> Option<&dyn BackendClock> {
-        Backend::clock(&self.0)
+        Backend::clock(&self.fake)
     }
 }
 
@@ -197,7 +215,10 @@ fn a_host_without_a_guard_refuses_before_entry() {
         .with_stop_path(StopPathScript::Live);
     let mut fake = backend.handle();
     let original = fake.origin().expect("origin");
-    let mut s = Session::new(Box::new(Unguarded(backend)));
+    let mut s = Session::new(Box::new(Unguarded {
+        fake: backend,
+        faded: Arc::default(),
+    }));
     s.open(params(json!({}))).expect("open");
     s.stop_path_start(params(json!({})));
     s.control_grant(params(json!({"reason":"visit"})));

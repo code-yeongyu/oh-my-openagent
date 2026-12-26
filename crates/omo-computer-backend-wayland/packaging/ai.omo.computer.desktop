@@ -1,0 +1,8 @@
+# The desktop portal knows the engine by this file's name (src/portal/identity.rs) and shows its Name
+# in the dialogs. Install it in an applications directory of XDG_DATA_DIRS. Nobody starts the engine
+# from a menu, but the portal rejects the file when Exec names no program.
+[Desktop Entry]
+Type=Application
+Name=OmO computer use
+Exec=/bin/true
+NoDisplay=true

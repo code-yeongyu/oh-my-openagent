@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 
-import { mkdir, readFile, writeFile } from "node:fs/promises"
+import { mkdir, readFile } from "node:fs/promises"
 import { dirname } from "node:path"
 
 import { isCliEntry } from "./entry-guard.mjs"
@@ -18,6 +18,7 @@ import {
 } from "./migrate-codex-config/root-settings.mjs"
 import { readState, resolveStatePath, writeState } from "./migrate-codex-config/state.mjs"
 import { ensureSubagentConcurrencyLimit } from "./migrate-codex-config/subagent-limit-guard.mjs"
+import { ensureOwnerOnly, writeConfig } from "./migrate-codex-config/write-config.mjs"
 
 export { readModelCatalog } from "./migrate-codex-config/catalog.mjs"
 
@@ -54,6 +55,8 @@ export async function migrateCodexConfig({
       managed: result.managed,
     }
   }
+  // The first path is the Codex home's own config; a project's config keeps the mode its project gave it.
+  await ensureOwnerOnly(paths[0])
   await writeState(statePath, nextState)
   return { changed, modeChanged }
 }
@@ -107,7 +110,7 @@ export async function migrateConfigFile(
     reasoningApplied || multiAgentChanged || multiAgentModeChanged || context7PlaceholderChanged || subagentLimitChanged
   if (changed) {
     await mkdir(dirname(configPath), { recursive: true })
-    await writeFile(configPath, `${config.trimEnd()}\n`)
+    await writeConfig(configPath, `${config.trimEnd()}\n`)
   }
 
   const written = decision.apply ? catalog.current : readRootSettings(config)

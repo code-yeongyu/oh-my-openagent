@@ -1,10 +1,12 @@
 //! The quiet window: each event attributed to the window restarts the quiet timer; the watch
 //! ends at `quietMs` of silence (`settled`), at the cap (`pending`), or at once when the
-//! backend has no observer (`unsupported`). Settled says the tree stopped changing, never that
-//! the app finished.
+//! backend has no observer (`unsupported`). A loading indicator can appear without an event, so
+//! silence under one is not quiet: the timer starts again when it clears, and an indicator still
+//! shown at the cap answers `timeout`. Settled says the tree stopped changing, never that the
+//! app finished.
 
 use omo_computer_core::observation::{BusyIndicator, ObservationSettle, SettleOutcome};
-use omo_computer_core::settle_profile::{RegimeNumbers, SettleRegime};
+use omo_computer_core::settle_profile::{RegimeNumbers, SettleRegime, SETTLE_PROFILE};
 
 use super::feed::Feed;
 use super::kinds::is_navigation;
@@ -108,24 +110,39 @@ pub fn quiet_window(
     let mut bounds = bounds;
     let mut last_change = start;
     let mut last_event = None;
+    let mut indicator = None;
     loop {
         let now = feed.now_ms();
+        if indicator.is_some() || now >= last_change.saturating_add(bounds.quiet_ms) {
+            // An indicator the backend cannot read cannot hold the call: it reads as clear.
+            indicator = feed.busy(window).unwrap_or_default();
+            if indicator.is_some() {
+                last_change = now;
+            }
+        }
         let quiet_end = last_change.saturating_add(bounds.quiet_ms);
         let deadline = start.saturating_add(bounds.cap_ms);
         // A backend may wake us after both boundaries.  The deadline is a hard cap:
         // do not report a quiet success when the required quiet window would have
         // extended beyond it.  Equality is still a complete quiet window.
-        let ended = if now >= deadline && quiet_end > deadline {
+        let ended = if indicator.is_some() {
+            (now >= deadline).then_some(SettleOutcome::Timeout)
+        } else if now >= deadline && quiet_end > deadline {
             Some(SettleOutcome::Pending)
         } else if now >= quiet_end {
             Some(SettleOutcome::Settled)
         } else {
             None
         };
+        let wake = if indicator.is_some() {
+            now.saturating_add(SETTLE_PROFILE.tick_ms)
+        } else {
+            quiet_end
+        };
         // An observer that refuses ends the watch as `unsupported`, with the time it waited.
         let outcome = match ended {
             Some(outcome) => outcome,
-            None => match feed.wait_event(quiet_end.min(deadline)) {
+            None => match feed.wait_event(wake.min(deadline)) {
                 Err(_) => SettleOutcome::Unsupported,
                 Ok(Some(event)) if event.window == window => {
                     last_change = feed.now_ms();
@@ -149,7 +166,7 @@ pub fn quiet_window(
             regime,
             quiet_ms: bounds.quiet_ms,
             waited_ms: feed.now_ms().saturating_sub(start),
-            indicator: None,
+            indicator,
             last_event,
         };
     }

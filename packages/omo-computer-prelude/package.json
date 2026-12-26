@@ -13,6 +13,7 @@
 	},
 	"types": "./src/index.ts",
 	"scripts": {
+		"generate": "bun scripts/generate-kernel-source.ts",
 		"typecheck": "bun check --no-script --all -p tsconfig.json",
 		"test": "vitest --run test"
 	},

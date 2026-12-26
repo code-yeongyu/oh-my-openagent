@@ -105,6 +105,22 @@ fn partial_send_stops_even_without_a_reader() {
     assert_eq!(run.sink.lines().len(), 1);
 }
 
+/// It names no window an observation could unblock, but it got as far as the desktop.
+#[test]
+fn input_to_the_desktop_that_fails_while_it_is_sent_stops_the_cell() {
+    let run = Run::new();
+    let mut session = object(Box::new(refusing_after(&run, 0)));
+    session.control_grant(params(json!({"reason":"approved"})));
+    let refused = session
+        .type_text(params(json!({"target":"desktop","text":"lost"})))
+        .expect_err("the backend refused");
+    assert_eq!(wire(&refused), ("InputFailed", None));
+    assert_eq!(
+        wire(&session.click(click("later")).expect_err("locked")).1,
+        Some("needs_observe")
+    );
+}
+
 #[test]
 fn secure_target_never_contributes_an_automatic_snapshot() {
     let run = Run::new();

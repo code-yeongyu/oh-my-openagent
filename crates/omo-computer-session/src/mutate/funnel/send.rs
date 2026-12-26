@@ -135,14 +135,23 @@ impl Session {
             .admission
             .pid
             .and_then(|pid| MidSend::start(self.backend.as_ref(), pid, call.policy));
-        let outcome = self.send_watched(
-            std::mem::take(&mut call.mutation.events),
-            call.route.clone(),
-            call.tag,
-            watch,
-            target_id(&call.mutation.call.target),
-        );
+        let outcome = match call.mutation.opens {
+            Some(app) => self.open_watched(app),
+            None => self.send_watched(
+                std::mem::take(&mut call.mutation.events),
+                call.route.clone(),
+                call.tag,
+                watch,
+                target_id(&call.mutation.call.target),
+            ),
+        };
         drop(lock);
-        Attempted::after_send(self.finish_mutation(call, outcome))
+        // A refused open did nothing, and an app without a window is no target an observation
+        // could unblock.
+        let sent = call.mutation.opens.is_none() || outcome.count > 0;
+        Attempted {
+            result: self.finish_mutation(call, outcome),
+            sent,
+        }
     }
 }
