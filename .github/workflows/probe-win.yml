@@ -1,0 +1,35 @@
+name: probe 17812 submodule work on Windows
+on:
+  push:
+    branches: [probe/17812-win]
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    env:
+      GIT_CONFIG_COUNT: "1"
+      GIT_CONFIG_KEY_0: core.autocrlf
+      GIT_CONFIG_VALUE_0: "false"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: "1.5.0"
+      - run: bun install --frozen-lockfile --ignore-scripts
+      - run: bun run build:senpi-plugin
+      - name: All isolation scenarios in the real engine
+        shell: bash
+        run: |
+          bin="$(cygpath -w "$PWD/node_modules/.bin/senpi.exe")"
+          node packages/omo-senpi/scripts/qa/isolation-e2e.mjs --senpi-cli "$bin"; echo "PROOF scenarios exit $?"
+      - name: Submodule tests on real repositories
+        if: always()
+        shell: bash
+        run: |
+          rc=0; bun test --timeout 60000 packages/isolation-core/src/git packages/isolation-core/src/merge packages/senpi-task/src/lifecycle/isolation-reconcile.test.ts || rc=$?
+          echo "PROOF tests exit $rc"; exit $rc
