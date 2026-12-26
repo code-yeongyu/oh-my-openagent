@@ -118,7 +118,9 @@ function spawnGitCommand(
       },
     )
     const stop = (signal: NodeJS.Signals): void => {
-      if (ownGroup && child.pid !== undefined) {
+      // On Node before 24.22 / 26.10, kill() of a child that never started signals our own process group (#10571).
+      if (child.pid === undefined) return
+      if (ownGroup) {
         try {
           process.kill(-child.pid, signal)
           return
