@@ -195,6 +195,8 @@ export function spawnProcess(
 				stderr: formatOutput(stderr, "stderr", outputByteLimit),
 			});
 		});
+		// A checker that exits before reading its input breaks this pipe; "close" still reports its exit code.
+		proc.stdin.on("error", () => {});
 		proc.stdin.end(stdin);
 	});
 }
