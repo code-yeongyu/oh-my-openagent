@@ -30,14 +30,14 @@ If a section below conflicts with this section, this section wins.
 
 ## Senpi Design Consultation Lanes (authoritative)
 
-While grounding and drafting the plan, consult whichever of `architect` and `unspecified-high` the task tool offers as background advisors:
+While grounding and drafting the plan, consult whichever of `architect` and `deep` the task tool offers as background advisors:
 
 | Lane | Category | Ask it for |
 | --- | --- | --- |
 | Big-picture design | `architect` | module boundaries, decomposition options, trade-offs, blast radius |
-| Detail design | `unspecified-high` | algorithms, edge cases, exact interfaces and contracts |
+| Detail design | `deep` | algorithms, edge cases, exact interfaces and contracts |
 
-Spawn them with `task(category: "architect" \| "unspecified-high", run_in_background: true)` in the same wave as your research lanes, and integrate their answers before the approval brief. Every such prompt MUST start with TASK / DELIVERABLE / SCOPE / VERIFY / STOP WHEN and MUST declare itself advisory-only: read-only analysis, NO file edits, recommendations returned as text. Treat what comes back as claims to verify, not as decisions already made.
+Spawn them with `task(category: "architect" \| "deep", run_in_background: true)` in the same wave as your research lanes, and integrate their answers before the approval brief. Every such prompt MUST start with TASK / DELIVERABLE / SCOPE / VERIFY / STOP WHEN and MUST declare itself advisory-only: read-only analysis, NO file edits, recommendations returned as text. Treat what comes back as claims to verify, not as decisions already made.
 
 This section is an EXPLICIT EXCEPTION to the later rule "Never dispatch with `category=`": it authorizes exactly these two advisory lanes. Every other category dispatch stays forbidden. When neither category is listed as available, skip these lanes silently.
 

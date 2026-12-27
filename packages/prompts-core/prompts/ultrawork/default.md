@@ -156,7 +156,7 @@ task(task_id="ses_abc123", load_skills=[], run_in_background=false, prompt="Here
 task(category="visual-engineering", load_skills=["frontend"], run_in_background=true)
 
 // Complex logic
-task(category="unspecified-high", load_skills=[...], run_in_background=true)
+task(category="deep", load_skills=[...], run_in_background=true)
 
 // Quick fixes
 task(category="quick", load_skills=["git"], run_in_background=true)
@@ -312,7 +312,7 @@ Commit frequently: one atomic commit per verified increment (change + evidence c
 Trigger when ANY apply: user said "엄밀" / "strictly" / "rigorously" / "properly review"; task touches 3+ files OR ran 20+ turns OR 30+ minutes; refactor / migration / perf / security work; user called it "깊게" / "deeply".
 
 Procedure (non-negotiable):
-1. Spawn a reviewer via `task(category="unspecified-high", load_skills=[...], run_in_background=false, prompt="<goal + scenarios + evidence + diff + notepad path>")` or choose a reviewer by `subagent_type` instead of `category`.
+1. Spawn a reviewer via `task(category="deep", load_skills=[...], run_in_background=false, prompt="<goal + scenarios + evidence + diff + notepad path>")` or choose a reviewer by `subagent_type` instead of `category`.
 2. Verify each reviewer concern yourself. A concern blocks only when it names a success criterion the evidence fails; record concerns that cite no criterion as notes with a one-line reason — fixed or declined at your judgment.
 3. Fix every criterion-cited blocker. Re-run ONLY the scenario QA affected by the fix; capture fresh evidence for the delta. Update notepad.
 4. Spawn a NEW reviewer for each re-review, at most twice, passing only the delta diff, the blockers the last one cited, and the already-approved criteria marked out-of-scope. An approval whose only remaining items are notes counts as approval.
