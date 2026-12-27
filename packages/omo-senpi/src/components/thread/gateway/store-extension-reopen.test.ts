@@ -1,4 +1,6 @@
 import { afterEach, expect, test } from "bun:test"
+import { mkdirSync, writeFileSync } from "node:fs"
+import { dirname, join } from "node:path"
 import type { Worker } from "node:worker_threads"
 
 import { createGatewayHarness, type GatewayHarness } from "./testing/harness"
@@ -76,4 +78,83 @@ test("#given a reserved name and a refused downgrade #when the store worker exit
     kind: "refused",
     code: "extension_unknown_name",
   })
+})
+
+test("#given process A registered extension from one location and process B registered from another #when A calls extensionCall #then it runs B's newer module", async () => {
+  const h = (harness = createGatewayHarness())
+  // Create a v2 module that returns an extra marker field is_v2
+  const relocated = join(h.agentDir, "relocated", "test-ext-v2.mjs")
+  mkdirSync(dirname(relocated), { recursive: true })
+  const v2Source = `export function rows(tx, args) {
+  return tx.all(["id", "value"], \`SELECT id, value FROM \${args.name}_items\`, [], "id")
+}
+
+export function put(tx, args) {
+  tx.exec(\`INSERT INTO \${args.name}_items (id, value) VALUES (?, ?)\`, [args.id, args.value])
+  return tx.one(["value", "is_v2"], \`SELECT value, 1 as is_v2 FROM \${args.name}_items WHERE id = ?\`, [args.id])
+}`
+  writeFileSync(relocated, v2Source)
+  // Process A registers v1
+  const a = h.store()
+  expect(
+    await a.registerStoreExtension({
+      name: "testext",
+      moduleUrl,
+      migrations: [["CREATE TABLE testext_items (id INTEGER PRIMARY KEY, value TEXT)"]],
+    }),
+  ).toMatchObject({ kind: "ok" })
+  // Process B registers v2 (newer)
+  const b = h.store()
+  expect(
+    await b.registerStoreExtension({
+      name: "testext",
+      moduleUrl: `file://${relocated}`,
+      migrations: [["CREATE TABLE testext_items (id INTEGER PRIMARY KEY, value TEXT)"]],
+    }),
+  ).toMatchObject({ kind: "ok" })
+  // Process A's extensionCall should run B's newer module (not cached v1)
+  const result = await a.extensionCall("testext", "put", { name: "testext", id: 1, value: "test-value" })
+  expect(result).toMatchObject({ kind: "ok", value: { value: "test-value", is_v2: 1 } })
+})
+
+test("#given process A registered extension and process B registered a newer one #when A's worker restarts and replays A's older registration #then the replay is not retained and both channels run B's newer module", async () => {
+  const h = (harness = createGatewayHarness())
+  const relocated = join(h.agentDir, "relocated", "test-ext-v2.mjs")
+  mkdirSync(dirname(relocated), { recursive: true })
+  const v2Source = `export function put(tx, args) {
+  tx.exec(\`INSERT INTO \${args.name}_items (id, value) VALUES (?, ?)\`, [args.id, args.value])
+  return tx.one(["value", "is_v2"], \`SELECT value, 1 as is_v2 FROM \${args.name}_items WHERE id = ?\`, [args.id])
+}`
+  writeFileSync(relocated, v2Source)
+  let workerA: Worker | undefined
+  const a = h.store({ _test: { onWorkerStarted: (worker) => { workerA = worker } } })
+  // A registers v1
+  expect(
+    await a.registerStoreExtension({
+      name: "testext",
+      moduleUrl,
+      migrations: [["CREATE TABLE testext_items (id INTEGER PRIMARY KEY, value TEXT)"]],
+    }),
+  ).toMatchObject({ kind: "ok" })
+  // B registers v2, later: the replay's newerOnly guard compares updated_at, and the
+  // harness clock only moves when the test moves it.
+  h.clock.now += 60_000
+  const b = h.store()
+  expect(
+    await b.registerStoreExtension({
+      name: "testext",
+      moduleUrl: `file://${relocated}`,
+      migrations: [["CREATE TABLE testext_items (id INTEGER PRIMARY KEY, value TEXT)"]],
+    }),
+  ).toMatchObject({ kind: "ok" })
+  h.clock.now += 60_000
+  // Kill A's worker so it restarts and replays A's v1 registration
+  const crashed = workerA
+  if (crashed === undefined) throw new Error("no worker")
+  const exited = new Promise<void>((resolve) => crashed.once("exit", () => resolve()))
+  await crashed.terminate()
+  await exited
+  // A's next call starts a fresh worker that replays v1; the replay must be superseded by v2
+  const result = await a.extensionCall("testext", "put", { name: "testext", id: 1, value: "test-value" })
+  expect(result).toMatchObject({ kind: "ok", value: { value: "test-value", is_v2: 1 } })
 })
