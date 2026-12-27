@@ -60,7 +60,7 @@ describe.each(["linux", "darwin"] as const)("the session host unit on %s", (plat
     const { host, unit, users } = world(platform)
     await installColdWake(host, launchOf(undefined, `${BUNDLED}/agent`))
     expect((await installColdWake(host, bundled)).kind).toBe("installed")
-    expect(readFileSync(unit, "utf8")).toContain(BUNDLED)
+    expect(readFileSync(unit, "utf8")).toContain("OMO_HOME")
 
     const second = world(platform)
     await installColdWake(second.host, launchOf(undefined, "/srv/profile-b/agent"))
