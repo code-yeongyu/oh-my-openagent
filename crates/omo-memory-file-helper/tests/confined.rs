@@ -308,19 +308,23 @@ fn a_move_keeps_an_existing_destination_and_allows_a_new_spelling() {
     );
 }
 
-/// The promise holds while the folder is being changed by others. How many writes succeed is chance; that every one of them
-/// stays inside is not.
+/// The promise holds while the folder is being changed by others. A write that meets a change may fail; none may land outside.
 #[test]
 fn writes_stay_inside_while_the_folder_changes() {
-    const ENOUGH: u32 = 100;
+    const WRITES: u32 = 100;
+    const CHANGES: u32 = 500;
     const LIMIT: Duration = Duration::from_secs(60);
+    /// After this many changes the folder rests for one write: on Windows the changes alone leave hardly any write a chance.
+    const CHANGES_PER_REST: u32 = 5;
     let scratch = Scratch::new();
     fs::create_dir(scratch.root.join("notes")).unwrap();
     link_dir(&scratch.outside, &scratch.base.join("link"));
     let done = Arc::new(AtomicBool::new(false));
     let changes = Arc::new(AtomicU32::new(0));
+    let rests = Arc::new(AtomicBool::new(false));
     let other = std::thread::spawn({
-        let (done, changes, notes) = (done.clone(), changes.clone(), scratch.root.join("notes"));
+        let (done, changes, rests) = (done.clone(), changes.clone(), rests.clone());
+        let notes = scratch.root.join("notes");
         let (link, parked) = (scratch.base.join("link"), scratch.base.join("parked"));
         move || {
             while !done.load(Ordering::Relaxed) {
@@ -336,23 +340,39 @@ fn writes_stay_inside_while_the_folder_changes() {
                 while fs::rename(&parked, &notes).is_err() {
                     let _ = fs::remove_dir_all(&notes);
                 }
+                if changes
+                    .load(Ordering::Relaxed)
+                    .is_multiple_of(CHANGES_PER_REST)
+                {
+                    rests.store(true, Ordering::Release);
+                    while rests.load(Ordering::Acquire) && !done.load(Ordering::Relaxed) {
+                        std::thread::yield_now();
+                    }
+                }
             }
         }
     });
     let started = Instant::now();
     let mut written = 0u32;
     let mut index = 0u32;
-    while written < ENOUGH || changes.load(Ordering::Relaxed) < ENOUGH {
+    while written < WRITES || changes.load(Ordering::Relaxed) < CHANGES {
         index += 1;
         // Every other write starts at a change, so that neither side keeps the folder to itself.
         let before = changes.load(Ordering::Relaxed);
         while index.is_multiple_of(2)
             && changes.load(Ordering::Relaxed) == before
+            && !rests.load(Ordering::Acquire)
             && started.elapsed() < LIMIT
         {
             std::thread::yield_now();
         }
-        if write(&scratch.root, &format!("notes/{}.md", index % 40), "text").is_ok() {
+        let resting = rests.load(Ordering::Acquire);
+        let result = write(&scratch.root, &format!("notes/{}.md", index % 40), "text");
+        if resting {
+            assert!(result.is_ok(), "refused at rest: {result:?}");
+            rests.store(false, Ordering::Release);
+        }
+        if result.is_ok() {
             written += 1;
         }
         assert!(
