@@ -38,6 +38,7 @@ export const SENPI_SEAMS = {
   sessionContext: "property",
   setSessionThinkingLevel: "function",
 } as const satisfies Readonly<Record<string, SenpiSeamKind>>
+  answerUserQuestion: "function",
 
 function seamPresent(surface: unknown, path: string, kind: SenpiSeamKind): boolean {
   let holder: unknown = surface
