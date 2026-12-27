@@ -13,7 +13,15 @@ import {
   type EmbeddedFile,
   type EmbeddedManifest,
 } from "./compile-runtime"
-import { handOffToProvisionedRuntime, planProvisionedLaunch, type ProvisionedLaunch } from "./provisioned-handoff"
+import {
+  handOffToProvisionedRuntime,
+  planProvisionedLaunch,
+  PROVISIONED_HANDOFF_ENV,
+  PROVISIONED_LAUNCHER_ENV,
+  replaceWithServiceProgram,
+  type ProvisionedLaunch,
+} from "./provisioned-handoff"
+import { installFixedProgram, overtakenProgram, serviceProgram } from "./fixed-program"
 import { provisionLauncher } from "./launcher-provision"
 import { parseBuildInfo, parseEngineBuildStamp, versionLines } from "./build-info"
 import {
@@ -527,7 +535,20 @@ async function main(): Promise<void> {
     manifest.omoAiVersion,
     process.platform === "win32" ? "omo.exe" : "omo",
   )
+  const meant = process.env[PROVISIONED_HANDOFF_ENV]
+  const overtaken = overtakenProgram({ running: runningExecutable, expected, omoHome: omoHomeDir(), meant })
+  if (overtaken !== undefined) {
+    // The hand-off, not a bare execve: a start can carry private descriptors that only a child process keeps.
+    await handOffToProvisionedRuntime(overtaken, { launcher: process.env[PROVISIONED_LAUNCHER_ENV] })
+    return
+  }
+  const handedOff = meant === expected
   const launch = planProvisionedLaunch(runningExecutable, expected)
+  const service =
+    handedOff || launch.handOff
+      ? undefined
+      : serviceProgram({ version: manifest.omoAiVersion, omoHome: omoHomeDir(), env: process.env })
+  if (service !== undefined) replaceWithServiceProgram(service, expected)
   // Provision BEFORE answering the informational fast-path (launcher-provision.ts says why). Provisioning used to
   // be a side effect of the (now-skipped) re-exec; only the re-exec (relocate) is deferred here, so an
   // already-provisioned install keeps the fast-path's no-re-exec speed.
@@ -540,6 +561,9 @@ async function main(): Promise<void> {
       omoHome: omoHomeDir(),
     })
   }
+  // Started from the fixed path (fixed-program.ts), which the next update replaces: everything this process starts
+  // from its own executable must stay on its own version.
+  if (!launch.handOff && process.platform === "darwin") process.execPath = expected
   const args = process.argv.slice(2)
   if (args.length === 1 && args[0] === "--help") {
     console.log(STATIC_HELP)
@@ -553,6 +577,9 @@ async function main(): Promise<void> {
     }
     return
   }
+  const program = launch.handOff
+    ? installFixedProgram({ runtime: expected, version: manifest.omoAiVersion, omoHome: omoHomeDir() })
+    : undefined
   const helperPath = resolveEngineTrustHelperPath({ OMO_PACKAGE_DIR: dirname(expected) })
   const helperEntry =
     helperPath === null
@@ -566,7 +593,7 @@ async function main(): Promise<void> {
     ...(launch.handOff
       ? {
           exec: (file: string, argv: string[], env: NodeJS.ProcessEnv) =>
-            handOffToProvisionedRuntime(file, { argv, env, launcher: launch.launcher }),
+            handOffToProvisionedRuntime(file, { argv, env, launcher: launch.launcher, program }),
         }
       : {}),
   })
@@ -613,6 +640,7 @@ async function main(): Promise<void> {
     await handOffToProvisionedRuntime(expected, {
       env: buildTrustLaunchEnvironment(process.env, { marker, hop: false, platform: process.platform }),
       launcher: launch.launcher,
+      program,
     })
     return
   }
