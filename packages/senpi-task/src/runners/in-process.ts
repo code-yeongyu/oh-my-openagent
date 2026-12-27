@@ -149,7 +149,7 @@ export type ChildSpec = {
   readonly completion?: ChildCompletionPolicy
 }
 
-export type { CreateChildSession } from "./in-process/create-child-session"
+export { defaultCreateChildSession, type CreateChildSession } from "./in-process/create-child-session"
 
 export type InProcessRunnerOptions = {
   // The parent extension's registered ToolDefinitions (same-process, same execute closures). The
