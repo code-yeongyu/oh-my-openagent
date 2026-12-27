@@ -95,13 +95,15 @@ jobs:
           cargo clippy -p omo-computer-engine --all-targets --locked -- -D warnings
 
 
-      - name: Cross-target Windows clippy (omo-computer-backend-win32, warnings are errors)
+      # A pull request has no Windows runner here; without this, a fault in the engine's Windows build shows only on dev.
+      - name: Cross-target Windows clippy (omo-computer-backend-win32 and omo-computer-engine, warnings are errors)
         if: matrix.os == 'ubuntu-22.04'
         shell: bash
         run: |
           set -euo pipefail
           rustup target add x86_64-pc-windows-msvc
           cargo clippy -p omo-computer-backend-win32 --all-targets --target x86_64-pc-windows-msvc --locked -- -D warnings
+          cargo clippy -p omo-computer-engine --all-targets --target x86_64-pc-windows-msvc --locked -- -D warnings
       - name: Crate tests (every omo-computer crate)
         shell: bash
         run: |
