@@ -108,8 +108,8 @@ describe("getModelCapabilities provider lookup for suffixed model ids", () => {
       generatedAt: "2026-08-05T00:00:00.000Z",
       sourceUrl: "https://models.dev/api.json",
       models: {
-        "gpt-5.6-sol": {
-          id: "gpt-5.6-sol",
+        "openai/gpt-5.6-sol": {
+          id: "openai/gpt-5.6-sol",
           temperature: false,
         },
       },
@@ -130,13 +130,13 @@ describe("getModelCapabilities provider lookup for suffixed model ids", () => {
   test.each(["claude-opus-4.8:high", "anthropic/claude-opus-4.8:high"])(
     "#given conflicting snapshot entries #when %s is requested #then provider-specific metadata wins",
     (modelID) => {
-      // given
+      // given - provider-scoped keys with matching ids
       const bundledSnapshot: ModelCapabilitiesSnapshot = {
         generatedAt: "2026-08-05T00:00:00.000Z",
         sourceUrl: "https://models.dev/api.json",
         models: {
           "anthropic/claude-opus-4.8": {
-            id: "claude-opus-4.8",
+            id: "anthropic/claude-opus-4.8",
             temperature: true,
           },
           "claude-opus-4.8": {
