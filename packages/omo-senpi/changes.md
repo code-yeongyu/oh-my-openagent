@@ -1,3 +1,15 @@
+## 2026-11-08 - Side panel child spend survives row eviction (#12747)
+
+The side-panel store keeps at most `AGENT_ROW_CAP` child rows, but `refreshChildren` upserts every task record on every refresh. An evicted finished child looked new, so its cost was added again each time. Spend now lives in a per-child map outside the capped rows, and an evicted row stays the previous state of its child: an unchanged record neither recounts nor reports a change, and a revised cost replaces the earlier one.
+
+## 2026-12-25 - The model list decides whether a colon belongs to a name (#17920)
+
+`model-profile/resolve.ts` keeps a pin or a profile entry whole when the registry lists it as written; off any other name `splitReasoningSuffix` cuts a known reasoning level only (#17742).
+
+## 2026-12-25 - Shipped tool lists for the built-in MCP servers (#17903)
+
+`packages/omo-senpi/src/components/builtin-mcps/seed-catalogs.generated.json` holds the live `tools/list` answers of `context7` (2 tools) and `grep_app` (1 tool), cut to the engine's seed fields, with `serverVersion`, `fetchedAt` and `toolListSha256`. The build copies it beside `omo.js` as `extensions/mcp-seed-catalogs.json`; both declarations pass it as `seedCatalog`, and when that file is missing, unreadable or from another version (unknown fields or wrong field types) the two servers are still declared without `seedCatalog` and one warning is logged. Refresh by hand with `bun script/refresh-mcp-seed-catalogs.ts`; `bun script/check-mcp-seed-catalogs.ts` runs in the `release-metadata` job of `publish.yml` (follows `nextCursor` pages, and passes `--emergency` for an emergency release). Needs the engine pin with senpi#9684.
+
 ## 2026-12-24 - Renew the TUI turn heartbeat in the background (#17872)
 
 Only the first write of a turn stays synchronous, because the provider can block the event loop right after it (#16631). One renewal runs at a time and at most one waits. The end of a turn and a newer publish remove the renewal's unfinished file first, so a late rename cannot bring the old record back. Terminals that are already running need a restart.
