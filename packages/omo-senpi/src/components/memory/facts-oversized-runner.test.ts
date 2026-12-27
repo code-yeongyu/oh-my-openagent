@@ -249,4 +249,4 @@ test("#given a small and an oversized entry #when real children extract both #th
   expect(sent.map((request) => request.large)).toEqual([false, true])
   expect(sent[0]?.system).toStartWith(loadFactsPersona().trim())
   expect(sent[1]?.system).toBe(sent[0]?.system)
-}, 30_000)
+})
