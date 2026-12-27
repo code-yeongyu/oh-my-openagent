@@ -43,8 +43,11 @@ function describePinnedSubmodules() {
 // before the job's own limit ends the job.
 const CI_ATTEMPT_LIMIT_MS = 120_000
 
-async function updateSubmodules() {
-  const args = ["submodule", "update", "--init", "--recursive", ...upstreamPaths]
+async function updateSubmodules(attempt) {
+  // git clones all three before it fills the first folder. If an attempt ends in between, the next one finds the right
+  // commit already there and leaves that folder empty, unless it is forced. Outside of CI a folder may hold changes.
+  const force = process.env.CI && attempt > 1 ? ["--force"] : []
+  const args = ["submodule", "update", "--init", "--recursive", ...force, ...upstreamPaths]
   // Only in CI: a process group of its own would not get a person's Ctrl+C. Windows has no such group.
   if (!process.env.CI || process.platform === "win32") {
     execFileSync("git", args, { cwd: repoRoot, stdio: "inherit", windowsHide: true })
@@ -70,7 +73,7 @@ async function initSubmodules({ strict }) {
   const maxAttempts = 3
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     try {
-      await updateSubmodules()
+      await updateSubmodules(attempt)
       return true
     } catch (error) {
       if (attempt < maxAttempts) {
