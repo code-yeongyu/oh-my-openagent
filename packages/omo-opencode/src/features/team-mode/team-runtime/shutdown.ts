@@ -157,3 +157,7 @@ export async function rejectShutdown(
     config,
   )
 }
+
+export type { DeleteTeamResult, TeamTaskCancellationResults } from "./delete-team"
+export type { CleanupTeamRunResourcesReport, CleanupTeamRunResourcesKeptWorktree } from "./cleanup-team-run-resources"
+export type { KeptWorktree } from "./create"

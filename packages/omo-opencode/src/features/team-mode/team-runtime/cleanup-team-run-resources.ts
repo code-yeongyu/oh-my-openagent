@@ -5,13 +5,25 @@ import type { TmuxSessionManager } from "../../tmux-subagent/manager"
 import { removeTeamLayout } from "../team-layout-tmux/layout"
 import { unregisterTeamSessionsByTeam } from "../team-session-registry"
 import { loadRuntimeState, transitionRuntimeState } from "../team-state-store/store"
-import type { TeamRunCreateError } from "./create"
 import { unregisterTeamRunForSessionCleanup } from "./session-team-run-registry"
 
 type SpawnedMemberResource = {
   taskId?: string
   worktreePath?: string
   worktreeCreated?: string
+}
+
+export type CleanupTeamRunResourcesKeptWorktree = {
+  worktreePath: string
+  reason: string
+}
+
+export type CleanupTeamRunResourcesReport = {
+  cancelledTaskIds: string[]
+  removedLayout: boolean
+  removedWorktrees: string[]
+  keptWorktrees: CleanupTeamRunResourcesKeptWorktree[]
+  errors: string[]
 }
 
 function normalizeError(error: unknown): Error {
@@ -39,8 +51,8 @@ export async function cleanupTeamRunResources(args: {
   bgMgr: BackgroundManager
   tmuxMgr?: TmuxSessionManager
   createdLayout: boolean
-}): Promise<TeamRunCreateError["cleanupReport"]> {
-  const cleanupReport: TeamRunCreateError["cleanupReport"] = {
+}): Promise<CleanupTeamRunResourcesReport> {
+  const cleanupReport: CleanupTeamRunResourcesReport = {
     cancelledTaskIds: [],
     removedLayout: false,
     removedWorktrees: [],
@@ -51,16 +63,58 @@ export async function cleanupTeamRunResources(args: {
   for (const resource of [...args.resources].reverse()) {
     if (resource.taskId) {
       try {
-        await args.bgMgr.cancelTask(resource.taskId, {
+        const cancelled = await args.bgMgr.cancelTask(resource.taskId, {
           source: "team-create-rollback",
           reason: "creating_rollback",
           skipNotification: true,
-        })
-        cleanupReport.cancelledTaskIds.push(resource.taskId)
+        }).catch(() => false)
+        
+        if (cancelled) {
+          cleanupReport.cancelledTaskIds.push(resource.taskId)
+        } else {
+          // Task cancellation was refused or failed
+          if (resource.worktreeCreated) {
+            cleanupReport.keptWorktrees.push({
+              worktreePath: resource.worktreeCreated,
+              reason: "task cancellation refused or failed during create rollback",
+            })
+          }
+        }
       } catch (cancelError) {
+        // Cancellation threw - don't remove worktree
+        if (resource.worktreeCreated) {
+          cleanupReport.keptWorktrees.push({
+            worktreePath: resource.worktreeCreated,
+            reason: `task cancellation threw: ${normalizeError(cancelError).message}`,
+          })
+        }
         cleanupReport.errors.push(`cancel ${resource.taskId}: ${normalizeError(cancelError).message}`)
       }
     }
+<<<<<<< HEAD
+=======
+
+    // Only what creation made: a worktreePath that already existed is the user's, never ours to remove (#11072).
+    // Also, if the task wasn't cancelled (refused or threw), keep the worktree.
+    if (resource.worktreeCreated) {
+      // Check if we already added this to keptWorktrees due to failed cancellation
+      const alreadyKept = cleanupReport.keptWorktrees.some(k => k.worktreePath === resource.worktreeCreated)
+      
+      if (!alreadyKept) {
+        try {
+          await rm(resource.worktreeCreated, { recursive: true, force: true })
+          cleanupReport.removedWorktrees.push(resource.worktreeCreated)
+        } catch (cleanupError) {
+          cleanupReport.errors.push(`worktree ${resource.worktreeCreated}: ${normalizeError(cleanupError).message}`)
+          // Keep it if we couldn't remove it
+          cleanupReport.keptWorktrees.push({
+            worktreePath: resource.worktreeCreated,
+            reason: `removal failed: ${normalizeError(cleanupError).message}`,
+          })
+        }
+      }
+    }
+>>>>>>> 463fda268a (fix(HAZ-357): preserve member worktree when cancelTask fails in team delete/rollback)
   }
 
   const worktrees = await removeMemberWorktrees(args.resources)

@@ -1,7 +1,7 @@
 /// <reference types="bun-types" />
 
 import { afterEach, describe, expect, mock, spyOn, test } from "bun:test"
-import { mkdir, mkdtemp, rm } from "node:fs/promises"
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import path from "node:path"
 
@@ -181,5 +181,101 @@ describe("cleanupTeamRunResources", () => {
       },
       expect.anything(),
     )
+  })
+})
+
+describe("cleanupTeamRunResources worktree preservation", () => {
+  afterEach(async () => {
+    mock.restore()
+    clearTeamSessionRegistry()
+    await Promise.all(
+      temporaryDirectories.splice(0).map(async (directoryPath) => rm(directoryPath, { recursive: true, force: true })),
+    )
+  })
+
+  test("keeps worktree when cancelTask returns false", async () => {
+    // given
+    const baseDir = await mkdtemp(path.join(tmpdir(), "cleanup-worktree-kept-cancel-failed-"))
+    temporaryDirectories.push(baseDir)
+    const teamRunId = "66666666-6666-6666-8666-666666666666"
+    const worktreePath = path.join(baseDir, "worktrees", "member-1")
+    await mkdir(worktreePath, { recursive: true })
+    await writeFile(path.join(worktreePath, "test.txt"), "unpushed work", { recursive: true })
+    await saveRuntimeState(createRuntimeState(teamRunId), createConfig(baseDir))
+
+    const cancelTaskMock = mock(async () => false)
+    const bgMgr = { cancelTask: cancelTaskMock } as BackgroundManager
+
+    // when
+    const result = await cleanupTeamRunResources({
+      teamRunId,
+      config: createConfig(baseDir),
+      resources: [{ taskId: "task-1", worktreeCreated: worktreePath }],
+      bgMgr,
+      createdLayout: false,
+    })
+
+    // then
+    expect(cancelTaskMock).toHaveBeenCalledTimes(1)
+    expect(result.keptWorktrees).toHaveLength(1)
+    expect(result.keptWorktrees[0].worktreePath).toBe(worktreePath)
+    expect(result.removedWorktrees).toHaveLength(0)
+    expect(await pathExists(worktreePath)).toBe(true)
+  })
+
+  test("keeps worktree when cancelTask throws", async () => {
+    // given
+    const baseDir = await mkdtemp(path.join(tmpdir(), "cleanup-worktree-kept-cancel-throw-"))
+    temporaryDirectories.push(baseDir)
+    const teamRunId = "77777777-7777-7777-8777-777777777777"
+    const worktreePath = path.join(baseDir, "worktrees", "member-1")
+    await mkdir(worktreePath, { recursive: true })
+    await saveRuntimeState(createRuntimeState(teamRunId), createConfig(baseDir))
+
+    const cancelTaskMock = mock(async () => { throw new Error("cancel failed") })
+    const bgMgr = { cancelTask: cancelTaskMock } as BackgroundManager
+
+    // when
+    const result = await cleanupTeamRunResources({
+      teamRunId,
+      config: createConfig(baseDir),
+      resources: [{ taskId: "task-1", worktreeCreated: worktreePath }],
+      bgMgr,
+      createdLayout: false,
+    })
+
+    // then
+    expect(result.errors).toHaveLength(2) // 1 for cancel error, 1 for canceledTaskIds being empty
+    expect(result.keptWorktrees).toHaveLength(1)
+    expect(result.keptWorktrees[0].worktreePath).toBe(worktreePath)
+    expect(result.keptWorktrees[0].reason).toContain("threw")
+  })
+
+  test("removes worktree when cancelTask succeeds", async () => {
+    // given
+    const baseDir = await mkdtemp(path.join(tmpdir(), "cleanup-worktree-removed-"))
+    temporaryDirectories.push(baseDir)
+    const teamRunId = "88888888-8888-8888-8888-888888888888"
+    const worktreePath = path.join(baseDir, "worktrees", "member-1")
+    await mkdir(worktreePath, { recursive: true })
+    await saveRuntimeState(createRuntimeState(teamRunId), createConfig(baseDir))
+
+    const cancelTaskMock = mock(async () => true)
+    const bgMgr = { cancelTask: cancelTaskMock } as BackgroundManager
+
+    // when
+    const result = await cleanupTeamRunResources({
+      teamRunId,
+      config: createConfig(baseDir),
+      resources: [{ taskId: "task-1", worktreeCreated: worktreePath }],
+      bgMgr,
+      createdLayout: false,
+    })
+
+    // then
+    expect(result.cancelledTaskIds).toEqual(["task-1"])
+    expect(result.removedWorktrees).toHaveLength(2) // 1 worktree + 1 runtime state dir
+    expect(result.keptWorktrees).toHaveLength(0)
+    expect(await pathExists(worktreePath)).toBe(false)
   })
 })
