@@ -214,6 +214,22 @@ describe("omo-senpi ulw-loop footer status", () => {
     expect(timers.activeCount()).toBe(0)
   })
 
+  it("#given an active footer #when a switch is only announced #then the footer stays", async () => {
+    const timers = fakeTimers()
+    const ui = recordingUi()
+    const pi = await registerFooterScenario({ goalActive: () => true, outputs: [activeStatus()], timers })
+    const host = sessionEventCtx("/repo", { ui })
+    await dispatchRunEnd(pi, { type: "agent_end", messages: [{ role: "assistant", stopReason: "stop" }] }, host)
+    const shown = ui.calls.length
+    expect(timers.activeCount()).toBe(1)
+
+    // The host can still refuse the switch; session_shutdown is what ends the session.
+    await pi.dispatch("session_before_switch", { type: "session_before_switch", reason: "new" }, host)
+
+    expect(ui.calls).toHaveLength(shown)
+    expect(timers.activeCount()).toBe(1)
+  })
+
   it("#given an active footer #when the run ends on a blocked outcome #then the footer still syncs for the finished run", async () => {
     const timers = fakeTimers()
     const ui = recordingUi()

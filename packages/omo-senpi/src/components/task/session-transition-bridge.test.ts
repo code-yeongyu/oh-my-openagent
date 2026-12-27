@@ -222,6 +222,44 @@ describe("createSessionTransitionBridge buffered-completion round trip", () => {
     expect(runtime.parentState().kind).toBe("idle")
   })
 
+  // The engine closes an announced switch that left this session open with session_switch_failed (senpi#9725).
+  it("#given a completion buffered while a switch was announced #when the switch is refused or fails #then the completion is delivered", async () => {
+    // given
+    const runtime = new TaskRuntimeContext("/project")
+    const store = fakeStore(completedRecord("session-a"))
+    const notifier = capturingNotifier()
+    const completion = createCompletionNotifier({ notifier, store })
+    const transitions = createSessionTransitionBridge({ runtime, notifier: completion })
+    const { pi } = wireHarness("session-a", { transitions })
+    await pi.dispatch("session_before_switch", { type: "session_before_switch", reason: "resume" }, {})
+    completion.notifyTerminal({ record: store.record(), parentState: runtime.parentState(), runInBackground: true })
+    expect(notifier.enqueued).toHaveLength(0)
+
+    // when
+    await pi.dispatch("session_switch_failed", { type: "session_switch_failed", reason: "resume", cancelled: true }, {})
+
+    // then
+    expect(notifier.enqueued).toHaveLength(1)
+    expect(runtime.parentState().kind).toBe("idle")
+  })
+
+  it("#given a compaction running #when an announced switch fails #then the completion stays held until the compaction ends", () => {
+    // given
+    const runtime = new TaskRuntimeContext("/project")
+    const store = fakeStore(completedRecord("session-a"))
+    const notifier = capturingNotifier()
+    const completion = createCompletionNotifier({ notifier, store })
+    const bridge = createSessionTransitionBridge({ runtime, notifier: completion })
+    bridge.onBeforeCompact("session-a")
+    completion.notifyTerminal({ record: store.record(), parentState: runtime.parentState(), runInBackground: true })
+
+    // when / then
+    bridge.onSwitchFailed("session-a")
+    expect(notifier.enqueued).toHaveLength(0)
+    bridge.onCompact("session-a")
+    expect(notifier.enqueued).toHaveLength(1)
+  })
+
   it("#given a session shutting down #when its compaction then fails #then its completions stay held for the next session", () => {
     // given
     const runtime = new TaskRuntimeContext("/project")

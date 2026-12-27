@@ -21,6 +21,8 @@ export interface SessionTransitionBridgeDeps {
 
 export interface SessionTransitionBridge {
   onBeforeSwitch(sessionId: string | undefined): void
+  /** The announced switch did not happen: the session stays open. */
+  onSwitchFailed(sessionId: string | undefined): void
   onBeforeCompact(sessionId: string | undefined): void
   /** The compaction ended: applied, refused, stopped or failed. */
   onCompact(sessionId: string | undefined): void
@@ -55,15 +57,21 @@ export function createSessionTransitionBridge(deps: SessionTransitionBridgeDeps)
     deps.notifier.flushBuffered({ sessionId: buffered, replaced })
   }
 
+  // An end counts only for the transition it ends: a shutdown stays marked when the compaction it cut short ends, and
+  // a compaction when a switch announced during it is refused.
+  const endOf =
+    (transition: ParentTransition) =>
+    (sessionId: string | undefined): void => {
+      if (marked?.transition === transition) resolve(sessionId)
+    }
+
   return {
     onBeforeSwitch: (sessionId) => mark("session_switching", sessionId),
+    // The SAME session resumes after either, so its completion buffer is delivered, never dropped.
+    onSwitchFailed: endOf("session_switching"),
     onBeforeCompact: (sessionId) => mark("compacting", sessionId),
     onShutdown: (sessionId) => mark("session_shutdown", sessionId),
-    // Compaction resumes the SAME session, so its completion buffer is delivered, never dropped. A compaction the
-    // shutdown or a switch cut short ends too, and must not open the session those are closing.
-    onCompact: (sessionId) => {
-      if (marked?.transition === "compacting") resolve(sessionId)
-    },
+    onCompact: endOf("compacting"),
     onSessionStart: (sessionId) => resolve(sessionId),
   }
 }
