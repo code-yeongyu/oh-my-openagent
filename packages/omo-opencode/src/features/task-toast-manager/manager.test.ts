@@ -90,7 +90,7 @@ describe("TaskToastManager", () => {
       toastManager.addTask({
         id: "task_2",
         description: "Second task",
-        agent: "librarian",
+        agent: "oracle",
         isBackground: true,
       })
 

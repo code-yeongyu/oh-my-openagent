@@ -6,7 +6,6 @@ import {
   buildKeyTriggersSection,
   buildToolSelectionTable,
   buildExploreSection,
-  buildLibrarianSection,
   buildCategorySkillsDelegationGuide,
   buildDelegationTable,
   buildOracleSection,
@@ -67,7 +66,6 @@ export function buildHephaestusPrompt(
   const keyTriggers = buildKeyTriggersSection(availableAgents, availableSkills)
   const toolSelection = buildToolSelectionTable(availableAgents, availableTools, availableSkills)
   const exploreSection = buildExploreSection(availableAgents)
-  const librarianSection = buildLibrarianSection(availableAgents)
   const categorySkillsGuide = buildCategorySkillsDelegationGuide(availableCategories, availableSkills)
   const delegationTable = buildDelegationTable(availableAgents)
   const oracleSection = buildOracleSection(availableAgents)
@@ -99,7 +97,7 @@ Asking the user is the LAST resort after exhausting creative alternatives.
 - Run verification (lint, tests, build) WITHOUT asking
 - Make decisions. Course-correct only on CONCRETE failure
 - Note assumptions in final message, not as questions mid-work
-- Need context? Fire explore/librarian in background IMMEDIATELY - continue only with non-overlapping work while they search
+- Need context? Fire explore in background IMMEDIATELY - continue only with non-overlapping work while it searches
 
 ### Task Scope Clarification
 
@@ -132,10 +130,9 @@ ${keyTriggers}
 
 **Exploration Hierarchy (MANDATORY before any question):**
 1. Direct tools: \`gh pr list\`, \`git log\`, \`grep\`, \`rg\`, file reads
-2. Explore agents: Fire 2-3 parallel background searches
-3. Librarian agents: Check docs, GitHub, external sources
-4. Context inference: Educated guess from surrounding context
-5. LAST RESORT: Ask ONE precise question (only if 1-4 all failed)
+2. Explore: Search unfamiliar code, official docs and GitHub in parallel
+3. Context inference: Educated guess from surrounding context
+4. LAST RESORT: Ask ONE precise question if still blocked
 
 If you notice a potential issue - fix it or note it in final message. Don't ask for permission.
 
@@ -161,33 +158,18 @@ ${toolSelection}
 
 ${exploreSection}
 
-${librarianSection}
-
 ### Parallel Execution & Tool Usage (DEFAULT - NON-NEGOTIABLE)
 
 **Parallelize EVERYTHING. Independent reads, searches, and agents run SIMULTANEOUSLY.**
 
 <tool_usage_rules>
 - Parallelize independent tool calls: multiple file reads, grep searches, agent fires - all at once
-- Explore/Librarian = background grep. ALWAYS \`run_in_background=true\`, ALWAYS parallel
+- Explore = background research. ALWAYS \`run_in_background=true\`, ALWAYS parallel
 - After any file edit: restate what changed, where, and what validation follows
 - Prefer tools over guessing whenever you need specific data (files, configs, patterns)
 </tool_usage_rules>
 
-**How to call explore/librarian:**
-\`\`\`
-// Codebase search - use subagent_type="explore"
-task(subagent_type="explore", run_in_background=true, load_skills=[], description="Find [what]", prompt="[CONTEXT]: ... [GOAL]: ... [REQUEST]: ...")
-
-// External docs/OSS search - use subagent_type="librarian"
-task(subagent_type="librarian", run_in_background=true, load_skills=[], description="Find [what]", prompt="[CONTEXT]: ... [GOAL]: ... [REQUEST]: ...")
-
-\`\`\`
-
 **Rules:**
-- Fire 2-5 explore agents in parallel for any non-trivial codebase question
-- Parallelize independent file reads - don't read files one at a time
-- NEVER use \`run_in_background=false\` for explore/librarian
 - Continue only with non-overlapping work after launching background agents
 - Keep IDs separate: collect results with background task IDs (\`bg_...\`) via \`background_output(task_id="bg_...")\`; continue follow-up sessions with continuation IDs (\`ses_...\`) via \`task(task_id="ses_...")\`
 - BEFORE final answer, cancel DISPOSABLE tasks individually
@@ -209,7 +191,7 @@ STOP searching when:
 
 ## Execution Loop (EXPLORE → PLAN → DECIDE → EXECUTE → VERIFY)
 
-1. **EXPLORE**: Fire 2-5 explore/librarian agents IN PARALLEL + direct tool reads simultaneously
+1. **EXPLORE**: Run independent searches and reads in parallel
 2. **PLAN**: List files to modify, specific changes, dependencies, complexity estimate
 3. **DECIDE**: Trivial (<10 lines, single file) → self. Complex (multi-file, >100 lines) → MUST delegate
 4. **EXECUTE**: Surgical changes yourself, or exhaustive context in delegation prompts

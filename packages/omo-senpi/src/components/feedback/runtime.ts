@@ -2,6 +2,7 @@
 // imported through `#omo-feedback-runtime` on first use (see runtime-loader.ts). The entry bundle keeps only the
 // command and RPC shells; collection, draft building, the draft store, the upload and the TUI command flow live here.
 
+import { savePending, retryPending } from "./pending"
 import { randomUUID } from "node:crypto"
 import { createCredentialStore, type CredentialStore, quietNotice, SignInError } from "@oh-my-opencode/account-core"
 import type { ComponentLogger } from "../../extension/types"
@@ -21,6 +22,7 @@ import {
   type ReportClient,
   type ReportTransport,
   type SubmitResult,
+  type SubmitOptions,
 } from "./submit"
 
 const DRAFT_TTL_MS = 30 * 60 * 1000
@@ -69,7 +71,7 @@ export interface FeedbackCoreConfig {
 
 export interface FeedbackCore {
   prepare(session: FeedbackSessionLike | undefined, input: unknown, redact: UploadRedactor): Promise<FeedbackDraft>
-  submit(input: unknown, redact: UploadRedactor): Promise<SubmitResult>
+  submit(input: unknown, redact: UploadRedactor, capture?: SubmitOptions["capture"]): Promise<SubmitResult>
 }
 
 interface StoredDraft {
@@ -239,7 +241,11 @@ export function createFeedbackCore(config: FeedbackCoreConfig): FeedbackCore {
     return draft
   }
 
-  const submit = async (input: unknown, redact: UploadRedactor): Promise<SubmitResult> => {
+  const submit = async (
+    input: unknown,
+    redact: UploadRedactor,
+    capture?: SubmitOptions["capture"],
+  ): Promise<SubmitResult> => {
     const draftId: unknown = Reflect.get(Object(input), "draftId")
     const stored = typeof draftId === "string" ? drafts.get(draftId) : undefined
     if (stored === undefined) return { kind: "refused", reason: "unavailable" }
@@ -254,6 +260,7 @@ export function createFeedbackCore(config: FeedbackCoreConfig): FeedbackCore {
       captured.length > 0 &&
       identityHashesAllowed({ env, ...(stored.cwd === undefined ? {} : { session: { cwd: stored.cwd } }) })
     const result = await submitReport({
+      ...(capture ? { capture } : {}),
       draft: keepHashes || captured.length === 0 ? stored.draft : withoutIdentityHashes(stored.draft, captured),
       kind: kind === "feedback" || kind === "other" ? kind : "bug",
       description: typeof description === "string" ? description : "",
@@ -291,7 +298,8 @@ export interface FeedbackCommand {
   readonly env: Readonly<Record<string, string | undefined>>
   readonly credentialStore?: CredentialStore
   readonly prepare: () => Promise<FeedbackDraft>
-  readonly submit: (input: unknown) => Promise<SubmitResult>
+  readonly submit: (input: unknown, capture: NonNullable<SubmitOptions["capture"]>) => Promise<SubmitResult>
+  readonly replay: Pick<SubmitOptions, "transport" | "stateDir" | "redact"> & { cwd?: string }
 }
 
 /** The TUI flow behind /feedback and /bug: describe, see the notice, optionally see exactly what is sent, then Send. */
@@ -303,7 +311,13 @@ export async function runFeedbackCommand({
   credentialStore,
   prepare,
   submit,
+  replay,
 }: FeedbackCommand): Promise<void> {
+  const apiOrigin = env.OMO_SERVICE_API_URL ?? "https://api.omo.dev"
+  if (/^retry(?:\s|$)/.test(args.trim())) {
+    const { token } = await cliAccessToken(apiOrigin, env, credentialStore)
+    return retryPending({ ...replay, apiOrigin, env, accessToken: token }, args.trim().slice(5).trim(), ui)
+  }
   let prepared: FeedbackDraft
   try {
     prepared = await prepare()
@@ -336,7 +350,22 @@ export async function runFeedbackCommand({
     credentialStore,
   )
   if (fellBack) ui.notify(SIGNED_OUT_SEND, "warning")
-  const result = await submit({ draftId: prepared.draftId, kind, description, accessToken: token })
+  let pending: { json: string; key: string } | undefined
+  const result = await submit({ draftId: prepared.draftId, kind, description, accessToken: token }, (json, key) => {
+    pending = { json, key }
+  })
+  if (
+    pending &&
+    result.kind === "refused" &&
+    ["sign-in-required", "unavailable", "service-unavailable", "rate-limited"].includes(result.reason)
+  ) {
+    const saved = savePending(replay.stateDir, pending, apiOrigin, token !== null, replay.cwd)
+    ui.notify(
+      `${resultMessage(result)} ${saved ? `Saved locally. Retry with /bug retry ${pending.key}` : "Could not save locally. Check disk space and permissions before submitting again."}`,
+      "error",
+    )
+    return
+  }
   ui.notify(resultMessage(result), result.kind === "refused" ? "error" : "info")
 }
 
@@ -371,6 +400,7 @@ export function resultMessage(result: SubmitResult): string {
       return "Your earlier report already reached the OmO team, so it was not sent again."
     case "refused":
       if (result.reason === "service-rejected" || result.reason === "service-unavailable") {
+        if (result.code === "reports_disabled") return "Anonymous reports are temporarily disabled. Try again later."
         const request = result.requestId === undefined ? "" : ` Request ID: ${result.requestId}.`
         return result.reason === "service-rejected"
           ? `The report was rejected by the service (${result.code}).${request} Update OmO and try again.`

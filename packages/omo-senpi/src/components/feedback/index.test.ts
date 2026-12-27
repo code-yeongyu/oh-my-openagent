@@ -199,14 +199,17 @@ describe("feedback component", () => {
     },
   )
 
-  test.each([401, 403, "network"] as const)(
+  test.each([401, 403, 503, "network"] as const)(
     "#given a %s failure #when /bug sends #then authentication and network actions stay distinct",
     async (failure) => {
-      const { pi, api, component } = host({
+      const { pi, api, component, stateDir, requests, sent, store } = host({
         withRedactor: true,
         response: async () => {
           if (failure === "network") throw new Error("connection refused")
-          return Response.json({ error: { code: "unauthorized" } }, { status: failure })
+          return Response.json(
+            { error: { code: failure === 503 ? "reports_disabled" : "unauthorized" } },
+            { status: failure },
+          )
         },
       })
       await component.register(api, { logger: console, config: { getFlag: () => undefined } })
@@ -221,11 +224,20 @@ describe("feedback component", () => {
       }
       const command = pi.commands.find((entry) => entry.name === "bug")
       await (command?.options.handler as (args: string, ctx: unknown) => Promise<void>)("it broke", ctx)
-      expect(notices).toEqual([
-        failure === "network"
-          ? "The report could not be sent right now. Check your connection and try again."
-          : "Sign in to send a report: run omo login",
-      ])
+      const message = notices.at(-1) ?? ""
+      expect(message).toContain(failure === "network" ? "connection" : failure === 503 ? "Anonymous" : "omo login")
+      const key = new Headers(requests[0]?.headers).get("idempotency-key")
+      expect(message).toContain(`/bug retry ${key}`)
+      const path = join(stateDir, "feedback", `${key}.json`)
+      expectUserOnly(path, stateDir)
+      expect(await Bun.file(path).text()).not.toContain("sk-abcdefghijkl")
+      const next = host({ withRedactor: true, stateDir, credentialStore: store })
+      await next.component.register(next.api, { logger: console, config: { getFlag: () => undefined } })
+      const retry = next.pi.commands.find((entry) => entry.name === "bug")
+      await (retry?.options.handler as (args: string, ctx: unknown) => Promise<void>)(`retry ${key}`, ctx)
+      expect(next.sent).toEqual(sent)
+      expect(new Headers(next.requests[0]?.headers).get("idempotency-key")).toBe(key)
+      expect(existsSync(path)).toBe(false)
     },
   )
 
@@ -696,6 +708,7 @@ describe("report prompt after OmO stopped unexpectedly", () => {
   const launch = async (options: {
     stateDir?: string
     pid: number
+    response?: () => Response
     alive?: (pid: number) => boolean
     choices?: string[]
     hasUI?: boolean
@@ -705,6 +718,7 @@ describe("report prompt after OmO stopped unexpectedly", () => {
     const stops: (() => void)[] = []
     const made = host({
       withRedactor: true,
+      ...(options.response ? { response: options.response } : {}),
       ...(options.stateDir === undefined ? {} : { stateDir: options.stateDir }),
       ...(options.extraEnv === undefined ? {} : { extraEnv: options.extraEnv }),
       component: {
@@ -745,6 +759,27 @@ describe("report prompt after OmO stopped unexpectedly", () => {
 
   // oh-my-openagent#17092: a terminal started by an orchestrator gets its task typed in right after start; a dialog
   // opened at first paint took that input, so the agent began with no task.
+  test("#given disabled intake #when retrying a crash #then opt-out blocks replay and retry preserves the original crash", async () => {
+    const { stateDir } = await launch({ pid: 1100 })
+    leaveMarker(stateDir, 4242, "2026-10-20T01:00:00.000Z")
+    const failed = await launch({
+      stateDir,
+      pid: 1101,
+      choices: ["Send report"],
+      response: () => Response.json({ error: { code: "reports_disabled" } }, { status: 503 }),
+    })
+    await failed.deferred[0]?.()
+    await bugCommand(failed)("", failed.ctx)
+    expect(failed.sent[0]).toContain("2026-10-20T01:00:00.000Z")
+    const args = `retry ${new Headers(failed.requests[0]?.headers).get("idempotency-key")}`
+    const off = await launch({ stateDir, pid: 1102, choices: ["Send report"], extraEnv: { OMO_DISABLE_FEEDBACK: "1" } })
+    await bugCommand(off)(args, off.ctx)
+    expect(off.sent).toHaveLength(0)
+    const next = await launch({ stateDir, pid: 1103, choices: ["Send report"] })
+    await bugCommand(next)(args, next.ctx)
+    expect(next.sent).toEqual(failed.sent)
+  })
+
   test("#given an earlier OmO process left its marker #when the next interactive session starts #then the report offer is a notice and no dialog claims the first input", async () => {
     const seeded = await launch({ pid: 1500 })
     leaveMarker(seeded.stateDir, 4141)

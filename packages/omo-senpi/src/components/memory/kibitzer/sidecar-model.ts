@@ -7,6 +7,7 @@
 // ChildSpec is the normative tool registry: exactly the five read-only closures, bare envelopes
 // (the seed IS the first user message), and turn completion (a silent turn is a finished turn).
 
+import { describe } from "./describe-error"
 import { loadKibitzerPersona, PERSONA_ASSET_FILENAMES } from "@oh-my-opencode/memory-core"
 import type { OmoConfig } from "@oh-my-opencode/omo-config-core"
 
@@ -127,6 +128,7 @@ export interface KibitzerSidecarSpecInput {
   /** `recall/sidecars/<encoded-session>/`: the child's JSONL transcript is the audit trail. */
   readonly sessionDir: string
   readonly agentDir: string
+  readonly projectTrusted?: boolean
   readonly modelRegistry: ChildModelRegistry | undefined
   readonly model: ChildSpec["model"]
   readonly chain: ChildModelChainSpec
@@ -145,6 +147,7 @@ export function buildKibitzerSidecarSpec(input: KibitzerSidecarSpecInput): Child
     cwd: input.cwd,
     sessionDir: input.sessionDir,
     agentDir: input.agentDir,
+    ...(input.projectTrusted === undefined ? {} : { projectTrusted: input.projectTrusted }),
     ...(input.modelRegistry === undefined ? {} : { modelRegistry: input.modelRegistry }),
     ...(input.model === undefined ? {} : { model: input.model }),
     ...input.chain,
@@ -211,6 +214,8 @@ export interface KibitzerSidecarChildStarterOptions {
   readonly loadConfig: () => OmoConfig
   /** The newest registry snapshot the hooks captured; read at start time, never cached here. */
   readonly modelRegistry: () => ChildModelRegistry | undefined
+  /** The parent session's project-trust decision, captured from the live hook ctx; omitted when unknown. */
+  readonly projectTrusted?: () => boolean | undefined
   /** QA seam; production reads the primed persona asset. */
   readonly loadPersona?: () => string
   /** QA seam; production awaits the primed `#omo-task-runtime` load. */
@@ -239,6 +244,7 @@ export function createKibitzerSidecarChildStarter(
   const refusedModels = new Set<string>()
   return async (input) => {
     const registry = options.modelRegistry()
+    const projectTrusted = options.projectTrusted?.()
     const resolution = resolveKibitzerSidecarModel({
       ...(options.category === undefined ? {} : { category: options.category }),
       config: options.loadConfig(),
@@ -284,6 +290,7 @@ export function createKibitzerSidecarChildStarter(
         cwd: options.cwd,
         sessionDir: options.sessionDir,
         agentDir: options.agentDir,
+        ...(projectTrusted === undefined ? {} : { projectTrusted }),
         modelRegistry: registry,
         model:
           registry === undefined || runtime === undefined
@@ -313,8 +320,4 @@ export function createKibitzerSidecarChildStarter(
     }
     throw new KibitzerSidecarStartError("session_create_failed", describe(lastError), { cause: lastError })
   }
-}
-
-function describe(error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
 }

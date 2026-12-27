@@ -33,7 +33,6 @@ for (const write of ["steering", "outcome retry"] as const) {
 
     // when
     const result = await bounded(parent.manager.cancelTask(child.task_id), "the first stop")
-    await new Promise<void>((resolve) => setImmediate(resolve))
 
     // then
     expect(attempts).toBe(write === "steering" ? 1 : 2)
@@ -77,7 +76,6 @@ for (const path of ["individual", "parent"] as const) {
 
     // when
     const first = await bounded(stop(), "unconfirmed stop")
-    await new Promise<void>((resolve) => setImmediate(resolve))
 
     // then
     expect(first.kind).toBe("cancel_pending")

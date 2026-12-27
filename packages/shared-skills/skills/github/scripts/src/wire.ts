@@ -108,6 +108,9 @@ export const createWire = (deps: Deps) => {
           headers: {
             authorization: `Bearer ${token}`,
             accept: req.accept ?? "application/vnd.github+json",
+            // Pinned on purpose, supported until 2028-03-10. Moving to 2026-03-10 is a migration, not a bump:
+            // it drops merge_commit_sha from pull request responses (read by pr.list) and the singular
+            // assignee, and changes the run.dispatch and attestation responses.
             "x-github-api-version": "2022-11-28",
             "user-agent": "github-skill",
             ...type,

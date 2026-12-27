@@ -1,5 +1,4 @@
-import { lstat, mkdir, readFile, writeFile } from "node:fs/promises"
-import { dirname } from "node:path"
+import { readCodexConfig, writeCodexConfig } from "./codex-config-atomic-write"
 import { parseAgentHeaderName, parseHookStateHeaderKey, parsePluginHeaderKey } from "./codex-config-toml-sections"
 
 const MANAGED_MARKETPLACES = ["sisyphuslabs", "lazycodex", "code-yeongyu-codex-plugins"] as const
@@ -11,7 +10,6 @@ const CURRENT_MANAGED_CODEX_AGENT_NAMES = [
   "lazycodex-worker-high",
   "lazycodex-worker-low",
   "lazycodex-worker-medium",
-  "librarian",
   "metis",
   "momus",
   "plan",
@@ -40,16 +38,13 @@ export async function cleanupCodexConfig(
   readonly changed: boolean
   readonly backupPath?: string
 }> {
-  if (!(await configExists(configPath))) return { changed: false }
-
-  const original = await readFile(configPath, "utf8")
+  const original = readCodexConfig(configPath)
+  if (original === undefined) return { changed: false }
   const next = cleanupCodexLightConfigText(original)
   if (next === original) return { changed: false }
 
   const backupPath = `${configPath}.backup-${formatBackupTimestamp(now?.() ?? new Date())}`
-  await mkdir(dirname(configPath), { recursive: true })
-  await writeFile(backupPath, original)
-  await writeFile(configPath, `${next.trimEnd()}\n`)
+  writeCodexConfig(configPath, `${next.trimEnd()}\n`, { path: backupPath, content: original })
   return { changed: true, backupPath }
 }
 
@@ -112,19 +107,4 @@ function parseTomlHeader(line: string): string | null {
 
 function formatBackupTimestamp(date: Date): string {
   return date.toISOString().replace(/[:.]/g, "-")
-}
-
-async function configExists(path: string): Promise<boolean> {
-  try {
-    await lstat(path)
-    return true
-  } catch (error) {
-    if (nodeErrorCode(error) === "ENOENT") return false
-    throw error
-  }
-}
-
-function nodeErrorCode(error: unknown): string | null {
-  if (!(error instanceof Error) || !("code" in error)) return null
-  return typeof error.code === "string" ? error.code : null
 }

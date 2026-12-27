@@ -18,7 +18,6 @@ async function makeFixture(): Promise<{ codexHome: string; pluginRoot: string }>
   await mkdir(join(pluginRoot, "components", "ultrawork", "agents"), { recursive: true })
   await mkdir(join(pluginRoot, "components", "ulw-loop", "agents"), { recursive: true })
   await writeFile(join(pluginRoot, "components", "ultrawork", "agents", "explorer.toml"), 'name = "explorer"\n')
-  await writeFile(join(pluginRoot, "components", "ultrawork", "agents", "librarian.toml"), 'name = "librarian"\n')
   await writeFile(join(pluginRoot, "components", "ulw-loop", "agents", "planner.toml"), 'name = "planner"\n')
   return { codexHome, pluginRoot }
 }
@@ -32,7 +31,7 @@ describe("linkCachedPluginAgents", () => {
     const linked = await linkCachedPluginAgents({ codexHome, pluginRoot, platform: "linux" })
 
     // then
-    expect(linked.map((entry) => entry.name).sort()).toEqual(["explorer.toml", "librarian.toml", "planner.toml"])
+    expect(linked.map((entry) => entry.name).sort()).toEqual(["explorer.toml", "planner.toml"])
     for (const entry of linked) {
       const linkStat = await lstat(entry.path)
       expect(linkStat.isSymbolicLink()).toBe(false)
@@ -50,7 +49,7 @@ describe("linkCachedPluginAgents", () => {
     const linked = await linkCachedPluginAgents({ codexHome, pluginRoot, platform: "darwin" })
 
     // then
-    expect(linked).toHaveLength(3)
+    expect(linked).toHaveLength(2)
     for (const entry of linked) {
       const linkStat = await lstat(entry.path)
       expect(linkStat.isSymbolicLink()).toBe(false)
@@ -66,7 +65,7 @@ describe("linkCachedPluginAgents", () => {
     const linked = await linkCachedPluginAgents({ codexHome, pluginRoot, platform: "win32" })
 
     // then
-    expect(linked).toHaveLength(3)
+    expect(linked).toHaveLength(2)
     for (const entry of linked) {
       const linkStat = await lstat(entry.path)
       expect(linkStat.isSymbolicLink()).toBe(false)
@@ -241,7 +240,6 @@ describe("linkCachedPluginAgents", () => {
     const manifest = JSON.parse(manifestContent) as { agents: string[] }
     expect(manifest.agents.sort()).toEqual([
       join(codexHome, "agents", "explorer.toml"),
-      join(codexHome, "agents", "librarian.toml"),
       join(codexHome, "agents", "planner.toml"),
     ])
   })
@@ -256,9 +254,9 @@ describe("linkCachedPluginAgents", () => {
     const linked = await linkCachedPluginAgents({ codexHome, pluginRoot, platform: "linux" })
 
     // then
-    expect(linked).toHaveLength(3)
+    expect(linked).toHaveLength(2)
     const entries = (await readdir(join(codexHome, "agents"))).sort()
-    expect(entries).toEqual([".lazycodex-agent-models.json", "explorer.toml", "librarian.toml", "planner.toml"])
+    expect(entries).toEqual([".lazycodex-agent-models.json", "explorer.toml", "planner.toml"])
   })
 
   test("discovers TOMLs across multiple component agent directories", async () => {
@@ -300,7 +298,7 @@ describe("linkCachedPluginAgents", () => {
     const linked = await linkCachedPluginAgents({ codexHome, pluginRoot })
 
     // then
-    expect(linked).toHaveLength(3)
+    expect(linked).toHaveLength(2)
     for (const entry of linked) {
       const linkStat = await lstat(entry.path)
       expect(linkStat.isSymbolicLink()).toBe(false)

@@ -16,7 +16,8 @@ Miri is an interpreter for Rust's MIR (Mid-level IR). It executes your test suit
 - Catches aliasing violations that compile and run correctly on every platform today but are UB that future compiler optimizations will exploit.
 - Catches data races under a configurable scheduling model.
 - Catches provenance violations that are impossible to observe on real hardware.
-- **Zero false positives** — if Miri says it is UB, it is UB. Period.
+- **Default-model errors are UB.** Aliasing-model and symbolic-alignment errors
+  are rules to fix; if a model artifact is proven, record the output.
 
 ### Installation
 
@@ -145,7 +146,7 @@ Use sparingly — isolation is a feature, not a limitation. Tests that need I/O 
 miri:
   runs-on: ubuntu-latest
   steps:
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@v7
     - uses: dtolnay/rust-toolchain@nightly
       with:
         components: miri, rust-src
@@ -226,7 +227,6 @@ RUSTFLAGS="-Zsanitizer=memory -Zsanitizer-memory-track-origins" cargo +nightly t
 Detects: integer overflow, misaligned access, null dereference, and other C/C++-style UB at the LLVM level.
 
 ```bash
-RUSTFLAGS="-Zsanitizer=undefined" cargo +nightly test -Zbuild-std --target x86_64-unknown-linux-gnu
 ```
 
 ### Sanitizer Limitations

@@ -81,7 +81,7 @@ describe("taskCallLines", () => {
     ].join("\n")
 
     // when
-    const [line = ""] = taskCallLines({ prompt, category: "ultrabrain", run_in_background: true })
+    const [line = ""] = taskCallLines({ prompt, category: "architect", run_in_background: true })
 
     // then
     expect(line).toContain("실제 프롬프트")
@@ -228,7 +228,7 @@ describe("taskResultLines", () => {
       task_id: "st_0000000c",
       status: "pending",
       mode: "spawn" as const,
-      category: "ultrabrain",
+      category: "unspecified-low",
       model: "openai/gpt-5.6-sol",
       resolved_model: {
         provider: "openai",
@@ -247,7 +247,7 @@ describe("taskResultLines", () => {
     const row = taskResultLines(details).join(" ")
 
     // then
-    expect(row).toContain("category:ultrabrain(openai/gpt-5.6-sol:xhigh)")
+    expect(row).toContain("category:unspecified-low(openai/gpt-5.6-sol:xhigh)")
     expect(row.match(/xhigh/gu)).toHaveLength(1)
     expect(row).toContain("background")
     expect(row).toContain("pending")
@@ -256,13 +256,13 @@ describe("taskResultLines", () => {
     expect(row).toContain("reason:provider capacity")
   })
 
-  test("#given resolved category metadata with variant only #when rendered #then the variant is shown", () => {
+  test("#given both reasoning effort and variant #when rendered #then effort wins", () => {
     // given
     const details = {
       task_id: "st_0000000c",
       status: "pending",
       mode: "spawn" as const,
-      category: "ultrabrain",
+      category: "unspecified-low",
       resolved_model: {
         provider: "openai",
         model_id: "gpt-5.6-sol",
@@ -277,7 +277,7 @@ describe("taskResultLines", () => {
     const row = taskResultLines(details).join(" ")
 
     // then
-    expect(row).toContain("category:ultrabrain(openai/gpt-5.6-sol:xhigh)")
+    expect(row).toContain("category:unspecified-low(openai/gpt-5.6-sol:xhigh)")
     expect(row).not.toContain(":sol")
   })
 
@@ -287,7 +287,7 @@ describe("taskResultLines", () => {
       task_id: "st_0000000c",
       status: "pending",
       mode: "spawn" as const,
-      category: "ultrabrain",
+      category: "unspecified-low",
       resolved_model: {
         provider: "openai",
         model_id: "gpt-5.6-sol",
@@ -301,7 +301,7 @@ describe("taskResultLines", () => {
     const row = taskResultLines(details).join(" ")
 
     // then
-    expect(row).toContain("category:ultrabrain(openai/gpt-5.6-sol:xhigh)")
+    expect(row).toContain("category:unspecified-low(openai/gpt-5.6-sol:xhigh)")
   })
 
   test("#given resolved category metadata without effort or variant #when rendered #then the model is shown without a suffix", () => {
@@ -310,7 +310,7 @@ describe("taskResultLines", () => {
       task_id: "st_0000000c",
       status: "pending",
       mode: "spawn" as const,
-      category: "ultrabrain",
+      category: "unspecified-low",
       resolved_model: {
         provider: "openai",
         model_id: "gpt-5.6-sol",
@@ -323,7 +323,7 @@ describe("taskResultLines", () => {
     const row = taskResultLines(details).join(" ")
 
     // then
-    expect(row).toContain("category:ultrabrain(openai/gpt-5.6-sol)")
+    expect(row).toContain("category:unspecified-low(openai/gpt-5.6-sol)")
     expect(row).not.toContain(":xhigh")
     expect(row).not.toContain(":sol")
   })
@@ -353,7 +353,7 @@ describe("taskResultLines", () => {
       task_id: "st_0000000e",
       status: "pending",
       mode: "spawn" as const,
-      category: "ultrabrain",
+      category: "unspecified-low",
       resolved_model: {
         provider: "openai",
         model_id: "gpt-5.6-sol",
@@ -369,8 +369,8 @@ describe("taskResultLines", () => {
     const compact = renderTaskResultComponent(details, ANSI_THEME).render(96).join(" ")
 
     // then
-    expect(plain).toContain("category:ultrabrain(openai/gpt-5.6-sol:xhigh)")
-    expect(compact).toContain("category:ultrabrain(openai/gpt-5.6-sol:xhigh)")
+    expect(plain).toContain("category:unspecified-low(openai/gpt-5.6-sol:xhigh)")
+    expect(compact).toContain("category:unspecified-low(openai/gpt-5.6-sol:xhigh)")
   })
 
   test("#given resolved category context #when the real result component renders at width 80 #then provider, model, and reasoning stay visible within bounds", () => {
@@ -379,7 +379,7 @@ describe("taskResultLines", () => {
       task_id: "st_0000000e",
       status: "pending",
       mode: "spawn" as const,
-      category: "ultrabrain",
+      category: "unspecified-low",
       resolved_model: {
         provider: "openai",
         model_id: "gpt-5.6-sol",
@@ -396,7 +396,7 @@ describe("taskResultLines", () => {
     const rendered = renderTaskResultComponent(details, ANSI_THEME).render(80)
 
     // then
-    expect(rendered.join(" ")).toContain("category:ultrabrain(openai/gpt-5.6-sol:xhigh)")
+    expect(rendered.join(" ")).toContain("category:unspecified-low(openai/gpt-5.6-sol:xhigh)")
     for (const line of rendered) expect(rendererVisibleWidth(line)).toBeLessThanOrEqual(80)
   })
 

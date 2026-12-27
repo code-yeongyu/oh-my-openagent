@@ -1,3 +1,53 @@
+## 2026-12-26 - Let the child's session decide whether a message joins a run or starts one (#18006)
+
+Both RPC runners send a steer with `whenIdle: "start"` and keep a settled outcome until the new run's `agent_start`, so the finished record reopens. The in-process handle sends a message to a child that may be running through `prompt()` with `streamingBehavior`, because `steer()` and `followUp()` leave it on an idle session when the run ends first. A turn's outcome is read once the messages sent during it have settled; an abort does not wait for them. A message that starts with `/` goes out as a prompt with the options of `runners/message-text.ts`, so it is read as text.
+
+## 2026-12-24 - One place decides a child's reasoning level (#17844)
+
+First start, rebuild and fallback hop take the level from `state/resolved-reasoning.ts`: `reasoning`, else
+`reasoning_effort`, else `variant`. `ManagedStartSpec` has `reasoning`, and `variant` counts only without it (#17843).
+A hop to a model without a level keeps the running one, as before and as the engine does; `inheritReasoning` now puts it
+on the record, too. The engine reports its own hop without a level, so the record takes the one from `model_changed` just before, else from the
+chain.
+
+## 2026-12-24 - An isolated task takes no message once it ends (#17835)
+
+`sendToTask` answers `admission_refused` with `isolated_not_revivable` for an isolated task that has ended, or whose
+changes are being captured and merged. A resident task was revived there in a checkout that was gone (#17825). A run such a
+child starts by itself is refused like one of a settled DAG child.
+
+## 2026-12-24 - A clone goes only when its work is saved (#17821)
+
+Settling marks a clone before it is removed, and the startup sweep passes the clones its own records prove saved.
+A record that names the only copy of a task's work does not expire (#17820, #16592), also when another omo died while
+expiring it. The work of a stopped task is captured only once its child has ended.
+
+## 2026-12-24 - Submodule edits of an isolated child are named and kept (#17810)
+
+The merge result has `omittedSubmodules` and `retainedDir` (`omitted_submodules` and `retained_dir` in the
+tool details), and the notification line names both. The child's checkout is kept whenever a submodule
+changed, also after a cancel or a host crash (#17808).
+
+## 2026-12-20 - Verify the current rollback endpoint (#17454)
+
+Recheck the source socket under the task record lock. Record the previous socket from that read and skip unchanged tasks.
+
+## 2026-12-20 - Keep the reset clock for a single model (#17374)
+
+Match the failed turn to the final assistant message before adding the clock to the model's refusal. Keep account and credit instructions unchanged.
+
+## 2026-12-20 - Check the names exported by the task adapter (#17348)
+
+Check the exported agent names against the built-in roster, not a count that still included Librarian. The independent roster test pins the six names.
+
+## 2026-12-20 - One read-only research agent (#17345)
+
+Explore can use available web, Context7 and social search tools alongside local search and the restricted GitHub and HTTPS broker. A retired override cannot create an unrestricted agent.
+
+## 2026-12-19 - Fence host-session cancellation and retry stalled closes (#17202, #11793)
+
+A stopped host-session child remains `cancel_pending` while its host is unreachable instead of being recorded cancelled without proof. Individual and parent cancellation share a bounded retry driver, preserve each backoff step, and re-drive after exhaustion. End proofs are scoped to the exact run, route, instance and residency owner; a late close cannot publish success for a successor or release its lane. Reattach and recovery paths use the same ownership fence.
+
 ## 2026-12-19 - Keep isolated task completion consistent with the checkout (#17249)
 
 Recheck the owning run after delta capture and let late cancellations join terminal publication. Preserve the applied result if workspace cleanup fails.

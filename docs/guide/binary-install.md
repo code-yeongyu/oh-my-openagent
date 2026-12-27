@@ -105,6 +105,7 @@ The compiled `omo update` trims `GH_TOKEN` and `GITHUB_TOKEN`, then uses `GH_TOK
 ## Notes and limits
 
 - **Windows ARM64 is a true ARM64 binary.** This differs from the npm `oh-my-opencode-windows-arm64` package, which ships an x64 binary under emulation. The release asset runs natively on ARM64 Windows.
+- **From v5.1.190, the Windows binaries carry a [bundled shell](https://github.com/code-yeongyu/senpi/blob/main/packages/coding-agent/docs/windows.md#bundled-shell).** It runs commands when no Git Bash or other Bash is installed; an older version needs one of them. The first run unpacks it to `native\shell` in the runtime folder. If antivirus software removes a shell file, omo puts it back once. When it is removed again, allow the file, delete the folder that omo names and start omo again.
 - **`--inspect` / inspector mode is unsupported** in the compiled binaries; use the npm install for debugging with an inspector.
 - **Beta and stable releases both carry these assets.** The compiled binary is the OmO Native edition; on stable releases it is still built from the beta-channel engine, so treat it as a beta-quality native build attached for convenience.
 - **glibc floor:** the Linux glibc binaries inherit Bun's own glibc floor; older distributions should use the musl (Alpine) variants.

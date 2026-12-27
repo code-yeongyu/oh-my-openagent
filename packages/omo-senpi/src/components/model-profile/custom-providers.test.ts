@@ -26,17 +26,17 @@ describe("customModelProviders", () => {
     const dir = agentDirWith(`{
       // JSONC, as senpi parses it
       "providers": {
-        "proxy-b": { "baseUrl": "https://b.example/v1", "models": [{ "id": "claude-opus-5-5" }] },
+        "proxy-b": { "baseUrl": "https://b.example/v1", "models": [{ "id": "claude-opus-5-6" }] },
         "anthropic": { "baseUrl": "https://override.example" },
-        "proxy-a": { "models": [{ "id": "claude-opus-5-5" }, { "id": "glm-5.3" }] },
+        "proxy-a": { "models": [{ "id": "claude-opus-5-6" }, { "id": "glm-5.3" }] },
         "empty": { "models": [] },
         "malformed": { "models": [{}, { "id": 7 }, { "id": "" }] },
       },
     }`)
 
     expect(customModelProviders(dir)).toEqual([
-      { provider: "proxy-b", modelIds: ["claude-opus-5-5"] },
-      { provider: "proxy-a", modelIds: ["claude-opus-5-5", "glm-5.3"] },
+      { provider: "proxy-b", modelIds: ["claude-opus-5-6"] },
+      { provider: "proxy-a", modelIds: ["claude-opus-5-6", "glm-5.3"] },
     ])
   })
 
@@ -47,7 +47,7 @@ describe("customModelProviders", () => {
 
     const result = resolveModelProfile({
       active: "daily-normal",
-      availableModels: ["openrouter/claude-opus-5-5", "openrouter/my-finetune"],
+      availableModels: ["openrouter/claude-opus-5-6", "openrouter/my-finetune"],
       customProviders: customModelProviders(dir),
     })
 
@@ -55,15 +55,15 @@ describe("customModelProviders", () => {
   })
 
   it("#given the same gateway declaring the rung id itself #when a builtin lane resolves #then it serves the lane", () => {
-    const dir = agentDirWith(`{ "providers": { "openrouter": { "models": [{ "id": "claude-opus-5-5" }] } } }`)
+    const dir = agentDirWith(`{ "providers": { "openrouter": { "models": [{ "id": "claude-opus-5-6" }] } } }`)
 
     const result = resolveModelProfile({
       active: "daily-normal",
-      availableModels: ["openrouter/claude-opus-5-5"],
+      availableModels: ["openrouter/claude-opus-5-6"],
       customProviders: customModelProviders(dir),
     })
 
-    expect(result).toMatchObject({ kind: "resolved", provider: "openrouter", modelId: "claude-opus-5-5" })
+    expect(result).toMatchObject({ kind: "resolved", provider: "openrouter", modelId: "claude-opus-5-6" })
   })
 
   it("#given no agent dir, no file or malformed providers #when read #then returns no providers", () => {

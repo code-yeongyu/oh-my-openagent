@@ -23,7 +23,7 @@ final class RecordingWindow: NSWindow {
       let tag = event.cgEvent?.getIntegerValueField(.eventSourceUserData) ?? 0
       appendLine(
         eventFile,
-        "\(event.type.rawValue) \(Int(onScreen.x)) \(Int(flipped)) active=\(NSApp.isActive) key=\(isKeyWindow) tag=\(tag)")
+        "\(event.type.rawValue) \(Int(onScreen.x)) \(Int(flipped)) active=\(NSApp.isActive) key=\(isKeyWindow) wn=\(self.windowNumber) tag=\(tag)")
     }
     super.sendEvent(event)
   }
@@ -81,10 +81,12 @@ final class Fixture: NSObject, NSApplicationDelegate {
     view.wantsLayer = true
     view.layer?.backgroundColor = NSColor(srgbRed: 1, green: 0.5, blue: 0, alpha: 1).cgColor
     let checkbox = NSButton(checkboxWithTitle: "probe", target: self, action: #selector(toggled))
-    checkbox.frame = NSRect(x: 40, y: 100, width: 200, height: 40)
+    checkbox.sizeToFit()
+    checkbox.frame.origin = NSPoint(x: 40, y: 110)
     view.addSubview(checkbox)
     let firstMouse = FirstMouseCheckbox(checkboxWithTitle: "first mouse", target: self, action: #selector(toggledFirstMouse))
-    firstMouse.frame = NSRect(x: 40, y: 40, width: 200, height: 40)
+    firstMouse.sizeToFit()
+    firstMouse.frame.origin = NSPoint(x: 40, y: 50)
     view.addSubview(firstMouse)
     self.firstMouse = firstMouse
     window.contentView = view

@@ -1,5 +1,5 @@
 import { chmod, mkdir, readFile, rm, writeFile } from "@oh-my-opencode/memory-core/fs"
-import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path"
+import { basename, dirname, join } from "node:path"
 
 import {
   loadDreamPersona,
@@ -12,7 +12,10 @@ import {
 import { estimateSystemTokens } from "../commands/tokens"
 import type { PrepareReflectionSpawnInput, ReflectionSpawnArgs, ReflectionSpawnPaths } from "./spawn-types"
 import { CHILD_COMMIT_MESSAGE_FILENAME } from "./child-edits-commit"
+import { CHILD_WRITE_CONFINEMENT_FILENAME, writeChildWriteConfinement } from "./child-write-confinement"
 import { withoutRepositoryCredentials } from "./child-credential-env"
+import { withAdoptedEngineTrust } from "./child-engine-trust-env"
+import { resolveDreamTarget } from "./dream-target"
 import { resolveMemoryChildLaunch, withoutForeignPackageDirEnv } from "./senpi-command"
 import { OMO_SENPI_DISABLED_ENV } from "../../../extension/disable-env"
 
@@ -23,6 +26,7 @@ export async function prepareReflectionSpawn(input: PrepareReflectionSpawnInput)
   const persona = join(sessionDir, "reflection-persona.md")
   const prompt = join(sessionDir, "reflection-task.md")
   const commitMessage = join(sessionDir, CHILD_COMMIT_MESSAGE_FILENAME)
+  const writeConfinement = join(sessionDir, CHILD_WRITE_CONFINEMENT_FILENAME)
   const isDream = input.run.request.trigger === "dream"
   if (isDream && (input.systemTokenBudget === undefined || input.systemTokenTarget === undefined)) {
     throw new TypeError("dream spawn requires a system token budget and target")
@@ -49,6 +53,7 @@ export async function prepareReflectionSpawn(input: PrepareReflectionSpawnInput)
     transcript,
     persona,
     prompt,
+    writeConfinement,
     ...(tokenBudget === undefined ? [] : [tokenBudget.path]),
     ...(dreamPaths === undefined ? [] : Object.values(dreamPaths)),
   ]
@@ -74,6 +79,7 @@ export async function prepareReflectionSpawn(input: PrepareReflectionSpawnInput)
     ),
     writeFile(persona, isDream ? loadDreamPersona().markdown : loadReflectionPersona().markdown, "utf8"),
     writeFile(prompt, buildTaskPrompt(input.run, input.worktree.dir, transcript, commitMessage), "utf8"),
+    writeChildWriteConfinement(writeConfinement, { memoryDir: input.worktree.dir, commitMessage }),
     ...(tokenBudget === undefined ? [] : [writeSystemTokenEstimate(input.worktree.dir, tokenBudget.path)]),
     ...(dreamPaths === undefined
       ? []
@@ -166,6 +172,9 @@ export async function prepareReflectionSpawn(input: PrepareReflectionSpawnInput)
     "--tools",
     REFLECTION_CHILD_TOOLS,
     ...(input.loadExtensions === true ? [] : ["--no-extensions"]),
+    // Explicit, so it loads under --no-extensions too: writes stay inside MEMORY_DIR (#17576).
+    "--extension",
+    writeConfinement,
     "--no-skills",
     "--no-prompt-templates",
     "--no-context-files",
@@ -200,7 +209,7 @@ export async function prepareReflectionSpawn(input: PrepareReflectionSpawnInput)
     command: launch.command,
     args: [...launch.prefixArgs, ...args],
     cwd: input.worktree.dir,
-    env,
+    env: withAdoptedEngineTrust(env),
     detached: true,
     paths,
   }
@@ -211,24 +220,6 @@ export async function prepareReflectionSpawn(input: PrepareReflectionSpawnInput)
 // script; the parent commits its edits (child-edits-commit.ts). The child never forks the parent
 // session: it gets the transcript as a data file, not as a conversation to continue.
 const REFLECTION_CHILD_TOOLS = "read,grep,find,ls,edit,write"
-
-function resolveDreamTarget(worktree: string, targetDoc: string): string {
-  if (isAbsolute(targetDoc) || /^[a-zA-Z]:[\\/]/.test(targetDoc) || !targetDoc.endsWith(".md")) {
-    throw new TypeError("dream target must be a memory-repo-relative .md document")
-  }
-  const target = resolve(worktree, targetDoc)
-  const confined = relative(resolve(worktree), target)
-  if (
-    !confined ||
-    confined === ".." ||
-    confined.startsWith(`..${sep}`) ||
-    isAbsolute(confined) ||
-    confined.split(sep).includes(".git")
-  ) {
-    throw new TypeError("dream target escapes the memory worktree")
-  }
-  return target
-}
 
 function buildTaskPrompt(run: ReservedRun, worktree: string, transcript: string, commitMessage: string): string {
   const focus = run.request.focus ? `\nFocus: ${run.request.focus}` : ""

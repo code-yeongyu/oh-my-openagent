@@ -30,7 +30,7 @@ describe("generateOmoConfig - model fallback system", () => {
     const result = generateOmoConfig(config)
 
     //#then
-    expect(["github-copilot/claude-opus-5-5", "github-copilot/claude-opus-5.5"]).toContain(
+    expect(["github-copilot/claude-opus-5-6", "github-copilot/claude-opus-5.6"]).toContain(
       (result.agents as Record<string, { model: string }>).sisyphus.model,
     )
   })
@@ -65,7 +65,7 @@ describe("generateOmoConfig - model fallback system", () => {
     expect((result.agents as Record<string, { model: string }>).sisyphus).toBeUndefined()
   })
 
-  test("uses Haiku 5.5 medium for librarian when Z.ai is available with Claude", () => {
+  test("uses Haiku 5.5 medium for explore when Z.ai is available with Claude", () => {
     //#given
     const config: InstallConfig = {
       platform: "opencode",
@@ -89,12 +89,13 @@ describe("generateOmoConfig - model fallback system", () => {
     const result = generateOmoConfig(config)
 
     //#then
-    expect((result.agents as Record<string, { model: string; variant: string }>).librarian).toEqual({
+    expect(result.agents).not.toHaveProperty("librarian")
+    expect((result.agents as Record<string, { model: string; variant: string }>).explore).toEqual({
       model: "anthropic/claude-haiku-5-5",
       variant: "medium",
     })
     expect(JSON.stringify(result)).not.toContain("zai-coding-plan/glm-4.7")
-    expect((result.agents as Record<string, { model: string }>).sisyphus.model).toBe("anthropic/claude-opus-5-5")
+    expect((result.agents as Record<string, { model: string }>).sisyphus.model).toBe("anthropic/claude-opus-5-6")
   })
 
   test("uses native OpenAI models when only ChatGPT available", () => {
@@ -173,8 +174,12 @@ describe("generateOmoConfig - model fallback system", () => {
     >
 
     //#then
-    expect(agents.sisyphus.model).toBe("anthropic/claude-opus-5-5")
+    expect(agents.sisyphus.model).toBe("anthropic/claude-opus-5-6")
     expect(agents.sisyphus.fallback_models).toEqual([
+      {
+        model: "anthropic/claude-opus-5-5",
+        variant: "max",
+      },
       {
         model: "openai/gpt-5.6-sol",
         variant: "medium",

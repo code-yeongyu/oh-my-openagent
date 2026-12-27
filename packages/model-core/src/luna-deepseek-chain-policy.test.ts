@@ -39,17 +39,14 @@ describe("Luna and DeepSeek chain policy", () => {
     ])
   })
 
-  test.each(["explore", "librarian"])(
-    "%s leads with no-thinking Kimi HighSpeed, Luna, Haiku 5.5 medium, then max-reasoning DeepSeek V4.1 Flash",
-    (agentName) => {
-      const chain = AGENT_MODEL_REQUIREMENTS[agentName].fallbackChain
+  test("explore leads with Kimi HighSpeed, Luna, Haiku and DeepSeek Flash", () => {
+    const chain = AGENT_MODEL_REQUIREMENTS.explore.fallbackChain
 
-      expect(chain.slice(0, 4)).toEqual([
-        KIMI_HIGHSPEED_OFF,
-        { providers: ["openai", "chatgpt-subscription"], model: "gpt-6-luna-fast", variant: "low" },
-        { providers: ["anthropic", "github-copilot"], model: "claude-haiku-5-5", variant: "medium" },
-        DEEPSEEK_MAX,
-      ])
-    },
-  )
+    expect(chain.slice(0, 4)).toEqual([
+      KIMI_HIGHSPEED_OFF,
+      { providers: ["openai", "chatgpt-subscription"], model: "gpt-6-luna-fast", variant: "low" },
+      { providers: ["anthropic", "github-copilot"], model: "claude-haiku-5-5", variant: "medium" },
+      DEEPSEEK_MAX,
+    ])
+  })
 })

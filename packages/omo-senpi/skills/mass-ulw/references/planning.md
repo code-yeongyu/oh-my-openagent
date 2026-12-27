@@ -36,10 +36,10 @@ Specialty categories are chosen by the kind of work, never by difficulty:
 | Category | Route a node here when |
 | --- | --- |
 | `visual-engineering` | Frontend, UI, styling, animation. |
-| `writing` | Docs, prose, technical writing. |
-| `git` | Git operations only, and only when this session's omo config defines a `git` category: it is not built in, and an unconfigured category name is refused. |
+| `unspecified-low` | Docs, prose, technical writing. |
+| `quick` | Git operations with the `git` skill. |
 | `deep` | Hairy debugging or cross-module reasoning a ladder rung could not hold, where the mechanism must be traced before it changes. |
-| `ultrabrain` | At most ONE node per graph - the single genuinely hard reasoning problem everything else depends on. |
+| `architect` | System design or a decision that cuts across several modules. |
 
 A graph whose every node is `deep` pays the most expensive worker for mechanical lanes.
 
@@ -100,11 +100,11 @@ Mass research is the heavy end of the scale: the user asked for breadth that no 
 
 **Open with the angles the topic has, then grow until dry.** Enumerate the distinct angles you can name - source territory, sub-question, entity, time window, competing approach, adjacent field - and give each angle one harvest node. A broad topic has dozens and a narrow one a handful; padding the list buys queue time, not coverage. When a run settles, read the leads its nodes left open, deduplicate them against every lead already seen (not only the confirmed ones, or rejected leads return every round), and `amend` the run with one harvest node per new lead. Stop when a round adds nothing new under ulw-research's convergence rules. A run that stops after its first harvest collected breadth and no depth.
 
-**Each harvest node**, angle or lead, writes `<session-dir>/waves/<run-key>/harvest-<a>.md`, where `<a>` is the node's index in the run: every claim tagged `OBSERVED: <URL | file:line | command>`, and anything the node only remembers listed as a LEAD in its EXPAND tail. Route broad sweeps and per-item batches to `quick`, angles needing a judgment call to `unspecified-low`, cross-territory angles to `unspecified-high`, and keep `deep` / `deep` for the few contradictions that need them. Honor a user's literal routing words ("quick", "deep", "all quick") exactly; a bare "deep" means `deep`.
+**Each harvest node**, angle or lead, writes `<session-dir>/waves/<run-key>/harvest-<a>.md`, where `<a>` is the node's index in the run: every claim tagged `OBSERVED: <URL | file:line | command>`, and anything the node only remembers listed as a LEAD in its EXPAND tail. Route broad sweeps and per-item batches to `quick`, angles needing a judgment call to `unspecified-low`, cross-territory angles to `unspecified-high`, and keep `deep` for the few contradictions that need them. Honor a user's literal routing words ("quick", "deep", "all quick") exactly; a bare "deep" means `deep`.
 
 **Verify what the deliverable rests on.** One verify node per cluster of related angles re-opens the `OBSERVED:` sources behind the claims the synthesis will use, runs the counter-search on them, and fails any claim whose observation it cannot reproduce. Give every angle its own verify node only when the user asked for claim-by-claim rigor.
 
-**Reduce in two steps when one context cannot hold the result.** Group the angles into cluster runs of at most half `task.dag.max_nodes_per_run`, since amended nodes count against the cap; a cluster that would cross the cap continues as a new run. Each cluster ends in a slice reducer (an `architect` node) reading its own run's files, and one final `architect` reducer, started as its own run once every cluster has converged, merges the slices into the deliverable. When the claim set fits one context, a single reducer is enough. With no `architect` category in this session's config, `ultrabrain` takes the final reducer and the slice reducers drop to `deep`.
+**Reduce in two steps when one context cannot hold the result.** Group the angles into cluster runs of at most half `task.dag.max_nodes_per_run`, since amended nodes count against the cap; a cluster that would cross the cap continues as a new run. Each cluster ends in a slice reducer (an `architect` node) reading its own run's files, and one final `architect` reducer, started as its own run once every cluster has converged, merges the slices into the deliverable. When the claim set fits one context, a single reducer is enough. With no `architect` category in this session's config, `unspecified-high` takes the final reducer and the slice reducers drop to `deep`.
 
 ## Node prompt contract
 

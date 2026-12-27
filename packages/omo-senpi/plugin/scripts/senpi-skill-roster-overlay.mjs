@@ -7,8 +7,8 @@ const REFACTOR_ORACLE_PROSE = [
     "- \\`deep\\` category: Read-only consultation for complex architectural decisions and debugging",
   ],
   [
-    "Do not put \\`oracle\\` / \\`librarian\\` / a deep lane into the team spec: oracle/librarian are team-ineligible",
-    "Do not put \\`librarian\\` / a deep lane into the team spec: librarian is team-ineligible",
+    "Use \\`task()\\` outside the team for \\`oracle\\` and \\`explore\\` (team-ineligible)",
+    "Use \\`task()\\` outside the team for \\`explore\\` (team-ineligible)",
   ],
 ]
 

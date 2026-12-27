@@ -41,7 +41,6 @@ for (const expired of [false, true]) {
       if (expired) clock.expire()
       opened.resolve({ client: current, session: FAKE_SESSION, attached: true })
       await bounded(stopping)
-      await new Promise<void>((resolve) => setImmediate(resolve))
 
       // then
       expect(current.sent).toEqual([])

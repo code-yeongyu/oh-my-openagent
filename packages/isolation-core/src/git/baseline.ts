@@ -1,11 +1,23 @@
 import { lstat, readdir } from "node:fs/promises"
 import { join, relative, sep } from "node:path"
-import { exists, GitCommandTimeoutError, runGit, type GitOptions } from "./command"
+import { runBaselineRead, type BaselineCaptureOptions } from "./baseline-read"
+import { exists } from "./command"
+import {
+  captureSubmoduleStates,
+  isUnreadable,
+  parkedCommits,
+  submodulePaths,
+  type SubmoduleState,
+  hiddenFiles,
+  captureUncarriedRepos,
+  type UncarriedRepos,
+} from "./submodules"
+
+import { captureSubmoduleTraces, type SubmoduleTraces } from "./submodule-traces"
+
+export type { BaselineCaptureOptions, BaselineReadRetryDetails } from "./baseline-read"
 
 export const ISOLATION_BASELINE_MAX_CONTENT_BYTES = 1024 * 1024 * 1024
-const BASELINE_GIT_TIMEOUT_MS = 10_000
-const BASELINE_READ_CONFIG = ["-c", "core.fsmonitor=false", "-c", "core.untrackedCache=false"] as const
-const BASELINE_READ_ENV = { GIT_OPTIONAL_LOCKS: "0" } as const
 export class IsolationBaselineTooLargeError extends Error {
   constructor(
     readonly repoRoot: string,
@@ -29,51 +41,22 @@ export interface RepoBaseline {
 export interface WorktreeBaseline {
   root: RepoBaseline
   nested: { relativePath: string; baseline: RepoBaseline }[]
+  /** The submodules of the child's own copy before it ran (`withSubmoduleStates`). */
+  submodules?: SubmoduleBaseline[]
+  submoduleTraces?: SubmoduleTraces[]
+  uncarried?: UncarriedRepos
 }
-export interface BaselineReadRetryDetails {
-  readonly args: readonly string[]
-  readonly cwd: string
-  readonly timeoutMs: number
+/** The other fields are absent for a submodule that is not checked out, cannot be read or is too large to compare. */
+export interface SubmoduleBaseline extends SubmoduleState {
+  baseline?: RepoBaseline
+  /** Commits outside the recorded one that were there before the child. */
+  parked?: string[]
+  /** `hiddenFiles` before the child. */
+  hidden?: string
+  uncarried?: UncarriedRepos
 }
-export interface BaselineCaptureOptions {
-  readonly onReadRetry?: (details: BaselineReadRetryDetails) => void
-  readonly runGit?: typeof runGit
-}
-
-const logBaselineReadRetry = (details: BaselineReadRetryDetails): void => {
-  console.warn("[isolation-core] retrying timed-out read-only Git command", details)
-}
-async function runBaselineRead(
-  args: string[],
-  gitOptions: GitOptions,
-  captureOptions: BaselineCaptureOptions = {},
-): ReturnType<typeof runGit> {
-  const executeGit = captureOptions.runGit ?? runGit
-  const hardenedArgs = [...BASELINE_READ_CONFIG, ...args]
-  const hardenedOptions = {
-    ...gitOptions,
-    env: { ...gitOptions.env, ...BASELINE_READ_ENV },
-    timeoutMs: gitOptions.timeoutMs ?? BASELINE_GIT_TIMEOUT_MS,
-  }
-  const attempt = () => executeGit(hardenedArgs, hardenedOptions)
-  try {
-    return await attempt()
-  } catch (error) {
-    if (!(error instanceof GitCommandTimeoutError)) throw error
-    const onReadRetry = captureOptions.onReadRetry ?? logBaselineReadRetry
-    onReadRetry({ args, cwd: gitOptions.cwd, timeoutMs: error.timeoutMs })
-    return attempt()
-  }
-}
-
 export async function discoverNestedRepos(repoRoot: string): Promise<string[]> {
-  const status = (await runBaselineRead(["submodule", "status"], { cwd: repoRoot })).stdout.toString()
-  const submodules = new Set(
-    status
-      .split("\n")
-      .filter(Boolean)
-      .map((line) => line.slice(42).replace(/ \([^\n]*\)$/, "")),
-  )
+  const submodules = await submodulePaths(repoRoot)
   const result: string[] = []
   const walk = async (dir: string): Promise<void> => {
     for (const entry of await readdir(dir, { withFileTypes: true })) {
@@ -160,4 +143,61 @@ export async function captureBaseline(
     nested.push({ relativePath, baseline: await captureRepoBaseline(join(repoRoot, relativePath), budgetBytes) })
   }
   return { root, nested }
+}
+
+/** Records the submodules of the copy a child is about to run in, so that its delta can name the ones it changed. */
+export async function withSubmoduleStates(baseline: WorktreeBaseline, isolationDir: string): Promise<WorktreeBaseline> {
+  const submodules: SubmoduleBaseline[] = []
+  for (const state of await captureSubmoduleStates(isolationDir, nestedPaths(baseline))) {
+    const dir = join(isolationDir, state.path)
+    if (state.state === null || !(await exists(join(dir, ".git")))) {
+      submodules.push(state)
+      continue
+    }
+    try {
+      const parked = await parkedCommits(dir, state.commit.split(" "))
+      submodules.push({
+        ...state,
+        baseline: await captureRepoBaseline(dir),
+        parked,
+        hidden: await hiddenFiles(dir),
+        uncarried: await captureUncarriedRepos(dir, []),
+      })
+    } catch (error) {
+      if (!(error instanceof IsolationBaselineTooLargeError) && !isUnreadable(error)) throw error
+      submodules.push(state)
+    }
+  }
+  const uncarried = await captureUncarriedRepos(isolationDir, nestedPaths(baseline))
+  return { ...baseline, submodules, uncarried, submoduleTraces: await captureSubmoduleTraces(submodules) }
+}
+
+export function nestedPaths(baseline: Pick<WorktreeBaseline, "nested">): string[] {
+  return baseline.nested.map((nested) => nested.relativePath)
+}
+
+/**
+ * Drop the nested repositories a fresh clone never received because the parent ignores them. A backend that
+ * seeds only tracked and untracked files leaves those out, so the child has no copy to change; kept in the
+ * baseline they would fail every delta capture. A missing repository Git does not ignore stays, and still fails.
+ */
+export async function dropUnclonedIgnoredRepos(
+  isolationDir: string,
+  baseline: WorktreeBaseline,
+): Promise<WorktreeBaseline> {
+  const nested: WorktreeBaseline["nested"] = []
+  for (const repo of baseline.nested) {
+    if (
+      (await exists(join(isolationDir, repo.relativePath, ".git"))) ||
+      !(await isIgnored(baseline.root.repoRoot, repo.relativePath))
+    )
+      nested.push(repo)
+  }
+  return nested.length === baseline.nested.length ? baseline : { ...baseline, nested }
+}
+
+async function isIgnored(repoRoot: string, relativePath: string): Promise<boolean> {
+  // Without --no-index, a file the parent tracks inside the ignored directory makes Git report it as not ignored.
+  const args = ["check-ignore", "-q", "--no-index", "--", relativePath]
+  return (await runBaselineRead(args, { cwd: repoRoot, allowedExitCodes: [0, 1] })).code === 0
 }

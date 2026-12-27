@@ -4,12 +4,11 @@ import { resolveManagedAgentReasoning } from "./managed-agent-reasoning-defaults
 
 describe("resolveManagedAgentReasoning", () => {
   const bundled = { bundledModel: "gpt-6-luna", bundledEffort: "low" }
-  const bundledModelFor = (agentName: string) =>
-    agentName === "explorer" || agentName === "librarian" ? "gpt-6-luna" : "gpt-6.3-astra"
+  const bundledModelFor = (agentName: string) => (agentName === "explorer" ? "gpt-6-luna" : "gpt-6.3-astra")
 
   test.each([
     ["explorer", "gpt-5.6-luna", "low", "low"],
-    ["librarian", "gpt-5.6-luna", "low", "low"],
+    ["explorer", "gpt-5.6-terra", "medium", "low"],
     ["metis", "gpt-5.6-sol", "high", "high"],
     ["momus", "gpt-5.6-terra", "high", "high"],
     ["plan", "gpt-5.6-sol", "high", "high"],
@@ -50,7 +49,7 @@ describe("resolveManagedAgentReasoning", () => {
     ["momus", "gpt-5.6-terra", "high", "gpt-5.5", "xhigh"],
     ["momus", "gpt-5.6-terra", "high", "gpt-5.6-sol", "ultra"],
     ["explorer", "gpt-5.6-luna", "low", "gpt-5.6-terra", "medium"],
-    ["librarian", "gpt-5.6-luna", "low", "gpt-5.6-terra", "medium"],
+    ["explorer", "gpt-6-astra", "low", "gpt-5.6-terra", "medium"],
     ["plan", "gpt-5.6-sol", "high", "gpt-5.6-sol", "max"],
     ["lazycodex-worker-medium", "gpt-5.6-terra", "high", "gpt-5.6-luna", "max"],
     ["lazycodex-worker-high", "gpt-5.6-sol", "medium", "gpt-5.6-sol", "max"],
@@ -109,7 +108,7 @@ describe("resolveManagedAgentReasoning", () => {
   test("#given a preserved gpt-5.6-luna-fast/low default #when resolving #then the chained upgrade still lands on the new effort", () => {
     // when
     const effort = resolveManagedAgentReasoning({
-      agentName: "librarian",
+      agentName: "explorer",
       ...bundled,
       preserved: { model: "gpt-5.6-luna-fast", effort: "low" },
     })

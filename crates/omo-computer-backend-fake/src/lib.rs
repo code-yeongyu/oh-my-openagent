@@ -14,6 +14,7 @@ mod desktop;
 mod faults;
 mod frame;
 mod handles;
+mod input_tap;
 mod method;
 mod persona;
 mod scenario;
@@ -35,6 +36,7 @@ pub use clock::{ClockSeamInvalid, FakeClock, CLOCK_SEAM};
 pub use desktop::MAX_COMPOSITE_PIXELS;
 pub use faults::Fault;
 pub use frame::{CROSSHAIR_GRAY, POINTER_GRAY};
+pub use input_tap::{FakeInputTap, TappedInput};
 pub use method::FakeMethod;
 pub use persona::Persona;
 pub use scenario::SessionMark;
@@ -43,7 +45,8 @@ pub use scenario::{
     EpochEvent, EpochReason, FakeAxNode, FakeDisplay, FakeMenuNode, FakeScenario, FakeWindow,
     FocusRead, FocusRecordKind, FocusRecordOutcome, FrameAxis, FramePolicy, HandIdentity,
     IdentityChange, InvalidKind, RemoteForwarding, ScenarioInvalid, ScriptedFailure, ScriptedHit,
-    SecureFocus, TargetExit, TimedUserInput, UserInputKind, UserPress, WindowIdentityScript,
+    SecureFocus, TapInput, TapKind, TargetExit, TimedUserInput, UserInputKind, UserPress,
+    WindowIdentityScript,
 };
 pub use scripting::{ClipboardRead, FocusReadResult, FrameResult};
 pub use seams::{parse_stop_path, SeamError, SCENARIO_SEAM, STOP_PATH_SEAM};

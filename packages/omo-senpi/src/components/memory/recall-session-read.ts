@@ -1,8 +1,8 @@
-// Session-shaped reads for the kibitzer recall channel: the live ctx snapshot, the
-// planner's user-only window, and the judge's dual-role transcript. Memory-owned
-// hidden channels are excluded so a previous hint cannot re-enter the query.
+// Session readers for the kibitzer recall channel: the entry parsers, the planner's user-only
+// window and the judge's dual-role transcript. Memory-owned hidden channels are excluded so a
+// previous hint cannot re-enter the query. session-window.ts folds these into bounded facts.
 
-import { MEMORY_NOTICE_CUSTOM_TYPE } from "./prompt"
+import { MEMORY_NOTICE_CUSTOM_TYPE } from "./memory-notice-type"
 
 export const RECALL_CUSTOM_TYPE = "omo-kibitzer:recall"
 
@@ -23,35 +23,7 @@ export interface RecallTranscriptTurn {
   readonly text: string
 }
 
-/**
- * The ctx-derived half of a settle, read synchronously while the ctx is still alive. The kibitzer
- * gate detaches its launch, and the host disposes the ctx as soon as the settle handler returns, so
- * the gate captures this first and the async work consumes only these plain values.
- */
-export interface RecallSessionSnapshot {
-  readonly id: string
-  readonly entries: readonly unknown[]
-}
-
-export interface RecallSession {
-  readonly id: string
-  readonly entries: readonly unknown[]
-}
-
-/**
- * The judge's window, oldest first: both roles, memory-owned hidden channels excluded for the same
- * reason the planner excludes them - a previous hint is not conversation.
- */
-export function judgeTranscript(entries: readonly unknown[]): RecallTranscriptTurn[] {
-  const turns: RecallTranscriptTurn[] = []
-  for (let index = entries.length - 1; index >= 0 && turns.length < RECALL_TEXT_WINDOW; index -= 1) {
-    const turn = judgeTurn(entries[index])
-    if (turn !== undefined) turns.push(turn)
-  }
-  return turns.reverse()
-}
-
-function judgeTurn(entry: unknown): RecallTranscriptTurn | undefined {
+export function judgeTurn(entry: unknown): RecallTranscriptTurn | undefined {
   if (!isRecord(entry)) return undefined
   if (entry.type !== "message") return undefined
   const message = entry.message
@@ -63,31 +35,24 @@ function judgeTurn(entry: unknown): RecallTranscriptTurn | undefined {
   return { role: message.role, text }
 }
 
-export async function readSession(eventCtx: unknown): Promise<RecallSession | undefined> {
+/** The session id of the live ctx; reads no branch. */
+export function readSessionId(eventCtx: unknown): string | undefined {
   if (!isRecord(eventCtx)) return undefined
   const manager = eventCtx.sessionManager
   if (!isRecord(manager)) return undefined
   const getSessionId = manager.getSessionId
-  const getBranch = manager.getBranch
-  if (typeof getSessionId !== "function" || typeof getBranch !== "function") return undefined
-  const id = Reflect.apply(getSessionId, manager, [])
-  const entries: unknown = await Reflect.apply(getBranch, manager, [])
-  if (typeof id !== "string" || id.length === 0 || !Array.isArray(entries)) return undefined
-  return { id, entries }
+  if (typeof getSessionId !== "function") return undefined
+  const id: unknown = Reflect.apply(getSessionId, manager, [])
+  return typeof id === "string" && id.length > 0 ? id : undefined
 }
 
-/**
- * Newest-first USER texts for the planner. Memory-owned hidden custom messages are skipped: senpi
- * persists an injected recall block as a `custom_message` branch entry, so an unfiltered window
- * would rediscover the previous hint instead of the live conversation.
- */
-export function userTexts(entries: readonly unknown[]): string[] {
-  const texts: string[] = []
-  for (let index = entries.length - 1; index >= 0 && texts.length < RECALL_TEXT_WINDOW; index -= 1) {
-    const text = userText(entries[index])
-    if (text !== undefined) texts.push(text)
-  }
-  return texts
+/** The newest assistant text, trimmed; undefined when the entry is not an exposed assistant turn. */
+export function assistantTurn(entry: unknown): string | undefined {
+  if (!isRecord(entry) || entry.type !== "message") return undefined
+  const message = entry.message
+  if (!isRecord(message) || message.role !== "assistant") return undefined
+  if (typeof message.customType === "string" && EXCLUDED_CUSTOM_TYPES.has(message.customType)) return undefined
+  return textOf(message.content).trim()
 }
 
 export function userText(entry: unknown): string | undefined {

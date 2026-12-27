@@ -13,6 +13,7 @@ import {
   type SteeringPort,
 } from "./types"
 import {
+  closedIsolationDenial,
   evictionRefusal,
   uncertainDeliveryDenial,
   notContinuableReason,
@@ -76,6 +77,11 @@ export function createSteeringEngine(port: SteeringPort): SteeringEngine {
         reason: [record.error_message, record.final_response].filter(Boolean).join("\n\n"),
         suggestion: TASK_OUTPUT_SUGGESTION,
       }
+    }
+    const closed = closedIsolationDenial(record, port.isSettlingIsolation?.(record.task_id) === true)
+    if (closed !== undefined) {
+      if (reservation?.ok) reservation.release()
+      return closed
     }
     const held = port.sendWhileRunHeld?.(record, input.message)
     if (held !== undefined) return held

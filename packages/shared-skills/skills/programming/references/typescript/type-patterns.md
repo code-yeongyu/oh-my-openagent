@@ -31,7 +31,7 @@ With Zod (preferred at boundaries):
 ```typescript
 import { z } from "zod"
 
-const UserIdSchema = z.string().uuid().brand("UserId")
+const UserIdSchema = z.uuid().brand("UserId")
 type UserId = z.infer<typeof UserIdSchema>
 ```
 

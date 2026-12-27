@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto"
 import { readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs"
 import { posix, win32 } from "node:path"
 import { isProvisionedExecutable } from "./compile-runtime"
+import type { UpdateChannel } from "./compiled-update-channel"
 
 // The standalone install receipt (docs/reference/omo-install-contract.md). The installer scripts write it
 // (packages/get-worker/scripts/install.sh, install.ps1); this module keeps it true afterwards. A client that
@@ -77,16 +78,60 @@ function parseInstallReceipt(text: string): InstallReceipt | undefined {
 const states = (receipt: InstallReceipt, running: RunningLauncher): boolean =>
   receipt.schema === INSTALL_RECEIPT_SCHEMA && receipt.version === running.version && receipt.asset === running.asset
 
+/** A beta install stays on beta when it moves to a plain X.Y.Z, which is how a beta is published (#17678). */
+const channelAfter = (receipt: InstallReceipt | undefined, version: string): UpdateChannel =>
+  version.includes("-") || receipt?.fields["channel"] === "beta" ? "beta" : "latest"
+
 /** `receipt` once it states what runs at its launcher. Only a changed version moves the channel and the time. */
 function reconciled(receipt: InstallReceipt, running: RunningLauncher, replacedAt: () => string): string {
   const replaced =
     receipt.version === running.version
       ? {}
-      : { channel: running.version.includes("-") ? "beta" : "latest", installedAt: replacedAt() }
+      : { channel: channelAfter(receipt, running.version), installedAt: replacedAt() }
   // The first spread fixes the key order (schema first, then the installer's own order); the last, the values.
   const order = { schema: INSTALL_RECEIPT_SCHEMA }
   const owned = { ...order, version: running.version, asset: running.asset, ...replaced }
   return `${JSON.stringify({ ...order, ...receipt.fields, ...owned }, null, 2)}\n`
+}
+
+const pathOf = (platform: NodeJS.Platform): typeof posix => (platform === "win32" ? win32 : posix)
+
+/** Where a receipt for `launcher` can be: beside it, then the home's record of the most recent installer run. */
+function receiptFiles(launcher: string, omoHome: string, path: typeof posix, io: ReceiptIo): readonly string[] {
+  let installDir = path.dirname(launcher)
+  try {
+    installDir = path.dirname(io.realpath(launcher))
+  } catch (error) {
+    // A launcher replaced or removed under this process keeps the directory it was started from.
+    if (!(error instanceof Error)) throw error
+  }
+  return [path.join(installDir, SIDECAR_RECEIPT_NAME), path.join(omoHome, "install.json")]
+}
+
+function receiptNaming(
+  launcher: string,
+  file: string,
+  platform: NodeJS.Platform,
+  io: ReceiptIo,
+): InstallReceipt | undefined {
+  const text = io.read(file)
+  const receipt = text === undefined ? undefined : parseInstallReceipt(text)
+  if (receipt === undefined) return undefined
+  return isProvisionedExecutable(receipt.binPath, launcher, platform, io.realpath) ? receipt : undefined
+}
+
+/** The channel updates of `launcher` follow: what its receipt records, else what its version says. */
+export function installUpdateChannel(input: {
+  readonly launcher: string
+  readonly version: string
+  readonly omoHome: string
+}): UpdateChannel {
+  const platform = process.platform
+  for (const file of receiptFiles(input.launcher, input.omoHome, pathOf(platform), nodeIo)) {
+    const receipt = receiptNaming(input.launcher, file, platform, nodeIo)
+    if (receipt !== undefined) return channelAfter(receipt, input.version)
+  }
+  return channelAfter(undefined, input.version)
 }
 
 /**
@@ -109,26 +154,17 @@ export function reconcileInstallReceipts(input: {
   const platform = input.platform ?? process.platform
   const io = input.io ?? nodeIo
   const report = input.report ?? ((line: string) => void process.stderr.write(`${line}\n`))
-  const path = platform === "win32" ? win32 : posix
-  let installDir = path.dirname(input.launcher)
-  try {
-    installDir = path.dirname(io.realpath(input.launcher))
-  } catch (error) {
-    // A launcher replaced or removed under this process keeps the directory it was started from.
-    if (!(error instanceof Error)) throw error
-  }
+  const path = pathOf(platform)
   let replacedAt: string | undefined
   const launcherReplacedAt = (): string =>
     (replacedAt ??= io
       .modifiedAt(input.launcher)
       .toISOString()
       .replace(/\.\d+Z$/, "Z"))
-  for (const file of [path.join(installDir, SIDECAR_RECEIPT_NAME), path.join(input.omoHome, "install.json")]) {
+  for (const file of receiptFiles(input.launcher, input.omoHome, path, io)) {
     try {
-      const text = io.read(file)
-      const receipt = text === undefined ? undefined : parseInstallReceipt(text)
+      const receipt = receiptNaming(input.launcher, file, platform, io)
       if (receipt === undefined || states(receipt, input)) continue
-      if (!isProvisionedExecutable(receipt.binPath, input.launcher, platform, io.realpath)) continue
       io.write(file, reconciled(receipt, input, launcherReplacedAt))
     } catch (error) {
       if (!(error instanceof Error)) throw error

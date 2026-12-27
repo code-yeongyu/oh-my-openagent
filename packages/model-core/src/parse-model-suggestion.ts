@@ -59,7 +59,7 @@ export function parseModelSuggestion(error: unknown): ModelSuggestionInfo | null
   const message = extractMessage(error)
   if (!message) return null
 
-  const modelMatch = message.match(/model not found:\s*([^/\s]+)\s*\/\s*([^.\s]+)/i)
+  const modelMatch = message.match(/model not found:\s*([^/\s]+)\s*\/\s*((?:[^.\s]|\.(?=\S))+)/i)
   const suggestionMatch = message.match(/did you mean:\s*([^,?]+)/i)
 
   const providerID = modelMatch?.[1]

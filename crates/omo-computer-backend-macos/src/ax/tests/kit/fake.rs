@@ -3,23 +3,18 @@
 
 use std::collections::{BTreeMap, VecDeque};
 
-use crate::ax::seam::{Attributes, AxValue, Element, Notified, RemoteToken, WindowOwner};
+use super::popup::FakePopup;
+use crate::ax::seam::{Attributes, AxValue, Element, Listed, Notified, WindowOwner};
 
+/// The private token route: `calls` counts every use of it.
 #[derive(Default)]
 pub struct FakeToken {
     pub calls: u32,
-}
-
-impl RemoteToken for FakeToken {
-    fn token(&mut self, element: Element) -> Option<Vec<u8>> {
-        self.calls += 1;
-        Some(element.to_le_bytes().to_vec())
-    }
-
-    fn resolve(&mut self, token: &[u8]) -> Option<Element> {
-        self.calls += 1;
-        Some(Element::from_le_bytes(token.try_into().ok()?))
-    }
+    /// The elements an app answers for by token, with the window number each reports.
+    pub elements: BTreeMap<Vec<u8>, (u32, Element)>,
+    /// What one `window_number` IPC costs, and the slices it was offered.
+    pub cost_ms: u64,
+    pub slices: Vec<u64>,
 }
 
 /// A scripted tree arrival (on the role poke, or on the `AXManualAccessibility` write): after
@@ -60,6 +55,21 @@ pub struct FakeAx {
     /// Observer registrations that fail before one succeeds.
     pub refuse_observe: u32,
     pub token: Option<FakeToken>,
+    /// `AXWindows` answers this instead of the window it was asked for.
+    pub listed: Option<Listed>,
+    pub popup: Option<FakePopup>,
+    /// Elements whose read never answers inside its slice.
+    pub hung: Vec<Element>,
+    /// Elements whose actions and writes fail although the app may have run them.
+    pub failing: Vec<Element>,
+    /// A web page: a value lands in the field that has the focus, whichever field it was sent to.
+    pub page_focus: Option<Element>,
+    /// The way up from an element to its window cannot be read in time.
+    pub is_chain_unread: bool,
+    /// The field the page's focus moves to just before the next write lands.
+    pub focus_moves_to: Option<Element>,
+    /// What the page makes of the next value it takes.
+    pub reformatted: Option<String>,
 }
 
 pub fn node(role: &str) -> Attributes {

@@ -29,7 +29,7 @@ Examples of a valid toggle proof:
 | Env var overrides library default, and the override is wrong | Unset the env var → bug goes away. Reset it → bug comes back. |
 | Async task is not awaited | Add `await` → bug goes away. Remove `await` → bug comes back. |
 | Third-party SDK uses hardcoded URL | Monkey-patch SDK to use env URL → bug goes away. Unpatch → bug comes back. |
-| Race condition on shared state | Add a mutex → bug goes away under load. Remove mutex → bug comes back under load. |
+| Race condition on shared state | The model without the guard returns the failing order and passes with it; the test that forces that order flips the same way. |
 
 If you can't construct a toggle proof, you haven't confirmed the cause. Run one more round.
 

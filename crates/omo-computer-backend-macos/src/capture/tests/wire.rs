@@ -38,8 +38,12 @@ fn request_is_one_json_line_and_reply_bytes_follow_it() {
 
 #[test]
 fn faults_are_typed() {
-    let cases: [(&[u8], CaptureFault); 5] = [
+    let cases: [(&[u8], CaptureFault); 6] = [
         (b"", CaptureFault::HelperGone),
+        (
+            b"{\"id\":3,\"ok\":true,\"pngBytes\":4}\nxy",
+            CaptureFault::HelperGone,
+        ),
         (b"not json\n", CaptureFault::Protocol),
         (b"{\"id\":9,\"ok\":true}\n", CaptureFault::Protocol),
         (
@@ -52,8 +56,11 @@ fn faults_are_typed() {
         ),
     ];
     for (reply, fault) in cases {
+        let mut pipe = helper(reply);
+        let result = pipe.call(&still(3));
+        assert_eq!(pipe.needs_restart(), fault != CaptureFault::Denied);
         assert_eq!(
-            helper(reply).call(&still(3)).err(),
+            result.err(),
             Some(fault),
             "{}",
             String::from_utf8_lossy(reply)

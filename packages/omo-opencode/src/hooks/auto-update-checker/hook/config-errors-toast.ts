@@ -7,6 +7,11 @@ export async function showConfigErrorsIfAny(ctx: PluginInput): Promise<void> {
   const errors = getConfigLoadErrors()
   if (errors.length === 0) return
 
+  if (typeof ctx.client?.tui?.showToast !== "function") {
+    clearConfigLoadErrors()
+    return
+  }
+
   const errorMessages = errors
     .map((error: { path: string; error: string }) => `${error.path}: ${error.error}`)
     .join("\n")

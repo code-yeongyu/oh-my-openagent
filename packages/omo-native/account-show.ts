@@ -7,6 +7,7 @@ import {
   type CredentialStore,
   CredentialStoreError,
   createCredentialStore,
+  DedicatedStoreError,
   KeychainDeleteRefusedError,
   KeychainLockedError,
   SESSION_READ_WAIT,
@@ -122,7 +123,9 @@ export function accountStoreFailure(dependencies: AccountShowDependencies, error
   }
   if (error instanceof CredentialStoreError) {
     dependencies.error(error.message)
-    return reply(dependencies, { error: "store-unavailable" }, ACCOUNT_EXIT.storeUnavailable)
+    // #17315: a refusal from OmO's own keychain names it, so a caller never takes it for the login keychain's decline.
+    const store = error instanceof DedicatedStoreError ? { store: "omo" } : {}
+    return reply(dependencies, { error: "store-unavailable", ...store }, ACCOUNT_EXIT.storeUnavailable)
   }
   dependencies.error(
     error instanceof SignInError || error instanceof Error ? error.message : "omo account: the operation failed",

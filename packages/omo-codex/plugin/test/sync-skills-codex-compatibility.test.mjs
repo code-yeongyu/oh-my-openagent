@@ -204,7 +204,7 @@ test("#given the ulw-research delivery gates are renumbered #when the Codex over
   // when
   const actual = applyCodexSkillOverlays("ulw-research", renumbered)
 
-  // then: generated Codex edition contract (no `task(category="writing")` gate; tool-based gates kept)
+  // then: generated Codex edition contract (no `task(category="unspecified-low")` gate; tool-based gates kept)
   assert.doesNotMatch(actual, /\*\*Proofread gate:/)
   assert.match(actual, /\*\*Fidelity gate\.\*\*/)
   assert.match(actual, /inspect the pixels\.\n\n/)

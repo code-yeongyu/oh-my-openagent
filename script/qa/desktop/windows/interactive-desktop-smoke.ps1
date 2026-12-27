@@ -25,7 +25,7 @@ if ($FormHost) {
 	$form.Add_Shown({
 		$form.Activate()
 		$center = $button.PointToScreen((New-Object System.Drawing.Point -ArgumentList ([int]($button.Width / 2)), ([int]($button.Height / 2))))
-		[Console]::Out.WriteLine("ready $($form.Handle.ToInt64()) $($center.X) $($center.Y) $($label.Handle.ToInt64())")
+		[Console]::Out.WriteLine("ready $($form.Handle.ToInt64()) $($center.X) $($center.Y) $($label.Handle.ToInt64()) $($button.Handle.ToInt64())")
 		[Console]::Out.Flush()
 	})
 	[System.Windows.Forms.Application]::Run($form)
@@ -37,19 +37,69 @@ Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
 Add-Type -TypeDefinition @'
 using System;
 using System.Runtime.InteropServices;
-public static class SmokeInput {
+public sealed class SmokeInput {
 	[StructLayout(LayoutKind.Sequential)]
 	public struct MOUSEINPUT { public int dx; public int dy; public uint mouseData; public uint dwFlags; public uint time; public IntPtr dwExtraInfo; }
 	[StructLayout(LayoutKind.Sequential)]
 	public struct INPUT { public uint type; public MOUSEINPUT mi; }
 	[DllImport("user32.dll", SetLastError = true)] static extern uint SendInput(uint count, INPUT[] inputs, int size);
-	[DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+	[DllImport("user32.dll")] static extern bool SetCursorPos(int x, int y);
 	[DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hwnd);
 	[DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
-	public static uint LeftClick() {
-		INPUT down = new INPUT { type = 0, mi = new MOUSEINPUT { dwFlags = 0x0002 } };
-		INPUT up = new INPUT { type = 0, mi = new MOUSEINPUT { dwFlags = 0x0004 } };
-		return SendInput(2, new INPUT[] { down, up }, Marshal.SizeOf(typeof(INPUT)));
+	[StructLayout(LayoutKind.Sequential)]
+	struct Point { public int X, Y; }
+	[DllImport("user32.dll")] static extern bool GetCursorPos(out Point point);
+	[DllImport("user32.dll")] static extern IntPtr WindowFromPoint(Point point);
+	[DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr hwnd, uint flags);
+	[DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint processId);
+	const uint GA_ROOT = 2;
+	readonly IntPtr form, button;
+	readonly uint childId;
+	readonly Point aim;
+
+	public SmokeInput(IntPtr form, IntPtr button, uint childId, int x, int y) {
+		if (form == IntPtr.Zero || button == IntPtr.Zero || childId == 0) throw new ArgumentException("invalid fixture");
+		this.form = form;
+		this.button = button;
+		this.childId = childId;
+		aim = new Point { X = x, Y = y };
+	}
+
+	bool Ready(out string detail) {
+		uint owner;
+		bool owned = GetWindowThreadProcessId(form, out owner) != 0 && owner == childId;
+		IntPtr hit = WindowFromPoint(aim);
+		IntPtr foreground = GetForegroundWindow();
+		if (owned && GetAncestor(button, GA_ROOT) == form && hit == button && foreground == form) {
+			detail = null;
+			return true;
+		}
+		detail = String.Format("fixture={0} owner={1}/{2} foreground={3} hit={4} button={5} point={6},{7}",
+			form, owner, childId, foreground, hit, button, aim.X, aim.Y);
+		return false;
+	}
+
+	void RequireReady(string phase) {
+		string detail;
+		if (!Ready(out detail)) throw new InvalidOperationException(phase + ": " + detail);
+	}
+
+	public uint ClickButton() {
+		// The activation request can settle asynchronously. Never retry input or force focus.
+		var timer = System.Diagnostics.Stopwatch.StartNew();
+		string detail;
+		while (!Ready(out detail)) {
+			if (timer.ElapsedMilliseconds >= 3000) throw new TimeoutException("fixture not ready: " + detail);
+			System.Threading.Thread.Sleep(25);
+		}
+		if (!SetCursorPos(aim.X, aim.Y)) throw new InvalidOperationException("SetCursorPos failed");
+		INPUT[] pair = { new INPUT { mi = new MOUSEINPUT { dwFlags = 0x0002 } },
+		                 new INPUT { mi = new MOUSEINPUT { dwFlags = 0x0004 } } };
+		int size = Marshal.SizeOf(typeof(INPUT));
+		Point cursor;
+		if (!GetCursorPos(out cursor) || cursor.X != aim.X || cursor.Y != aim.Y) throw new InvalidOperationException("cursor missed fixture");
+		RequireReady("before click");
+		return SendInput(2, pair, size);
 	}
 }
 '@
@@ -75,7 +125,7 @@ $startInfo = New-Object System.Diagnostics.ProcessStartInfo -Property @{
 $child = [System.Diagnostics.Process]::Start($startInfo)
 try {
 	$ready = (Read-ChildLine $child 'ready') -split ' '
-	if ($ready[0] -ne 'ready') { throw "interactive-desktop: unexpected form host line '$($ready -join ' ')'" }
+	if ($ready.Count -ne 6 -or $ready[0] -ne 'ready') { throw "interactive-desktop: unexpected form host line '$($ready -join ' ')'" }
 	$hwnd = [IntPtr][long]$ready[1]
 	$x = [int]$ready[2]
 	$y = [int]$ready[3]
@@ -87,8 +137,8 @@ try {
 	$raised = [SmokeInput]::SetForegroundWindow($hwnd)
 	$foreground = [SmokeInput]::GetForegroundWindow() -eq $hwnd
 	Write-Host "interactive-desktop: setForegroundWindow=$raised foreground=$foreground"
-	if (-not [SmokeInput]::SetCursorPos($x, $y)) { throw "interactive-desktop: SetCursorPos($x, $y) failed" }
-	$sent = [SmokeInput]::LeftClick()
+	$fixture = [SmokeInput]::new($hwnd, [IntPtr][long]$ready[5], $child.Id, $x, $y)
+	$sent = $fixture.ClickButton()
 	if ($sent -ne 2) { throw "interactive-desktop: SendInput injected $sent of 2 events" }
 
 	$clicked = Read-ChildLine $child 'clicked'

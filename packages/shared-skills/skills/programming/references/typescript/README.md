@@ -112,7 +112,7 @@ async function main(): Promise<void> {
 | HTTP framework | Hono | Lightweight, multi-runtime, middleware, OpenAPI |
 | Validation | Zod | Runtime validation + type inference |
 | ORM | Drizzle | Type-safe SQL, no codegen |
-| HTTP client | `ky` | Thin fetch wrapper (5KB); auto-throw on non-2xx, retry, timeout, hooks, prefixUrl. Browser + Node + Bun + Deno |
+| HTTP client | `ky` | Thin fetch wrapper (5KB); auto-throw on non-2xx, retry, timeout, hooks, `baseUrl` and `prefix`. Browser + Node + Bun + Deno |
 | HTTP client (perf) | `undici` (direct API) | When a Node backend needs connection pooling, HTTP/2, or pipelining |
 | Testing | `bun test` / vitest | Fast, ESM-native |
 | Logging | `pino` | Structured JSON, fast |
@@ -160,7 +160,6 @@ Load on demand — not all at once.
 | Error handling (Result, typed errors, union vs throw) | `error-handling.md` |
 | Bootstrapping a new project (Bun, pnpm, Hono, Vite) | `bootstrap.md` |
 | Hono backend stack (hono-openapi, Scalar, Swagger) | `backend-hono.md` |
-| Stateful concurrency (shared state across awaits, queues, retries, locks, ordering, state machines) | Model or extend `specs/tla/*.tla.ts` and run `npx tla <model>.tla.ts` on Node 24+ (see TLA-ts upstream at `aidenybai/tla-ts`) |
 
 ## No-excuse audit
 

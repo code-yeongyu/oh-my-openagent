@@ -243,7 +243,7 @@ describe("createTaskTool", () => {
     expect(rendererVisibleWidth(row)).toBeLessThanOrEqual(72)
   })
 
-  test("#given an ultrabrain background result #when rendered at 72 columns #then every required context token remains complete", () => {
+  test("#given an architect background result #when rendered at 72 columns #then every required context token remains complete", () => {
     // given
     const tool = createTaskTool(deps(fakeManager({})))
     const renderResult = tool.renderResult
@@ -257,7 +257,7 @@ describe("createTaskTool", () => {
           task_id: "st_019f4d02",
           status: "running",
           mode: "spawn",
-          category: "ultrabrain",
+          category: "architect",
           resolved_model: {
             provider: "omo-mock",
             model_id: "mock-1",
@@ -275,7 +275,7 @@ describe("createTaskTool", () => {
     const [row = ""] = renderedLines(component, 72)
 
     // then
-    expect(row).toContain("category:ultrabrain")
+    expect(row).toContain("category:architect")
     expect(row).toContain("omo-mock/mock-1")
     expect(row).toContain("xhigh")
     expect(row).toContain(`${ANSI_ITALIC}background${ANSI_ITALIC_END}`)

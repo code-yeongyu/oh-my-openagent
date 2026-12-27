@@ -13,6 +13,7 @@ use super::super::Stamps;
 use super::{Admitted, Refused};
 use crate::intervention::{Ended, Outcome, Stop};
 use crate::session_state::sample;
+use crate::telemetry::{EscalationReason, Observation, RouteKind, RouteOutcome};
 use crate::Session;
 
 impl Session {
@@ -30,11 +31,22 @@ impl Session {
             hold_limits,
             identity_unavailable,
             route,
+            escalation,
             ..
         } = call;
         let object = report_mode == ReportMode::Object;
         let target = target_id(&mutation.call.target);
         let (count, of) = (outcome.count, outcome.of);
+        let route_outcome = match &outcome.stop {
+            None => RouteOutcome::Delivered,
+            Some(Stop::Refused(_)) if count == 0 => RouteOutcome::Refused,
+            Some(_) => RouteOutcome::Interrupted,
+        };
+        self.funnel.telemetry.record(Observation::Route {
+            route: RouteKind::from(&route),
+            escalation: EscalationReason::of(escalation.as_ref()),
+            outcome: route_outcome,
+        });
         if count > 0 {
             if let Some(now) = self.backend.clock().map(BackendClock::now_ms) {
                 self.display_awake.exec(now, hold_limits);
@@ -47,7 +59,12 @@ impl Session {
         let settled = (object && outcome.stop.is_none() && count > 0)
             .then(|| self.settle_after_send(target))
             .flatten();
-        let read_back = report::read_back(report::settle(settled.as_ref()));
+        let effect = report::read_back(
+            mutation.method,
+            settled.as_ref(),
+            self.backend.as_ref(),
+            target,
+        );
         let paused = if object { admission.paused } else { Vec::new() };
         let session = object.then(|| sample(self.backend.as_ref()));
         match outcome.stop {
@@ -93,8 +110,9 @@ impl Session {
                     route,
                     count,
                     of,
-                    effect: read_back.effect,
-                    user_moved_on: false,
+                    effect,
+                    restoration: crate::grant::Restoration::default(),
+                    escalation,
                     warning: None,
                     settle: settled.as_ref().map(crate::settle::Settled::wire),
                     audit_id: None,

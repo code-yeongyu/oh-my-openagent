@@ -18,6 +18,16 @@ pub struct Availability {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum CaptureRoute {
+    #[serde(rename = "skylight")]
+    SkyLight,
+    #[serde(rename = "sck_window")]
+    SckWindow,
+    #[serde(rename = "sck_display")]
+    SckDisplay,
+    #[serde(rename = "wgc")]
+    Wgc,
+    #[serde(rename = "print_window")]
+    PrintWindow,
     Composite,
     RootCrop,
     Screencast,
@@ -33,6 +43,25 @@ pub struct CaptureCapability {
     pub reason: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub route: Option<CaptureRoute>,
+}
+
+#[cfg(test)]
+mod capture_route_tests {
+    use super::CaptureRoute;
+
+    #[test]
+    fn capture_routes_keep_the_wire_vocabulary() {
+        let routes = [
+            (CaptureRoute::SkyLight, "\"skylight\""),
+            (CaptureRoute::SckWindow, "\"sck_window\""),
+            (CaptureRoute::SckDisplay, "\"sck_display\""),
+            (CaptureRoute::Wgc, "\"wgc\""),
+            (CaptureRoute::PrintWindow, "\"print_window\""),
+        ];
+        for (route, expected) in routes {
+            assert_eq!(serde_json::to_string(&route).expect("route"), expected);
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

@@ -1,4 +1,4 @@
-import { OmoReasoningSchema } from "@oh-my-opencode/omo-config-core"
+import { OmoReasoningSchema, unwrapLazySchema } from "@oh-my-opencode/omo-config-core"
 import { z } from "zod"
 import { FallbackModelObjectSchema, FallbackModelsSchema } from "./fallback-models"
 
@@ -11,7 +11,7 @@ export const CategoryConfigSchema = z.object({
   models_distribution: z.enum(["sequential", "round_robin"]).optional(),
   /** @deprecated Use `models` instead. */
   fallback_models: FallbackModelsSchema.optional(),
-  reasoning: OmoReasoningSchema.optional(),
+  reasoning: unwrapLazySchema(OmoReasoningSchema).optional(),
   /** @deprecated Use `reasoning` instead. */
   variant: z.string().optional(),
   temperature: z.number().min(0).max(2).optional(),
@@ -43,13 +43,10 @@ export const CategoryConfigSchema = z.object({
 
 export const BuiltinCategoryNameSchema = z.enum([
   "visual-engineering",
-  "ultrabrain",
   "deep",
-  "artistry",
   "quick",
   "unspecified-low",
   "unspecified-high",
-  "writing",
 ])
 
 export const CategoriesConfigSchema = z.record(z.string(), CategoryConfigSchema)

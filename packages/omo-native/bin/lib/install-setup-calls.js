@@ -5,14 +5,7 @@
 import { dirname, relative } from "node:path"
 import { canonicalAgentDir, runtimeHome } from "./agent-dir.js"
 import { setupCoverage } from "./category-coverage.js"
-import {
-  applySetupStages,
-  collectSetupPlans,
-  scanSetup,
-  setupApplyFault,
-  setupEntryText,
-  setupStages,
-} from "./setup-stream.js"
+import { applySetupStages, collectSetupPlans, scanSetup, setupEntryText, setupStages } from "./setup-stream.js"
 import { displayPath, setupSummary } from "./setup-summary.js"
 import { abortedAnswer, stopIfAborted, untilAborted, waitOn } from "./install-abort.js"
 import { failure } from "./install-result.js"
@@ -60,9 +53,11 @@ export function thrownBy(answer) {
   return THROWN.get(answer)
 }
 
-/** @param {unknown} error */
-function setupFailure(error) {
-  const fault = setupApplyFault(error)
+/**
+ * @param {unknown} error
+ * @param {{ applied: SetupStageId[], stage: SetupStageId }} [fault]
+ */
+function setupFailure(error, fault) {
   const answer = failure(
     "internal_error",
     "omo setup could not finish",
@@ -207,8 +202,15 @@ export function createSetup() {
         })
       const progress = ports.onProgress ?? (() => {})
       const wait = waitOn(options, ports.after)
-      /** @param {any} stage */
+      /** @type {SetupStageId[]} */
+      const completed = []
+      /** @type {SetupStageId | undefined} */
+      let current
+      /** @param {import("./setup-stream.js").SetupApplyStage} stage */
       const consented = async (stage) => {
+        // The stream waits for each accepted write before requesting the next decision.
+        if (current !== undefined) completed.push(current)
+        current = stage.id
         stopIfAborted(wait.signal)
         if (consent === "all") return true
         const answer = await untilAborted(
@@ -216,7 +218,9 @@ export function createSetup() {
           wait.signal,
         )
         stopIfAborted(wait.signal)
-        return answer === "apply"
+        if (answer === "apply") return true
+        current = undefined
+        return false
       }
       let applied
       try {
@@ -227,12 +231,10 @@ export function createSetup() {
           ports.fs === undefined ? { signal: wait.signal } : { fs: ports.fs, signal: wait.signal },
         )
       } catch (error) {
-        const fault = setupApplyFault(error)
-        const stopped = abortedAnswer(
-          error,
-          fault === undefined ? {} : { applied_stages: fault.applied, stopped_before: fault.stage },
-        )
-        return stopped ?? setupFailure(error)
+        // The only work before a decision is replanning model choices after a skipped provider.
+        const stage = current ?? "model-choices"
+        const stopped = abortedAnswer(error, { applied_stages: completed, stopped_before: stage })
+        return stopped ?? setupFailure(error, { applied: completed, stage })
       } finally {
         wait.done()
       }

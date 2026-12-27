@@ -1,5 +1,6 @@
 import { describe, expect, it } from "bun:test"
 import { matchScore, matchScoreNormalized, normalizeText, parseQuery } from "../search"
+import { planRecallQueries } from "./planner"
 import type { RecallDocument } from "./provider"
 import { selectRecallCandidates, type RecallCandidate } from "./select"
 
@@ -9,6 +10,10 @@ function doc(path: string, description: string, body: string): RecallDocument {
 
 function paths(candidates: readonly RecallCandidate[]): string[] {
   return candidates.map((candidate) => candidate.path)
+}
+
+function hasLoneSurrogate(text: string): boolean {
+  return /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(text)
 }
 
 const BASE_OPTS = {
@@ -273,6 +278,192 @@ describe("selectRecallCandidates", () => {
 
     // then
     expect(candidates).toEqual([])
+  })
+})
+
+describe("selectRecallCandidates excerpt coverage", () => {
+  // The discovery fixture: an early generic word repeats a planned query word, and the answer plus
+  // its caveat sit past the 200-character window the first match would centre on.
+  const ANSWER = "Orchard lantern calibration: use mode two except in winter."
+  const DECOY = "Orchard history: This trial ended."
+  const NOTES = Array.from({ length: 6 }, () => "A seasonal background note.").join(" ")
+  const BODY = `${DECOY} ${NOTES} ${ANSWER}`
+  const QUERIES = planRecallQueries(["orchard lantern calibration"])
+  const orchard = doc("reference/orchard.md", "Seasonal trial notes", BODY)
+  const fillers = Array.from({ length: 219 }, (_, index) =>
+    doc(`archive/seasonal-${String(index).padStart(3, "0")}.md`, "Archive", `unrelated seasonal note ${index}`),
+  )
+
+  it("#given an early generic word hides the answer #when substring selects #then the excerpt carries the answer and its caveat", () => {
+    // when
+    const candidates = selectRecallCandidates([orchard], QUERIES, { ...BASE_OPTS, strategy: "substring" })
+
+    // then
+    expect(candidates[0]?.excerpt).toContain(ANSWER)
+    expect(candidates[0]?.excerpt).toContain("except in winter")
+  })
+
+  it("#given an early generic word hides the answer #when bm25 selects #then the excerpt carries the answer and its caveat", () => {
+    // when
+    const candidates = selectRecallCandidates([orchard], QUERIES, { ...BASE_OPTS, strategy: "bm25" })
+
+    // then
+    expect(candidates[0]?.excerpt).toContain(ANSWER)
+    expect(candidates[0]?.excerpt).toContain("except in winter")
+  })
+
+  it("#given a large corpus picks hybrid #when the answer sits past the first match #then the excerpt carries the answer and its caveat", () => {
+    // when
+    const candidates = selectRecallCandidates([orchard, ...fillers], QUERIES, BASE_OPTS)
+
+    // then
+    expect(candidates[0]?.path).toBe("reference/orchard.md")
+    expect(candidates[0]?.excerpt).toContain(ANSWER)
+    expect(candidates[0]?.excerpt).toContain("except in winter")
+  })
+
+  it("#given a hit only in the description #when any strategy selects #then the excerpt stays the body head", () => {
+    // given
+    const descriptionOnly = doc(
+      "reference/described.md",
+      "orchard lantern calibration",
+      "A neutral body with none of the planned words.",
+    )
+
+    // when / then
+    for (const strategy of ["substring", "bm25", "hybrid"] as const) {
+      const candidates = selectRecallCandidates([descriptionOnly], QUERIES, { ...BASE_OPTS, strategy })
+      expect(candidates[0]?.excerpt).toBe(descriptionOnly.body)
+    }
+  })
+
+  it("#given the earlier phrase is the only match #when any strategy selects #then the first match still anchors the excerpt", () => {
+    // when
+    for (const strategy of ["substring", "bm25", "hybrid"] as const) {
+      const candidates = selectRecallCandidates([orchard], ["orchard"], { ...BASE_OPTS, strategy })
+      const excerpt = candidates[0]?.excerpt ?? ""
+
+      // then
+      expect(excerpt).toContain("Orchard history")
+      expect(excerpt).not.toContain("use mode two")
+    }
+  })
+
+  it("#given an exact phrase and a short body #when any strategy selects #then the excerpt is the unchanged whole body", () => {
+    // given
+    const exact = doc("reference/orchard.md", "Seasonal trial notes", ANSWER)
+
+    // when / then
+    for (const strategy of ["substring", "bm25", "hybrid"] as const) {
+      const candidates = selectRecallCandidates([exact], ["orchard lantern calibration"], {
+        ...BASE_OPTS,
+        strategy,
+      })
+      expect(candidates[0]?.excerpt).toBe(ANSWER)
+    }
+  })
+
+  it("#given the answer ends the body #when the winning window would overflow #then the excerpt clamps to the body end without losing the answer", () => {
+    // given: the answer is the last text in a body far past the window, behind an early decoy match
+    const longBody = `${DECOY} ${"A seasonal background note. ".repeat(20)}${ANSWER}`
+    const long = doc("reference/orchard.md", "Seasonal trial notes", longBody)
+
+    // when
+    const candidates = selectRecallCandidates([long], QUERIES, { ...BASE_OPTS, strategy: "substring" })
+    const excerpt = candidates[0]?.excerpt ?? ""
+
+    // then
+    expect(excerpt.endsWith(ANSWER)).toBe(true)
+    expect(excerpt.length).toBeLessThanOrEqual(200)
+  })
+
+  it("#given an early window cuts a later word #when substring selects #then the clipped word does not count and the whole later passage wins", () => {
+    // given: "lantern" sits whole inside the first window, "calibration" starts at 190 and is cut at 200
+    const head = "Orchard history: This trial ended. "
+    const earlyPart = `${head}${"x".repeat(150 - head.length)}lantern ${"y".repeat(190 - (150 + "lantern ".length))}calibration`
+    const body = `${earlyPart} ${"z ".repeat(40)}${ANSWER}`
+    const clipped = doc("reference/orchard.md", "Seasonal trial notes", body)
+
+    // when
+    const candidates = selectRecallCandidates([clipped], ["orchard", "lantern", "calibration"], {
+      ...BASE_OPTS,
+      strategy: "substring",
+    })
+    const excerpt = candidates[0]?.excerpt ?? ""
+
+    // then
+    expect(body.indexOf("calibration")).toBe(190)
+    expect(excerpt).toContain(ANSWER)
+  })
+
+  it("#given lowercasing that changes UTF-16 length #when the body is searched #then the window still anchors the match", () => {
+    // given: "İ".toLowerCase() is two UTF-16 units, so a plain lowered index point 150 units too far right
+    const body = `${"İ".repeat(150)} kubernetes rollout drain`
+    const documents = [doc("reference/turkish.md", "Deploy", body)]
+
+    // when
+    const candidates = selectRecallCandidates(documents, ["kubernetes"], { ...BASE_OPTS, strategy: "substring" })
+
+    // then
+    expect(candidates[0]?.excerpt).toContain("kubernetes rollout")
+  })
+
+  it("#given no term matches and the head ends inside a surrogate pair #when the excerpt is built #then the pair is not split", () => {
+    // given: the 200th UTF-16 unit is the high half of one emoji
+    const body = `${"x".repeat(199)}😀${"y".repeat(50)}`
+    const documents = [doc("reference/emoji.md", "nomatch", body)]
+
+    // when
+    const candidates = selectRecallCandidates(documents, ["nomatch"], { ...BASE_OPTS, strategy: "substring" })
+    const excerpt = candidates[0]?.excerpt ?? ""
+
+    // then
+    expect(hasLoneSurrogate(excerpt)).toBe(false)
+    expect(excerpt.length).toBeLessThanOrEqual(200)
+    expect(excerpt).toBe("x".repeat(199))
+  })
+
+  it("#given a matched window ends inside a surrogate pair #when the excerpt is built #then the pair is not split", () => {
+    // given: match at 300 centers a [203, 403) window, and the emoji straddles 402/403
+    const body = `${"x".repeat(300)}needle${"y".repeat(96)}😀${"z".repeat(50)}`
+    const documents = [doc("reference/emoji.md", "Deploy", body)]
+
+    // when
+    const candidates = selectRecallCandidates(documents, ["needle"], { ...BASE_OPTS, strategy: "substring" })
+    const excerpt = candidates[0]?.excerpt ?? ""
+
+    // then
+    expect(excerpt).toContain("needle")
+    expect(hasLoneSurrogate(excerpt)).toBe(false)
+    expect(excerpt.length).toBeLessThanOrEqual(200)
+  })
+
+  it("#given a term repeated thousands of times #when a later passage holds every planned word #then the sweep still finds it", () => {
+    // given: no per-term hit list, so nothing truncates the occurrences the later passage needs
+    const repeated = doc("reference/orchard.md", "Seasonal trial notes", `${"orchard ".repeat(3000)}${ANSWER}`)
+
+    // when
+    const candidates = selectRecallCandidates([repeated], ["orchard", "lantern", "calibration"], {
+      ...BASE_OPTS,
+      strategy: "substring",
+    })
+
+    // then
+    expect(candidates[0]?.excerpt).toContain(ANSWER)
+  })
+
+  it("#given a whitespace-heavy body #when coverage selects a later window #then the excerpt stays single-spaced and capped", () => {
+    // given
+    const messy = doc("reference/orchard.md", "Seasonal trial notes", `${DECOY}\n\n${NOTES}\n${ANSWER}`)
+
+    // when
+    const candidates = selectRecallCandidates([messy], QUERIES, { ...BASE_OPTS, strategy: "substring" })
+    const excerpt = candidates[0]?.excerpt ?? ""
+
+    // then
+    expect(excerpt).toContain(ANSWER)
+    expect(excerpt).not.toMatch(/\s{2,}|\n/)
+    expect(excerpt.length).toBeLessThanOrEqual(200)
   })
 })
 
