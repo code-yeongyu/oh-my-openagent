@@ -108,7 +108,7 @@ team_create({
       { name: "<axis-owner-1>", category: "deep", prompt: "<member brief for axis 1 — see below>" },
       { name: "<axis-owner-2>", category: "deep", prompt: "<member brief for axis 2>" },
       ...
-      { name: "skeptic", category: "unspecified-high", prompt: "<debate brief — see below>" },
+      { name: "skeptic", category: "deep", prompt: "<debate brief — see below>" },
     ],
   },
 })
@@ -118,7 +118,7 @@ team_create({
 - **Always the maximum roster.** The team is not sized by taste: fill every member slot the runtime allows (8) on every run. If you can only name five axes, split the broadest one — by source territory, by time window, by perspective — until the roster is full. A half-empty team is a half-covered topic.
 - **Choose from the available categories.** Check the session's categories and non-curated agents before writing the roster. Use `quick` for broad searches, `deep` or `unspecified-high` for contested claims and critique, and `unspecified-low` for language work. A category member needs both `category` and `prompt`. A `subagent_type` member must name a non-curated agent. Run `explore`, `plan-consultant`, and `plan-reviewer` as separate tasks, not team members.
 - **Routing words from the user are literal.** "quick", "fast", "deep", "all quick", "max parallel" are hard instructions, not mood. Route exactly as asked and journal `requested tier -> spawned category -> fallback reason` for every slot. Silently promoting a "quick" roster to a heavier tier is a defect, and so is dropping to a cheaper one without saying why.
-- **Debate members are mandatory for ultradebate/hyperdebate, default otherwise.** At least one skeptic/red-team member (`unspecified-high` or your strongest reasoning category) whose ONLY job is attack: cross-critique claims, evidence quality, source independence, synthesis structure, and report choices before they reach the deliverable. When the user says ultradebate or hyperdebate, run at least two attacking perspectives (e.g. a skeptic attacking evidence and a contrarian attacking framing) and give every contested claim a full round.
+- **Debate members are mandatory for ultradebate/hyperdebate, default otherwise.** At least one skeptic/red-team member (`deep` or your strongest reasoning category) whose ONLY job is attack: cross-critique claims, evidence quality, source independence, synthesis structure, and report choices before they reach the deliverable. When the user says ultradebate or hyperdebate, run at least two attacking perspectives (e.g. a skeptic attacking evidence and a contrarian attacking framing) and give every contested claim a full round.
 - **The raise law — broadcast every lead the instant it surfaces.** Member briefs order relentless over-communication: every new lead, finding, contradiction, and dead end goes to `task_send({ to: "lead" })` the moment it surfaces, never hoarded for a final dump. Through long passes members send `WORKING: <axis> - <phase>`, and `BLOCKED: <reason>` the moment progress stops. Too many small updates is correct here; going quiet is the only failure. They arrive as injected notifications — act on each lead the moment it lands (Phase 3), never holding out for a member's final reply.
 - **Track shared state in the open.** Register the axes and major leads on the team tasklist (`task_create`) and keep them current (`task_update`) so a member reconnecting after a crash can see the whole board.
 
