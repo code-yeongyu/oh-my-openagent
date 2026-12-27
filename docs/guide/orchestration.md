@@ -90,7 +90,7 @@ Plan mode is sticky. "do X", "fix X", "just do it" all mean "plan X".
 
 ### The interview
 
-The planner starts with parallel read-only research through `explore` and asks `architect` and `unspecified-high` for design advice when available. Only then does it decide how to talk to you:
+The planner starts with parallel read-only research through `explore` and asks `architect` and `deep` for design advice when available. Only then does it decide how to talk to you:
 
 - **CLEAR intent** (you know the outcome; only preferences remain): it asks the surviving owner-decisions, with the reason for each, and nothing the repo could have answered.
 - **UNCLEAR intent** (the outcome itself is fuzzy): it adopts and announces best-practice defaults instead of interviewing you, and turns high-accuracy review on automatically.
