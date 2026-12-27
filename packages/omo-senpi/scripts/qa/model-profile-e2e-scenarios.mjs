@@ -31,7 +31,7 @@ export const SCENARIOS = {
     omoConfig: { model_profile: "geeky-heavy" },
     mockModels: ["mock-1", "gpt-6.2-astra"],
     registerProviders: ["openai", "chatgpt-subscription"],
-    expect: { model: "gpt-6.2-astra", provider: "chatgpt-subscription", notice: APPLIED_TYPE, thinking: "high" },
+    expect: { model: "gpt-6.2-astra", provider: "chatgpt-subscription", notice: APPLIED_TYPE, thinking: "medium" },
   },
   "daily-normal-opus": {
     omoConfig: { model_profile: "daily-normal" },
@@ -85,14 +85,14 @@ export const SCENARIOS = {
     mockModels: ["mock-1", "gpt-6.2-astra"],
     cliModel: undefined,
     registerProviders: ["chatgpt-subscription"],
-    expect: { model: "gpt-6.2-astra", provider: "chatgpt-subscription", notice: APPLIED_TYPE, thinking: "high" },
+    expect: { model: "gpt-6.2-astra", provider: "chatgpt-subscription", notice: APPLIED_TYPE, thinking: "medium" },
   },
   "geeky-heavy-astra-63": {
     omoConfig: { model_profile: "geeky-heavy" },
     mockModels: ["mock-1", "gpt-6.2-astra", "gpt-6.3-astra"],
     cliModel: undefined,
     registerProviders: ["chatgpt-subscription"],
-    expect: { model: "gpt-6.3-astra", provider: "chatgpt-subscription", notice: APPLIED_TYPE, thinking: "high" },
+    expect: { model: "gpt-6.3-astra", provider: "chatgpt-subscription", notice: APPLIED_TYPE, thinking: "medium" },
   },
   "daily-normal-kimi": {
     omoConfig: { model_profile: "daily-normal" },

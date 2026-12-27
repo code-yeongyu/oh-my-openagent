@@ -167,10 +167,10 @@ describe("BUILTIN_MODEL_PROFILES", () => {
     ])
   })
 
-  it("runs geeky-heavy as the latest GPT Astra high, then gpt-6.2-astra high, with the same provider ranking as deep", () => {
+  it("runs geeky-heavy as the latest GPT Astra medium, then gpt-6.2-astra medium, with the same provider ranking as deep", () => {
     expect(BUILTIN_MODEL_PROFILES["geeky-heavy"]?.models).toEqual([
-      { providers: ["chatgpt-subscription", "openai", "opencode"], model: "gpt-6.3-astra", variant: "high" },
-      { providers: ["chatgpt-subscription", "openai", "opencode"], model: "gpt-6.2-astra", variant: "high" },
+      { providers: ["chatgpt-subscription", "openai", "opencode"], model: "gpt-6.3-astra", variant: "medium" },
+      { providers: ["chatgpt-subscription", "openai", "opencode"], model: "gpt-6.2-astra", variant: "medium" },
     ])
   })
 })

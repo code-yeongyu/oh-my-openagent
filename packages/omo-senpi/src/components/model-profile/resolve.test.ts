@@ -367,7 +367,7 @@ describe("builtin chain routing", () => {
       kind: "resolved",
       provider: "chatgpt-subscription",
       modelId: "gpt-6.2-astra",
-      reasoning: "high",
+      reasoning: "medium",
     })
   })
 
@@ -505,17 +505,17 @@ describe("builtin chain routing", () => {
       kind: "resolved",
       provider: "chatgpt-subscription",
       modelId: "gpt-6.2-astra",
-      reasoning: "high",
+      reasoning: "medium",
     })
   })
 
-  it("resolves geeky-heavy to GPT-6.2 Astra high", () => {
+  it("resolves geeky-heavy to GPT-6.2 Astra medium", () => {
     const result = resolveModelProfile({ active: "geeky-heavy", availableModels: [ASTRA_62, SOL_FAST] })
 
     expect(result).toMatchObject({
       kind: "resolved",
       modelId: "gpt-6.2-astra",
-      reasoning: "high",
+      reasoning: "medium",
     })
   })
 

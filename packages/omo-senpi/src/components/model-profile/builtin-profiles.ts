@@ -129,8 +129,8 @@ export const BUILTIN_MODEL_PROFILES: Readonly<Record<string, BuiltinModelProfile
     description: "Obsessive focus on one hard task, checked from every side.",
     caution: "NOT RECOMMENDED FOR WRITING OR EVERYDAY WORK.",
     models: [
-      { providers: [...GPT_ASTRA_PROVIDERS], model: LATEST_MODEL_BY_FAMILY.gptAstra, variant: "high" },
-      { providers: [...GPT_ASTRA_PROVIDERS], model: "gpt-6.2-astra", variant: "high" },
+      { providers: [...GPT_ASTRA_PROVIDERS], model: LATEST_MODEL_BY_FAMILY.gptAstra, variant: "medium" },
+      { providers: [...GPT_ASTRA_PROVIDERS], model: "gpt-6.2-astra", variant: "medium" },
     ],
   },
 })
