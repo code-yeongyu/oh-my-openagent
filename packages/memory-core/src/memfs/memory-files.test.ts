@@ -95,7 +95,7 @@ describe.each(installations)("memoryFiles %s", (_, helper) => {
       await files.write(script, "new")
       expect((fs.statSync(script).mode & 0o777).toString(8)).toBe("700")
       // The superuser may write to anything.
-      if (process.getuid?.() !== 0) expect(files.write(note, "new")).rejects.toBeInstanceOf(Error)
+      if (process.getuid?.() !== 0) await expect(files.write(note, "new")).rejects.toBeInstanceOf(Error)
       expect(fs.readdirSync(join(root, "system"))).toEqual(["note.md"])
     },
   )

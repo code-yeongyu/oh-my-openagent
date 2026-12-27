@@ -367,18 +367,16 @@ describe("sessions.send and sessions.read", () => {
     expect(header).toContain("sender_session=dur-caller")
   })
 
-  // #13004, the second case carried from omo-native remote-session-verbs.test.ts (#13414 4c-2): a service that names no
-  // device for this one still delivers, and its envelope names no device rather than a wrong one.
-  test("#given a device service that names no device for this one #when a session client sends #then it delivers and its envelope names no device", async () => {
+  // A service that names no device for this one is not signed in, and refuses the listing every send starts with.
+  test("#given a device service that is not signed in #when a session client sends #then nothing is delivered and it says why", async () => {
     const base = world()
     const owner = await startOwner({ ...base, service_version: "0.1.30", status: { ...base.status, device: null } })
-    const sent = (type: string) => owner.state.commands.filter((rpc) => rpc["type"] === type)
     const session = clientOn(owner.stateDir, fakeClock(), { kind: "session", id: "dur-caller" })
-    expect(await valueOf(session.sessions.send(LIVE, { text: "hello" }))).toMatchObject({ lane: "started" })
-    const [admitted] = sent("admit_external_message")
-    const header = /\[OMO_GATEWAY ([^\]]*)\]/.exec(String(admitted?.["text"]))?.[1]?.split(" ") ?? []
-    expect(header).toContain("sender_session=dur-caller")
-    expect(header.filter((field) => field.startsWith("device"))).toEqual([])
+    expect(failureOf(await session.sessions.send(LIVE, { text: "hello" }))).toMatchObject({
+      code: "device_unavailable",
+      message: expect.stringContaining("not signed in"),
+    })
+    expect(owner.state.commands.filter((rpc) => rpc["type"] === "admit_external_message")).toEqual([])
   })
 
   // #14941 review LOW: the receipt keeps what the peer's engine said the message waits on, not only an approval.

@@ -1,10 +1,11 @@
-import { lstat, readFile, readFileSync, writeFile, writeFileSync } from "../fs/resilient"
+import { lstat, readFile, readFileSync, writeFileSync } from "../fs/resilient"
 import { join } from "node:path"
 import { createNodeGitExec, type GitCommitAuthor, type GitExec, type GitMemoryRepo } from "../git"
 import { decodeScalarSource } from "./frontmatter-scalar"
 import { describeFrontmatterGrammarViolation } from "./frontmatter-validation"
 import { parseMemoryFile, renderMemoryFile, type MemoryFrontmatter, type ParsedMemoryFile } from "./frontmatter"
 import { resolveCommonGitDir } from "./hooks"
+import { memoryFiles } from "./memory-files"
 import { isMemoryContentPath } from "./paths"
 import { PROVENANCE_STRIPPED_TRAILER, stampReceipt, strippedLegacyUserHeader } from "../tools/claim-frontmatter"
 
@@ -140,7 +141,7 @@ async function normalizeOne(
     return "not_reproducible"
   }
 
-  await writeFile(absolute, rendered, "utf8")
+  await memoryFiles(root).write(absolute, rendered)
   if (strippedLegacyUserHeader(content, rendered)) stripped.push(path)
   return "rewritten"
 }

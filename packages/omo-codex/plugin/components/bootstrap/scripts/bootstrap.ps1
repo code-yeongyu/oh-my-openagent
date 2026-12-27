@@ -9,6 +9,10 @@
 # are logged to $env:PLUGIN_DATA\bootstrap\ps-bootstrap.log, never block a session.
 
 $ErrorActionPreference = "Continue"
+# A command PowerShell has to look up makes it search every installed module, which takes over 20 s where there are
+# hundreds. This script needs only PowerShell's own; Invoke-NodeHookDelegate puts the path back for the node hook.
+$script:ModulePath = $env:PSModulePath
+$env:PSModulePath = $PSHOME + "\Modules"
 [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 
 $script:LogPath = $null
@@ -230,6 +234,7 @@ function Invoke-NodeHookDelegate {
 		return
 	}
 	Write-BootstrapLog ("delegating to node hook: " + $NodeExe + " " + $hookCli + " hook session-start")
+	$env:PSModulePath = $script:ModulePath
 	& $NodeExe $hookCli hook session-start
 	Write-BootstrapLog ("node hook exited with code " + $LASTEXITCODE)
 }

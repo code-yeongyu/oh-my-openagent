@@ -1,9 +1,10 @@
 // Undoing a refused staging: roll index and worktree back to HEAD, or unstage while keeping files.
 
 import { join } from "node:path"
-import { rm } from "../fs/resilient"
+import { memoryFiles } from "../memfs/memory-files"
 import type { GitCommand } from "./repo-git-command"
 import { withStrandedGitLockRecovery } from "./repo-lock-sweep"
+import { ignoreMissing } from "./worktree-restore"
 
 export async function restorePathsToHead(
   git: GitCommand,
@@ -17,7 +18,7 @@ export async function restorePathsToHead(
   }
   for (const path of untracked) {
     await withStrandedGitLockRecovery(git.dir, () => git.run(["rm", "-q", "--cached", "--ignore-unmatch", "--", path]))
-    await rm(join(git.dir, path), { force: true })
+    await memoryFiles(git.dir).remove(join(git.dir, path)).catch(ignoreMissing)
   }
 }
 

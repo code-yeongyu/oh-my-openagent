@@ -21,8 +21,8 @@ jobs:
   cla:
     if: >-
       github.event_name == 'issue_comment' && github.event.issue.pull_request &&
-        (github.event.comment.body == 'recheck' ||
-          github.event.comment.body == 'I have read the CLA Document and I hereby sign the CLA')
+        (startsWith(github.event.comment.body, 'recheck') ||
+          startsWith(github.event.comment.body, 'I have read the CLA Document and I hereby sign the CLA'))
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -38,14 +38,13 @@ jobs:
           sparse-checkout-cone-mode: false
 
       - name: CLA Assistant
-        if: >-
-          github.event_name == 'issue_comment' &&
-            (github.event.comment.body == 'recheck' ||
-              github.event.comment.body == 'I have read the CLA Document and I hereby sign the CLA')
+        id: cla_assistant
+        if: github.event_name == 'issue_comment'
+        continue-on-error: true
         uses: contributor-assistant/github-action@v2.6.1
-        env:
+        env: &cla_env
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        with:
+        with: &cla_with
           path-to-signatures: 'signatures/cla.json'
           path-to-document: 'https://github.com/code-yeongyu/oh-my-openagent/blob/dev/CLA.md'
           branch: 'cla-signatures'
@@ -66,6 +65,14 @@ jobs:
           custom-allsigned-prcomment: |
             All contributors have signed the CLA. Thank you! ✅
           lock-pullrequest-aftermerge: false
+
+      # On a pull request without the bot's request, the first pass posts that request and returns without looking for
+      # signatures. The second pass finds the request and records what was already signed, or fails the job as before.
+      - name: CLA Assistant, second pass
+        if: github.event_name == 'issue_comment' && steps.cla_assistant.outcome == 'failure'
+        uses: contributor-assistant/github-action@v2.6.1
+        env: *cla_env
+        with: *cla_with
 
       # Reads the stored signatures after the action had its chance to record one, with the same policy
       # pr-automation.yml applies to every PR head, so a recheck and a push always agree (#16404). The head is captured

@@ -1,8 +1,9 @@
 // First open of a memory repository: create it on branch main, install hooks, pin the local config,
 // and land the initial commit with the seed files (or an empty one when there are none).
 
-import { dirname, join } from "node:path"
-import { existsSync, mkdir, writeFile } from "../fs/resilient"
+import { join } from "node:path"
+import { existsSync, mkdir } from "../fs/resilient"
+import { memoryFiles } from "../memfs/memory-files"
 import { withGitLockRetry } from "./config-lock"
 import { NO_AUTO_MAINTENANCE } from "./no-auto-maintenance"
 import { authorFlags, normalizeSeedPath } from "./repo-arguments"
@@ -44,8 +45,7 @@ export async function initializeMemoryRepo(
   for (const seed of options.seedFiles ?? []) {
     const relativePath = normalizeSeedPath(seed.relativePath)
     const fullPath = join(dir, relativePath)
-    await mkdir(dirname(fullPath), { recursive: true })
-    await writeFile(fullPath, seed.content, "utf8")
+    await memoryFiles(dir).write(fullPath, seed.content)
     paths.push(relativePath)
   }
 

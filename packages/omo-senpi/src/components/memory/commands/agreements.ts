@@ -4,7 +4,6 @@
 
 import { join } from "node:path"
 
-import { mkdir, writeFile } from "@oh-my-opencode/memory-core/fs"
 import {
   AGREEMENTS_PATH,
   ackAgreement,
@@ -15,6 +14,7 @@ import {
   commitMemoryWrite,
   createLockRecord,
   dropAgreement,
+  memoryFiles,
   memoryWriterLockPath,
   readAgreementsWorktree,
   renderAgreementsFile,
@@ -113,9 +113,8 @@ async function write(
           unknown = true
           return { affectedPaths: [] }
         }
-        await mkdir(join(repo.dir, "system"), { recursive: true })
         const rendered = renderAgreementsFile(existing, next)
-        await writeFile(join(repo.dir, AGREEMENTS_PATH), rendered, "utf8")
+        await memoryFiles(repo.dir).write(join(repo.dir, AGREEMENTS_PATH), rendered)
         return strippedLegacyUserHeader(existing, rendered)
           ? { affectedPaths: [AGREEMENTS_PATH], strippedPaths: [AGREEMENTS_PATH] }
           : { affectedPaths: [AGREEMENTS_PATH] }

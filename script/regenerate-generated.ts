@@ -1,7 +1,8 @@
 #!/usr/bin/env bun
 // Regenerates every committed generated artifact and golden from its producer (script/ci-platform-bundles.mjs) and
 // fails when any tracked output then differs from what is committed. The CI job `generated-artifacts` runs it on
-// every pull request and dev push (N-Whys issue: stale generated artifacts and goldens on dev).
+// every pull request and dev push (N-Whys issue: stale generated artifacts and goldens on dev). With `--write` it only
+// writes them, and fails when a producer does.
 import { execFileSync, spawnSync } from "node:child_process"
 import { GENERATED_PRODUCERS } from "./ci-platform-bundles.mjs"
 
@@ -71,6 +72,7 @@ function main(): number {
   for (const failure of result.failed) {
     console.error(`::error::producer failed (exit ${failure.status}): ${failure.command}`)
   }
+  if (process.argv.includes("--write")) return result.failed.length === 0 ? 0 : 1
   for (const output of result.stale) {
     console.error(`::error file=${output.path}::stale generated artifact; regenerate with: ${output.command}`)
   }

@@ -248,6 +248,94 @@ describe("restart before the lease grace", () => {
   })
 })
 
+describe("collector outage", () => {
+  test("#given a collector that answers 503 while a session keeps capturing #when an hour of timers runs #then the requests thin out, and every record is delivered once after it recovers", async () => {
+    // given
+    const dir = root()
+    const t0 = Date.now()
+    let now = t0
+    let up = false
+    const { calls, fetch } = recordingFetch(() => new Response(null, { status: up ? 200 : 503 }))
+    const scheduler = manualScheduler()
+    const transport = makeTransport(dir, {
+      fetch,
+      nowMs: () => now,
+      sleep: async (ms) => {
+        now += ms
+      },
+      autoStart: true,
+      scheduleEvery: scheduler.scheduleEvery,
+    })
+    await transport.ready
+    const sent: string[] = []
+    const runTimers = async (untilMs: number, capturing: boolean): Promise<void> => {
+      for (let tick = 0; now < untilMs; tick += 1) {
+        if (capturing && tick % 6 === 0) {
+          const eventId = Bun.randomUUIDv7()
+          sent.push(eventId)
+          capture(transport, "feature_used", { feature: "a", event_id: eventId })
+        }
+        now += 10_000
+        for (const tick of scheduler.ticks) await tick.run()
+      }
+    }
+
+    // when
+    await runTimers(t0 + 600_000, true)
+    const inTenMinutes = calls.length
+    await runTimers(t0 + 3_600_000, true)
+    const inAnHour = calls.length
+    up = true
+    await runTimers(now + 15 * 60_000 + 10_000, false)
+
+    // then
+    expect(inTenMinutes).toBeGreaterThan(0)
+    expect(inTenMinutes).toBeLessThanOrEqual(24)
+    expect(inAnHour).toBeLessThanOrEqual(48)
+    expect(uids(calls.slice(inAnHour)).sort()).toEqual([...sent].sort())
+    expect(spoolNames(dir)).toEqual([])
+  })
+
+  test("#given one batch the collector always fails #when the timers keep running #then the batches behind it are still delivered", async () => {
+    // given
+    const dir = root()
+    let now = Date.now()
+    const stuck = sealedBatch(dir, 1, now - 2_000)
+    const healthy = ids(2)
+    const producer = spoolProducer(dir, { pid: 4_001, bootId: "0".repeat(32) })
+    for (const event_id of healthy) producer.capture("feature_used", { event_id, feature: "b" })
+    producer.seal(createBatchId(now - 1_000))
+    const delivered: string[] = []
+    const { fetch } = recordingFetch(() => new Response(null, { status: 200 }))
+    const scheduler = manualScheduler()
+    const transport = makeTransport(dir, {
+      fetch: async (url, init) => {
+        const claimedStuck = spoolNames(dir).some((name) => name.startsWith(`${stuck.replace(/\.otlp$/, "")}.sending-`))
+        if (claimedStuck) return new Response(null, { status: 503 })
+        delivered.push(url)
+        return fetch(url, init)
+      },
+      nowMs: () => now,
+      sleep: async (ms) => {
+        now += ms
+      },
+      autoStart: true,
+      scheduleEvery: scheduler.scheduleEvery,
+    })
+    await transport.ready
+
+    // when
+    for (let tick = 0; tick < 12; tick += 1) {
+      now += 10_000
+      for (const { run } of scheduler.ticks) await run()
+    }
+
+    // then
+    expect(delivered.length).toBe(1)
+    expect(spoolNames(dir)).toEqual([stuck])
+  })
+})
+
 describe("replay-time consent and acknowledgment", () => {
   test("#given consent withdrawn after start #when the periodic sweep runs #then every spool file is deleted unsent", async () => {
     // given

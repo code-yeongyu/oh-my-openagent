@@ -1,6 +1,7 @@
-import { dirname, join } from "node:path"
+import { join } from "node:path"
 
-import { mkdir, rm, writeFile } from "../fs/resilient"
+import { fsErrorCode } from "../fs/retry"
+import { memoryFiles } from "../memfs/memory-files"
 
 import { normalizePathspecs } from "./repo-arguments"
 import type { GitMemoryRepo } from "./repo"
@@ -13,14 +14,14 @@ export async function restoreWorktreeFromHead(repo: GitMemoryRepo, paths: readon
   const normalized = normalizePathspecs(paths)
   if (normalized.length === 0) return
   const atHead = new Set(await repo.lsTree("HEAD"))
+  const files = memoryFiles(repo.dir)
   for (const path of normalized) {
     const target = join(repo.dir, path)
-    if (atHead.has(path)) {
-      const content = await repo.show("HEAD", path)
-      await mkdir(dirname(target), { recursive: true })
-      await writeFile(target, content, "utf8")
-    } else {
-      await rm(target, { force: true })
-    }
+    if (atHead.has(path)) await files.write(target, await repo.show("HEAD", path))
+    else await files.remove(target).catch(ignoreMissing)
   }
+}
+
+export function ignoreMissing(error: unknown): void {
+  if (fsErrorCode(error) !== "ENOENT") throw error
 }

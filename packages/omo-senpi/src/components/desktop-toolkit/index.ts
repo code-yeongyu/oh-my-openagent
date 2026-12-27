@@ -11,7 +11,11 @@ export interface ToolkitGrant {
 }
 
 export function createDesktopToolkitComponent(
-  options: { readonly timeoutMs?: number; readonly loadSdk?: () => Promise<unknown> } = {},
+  options: {
+    readonly discoveryTimeoutMs?: number
+    readonly timeoutMs?: number
+    readonly loadSdk?: () => Promise<unknown>
+  } = {},
 ): OmoSenpiComponent {
   return {
     name: "desktop-toolkit",
