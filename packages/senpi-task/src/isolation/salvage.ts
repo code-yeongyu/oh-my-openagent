@@ -16,14 +16,14 @@ export function needsCrashSalvage(record: TaskRecord, terminal: (record: TaskRec
 
 /**
  * Whether a clone may still be the only copy of the child's work. An unfinished task's always is. A finished
- * one's is until its delta reached the artifacts (which always write a summary), its merge did not fail and no
- * submodule was left out.
+ * one's is until its delta reached the artifacts (which always write a summary), its merge did not fail and nothing
+ * was left out.
  */
 export function owesIsolatedWork(record: TaskRecord, terminal: (record: TaskRecord) => boolean): boolean {
   if (record.isolation === undefined) return false
   const merge = record.isolation.merge_result
   if (!terminal(record) || merge?.summaryPath === undefined) return true
-  return UNLANDED_KINDS.has(merge.kind) || merge.omittedSubmodules !== undefined
+  return UNLANDED_KINDS.has(merge.kind) || merge.omittedSubmodules !== undefined || merge.parkedWork !== undefined
 }
 
 /**

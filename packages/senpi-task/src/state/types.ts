@@ -26,6 +26,8 @@ export type IsolationMergeResult = {
   readonly nestedPatchPaths?: readonly string[]
   /** Submodules the child changed whose changes were not carried back. */
   readonly omittedSubmodules?: readonly string[]
+  /** What the child left in a stash, on another branch or in a commit that is not checked out. */
+  readonly parkedWork?: readonly string[]
   /** The child's checkout, when it was kept. */
   readonly retainedDir?: string
   readonly branchName?: string

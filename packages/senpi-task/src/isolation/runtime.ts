@@ -22,7 +22,7 @@ import {
   childMayRun,
   reclaimIsolation,
   sweepStaleIsolations,
-  withSubmoduleStates,
+  withCopyState,
   writeOwnerMarker,
   type DeltaPatchResult,
   type IsolationBackend,
@@ -61,7 +61,7 @@ export type IsolationRuntime = {
   /** Drop ignored nested repositories the clone never received; run before the child starts. */
   dropUnclonedIgnoredRepos(isolationDir: string, baseline: WorktreeBaseline): Promise<WorktreeBaseline>
   /** Adds the state of the clone's submodules, so that the delta can name the ones the child changed. */
-  recordSubmodules(baseline: WorktreeBaseline, mergedDir: string): Promise<WorktreeBaseline>
+  recordCopyState(baseline: WorktreeBaseline, mergedDir: string): Promise<WorktreeBaseline>
   captureDelta(mergedDir: string, baseline: WorktreeBaseline): Promise<DeltaPatchResult>
   merge(options: IsolationMergeOptions): Promise<CoreMergeResult>
   cleanup(handle: IsolationHandle): Promise<void>
@@ -117,7 +117,7 @@ export function createIsolationRuntime(options: { readonly homeDir?: string } = 
         ...(input.owner === undefined ? {} : { owner: input.owner }),
       }),
     dropUnclonedIgnoredRepos: (dir, baseline) => dropUnclonedIgnoredRepos(dir, baseline),
-    recordSubmodules: (baseline, mergedDir) => withSubmoduleStates(baseline, mergedDir),
+    recordCopyState: (baseline, mergedDir) => withCopyState(baseline, mergedDir),
     captureDelta: (mergedDir, baseline) => captureDeltaPatch(mergedDir, baseline),
     merge: (mergeOptions) => mergeIsolatedChanges(mergeOptions),
     cleanup: (handle) => cleanupIsolation(handle),

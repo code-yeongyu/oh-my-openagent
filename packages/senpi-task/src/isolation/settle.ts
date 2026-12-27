@@ -57,6 +57,7 @@ export async function settleIsolation(input: SettleIsolationInput): Promise<Isol
 
   const result = project(core, Date.now() - started, input.reason)
   if (result.omittedSubmodules !== undefined) return dispose(input, result, "submodule-changes")
+  if (result.parkedWork !== undefined) return dispose(input, result, "parked-work")
   return dispose(input, result, UNLANDED_KINDS.has(result.kind) ? result.kind : undefined)
 }
 
@@ -93,6 +94,7 @@ function project(core: CoreMergeResult, durationMs: number, reason: string | und
     ...(core.patch_path === undefined ? {} : { patchPath: core.patch_path }),
     ...(core.nested_patch_paths === undefined ? {} : { nestedPatchPaths: core.nested_patch_paths }),
     ...(core.omitted_submodules === undefined ? {} : { omittedSubmodules: core.omitted_submodules }),
+    ...(core.parked_work === undefined ? {} : { parkedWork: core.parked_work }),
     ...(core.branch_name === undefined ? {} : { branchName: core.branch_name }),
     ...(core.partial === undefined ? {} : { partial: core.partial }),
     ...(core.conflict === undefined ? {} : { conflict: core.conflict }),

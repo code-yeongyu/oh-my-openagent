@@ -21,6 +21,7 @@ import {
   isolatedSpec,
   isolationSettings,
   makeIsolationManager,
+  run,
   tempGitRepo,
 } from "./__fixtures__/isolation-fakes"
 import { flush } from "./__fixtures__/manager-fakes"
@@ -350,6 +351,49 @@ describe("isolated child spawn", () => {
     expect(record.isolation?.merge_result?.omittedSubmodules).toBeUndefined()
     expect(existsSync(record.isolation?.base_dir ?? "")).toBe(false)
   })
+
+  for (const [left, where, script, named] of [
+    ["its edit in a stash", "", [["stash", "push", "--include-untracked"]], "stash@{0}"],
+    [
+      "a commit on another branch",
+      "",
+      [
+        ["checkout", "-b", "topic"],
+        ["add", "."],
+        ["commit", "-m", "child"],
+        ["checkout", "main"],
+      ],
+      "branch topic",
+    ],
+    ["its edit in a stash", "tools/nested", [["stash", "push", "--include-untracked"]], "tools/nested: stash@{0}"],
+  ] as const)
+    test(`#given a child that leaves ${left} in ${where || "the project"} #when it completes #then the result names it and its copy is kept`, async () => {
+      const fixture = tempGitRepo()
+      if (where !== "") {
+        run(fixture.repoRoot, ["git", "clone", "--no-hardlinks", tempGitRepo().repoRoot, where])
+        for (const [key, value] of [
+          ["user.email", "fixture@example.com"],
+          ["user.name", "Fixture"],
+        ] as const)
+          run(join(fixture.repoRoot, where), ["git", "config", key, value])
+      }
+      const runner = new WritingRunner([{ path: join(where, "work.txt"), content: "the only copy\n" }])
+      const { manager, store } = makeIsolationManager({ fixture, runner })
+      const started = await startAndSettle(manager)
+      for (const args of script) run(join(runner.startedSpecs[0]?.cwd ?? "", where), ["git", ...args])
+      const terminal = manager.waitFor(started.task_id)
+      runner.settle(started.task_id, { status: "completed", finalResponse: "done" })
+      await terminal
+
+      const record = store.load(started.task_id)
+      if (record === null) throw new Error("the record is gone")
+      expect(record.isolation?.merge_result?.parkedWork).toEqual([named])
+      const kept = record.isolation?.merge_result?.retainedDir ?? ""
+      expect(existsSync(join(kept, "seed.txt"))).toBe(true)
+      const lines = completionMessageLines([buildCompletionDetails(record)]).join("\n")
+      expect(lines).toContain(named)
+      expect(lines).toContain(kept)
+    })
 
   test.each([
     {
