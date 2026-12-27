@@ -7,6 +7,39 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [5.1.199] - 2026-12-27
+
+### Changed
+
+- Senpi moves to 2026.12.27-15 ([#18080](https://github.com/code-yeongyu/oh-my-openagent/pull/18080)):
+  - Changing the size of a multiplexer pane no longer repeats text in the scrollback or tears it apart. Thanks to @devswha for the report ([#18077](https://github.com/code-yeongyu/oh-my-openagent/issues/18077)).
+  - A reply that brings only empty thinking is stopped after 100 empty blocks in a row and tried again ([#18035](https://github.com/code-yeongyu/oh-my-openagent/issues/18035)).
+  - Long sessions no longer slow down with every message.
+  - Keys typed while the settings reload are kept.
+  - A terminal attached to a running host no longer shows messages that are meant for the model only.
+  - A message that a model's safety rules refused is no longer sent again by itself, for example after a compaction.
+  - On Linux, setting the system clock no longer lets a second process open a session that is in use.
+  - Many sessions on one MCP server send one request when its tool list is refreshed, instead of one each. Thanks to @lee98www for the report ([#18050](https://github.com/code-yeongyu/oh-my-openagent/issues/18050)).
+  - Kimi K3 no longer calls the question tool without a question.
+  - The AWS SDK, two transports and the sign-in flows load on first use, so the program starts faster.
+  - The `persistent` thinking level of GPT-6.3 Astra runs as `max` and says so, until OpenAI's own mode is supported.
+
+### Fixed
+
+- An approval question always needs an answer, also when the model says otherwise in the call ([#18080](https://github.com/code-yeongyu/oh-my-openagent/pull/18080)).
+
+## [5.1.198] - 2026-12-27
+
+### Internal
+
+- Pull requests that touch computer use check the engine for Windows as well, so a fault in its Windows build no longer shows only after the merge. One test that needs a read-only folder runs on Unix only ([#18075](https://github.com/code-yeongyu/oh-my-openagent/pull/18075)).
+- In CI, a repeated download of the design submodules fills every folder, also after the first attempt ended midway ([#18065](https://github.com/code-yeongyu/oh-my-openagent/pull/18065), fixes [#18062](https://github.com/code-yeongyu/oh-my-openagent/issues/18062)).
+
+### Fixed
+
+- A refused computer session open leaves the session closed, so a click or capture after it can no longer use the previously opened session ([#18073](https://github.com/code-yeongyu/oh-my-openagent/pull/18073), fixes [#18066](https://github.com/code-yeongyu/oh-my-openagent/issues/18066)).
+- A Codex install that fails halfway no longer removes the agent files and commands of the version before ([#17978](https://github.com/code-yeongyu/oh-my-openagent/pull/17978)).
+
 ## [5.1.197] - 2026-12-27
 
 ### Internal
