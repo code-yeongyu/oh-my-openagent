@@ -22,7 +22,7 @@ const scriptDir = dirname(fileURLToPath(import.meta.url))
 export const PACKAGE_ROOT = resolve(scriptDir, "..", "..")
 export const REPO_ROOT = resolve(PACKAGE_ROOT, "..", "..")
 export const DEFAULT_PLUGIN_ROOT = join(PACKAGE_ROOT, "plugin")
-export const DEFAULT_SENPI_CLI = join(REPO_ROOT, "node_modules", "@code-yeongyu", "senpi", "dist", "cli.js")
+export const DEFAULT_SENPI_CLI = join(REPO_ROOT, "node_modules", "@code-yeongyu", "senpi", "dist", "bundle", "cli.js")
 
 export const PERSONA_TITLE = "Kibitzer"
 /** The normative model-visible registry of the resident sidecar: exactly these names, no aliases. */

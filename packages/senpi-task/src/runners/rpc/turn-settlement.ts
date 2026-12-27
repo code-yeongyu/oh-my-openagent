@@ -283,6 +283,23 @@ export function createTurnSettlement(input: TurnSettlementInput): TurnSettlement
         case "turn_start":
           reset = undefined
           return
+        case "message_end": {
+          // The engine can refuse a turn before its run starts, as when the context cannot be compacted: an error
+          // message then comes without `agent_end` (omo#9590). It is held like one until the session is really idle.
+          const { message } = event
+          if (held !== undefined || message.role !== "assistant" || message.stopReason !== "error") return
+          if (input.abortedByUser()) return
+          held = {
+            status: "error",
+            failure: {
+              kind: "child-turn-failed",
+              message: message.errorMessage ?? "the child's turn ended with an error",
+            },
+          }
+          unreadableProbes = 0
+          rearm()
+          return
+        }
         case "turn_end":
           reset = turnLimitReset(event.message)
           return
@@ -299,7 +316,12 @@ export function createTurnSettlement(input: TurnSettlementInput): TurnSettlement
           if (event.willRetry !== false) {
             // On a spent account the engine can announce a retry it never starts (omo#9711): no agent_start and no
             // terminal end follow, so the announced end is held like a terminal one and the bound settles it.
-            if (!spent) return
+            if (!spent) {
+              // The retry carries the turn on, so the error its message left is not the end.
+              clearConfirmation()
+              held = undefined
+              return
+            }
             held = outcome
             limitSeen = true
             retryWaitMs = retryDelayMs(event, outcome.status === "error" ? outcome.failure.message : "")

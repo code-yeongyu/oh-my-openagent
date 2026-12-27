@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// omo-codex-install:35932889b44d5a49158a584ed56bfdb6b263c174ea4b8e68ce2a76446023674a:68557d873d57942aa0d1ed12cf1c14bc45e10cf5d339649d83b987c1b58a6158
+// omo-codex-install:32cc051a575e7bbbf8495b670da7ee22781b7652bc514a595dd60cf49fae1a62:1d3b32e54da118f6794e52314be39dece81767d0d2c885cb2ad22c73e6c86666
 var __defProp = Object.defineProperty;
 var __getOwnPropNames = Object.getOwnPropertyNames;
 var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
@@ -22574,7 +22574,7 @@ var package_default;
 var init_package = __esm(() => {
   package_default = {
     name: "@oh-my-opencode/omo-codex",
-    version: "5.1.195",
+    version: "5.1.196",
     type: "module",
     private: true,
     description: "Codex harness adapter for oh-my-openagent. Vendored Codex plugin namespace (omo) + TypeScript installer + telemetry.",
@@ -26937,38 +26937,45 @@ import { createHash as createHash4 } from "node:crypto";
 import { lstat as lstat9, readFile as readFile15, rm as rm11 } from "node:fs/promises";
 import { join as join27 } from "node:path";
 var REGISTRATION = { name: "default", configFile: "./agents/default.toml" };
-async function installDefaultAgentRole(input) {
-  const target = join27(input.codexHome, "agents", "default.toml");
-  const receipt = join27(input.codexHome, "agents", ".lazycodex-default.sha256");
-  const configPath = join27(input.codexHome, "config.toml");
-  const config = readCodexConfig(configPath) ?? null;
-  const entry = await lstat9(target).catch((error) => {
+var defaultAgentRolePath = (codexHome) => join27(codexHome, "agents", "default.toml");
+var receiptPath2 = (codexHome) => join27(codexHome, "agents", ".lazycodex-default.sha256");
+async function defaultAgentRoleOwner(codexHome) {
+  const digest = await readIfPresent(receiptPath2(codexHome));
+  const entry = await lstat9(defaultAgentRolePath(codexHome)).catch((error) => {
     if (error instanceof Error && "code" in error && error.code === "ENOENT")
       return null;
     throw error;
   });
-  if (entry !== null && !entry.isFile()) {
-    if (!input.enabled)
-      return null;
-    throw new Error("Preserved user-owned agents/default.toml: refusing to replace a symlink or directory");
-  }
-  const existing = await readIfPresent(target);
-  const digest = await readIfPresent(receipt);
-  const owned = existing !== null && digest === hash(existing);
-  const foreign = hasForeignAgentRegistration(config ?? "", REGISTRATION);
+  if (entry === null)
+    return digest === null ? "nobody" : "installer";
+  if (!entry.isFile())
+    return "user";
+  return digest === hash(await readFile15(defaultAgentRolePath(codexHome), "utf8")) ? "installer" : "user";
+}
+function withoutDefaultAgentRole(config) {
+  if (hasForeignAgentRegistration(config, REGISTRATION))
+    return config;
+  return splitTomlSections(config).filter((section) => section.header === null || parseAgentHeaderName(section.header) !== REGISTRATION.name).map((section) => section.text).join("");
+}
+async function removeDefaultAgentRole(codexHome) {
+  await rm11(defaultAgentRolePath(codexHome), { force: true });
+  await rm11(receiptPath2(codexHome), { force: true });
+}
+async function installDefaultAgentRole(input) {
+  const target = defaultAgentRolePath(input.codexHome);
+  const configPath = join27(input.codexHome, "config.toml");
+  const config = readCodexConfig(configPath) ?? "";
+  const owner = await defaultAgentRoleOwner(input.codexHome);
   if (!input.enabled) {
-    if (owned) {
-      if (!foreign && config !== null) {
-        const next = splitTomlSections(config).filter((section) => section.header === null || parseAgentHeaderName(section.header) !== "default").map((section) => section.text).join("");
-        if (next !== config)
-          writeCodexConfig(configPath, next);
-      }
-      await rm11(target);
-      await rm11(receipt);
+    if (owner === "installer") {
+      const next = withoutDefaultAgentRole(config);
+      if (next !== config)
+        writeCodexConfig(configPath, next);
+      await removeDefaultAgentRole(input.codexHome);
     }
     return null;
   }
-  if (foreign || existing !== null && !owned) {
+  if (owner === "user" || hasForeignAgentRegistration(config, REGISTRATION)) {
     throw new Error("Preserved user-owned agents.default / agents/default.toml. Move it aside to install the LazyCodex fallback, or set [codex].agents.default.disable = true in omo.jsonc. Explicit LazyCodex roles remain required.");
   }
   const worker = await readFile15(input.worker.path, "utf8");
@@ -26976,7 +26983,7 @@ async function installDefaultAgentRole(input) {
   if (content === worker)
     throw new Error("Cannot derive default: medium worker has no matching internal name");
   await writeFileAtomic(target, content);
-  await writeFileAtomic(receipt, hash(content));
+  await writeFileAtomic(receiptPath2(input.codexHome), hash(content));
   return { name: "default.toml", path: target, target: input.worker.target };
 }
 async function readIfPresent(path) {

@@ -192,8 +192,8 @@ describe("memory sync while the keychain waits for approval", () => {
     const repo = {
       head: async () => "",
       headCommitTimestamp: async () => 0,
-      lsTree: async () => [],
-      show: async () => "",
+      lsTreeBlobs: async () => [],
+      readBlobs: async () => new Map<string, string>(),
       status: async () => "",
     }
     const context = { identityPaths: paths } as Parameters<typeof readMemoryStatusSegments>[1]
