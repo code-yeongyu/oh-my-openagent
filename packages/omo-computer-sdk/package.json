@@ -3,7 +3,7 @@
 	"version": "0.1.0",
 	"type": "module",
 	"private": true,
-	"description": "Typed computer-use v3 calls and action reports for the fake engine",
+	"description": "Typed computer-use v3 calls and action reports over an engine process",
 	"exports": {
 		".": {
 			"types": "./src/index.ts",

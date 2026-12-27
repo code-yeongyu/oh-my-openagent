@@ -146,6 +146,25 @@ jobs:
           echo "$SELFTEST"
           [[ "$SELFTEST" == "selftest ok "* ]]
 
+      # The memory-core file helper (omo#16293) ships on every engine host, on Windows with a static CRT. The selftest
+      # proves the release bytes change files inside a folder and refuse to outside it. desktop-engine-darwin builds the
+      # macOS ones.
+      - name: Build memory file helper
+        env:
+          HOST: ${{ matrix.host }}
+          RUST_TARGET: ${{ matrix.rust_target }}
+          RUSTFLAGS: ${{ startsWith(matrix.host, 'win32-') && '-C target-feature=+crt-static' || '' }}
+        run: |
+          set -euo pipefail
+          cargo build --release -p omo-memory-file-helper --locked --target "$RUST_TARGET"
+          EXE=""
+          if [[ "$HOST" == win32-* ]]; then EXE=".exe"; fi
+          HELPER_DIR=".omo/desktop-engine-assets/memory-file-helper-${HOST}"
+          mkdir -p "$HELPER_DIR"
+          cp "target/${RUST_TARGET}/release/omo-memory-file-helper${EXE}" "$HELPER_DIR/"
+          chmod 755 "$HELPER_DIR/omo-memory-file-helper${EXE}"
+          "$HELPER_DIR/omo-memory-file-helper${EXE}" selftest
+
       # The engine CA importer's fact helper (omo#10762) ships on macOS and Windows; Linux reads its trust store
       # from files and gets none. The Windows build stays unsigned, like the Windows engine; desktop-engine-darwin builds
       # the macOS ones.
@@ -174,6 +193,7 @@ jobs:
             .omo/desktop-engine-assets/senpi-desktop-engine-*
             .omo/desktop-engine-assets/engine-trust-helper-*/omo-engine-trust-helper*
             .omo/desktop-engine-assets/git-job-helper-*/omo-git-job-helper*
+            .omo/desktop-engine-assets/memory-file-helper-*/omo-memory-file-helper*
           retention-days: 1
           if-no-files-found: error
 
@@ -529,7 +549,7 @@ jobs:
           mkdir -p "${RUNNER_TEMP}/capture-helpers"
           tar -xpf .omo/signed/darwin-capture-helpers.tar -C "${RUNNER_TEMP}/capture-helpers"
 
-      - name: Build Darwin desktop engines and engine trust helpers
+      - name: Build Darwin desktop engines and their helpers
         env:
           # rustc defaults x86_64-apple-darwin to macOS 10.12, which links the Swift back-deploy libraries through @rpath
           # with no LC_RPATH: the x64 engine then aborts in dyld at launch. 11.0 keeps both on the OS Swift runtime.
@@ -548,15 +568,21 @@ jobs:
             mkdir -p ".omo/desktop-engine-assets/engine-trust-helper-${host}"
             install -m 0755 "target/${target}/release/omo-engine-trust-helper" \
               ".omo/desktop-engine-assets/engine-trust-helper-${host}/omo-engine-trust-helper"
+            cargo build --release -p omo-memory-file-helper --locked --target "$target"
+            mkdir -p ".omo/desktop-engine-assets/memory-file-helper-${host}"
+            install -m 0755 "target/${target}/release/omo-memory-file-helper" \
+              ".omo/desktop-engine-assets/memory-file-helper-${host}/omo-memory-file-helper"
           done
 
       # The unsigned bytes run here; darwin-smoke runs the signed engines again after sign-desktop-engine-darwin.
-      - name: Smoke the engines and engine trust helpers
+      - name: Smoke the engines and their helpers
         run: |
           set -euo pipefail
           arch -x86_64 /usr/bin/true 2>/dev/null || sudo softwareupdate --install-rosetta --agree-to-license
           .omo/desktop-engine-assets/senpi-desktop-engine-darwin-arm64 --selftest
           arch -x86_64 .omo/desktop-engine-assets/senpi-desktop-engine-darwin-x64 --selftest
+          .omo/desktop-engine-assets/memory-file-helper-darwin-arm64/omo-memory-file-helper selftest
+          arch -x86_64 .omo/desktop-engine-assets/memory-file-helper-darwin-x64/omo-memory-file-helper selftest
           # The trust helper is smoked under the hardened runtime, as it will run once signed: an ad-hoc runtime
           # signature on a copy (keyless), decoded with the production decoder.
           for host in darwin-arm64 darwin-x64; do
@@ -577,7 +603,8 @@ jobs:
           set -euo pipefail
           tar -cf desktop-engine-darwin-unsigned.tar -C .omo/desktop-engine-assets \
             senpi-desktop-engine-darwin-arm64 senpi-desktop-engine-darwin-x64 \
-            engine-trust-helper-darwin-arm64 engine-trust-helper-darwin-x64
+            engine-trust-helper-darwin-arm64 engine-trust-helper-darwin-x64 \
+            memory-file-helper-darwin-arm64 memory-file-helper-darwin-x64
           echo "sha256=$(shasum -a 256 desktop-engine-darwin-unsigned.tar | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
 
       - name: Upload unsigned engines
@@ -594,8 +621,8 @@ jobs:
           JOB_SUMMARY_TITLE: Darwin desktop engines (unsigned)
           JOB_SUMMARY_STATUS: ${{ job.status }}
           JOB_SUMMARY_DETAILS: |
-            - Builds senpi-desktop-engine and omo-engine-trust-helper for darwin-arm64 and darwin-x64, embedding the signed capture helper.
-            - Runs --selftest on both engines (x64 under Rosetta) and the trust helper under an ad-hoc hardened runtime.
+            - Builds senpi-desktop-engine, omo-engine-trust-helper and omo-memory-file-helper for darwin-arm64 and darwin-x64, embedding the signed capture helper.
+            - Runs the selftest of both engines and both memory file helpers (x64 under Rosetta) and the trust helper under an ad-hoc hardened runtime.
             - Uploads them unsigned with the tarball's sha256; no signing material is present here.
           JOB_SUMMARY_NEXT: Check the cargo build, the capture helper digest, or the selftest output.
         run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
@@ -630,9 +657,9 @@ jobs:
           mkdir -p .omo/desktop-engine-assets
           tar -xpf .omo/unsigned/desktop-engine-darwin-unsigned.tar -C .omo/desktop-engine-assets
 
-      # The trust helper is signed, not notarized, like the capture helper: the compiled omo extracts it unquarantined
-      # into its runtime directory. The engines are notarized together, in one submission.
-      - name: Sign engine trust helpers and sign and notarize engines
+      # The trust helper and the memory file helper are signed, not notarized, like the capture helper: the compiled omo
+      # extracts them unquarantined into its runtime directory. The engines are notarized together, in one submission.
+      - name: Sign helpers and sign and notarize engines
         env:
           CSC_LINK: ${{ secrets.CSC_LINK }}
           CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
@@ -646,6 +673,9 @@ jobs:
           bash "$GITHUB_WORKSPACE/.github/scripts/rcodesign-sign-and-notarize.sh" --sign-only \
             --identifier ai.sisyphuslabs.omo-engine-trust-helper \
             engine-trust-helper-darwin-arm64/omo-engine-trust-helper engine-trust-helper-darwin-x64/omo-engine-trust-helper
+          bash "$GITHUB_WORKSPACE/.github/scripts/rcodesign-sign-and-notarize.sh" --sign-only \
+            --identifier ai.sisyphuslabs.omo-memory-file-helper \
+            memory-file-helper-darwin-arm64/omo-memory-file-helper memory-file-helper-darwin-x64/omo-memory-file-helper
           bash "$GITHUB_WORKSPACE/.github/scripts/rcodesign-sign-and-notarize.sh" \
             --identifier ai.sisyphuslabs.senpi-desktop-engine \
             senpi-desktop-engine-darwin-arm64 senpi-desktop-engine-darwin-x64
@@ -657,6 +687,7 @@ jobs:
           cd .omo/desktop-engine-assets
           verify=(bun "$GITHUB_WORKSPACE/.github/scripts/darwin-signature-verify.ts" --summary "$GITHUB_STEP_SUMMARY")
           "${verify[@]}" --identifier ai.sisyphuslabs.omo-engine-trust-helper engine-trust-helper-darwin-*/omo-engine-trust-helper
+          "${verify[@]}" --identifier ai.sisyphuslabs.omo-memory-file-helper memory-file-helper-darwin-*/omo-memory-file-helper
           "${verify[@]}" --notarized --identifier ai.sisyphuslabs.senpi-desktop-engine senpi-desktop-engine-darwin-*
 
       # Same artifact names and layout as the other desktop-engine legs and operator-darwin, so the build legs and
@@ -665,12 +696,14 @@ jobs:
         run: |
           set -euo pipefail
           for host in darwin-arm64 darwin-x64; do
-            mkdir -p ".omo/out/desktop-engine-${host}/engine-trust-helper-${host}"
+            mkdir -p ".omo/out/desktop-engine-${host}/engine-trust-helper-${host}" ".omo/out/desktop-engine-${host}/memory-file-helper-${host}"
             install -m 0755 ".omo/desktop-engine-assets/senpi-desktop-engine-${host}" ".omo/out/desktop-engine-${host}/"
             install -m 0755 ".omo/desktop-engine-assets/engine-trust-helper-${host}/omo-engine-trust-helper" \
               ".omo/out/desktop-engine-${host}/engine-trust-helper-${host}/omo-engine-trust-helper"
+            install -m 0755 ".omo/desktop-engine-assets/memory-file-helper-${host}/omo-memory-file-helper" \
+              ".omo/out/desktop-engine-${host}/memory-file-helper-${host}/omo-memory-file-helper"
           done
-          (cd .omo/out && sha256sum desktop-engine-*/senpi-desktop-engine-* desktop-engine-*/engine-trust-helper-*/omo-engine-trust-helper)
+          (cd .omo/out && sha256sum desktop-engine-*/senpi-desktop-engine-* desktop-engine-*/engine-trust-helper-*/omo-engine-trust-helper desktop-engine-*/memory-file-helper-*/omo-memory-file-helper)
 
       - name: Upload desktop-engine-darwin-arm64
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
@@ -845,9 +878,10 @@ jobs:
           set -euo pipefail
           D="$OPERATOR_DARWIN_DIR"
           for HOST in darwin-arm64 darwin-x64; do
-            mkdir -p ".omo/operator-darwin/desktop-engine-${HOST}/engine-trust-helper-${HOST}"
+            mkdir -p ".omo/operator-darwin/desktop-engine-${HOST}/engine-trust-helper-${HOST}" ".omo/operator-darwin/desktop-engine-${HOST}/memory-file-helper-${HOST}"
             install -m 0755 "$D/senpi-desktop-engine-${HOST}" ".omo/operator-darwin/desktop-engine-${HOST}/"
             install -m 0755 "$D/omo-engine-trust-helper-${HOST}" ".omo/operator-darwin/desktop-engine-${HOST}/engine-trust-helper-${HOST}/omo-engine-trust-helper"
+            install -m 0755 "$D/omo-memory-file-helper-${HOST}" ".omo/operator-darwin/desktop-engine-${HOST}/memory-file-helper-${HOST}/omo-memory-file-helper"
           done
           for PLATFORM in darwin-arm64 darwin-x64 darwin-x64-baseline; do
             mkdir -p ".omo/operator-darwin/release-binary-${PLATFORM}"
@@ -1129,6 +1163,21 @@ jobs:
         with:
           name: desktop-engine-${{ steps.desktop-engine-target.outputs.host }}
           path: .omo/desktop-engine-assets
+
+      # The memory file helper ships wherever the engine does and travels in its artifact.
+      - name: Stage memory file helper for compiled payload
+        if: steps.desktop-engine-target.outputs.host != ''
+        env:
+          PLATFORM: ${{ matrix.platform }}
+        run: |
+          set -euo pipefail
+          TARGET_INFO="$(bun script/release-desktop-engine-target.ts --memory-file-helper-target "$PLATFORM")"
+          HELPER_ASSET=".omo/desktop-engine-assets/$(jq -er '.asset' <<<"$TARGET_INFO")"
+          HELPER_SOURCE="$(jq -er '.source' <<<"$TARGET_INFO")"
+          test -f "$HELPER_ASSET"
+          mkdir -p "$(dirname "$HELPER_SOURCE")"
+          cp "$HELPER_ASSET" "$HELPER_SOURCE"
+          chmod +x "$HELPER_SOURCE"
 
       - name: Resolve git job helper availability
         id: git-job-helper-target
@@ -1666,7 +1715,8 @@ jobs:
           fi
           # upload-artifact drops the mode bits.
           chmod +x .omo/release-binaries/omo-darwin-* .omo/desktop-engine-assets/senpi-desktop-engine-* \
-            .omo/desktop-engine-assets/engine-trust-helper-*/omo-engine-trust-helper 2>/dev/null || true
+            .omo/desktop-engine-assets/engine-trust-helper-*/omo-engine-trust-helper \
+            .omo/desktop-engine-assets/memory-file-helper-*/omo-memory-file-helper 2>/dev/null || true
 
       - name: Check signatures and Gatekeeper
         run: |
@@ -1685,14 +1735,16 @@ jobs:
         env:
           MACOS_SIGNING_REQUIRED: ${{ vars.MACOS_SIGNING_REQUIRED }}
 
-      # The signed engines' selftests, and the signed engine trust helpers under their Developer ID hardened runtime,
+      # The selftests of the signed engines and memory file helpers, and the signed engine trust helpers under their Developer ID hardened runtime,
       # decoded by the production decoder (natively on arm64, under Rosetta on x64).
-      - name: Smoke the signed engines and engine trust helpers
+      - name: Smoke the signed engines and their helpers
         run: |
           set -euo pipefail
           arch -x86_64 /usr/bin/true 2>/dev/null || sudo softwareupdate --install-rosetta --agree-to-license
           .omo/desktop-engine-assets/senpi-desktop-engine-darwin-arm64 --selftest
           arch -x86_64 .omo/desktop-engine-assets/senpi-desktop-engine-darwin-x64 --selftest
+          .omo/desktop-engine-assets/memory-file-helper-darwin-arm64/omo-memory-file-helper selftest
+          arch -x86_64 .omo/desktop-engine-assets/memory-file-helper-darwin-x64/omo-memory-file-helper selftest
           for host in darwin-arm64 darwin-x64; do
             helper=".omo/desktop-engine-assets/engine-trust-helper-${host}/omo-engine-trust-helper"
             if [ "$host" = darwin-x64 ]; then

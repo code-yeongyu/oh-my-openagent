@@ -1,5 +1,6 @@
-import { copyFile, lstat, readFile, writeFile } from "node:fs/promises"
+import { lstat } from "node:fs/promises"
 import { dirname, join, resolve } from "node:path"
+import { readCodexConfig, writeProjectCodexConfig } from "./codex-config-atomic-write"
 import { escapeRegExp, findTomlSection, removeSetting } from "./toml-section-editor"
 
 const LEGACY_AGENT_CONFLICT_KEYS = ["max_threads"] as const
@@ -47,7 +48,8 @@ export async function repairNearestProjectLocalCodexArtifacts(input: {
   const artifacts = await collectProjectLocalArtifacts(project.artifactRoots)
   const configs: ProjectLocalCodexConfigCleanup[] = []
   for (const configPath of project.configPaths) {
-    const original = await readFile(configPath, "utf8")
+    const original = readCodexConfig(configPath)
+    if (original === undefined) continue
     const repair = repairProjectLocalCodexConfigText(original)
     if (!repair.changed) {
       configs.push({
@@ -60,8 +62,7 @@ export async function repairNearestProjectLocalCodexArtifacts(input: {
     }
 
     const backupPath = `${configPath}.backup-${formatBackupTimestamp(input.now?.() ?? new Date())}`
-    await copyFile(configPath, backupPath)
-    await writeFile(configPath, `${repair.config.trimEnd()}\n`)
+    writeProjectCodexConfig(configPath, `${repair.config.trimEnd()}\n`, { path: backupPath, content: original })
     configs.push({
       projectRoot: project.projectRoot,
       configPath,

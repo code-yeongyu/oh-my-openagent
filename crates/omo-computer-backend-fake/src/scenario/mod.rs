@@ -2,6 +2,7 @@
 //! depth is a typed [`ScenarioInvalid`] naming its JSON pointer, and no backend is built.
 
 mod additions;
+mod apps;
 mod closed;
 mod events;
 mod invalid;
@@ -21,6 +22,7 @@ pub use additions::{
     AxNotification, BusyMark, ClipboardScript, FrameAxis, FramePolicy, HandIdentity,
     NotificationPost, SecureFocus, StopPress, TapInput, TapKind, TargetExit,
 };
+pub use apps::FakeApp;
 pub use events::{DisplaysChange, EpochEvent, EpochReason, IdentityChange};
 pub use invalid::{field_names, InvalidKind, ScenarioInvalid};
 pub use records::{
@@ -135,6 +137,8 @@ pub struct FakeScenario {
     pub typing_unit_ms: Option<u64>,
     // --- Row 21: the fake host's consent view handed to the engine at `session.open`. ---
     pub consent: Option<serde_json::Value>,
+    /// Installed apps that `launcher()` finds and opens.
+    pub apps: Vec<FakeApp>,
 }
 
 impl FakeScenario {

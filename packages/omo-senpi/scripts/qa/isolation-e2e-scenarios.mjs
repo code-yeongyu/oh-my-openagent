@@ -45,7 +45,7 @@ export const APPLIED_SCRIPT = {
   ],
 }
 
-// The child edits the checkout and a submodule: the first is merged back, the second is named and kept.
+// The child edits the checkout and a submodule, and both come back.
 export const SUBMODULE_SCRIPT = {
   parentSteps: parentSteps("isosubmodule"),
   childSteps: [
@@ -243,17 +243,17 @@ export function assertNotApplied(sandbox) {
   ]
 }
 
-export function assertSubmoduleKept(sandbox) {
-  const merge = latestIsolation(sandbox)?.isolation?.merge_result
-  const read = (dir, path) => {
-    const file = typeof dir === "string" ? join(dir, path) : undefined
-    return file !== undefined && existsSync(file) ? readFileSync(file, "utf8") : null
-  }
+export function assertSubmoduleApplied(sandbox) {
+  const record = latestIsolation(sandbox)
+  const inside = join(sandbox.cwd, "libs", "sub", "inside.txt")
   return [
-    check("merge_result.kind", "applied", merge?.kind),
-    check("parent checkout gained hello.txt", "hi\n", read(sandbox.cwd, "hello.txt")),
-    check("the submodule is named", ["libs/sub"], merge?.omittedSubmodules),
-    check("the edit is in the kept checkout", "inside\n", read(merge?.retainedDir, "libs/sub/inside.txt")),
+    ...assertApplied(sandbox),
+    check("nothing was left out", undefined, record?.isolation?.merge_result?.omittedSubmodules),
+    check(
+      "the parent's submodule gained the edit",
+      "inside\n",
+      existsSync(inside) ? readFileSync(inside, "utf8") : null,
+    ),
   ]
 }
 

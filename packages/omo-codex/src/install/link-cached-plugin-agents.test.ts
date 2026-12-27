@@ -2,7 +2,7 @@
 /// <reference types="bun-types" />
 
 import { describe, expect, test } from "bun:test"
-import { lstat, mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises"
+import { chmod, lstat, mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import {
@@ -91,6 +91,29 @@ describe("linkCachedPluginAgents", () => {
     expect(linkStat.isFile()).toBe(true)
     expect(await readFile(join(agentsDir, "explorer.toml"), "utf8")).toBe('name = "explorer"\n')
   })
+
+  test.skipIf(process.platform === "win32")(
+    "#given an installed agent #when copying the bundled replacement fails #then the installed file is still there",
+    async () => {
+      // given
+      const { codexHome, pluginRoot } = await makeFixture()
+      const agentsDir = join(codexHome, "agents")
+      await mkdir(agentsDir, { recursive: true })
+      const installed = join(agentsDir, "explorer.toml")
+      await writeFile(installed, 'name = "explorer"\nmodel = "user-choice"\n')
+      const bundled = join(pluginRoot, "components", "ultrawork", "agents", "explorer.toml")
+      await chmod(bundled, 0o000)
+
+      // when
+      const failed = await linkCachedPluginAgents({ codexHome, pluginRoot, platform: "linux" }).catch(
+        (error: unknown) => error,
+      )
+
+      // then
+      expect(failed).toBeInstanceOf(Error)
+      expect(await readFile(installed, "utf8")).toBe('name = "explorer"\nmodel = "user-choice"\n')
+    },
+  )
 
   test("overwrites stale copies on Windows", async () => {
     // given

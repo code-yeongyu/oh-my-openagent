@@ -49,25 +49,27 @@ describe("engine lifecycle rows after an interrupted turn (#11856)", () => {
   })
 })
 
-// senpi#9672: the engine records each model call behind a compaction as its own row, also while the session is idle.
-describe("engine usage rows after the last turn", () => {
-  const usageRow = { type: "usage", kind: "compaction", provider: "p", model: "m", usage: { input: 1, output: 1 } }
-
-  test("#given a finished turn followed by a usage row #then its answer is still the result", async () => {
+// senpi#9672: the engine records each model call behind a compaction as its own row, also while the session is idle. The
+// compaction itself is a row too: inside a run, and after the last turn when an idle session is compacted.
+describe.each([
+  ["usage", { type: "usage", kind: "compaction", provider: "p", model: "m", usage: { input: 1, output: 1 } }],
+  ["compaction", { type: "compaction", summary: "s", firstKeptEntryId: "e1", tokensBefore: 100 }],
+])("an engine %s row after the last turn", (_, row) => {
+  test("#given a finished turn before it #then its answer is still the result", async () => {
     const path = transcript(tempProject(), [
       { type: "message", message: { role: "user", content: "do the work" } },
       {
         type: "message",
         message: { role: "assistant", content: [{ type: "text", text: "done" }], stopReason: "stop" },
       },
-      usageRow,
+      row,
     ])
 
     await expect(sessionTailReconciliation(path)).resolves.toMatchObject({ finishedText: "done" })
   })
 
-  test("#given an aborted turn followed by a usage row #then the turn still needs continuation", async () => {
-    const path = transcript(tempProject(), [...ABORTED_TURN, usageRow])
+  test("#given an aborted turn before it #then the turn still needs continuation", async () => {
+    const path = transcript(tempProject(), [...ABORTED_TURN, row])
 
     await expect(sessionTailNeedsContinuation(path)).resolves.toBe(true)
     await expect(sessionTailContinuationBlocker(path)).resolves.toBe("aborted")

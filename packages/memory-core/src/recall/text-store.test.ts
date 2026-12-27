@@ -126,6 +126,19 @@ async function segments(texts: string): Promise<string[]> {
   return (await readdir(texts).catch(() => [])).filter((name) => name.endsWith(".seg")).sort()
 }
 
+async function rewriteLargeNotes(dir: string, repo: GitMemoryRepo, round: number): Promise<void> {
+  for (const path of LARGE_PATHS)
+    await writeFile(join(dir, path), `---\ndescription: round ${round}\n---\n${path} ${LARGE}`)
+  await repo.commitWrite(LARGE_PATHS, `round ${round}`, AUTHOR)
+}
+
+/** Makes every file older than the grace period, `first` the oldest. */
+async function passGracePeriod(texts: string, first: string): Promise<void> {
+  const old = new Date(Date.now() - SEGMENT_GRACE_MS - 60_000)
+  for (const name of await segments(texts))
+    await utimes(join(texts, name), old, new Date(old.getTime() - (name === first ? 1000 : 0)))
+}
+
 const isStored = (document: RecallDocument): boolean => document instanceof RecallNote && document.stored !== undefined
 
 describe("recall text store", () => {
@@ -357,23 +370,58 @@ describe("recall text store", () => {
     const cache = newCache()
     await cache.load(repo)
     const [first = ""] = await segments(texts)
-    const rewrite = async (round: number): Promise<void> => {
-      for (const path of LARGE_PATHS)
-        await writeFile(join(dir, path), `---\ndescription: round ${round}\n---\n${path} ${LARGE}`)
-      await repo.commitWrite(LARGE_PATHS, `round ${round}`, AUTHOR)
-    }
 
-    await rewrite(1)
+    await rewriteLargeNotes(dir, repo, 1)
     await cache.load(repo)
     const kept = await segments(texts)
-    const old = new Date(Date.now() - SEGMENT_GRACE_MS - 60_000)
-    for (const name of kept) await utimes(join(texts, name), old, new Date(old.getTime() - (name === first ? 1000 : 0)))
-    await rewrite(2)
+    await passGracePeriod(texts, first)
+    await rewriteLargeNotes(dir, repo, 2)
     const { documents } = await cache.load(repo)
 
     expect(kept).toContain(first)
     expect(await segments(texts)).not.toContain(first)
     expect(rankAll(documents)).toEqual(rankAll((await loadRecallCorpus(repo)).documents))
+  })
+
+  it("#given a covered segment past its grace period #when a session loads and has nothing to write #then the file goes and a session still reading it answers the same", async () => {
+    const { dir, repo, texts } = await createRepo()
+    const reader = newCache()
+    await reader.load(repo)
+    const [first = ""] = await segments(texts)
+    await rewriteLargeNotes(dir, repo, 1)
+    await reader.load(repo)
+    await newCache().load(repo)
+    const withinGrace = await segments(texts)
+    await passGracePeriod(texts, first)
+
+    const { documents } = await newCache().load(repo)
+
+    const expected = rankAll((await loadRecallCorpus(repo)).documents)
+    expect(withinGrace).toHaveLength(2)
+    expect(await segments(texts)).toEqual(withinGrace.filter((name) => name !== first))
+    expect(rankAll(documents)).toEqual(expected)
+    expect(await retryLostRecallText(async () => rankAll((await reader.load(repo)).documents))).toEqual(expected)
+  })
+
+  it("#given a covered segment past its grace period #when another session holds the lock #then the load removes nothing and still answers", async () => {
+    const { dir, repo, texts } = await createRepo()
+    const cache = newCache()
+    await cache.load(repo)
+    const [first = ""] = await segments(texts)
+    await rewriteLargeNotes(dir, repo, 1)
+    await cache.load(repo)
+    await passGracePeriod(texts, first)
+    const kept = await segments(texts)
+    const lock = join(texts, "write.lock")
+    const holder = await createLockRecord("test-holder")
+    await acquireLock(lock, holder)
+
+    const { documents } = await newCache().load(repo)
+    const held = await segments(texts)
+    await releaseLock(lock, holder)
+
+    expect(held).toEqual(kept)
+    expect(documents.every(isStored)).toBe(true)
   })
 
   it("#given HEAD moves while the first load runs #when the corpus is loaded again #then the second load reuses the notes of the first", async () => {
@@ -445,5 +493,46 @@ describe("recall terms and note text", () => {
     // Eight notes of about 2 MB each: a dictionary term that is still a slice of its note keeps all of it.
     expect(await child.exited).toBe(0)
     expect(grown).toBeLessThan(4 * 1024 * 1024)
+  })
+
+  it("#given a corpus with the text store #when each commit changes another note #then the tree listings of old revisions can be collected", async () => {
+    const dir = realpathSync.native(await mkdtemp(join(tmpdir(), "recall-path-")))
+    tempDirs.push(dir)
+    await mkdir(join(dir, ".git"))
+    const script = `
+      const { heapStats } = await import("bun:jsc")
+      const { GitMemoryRepo } = await import(${JSON.stringify(join(import.meta.dir, "../git/index.ts"))})
+      const { RecallCorpusCache } = await import(${JSON.stringify(join(import.meta.dir, "provider.ts"))})
+      const collect = () => { for (let round = 0; round < 3; round += 1) Bun.gc(true); return heapStats().heapSize }
+      const notes = Array.from({ length: 600 }, (_, note) => note)
+      let revision = 0
+      const oid = (note) => (note < revision ? "b" : "a") + String(note).padStart(39, "0")
+      const run = async (argv, { stdin }) => {
+        const content = "---\\ndescription: a note\\n---\\nbody\\n"
+        const output = argv.includes("ls-tree")
+          ? notes.map((note) => "100644 blob " + oid(note) + "\\tpeople/" + "기억노트".repeat(15) + note + ".md\\0").join("")
+          : stdin.trim().split("\\n").map((id) => id + " blob " + content.length + "\\n" + content + "\\n").join("")
+        const stdoutBytes = Buffer.from(output)
+        return { code: 0, stdout: stdoutBytes.toString("utf8"), stderr: "", stdoutBytes }
+      }
+      const cache = new RecallCorpusCache({
+        head: async () => String(revision),
+        onTermStoreError: (error) => { throw error },
+        termStore: () => import(${JSON.stringify(join(import.meta.dir, "bm25-persist.ts"))}),
+      })
+      const repo = new GitMemoryRepo({ dir: ${JSON.stringify(dir)}, agentId: "recall-agent", exec: { run } })
+      await cache.load(repo)
+      const before = collect()
+      for (revision = 1; revision <= 100; revision += 1) await cache.load(repo)
+      const grown = collect() - before
+      if ((await cache.load(repo)).documents.length !== notes.length) throw new Error("the corpus lost notes")
+      console.log(grown)
+    `
+    const child = Bun.spawn([process.execPath, "-e", script], { stdout: "pipe", stderr: "inherit" })
+    const grown = Number(await new Response(child.stdout).text())
+
+    // One listing is about 150 KB: a note whose path is still a slice of the listing it was read from keeps all of it.
+    expect(await child.exited).toBe(0)
+    expect(grown).toBeLessThan(2 * 1024 * 1024)
   })
 })

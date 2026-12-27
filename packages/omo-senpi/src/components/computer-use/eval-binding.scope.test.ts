@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 
-import { getComputerEvalBindingHost, registerComputerEvalBinding, type ComputerEvalRuntime } from "./eval-binding"
+import { getComputerEvalBindingHost, registerComputerEvalBinding, type ComputerEvalLoader } from "./eval-binding"
 import { bindingOf, HOST_CONTEXT, host, runtime, scope, tracked } from "./eval-binding.test-support"
 
 describe("computer eval binding scope", () => {
@@ -58,7 +58,7 @@ describe("computer eval binding scope", () => {
   test("lifecycle kernel reason survives a revocation during runtime load", async () => {
     const h = host()
     const current = scope()
-    let resolveLoad!: (runtimeValue: Awaited<ReturnType<ComputerEvalRuntime["load"]>>) => void
+    let resolveLoad!: (runtimeValue: Awaited<ReturnType<ComputerEvalLoader["load"]>>) => void
     let started!: () => void
     const loading = new Promise<void>((resolve) => {
       started = resolve
@@ -80,11 +80,7 @@ describe("computer eval binding scope", () => {
     const pending = bindingOf(h).dispatch({}, current.scope)
     await loading
     current.kernel.controller.abort(new Error("kernel revoked during load"))
-    resolveLoad({
-      computerTool: {
-        execute: async () => ({ details: { value: "unexpected" } }),
-      },
-    })
+    resolveLoad({ dispatch: async () => "unexpected" })
     await expect(pending).rejects.toThrow("kernel revoked during load")
   })
 

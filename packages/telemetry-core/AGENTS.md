@@ -55,6 +55,7 @@ Spool:
 - A failed move must leave one copy under the source name. Pump and timer errors are reported, never thrown.
 - The spool is capped by size and age, oldest first. The limits are constants in `otlp-spool-dir.ts`.
 - 400, 401 and 413 are never retried. When no ingest key is available yet, the batch stays in the spool for a later flush.
+- A batch that used up its attempts ends the pass and pauses the timers' passes, from one minute doubling to 15. An explicit `flush()`, shutdown's included, ignores the pause.
 
 Generated code and pins:
 

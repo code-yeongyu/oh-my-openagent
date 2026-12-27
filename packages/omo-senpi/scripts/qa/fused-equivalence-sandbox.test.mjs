@@ -53,6 +53,15 @@ describe("prepareCaseSandbox", () => {
     expect(pluginTelemetryOn(run.env)).toBe(false)
   })
 
+  test("#given a caller that is itself an omo session #when a case sandbox is prepared #then the child does not use that session's install", () => {
+    const run = harnessRun()
+    Object.assign(run.env, { OMO_PACKAGE_DIR: "/opt/omo", SENPI_PACKAGE_DIR: "/opt/omo", OMO_BIN: "/opt/omo/omo" })
+
+    prepareCaseSandbox(run, {})
+
+    expect(Object.values(run.env).filter((value) => value?.startsWith("/opt/omo"))).toEqual([])
+  })
+
   test("#given a prepared case sandbox #when the CLI child reads its MCP config #then no plugin MCP server is switched off", () => {
     const run = harnessRun()
 

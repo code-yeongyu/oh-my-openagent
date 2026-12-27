@@ -2,9 +2,11 @@ import { existsSync } from "node:fs"
 import { setTimeout } from "node:timers/promises"
 import { type AccountShowResult, type AccountState, accountStateNotice, classifyAccountShow } from "./account-state.ts"
 import { type DeviceService, deviceServiceEndpointPath, LocalApiError, type Status } from "./device-service.ts"
+import { forgetStoppedService } from "./forget-stopped-service.ts"
 import { connectOrNotRunning } from "./hand-device-keys.ts"
 import type { InstallOutcome } from "./install.ts"
 import { compareVersions } from "./release/version.ts"
+import type { RunCommand } from "./run-command.ts"
 import { deviceServiceOwnerRuns } from "./state-dir-owner.ts"
 
 const BOOTSTRAP_STOPPED_EXIT = 3
@@ -179,17 +181,18 @@ export const bootstrapDeviceService = async (deps: BootstrapDependencies): Promi
 }
 
 /**
- * Every local end of a sign-in: a running service forgets this device. With no service answering (none running, or a
- * dead one that left its endpoint file) there is nothing to tell; that is logged, never thrown.
+ * Every local end of a sign-in: a running service forgets this device. One that does not run or does not answer is made
+ * to forget it through its own program (forget-stopped-service.ts); what could not be done is logged, never thrown.
  */
 export const forgetDeviceService = async (options: {
   readonly stateDir: string
   readonly connect: () => Promise<DeviceService>
   readonly log?: (line: string) => void
+  readonly run?: RunCommand
 }): Promise<"forgotten" | "not_running"> => {
-  if (!existsSync(deviceServiceEndpointPath(options.stateDir))) return "not_running"
+  if (!existsSync(deviceServiceEndpointPath(options.stateDir))) return forgetStoppedService(options)
   const service = await connectOrNotRunning(options.connect, options.log)
-  if (service === "not_running") return "not_running"
+  if (service === "not_running") return forgetStoppedService(options)
   try {
     await service.forget()
   } finally {

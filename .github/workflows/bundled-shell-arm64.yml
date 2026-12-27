@@ -69,6 +69,7 @@ jobs:
           cargo build --release -p omo-engine-trust-helper --locked --target aarch64-pc-windows-msvc
           $env:RUSTFLAGS = "-C target-feature=+crt-static"
           cargo build --release -p omo-git-job-helper --locked --target aarch64-pc-windows-msvc
+          cargo build --release -p omo-memory-file-helper --locked --target aarch64-pc-windows-msvc
           $out = Join-Path $env:RUNNER_TEMP "bundled-shell-binary"
           bun script/build-omo-binary.ts --target windows-arm64 --omo-version 0.0.0-test --omo-ai-version 0.0.0-test --out-dir $out
           "OMO_SHELL_TEST_BINARY=$(Join-Path $out "omo-windows-arm64.exe")" >> $env:GITHUB_ENV

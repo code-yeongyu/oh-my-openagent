@@ -1,7 +1,8 @@
 # Browser QA — omowright from js eval
 
-A browser UI bug needs a rendered browser, not curl. omowright is staged inside the `browser`
-skill; load it from a js-eval cell and pick the engine the bug lives in:
+A browser UI bug needs a rendered browser, not curl. In Codex, use `browser:control-in-app-browser`
+first when it is available and the bug does not need the user's login or profile. Everywhere else, and
+when that is not enough, use omowright. It is staged inside the `browser` skill; load it from a js-eval cell and pick the engine the bug lives in:
 
 ```js
 const { loadOmowright } = await import("<browser-skill-root>/scripts/omowright.mjs")

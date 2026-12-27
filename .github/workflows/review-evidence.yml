@@ -16,6 +16,47 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # Its own job: it re-checks every model once per planted fault, which would hold the verification card for minutes.
+  tla-mutations:
+    name: TLA-ts negative controls
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+      - name: Cache TLA-ts runner
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/tla-tool
+          key: tla-tool-${{ runner.os }}-0.0.24
+      - name: Install TLA-ts into temp tool dir
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ ! -f "$RUNNER_TEMP/tla-tool/node_modules/tla/dist/index.js" ]; then
+            mkdir -p "$RUNNER_TEMP/tla-tool"
+            npm --prefix "$RUNNER_TEMP/tla-tool" install --no-save --silent tla@0.0.24
+          fi
+      - name: Check that every planted fault breaks its property
+        shell: bash
+        env:
+          TLA_PACKAGE_PATH: ${{ runner.temp }}/tla-tool/node_modules/tla/dist/index.js
+        run: node scripts/ci/check-tla-mutations.mjs | tee "$RUNNER_TEMP/tla-mutations.log"
+      - name: Write job summary
+        if: always()
+        shell: bash
+        env:
+          JOB_STATUS: ${{ job.status }}
+        run: |
+          set -euo pipefail
+          touch "$RUNNER_TEMP/tla-mutations.log"
+          printf '## TLA-ts negative controls\n\nJob status is %s.\n\n```\n%s\n```\n' \
+            "$JOB_STATUS" "$(tail -n 1 "$RUNNER_TEMP/tla-mutations.log")" >> "$GITHUB_STEP_SUMMARY"
+
   review-evidence:
     name: Review Evidence
     runs-on: ubuntu-26.04

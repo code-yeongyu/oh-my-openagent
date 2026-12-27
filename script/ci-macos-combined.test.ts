@@ -153,6 +153,7 @@ describe("combined macOS CI execution contract (#9974)", () => {
       "packages/omo-codex/plugin/test/install-time-build-runtime.test.mjs",
       "packages/omo-codex/plugin/test/node-dispatch.windows.test.mjs",
       "packages/omo-codex/plugin/test/node-dispatch-discovery.windows.test.mjs",
+      "packages/omo-codex/plugin/test/bootstrap-ps-guard.test.mjs",
     ])
   })
 

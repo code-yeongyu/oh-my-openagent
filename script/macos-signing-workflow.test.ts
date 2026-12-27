@@ -99,18 +99,18 @@ describe("macOS signing in the platform publish workflow", () => {
     expect(engine.some((step) => /sign-and-notarize/.test(step.run ?? ""))).toBe(false)
     const signEngine = jobs["sign-desktop-engine-darwin"]
     expect(needsOf(signEngine)).toEqual(["desktop-engine-darwin"])
-    const signsEngine = stepIndex(signEngine.steps, "Sign engine trust helpers and sign and notarize engines")
+    const signsEngine = stepIndex(signEngine.steps, "Sign helpers and sign and notarize engines")
     expect(signsEngine).toBeLessThan(stepIndex(signEngine.steps, "Upload desktop-engine-darwin-arm64"))
     expect(signsEngine).toBeLessThan(stepIndex(signEngine.steps, "Upload desktop-engine-darwin-x64"))
   })
 
   test("builds the Darwin engine trust helper keyless and signs and verifies it before the engine artifact is uploaded", () => {
     const engine = jobs["desktop-engine-darwin"].steps
-    expect(engine[stepIndex(engine, "Build Darwin desktop engines and engine trust helpers")]?.run).toContain(
+    expect(engine[stepIndex(engine, "Build Darwin desktop engines and their helpers")]?.run).toContain(
       "cargo build --release -p omo-engine-trust-helper",
     )
     const steps = jobs["sign-desktop-engine-darwin"].steps
-    const sign = stepIndex(steps, "Sign engine trust helpers and sign and notarize engines")
+    const sign = stepIndex(steps, "Sign helpers and sign and notarize engines")
     const verify = stepIndex(steps, "Verify engine signatures and notarization")
     const run = steps[sign]?.run ?? ""
     expect(run.indexOf('rcodesign-sign-and-notarize.sh" --sign-only')).toBeGreaterThanOrEqual(0)

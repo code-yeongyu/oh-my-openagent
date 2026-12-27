@@ -6,10 +6,20 @@ export function readResolvedReasoning(model: ResolvedModelRecord): string | unde
   return model.reasoning ?? model.reasoning_effort ?? model.variant
 }
 
-export function resolvedReasoningFields(model: ResolvedModelRecord): {
+/** `next` at its own level, else at the one of `current`: a hop keeps the level, whether the engine or omo makes it. */
+export function inheritReasoning(
+  next: ResolvedModelRecord,
+  current: ResolvedModelRecord | undefined,
+): ResolvedModelRecord {
+  const level = current === undefined ? undefined : readResolvedReasoning(current)
+  return level === undefined || readResolvedReasoning(next) !== undefined ? next : { ...next, reasoning: level }
+}
+
+/** The level a child on this model is launched with. Every launch reads it here: first start, rebuild and fallback. */
+export function resolvedReasoningFields(model: ResolvedModelRecord | undefined): {
   readonly reasoning?: string
   readonly variant?: string
 } {
-  const reasoning = readResolvedReasoning(model)
+  const reasoning = model === undefined ? undefined : readResolvedReasoning(model)
   return reasoning === undefined ? {} : { reasoning, variant: reasoning }
 }
