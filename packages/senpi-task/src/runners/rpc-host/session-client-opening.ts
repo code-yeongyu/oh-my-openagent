@@ -1,7 +1,11 @@
 import type { RpcTransportGoneError } from "@code-yeongyu/senpi"
 import { log } from "@oh-my-opencode/utils"
 import { loadSenpiBarrel } from "../../lazy/senpi-barrel"
-import { engineAcceptsSpawnedBy } from "../engine-spawned-by"
+import {
+  engineAcceptsSpawnedBy,
+  engineRefusesProviderRequestsAt,
+  PROVIDER_REFUSAL_MIN_ENGINE_VERSION,
+} from "../engine-spawned-by"
 import { HostUnavailableError } from "./daemon"
 import {
   assertHostUsable,
@@ -48,13 +52,26 @@ export async function openHostSessionConnection(input: HostSessionOpenInput, por
           : `task.allowedProviders is set and this host's engine (${identity.engineVersion ?? "unknown"}) cannot record the child's spawn ancestry`,
     })
   }
+  // The host's engine runs the child, so its version decides whether the child can hold the list (omo#16617).
+  if (input.requireSpawnedBy === true && !engineRefusesProviderRequestsAt(identity.engineVersion)) {
+    throw new HostUnavailableError("capability", {
+      fallbackAllowed: true,
+      detail: `task.allowedProviders is set and this host's engine (${identity.engineVersion ?? "unknown"}) predates senpi ${PROVIDER_REFUSAL_MIN_ENGINE_VERSION}, so the child could not refuse a provider request outside the list`,
+    })
+  }
   const client = await ports.createClient({
     socketPath: ports.socketPath,
     onDisconnect: ports.onDisconnect,
     keyRoot: ports.keyRoot,
   })
   client.onEvent(ports.onEvent)
-  await client.start()
+  await client.start().catch((error: unknown) => {
+    if (!missedHandshake(error)) throw error
+    throw new HostUnavailableError("host_busy", {
+      fallbackAllowed: false,
+      detail: `the daemon answered its probe but not the session connection's handshake: ${error.message}`,
+    })
+  })
   // A release during the probe or the dial found no client to stop; this connection is the one it meant to end.
   if (!ports.bindClient(client)) {
     await client.stop()
@@ -80,6 +97,16 @@ export async function openHostSessionConnection(input: HostSessionOpenInput, por
     throw toOpenFailure(error, input.sessionPath)
   })
   return { opened, identity }
+}
+
+/**
+ * The engine client's second handshake ran out: the supervisor's typed `host_overloaded`, or no answer within the
+ * engine's `SOCKET_HANDSHAKE_TIMEOUT_MS`. The host proved itself to the probe a moment ago, so it is busy, not gone.
+ */
+function missedHandshake(error: unknown): error is Error {
+  if (!(error instanceof Error)) return false
+  if ("code" in error) return error.code === "host_overloaded"
+  return error.message.startsWith("RPC authentication timed out on ")
 }
 
 function withoutSpawnedBy(input: HostSessionOpenInput): HostSessionOpenInput {

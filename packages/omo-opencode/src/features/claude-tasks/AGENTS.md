@@ -1,47 +1,16 @@
-# src/features/claude-tasks/ — Task Schema + Storage
+# src/features/claude-tasks/ - Task Files
 
-**Generated:** 2026-05-15
+This directory stores the tasks behind `task_create`, `task_get`, `task_list` and `task_update`. The tools are in `src/tools/task/` and register only when `experimental.task_system` is on. `types.ts` holds the strict `TaskSchema`.
 
-## OVERVIEW
+## Storage
 
-3 non-test files. File-based task persistence with atomic writes, locking, and OpenCode todo API sync.
+- Each task is one `T-<uuid>.json` file.
+- The default directory is `tasks/<list id>/` in the OpenCode config directory. `sisyphus.tasks.storage_path` replaces the whole path.
+- The list id comes from `ULTRAWORK_TASK_LIST_ID`, then `CLAUDE_CODE_TASK_LIST_ID`, then `sisyphus.tasks.task_list_id`, then the name of the working directory. Two projects with the same directory name share a list unless one of these is set.
+- `readJsonSafe` returns `null` for a missing, unreadable or invalid file.
 
-## TASK SCHEMA
+## Locking
 
-```typescript
-interface Task {
-  id: string              // T-{uuid} auto-generated
-  subject: string         // Short title
-  description?: string    // Detailed description
-  status: "pending" | "in_progress" | "completed" | "deleted"
-  activeForm?: string     // Current form/template
-  blocks?: string[]       // Tasks this blocks
-  blockedBy?: string[]    // Tasks blocking this
-  owner?: string          // Agent/session
-  metadata?: Record<string, unknown>
-  repoURL?: string        // Associated repository
-  parentID?: string       // Parent task ID
-  threadID?: string       // Session ID (auto-recorded)
-}
-```
-
-## FILES
-
-| File | Purpose |
-|------|---------|
-| `types.ts` | Task interface + status types |
-| `storage.ts` | `readJsonSafe()`, `writeJsonAtomic()`, `acquireLock()` (async, bounded wait), `generateTaskId()` |
-| `index.ts` | Barrel exports |
-
-## STORAGE
-
-- Location: `.omo/tasks/` directory
-- Format: JSON files, one per task
-- Atomic writes: temp file → rename
-- Locking: file-based lock for concurrent access. `acquireLock()` is async and waits out ordinary
-  contention with jittered retry (default 5s budget, override with `OMO_TASK_LOCK_WAIT_TIMEOUT_MS`);
-  it reports `acquired: false` only once that budget is exhausted. A lock older than 30s is reclaimed
-  as stale regardless of the wait budget.
-- Critical section: only the atomic task-file write is done under the lock; Todo API sync happens
-  after release
-- Sync: Changes pushed to OpenCode Todo API after each update
+- Hold the lock from `acquireLock()` only for the atomic task-file write. The OpenCode todo sync runs after release.
+- `acquireLock()` waits out contention, 5 seconds by default (`OMO_TASK_LOCK_WAIT_TIMEOUT_MS`). Check `acquired`: it is `false` once the wait runs out.
+- A lock older than 30 seconds is reclaimed as stale, whatever the wait budget.

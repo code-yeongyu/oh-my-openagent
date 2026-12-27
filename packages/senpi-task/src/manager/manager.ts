@@ -22,8 +22,9 @@ import { registerLifecycleReattachPorts, type ReattachResult, type RespawnResult
 import { RunnerError } from "../runners/in-process/runner-error"
 import { RpcProcessRunner } from "../runners/rpc-process"
 import type { RpcChildHandle, RpcRunnerSpec } from "../runners/types"
-import { createTaskRecord, isSpawnSpecV1, nextRunEpoch, parseTaskId, syncTaskIdFloor } from "../state"
+import { createTaskRecord, fenceRun, isSpawnSpecV1, nextRunEpoch, parseTaskId, syncTaskIdFloor } from "../state"
 import { TaskIdSpaceExhaustedError } from "../state/id"
+import { stopOwnerKey } from "../state/run-fence"
 import type { AwaitingInputReason, LiveRunStats, ResolvedModelRecord, TaskRecord, TaskRunStats } from "../state"
 import { createSelfResumedListeners, reopenSelfResumedTurn, type SelfResumedTurnPorts } from "./self-resumed-turn"
 import { ownedClaims, ownedStartResult } from "./owned-claims"
@@ -89,6 +90,7 @@ import {
   recordSpawnedRunner,
   nextRungManagedSpec,
 } from "./manager-helpers"
+import { inheritReasoning } from "../state/resolved-reasoning"
 import { createIsolationWiring, type IsolationWiring } from "./isolation-wiring"
 import type { IsolationPreparation } from "../isolation"
 import { createOutcomeTracker, type OutcomeTracker } from "./manager-outcome"
@@ -317,6 +319,7 @@ class TaskManagerImpl implements TaskManager {
       endSend: (taskId) => this.endSend(taskId),
       isEvicting: (taskId) => this.isEvicting(taskId),
       isLaunching: (taskId) => this.#launching.has(taskId),
+      isSettlingIsolation: (taskId) => this.#isolation.settling(taskId),
       sendWhileRunHeld: createHeldSend(options.admissionBarrier, {
         liveHandle: (taskId) => this.#live.get(taskId)?.handle,
         pauseTask: (taskId, owner) => this.#runPause.pauseTask(taskId, owner),
@@ -355,10 +358,13 @@ class TaskManagerImpl implements TaskManager {
       runStatsSnapshot: (taskId) => this.#runStats.get(taskId)?.snapshot(this.#now()),
       stopRequested: (taskId) => this.#stopsPending.request(taskId),
       releaseTaskLeases: (taskId) => this.#concurrency.releaseTask(taskId),
-      stopSettled: (taskId) => {
-        this.#concurrency.releaseTask(taskId)
-        this.#settleWaiters(taskId)
-        this.#stopsPending.settle(taskId)
+      stopSettled: (taskId, confirmedOwner) => {
+        const ended = confirmedOwner === undefined ? null : this.#tryLoad(taskId)
+        if (ended?.status === "cancelled" && stopOwnerKey(ended) === confirmedOwner) {
+          this.#concurrency.releaseTask(taskId)
+          this.#settleWaiters(taskId)
+        }
+        this.#stopsPending.settle(taskId, confirmedOwner)
       },
       now: this.#now,
     }
@@ -418,7 +424,10 @@ class TaskManagerImpl implements TaskManager {
       runStatsSnapshot: (taskId) => this.#runStats.get(taskId)?.snapshot(this.#now()),
       releaseSlot: (taskId, model, epoch) => this.#releaseSlot(taskId, model, epoch),
       forget: (taskId, options) => this.forget(taskId, options),
-      settleWaiters: (taskId, terminal) => this.#settleWaiters(taskId, terminal),
+      settleWaiters: (taskId, terminal) => {
+        this.#isolation.releaseApply(taskId)
+        this.#settleWaiters(taskId, terminal)
+      },
       tryRuntimeFallback: (input) => this.#tryRuntimeFallback(input),
       usageLimits: this.#limits,
       stopSettlement: (taskId) => this.#stopsPending.settlement(taskId),
@@ -843,6 +852,20 @@ class TaskManagerImpl implements TaskManager {
     const taskId = record?.task_id ?? idOrName
     const refused = cancelBehindRefusedStop(this.#refusedStops, taskId, () => this.#tryLoad(taskId)?.status)
     if (refused !== undefined) return refused
+    // Once merge can change the checkout, join that run. Steering again after the wait could stop a newer run.
+    if (
+      record !== undefined &&
+      this.#isolation.applying(taskId) &&
+      (options?.expectedRunEpoch === undefined || fenceRun(record, options.expectedRunEpoch) === "live")
+    ) {
+      const terminal = await this.waitFor(taskId)
+      return {
+        kind: "noop",
+        task_id: taskId,
+        status: terminal.status,
+        reason: `Task ${taskId} had already started merging isolated changes.`,
+      }
+    }
     const outcome = await this.#steering.cancelTask(taskId, reason, options)
     if (outcome.kind === "cancelled") {
       this.#removeCapacityWaiter(outcome.task_id)
@@ -1546,8 +1569,8 @@ class TaskManagerImpl implements TaskManager {
     const chain =
       credentials === undefined ? (record.fallback_models ?? []) : chainWithoutRefusingProvider(record, credentials)
     const remainingModels = chain.filter((model) => !this.#limits.familySpent(model.provider, model.model_id))
-    const nextModel = remainingModels[0]
-    if (nextModel === undefined) return undefined
+    if (remainingModels[0] === undefined) return undefined
+    const nextModel = inheritReasoning(remainingModels[0], record.resolved_model)
 
     this.#releaseSlot(record.task_id, context.model, record.notification.run_epoch)
 
@@ -1801,7 +1824,8 @@ class TaskManagerImpl implements TaskManager {
 
     const candidates =
       record == null ? undefined : runtimeFallbackCandidates(record, input.outcome.failure.message, this.#limits)
-    const nextModel = candidates?.remaining[0]
+    const nextCandidate = candidates?.remaining[0]
+    const nextModel = nextCandidate && inheritReasoning(nextCandidate, record?.resolved_model)
     const live = this.#live.get(input.taskId)
     const fallbackExhausted =
       record !== null &&

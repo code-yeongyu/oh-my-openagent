@@ -13,11 +13,12 @@
 	},
 	"types": "./src/index.ts",
 	"scripts": {
+		"generate": "bun scripts/generate-kernel-source.ts",
 		"typecheck": "bun check --no-script --all -p tsconfig.json",
 		"test": "vitest --run test"
 	},
 	"devDependencies": {
-		"@types/node": "26.6.2",
-		"vitest": "5.0.1"
+		"@types/node": "26.6.12",
+		"vitest": "5.1.2"
 	}
 }

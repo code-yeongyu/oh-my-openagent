@@ -15,7 +15,7 @@ import { join } from "node:path"
 
 import type { EndpointLiveness, GatewayEndpointPort, SessionControlDrainResult } from "./adapter"
 import { SESSION_CONTROL_DELIVERY_TYPE } from "./constants"
-import type { InboxDrainOptions } from "./drain"
+import { createInboxDrain, type InboxDrainOptions } from "./drain"
 import { createGatewayEngine, resolveFromEntries, type GatewayAddressEntry, type GatewayEngine } from "./engine"
 import { gatewayInboxDirectory } from "./paths"
 import { processStartTime } from "./process-identity"
@@ -816,5 +816,75 @@ describe("session inbox drain through the control endpoint registrant", () => {
       persisted: 1,
       after: { admitted: [] },
     })
+  })
+
+  test("#given a drain that notified queued rows #when rows leave the queue or stop runs #then held and noticed state are pruned", async () => {
+    const row = (id: string): DeliveryRow =>
+      ({
+        delivery_id: id,
+        target_durable_id: "B",
+        seq: 1,
+        state: "queued",
+        mode_requested: "auto",
+        mode_effective: null,
+        expected_turn_id: null,
+        reserved_turn_epoch: null,
+        body: "hi",
+        envelope: {
+          actor: "A",
+          mode: "auto",
+          provenance: { kind: "session", session_id: "A", workspace: "/tmp" },
+        },
+        hop: 1,
+        created_at: 1,
+        updated_at: 1,
+        expires_at: 60_000,
+        reason: null,
+        claimant: null,
+        ledger_id: null,
+        verbatim_text: null,
+        verbatim_display_text: null,
+        wait_kind: null,
+      }) as unknown as DeliveryRow
+    let queued: DeliveryRow[] = [row("d-1")]
+    const notices: string[] = []
+    const drain = createInboxDrain({
+      store: {
+        now: () => 1,
+        identity: async () => ({ pid: 1, process_start_time: "epoch:1", instance_id: "i1", runtime_instance: null }),
+        reconcile: async () => ({ queued, dual_runtime: [], turn_epoch_issued: 0, reserved_through: 0 }),
+        isReferenced: async () => false,
+        busyTimeoutMs: 100,
+      } as unknown as GatewayStore,
+      runtime: {
+        admissionGate: () => ({ can_admit: false, editor_revision: 1, turn_epoch: 1 }),
+        listAdmittedDeliveries: () => ({ pending: [], emitted: [] }),
+        phase: () => "idle",
+        admitExternalMessage: () => ({ kind: "queued", turn_epoch: 1 }),
+      },
+      durableId: "B",
+      sessionPath: () => null,
+      notify: (text) => notices.push(text),
+    })
+
+    // First pass notifies once; second pass while still queued does not duplicate.
+    await drain.drain({ reason: "inbox" })
+    await drain.drain({ reason: "inbox" })
+    expect(notices.length).toBe(1)
+    expect(drain.heldDeliveries().has("d-1")).toBe(true)
+
+    // Once d-1 leaves reconciled.queued, both held and noticed drop it.
+    queued = []
+    await drain.drain({ reason: "inbox" })
+    expect(drain.heldDeliveries().size).toBe(0)
+
+    // If the id is no longer retained in noticed, a subsequent appearance notifies cleanly.
+    queued = [row("d-1")]
+    await drain.drain({ reason: "inbox" })
+    expect(notices.length).toBe(2)
+
+    // stop() clears held state as well.
+    drain.stop()
+    expect(drain.heldDeliveries().size).toBe(0)
   })
 })

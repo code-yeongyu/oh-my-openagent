@@ -5,7 +5,7 @@ record a relay verdict or a pair test in script/rpc-relay-parity.rows.json, then
 
 One row per inbound RPC record type the engine classifies: `RPC_METHOD_CLASS` in the pinned `@code-yeongyu/senpi`
 (`@code-yeongyu/senpi/rpc-protocol`, read through `describeRpcMethodClasses()`), table version 1,
-digest `28cb7c915edb654e82710ceca0eed27bc0b2eee6271e3ea9cf4227338da77573`. A method the engine adds, removes or reclassifies changes this table, and
+digest `8095cf62e4d748721bf668f83b7fa3198ab95beb756eb17586bb840eee71f888`. A method the engine adds, removes or reclassifies changes this table, and
 `script/rpc-relay-parity.test.ts` fails until it is regenerated (#13478); a pin bump that leaves the method table
 alone leaves this file alone.
 
@@ -16,13 +16,14 @@ alone leaves this file alone.
   otherwise `not verified`.
 - **Pair test**: the test that proves the local and relay answers agree, or `none`.
 
-144 methods: 1 with a pair test, 16 excluded, 127 with neither.
+147 methods: 1 with a pair test, 16 excluded, 130 with neither.
 
 | Method | Engine class | Local | Through the relay | Pair test |
 | --- | --- | --- | --- | --- |
 | `get_protocol_info` | observe | served (not measured) | same: session ok both; endpoint ok both (measured 2026-11-16 on 5.1.72; harness script/rpc-relay-parity-sweep.test.ts) | none |
 | `get_subscription_limits` | observe | served (not measured) | same: session ok both; endpoint ok both (measured 2026-11-16 on 5.1.72; harness script/rpc-relay-parity-sweep.test.ts) | none |
 | `list_sessions` | observe | served (not measured) | same: session ok both; endpoint ok both (measured 2026-11-16 on 5.1.72; harness script/rpc-relay-parity-sweep.test.ts) | none |
+| `list_session_spawns` | device_admin | served (not measured) | not verified | none |
 | `list_hands` | observe | served (not measured) | same: session hand_selection_unsupported both; endpoint hand_selection_unsupported both (measured 2026-11-16 on 5.1.72; harness script/rpc-relay-parity-sweep.test.ts) | none |
 | `get_state` | observe | served (not measured) | same: session ok both; endpoint missing_session_id both (measured 2026-11-16 on 5.1.72; harness script/rpc-relay-parity-sweep.test.ts) | none |
 | `get_snapshot` | observe | served (not measured) | same: session ok both; endpoint missing_session_id both (measured 2026-11-16 on 5.1.72; harness script/rpc-relay-parity-sweep.test.ts) | none |
@@ -111,6 +112,8 @@ alone leaves this file alone.
 | `check_reload_veto` | device_admin | served (not measured) | same: session ok both; endpoint missing_session_id both (measured 2026-11-16 on 5.1.72; harness script/rpc-relay-parity-sweep.test.ts) | none |
 | `resolve_path` | device_admin | served (not measured) | same: session ok both; endpoint missing_session_id both (measured 2026-11-16 on 5.1.72; harness script/rpc-relay-parity-sweep.test.ts) | none |
 | `find_session` | device_admin | served (not measured) | not verified | none |
+| `list_remembered_permissions` | device_admin | served (not measured) | not verified | none |
+| `remove_remembered_permission` | device_admin | served (not measured) | not verified | none |
 | `login_start` | device_admin | served (not measured) | unsafe-to-probe, harmless form: same: session ok both; endpoint missing_session_id both (measured 2026-11-16 on 5.1.72; harness script/rpc-relay-parity-sweep.test.ts) | none |
 | `login_cancel` | device_admin | served (not measured) | unsafe-to-probe, harmless form: same: session ok both; endpoint missing_session_id both (measured 2026-11-16 on 5.1.72; harness script/rpc-relay-parity-sweep.test.ts) | none |
 | `login_api_key` | device_admin | served (not measured) | unsafe-to-probe, harmless form: same: session ok both; endpoint missing_session_id both (measured 2026-11-16 on 5.1.72; harness script/rpc-relay-parity-sweep.test.ts) | none |

@@ -48,7 +48,7 @@ strings -n 12 ./target 2>/dev/null | rg -i 'bun|node_modules|webpack|esbuild|den
 |---|---|---|
 | `@oven/bun-darwin`, `bun-lockfile-format-v`, `// @bun` | **Bun SEA** (compiled via `bun build --compile`) | Plaintext JS, single big bundle |
 | `NODE_SEA_BLOB` + `NODE_SEA_FUSE_fce680ab2cc467b6e072b8b5df1996b2:1` | **Node SEA** (`node --build-sea` or `--experimental-sea-config`) | Plaintext JS, or V8 code cache (when `useCodeCache: true`), or startup snapshot (when `useSnapshot: true`) — the latter two are NOT plaintext |
-| `pkg/lib/bootstrap.js`, `pkg/prelude`, `PAYLOAD_POSITION` | **pkg** (vercel/pkg) | Plaintext or v8 cached data |
+| `pkg/lib/bootstrap.js`, `pkg/prelude`, `PAYLOAD_POSITION` | **@yao-pkg/pkg** | Plaintext or v8 cached data; the original vercel/pkg project is archived |
 | `ESZIP_V2`, `denort`, `deno_runtime` | **Deno compile** (`deno compile`) | TS/JS in eszip archive — readable but needs `eszip` crate to walk; not pure plaintext |
 | `Electron`, `app.asar`, `chrome.dll`, `Squirrel.Mac` | **Electron** | `app.asar` archive (TAR-like with JSON header). Source is plaintext JS once extracted |
 | `PyInstaller`, `pyz`, `_MEIPASS`, `pyi-os-utils` | **PyInstaller** | Compressed `.pyc` bytecode — needs `pyinstxtractor` + `decompyle3` to recover Python source |
@@ -139,7 +139,7 @@ python3 pyinstxtractor.py ./target
 # Output: ./target_extracted/ with .pyc files
 
 # Decompile the .pyc files back to Python source
-decompyle3 ./target_extracted/main.pyc          # Python 3.7+
+decompyle3 ./target_extracted/main.pyc          # Python 3.7-3.8
 uncompyle6 ./target_extracted/main.pyc          # older Python
 ```
 
@@ -223,7 +223,7 @@ Once you have the source on disk, treat it as a normal codebase:
 rg -n "^function |^const \w+ = (function|\(.*\) =>)" extracted-bundle.js | head
 
 # Find specific behavior
-rg -n "claude-opus-4-7|reasoning_effort|api_key" extracted-bundle.js
+rg -n "model|reasoning_effort|api_key" extracted-bundle.js
 
 # Resolve minified identifiers — they show up as `var XYZ="value"`
 rg -aoP 'var \w+="[^"]+"' extracted-bundle.js | head -50
@@ -320,7 +320,7 @@ The target's API may require credentials, network access, or paid quota you don'
 
 ---
 
-## ⚠️ Gotchas — read these before extracting
+## Gotchas — read these before extracting
 
 ### G1. `strings -n N` silently drops short identifier interpolations
 
@@ -393,15 +393,15 @@ If reverse-engineering proprietary software, the extracted source is the vendor'
 
 ```bash
 # Remove extracted bundles — they may contain proprietary source
-rm -f /tmp/extracted-bundle.js /tmp/extracted-*.js
-rm -rf /tmp/asar-extracted/
-rm -rf /tmp/_MEI*
+rm -f <recorded-extracted-bundle-path>
+rm -rf <recorded-asar-path>
+rm -rf <recorded-pyinstaller-path>
 
 # Remove strings dumps
-rm -f /tmp/*-strings.txt /tmp/*-strings-v*.txt
+rm -f <recorded-strings-path>
 
 # Remove Python helper scripts created for parsing
-rm -f /tmp/extract_bundled_js.py /tmp/parse_template.py
+rm -f <recorded-helper-path>
 
 # Verify the extraction directory is gone (if you used a workspace dir)
 ls /Users/$USER/local-workspaces/*-extracted/ 2>/dev/null

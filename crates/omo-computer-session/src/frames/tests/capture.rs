@@ -79,12 +79,17 @@ fn crosshair_lands_on_requested_point() {
 }
 
 #[test]
-fn default_frame_carries_pointer() {
+fn window_pointer_follows_the_foreground_lease() {
     // The fixture's own pointer (960,540) is right of window 101 (x 100..900), so the window's
     // frame rightly carries no pointer; this test puts the pointer over the window.
     for persona in [Persona::Macos, Persona::X11, Persona::Win32] {
         let (backend, sink) = fake(&json!({"cursor": {"x": 500, "y": 400}}));
         let mut session = opened(Box::new(backend.with_persona(persona)));
+        let background = frame(&mut session, "101");
+        assert_eq!(background.cursor, CursorMode::None, "{persona:?}");
+        assert_eq!(count(&background, POINTER_GRAY), 0, "{persona:?}");
+        session.control_grant(params(json!({"reason":"test", "confirmationId":"pointer"})));
+        session.control_acquire().expect("foreground lease");
         let shown = frame(&mut session, "101");
         let (x, y) = shown
             .geometry
@@ -108,6 +113,10 @@ fn default_frame_carries_pointer() {
             (shown.geometry.width, shown.geometry.height)
         );
         click(&mut session, json!({"target": "101", "x": x, "y": y})).expect("delivered");
+        session.control_release();
+        let released = frame(&mut session, "101");
+        assert_eq!(released.cursor, CursorMode::None);
+        assert_eq!(count(&released, POINTER_GRAY), 0);
         assert_eq!(
             moves_to(&sink, 500.0, 400.0),
             2,

@@ -1,6 +1,6 @@
 import { readSessionRole } from "@oh-my-opencode/senpi-task"
 
-import { transformContextText } from "../../extension/context-text-transform"
+import { onSharedContext, transformContextText } from "../../extension/context-text-transform"
 import type { ComponentContext, OmoSenpiComponent, SenpiExtensionAPI } from "../../extension/types"
 import { classifyUltraworkInput, isUltraworkInput, type InputAttribution, type InputSource } from "./classify-input"
 import { ULTRAWORK_DIRECTIVES, ultraworkDirectiveFor } from "./directive-variants"
@@ -71,7 +71,7 @@ export function createUltraworkComponent(
       )
       // Input is transformed before a queued message drains. Select again at the
       // receiving boundary so a model switch or fallback cannot deliver its old policy.
-      pi.on("context", (payload: unknown, eventCtx: unknown) => {
+      onSharedContext(pi, (payload: unknown, eventCtx: unknown) => {
         if (keywordDetector.isUltraworkFlagDisabled(ctx)) return
         if (
           typeof payload !== "object" ||

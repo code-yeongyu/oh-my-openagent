@@ -15,6 +15,8 @@
         "src/runners/in-process/__fixtures__/bridge-run.ts",
         // run by path by src/runners/in-process/cancel-active-turn.integration.test.ts (Bun.spawn), one fresh process per case (#15191)
         "src/runners/in-process/__fixtures__/cancel-run.ts",
+        // run by path by src/lifecycle/isolation-two-projects.test.ts (Bun.spawn), one process per session (#17820)
+        "src/lifecycle/__fixtures__/isolation-project-child.ts",
       ],
       "ignoreFiles": [
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
@@ -146,7 +148,6 @@
     // pre-existing at origin dev 4686e425b5: unused export(s) DEFAULT_MAX_CHILD_DEPTH, childVisibleToolNames, isTaskOrTeamFamilyTool, SENPI_SESSION_BUILTIN_NAMES, buildSubagentPrompt, createChildResourceLoader, isHostSessionHandle, resolveTaskHostSocket, TASK_DAEMON_REQUIRED_CAPABILITIES, TASK_HOST_SOCKET_ENV_NAMES and 19 more
     "packages/senpi-task/src/runners/index.ts": ["DEFAULT_MAX_CHILD_DEPTH", "childVisibleToolNames", "isTaskOrTeamFamilyTool", "SENPI_SESSION_BUILTIN_NAMES", "buildSubagentPrompt", "createChildResourceLoader", "isHostSessionHandle", "resolveTaskHostSocket", "TASK_DAEMON_REQUIRED_CAPABILITIES", "TASK_HOST_SOCKET_ENV_NAMES", "HOST_WARMUP_CONTEXT", "readMemberSessionIdentity", "SESSION_ROLES", "HOST_WARMUP_TASK_ID", "HostWarmRefusedError", "buildChildArgs", "detectBunBinary", "detectCompiledEngine", "resolveChildSessionDir", "resolveSenpiExecutable", "resolveSenpiLauncher", "classifyChildExit", "mapExitOutcomeToError", "tailStderr", "terminateRpcChild", "RpcProtocolClient", "createRpcChildHandle", "RpcCommandError", "buildAutoUiResponse"],
     // pre-existing at origin dev 4686e425b5: unused export(s) cutWithReopenHeld
-    "packages/senpi-task/src/runners/rpc-host/__fixtures__/cancel-lane.ts": ["cutWithReopenHeld"],
     // pre-existing at origin dev 4686e425b5: unused export(s) DAEMON_LAUNCH_SPEC_FIXTURE, DAEMON_LAUNCH_PARENT_ENV_FIXTURE
     "packages/senpi-task/src/runners/rpc-host/__fixtures__/daemon-launch.ts": ["DAEMON_LAUNCH_SPEC_FIXTURE", "DAEMON_LAUNCH_PARENT_ENV_FIXTURE"],
     // pre-existing at origin dev 4686e425b5: unused export(s) BUSY_HOST_BACKOFF_MS

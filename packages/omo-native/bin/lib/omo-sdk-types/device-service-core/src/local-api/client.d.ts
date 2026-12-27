@@ -12,5 +12,7 @@ export type ConnectOptions = {
     readonly transport?: () => Promise<Transport>;
     readonly handshakeTimer?: HandshakeTimer;
     readonly requestTimer?: DeadlineTimer;
+    readonly requestTimeoutMs?: number;
+    readonly expiredIdHoldMs?: number;
 };
 export declare const connectLocalApi: (options: ConnectOptions) => Promise<LocalApiClient>;

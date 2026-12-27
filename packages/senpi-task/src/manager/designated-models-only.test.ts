@@ -26,7 +26,7 @@ describe("a child runs only on its designated models, never on the parent's mode
     ["unspecified-high", "refusal", "refused"],
     ["unspecified-high", "auth", "not signed in"],
     ["deep", "quota", "usage limit (resets 3:20am)"],
-    ["ultrabrain", "refusal", "refused"],
+    ["deep", "refusal", "refused"],
     ["quick", "auth", "not signed in"],
   ] as const)(
     "#given a %s child whose only model fails with %s #when the chain is exhausted #then the parent model is never called and the task fails typed naming the model and why",

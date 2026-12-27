@@ -51,7 +51,7 @@ impl Session {
     }
 
     pub(super) fn wait_for_landing(
-        &self,
+        &mut self,
         call: &Admitted<'_>,
         previous: Option<Point>,
         aim: Option<Point>,
@@ -70,9 +70,7 @@ impl Session {
         // The shipped table bounds travel to 450 ms. Never round down to an early send.
         let arrival = reported.saturating_add(travel.duration_ms().ceil() as u64);
         let remaining = arrival.saturating_sub(clock.now_ms());
-        if remaining > 0 {
-            clock.wait_ms(remaining);
-        }
+        self.wait_guarded(remaining);
         // The ordinary pre-send attribution window can be shorter than a glide.
         (travel != Travel::Place).then_some(MidSend {
             pid: call.admission.pid?,

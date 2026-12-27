@@ -3,7 +3,7 @@ import { existsSync } from "node:fs"
 import { fileURLToPath } from "node:url"
 import { Worker } from "node:worker_threads"
 
-import { isConnectionLost } from "./connection-lost"
+import { CONNECTION_LOST_CODE, connectionLost, isConnectionLost } from "./connection-lost"
 import { GATEWAY_BUSY_TIMEOUT_MS, GATEWAY_LOCK_WAIT_MAX_MS, GATEWAY_STORE_IDLE_RETIRE_MS } from "./constants"
 import type { GatewayStore } from "./store-api"
 export type { DeliveryView, GatewayStore, ReceiptScope } from "./store-api"
@@ -106,20 +106,35 @@ export function createGatewayStore(options: GatewayStoreOptions): GatewayStore {
   const now = options.now ?? Date.now
   const pending = new Map<number, Pending>()
   const listeners = new Set<(event: GatewayStoreEvent) => void>()
+  const workerExitReason = new WeakMap<Worker, "idle_retire" | "connection_lost" | "failed_open" | "disposed">()
+  const workerLastError = new WeakMap<Worker, string>()
   let worker: Worker | undefined
-  let opened: Promise<{ readonly self: ProcessIdentity; readonly legacy_migrated: number }> | undefined
+  let opened:
+    | Promise<{
+        readonly self: ProcessIdentity
+        readonly legacy_migrated: number
+        readonly worker: Worker
+      }>
+    | undefined
   let nextId = 1
   let disposed = false
   /** Store calls between their entry and their settle, the worker's open included. */
   let callsInFlight = 0
   let idleTimer: ReturnType<typeof setTimeout> | undefined
-  /** The close-and-terminate of a retired worker, until it settles: `dispose` waits for it. */
+  /** The close-and-terminate of a retired idle worker, until it settles: `dispose` waits for it. */
   let retiring: Promise<void> | undefined
+  /** The close-and-terminate of a worker whose connection was lost: no fresh worker opens until it settles. */
+  let lostRetiring: Promise<void> | undefined
   /** Set by `dispose` while calls are in flight: the last one to settle releases it. */
   let callsSettled: (() => void) | undefined
   const idleRetireMs = options._test?.idleRetireMs ?? GATEWAY_STORE_IDLE_RETIRE_MS
   /** The registrations the current worker holds, restored on the next worker after one exits. */
   const registrations = new Map<string, RetainedRegistration>()
+
+  function workerHasPending(target: Worker): boolean {
+    for (const entry of pending.values()) if (entry.worker === target) return true
+    return false
+  }
 
   /** Fails the requests posted to one worker; a successor's requests are not its to fail. */
   function failAll(owner: Worker, error: Error): void {
@@ -133,6 +148,8 @@ export function createGatewayStore(options: GatewayStoreOptions): GatewayStore {
   function post(op: string, args: unknown, target: Worker | undefined = worker): Promise<unknown> {
     const active = target
     if (active === undefined) return Promise.reject(new Error("the gateway store is closed"))
+    if (op !== "close" && workerExitReason.get(active) === "connection_lost")
+      return Promise.reject(connectionLost("the gateway store worker is closing after connection loss"))
     const id = nextId++
     const reply = new Promise<unknown>((resolve, reject) => pending.set(id, { worker: active, resolve, reject }))
     active.ref()
@@ -141,13 +158,18 @@ export function createGatewayStore(options: GatewayStoreOptions): GatewayStore {
     } catch (error) {
       const entry = pending.get(id)
       pending.delete(id)
-      if (pending.size === 0) active.unref()
+      if (!workerHasPending(active)) active.unref()
       entry?.reject(error instanceof Error ? error : new Error(String(error)))
     }
     return reply
   }
 
-  function start(): Promise<{ readonly self: ProcessIdentity; readonly legacy_migrated: number }> {
+  function start(): Promise<{
+    readonly self: ProcessIdentity
+    readonly legacy_migrated: number
+    readonly worker: Worker
+  }> {
+    if (lostRetiring !== undefined) return lostRetiring.then(() => start())
     if (disposed) return Promise.reject(new Error("the gateway store is disposed"))
     if (opened !== undefined) return opened
     // A worker inherits the parent's execArgv, and node refuses `--input-type` for a file entry: a
@@ -164,7 +186,7 @@ export function createGatewayStore(options: GatewayStoreOptions): GatewayStore {
       const entry = pending.get(message.id)
       if (entry === undefined) return
       pending.delete(message.id)
-      if (pending.size === 0) spawned.unref()
+      if (!workerHasPending(spawned)) spawned.unref()
       if (message.ok) entry.resolve(message.value)
       else
         entry.reject(
@@ -175,19 +197,32 @@ export function createGatewayStore(options: GatewayStoreOptions): GatewayStore {
           }),
         )
     })
-    spawned.on("error", (error: unknown) => failAll(spawned, error instanceof Error ? error : new Error(String(error))))
+    spawned.on("error", (error: unknown) => {
+      const cause = error instanceof Error ? error : new Error(String(error))
+      workerLastError.set(spawned, cause.message)
+      failAll(spawned, cause)
+    })
     // A worker that exits (a crash, or the termination after a failed open) takes its open with it:
-    // the next call starts a fresh worker. Requests in flight fail and are never replayed.
+    // the next call starts a fresh worker. Requests in flight fail and are never replayed, except
+    // when this worker was terminated for connection loss (in which case callers retry on the fresh worker).
     spawned.on("exit", (code) => {
       if (worker === spawned) {
         worker = undefined
         opened = undefined
       }
-      failAll(spawned, new Error(`the gateway store worker exited (${code})`))
+      const reason = workerExitReason.get(spawned) ?? "unexpected"
+      const lastError = workerLastError.get(spawned)
+      const message = `the gateway store worker exited (${code}; reason: ${reason}${lastError === undefined ? "" : `; last error: ${lastError}`})`
+      failAll(
+        spawned,
+        reason === "connection_lost"
+          ? Object.assign(new Error(message), { code: CONNECTION_LOST_CODE })
+          : new Error(message),
+      )
     })
     options._test?.onWorkerStarted?.(spawned)
     const attempt = (
-      post("init", { config, now: now() }) as Promise<{
+      post("init", { config, now: now() }, spawned) as Promise<{
         readonly self: ProcessIdentity
         readonly legacy_migrated: number
       }>
@@ -196,14 +231,18 @@ export function createGatewayStore(options: GatewayStoreOptions): GatewayStore {
       // before any call reaches it, keeping only those the new worker holds in turn. Each is replayed
       // as of its registration time, so it never overwrites a newer one another process persisted.
       for (const [name, { extension, registeredAt }] of registrations) {
-        const reply = (await post("extension_register", {
-          extension,
-          now: now(),
-          restored_at: registeredAt,
-        })) as ExtensionRegisterReply
+        const reply = (await post(
+          "extension_register",
+          {
+            extension,
+            now: now(),
+            restored_at: registeredAt,
+          },
+          spawned,
+        )) as ExtensionRegisterReply
         if (!reply.retained) registrations.delete(name)
       }
-      return value
+      return { ...value, worker: spawned }
     })
     opened = attempt
     // A failed open is not cached: every caller of this attempt sees its error, and the next call
@@ -212,6 +251,7 @@ export function createGatewayStore(options: GatewayStoreOptions): GatewayStore {
       if (opened !== attempt) return
       opened = undefined
       if (worker === spawned) worker = undefined
+      if (!workerExitReason.has(spawned)) workerExitReason.set(spawned, "failed_open")
       void spawned.terminate()
     })
     return attempt
@@ -225,8 +265,7 @@ export function createGatewayStore(options: GatewayStoreOptions): GatewayStore {
 
   /** True while the current worker serves a request; a retired predecessor's `close` does not count. */
   function currentWorkerBusy(): boolean {
-    for (const entry of pending.values()) if (entry.worker === worker) return true
-    return false
+    return worker !== undefined && workerHasPending(worker)
   }
 
   function armIdleRetire(): void {
@@ -247,6 +286,7 @@ export function createGatewayStore(options: GatewayStoreOptions): GatewayStore {
     if (disposed || idle === undefined || opened === undefined || callsInFlight > 0 || currentWorkerBusy()) return
     worker = undefined
     opened = undefined
+    workerExitReason.set(idle, "idle_retire")
     const closing: Promise<void> = post("close", null, idle)
       .catch(() => undefined)
       .then(() => idle.terminate())
@@ -287,6 +327,13 @@ export function createGatewayStore(options: GatewayStoreOptions): GatewayStore {
     cancelIdleRetire()
     worker = undefined
     opened = undefined
+    workerExitReason.set(lost, "connection_lost")
+    const prior = lostRetiring
+    let finishLost!: () => void
+    const settled = new Promise<void>((resolve) => {
+      finishLost = resolve
+    })
+    lostRetiring = settled
     const closed = post("close", null, lost)
       .catch(() => undefined)
       .then(() => lost.terminate())
@@ -294,27 +341,24 @@ export function createGatewayStore(options: GatewayStoreOptions): GatewayStore {
         () => undefined,
         () => undefined,
       )
-    const settled: Promise<void> = Promise.all([retiring, closed])
-      .then(() => undefined)
-      .finally(() => {
-        if (retiring === settled) retiring = undefined
-      })
-    retiring = settled
+    void Promise.all([prior, closed]).finally(() => {
+      if (lostRetiring === settled) lostRetiring = undefined
+      finishLost()
+    })
   }
 
   /** One retry on a fresh connection when the worker's connection was lost (`CONNECTION_LOST_CODE`). */
   function call<T>(op: string, args?: unknown): Promise<T> {
     return track(async () => {
-      await start()
-      const served = worker
+      const served = (await start()).worker
       try {
-        return (await post(op, args)) as T
+        return (await post(op, args, served)) as T
       } catch (error) {
-        if (served === undefined || !isConnectionLost(error)) throw error
+        if (!isConnectionLost(error)) throw error
         discardLostWorker(served)
-        await retiring
-        await start()
-        return (await post(op, args)) as T
+        await lostRetiring
+        const fresh = (await start()).worker
+        return (await post(op, args, fresh)) as T
       }
     })
   }
@@ -387,10 +431,11 @@ export function createGatewayStore(options: GatewayStoreOptions): GatewayStore {
         })
       // A worker retired just before still holds its database until its close settles; a caller that
       // removes the agent directory after `dispose` must find it closed.
-      await retiring
+      await Promise.all([lostRetiring, retiring])
       const active = worker
       if (active === undefined) return
-      await post("close", null).catch(() => undefined)
+      workerExitReason.set(active, "disposed")
+      await post("close", null, active).catch(() => undefined)
       worker = undefined
       await active.terminate()
     },

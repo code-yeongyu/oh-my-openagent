@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import { existsSync, readFileSync } from "node:fs"
-import { trustedRunner } from "./ci-trusted-runner"
+import { releaseRunner } from "./ci-trusted-runner"
 import { ROOT_TEST_SERIAL_QUARANTINE_PATHS, serialQuarantineCommand } from "./root-test-serial-quarantine.ts"
 
 const workflow = readFileSync(new URL("../.github/workflows/ci.yml", import.meta.url), "utf8")
@@ -20,6 +20,7 @@ interface WorkflowJob {
     readonly if?: string
     readonly "continue-on-error"?: boolean
     readonly "timeout-minutes"?: number
+    readonly env?: Readonly<Record<string, string>>
   }>
 }
 
@@ -131,6 +132,27 @@ describe("root test CI partition", () => {
     expect(step?.["timeout-minutes"]).toBeGreaterThan(0)
   })
 
+  // #17710: rustc inside the parallel workers, and temporary files on the jamming system drive, starved the tests.
+  test("#given Windows shard 2a #when its tests start #then Rust is already built and temporary files are on the work drive", () => {
+    const steps = workflowJobs["test-windows-2"]?.steps ?? []
+    const tests = steps.findIndex((step) => step.id === "root-tests-windows-2a")
+    const build = steps.findIndex((step) => step.run?.includes("cargo build --locked -p omo-computer-engine"))
+
+    expect(build).toBeGreaterThanOrEqual(0)
+    expect(build).toBeLessThan(tests)
+    expect(steps[build]?.if).toBe(steps[tests]?.if)
+    expect(steps[build]?.run).toContain("cargo test --locked -p omo-computer-session --lib --no-run")
+    expect(steps[build]?.run).toContain('"RUSTUP_HOME=$env:RUSTUP_HOME" >> $env:GITHUB_ENV')
+    expect(steps[tests]?.env).toMatchObject({ TEMP: "${{ runner.temp }}", TMP: "${{ runner.temp }}" })
+  })
+
+  // #12918: the omob refresh cases compile a ~100 MB program each, and on drive C: 8 of 356 builds took 11 to 20 s.
+  test("#given Windows shard 2b #when its tests start #then temporary files are on the work drive", () => {
+    const tests = workflowJobs["test-windows-2"]?.steps?.find((step) => step.id === "root-tests-windows-2b")
+
+    expect(tests?.env).toMatchObject({ TEMP: "${{ runner.temp }}", TMP: "${{ runner.temp }}" })
+  })
+
   test("#given required status check names #when the root matrix is declared #then only os and shard appear", () => {
     for (const [statusId, parts, shard] of [
       ["windows-test-1-status", "test-windows-1", "1/2"],
@@ -140,7 +162,7 @@ describe("root test CI partition", () => {
         name: "test",
         needs: ["ci-mode", parts],
         if: "${{ always() && !cancelled() }}",
-        "runs-on": trustedRunner("small"),
+        "runs-on": releaseRunner("small"),
       })
       expect(workflowJobs[statusId]?.strategy?.matrix?.include).toEqual([{ os: "windows-latest", shard }])
     }
@@ -379,7 +401,7 @@ describe("root test CI partition", () => {
     )
     expect(uploadStep).toContain("if: always()")
     expect(uploadStep).toContain("continue-on-error: true")
-    expect(uploadStep).toContain("uses: actions/upload-artifact@v6")
+    expect(uploadStep).toMatch(/uses: actions\/upload-artifact@[0-9a-f]{40} # v7\./)
   })
 
   test("#given Windows telemetry files #when a matrix leg finishes #then immutable artifacts always upload without gating", () => {
@@ -391,7 +413,7 @@ describe("root test CI partition", () => {
 
     expect(uploadStep).toContain("if: always()\n")
     expect(uploadStep).toContain("continue-on-error: true")
-    expect(uploadStep).toContain("uses: actions/upload-artifact@v6")
+    expect(uploadStep).toMatch(/uses: actions\/upload-artifact@[0-9a-f]{40} # v7\./)
     expect(uploadStep).toContain("${{ github.run_id }}-${{ github.run_attempt }}")
     expect(uploadStep).toContain("if-no-files-found: warn")
     expect(uploadStep).toContain("overwrite: false")

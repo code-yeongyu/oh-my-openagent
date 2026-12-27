@@ -131,9 +131,18 @@ for host in darwin-arm64 darwin-x64; do
   mkdir -p ".omo/desktop-engine-assets/engine-trust-helper-$host"
   cp "target/$rt/release/omo-engine-trust-helper" ".omo/desktop-engine-assets/engine-trust-helper-$host/"
   chmod 755 ".omo/desktop-engine-assets/engine-trust-helper-$host/omo-engine-trust-helper"
+  # memory file helper (publish-platform: "Build memory file helper")
+  step "memory file helper cargo ${host}" -- env MACOSX_DEPLOYMENT_TARGET=11.0 cargo build --release -p omo-memory-file-helper --locked --target "$rt"
+  mkdir -p ".omo/desktop-engine-assets/memory-file-helper-$host"
+  cp "target/$rt/release/omo-memory-file-helper" ".omo/desktop-engine-assets/memory-file-helper-$host/"
+  chmod 755 ".omo/desktop-engine-assets/memory-file-helper-$host/omo-memory-file-helper"
 done
 step "sign (sign-only) trust helpers" -- sign --sign-only --identifier ai.sisyphuslabs.omo-engine-trust-helper \
   .omo/desktop-engine-assets/engine-trust-helper-darwin-arm64/omo-engine-trust-helper .omo/desktop-engine-assets/engine-trust-helper-darwin-x64/omo-engine-trust-helper
+step "sign (sign-only) memory file helpers" -- sign --sign-only --identifier ai.sisyphuslabs.omo-memory-file-helper \
+  .omo/desktop-engine-assets/memory-file-helper-darwin-arm64/omo-memory-file-helper .omo/desktop-engine-assets/memory-file-helper-darwin-x64/omo-memory-file-helper
+step "memory file helper selftest darwin-arm64" -- .omo/desktop-engine-assets/memory-file-helper-darwin-arm64/omo-memory-file-helper selftest
+step "memory file helper selftest darwin-x64 (rosetta)" -- arch -x86_64 .omo/desktop-engine-assets/memory-file-helper-darwin-x64/omo-memory-file-helper selftest
 step "trust helper smoke darwin-arm64" -- bash -c '.omo/desktop-engine-assets/engine-trust-helper-darwin-arm64/omo-engine-trust-helper </dev/null | bun script/engine-trust-helper-smoke.ts'
 step "trust helper smoke darwin-x64 (rosetta)" -- bash -c 'arch -x86_64 .omo/desktop-engine-assets/engine-trust-helper-darwin-x64/omo-engine-trust-helper </dev/null | bun script/engine-trust-helper-smoke.ts'
 
@@ -155,7 +164,7 @@ install -m 0755 "$RUN_TMP/omo-keychain/omo-keychain" packages/omo-native/bin/dar
 
 # --- omo release binaries (publish-platform: build darwin legs) ---
 for platform in darwin-arm64 darwin-x64 darwin-x64-baseline; do
-  for kind in "" --trust-helper-target; do
+  for kind in "" --trust-helper-target --memory-file-helper-target; do
     info="$(bun script/release-desktop-engine-target.ts ${kind:-"--target"} "$platform")"
     asset="$(jq -r '.asset // empty' <<<"$info")"; source="$(jq -r '.source // empty' <<<"$info")"
     [ -n "$asset" ] || continue
@@ -174,7 +183,7 @@ step "omo darwin-x64 version smoke (rosetta)" -- bash -c "H=\$(mktemp -d); HOME=
 
 # --- collect + local verification (informational, self-attested) ---
 cp .omo/desktop-engine-assets/senpi-desktop-engine-darwin-arm64 .omo/desktop-engine-assets/senpi-desktop-engine-darwin-x64 "$OUT/"
-for host in darwin-arm64 darwin-x64; do cp .omo/desktop-engine-assets/engine-trust-helper-$host/omo-engine-trust-helper "$OUT/omo-engine-trust-helper-$host"; done
+for host in darwin-arm64 darwin-x64; do cp .omo/desktop-engine-assets/engine-trust-helper-$host/omo-engine-trust-helper "$OUT/omo-engine-trust-helper-$host"; cp .omo/desktop-engine-assets/memory-file-helper-$host/omo-memory-file-helper "$OUT/omo-memory-file-helper-$host"; done
 cp "$RUN_TMP/omo-keychain/omo-keychain" "$OUT/omo-keychain-darwin-universal"
 cp .omo/release-binaries/omo-darwin-arm64 .omo/release-binaries/omo-darwin-x64 .omo/release-binaries/omo-darwin-x64-baseline "$OUT/"
 cd "$OUT"
@@ -184,7 +193,7 @@ for f in *; do
   sha_line "$OUT/$f"
   codesign --verify --strict "$f" >>"$RUN_DIR/operator-run.out" 2>&1 && log "codesign --verify --strict $f: ok" || log "codesign --verify --strict $f: FAIL"
   log "$f $(codesign -dv --verbose=2 "$f" 2>&1 | grep -E '^(Identifier|TeamIdentifier|CDHash)=' | tr '\n' ' ')"
-  case "$f" in omo-engine-trust-helper-*) ;; *) log "$f spctl: $(spctl -a -vv -t install "$f" 2>&1 | grep -E 'accepted|rejected|source=' | tr '\n' ' ')" ;; esac
+  case "$f" in omo-engine-trust-helper-*|omo-memory-file-helper-*) ;; *) log "$f spctl: $(spctl -a -vv -t install "$f" 2>&1 | grep -E 'accepted|rejected|source=' | tr '\n' ' ')" ;; esac
 done
 bun -e '
 const fs = require("node:fs"), crypto = require("node:crypto")

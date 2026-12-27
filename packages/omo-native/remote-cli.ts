@@ -181,7 +181,7 @@ export async function prepareRemoteAttach(
     // The relay first, then the one address resolver (#14305): a durable id, a name, an alias, an id prefix, or
     // `<device>/<thread>` with the device by id, name, prefix or `here`; the device must be online, because attaching
     // opens it now.
-    const unavailable = await relayUnavailable(remote.surface)
+    const unavailable = await relayUnavailable(remote.surface, dependencies.packageRoot)
     if (unavailable !== undefined) return await failed(unavailable.error)
     const resolved = await resolveTypedAddress(remote.surface, target, { need: "online" })
     if (resolved.kind === "error") return await failed(resolved.error)

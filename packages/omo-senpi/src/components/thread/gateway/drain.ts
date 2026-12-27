@@ -94,7 +94,11 @@ export function createInboxDrain(options: InboxDrainOptions): InboxDrain {
     for (const id of reconciled.dual_runtime)
       options.log?.(`dual_runtime: delivery ${id} is claimed by another live process for ${options.durableId}`)
     const admitted: { delivery_id: string; kind: GatewayAdmissionKind }[] = []
-    for (const id of held.keys()) if (!reconciled.queued.some((row) => row.delivery_id === id)) held.delete(id)
+    if (held.size > 0 || noticed.size > 0) {
+      const queuedIds = new Set(reconciled.queued.map((row) => row.delivery_id))
+      for (const id of held.keys()) if (!queuedIds.has(id)) held.delete(id)
+      for (const id of noticed) if (!queuedIds.has(id)) noticed.delete(id)
+    }
     if ((await options.wakeGated?.()) === true) {
       for (const row of reconciled.queued) admitted.push({ delivery_id: row.delivery_id, kind: "held_draft" })
       return { admitted }
@@ -256,6 +260,8 @@ export function createInboxDrain(options: InboxDrainOptions): InboxDrain {
       stopped = true
       clearTimeout(retry)
       retry = undefined
+      held.clear()
+      noticed.clear()
     },
   }
 }

@@ -45,6 +45,7 @@ const REMOTE: SurfaceExits = {
       "grant_provider",
       "grant_revoked",
       "grant_unknown",
+      "held_by_device_service",
       "host_error",
       "idempotency_conflict",
       "idempotency_in_progress",

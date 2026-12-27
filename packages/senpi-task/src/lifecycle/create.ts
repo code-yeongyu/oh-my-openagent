@@ -1,5 +1,5 @@
 import { resolveContext } from "./context"
-import { disposeScopedRetries, resumeScopedRetries, stopScopedRetries } from "./deferred-revival"
+import { disposeScopedRetries, resumeScopedRetries, retriesStopped, stopScopedRetries } from "./deferred-revival"
 import { reconcileDeferredDeadChildren, retryDeferredLegacyOwners } from "./deferred-owner-reconcile"
 import { destroyResidentTask } from "./destroy"
 import { driveHostSessionCancel } from "./host-session-cancel-driver"
@@ -58,7 +58,11 @@ export function createTaskLifecycle(deps: LifecycleDeps): TaskLifecycle {
     parkTerminalResident: (taskId: string) => parkTerminalResident(context, taskId, "cancel"),
     pendingRevivals: { obligation: recovery.obligation, changed: passes.changed },
     hostSessionCancel: {
-      end: (record) => endHostSessionChild(context, record),
+      capture: (parentSessionId) => {
+        const generation = generations.get(parentSessionId) ?? 0
+        return () => !retriesStopped(context, parentSessionId) && (generations.get(parentSessionId) ?? 0) === generation
+      },
+      end: (record, active) => endHostSessionChild(context, record, active),
       drive: (record, sink) => driveHostSessionCancel(context, record, sink),
     },
     // Parent shutdown: the kernel that owns every granted closure dies with this engine, so the

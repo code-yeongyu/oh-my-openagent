@@ -1,8 +1,6 @@
-import { spawn } from "node:child_process"
 import { acquireDeviceService, type AcquireOptions } from "./release/acquire.ts"
 import { newerInstalledRelease } from "./release/installed.ts"
-
-export type RunCommand = (argv: readonly string[]) => Promise<{ readonly exitCode: number; readonly output: string }>
+import { type RunCommand, runCommand } from "./run-command.ts"
 
 export type InstallOutcome =
   | { readonly ok: true }
@@ -18,23 +16,6 @@ export type InstallOutcome =
       /** The installer's reason token (install-service's `reason`, the release refusal): a code, never its output. */
       readonly reason?: string
     }
-
-const INSTALL_TIMEOUT_MS = 120_000
-
-export const runCommand: RunCommand = ([command, ...args]) =>
-  new Promise((resolve) => {
-    if (command === undefined) return resolve({ exitCode: 1, output: "no command" })
-    const child = spawn(command, args, {
-      stdio: ["ignore", "pipe", "pipe"],
-      timeout: INSTALL_TIMEOUT_MS,
-      windowsHide: true,
-    })
-    const chunks: Buffer[] = []
-    child.stdout.on("data", (chunk: Buffer) => chunks.push(chunk))
-    child.stderr.on("data", (chunk: Buffer) => chunks.push(chunk))
-    child.on("error", (error) => resolve({ exitCode: 1, output: error.message }))
-    child.on("close", (code) => resolve({ exitCode: code ?? 1, output: Buffer.concat(chunks).toString("utf8") }))
-  })
 
 const firstLine = (text: string): string => text.trim().split(/\r?\n/)[0] ?? ""
 

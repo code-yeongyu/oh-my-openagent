@@ -1,4 +1,4 @@
-import { receiptStorageKey } from "./receipt-storage-key"
+import { lookupReceipt, receiptStorageKey, type StoredReceiptRow } from "./receipt-storage-key"
 import { GATEWAY_RECEIPT_RETENTION_MS } from "./constants"
 import { type StoreContext, transaction, write } from "./store-ops"
 import { deleteExpiredReceipt, sweepRetentionIfDue } from "./store-retention"
@@ -7,10 +7,6 @@ import { deleteExpiredReceipt, sweepRetentionIfDue } from "./store-retention"
  * only in the store worker, like `store-ops.ts`. Every operation is one `BEGIN IMMEDIATE` transaction.
  */
 
-function nullableString(value: unknown): string | null {
-  return value === null || value === undefined ? null : String(value)
-}
-
 type ReceiptKey = {
   readonly principal: string
   readonly operation: string
@@ -18,33 +14,7 @@ type ReceiptKey = {
   readonly args_hash: string
 }
 
-type StoredReceipt = {
-  readonly args_hash: string
-  readonly status: string
-  readonly owner_instance: string
-  readonly result: string | null
-  readonly error_note: string | null
-  readonly expires_at: number
-}
-
 type StoredKey = Omit<ReceiptKey, "idempotency_key"> & { readonly idempotency_key: string | Uint8Array }
-
-function selectReceipt(ctx: StoreContext, key: Omit<StoredKey, "args_hash">): StoredReceipt | undefined {
-  const found = ctx.sql.one(
-    ["args_hash", "status", "owner_instance", "result", "error_note", "expires_at"],
-    "SELECT args_hash, status, owner_instance, result, error_note, expires_at FROM receipts WHERE principal = ? AND operation = ? AND idempotency_key = ?",
-    [key.principal, key.operation, key.idempotency_key],
-  )
-  if (found === undefined) return undefined
-  return {
-    args_hash: String(found.args_hash),
-    status: String(found.status),
-    owner_instance: String(found.owner_instance),
-    result: nullableString(found.result),
-    error_note: nullableString(found.error_note),
-    expires_at: Number(found.expires_at),
-  }
-}
 
 export type ToolReceiptBegin =
   | { readonly kind: "accepted"; readonly expires_at: number }
@@ -80,20 +50,17 @@ export async function toolReceiptBegin(
   ctx: StoreContext,
   request: ReceiptKey & { readonly now: number; readonly retry_uncertain?: boolean; readonly inspect?: boolean },
 ): Promise<ToolReceiptBegin> {
-  const stored = () => ({
-    ...request,
-    idempotency_key: receiptStorageKey(ctx, request.principal, request.operation, request.idempotency_key, request.now),
-  })
   if (request.inspect === true) {
-    const receipt = selectReceipt(ctx, stored())
-    return receipt === undefined || receipt.expires_at <= request.now
+    const lookup = lookupReceipt(ctx, request.principal, request.operation, request.idempotency_key, request.now)
+    return lookup.live === undefined
       ? { kind: "accepted", expires_at: request.now + GATEWAY_RECEIPT_RETENTION_MS }
-      : priorToolReceipt(ctx, request, receipt)
+      : priorToolReceipt(ctx, { ...request, idempotency_key: lookup.storageKey }, lookup.live)
   }
   const { admission, retention } = await transaction(ctx, "tool_receipt_begin", () => {
-    const key = stored()
-    const cleared = deleteExpiredReceipt(ctx, key, request.now)
-    const admitted = admitToolReceipt(ctx, key)
+    const lookup = lookupReceipt(ctx, request.principal, request.operation, request.idempotency_key, request.now)
+    const key = { ...request, idempotency_key: lookup.storageKey }
+    const cleared = lookup.expiredBlob ? deleteExpiredReceipt(ctx, key, request.now) : 0
+    const admitted = admitToolReceipt(ctx, key, lookup.live)
     // After the admission, so the receipt this call just wrote or read is not what the sweep removes.
     return { admission: admitted, retention: sweepRetentionIfDue(ctx, request.now, cleared) }
   })
@@ -107,8 +74,8 @@ export async function toolReceiptBegin(
 function admitToolReceipt(
   ctx: StoreContext,
   request: StoredKey & { readonly now: number; readonly retry_uncertain?: boolean },
+  receipt: StoredReceiptRow | undefined,
 ): ToolReceiptBegin {
-  const receipt = selectReceipt(ctx, request)
   if (receipt === undefined) {
     write(
       ctx,
@@ -141,12 +108,7 @@ function admitToolReceipt(
       ],
     )
   }
-  const note = ctx.sql.one(
-    ["error_note"],
-    "SELECT error_note FROM receipts WHERE principal = ? AND operation = ? AND idempotency_key = ?",
-    [request.principal, request.operation, request.idempotency_key],
-  )
-  const errorNote = nullableString(note?.error_note)
+  const errorNote = prior.error_note
   if (request.retry_uncertain !== true) return { kind: "uncertain", error_note: errorNote }
   write(
     ctx,
@@ -157,7 +119,7 @@ function admitToolReceipt(
 }
 
 /** What a held receipt answers a call under its key, before anything is written: the admission's and the lookup's. */
-function priorToolReceipt(ctx: StoreContext, request: StoredKey, receipt: StoredReceipt): ToolReceiptBegin {
+function priorToolReceipt(ctx: StoreContext, request: StoredKey, receipt: StoredReceiptRow): ToolReceiptBegin {
   if (receipt.args_hash !== request.args_hash) return { kind: "conflict" }
   if (receipt.status === "completed")
     return {

@@ -187,7 +187,7 @@ describe("#13215: a session another device holds but lists nowhere answers read 
     ] as const) {
       const here = errorOf(await local.run(tool, { thread: CLOSED, ...args }))
       const there = errorOf(await remote.run(tool, { thread: CLOSED, ...args }))
-      expect(here?.code).toBe("not_resumable")
+      expect(here).toMatchObject({ code: "not_resumable" })
       expect(there).toEqual(here)
     }
     const withoutDevice = ({ device: _device, ...rest }: Record<string, unknown>) => rest

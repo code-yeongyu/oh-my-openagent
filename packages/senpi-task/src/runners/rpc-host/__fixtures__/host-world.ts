@@ -110,6 +110,9 @@ export async function startHostWorld(options: FakeHostOptions = {}): Promise<Hos
       // Detach every live child BEFORE the daemon goes away, so no late outcome writes into a
       // store directory this cleanup is about to delete.
       for (const parent of parents.splice(0)) {
+        // As in the session shutdown bridge, stop admissions before suspension releases a
+        // lane. Otherwise a queued sibling can create its transcript after this world is gone.
+        await parent.manager.settleLaunchesForShutdown?.(0)
         await parent.lifecycle.suspendOnSessionShutdown({ parentSessionId: parent.sessionId, reason: "suite_cleanup" })
         parent.lifecycle.dispose?.()
       }
@@ -244,7 +247,8 @@ function connectParent(input: ConnectParentInput): ParentSession {
             liveSessionPaths: (socket) => listFakeHostSessions(socket, { includeWorkers: true }),
           }),
     hostSessionClose: async (request) => {
-      await closeHostSession(request, { createChannel: (socket) => fakeCloseChannel(socket, keyRoot) })
+      const result = await closeHostSession(request, { createChannel: (socket) => fakeCloseChannel(socket, keyRoot) })
+      if (result !== "closed") throw new Error("The host did not confirm the session close")
     },
     hostRetry: {
       maxDrainAttempts: input.options.maxDrainAttempts ?? 3,

@@ -5,6 +5,7 @@ import {
   copyFileSync,
   existsSync,
   mkdirSync,
+  readdirSync,
   readFileSync,
   realpathSync,
   renameSync,
@@ -12,7 +13,9 @@ import {
   statSync,
   writeFileSync,
 } from "node:fs"
-import { dirname, join, posix, resolve, win32 } from "node:path"
+import { dirname, join, posix, win32 } from "node:path"
+import { zstdDecompressSync } from "node:zlib"
+import { pidAnswersSignalZero } from "./trust-retention"
 
 export type EmbeddedFile = Blob & {
   name: string
@@ -20,7 +23,14 @@ export type EmbeddedFile = Blob & {
   bytes?: () => Promise<Uint8Array>
   text?: () => Promise<string>
 }
-export type EmbeddedManifestEntry = { relPath: string; sha256: string; mode: number; size: number }
+export type EmbeddedManifestEntry = {
+  relPath: string
+  sha256: string
+  mode: number
+  size: number
+  /** The embedded asset when it is not the file itself; `sha256` and `size` above stay those of the unpacked file. */
+  stored?: { relPath: string; sha256: string; size: number; encoding: "zstd" }
+}
 export type EmbeddedManifest = {
   omoAiVersion: string
   enginePin: string
@@ -154,28 +164,152 @@ export async function selectRuntimeManifest(embedded: EmbeddedFile[]): Promise<E
   return undefined
 }
 
+export type RuntimeFileWrites = {
+  readonly writeFileSync: (path: string, data: string | Uint8Array, options: { readonly mode: number }) => void
+  readonly renameSync: (from: string, to: string) => void
+}
+
+type FileDigest = Pick<EmbeddedManifestEntry, "sha256" | "size">
+
+/** Unpacks the main payload, everything but the bundled shell. Any failure stops the start. */
 export async function provisionEmbeddedRuntime(
   manifest: EmbeddedManifest,
   embedded: EmbeddedFile[],
   runtimeDir: string,
+  writes: RuntimeFileWrites = { writeFileSync, renameSync },
 ): Promise<void> {
   mkdirSync(runtimeDir, { recursive: true })
   const marker = join(runtimeDir, ".provisioned")
   if (readFileIfExists(marker)?.trim() === manifest.manifestSha) return
-  const byPath = new Map(embedded.map((file) => [file.name.replace(/^\.\//, "").replace(/^omo-runtime\//, ""), file]))
-  for (const entry of manifest.entries) {
-    const file = byPath.get(entry.relPath.replace(/^\.\//, ""))
-    if (!file) throw new Error(`embedded asset missing: ${entry.relPath}`)
-    const bytes = await embeddedBytes(file)
-    if (bytes.byteLength !== entry.size || createHash("sha256").update(bytes).digest("hex") !== entry.sha256) {
-      throw new Error(`embedded asset integrity mismatch: ${entry.relPath}`)
-    }
+  const byPath = embeddedByPath(embedded)
+  for (const entry of manifest.entries.filter((candidate) => !isBundledShellEntry(candidate))) {
+    const bytes = await verifiedBytes(entry, byPath)
     const destination = join(runtimeDir, entry.relPath)
     mkdirSync(dirname(destination), { recursive: true })
-    writeFileSync(destination, bytes, { mode: entry.mode })
+    writes.writeFileSync(destination, bytes, { mode: entry.mode })
     chmodSync(destination, entry.mode)
   }
-  writeFileSync(marker, `${manifest.manifestSha}\n`, { mode: 0o644 })
+  writes.writeFileSync(marker, `${manifest.manifestSha}\n`, { mode: 0o644 })
+}
+
+function embeddedByPath(embedded: EmbeddedFile[]): ReadonlyMap<string, EmbeddedFile> {
+  return new Map(embedded.map((file) => [file.name.replace(/^\.\//, "").replace(/^omo-runtime\//, ""), file]))
+}
+
+function isBundledShellEntry(entry: EmbeddedManifestEntry): boolean {
+  return entry.relPath.startsWith("native/shell/")
+}
+
+/**
+ * Unpacks the bundled shell (#17368), which omo can start without: a file the disk or the operating system refuses is
+ * reported and retried on the next start. Embedded bytes that differ from the manifest mean a corrupt binary and throw.
+ *
+ * A file that disappears afterwards is put back once per build (#17717). Antivirus software may take it again, so the
+ * next loss is only reported. Both markers are in the shell's own folder: deleting it asks for a fresh copy.
+ */
+export async function provisionBundledShell(
+  manifest: EmbeddedManifest,
+  embedded: EmbeddedFile[],
+  runtimeDir: string,
+  writes: RuntimeFileWrites = { writeFileSync, renameSync },
+): Promise<void> {
+  const entries = manifest.entries.filter(isBundledShellEntry)
+  const [first] = entries
+  if (first === undefined) return
+  const shellDir = join(runtimeDir, ...first.relPath.split("/").slice(0, 3))
+  const marker = join(shellDir, ".provisioned")
+  const restoredMarker = join(shellDir, ".restored")
+  // Read before .provisioned: a repair removes that one first, so another start's first repair is not taken for a past one.
+  const restored = readFileIfExists(restoredMarker)?.trim() === manifest.manifestSha
+  const marked = readFileIfExists(marker)?.trim() === manifest.manifestSha
+  const lost = entries.find((entry) => fileSize(join(runtimeDir, entry.relPath)) !== entry.size)
+  if (marked && lost === undefined) return
+  if (marked && restored && lost !== undefined) {
+    process.stderr.write(
+      `omo: bundled_shell_removed_again ${join(runtimeDir, lost.relPath)}: allow it in your antivirus software, delete ${shellDir} and start omo again\n`,
+    )
+    return
+  }
+  if (existsSync(shellDir)) attemptShellWrite(shellDir, () => removeAbandonedTemporaries(shellDir))
+  // Another build's marker must not vouch for the files replaced below.
+  if (!attemptShellWrite(marker, () => rmSync(marker, { force: true }))) return
+  const writeMarker = (path: string) =>
+    attemptShellWrite(path, () => writes.writeFileSync(path, `${manifest.manifestSha}\n`, { mode: 0o644 }))
+  if (marked && !writeMarker(restoredMarker)) return
+  const byPath = embeddedByPath(embedded)
+  for (const entry of entries) {
+    const bytes = await verifiedBytes(entry, byPath)
+    const destination = join(runtimeDir, entry.relPath)
+    if (!attemptShellWrite(destination, () => installShellFile(destination, bytes, entry, writes))) return
+  }
+  writeMarker(marker)
+}
+
+function attemptShellWrite(path: string, write: () => void): boolean {
+  try {
+    write()
+    return true
+  } catch (error) {
+    if (!(error instanceof Error && "code" in error)) throw error
+    process.stderr.write(`omo: bundled_shell_provision_failed ${path}: ${String(error.code)}\n`)
+    return false
+  }
+}
+
+/** A start killed before its rename, or refused the removal, leaves the temporary file of installShellFile behind. */
+function removeAbandonedTemporaries(shellDir: string): void {
+  for (const name of readdirSync(shellDir, { recursive: true, encoding: "utf8" })) {
+    const pid = /\.tmp-(\d+)-[0-9a-f-]{36}$/.exec(name)?.[1]
+    if (pid !== undefined && !pidAnswersSignalZero(Number(pid))) rmSync(join(shellDir, name), { force: true })
+  }
+}
+
+function installShellFile(
+  destination: string,
+  bytes: Uint8Array,
+  entry: EmbeddedManifestEntry,
+  writes: RuntimeFileWrites,
+): void {
+  const temporaryPath = `${destination}.tmp-${process.pid}-${randomUUID()}`
+  try {
+    mkdirSync(dirname(destination), { recursive: true })
+    writes.writeFileSync(temporaryPath, bytes, { mode: entry.mode })
+    chmodSync(temporaryPath, entry.mode)
+    writes.renameSync(temporaryPath, destination)
+  } catch (error) {
+    // Windows refuses to replace a running bash.exe; the same bytes from another process are as good.
+    if (!existsSync(destination) || !matchesDigest(readFileSync(destination), entry)) throw error
+  } finally {
+    rmSync(temporaryPath, { force: true })
+  }
+}
+
+async function verifiedBytes(
+  entry: EmbeddedManifestEntry,
+  byPath: ReadonlyMap<string, EmbeddedFile>,
+): Promise<Uint8Array> {
+  const asset = entry.stored ?? entry
+  const file = byPath.get(asset.relPath.replace(/^\.\//, ""))
+  if (!file) throw new Error(`embedded asset missing: ${asset.relPath}`)
+  const embedded = requireDigest(await embeddedBytes(file), asset)
+  return entry.stored === undefined ? embedded : requireDigest(zstdDecompressSync(embedded), entry)
+}
+
+function requireDigest(bytes: Uint8Array, expected: FileDigest & { readonly relPath: string }): Uint8Array {
+  if (!matchesDigest(bytes, expected)) throw new Error(`embedded asset integrity mismatch: ${expected.relPath}`)
+  return bytes
+}
+
+function matchesDigest(bytes: Uint8Array, expected: FileDigest): boolean {
+  return bytes.byteLength === expected.size && createHash("sha256").update(bytes).digest("hex") === expected.sha256
+}
+
+function fileSize(path: string): number | undefined {
+  try {
+    return statSync(path).size
+  } catch {
+    return undefined
+  }
 }
 
 function readFileIfExists(path: string): string | undefined {

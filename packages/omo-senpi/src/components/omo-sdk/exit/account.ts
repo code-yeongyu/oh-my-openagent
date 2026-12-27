@@ -20,6 +20,7 @@ const ACCOUNT_SHOW: readonly ExitRule[] = [
 const ACCOUNT_SIGN_IN: readonly ExitRule[] = [
   { code: "invalid_arguments", exit: 2 },
   { code: "already_signed_in", exit: 3 },
+  { code: "held_by_device_service", exit: 3 },
   { code: "machine_exists", exit: 3 },
 ]
 

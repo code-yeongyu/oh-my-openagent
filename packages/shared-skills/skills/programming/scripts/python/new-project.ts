@@ -48,7 +48,6 @@ reportUnknownArgumentType = false
 reportUnknownVariableType = false
 reportUnknownLambdaType = false
 reportUnknownParameterType = false
-reportMissingParameterType = false
 reportUnnecessaryIsInstance = false
 reportUnusedCallResult = false
 reportImplicitOverride = false
@@ -63,8 +62,7 @@ ignore = [
     "COM812",   # trailing comma (conflicts with formatter)
     "ISC001",   # single-line string concat (conflicts with formatter)
     "D1",       # undocumented-public-* (too noisy early on)
-    "ANN101",   # deprecated: self annotation
-    "ANN102",   # deprecated: cls annotation
+    "CPY001",   # missing copyright notice
     "S101",     # assert used (pytest needs it)
     "PLR2004",  # magic-value-comparison (test data)
     "FBT",      # boolean-trap (too strict for CLIs)

@@ -19,3 +19,20 @@ export function ancestryUnrecordedRefusal(detail: string): RunnerError {
   const refusal = new DelegationRefusedAncestryUnrecorded(detail)
   return new RunnerError({ kind: "model_unavailable", message: refusal.message, cause: refusal })
 }
+
+/** `task.allowedProviders` is set, but the engine the child would run on sends a request a handler refuses (omo#16617). */
+class DelegationRefusedEngineCannotEnforce extends Error {
+  constructor(detail: string) {
+    super(
+      `task.allowedProviders is set in omo.json, but ${detail}, so the delegated child could reach a provider outside the ` +
+        "list. The child is not started; upgrade that senpi or remove task.allowedProviders.",
+    )
+    this.name = "DelegationRefusedEngineCannotEnforce"
+  }
+}
+
+/** A launch with `task.allowedProviders` set onto an engine older than senpi#8465; `detail` names that engine. */
+export function engineCannotEnforceRefusal(detail: string): RunnerError {
+  const refusal = new DelegationRefusedEngineCannotEnforce(detail)
+  return new RunnerError({ kind: "model_unavailable", message: refusal.message, cause: refusal })
+}

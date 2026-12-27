@@ -14,6 +14,7 @@ import {
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { runSelfUpdate } from "../bin/lib/self-update.js"
+import { findVersionedInstall, versionedInstallUpdate } from "../bin/lib/versioned-install.js"
 
 // #12022: the omo on PATH can come from a side-by-side layout `<versions>/<ver>/node_modules/omo-ai` with
 // `<versions>/current -> <ver>` and an entry linked through `current`. `omo update` must update THAT
@@ -147,6 +148,50 @@ describe.skipIf(!posix)("omo update on a versioned install layout (#12022)", () 
     expect(readlinkSync(join(f.versions, "current"))).toBe("5.1.77")
     expect(existsSync(join(f.versions, "5.1.78"))).toBe(false)
     expect(readdirSync(f.versions).filter((name) => name.startsWith(".failed-5.1.78-"))).toHaveLength(1)
+  })
+
+  function rejectedUpdate(now: () => number) {
+    const f = fixture("bin-link")
+    const options = f.options({ version: "5.1.76" })
+    const install = findVersionedInstall(options.root, options.platform)
+    if (!install) throw new Error("expected a versioned fixture")
+    const target = "5.1.78"
+    writePackage(join(f.versions, target), "5.1.75")
+    return { f, update: () => versionedInstallUpdate({ ...options, install, before: "5.1.77", target, now }) }
+  }
+
+  for (const { occupied, expected } of [
+    { occupied: [], expected: [9, 10] },
+    { occupied: [9], expected: [10, 11] },
+    { occupied: [10, 11], expected: [12, 13] },
+  ]) {
+    test(`#given clock 9 and failed stamps [${occupied}] #when both targets fail their probes #then the two newest failures survive`, async () => {
+      const { f, update } = rejectedUpdate(() => 9)
+      for (const stamp of occupied) writePackage(join(f.versions, `.failed-5.1.78-${stamp}`), "5.1.74")
+
+      const result = await update()
+
+      expect(result).toMatchObject({ kind: "wrong_version", exitCode: 1 })
+      expect(f.spawned).toHaveLength(1)
+      expect(strays(f.versions)).toEqual([])
+      expect(readlinkSync(join(f.versions, "current"))).toBe("5.1.77")
+      expect(existsSync(join(f.versions, "5.1.78"))).toBe(false)
+      const version = (dir: string) =>
+        JSON.parse(readFileSync(join(f.versions, dir, "node_modules", "omo-ai", "package.json"), "utf8")).version
+      expect(version("5.1.77")).toBe("5.1.77")
+      const failed = readdirSync(f.versions).filter((name) => name.startsWith(".failed-"))
+      expect(failed.sort()).toEqual(expected.map((n) => `.failed-5.1.78-${n}`).sort())
+      expect(failed.map(version).sort()).toEqual(["5.1.75", "5.1.76"])
+    })
+  }
+
+  test("#given the rejected target disappears before rename #then the filesystem error propagates", async () => {
+    const { f, update } = rejectedUpdate(() => {
+      rmSync(join(f.versions, "5.1.78"), { recursive: true })
+      return 9
+    })
+    await expect(update()).rejects.toMatchObject({ code: "ENOENT" })
+    expect(f.spawned).toEqual([])
   })
 
   test("#given another omo earlier on PATH #then it reports the updated layout and the stale PATH omo by path, exiting non-zero", async () => {

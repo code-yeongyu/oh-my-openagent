@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 import { spawnSync } from "node:child_process"
-import { readFileSync } from "node:fs"
+import { readdirSync, readFileSync } from "node:fs"
 import { evaluate } from "../test-support/github-expression"
 
 const workflow = (name) =>
@@ -32,6 +32,14 @@ test("one privileged consumer acts on the read-only signal; no PR bot runs on pu
     types: ["completed"],
   })
   expect(workflow("cla").on.workflow_run).toBeUndefined()
+})
+
+test("no workflow uses pull_request_target: GitHub blocks it here and the run fails before any job starts (#17700)", () => {
+  const files = readdirSync(new URL("../.github/workflows/", import.meta.url)).filter((file) => /\.ya?ml$/.test(file))
+  const blocked = files.filter((file) =>
+    Object.keys(workflow(file.replace(/\.ya?ml$/, "")).on ?? {}).includes("pull_request_target"),
+  )
+  expect(blocked).toEqual([])
 })
 
 test("the fork signal never executes PR code or obtains a write token", () => {
@@ -73,6 +81,21 @@ test("CLA signing and administrator rechecks remain reachable", () => {
   expect(action.env.GITHUB_EVENT_PATH).toBeUndefined()
   expect(action.env.GITHUB_EVENT_NAME).toBeUndefined()
   expect(w.jobs.cla.steps.some((step) => step.name === "Report CLA result on the current PR head")).toBe(true)
+})
+
+// On a pull request without the bot's request the action posts it and returns before it reads any signature.
+test("a signature that came before the bot's request is recorded by a second pass", () => {
+  const { cla } = workflow("cla").jobs
+  const [first, second, ...more] = cla.steps.filter((step) => step.uses?.startsWith("contributor-assistant/"))
+  expect(more).toEqual([])
+  expect(first["continue-on-error"]).toBe(true)
+  expect(second["continue-on-error"]).toBeUndefined()
+  expect(second.if).toContain(`steps.${first.id}.outcome == 'failure'`)
+  expect({ uses: second.uses, env: second.env, with: second.with }).toEqual({
+    uses: first.uses,
+    env: first.env,
+    with: first.with,
+  })
 })
 
 // Security contract (#16404): the signing action can only match logins, so its list names exactly one login per

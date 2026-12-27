@@ -49,13 +49,13 @@ describe("ast_grep MCP hung-call abort", () => {
       const serverOutcome = withTimeout(server, "server termination")
 
       // when: deterministically fire the already-subscribed watchdog tick
-      jest.advanceTimersByTime(1_000)
+      await jest.advanceTimersByTimeAsync(1_000)
 
       // then: the exact abort event resolves before the bounded deadline; after
       // that event, advancing to the deadline proves server termination is bounded
       expect(signal.aborted).toBe(true)
       expect(await abortOutcome).toContain("parent process exited")
-      jest.advanceTimersByTime(1_000)
+      await jest.advanceTimersByTimeAsync(1_000)
       await serverOutcome
     } finally {
       jest.useRealTimers()

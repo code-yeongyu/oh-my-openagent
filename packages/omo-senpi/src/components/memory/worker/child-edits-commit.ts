@@ -1,7 +1,7 @@
-import { lstat, readFile, unlink } from "@oh-my-opencode/memory-core/fs"
+import { lstat, readFile, unlink, writeFile } from "@oh-my-opencode/memory-core/fs"
 import { join } from "node:path"
 
-import type { ReflectionWorktree } from "@oh-my-opencode/memory-core"
+import { quoteUnsafeDescription, type ReflectionWorktree } from "@oh-my-opencode/memory-core"
 
 const GIT_TIMEOUT_MS = 30_000
 const MAX_MESSAGE_CHARS = 16 * 1024
@@ -13,8 +13,9 @@ export type ChildEditsCommit =
 
 /**
  * A reflection or dream child runs with file tools only (#16172): no shell, so no git. The parent stages and
- * commits what it left in its worktree before the completion gate validates the run. An emptied file is the
- * child's deletion, since no file tool can remove one. The message is the child's; the Agent-ID trailer is the
+ * commits what it left in its worktree before the completion gate validates the run. An emptied file is never a deletion
+ * (#16207): an existing one gets its text back, a new one is left out. A description it left unquoted is quoted, because the commit hook
+ * would refuse the whole run for it (#17959). The message is the child's; the Agent-ID trailer is the
  * parent's to state. A clean worktree, or one whose git administration files the child changed, is left untouched
  * so the completion gate decides it: no git command runs against a tampered worktree.
  */
@@ -27,7 +28,14 @@ export async function commitReflectionChildEdits(
   if (status.code !== 0) return failed("git status", status.stderr)
   const paths = porcelainPaths(status.stdout)
   if (paths.length === 0) return { status: "untouched" }
-  for (const path of paths) await removeIfEmptied(join(worktree.dir, path))
+  const emptied: string[] = []
+  for (const { path, isNew } of paths) {
+    if ((await settleEdit(join(worktree.dir, path), path, isNew)) === "emptied") emptied.push(path)
+  }
+  if (emptied.length > 0) {
+    const restored = await git(worktree, ["--literal-pathspecs", "checkout", "-q", "HEAD", "--", ...emptied])
+    if (restored.code !== 0) return failed("git checkout", restored.stderr)
+  }
   const added = await git(worktree, ["add", "-A", "--", "."])
   if (added.code !== 0) return failed("git add", added.stderr)
   const staged = await git(worktree, ["diff", "--cached", "--quiet"])
@@ -55,26 +63,35 @@ async function readOptional(path: string): Promise<string | null> {
   }
 }
 
-function porcelainPaths(stdout: string): string[] {
+function porcelainPaths(stdout: string): { readonly path: string; readonly isNew: boolean }[] {
   const fields = stdout.split("\0")
-  const paths: string[] = []
+  const paths: { path: string; isNew: boolean }[] = []
   for (let index = 0; index < fields.length; index += 1) {
     const field = fields[index] ?? ""
     if (field.length < 4) continue
-    paths.push(field.slice(3))
+    paths.push({ path: field.slice(3), isNew: field.startsWith("??") })
     // A rename or copy entry carries its source path as the next field.
     if (field[0] === "R" || field[0] === "C") index += 1
   }
   return paths
 }
 
-async function removeIfEmptied(path: string): Promise<void> {
+async function settleEdit(file: string, path: string, isNew: boolean): Promise<"kept" | "emptied"> {
   try {
-    const stats = await lstat(path)
-    if (stats.isFile() && stats.size === 0) await unlink(path)
+    const stats = await lstat(file)
+    if (!stats.isFile()) return "kept"
+    if (stats.size === 0) {
+      if (!isNew) return "emptied"
+      await unlink(file)
+      return "kept"
+    }
+    if (!path.endsWith(".md")) return "kept"
+    const quoted = quoteUnsafeDescription(await readFile(file, "utf8"))
+    if (quoted !== undefined) await writeFile(file, quoted, "utf8")
   } catch (error) {
     if (errorCode(error) !== "ENOENT") throw error
   }
+  return "kept"
 }
 
 async function childMessage(runDir: string, kind: "reflection" | "dream"): Promise<string> {

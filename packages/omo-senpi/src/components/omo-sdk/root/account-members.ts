@@ -8,7 +8,7 @@ import {
   storeSwitchPort,
 } from "@oh-my-opencode/account-core/calls/store"
 import { helperAccess } from "@oh-my-opencode/account-core/keychain-helper/darwin-backend"
-import { dedicatedStoreState } from "@oh-my-opencode/account-core/keychain-helper/dedicated-store"
+import { dedicatedStoreState, signInKeychainState } from "@oh-my-opencode/account-core/keychain-helper/dedicated-store"
 import type { CustodyCapability, CustodyLog } from "@oh-my-opencode/account-core/calls/custody-log"
 import { accountAdopt } from "@oh-my-opencode/account-core/calls/adopt"
 import { accountForget } from "@oh-my-opencode/account-core/calls/forget"
@@ -123,7 +123,7 @@ export function accountMembers(options: AccountNamespaceOptions): NamespaceServi
               session: port.session,
               store: port.store,
               ...(port.deviceService === undefined ? {} : { deviceService: port.deviceService }),
-              storage: () => storeOf(dedicatedStoreState()),
+              storage: () => storeOf(signInKeychainState()),
               custody,
             },
             input.replace === undefined ? {} : { replace: input.replace },

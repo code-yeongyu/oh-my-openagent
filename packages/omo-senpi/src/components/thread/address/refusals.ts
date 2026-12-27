@@ -1,6 +1,7 @@
 import { deviceLabel, formatAddress, type AddressRefusal } from "@oh-my-opencode/thread-address-core"
 import type { ThreadAddressError, ThreadCandidate } from "../addressing"
-import { threadToolFailure, type ThreadErrorCode, type ThreadToolFailure } from "../errors"
+import { threadToolFailure, type ThreadToolFailure } from "../errors"
+import type { ThreadOperationErrorCode } from "../operation-errors"
 import { carryProvenance, provenanceOf, refusal as textRefusal } from "../refusal-texts"
 
 /** A refusal as the thread tools answer it: a taxonomy code, the message, the recovery step and the details. */
@@ -14,7 +15,7 @@ export type ThreadRefusal = ThreadAddressError & { readonly details?: Readonly<R
 export type AddressCandidate = ThreadCandidate & { readonly address?: string; readonly device_name?: string }
 
 export const refusal = (
-  code: ThreadErrorCode,
+  code: ThreadOperationErrorCode,
   message: string,
   next: string,
   details?: Readonly<Record<string, unknown>>,

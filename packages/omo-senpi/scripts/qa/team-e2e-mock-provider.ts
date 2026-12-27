@@ -4,8 +4,8 @@
 // (`MOCKROLE=<role>`), resolves `__TEAM_RUN_ID__` / `__TASK_ID__` placeholders from the live message
 // thread so a static script can address the run team-core minted, and writes observation files so the
 // driver can assert cross-session delivery (lead->member envelope, member->lead custom message) without
-// scraping a background child's transcript.
-import { resolveProjectStateDirectory } from "../../../senpi-task/src/store/project-state-directory.ts"
+// scraping a background child's transcript. Keep zero relative repo imports so seedDaemonMockProvider
+// can copy this file into an isolated sandbox plugin directory outside the repository.
 
 declare const process: {
   argv: string[]
@@ -18,12 +18,19 @@ interface FsModule {
   existsSync(path: string): boolean
   readFileSync(path: string, encoding: string): string
   readdirSync(path: string): string[]
+  realpathSync: { native(path: string): string }
   mkdirSync(path: string, options?: { recursive?: boolean }): void
   writeFileSync(path: string, data: string): void
 }
 
 interface PathModule {
+  basename(path: string): string
   join(...paths: string[]): string
+  resolve(...paths: string[]): string
+}
+
+interface OsModule {
+  homedir(): string
 }
 
 interface UrlModule {
@@ -31,13 +38,16 @@ interface UrlModule {
 }
 
 interface CryptoModule {
+  createHash(algorithm: string): { update(data: string): { digest(encoding: "hex"): string } }
   randomUUID(): string
 }
 
-const { existsSync, readFileSync, readdirSync, mkdirSync, writeFileSync } = process.getBuiltinModule<FsModule>("fs")
-const { join } = process.getBuiltinModule<PathModule>("path")
+const { existsSync, readFileSync, readdirSync, realpathSync, mkdirSync, writeFileSync } =
+  process.getBuiltinModule<FsModule>("fs")
+const { basename, join, resolve } = process.getBuiltinModule<PathModule>("path")
+const { homedir } = process.getBuiltinModule<OsModule>("os")
 const { pathToFileURL } = process.getBuiltinModule<UrlModule>("url")
-const { randomUUID } = process.getBuiltinModule<CryptoModule>("crypto")
+const { createHash, randomUUID } = process.getBuiltinModule<CryptoModule>("crypto")
 
 type MockStep =
   | { type: "text"; text: string }
@@ -147,10 +157,11 @@ export default function registerMockProvider(pi: ExtensionAPI): void {
   })
 }
 
-function loadMockScript(cwd: string): MockScript {
+function loadMockScriptWithRaw(cwd: string): { raw: string; script: MockScript } {
   const scriptPath = join(cwd, "mock-script.json")
-  if (!existsSync(scriptPath)) return { lead: [{ type: "text", text: "no script" }] }
-  return JSON.parse(readFileSync(scriptPath, "utf8")) as MockScript
+  if (!existsSync(scriptPath)) return { raw: "", script: { lead: [{ type: "text", text: "no script" }] } }
+  const raw = readFileSync(scriptPath, "utf8")
+  return { raw, script: JSON.parse(raw) as MockScript }
 }
 
 function messageText(context: Context): string {
@@ -216,9 +227,30 @@ function extractLine(text: string, needle: string): string {
 // which must drain this backlog to zero. The inbox is located from OUR run's runtime tree so the seed
 // lands in the exact inbox team-core minted (never a guessed path). This runs inside the member, whose
 // engine resolved the task state dir from this same process env.
+function resolveSandboxTaskStateDir(cwd: string): string {
+  const inProject = join(resolve(cwd), ".omo", "senpi-task")
+  if (existsSync(inProject) && readdirSync(inProject).length > 0) return inProject
+  const agentDir =
+    process.env.OMO_CODING_AGENT_DIR?.trim() ||
+    process.env.SENPI_CODING_AGENT_DIR?.trim() ||
+    process.env.PI_CODING_AGENT_DIR?.trim() ||
+    join(process.env.HOME ?? process.env.USERPROFILE ?? homedir(), ".omo", "agent")
+  const absolute = resolve(cwd)
+  let canonical = absolute
+  try {
+    canonical = realpathSync.native(absolute)
+  } catch (error) {
+    const code = error instanceof Error && "code" in error ? (error as { code?: unknown }).code : undefined
+    if (code !== "ENOENT" && code !== "ENOTDIR") throw error
+  }
+  const hash = createHash("sha256").update(canonical).digest("hex").slice(0, 12)
+  const name = basename(canonical).replace(/[^\p{L}\p{N}._-]/gu, "_") || "root"
+  return join(resolve(agentDir), "projects", `${name}-${hash}`, "senpi-task")
+}
+
 function seedDuraBacklog(cwd: string): void {
   const obsDir = process.env.OMO_TEAM_E2E_OBS
-  const runtimeRoot = join(resolveProjectStateDirectory(cwd, "senpi-task", { env: process.env }), "teams", "runtime")
+  const runtimeRoot = join(resolveSandboxTaskStateDir(cwd), "teams", "runtime")
   if (!existsSync(runtimeRoot)) return
   for (const runId of readdirSync(runtimeRoot)) {
     const inboxDir = join(runtimeRoot, runId, "inboxes", "dura")
@@ -270,10 +302,11 @@ function streamMockResponse(_model: Model<Api>, context: Context, options?: Simp
   const text = messageText(context)
   const role = detectRole(text)
   recordObservation(role, text)
-  const script = loadMockScript(cwd)
+  const { raw: scriptRaw, script } = loadMockScriptWithRaw(cwd)
   const steps = script[role] ?? [{ type: "text", text: `no ${role} script` }]
-  const index = roleCallCounts.get(role) ?? 0
-  roleCallCounts.set(role, index + 1)
+  const counterKey = `${role}\0${scriptRaw}`
+  const index = roleCallCounts.get(counterKey) ?? 0
+  roleCallCounts.set(counterKey, index + 1)
   if (role === "dura" && index === 0) seedDuraBacklog(cwd)
   const step = resolvePlaceholders(steps[Math.min(index, steps.length - 1)], text)
   if (step.type === "hang") return streamHangingResponse(index + 1, options)
@@ -294,7 +327,7 @@ function streamMockResponse(_model: Model<Api>, context: Context, options?: Simp
       stream.push({ type: "text_end", contentIndex: 0, content: step.text, partial: message })
     } else {
       const toolCall = message.content[0]
-      stream.push({ type: "toolcall_start", contentIndex: 0, partial: { ...message, content: [] } })
+      stream.push({ type: "toolcall_start", contentIndex: 0, partial: { ...message, content: [toolCall] } })
       stream.push({ type: "toolcall_delta", contentIndex: 0, delta: JSON.stringify(step.arguments), partial: message })
       stream.push({ type: "toolcall_end", contentIndex: 0, toolCall, partial: message })
     }

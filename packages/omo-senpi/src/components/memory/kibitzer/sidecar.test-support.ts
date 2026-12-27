@@ -9,6 +9,8 @@ import {
   type KibitzerSidecarOptions,
   type KibitzerSidecarTimers,
 } from "./sidecar"
+import { newestAssistant } from "../recall-session-read.test-support"
+import type { BranchPosition } from "../session-window"
 import type { KibitzerWakeOutcome } from "./sidecar-outcome"
 import { createKibitzerSidecarNudgeTool } from "./tools/nudge"
 import type { KibitzerToolResult } from "./tools/result"
@@ -22,6 +24,10 @@ export function candidate(path: string, score = 1): RecallCandidate {
 }
 
 /** A user message on the parent branch; the branch length is the event cursor. */
+export function positionOf(branch: readonly unknown[]): BranchPosition {
+  return { cursor: branch.length, newestAssistant: newestAssistant(branch) }
+}
+
 export function branchOf(length: number): unknown[] {
   return Array.from({ length }, (_, index) => ({
     type: "message",
@@ -358,10 +364,13 @@ export function sidecarHarness(overrides: Partial<KibitzerSidecarOptions> = {}):
       withinMs(new Promise<KibitzerWakeOutcome>((resolve) => wakeWaiters.push(resolve)), "the next wake outcome"),
     nextChild: () => withinMs(new Promise<FakeChild>((resolve) => childWaiters.push(resolve)), "the next child"),
     toolCall(cursor, tool = "read", input = { path: `src/file-${cursor}.ts` }) {
-      sidecar.events.onToolCall({ toolName: tool, toolCallId: `parent-call-${cursor}`, input }, branchOf(cursor))
+      sidecar.events.onToolCall(
+        { toolName: tool, toolCallId: `parent-call-${cursor}`, input },
+        positionOf(branchOf(cursor)),
+      )
     },
     prompt(cursor, text) {
-      sidecar.events.onPrompt({ type: "before_agent_start", prompt: text }, branchOf(cursor))
+      sidecar.events.onPrompt({ type: "before_agent_start", prompt: text }, positionOf(branchOf(cursor)))
     },
   }
 }

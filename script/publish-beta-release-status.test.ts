@@ -2,7 +2,7 @@
 
 import { afterEach, describe, expect, test } from "bun:test"
 import { removeTreeSync } from "../test-support/remove-tree"
-import { job, needsOf, REPO_ROOT, runStep, step } from "./fixtures/publish-beta-workflow"
+import { devHeadReads, job, needsOf, REPO_ROOT, runStep, step } from "./fixtures/publish-beta-workflow"
 import { POSIX_WORKFLOW_ONLY } from "./fixtures/workflow-shell"
 import { evaluateExpression } from "./release-announce-workflow-test-support"
 
@@ -23,6 +23,7 @@ const triggerEnv = { HEAD_SHA: SHA, GH_REPO: REPO, GITHUB_SERVER_URL: "https://g
 
 function triggerStub(dispatchAnswer: string): string {
   return `gh() { printf '%s\\n' "$*" >> "$CALLS"; case "$*" in
+    ${devHeadReads(SHA)}
     api*contents/changes/unreleased*) printf '1\\n' ;;
     *"publish.yml/dispatches"*) printf '%s' '${dispatchAnswer}' | jq -r "\${@: -1}" ;;
   esac; }`

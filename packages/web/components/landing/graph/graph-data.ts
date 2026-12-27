@@ -28,8 +28,8 @@ export const graphNodes: readonly GraphNode[] = [
     wave: 3,
     position: [3, -1, -4],
   },
-  { id: "explore", label: "Explore", role: "search", wave: 3, position: [4, -2, -4] },
-  { id: "librarian", label: "Librarian", role: "researcher", wave: 3, position: [3, -3, -4] },
+  { id: "explore", label: "Explore", role: "researcher", wave: 3, position: [4, -2, -4] },
+  { id: "writing", label: "Writing", role: "worker", wave: 3, position: [3, -3, -4] },
 ]
 
 export const graphEdges = graphNodes.flatMap((source) =>
@@ -44,5 +44,5 @@ export const mobileNodeIds = [
   "architect",
   "deep",
   "explore",
-  "librarian",
+  "writing",
 ] as const

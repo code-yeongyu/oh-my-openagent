@@ -1,27 +1,21 @@
-# src/config-migration/ - Legacy Config Discovery + Transforms
+# src/config-migration/ - Legacy Config Discovery and Transforms
 
-## OVERVIEW
+This directory finds legacy config files and builds the plans that move their content into `omo.jsonc`. The engine that executes a plan (lock, journal, merge, atomic commit, backups) is in `packages/omo-config-core/src/migration/`. The plugin runs the plans from `src/startup-migration.ts`, and `packages/omo-senpi/src/components/config-startup/` uses the same plans.
 
-Discovers legacy config files (oh-my-opencode/oh-my-openagent JSON[C], `~/.omo/config.jsonc`) and builds migration plans that transform them into the unified `omo.json[c]` chain. The migration *engine* (lock, journal, no-clobber merge, atomic commit) lives in `packages/omo-config-core/src/migration/`; this directory owns the OpenCode-side discovery and content transforms. Consumed at plugin startup (opencode + senpi config-startup) and codex startup.
-
-## WHERE TO LOOK
+## Where to look
 
 | Task | Location |
 |------|----------|
-| Which files count as legacy | `discovery.ts` + `discovery-roots.ts` + `discovery-paths.ts` (ids `OPENCODE_CONFIG_MIGRATION_ID`, `CONFIG_JSONC_MIGRATION_ID`) |
-| Plan building | `migration-plans.ts` (`createLegacyConfigMigrationPlans`) |
-| Plan execution | `migration-executor.ts` (`executeLegacyConfigMigrationPlan`) |
-| Content transforms | `transform-opencode.ts` / `transform-config-jsonc.ts` |
-| Reasoning-key unification | `reasoning-unification.ts` (`REASONING_UNIFICATION_MIGRATION_ID`, fixtures under `2026-08-reasoning-unification/`) |
-| Historical migration ids | `legacy-history.ts` |
+| Which files count as legacy | `discovery.ts`, `discovery-roots.ts`, `discovery-paths.ts` |
+| Plan list and order | `migration-plans.ts` (`createLegacyConfigMigrationPlans`) |
+| Legacy file transforms | `transform-opencode.ts`, `transform-config-jsonc.ts` |
+| In-place rewrites of an existing `omo.jsonc` | `reasoning-unification.ts`, `category-deep-merge.ts`, `harness-native-rename.ts`, `subscription-provider-rename.ts` |
+| Migration ids already recorded in legacy files | `legacy-history.ts` |
 
-## CONVENTIONS
+## Rules
 
-- Transforms are pure: they take loaded sources and return `ConfigMigrationTransformResult`; all filesystem side effects go through the omo-config-core engine.
-- Every migration is identified by a stable id recorded in `_migrations`; never reuse or rename shipped ids (append to `legacy-history.ts` instead).
-- `deep-diff.ts` backs no-clobber semantics: existing target values always win over migrated values.
-
-## ANTI-PATTERNS
-
-- Never write config files directly from here; hand plans to the engine (`runMigration`).
-- Never delete legacy sources; migration copies forward and leaves timestamped backups.
+- Keep transforms pure. They take loaded sources and return a `ConfigMigrationTransformResult`; the engine does all file writes. Never write config files from this directory.
+- Each migration has a stable id that is recorded in the target's `_migrations`. Never reuse or rename a shipped id.
+- Never delete a legacy source. The engine moves it to its backup path after the target is written.
+- Values already in the target win over migrated values, and each skipped conflict is reported.
+- Give a new in-place rewrite a `shouldRun` content check. Without one, every existing config is rewritten and marked even when nothing in it applies.

@@ -27,12 +27,14 @@ export function createJsonlLines(): (chunk: string | Uint8Array) => string[] {
     pending +=
       typeof chunk === "string" ? chunk : decoder.write(Buffer.from(chunk.buffer, chunk.byteOffset, chunk.byteLength))
     const lines: string[] = []
-    for (let newline = pending.indexOf("\n"); newline >= 0; newline = pending.indexOf("\n")) {
-      const raw = pending.slice(0, newline)
-      pending = pending.slice(newline + 1)
+    let start = 0
+    for (let newline = pending.indexOf("\n", start); newline >= 0; newline = pending.indexOf("\n", start)) {
+      const raw = pending.slice(start, newline)
+      start = newline + 1
       const line = raw.endsWith("\r") ? raw.slice(0, -1) : raw
       if (line.trim() !== "") lines.push(line)
     }
+    if (start > 0) pending = pending.slice(start)
     return lines
   }
 }

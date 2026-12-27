@@ -1,7 +1,7 @@
 // From raw hook payloads and the branch snapshot to the fields of one KibitzerEvent. Every reader
 // here is tolerant: a malformed payload yields `undefined` and the stream records nothing.
 
-import { EXCLUDED_CUSTOM_TYPES, textOf } from "../recall-session-read"
+import { textOf } from "../recall-session-read"
 
 const IDENTIFIER_MAX_CHARS = 64
 const UNSERIALIZABLE_INPUT = "[unserializable tool input]"
@@ -61,20 +61,6 @@ function resultText(content: unknown): string {
   if (text.length > 0 || !Array.isArray(content)) return text
   const images = content.filter((block) => isRecord(block) && block.type === "image").length
   return images === 0 ? "" : `[${images} image${images === 1 ? "" : "s"}]`
-}
-
-export function newestAssistant(
-  branch: readonly unknown[],
-): { readonly index: number; readonly text: string } | undefined {
-  for (let index = branch.length - 1; index >= 0; index -= 1) {
-    const entry = branch[index]
-    if (!isRecord(entry) || entry.type !== "message") continue
-    const message = entry.message
-    if (!isRecord(message) || message.role !== "assistant") continue
-    if (typeof message.customType === "string" && EXCLUDED_CUSTOM_TYPES.has(message.customType)) continue
-    return { index, text: textOf(message.content).trim() }
-  }
-  return undefined
 }
 
 function identifier(value: unknown): string | undefined {

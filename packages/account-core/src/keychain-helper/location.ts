@@ -1,5 +1,5 @@
 import { readdirSync } from "node:fs"
-import { dirname, join, posix } from "node:path"
+import { basename, dirname, join, posix } from "node:path"
 import { omoHomeDir } from "@oh-my-opencode/utils/home-directory"
 import { fileURLToPath } from "node:url"
 import type { SignatureVerdict } from "./signature"
@@ -10,7 +10,9 @@ export type HelperLocation =
   | { readonly kind: "invalid"; readonly rejected: readonly string[] }
 
 /**
- * The two candidates every store-inlining bundle tries first, relative to its own file (design 1, shape A):
+ * Helper placement contract for installers (including dori-web's `system/omo-installer.ts`):
+ * an installed `omo` must ship `omo-keychain` beside that binary. The two candidates every store-inlining bundle
+ * tries first, relative to its own file (design 1, shape A):
  * `<two levels up>/bin/darwin/omo-keychain` (the omo-ai package, the compiled payload), then `<two levels up>/omo-keychain`
  * (the desktop runtime directory).
  */
@@ -29,7 +31,8 @@ export function storeCandidates(input: {
   return [
     ...input.registered,
     ...bundleCandidates(input.moduleUrl),
-    ...(new URL(input.moduleUrl).pathname.startsWith("/$bunfs/")
+    // A standalone installer places the helper beside omo. Never search beside a script interpreter or on PATH.
+    ...(basename(input.execPath) === "omo" || new URL(input.moduleUrl).pathname.startsWith("/$bunfs/")
       ? [join(dirname(input.execPath), "omo-keychain")]
       : []),
     ...machineCandidates(input.home),

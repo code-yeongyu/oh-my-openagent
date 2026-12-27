@@ -231,6 +231,10 @@ export function adoptLegacyFlatState(env = process.env, home = runtimeHome(env))
     if (!existsSync(source)) continue
     const target = join(canonical, file)
     if (!existsSync(target)) {
+      if (file === "settings.json" && readJsonFile(source) === undefined) {
+        parseFailed = true
+        continue
+      }
       ensureAgentDir(canonical)
       copyFileSync(source, target)
       result.copied.push(file)

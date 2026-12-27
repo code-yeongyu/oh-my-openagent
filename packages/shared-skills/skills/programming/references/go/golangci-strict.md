@@ -35,8 +35,6 @@ linters:
     - testifylint        # require vs assert correctness, ObjectsAreEqual misuse
 
     # ── Style / readability — kept narrow to avoid bikeshedding ─
-    - gofumpt            # stricter gofmt
-    - goimports          # import grouping + local prefix
     - whitespace         # leading/trailing whitespace
     - misspell           # typos in comments and strings
     - unconvert          # redundant type conversions
@@ -55,7 +53,8 @@ linters:
     - unused             # unused vars/funcs/types
 
     # ── Exhaustiveness — Go's weakest spot ──────────────────────
-    - exhaustive         # type switch and enum-like const groups completeness
+    - exhaustive         # enum-like const groups completeness
+    - recvcheck          # consistent receivers
 
     # ── Security ────────────────────────────────────────────────
     - gosec              # CWE-aware security scanner
@@ -68,7 +67,7 @@ linters:
     - prealloc           # slice prealloc when length is known
     - makezero           # make([]T, n) with non-zero n then append (the classic bug)
 
-linters-settings:
+  settings:
   errcheck:
     check-type-assertions: true
     check-blank: true     # `_ = err` is a violation
@@ -110,7 +109,8 @@ linters-settings:
     default-signifies-exhaustive: false
     check:
       - switch
-      - map
+      - mapliteral
+      - typeswitch
 
   gosec:
     excludes:
@@ -126,6 +126,11 @@ linters-settings:
     static-msg: true          # msg must be a string literal (not fmt.Sprintf)
     no-raw-keys: true         # use slog.String("key", ...) not raw "key", "val"
     key-naming-case: snake
+  exclusions:
+    generated: lax
+    rules:
+      - path: _test\.go
+        linters: [funlen, lll, dupl, gosec]
 
   testifylint:
     enable-all: true
@@ -157,33 +162,18 @@ linters-settings:
     bool-format: true
     string-format: true
 
-  goimports:
-    local-prefixes:
-      - github.com/your-org
-
 issues:
   max-issues-per-linter: 0
   max-same-issues: 0
-  exclude-rules:
-    # Tests get a longer leash on funlen + lll
-    - path: _test\.go
-      linters:
-        - funlen
-        - lll
-        - dupl
-        - gosec
-    # Generated code never lints
-    - path: \.pb\.go$
-      linters: [all]
-    - path: \.connect\.go$
-      linters: [all]
-    - path: ^.*sqlc/.*\.sql\.go$
-      linters: [all]
 
 formatters:
   enable:
     - gofumpt
     - goimports
+  settings:
+    goimports:
+      local-prefixes:
+        - github.com/your-org
 ```
 
 ## Per-linter rationale (why each is on)

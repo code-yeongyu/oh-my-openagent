@@ -21,7 +21,7 @@ export const MODEL_PROFILES = [
   "Grok 4.6 xHigh",
   "GLM 5.2",
   "DeepSeek V4.1 Flash",
-  "Claude Opus 5 High",
+  "Claude Opus 5.6 High",
   "GPT 5.6 Sol Medium",
   "GPT 5.6 Luna Fast",
   "Claude Sonnet 5",

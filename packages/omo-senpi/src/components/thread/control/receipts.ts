@@ -108,8 +108,31 @@ export function createReceipts(
 ) {
   // Receipts this process began but could not settle (the store gave up at its lock-wait bound): the row stays `prepared`
   // under this instance, which would answer `idempotency_in_progress` forever. A retry of such a key is
-  // `idempotency_uncertain` with the note instead.
-  const unsettled = new Map<string, string>()
+  // `idempotency_uncertain` with the note instead, bounded by the receipt horizon and `RECEIPT_RECOVERY_MAX_KEYS`.
+  const unsettled = new Map<string, { readonly note: string; readonly expiresAt: number }>()
+  const readUnsettled = (key: string, at: number): string | undefined => {
+    const entry = unsettled.get(key)
+    if (entry === undefined) return undefined
+    if (entry.expiresAt <= at) {
+      unsettled.delete(key)
+      return undefined
+    }
+    return entry.note
+  }
+  const rememberUnsettled = (key: string, note: string, at: number): void => {
+    unsettled.delete(key)
+    if (unsettled.size >= RECEIPT_RECOVERY_MAX_KEYS) {
+      for (const [candidate, entry] of unsettled) {
+        if (entry.expiresAt <= at) unsettled.delete(candidate)
+      }
+      while (unsettled.size >= RECEIPT_RECOVERY_MAX_KEYS) {
+        const oldest = unsettled.keys().next().value
+        if (oldest === undefined) break
+        unsettled.delete(oldest)
+      }
+    }
+    unsettled.set(key, { note, expiresAt: at + GATEWAY_RECEIPT_RETENTION_MS })
+  }
   const slots = createRecoverySlots()
   // Keys a call of this instance runs: a committed reservation under such a key is that call's, not a lost one.
   const running = new Set<string>()
@@ -128,7 +151,7 @@ export function createReceipts(
   const firstNotes = new Map<string, string | null>()
   const unrecorded = (scope: ReceiptScope, what: string) => (settleError: unknown) => {
     reportUnexpected(onUnexpected, settleError)
-    unsettled.set(keyOf(scope), `${what}, and its receipt could not be recorded.`)
+    rememberUnsettled(keyOf(scope), `${what}, and its receipt could not be recorded.`, now())
   }
 
   async function admit(scope: ReceiptScope, value: unknown, options: AdmitOptions = {}): Promise<Admission> {
@@ -170,11 +193,18 @@ export function createReceipts(
     }
     // The store committed this key's reservation for a call whose reply was lost, so nothing ran under it: the call resumes
     // as the reservation it found, a recovery keeping its first cause (#14623 review round 2 H1).
-    if (admission.kind === "in_progress" && slots.recoverable(key, at) && !running.has(key) && !unsettled.has(key))
+    const unsettledNote = readUnsettled(key, at)
+    if (
+      admission.kind === "in_progress" &&
+      slots.recoverable(key, at) &&
+      !running.has(key) &&
+      unsettledNote === undefined
+    )
       admission =
         admission.recovery === undefined
           ? { kind: "accepted", expires_at: admission.expires_at }
           : { kind: "retry", error_note: admission.recovery.error_note, expires_at: admission.expires_at }
+    if (admission.kind !== "in_progress") unsettled.delete(key)
     if (!inspect || admission.kind === "replay" || admission.kind === "uncertain") slots.forget(key)
     if (admission.kind === "replay" && rerunsOnRepeat(scope.operation, admission.result) && !inspect) {
       // A keyed read records no content: a repeat with the same fingerprint runs the read again (#14951).
@@ -188,7 +218,7 @@ export function createReceipts(
       return { kind: "answer", result: explicit ? withReceiptExpiry(replayed, admission.expires_at) : replayed }
     }
     if (admission.kind === "conflict") return { kind: "answer", result: KEY_CONFLICT }
-    if (admission.kind === "in_progress") return { kind: "answer", result: keyBusy(unsettled.get(key)) }
+    if (admission.kind === "in_progress") return { kind: "answer", result: keyBusy(unsettledNote) }
     // #14060: a call that failed after it may have acted recovers by running again; the call itself refuses unless it finds
     // what the first run did. The lookup only notes the recovery; the store reserved the receipt for this retry alone
     // (#14623 H1), so its answer settles it like a new call's.
@@ -306,7 +336,19 @@ export function createReceipts(
     )
   }
 
-  return { admit, settle, fail, abandon, settleLate, dispose: () => slots.clear() }
+  return {
+    admit,
+    settle,
+    fail,
+    abandon,
+    settleLate,
+    dispose: () => {
+      slots.clear()
+      unsettled.clear()
+      inputs.clear()
+      firstNotes.clear()
+    },
+  }
 }
 
 export type Receipts = ReturnType<typeof createReceipts>

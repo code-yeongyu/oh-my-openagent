@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url"
 import { ensureBunBinShim } from "./lib/bun-bin-shim.js"
 import { maybeReexecUnderBun } from "./lib/bun-runtime.js"
 import { runAttachTui, runLauncher } from "./lib/launcher.js"
-import { removeLegacyServiceCredentials } from "./lib/legacy-service-credentials.js"
+import { cleanupLegacyServiceCredentials } from "./lib/legacy-service-credentials.js"
 import { runRemoteAttachLaunch } from "./lib/remote-attach-launch.js"
 import { reportFatal, reportSetupFatal } from "./lib/fatal.js"
 import { runSetup } from "./lib/setup-import.js"
@@ -22,6 +22,8 @@ async function main() {
     process.exitCode = 2
     return
   }
+  // Run before help and any runtime handoff. Only the process that removes the file can give notice.
+  cleanupLegacyServiceCredentials(process.argv.slice(2))
   const help = hostHelp(process.argv.slice(2))
   if (help !== undefined) {
     console.log(help)
@@ -40,8 +42,6 @@ async function main() {
   ensureBunBinShim({ scriptPath })
   const reexeced = await maybeReexecUnderBun({ scriptPath })
   if (!reexeced) {
-    // The #10697 plaintext file goes before ANY command runs: several verbs return before runLauncher.
-    removeLegacyServiceCredentials()
     if (["login", "logout", "whoami"].includes(process.argv[2])) {
       const { runServiceAuthCommand } = await import("./lib/service-auth.generated.js")
       await runServiceAuthCommand(process.argv.slice(2))

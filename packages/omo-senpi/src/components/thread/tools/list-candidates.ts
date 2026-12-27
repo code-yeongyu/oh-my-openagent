@@ -1,7 +1,7 @@
 import { findDiskSessions, toThreadAddressEntries } from "../address-book"
 import { workspaceEntries } from "../addressing"
 import type { listDiskSessions } from "../disk-list"
-import { retirementOf } from "../retired"
+import { createRetirementReader } from "../retired"
 import { addressBook } from "./internals"
 import type { ThreadHostView, ThreadToolSurfaceOptions } from "./ports"
 
@@ -33,10 +33,12 @@ export async function listCandidates(
         })
   const book = addressBook(options, current, [...scanned.sessions, ...(claims ?? [])])
   const scoped = allScope === true ? [] : workspaceEntries(toThreadAddressEntries(book), root)
-  const inScope = (id: string) => allScope === true || scoped.some((entry) => entry.thread_id === id)
+  const scopedIds = allScope === true ? null : new Set(scoped.map((entry) => entry.thread_id))
+  const inScope = (id: string) => scopedIds === null || scopedIds.has(id)
+  const retirement = sessionsDirectory === undefined ? undefined : createRetirementReader(sessionsDirectory)
   const visible = current.sessions.filter((session) => {
     const id = session.durableSessionId ?? session.sessionId
-    return inScope(id) && (sessionsDirectory === undefined || retirementOf(sessionsDirectory, id) === undefined)
+    return inScope(id) && (retirement === undefined || retirement(id) === undefined)
   })
   const listed = new Set(visible.map((session) => session.durableSessionId ?? session.sessionId))
   const scannedIds = new Set(scanned.sessions.map((session) => session.durable_id))
@@ -50,7 +52,7 @@ export async function listCandidates(
             (entry.error_note !== undefined || scannedIds.has(entry.thread_id)) &&
             !listed.has(entry.thread_id) &&
             inScope(entry.thread_id) &&
-            (sessionsDirectory === undefined || retirementOf(sessionsDirectory, entry.thread_id) === undefined),
+            (retirement === undefined || retirement(entry.thread_id) === undefined),
         )
   return { book, visible, listed, inactive, unanswered: silent.length }
 }

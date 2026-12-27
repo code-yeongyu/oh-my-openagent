@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
-import { homedir } from "node:os"
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { homedir, tmpdir } from "node:os"
 import { delimiter, dirname, extname, isAbsolute, join, resolve } from "node:path"
 import { fileURLToPath, pathToFileURL } from "node:url"
 
@@ -210,7 +210,7 @@ async function killSurvivingChildren(stateDir) {
   }
 }
 
-function runSelfTest() {
+function runSelfTest(root) {
   const driverSource = readFileSync(fileURLToPath(import.meta.url), "utf8")
   const helperSource = readFileSync(join(scriptDir, "task-rpc-e2e-helpers.mjs"), "utf8")
   const staleCleanupCall = ["killProcessTree", "(pidsBefore)"].join("")
@@ -226,27 +226,22 @@ function runSelfTest() {
   if (droppedToolPattern().test(scenarioSource)) {
     throw new Error("self-test: RPC scenario scripts still name a dropped tool")
   }
-  const stateDir = join(process.cwd(), "__self_test_missing__")
+  const stateDir = join(root, "missing")
   const noJsonl = analyzeSpawn(
     [{ task_id: "st_fix", execution_mode: "process", pid: 4242, residency_state: "rpc_detached" }],
     stateDir,
   )
   if (noJsonl.pass !== false) throw new Error("self-test: sessions-jsonl absence must fail the spawn proof")
   if (noJsonl.facts.pid !== 4242) throw new Error("self-test: analyzeSpawn must surface the pid fact")
-  const jsonlRoot = join(process.cwd(), `__self_test_jsonl_${process.pid}__`)
+  const jsonlRoot = join(root, "jsonl")
   const childDir = join(jsonlRoot, "children", "st_ok", "sessions", "st_ok")
   mkdirSync(childDir, { recursive: true })
-  try {
-    writeFileSync(join(childDir, "t.jsonl"), "{}\n")
-    const ok = analyzeSpawn(
-      [{ task_id: "st_ok", execution_mode: "process", pid: 7, residency_state: "disposed" }],
-      jsonlRoot,
-    )
-    if (ok.pass !== true)
-      throw new Error("self-test: pid + real child JSONL must pass regardless of disposed residency")
-  } finally {
-    rmSync(jsonlRoot, { recursive: true, force: true })
-  }
+  writeFileSync(join(childDir, "t.jsonl"), "{}\n")
+  const ok = analyzeSpawn(
+    [{ task_id: "st_ok", execution_mode: "process", pid: 7, residency_state: "disposed" }],
+    jsonlRoot,
+  )
+  if (ok.pass !== true) throw new Error("self-test: pid + real child JSONL must pass regardless of disposed residency")
   const broken = analyzeSpawn([{ task_id: "st_brk", execution_mode: "process", residency_state: "disposed" }], stateDir)
   if (broken.pass !== false) throw new Error("self-test: in-process fallback must not read as a spawned rpc child")
   if (broken.reason === undefined || broken.reason.includes("pid=absent") === false)
@@ -277,17 +272,20 @@ function runSelfTest() {
   ])
   if (pids.length !== 1 || pids[0] !== 12)
     throw new Error("self-test: rpc child pid scan must use process-mode task records only")
-  const probeRoot = join(process.cwd(), `__cred_probe_${process.pid}__`)
-  mkdirSync(probeRoot, { recursive: true })
-  try {
-    writeFileSync(join(probeRoot, "auth.json"), "AAA")
-    const d1 = digestCredentialFiles(probeRoot)
-    if (d1 !== digestCredentialFiles(probeRoot)) throw new Error("self-test: credential digest must be deterministic")
-    writeFileSync(join(probeRoot, "auth.json"), "BBB")
-    if (digestCredentialFiles(probeRoot) === d1)
-      throw new Error("self-test: credential digest must move when auth.json changes")
-  } finally {
-    rmSync(probeRoot, { recursive: true, force: true })
+  // Secret-bearing files are compared by metadata only (#15311). Equal-length content
+  // changes must be invisible, but the check must still catch a real metadata change.
+  const auth = join(root, "auth.json")
+  writeFileSync(auth, "AAA", { mode: 0o600 })
+  const initial = digestCredentialFiles(root)
+  if (initial !== digestCredentialFiles(root)) throw new Error("self-test: credential digest must be deterministic")
+  writeFileSync(auth, "BBB")
+  if (digestCredentialFiles(root) !== initial) throw new Error("self-test: auth.json contents affected the digest")
+  writeFileSync(auth, "BBBB")
+  const resized = digestCredentialFiles(root)
+  if (resized === initial) throw new Error("self-test: auth.json size change was missed")
+  if (process.platform !== "win32") {
+    chmodSync(auth, 0o400)
+    if (digestCredentialFiles(root) === resized) throw new Error("self-test: auth.json mode change was missed")
   }
   console.log("SELF-TEST OK")
 }
@@ -308,7 +306,12 @@ function droppedToolPattern() {
 }
 
 if (process.argv.includes("--self-test")) {
-  runSelfTest()
+  const root = mkdtempSync(join(tmpdir(), "task-rpc-self-test-"))
+  try {
+    runSelfTest(root)
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
 } else {
   await main()
 }

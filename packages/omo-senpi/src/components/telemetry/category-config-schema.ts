@@ -56,6 +56,7 @@ export const CATEGORY_CONFIG_SCHEMA = Object.freeze({
   // Retired with the deep split (#16620): no longer emitted, kept so stored snapshots still validate.
   cat_deep_high: STRING_PROPERTY,
   cat_deep_low: STRING_PROPERTY,
+  cat_git: STRING_PROPERTY,
   cat_quick: STRING_PROPERTY,
   cat_ultrabrain: STRING_PROPERTY,
   cat_unspecified_high: STRING_PROPERTY,

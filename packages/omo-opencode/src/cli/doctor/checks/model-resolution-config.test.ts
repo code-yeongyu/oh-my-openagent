@@ -50,7 +50,7 @@ describe("model-resolution-config", () => {
       agents: { "multimodal-looker": { models: [{ model: "openai/gpt-6.1-terra", reasoning: "medium" }] } },
       categories: {
         "visual-engineering": { models: [{ model: "anthropic/claude-fable-5-1", reasoning: "high" }] },
-        writing: { models: [{ model: "anthropic/claude-opus-5-5", reasoning: "low" }] },
+        "unspecified-high": { models: [{ model: "anthropic/claude-opus-5-5", reasoning: "low" }] },
       },
     })
 
@@ -61,7 +61,7 @@ describe("model-resolution-config", () => {
     for (const [name, model, reasoning] of [
       ["multimodal-looker", "openai/gpt-6.1-terra", "medium"],
       ["visual-engineering", "anthropic/claude-fable-5-1", "high"],
-      ["writing", "anthropic/claude-opus-5-5", "low"],
+      ["unspecified-high", "anthropic/claude-opus-5-5", "low"],
     ]) {
       expect(details?.find((line) => line.includes(`${name}:`))).toContain(`● ${name}: ${model} (${reasoning})`)
     }
@@ -77,9 +77,9 @@ describe("model-resolution-config", () => {
     const unavailable = { model: "anthropic/claude-opus-5-5", reasoning: "low" }
     writeConfig({
       categories: {
-        writing: { models: [unavailable, { model: "openai/gpt-5.4", reasoning: "high" }] },
+        quick: { models: [unavailable, { model: "openai/gpt-5.4", reasoning: "high" }] },
         "visual-engineering": { models: [unavailable] },
-        ultrabrain: { models: [unavailable], disable: true },
+        deep: { models: [unavailable], disable: true },
       },
     })
 
@@ -87,11 +87,11 @@ describe("model-resolution-config", () => {
     const { details, issues } = await checkModels()
 
     // #then
-    expect(details?.find((line) => line.includes("writing:"))).toContain("● writing: openai/gpt-5.4 (high)")
+    expect(details?.find((line) => line.includes("quick:"))).toContain("● quick: openai/gpt-5.4 (high)")
     expect(issues.find((issue) => issue.affects?.includes("visual-engineering"))?.description).toContain(
       unavailable.model,
     )
-    expect(details?.some((line) => /[●○] (visual-engineering|ultrabrain):/.test(line))).toBe(false)
-    expect(issues.some((issue) => issue.affects?.includes("ultrabrain"))).toBe(false)
+    expect(details?.some((line) => /[●○] (visual-engineering|deep):/.test(line))).toBe(false)
+    expect(issues.some((issue) => issue.affects?.includes("deep"))).toBe(false)
   })
 })

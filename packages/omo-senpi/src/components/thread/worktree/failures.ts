@@ -1,5 +1,6 @@
 import type { ThreadDataError } from "../contracts"
-import { threadToolFailure, type ThreadErrorCode } from "../errors"
+import { threadToolFailure } from "../errors"
+import type { ThreadOperationErrorCode as OperationCode } from "../operation-errors"
 
 /**
  * Every way placing a new thread's folder can fail (cwd checks and worktree creation, on either device). Each reason
@@ -22,7 +23,7 @@ export type FolderFailureReason =
   | "git_failed"
   | "worktree_left_behind"
 
-const TABLE: Readonly<Record<FolderFailureReason, { readonly code: ThreadErrorCode; readonly next: string }>> = {
+const TABLE: Readonly<Record<FolderFailureReason, { readonly code: OperationCode; readonly next: string }>> = {
   folder_missing: { code: "invalid_arguments", next: "Pass an existing folder as cwd; nothing was created." },
   not_a_directory: { code: "invalid_arguments", next: "Pass a folder, not a file, as cwd; nothing was created." },
   relative_path: {

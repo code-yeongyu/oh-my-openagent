@@ -153,7 +153,7 @@ cat > script.go <<'EOF'
 //usr/bin/env gorun "$0" "$@"; exit
 // /// go.mod
 // module scratch
-// go 1.23
+// go 1.26
 // require github.com/spf13/cobra v1.8.0
 // ///
 

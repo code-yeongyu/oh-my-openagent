@@ -1,4 +1,4 @@
-// Vendored from sisyphuslabs/omo-relay-daemon@eada9b6f55ec7743bf000c6e18d1e844c4b364cb packages/local-api/src/validate-requests.ts
+// Vendored from sisyphuslabs/omo-relay-daemon@dbc3ff7841c93b901476842f242d4bc9fb711604 packages/local-api/src/validate-requests.ts
 import { toHex } from "./bytes-encoding.ts";
 import type {
   AttachFrom,
@@ -36,6 +36,7 @@ import { READ_REQUEST_VALIDATORS } from "./validate-read.ts";
 import { LISTING_REQUEST_VALIDATORS } from "./validate-listing.ts";
 import { SESSION_WAKE_VALIDATORS } from "./validate-session-wake.ts";
 import { HOSTED_ATTACHMENT_VALIDATORS } from "./validate-hosted-attachment.ts";
+import { HAND_LINK_APPROVALS_VALIDATORS } from "./validate-hand-link-approvals.ts";
 import { updateCommittedOf } from "./validate-update.ts";
 
 const ENVIRONMENTS_MAX = 1024;
@@ -131,6 +132,7 @@ const VALIDATORS: RequestValidators<RequestType> = {
     return { id, type: "control.remote_commands.set", enabled };
   },
   ...SESSION_WAKE_VALIDATORS,
+  ...HOSTED_ATTACHMENT_VALIDATORS,
   "control.hand_link.get": (v, id) => {
     bare(v);
     return { id, type: "control.hand_link.get" };
@@ -139,7 +141,7 @@ const VALIDATORS: RequestValidators<RequestType> = {
     const allowed = bool(requestFields(v, ["allowed"])["allowed"], "allowed");
     return { id, type: "control.hand_link.set", allowed };
   },
-  ...HOSTED_ATTACHMENT_VALIDATORS,
+  ...HAND_LINK_APPROVALS_VALIDATORS,
   "service.set_enabled": (v, id) => {
     const enabled = bool(requestFields(v, ["enabled"])["enabled"], "enabled");
     return { id, type: "service.set_enabled", enabled };

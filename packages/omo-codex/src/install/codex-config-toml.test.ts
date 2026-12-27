@@ -647,7 +647,6 @@ describe("codex-config-toml", () => {
       trustedHookStates: [{ key: "omo@sisyphuslabs:hooks/hooks.json:post_tool_use:0:0", trustedHash: "sha256:abc" }],
       agentConfigs: [
         { name: "explorer", configFile: "./agents/explorer.toml" },
-        { name: "librarian", configFile: "./agents/librarian.toml" },
         { name: "plan", configFile: "./agents/plan.toml" },
       ],
     })
@@ -663,7 +662,6 @@ describe("codex-config-toml", () => {
       trustedHookStates: [{ key: "omo@sisyphuslabs:hooks/hooks.json:post_tool_use:0:0", trustedHash: "sha256:abc" }],
       agentConfigs: [
         { name: "explorer", configFile: "./agents/explorer.toml" },
-        { name: "librarian", configFile: "./agents/librarian.toml" },
         { name: "plan", configFile: "./agents/plan.toml" },
       ],
     })
@@ -682,10 +680,10 @@ describe("codex-config-toml", () => {
     expect(content).toContain('[hooks.state."omo@sisyphuslabs:hooks/hooks.json:post_tool_use:0:0"]')
     expect(content).toContain("[agents.explorer]")
     expect(content).toContain('config_file = "./agents/explorer.toml"')
-    expect(content).toContain("[agents.librarian]")
-    expect(content).toContain('config_file = "./agents/librarian.toml"')
     expect(content).toContain("[agents.plan]")
     expect(content).toContain('config_file = "./agents/plan.toml"')
+    expect(content).not.toContain("[agents.librarian]")
+    expect(content).not.toContain('config_file = "./agents/librarian.toml"')
     expect(content).not.toContain("[marketplaces.lazycodex]")
     expect(content).not.toContain("omo@lazycodex")
     expect(content).not.toContain("/tmp/stale-lazycodex-cache")

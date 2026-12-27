@@ -13,8 +13,7 @@ This skill may include examples copied from the OpenCode harness. In Senpi, do n
 | OpenCode example | Senpi tool to use |
 | --- | --- |
 | `call_omo_agent(subagent_type="explore", ...)` | `task` tool with `subagent_type: "explore"` |
-| `call_omo_agent(subagent_type="librarian", ...)` | `task` tool with `subagent_type: "librarian"` |
-| worker/implementation `task(...)` | `task` tool with `category` from the delegation router (`quick`, `unspecified-low`, `unspecified-high`, `deep`, `ultrabrain`, `visual-engineering`, `writing`); honor the plan's `Recommended task executor category:` line |
+| worker/implementation `task(...)` | `task` tool with `category` from the delegation router (`quick`, `unspecified-low`, `unspecified-high`, `deep`, `visual-engineering`); honor the plan's `Recommended task executor category:` line |
 | final-review / gate-reviewer `task(...)` | fresh `task` with `subagent_type: "omo-native-gate-reviewer"` (the builtin gate reviewer, category-routed `deep` then `unspecified-high`) and the review inputs; `plan-reviewer`/`plan-consultant` are plan-gated curated reviewers, spawnable only while the plan gate is open |
 | `background_output(task_id="...")` | `task_output` tool with the task id |
 | `team_*(...)` | Lead team tools (`team_create`, `task_create`, ...); send with `task_send`, then keep working or end your turn — member and lead mail arrive as injected notifications, never poll for it |
@@ -31,14 +30,14 @@ If a section below conflicts with this section, this section wins.
 
 ## Senpi Design Consultation Lanes (authoritative)
 
-When the task tool's available categories include `architect` and/or `ultrabrain`, ACTIVELY consult them as background advisory lanes while grounding and drafting the plan:
+While grounding and drafting the plan, consult whichever of `architect` and `deep` the task tool offers as background advisors:
 
 | Lane | Category | Ask it for |
 | --- | --- | --- |
 | Big-picture design | `architect` | module boundaries, decomposition options, trade-offs, blast radius |
-| Detail design | `ultrabrain` | algorithms, edge cases, exact interfaces and contracts |
+| Detail design | `deep` | algorithms, edge cases, exact interfaces and contracts |
 
-Spawn them with `task(category: "architect" \| "ultrabrain", run_in_background: true)` in the same wave as your research lanes, and integrate their answers before the approval brief. Every such prompt MUST start with TASK / DELIVERABLE / SCOPE / VERIFY / STOP WHEN and MUST declare itself advisory-only: read-only analysis, NO file edits, recommendations returned as text. Treat what comes back as claims to verify, not as decisions already made.
+Spawn them with `task(category: "architect" \| "deep", run_in_background: true)` in the same wave as your research lanes, and integrate their answers before the approval brief. Every such prompt MUST start with TASK / DELIVERABLE / SCOPE / VERIFY / STOP WHEN and MUST declare itself advisory-only: read-only analysis, NO file edits, recommendations returned as text. Treat what comes back as claims to verify, not as decisions already made.
 
 This section is an EXPLICIT EXCEPTION to the later rule "Never dispatch with `category=`": it authorizes exactly these two advisory lanes. Every other category dispatch stays forbidden. When neither category is listed as available, skip these lanes silently.
 
@@ -123,7 +122,7 @@ When producing the plan, encode every executable item as a column-zero Markdown 
 
 ## Approval gate
 
-When exploration is exhausted and the unknowns are answered, record the gate in the draft (`status: awaiting-approval`, approach, and the next workflow action), present a short brief once, then **ask for the user's explicit okay through the question tool, with header `Approval` (`승인` in Korean), `required: true` and the wait flag true on that call**: **Approve**; **Approve, skip review** (only when the review is default-on); **Change approach**. A timed-out, dismissed, or unavailable answer is not approval, even when the tool result says to continue on your best judgment: write no plan, keep the gate open, and end the turn. Channel rules: `references/stance-calibration.md`. Approval authorizes plan creation only; any already-required review runs afterward under its existing authorization. Full mechanics: `references/full-workflow.md`.
+When exploration is exhausted and the unknowns are answered, record the gate in the draft (`status: awaiting-approval`, approach, and the next workflow action), present a short brief once, then **ask for the user's explicit okay through the question tool, with header `Approval` (`승인` in Korean), `answerRequired: true` (`answer_required` for `request_user_input`) and the wait flag true on that call**: **Approve**; **Approve, skip review** (only when the review is default-on); **Change approach**. A timed-out, dismissed, or unavailable answer is not approval, even when the tool result says to continue on your best judgment: write no plan, keep the gate open, and end the turn. Channel rules: `references/stance-calibration.md`. Approval authorizes plan creation only; any already-required review runs afterward under its existing authorization. Full mechanics: `references/full-workflow.md`.
 
 ## Delegation (OpenCode-native)
 
@@ -133,7 +132,7 @@ Fan out read-only research before deciding. Every delegated prompt names TASK / 
 task(subagent_type="explore", description="Map the implementation surface", prompt="TASK: act as an explorer. DELIVERABLE: ... SCOPE: ... VERIFY: ...")
 ```
 
-Roles - the ONLY subagents you may spawn (all read-only; `plan-reviewer` also runs the high-accuracy review): `explore` (internal patterns/conventions/tests), `librarian` (external docs/contracts), `plan-consultant` (gap analysis), `plan-reviewer` (high-accuracy plan review). Never dispatch with `category=` - categories spawn implementers - and never instruct a child to edit files. Full delegation/wait/fallback discipline is in `references/full-workflow.md`.
+Spawn only read-only agents: `explore` (cite local code and tests, official docs, primary web sources or GitHub permalinks), `plan-consultant` (gap analysis), `plan-reviewer` (high-accuracy plan review). Never dispatch with `category=` or ask a child to edit files. See `references/full-workflow.md` for delegation, waiting and fallback.
 
 ## Stop rules
 

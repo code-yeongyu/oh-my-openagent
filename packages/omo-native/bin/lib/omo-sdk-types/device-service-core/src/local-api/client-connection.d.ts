@@ -9,6 +9,7 @@ export type DeadlineTimer = (expire: () => void, ms: number) => () => void;
 export type RequestDeadline = {
     readonly timer: DeadlineTimer;
     readonly ms: number;
+    readonly expiredHoldMs?: number;
 };
 export declare class ClientConnection {
     #private;

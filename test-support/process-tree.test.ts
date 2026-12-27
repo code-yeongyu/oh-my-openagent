@@ -4,8 +4,25 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { runProcessTree } from "./process-tree"
 import { removeTreeSync } from "./remove-tree"
+import { testBudgetSignal } from "./test-deadline"
 
 const GRANDCHILD_START_TIMEOUT_MS = 10_000
+
+test("#given an isolated CLI that exits 137 #when it finishes before the deadline #then the run is not a timeout", async () => {
+  // given
+  const env = { PATH: process.env.PATH ?? "", TEST_CLI_EXIT: "137" }
+  const command = "process.exitCode = Number(process.env.TEST_CLI_EXIT ?? 0)"
+
+  // when
+  const result = await runProcessTree(process.execPath, ["-e", command], {
+    cwd: process.cwd(),
+    env,
+    deadline: testBudgetSignal("the isolated CLI to exit"),
+  })
+
+  // then
+  expect(result).toMatchObject({ status: 137, signal: null, timedOut: false, released: true })
+})
 
 // /proc shows which directory a process holds as its cwd: the handle Windows refuses to delete under (#16444).
 describe.skipIf(process.platform !== "linux")("runProcessTree", () => {

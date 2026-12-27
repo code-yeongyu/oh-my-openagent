@@ -12,7 +12,10 @@ export function listingConnections(dial: DeviceServiceDial) {
         if (connection.owned) {
           const close = () => connection.conn.close()
           if (signal.aborted) close()
-          else signal.addEventListener("abort", close, { once: true })
+          else {
+            signal.addEventListener("abort", close, { once: true })
+            void connection.conn.closed.finally(() => signal.removeEventListener("abort", close))
+          }
         }
         return connection
       })

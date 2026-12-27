@@ -252,9 +252,17 @@ const GOLDENS: readonly Golden[] = [
   },
   {
     id: "control.relay_reopen_unreachable",
-    slots: { device: "b", reason: "not_found" },
-    message: "Device b opened the thread's file, but the reopened session cannot be reached there (not_found).",
-    next: "Call thread_list with all_scope (tool.thread_list({ all_scope: true }) in an eval cell), then open the thread by the id it lists.",
+    slots: { device: "b", thread: "dur-1", reason: "not_found" },
+    message:
+      "Device b opened the thread's file and may still hold session dur-1, but the reopened session cannot be reached there (not_found).",
+    next: "Call thread_list with all_scope (tool.thread_list({ all_scope: true }) in an eval cell) to check whether the session is already live there before retrying; do not open it again if it is already listed.",
+  },
+  {
+    id: "control.relay_reopen_locate_unsupported",
+    slots: { device: "b", thread: "dur-1", reason: "unsupported" },
+    message:
+      "Device b opened the thread's file and may still hold session dur-1, but its device service does not support locating reopened sessions (unsupported).",
+    next: "Update omo on that device, or call thread_list with all_scope (tool.thread_list({ all_scope: true }) in an eval cell) to find the session if it is already listed; do not open it again while it may be held there.",
   },
   {
     id: "control.relay_open_unnamed",

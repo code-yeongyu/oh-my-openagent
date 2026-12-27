@@ -1,70 +1,71 @@
 # plugin scripts
 
-Build, staging, sync, and install pipeline for the `@code-yeongyu/omo-senpi` Pi package. All hand-authored Node ESM `.mjs` (built-ins only, no runtime deps), tests colocated as `.test.mjs`. Earned by score: 22 files, the plugin's symbol-density and reference hub (sibling tests plus root build wiring import these exports).
+Build, stage and sync pipeline for the `@code-yeongyu/omo-senpi` Pi package. Hand-written Node ESM, except `install.mjs`, which `build-install.mjs` bundles from `src/install/cli-local.ts`. Paths without a directory are in `packages/omo-senpi/plugin/scripts/`; other paths are relative to `packages/omo-senpi/`.
 
-## WHERE TO LOOK
+## Where to look
 
 | Script | Role |
 |--------|------|
-| `build-daemon-launch-spec.mjs` | Writes `plugin/daemon-launch-spec.json` (the ONE daemon launch profile; relative extension paths). `--check` verifies byte freshness. Invoked from `build:senpi-plugin` and from `build-extension.mjs --check`. |
-| `build-extension.mjs` | Bundles the eleven extension artifacts. Entry/output map: `src/extension/bundled-index.ts` -> `extensions/omo.js`, `src/extension/omo-task.ts` -> `extensions/omo-task.js`, `packages/senpi-task/src/team/member-extension/index.ts` -> `extensions/omo-member.js`, `src/components/memory/worker/memory-run-supervisor.ts` -> `extensions/memory-run-supervisor.mjs`, `src/components/thread/gateway/store-worker.ts` -> `extensions/gateway-store-worker.mjs` (node builtins only external; `--check` and the installer's required-artifact list include it), `src/components/init-deep-advisor/runtime.ts` -> `extensions/omo-init-deep-advisor.js`, `src/components/side-panel/runtime.ts` -> `extensions/omo-side-panel.js`, `src/components/computer-use/runtime.ts` -> `extensions/omo-computer-use.js`, `src/components/memory/commands/doctor-runtime.ts` -> `extensions/omo-memory-doctor.js` (loaded on the first `/doctor` invocation), `src/components/memory/commands/memfs-runtime.ts` -> `extensions/omo-memory-memfs.js`, `src/components/memory/palace/runtime.ts` -> `extensions/omo-memory-palace.js` (loaded on the first `/memfs` invocation), `src/components/telemetry/session-summary-recovery.ts` -> `extensions/omo-telemetry-recovery.js` (`#omo-telemetry-recovery-runtime`, loaded only when a sweep has work), and the runtime SDKs `src/extension/agent-toolkit-sdk.ts` -> `runtime/agent-toolkit-sdk/sdk.js` `src/extension/omo-sdk.ts` -> `runtime/omo-sdk/sdk.js` (the account, device, device-service and configuration SDK eval cells reach through `OMO_SDK_ROOT`; node builtins only external; `--check` and the installer's required-artifact list include it), with the SDK root's runtime files declared once in `runtime-files.mjs` (`SDK_RUNTIME_FILES`: entry, output, import-map specifier, byte `ceiling`, `staticSet` kept-list file; `RUNTIME_IMPORT_MAP` names the plugin manifest the installer requires with them): the root and `src/components/thread/sdk-core/runtime-entry.ts` -> `runtime/omo-sdk/threads.js` (`#omo-sdk-threads-runtime`, the thread core the root loads on its first thread call, #15031) and `src/components/omo-sdk/config/runtime-entry.ts` -> `runtime/omo-sdk/config.js` (`#omo-sdk-config-runtime`, the config core the root loads on its first config call). `buildSdkRuntimeFiles` builds every row under one plugin output root (`sdkRuntimeRoot`) with one build stamp (`OMO_SDK_RUNTIME_STAMP`, a digest of every source the files are built from, which the root checks a loaded file against); the build, every file's externals, `--check` (`checkExtensionCurrent`, which pairs every reproduced file by its `resolveOutputs` key and the shared chunks by the stamp), the installer's required list, the ceilings and the kept-list checks read that table; and `src/extension/thread-sdk.ts` -> `runtime/thread-sdk/sdk.js` (the `omo thread` CLI and connector scripts; node builtins only external, it runs the store on `extensions/gateway-store-worker.mjs`; `--check` and the installer's required-artifact list include it). Also stages `extensions/assets.generated.json` (computer-use prelude texts from `senpi-desktop-prelude/src/assets.generated.json`, freshness-checked like the personas, #9113). Exports `buildExtension`, `checkExtensionCurrent`, `resolveBunExecutable`, `SENPI_LOADER_ALIASES`, `toPortableBuildPath`; type surface in `build-extension.d.mts`. |
-| `build-stamp.mjs` | The commit an in-tree plugin build was made from (#13232). `build:senpi-plugin:stage` and the local installer's build run it right after `build-extension.mjs` (a separate step, because `build-extension.mjs` is in every bundle's source digest); `writeBuildStamp` writes the ignored `plugin/.build-stamp` for a build into the plugin root (none with `OMO_SENPI_PLUGIN_OUTPUT`); the local launcher imports `staleBuildWarning` from the checkout and prints one line naming `bun run build:senpi-plugin` when a path on `bundle-inputs.json` (or the map itself) changed between the stamp and HEAD and the checkout does not carry HEAD's build (while the bundles are tracked, a pull brings HEAD's committed build, so tracked bundles that match the index stay silent; untracked bundles or a tracked bundle a local build changed warn). HEAD is read from `.git` files without spawning; an unreadable HEAD, no stamp or no checkout is silent. Built-ins only, so other readers of a checkout build can import it. |
-| `build-artifact.mjs` | Shared artifact helpers: `normalizeBuiltinImports`, `minifyBundle` (secondary terser pass), `attachBuildMarker`, `artifactsMatch`, `toPortableBuildPath`. |
-| `bundle-inputs.mjs` / `bundle-inputs-trace.mjs` | Writes `packages/omo-senpi/bundle-inputs.json`, every repo file the generators of the committed bundles read, traced (file reads, directory listings, module loads, bundler metafile inputs) by running `build-extension --check`, `build-install --check` and the Codex installer build under the trace preload. `bun run bundle-inputs:check` (CI) fails when the committed map differs. The merge gate reads it at the base tip; run `bun run bundle-inputs` after a build when CI says the map is stale. It is never part of `build:senpi-plugin:stage` / the install-time build (`prepare` = `build`, which `bun install` runs; the trace there hung Windows installs), `build:senpi-plugin:native` or a test chain, and it refuses to run when `npm_lifecycle_event` is `prepare`, `postinstall` or `install`, and on Windows, where the recipe stalls (#11100; the map is portable, so it is regenerated on Linux or macOS). A recipe step that runs past `RECIPE_STEP_TIMEOUT_MS` fails the trace naming the step. A `directories` entry is recursive: a file added anywhere below it counts as an input. Every recipe step marked `bundles: true` must record at least one bundler input, or the trace fails (`missing-bundle-rows`). The trace does not see probes (`existsSync`, `stat`/`access`, `fs.open`, `Bun.file`), spawns other than `bun build`, or resolution misses, so a new file that shadows a resolved path (`foo.ts` beside `foo/index.ts`, a new intermediate `package.json`/`tsconfig.json`) is not in the map; under bun (no module hooks) any import below a step's entry fails the trace (`missing-module-hooks`). |
-| `build-install.mjs` / `install.mjs` | Installer build and the installer itself (largest script here): atomic settings writes with backups, platform launchers, package dedup, legacy builtin shadow removal, superseded Omo package cleanup, agent-dir context resolution, CLI dispatch. |
-| `sync-skills.mjs` | Ships skills into `plugin/skills/` by composing the pools below. A native entry's `sharedAssets` (today only `ulw-research`: `scripts`, `references/report-gates.md`, `references/deliverable-phase.md`, `references/report-visualization.md`, `references/fact-ledger-grammar.md`, `references/fidelity-claim-kinds.md`, `references/unit-rules.md`) are copied byte-for-byte from `shared-skills/skills/<name>/` after the native copy; a missing asset or a native file under the same path fails the sync. |
-| `native-skill-sources.mjs` | Native skill registry (alphabetical): `give-me-tips`, `hyperplan`, `init-deep`, `mass-ulw`, `omo-relay`, `onboarding`, `ultrawork`, `ulw-plan`, `ulw-research`, `visualize`; ships verbatim aside from blank-line normalization. `init-deep` and `ulw-plan` are senpi-local overrides shadowing shared-pool copies (other editions consume the shared files untouched; `ulw-plan` is seeded from the fully senpi-adapted bundle output). |
-| `senpi-compatibility-guidance.mjs` | Detects and strips OpenCode-only orchestration shapes (`call_omo_agent`, `background_output`, `team_*`, `task(...)`) from shared skills. |
-| `senpi-skill-roster-overlay.mjs` | Senpi-specific skill roster overlay applied on top of synced skills. |
-| `embed-directive.mjs` | Embeds the ultrawork directive variants into `src/components/ultrawork/generated-directive.ts`, one export per variant and one whole source file per variant: `SENPI_ULTRAWORK_DIRECTIVE` from the body of `skills/ultrawork/SKILL.md` (the default) and `SENPI_GPT_ULTRAWORK_DIRECTIVE` from `skills/ultrawork/references/gpt.md`. No variant is derived from another (#14441). Each source must be exactly one `<ultrawork-mode>` block and carry no forbidden directive tokens/patterns (multi_agent, spawn_agent, codex, ...), or the build fails naming the variant. `--check` verifies freshness; `embed-directive.test.mjs` covers the validation and the generated exports. |
-| `sync-version.mjs` | Version sync for the plugin manifest. |
-| `persona-artifacts.mjs` | Persona staging/freshness (reflection, dream, facts, kibitzer) consumed by the extension build. Node cannot import the TypeScript manifest, so the names are literal here and locked to `memory-core/src/personas/manifest.ts` by `build-extension.test.mjs`. |
-| `stage-agent-toolkit.mjs`, `stage-ast-grep-mcp-runtime.mjs`, `stage-lsp-daemon-runtime.mjs` | Stage vendored runtimes into `plugin/runtime/` with manifest + SHA-256 + mode verification and `check*Fresh` freshness gates; `stage-lsp-daemon-runtime.d.mts` is the explicit type surface. |
+| `build-extension.mjs` | CLI and public exports of the bundle build. The logic is in the `build-extension-*.mjs` modules: `core` (what is built), `locations` (entry and output paths), `outputs` (output resolution), `settings` (externals and loader aliases), `asset-sources` (staged files), `entry` (one bundle), `sdk` (`plugin/runtime/omo-sdk/`). |
+| `check-extension-current.mjs`, `check-tracked-outputs.mjs` | `--check`: rebuild into a temporary root, compare every output byte for byte, and require each one to be tracked and not ignored. |
+| `runtime-files.mjs` | One row per `plugin/runtime/omo-sdk/` file: entry, output, import name, byte ceiling and kept-module list. |
+| `build-artifact.mjs` | Minification, build markers and portable paths. |
+| `build-daemon-launch-spec.mjs` | Writes `plugin/daemon-launch-spec.json`. Its paths are relative; never interpolate the cwd, hostname or environment. |
+| `build-stamp.mjs` | Writes the ignored `plugin/.build-stamp`, which the local launcher compares with HEAD to warn about a stale build (#13232). |
+| `bundle-inputs.mjs` | Traces every repository file the committed bundles depend on into `bundle-inputs.json`. |
+| `embed-directive.mjs` | Embeds the two ultrawork directives into `src/components/ultrawork/generated-directive.ts`. |
+| `persona-artifacts.mjs` | Stages the memory personas. The names are literal here and `build-extension.test.mjs` locks them to the memory-core manifest. |
+| `sync-skills.mjs` | Fills `plugin/skills/`; see [Skill sync](#skill-sync). |
+| `stage-*.mjs` | Stage the LSP daemon, ast-grep, agent toolkit and `x-search` skill with freshness checks. `build:senpi-plugin` does not run `stage-agent-toolkit.mjs`. |
+| `sync-version.mjs` | Copies the adapter version into `plugin/package.json`. |
 
-## CONVENTIONS
+## Adding a sidecar
 
-- Paths derive from `import.meta.url` (script dir -> plugin root -> package root -> repo root), never from cwd.
-- Build/stage functions are async with an `options = {}` bag; deterministic outputs; portable build paths; freshness via build markers and source-input digests.
-- `SENPI_LOADER_ALIASES` must stay byte-for-byte aligned with senpi `loader.ts` (see the comment in `build-extension.mjs`) and with `src/bundle-purity.test.ts`. Externals: `#omo-task-runtime`, `#omo-computer-use-runtime`, `#omo-memory-doctor-runtime`, `#omo-memory-memfs-runtime` and `#omo-memory-palace-runtime`, the senpi peer/import family, TypeBox aliases, and Node builtins (bare and `node:`).
-- Tests: `bun:test` for most modules, `node:test` for some; check the runner import before adding a case.
+A lazily loaded bundle must be declared in all of these places, or it is missing from the build, the installed package or the audits:
 
-## ANTI-PATTERNS
+1. Entry and output paths in `build-extension-locations.mjs`, the output in `build-extension-outputs.mjs`, and the build call in `build-extension-core.mjs`.
+2. Its import name in the externals of `build-extension-settings.mjs`.
+3. `imports` in both `package.json` files: the adapter maps the name to source, the plugin maps it to the bundle.
+4. `REQUIRED_PLUGIN_ARTIFACTS` in `src/install/plugin-artifacts.ts`, and `src/install/install-test-fixture.ts`.
+5. `src/bundle-purity.test.ts`.
+6. The table in `plugin/AGENTS.md`.
 
-- Never edit generated outputs directly; change source or these scripts and rebuild. Never bypass a stale/missing-artifact or `--check` failure.
-- Never widen `SENPI_LOADER_ALIASES` without the matching senpi loader and `bundle-purity.test.ts` change (peer-external rule in `../../AGENTS.md`).
-- No non-atomic settings writes and no direct artifact mutation in install paths.
-- Never let forbidden tokens (`multi_agent`, `spawn_agent`, codex references) into synced skills or the embedded directive; the checks exist to fail the build.
+Then rebuild, commit the outputs and run `bun run bundle-inputs`.
 
-## COMMANDS
+A new file under `plugin/runtime/omo-sdk/` needs one row in `runtime-files.mjs`, the matching `imports` entries and its `omo-sdk-<name>-static-modules.json` list. The build, freshness check, installer and ceilings read that table.
+
+## Bundle inputs
+
+- `bun run bundle-inputs:check` runs in CI. When it reports a stale map, build and then run `bun run bundle-inputs`.
+- Never add the trace to `build`, `prepare`, `build:senpi-plugin:stage` or a test chain. `bun install` runs `prepare`, and the trace there hung Windows installs. The script refuses to run in an install lifecycle and on Windows; regenerate the portable map on Linux or macOS (#11100).
+- The trace sees file reads, directory listings, module loads and bundler inputs. It does not see existence probes or failed resolutions, so a new file that shadows a resolved path is not in the map.
+
+## Skill sync
+
+- `ulw-loop` and the skills registered in `native-skill-sources.mjs` ship as written, apart from blank-line normalization. A native name shadows the shared-pool skill of the same name, which other editions keep using unchanged.
+- `sharedAssets` in that registry are copied byte for byte from `packages/shared-skills/skills/<name>/`. A missing asset, or a native file at the same path, fails the sync.
+- Every other skill comes from the shared pool. The sync removes foreign harness sections, applies `senpi-skill-roster-overlay.mjs`, and adds a compatibility banner when the skill shows OpenCode-only calls (`senpi-compatibility-guidance.mjs`). `ulw-execute` also gets the `codex:` to `senpi:` overlay.
+
+## Rules
+
+- Never edit a generated output, and never bypass a missing, stale, untracked or `--check` failure. Fix the source and rebuild.
+- Never widen `SENPI_LOADER_ALIASES` (`build-extension-settings.mjs`) without the matching change in Senpi's `loader.ts` and in `src/bundle-purity.test.ts`.
+- Never let foreign harness tokens (`multi_agent`, `spawn_agent`, `update_plan`, codex references) into synced skills or the embedded directives.
+- Install paths write settings atomically with a backup, and never modify an artifact in place.
+- Derive paths from `import.meta.url`, never from the cwd.
+- Keep outputs deterministic: the same sources must give the same bytes on every host.
+- `OMO_SENPI_PLUGIN_OUTPUT` redirects outputs for packaging builds. Handle it in any script that writes one.
+- Tests sit beside the scripts. Some use `bun:test` and some `node:test`; check the import before adding a case.
+
+## Commands
+
+From the repository root:
 
 ```bash
-node plugin/scripts/build-extension.mjs [--check]
-node plugin/scripts/build-install.mjs
-node plugin/scripts/sync-skills.mjs
-node plugin/scripts/embed-directive.mjs --check
-node plugin/scripts/stage-agent-toolkit.mjs        # likewise stage-ast-grep-mcp-runtime.mjs, stage-lsp-daemon-runtime.mjs
-bun test plugin/scripts/                          # colocated suite
+node packages/omo-senpi/plugin/scripts/build-extension.mjs [--check]
+node packages/omo-senpi/plugin/scripts/build-install.mjs [--check]
+node packages/omo-senpi/plugin/scripts/sync-skills.mjs
+node packages/omo-senpi/plugin/scripts/embed-directive.mjs [--check]
+bun run build:senpi-plugin                      # everything, including the staged runtimes
+bun test packages/omo-senpi/plugin/scripts/
 ```
-
-The `/memfs` registrar remains synchronous; its handlers are loaded on first invocation from `src/components/memory/commands/memfs-runtime.ts` via `#omo-memory-memfs-runtime`, mapped to `extensions/omo-memory-memfs.js` in the published plugin. Build freshness, required artifacts and bundle audits include this sidecar.
-
-The eight `omo.memory.sync.*` names register synchronously. The first call loads `src/components/memory/sync-rpc-runtime.ts` via `#omo-memory-sync-rpc-runtime`, mapped to `extensions/omo-memory-sync-rpc.js`. This sidecar owns request dispatch, coordination and claims. Launch classification, Worker port registration and the phrase flag snapshot stay eager; the existing device-account and sync-engine sidecars keep their own load triggers.
-
-The `/palace` and `/people` registrars remain synchronous (same names, descriptions and argument hints); the palace HTML generator, its collectors and the `/people` runtime load on the first invocation of either command from `src/components/memory/palace/runtime.ts` via `#omo-memory-palace-runtime`, mapped to `extensions/omo-memory-palace.js` in the published plugin. One import is shared per process; a failed load is not cached and is reported as an actionable error (reinstall omo, then start a new session) instead of an unhandled rejection. Build freshness, required artifacts and bundle audits include this sidecar.
-
-The eleven memory slash commands listed in `src/components/memory/commands/metadata.ts` register synchronously; their handlers load on the first invocation of any of them from `src/components/memory/commands/runtime.ts` via `#omo-memory-commands-runtime`, mapped to `extensions/omo-memory-commands.js` in the published plugin. One import is shared per process; a failed load is not cached and is reported as an actionable error (reinstall omo, then start a new session). Build freshness, required artifacts and bundle audits include this sidecar. The same sidecar carries the dream conversation selection (`dream-selector.ts`: unreflected volume, transcript loading, scoring); `dream-trigger-fire.ts` loads it through the same loader only when an idle, shutdown or manual dream needs it (a pressure dream never does), and a failed load fails that fire with a warning. The background maintenance pass (`memory-maintenance.ts`) loads the runtime retention pass and the host-sweep slice (`memory-retention-pass.ts`) through the same loader only when one is due; a failed load is logged as that step's failure.
-
-The signed-in device account that memory sync binds to (`src/components/memory/device-session/account-source.ts` with the service-auth credential store and session refresh) loads on the first sync resolve from `src/components/memory/device-session/account-runtime.ts` via `#omo-device-account-runtime`, mapped to `extensions/omo-device-account.js` in the published plugin. The memory component builds its source synchronously (`selectedDeviceAccountSource` in `account-runtime-loader.ts`): `omo.js` only classifies the launch and provides each session Worker its memory-sync port, while a desktop launch's channel claim, the Worker port proxy and the desktop account load from the same sidecar; the source is built once from the loaded sidecar and a failed load is not cached. Build freshness, required artifacts and bundle audits include this sidecar.
-
-The onboarding session-history scan (transcript discovery, parsing, digests) loads on the first `omo.onboarding.projects`/`omo.onboarding.sessions` call or `onboarding_session_history` tool run from `src/components/onboarding/session-history/runtime.ts` via `#omo-session-history-runtime`, mapped to `extensions/omo-session-history.js` in the published plugin. The RPC methods and the tool still register synchronously; one import is shared per process, and a failed load is not cached and is reported as an actionable error (reinstall omo, then start a new session). Build freshness, required artifacts and bundle audits include this sidecar.
-
-
-The live thread RPC client is loaded on the first asynchronous thread/gateway operation via `#omo-thread-client-runtime` (`src/components/thread/live-surface.ts` in source, `extensions/omo-thread-client.js` in the plugin). The component still registers tools, the store and lifecycle handlers synchronously; the registrar captures the operator socket before loading. One runtime promise/client is shared per facade, including concurrent operations and load failures. Build freshness, required installation artifacts and bundle purity include this sidecar.
-
-The persisted recall terms (store codec, persistence, save gate, term transfer) load on the first corpus load from `src/components/memory/recall-store-runtime.ts` via `#omo-recall-store-runtime`, mapped to `extensions/omo-recall-store.js` in the published plugin (memory-core `termStore` loader, `recall-store-runtime-loader.ts`). The entry bundle keeps only the index accessors it hands the store. One import is shared per process; a failed load is not cached and recall falls back to tokenizing. Build freshness, required artifacts and bundle audits include this sidecar.
-
-The device service start-up bootstrap (the gates, the process latch, the `omo remote bootstrap` worker and its notice routing) loads after the first paint of a TUI session from `src/components/device-service/runtime.ts` via `#omo-device-service-runtime`, mapped to `extensions/omo-device-service.js` in the published plugin. The entry bundle carries only the `session_start` hook that imports it. Build freshness, required artifacts and bundle audits include this sidecar.
-
-The Claude Code executable download (npm tarball fetch, sha512 integrity check, extraction) loads the first time an `anthropic-subscription` turn needs the executable and none is set, cached or on PATH, from `src/components/claude-code/acquire.ts` via `#omo-claude-code-runtime`, mapped to `extensions/omo-claude-code.js` in the published plugin (#12305). The entry bundle keeps only the synchronous cache-path lookup (`executable-path.ts`). A failed sidecar load is reported like a failed download and retried on the next turn. Build freshness, required artifacts and bundle audits include this sidecar.
-
-The PostHog SDK loads on the first capture via `#omo-telemetry-posthog-runtime` (`src/components/telemetry/posthog-runtime.ts`, published as `extensions/omo-telemetry-posthog.js`). The adapter uses telemetry-core's SDK-free injected entry and passes its lazy factory on both daily-active and native event paths. The newest 256 captures buffer synchronously and replay in order; overflow drops oldest and reports the aggregate once at flush/shutdown. Lifecycle calls await pending captures but do not load an unused SDK. A factory shares one import, and failed imports report once with the caller's source and back off for 60 seconds before another call can retry. Consent gates and SDK fetch options are unchanged. Build freshness, required artifacts, install fixtures and bundle audits include this sidecar.

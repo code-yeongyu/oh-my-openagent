@@ -1,4 +1,4 @@
-// Vendored from sisyphuslabs/omo-relay-daemon@eada9b6f55ec7743bf000c6e18d1e844c4b364cb packages/local-api/src/client-open.ts
+// Vendored from sisyphuslabs/omo-relay-daemon@dbc3ff7841c93b901476842f242d4bc9fb711604 packages/local-api/src/client-open.ts
 import {
   EventAssembler,
   type ListingResult,
@@ -42,6 +42,10 @@ export type OpenOptions = {
   readonly readToken: () => Uint8Array;
   readonly handshakeTimer?: HandshakeTimer;
   readonly requestTimer?: DeadlineTimer;
+  // #1116: a connection's own request deadline (REQUEST_TIMEOUT_MS when unset).
+  readonly requestTimeoutMs?: number;
+  // #1116: how long a timed-out request's late answer is still dropped quietly; unset, for the connection's life.
+  readonly expiredIdHoldMs?: number;
 };
 // Arms `expire` to run after `ms` and returns its cancel; tests inject one to fire the expiry without waiting.
 export type HandshakeTimer = DeadlineTimer;
@@ -243,7 +247,8 @@ export const openLocalApiClient = async (
   });
   const connection = new ClientConnection(transport, (event) => assembler.accept(event), {
     timer: options.requestTimer ?? realTimer,
-    ms: REQUEST_TIMEOUT_MS,
+    ms: options.requestTimeoutMs ?? REQUEST_TIMEOUT_MS,
+    ...(options.expiredIdHoldMs === undefined ? {} : { expiredHoldMs: options.expiredIdHoldMs }),
   });
   void connection.closed.then(() =>
     assembler.failAll(new LocalApiError("closed", "the connection closed")),

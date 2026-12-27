@@ -1,50 +1,31 @@
-# src/hooks/auto-update-checker/ -- npm Update Detection
+# Auto update checker
 
-**Generated:** 2026-05-18
+Session tier hook that shows the startup toasts, checks npm for a newer plugin version and installs it when `auto_update` is on (the default).
 
-## OVERVIEW
+## Schedule
 
-~41 code files. Session Tier hook on `session.created`. Checks the npm registry for newer plugin versions, compares against the installed version, and surfaces update availability via startup toasts. Caches results to avoid repeated registry fetches. Throttled per channel (`latest`, `next`, `beta`). Skips CLI run mode and subagent sessions.
+- `hook.ts` schedules the startup check when the hook is created; the first event only schedules it if that has not happened. CLI run mode (`OPENCODE_CLI_RUN_MODE=true`) never schedules it.
+- After a successful check it checks again every 6 hours. Failed fetches retry after 1, 5, 15 and then 60 minutes.
+- A local development install shows its own toast and skips the update check.
+- Repeated notices for the same result are suppressed by `noticeKey`.
 
-## FILE CATALOG
+## Update decision (`hook/background-update-check.ts`)
 
-| File | Purpose |
-|------|---------|
-| `index.ts` | Barrel exports: hook factory, checker, cache invalidation, channel helpers |
-| `hook.ts` | `createAutoUpdateCheckerHook()` -- event handler, orchestrates startup toasts and background check |
-| `checker.ts` | Barrel for `checker/` subdir -- version resolution, local dev detection, package entry finding |
-| `cache.ts` | `invalidatePackage()` -- removes package from bun.lock, node_modules, and specifier cache |
-| `version-channel.ts` | `extractChannel()` -- resolves dist-tags and prerelease versions to npm channels |
-| `types.ts` | `UpdateCheckResult`, `AutoUpdateCheckerOptions`, `NpmDistTags` |
-| `constants.ts` | Registry URL, timeouts, cache paths, accepted package names |
+1. Resolve the channel from the pinned version, or from the current version if none is pinned (`version-channel.ts`), then read that npm dist-tag.
+2. Stop unless the registry version is strictly newer. Never offer a downgrade: the tag can lag behind a newer local install.
+3. With `auto_update: false` or a user-pinned version, notify only.
+4. If the plugin runs from an OpenCode-managed sandbox, stage the new version beside it and switch the spec symlink (`checker/sandbox-stage.ts`). If staging fails, schedule removal at process exit (`checker/sandbox-refresh.ts`).
+5. Otherwise sync the cache `package.json`, invalidate the cached package and run `bun install`.
 
-## SUBDIRECTORIES
+## Traps
 
-- `checker/` -- 11 files. Core version checking logic: `check-for-update.ts`, `latest-version.ts`, `local-dev-version.ts`, `plugin-entry.ts`, `cached-version.ts`, `pinned-version-updater.ts`, `sync-package-json.ts`, plus helpers.
-- `hook/` -- 9 files. Startup UX: `background-update-check.ts`, `deferred-startup-check.ts`, `startup-toasts.ts`, `update-toasts.ts`, `spinner-toast.ts`, `config-errors-toast.ts`, `connected-providers-status.ts`, `model-capabilities-status.ts`, `model-cache-warning.ts`.
+- OpenCode reads a sandboxed plugin from its per-spec directory under the cache's `packages/`, and it never re-resolves while that directory exists. Installing into the flat cache does not update it (#4318, #5367).
+- Do not delete the live sandbox during a session. Bundled skills, the `./tui` export and lazy chunks still load from it.
+- The checker can run in a Worker that never emits `exit`. The refresh request is therefore a marker file that any plugin entry point can act on when it exits.
+- The package is published under two names. Code that reads an installed package must accept every name in `ACCEPTED_PACKAGE_NAMES`; code that writes uses `PACKAGE_NAME`.
+- The startup banner shows the bundled version, while the update check compares the cached version.
 
-## CACHE
+## Tests and consumers
 
-File-based deduplication via `VERSION_FILE` in the OpenCode cache directory (`getOpenCodeCacheDir()`). Prevents excessive npm registry calls. `invalidatePackage()` forces a fresh check by purging the package from Bun's lockfile, node_modules, and specifier cache.
-
-## VERSION CHANNELS
-
-`extractChannel()` maps:
-- Dist-tags (`next`, `beta`) → channel name directly
-- Prerelease versions (`1.0.0-beta.1`) → channel from prerelease prefix (`alpha`, `beta`, `rc`, `canary`, `next`)
-- Stable versions → `latest`
-
-## INTEGRATION
-
-Registered in `create-session-hooks.ts` as `autoUpdateChecker`. Part of the Session Tier hook composition.
-
-## RELATED
-
-Two `zauc-mocks-*` directories in `src/hooks/` exist specifically to test this hook with mocked dependencies (hook orchestration, including CLI run mode, is covered by `hook.test.ts` here):
-- `zauc-mocks-cache/` -- tests cache invalidation paths
-- `zauc-mocks-bg/` -- tests background check scheduling
-
-## CROSS-REFERENCES
-
-- Parent: [`src/hooks/AGENTS.md`](../AGENTS.md) -- Session Tier hook list
-- [`src/cli/AGENTS.md`](../../cli/AGENTS.md) -- CLI uses the same npm dist-tag helpers
+- Tests that need `mock.module()` live in `../zauc-mocks-bg/`, `../zauc-mocks-cache/`, `../zauc-mocks-ws/` and `../zauc-sync-mocks/`.
+- `src/cli/` (doctor, get-local-version, install-native) imports the channel and version helpers from here.

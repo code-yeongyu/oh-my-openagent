@@ -202,7 +202,7 @@ describe("attach events", () => {
 })
 
 // omo#11999 item 1: the replay buffer a late listener reads is bounded; the newest events always replay.
-test("a listener added later replays at most the newest bound many events", async () => {
+test("a late listener replays the snapshot and newest records within the 512-event bound", async () => {
   const script = scriptedClient()
   const attach = await attachOver(script)
   script.emit(script.snapshotEvent(1))
@@ -210,10 +210,12 @@ test("a listener added later replays at most the newest bound many events", asyn
   for (let i = 0; i < total; i++) script.emit(script.records(1, `m${i}`))
   const seen: string[] = []
   attach.onEvent((event) => {
-    if (event.kind === "records") seen.push(String((event.records as { text?: string }[])[0]?.text))
+    if (event.kind === "snapshot") seen.push(`snapshot ${event.snapshot.attach_id}`)
+    if (event.kind === "records") seen.push(String(event.records[0]?.["text"]))
   })
-  expect(seen.length).toBeLessThanOrEqual(512)
-  expect(seen[seen.length - 1]).toBe(`m${total - 1}`)
+  expect(seen).toHaveLength(512)
+  expect(seen[0]).toBe("snapshot 1")
+  expect(seen.slice(1)).toEqual(Array.from({ length: 511 }, (_, i) => `m${total - 511 + i}`))
 })
 
 // #16582 F7: a detach the service refuses or does not answer still ends the attach locally; otherwise every

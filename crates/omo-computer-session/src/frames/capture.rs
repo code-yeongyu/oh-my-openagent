@@ -1,5 +1,5 @@
 //! `capture` / `screenshot`: the display identity read before and after, the backend capture
-//! (the pointer in the frame by default, `cursor:false` for a pointer-free frame, the
+//! (window pointers only during a foreground lease, `cursor:false` for a pointer-free frame, the
 //! `crosshair` falsifier drawn at the received point), the frame record, then the byte ladder
 //! PNG -> JPEG -> artifact.
 
@@ -58,6 +58,8 @@ impl Session {
             .map_or(INLINE_BUDGET_BYTES, |max| max.min(INLINE_BUDGET_BYTES));
         let crosshair = crosshair.map(|at| Point { x: at.x, y: at.y });
         let frame = self.capture_frame(&target, cursor, crosshair)?;
+        self.recheck_bound_handle()
+            .map_err(|refused| refused.refusal)?;
         let delivery = ladder(frame.bytes.bytes.clone(), budget, &NoJpeg);
         self.capture_reply(mode, frame, delivery)
     }
@@ -78,6 +80,11 @@ impl Session {
             .opened
             .as_ref()
             .map_or(ReportMode::Null, |opened| opened.report_mode);
+        let selector = DisplaySelector::parse(target);
+        if selector.is_none() && cursor && self.holds_lease() {
+            self.reconcile_stop();
+        }
+        let cursor = cursor && (selector.is_some() || self.holds_lease());
         let options = CaptureOptions {
             cursor,
             crosshair,
@@ -92,7 +99,7 @@ impl Session {
             )
         );
         let before = self.backend.displays().ok();
-        let (bytes, geometry) = match DisplaySelector::parse(target) {
+        let (bytes, geometry) = match selector {
             Some(selector) => {
                 let plan = self.display_plan(&selector)?;
                 let source = match (&selector, plan.shown.as_slice()) {

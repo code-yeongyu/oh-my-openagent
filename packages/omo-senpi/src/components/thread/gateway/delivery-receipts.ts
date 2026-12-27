@@ -1,45 +1,20 @@
-import { receiptStorageKey } from "./receipt-storage-key"
+import { receiptStorageKey, type StoredReceiptRow } from "./receipt-storage-key"
 import { GATEWAY_RECEIPT_RETENTION_MS } from "./constants"
 import { resultFromRow } from "./result"
 import type { EnqueueOutcome, EnqueueRequest } from "./types"
 import { type StoreContext, refused, selectRow, queuePosition, write, transaction } from "./store-ops"
-
-type ReceiptRecord = {
-  readonly args_hash: string
-  readonly status: "prepared" | "completed" | "uncertain"
-  readonly delivery_id: string | null
-  readonly owner_instance: string
-  readonly result: string | null
-  readonly expires_at: number
-}
-
-export function selectReceipt(
-  ctx: StoreContext,
-  principal: string,
-  key: string | Uint8Array,
-): ReceiptRecord | undefined {
-  const found = ctx.sql.one(
-    ["args_hash", "status", "delivery_id", "owner_instance", "result", "expires_at"],
-    "SELECT args_hash, status, delivery_id, owner_instance, result, expires_at FROM receipts WHERE principal = ? AND operation = 'deliver' AND idempotency_key = ?",
-    [principal, key],
-  )
-  if (found === undefined) return undefined
-  return {
-    args_hash: String(found.args_hash),
-    status: found.status as ReceiptRecord["status"],
-    delivery_id: found.delivery_id === null ? null : String(found.delivery_id),
-    owner_instance: String(found.owner_instance),
-    result: found.result === null ? null : String(found.result),
-    expires_at: Number(found.expires_at),
-  }
-}
 
 type ReceiptRetry = Pick<EnqueueRequest, "now" | "sender_principal" | "endpoint_kind"> & {
   readonly receipt: Pick<EnqueueRequest["receipt"], "idempotency_key" | "args_hash">
 }
 
 /** How a retry under an existing delivery receipt is answered. */
-export function classifyReceipt(ctx: StoreContext, request: ReceiptRetry, receipt: ReceiptRecord): EnqueueOutcome {
+export function classifyReceipt(
+  ctx: StoreContext,
+  request: ReceiptRetry,
+  receipt: StoredReceiptRow,
+  storageKey: string | Uint8Array,
+): EnqueueOutcome {
   if (receipt.args_hash !== request.receipt.args_hash) {
     return refused("idempotency_conflict", "The idempotency key was already used with different arguments.")
   }
@@ -65,12 +40,7 @@ export function classifyReceipt(ctx: StoreContext, request: ReceiptRetry, receip
     write(
       ctx,
       "UPDATE receipts SET status = 'completed', result = ?, updated_at = ? WHERE principal = ? AND operation = 'deliver' AND idempotency_key = ?",
-      [
-        JSON.stringify(result),
-        request.now,
-        request.sender_principal,
-        receiptStorageKey(ctx, request.sender_principal, "deliver", request.receipt.idempotency_key, request.now),
-      ],
+      [JSON.stringify(result), request.now, request.sender_principal, storageKey],
     )
     return { kind: "replay", result }
   }
@@ -82,7 +52,7 @@ export function classifyReceipt(ctx: StoreContext, request: ReceiptRetry, receip
         "the sender lost the acknowledgement before the target admitted the delivery",
         request.now,
         request.sender_principal,
-        receiptStorageKey(ctx, request.sender_principal, "deliver", request.receipt.idempotency_key, request.now),
+        storageKey,
       ],
     )
   }
@@ -96,13 +66,19 @@ export function classifyReceipt(ctx: StoreContext, request: ReceiptRetry, receip
   )
 }
 
-export function insertReceipt(ctx: StoreContext, request: EnqueueRequest, deliveryId: string, answer: unknown): void {
+export function insertReceipt(
+  ctx: StoreContext,
+  request: EnqueueRequest,
+  storageKey: string | Uint8Array,
+  deliveryId: string,
+  answer: unknown,
+): void {
   write(
     ctx,
     "INSERT INTO receipts (principal, operation, idempotency_key, args_hash, status, delivery_id, owner_instance, result, created_at, updated_at, expires_at) VALUES (?, 'deliver', ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     [
       request.sender_principal,
-      receiptStorageKey(ctx, request.sender_principal, "deliver", request.receipt.idempotency_key, request.now),
+      storageKey,
       request.receipt.args_hash,
       answer === undefined ? "prepared" : "completed",
       deliveryId,

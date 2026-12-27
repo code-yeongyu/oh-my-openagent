@@ -1,71 +1,40 @@
-# shared-skills — Cross-Harness SKILL.md Bundle (Skills)
+# shared-skills - Cross-Harness SKILL.md Bundle
 
-**Generated:** 2026-08-24 (f3642fcda)
+Hand-written skills shared by the OpenCode, Codex and Senpi editions. Each skill is `skills/<name>/SKILL.md` (frontmatter `name` and a single-line `description` with triggers) with optional `references/`, `scripts/` and `agents/openai.yaml`. SKILL.md is a router; the detail lives in `references/`.
 
-## OVERVIEW
+`sharedSkillsRootPath()` in `index.mjs` returns the absolute `skills/` path. It probes several relative locations nearest-first, because the module is inlined into bundles that land in different directories.
 
-Hand-authored, cross-harness skill bundle shared between the OpenCode and Codex editions. Mostly authored skill data, with skill-owned scripts/assets when required and no transform inside the package. `index.mjs` exports `sharedSkillsRootPath()` returning the absolute path to `skills/`; it probes `SKILLS_PROBE_SPECIFIERS` (`./skills/`, `../skills/`, `../../skills/`) nearest-first and returns the first that exists, falling back to the sibling path. The three levels cover `dist/index.js` (sibling), `dist/cli/index.js` (parent), and the Codex marketplace layout `plugins/omo/dist/cli/` (grandparent). Package: `@oh-my-opencode/shared-skills` (`files`: `index.mjs`, `index.d.ts`, `skills`).
+## How a skill reaches each edition
 
-## SKILLS (20 under `skills/<name>/`)
+| Edition | Path |
+|---------|------|
+| OpenCode | `skills-loader-core` reads `skills/` at runtime with scope `shared`. `bun run build:shared-skills-assets` also copies it verbatim into `dist/skills` for local builds; npm ships only `packages/shared-skills/skills` (#15400). |
+| Codex | `packages/omo-codex/plugin/scripts/sync-skills.mjs` copies component-owned skills first, skips shared skills of the same name, then rewrites the rest for Codex and writes `agents/openai.yaml` metadata |
+| Senpi | `packages/omo-senpi/plugin/scripts/sync-skills.mjs` rewrites the shared text for Senpi. Skills in `packages/omo-senpi/skills/` replace shared ones of the same name. |
 
-`programming`, `debugging`, `eval-integrity`, `frontend`, `visual-qa`, `ast-grep`, `coding-agent-sessions`, `data-scientist`, `git`, `github`, `refactor`, `review-work`, `ulw-execute`, `ulw-plan`, `ulw-research`, `init-deep`, `remove-ai-slops`, `lsp-setup`, `ultimate-browsing`, `browser`.
+- `ulw-plan` is maintained by hand in three places: here, in `packages/omo-codex/plugin/components/ultrawork/skills/ulw-plan/` and in `packages/omo-senpi/skills/ulw-plan/`. Keep them in step; no sync copies between them.
+- Senpi's `ulw-research` takes `scripts/` and the listed references from here byte-for-byte; see [`skills/ulw-research/AGENTS.md`](skills/ulw-research/AGENTS.md).
+- Skills with the `lcx-` prefix are Codex-only and live in `packages/omo-codex/plugin/components/lcx/skills/`.
+- `skill-source-filter.mjs` decides what the Codex and Senpi syncs leave out: tests, caches and source metadata.
 
-`browser` carries a staged runtime: `stage-omowright-runtime.mjs` bundles the root `omowright` devDependency (one ESM file plus its `page-bundle.js` and a digest manifest) into `skills/browser/runtime/omowright/` at build/prepack time (`materialize-shared-upstreams.mjs` calls it). The directory is gitignored and packed through the skill's `.npmignore`; `--check` is the freshness gate. Every shipped browser instruction (visual-qa, debugging, frontend, review-work, ulw-*, ultimate-browsing Tier 2, the ultrawork directives) routes to that runtime through the skill's `scripts/omowright.mjs` loader.
+## Skills with their own runtime
 
-`ultimate-browsing` is the one skill carrying a real sub-project: `skills/ultimate-browsing/engine/` is a 13-file Python package (11 modules plus `__init__` and `__main__`) with its own CLI, config schemas, and test suite. It is a deliberately pinned, locally diverged snapshot of `fivetaku/insane-search`, not a follow-HEAD mirror. Before changing or re-importing it, read [`skills/ultimate-browsing/engine/AGENTS.md` §UPSTREAM BASELINE AND VERSION POLICY](skills/ultimate-browsing/engine/AGENTS.md#upstream-baseline-and-version-policy).
+- `browser`: `stage-omowright-runtime.mjs` bundles the root `omowright` devDependency into the gitignored `skills/browser/runtime/omowright/` at build and prepack time; `--check` tests freshness. Every other skill that needs a browser routes through `skills/browser/scripts/omowright.mjs`.
+- `ultimate-browsing`: `engine/` is a pinned, locally changed snapshot of an upstream Python project. Read [its version policy](skills/ultimate-browsing/engine/AGENTS.md#upstream-baseline-and-version-policy) before you change or re-import it.
+- [`ast-grep`](skills/ast-grep/AGENTS.md), [`coding-agent-sessions`](skills/coding-agent-sessions/AGENTS.md), [`ulw-research`](skills/ulw-research/AGENTS.md) and [`visual-qa`](skills/visual-qa/AGENTS.md) have their own guides. `github` is a TypeScript SDK with vendored parts guarded by `github-skill-vendor-manifest.test.ts`.
 
-The Codex-only `lcx-report-bug`, `lcx-contribute-bug-fix`, and `lcx-doctor` skills live under `packages/omo-codex/plugin/components/lcx/skills/`; they are no longer authored in this package.
+## Third-party frontend references (DMCA-safe)
 
-Per-skill layout: `SKILL.md` (YAML frontmatter `name:` + single-line `description:` with triggers) + optional `references/` (the real content; SKILL.md is a router/index) + optional `scripts/` + optional `agents/openai.yaml` (3 skills carry the Codex agent role declaration). `ulw-research/scripts/` is a zero-dependency Node CLI (`report-tools.mjs`) for the deliverable phase, documented in `skills/ulw-research/AGENTS.md`; the senpi native `ulw-research` skill has no copy of it and receives `scripts/` plus `references/report-gates.md`, `references/deliverable-phase.md`, `references/report-visualization.md`, `references/fact-ledger-grammar.md`, `references/fidelity-claim-kinds.md`, and `references/unit-rules.md` byte-for-byte at senpi sync time.
+The brand, taste-skill and designpowers references of the `frontend` skill are third-party content. Never commit a copy. Each upstream is a pinned git submodule under `upstreams/`, and the build copies the referenced files into `skills/frontend/references/design/` and `references/designpowers/vendor/`.
 
-## PIPELINE
+- `scripts/frontend-refs-manifest.mjs` is the one map of upstream files. `scripts/materialize-frontend-refs.mjs` copies them verbatim, except that it may JSON-quote an unquoted `description:` in a SKILL.md so the frontmatter parses.
+- `packages/omo-codex/plugin/scripts/materialize-shared-upstreams.mjs` initializes the submodules and materializes. The Codex plugin build, `build:shared-skills-assets` and the root `prepack` run it with `--strict`, before `sync-skills.mjs`. Only `script/agent/setup.sh` tolerates a failed submodule init.
+- The copies are gitignored by `skills/frontend/.gitignore`, and `skills/frontend/.npmignore` keeps them in the npm package. The project's own design docs are un-ignored by name in that `.gitignore`: add a new one there and to `designOriginals` in the manifest.
+- `ATTRIBUTION.md` pins each upstream SHA. Bump with `script/update-frontend-upstreams.mjs` (`--check` compares pins with submodule heads). `provenance-gate.test.ts` fails when a third-party path is committed, a file is missing or a pin drifts.
 
-```
-skills/ (source)
-  ├─ build:shared-skills-assets (root) → cp -R skills dist/skills          # literal copy, no transform
-  ├─ skills-loader-core → loadSkillsFromDir(sharedSkillsRootPath(), scope:"shared")   # OpenCode runtime
-  └─ omo-codex/plugin/scripts/sync-skills.mjs → plugin/skills/             # the only transformer
-        1. copies 10 omo-codex COMPONENT skills FIRST (comment-checker, lcx-*, lsp, rules,
-           teammode, ulw-loop, ulw-plan, ultrawork from plugin/components/*/skills/*); same-named
-           shared skills are skipped → ulw-plan/ultrawork in Codex come from components, NOT from here
-        2. copies remaining shared skills
-        3. adaptSkillForCodex(): inserts Codex Harness Tool Compatibility sections; overlays
-           ulw-execute/review-work; writes agents/openai.yaml display metadata with the "(OmO) "
-           prefix; filters out tests, caches, and source metadata
-        → ships to ~/.codex/.../skills/
-```
+## Rules
 
-## FRONTEND THIRD-PARTY REFS — SUBMODULE-ONLY + BUILD-MATERIALIZE (DMCA-safe)
-
-The `frontend` skill's brand / taste-skill / designpowers references are third-party content. Under the DMCA-safe model the repo holds ZERO committed copies; each upstream is a pinned git submodule under `upstreams/<name>` (NOT under `skills/`, so it never lands in the tarball), and the build materializes the referenced files path-mapped into `skills/frontend/references/{design,designpowers/vendor}`. File bodies are copied verbatim, except materialized `SKILL.md` frontmatter may normalize an unquoted single-line `description:` scalar into a JSON-quoted YAML string so Codex/OpenCode frontmatter parsing stays deterministic (the description text itself is unchanged).
-
-```
-upstreams/{open-design,taste-skill,designpowers}                 # pinned submodules (provenance, build input)
-  └─ packages/shared-skills/scripts/frontend-refs-manifest.mjs   # single source of truth: partition + upstream path map
-       └─ packages/shared-skills/scripts/materialize-frontend-refs.mjs   # path-mapped copy + SKILL.md description quoting → references/{design,designpowers/vendor}
-            └─ chokepoint: packages/omo-codex/plugin/scripts/materialize-shared-upstreams.mjs  (submodule init + materialize)
-                 • PREPENDED to the codex plugin build chain BEFORE sync-skills.mjs (every ship path runs it)
-                 • root build:shared-skills-assets + root prepack also run it
-```
-
-- The materialized files are GITIGNORED (`skills/frontend/.gitignore`) so they are never committed; a `skills/frontend/.npmignore` overrides that `.gitignore` for npm pack so the materialized refs DO ship. The lazycodex marketplace sync is a raw file copy and ships whatever is on disk after the plugin build materialized it.
-- The §4 project-original design docs (`README.md`, `_INDEX.md`, `ambience-skill.md`, `aside.md`, `clone-from-url.md`, `component-catalogs.md`, `design-system-architecture.md`, `dribbble.md`, `grounding.md`, `interaction-skill.md`, `layout-skill.md`, `lazyweb.md`, `print-paged-media.md`, `react-dev-tooling-skill.md`, `stylegallery.md`) and all of `references/perfection/*` stay committed (un-ignored in `.gitignore`).
-- ATTRIBUTION pins each upstream's SHA (`Pinned upstream commit:`); `script/update-frontend-upstreams.mjs` bumps the submodules + rewrites the pins (`--check` verifies pins == submodule HEAD, no network). `provenance-gate.test.ts` fails CI if any third-party path is committed, the materialize set is missing, or a pin drifts. `materialize-frontend-refs.test.ts` covers the allowed `SKILL.md` description quoting normalization.
-- Submodule init is non-fatal ONLY in `script/agent/setup.sh` (offline devs get a working tree minus brand refs); the plugin build chain runs it `--strict` so CI/publish ship a complete package.
-
-## CONSUMERS
-
-- `skills-loader-core` (`workspace:*`) — default `skillsRootPath` for builtin/shared skill loading.
-- `omo-opencode/src/cli/install-ast-grep-sg.ts` — finds the ast-grep skill dir for binary install.
-- `omo-codex/plugin` (`file:` dep) — `sync-skills.mjs` is the only transformer.
-
-## NOTES
-
-- **No generator builds the skills** — they are authored by hand; the build step is a plain `cp -R`.
-- **Test files, caches, and source metadata are excluded** when Codex copies skills.
-- **Bundled scripts never write next to themselves** (#11373): the skills tree ships inside the signed desktop app, where one new file breaks the code signature. Python entries set `sys.dont_write_bytecode` before importing a sibling module and documented commands pass `-B` (a `python3 -m` entry is only safe with `-B`, because the interpreter compiles the package before any of its code runs); downloads and caches go to a user cache dir. `bundled-skill-scripts-write-nothing.test.ts` runs every bundled Python entry against a writable shipped copy and fails on any added or changed file.
-- **`lcx-` prefix = Codex-only** (no OpenCode counterpart). Frontmatter has NO `location:` field (unlike `.agents/skills/`).
-- **Packaging is pinned** by `omo-opencode/src/shared-skills-package.test.ts` (workspace inclusion + `files` entries + every skill parses).
-- **Skill CONTENT is PROSE — do NOT pin its wording with a test.** A skill body is instructions the model reads; asserting what it *says* (`toContain` a sentence, `not.toContain` old wording, word/char counts) guards a diff, not behavior, and blocks every legitimate edit — see `.omo/rules/test-discipline.md` §PROMPT TESTS. Guard only what a MACHINE consumes: packaging (`omo-opencode/src/shared-skills-package.test.ts`, above), personal-token scrubbing (`depersonalization-gate.test.ts` — a security exclusion), the third-party manifest (`frontend-thirdparty-manifest.test.ts`), the root-path probe (`shared-skills-root-path.test.ts`), `upstreams.test.ts`, the stylegallery routing membership (`frontend-stylegallery-routing.test.ts`), and the ultimate-browsing runtime pins (`ultimate-browsing-runtime-pins.test.ts`). A pure-prose skill edit ships on review with NO new test; the prose-pinning contract tests that used to sit here were removed as pretend-coverage.
-- **ulw-plan is dual-maintained by hand** (here AND `omo-codex/plugin/components/ultrawork/skills/ulw-plan/`) — sync-skills does NOT copy the shared version to Codex; keep both in step.
-- Parent: [`packages/AGENTS.md`](../AGENTS.md).
+- Bundled scripts must never write next to themselves (#11373): the skills ship inside the signed desktop app, and one new file breaks its signature. Python entries set `sys.dont_write_bytecode` before importing a sibling, documented commands pass `-B` (required for `python3 -m`), and caches go to a user cache directory. `bundled-skill-scripts-write-nothing.test.ts` enforces it.
+- Do not pin skill wording with a test; see `.omo/rules/test-discipline.md`, "PROMPT TESTS". Test only what a machine reads: packaging, the depersonalization gate, manifests, the root-path probe and routing membership. A prose-only edit ships without a new test.
+- `depersonalization-gate.test.ts` is a security exclusion: no personal paths, tokens or preferences in a shipped skill.
+- `packages/omo-opencode/src/shared-skills-package.test.ts` pins this package's `package.json` exactly.

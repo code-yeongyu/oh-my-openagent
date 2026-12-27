@@ -84,10 +84,8 @@ describe("memory pressure compile wiring", () => {
       { type: "before_agent_start", prompt: "continue", systemPrompt: "BASE" },
       sessionContext("session-pressure"),
     )
-    await writeFile(
-      join(repo.dir, "system/persona.md"),
-      `${header}${"Z".repeat(400 - Buffer.byteLength(header, "utf8"))}`,
-    )
+    const wrapper = "<self>\n<projection>$MEMORY_DIR/system/persona.md</projection>\n\n</self>"
+    await writeFile(join(repo.dir, "system/persona.md"), `${header}${"Z".repeat(400 - Buffer.byteLength(wrapper))}`)
     await repo.commitWrite(["system/persona.md"], "grow system memory", {
       agentId: identity,
       authorName: "Pressure Agent",

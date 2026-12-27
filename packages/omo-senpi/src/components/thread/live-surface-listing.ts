@@ -65,7 +65,7 @@ export type EndpointListerInput = {
 }
 
 export function createEndpointLister(
-  { legacy, platform, exists, tuiVersions, learnTuiCommands, callFrame }: SurfaceDialer,
+  { legacy, platform, exists, tuiVersions, learnTuiCommands, forgetSocket, pruneSockets, callFrame }: SurfaceDialer,
   endpoints: () => Promise<readonly KnownEndpoint[]>,
   { now, readSecret, reportTuiFailure }: EndpointListerInput,
 ) {
@@ -79,6 +79,7 @@ export function createEndpointLister(
     error: unknown,
     reason: "live_unresponsive" | "dead" | "identity_unproven" | null,
   ): Promise<EndpointListing> => {
+    if (endpoint.kind === "tui" && reason === "dead") forgetSocket(endpoint.socket)
     if (endpoint.kind === "tui" && reason !== null && tuiFailures.get(endpoint.socket) !== reason) {
       tuiFailures.set(endpoint.socket, reason)
       const host = createHash("sha256").update(endpoint.socket).digest("hex").slice(0, 16)
@@ -223,10 +224,11 @@ export function createEndpointLister(
         return result
       }),
     )
-    for (const socket of tuiFailures.keys())
-      if (!found.some((endpoint) => endpoint.socket === socket)) tuiFailures.delete(socket)
-    for (const socket of [...lastListed.keys()])
-      if (!found.some((endpoint) => endpoint.socket === socket)) lastListed.delete(socket)
+    const activeSockets = new Set(found.map((endpoint) => endpoint.socket))
+    const activeResolved = new Set(found.map((endpoint) => resolve(endpoint.socket)))
+    for (const socket of tuiFailures.keys()) if (!activeSockets.has(socket)) tuiFailures.delete(socket)
+    for (const socket of [...lastListed.keys()]) if (!activeSockets.has(socket)) lastListed.delete(socket)
+    pruneSockets(activeResolved)
     // Nothing answered: the same failure a single-endpoint client has always raised, legacy first -
     // unless the caller takes nothing live as the offline case (a send), which reads the disk instead.
     // A host refused for its identity is there and holds threads, so its refusal is that failure, never the legacy socket's

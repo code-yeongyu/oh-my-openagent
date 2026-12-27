@@ -1,11 +1,12 @@
 #!/usr/bin/env node
-import { join } from "node:path"
+import { dirname, join } from "node:path"
 import { pathToFileURL } from "node:url"
 
 import {
   buildExtension,
   extensionBuildPaths,
   GATEWAY_STORE_WORKER_NAME,
+  MCP_SEED_CATALOGS_FILE_NAME,
   loroWasmSourcePath,
   MEMORY_SYNC_ASSET_NAMES,
   MEMORY_SYNC_WASM_NAME,
@@ -20,6 +21,7 @@ export {
   buildExtension,
   checkExtensionCurrent,
   GATEWAY_STORE_WORKER_NAME,
+  MCP_SEED_CATALOGS_FILE_NAME,
   loroWasmSourcePath,
   MEMORY_SYNC_ASSET_NAMES,
   MEMORY_SYNC_WASM_NAME,
@@ -41,6 +43,7 @@ if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.a
     computerUseOutputPath,
     gatewayStoreWorkerOutputPath,
     threadSdkOutputPath,
+    builtinMcpsRuntimeOutputPath,
   } = extensionBuildPaths
   if (process.argv.includes("--check")) {
     runBuildCommand("node", [join(scriptDir, "build-daemon-launch-spec.mjs"), "--check"])
@@ -57,7 +60,7 @@ if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.a
   } else {
     await buildExtension()
     console.log(
-      `Built omo-senpi extensions: ${outputPath}, ${taskOutputPath}, ${memberOutputPath}, ${supervisorOutputPath}, ${advisorRuntimeOutputPath}, ${sidePanelRuntimeOutputPath}, ${computerUseOutputPath}, ${gatewayStoreWorkerOutputPath}, ${threadSdkOutputPath}`,
+      `Built omo-senpi extensions: ${outputPath}, ${taskOutputPath}, ${memberOutputPath}, ${supervisorOutputPath}, ${advisorRuntimeOutputPath}, ${sidePanelRuntimeOutputPath}, ${computerUseOutputPath}, ${gatewayStoreWorkerOutputPath}, ${threadSdkOutputPath}, ${builtinMcpsRuntimeOutputPath}, ${join(dirname(outputPath), MCP_SEED_CATALOGS_FILE_NAME)}`,
     )
   }
 }

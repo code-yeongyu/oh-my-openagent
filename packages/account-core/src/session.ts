@@ -80,7 +80,7 @@ export type BeforeKeysDiscarded = ((discarded: DiscardedCredential) => Promise<v
 }
 
 /**
- * This machine's device service, told about the sign-in from memory (design D r9 sections 4-5): `adopt` gets a fresh
+ * This machine's device service, told about the sign-in (design D r9 sections 4-5): `adopt` gets a
  * sign-in's credential after the signed-out marker is gone, `forget` runs at every local end of a sign-in (logout on
  * every path, forget, a session the service ended). Neither ever reads the credential store, and neither throws: a
  * device service that is down or refuses never fails a sign-in or a sign-out.
@@ -91,7 +91,11 @@ export type MachineDeviceState =
   | { readonly kind: "unknown"; readonly reason: string; readonly endpoint?: string }
 
 export type DeviceServiceHandoff = {
-  readonly adopt: (credentials: Credentials) => Promise<void>
+  /**
+   * `renew` answers a stored sign-in with a live token, null once signed out. It is asked only when a service runs and
+   * the sign-in names no account, which is the one case that needs the token (#16675).
+   */
+  readonly adopt: (credentials: Credentials, renew?: () => Promise<Credentials | null>) => Promise<void>
   readonly forget: () => Promise<void>
   /**
    * What this machine's device service holds (#6503): `absent` only when no service runs or it holds no device;
@@ -489,6 +493,33 @@ export function createSession(options: {
         await store.clear()
       })
       await deviceService?.forget()
+    },
+    /**
+     * Owner-confirmed local start-over (#13858): under the credential lock, forgets ONLY an item whose authoritative
+     * state is still `refreshState === "uncertain"`, and NEVER calls `deviceService.forget()`. If another writer (such
+     * as a concurrent `omo account adopt`) replaced it with a usable credential or unreadable data in the meantime,
+     * leaves it intact and reports that state so the caller refuses instead of wiping it.
+     */
+    async forgetUncertainLocal(): Promise<
+      | { readonly kind: "forgotten" }
+      | { readonly kind: "absent" }
+      | { readonly kind: "usable"; readonly device: { readonly id: string; readonly name: string } }
+      | { readonly kind: "unreadable" }
+    > {
+      return locked(async () => {
+        let current: Credentials | null
+        try {
+          current = await store.readAuthoritative()
+        } catch (error) {
+          if (error instanceof InvalidCredentialState) return { kind: "unreadable" }
+          throw error
+        }
+        if (current === null) return { kind: "absent" }
+        if (current.refreshState !== "uncertain") return { kind: "usable", device: current.device }
+        await discard(current, "forget")
+        await store.clear()
+        return { kind: "forgotten" }
+      })
     },
     accessSnapshot: snapshot,
     // #13265: the signed-in account's email. accessTokenImpl, not the sibling property, so the same session reads it.

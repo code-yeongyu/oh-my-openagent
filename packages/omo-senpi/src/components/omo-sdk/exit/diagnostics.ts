@@ -50,6 +50,7 @@ export const DOCTOR: SurfaceExits = {
       "grant_provider",
       "grant_revoked",
       "grant_unknown",
+      "held_by_device_service",
       "host_error",
       "host_not_answering",
       "device_unavailable",

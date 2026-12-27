@@ -4,6 +4,9 @@
     ".": {
       "entry": [
         "scripts/check-third-party-notices.mjs",
+        "scripts/ci/check-tla-deadlock.mjs",
+        "scripts/ci/check-tla-mutations.mjs",
+        "scripts/ci/review-evidence.mjs",
       ]
     }
   }

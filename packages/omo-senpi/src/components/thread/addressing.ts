@@ -43,6 +43,7 @@ import { basename } from "node:path"
 
 import type { ThreadStatus, ThreadSummary } from "./contracts"
 import { threadToolFailure, type ThreadErrorCode } from "./errors"
+import type { ThreadOperationErrorCode } from "./operation-errors"
 import { canonicalPath, gitWorktreeRoot } from "./workspace-root"
 
 // A thread as the addressing layer sees it: the shared summary plus the
@@ -174,7 +175,7 @@ function guardInput(value: string, what: string): Guarded {
 // stays taxonomy-validated; candidates ride both the top level (the addressing
 // contract) and details (the ThreadDataError convention in errors.ts).
 function addressError(
-  code: ThreadErrorCode,
+  code: ThreadOperationErrorCode,
   message: string,
   nextAction: string,
   candidates?: readonly ThreadCandidate[],
@@ -240,18 +241,39 @@ function toCandidates(matches: readonly ThreadAddressEntry[]): readonly ThreadCa
     .map(toCandidate)
 }
 
-// One root resolver per call: the git root of each directory comes from workspace-root.ts's process-wide cache (#16107).
+// One root resolver per call: memoizes gitWorktreeRoot (#16107) so duplicate cwds—including deleted
+// worktrees—resolve at most once per listing or resolution call.
 function makeRootResolver(): (dir: string) => string | null {
-  return (dir: string) => gitWorktreeRoot(dir)
+  const m = new Map<string, string | null>()
+  return (dir) => {
+    if (m.has(dir)) return m.get(dir) ?? null
+    const r = gitWorktreeRoot(dir)
+    m.set(dir, r)
+    return r
+  }
 }
 
-function sameWorkspace(entryCwd: string, callerRoot: string, rootOf: (dir: string) => string | null): boolean {
+function makeCanonicalResolver(): (path: string) => string {
+  const m = new Map<string, string>()
+  return (p) => {
+    const h = m.get(p)
+    if (h !== undefined) return h
+    const r = canonicalPath(p)
+    m.set(p, r)
+    return r
+  }
+}
+
+function sameWorkspace(
+  entryCwd: string,
+  callerRoot: string,
+  rootOf: (dir: string) => string | null,
+  canonicalOf: (path: string) => string,
+): boolean {
   const entryRoot = rootOf(entryCwd)
   const callerRootTop = rootOf(callerRoot)
-  if (entryRoot !== null && callerRootTop !== null) {
-    return canonicalPath(entryRoot) === canonicalPath(callerRootTop)
-  }
-  return canonicalPath(entryCwd) === canonicalPath(callerRoot)
+  if (entryRoot !== null && callerRootTop !== null) return canonicalOf(entryRoot) === canonicalOf(callerRootTop)
+  return canonicalOf(entryCwd) === canonicalOf(callerRoot)
 }
 
 /**
@@ -279,15 +301,15 @@ export function workspaceEntries(
   const callerRoot = typeof callerWorkspaceRoot === "string" ? callerWorkspaceRoot.trim() : ""
   if (callerRoot.length === 0) return []
   const rootResolver = makeRootResolver()
-  return entries.filter((entry) => sameWorkspace(entry.cwd, callerRoot, rootResolver))
+  const canonicalResolver = makeCanonicalResolver()
+  return entries.filter((entry) => sameWorkspace(entry.cwd, callerRoot, rootResolver, canonicalResolver))
 }
 
 function scopedIdHit(
   entry: ThreadAddressEntry,
   opts: ThreadResolveOptions,
-  callerRoot: string,
   hasCallerRoot: boolean,
-  rootResolver: (dir: string) => string | null,
+  inCallerWorkspace: (cwd: string) => boolean,
 ): ThreadResolveResult {
   // A thread on another device belongs to the account, not to a workspace of this device (decision 0027).
   if (opts.all_scope === true || entry.transport !== undefined) return { kind: "ok", entry, resolution: "id" }
@@ -298,7 +320,7 @@ function scopedIdHit(
       "Set all_scope to address every workspace, or call thread_list (tool.thread_list() in an eval cell) from a session that knows its workspace.",
     )
   }
-  if (sameWorkspace(entry.cwd, callerRoot, rootResolver)) return { kind: "ok", entry, resolution: "id" }
+  if (inCallerWorkspace(entry.cwd)) return { kind: "ok", entry, resolution: "id" }
   return addressError(
     "scope_denied",
     `Thread ${entry.thread_id} exists outside this workspace.`,
@@ -349,14 +371,14 @@ export function resolveTarget(
   const callerRoot = typeof opts.callerWorkspaceRoot === "string" ? opts.callerWorkspaceRoot.trim() : ""
   const hasCallerRoot = callerRoot.length > 0
   const rootResolver = makeRootResolver()
+  const canonicalResolver = makeCanonicalResolver()
+  const inCallerWorkspace = (cwd: string): boolean => sameWorkspace(cwd, callerRoot, rootResolver, canonicalResolver)
 
   // The steps are thread-address-core's ladder (matchThread), shared with the remote client's sessions.resolve; this
   // function adds this device's workspace scope and words the outcome.
   // A thread on another device belongs to the account, not to a workspace of this device: it stays visible (decision 0027).
   const inScope = (entry: ThreadAddressEntry): boolean =>
-    opts.all_scope === true ||
-    entry.transport !== undefined ||
-    (hasCallerRoot && sameWorkspace(entry.cwd, callerRoot, rootResolver))
+    opts.all_scope === true || entry.transport !== undefined || (hasCallerRoot && inCallerWorkspace(entry.cwd))
   const hit = matchThread(entries, target, { view: ladderView, named: inScope, idPrefix: opts.id_prefix ?? true })
 
   // Step 1: the exact durable id wins immediately, across every entry; this device's book is listed first, so the ladder
@@ -364,13 +386,13 @@ export function resolveTarget(
   // only a session file (#15246).
   if (hit.kind !== "none" && hit.step === "id") {
     const first = hit.kind === "one" ? hit.entry : hit.entries[0]
-    if (first !== undefined) return scopedIdHit(first, opts, callerRoot, hasCallerRoot, rootResolver)
+    if (first !== undefined) return scopedIdHit(first, opts, hasCallerRoot, inCallerWorkspace)
   }
 
   // Step 1b: a sessionId (`rpc-N`, a short engine session id, another device's listing key) is an alias of the
   // durable thread_id. One live match resolves to that id; two are ambiguous and name the durable ids.
   if (hit.kind === "one" && hit.step === "session_id") {
-    const scoped = scopedIdHit(hit.entry, opts, callerRoot, hasCallerRoot, rootResolver)
+    const scoped = scopedIdHit(hit.entry, opts, hasCallerRoot, inCallerWorkspace)
     if (scoped.kind === "error" && scoped.code === "scope_denied") {
       return addressError(
         "scope_denied",
@@ -415,7 +437,7 @@ export function resolveTarget(
 
   // Step 3: a durable-id prefix, over every entry the id step sees, one entry per thread.
   if (hit.kind === "one" && hit.step === "id_prefix") {
-    const scoped = scopedIdHit(hit.entry, opts, callerRoot, hasCallerRoot, rootResolver)
+    const scoped = scopedIdHit(hit.entry, opts, hasCallerRoot, inCallerWorkspace)
     return scoped.kind === "ok" ? { ...scoped, resolution: "id_prefix" } : scoped
   }
   if (hit.kind === "many" && hit.step === "id_prefix") {
@@ -434,7 +456,7 @@ export function resolveTarget(
     const outOfScope = entries.filter(
       (entry) =>
         entry.transport === undefined &&
-        !sameWorkspace(entry.cwd, callerRoot, rootResolver) &&
+        !inCallerWorkspace(entry.cwd) &&
         normalizeThreadName(entry.name) === guard.normalized,
     )
     if (outOfScope.length > 0)

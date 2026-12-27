@@ -33,7 +33,7 @@ describe("createTaskChildPlanner", () => {
     const planner = createTaskChildPlanner(
       {
         categories: {
-          ultrabrain: {
+          deep: {
             model: "google/gemini-3.1-pro",
             variant: "high",
             reasoningEffort: "xhigh",
@@ -49,7 +49,7 @@ describe("createTaskChildPlanner", () => {
       prompt: "Find the hard bug.",
       parent_session_id: "parent-1",
       depth: 0,
-      category: "ultrabrain",
+      category: "deep",
     })
 
     // then
@@ -224,6 +224,12 @@ describe("createTaskChildPlanner", () => {
       "grep",
       "ls",
       "bash",
+      "x_search",
+      "web_search",
+      "webfetch",
+      "web_fetch",
+      "mcp_context7_resolve-library-id",
+      "mcp_context7_query-docs",
       "lsp_diagnostics",
       "lsp_goto_definition",
       "lsp_find_references",
@@ -422,7 +428,6 @@ describe("createTaskChildPlanner", () => {
     expect(result.error.code).toBe("unknown_target")
     expect(result.error.availableAgents).toEqual([
       "explore",
-      "librarian",
       "omo-native-code-reviewer",
       "omo-native-gate-reviewer",
       "omo-native-qa-executor",
@@ -447,17 +452,16 @@ describe("createTaskChildPlanner", () => {
     expect(result.error.code).toBe("unknown_target")
     expect(result.error.availableAgents).toEqual([
       "explore",
-      "librarian",
       "omo-native-code-reviewer",
       "omo-native-gate-reviewer",
       "omo-native-qa-executor",
       "plan-consultant",
       "plan-reviewer",
     ])
-    // writing survives when its Opus 5.5 rung resolves; ultrabrain's
+    // unspecified-high survives when its Opus 5.5 rung resolves; deep's
     // Astra-only chain is dead, so the dead-chain gate excludes it.
-    expect(result.error.availableCategories).toContain("writing")
-    expect(result.error.availableCategories).not.toContain("ultrabrain")
+    expect(result.error.availableCategories).toContain("unspecified-high")
+    expect(result.error.availableCategories).not.toContain("deep")
   })
 
   test("#given subagent_type naming a builtin agent whose chain no registry model satisfies #when planned #then it reports model_unavailable with the agent list", () => {
@@ -479,7 +483,6 @@ describe("createTaskChildPlanner", () => {
     expect(result.error.message).toContain("agents.explore.model")
     expect(result.error.availableAgents).toEqual([
       "explore",
-      "librarian",
       "omo-native-code-reviewer",
       "omo-native-gate-reviewer",
       "omo-native-qa-executor",
@@ -495,7 +498,7 @@ describe("createTaskChildPlanner plan variant", () => {
     const planner = createTaskChildPlanner(
       {
         categories: {
-          ultrabrain: {
+          deep: {
             model: "google/gemini-3.1-pro",
             variant: "high",
             reasoningEffort: "xhigh",
@@ -511,7 +514,7 @@ describe("createTaskChildPlanner plan variant", () => {
       prompt: "Find the hard bug.",
       parent_session_id: "parent-1",
       depth: 0,
-      category: "ultrabrain",
+      category: "deep",
     })
 
     // then
@@ -525,7 +528,7 @@ describe("createTaskChildPlanner plan variant", () => {
     const planner = createTaskChildPlanner(
       {
         categories: {
-          ultrabrain: {
+          deep: {
             model: "google/gemini-3.1-pro",
             reasoningEffort: "xhigh",
           },
@@ -540,7 +543,7 @@ describe("createTaskChildPlanner plan variant", () => {
       prompt: "Find the hard bug.",
       parent_session_id: "parent-1",
       depth: 0,
-      category: "ultrabrain",
+      category: "deep",
     })
 
     // then
@@ -552,7 +555,7 @@ describe("createTaskChildPlanner plan variant", () => {
     const planner = createTaskChildPlanner(
       {
         categories: {
-          ultrabrain: {
+          deep: {
             model: "google/gemini-3.1-pro",
             variant: "high",
           },
@@ -567,7 +570,7 @@ describe("createTaskChildPlanner plan variant", () => {
       prompt: "Find the hard bug.",
       parent_session_id: "parent-1",
       depth: 0,
-      category: "ultrabrain",
+      category: "deep",
     })
 
     // then
@@ -779,6 +782,56 @@ describe("createTaskChildPlanner architect tool contract", () => {
     expect(result.plan.toolAllowlist).toBeUndefined()
     expect(result.plan.toolDenylist).toBeUndefined()
     expect(result.plan.promptAppend).toBeDefined()
+  })
+})
+
+describe("createTaskChildPlanner category tool denial", () => {
+  function planDeepWithTools(
+    tools: Record<string, boolean>,
+    target: { readonly category: string; readonly model?: string } = { category: "deep" },
+  ) {
+    const planner = createTaskChildPlanner({ categories: { deep: { models: ["openai/gpt-6"], tools } } }, {}, () =>
+      registry([model("openai", "gpt-6")]),
+    )
+    return expectResolved(
+      planner({
+        prompt: "Fix it.",
+        parent_session_id: "root",
+        depth: 0,
+        ...target,
+      }),
+    ).plan
+  }
+
+  test("#given a category that sets a tool to false #when planned #then the plan denies that tool and allows nothing by name (#17764)", () => {
+    // when
+    const plan = planDeepWithTools({ mcp_db_query: false, read: true })
+
+    // then
+    expect(plan.toolDenylist).toEqual(["mcp_db_query"])
+    expect(plan.toolAllowlist).toBeUndefined()
+  })
+
+  // A workpool agent may name a category, current or retired, and pin its model; the pin must not lift the denial.
+  test.each(["deep", "ultrabrain"])(
+    "#given a category that sets a tool to false #when planned as %s with a pinned model #then the plan still denies that tool (#17764)",
+    (category) => {
+      // when
+      const plan = planDeepWithTools({ mcp_db_query: false, read: true }, { category, model: "openai/gpt-6" })
+
+      // then
+      expect(plan.toolDenylist).toEqual(["mcp_db_query"])
+      expect(plan.toolAllowlist).toBeUndefined()
+    },
+  )
+
+  test("#given a category that sets no tool to false #when planned #then no tool narrowing rides the plan (#17764)", () => {
+    // when
+    const plan = planDeepWithTools({ read: true })
+
+    // then
+    expect(plan.toolDenylist).toBeUndefined()
+    expect(plan.toolAllowlist).toBeUndefined()
   })
 })
 

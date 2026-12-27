@@ -6,6 +6,7 @@ import {
   createDarwinBackend,
   type DarwinBackend,
   dedicatedHelperMissing,
+  dedicatedStoreUnreadableError,
   guardHelperlessRead,
   helperAccess,
   type KeychainHelperOptions,
@@ -62,6 +63,8 @@ export function bindKeychainHelper(input: {
   readonly namespace: string
   readonly secrets: SecretApi
   readonly key: { readonly service: string; readonly name: string }
+  /** The entry belongs to an omo home other than the default one (#12978). */
+  readonly ownHome: boolean
   readonly background: boolean
   readonly origin: string
   readonly notice: (message: string) => void
@@ -81,8 +84,10 @@ export function bindKeychainHelper(input: {
         delete: (entry) => gatedSecrets(() => real.delete(entry)),
       }
   // A store given helper options (a test) never reads the real marker unless it hands one in.
-  const dedicatedActive =
-    options?.dedicatedStore ?? (options === undefined ? () => dedicatedStoreState() === "active" : () => false)
+  const userState = options?.dedicatedStore ?? (options === undefined ? () => dedicatedStoreState() : () => "absent")
+  // OmO's own keychain exists once per user and is erased when it is switched off, so only the default omo home uses it.
+  const ownHome = input.ownHome
+  const storeState = ownHome ? () => "absent" as const : userState
   const owned = new Map<boolean, Promise<DarwinBackend | null>>()
   // One resolution per process (helperAccess shares it), so the guard below reads the same answer the backend did.
   const access = options?.access ?? (() => helperAccess("the credential store"))
@@ -90,7 +95,9 @@ export function bindKeychainHelper(input: {
   // follows an enable or disable made by another process.
   const backend = (): Promise<DarwinBackend | null> => {
     if (!eligible) return Promise.resolve(null)
-    const dedicated = dedicatedActive()
+    const state = storeState()
+    if (state === "unreadable") return Promise.reject(dedicatedStoreUnreadableError())
+    const dedicated = state === "active"
     const cacheKey = `${key.service}\n${key.name}\n${input.background ? "bounded" : "interactive"}\n${dedicated ? "omo" : "login"}`
     const known = options === undefined ? backends.get(cacheKey) : owned.get(dedicated)
     if (known !== undefined) return known
@@ -101,7 +108,10 @@ export function bindKeychainHelper(input: {
       }
       return createDarwinBackend({
         dedicated,
-        access,
+        // Named, because the helper refuses a request without a store while OmO's own keychain is on.
+        access: ownHome
+          ? { ...access, call: (call, lease) => access.call({ ...call, store: "login" }, lease) }
+          : access,
         secrets: real,
         service: key.service,
         account: key.name,

@@ -29,7 +29,7 @@ oid := OrderID("o-456")
 
 GetUser(uid)              // ✅ OK
 GetUser(oid)              // ❌ cannot use oid (type OrderID) as UserID
-GetUser("u-123")          // ❌ untyped string literal — Go DOES catch this
+GetUser("u-123")          // compiles: an untyped string constant is assignable to UserID
 GetUser(UserID("u-123"))  // ✅ explicit conversion — accept it
 ```
 
@@ -178,7 +178,7 @@ func Render(e event.Event) string {
     case event.Deleted:
         return fmt.Sprintf("deleted %s (reason: %s)", v.UserID, v.Reason)
     default:
-        panic(fmt.Sprintf("unhandled event variant: %T", v))
+        panic(fmt.Sprintf("unhandled event variant: %T", v)) // no-excuse-ok: unreachable variant
     }
 }
 ```
@@ -191,12 +191,13 @@ The `panic` in `default` is the Go equivalent of TS's `assertNever` or Python's 
 # .golangci.yml
 linters:
   enable: [exhaustive]
-linters-settings:
-  exhaustive:
-    check:
-      - switch
-      - map
-    default-signifies-exhaustive: false
+  settings:
+    exhaustive:
+      check:
+        - switch
+        - mapliteral
+        - typeswitch
+      default-signifies-exhaustive: false
 ```
 
 Now adding `event.Suspended` without updating `Render` is a **lint error**. This is the closest thing Go has to Rust's match exhaustiveness check. **Treat it as compulsory.**
@@ -273,7 +274,7 @@ You will see endless debates. The rule that holds up:
 
 - **If a type has a mutex, never copy it.** Use `*T` everywhere.
 - **If a type is large (> 64 bytes) and read-only, pass by value or pointer is a measured choice.** Default to pointer for "large" things.
-- **Receivers must be consistent.** All methods on `T` either take `T` or `*T`. Don't mix. The `staticcheck` linter catches mixed-receiver bugs.
+- **Receivers must be consistent.** All methods on `T` either take `T` or `*T`. Don't mix. `recvcheck` catches mixed-receiver bugs; the strict config enables `recvcheck`.
 - **`nil` pointer = absence. Zero value = "not set yet".** Choose ONE convention per type. Document it.
 
 ---

@@ -247,7 +247,7 @@ export function createHostSessionHandle(options: HostSessionHandleOptions): Host
     settleClosed: () =>
       settleClassified(classifySessionExit({ cause: { kind: "session_closed", reason: "client_close" }, intent })),
     markHostEndAnswered,
-    waitForExit: () => waiters.waitForExit(outcome),
+    recoverySettled: () => recovery.settled(),
   })
 
   const recovery = createHandleRecovery({
@@ -256,6 +256,7 @@ export function createHostSessionHandle(options: HostSessionHandleOptions): Host
     reattach,
     events: shardEvents,
     bound: transportRecovery,
+    stopSignal: stop.stopped,
     // A child being closed or terminated is stopping too: a session a late reattach reopens is ended.
     stopRequested: () => stop.requested() || intent !== "running",
     endOnHost: stop.endOnHost,
@@ -272,6 +273,7 @@ export function createHostSessionHandle(options: HostSessionHandleOptions): Host
     port: () => client,
     identity: identity.current,
     alive: () => intent === "running" && !parked && !detached && outcome === undefined,
+    detached: () => detached,
     turnSettled: () => turnOutcome !== undefined || reachedIdle,
     adopt: (next) => {
       client = next.client
@@ -354,6 +356,7 @@ export function createHostSessionHandle(options: HostSessionHandleOptions): Host
   const delivery = createInputDelivery({
     effects: inputEffects,
     beginTurn,
+    turnSettled: () => turnOutcome !== undefined,
     promptFailed: (error) => settleTurn(promptFailureOutcome(error)),
   })
 
@@ -422,10 +425,15 @@ export function createHostSessionHandle(options: HostSessionHandleOptions): Host
     transportRecovering: () => recovery.recovering() && outcome === undefined,
     markStopping: stop.markStopping,
     hostEndAnswered: () => hostEndAnswered,
+    pendingHostEnd: stop.pendingHostEnd,
     stopWhenReachable: stop.stopWhenReachable,
     ...listeners.registrations,
-    reconcileTurn: (record) =>
-      reconciliation.reconcile(identity.current().sessionPath, record, false, openDisposition === "reopened"),
+    reconcileTurn: async (record) => {
+      const reopened = openDisposition === "reopened"
+      const found = await reconciliation.reconcile(identity.current().sessionPath, record, false, reopened)
+      if (found === "streaming") delivery.foundAtWork()
+      return found
+    },
     onReconciled: reconciliation.subscribe,
     continuationDelivered: () => continuationDelivered,
     adoptFinishedTurn: async (finalResponse, evidence) => {

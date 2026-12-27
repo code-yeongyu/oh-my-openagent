@@ -4,13 +4,19 @@ export const EXPECTED_EXPLORE_TOOL_ALLOW = [
   "grep",
   "ls",
   "bash",
+  "x_search",
+  "web_search",
+  "webfetch",
+  "web_fetch",
+  "mcp_context7_resolve-library-id",
+  "mcp_context7_query-docs",
   "lsp_diagnostics",
   "lsp_goto_definition",
   "lsp_find_references",
   "lsp_symbols",
 ]
 
-export const EXPLORE_PERSONA_SENTINEL = "You are a codebase search specialist."
+export const EXPLORE_PERSONA_SENTINEL = "Research without modifying files."
 export const EXPLORE_TASK_SENTINEL = "OMO_CURATED_EXPLORE_E2E_20260719"
 
 export function analyzeCuratedSandboxFiles(cwd, expectedProbe) {
@@ -37,6 +43,7 @@ export function analyzeCuratedAgentRun(input) {
     explore_persona_prompt: verdict(prompts.some((prompt) => prompt.includes(EXPLORE_PERSONA_SENTINEL))),
     sentinel_prompt: verdict(prompts.some((prompt) => prompt.includes(EXPLORE_TASK_SENTINEL))),
     lsp_visible: verdict(visibleTools.includes("lsp_diagnostics")),
+    web_visible: verdict(visibleTools.includes("web_search") && visibleTools.includes("webfetch")),
     mutation_tools_hidden: verdict(!visibleTools.includes("edit") && !visibleTools.includes("write")),
     lsp_invoked: verdict(hasToolEvent(taskEvents, "lsp_diagnostics", false)),
     bash_read_succeeded: verdict(hasToolEvent(taskEvents, "bash", false)),
@@ -44,7 +51,7 @@ export function analyzeCuratedAgentRun(input) {
     mutation_calls_rejected: verdict(hasToolEvent(taskEvents, "edit", true) && hasToolEvent(taskEvents, "write", true)),
     unknown_target_agents: verdict(
       parentOutput.includes(
-        "Available agents: explore, librarian, omo-native-code-reviewer, omo-native-gate-reviewer, omo-native-qa-executor, plan-consultant, plan-reviewer.",
+        "Available agents: explore, omo-native-code-reviewer, omo-native-gate-reviewer, omo-native-qa-executor, plan-consultant, plan-reviewer.",
       ),
     ),
     unknown_target_categories: verdict(parentOutput.includes("Available categories:")),

@@ -133,5 +133,34 @@ export function createSurfaceDialer({ connect, legacy, env, exists, platform, re
   const call = <T>(type: string, data: Record<string, unknown> = {}, durableSessionId?: string): Promise<T> =>
     callOn<T>(legacy, type, data, undefined, durableSessionId)
 
-  return { legacy, platform, exists, kinds, tuiVersions, learnTuiCommands, keyRoot, dialFor, callFrame, callOn, call }
+  const legacyResolved = resolve(legacy)
+  const forgetSocket = (socket: string): void => {
+    const resolved = resolve(socket)
+    tuiCommands.delete(resolved)
+    tuiVersions.delete(resolved)
+  }
+  const pruneSockets = (activeResolved: ReadonlySet<string>): void => {
+    for (const socket of kinds.keys())
+      if (socket !== legacyResolved && !activeResolved.has(socket)) kinds.delete(socket)
+    for (const socket of tuiCommands.keys())
+      if (socket !== legacyResolved && !activeResolved.has(socket)) tuiCommands.delete(socket)
+    for (const socket of tuiVersions.keys())
+      if (socket !== legacyResolved && !activeResolved.has(socket)) tuiVersions.delete(socket)
+  }
+
+  return {
+    legacy,
+    platform,
+    exists,
+    kinds,
+    tuiVersions,
+    learnTuiCommands,
+    forgetSocket,
+    pruneSockets,
+    keyRoot,
+    dialFor,
+    callFrame,
+    callOn,
+    call,
+  }
 }

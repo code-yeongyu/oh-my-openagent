@@ -6,7 +6,7 @@ import type { ThreadToolFailure } from "../errors"
 import { openContext } from "../opened-by"
 import { refusal } from "../refusal-texts"
 import type { JsonObject, RemoteCommandOutcome, RemoteSessionRow, RemoteThreadSurface } from "../remote/ports"
-import { notSignedInFailure, outcomeFailure } from "../remote/outcome"
+import { notSignedInFailure, outcomeFailure, serviceLacksLocate } from "../remote/outcome"
 import { replyData } from "../remote/remote-ops"
 import { deviceHolderView } from "../remote/find-session"
 import { resolveTypedDevice } from "../address/device"
@@ -138,14 +138,23 @@ export function createRelaySessionHost(
         engineId === undefined
           ? ({ kind: "refused", reason: "unnamed_session" } as const)
           : await remote.sessions.locate(device, engineId, step.located)
-      if (located.kind !== "ok")
-        return refused(
-          refusal(
-            "control.relay_reopen_unreachable",
-            { device, reason: escapeForDisplay(located.reason) },
-            { device, reason: escapeForDisplay(located.reason) },
-          ),
-        )
+      if (located.kind !== "ok") {
+        const notSignedIn = notSignedInFailure(located.reason, device)
+        if (notSignedIn !== undefined) return refused(notSignedIn.error)
+        const shown = escapeForDisplay(located.reason)
+        const slots = { device, thread: engineId ?? "(unnamed)", reason: shown }
+        const details = {
+          device,
+          ...(engineId === undefined ? {} : { thread: engineId }),
+          retained: true as const,
+          reason: shown,
+        }
+        if (serviceLacksLocate(located.reason))
+          return refused(
+            refusal("control.relay_reopen_locate_unsupported", slots, { ...details, remedy: "update_omo" }),
+          )
+        return refused(refusal("control.relay_reopen_unreachable", slots, details))
+      }
       threadId = located.sessionId
       if (listed !== undefined) remote.sessions.reopened?.(listed, located.sessionId)
     } else {

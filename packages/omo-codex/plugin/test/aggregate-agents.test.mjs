@@ -23,7 +23,6 @@ const agentSchemaKeys = new Set([
 // spawn; currentAttemptDir is a field of `ulw-loop status --json`.
 const lazycodexAgentInvariants = new Map([
   ["explorer.toml", { model: "gpt-6-luna", effort: "low" }],
-  ["librarian.toml", { model: "gpt-6-luna", effort: "low" }],
   ["metis.toml", { model: "gpt-6.3-astra", effort: "high" }],
   ["momus.toml", { model: "gpt-6.3-astra", effort: "high" }],
   ["plan.toml", { model: "gpt-6.3-astra", effort: "high" }],
@@ -77,7 +76,6 @@ test("#given bundled Codex agents #when components/ultrawork/agents directory is
     "lazycodex-worker-high.toml",
     "lazycodex-worker-low.toml",
     "lazycodex-worker-medium.toml",
-    "librarian.toml",
     "metis.toml",
     "momus.toml",
     "plan.toml",

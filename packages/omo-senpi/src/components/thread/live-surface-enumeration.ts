@@ -127,6 +127,9 @@ export function createEndpointEnumerator({
       enumeration === undefined ||
       (enumeration.expiresAt === undefined ? enumeration.abandonAt <= elapsed : enumeration.expiresAt <= current)
     ) {
+      for (const [candidate, entry] of enumerations) {
+        if (entry.expiresAt !== undefined && entry.expiresAt <= current) enumerations.delete(candidate)
+      }
       const started: SharedEnumeration = {
         expiresAt: undefined,
         abandonAt: elapsed + HOST_ENDPOINTS_ENUMERATION_DEADLINE_MS,

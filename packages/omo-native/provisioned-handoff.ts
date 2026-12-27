@@ -27,6 +27,8 @@ type ReexecOptions = {
   platform?: NodeJS.Platform
   identity?: { pid: number; parentPid: number }
   execve?: ((file: string, argv: string[], env: NodeJS.ProcessEnv) => void) | null
+  /** The file to start in place of `expected`, which then stays the name of the process (fixed-program.ts). */
+  program?: string | undefined
   run?: typeof runChild
   propagate?: typeof propagateResult
 }
@@ -100,6 +102,7 @@ export async function reexecProvisionedRuntime(expected: string, options: Reexec
   const run = options.run ?? runChild
   const propagate = options.propagate ?? propagateResult
   const execve = options.execve === undefined ? process.execve : options.execve
+  const program = options.program ?? expected
   const platform = options.platform ?? process.platform
   // execve would drop the launch's private descriptors (senpi#4749), so that launch takes the child path.
   const table = env[PRIVATE_FDS_ENV]
@@ -113,13 +116,14 @@ export async function reexecProvisionedRuntime(expected: string, options: Reexec
   if (handoff !== undefined) for (const fd of inspectPrivateFdTable(table, platform).discard) closeSync(fd)
   if (handoff === undefined && platform !== "win32" && typeof execve === "function") {
     try {
-      execve(expected, [expected, ...argv], env)
+      execve(program, [expected, ...argv], env)
       return
     } catch {
       // A provisioned binary that cannot replace this image still uses the async fallback.
     }
   }
-  const result = await run(expected, argv, handoff ?? { env: childEnv })
+  const named = program === expected ? {} : { argv0: expected }
+  const result = await run(program, argv, { ...(handoff ?? { env: childEnv }), ...named })
   propagate(result)
 }
 
@@ -138,5 +142,21 @@ export async function handOffToProvisionedRuntime(
     await reexecProvisionedRuntime(expected, { ...options, env })
   } finally {
     process.off("SIGINT", waitForChild)
+  }
+}
+
+/** Goes on as `program` under the name `expected`; returns only where this image cannot be replaced, which then goes on. */
+export function replaceWithServiceProgram(
+  program: string,
+  expected: string,
+  options: { argv?: string[]; env?: NodeJS.ProcessEnv; execve?: ReexecOptions["execve"] } = {},
+): void {
+  const execve = options.execve === undefined ? process.execve : options.execve
+  if (typeof execve !== "function") return
+  const env = { ...(options.env ?? process.env), [PROVISIONED_HANDOFF_ENV]: expected }
+  try {
+    execve(program, [expected, ...(options.argv ?? process.argv.slice(2))], env)
+  } catch {
+    // The versioned copy is the same program; only macOS' permissions tell the two apart.
   }
 }

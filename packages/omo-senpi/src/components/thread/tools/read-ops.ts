@@ -30,12 +30,19 @@ export function listResult(
   unread: readonly string[],
 ): ThreadToolResult {
   const { book, visible, listed, inactive, unanswered } = candidates
-  const entryOf = (session: ThreadHostSession) =>
-    book.find(
-      (entry) =>
-        entry.thread_id === (session.durableSessionId ?? session.sessionId) &&
-        entry.source_host === (session.socket ?? entry.source_host),
-    )
+  const byHostAndId = new Map<string, (typeof book)[number]>()
+  const byId = new Map<string, (typeof book)[number]>()
+  for (const entry of book) {
+    if (!byId.has(entry.thread_id)) byId.set(entry.thread_id, entry)
+    if (entry.source_host !== null) {
+      const hostKey = `${entry.source_host}\0${entry.thread_id}`
+      if (!byHostAndId.has(hostKey)) byHostAndId.set(hostKey, entry)
+    }
+  }
+  const entryOf = (session: ThreadHostSession) => {
+    const id = session.durableSessionId ?? session.sessionId
+    return session.socket === undefined ? byId.get(id) : byHostAndId.get(`${session.socket}\0${id}`)
+  }
   const order = new Map(book.map((entry, index) => [entry.thread_id, index]))
   const shown = listedStates(states)
   const threads = [

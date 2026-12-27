@@ -9,6 +9,7 @@ export type OmoErrorCode =
   | "device_service_unavailable"
   | "not_found"
   | "already_signed_in"
+  | "held_by_device_service"
   | "approval_expired"
   | "approval_denied"
   | "device_limit"

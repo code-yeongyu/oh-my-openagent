@@ -65,7 +65,7 @@ describe("model-resolution check", () => {
         info.agents.find((a) => a.name === "sisyphus"),
         "sisyphus agent resolution",
       )
-      expect(sisyphus.requirement.fallbackChain[0]?.model).toBe("claude-opus-5-5")
+      expect(sisyphus.requirement.fallbackChain[0]?.model).toBe("claude-opus-5-6")
       expect(sisyphus.requirement.fallbackChain[0]?.providers).toContain("anthropic")
     })
 
@@ -204,7 +204,8 @@ describe("model-resolution check", () => {
 
       expect(sisyphus.capabilityDiagnostics).toMatchObject({
         resolutionMode: "snapshot-backed",
-        snapshot: { source: "bundled-snapshot" },
+        // The refreshed catalog wins over the bundled one, and an earlier test in this process may have written it.
+        snapshot: { source: expect.stringMatching(/^(runtime|bundled)-snapshot$/) },
       })
     })
 
@@ -318,7 +319,7 @@ describe("model-resolution check", () => {
         },
         categories: {
           "visual-engineering": { model: "github-copilot/claude-opus-4.7" },
-          artistry: { model: "github-copilot/claude-opus-4.7" },
+          "unspecified-high": { model: "github-copilot/claude-opus-4.7" },
         },
       })
 

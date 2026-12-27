@@ -10,6 +10,8 @@ export type OpenOptions = {
     readonly readToken: () => Uint8Array;
     readonly handshakeTimer?: HandshakeTimer;
     readonly requestTimer?: DeadlineTimer;
+    readonly requestTimeoutMs?: number;
+    readonly expiredIdHoldMs?: number;
 };
 export type HandshakeTimer = DeadlineTimer;
 /** `signal` (#1643) ends the read early: it rejects `aborted` and a later event for it is dropped. */

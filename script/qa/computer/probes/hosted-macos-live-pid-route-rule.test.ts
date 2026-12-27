@@ -3,7 +3,7 @@ import { offSpaceProof } from "./hosted-macos-live-pid-route.ts"
 import { type Cell, decidePidRow, echoed } from "./hosted-macos-live-pid-route-rule.ts"
 
 // The P2 decision rule as behaviour: a row CONFIRMS only when the fixture window's own event log shows the cell's
-// tagged press and release, a "no" needs a global click that reached the same fixture in the same run, and the
+// tagged press and release, either verdict needs a global click that reached the same fixture in the same run, and the
 // off-Space row also needs proof that the window really sat on another Space.
 
 const pair = (tag: number) => [
@@ -15,6 +15,7 @@ const cell = (recipe: string, focus: string, tag: number, lines: readonly string
   focus,
   tag,
   lines,
+  measured: true,
   note: "",
 })
 
@@ -27,6 +28,14 @@ describe("pid-route echo detection", () => {
     expect(echoed(["1 400 300 active=true key=true tag=11"], 11)).toBe(false)
     expect(echoed(pair(12), 11)).toBe(false)
     expect(echoed(["5 400 300 active=true key=true tag=11", "5 400 300 active=true key=true tag=11"], 11)).toBe(false)
+  })
+
+  test.each([
+    { lines: pair(11).reverse(), tag: 11 },
+    { lines: pair(0), tag: 0 },
+    { lines: ["app1 wn=42 tag=11", "app2 wn=42 tag=11"], tag: 11 },
+  ])("rejects non-window, untagged or out-of-order receipts %j", ({ lines, tag }) => {
+    expect(echoed(lines, tag)).toBe(false)
   })
 
   test("the prologue tag (tag + 1) never counts for the cell", () => {
@@ -63,15 +72,39 @@ describe("pid-route row verdict", () => {
     expect(answer.verdict).toBe("UNMEASURED")
   })
 
-  test("an echo still confirms when the control failed: the window log itself is the proof", () => {
-    const answer = decidePidRow(
-      [cell("stamped", "front", 10, pair(10))],
-      { reached: false, note: "x" },
-      {
-        offSpace: null,
-      },
+  test.each([null, { proven: true, note: "window space 9 active 1" }])(
+    "a tagged echo without a working global control stays unmeasured (placement %j)",
+    (offSpace) => {
+      const answer = decidePidRow(
+        [cell("stamped-auth", "back-primed", 10, pair(10))],
+        { reached: false, note: "miss" },
+        { offSpace },
+      )
+      expect(answer.verdict).toBe("UNMEASURED")
+    },
+  )
+
+  test("an empty matrix cannot contradict delivery", () => {
+    expect(decidePidRow([], control, { offSpace: null }).verdict).toBe("UNMEASURED")
+  })
+
+  test("an unmeasured attempt cannot confirm from a matching pair", () => {
+    const failed = { ...cell("stamped-auth", "back-primed", 20, pair(20)), measured: false }
+    expect(decidePidRow([failed], control, { offSpace: null }).verdict).toBe("UNMEASURED")
+  })
+
+  test("a failed post cannot turn a partial matrix into a negative", () => {
+    const failed = { ...cell("stamped-auth", "back-primed", 20, []), measured: false }
+    expect(decidePidRow([cell("legacy-sl", "back", 10, []), failed], control, { offSpace: null }).verdict).toBe(
+      "UNMEASURED",
     )
-    expect(answer.verdict).toBe("CONFIRMS")
+  })
+
+  test("an incomplete matrix never confirms even when another cell echoes", () => {
+    const dead = { ...cell("stamped-auth", "back-primed", 30, pair(30)), measured: false }
+    const answer = decidePidRow([cell("stamped", "front", 10, pair(10)), dead], control, { offSpace: null })
+    expect(answer.verdict).toBe("UNMEASURED")
+    expect(answer.evidence).toContain("incomplete pid-route matrix")
   })
 
   test("the off-Space row without proof of another Space is unmeasured even with an echo", () => {

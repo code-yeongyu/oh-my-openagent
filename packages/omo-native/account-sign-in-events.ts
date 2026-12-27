@@ -6,6 +6,7 @@ export type DeviceServiceOutcome = "on" | "kept_off" | "not_on" | "background"
 
 export type SignInRefusalCode =
   | "already_signed_in"
+  | "held_by_device_service"
   | "approval_expired"
   | "approval_denied"
   | "device_limit"

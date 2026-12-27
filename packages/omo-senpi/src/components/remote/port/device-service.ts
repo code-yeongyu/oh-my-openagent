@@ -45,6 +45,22 @@ export type DeviceServiceSessionsOptions = {
   readonly now?: () => number
 }
 
+/** A cancellable backoff that cannot miss an abort racing listener installation. */
+export function abortableRetryDelay(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise<void>((resolve) => {
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const done = () => {
+      if (timer !== undefined) clearTimeout(timer)
+      signal?.removeEventListener("abort", done)
+      resolve()
+    }
+    timer = setTimeout(done, ms)
+    timer.unref?.()
+    signal?.addEventListener("abort", done, { once: true })
+    if (signal?.aborted) done()
+  })
+}
+
 // A device lists a session it just created only after its next listing change, and session.attach resolves against
 // that listing: live runs saw 2.5 s to 6.6 s (2026-11-06). Past this bound the create still names the session's key.
 const CREATED_ATTACH_WAIT_MS = 20_000
@@ -198,36 +214,30 @@ export function createDeviceServiceSessions(options: DeviceServiceSessionsOption
     (async () => ({ conn: await connectDeviceService({ version: options.version }), owned: true as const }))
   const dialEndpoint = options.dialEndpoint ?? connect
   const listingConnection = listingConnections(dialEndpoint)
-  const retryDelay =
-    options.retryDelay ??
-    ((ms: number, signal?: AbortSignal) =>
-      signal?.aborted
-        ? Promise.resolve()
-        : new Promise<void>((resolve) => {
-            const done = () => {
-              clearTimeout(timer)
-              signal?.removeEventListener("abort", done)
-              resolve()
-            }
-            const timer = setTimeout(done, ms)
-            timer.unref?.()
-            signal?.addEventListener("abort", done, { once: true })
-          }))
-  const svc = (): Promise<DeviceService> =>
-    (service ??= connect().then(
-      (dialed) => {
-        void dialed.conn.closed.then(() => {
-          service = undefined
-          endpoints.clear()
-          pool.clear()
-        })
-        return dialed
-      },
-      (error: unknown) => {
-        service = undefined
-        throw error
-      },
-    )).then((dialed) => dialed.conn)
+  const retryDelay = options.retryDelay ?? abortableRetryDelay
+  const svc = (): Promise<DeviceService> => {
+    if (service === undefined) {
+      const opening = connect().then(
+        (dialed) => {
+          void dialed.conn.closed.then(() => {
+            if (service !== opening) return
+            service = undefined
+            round.invalidate()
+            clearLookups()
+            endpoints.clear()
+            pool.clear()
+          })
+          return dialed
+        },
+        (error: unknown) => {
+          if (service === opening) service = undefined
+          throw error
+        },
+      )
+      service = opening
+    }
+    return service.then((dialed) => dialed.conn)
+  }
   // omo#14748 review round 5: an attach's locate goes through the lookup gate like every other locate of this port.
   const pool = createAttachPool(
     svc,
@@ -398,6 +408,13 @@ export function createDeviceServiceSessions(options: DeviceServiceSessionsOption
     string,
     { readonly outcome: Promise<RemoteLookupOutcome>; timer?: ReturnType<typeof setTimeout> }
   >()
+  const activeLookupCancels = new Set<() => void>()
+  const clearLookups = (): void => {
+    for (const entry of pendingLookups.values()) clearTimeout(entry.timer)
+    pendingLookups.clear()
+    for (const cancel of [...activeLookupCancels]) cancel()
+    activeLookupCancels.clear()
+  }
   const dropLookup = (key: string, expected?: Promise<RemoteLookupOutcome>): void => {
     const entry = pendingLookups.get(key)
     if (entry === undefined || (expected !== undefined && entry.outcome !== expected)) return
@@ -430,20 +447,17 @@ export function createDeviceServiceSessions(options: DeviceServiceSessionsOption
     })
     const settleBound = Math.max(configuredLookupCapMs * 4, 1)
     const settled = new Promise<void>((resolve) => {
-      const timer = setTimeout(resolve, settleBound)
+      const done = () => {
+        clearTimeout(timer)
+        activeLookupCancels.delete(done)
+        resolve()
+      }
+      const timer = setTimeout(done, settleBound)
       timer.unref?.()
-      sent.then(
-        () => {
-          clearTimeout(timer)
-          resolve()
-        },
-        () => {
-          clearTimeout(timer)
-          resolve()
-        },
-      )
+      activeLookupCancels.add(done)
+      sent.then(done, done)
     })
-    return { answer: raceLookupOutcome(rawOutcome, capMs), settled }
+    return { answer: raceLookupOutcome(rawOutcome, capMs, activeLookupCancels), settled }
   }
   const lookups = createLookupGate(startLookup, configuredLookupCapMs)
   const lookupAloneWithReuse = async (
@@ -456,7 +470,7 @@ export function createDeviceServiceSessions(options: DeviceServiceSessionsOption
     if (existing !== undefined) {
       const started = performance.now()
       const bounded = Math.max(0, commandWaitMs(Math.min(waitMs, configuredLookupCapMs)))
-      const raced = await raceLookupOutcome(existing, bounded)
+      const raced = await raceLookupOutcome(existing, bounded, activeLookupCancels)
       if (raced.kind === "found" || raced.kind === "none") {
         dropLookup(key, existing)
         return raced
@@ -698,16 +712,17 @@ export function createDeviceServiceSessions(options: DeviceServiceSessionsOption
       // Closing the connection ends every listing it answered: no read after this joins a round still running on it or
       // reuses what it kept (the caller may close to force a fresh listing).
       round.invalidate()
-      for (const entry of pendingLookups.values()) clearTimeout(entry.timer)
-      pendingLookups.clear()
+      clearLookups()
       endpoints.clear()
       const open = service
       service = undefined
-      pool.clear()
-      // Only a connection this port owns is closed here: a borrowed one (the CLI's) stays open for its owner.
+      const cleared = pool.clear()
       if (open !== undefined) {
         const dialed = await open.catch(() => undefined)
-        if (dialed !== undefined && dialed.owned) dialed.conn.close()
+        if (dialed !== undefined) {
+          if (dialed.owned) dialed.conn.close()
+          else cleared.detach()
+        }
       }
     },
     locate: async (device, engineId, knownKey) => {
@@ -792,16 +807,28 @@ async function resolveLookupOutcome(
 }
 
 /** A single-probe locate's answer within `capMs`: a device past the cap counts as silent (its locate runs on). */
-async function raceLookupOutcome(outcome: Promise<RemoteLookupOutcome>, capMs: number): Promise<RemoteLookupOutcome> {
+async function raceLookupOutcome(
+  outcome: Promise<RemoteLookupOutcome>,
+  capMs: number,
+  cancels?: Set<() => void>,
+): Promise<RemoteLookupOutcome> {
   let timer: ReturnType<typeof setTimeout> | undefined
+  let cancel: (() => void) | undefined
   const capped = new Promise<"timeout">((resolve) => {
-    timer = setTimeout(() => resolve("timeout"), Math.max(0, capMs))
+    cancel = () => {
+      clearTimeout(timer)
+      if (cancel !== undefined) cancels?.delete(cancel)
+      resolve("timeout")
+    }
+    timer = setTimeout(cancel, Math.max(0, capMs))
     timer.unref?.()
+    cancels?.add(cancel)
   })
   try {
     const answer = await Promise.race([outcome, capped])
     return answer === "timeout" ? { kind: "silent", reason: "lookup_timeout" } : answer
   } finally {
     clearTimeout(timer)
+    if (cancel !== undefined) cancels?.delete(cancel)
   }
 }

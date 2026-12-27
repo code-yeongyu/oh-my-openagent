@@ -17,9 +17,12 @@
 //   context-reseed the provider reports 40k prompt tokens (60% of the 48k budget is 28.8k): the next
 //                  fresh candidate seeds a replacement child whose first message is the reseed envelope
 //                  carrying the delivered path, followed by the wake for the new candidate.
+//   session-model  only `omo-mock` is connected and the recall category keeps its builtin chain, as after a
+//                  first setup with a custom endpoint: the session's own model judges, the nudge reaches the
+//                  parent, and exactly ONE notice names that model.
 //   category-unavailable
-//                  only `omo-mock` is connected and the recall category keeps its builtin chain, so no
-//                  model inside the pinned category exists: every wake is refused. The refusals are a
+//                  only `omo-mock` is connected and the user pinned the recall category to a model of an
+//                  unconnected provider: every wake is refused. The refusals are a
 //                  permanent CONFIGURATION state, so the session gets exactly ONE
 //                  `omo-kibitzer:unavailable` notice, no `omo-kibitzer:gate` failure escalation however
 //                  many refusals pile up, and every wake record is non-diagnostic with the dead
@@ -40,6 +43,10 @@
 //                  with the four added-term fields, a search whose own words match no memory finds one
 //                  through its synonyms, and that memory - never offered as a candidate - is nudged and
 //                  reaches the parent.
+//   excerpt-coverage
+//                  a stored note repeats a planned query word in an early decoy sentence and answers it
+//                  with a later sentence and caveat: the candidate excerpt the JUDGE receives carries the
+//                  whole answer, and the nudge reaches the parent with the note's body.
 //
 // Every wait is an RPC event, a filesystem change or a process exit with a bounded timeout. Evidence
 // is structured: the mock's request log, the parent session JSONL and every child transcript.
@@ -96,11 +103,13 @@ export const SCENARIOS = [
   "happy",
   "provider-429",
   "context-reseed",
+  "session-model",
   "category-unavailable",
   "refused-pinned-model",
   "fast-alias-config",
   "cjk-auto",
   "query-expansion",
+  "excerpt-coverage",
 ]
 /**
  * #10536: a priority alias declared only in models.json on an openai-codex-responses provider. senpi's
@@ -111,9 +120,12 @@ const FAST_ALIAS = { provider: "omo-codex-mock", base: "luna", alias: "luna-fast
 /** The pinned model the refused-pinned-model provider refuses, and the builtin quick rung it falls back to. */
 const REFUSED_MODEL = "refused-1"
 const BUILTIN_RUNG = { provider: "deepseek", id: "deepseek-flash" }
-/** Scenario-specific omo config on top of the lane's defaults; `{}` categories kills the recall chain. */
+/** Scenario-specific omo config on top of the lane's defaults; `{}` categories leaves recall to the session's model. */
 const CONFIG = {
-  "category-unavailable": { categories: {} },
+  "session-model": { categories: {} },
+  "category-unavailable": {
+    categories: { quick: { description: "QA pin on an unconnected provider", models: ["openai/gpt-6-luna-fast"] } },
+  },
   "refused-pinned-model": {
     categories: {
       quick: { description: "QA pin outside the builtin quick chain", model: `omo-mock/${REFUSED_MODEL}` },
@@ -150,8 +162,19 @@ const KOREAN_PUBLISH = {
   prompt: "퍼블리시할 때 막히면 어디서 꺼내 써",
 }
 /** Scenario-specific seed corpus; every other scenario seeds the two disjoint English memories. */
+const ORCHARD_ANSWER = "Orchard lantern calibration: use mode two except in winter."
+/** The nudge tool states one fact of at most 200 characters, so the judge's hint is not the body. */
+const ORCHARD_HINT = "The note records that orchard lantern calibration uses mode two except in winter."
+const ORCHARD = {
+  path: "reference/orchard-lantern.md",
+  description: "Seasonal trial log",
+  body: `Orchard history: This trial ended. ${Array.from({ length: 6 }, () => "A seasonal background note.").join(" ")} ${ORCHARD_ANSWER}`,
+  prompt: "orchard lantern calibration",
+  answer: ORCHARD_ANSWER,
+}
 const SEEDS = {
   "cjk-auto": [MEMORIES.rollout, MEMORIES.helm, KOREAN_PUBLISH],
+  "excerpt-coverage": [ORCHARD],
 }
 /** A non-transient refusal: Devin's Connect trailer surfaces as `permission_denied`; an HTTP provider answers 403. */
 const PERMISSION_DENIED_STEP = {
@@ -709,6 +732,45 @@ async function runContextReseed({ session, state, identity, router, facts, paren
   }
 }
 
+// ---- session-model -------------------------------------------------------------------------------------------
+
+async function runSessionModel({ session, state, identity, router, facts, parentTurns, record }) {
+  router.setParentSteps([
+    { type: "text", text: "Checking." },
+    { type: "text", text: "Done." },
+  ])
+  router.setSidecarSteps([nudgeStep(MEMORIES.rollout)])
+
+  await prompt(session, MEMORIES.rollout.prompt)
+  await waitForAccepted(identity, state, MEMORIES.rollout, { description: "session-model: accepted nudge" })
+  await prompt(session, MEMORIES.rollout.prompt)
+
+  const wake = wakeRecords(sidecarDirs(identity)[0].dir)[0]
+  record(
+    "session-model-judged",
+    wake?.status === "completed" && wake?.model === "omo-mock/mock-1",
+    `wake=${JSON.stringify({ status: wake?.status, model: wake?.model, reason: wake?.reason })}`,
+  )
+  const entries = readEntries(state.sessionFile)
+  record(
+    "nudge-reached-parent",
+    nudgedPaths(entries).join(",") === MEMORIES.rollout.path,
+    `paths=${nudgedPaths(entries).join(",")}`,
+  )
+  const notices = entries.filter(isUnavailable)
+  record(
+    "one-notice-names-the-model",
+    notices.length === 1 && notices[0].data.cause === "session_model" && notices[0].data.model === "omo-mock/mock-1",
+    `notices=${JSON.stringify(notices.map((entry) => entry.data))}`,
+  )
+  facts.result = {
+    wakeModel: wake?.model,
+    nudged: nudgedPaths(entries).length,
+    sidecarRequests: router.state.sidecar,
+    parentRequests: parentTurns(),
+  }
+}
+
 // ---- category-unavailable ------------------------------------------------------------------------------------
 
 async function runCategoryUnavailable({ session, state, identity, router, facts, parentTurns, record }) {
@@ -1063,15 +1125,68 @@ async function runQueryExpansion({ session, state, identity, router, facts, pare
   }
 }
 
+// ---- excerpt-coverage ----------------------------------------------------------------------------------------------
+
+async function runExcerptCoverage({ session, state, identity, router, facts, parentTurns, record }) {
+  router.setParentSteps([
+    { type: "text", text: "Checking." },
+    { type: "text", text: "Done." },
+  ])
+  router.setSidecarSteps([nudgeStep({ path: ORCHARD.path, body: ORCHARD_HINT })])
+
+  await prompt(session, ORCHARD.prompt)
+  const held = await waitForAccepted(identity, state, ORCHARD, {
+    description: "excerpt-coverage: the note's nudge was accepted",
+  })
+  const lineage = sidecarDirs(identity)[0]
+  const seedText = lineage === undefined ? "" : messageText(childTranscripts(lineage.dir)[0]?.users[0])
+  const excerpt = /<excerpt>([\s\S]*?)<\/excerpt>/u.exec(seedText)?.[1] ?? ""
+  record(
+    "judge-sees-answer-and-caveat",
+    excerpt.includes(ORCHARD.answer) && excerpt.includes("except in winter"),
+    `excerpt=${JSON.stringify(excerpt)}`,
+  )
+  record(
+    "judge-window-leads-with-the-answer-passage",
+    !excerpt.startsWith("Orchard history"),
+    `head=${JSON.stringify(excerpt.slice(0, 60))}`,
+  )
+  record(
+    "nudge-accepted",
+    held.nudges.some((nudge) => nudge.path === ORCHARD.path),
+    `held=${JSON.stringify(held)}`,
+  )
+
+  await prompt(session, ORCHARD.prompt)
+  const entries = readEntries(state.sessionFile)
+  record(
+    "nudge-reached-parent",
+    nudgedPaths(entries).includes(ORCHARD.path) &&
+      entries.filter(isRecall).some((entry) => (entry.content ?? "").includes(ORCHARD_HINT)),
+    `paths=${nudgedPaths(entries).join(",")} recallMessages=${entries.filter(isRecall).length}`,
+  )
+  facts.result = {
+    resident: sidecarDirs(identity).length === 1,
+    candidates: candidatePathsOf(seedText),
+    judgeExcerpt: excerpt,
+    nudged: nudgedPaths(entries).length,
+    nudgedPaths: nudgedPaths(entries),
+    sidecarRequests: router.state.sidecar,
+    parentRequests: parentTurns(),
+  }
+}
+
 const RUNNERS = {
   happy: runHappy,
   "provider-429": runProvider429,
   "context-reseed": runContextReseed,
+  "session-model": runSessionModel,
   "category-unavailable": runCategoryUnavailable,
   "refused-pinned-model": runRefusedPinnedModel,
   "fast-alias-config": runFastAliasConfig,
   "cjk-auto": runCjkAuto,
   "query-expansion": runQueryExpansion,
+  "excerpt-coverage": runExcerptCoverage,
 }
 
 // ---- main --------------------------------------------------------------------------------------------------------

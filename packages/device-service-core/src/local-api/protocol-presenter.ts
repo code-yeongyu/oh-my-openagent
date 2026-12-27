@@ -1,4 +1,4 @@
-// Vendored from sisyphuslabs/omo-relay-daemon@eada9b6f55ec7743bf000c6e18d1e844c4b364cb packages/local-api/src/protocol-presenter.ts
+// Vendored from sisyphuslabs/omo-relay-daemon@dbc3ff7841c93b901476842f242d4bc9fb711604 packages/local-api/src/protocol-presenter.ts
 import type { Empty, EventOf } from "./protocol.ts";
 
 // Decision 0020 on the local API v1: the remote presenter tunnel. A client that owns a delegated channel toward a

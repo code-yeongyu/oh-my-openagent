@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import { readFileSync } from "node:fs"
 import { z } from "zod"
-import { trustedRunner } from "./ci-trusted-runner"
+import { releaseRunner } from "./ci-trusted-runner"
 
 const stepSchema = z.object({
   id: z.string().optional(),
@@ -153,6 +153,7 @@ describe("combined macOS CI execution contract (#9974)", () => {
       "packages/omo-codex/plugin/test/install-time-build-runtime.test.mjs",
       "packages/omo-codex/plugin/test/node-dispatch.windows.test.mjs",
       "packages/omo-codex/plugin/test/node-dispatch-discovery.windows.test.mjs",
+      "packages/omo-codex/plugin/test/bootstrap-ps-guard.test.mjs",
     ])
   })
 
@@ -174,7 +175,7 @@ describe("combined macOS CI execution contract (#9974)", () => {
       const status = job(id)
       expect(status.name).toBe(name)
       // A Linux runner judges the macOS parts: InstaBox for a trusted event, hosted Ubuntu otherwise (#16412).
-      expect(status["runs-on"]).toBe(trustedRunner("small"))
+      expect(status["runs-on"]).toBe(releaseRunner("small"))
       expect(status.needs).toEqual(["ci-mode", ...sources])
       expect(status.if).toBe("${{ always() && !cancelled() }}")
       const judge = status.steps.find((step) => step.run?.endsWith("bash .github/scripts/ci-macos-status.sh"))

@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto"
 import { basename } from "node:path"
 import type { z } from "zod"
+import { accountHome, ownOmoHome } from "./account-home"
 import { signInRoute } from "./accounts-gate"
 import { credentialSchema, type Credentials, serviceOrigin, SignInError } from "./protocol"
 import type { HelperLease } from "./keychain-helper/client"
@@ -20,6 +21,7 @@ import { probeSecretServiceLock, type SecretServiceLockProbe } from "./secret-se
 import { heldCredentialLease, withCredentialLock } from "./credential-lock"
 import { type KeyringRelation, type OpenKeyringState, routeLinuxStore } from "./linux-store-route"
 import { createStateFileStore } from "./state-file-store"
+import { removeUnnamedParts, splitWindowsSecrets } from "./windows-split-secrets"
 
 type SecretKey = { readonly service: string; readonly name: string }
 export type SecretApi = {
@@ -129,6 +131,12 @@ const osStatusOf = (error: unknown): number | undefined => {
   const found = /\(code: (-?\d+)\)/.exec(error.message) ?? /\((-\d+)\)/.exec(error.message)
   return found?.[1] === undefined ? undefined : Number(found[1])
 }
+/** The store's own code and number, never its text, which could repeat a secret. */
+const reasonOf = (error: unknown): string => {
+  const code = error instanceof Error ? String((error as { code?: unknown }).code ?? "") : ""
+  const parts = [/^ERR_SECRETS_[A-Z_]+$/.test(code) ? code : "", osStatusOf(error) ?? ""].filter((part) => part !== "")
+  return parts.length === 0 ? "" : ` (${parts.join(", ")})`
+}
 const isRefusal = (error: unknown): boolean =>
   osStatusOf(error) !== undefined ||
   (error instanceof Error && REFUSED.test(String((error as { code?: unknown }).code ?? "")))
@@ -156,6 +164,19 @@ const relateCredentials = (keyring: Credentials, file: Credentials): KeyringRela
 
 export function credentialId(api: string): string {
   return createHash("sha256").update(serviceOrigin(api)).digest("hex")
+}
+
+/**
+ * The name of the sign-in's entry in the OS store, which every omo of a person shares. An omo home other than the default
+ * one has an entry of its own, as it has its own lock and account files: one entry under two locks would be renewed by
+ * two processes at once (#12978).
+ */
+export function credentialEntryName(api: string, home: string = accountHome()): string {
+  const omoHome = ownOmoHome(home)
+  if (omoHome === undefined) return credentialId(api)
+  return createHash("sha256")
+    .update(`${serviceOrigin(api)}\n${omoHome}`)
+    .digest("hex")
 }
 
 export function createCredentialStore(
@@ -246,6 +267,19 @@ export function createCredentialStore(
   }
 }
 
+/** Once at omo's start, on Windows: tidies up entries of a split sign-in that an interrupted write or an older omo left. */
+export async function tidyWindowsSignIn(
+  api: string,
+  options: { readonly secrets?: SecretApi; readonly platform?: NodeJS.Platform; readonly home?: string } = {},
+): Promise<void> {
+  if ((options.platform ?? process.platform) !== "win32") return
+  const secrets = options.secrets ?? (typeof Bun === "undefined" ? undefined : Bun.secrets)
+  if (secrets === undefined) return
+  await removeUnnamedParts(secrets, { service: "omo-cli", name: credentialEntryName(api, options.home) }, (action) =>
+    withCredentialLock(api, action, options.home),
+  )
+}
+
 export function createSealedStore<T>(
   api: string,
   namespace: "omo-cli" | "omo-cli-v2" | "omo-cli-revocations-v2",
@@ -317,20 +351,22 @@ export function createSealedStore<T>(
           ? "Windows Credential Manager"
           : null
   if (platformName === null) throw new SignInError("This platform has no supported OS credential store.")
-  const key = { service: namespace, name: credentialId(api) }
+  const key = { service: namespace, name: credentialEntryName(api, home) }
+  const ownHome = ownOmoHome(home ?? accountHome()) !== undefined
   const slot = `${key.service}\n${key.name}`
   const helper = bindKeychainHelper({
     platform,
     namespace,
     secrets,
     key,
+    ownHome,
     background: wait.kind === "bounded",
     origin: api,
     notice,
     pending: (message) => new KeychainApprovalPendingError(message),
     ...(keychainHelper === undefined ? {} : { options: keychainHelper }),
   })
-  secrets = helper.secrets
+  secrets = platform === "win32" ? splitWindowsSecrets(helper.secrets) : helper.secrets
   const readsOf = (api: SecretApi): Map<string, Promise<string | null>> => {
     const known = processReads.get(api)
     if (known !== undefined) return known
@@ -381,14 +417,16 @@ export function createSealedStore<T>(
   // #13116: a Mac whose login keychain stays locked (another user at the screen, nobody signed in) can opt in to OmO's
   // own keychain; the hint is the only place that names it, and nothing switches stores on its own.
   const lockedHint =
-    platform === "darwin"
-      ? " On an unattended Mac, omo account store enable keeps the sign-in in OmO's own keychain."
-      : ""
+    platform !== "darwin"
+      ? ""
+      : ownHome
+        ? " An omo with an OMO_HOME of its own keeps its sign-in only in the login keychain: over SSH, run security unlock-keychain first, or use the default omo home."
+        : " On an unattended Mac, omo account store enable keeps the sign-in in OmO's own keychain."
   const unavailable = (error: unknown) =>
     isLocked(error)
       ? new KeychainLockedError(`${platformName} is locked. Unlock it, then try again.${neverInAFile}${lockedHint}`)
       : new CredentialStoreError(
-          `Cannot access ${platformName}. Unlock or enable the OS credential store and try again.${neverInAFile}`,
+          `Cannot access ${platformName}${reasonOf(error)}. Unlock or enable the OS credential store and try again.${neverInAFile}`,
         )
   // libsecret answers a locked collection by asking the keyring to show its unlock prompt, so on Linux the
   // Locked property is read over D-Bus BEFORE any secret call and a locked collection is never touched (it never falls

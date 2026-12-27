@@ -1,52 +1,22 @@
-# src/tools/look-at/ -- Image and PDF Analysis Tool
+# `look_at` tool
 
-**Generated:** 2026-05-18
+Sends images, PDFs and diagrams to a `multimodal-looker` child session and returns its text summary. It is meant for quick extraction, not for visual precision or exact reading. The agent itself is defined in `src/agents/multimodal-looker.ts`.
 
-## OVERVIEW
+## Flow
 
-26 files. The `look_at` tool delegates image, PDF, and diagram analysis to the `multimodal-looker` subagent. Conditional gate: tool is only registered when `multimodal-looker` is not in `disabled_agents`. Default subagent route: GPT-5.6 Sol at low effort through OpenAI, OpenCode, or Vercel. This is a summary extractor, not a precise reader.
+1. `look-at-arguments.ts` normalizes the singular and plural arguments (`file_path`, `file_paths`, `image_data`, `image_data_list`; `path` is an alias). At least one input and a `goal` are required. Remote URLs are rejected.
+2. `look-at-input-preparer.ts` builds the message parts. JSON files are inlined as text. Formats the providers do not accept, such as HEIC, camera RAW and PSD, are converted to JPEG.
+3. `look-at-session-runner.ts` creates the child session and sends the prompt.
+4. `session-poller.ts` waits for the result, polling every 1 s for up to 120 s.
 
-## EXECUTION FLOW
+## Rules
 
-1. **Args** (`look-at-arguments.ts`) -- normalize `file_path`/`image_data` aliases, validate one-of requirement, reject remote URLs
-2. **Prep** (`look-at-input-preparer.ts`) -- resolve path, detect MIME from extension or Base64 header, convert unsupported images to JPEG
-3. **Spawn** (`look-at-session-runner.ts`) -- create child session with `multimodal-looker` agent, attach file as message part, disable `task`/`call_omo_agent`/`look_at` to prevent recursion
-4. **Poll** (`session-poller.ts`) -- wait until idle (1s interval, 120s timeout)
-5. **Extract** (`assistant-message-extractor.ts`) -- pull latest assistant text from session messages
-6. **Return** -- summary text back to caller
+- The child runs with `task`, `call_omo_agent` and `look_at` disabled to prevent recursion.
+- `read` is disabled too (`READ_ENABLED` in `look-at-prompt.ts`). The file is already attached, and the prompt tells the agent not to load it by path. Change the flag and the prompt together.
+- Conversion writes temporary files. `tools.ts` removes them in `finally` through `cleanup()`, and every early error return in the preparer must remove them too.
+- Conversion tries `sips` first on macOS and then ImageMagick. File paths are passed after `--` so a file name cannot be read as an option.
+- A prompt error can be ambiguous, so the runner checks the child session for output before it reports a failure.
 
-## FILE CATALOG
+## Model choice (`multimodal-agent-metadata.ts`)
 
-| File | Responsibility |
-|------|----------------|
-| `tools.ts` | `createLookAt()` factory -- tool schema + entry point |
-| `look-at-arguments.ts` | Zod arg schema, normalize aliases, validate inputs |
-| `look-at-input-preparer.ts` | Build `LookAtFilePart` from path or base64; trigger conversion if needed |
-| `look-at-prompt.ts` | System prompt for the multimodal session |
-| `look-at-session-runner.ts` | Orchestrate child session creation, prompt dispatch, message fetch |
-| `session-poller.ts` | Poll session status until idle |
-| `assistant-message-extractor.ts` | Extract latest assistant text from raw session messages |
-| `image-converter.ts` | Convert HEIC/WebP/RAW/PSD to JPEG via sips or ImageMagick |
-| `mime-type-inference.ts` | Detect MIME from file extension or Base64 header |
-| `missing-file-error.ts` | Clear `ENOENT` error message when file is missing |
-| `multimodal-agent-metadata.ts` | Resolve actual model for multimodal-looker from config or dynamic pipeline |
-| `multimodal-fallback-chain.ts` | Build vision-capable fallback chain: GPT-5.6 Sol, Kimi K3, GLM-4.6V, GPT-5 Nano |
-| `constants.ts` | `MULTIMODAL_LOOKER_AGENT`, `LOOK_AT_DESCRIPTION` |
-| `types.ts` | `LookAtArgs` interface |
-
-## GATE
-
-Conditional. Tool is registered only when `multimodal-looker` is absent from `disabled_agents`.
-
-## USE CASE
-
-PDFs, screenshots, diagrams -- quick summary extraction. NOT for visual precision, aesthetic evaluation, or exact accuracy. Use the Read tool for those cases instead.
-
-## DISTINCTION
-
-This is the TOOL that DELEGATES TO the `multimodal-looker` AGENT. The agent lives in `src/agents/builtin-agents/multimodal-looker.ts`; this tool is the invocation harness.
-
-## NOTES
-
-- Temporary converted images are cleaned up in `finally` blocks
-- The subagent has `read` tool disabled by default (`READ_ENABLED = false`); the file is passed as an attachment
+A model registered for the agent is always used, even if it is not in the vision-capable cache. Otherwise the tool tries the cached vision-capable models and then the `multimodal-looker` chain in `packages/model-core/src/agent-model-requirements.ts`. It accepts the result only if that model is in the vision-capable cache.

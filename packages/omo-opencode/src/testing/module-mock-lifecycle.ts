@@ -27,6 +27,7 @@ type ModuleMockLifecycleOptions = {
   resolveSpecifier?: (specifier: string, callerUrl: string) => string
   loadUnmockedModule?: (specifier: string, callerUrl: string) => ModuleLoadResult
   shouldPreserveActiveMocksOnRestore?: () => boolean
+  restoreKeepsModuleMocks?: boolean
   registerGlobalRestore?: boolean
 }
 
@@ -137,6 +138,7 @@ export function installModuleMockLifecycle(
   restoreModuleMocks: () => void
   restoreModuleMocksForTestFile: (callerUrl: string) => void
 } {
+  const nativeFileMocks = options.restoreKeepsModuleMocks ?? false
   const snapshots = new Map<string, ModuleSnapshot>()
   const activeMocks = new Map<string, ActiveModuleMock[]>()
   const delegateModule = mockApi.module.bind(mockApi)
@@ -195,7 +197,9 @@ export function installModuleMockLifecycle(
     }
 
     if (!removedMocks) {
-      if (options.bunRestoreAlreadyRan) {
+      // Bun 1.5 preserves module mocks across mock.restore() and rolls them back at file exit.
+      // Replaying an intact factory here makes that rollback resurrect a mock in the next file.
+      if (options.bunRestoreAlreadyRan && !nativeFileMocks) {
         replayActiveMocks()
       }
       return

@@ -99,4 +99,6 @@ export interface CodexInstallResult {
   readonly codexHome: string
   readonly gitBashPath: string | null
   readonly projectCleanup: ProjectLocalCodexCleanupResult
+  /** What changed in Claude Code's settings (#16690); every caller shows these. */
+  readonly legacyClaudeNotices: readonly string[]
 }

@@ -1,17 +1,18 @@
-// Vendored from sisyphuslabs/omo-relay-daemon@eada9b6f55ec7743bf000c6e18d1e844c4b364cb packages/local-api/src/protocol.ts
+// Vendored from sisyphuslabs/omo-relay-daemon@dbc3ff7841c93b901476842f242d4bc9fb711604 packages/local-api/src/protocol.ts
 import type {
   Capability,
   ClientName,
   ErrorCode,
   PathRefusalProblem,
   RefusedReason,
-  SessionRowState,
 } from "./vocabulary.ts";
 
 export * from "./vocabulary.ts";
 export type * from "./protocol-status.ts";
 import type { SignInReason, Status, StatusGet } from "./protocol-status.ts";
 export * from "./protocol-events.ts";
+export type { SessionFilter } from "./protocol-session-filter.ts";
+import type { SessionFilter } from "./protocol-session-filter.ts";
 export type * from "./protocol-control.ts";
 export type * from "./protocol-machine.ts";
 export type * from "./protocol-delegated.ts";
@@ -69,11 +70,6 @@ export type Welcome = {
 };
 export type Refused = { readonly type: "refused"; readonly reason: RefusedReason };
 
-export type SessionFilter = {
-  readonly device?: string;
-  readonly project?: string;
-  readonly state?: SessionRowState;
-};
 // One engine RPC inbound record (decision 0011, #105): opaque here, classified by the receiving engine.
 export type CommandRpc = JsonObject;
 export type EnvironmentReport = {

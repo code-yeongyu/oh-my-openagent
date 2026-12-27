@@ -64,11 +64,23 @@ function landingFixture({
   const remaining = "changes/unreleased/3.md"
   const log = "packages/fixture/changes.md"
   const compiled = file(log, `# fixture\n\n${entry}\n\n`)
+  const previousPin = overlap
+    ? commit(
+        "prior-pin",
+        [],
+        [
+          file("package.json", JSON.stringify({ version: "5.1.49", files: ["packages/fixture/src"] })),
+          file("CHANGELOG.md", previous),
+          file("changes/unreleased/1.md", first),
+          file(log, "# fixture\n"),
+        ].join(""),
+      )
+    : undefined
   const pin = commit(
     "pin",
-    [],
+    previousPin ? [previousPin] : [],
     [
-      file("package.json", JSON.stringify({ files: ["packages/fixture/src"] })),
+      file("package.json", JSON.stringify({ version: "5.1.49", files: ["packages/fixture/src"] })),
       file("packages/omo-senpi/plugin/extensions/omo.js", "export const version = '5.1.50'\n"),
       file("packages/fixture/changes.md", "# fixture\n"),
       file("CHANGELOG.md", overlap ? previous : changelog),
@@ -89,19 +101,36 @@ function landingFixture({
     "stamp",
     [pin],
     overlap
-      ? `D changes/unreleased/1.md\nD ${remaining}\n` +
+      ? file("package.json", JSON.stringify({ version: "5.1.51", files: ["packages/fixture/src"] })) +
+          `D changes/unreleased/1.md\nD ${remaining}\n` +
           file("CHANGELOG.md", section(previous, "5.1.51", `${third}\n\n${first}`)) +
           compiled +
           stampEdits
       : stampFiles,
   )
   if (tagged) stream += `reset refs/tags/v5.1.51\nfrom :${stamp}\n\n`
+  let prior: number | undefined
+  if (previousPin) {
+    prior = commit(
+      "earlier",
+      [previousPin],
+      file("package.json", JSON.stringify({ version: "5.1.50", files: ["packages/fixture/src"] })) +
+        "D changes/unreleased/1.md\n" +
+        file("CHANGELOG.md", earlier),
+    )
+    stream += `reset refs/tags/v5.1.50\nfrom :${prior}\n\n`
+  }
   let base = commit(
     "dev",
-    [pin],
+    prior ? [pin, prior] : [pin],
     file("changes/unreleased/2.md", "Next. (#2)\n") +
       file("packages/fixture/src/feature.js", "export const feature = 1\n") +
-      (overlap ? "D changes/unreleased/1.md\n" + file("CHANGELOG.md", earlier) + baseEdits : ""),
+      (overlap
+        ? file("package.json", JSON.stringify({ version: "5.1.50", files: ["packages/fixture/src"] })) +
+          "D changes/unreleased/1.md\n" +
+          file("CHANGELOG.md", earlier) +
+          baseEdits
+        : ""),
   )
   const landingFiles = overlap
     ? `D ${remaining}\n` + file("CHANGELOG.md", section(earlier, "5.1.51", third)) + compiled + edits
@@ -318,6 +347,7 @@ describe("overlapping published release cuts (#16697)", () => {
     { name: "rejects a changed later fragment", edits: file("changes/unreleased/2.md", "Changed") },
     { name: "rejects a new fragment", edits: file("changes/unreleased/4.md", "Extra") },
     { name: "rejects a deleted later fragment", edits: "D changes/unreleased/2.md\n" },
+    { name: "rejects a stray, non-shipped file", edits: file("private-notes.md", "Outside the stamp") },
     { name: "rejects a changed file mode", edits: file("changes/unreleased/2.md", "Next. (#2)\n", "100755") },
   ])("$name", (scenario) => {
     const { root, base, head } = landingFixture({ ...scenario, overlap: true, tagged: true })
