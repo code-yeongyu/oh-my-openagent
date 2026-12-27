@@ -1,7 +1,7 @@
-import { lstat, readFile, unlink, writeFile } from "@oh-my-opencode/memory-core/fs"
+import { lstat, readFile } from "@oh-my-opencode/memory-core/fs"
 import { join } from "node:path"
 
-import { quoteUnsafeDescription, type ReflectionWorktree } from "@oh-my-opencode/memory-core"
+import { memoryFiles, quoteUnsafeDescription, type ReflectionWorktree } from "@oh-my-opencode/memory-core"
 
 const GIT_TIMEOUT_MS = 30_000
 const MAX_MESSAGE_CHARS = 16 * 1024
@@ -30,7 +30,7 @@ export async function commitReflectionChildEdits(
   if (paths.length === 0) return { status: "untouched" }
   const emptied: string[] = []
   for (const { path, isNew } of paths) {
-    if ((await settleEdit(join(worktree.dir, path), path, isNew)) === "emptied") emptied.push(path)
+    if ((await settleEdit(worktree.dir, path, isNew)) === "emptied") emptied.push(path)
   }
   if (emptied.length > 0) {
     const restored = await git(worktree, ["--literal-pathspecs", "checkout", "-q", "HEAD", "--", ...emptied])
@@ -76,18 +76,19 @@ function porcelainPaths(stdout: string): { readonly path: string; readonly isNew
   return paths
 }
 
-async function settleEdit(file: string, path: string, isNew: boolean): Promise<"kept" | "emptied"> {
+async function settleEdit(root: string, path: string, isNew: boolean): Promise<"kept" | "emptied"> {
+  const file = join(root, path)
   try {
     const stats = await lstat(file)
     if (!stats.isFile()) return "kept"
     if (stats.size === 0) {
       if (!isNew) return "emptied"
-      await unlink(file)
+      await memoryFiles(root).remove(file)
       return "kept"
     }
     if (!path.endsWith(".md")) return "kept"
     const quoted = quoteUnsafeDescription(await readFile(file, "utf8"))
-    if (quoted !== undefined) await writeFile(file, quoted, "utf8")
+    if (quoted !== undefined) await memoryFiles(root).write(file, quoted)
   } catch (error) {
     if (errorCode(error) !== "ENOENT") throw error
   }

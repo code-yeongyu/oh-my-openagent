@@ -19,8 +19,9 @@ import { findProcessesWorkingIn } from "./repo-in-use"
 // /proc cwd), the dead pid alone settles pid-named debris, and a pid-less
 // reservation directory with no dead writer's name beside it is kept.
 // Content: the only bytes ever deleted are a copy git already has: a moved or claimed file equal to
-// the HEAD or index blob or to the file now at the target, a temporary (always a copy of a git object,
-// see writeWorktreeFile's callers), or a reservation marker that is empty or holds a UUID. Anything else is kept and
+// the HEAD or index blob or to the file now at the target, a temporary (a copy of a git object, see
+// writeWorktreeFile's callers, or the text of a memory write that ended before it took its place, see
+// memfs/memory-files.ts: nobody was told it was saved), or a reservation marker that is empty or holds a UUID. Anything else is kept and
 // reported through StrandedWorktreeSwapError.
 
 const UUID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"

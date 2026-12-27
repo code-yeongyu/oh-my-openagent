@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process"
 import { randomUUID } from "node:crypto"
-import { basename, dirname, isAbsolute, join, relative, sep } from "node:path"
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path"
 
 import {
   existsSync,
@@ -34,9 +34,13 @@ export interface MemoryFiles {
  * (#16293). Where no helper is shipped or it does not start, a path with a link in it is refused and the rest is changed
  * directly.
  */
-export function memoryFiles(root: string, helper: string | undefined = shippedHelper()): MemoryFiles {
-  const through = async (args: readonly string[], paths: readonly string[], content?: string): Promise<boolean> =>
-    helper !== undefined && (await runHelper(helper, [...args, "--root", root, ...paths], content))
+export function memoryFiles(folder: string, helper: string | undefined = shippedHelper()): MemoryFiles {
+  const root = resolve(folder)
+  const through = async (args: readonly string[], paths: readonly string[], content?: string): Promise<boolean> => {
+    if (helper === undefined || !(await starts(helper))) return false
+    await runHelper(helper, [...args, "--root", root, ...paths], content)
+    return true
+  }
   return {
     async write(path, content) {
       const args = [await inside(root, path), String(Buffer.byteLength(content))]
@@ -87,7 +91,7 @@ async function replaceFile(path: string, content: string): Promise<void> {
   await old?.close()
   if (stats?.isFile() === false) throw new Error("not an ordinary file")
   const mode = stats === undefined ? OWNER_FILE_MODE : stats.mode & 0o700
-  const staged = join(dirname(path), `.omo-write-${randomUUID()}`)
+  const staged = join(dirname(path), stagedName(basename(path)))
   try {
     await writeFile(staged, content, { encoding: "utf8", flag: "wx", mode })
     await rename(staged, path)
@@ -95,6 +99,14 @@ async function replaceFile(path: string, content: string): Promise<void> {
     await rm(staged, { force: true })
     throw error
   }
+}
+
+/** The name worktree-swap-debris.ts knows, so what a killed write leaves behind is removed before the next one. */
+function stagedName(name: string): string {
+  // A file name holds 255 bytes; the rest of this one takes up to 53.
+  let kept = name
+  while (Buffer.byteLength(kept) > 200) kept = [...kept].slice(0, -1).join("")
+  return `.${kept}.omo-${process.pid}-${randomUUID()}`
 }
 
 /** The program a compiled omo extracts beside its engine. Absent for the npm package and on musl. */
@@ -148,21 +160,38 @@ const FAILURE_CODES: Readonly<Record<string, string>> = { not_found: "ENOENT", a
 /** Access denied, sharing violation, lock violation: how Windows answers while another program holds the file. */
 const WINDOWS_BUSY = new Set([5, 32, 33])
 
-/** False when the helper did not answer: it cannot start on this system. */
-async function runHelper(helper: string, args: readonly string[], content = ""): Promise<boolean> {
-  const answer = await new Promise<string>((resolve) => {
+const started = new Map<string, Promise<boolean>>()
+
+/** Whether the helper runs on this system, asked once: a call without arguments ends with exit code 2 and changes nothing. */
+function starts(helper: string): Promise<boolean> {
+  const known = started.get(helper)
+  if (known !== undefined) return known
+  const asked = new Promise<boolean>((settle) => {
+    const child = spawn(helper, [], { stdio: "ignore", windowsHide: true })
+    child.once("error", () => settle(false))
+    child.once("close", (code) => settle(code === 2))
+  })
+  started.set(helper, asked)
+  // Only a yes is kept: a start can fail once, for example while the system has no process left.
+  void asked.then((yes) => yes || started.delete(helper))
+  return asked
+}
+
+async function runHelper(helper: string, args: readonly string[], content = ""): Promise<void> {
+  const answer = await new Promise<string>((settle) => {
     const child = spawn(helper, args, { stdio: ["pipe", "pipe", "ignore"], windowsHide: true })
     let output = ""
     child.stdout.setEncoding("utf8").on("data", (chunk: string) => (output += chunk))
-    child.once("error", () => resolve(""))
-    child.once("close", () => resolve(output))
+    child.once("error", () => settle(""))
+    child.once("close", () => settle(output))
     // A refused path is answered before the content is read.
     child.stdin.once("error", () => undefined).end(content, "utf8")
   })
-  if (answer === "") return false
+  if (answer === "")
+    throw new Error("the memory file helper ended without an answer; the change may be in place or not")
   const result = JSON.parse(answer) as
     { ok: true } | { ok: false; code: string; detail: string; os_error: number | null }
-  if (result.ok) return true
+  if (result.ok) return
   if (result.code === "outside_root") throw new MemoryPathError(`memory path: ${result.detail}`)
   const busy = process.platform === "win32" && WINDOWS_BUSY.has(result.os_error ?? 0)
   throw Object.assign(new Error(result.detail), { code: busy ? "EBUSY" : (FAILURE_CODES[result.code] ?? result.code) })

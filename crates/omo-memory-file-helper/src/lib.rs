@@ -151,11 +151,7 @@ fn write_whole(dir: &Dir, path: &Path, size: u64, input: &mut dyn Read) -> Resul
         Err(error) if error.kind() == io::ErrorKind::NotFound => None,
         Err(error) => return Err(at(&target)(error)),
     };
-    // The time as well: a process number comes back, and a write that was killed may have left its file.
-    let started = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |time| time.as_nanos());
-    let staged = target.with_file_name(format!(".omo-write-{}-{started}", std::process::id()));
+    let staged = target.with_file_name(staged_name(&target));
     let mut file = dir
         .open_with(&staged, OpenOptions::new().write(true).create_new(true))
         .map_err(at(&staged))?;
@@ -167,6 +163,30 @@ fn write_whole(dir: &Dir, path: &Path, size: u64, input: &mut dyn Read) -> Resul
         let _ = dir.remove_file(&staged);
     }
     result
+}
+
+/// `.<name>.omo-<pid>-<uuid>`: memory's clean-up (worktree-swap-debris.ts) knows this name and removes what a write that was
+/// killed left behind. The time makes the uuid, because a process number comes back.
+fn staged_name(target: &Path) -> String {
+    let name = target
+        .file_name()
+        .map_or_else(String::new, |name| name.to_string_lossy().into_owned());
+    // A file name holds 255 bytes; the rest of this one takes up to 53.
+    let kept = name.floor_char_boundary(200);
+    let time = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |time| time.as_nanos());
+    let id = format!("{time:032x}");
+    format!(
+        ".{}.omo-{}-{}-{}-{}-{}-{}",
+        &name[..kept],
+        std::process::id(),
+        &id[..8],
+        &id[8..12],
+        &id[12..16],
+        &id[16..20],
+        &id[20..]
+    )
 }
 
 fn fill(

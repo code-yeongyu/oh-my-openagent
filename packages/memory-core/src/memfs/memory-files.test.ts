@@ -114,6 +114,17 @@ describe.each(installations)("memoryFiles %s", (_, helper) => {
     },
   )
 
+  test("#given a very long name and a folder with a slash at its end #when a file is written and removed #then both work", async () => {
+    const { root } = scratch()
+    const name = `${"기".repeat(80)}.md`
+    const files = memoryFiles(`${root}/`, helper)
+
+    await files.write(join(root, name), "text")
+    expect(fs.readFileSync(join(root, name), "utf8")).toBe("text")
+    await files.remove(join(root, name))
+    expect(fs.readdirSync(root)).toEqual(["system"])
+  })
+
   test("#given a taken name or a missing file #when it is moved or removed #then the caller sees the usual codes", async () => {
     const { root } = scratch()
     const files = memoryFiles(root, helper)
@@ -193,3 +204,19 @@ describe.skipIf(built === undefined)("memoryFiles while the folders change", () 
     },
   )
 })
+
+test.skipIf(process.platform === "win32")(
+  "#given a helper that starts and then ends without an answer #when files are changed #then every change is an error",
+  async () => {
+    const { root } = scratch()
+    const helper = join(root, "..", "helper.sh")
+    fs.writeFileSync(helper, "#!/bin/sh\n[ $# = 0 ] && exit 2\nkill -9 $$\n", { mode: 0o755 })
+    const files = memoryFiles(root, helper)
+    const note = join(root, "system", "note.md")
+
+    await expect(files.write(note, "new")).rejects.toThrow("ended without an answer")
+    await expect(files.move(note, join(root, "moved.md"))).rejects.toThrow("ended without an answer")
+    await expect(files.remove(note)).rejects.toThrow("ended without an answer")
+    expect(tree(root)).toEqual({ system: "folder", "system/note.md": "old" })
+  },
+)
