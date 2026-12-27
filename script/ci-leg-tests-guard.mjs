@@ -31,8 +31,8 @@ export function judgeLeg({ outcomes, os, runHeavy, fullMatrix, jobStatus }) {
     }
   }
   const message = runHeavy
-    ? `tests intentionally not run on ${os}: pull requests run the tests on Linux only and the post-merge push to dev runs every OS.`
-    : `tests intentionally not run on ${os}: the pull request is web or docs only.`
+    ? `tests intentionally not run on ${os}: this run did not select that platform.`
+    : `tests intentionally not run on ${os}: web or docs only, or a non-runtime dev push.`
   return { exitCode: 0, level: "notice", message }
 }
 

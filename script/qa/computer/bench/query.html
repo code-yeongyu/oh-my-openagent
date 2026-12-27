@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; form-action 'none'">
+<title>Local timetable</title>
+<style>
+  :root { color-scheme: light dark; font: 1rem system-ui }
+  main { max-width: 24rem; margin: 8vh auto; padding: 1rem }
+  input, button, output { display: block; box-sizing: border-box; width: 100%; font: inherit; padding: .75rem; margin: .25rem 0 1rem }
+</style>
+<main>
+  <h1>Local timetable</h1>
+  <form autocomplete="off">
+    <label>From <input name="origin" required></label>
+    <label>To <input name="destination" required></label>
+    <label>Depart after <input name="after" type="time" required></label>
+    <button>Search</button>
+  </form>
+  <output data-submissions="0" role="status"></output>
+</main>
+<script>
+  const form = document.querySelector('form')
+  const result = document.querySelector('output')
+  const delayed = new URLSearchParams(location.search).has('slow')
+  let pending
+  form.oninput = () => {
+    clearTimeout(pending)
+    result.value = ''
+  }
+  form.onsubmit = event => {
+    event.preventDefault()
+    clearTimeout(pending)
+    result.dataset.submissions = String(Number(result.dataset.submissions) + 1)
+    const data = new FormData(form)
+    const route = data.get('origin') === 'North' && data.get('destination') === 'South'
+    const next = ['08:15', '09:30', '12:00'].find(time => time > data.get('after'))
+    result.value = 'Loading'
+    pending = setTimeout(() => { result.value = route && next ? next : 'No match' }, delayed ? 500 : 0)
+  }
+</script>
+</html>

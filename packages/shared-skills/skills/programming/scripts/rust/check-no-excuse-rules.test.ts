@@ -13,7 +13,10 @@ let workDir = ""
 function check(name: string, source: string) {
   const file = join(workDir, "src", name)
   writeFileSync(file, source)
-  const result = spawnSync("bash", [script, file], { encoding: "utf8", timeout: 30_000 })
+  const result = spawnSync("bash", [script, file], {
+    encoding: "utf8",
+    timeout: 30_000,
+  })
   return { status: result.status, stderr: result.stderr }
 }
 
@@ -77,6 +80,20 @@ describeUnix("#given the Rust no-excuse checker", () => {
     const result = check(
       "sync-after-async.rs",
       "pub async fn ready() {}\n\npub fn wait(ms: u64) {\n    std::thread::sleep(std::time::Duration::from_millis(ms));\n}\n",
+    )
+    expect(result.status).toBe(0)
+  })
+
+  test("#when pure Rust LOC exceeds 250 without a marker #then it reports oversized-file", () => {
+    const result = check("oversized.rs", `${Array.from({ length: 251 }, () => "pub fn item() {}").join("\n")}\n`)
+    expect(result.status).toBe(1)
+    expect(result.stderr).toContain("[oversized-file]")
+  })
+
+  test("#when a 250-pure-LOC file has a first-line SIZE_OK reason #then it passes", () => {
+    const result = check(
+      "sized.rs",
+      `// SIZE_OK: generated state table\n${Array.from({ length: 250 }, () => "pub fn item() {}").join("\n")}\n`,
     )
     expect(result.status).toBe(0)
   })

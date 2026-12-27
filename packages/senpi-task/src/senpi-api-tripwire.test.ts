@@ -18,6 +18,7 @@ import {
   type ToolDefinition,
 } from "@code-yeongyu/senpi"
 
+import { BUILTIN_AGENT_NAMES } from "./agents/builtin/names"
 import * as senpiTask from "./index"
 import { createMinimalSenpiResourceLoader } from "./index"
 import type { AgentResolutionResult, ResolveAgentOptions } from "./index"
@@ -62,7 +63,7 @@ describe("pinned Senpi API surface", () => {
     )
 
     // then
-    expect(senpiTask.BUILTIN_AGENT_DEFAULTS).toHaveLength(7)
+    expect(senpiTask.BUILTIN_AGENT_DEFAULTS.map((agent) => agent.name).sort()).toEqual([...BUILTIN_AGENT_NAMES].sort())
     expect(result.kind).toBe("resolved")
   })
 

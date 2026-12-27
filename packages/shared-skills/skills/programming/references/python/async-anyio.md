@@ -30,7 +30,7 @@ anyio.run(main)
 **Signature**: `tg.start_soon(func, *args, name=None)`
 - `func` must be a **coroutine function** (not a coroutine object).
 - `name` is optional, for introspection/debugging.
-- No return value; exceptions propagate as `ExceptionGroup` on exit.
+- Returns a `TaskHandle`; exceptions propagate as `ExceptionGroup` on exit.
 
 ### `start` — wait for ready signal
 
@@ -85,7 +85,7 @@ anyio.run(main)
 
 | asyncio | anyio | Notes |
 |---------|-------|-------|
-| `asyncio.gather(a, b, c)` | `tg.create_task(a); tg.create_task(b); tg.create_task(c); results = [await h for h in handles]` | No direct gather; structured concurrency requires explicit task group scope. For fire-and-forget, use `tg.start_soon`. |
+| `asyncio.gather(a, b, c)` | `results = await anyio.gather(a(), b(), c())` | Returns a tuple of results. Inside a task group, `tg.create_task(coro)` returns a handle to await. For fire-and-forget, use `tg.start_soon`. |
 | `asyncio.create_task(coro)` | `tg.start_soon(func, *args)` or `tg.create_task(coro)` | `start_soon` takes a coroutine **function** + args. `create_task` takes a coroutine **object** and returns a handle. |
 | `asyncio.sleep(n)` | `anyio.sleep(n)` | Identical semantics. |
 | `asyncio.wait_for(coro, timeout)` | `with anyio.fail_after(timeout): await coro` | Raises `TimeoutError`. Use `move_on_after` for silent timeout. |
@@ -157,7 +157,7 @@ from anyio import CancelScope, move_on_after
 async def do_something(resource) -> None:
     try:
         await run_async_stuff()
-    except BaseException:
+    except BaseException:  # noqa: BROAD_EXCEPT_OK - cleanup on cancellation, re-raised below
         # Allow up to 10s for cleanup, then move on
         with move_on_after(10, shield=True):
             await resource.aclose()
@@ -307,7 +307,7 @@ Some APIs have no AnyIO equivalent and require direct event loop access:
 |----------|-------------|----------------|
 | Signal handlers | `loop.add_signal_handler()` | `anyio.open_signal_receiver()` |
 | Custom protocols | `asyncio.Protocol` | Use AnyIO streams / sockets |
-| Direct Future manipulation | `asyncio.Future` | Avoid; use AnyIO primitives |
+| Direct Future manipulation | `asyncio.Future` | `anyio.Future` |
 | Eager task factories | `asyncio.eager_task_factory` | Experimental in AnyIO; avoid |
 
 If you absolutely need the running loop:
@@ -340,11 +340,11 @@ async def fetch(url: str) -> bytes:
 
 async def main() -> None:
     urls = ["a", "b", "c"]
-    async with anyio.create_task_group() as tg:
-        with anyio.move_on_after(5):
+    with anyio.move_on_after(5):  # must enclose the task group: a scope inside it ends when start_soon returns
+        async with anyio.create_task_group() as tg:
             for url in urls:
                 tg.start_soon(fetch, url)
-        # All tasks are cancelled on timeout; task group waits for cleanup
+    # All tasks are cancelled on timeout; task group waits for cleanup
 
 anyio.run(main)
 ```

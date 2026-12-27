@@ -1,59 +1,23 @@
-# src/features/tmux-subagent/ — Tmux Pane Management
+# src/features/tmux-subagent/ - Tmux Panes for Subagent Sessions
 
-**Generated:** 2026-05-15
+`TmuxSessionManager` in `manager.ts` opens a pane for each subagent session and closes it when the session ends. It queries the real window state first, decides on actions, then executes them. Pane and layout commands come from [`src/shared/tmux/tmux-utils/`](../../shared/tmux/tmux-utils/AGENTS.md) and `packages/tmux-core`.
 
-## OVERVIEW
+| Task | Location |
+|------|----------|
+| Session tracking, retries, deferred queue | `manager.ts` |
+| Read the window state | `pane-state-querier.ts`, `pane-state-parser.ts` |
+| Choose spawn, replace or close | `decision-engine.ts`, `spawn-action-decider.ts`, `spawn-target-finder.ts`, `oldest-agent-pane.ts` |
+| Grid size and split limits | `grid-planning.ts`, `tmux-grid-constants.ts`, `pane-split-availability.ts` |
+| Execute actions | `action-executor.ts` |
+| Activation, idle and timeout checks | `polling-manager.ts` |
+| Session event handlers | `session-created-handler.ts`, `session-deleted-handler.ts` |
+| Sweep panes and sessions left by dead processes | `stale-tmux-resource-sweeper.ts` |
 
-This module provides state-first tmux integration for background agent sessions (~48 files incl. colocated tests). It handles split decisions, grid planning, polling, and lifecycle events. Reusable tmux command, layout, and pane primitives are extracted to [`packages/tmux-core/`](../../../../../packages/tmux-core); this directory is the OpenCode session adapter.
+## Rules
 
-## CORE ARCHITECTURE
-
-```
-TmuxSessionManager (manager.ts)
-  ├─→ DecisionEngine: Should we spawn/close panes?
-  ├─→ ActionExecutor: Execute spawn/close/replace actions
-  ├─→ PollingManager: Monitor pane health
-  └─→ EventHandlers: React to session create/delete
-```
-
-All tmux command execution is centralized through the shared `runTmuxCommand` runner (via the local adapter shim). Do NOT add direct `Bun.spawn([tmux,...])` calls in this module. They will drift from the retry/timeout/terminal-error discipline.
-
-## KEY FILES
-
-| File | Purpose |
-|------|---------|
-| `manager.ts` | `TmuxSessionManager` — main class, session tracking, event routing |
-| `decision-engine.ts` | Evaluate window state → produce `SpawnDecision` with actions |
-| `action-executor.ts` | Execute `PaneAction[]` (close, spawn, replace) |
-| `grid-planning.ts` | Calculate pane layout given window dimensions |
-| `spawn-action-decider.ts` | Decide spawn vs replace vs skip |
-| `spawn-target-finder.ts` | Find best pane to split or replace |
-| `polling-manager.ts` | Health polling for tracked sessions |
-| `types.ts` | `TrackedSession`, `WindowState`, `PaneAction`, `SpawnDecision` |
-
-## PANE LIFECYCLE
-
-```
-session.created → spawn-action-decider → grid-planning → action-executor → track session
-session.deleted → cleanup tracked session → close pane if empty
-```
-
-## LAYOUT CONSTRAINTS
-
-- `MIN_PANE_WIDTH`: 52 chars
-- `MIN_PANE_HEIGHT`: 11 lines
-- Grid limits: 2 columns, 3 rows, max grid size 4
-- Main pane preserved (never split below minimum)
-- Agent panes split from remaining space
-
-## ISOLATION MODES
-
-Supports `inline` (panes in the current window), `window` (dedicated window), and `session` (isolated tmux session). Cmux-compatible/headless environments are detected (`isCmuxCompatEnvironment`) and degrade to deferred-attach queues with readiness TTLs; never-activated panes hit a hard timeout via `polling-manager.ts`.
-
-## EVENT HANDLERS
-
-| File | Event |
-|------|-------|
-| `session-created-handler.ts` | New background session → spawn pane |
-| `session-deleted-handler.ts` | Session ended → close pane |
-| `session-created-event.ts` | Event type definition |
+- Run every tmux command through `runTmuxCommand`. Never spawn `tmux` directly, because that skips the shared retry, timeout and cmux handling.
+- Team members are skipped (`shouldSkipSession`), because `team-layout-tmux` owns their panes. Do not remove that check, or two owners will close the same pane.
+- `tmux.isolation` selects `inline` panes, a dedicated `window`, or a separate `session`. Test a change in all three.
+- A new pane starts as a placeholder and attaches when it gets focus. In a cmux-compatible environment it counts as attached from the start. A pane that is never activated is closed after the session timeout.
+- When there is no room, the session waits in a deferred queue that expires after 5 minutes.
+- Keep the main pane above its minimum width. Split only the agent area.

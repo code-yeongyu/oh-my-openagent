@@ -113,16 +113,16 @@ describe("agent-sort-shim", () => {
       test("#then activation predicate fails and result is ASCII-sensitive order with capital S before lowercase letters", () => {
         // given
         const oracle = { name: "oracle" }
-        const librarian = { name: "librarian" }
+        const custom = { name: "lookup" }
         const sisyphus = { name: "Sisyphus - ultraworker" }
         const explore = { name: "explore" }
-        const input = [oracle, librarian, sisyphus, explore]
+        const input = [oracle, custom, sisyphus, explore]
 
         // when
         const result = input.toSorted((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
 
         // then
-        expect(result).toEqual([sisyphus, explore, librarian, oracle])
+        expect(result).toEqual([sisyphus, explore, custom, oracle])
       })
     })
   })

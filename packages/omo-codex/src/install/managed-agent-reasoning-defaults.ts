@@ -48,27 +48,6 @@ const MANAGED_REASONING_DEFAULT_UPGRADES = new Map<string, readonly ManagedReaso
     ],
   ],
   [
-    "librarian",
-    [
-      {
-        previous: { model: "gpt-5.6-luna-fast", effort: "low" },
-        current: { model: "gpt-5.6-terra", effort: "medium" },
-      },
-      {
-        previous: { model: "gpt-5.6-terra", effort: "medium" },
-        current: { model: "gpt-5.6-luna", effort: "low" },
-      },
-      {
-        previous: { model: "gpt-5.6-luna", effort: "low" },
-        current: { model: FIRST_CODEX_ASTRA_MODEL, effort: "low" },
-      },
-      {
-        previous: { model: FIRST_CODEX_ASTRA_MODEL, effort: "low" },
-        current: { model: "gpt-6-luna", effort: "low" },
-      },
-    ],
-  ],
-  [
     "metis",
     [
       {

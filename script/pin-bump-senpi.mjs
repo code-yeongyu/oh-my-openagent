@@ -6,8 +6,8 @@
  * REG-016: never split the pin, runtime id, and golden updates into separate PRs.
  */
 import { execFileSync } from "node:child_process"
-import { readFileSync, writeFileSync } from "node:fs"
-import { join } from "node:path"
+import { readFileSync, realpathSync, writeFileSync } from "node:fs"
+import { isAbsolute, join, relative } from "node:path"
 import { readRuntimeBuildId } from "../packages/omo-senpi/scripts/qa/fused-equivalence-support.mjs"
 
 const SENPI = "@code-yeongyu/senpi"
@@ -48,6 +48,57 @@ function run(command, args, cwd) {
   execFileSync(command, args, { cwd, stdio: "inherit" })
 }
 
+/**
+ * Reconcile node_modules with the committed bun.lock before any golden is read or recorded.
+ * --force is intentional: Bun otherwise considers an existing package directory satisfied even
+ * when a pin bump changed the lockfile underneath it (REG-016).
+ */
+export function isInstalledPathInsideRoot(root, installedPath) {
+  const rel = relative(realpathSync(root), realpathSync(installedPath))
+  return rel !== "" && !rel.startsWith("..") && !isAbsolute(rel)
+}
+
+export function installCommittedSenpi(root, version) {
+  run("bun", ["install", "--frozen-lockfile", "--force", "--ignore-scripts"], root)
+  const installedPath = join(root, "node_modules", "@code-yeongyu", "senpi", "package.json")
+  let installed
+  try {
+    installed = JSON.parse(readFileSync(installedPath, "utf8"))
+  } catch (error) {
+    throw new Error(`frozen install did not materialize ${SENPI}: ${installedPath}`, { cause: error })
+  }
+  if (installed.version !== version)
+    throw new Error(`frozen install resolved ${SENPI}@${installed.version}; lockfile requires ${SENPI}@${version}`)
+  const insideRoot = isInstalledPathInsideRoot(root, installedPath)
+  if (!insideRoot) assertSenpiLockIntegrity(root, version)
+  assertSingleSenpiAiVersion(root, version)
+  return installedPath
+}
+
+export function assertSingleSenpiAiVersion(root, expectedVersion) {
+  const lock = readFileSync(join(root, "bun.lock"), "utf8")
+  const versions = new Set(
+    [
+      ...lock.matchAll(/"(?:@code-yeongyu\/senpi-ai|@earendil-works\/pi-ai)": \["@code-yeongyu\/senpi-ai@([^"\]]+)/g),
+    ].map((match) => match[1]),
+  )
+  if (versions.size > 1 || (versions.size === 1 && !versions.has(expectedVersion))) {
+    throw new Error(
+      `bun.lock has mismatched @code-yeongyu/senpi-ai versions: ${[...versions].sort().join(", ") || "none"}; expected ${expectedVersion}`,
+    )
+  }
+}
+
+export function assertSenpiLockIntegrity(root, version) {
+  const lock = readFileSync(join(root, "bun.lock"), "utf8")
+  const entry = lock.match(
+    new RegExp(String.raw`"${SENPI.replace("/", "\\/")}"\s*:\s*\[[^\n]*${version.replaceAll(".", "\\.")}[^\n]*\]`),
+  )?.[0]
+  if (!entry) throw new Error(`bun.lock has no entry for ${SENPI}@${version}`)
+  if (!/sha512-[A-Za-z0-9+/=]+/.test(entry)) throw new Error(`bun.lock has no integrity for ${SENPI}@${version}`)
+  return entry
+}
+
 function pinBump(root, version) {
   if (!CALVER.test(version)) throw new Error(`invalid Senpi CalVer: ${version}`)
   const harness = process.env.SENPI_EQ_REPO
@@ -72,6 +123,9 @@ function pinBump(root, version) {
   run("bun", ["install", "--lockfile-only"], root)
   run("bun", ["install", "--frozen-lockfile", "--ignore-scripts"], root)
   run("bun", ["run", "build:senpi-plugin"], root)
+  // Re-run against the committed lockfile immediately before reading runtime-build.json. The
+  // first install may have reused a stale tree; this one is forced and version-checked.
+  installCommittedSenpi(root, version)
   const record = writeRuntimeBuildGolden(root, version)
   run(
     "node",

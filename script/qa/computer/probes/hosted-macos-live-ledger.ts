@@ -54,7 +54,10 @@ function isVerdict(value: string): value is Verdict {
 export function parseLedger(text: string): LedgerRow[]
 export function parseLedger<Id extends string>(text: string, ids: readonly Id[]): LedgerRow<Id>[]
 export function parseLedger(text: string, ids: readonly string[] = QUESTIONS): LedgerRow<string>[] {
-  const lines = text.split("\n").filter((line) => line !== "")
+  const lines = text
+    .replaceAll("\r\n", "\n")
+    .split("\n")
+    .filter((line) => line !== "")
   if (lines[0] !== LEDGER_HEADER) throw new Error(`ledger header must be "${LEDGER_HEADER}"`)
   return lines.slice(1).map((line, index) => {
     const cells = line.split("\t")

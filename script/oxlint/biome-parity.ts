@@ -53,7 +53,7 @@ export const oxlintLines = (rule: string, corpus: string): number[] => {
     copyFileSync(join(parityDir, `${corpus}.corpus`), file)
     // JSON output, not unix lines: a Windows path (D:\...) has its own colon before the line number.
     const result = Bun.spawnSync(
-      [join(root, "node_modules/.bin/oxlint"), "-c", join(root, ".oxlintrc.json"), "-f", "json", file],
+      [process.execPath, "lint", "--no-script", "-c", join(root, ".oxlintrc.json"), "-f", "json", file],
       { cwd: root },
     )
     const code = rule.replace(/^([^/]+)\/(.+)$/, "$1($2)")

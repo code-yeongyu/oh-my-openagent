@@ -49,11 +49,22 @@ export async function steerUlwLoopBatch(
 		}
 		let next = plan;
 		for (const item of prepared.items) if (item.kind === "fresh") next = item.prepared.next;
-		const fresh = prepared.items.filter((item): item is Extract<PreparedItem, { readonly kind: "fresh" }> => item.kind === "fresh");
+		const fresh = prepared.items.filter(
+			(item): item is Extract<PreparedItem, { readonly kind: "fresh" }> => item.kind === "fresh",
+		);
 		if (fresh.length > 0) {
-			const entries = fresh.map((item) => ledgerEntry(item.prepared.proposal, item.prepared.audit, item.prepared.proposal.now?.toISOString() ?? iso()));
+			const entries = fresh.map((item) =>
+				ledgerEntry(
+					item.prepared.proposal,
+					item.prepared.audit,
+					item.prepared.proposal.now?.toISOString() ?? iso(),
+				),
+			);
 			const batchEntry = batchUpdateLedgerEntry(plan, next, iso());
-			await commit(repoRoot, scope, { plan: next, entries: batchEntry === null ? entries : [...entries, batchEntry] });
+			await commit(repoRoot, scope, {
+				plan: next,
+				entries: batchEntry === null ? entries : [...entries, batchEntry],
+			});
 		}
 		return { plan: next, accepted: true, results: prepared.results, rejectedReasons: [] };
 	});
@@ -72,7 +83,12 @@ async function prepareBatch(
 		const key = proposal.idempotencyKey ?? proposal.promptSignature;
 		const prior = key === undefined ? undefined : await findAcceptedSteeringLedgerEntry(repoRoot, key, scope);
 		if (prior?.steering !== undefined) {
-			const result = { accepted: true, deduped: true, audit: { ...prior.steering, deduped: true }, rejectedReasons: [] };
+			const result = {
+				accepted: true,
+				deduped: true,
+				audit: { ...prior.steering, deduped: true },
+				rejectedReasons: [],
+			};
 			items.push({ kind: "deduped", result });
 			results.push(result);
 			continue;
@@ -86,7 +102,11 @@ async function prepareBatch(
 		}
 		const next = applySteeringMutation(current, proposal, audit);
 		const changed = changedGoalIdsBetween(current, next);
-		const finalAudit = { ...audit, before: buildSteeringPlanSnapshot(current, changed), after: buildSteeringPlanSnapshot(next, changed) };
+		const finalAudit = {
+			...audit,
+			before: buildSteeringPlanSnapshot(current, changed),
+			after: buildSteeringPlanSnapshot(next, changed),
+		};
 		const result = { accepted: true, deduped: false, audit: finalAudit, rejectedReasons: [] };
 		items.push({ kind: "fresh", prepared: { proposal, audit: finalAudit, before: current, next } });
 		results.push(result);
@@ -105,7 +125,11 @@ function rejected(
 
 function rejectedLedgerEntry(results: readonly SteerUlwLoopBatchItemResult[]): UlwLoopLedgerEntry {
 	const rejectedItems = results.map((result, index) => ({ result, index })).filter((item) => !item.result.accepted);
-	return { at: iso(), kind: "steering_rejected", message: rejectedItems.map((item) => `index ${item.index}: ${item.result.rejectedReasons.join(", ")}`).join("; ") };
+	return {
+		at: iso(),
+		kind: "steering_rejected",
+		message: rejectedItems.map((item) => `index ${item.index}: ${item.result.rejectedReasons.join(", ")}`).join("; "),
+	};
 }
 
 function ledgerEntry(proposal: UlwLoopSteeringProposal, audit: UlwLoopSteeringAudit, at: string): UlwLoopLedgerEntry {

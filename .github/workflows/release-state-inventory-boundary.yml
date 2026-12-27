@@ -1,0 +1,123 @@
+name: Release-state inventory boundary
+
+on:
+  pull_request:
+    branches: [dev]
+    paths:
+      - '.github/scripts/release-state-inventory.sh'
+      - '.github/workflows/refresh-release-state.yml'
+      - '.github/workflows/release-state-inventory-boundary.yml'
+      - 'script/release-state-*.ts'
+      - 'script/reconcile-release-state.ts'
+  workflow_dispatch:
+
+concurrency:
+  group: release-state-inventory-boundary-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  inventory-boundary:
+    name: Release-state inventory live boundary
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Run release-state-inventory.sh read-only against live repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: code-yeongyu/oh-my-openagent
+        run: |
+          set -euo pipefail
+          inv_dir="$RUNNER_TEMP/live-inventory"
+          rm -rf "$inv_dir"
+          bash .github/scripts/release-state-inventory.sh "$inv_dir"
+
+          test -f "$inv_dir/snapshot.json"
+          test -f "$inv_dir/published"
+          test -f "$inv_dir/open"
+          jq -e '
+            (.devOid | test("^[0-9a-f]{40}$")) and
+            (.masterOid | test("^[0-9a-f]{40}$")) and
+            (.published | length > 0) and
+            (.refs | type == "object") and
+            (.open | type == "array")
+          ' "$inv_dir/snapshot.json" >/dev/null
+
+          # Independent REST query: verify every open same-repo release landing PR is present in snapshot.json
+          independent_prs="$(gh api --paginate "repos/code-yeongyu/oh-my-openagent/pulls?state=open&base=dev&per_page=100" | jq -s '
+            add
+            | [.[] | select(.head.repo.full_name == "code-yeongyu/oh-my-openagent" and (.head.ref | test("^release/v[^/]+-source-state$"))) | {number, branch: .head.ref, head: .head.sha}]
+          ')"
+          missing="$(jq -n --argjson expected "$independent_prs" --slurpfile snap "$inv_dir/snapshot.json" '
+            ($snap[0].open | map(.number)) as $have
+            | [$expected[] | select(.number as $n | ($have | index($n)) == null)]
+          ')"
+          if [ "$(printf '%s' "$missing" | jq 'length')" -ne 0 ]; then
+            echo "::error::Snapshot missed open release landing PR(s) found by independent REST query: ${missing}"
+            exit 1
+          fi
+
+          # Independent REST query: verify pagination past 100 release/ refs captured every v*-source-state ref
+          independent_refs="$(gh api "repos/code-yeongyu/oh-my-openagent/git/matching-refs/heads/release/" | jq -c '
+            [.[] | .ref | sub("^refs/heads/"; "") | select(test("^release/v[^/]+-source-state$"))] | sort
+          ')"
+          snapshot_refs="$(jq -c '.refs | keys | sort' "$inv_dir/snapshot.json")"
+          if [ "$independent_refs" != "$snapshot_refs" ]; then
+            echo "::error::Snapshot release refs differ from independent REST matching-refs query"
+            echo "independent: $independent_refs"
+            echo "snapshot:    $snapshot_refs"
+            exit 1
+          fi
+          echo "Live boundary verified: published=$(jq '.published | length' "$inv_dir/snapshot.json"), refs=$(jq '.refs | length' "$inv_dir/snapshot.json"), open=$(jq '.open | length' "$inv_dir/snapshot.json")"
+
+      - name: Verify injected HTTP 502 recovers through real retry path
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: code-yeongyu/oh-my-openagent
+          RELEASE_STATE_INVENTORY_RETRY_BASE_SECONDS: "1"
+        run: |
+          set -euo pipefail
+          real_gh="$(command -v gh)"
+          shim_dir="$RUNNER_TEMP/gh-502-shim"
+          marker="$RUNNER_TEMP/gh-502-injected"
+          retry_dir="$RUNNER_TEMP/retry-inventory"
+          rm -rf "$shim_dir" "$marker" "$retry_dir"
+          mkdir -p "$shim_dir"
+          cat > "$shim_dir/gh" <<EOF
+          #!/usr/bin/env bash
+          if [ "\${1:-}" = "api" ] && [ "\${2:-}" = "graphql" ] && [ ! -f "$marker" ]; then
+            echo "injected" > "$marker"
+            echo "gh: HTTP 502" >&2
+            exit 1
+          fi
+          exec "$real_gh" "\$@"
+          EOF
+          chmod +x "$shim_dir/gh"
+
+          PATH="$shim_dir:$PATH" bash .github/scripts/release-state-inventory.sh "$retry_dir"
+          test -f "$marker"
+          jq -e '(.devOid | test("^[0-9a-f]{40}$")) and (.published | length > 0)' "$retry_dir/snapshot.json" >/dev/null
+          echo "Injected-502 real retry path verified."
+
+      - name: Write job summary
+        if: always()
+        shell: bash
+        env:
+          JOB_SUMMARY_TITLE: Release-state inventory live boundary
+          JOB_SUMMARY_STATUS: ${{ job.status }}
+          JOB_SUMMARY_DETAILS: |
+            - Runs `.github/scripts/release-state-inventory.sh` read-only against live `code-yeongyu/oh-my-openagent`.
+            - Cross-checks open release landing PRs and `release/v*-source-state` refs against independent REST API queries.
+            - Exercises the real retry path by injecting an HTTP 502 ahead of live `gh`.
+          JOB_SUMMARY_NEXT: Inspect the failing step above; every non-transient error must fail red with no partial output.
+        run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh

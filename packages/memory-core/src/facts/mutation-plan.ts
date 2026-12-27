@@ -12,6 +12,7 @@ import {
 } from "../agreements/types"
 import type { GitIndexIdentity, GitMemoryRepo, GitPathState, GitWorktreeFileIdentity } from "../git"
 import { describeDirtyParent } from "../git/porcelain"
+import { StrandedWorktreeSwapError } from "../git/worktree-swap-debris"
 import { parseMemoryFile, renderMemoryFile } from "../memfs"
 import { stampReceipt } from "../tools/claim-frontmatter"
 import {
@@ -58,6 +59,12 @@ export async function planFactsMutation(
 ): Promise<FactsApplyRecovery> {
   const headBeforeApply = await repo.head()
   if (headBeforeApply === null) throw new Error("facts repository has no HEAD")
+  // Swap debris is settled before the pre-state is captured, so a restored target is captured as restored; the
+  // dirty check stays after the capture, where it also catches an edit that lands while the capture runs.
+  await repo.statusAfterSwapRecovery().catch((error: unknown) => {
+    if (error instanceof StrandedWorktreeSwapError) throw new FactsPlanParentDirtyError(error.message)
+    throw error
+  })
   const routing = await withLiveLedgers(repo, await planFactsRouting(repo.dir, batch.records, people, onAliasTie))
   const agreementRecords = batch.agreements ?? []
   const ledger =

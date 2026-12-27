@@ -2,7 +2,7 @@
 
 ## OVERVIEW
 
-A strict TypeScript SDK on Bun that finds, lists, searches and reads local coding-agent sessions across 28 sources (Codex, Claude, OpenCode, OMO/Senpi/pi, agy, omo-harness threads from the fap-drivers skill and a long tail), normalized into one `Session` row. One surface definition serves the SDK (`scripts/sdk.ts`), the CLI and the MCP server (`scripts/cli.ts`). It replaced the Python finder (#15608) with the same scanning behaviour and output; `scripts/tests/goldens/` holds that finder's captured output and the parity test replays it.
+A strict TypeScript SDK on Bun that finds, lists, searches and reads local coding-agent sessions across many sources (Codex, Claude, OpenCode, OMO/Senpi/pi, agy, omo-harness threads from the fap-drivers skill and a long tail), normalized into one `Session` row. One surface definition serves the SDK (`scripts/sdk.ts`), the CLI and the MCP server (`scripts/cli.ts`). It reproduces an earlier Python finder (#15608): `scripts/tests/goldens/` holds that finder's captured output and the parity test replays it.
 
 ## STRUCTURE
 
@@ -24,7 +24,7 @@ coding-agent-sessions/
     │   ├── runtime.ts         # injected env, `opencode` exec, clock, workers
     │   ├── fsx.ts sqlite.ts json.ts time.ts transcript*.ts types.ts results.ts
     │   └── sources/           # one scanner per store family
-    └── tests/                 # parity (22 goldens), per-source, ops; not shipped
+    └── tests/                 # parity (goldens), per-source, ops; not shipped
 ```
 
 ## CONVENTIONS

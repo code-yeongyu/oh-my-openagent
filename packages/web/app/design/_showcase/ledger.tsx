@@ -1,5 +1,5 @@
 import type { JSX } from "react"
-import { Anvil, BookOpen, Compass, Eye, Hammer, ListChecks, Scale, Search } from "lucide-react"
+import { Anvil, Compass, Eye, Hammer, ListChecks, Scale, Search } from "lucide-react"
 
 import { BentoCell, BentoGrid } from "@/components/ledger/bento-cell"
 import { LedgerRow } from "@/components/ledger/ledger-row"
@@ -93,16 +93,11 @@ export function LedgerShowcase(): JSX.Element {
               chip="GPT 6.2 Astra High"
             />
             <BentoCell
-              icon={<BookOpen />}
-              name="Librarian"
-              role="Docs and code search"
-              chip="GPT 5.6 Luna Fast"
-            />
-            <BentoCell
+              colSpan={2}
               icon={<Search />}
               name="Explore"
-              role="Codebase grep"
-              chip="GPT 5.6 Luna Fast"
+              role="Cited research across local code, docs, the web and GitHub"
+              chip="GPT 6 Luna Fast"
             />
           </BentoGrid>
         </Specimen>

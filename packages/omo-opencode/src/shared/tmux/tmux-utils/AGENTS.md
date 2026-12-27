@@ -1,30 +1,16 @@
-# tmux-utils — Pane/Session/Layout Primitives
+# src/shared/tmux/tmux-utils/ - Tmux Adapter Bindings
 
-**Generated:** 2026-08-24
+These files bind `packages/tmux-core` to the plugin: each wrapper passes in the plugin's logger, tmux path lookup, server health check and `runTmuxCommand`. The pane, window, session and layout logic is in [`packages/tmux-core`](../../../../../tmux-core/AGENTS.md); change it there.
 
-**Score:** 17 (33 files, 2.4k LOC, own module boundary; not described in `shared/AGENTS.md` beyond one row)
+| File | Purpose |
+|------|---------|
+| `adapter-deps.ts` | Shared dependency sets. The pane operations use `isTmuxPaneCompatible`, which also accepts cmux; window and session spawning use `isInsideTmux`. |
+| `pane-*.ts`, `window-spawn.ts`, `session-*.ts`, `layout.ts` | Wrappers over the Core functions |
+| `stale-session-sweep.ts` | Finds and removes `omo-agents` sessions whose process is gone |
+| `stale-attach-pane-sweep.ts` | Finds and closes attach panes whose OpenCode server is gone. This logic is local, not in Core. |
 
-## OVERVIEW
+## Rules
 
-Tmux pane/session/window/layout utilities under `shared/tmux/`. Pure decision logic is separated from process execution: `*-runner.ts` modules perform the actual tmux invocation behind injectable spawn deps (`adapter-deps.ts`, `spawn-process.ts`), so the logic modules stay unit-testable.
-
-## WHERE TO LOOK
-
-| Task | Location |
-|------|----------|
-| Panes | `pane-spawn.ts` (+`pane-spawn-runner.ts`), `pane-close.ts` (+runner), `pane-replace.ts`, `pane-activate.ts`, `pane-command.ts`, `pane-dimensions.ts` |
-| Sessions / windows | `session-spawn.ts`, `session-kill.ts` (+`session-kill-runner.ts`; barrel exports `killTmuxSessionIfExists`), `window-spawn.ts` |
-| Layout | `layout.ts` + `layout-runner.ts` |
-| Health / environment | `server-health.ts`, `environment.ts` |
-| Spawn injection | `adapter-deps.ts` (injectable deps), `spawn-process.ts` |
-| Stale-resource sweeps | `stale-session-sweep.ts` (+`stale-session-sweep-runtime.test.ts`), `stale-attach-pane-sweep.ts` |
-
-## CONVENTIONS
-
-- Barrel `index.ts` exports ONLY `killTmuxSessionIfExists`; everything else is consumed via direct file imports (notably `src/create-managers.ts` and `features/tmux-subagent/`).
-- New tmux invocation goes into a `*-runner.ts` with injected spawn deps — never spawn `tmux` inside logic modules; the separation exists so logic stays unit-testable without a tmux binary.
-
-## ANTI-PATTERNS
-
-- NEVER call `tmux` directly from non-runner files.
-- NEVER add a second ad-hoc sweep; extend `stale-*-sweep.ts` instead.
+- Import from `src/shared/tmux` (`../tmux-utils.ts` lists the public functions). The `index.ts` in this directory exports only `killTmuxSessionIfExists`.
+- Run tmux only through `runTmuxCommand`, and pass new dependencies through `adapter-deps.ts` so that tests do not need a tmux binary.
+- Extend the existing sweeps instead of adding another one. A sweep kills sessions and panes, so it must match only names and titles that omo creates, and only when their owner is gone.

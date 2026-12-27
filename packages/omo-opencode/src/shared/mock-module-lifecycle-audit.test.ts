@@ -5,7 +5,7 @@ import { existsSync } from "node:fs"
 import { mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import path from "node:path"
-import * as ts from "typescript/unstable/ast"
+import * as ts from "typescript/ast"
 import { TypeScriptSourceParser } from "./typescript-native-source-parser"
 
 function __repoRootFrom(start: string): string {

@@ -33,7 +33,7 @@ export function getHephaestusPrompt(model?: string, useTaskSystem = false): stri
 function buildDynamicHephaestusPrompt(ctx?: HephaestusContext): string {
   assertHephaestusSupportedModel(ctx?.model)
   const role = buildHephaestusPrompt(
-    ctx?.availableAgents?.filter((agent) => ["explore", "librarian", "oracle"].includes(agent.name)),
+    ctx?.availableAgents?.filter((agent) => ["explore", "oracle"].includes(agent.name)),
     ctx?.availableTools,
     ctx?.availableSkills,
     ctx?.availableCategories,
@@ -69,7 +69,7 @@ export function createHephaestusAgent(
 
   return {
     description:
-      "Autonomous Deep Worker - goal-oriented execution with GPT Codex. Explores thoroughly before acting, uses explore/librarian agents for comprehensive context, completes tasks end-to-end. Inspired by AmpCode deep mode. (Hephaestus - OhMyOpenCode)",
+      "Autonomous Deep Worker - goal-oriented execution with GPT Codex. Uses explore for local and external research and completes tasks end-to-end. (Hephaestus - OhMyOpenCode)",
     mode: MODE,
     model,
     maxTokens: 32000,

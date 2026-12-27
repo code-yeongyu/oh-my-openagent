@@ -73,7 +73,7 @@ describe("web-only pull request gates", () => {
     const reached = new Set<string>()
     const commands = runs.flatMap((run) => expandScripts(run, scripts, reached))
     for (const gate of ["check:copy", "fmt:check", "knip:check"]) expect(reached).toContain(gate)
-    expect(commands.some((command) => /\boxlint\b.*\bpackages\/web\b/.test(command))).toBe(true)
+    expect(commands.some((command) => /\bbun lint --no-script\b.*\bpackages\/web\b/.test(command))).toBe(true)
   })
 })
 

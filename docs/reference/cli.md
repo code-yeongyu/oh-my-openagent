@@ -119,9 +119,10 @@ diagnostics go to stderr.
 
 - `enable` creates `~/Library/Application Support/OmO/credential-keychain/`: a `0700` folder holding the keychain and its random key (`0600`), excluded from Time Machine. If the login keychain holds a sign-in omo can read without a dialog, it is copied, read back, the store is activated, and only then is the login copy removed. If the login keychain is locked, the store starts empty and `omo login` signs in to it.
 - `disable` copies the sign-in back to the login keychain, reads it back, deactivates the store and erases it. It refuses and changes nothing while the login keychain is locked. `--discard` erases the store without moving anything back, and only when signed out (`omo logout` first). A damaged store (one omo refuses) is turned off by `--discard` and its folder is left for you to delete.
-- `status` prints `{"store":"omo"|"login","state":"absent"|"inactive"|"active","path":...}`.
+- `status` prints `{"store":"omo"|"login","state":"absent"|"inactive"|"active","path":...}`. A store folder this user cannot read (for example one whose mode was changed to `000`) is `{"store":"omo","state":"unreadable","path":...,"error":"store-unreadable"}` with exit 9 and the fix on stderr; it is never reported as the login keychain.
+- `disable` against a login keychain that is missing or cannot be written (a user who never logged in at the screen has none) refuses the same way as a locked one: nothing is changed and the store stays in use.
 
-While the store is active, the CLI, the desktop runtime and the device service use it for every read, write and refresh, with no keychain dialog. the sign-in never touches the login keychain, and omo never changes the keychain search list or the default keychain. A damaged store (wrong owner or mode, a symlink, a bad key) is refused by name and never falls back to the login keychain. `omo doctor` prints a `credential store` line when the store exists.
+While the store is active, the CLI, the desktop runtime and the device service use it for every read, write and refresh, with no keychain dialog. the sign-in never touches the login keychain, and omo never changes the keychain search list or the default keychain. A damaged store (wrong owner or mode, a symlink, a bad key) is refused by name and never falls back to the login keychain. That includes a store folder this user cannot read: every account read and write refuses with the folder's path (`omo account show` and `omo account token` exit 9 with `{"error":"store-unavailable","store":"omo"}`, `omo whoami` prints the refusal), and the user never appears signed out. `omo doctor` prints a `credential store` line when the store exists.
 
 Trade-off: the key sits beside the keychain with owner-only permissions. Other macOS users cannot read it. Anything running as you can, and a backup or disk image taken without FileVault exposes the sign-in; other backup tools copy the key and the keychain together. A restored Mac needs `omo login` again. An OmO desktop app older than this protocol keeps using the login keychain, so update it too.
 
@@ -314,7 +315,7 @@ bunx oh-my-openagent run <message>
 2. `OPENCODE_DEFAULT_AGENT`
 3. `default_run_agent` in plugin config
 
-`--agent` accepts config keys (`sisyphus`, `prometheus`) and remapped display names (`Sisyphus - ultraworker`). Builtin categories (`quick`, `deep`, `ultrabrain`, `unspecified-high`, and the others used by `task(category=...)`) are not CLI agents; `oh-my-openagent run --agent quick` errors with the runnable names.
+`--agent` accepts config keys (`sisyphus`, `prometheus`) and remapped display names (`Sisyphus - ultraworker`). Builtin categories (`quick`, `deep`, `unspecified-high`, and the others used by `task(category=...)`) are not CLI agents; `oh-my-openagent run --agent quick` errors with the runnable names.
 
 `opencode run --agent` does exact-key lookup in the host. Prefer `oh-my-openagent run --agent`, or pass the remapped display name. Unknown host `--agent` values should fail closed (see the OpenCode CLI).
 

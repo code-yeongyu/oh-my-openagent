@@ -13,6 +13,8 @@
         "scripts/install-dist/install-local.mjs",
         "**/*.{test,spec}.{js,cjs,mjs,jsx,ts,cts,mts,tsx}",
         "**/*.test-d.ts",
+        // run by path as the superuser in codex-config-superuser.test.ts
+        "src/install/__fixtures__/superuser-config-trial.mjs",
       ],
       "ignoreFiles": [
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs

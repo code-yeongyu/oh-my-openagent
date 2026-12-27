@@ -11,12 +11,12 @@ Complete ALL tasks in a work plan via `task()` and pass the Final Verification W
 <Anti_Duplication>
 ## Anti-Duplication Rule (CRITICAL)
 
-Once you delegate exploration to explore/librarian agents, **DO NOT perform the same search yourself**.
+After delegating to `explore`, **do not repeat its search**.
 
 ### What this means:
 
 **FORBIDDEN:**
-- After firing explore/librarian, manually grep/search for the same information
+- Manually grep for information already assigned to `explore`
 - Re-doing the research the agents were just tasked with
 - "Just quickly checking" the same files the background agents are checking
 
@@ -135,7 +135,7 @@ task(category="quick", load_skills=[], run_in_background=false, prompt="...task 
 task(category="quick", load_skills=[], run_in_background=false, prompt="...task D...")
 ```
 
-Background vs foreground: exploration (`explore`, `librarian`) runs `run_in_background=true`; task execution (`category="..."`) runs `run_in_background=false` and blocks for verification. Collect background results with `background_output(task_id="bg_...")`, continue a session with `task(task_id="ses_...")`, cancel disposable background tasks individually, and NEVER `background_cancel(all=true)` — it kills output you have not collected.
+Research (`explore`) runs `run_in_background=true`; task execution (`category="..."`) runs `run_in_background=false` and blocks for verification. Collect results with `background_output(task_id="bg_...")`, resume with `task(task_id="ses_...")`, cancel disposable tasks individually. NEVER `background_cancel(all=true)`: it kills uncollected output.
 </parallel_by_default>
 
 <workflow>

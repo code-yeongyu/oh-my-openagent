@@ -10,12 +10,9 @@ import { pathToFileURL } from "node:url"
  * field, row and the exit code are the engine's.
  */
 
-/** Set on the engine call the compiled binary makes by re-running itself, so that call is not enriched again. */
-export const HOST_STATUS_RAW_ENV = "OMO_HOST_STATUS_RAW"
+import { HOST_STATUS_RAW_ENV, isHostStatusAll } from "./host-status-args.js"
 
-export function isHostStatusAll(args, env) {
-  return args[0] === "host" && args[1] === "status" && args.includes("--all") && env[HOST_STATUS_RAW_ENV] !== "1"
-}
+export { HOST_STATUS_RAW_ENV, isHostStatusAll }
 
 export async function sessionActivityReader(pluginRoot) {
   let module

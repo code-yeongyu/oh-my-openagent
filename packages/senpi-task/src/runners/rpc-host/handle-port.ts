@@ -153,6 +153,8 @@ export type HostSessionChildHandle = RpcChildHandle & {
   markStopping(): void
   /** The host answered this child's end of its session (omo#11765); a park, detach or transport loss never counts. */
   hostEndAnswered(): boolean
+  /** An in-flight confirmed close that outlived closeGraceMs while still listening on its connection (#17468). */
+  pendingHostEnd?(): { readonly settled: Promise<boolean>; readonly cancel: () => Promise<void> } | undefined
   /**
    * Stop the child. With its transport down the stop waits for the recovered connection and runs
    * there before anything else; it resolves once the child has ended on this side.

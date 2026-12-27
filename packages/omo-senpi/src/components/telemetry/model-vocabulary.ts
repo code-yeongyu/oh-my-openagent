@@ -16,52 +16,32 @@
 // name - is always `custom`. That boundary is the privacy contract published in
 // `docs/reference/senpi-telemetry.md`; changing it means changing that disclosure too.
 
+// Every lane that serves the anthropic ids verbatim shares this list.
+const CLAUDE_MODELS = Object.freeze([
+  "claude-fable-5",
+  "claude-fable-5-1",
+  "claude-fable-5-2",
+  "claude-fable-5-5",
+  "claude-haiku-4-5",
+  "claude-haiku-5-5",
+  "claude-opus-4-6",
+  "claude-opus-5",
+  "claude-opus-5-5",
+  "claude-opus-5-6",
+  "claude-sonnet-5",
+  "claude-sonnet-5-5",
+])
+
 export const KNOWN_MODELS = Object.freeze({
   "alibaba-token-plan": Object.freeze(["qwen3.6-flash", "qwen3.8-max", "qwen3.8-max-preview"]),
   "alibaba-token-plan-cn": Object.freeze(["qwen3.8-max", "qwen3.8-max-preview"]),
-  anthropic: Object.freeze([
-    "claude-fable-5",
-    "claude-fable-5-1",
-    "claude-fable-5-2",
-    "claude-fable-5-5",
-    "claude-haiku-4-5",
-    "claude-haiku-5-5",
-    "claude-opus-4-6",
-    "claude-opus-5",
-    "claude-opus-5-5",
-    "claude-sonnet-5",
-    "claude-sonnet-5-5",
-  ]),
-  "anthropic-api": Object.freeze([
-    "claude-fable-5",
-    "claude-fable-5-1",
-    "claude-fable-5-2",
-    "claude-fable-5-5",
-    "claude-haiku-4-5",
-    "claude-haiku-5-5",
-    "claude-opus-4-6",
-    "claude-opus-5",
-    "claude-opus-5-5",
-    "claude-sonnet-5",
-    "claude-sonnet-5-5",
-  ]),
+  anthropic: CLAUDE_MODELS,
+  "anthropic-api": CLAUDE_MODELS,
   // senpi's Claude subscription lane serves the anthropic ids verbatim (#8051).
   // Its pre-rename id `claude-sdk-oauth` is KEPT below: a binary pinned to an
   // older senpi still emits it, and dropping it would blank out that telemetry
   // rather than migrate it. Same for `openai-codex` / `chatgpt-subscription`.
-  "anthropic-subscription": Object.freeze([
-    "claude-fable-5",
-    "claude-fable-5-1",
-    "claude-fable-5-2",
-    "claude-fable-5-5",
-    "claude-haiku-4-5",
-    "claude-haiku-5-5",
-    "claude-opus-4-6",
-    "claude-opus-5",
-    "claude-opus-5-5",
-    "claude-sonnet-5",
-    "claude-sonnet-5-5",
-  ]),
+  "anthropic-subscription": CLAUDE_MODELS,
   "bailian-coding-plan": Object.freeze(["qwen3.6-flash", "qwen3.7-plus"]),
   "chatgpt-subscription": Object.freeze([
     "gpt-5.6-luna-fast",
@@ -82,19 +62,7 @@ export const KNOWN_MODELS = Object.freeze({
     "gpt-6.3-astra",
     "gpt-6.3-astra-fast",
   ]),
-  "claude-sdk-oauth": Object.freeze([
-    "claude-fable-5",
-    "claude-fable-5-1",
-    "claude-fable-5-2",
-    "claude-fable-5-5",
-    "claude-haiku-4-5",
-    "claude-haiku-5-5",
-    "claude-opus-4-6",
-    "claude-opus-5",
-    "claude-opus-5-5",
-    "claude-sonnet-5",
-    "claude-sonnet-5-5",
-  ]),
+  "claude-sdk-oauth": CLAUDE_MODELS,
   // `deepseek-flash` is DeepSeek V4.1 Flash; the retired `deepseek-v4-flash` alias stays readable for older sessions.
   deepseek: Object.freeze(["deepseek-flash", "deepseek-v4-flash", "deepseek-v4-pro"]),
   google: Object.freeze(["gemini-3.1-pro", "gemini-3.6-flash", "gemini-4-argon"]),
@@ -109,6 +77,7 @@ export const KNOWN_MODELS = Object.freeze({
     "claude-opus-4-6",
     "claude-opus-5",
     "claude-opus-5-5",
+    "claude-opus-5-6",
     "claude-sonnet-5",
     "claude-sonnet-5-5",
     "gemini-3.1-pro",
@@ -186,6 +155,7 @@ export const KNOWN_MODELS = Object.freeze({
     "claude-opus-4-6",
     "claude-opus-5",
     "claude-opus-5-5",
+    "claude-opus-5-6",
     "claude-sonnet-5",
     "claude-sonnet-5-5",
     "gemini-3.1-pro",
@@ -226,6 +196,7 @@ export const KNOWN_MODELS = Object.freeze({
     "claude-haiku-5-5",
     "claude-opus-5",
     "claude-opus-5-5",
+    "claude-opus-5-6",
     "claude-sonnet-5",
     "claude-sonnet-5-5",
     "deepseek-v4-flash",

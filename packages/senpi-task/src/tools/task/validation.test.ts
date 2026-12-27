@@ -15,14 +15,19 @@ describe("validateTaskTarget", () => {
     expect(result).toEqual({ kind: "category", category: "quick" })
   })
 
-  test("#given a retired split category #when validated #then the spawn is canonicalized to deep", () => {
-    for (const legacy of [" deep-low ", "deep-high"]) {
-      expect(validateTaskTarget({ prompt: "do it", category: legacy })).toEqual({ kind: "category", category: "deep" })
-    }
+  test.each([
+    [" deep-low ", "deep"],
+    ["deep-high", "deep"],
+    ["artistry", "visual-engineering"],
+    ["writing", "unspecified-low"],
+    ["git", "quick"],
+    ["ultrabrain", "deep"],
+  ])("canonicalizes retired %s to %s at spawn", (legacy, category) => {
+    expect(validateTaskTarget({ prompt: "do it", category: legacy })).toEqual({ kind: "category", category })
   })
 
   test("#given a live category name #when validated #then it passes through unchanged", () => {
-    for (const category of ["deep", "ultrabrain", "my-own-lane"]) {
+    for (const category of ["deep", "unspecified-high", "my-own-lane"]) {
       expect(validateTaskTarget({ prompt: "do it", category })).toEqual({ kind: "category", category })
     }
   })
@@ -433,7 +438,6 @@ describe("validateTaskTarget category+model exclusivity", () => {
 describe("validateTaskTarget builtin agent+model refusal", () => {
   const builtinNames = [
     "explore",
-    "librarian",
     "plan-consultant",
     "plan-reviewer",
     "omo-native-code-reviewer",

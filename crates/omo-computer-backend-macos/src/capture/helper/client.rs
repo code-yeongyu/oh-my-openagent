@@ -79,7 +79,10 @@ impl<R: BufRead + Send, W: Write + Send> CaptureHelper for LineHelper<R, W> {
         if self.desynced {
             return Err(CaptureFault::HelperGone);
         }
-        self.send(request)?;
-        self.receive(request.id())
+        let result = self.send(request).and_then(|()| self.receive(request.id()));
+        if matches!(result, Err(CaptureFault::HelperGone)) {
+            self.desynced = true;
+        }
+        result
     }
 }

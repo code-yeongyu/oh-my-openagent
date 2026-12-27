@@ -2,6 +2,7 @@
 
 use omo_computer_core::backend::{InputEvent, Refusal, Route};
 use omo_computer_core::frame::FrameRefusal;
+use omo_computer_core::listing::AppInfo;
 use omo_computer_core::methods::Method;
 use omo_computer_core::requests::CallAuthority;
 use omo_computer_safety::Call;
@@ -15,6 +16,7 @@ pub struct Mutation<'a> {
     /// background call that names no window): the funnel refuses it at stage "Route", after
     /// `NOT_OPEN` and with its audit line, before anything is planned or sent (review M1 of #13788).
     pub route: Result<Route, Refusal>,
+    pub(crate) delivery: Option<omo_computer_core::params::Delivery>,
     pub call_id: Option<String>,
     pub run_generation: Option<u64>,
     pub frame_id: Option<String>,
@@ -26,6 +28,8 @@ pub struct Mutation<'a> {
     pub frame_refusal: Option<FrameRefusal>,
     /// `consume:true`: the `(target, frameId)` a delivery consumes.
     pub consume: Option<(String, String)>,
+    /// The app the call opens in the background, in place of input.
+    pub(super) opens: Option<&'a AppInfo>,
 }
 
 impl<'a> Mutation<'a> {
@@ -43,6 +47,7 @@ impl<'a> Mutation<'a> {
             call,
             events,
             route,
+            delivery: None,
             call_id: authority.call_id.clone(),
             run_generation: authority.run_generation,
             frame_id: None,
@@ -50,6 +55,7 @@ impl<'a> Mutation<'a> {
             keys: Vec::new(),
             frame_refusal: None,
             consume: None,
+            opens: None,
         }
     }
 
@@ -66,6 +72,7 @@ impl<'a> Mutation<'a> {
             call,
             events: vec![InputEvent::Text(text.clone())],
             route,
+            delivery: None,
             call_id: None,
             run_generation: None,
             frame_id: None,
@@ -73,6 +80,16 @@ impl<'a> Mutation<'a> {
             keys: Vec::new(),
             frame_refusal: None,
             consume: None,
+            opens: None,
+        }
+    }
+
+    /// Opening `app` without activating it.
+    #[must_use]
+    pub(crate) fn opening(call: Call<'a>, app: &'a AppInfo, authority: &CallAuthority) -> Self {
+        Self {
+            opens: Some(app),
+            ..Self::exec(Method::AppsOpen, call, Vec::new(), Ok(Route::Ax), authority)
         }
     }
 

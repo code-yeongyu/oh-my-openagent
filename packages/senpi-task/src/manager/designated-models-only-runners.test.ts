@@ -146,6 +146,34 @@ describe.each(["in-process", "process", "host"] as const)("senpi's shipped defau
   }, 60_000)
 })
 
+describe.each(["process", "host"] as const)("a single-rung %s child at a gateway limit (#17374)", (runner) => {
+  test("#given a tool already ran #when the model reaches its limit #then the refusal keeps just the reset clock", async () => {
+    // given
+    const { opus55 } = chainIds(runner)
+    const quotaMessage =
+      "You've reached your usage limit for this billing cycle. Your limit resets 8:47pm. Private detail."
+
+    // when
+    const { record, world } = await runCategoryChild({
+      runner,
+      category: "deep",
+      chain: [opus55],
+      scripts: { [opus55]: [{ tool: "ls" }, { quotaMessage }] },
+    })
+
+    // then
+    expect(world.calls).toEqual([
+      { model: opus55, toolResults: 0 },
+      { model: opus55, toolResults: 1 },
+    ])
+    expect(record.status).toBe("error")
+    expect(record.failure_kind).toBe("model_chain_exhausted")
+    expect(record.error_message).toContain(`${opus55}: usage limit (resets 8:47pm)`)
+    expect(record.error_message).not.toContain("Private detail")
+    expect(record.error_message).not.toContain("access_terminated_error")
+  })
+})
+
 describe("a process child whose engine cannot hold its designated chain (#12759)", () => {
   const { primary, second, parent } = chainIds("process")
 

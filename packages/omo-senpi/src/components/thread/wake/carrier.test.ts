@@ -1,13 +1,15 @@
 import { afterEach, describe, expect, test } from "bun:test"
 import { randomUUID } from "node:crypto"
-import { appendFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs"
-import { join } from "node:path"
+import { appendFileSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs"
+import { dirname, join } from "node:path"
 
 import { WAKE_LEASE_MS } from "../gateway/constants"
+import { createInboxDrain } from "../gateway/drain"
 import type { IntakeAdmission } from "../gateway/intake-admission"
 import { processStartTime } from "../gateway/process-identity"
 import type { GatewayStore } from "../gateway/store"
 import { createGatewayHarness, type GatewayHarness } from "../gateway/testing/harness"
+import { FakeSessionRuntime } from "../gateway/testing/fake-runtime"
 import type { ProcessIdentity } from "../gateway/types"
 import { createCarrier, type Carrier, type CarrierEvent } from "./carrier"
 import { connectCarrierHost } from "./carrier-connection"
@@ -26,6 +28,7 @@ import {
   type FakeEngineOptions,
 } from "./testing/fake-engine-host"
 import { recordUnloadEffect, writeSessionFile } from "./testing/fake-wake-host"
+import { awaitWithinTestBudget } from "../../../../../../test-support/test-deadline"
 
 // The carrier (#13037 A3.1.3 to A3.1.8, A3.2): it lifts a woken session's gate, sends the engine's wake, reads
 // "finished" and hands the session back quietly, and follows the held rule and the 30 minute rule, over a real store
@@ -49,7 +52,7 @@ type Setup = {
   readonly sessions: string
   readonly carrier: Carrier
   readonly events: CarrierEvent[]
-  /** Resolves on the first event matching `match`, armed before the trigger; fails after 5 s. */
+  /** Resolves on the first event matching `match`, armed before the trigger; fails with the test's budget. */
   readonly next: (match: (event: CarrierEvent) => boolean, what: string) => Promise<CarrierEvent>
   /** Writes the session file and queues one same-device row for it: the queued row every open needs (A7.2.3). */
   readonly path: (id: string) => string
@@ -69,6 +72,7 @@ async function setup(
     readonly schedule?: (run: () => void, ms: number) => () => void
     readonly memoryHeadroom?: () => number | undefined
     readonly memoryFloor?: () => number
+    readonly foregroundHolder?: (durableId: string) => boolean
     readonly onError?: (error: unknown) => void
   } = {},
 ): Promise<Setup> {
@@ -82,16 +86,7 @@ async function setup(
     readonly resolve: (event: CarrierEvent) => void
   }[] = []
   const next = (match: (event: CarrierEvent) => boolean, what: string): Promise<CarrierEvent> =>
-    new Promise((resolve, reject) => {
-      const timer = setTimeout(() => reject(new Error(`waited 5s for ${what}, never fired`)), 5_000)
-      waiters.push({
-        match,
-        resolve: (event) => {
-          clearTimeout(timer)
-          resolve(event)
-        },
-      })
-    })
+    awaitWithinTestBudget(new Promise((resolve) => waiters.push({ match, resolve })), what)
   const carrier = createCarrier({
     store,
     sessionsDirectory: sessions,
@@ -103,6 +98,7 @@ async function setup(
     ...(options.admitIntake === undefined ? {} : { admitIntake: options.admitIntake }),
     ...(options.memoryHeadroom === undefined ? {} : { memoryHeadroom: options.memoryHeadroom }),
     ...(options.memoryFloor === undefined ? {} : { memoryFloor: options.memoryFloor }),
+    ...(options.foregroundHolder === undefined ? {} : { foregroundHolder: options.foregroundHolder }),
     schedule: options.schedule ?? (() => () => undefined),
     ...(options.onError === undefined ? {} : { onError: options.onError }),
     onEvent: (event) => {
@@ -186,7 +182,78 @@ async function setup(
 
 const sent = (fake: FakeEngineHost, type: string) => fake.frames.filter((frame) => frame.type === type)
 
+/** senpi's published holder record of this process for the session file, as a standalone terminal. */
+function writeHolderRecord(
+  sessionFile: string,
+  durableId: string,
+  options: { readonly pid?: number; readonly cwd?: string; readonly hostInstance?: string } = {},
+): string {
+  const directory = join(dirname(sessionFile), "session-holders", encodeURIComponent(durableId))
+  mkdirSync(directory, { recursive: true })
+  const path = join(directory, `${options.pid ?? process.pid}.json`)
+  writeFileSync(
+    path,
+    JSON.stringify({
+      pid: options.pid ?? process.pid,
+      bootAtMs: 0,
+      processStartedAtMs: Math.floor(Date.now() - process.uptime() * 1_000),
+      cwd: options.cwd ?? "/work/project",
+      ...(options.hostInstance === undefined ? {} : { host_instance: options.hostInstance }),
+    }),
+  )
+  return path
+}
+
 describe("the carrier lifts, reads finished, and hands back", () => {
+  test("#given this process is the session's own standalone foreground holder #when its queued row is woken #then nothing opens, the request stays, and the wake after the session's own drain admitted the row ends it", async () => {
+    const { fake, store, carrier, path } = await setup({ foregroundHolder: (durableId) => durableId === "foreground" })
+    const file = path("foreground")
+    writeHolderRecord(file, "foreground")
+    // The offline sender's same-device wake asked for the session: the request this process's carrier must leave alone.
+    expect((await store.woken.request({ durable_id: "foreground", session_file: file })).kind).toBe("requested")
+
+    expect(await carrier.wake("foreground")).toEqual({ kind: "busy", code: "foreground_holder" })
+    expect(sent(fake, "open_session")).toEqual([])
+    expect(sent(fake, "wake")).toEqual([])
+    expect(await store.woken.list()).toMatchObject([{ durable_id: "foreground", state: "requested" }])
+    const [queued] = await store.list({ target_durable_id: "foreground" })
+    if (queued === undefined) throw new Error("no row was queued for the foreground session")
+
+    // The session's own control-endpoint drain receives the queued row; the wake after it finds nothing queued.
+    const runtime = new FakeSessionRuntime(file, "foreground", "/work/project", { reopen: true })
+    const drain = createInboxDrain({
+      store,
+      runtime,
+      durableId: "foreground",
+      sessionPath: () => file,
+      wakeGated: () => store.woken.gated({ durable_id: "foreground" }),
+    })
+    try {
+      await drain.drain({ reason: "inbox" })
+    } finally {
+      drain.stop()
+    }
+    expect(runtime.enqueueCount(queued.delivery_id)).toBe(1)
+    expect(await carrier.wake("foreground")).toEqual({ kind: "nothing_queued" })
+    expect(sent(fake, "open_session")).toEqual([])
+    expect(await store.woken.list()).toEqual([])
+  })
+
+  test.each([
+    ["no holder record exists", (file: string) => file],
+    ["another process holds the session", (file: string) => writeHolderRecord(file, "s1", { pid: process.pid + 1 })],
+    ["a host holds the session", (file: string) => writeHolderRecord(file, "s1", { hostInstance: "generation-1" })],
+  ])(
+    "#given this process claims the foreground session but %s #when it is woken #then the normal open proceeds",
+    async (_label, write) => {
+      const { fake, carrier, path } = await setup({ foregroundHolder: (durableId) => durableId === "s1" })
+      const file = path("s1")
+      write(file)
+      expect(await carrier.wake("s1")).toMatchObject({ kind: "open" })
+      expect(sent(fake, "open_session")).toHaveLength(1)
+    },
+  )
+
   test("#given a session that ended cleanly #when it is woken and found finished #then the gate is lifted, the engine's wake is sent, and a quiet release ends the row", async () => {
     const { fake, store, carrier, path } = await setup()
     path("s1")
@@ -638,20 +705,7 @@ describe("the lease (A3.1.3)", () => {
     await carrier.wake("s1")
     await carrier.stop()
     h.clock.now += WAKE_LEASE_MS + 1
-    let tookOver: () => void = () => undefined
-    const settled = new Promise<void>((resolve, reject) => {
-      tookOver = resolve
-      const timer = setTimeout(
-        () => reject(new Error("waited 5s for the successor to take the row over at its start")),
-        5_000,
-      )
-      timer.unref?.()
-      const original = tookOver
-      tookOver = () => {
-        clearTimeout(timer)
-        original()
-      }
-    })
+    const { promise: settled, resolve: tookOver } = Promise.withResolvers<void>()
     const successor = createCarrier({
       store: h.store(),
       sessionsDirectory: join(h.agentDir, "sessions"),
@@ -664,7 +718,7 @@ describe("the lease (A3.1.3)", () => {
       },
     })
     carriers.push(successor)
-    await settled
+    await awaitWithinTestBudget(settled, "the successor to take the row over at its start")
     expect(await store.woken.list()).toEqual([])
     expect(sent(fake, "release_session")).toHaveLength(1)
   })
@@ -674,17 +728,7 @@ describe("the lease (A3.1.3)", () => {
   test("#given a sweep whose store read throws once #when the timer fires #then the sweep is scheduled again for the next tick", async () => {
     let reads = 0
     const timers: (() => void)[] = []
-    let secondArm: () => void = () => undefined
-    const reArmed = new Promise<void>((resolve, reject) => {
-      secondArm = resolve
-      const timer = setTimeout(() => reject(new Error("waited 5s for the sweep to be scheduled again")), 5_000)
-      timer.unref?.()
-      const original = secondArm
-      secondArm = () => {
-        clearTimeout(timer)
-        original()
-      }
-    })
+    const { promise: reArmed, resolve: secondArm } = Promise.withResolvers<void>()
     const { carrier, path } = await setup({
       storeWrap: (real) => ({
         ...real,
@@ -707,7 +751,7 @@ describe("the lease (A3.1.3)", () => {
     expect(await carrier.wake("t")).toMatchObject({ kind: "open" })
     expect(timers).toHaveLength(1)
     timers[0]?.()
-    await reArmed
+    await awaitWithinTestBudget(reArmed, "the sweep to be scheduled again")
     expect(timers).toHaveLength(2)
     await carrier.stop()
   })
@@ -963,15 +1007,7 @@ describe("a row whose claimant is gone", () => {
     const setupResult = await setup()
     await claimedBy(setupResult, await exitedClaimant())
     expect(await setupResult.store.woken.list()).toEqual([])
-    let fired: () => void = () => undefined
-    const armed = new Promise<void>((resolve, reject) => {
-      const timer = setTimeout(() => reject(new Error("waited 5s for the carrier to arm its sweep timer")), 5_000)
-      timer.unref?.()
-      fired = () => {
-        clearTimeout(timer)
-        resolve()
-      }
-    })
+    const { promise: armed, resolve: fired } = Promise.withResolvers<void>()
     const successor = createCarrier({
       store: setupResult.store,
       sessionsDirectory: setupResult.sessions,
@@ -984,7 +1020,7 @@ describe("a row whose claimant is gone", () => {
       },
     })
     carriers.push(successor)
-    await armed
+    await awaitWithinTestBudget(armed, "the carrier to arm its sweep timer")
   })
 
   test("#given a same-device row claimed by a host that is still running #when the session is woken #then the claim stays its own and nothing opens", async () => {

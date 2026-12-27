@@ -31,6 +31,7 @@ const EXPLORATION_AGENT_DENYLIST: Record<string, boolean> = {
 const AGENT_RESTRICTIONS: Record<string, Record<string, boolean>> = {
   explore: EXPLORATION_AGENT_DENYLIST,
 
+  // Resumed sessions can still carry the retired agent's name.
   librarian: EXPLORATION_AGENT_DENYLIST,
 
   oracle: {

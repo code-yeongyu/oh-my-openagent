@@ -1,10 +1,27 @@
 import { describe, test, expect } from "bun:test"
 import { migrateAgentNames } from "./migration"
+import { OhMyOpenCodeConfigSchema } from "../config"
+import { migrateDisabledAgents } from "./disabled-agents"
 import { getAgentDisplayName } from "./agent-display-names"
 import { AGENT_MODEL_REQUIREMENTS } from "./model-requirements"
 
 describe("Agent Config Integration", () => {
   describe("Old format config migration", () => {
+    test("legacy overrides and disabled entries leave explore independent", () => {
+      // given
+      const agents = { explore: { model: "test/search" }, librarian: { model: "test/legacy" } }
+
+      // when
+      const config = OhMyOpenCodeConfigSchema.parse({
+        agents: migrateAgentNames(agents).migrated,
+        disabled_agents: ["librarian", "oracle"],
+      })
+
+      // then
+      expect(config.agents?.explore).toEqual(agents.explore)
+      expect(migrateDisabledAgents(config.disabled_agents)).toEqual(["librarian", "oracle"])
+    })
+
     test("migrates old format agent keys to lowercase", () => {
       // given - config with old format keys
       const oldConfig = {
@@ -94,7 +111,6 @@ describe("Agent Config Integration", () => {
         "metis",
         "momus",
         "oracle",
-        "librarian",
         "explore",
         "multimodal-looker",
       ]
@@ -110,7 +126,6 @@ describe("Agent Config Integration", () => {
       expect(displayNames).toContain("Metis - Plan Consultant")
       expect(displayNames).toContain("Momus - Plan Critic")
       expect(displayNames).toContain("oracle")
-      expect(displayNames).toContain("librarian")
       expect(displayNames).toContain("explore")
       expect(displayNames).toContain("multimodal-looker")
     })
@@ -165,7 +180,6 @@ describe("Agent Config Integration", () => {
         "metis",
         "momus",
         "oracle",
-        "librarian",
         "explore",
         "multimodal-looker",
       ]
@@ -174,6 +188,7 @@ describe("Agent Config Integration", () => {
       const agentKeys = Object.keys(AGENT_MODEL_REQUIREMENTS)
 
       // then - all expected agents are present
+      expect(agentKeys).not.toContain("librarian")
       for (const agent of expectedAgents) {
         expect(agentKeys).toContain(agent)
       }

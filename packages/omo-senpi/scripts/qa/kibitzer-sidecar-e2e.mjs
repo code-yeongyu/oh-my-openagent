@@ -40,6 +40,10 @@
 //                  with the four added-term fields, a search whose own words match no memory finds one
 //                  through its synonyms, and that memory - never offered as a candidate - is nudged and
 //                  reaches the parent.
+//   excerpt-coverage
+//                  a stored note repeats a planned query word in an early decoy sentence and answers it
+//                  with a later sentence and caveat: the candidate excerpt the JUDGE receives carries the
+//                  whole answer, and the nudge reaches the parent with the note's body.
 //
 // Every wait is an RPC event, a filesystem change or a process exit with a bounded timeout. Evidence
 // is structured: the mock's request log, the parent session JSONL and every child transcript.
@@ -101,6 +105,7 @@ export const SCENARIOS = [
   "fast-alias-config",
   "cjk-auto",
   "query-expansion",
+  "excerpt-coverage",
 ]
 /**
  * #10536: a priority alias declared only in models.json on an openai-codex-responses provider. senpi's
@@ -150,8 +155,19 @@ const KOREAN_PUBLISH = {
   prompt: "퍼블리시할 때 막히면 어디서 꺼내 써",
 }
 /** Scenario-specific seed corpus; every other scenario seeds the two disjoint English memories. */
+const ORCHARD_ANSWER = "Orchard lantern calibration: use mode two except in winter."
+/** The nudge tool states one fact of at most 200 characters, so the judge's hint is not the body. */
+const ORCHARD_HINT = "The note records that orchard lantern calibration uses mode two except in winter."
+const ORCHARD = {
+  path: "reference/orchard-lantern.md",
+  description: "Seasonal trial log",
+  body: `Orchard history: This trial ended. ${Array.from({ length: 6 }, () => "A seasonal background note.").join(" ")} ${ORCHARD_ANSWER}`,
+  prompt: "orchard lantern calibration",
+  answer: ORCHARD_ANSWER,
+}
 const SEEDS = {
   "cjk-auto": [MEMORIES.rollout, MEMORIES.helm, KOREAN_PUBLISH],
+  "excerpt-coverage": [ORCHARD],
 }
 /** A non-transient refusal: Devin's Connect trailer surfaces as `permission_denied`; an HTTP provider answers 403. */
 const PERMISSION_DENIED_STEP = {
@@ -1063,6 +1079,57 @@ async function runQueryExpansion({ session, state, identity, router, facts, pare
   }
 }
 
+// ---- excerpt-coverage ----------------------------------------------------------------------------------------------
+
+async function runExcerptCoverage({ session, state, identity, router, facts, parentTurns, record }) {
+  router.setParentSteps([
+    { type: "text", text: "Checking." },
+    { type: "text", text: "Done." },
+  ])
+  router.setSidecarSteps([nudgeStep({ path: ORCHARD.path, body: ORCHARD_HINT })])
+
+  await prompt(session, ORCHARD.prompt)
+  const held = await waitForAccepted(identity, state, ORCHARD, {
+    description: "excerpt-coverage: the note's nudge was accepted",
+  })
+  const lineage = sidecarDirs(identity)[0]
+  const seedText = lineage === undefined ? "" : messageText(childTranscripts(lineage.dir)[0]?.users[0])
+  const excerpt = /<excerpt>([\s\S]*?)<\/excerpt>/u.exec(seedText)?.[1] ?? ""
+  record(
+    "judge-sees-answer-and-caveat",
+    excerpt.includes(ORCHARD.answer) && excerpt.includes("except in winter"),
+    `excerpt=${JSON.stringify(excerpt)}`,
+  )
+  record(
+    "judge-window-leads-with-the-answer-passage",
+    !excerpt.startsWith("Orchard history"),
+    `head=${JSON.stringify(excerpt.slice(0, 60))}`,
+  )
+  record(
+    "nudge-accepted",
+    held.nudges.some((nudge) => nudge.path === ORCHARD.path),
+    `held=${JSON.stringify(held)}`,
+  )
+
+  await prompt(session, ORCHARD.prompt)
+  const entries = readEntries(state.sessionFile)
+  record(
+    "nudge-reached-parent",
+    nudgedPaths(entries).includes(ORCHARD.path) &&
+      entries.filter(isRecall).some((entry) => (entry.content ?? "").includes(ORCHARD_HINT)),
+    `paths=${nudgedPaths(entries).join(",")} recallMessages=${entries.filter(isRecall).length}`,
+  )
+  facts.result = {
+    resident: sidecarDirs(identity).length === 1,
+    candidates: candidatePathsOf(seedText),
+    judgeExcerpt: excerpt,
+    nudged: nudgedPaths(entries).length,
+    nudgedPaths: nudgedPaths(entries),
+    sidecarRequests: router.state.sidecar,
+    parentRequests: parentTurns(),
+  }
+}
+
 const RUNNERS = {
   happy: runHappy,
   "provider-429": runProvider429,
@@ -1072,6 +1139,7 @@ const RUNNERS = {
   "fast-alias-config": runFastAliasConfig,
   "cjk-auto": runCjkAuto,
   "query-expansion": runQueryExpansion,
+  "excerpt-coverage": runExcerptCoverage,
 }
 
 // ---- main --------------------------------------------------------------------------------------------------------

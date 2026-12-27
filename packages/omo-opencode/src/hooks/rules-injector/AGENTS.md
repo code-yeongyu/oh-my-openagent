@@ -1,54 +1,28 @@
-# src/hooks/rules-injector/ — Conditional Rules Injection
+# Rules injector
 
-**Generated:** 2026-05-15
+Tool Guard hook that appends matching rule files to the output of file tools. It does not inject `AGENTS.md`; that is the job of `../directory-agents-injector/` or of OpenCode itself.
 
-## OVERVIEW
+## Flow
 
-~40 files (~3.2k LOC incl. tests). The `rulesInjectorHook` — Tool Guard Tier hook that auto-injects AGENTS.md (and similar rule files) into context when a file in a directory is read, written, or edited. Proximity-based: closest rule file to the target path wins. Scanner/parser/matcher/distance primitives are re-exported from `@oh-my-opencode/rules-engine`.
+1. `tool.execute.after` handles `read`, `write`, `edit`, `multiedit` and `apply_patch`.
+2. The path comes from the result's `metadata.filePath`, or from its title. For `apply_patch`, `apply-patch-paths.ts` returns every added, updated or moved-to file and skips deleted ones.
+3. `findRuleFiles` collects candidates, and `rule-match-reason.ts` keeps those whose frontmatter applies to the path.
+4. Matches are appended closest first. Each one goes through the dynamic truncator, which adds a note naming the file when it cuts content.
 
-## HOW IT WORKS
+`tool.execute.before` is an intentional no-op.
 
-```
-tool.execute.after (read/write/edit/multiedit, apply_patch)
-  → Extract file path(s) from tool output (apply_patch: every added, updated or moved-to file)
-  → Find rule files near that path (finder.ts)
-  → Already injected this session? (cache.ts)
-  → Inject rule content into tool output (injector.ts)
-```
+## Where rules come from
 
-## TRACKED TOOLS
+Discovery and matching live in `packages/rules-engine`; `finder.ts`, `matcher.ts`, `parser.ts` and the scanner files here re-export them. Change the behavior there.
 
-`["read", "write", "edit", "multiedit"]` plus `apply_patch` — triggers only on file manipulation tools. apply_patch paths come from its result `metadata.files`, else from the patch's `*** Add File:` / `*** Update File:` / `*** Move to:` headers; deleted files are skipped.
+- From the file's directory up to the project root: `.omo/rules`, `.claude/rules`, `.cursor/rules`, `.github/instructions` and the deprecated `.sisyphus/rules`.
+- At the project root: `.github/copilot-instructions.md`, which always applies.
+- In the user's home: `~/.omo/rules`, `~/.opencode/rules`, `~/.claude/rules` and the deprecated `~/.sisyphus/rules`. `claude_code.hooks: false` skips `~/.claude/rules`.
+- Project candidates must resolve inside the project root, so a symlink cannot pull in outside files.
 
-## KEY FILES
+## Deduplication
 
-| File | Purpose |
-|------|---------|
-| `hook.ts` | `createRulesInjectorHook()` — wires cache + injector, handles tool events |
-| `injector.ts` | `createRuleInjectionProcessor()` — orchestrates find → cache → inject |
-| `finder.ts` | `findRuleFiles()` + `calculateDistance()` — locate AGENTS.md near target path |
-| `rule-file-finder.ts` | Walk directory tree to find AGENTS.md / .rules files |
-| `rule-file-scanner.ts` | Scan for rule files in a directory |
-| `matcher.ts` | Match file paths against rule file scope |
-| `rule-distance.ts` | Calculate path distance between file and rule file |
-| `project-root-finder.ts` | Find project root (stops at .git, package.json) |
-| `output-path.ts` | Extract file paths from tool output text |
-| `apply-patch-paths.ts` | Files an apply_patch call left in place (metadata first, patch headers as fallback) |
-| `cache.ts` | `createSessionCacheStore()` — per-session injection dedup |
-| `storage.ts` | Persist injected paths across tool calls |
-| `parser.ts` | Parse rule file content |
-| `constants.ts` | Rule file names: `AGENTS.md`, `.rules`, `CLAUDE.md` |
-| `types.ts` | `RuleFile`, `InjectionResult`, `RuleFileScope` |
-
-## RULE FILE DISCOVERY
-
-Priority (closest → farthest from target file):
-1. Same directory as target file
-2. Parent directories up to project root
-3. Project root itself
-
-Same-distance tie: all injected. Per-session dedup prevents re-injection.
-
-## TRUNCATION
-
-Uses `DynamicTruncator` — adapts injection size based on model context window (1M context models get full content, smaller models get truncated summaries).
+- A rule is injected once per session, tracked by real path and by content hash. The record is saved under OpenCode's storage directory (`storage.ts`), so it survives a restart.
+- `transcript-hydration.ts` also marks rules already present in the session transcript as injected.
+- `session.compacted` clears the record, because the injected text may be gone from the context.
+- Parsed rules, directory scans and match decisions have separate caches. Clear them together in `clearSessionState` in `hook.ts`.

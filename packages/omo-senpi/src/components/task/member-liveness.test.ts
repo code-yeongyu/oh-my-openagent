@@ -7,7 +7,11 @@ import type { TaskRecord } from "@oh-my-opencode/senpi-task"
 
 import { FakeExtensionAPI } from "../../../test-support/fake-extension-api"
 import { IdleInjectionCoordinator } from "../../extension/idle-injection-coordinator"
-import { TEAM_MEMBER_LIVENESS_MESSAGE_TYPE, createTeamMemberLivenessNotifier } from "./member-liveness"
+import {
+  TEAM_MEMBER_LIVENESS_MESSAGE_TYPE,
+  createTeamMemberLivenessNotifier,
+  livenessDeliveryKeysFromSessionText,
+} from "./member-liveness"
 import { remainingTestTime } from "../../../../../test-support/test-deadline"
 
 const roots: string[] = []
@@ -296,6 +300,52 @@ describe("team member liveness notifier", () => {
 
     // then the member is treated as suspended, not dead
     expect(sent).toEqual([])
+  })
+
+  test("#given an omo-senpi:wake entry whose details were wrapped under producerDetails #when scanning session text #then its liveness delivery key is extracted", () => {
+    const line = JSON.stringify({
+      type: "custom_message",
+      customType: "omo-senpi:wake",
+      content: "Team member liveness: alpha exited abnormally; last known state: lost.",
+      display: false,
+      details: {
+        ticketId: "ticket-1",
+        producerDetails: [
+          {
+            customType: TEAM_MEMBER_LIVENESS_MESSAGE_TYPE,
+            details: {
+              memberName: "alpha",
+              lastKnownState: "lost",
+              deliveryKey: "team-member-liveness:st_00000001:1",
+            },
+          },
+        ],
+      },
+    })
+
+    expect(livenessDeliveryKeysFromSessionText(`${line}\n`)).toEqual(["team-member-liveness:st_00000001:1"])
+  })
+
+  test("#given coordinator delivery confirms persistence via custody receipt #when flushed #then markDelivered acknowledges the liveness epoch", () => {
+    const deliveredEpochs: number[] = []
+    const coordinator = new IdleInjectionCoordinator((_message, options) =>
+      options.items.map((item) => ({
+        itemId: item.itemId,
+        disposition: "message_persisted" as const,
+        entryId: "entry-1",
+      })),
+    )
+    const notifier = createTeamMemberLivenessNotifier({
+      pi: new FakeExtensionAPI(),
+      coordinator,
+      isStreaming: () => false,
+      markDelivered: (record) => deliveredEpochs.push(record.notification.run_epoch),
+    })
+
+    notifier.notifyTerminal(memberRecord({ notification: { run_epoch: 2, notified_epoch: 1 } }))
+    coordinator.flushOnIdle()
+
+    expect(deliveredEpochs).toEqual([2])
   })
 })
 

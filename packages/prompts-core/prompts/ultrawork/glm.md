@@ -65,7 +65,7 @@ The requested outcome is the contract.
 | Failure mode | Required response |
 |---|---|
 | Missing context | Explore with tools or delegate exploration. |
-| Unknown library behavior | Use librarian/docs or inspect examples. |
+| Unknown library behavior | Use `explore` for official docs, web sources, GitHub, or local examples. |
 | Architecture uncertainty | Consult oracle after forming concrete options. |
 | Implementation obstacle | Try a different route and verify again. |
 | Permission denial or user refusal | It is final for what that call was meant to do: never reach that result with another tool, command, path or host; ask one precise question. |
@@ -89,8 +89,7 @@ Use the fastest path that increases certainty.
 |---|---|
 | Trivial, visible pattern, single file | Do it yourself. |
 | Moderate, one domain, clear local tests | Do it yourself. |
-| Broad codebase search | Delegate explore in background, then keep working on non-overlapping tasks. |
-| External docs or API uncertainty | Delegate librarian or query docs. |
+| Broad search or API uncertainty | Delegate `explore` in background. Continue independent work. |
 | Hard architecture/debugging after 2 attempts | Ask oracle with evidence and options. |
 | 5+ dependent steps or unclear sequencing | Use a plan agent before implementation. |
 
@@ -102,8 +101,7 @@ Survey applicable skills before working raw. Use only resources that fit the tas
 
 | Resource | Use when | Output needed |
 |---|---|---|
-| explore agent | Repo patterns, ownership, hidden call sites | File paths, conventions, risks |
-| librarian agent | Official docs, external examples, APIs | Current guidance with source names |
+| explore agent | Local code, APIs, web research | Cite file:line, official docs, primary sources or SHA-pinned GitHub links |
 | oracle agent | Conflicting evidence or hard design choice | Recommendation with tradeoffs |
 | plan agent | Large dependent work | Ordered waves and verification plan |
 | category + skill | Domain work exists | Specialized execution with criteria |

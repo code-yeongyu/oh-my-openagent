@@ -21,7 +21,7 @@ concurrency:
 permissions:
   contents: read
 
-# Key placement (#16412): the build runs on InstaBox with no key; only `wrangler deploy` runs with the token, on a
+# Key placement (#16412): the build runs on hosted Ubuntu with no key; only `wrangler deploy` runs with the token, on a
 # minimal GitHub-hosted job that receives the bundle by name and sha256 and refuses a mismatch.
 env:
   # A stalled download fails within a minute and the caller's retry runs, instead of holding the job until its
@@ -35,7 +35,7 @@ env:
 jobs:
   build:
     if: github.repository == 'code-yeongyu/oh-my-openagent'
-    runs-on: instabox-small
+    runs-on: ubuntu-26.04
     timeout-minutes: 15
     outputs:
       archive_sha256: ${{ steps.pack.outputs.archive_sha256 }}
@@ -47,7 +47,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: "1.4.4"
+          bun-version: "1.5.0"
       - run: bun install --frozen-lockfile
       - name: Refuse to deploy over a pending D1 migration
         run: bash scripts/check-migrations-applied.sh migrations
@@ -97,7 +97,7 @@ jobs:
           persist-credentials: false
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
-          bun-version: "1.4.4"
+          bun-version: "1.5.0"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: get-worker-bundle
@@ -137,7 +137,7 @@ jobs:
           persist-credentials: false
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
-          bun-version: "1.4.4"
+          bun-version: "1.5.0"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: get-worker-bundle
@@ -160,7 +160,7 @@ jobs:
 
   smoke:
     needs: deploy
-    runs-on: instabox-small
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7

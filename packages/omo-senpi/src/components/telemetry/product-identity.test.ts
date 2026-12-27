@@ -299,6 +299,7 @@ describe("OmO Native product identity", () => {
         "cat_deep",
         "cat_deep_high",
         "cat_deep_low",
+        "cat_git",
         "cat_quick",
         "cat_ultrabrain",
         "cat_unspecified_high",
@@ -345,7 +346,17 @@ describe("OmO Native product identity", () => {
     expect(delegation.cost_status.values).toEqual(["reported", "partial", "unavailable", "invalid"])
     expect(delegation.stats_status.values).toEqual(["complete", "partial", "unavailable"])
     expect(delegation.duration_status.values).toEqual(["monotonic", "wall_clock", "unavailable"])
-    expect(delegation.category.values).toEqual([...BUILTIN_CATEGORY_NAMES, "deep-low", "deep-high", "custom", "none"])
+    expect(delegation.category.values).toEqual([
+      ...BUILTIN_CATEGORY_NAMES,
+      "artistry",
+      "deep-low",
+      "deep-high",
+      "git",
+      "ultrabrain",
+      "writing",
+      "custom",
+      "none",
+    ])
     expect(delegation.agent_type.values).toEqual([...CURATED_AGENTS, "custom", "none"])
     expect(categoryConfig.source.values).toEqual(OMO_NATIVE_EVENT_SCHEMAS.session_started.reason.values)
 

@@ -29,7 +29,9 @@ export type Probe = {
 }
 
 const PROBE_KEYCODE = "80"
-const PROBE_TAG = "7302511"
+// Non-zero provenance tag for every synthetic event the probe posts; the Swift helpers stamp the same value.
+export const PROBE_EVENT_TAG = 7_302_511
+const PROBE_TAG = String(PROBE_EVENT_TAG)
 
 export function directInvoke(binary: string): Invoke {
   return (args, timeoutMs) => helper(binary, args, timeoutMs)

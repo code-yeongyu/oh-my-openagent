@@ -88,6 +88,20 @@ describe("mapOmoConfigAgents", () => {
   })
 })
 describe("mapOmoConfigAgents retired curated keys", () => {
+  test("#given a legacy librarian override #when upgrading #then it cannot register a custom agent or override explore", () => {
+    const source = config({
+      librarian: { model: "legacy/model", tools: { bash: true } },
+      explore: { model: "preferred/model" },
+      researcher: { prompt: "Check the docs." },
+    })
+
+    const agents = mapOmoConfigAgents(source)
+
+    expect(Object.keys(agents).sort()).toEqual(["explore", "researcher"])
+    expect(agents.explore).toEqual({ name: "explore", model: "preferred/model" })
+    expect(source.agents?.librarian?.model).toBe("legacy/model")
+  })
+
   test("#given a retired curated agent key #when mapped #then it stays under its own key as a plain custom agent", () => {
     // given
     const source = config({ momus: { prompt: "You are a reviewer." } })

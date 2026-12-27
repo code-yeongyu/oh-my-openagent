@@ -22,13 +22,13 @@ export const REMINDER_MESSAGE = `
 
 You called a search/fetch tool directly without leveraging specialized agents.
 
-RECOMMENDED: Use task with explore/librarian agents for better results:
+Use explore for codebase and documentation searches:
 
 \`\`\`
 // Parallel read-only exploration - fire independent agents simultaneously
 task(subagent_type="explore", load_skills=[], prompt="Find all files matching pattern X")
 task(subagent_type="explore", load_skills=[], prompt="Search for implementation of Y")
-task(subagent_type="librarian", load_skills=[], prompt="Lookup documentation for Z")
+task(subagent_type="explore", load_skills=[], prompt="Find official docs for Z")
 
 // Then continue your work while they run in background
 // System will notify you when each completes

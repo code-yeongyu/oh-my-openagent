@@ -10,6 +10,7 @@ import {
   extensionBuildPaths,
   memorySyncRpcOutputPath,
   GATEWAY_STORE_WORKER_NAME,
+  MCP_SEED_CATALOGS_FILE_NAME,
   THREAD_SDK_RELATIVE_PATH,
 } from "./build-extension-locations.mjs"
 import { runtimePersonaSources } from "./persona-artifacts.mjs"
@@ -37,6 +38,7 @@ const {
   memoryCommandsOutputPath,
   sessionHistoryOutputPath,
   recallStoreOutputPath,
+  builtinMcpsRuntimeOutputPath,
   deviceServiceOutputPath,
   claudeCodeOutputPath,
   telemetryPosthogOutputPath,
@@ -102,6 +104,11 @@ export function resolveOutputs(options) {
     memoryCommandsOutput: sibling(options.memoryCommandsOutputPath, memoryCommandsOutputPath, "omo-memory-commands.js"),
     sessionHistoryOutput: sibling(options.sessionHistoryOutputPath, sessionHistoryOutputPath, "omo-session-history.js"),
     recallStoreOutput: sibling(options.recallStoreOutputPath, recallStoreOutputPath, "omo-recall-store.js"),
+    builtinMcpsRuntimeOutput: sibling(
+      options.builtinMcpsRuntimeOutputPath,
+      builtinMcpsRuntimeOutputPath,
+      "omo-builtin-mcps.js",
+    ),
     deviceServiceOutput: sibling(options.deviceServiceOutputPath, deviceServiceOutputPath, "omo-device-service.js"),
     claudeCodeOutput: sibling(options.claudeCodeOutputPath, claudeCodeOutputPath, "omo-claude-code.js"),
     telemetryPosthogOutput: sibling(
@@ -133,15 +140,20 @@ export function resolveOutputs(options) {
 
 /**
  * Files the build writes beside an entry instead of as an entry of their own, by file name, each in the directory of
- * the output it ships with: the staged personas and the computer-use prelude beside the main entry, the sync sidecar's
- * file-loader assets beside it, and the computer.run worker and its wasm beside omo-computer-use.js, which
+ * the output it ships with: the staged personas, the computer-use prelude and the MCP seed catalog sidecar beside the
+ * main entry, the sync sidecar's file-loader assets beside it, and the computer.run worker and its wasm beside
+ * omo-computer-use.js, which
  * `senpi-desktop-service`'s sandbox resolves from its own module location. A relocated owner moves its companions, so
  * the freshness check compares the copy the build actually wrote (#9568).
  */
 function companionOutputs(output, memorySyncOutput, computerUseOutput) {
   const beside = (owner, names) => names.map((name) => [name, join(dirname(owner), name)])
   return Object.fromEntries([
-    ...beside(output, [...runtimePersonaSources(repoRoot).map(([name]) => name), COMPUTER_PRELUDE_ASSET_NAME]),
+    ...beside(output, [
+      ...runtimePersonaSources(repoRoot).map(([name]) => name),
+      COMPUTER_PRELUDE_ASSET_NAME,
+      MCP_SEED_CATALOGS_FILE_NAME,
+    ]),
     ...beside(memorySyncOutput, MEMORY_SYNC_ASSET_NAMES),
     ...beside(computerUseOutput, [COMPUTER_RUN_WORKER_NAME, COMPUTER_RUN_WASM_NAME]),
   ])

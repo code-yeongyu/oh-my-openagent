@@ -7,7 +7,7 @@ import { mergeRecords } from "./record-values"
 import { transformConfigJsoncSources } from "./transform-config-jsonc"
 import { transformOpenCodeSources } from "./transform-opencode"
 import { REASONING_UNIFICATION_MIGRATION_ID, transformReasoningUnification } from "./reasoning-unification"
-import { CATEGORY_DEEP_MERGE_MIGRATION_ID, transformCategoryDeepMerge } from "./category-deep-merge"
+import { CATEGORY_RETIREMENT_MIGRATION_ID, transformCategoryDeepMerge } from "./category-deep-merge"
 import { HARNESS_NATIVE_RENAME_MIGRATION_ID, transformHarnessNativeRename } from "./harness-native-rename"
 import {
   hasLegacySubscriptionProviderIds,
@@ -144,7 +144,7 @@ function categoryDeepMergePlan(targetPath: string): LegacyConfigMigrationPlan {
   const inspect = (sources: Parameters<MigrationTransform>[0]): ConfigMigrationTransformResult =>
     transformCategoryDeepMerge(sources[0]?.value)
   return {
-    id: CATEGORY_DEEP_MERGE_MIGRATION_ID,
+    id: CATEGORY_RETIREMENT_MIGRATION_ID,
     inspect,
     mode: "replace-target",
     shouldRun: hasLegacyCategoryNames,

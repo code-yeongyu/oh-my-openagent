@@ -301,4 +301,32 @@ describe("createKibitzerComposition", () => {
     expect(f.composition.activeSessions()).toEqual([])
     expect(f.warnings).toEqual([])
   })
+
+  test.each([true, false, undefined] as const)(
+    "#given event ctx project trust %s #when a sidecar child starts #then the ChildSpec carries that trust decision or omits it when absent",
+    async (projectTrusted) => {
+      const f = await harness()
+      f.script(SESSION_A, [K8S])
+
+      const started = f.nextChild()
+      await f.dispatch(
+        "before_agent_start",
+        prompt("how do we handle kubernetes rollouts"),
+        SESSION_A,
+        1,
+        projectTrusted === undefined ? undefined : { projectTrusted },
+      )
+      const child = await started
+      child.settle(completed)
+      await f.composition.whenIdle()
+
+      expect(f.specs).toHaveLength(1)
+      if (projectTrusted === undefined) {
+        expect("projectTrusted" in (f.specs[0] ?? {})).toBe(false)
+      } else {
+        expect(f.specs[0]?.projectTrusted).toBe(projectTrusted)
+      }
+      expect(f.warnings).toEqual([])
+    },
+  )
 })

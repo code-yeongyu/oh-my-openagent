@@ -96,6 +96,7 @@ export function createTeamMemberLivenessNotifier(deps: TeamMemberLivenessNotifie
       content: livenessContent(details),
       display: false,
       details: deliveryDetails,
+      onFlushed: () => acknowledge(key),
       onDeliveryFailed: (error: unknown) => failDelivery(key, record, error),
     }
     if (deps.coordinator !== undefined) {
@@ -199,14 +200,22 @@ export function livenessContent(details: TeamMemberLivenessDetails): string {
   return `Team member liveness: ${details.memberName} exited abnormally; last known state: ${details.lastKnownState}.${reason}`
 }
 
+function wakeDetailEntries(details: unknown): readonly unknown[] {
+  if (Array.isArray(details)) return details
+  if (isRecord(details) && Array.isArray(details.producerDetails)) return details.producerDetails
+  return []
+}
+
 function messageDeliveryKeys(message: Record<string, unknown>): readonly string[] {
   if (message.customType === TEAM_MEMBER_LIVENESS_MESSAGE_TYPE) {
     const key = readDeliveryKey(message.details)
     return key === undefined ? [] : [key]
   }
-  if (message.customType !== WAKE_MESSAGE_TYPE || !Array.isArray(message.details)) return []
+  if (message.customType !== WAKE_MESSAGE_TYPE) return []
+  const entries = wakeDetailEntries(message.details)
+  if (entries.length === 0) return []
   const keys = new Set<string>()
-  for (const entry of message.details) {
+  for (const entry of entries) {
     if (!isRecord(entry) || entry.customType !== TEAM_MEMBER_LIVENESS_MESSAGE_TYPE) continue
     const key = readDeliveryKey(entry.details)
     if (key !== undefined) keys.add(key)

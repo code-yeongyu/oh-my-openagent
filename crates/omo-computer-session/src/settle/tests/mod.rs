@@ -9,6 +9,7 @@ mod notification;
 mod observe;
 mod primitive;
 mod rig;
+mod wait_element;
 mod wait_for;
 
 use omo_computer_core::observation::{ObservationSettle, SettleOutcome};

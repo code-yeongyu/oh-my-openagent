@@ -144,6 +144,25 @@ process.exit(Number(process.env.FAKE_EXIT ?? 0))
   return { root, packageRoot, launcher: join(packageRoot, "bin", "omo.js"), captureFile, shimPath }
 }
 
+function instrumentCommandOnlyModules(fixture: Fixture, evaluationFile: string): void {
+  for (const module of [
+    "model-chains.js",
+    "daemon.js",
+    "thread.js",
+    "doctor.js",
+    "host-status.js",
+    "engine-host-call.js",
+    "self-update.js",
+  ]) {
+    const path = join(fixture.packageRoot, "bin", "lib", module)
+    const source = readFileSync(path, "utf8")
+    writeFileSync(
+      path,
+      `import { appendFileSync } from "node:fs"\nappendFileSync(${JSON.stringify(evaluationFile)}, ${JSON.stringify(`${module}\n`)})\n${source}`,
+    )
+  }
+}
+
 function run(fixture: Fixture, args: string[], env: NodeJS.ProcessEnv = {}) {
   // A developer machine exports the agent directory for its own install; inheriting it would let
   // the override path answer assertions that are about the unconfigured default.
@@ -359,6 +378,34 @@ await runLauncher(["say", "hi"])
 
   describe("#given a fake senpi package", () => {
     describe("#when the default command is launched", () => {
+      test("#then interactive dispatch does not evaluate command-only modules", () => {
+        // given: command modules record evaluation without changing their exports
+        const fixture = createFixture()
+        const evaluationFile = join(fixture.root, "evaluated.log")
+        instrumentCommandOnlyModules(fixture, evaluationFile)
+
+        // when: the ordinary user-facing launch dispatches to the engine
+        const result = run(fixture, ["say", "hi"], { EVAL_FILE: evaluationFile })
+
+        // then: only the interactive launch path is evaluated before the engine handoff
+        expect(result.status).toBe(0)
+        expect(existsSync(evaluationFile) ? readFileSync(evaluationFile, "utf8") : "").toBe("")
+      })
+
+      test("#then a one-shot engine command does not evaluate command-only modules", () => {
+        // given: command modules record evaluation without changing their exports
+        const fixture = createFixture()
+        const evaluationFile = join(fixture.root, "evaluated.log")
+        instrumentCommandOnlyModules(fixture, evaluationFile)
+
+        // when: a one-shot engine command goes straight to the engine
+        const result = run(fixture, ["list"], { EVAL_FILE: evaluationFile })
+
+        // then: dispatch loads no command-only handler module on the engine path
+        expect(result.status).toBe(0)
+        expect(existsSync(evaluationFile) ? readFileSync(evaluationFile, "utf8") : "").toBe("")
+      })
+
       test("#then the packaged extension precedes user extension arguments", () => {
         const fixture = createFixture()
         const result = run(fixture, ["say", "hi", "-e", "/user/plugin"])

@@ -67,20 +67,31 @@ describe("steerUlwLoopBatch", () => {
 
 		const result = await steerUlwLoopBatch(repo, [
 			proposal({ idempotencyKey: "b1" }),
-			proposal({ kind: "revise_pending_wording", targetGoalId: "G001", revisedTitle: "Revised", idempotencyKey: "b2" }),
+			proposal({
+				kind: "revise_pending_wording",
+				targetGoalId: "G001",
+				revisedTitle: "Revised",
+				idempotencyKey: "b2",
+			}),
 		]);
 
 		expect(result.accepted).toBe(true);
 		expect(result.results).toHaveLength(2);
 		expect((await readUlwLoopPlan(repo)).goals.map((item) => item.title)).toContain("Revised");
-		expect((await readSteeringLedgerEntries(repo)).filter((entry) => entry.kind === "steering_accepted")).toHaveLength(2);
+		expect(
+			(await readSteeringLedgerEntries(repo)).filter((entry) => entry.kind === "steering_accepted"),
+		).toHaveLength(2);
 	});
 
 	it("#given rejected proposals #when applied as a batch #then one rejection audit lists every rejected index", async () => {
 		const repo = await repoWithPlan();
 		const before = await readUlwLoopPlan(repo);
 
-		const result = await steerUlwLoopBatch(repo, [proposal({ idempotencyKey: "ok" }), proposal({ kind: "reorder_pending", pendingOrder: ["missing"] }), proposal({ evidence: "" })]);
+		const result = await steerUlwLoopBatch(repo, [
+			proposal({ idempotencyKey: "ok" }),
+			proposal({ kind: "reorder_pending", pendingOrder: ["missing"] }),
+			proposal({ evidence: "" }),
+		]);
 
 		expect(result.accepted).toBe(false);
 		expect(await readUlwLoopPlan(repo)).toEqual({ ...before, revision: (before.revision ?? 0) + 1 });
@@ -95,7 +106,10 @@ describe("steerUlwLoopBatch", () => {
 	it("#given a batch member split in proposals-json #when applied #then updates validation batch membership", async () => {
 		const repo = await repoWithPlan();
 		const seed = await readUlwLoopPlan(repo);
-		await writePlan(repo, { ...seed, validationBatches: [{ batchId: "VB001", memberIds: ["G001", "G002"], finalGoalId: "G002" }] });
+		await writePlan(repo, {
+			...seed,
+			validationBatches: [{ batchId: "VB001", memberIds: ["G001", "G002"], finalGoalId: "G002" }],
+		});
 
 		const result = await steerUlwLoopBatch(repo, [
 			proposal({
@@ -105,7 +119,9 @@ describe("steerUlwLoopBatch", () => {
 			}),
 		]);
 
-		expect(result.plan.validationBatches).toEqual([{ batchId: "VB001", memberIds: ["G003", "G002"], finalGoalId: "G002" }]);
+		expect(result.plan.validationBatches).toEqual([
+			{ batchId: "VB001", memberIds: ["G003", "G002"], finalGoalId: "G002" },
+		]);
 		expect((await readSteeringLedgerEntries(repo)).at(-1)).toMatchObject({ kind: "batch_updated" });
 	});
 
@@ -113,7 +129,10 @@ describe("steerUlwLoopBatch", () => {
 		const repo = await repoWithPlan();
 		await steerUlwLoopBatch(repo, [proposal({ idempotencyKey: "same" })]);
 
-		const result = await steerUlwLoopBatch(repo, [proposal({ idempotencyKey: "same" }), proposal({ idempotencyKey: "fresh" })]);
+		const result = await steerUlwLoopBatch(repo, [
+			proposal({ idempotencyKey: "same" }),
+			proposal({ idempotencyKey: "fresh" }),
+		]);
 
 		expect(result.accepted).toBe(true);
 		expect(result.results.map((item) => item.deduped)).toEqual([true, false]);
@@ -123,23 +142,50 @@ describe("steerUlwLoopBatch", () => {
 	it("#given mixed fresh and deduped proposals #when accepted and replayed #then one publication records all fresh audits and replay records none", async () => {
 		const repo = await repoWithPlan();
 		const seeded = await readUlwLoopPlan(repo);
-		seeded.goals[0]?.successCriteria.push({ id: "C001", scenario: "old", expectedEvidence: "proof", userModel: "edge", status: "pending", capturedEvidence: null });
-		await writePlan(repo, { ...seeded, validationBatches: [{ batchId: "VB001", memberIds: ["G001", "G002"], finalGoalId: "G002" }] });
+		seeded.goals[0]?.successCriteria.push({
+			id: "C001",
+			scenario: "old",
+			expectedEvidence: "proof",
+			userModel: "edge",
+			status: "pending",
+			capturedEvidence: null,
+		});
+		await writePlan(repo, {
+			...seeded,
+			validationBatches: [{ batchId: "VB001", memberIds: ["G001", "G002"], finalGoalId: "G002" }],
+		});
 		await steerUlwLoopBatch(repo, [proposal({ idempotencyKey: "dedupe-me" })]);
 		publishCalls.mockClear();
 
-		const revise = { ...proposal({ kind: "revise_criterion", targetGoalId: "G001", criterionId: "C001", idempotencyKey: "revise-c1" }), scenario: "new" } satisfies CliSteeringProposal;
+		const revise = {
+			...proposal({
+				kind: "revise_criterion",
+				targetGoalId: "G001",
+				criterionId: "C001",
+				idempotencyKey: "revise-c1",
+			}),
+			scenario: "new",
+		} satisfies CliSteeringProposal;
 		const batch = [
 			proposal({ idempotencyKey: "dedupe-me" }),
 			revise,
-			proposal({ kind: "split_subgoal", targetGoalId: "G002", childGoals: [{ title: "Child", objective: "Do child" }], idempotencyKey: "split-g2" }),
+			proposal({
+				kind: "split_subgoal",
+				targetGoalId: "G002",
+				childGoals: [{ title: "Child", objective: "Do child" }],
+				idempotencyKey: "split-g2",
+			}),
 		];
 		const result = await steerUlwLoopBatch(repo, batch);
 
 		expect(result.accepted).toBe(true);
 		expect(result.results.map((item) => item.deduped)).toEqual([true, false, false]);
 		expect(publishCalls).toHaveBeenCalledTimes(1);
-		expect((await readSteeringLedgerEntries(repo)).map((entry) => entry.kind).slice(-3)).toEqual(["criteria_revised", "steering_accepted", "batch_updated"]);
+		expect((await readSteeringLedgerEntries(repo)).map((entry) => entry.kind).slice(-3)).toEqual([
+			"criteria_revised",
+			"steering_accepted",
+			"batch_updated",
+		]);
 		const after = JSON.stringify(await readUlwLoopPlan(repo));
 		publishCalls.mockClear();
 
