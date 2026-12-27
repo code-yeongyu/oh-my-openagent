@@ -87,13 +87,13 @@ describe("DAG retry decided on the acquired record", () => {
     let raced = false
     const store: DagFileStore = {
       ...base,
-      withRunLock: (lockedRunId, operation) => {
+      withJournalLock: (lockedRunId, operation) => {
         if (!raced && lockedRunId === runId) {
           raced = true
           const { pause: _pause, ...resumed } = stopped
           base.writeCheckpoint(runId, { ...resumed, status: "running" })
         }
-        return base.withRunLock(lockedRunId, operation)
+        return base.withJournalLock(lockedRunId, operation)
       },
     }
 

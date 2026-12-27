@@ -36,13 +36,13 @@ function racedRun(initial: Partial<DagRunRecordV1>, change: Change) {
   let raced = false
   const store: DagFileStore = {
     ...base,
-    withRunLock: (lockedRunId, operation) => {
+    withAsyncJournalLock: (lockedRunId, operation) => {
       if (!raced && lockedRunId === runId) {
         raced = true
         const record = base.readCheckpoint<DagRunRecordV1>(runId)
         if (record !== null) base.writeCheckpoint(runId, change(record))
       }
-      return base.withRunLock(lockedRunId, operation)
+      return base.withAsyncJournalLock(lockedRunId, operation)
     },
   }
   const recovery = createDagRecovery({

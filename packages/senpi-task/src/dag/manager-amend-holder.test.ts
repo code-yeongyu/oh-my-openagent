@@ -52,7 +52,7 @@ function stoppedRun(shape: Shape, alive: ReadonlySet<number>) {
   let flipped = false
   const store: DagFileStore = {
     ...base,
-    withRunLock: (lockedRunId, operation) => {
+    withJournalLock: (lockedRunId, operation) => {
       if (!flipped && lockedRunId === runId) {
         flipped = true
         if (shape.leaseAtWrite !== undefined)
@@ -60,7 +60,7 @@ function stoppedRun(shape: Shape, alive: ReadonlySet<number>) {
         if (shape.childOwnerAtWrite !== undefined)
           taskManager.add({ ...taskRecord(owner("busy"), "running", "task-busy"), host_pid: shape.childOwnerAtWrite })
       }
-      return base.withRunLock(lockedRunId, operation)
+      return base.withJournalLock(lockedRunId, operation)
     },
   }
   const probe = { taskManager, hostPid: THIS_HOST, isProcessAlive: (pid: number) => alive.has(pid) }

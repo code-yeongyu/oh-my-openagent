@@ -7,7 +7,7 @@ import { guidePausedDag } from "./paused-controls"
 import type { DagRunRecordV1 } from "./manager"
 import { controlJournal, DagNodeControlError, ownedRecord } from "./node-control-context"
 import { decideSend, steerRecordRefused, watchRevivedTask } from "./node-send-revive"
-import { releaseDagRunLease } from "./run-lease"
+import { releaseDagRunLeaseAsync } from "./run-lease"
 import type { DagSchedulerOptions } from "./scheduler"
 import type { DagNode, DagNodeId, DagRunId } from "./types"
 
@@ -36,10 +36,12 @@ export async function sendToDagNode(
 ): Promise<DagNodeSendResult> {
   // Fast path only: refuses a run another live process holds before the lock; it never allows.
   ownedRecord(options, runId)
-  const decision = decideSend(options, runId, nodeId)
+  const pending = decideSend(options, runId, nodeId)
+  const decision = pending instanceof Promise ? await pending : pending
   const node = decision.record.nodes.find((entry) => entry.id === nodeId)
   if (decision.kind === "guidance") {
-    const guidance = guidePausedDag(options, runId, message, nodeId)
+    const guided = options.store.withAsyncJournalLock(runId, () => guidePausedDag(options, runId, message, nodeId))
+    const guidance = guided instanceof Promise ? await guided : guided
     return {
       nodeId,
       delivery: "guidance",
@@ -49,9 +51,9 @@ export async function sendToDagNode(
   }
   const { record } = decision
   // A revive that wrote the lease and then did not revive (it steered, or was refused) gives it back.
-  const giveBack = (): void => {
+  const giveBack = (): void | Promise<void> => {
     if (decision.kind === "revive" && decision.leaseTaken)
-      releaseDagRunLease(options.store, runId, options.hostPid ?? process.pid)
+      return releaseDagRunLeaseAsync(options.store, runId, options.hostPid ?? process.pid)
   }
   let revived = false
   try {
@@ -83,11 +85,18 @@ export async function sendToDagNode(
     })
     // From a revived child on, the send never gives the lease back: the revive watcher owns its end.
     revived = outcome.kind === "revived"
-    const result = foldSendOutcome(options, record, node, taskId, outcome, watchRevived)
-    if (!revived) giveBack()
+    const folded = foldSendOutcome(options, record, node, taskId, outcome, watchRevived)
+    const result = folded instanceof Promise ? await folded : folded
+    if (!revived) {
+      const released = giveBack()
+      if (released instanceof Promise) await released
+    }
     return result
   } catch (error) {
-    if (!revived) giveBack()
+    if (!revived) {
+      const released = giveBack()
+      if (released instanceof Promise) await released
+    }
     throw error
   }
 }
@@ -99,7 +108,7 @@ function foldSendOutcome(
   taskId: string,
   outcome: SendOutcome,
   watchRevived?: (nodeId: DagNodeId, taskId: string) => Promise<void> | undefined,
-): DagNodeSendResult {
+): DagNodeSendResult | Promise<DagNodeSendResult> {
   const runId = record.runId
   const nodeId = node.id
   switch (outcome.kind) {
@@ -122,17 +131,23 @@ function foldSendOutcome(
       // The node's run is stopped: the child holds the message and the run's Resume delivers it.
       return { nodeId, taskId, delivery: "held" }
     case "steered":
-      controlJournal(options, record, undefined, steerRecordRefused(options, nodeId)).append(
-        dagNodeSteeredEvent({ nodeId, taskId, delivery: "steer" }),
-      )
-      return { nodeId, taskId, delivery: "steer" }
+      return options.store.withAsyncJournalLock<DagNodeSendResult>(runId, () => {
+        controlJournal(options, record, undefined, steerRecordRefused(options, nodeId)).append(
+          dagNodeSteeredEvent({ nodeId, taskId, delivery: "steer" }),
+        )
+        return { nodeId, taskId, delivery: "steer" }
+      })
     case "revived": {
       // The child runs now: its watcher is armed before any fallible write and owns the lease's end.
       const settled = watchRevived?.(nodeId, taskId) ?? watchRevivedTask(options, nodeId, taskId)
-      const journal = controlJournal(options, record)
-      journal.append(dagNodeSteeredEvent({ nodeId, taskId, delivery: "revive" }))
-      journal.append(dagNodeTransitionedEvent({ nodeId, from: node.state, to: "running", reason: { kind: "revived" } }))
-      return { nodeId, taskId, delivery: "revive", settled }
+      return options.store.withAsyncJournalLock<DagNodeSendResult>(runId, () => {
+        const journal = controlJournal(options, record)
+        journal.append(dagNodeSteeredEvent({ nodeId, taskId, delivery: "revive" }))
+        journal.append(
+          dagNodeTransitionedEvent({ nodeId, from: node.state, to: "running", reason: { kind: "revived" } }),
+        )
+        return { nodeId, taskId, delivery: "revive", settled }
+      })
     }
     case "delivery_uncertain":
       throw new DagNodeControlError({

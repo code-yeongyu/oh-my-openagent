@@ -62,12 +62,12 @@ function stoppedRun(lease: number, atLock: number) {
   let locks = 0
   const store: DagFileStore = {
     ...base,
-    withRunLock: (lockedRunId, operation) => {
+    withJournalLock: (lockedRunId, operation) => {
       if (lockedRunId === runId && ++locks === atLock) {
         const record = base.readCheckpoint<DagRunRecordV1>(runId)
         if (record !== null) base.writeCheckpoint(runId, { ...record, leaseHolderPid: lease } as DagRunRecordV1)
       }
-      return base.withRunLock(lockedRunId, operation)
+      return base.withJournalLock(lockedRunId, operation)
     },
   }
   const current = base.readCheckpoint<DagRunRecordV1>(runId) ?? stopped

@@ -26,7 +26,7 @@ export function createDagRecoverySweeps(ports: {
   readonly leaseWatch: DagLeaseWatchOptions
   readonly logger: ComponentLogger
   readonly install: (scope: RecoveryScope) => Promise<readonly DagRecoveryOutcome[]>
-  readonly afterSweep: (sessionId: string) => void
+  readonly afterSweep: (sessionId: string) => void | Promise<void>
   readonly activeSessionId: () => string | undefined
   readonly onRecovered: () => void
 }) {
@@ -80,7 +80,8 @@ export function createDagRecoverySweeps(ports: {
       if (outcome.kind !== "skipped" || outcome.reason !== "live_lease" || outcome.holderPid === undefined) continue
       watchLiveLease(scope, outcome, outcome.holderPid)
     }
-    ports.afterSweep(scope.sessionId)
+    const scheduled = ports.afterSweep(scope.sessionId)
+    if (scheduled instanceof Promise) await scheduled
     return outcomes
   }
 

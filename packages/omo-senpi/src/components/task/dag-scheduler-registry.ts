@@ -10,11 +10,12 @@ import type {
 
 import type { ComponentLogger } from "../../extension/types"
 import {
-  acquireDagRun,
+  acquireDagRunAsync,
   dagRunEligibility,
+  type DagRunAcquisition,
   type DagRunReservations,
 } from "../../../../senpi-task/src/dag/run-acquisition"
-import { holderProbeOf, releaseDagRunLease } from "../../../../senpi-task/src/dag/run-lease"
+import { holderProbeOf, releaseDagRunLeaseAsync } from "../../../../senpi-task/src/dag/run-lease"
 import { createDagScheduler, type DagRunReentry } from "../../../../senpi-task/src/dag/scheduler"
 import type { PausedNodeHoldPort } from "./dag-paused-cancel"
 import { createSchedulerFailureHandler } from "./dag-scheduler-failure"
@@ -73,10 +74,11 @@ export function createDagSchedulerRegistry(ports: {
         if (schedulers.get(runId) === owned) schedulers.delete(runId)
       })
     owned.running = running
-    void running.catch((error: unknown) => {
+    void running.catch(async (error: unknown) => {
       // A scheduler that failed holds nothing any more; a settled or retired one leaves its lease to
       // the write that ends its holding (terminal, park, Stop, or the shutdown pause).
-      releaseDagRunLease(store, runId, lease.hostPid)
+      const released = releaseDagRunLeaseAsync(store, runId, lease.hostPid)
+      if (released instanceof Promise) await released
       const message = error instanceof Error ? error.message : String(error)
       logger.error("omo-senpi dag scheduler failed", { runId, error: message })
       // The run is left `running` with nothing driving it: hand it on (recovery, or park) at once.
@@ -85,23 +87,31 @@ export function createDagSchedulerRegistry(ports: {
   }
 
   /** Returns false for a `running` run this runtime does not hold: it is recovery's to claim or leave. */
-  const ensureScheduled = (runId: DagRunId, parentSessionId: string): boolean => {
+  const ensureScheduled = (runId: DagRunId, parentSessionId: string): boolean | Promise<boolean> => {
     if (holdsRun(runId)) return true
     // A fresh start expects the run still `pending` and still this session's on the record it acquires;
     // anything else (finished, cancelled, parked by another host meanwhile) launches nothing.
-    const acquired = acquireDagRun<DagRunRecordV1>(store, runId, {
+    const acquired = acquireDagRunAsync<DagRunRecordV1>(store, runId, {
       operation: "start",
       probe: lease,
       reservations: ports.reservations,
       eligible: dagRunEligibility.freshStart(parentSessionId),
     })
-    if (acquired.kind !== "acquired") return !(acquired.kind === "not_eligible" && acquired.record.status === "running")
-    try {
-      register(runId, acquired.record)
-    } finally {
-      acquired.reservation?.release()
+    const install = (result: DagRunAcquisition<DagRunRecordV1>): boolean | Promise<boolean> => {
+      if (result.kind !== "acquired") return !(result.kind === "not_eligible" && result.record.status === "running")
+      try {
+        const registered = store.withAsyncJournalLock(runId, () => register(runId, result.record))
+        if (registered instanceof Promise) {
+          return registered.finally(() => result.reservation?.release()).then(() => true)
+        }
+      } catch (error) {
+        result.reservation?.release()
+        throw error
+      }
+      result.reservation?.release()
+      return true
     }
-    return true
+    return acquired instanceof Promise ? acquired.then(install) : install(acquired)
   }
 
   /**

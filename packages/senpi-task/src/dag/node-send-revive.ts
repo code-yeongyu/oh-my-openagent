@@ -12,7 +12,14 @@ import {
   runBusy,
 } from "./node-control-context"
 import { persistDagNodeResult } from "./results"
-import { acquireDagRun, classifySend, dagRunEligibility, decideDagRun, type DagSendClass } from "./run-acquisition"
+import {
+  acquireDagRunAsync,
+  classifySend,
+  dagRunEligibility,
+  decideDagRun,
+  type DagRunAcquisition,
+  type DagSendClass,
+} from "./run-acquisition"
 import { holderProbeOf } from "./run-lease"
 import { reserveWhenFree } from "./run-reservations"
 import type { DagSchedulerOptions } from "./scheduler"
@@ -35,15 +42,29 @@ export type DagSendDecision =
  * host's lease only for a revive (`leaseWhen`). Only `steer` and `revive` may reach the child;
  * `guidance` routes to the stopped-run write; everything else throws its typed refusal.
  */
-export function decideSend(options: DagSchedulerOptions, runId: DagRunId, nodeId: DagNodeId): DagSendDecision {
+export function decideSend(
+  options: DagSchedulerOptions,
+  runId: DagRunId,
+  nodeId: DagNodeId,
+): DagSendDecision | Promise<DagSendDecision> {
   const parentSessionId = options.initialRecord.parentSessionId
-  const acquired = acquireDagRun<DagRunRecordV1>(options.store, runId, {
+  const acquired = acquireDagRunAsync<DagRunRecordV1>(options.store, runId, {
     operation: "send",
     probe: holderProbeOf(options),
     ...(options.reservation === undefined ? {} : { reservation: options.reservation }),
     eligible: dagRunEligibility.send(parentSessionId, nodeId),
     leaseWhen: (fresh) => fresh.status === "failed",
   })
+  const decide = (result: DagRunAcquisition<DagRunRecordV1>) => decidedSend(result, runId, parentSessionId, nodeId)
+  return acquired instanceof Promise ? acquired.then(decide) : decide(acquired)
+}
+
+function decidedSend(
+  acquired: DagRunAcquisition<DagRunRecordV1>,
+  runId: DagRunId,
+  parentSessionId: string,
+  nodeId: DagNodeId,
+): DagSendDecision {
   switch (acquired.kind) {
     case "acquired":
       return acquired.record.status === "failed"

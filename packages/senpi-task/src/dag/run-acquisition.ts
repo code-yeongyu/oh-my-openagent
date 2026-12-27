@@ -185,26 +185,40 @@ export function acquireDagRun<T extends LeasedRecord>(
   runId: DagRunId,
   request: DagRunAcquisitionRequest<T>,
 ): DagRunAcquisition<T> {
-  return store.withRunLock(runId, () => {
-    const fresh = store.readCheckpoint<T>(runId)
-    if (fresh === null) return { kind: "missing" }
-    const decision = decideDagRun(fresh, request)
-    if (decision.kind === "not_eligible") return { kind: "not_eligible", record: fresh }
-    if (decision.kind === "held") return decision
-    if (request.reservation !== undefined || request.reservations === undefined)
-      return writeLease(store, runId, fresh, request, request.reservation)
-    const own = request.reservations.reserve(runId, request.operation)
-    if (own === undefined) return { kind: "busy", operation: request.reservations.inFlight(runId) ?? request.operation }
-    // The caller only receives a reservation this function created once the lease is written; on any
-    // failure before that nobody else could release it, so it is released here. A caller-owned one
-    // (`request.reservation`) is never released here.
-    try {
-      return writeLease(store, runId, fresh, request, own)
-    } catch (error) {
-      own.release()
-      throw error
-    }
-  })
+  return store.withRunLock(runId, () => acquireLocked(store, runId, request))
+}
+
+export function acquireDagRunAsync<T extends LeasedRecord>(
+  store: Pick<DagFileStore, "withAsyncJournalLock" | "readCheckpoint" | "writeCheckpoint">,
+  runId: DagRunId,
+  request: DagRunAcquisitionRequest<T>,
+): DagRunAcquisition<T> | Promise<DagRunAcquisition<T>> {
+  return store.withAsyncJournalLock(runId, () => acquireLocked(store, runId, request))
+}
+
+function acquireLocked<T extends LeasedRecord>(
+  store: Pick<DagFileStore, "readCheckpoint" | "writeCheckpoint">,
+  runId: DagRunId,
+  request: DagRunAcquisitionRequest<T>,
+): DagRunAcquisition<T> {
+  const fresh = store.readCheckpoint<T>(runId)
+  if (fresh === null) return { kind: "missing" }
+  const decision = decideDagRun(fresh, request)
+  if (decision.kind === "not_eligible") return { kind: "not_eligible", record: fresh }
+  if (decision.kind === "held") return decision
+  if (request.reservation !== undefined || request.reservations === undefined)
+    return writeLease(store, runId, fresh, request, request.reservation)
+  const own = request.reservations.reserve(runId, request.operation)
+  if (own === undefined) return { kind: "busy", operation: request.reservations.inFlight(runId) ?? request.operation }
+  // The caller only receives a reservation this function created once the lease is written; on any
+  // failure before that nobody else could release it, so it is released here. A caller-owned one
+  // (`request.reservation`) is never released here.
+  try {
+    return writeLease(store, runId, fresh, request, own)
+  } catch (error) {
+    own.release()
+    throw error
+  }
 }
 
 function writeLease<T extends LeasedRecord>(
