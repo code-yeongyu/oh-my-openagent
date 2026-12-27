@@ -91,7 +91,7 @@ describe("a write that is killed midway", () => {
     fsp.rename = () => new Promise(() => setInterval(() => {}, 1 << 30))
     syncBuiltinESMExports()
     const { memoryFiles } = await import(${JSON.stringify(join(import.meta.dir, "memory-files.ts"))})
-    await memoryFiles(process.argv[1], undefined).write(process.argv[1] + "/system/note.md", "unfinished")
+    await memoryFiles(process.argv[1], process.argv[1] + "/no-such-helper").write(process.argv[1] + "/system/note.md", "unfinished")
   `
   const writers: [string, (root: string) => Bun.Subprocess][] = [
     [
