@@ -138,7 +138,7 @@ function resolveSymlinkTarget(targetPath: string): string {
 }
 
 // Windows refuses to replace a file another process has open for a moment. The wait is synchronous for asHomeOwner.
-function renameWithRetry(fromPath: string, toPath: string): void {
+export function renameWithRetry(fromPath: string, toPath: string): void {
   for (const delayMs of RENAME_RETRY_DELAYS_MS) {
     try {
       return renameSync(fromPath, toPath)
