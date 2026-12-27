@@ -120,6 +120,24 @@ export async function readOwnerId(
   }
 }
 
+/**
+ * Whether the child stamped on a clone has ended. One without a process or session of its own ran inside its host, and
+ * `runsHere` answers for the host `hostPid`, the caller's own process.
+ */
+export async function childMayRun(
+  baseDir: string,
+  probe: OwnerProbe,
+  here: { readonly hostPid: number; readonly runsHere: boolean },
+): Promise<boolean> {
+  if (!["live", "unknown"].includes(await readOwnerLiveness(baseDir, probe))) return false
+  const marker: unknown = JSON.parse(await readFile(join(baseDir, OWNER_FILE), "utf8"))
+  if (!isOwnerMarker(marker)) return true
+  const { child, host } = marker
+  if (child?.kind === "process") return (await probe.pidAlive(child.pid, child.start_identity)) !== "dead"
+  if (child !== undefined) return (await probe.hostSessionAlive?.(child.socket, child.session_path)) !== "dead"
+  return host.pid === here.hostPid ? here.runsHere : (await probe.pidAlive(host.pid, host.start_identity)) !== "dead"
+}
+
 export async function readOwnerLiveness(baseDir: string, probe: OwnerProbe, now = Date.now()): Promise<OwnerLiveness> {
   const name = basename(baseDir)
   // The marker is written before the rename, so a copy whose rename failed is kept too.

@@ -356,6 +356,7 @@ export function createHostSessionHandle(options: HostSessionHandleOptions): Host
   const delivery = createInputDelivery({
     effects: inputEffects,
     beginTurn,
+    turnSettled: () => turnOutcome !== undefined,
     promptFailed: (error) => settleTurn(promptFailureOutcome(error)),
   })
 

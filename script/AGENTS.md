@@ -23,6 +23,7 @@ Bun/TypeScript automation, run mostly through root `package.json` scripts. Plura
 | Entry | Notes |
 |-------|-------|
 | `pin-bump-senpi.mjs` | `bun run pin-bump:senpi`: the one transaction that moves the senpi pin, lockfile, runtime id and goldens. Never split those into separate PRs (REG-016). |
+| `check-mcp-seed-catalogs.ts`, `refresh-mcp-seed-catalogs.ts` | The release drift check against the live `context7` and `grep_app` MCP servers (a confirmed 200 tool-list diff stops an ordinary release before its tag and only warns in the other runs; 429, timeouts, network errors, 5xx and an unconfirmed list warn) and the manual refresh of `packages/omo-senpi/src/components/builtin-mcps/seed-catalogs.generated.json`. |
 | `emergency.ts` | The senpi, omo and desktop emergency chain; see `docs/reference/emergency-chain.md` |
 | `release-latest-flag.ts` | Owns the GitHub Latest badge rule for every release path: `--latest` unless a published tag has a higher semver. The pipeline never passes `--prerelease`. |
 | `verify-npm-payload.mjs`, `verify-omo-ai-payload.mjs`, `verify-openagent-wrapper.mjs` | Payload gates. The `omo-ai` gate caps the unpacked size at 30 MiB and requires a listed set of artifacts and at least 18 skills. |

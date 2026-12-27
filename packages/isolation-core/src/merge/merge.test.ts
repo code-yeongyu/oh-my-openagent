@@ -261,7 +261,7 @@ test("malformed patch reports not-applied without touching parent", async () => 
   const f = await setup()
   const result = await mergeIsolatedChanges({
     ...f,
-    delta: { rootPatch: "invalid patch\n", nestedPatches: [], omittedSubmodules: [] },
+    delta: { rootPatch: "invalid patch\n", nestedPatches: [], submoduleChanges: [], omittedSubmodules: [] },
   })
   expect(result.kind).toBe("not-applied")
   expect(result.changes_applied).toBe(false)

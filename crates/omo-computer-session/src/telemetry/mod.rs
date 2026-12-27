@@ -206,15 +206,9 @@ impl Telemetry {
         Self::default()
     }
 
-    /// A log that also appends one JSON line per observation to `file`.
-    #[must_use]
-    pub fn with_file(file: PathBuf) -> Self {
-        Self {
-            inner: Arc::new(Mutex::new(Log {
-                file: Some(file),
-                ..Log::default()
-            })),
-        }
+    /// From now on also appends one JSON line per observation to `file`; `None` keeps to memory.
+    pub fn write_to(&self, file: Option<PathBuf>) {
+        lock(&self.inner).file = file;
     }
 
     /// Records one observation. Retention is bounded (oldest dropped); a file failure is counted
@@ -270,6 +264,19 @@ fn rotated_path(path: &Path) -> PathBuf {
     PathBuf::from(rotated)
 }
 
+/// Removes the file and its rotation; one that cannot be removed does not keep the other.
+pub(crate) fn remove_files(path: &Path) -> std::io::Result<()> {
+    let rotated = remove_if_present(&rotated_path(path));
+    remove_if_present(path).and(rotated)
+}
+
+fn remove_if_present(path: &Path) -> std::io::Result<()> {
+    match fs::remove_file(path) {
+        Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error),
+        _ => Ok(()),
+    }
+}
+
 fn append_line(path: &Path, observation: &Observation) -> std::io::Result<()> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
@@ -285,11 +292,7 @@ fn append_line(path: &Path, observation: &Observation) -> std::io::Result<()> {
     let current = fs::metadata(path).map(|meta| meta.len()).unwrap_or(0);
     if current > 0 && current + bytes > TELEMETRY_FILE_MAX_BYTES {
         let rotated = rotated_path(path);
-        match fs::remove_file(&rotated) {
-            Ok(()) => {}
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-            Err(error) => return Err(error),
-        }
+        remove_if_present(&rotated)?;
         fs::rename(path, &rotated)?;
     }
     let mut options = OpenOptions::new();

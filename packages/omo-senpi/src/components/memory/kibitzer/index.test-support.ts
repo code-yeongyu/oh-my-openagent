@@ -4,12 +4,12 @@ import { mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { buildIdentityPaths, RecallLedger } from "@oh-my-opencode/memory-core"
-import type { OmoMemorySettings } from "@oh-my-opencode/omo-config-core"
+import type { OmoConfig, OmoMemorySettings } from "@oh-my-opencode/omo-config-core"
 import type { ChildSpec, SenpiModelPort } from "@oh-my-opencode/senpi-task"
 import { createMemoryBinding } from "../binding"
 import { createMemoryIdentityContext, type MemoryIdentityContext } from "../context"
 import { loadedMemoryConfig, MemoryFakeExtensionAPI, memorySettings } from "../memory.test-support"
-import { readSession } from "../recall-session-read"
+import { readSessionWindow } from "../session-window"
 import type { CollectedRecallCandidates } from "../recall-wiring"
 import { createKibitzerComposition, type KibitzerComposition } from "./index"
 import { candidate, fakeChild, withinMs, type FakeChild } from "./sidecar.test-support"
@@ -59,7 +59,12 @@ interface Harness {
   ): Promise<unknown[]>
 }
 
-export async function harness(overrides: Partial<OmoMemorySettings> = {}): Promise<Harness> {
+export async function harness(
+  overrides: Partial<OmoMemorySettings> = {},
+  setup: { readonly categories: OmoConfig["categories"]; readonly sessionModel?: SenpiModelPort } = {
+    categories: { quick: { model: "omo-mock/mock-1" } },
+  },
+): Promise<Harness> {
   const root = realpathSync.native(await mkdtemp(join(tmpdir(), "omo-kibitzer-composition-")))
   onTestFinished(() => rm(root, { recursive: true, force: true }))
   const identityPaths = buildIdentityPaths(join(root, "memory"), IDENTITY)
@@ -88,13 +93,13 @@ export async function harness(overrides: Partial<OmoMemorySettings> = {}): Promi
     cwd: () => root,
     loadConfig: () => ({
       ...loadedMemoryConfig(memory),
-      config: { memory, categories: { quick: { model: "omo-mock/mock-1" } } },
+      config: { memory, categories: setup.categories },
     }),
     resolveContext,
     recall: {
       snapshotSession: async (eventCtx) => {
         try {
-          return await readSession(eventCtx)
+          return await readSessionWindow(eventCtx)
         } catch {
           return undefined
         }
@@ -179,6 +184,9 @@ export async function harness(overrides: Partial<OmoMemorySettings> = {}): Promi
       },
       get modelRegistry(): unknown {
         return guard(registry)
+      },
+      get model(): unknown {
+        return guard(setup.sessionModel)
       },
       hasPendingMessages: () => guard(false),
       isIdle: () => guard(false),

@@ -52,6 +52,12 @@ function fixture(startupBackoffMs: readonly number[] = []) {
     config: settings({ reattach_on_reconcile: false }),
     hostPid: 7201,
     hostEndpoint: NO_HOST_ENDPOINT,
+    hostSessionProbe: {
+      daemonAlive: async () => true,
+      sessionLive: async () => true,
+      sessionLiveness: async () => "live",
+      refresh: () => undefined,
+    },
     signaller: {
       isAlive: (pid) => alive.has(pid),
       signal: (pid) => {
@@ -252,6 +258,37 @@ describe("deferred foreign owner reconciliation (omo#9715)", () => {
       expect(f.store.load(f.taskId)?.status).toBe("error")
       expect(f.store.load(f.taskId)?.error_message).toBe("independent crash")
       expect(readEvents(f.store, f.taskId)).not.toContain("reconcile_lost")
+    } finally {
+      f.lifecycle.dispose?.()
+      for (const wait of f.waits) wait.resolve()
+    }
+  })
+
+  test("a child that became a host session while the retry waited is left to its parent", async () => {
+    // Given a hosted child whose own session started before its parent recorded the host session.
+    const f = fixture()
+    try {
+      await f.lifecycle.reconcileOnSessionStart("child-session")
+      expect(f.waits).toHaveLength(1)
+      f.store.mutate(f.taskId, ({ pid: _pid, ...record }) => ({
+        ...record,
+        runner_kind: "host-session",
+        host_session: {
+          socket: "/tmp/omo-host.sock",
+          routing_id: "route-1",
+          session_path: "/tmp/child.jsonl",
+          instance_id: "instance-1",
+        },
+      }))
+      // When the parent is killed and the retry wakes inside the child's session.
+      f.alive.delete(f.ownerPid)
+      f.waits[0]?.resolve()
+      // The store and the probe are in memory, so one macrotask turn runs the whole attempt.
+      await new Promise((resolve) => setImmediate(resolve))
+      // Then the child has not claimed the task it is running itself.
+      expect(f.store.load(f.taskId)?.host_pid).toBe(f.ownerPid)
+      expect(f.store.load(f.taskId)?.status).toBe("running")
+      expect(readEvents(f.store, f.taskId)).toEqual(["transition_applied"])
     } finally {
       f.lifecycle.dispose?.()
       for (const wait of f.waits) wait.resolve()

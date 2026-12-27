@@ -24,6 +24,10 @@ export { ALLOWED_SKIPS, PLATFORM_ADVISORY, RELEASE_PROOF_CONTRACT }
 // The Actions runner adds these around a job's declared steps; nothing else is accepted.
 const SET_UP = "Set up job"
 const COMPLETE = "Complete job"
+// A runner with job-started and job-completed hooks reports each as a step of its own, right inside those two. InstaBox's
+// Linux runners have had them since 2026-12-26; on any other runner they stay unknown steps.
+const HOOK_STARTED = "Set up runner"
+const HOOK_COMPLETED = "Complete runner"
 const POST = "Post "
 // The Jobs API reports at most this many characters of a job name, ending a longer one with "...".
 const MAX_JOB_NAME = 100
@@ -117,8 +121,8 @@ function jobName(id, base, row, caller = "") {
   } else {
     name = row === null ? base : `${base} (${Object.values(row).join(", ")})`
   }
-  const reported = caller + name
-  return reported.length > MAX_JOB_NAME ? `${reported.slice(0, MAX_JOB_NAME - 3)}...` : reported
+  // GitHub shortens the called job's own name; the caller's prefix comes on top.
+  return caller + (name.length > MAX_JOB_NAME ? `${name.slice(0, MAX_JOB_NAME - 3)}...` : name)
 }
 
 function stepName(id, step, index) {
@@ -181,7 +185,10 @@ function stepProblems(job, expected, actions, skippable, failable = new Set()) {
   if (names[0] !== SET_UP || names.at(-1) !== COMPLETE || steps.length < 2) {
     return [`job ${job.name} does not report runner setup and completion around its steps`]
   }
-  const body = steps.slice(1, -1)
+  const hooked = Array.isArray(job.labels) && job.labels.some((label) => String(label).startsWith("instabox-"))
+  const started = hooked && names[1] === HOOK_STARTED ? 1 : 0
+  const ended = hooked && steps.length > 2 + started && names.at(-2) === HOOK_COMPLETED ? 1 : 0
+  const body = steps.slice(1 + started, steps.length - 1 - ended)
   let mainEnd = body.length
   while (mainEnd > 0 && typeof body[mainEnd - 1]?.name === "string" && body[mainEnd - 1].name.startsWith(POST))
     mainEnd--
@@ -204,7 +211,8 @@ function stepProblems(job, expected, actions, skippable, failable = new Set()) {
     seenPosts.add(post.name)
   }
   let failedBefore = false
-  for (const step of [steps[0], ...main, ...posts, steps.at(-1)]) {
+  const hooks = [...(started ? [steps[1]] : []), ...(ended ? [steps.at(-2)] : [])]
+  for (const step of [steps[0], ...hooks, ...main, ...posts, steps.at(-1)]) {
     const completed = step?.status === "completed"
     const passed = completed && step.conclusion === "success"
     const allowedSkip =

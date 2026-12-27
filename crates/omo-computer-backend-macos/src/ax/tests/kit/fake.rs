@@ -3,6 +3,7 @@
 
 use std::collections::{BTreeMap, VecDeque};
 
+use super::popup::FakePopup;
 use crate::ax::seam::{Attributes, AxValue, Element, Listed, Notified, WindowOwner};
 
 /// The private token route: `calls` counts every use of it.
@@ -56,6 +57,19 @@ pub struct FakeAx {
     pub token: Option<FakeToken>,
     /// `AXWindows` answers this instead of the window it was asked for.
     pub listed: Option<Listed>,
+    pub popup: Option<FakePopup>,
+    /// Elements whose read never answers inside its slice.
+    pub hung: Vec<Element>,
+    /// Elements whose actions and writes fail although the app may have run them.
+    pub failing: Vec<Element>,
+    /// A web page: a value lands in the field that has the focus, whichever field it was sent to.
+    pub page_focus: Option<Element>,
+    /// The way up from an element to its window cannot be read in time.
+    pub is_chain_unread: bool,
+    /// The field the page's focus moves to just before the next write lands.
+    pub focus_moves_to: Option<Element>,
+    /// What the page makes of the next value it takes.
+    pub reformatted: Option<String>,
 }
 
 pub fn node(role: &str) -> Attributes {

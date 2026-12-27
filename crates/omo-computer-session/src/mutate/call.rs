@@ -2,6 +2,7 @@
 
 use omo_computer_core::backend::{InputEvent, Refusal, Route};
 use omo_computer_core::frame::FrameRefusal;
+use omo_computer_core::listing::AppInfo;
 use omo_computer_core::methods::Method;
 use omo_computer_core::requests::CallAuthority;
 use omo_computer_safety::Call;
@@ -27,6 +28,8 @@ pub struct Mutation<'a> {
     pub frame_refusal: Option<FrameRefusal>,
     /// `consume:true`: the `(target, frameId)` a delivery consumes.
     pub consume: Option<(String, String)>,
+    /// The app the call opens in the background, in place of input.
+    pub(super) opens: Option<&'a AppInfo>,
 }
 
 impl<'a> Mutation<'a> {
@@ -52,6 +55,7 @@ impl<'a> Mutation<'a> {
             keys: Vec::new(),
             frame_refusal: None,
             consume: None,
+            opens: None,
         }
     }
 
@@ -76,6 +80,16 @@ impl<'a> Mutation<'a> {
             keys: Vec::new(),
             frame_refusal: None,
             consume: None,
+            opens: None,
+        }
+    }
+
+    /// Opening `app` without activating it.
+    #[must_use]
+    pub(crate) fn opening(call: Call<'a>, app: &'a AppInfo, authority: &CallAuthority) -> Self {
+        Self {
+            opens: Some(app),
+            ..Self::exec(Method::AppsOpen, call, Vec::new(), Ok(Route::Ax), authority)
         }
     }
 

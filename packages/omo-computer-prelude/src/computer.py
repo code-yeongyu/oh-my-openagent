@@ -1,21 +1,16 @@
 """Bind these helpers to the existing Python eval kernel's tool bridge."""
 
-from collections.abc import Mapping, Sequence
-from typing import Generic, Literal, Protocol, TypeVar
+from collections.abc import Callable, Mapping, Sequence
+from typing import Any, Generic, Literal, TypeVar
 
 Result = TypeVar("Result")
-Result_co = TypeVar("Result_co", covariant=True)
 Button = Literal["left", "middle", "right"]
 Action = Mapping[str, str | float | bool]
-Step = Mapping[str, str | list[str | float]]
-
-
-class Bridge(Protocol[Result_co]):
-    def computer(self, data: Mapping[str, str | list[Step]]) -> Result_co: ...
-
-    def computer_actions(
-        self, data: Mapping[str, str | Sequence[Action]]
-    ) -> Result_co: ...
+Argument = str | float | Mapping[str, object]
+Step = Mapping[str, str | Sequence[Argument]]
+Request = Mapping[str, str | Sequence[Step] | Sequence[Action]]
+# The host's one entry. It owns the call ID and the receipt.
+Send = Callable[[Request], Result]
 
 
 _NOT_HELD = frozenset({"partial", "suspected_noop", "refused"})
@@ -49,6 +44,14 @@ def _derived_stop(
     return {"step": step, "effect": report.get("effect")}
 
 
+def _freshness(snapshot: object) -> dict[str, int] | None:
+    """Error receipts carry freshness, not screen contents."""
+    generation = snapshot.get("generation") if isinstance(snapshot, Mapping) else None
+    if type(generation) is int and 0 <= generation < 2**53:
+        return {"generation": generation}
+    return None
+
+
 class ComputerCellStopped(Exception):
     code = "COMPUTER_CELL_STOPPED"
 
@@ -61,20 +64,40 @@ class ComputerCellStopped(Exception):
         self.stop = stop
         self.step = stop.get("step") if isinstance(stop, Mapping) else None
         self.report = report
-        snapshot = receipt.get("observation")
-        generation = snapshot.get("generation") if isinstance(snapshot, Mapping) else None
-        self.observation = (
-            {"generation": generation}
-            if type(generation) is int and 0 <= generation < 2**53
-            else None
-        )
+        self.observation = _freshness(receipt.get("observation"))
         self.toolCallId = receipt.get("toolCallId")
         self.reports = receipt.get("reports")
         self.auditIds = receipt.get("auditIds")
+        # The apps the engine did not take back: their windows stay reserved for a few seconds.
+        self.unreleased = receipt.get("unreleased")
+
+
+class ComputerError(Exception):
+    """A call that did not do what it was asked, with the receipt of what it did before it ended."""
+
+    def __init__(self, receipt: Mapping[str, object], failure: Mapping[str, object]) -> None:
+        fields = {**receipt, **failure}
+        super().__init__(str(fields.get("message") or fields.get("code")))
+        self.code = fields.get("code")
+        self.reason = fields.get("reason")
+        self.step = fields.get("step")
+        self.report = fields.get("report")
+        self.reports = fields.get("reports")
+        self.auditIds = fields.get("auditIds")
+        self.disposition = fields.get("disposition")
+        self.observation = _freshness(fields.get("observation"))
+        # The windows or apps an ambiguous name fits. Name one of them.
+        self.candidates = fields.get("candidates")
+        # The apps the engine did not take back: their windows stay reserved for a few seconds.
+        self.unreleased = fields.get("unreleased")
+        self.toolCallId = fields.get("toolCallId")
 
 
 def _checked(receipt: Result) -> Result:
     if isinstance(receipt, Mapping):
+        failure = receipt.get("failure")
+        if receipt.get("stop") is None and isinstance(failure, Mapping):
+            raise ComputerError(receipt, failure)
         report = receipt.get("report")
         if receipt.get("stop") is not None or _stops(report):
             raise ComputerCellStopped(receipt)
@@ -82,24 +105,33 @@ def _checked(receipt: Result) -> Result:
 
 
 class _Target(Generic[Result]):
-    def __init__(self, tool: Bridge[Result], window_id: str | None = None) -> None:
-        self._tool: Bridge[Result] = tool
+    def __init__(self, send: Send[Result], window_id: str | None = None) -> None:
+        self._send: Send[Result] = send
         self._window_id: str | None = window_id
 
-    def _call(self, method: str, *args: str | float) -> Result:
+    def _call(self, method: str, *args: Argument) -> Result:
         chain: list[Step] = []
         if self._window_id is None:
             chain.append({"method": method, "args": ["desktop", *args]})
         else:
             chain.append({"method": "window", "args": [self._window_id]})
             chain.append({"method": method, "args": list(args)})
-        return _checked(self._tool.computer({"action": "call", "chain": chain}))
+        return _checked(self._send({"action": "call", "chain": chain}))
 
     def screenshot(self) -> Result:
         return self._call("screenshot")
 
-    def observe(self) -> Result:
-        return self._call("observe")
+    def observe(
+        self,
+        since: int | None = None,
+        query: str | None = None,
+        settle: Mapping[str, int] | None = None,
+    ) -> Result:
+        """`since`: the generation of an observation you still have, for a diff. `query`: only
+        what matches, with its ancestors. `settle`: {"quietMs", "timeoutMs"} to wait first."""
+        given = {"since": since, "query": query, "settle": settle}
+        options = {name: value for name, value in given.items() if value is not None}
+        return self._call("observe", *([options] if options else []))
 
     def click(self, x: float, y: float, button: Button = "left") -> Result:
         return self._call("click", x, y, button)
@@ -112,21 +144,19 @@ class _Target(Generic[Result]):
 
     def batch(self, actions: Sequence[Action]) -> Result:
         target = "desktop" if self._window_id is None else self._window_id
-        receipt = self._tool.computer_actions(
-            {"action": "batch", "target": target, "actions": actions}
+        return _checked(
+            self._send({"action": "batch", "target": target, "actions": actions})
         )
-        return _checked(receipt)
 
 
 class _Accessibility(Generic[Result]):
-    def __init__(self, tool: Bridge[Result]) -> None:
-        self._tool: Bridge[Result] = tool
+    def __init__(self, send: Send[Result]) -> None:
+        self._send: Send[Result] = send
 
     def _read(self, method: str, ref: str) -> Result:
-        receipt = self._tool.computer(
-            {"action": "call", "chain": [{"method": method, "args": [ref]}]}
+        return _checked(
+            self._send({"action": "call", "chain": [{"method": method, "args": [ref]}]})
         )
-        return _checked(receipt)
 
     def node(self, ref: str) -> Result:
         return self._read("ax.node", ref)
@@ -138,26 +168,52 @@ class _Accessibility(Generic[Result]):
         return self._read("ax.drill", ref)
 
 
+class App(_Target[Result]):
+    """An app window for this turn: its handle, first state and advice, with the window helpers."""
+
+    def __init__(self, send: Send[Result], receipt: Result) -> None:
+        value = receipt.get("value") if isinstance(receipt, Mapping) else None
+        if not isinstance(value, Mapping) or not isinstance(value.get("id"), str):
+            raise TypeError("getApp returned no app")
+        super().__init__(send, value["id"])
+        self.receipt: Result = receipt
+        self.id: str = value["id"]
+        self.window: Any = value.get("window")
+        self.reused: Any = value.get("reused")
+        self.launch: Any = value.get("launch")
+        self.observation: Any = value.get("observation")
+        self.tips: Any = value.get("tips")
+
+
 class Computer(_Target[Result]):
     """The computer global for a single eval bridge."""
+
+    ComputerCellStopped = ComputerCellStopped
+    ComputerError = ComputerError
+
+    def get_app(self, name: str, window: str | None = None) -> App[Result]:
+        """The app with this exact name or app key. It is opened in the background when it has no
+        window. The handle lasts for this turn."""
+        args: list[Argument] = [name] if window is None else [name, {"window": window}]
+        receipt = self._send(
+            {"action": "call", "chain": [{"method": "getApp", "args": args}]}
+        )
+        return App(self._send, _checked(receipt))
+
+    # The spelling the JavaScript kernel uses works here too.
+    getApp = get_app
 
     def window(self, window_id: str) -> _Target[Result]:
         if not window_id or not window_id.strip():
             raise TypeError("Expected window ID")
-        return _Target(self._tool, window_id)
+        return _Target(self._send, window_id)
 
     @property
     def ax(self) -> _Accessibility[Result]:
-        return _Accessibility(self._tool)
+        return _Accessibility(self._send)
 
     def capabilities(self) -> Result:
-        receipt = self._tool.computer(
-            {"action": "call", "chain": [{"method": "capabilities"}]}
-        )
-        return _checked(receipt)
+        return _checked(self._send({"action": "call", "chain": [{"method": "capabilities"}]}))
 
     def displays(self) -> Result:
-        receipt = self._tool.computer(
-            {"action": "call", "chain": [{"method": "displays"}]}
-        )
-        return _checked(receipt)
+        return _checked(self._send({"action": "call", "chain": [{"method": "displays"}]}))

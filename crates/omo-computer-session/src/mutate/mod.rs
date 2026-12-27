@@ -21,6 +21,7 @@ mod tests;
 
 pub use binding::{Binding, SecureInputProbe, SecureProbe};
 pub use call::Mutation;
+pub(crate) use funnel::gate_refused;
 pub use memory_markers::MemoryMarkers;
 pub(crate) use route::{key_event, route_for};
 
@@ -132,6 +133,7 @@ pub(crate) struct Funnel {
     artifacts: Option<ArtifactStore>,
     secure: Box<dyn SecureProbe>,
     pub(crate) telemetry: crate::telemetry::Telemetry,
+    telemetry_file: Option<PathBuf>,
     pub(crate) control: crate::grant::Control,
     #[cfg(test)]
     warned: Vec<String>,
@@ -161,9 +163,7 @@ impl Funnel {
             Some(artifacts),
         );
         funnel.control.runtime = Some(roots.runtime.clone());
-        funnel.telemetry = crate::telemetry::Telemetry::with_file(
-            roots.state.join(crate::telemetry::TELEMETRY_FILE),
-        );
+        funnel.telemetry_file = Some(roots.state.join(crate::telemetry::TELEMETRY_FILE));
         funnel
     }
 
@@ -187,6 +187,7 @@ impl Funnel {
             artifacts,
             secure: Box::new(SecureInputProbe),
             telemetry: crate::telemetry::Telemetry::memory(),
+            telemetry_file: None,
             control: crate::grant::Control::default(),
             #[cfg(test)]
             warned: Vec::new(),
@@ -200,6 +201,21 @@ impl Funnel {
             None => self.open_audit(),
         };
         self.audit.insert(sink).as_mut()
+    }
+
+    /// The user's telemetry setting, as the opened session carries it: only `true` writes the file,
+    /// and `false` also removes what earlier sessions wrote. A client that says nothing does neither.
+    pub(crate) fn set_telemetry(&mut self, enabled: Option<bool>) {
+        let Some(file) = &self.telemetry_file else {
+            return;
+        };
+        self.telemetry
+            .write_to((enabled == Some(true)).then(|| file.clone()));
+        if enabled == Some(false) {
+            if let Err(error) = crate::telemetry::remove_files(file) {
+                self.warn(format!("telemetry file not removed: {error}"));
+            }
+        }
     }
 
     /// The per-hand audit writer; one that cannot be opened is logged and refuses every exec.

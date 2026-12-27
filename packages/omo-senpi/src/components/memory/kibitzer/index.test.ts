@@ -119,6 +119,23 @@ describe("createKibitzerComposition", () => {
     expect(f.warnings).toEqual([])
   })
 
+  test("#given a session whose only provider serves no recall category #when its hooks fire #then its own model judges and one notice says so", async () => {
+    const f = await harness({}, { categories: {}, sessionModel: { provider: "omo-mock", id: "mock-1" } })
+    f.script(SESSION_A, [K8S])
+    const started = f.nextChild()
+    await f.dispatch("before_agent_start", prompt("how do we handle kubernetes rollouts"), SESSION_A, 1)
+    const child = await started
+    child.settle(completed)
+    await f.composition.whenIdle()
+
+    expect(f.specs.map((spec) => spec.selectedModel)).toEqual(["omo-mock/mock-1"])
+    expect(f.pi.entries.filter((entry) => entry.customType === "omo-kibitzer:unavailable")).toEqual([
+      expect.objectContaining({
+        data: expect.objectContaining({ category: "quick", cause: "session_model", model: "omo-mock/mock-1" }),
+      }),
+    ])
+  })
+
   test("#given recall disabled or an unbound session #when hooks fire #then no sidecar is created and nothing is collected", async () => {
     const f = await harness({ recall: { ...memorySettings().recall, enabled: false } })
     f.script(SESSION_A, [K8S])

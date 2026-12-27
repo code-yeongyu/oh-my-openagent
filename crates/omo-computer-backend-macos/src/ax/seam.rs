@@ -108,6 +108,8 @@ pub trait AxServer: Send {
     fn app(&mut self, pid: u32) -> Option<Element>;
     /// `kAXMenuBarAttribute` of the application.
     fn menu_bar(&mut self, pid: u32) -> Option<Element>;
+    /// `kAXFocusedUIElementAttribute` of the application.
+    fn focused(&mut self, pid: u32, slice_ms: u64) -> Option<Element>;
     /// ONE IPC: the node's attribute set; `Read(None)` when the element is gone.
     fn read(&mut self, element: Element, slice_ms: u64) -> Slice<Option<Attributes>>;
     /// `AXUIElementCopyActionNames`: a second IPC, made only for an unlabelled container
@@ -131,6 +133,9 @@ pub trait AxServer: Send {
     fn wait_notification(&mut self, until_ms: u64) -> Option<Notified>;
     fn perform(&mut self, element: Element, action: &str) -> AxStatus;
     fn set(&mut self, element: Element, attribute: &str, value: AxValue) -> AxStatus;
+    /// Whether `element` lies in a web area; `None` when the way up to its window could not be
+    /// read.
+    fn is_in_page(&mut self, element: Element, slice_ms: u64) -> Option<bool>;
     /// The process of a running app by bundle id.
     fn process_of_bundle(&mut self, bundle: &str) -> Option<u32>;
     /// `Contents/Frameworks/Electron Framework.framework` beside `pid`'s executable.
