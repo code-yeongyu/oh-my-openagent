@@ -2,7 +2,8 @@
 // must carry a `name:` frontmatter key; missing or empty values are repaired from
 // the skill directory name. Used by `/doctor` and `/memfs repair`.
 
-import { readdir, readFile, stat, writeFile } from "@oh-my-opencode/memory-core/fs"
+import { memoryFiles } from "@oh-my-opencode/memory-core"
+import { readdir, readFile, stat } from "@oh-my-opencode/memory-core/fs"
 import { basename, dirname, join, relative } from "node:path"
 
 export interface SkillNameFrontmatterRepairSkippedFile {
@@ -201,7 +202,7 @@ export async function repairMissingSkillNameFrontmatter(
         continue
       }
       if (!repair.changed) continue
-      await writeFile(skillFile, repair.content, "utf8")
+      await memoryFiles(memoryDir).write(skillFile, repair.content)
       result.repaired.push(displayPath)
     } catch (error) {
       result.skipped.push({

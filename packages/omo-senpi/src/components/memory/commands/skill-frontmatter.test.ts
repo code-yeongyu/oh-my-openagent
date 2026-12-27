@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test"
-import { mkdtemp, mkdir, readFile, writeFile } from "node:fs/promises"
+import { mkdtemp, mkdir, readFile, symlink, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { realpathSync } from "node:fs"
@@ -83,6 +83,22 @@ describe("repairSkillNameFrontmatterContent", () => {
 })
 
 describe("repairMissingSkillNameFrontmatter", () => {
+  test("#given skills/ is a link that leads out of memory #when repaired #then the file there is untouched and reported", async () => {
+    const base = await tempRoot()
+    const [memory, skill] = [join(base, "memory"), join(base, "outside", "commit", "SKILL.md")]
+    await mkdir(memory)
+    await mkdir(join(base, "outside", "commit"), { recursive: true })
+    await writeFile(skill, "---\ndescription: Commit helper\n---\nBody\n")
+    await symlink(join(base, "outside"), join(memory, "skills"), process.platform === "win32" ? "junction" : "dir")
+
+    const result = await repairMissingSkillNameFrontmatter(memory)
+
+    expect(await readFile(skill, "utf8")).toBe("---\ndescription: Commit helper\n---\nBody\n")
+    expect(result.repaired).toEqual([])
+    expect(result.skipped.map((item) => item.path)).toEqual(["skills/commit/SKILL.md"])
+    expect(result.skipped[0]?.reason).toStartWith("memory path:")
+  })
+
   test("#given no skills directory #when repaired #then nothing is scanned", async () => {
     // given
     const dir = await tempRoot()

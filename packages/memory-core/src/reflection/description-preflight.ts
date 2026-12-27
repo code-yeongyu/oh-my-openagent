@@ -1,10 +1,11 @@
 import { join } from "node:path"
-import { lstat, readFile, writeFile } from "../fs/resilient"
+import { lstat, readFile } from "../fs/resilient"
 import { GitMemoryRepo, type GitExec } from "../git"
 import { STABLE_LOG_OUTPUT } from "../git/stable-log-output"
 import { parseMemoryFile } from "../memfs/frontmatter"
 import { FRONTMATTER_RE, renderStringScalar } from "../memfs/frontmatter-scalar"
 import { describeFrontmatterViolation, MAX_DESCRIPTION_LENGTH } from "../memfs/frontmatter-validation"
+import { memoryFiles } from "../memfs/memory-files"
 import { isMemoryContentPath } from "../memfs/paths"
 import { redactSecretLikeMaterial } from "../sync/redact"
 import { frontmatterBlock, listReflectionChangedPaths } from "./completion-validation"
@@ -125,7 +126,7 @@ async function trimDescriptions(
       ) +
       content.slice(headerStart + header.length)
     rewritten.push(path)
-    await writeFile(absolute, rendered, "utf8")
+    await memoryFiles(worktree.dir).write(absolute, rendered)
     trimmed.push({
       path,
       originalLength: original.length,

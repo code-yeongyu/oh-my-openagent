@@ -1,9 +1,9 @@
 import { join, posix } from "node:path"
-import { writeFile } from "../fs/resilient"
 import type { GitExec } from "../git"
 import { STABLE_LOG_OUTPUT } from "../git/stable-log-output"
 import { FRONTMATTER_RE } from "../memfs/frontmatter-scalar"
 import { describeFrontmatterViolation } from "../memfs/frontmatter-validation"
+import { memoryFiles } from "../memfs/memory-files"
 import { isMemoryContentPath } from "../memfs/paths"
 import { scanSecretLikeMaterial } from "../sync/redact"
 import { restampContent } from "../tools/claim-frontmatter"
@@ -85,7 +85,8 @@ export async function applyLinkRepair(
     await must(run, ["reset", "-q", "--hard", prior.tipSha])
     tipSha = prior.tipSha
   } else {
-    for (const [path, content] of writes) await writeFile(join(dir, path), content, "utf8")
+    const files = memoryFiles(dir)
+    for (const [path, content] of writes) await files.write(join(dir, path), content)
     await must(run, ["add", "--", ...writes.keys()])
     const [name = "reflection", email = "reflection@omo.local"] = (
       await must(run, [...STABLE_LOG_OUTPUT, "log", "-1", "--format=%an%n%ae", runTip])

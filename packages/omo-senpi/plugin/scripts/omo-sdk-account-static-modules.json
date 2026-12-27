@@ -246,6 +246,7 @@
     "packages/memory-core/src/memfs/hooks.ts",
     "packages/memory-core/src/memfs/index.ts",
     "packages/memory-core/src/memfs/lookalike-text.ts",
+    "packages/memory-core/src/memfs/memory-files.ts",
     "packages/memory-core/src/memfs/normalize.ts",
     "packages/memory-core/src/memfs/paths.ts",
     "packages/memory-core/src/memfs/quote-description.ts",

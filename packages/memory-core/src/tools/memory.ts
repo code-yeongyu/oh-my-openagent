@@ -1,6 +1,6 @@
 import { existsSync } from "../fs/resilient"
-import { mkdir, readdir, readFile, realpath, rename, rm, stat, unlink, writeFile } from "../fs/resilient"
-import { dirname, isAbsolute, join, relative, sep } from "node:path"
+import { readdir, readFile, realpath, stat } from "../fs/resilient"
+import { isAbsolute, join, relative, sep } from "node:path"
 import type { GitCommitAuthor, GitMemoryRepo } from "../git"
 import {
   isMissingDescriptionError,
@@ -10,6 +10,7 @@ import {
   type ParsedMemoryFile,
 } from "../memfs/frontmatter"
 import { describeDescriptionViolation } from "../memfs/frontmatter-validation"
+import { memoryFiles } from "../memfs/memory-files"
 import { MemoryPathError, validateMemoryPath, validateRepositoryPath } from "../memfs/paths"
 import { MemoryPatchHunkError, MemoryPatchParseError, applyMemoryPatch } from "./patch-apply"
 import type { ClaimReceipt } from "../provenance"
@@ -132,14 +133,12 @@ async function create(root: string, params: MemoryToolParams): Promise<AppliedCo
   const description = acceptableDescription(params.description, "create")
   const path = validateMemoryPath(root, source, { fieldName: "file_path" })
   if (existsSync(path)) throw toolError(`create: block already exists at ${source}`)
-  await mkdir(dirname(path), { recursive: true })
-  await writeFile(
+  await memoryFiles(root).write(
     path,
     renderMemoryFile(
       stampReceipt(undefined, { description }, params.file_text ?? "", params.provenance?.claim),
       params.file_text ?? "",
     ),
-    "utf8",
   )
   return affected(root, path)
 }
@@ -157,10 +156,9 @@ async function strReplace(
   const index = file.body.indexOf(oldString)
   if (index < 0) throw toolError("str_replace: old_string was not found in the target memory block")
   const body = file.body.slice(0, index) + newString + file.body.slice(index + oldString.length)
-  await writeFile(
+  await memoryFiles(root).write(
     path,
     renderMemoryFile(stampReceipt(file, file.frontmatter, body, params.provenance?.claim), body),
-    "utf8",
   )
   return affected(root, path, file)
 }
@@ -187,13 +185,12 @@ async function insert(
   const lines = file.body.length > 0 ? file.body.split("\n") : []
   const line = Math.max(1, Math.floor(params.insert_line))
   lines.splice(Math.min(line - 1, lines.length), 0, ...text.split("\n"))
-  await writeFile(
+  await memoryFiles(root).write(
     path,
     renderMemoryFile(
       stampReceipt(file, file.frontmatter, lines.join("\n"), params.provenance?.claim),
       lines.join("\n"),
     ),
-    "utf8",
   )
   return affected(root, path, file)
 }
@@ -238,12 +235,12 @@ async function remove(
     for (const { path, isFile } of entries) {
       if (isFile && path.endsWith(".md")) await loadEditable(path, relativePath(root, path))
     }
-    await rm(repositoryPath, { recursive: true, force: false })
+    await memoryFiles(root).removeTree(repositoryPath)
     return { affectedPaths: entries.map(({ path }) => relativePath(root, path)) }
   }
   const path = validateMemoryPath(root, source, { fieldName: "file_path" })
   await loadEditable(path, source, versions)
-  await unlink(path)
+  await memoryFiles(root).remove(path)
   return affected(root, path)
 }
 
@@ -271,13 +268,12 @@ async function move(
   const newPath = validateMemoryPath(root, newSource, { fieldName: "new_path" })
   if (existsSync(newPath)) throw toolError(`rename: destination already exists at ${newSource}`)
   const loaded = await loadEditable(oldPath, oldSource, versions)
-  await mkdir(dirname(newPath), { recursive: true })
-  await rename(oldPath, newPath)
+  const files = memoryFiles(root)
+  await files.move(oldPath, newPath)
   if (isLegacyUserHeader(readHeader(loaded.frontmatter)))
-    await writeFile(
+    await files.write(
       newPath,
       renderMemoryFile(stampReceipt(loaded, loaded.frontmatter, loaded.body, undefined), loaded.body),
-      "utf8",
     )
   return {
     affectedPaths: [relativePath(root, oldPath), relativePath(root, newPath)],
@@ -326,23 +322,21 @@ async function updateDescription(
   if (parsed === undefined) {
     // A frontmatter-less note has no read_only key to protect, and the whole file is the body:
     // this is the one edit allowed to add the missing block, rendered like a create.
-    await writeFile(
+    await memoryFiles(root).write(
       path,
       renderMemoryFile(stampReceipt(undefined, { description }, content, params.provenance?.claim), content),
-      "utf8",
     )
     return affected(root, path)
   }
   if (parsed.frontmatter.read_only === "true") {
     throw toolError(`${source} is read_only and cannot be modified`)
   }
-  await writeFile(
+  await memoryFiles(root).write(
     path,
     renderMemoryFile(
       stampReceipt(parsed, { ...parsed.frontmatter, description }, parsed.body, params.provenance?.claim),
       parsed.body,
     ),
-    "utf8",
   )
   return affected(root, path, parsed)
 }
