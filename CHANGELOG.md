@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [5.1.197] - 2026-12-27
+
+### Internal
+
+- In CI on Linux and macOS, a stalled download of the design submodules ends after two minutes and is tried again, instead of standing still until the job's time limit ([#18063](https://github.com/code-yeongyu/oh-my-openagent/pull/18063), fixes [#18062](https://github.com/code-yeongyu/oh-my-openagent/issues/18062)).
+- The desktop engine's platforms now also carry a small helper program for memory files. Memory does not use it yet ([#18026](https://github.com/code-yeongyu/oh-my-openagent/pull/18026)).
+
+### Fixed
+
+- Planning and research skills use the `deep` category again where they used the retired `ultrabrain`, as documented. Before, they used `unspecified-high`, so these roles could run on another model than the one you chose. Without `deep`, the architect critic of `hyperplan` runs on `unspecified-high`. Thanks to @Korridzy for the report ([#18061](https://github.com/code-yeongyu/oh-my-openagent/pull/18061), fixes [#18060](https://github.com/code-yeongyu/oh-my-openagent/issues/18060)).
+- After one very long turn, OmO collects facts for its memory with its own rules again. Before, such a run got the general instructions of a coding agent and could note things that do not belong there. Thanks to @lee98www for the report and the cause ([#18055](https://github.com/code-yeongyu/oh-my-openagent/pull/18055), fixes [#18051](https://github.com/code-yeongyu/oh-my-openagent/issues/18051)).
+- A saved memory note is written through to the disk, so a crash or a power cut right after saving can no longer leave it empty. A `core.fsync` you set yourself in the memory repository stays. Thanks to @Akku-21, who found and measured this, and to @HazemKhaled for the fix ([#18038](https://github.com/code-yeongyu/oh-my-openagent/pull/18038), fixes [#17983](https://github.com/code-yeongyu/oh-my-openagent/issues/17983)).
+
 ## [5.1.196] - 2026-12-27
 
 Pin Senpi `2026.12.26-8`. Tool calls and prompts in long sessions take less time (`senpi#9718`, `senpi#9719`, `senpi#9720`), and streamed answers of a fast model no longer fall behind (`senpi#9722`). MCP servers keep their sign-in when another session has renewed it; a sign-in made with an earlier version may have to be made once more (`senpi#9811`). GitHub's remote MCP server can be tested and listed (`senpi#6408`). On Windows without the native terminal module, a command that is stopped or runs into its limit takes the programs it started with it (`senpi#9692`, `senpi#9809`). A sign-in file that could not be written no longer counts as changed (`senpi#8518`). ([#18024](https://github.com/code-yeongyu/oh-my-openagent/pull/18024))
