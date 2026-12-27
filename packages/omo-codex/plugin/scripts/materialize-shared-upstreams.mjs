@@ -45,13 +45,12 @@ const CI_ATTEMPT_LIMIT_MS = 120_000
 
 async function updateSubmodules() {
   const args = ["submodule", "update", "--init", "--recursive", ...upstreamPaths]
-  const options = { cwd: repoRoot, stdio: "inherit", windowsHide: true }
   // Only in CI: a process group of its own would not get a person's Ctrl+C. Windows has no such group.
   if (!process.env.CI || process.platform === "win32") {
-    execFileSync("git", args, options)
+    execFileSync("git", args, { cwd: repoRoot, stdio: "inherit", windowsHide: true })
     return
   }
-  const git = spawn("git", args, { ...options, detached: true })
+  const git = spawn("git", args, { cwd: repoRoot, stdio: "inherit", windowsHide: true, detached: true })
   const ended = new Promise((resolve, reject) => {
     git.once("error", reject)
     git.once("exit", (code, signal) => resolve(code ?? signal))
