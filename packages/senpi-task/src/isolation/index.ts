@@ -1,5 +1,7 @@
 export * from "./baseline-store"
 export * from "./details"
+export * from "./inside-children"
+export * from "./late-work"
 export * from "./prepare"
 export * from "./runtime"
 export * from "./salvage"

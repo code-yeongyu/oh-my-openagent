@@ -7,6 +7,7 @@ import { clearHostSessionEnd, endHostSessionChild } from "./host-session-end"
 import { isHostSessionRecord } from "./host-session"
 import type { DestroyCause, ResidentHandle } from "./port"
 import { withinTeardownBudget } from "./teardown-budget"
+import { saveAfterTeardown } from "./reclaim-isolations"
 import { suspendHandle } from "./shutdown"
 import { newestSessionPath } from "./session-path"
 
@@ -125,7 +126,10 @@ export async function destroyResidentTask(
     // Runtime fallback starts the next model only once the failed rung's child is confirmed gone: the
     // handle's own teardown is best-effort and bounded, so it cannot tell a refused close from a done one.
     if (cause === "fallback_handoff") await confirmClosingChildGone(context, taskId)
-    if (cause !== "fallback_handoff" && cause !== "revive_failure") recordResidency(context, taskId, cause)
+    if (cause !== "fallback_handoff" && cause !== "revive_failure") {
+      recordResidency(context, taskId, cause)
+      await saveAfterTeardown(context, taskId)
+    }
   } finally {
     if (claimedEviction) context.registry.releaseEviction?.(taskId)
     clearHostSessionEnd(context, taskId)

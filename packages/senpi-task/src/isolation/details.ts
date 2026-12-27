@@ -11,6 +11,8 @@ export type IsolationDetails = {
   readonly patch_path?: string
   readonly nested_patch_paths?: readonly string[]
   readonly omitted_submodules?: readonly string[]
+  readonly parked_work?: readonly string[]
+  readonly late_work_dir?: string
   readonly retained_dir?: string
   readonly branch_name?: string
   readonly summary_path?: string
@@ -40,6 +42,8 @@ export function isolationDetails(record: TaskRecord): IsolationDetails | undefin
     ...(merge.patchPath === undefined ? {} : { patch_path: merge.patchPath }),
     ...(merge.nestedPatchPaths === undefined ? {} : { nested_patch_paths: merge.nestedPatchPaths }),
     ...(merge.omittedSubmodules === undefined ? {} : { omitted_submodules: merge.omittedSubmodules }),
+    ...(merge.parkedWork === undefined ? {} : { parked_work: merge.parkedWork }),
+    ...(merge.lateWorkDir === undefined ? {} : { late_work_dir: merge.lateWorkDir }),
     ...(merge.retainedDir === undefined ? {} : { retained_dir: merge.retainedDir }),
     ...(merge.branchName === undefined ? {} : { branch_name: merge.branchName }),
     ...(merge.summaryPath === undefined ? {} : { summary_path: merge.summaryPath }),
@@ -57,6 +61,9 @@ export function isolationLine(details: IsolationDetails): string {
     details.omitted_submodules === undefined
       ? ""
       : `; NOT carried back: work in submodule ${details.omitted_submodules.join(", ")}`
+  const parked = details.parked_work === undefined ? "" : `; NOT carried back: ${details.parked_work.join(", ")}`
+  const late =
+    details.late_work_dir === undefined ? "" : `; work written after the task ended: ${details.late_work_dir}`
   const kept = details.retained_dir === undefined ? "" : `; the child's checkout is kept in ${details.retained_dir}`
-  return `isolation: ${details.kind} via ${details.backend}${target}${omitted}${kept}`
+  return `isolation: ${details.kind} via ${details.backend}${target}${omitted}${parked}${late}${kept}`
 }

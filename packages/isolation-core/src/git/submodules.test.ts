@@ -2,7 +2,7 @@ import { expect, test } from "bun:test"
 import { cp, mkdir, rm, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import { git, repo } from "../backends/git-fixture"
-import { captureBaseline, withSubmoduleStates } from "./baseline"
+import { captureBaseline, withCopyState } from "./baseline"
 import { captureDeltaPatch } from "./delta"
 
 const add = (into: string, from: string, path: string) =>
@@ -22,7 +22,7 @@ async function isolatedCopy(gitmodules?: string) {
   if (gitmodules !== undefined) await writeFile(join(parent.repoRoot, ".gitmodules"), gitmodules)
   const copy = join(parent.root, "child")
   await cp(parent.repoRoot, copy, { recursive: true })
-  return { copy, baseline: await withSubmoduleStates(await captureBaseline(parent.repoRoot), copy) }
+  return { copy, baseline: await withCopyState(await captureBaseline(parent.repoRoot), copy) }
 }
 /** Every submodule the child changed, whether it can be carried back or not. */
 const changed = async ({ copy, baseline }: Awaited<ReturnType<typeof isolatedCopy>>) => {
@@ -45,7 +45,7 @@ test("a repository the child makes itself is named, one in node_modules from bef
   await make(join(parent.repoRoot, "node_modules/dependency"))
   const copy = join(parent.root, "child")
   await cp(parent.repoRoot, copy, { recursive: true })
-  const isolated = { copy, baseline: await withSubmoduleStates(await captureBaseline(parent.repoRoot), copy) }
+  const isolated = { copy, baseline: await withCopyState(await captureBaseline(parent.repoRoot), copy) }
   expect(await changed(isolated)).toEqual([])
   await make(join(copy, "tools/own tool"))
   await make(join(copy, "committed"))
@@ -64,7 +64,7 @@ test("a repository that lay inside a nested one or a submodule before the child 
   }
   const copy = join(parent.root, "child")
   await cp(parent.repoRoot, copy, { recursive: true })
-  const isolated = { copy, baseline: await withSubmoduleStates(await captureBaseline(parent.repoRoot), copy) }
+  const isolated = { copy, baseline: await withCopyState(await captureBaseline(parent.repoRoot), copy) }
   expect(await changed(isolated)).toEqual([])
   await writeFile(join(copy, "sub/tracked"), "child\n")
   expect((await captureDeltaPatch(copy, isolated.baseline)).omittedSubmodules).toEqual([])
@@ -86,7 +86,7 @@ test("work without a changed file is noticed in a repository inside a submodule 
   }
   const copy = join(parent.root, "child")
   await cp(parent.repoRoot, copy, { recursive: true })
-  const isolated = { copy, baseline: await withSubmoduleStates(await captureBaseline(parent.repoRoot), copy) }
+  const isolated = { copy, baseline: await withCopyState(await captureBaseline(parent.repoRoot), copy) }
   expect(await changed(isolated)).toEqual([])
 
   await writeFile(join(copy, "sub/deep/file"), "child\n")
@@ -162,7 +162,7 @@ test("a submodule git cannot read is named and the child's other changes are sti
 test("checking submodules out is no change, and an edit after that is one", async () => {
   const { copy, baseline } = await isolatedCopy()
   await git(copy, "submodule", "deinit", "--force", "--all")
-  const isolated = { copy, baseline: await withSubmoduleStates(baseline, copy) }
+  const isolated = { copy, baseline: await withCopyState(baseline, copy) }
   await git(copy, "-c", "protocol.file.allow=always", "submodule", "update", "--init", "--recursive")
   expect(await changed(isolated)).toEqual([])
   await writeFile(join(copy, "libs/a/inner/tracked"), "child\n")

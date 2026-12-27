@@ -4,7 +4,7 @@ import { join } from "node:path"
 import { git, repo } from "../backends/git-fixture"
 import { RcopyBackend } from "../backends/rcopy"
 import { cleanupIsolation, ensureIsolation } from "../ensure"
-import { captureBaseline, withSubmoduleStates } from "../git/baseline"
+import { captureBaseline, withCopyState } from "../git/baseline"
 import { mergeIsolatedChanges } from "./index"
 
 const identity = ["-c", "user.name=Child", "-c", "user.email=child@example.invalid"]
@@ -40,7 +40,7 @@ async function child(prepare: (repoRoot: string) => Promise<unknown> = async () 
   const homeDir = join(parent.root, "home")
   const backends = [new RcopyBackend()]
   const handle = await ensureIsolation({ repoRoot: parent.repoRoot, id: "test", preferred: "rcopy", backends, homeDir })
-  const baseline = await withSubmoduleStates(captured, handle.mergedDir)
+  const baseline = await withCopyState(captured, handle.mergedDir)
   const merge = async (mode: "patch" | "branch" = "patch") => {
     const artifactsDir = join(parent.root, "artifacts")
     const options = { repoRoot: parent.repoRoot, isolationDir: handle.mergedDir, id: "test", apply: true }

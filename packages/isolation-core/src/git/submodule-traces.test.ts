@@ -4,7 +4,7 @@ import { basename, join } from "node:path"
 import { git, repo } from "../backends/git-fixture"
 import { RcopyBackend } from "../backends/rcopy"
 import { cleanupIsolation, ensureIsolation } from "../ensure"
-import { captureBaseline, withSubmoduleStates } from "./baseline"
+import { captureBaseline, withCopyState } from "./baseline"
 import { captureDeltaPatch } from "./delta"
 
 const identity = ["-c", "user.name=Child", "-c", "user.email=child@example.invalid"]
@@ -17,7 +17,7 @@ async function isolatedCopy(prepare: (sub: string) => Promise<void> = async () =
   const copy = join(parent.root, "child")
   await cp(parent.repoRoot, copy, { recursive: true })
   await prepare(join(copy, "sub"))
-  const baseline = await withSubmoduleStates(await captureBaseline(parent.repoRoot), copy)
+  const baseline = await withCopyState(await captureBaseline(parent.repoRoot), copy)
   const omitted = async () => (await captureDeltaPatch(copy, baseline)).omittedSubmodules
   return { root: parent.root, source: source.repoRoot, copy, baseline, sub: join(copy, "sub"), omitted }
 }
@@ -98,7 +98,7 @@ for (const linked of [false, true])
       backends,
       homeDir: parent.homeDir,
     })
-    await withSubmoduleStates(await captureBaseline(root), handle.mergedDir)
+    await withCopyState(await captureBaseline(root), handle.mergedDir)
     expect(await git(join(handle.mergedDir, "sub"), "config", "fetch.unpackLimit")).toBe("1")
     expect(await configs()).toEqual(before)
     await cleanupIsolation(handle)

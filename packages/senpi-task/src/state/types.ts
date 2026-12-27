@@ -26,6 +26,12 @@ export type IsolationMergeResult = {
   readonly nestedPatchPaths?: readonly string[]
   /** Submodules the child changed whose changes were not carried back. */
   readonly omittedSubmodules?: readonly string[]
+  /** What the child left in a stash, on another branch or in a commit that is not checked out. */
+  readonly parkedWork?: readonly string[]
+  /** The child had not stopped when its patch was saved. Its clone stays until a second look after its end. */
+  readonly childMayRun?: true
+  /** The artifacts of that second look, when the child had written more. */
+  readonly lateWorkDir?: string
   /** The child's checkout, when it was kept. */
   readonly retainedDir?: string
   readonly branchName?: string
