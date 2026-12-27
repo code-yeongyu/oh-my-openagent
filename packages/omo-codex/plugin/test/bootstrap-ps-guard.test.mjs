@@ -172,10 +172,6 @@ const POWERSHELL = WINDOWS
       .split(delimiter)
       .map((directory) => join(directory, "pwsh"))
       .find((file) => existsSync(file))
-// Without its cache, Windows PowerShell reads every installed module when it looks for node and finds none: 17 to 40 s.
-const MODULE_CACHE =
-  process.env.PSModuleAnalysisCachePath ??
-  join(process.env.LOCALAPPDATA ?? "", "Microsoft", "Windows", "PowerShell", "ModuleAnalysisCache")
 const OVERRIDE = join("custom", "bash.exe")
 const PROGRAM_FILES = join("pf", "Git", "bin", "bash.exe")
 const PROGRAM_FILES_X86 = join("pf86", "Git", "bin", "bash.exe")
@@ -253,7 +249,6 @@ for (const { name, files = [], override, where, found, saved } of GIT_BASH_CASES
           ProgramFiles: join(host, "pf"),
           "ProgramFiles(x86)": join(host, "pf86"),
           DOTNET_SYSTEM_GLOBALIZATION_INVARIANT: "1",
-          ...(WINDOWS ? { PSModuleAnalysisCachePath: MODULE_CACHE } : {}),
           ...(override === undefined ? {} : { OMO_CODEX_GIT_BASH_PATH: join(host, override) }),
         },
       })
@@ -270,6 +265,46 @@ for (const { name, files = [], override, where, found, saved } of GIT_BASH_CASES
     }
   })
 }
+
+test(
+  "#given a module path of the person's own #when bootstrap.ps1 starts the node hook #then the hook gets that path",
+  { skip: POWERSHELL === undefined && !process.env.CI && "pwsh is not installed" },
+  async () => {
+    assert.ok(POWERSHELL, "CI must run this case, and pwsh is not on PATH")
+    // given
+    const host = await mkdtemp(join(tmpdir(), "omo-bootstrap-ps-"))
+    try {
+      const own = join(host, "own-modules")
+      const seen = join(host, "seen")
+      const hook = join(host, "components", "bootstrap", "dist", "cli.js")
+      await mkdir(dirname(hook), { recursive: true })
+      await writeFile(hook, `require("node:fs").writeFileSync(${JSON.stringify(seen)}, process.env.PSModulePath ?? "")`)
+
+      // when
+      const script = join(root, BOOTSTRAP_SCRIPT_RELATIVE_PATH)
+      const run = spawnSync(POWERSHELL, ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script], {
+        cwd: host,
+        encoding: "utf8",
+        timeout: 60_000,
+        windowsHide: true,
+        env: {
+          ...process.env,
+          CODEX_HOME: host,
+          PLUGIN_ROOT: host,
+          PLUGIN_DATA: host,
+          NODE_REPL_NODE_PATH: process.execPath,
+          PSModulePath: own,
+        },
+      })
+
+      // then
+      assert.equal(run.status, 0, `${run.error}\n${run.stderr}`)
+      assert.ok((await readFile(seen, "utf8")).split(delimiter).includes(own))
+    } finally {
+      await rm(host, { recursive: true, force: true })
+    }
+  },
+)
 
 test("#given the aggregate and bootstrap component hook manifests #when commandWindows entries are read #then the bootstrap SessionStart hook launches bootstrap.ps1", async () => {
   const aggregateHooks = await readAggregateHookManifests()
