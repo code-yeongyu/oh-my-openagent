@@ -168,8 +168,11 @@ fn a_refused_open_stays_closed_and_the_next_open_allows_clicks_and_captures() {
     engine.finish();
 }
 
+// Windows does not keep new files out of a read-only folder, so nothing would refuse the open there.
+#[cfg(unix)]
 #[test]
 fn a_refused_reopen_closes_a_session_that_was_running() {
+    use std::os::unix::fs::PermissionsExt;
     let root = tempfile::tempdir().expect("runtime");
     let scenario = allowed_scenario(root.path());
     let mut engine = Engine::start(root.path(), &scenario);
@@ -179,11 +182,7 @@ fn a_refused_reopen_closes_a_session_that_was_running() {
     let sessions = root.path().join("leases").join("sessions");
     let original = fs::metadata(&sessions).expect("sessions dir").permissions();
     let mut readonly = original.clone();
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        readonly.set_mode(0o500);
-    }
+    readonly.set_mode(0o500);
     fs::set_permissions(&sessions, readonly).expect("sessions dir is read-only");
 
     let refused = engine.call("session.open", json!({"reportMode": "null"}));
