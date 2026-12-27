@@ -190,6 +190,7 @@ function splitCommaSeparated(value: string): string[] {
   let current = ""
   let quote: string | null = null
   let escaped = false
+  let depth = 0
 
   for (let index = 0; index < value.length; index += 1) {
     const character = value[index]
@@ -214,12 +215,14 @@ function splitCommaSeparated(value: string): string[] {
       continue
     }
 
-    if (quote === null && character === ",") {
+    if (quote === null && depth === 0 && character === ",") {
       values.push(current.trim())
       current = ""
       continue
     }
 
+    if (quote === null && character === "{") depth += 1
+    else if (quote === null && character === "}" && depth > 0) depth -= 1
     current += character
   }
 

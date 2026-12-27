@@ -57,5 +57,16 @@ for (const { name, applies } of editions) {
         true,
       ])
     })
+
+    it("#given an inline array with an unquoted brace glob #when each entry is edited #then every entry applies", () => {
+      // given
+      const content = rule('globs: [src/**/*.{ts,tsx}, "lib/{a,b}.ts", tests/**/*.test.ts]')
+
+      // when / then
+      expect(
+        ["src/a/view.ts", "src/a/view.tsx", "lib/b.ts", "tests/a.test.ts"].map((file) => applies(content, file)),
+      ).toEqual([true, true, true, true])
+      expect(applies(content, "docs/view.md")).toBe(false)
+    })
   })
 }

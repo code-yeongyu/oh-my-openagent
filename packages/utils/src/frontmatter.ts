@@ -123,8 +123,10 @@ function parseGlobValue(rawValue: string, lines: readonly string[], currentIndex
     return parsed.values.length > 0 ? { value: parsed.values, consumed: parsed.consumed } : { value: "", consumed: 1 }
   }
   const value = parseString(rawValue)
-  if (value.includes(",")) return { value: splitOutsideBraces(value), consumed: 1 }
-  return { value, consumed: 1 }
+  if (!value.includes(",")) return { value, consumed: 1 }
+  const globs = splitOutsideBraces(value)
+  const only = globs.length === 1 ? globs[0] : undefined
+  return { value: only ?? globs, consumed: 1 }
 }
 
 /** Commas inside `{ts,tsx}` belong to the glob, not to the list. */
@@ -186,6 +188,7 @@ function splitCommaSeparated(value: string): string[] {
   let current = ""
   let quote: string | null = null
   let escaped = false
+  let depth = 0
   for (const character of value) {
     if (escaped) {
       current += character
@@ -202,11 +205,13 @@ function splitCommaSeparated(value: string): string[] {
       current += character
       continue
     }
-    if (!quote && character === ",") {
+    if (!quote && depth === 0 && character === ",") {
       values.push(current.trim())
       current = ""
       continue
     }
+    if (!quote && character === "{") depth += 1
+    else if (!quote && character === "}" && depth > 0) depth -= 1
     current += character
   }
   values.push(current.trim())
