@@ -98,7 +98,7 @@ const SPAWN_CALL_SITES = [
   "packages/account-core/src/keychain-helper/signature.ts: verifyWithCodesign(path; requirement)",
   "packages/account-core/src/keychain-helper/store-binding.ts: packages/account-core/src/keychain-helper/darwin-backend.ts#guardHelperlessRead(key.service; key.name)",
   'packages/account-core/src/keystore.ts: createSealedStore(api; "omo-cli")',
-  "packages/account-core/src/keystore.ts: packages/account-core/src/keychain-helper/store-binding.ts#bindKeychainHelper({platform,namespace,secrets,key,background,origin,notice,pending,...}; -)",
+  "packages/account-core/src/keystore.ts: packages/account-core/src/keychain-helper/store-binding.ts#bindKeychainHelper({platform,namespace,secrets,key,ownHome,background,origin,notice,pending,...}; -)",
   'packages/account-core/src/secret-service-lock.ts: gdbus([ "--object-path", "/org/freedesktop/secrets", "--method", "org.freedesktop.Secret.Service.Unlock", `[\'${DEFAULT_COLLECTION}\']`, ]; UNLOCK_TIMEOUT_MS)',
   'packages/account-core/src/secret-service-lock.ts: gdbus([ "--object-path", DEFAULT_COLLECTION, "--method", "org.freedesktop.DBus.Properties.Get", "org.freedesktop.Secret.Collection", "Locked", ]; timeoutMs)',
   "packages/account-core/src/secret-service-lock.ts: readLocked(PROBE_TIMEOUT_MS; -)",

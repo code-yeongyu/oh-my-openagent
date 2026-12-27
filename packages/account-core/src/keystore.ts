@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto"
 import { basename } from "node:path"
 import type { z } from "zod"
+import { accountHome, ownOmoHome } from "./account-home"
 import { signInRoute } from "./accounts-gate"
 import { credentialSchema, type Credentials, serviceOrigin, SignInError } from "./protocol"
 import type { HelperLease } from "./keychain-helper/client"
@@ -165,6 +166,19 @@ export function credentialId(api: string): string {
   return createHash("sha256").update(serviceOrigin(api)).digest("hex")
 }
 
+/**
+ * The name of the sign-in's entry in the OS store, which every omo of a person shares. An omo home other than the default
+ * one has an entry of its own, as it has its own lock and account files: one entry under two locks would be renewed by
+ * two processes at once (#12978).
+ */
+export function credentialEntryName(api: string, home: string = accountHome()): string {
+  const omoHome = ownOmoHome(home)
+  if (omoHome === undefined) return credentialId(api)
+  return createHash("sha256")
+    .update(`${serviceOrigin(api)}\n${omoHome}`)
+    .digest("hex")
+}
+
 export function createCredentialStore(
   api: string,
   options: {
@@ -261,7 +275,7 @@ export async function tidyWindowsSignIn(
   if ((options.platform ?? process.platform) !== "win32") return
   const secrets = options.secrets ?? (typeof Bun === "undefined" ? undefined : Bun.secrets)
   if (secrets === undefined) return
-  await removeUnnamedParts(secrets, { service: "omo-cli", name: credentialId(api) }, (action) =>
+  await removeUnnamedParts(secrets, { service: "omo-cli", name: credentialEntryName(api, options.home) }, (action) =>
     withCredentialLock(api, action, options.home),
   )
 }
@@ -337,13 +351,15 @@ export function createSealedStore<T>(
           ? "Windows Credential Manager"
           : null
   if (platformName === null) throw new SignInError("This platform has no supported OS credential store.")
-  const key = { service: namespace, name: credentialId(api) }
+  const key = { service: namespace, name: credentialEntryName(api, home) }
+  const ownHome = ownOmoHome(home ?? accountHome()) !== undefined
   const slot = `${key.service}\n${key.name}`
   const helper = bindKeychainHelper({
     platform,
     namespace,
     secrets,
     key,
+    ownHome,
     background: wait.kind === "bounded",
     origin: api,
     notice,
@@ -401,9 +417,11 @@ export function createSealedStore<T>(
   // #13116: a Mac whose login keychain stays locked (another user at the screen, nobody signed in) can opt in to OmO's
   // own keychain; the hint is the only place that names it, and nothing switches stores on its own.
   const lockedHint =
-    platform === "darwin"
-      ? " On an unattended Mac, omo account store enable keeps the sign-in in OmO's own keychain."
-      : ""
+    platform !== "darwin"
+      ? ""
+      : ownHome
+        ? " An omo with an OMO_HOME of its own keeps its sign-in only in the login keychain: over SSH, run security unlock-keychain first, or use the default omo home."
+        : " On an unattended Mac, omo account store enable keeps the sign-in in OmO's own keychain."
   const unavailable = (error: unknown) =>
     isLocked(error)
       ? new KeychainLockedError(`${platformName} is locked. Unlock it, then try again.${neverInAFile}${lockedHint}`)
