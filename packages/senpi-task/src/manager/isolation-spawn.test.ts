@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test"
-import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, writeFileSync } from "node:fs"
 import { basename, dirname, join, relative } from "node:path"
 
 import { buildCompletionDetails, completionMessageLines } from "../completion"
@@ -65,7 +65,8 @@ function divergingRuntime(
       const handle = await real.ensure(input)
       handles.push(handle)
       // Written into the clone: an overlay clone shows whatever is written to the parent after it was made.
-      writeFileSync(join(handle.mergedDir, relative(input.repoRoot, file.path)), file.committed)
+      const inRepo = relative(realpathSync.native(input.repoRoot), realpathSync.native(file.path))
+      writeFileSync(join(handle.mergedDir, inRepo), file.committed)
       return handle
     },
     ...(cleanup === undefined ? {} : { cleanup }),
