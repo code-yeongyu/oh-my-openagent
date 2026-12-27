@@ -557,6 +557,19 @@
       "description": "Windows capture replaces a faulted Direct3D device and closes every capture session it opens"
     },
     {
+      "id": "computer-x11-background-click",
+      "spec": "specs/tla/computer-x11-background-click.tla.ts",
+      "watch": [
+        "crates/omo-computer-backend-x11/src/input/mod.rs",
+        "crates/omo-computer-backend-x11/src/input/tests/clicks.rs",
+        "crates/omo-computer-backend-x11/src/input/tests/refusals.rs",
+        "crates/omo-computer-backend-x11/src/raw/stop.rs",
+        "crates/omo-computer-backend-x11/src/mark/mod.rs",
+        "crates/omo-computer-backend-x11/src/mark/tests.rs"
+      ],
+      "description": "X11 background click held until its release, stop and window ownership between its events, and the agent's cursor around a screen read"
+    },
+    {
       "id": "computer-wayland-stop-chord",
       "spec": "specs/tla/computer-wayland-stop-chord.tla.ts",
       "watch": [
