@@ -20,14 +20,20 @@ function targetDir(): string {
   return join(REPO_ROOT, "target")
 }
 
+function build(what: readonly string[], output: string): string {
+  const built = spawnSync("cargo", ["build", ...what, "--locked"], { stdio: "inherit" })
+  if (built.status !== 0) throw new Error(`cargo build ${what.join(" ")} --locked failed`)
+  const binary = join(targetDir(), "debug", output)
+  if (!existsSync(binary)) throw new Error(`cargo built no ${binary}`)
+  return binary
+}
+
 /** Builds the engine once and returns the path of its debug binary. */
 export function engineBinary(explicit: string | undefined): string {
-  if (explicit !== undefined) return explicit
-  const built = spawnSync("cargo", ["build", "-p", "omo-computer-engine", "--locked"], {
-    stdio: "inherit",
-  })
-  if (built.status !== 0) throw new Error("cargo build -p omo-computer-engine --locked failed")
-  const binary = join(targetDir(), "debug", "omo-computer-engine")
-  if (!existsSync(binary)) throw new Error(`the engine binary is not at ${binary}`)
-  return binary
+  return explicit ?? build(["-p", "omo-computer-engine"], "omo-computer-engine")
+}
+
+/** Builds the live-session example once and returns its path. */
+export function liveSessionBinary(): string {
+  return build(["-p", "omo-computer-backend-x11", "--example", "live_session"], join("examples", "live_session"))
 }
