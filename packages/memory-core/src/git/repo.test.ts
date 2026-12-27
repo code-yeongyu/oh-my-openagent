@@ -184,14 +184,14 @@ describe("GitMemoryRepo", () => {
       ],
       { cwd: dir, timeoutMs: 30_000 },
     )
-    await exec.run(["config", "--local", "core.fsync", "false,loose-object"], { cwd: dir, timeoutMs: 30_000 })
+    await exec.run(["config", "--local", "core.fsync", "committed,-loose-object"], { cwd: dir, timeoutMs: 30_000 })
     const repo = new GitMemoryRepo({ dir, agentId: "agent-one" })
 
     // when
     await repo.init()
 
     // then
-    expect(await repo.configGet("core.fsync")).toBe("false,loose-object")
+    expect(await repo.configGet("core.fsync")).toBe("committed,-loose-object")
   })
 
   it("#given conflicting local identity #when a tool write commits #then explicit author flags control attribution", async () => {

@@ -32,10 +32,8 @@ export async function ensureRepoConfigDefaults(
   if (!(await configGet("user.name"))) await port.configSet("user.name", authorName)
   if ((await configGet("commit.gpgsign")) === null) await port.configSet("commit.gpgsign", "false")
   if ((await configGet("gc.auto")) === null) await port.configSet("gc.auto", "0")
-  // Core durability: prevent 0-byte loose objects after crash by flushing immediately.
-  // Git's default is "committed,-loose-object" which risks losing work on unclean shutdown.
-  // Guard for older git versions (fsync introduced in git 2.36.0): the key absence check handles
-  // unsupported versions gracefully; they simply won't have the setting available.
+  // Git does not flush new loose objects by default, so a crash can leave a note's objects empty (#17983). Git before
+  // 2.36 ignores the key.
   if ((await configGet("core.fsync")) === null) await port.configSet("core.fsync", "committed")
   // Forced, not defaulted: a memory repository is machine-owned and must keep note bytes exactly.
   // The repair never fails init(); an incomplete repair leaves the key unset so the next open retries.
