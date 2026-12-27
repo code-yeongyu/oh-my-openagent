@@ -86,16 +86,28 @@ function parseGlobValue(rawValue: string, lines: readonly string[], lineIndex: n
   const quotedScalar = isQuotedScalar(rawValue)
   const value = parseStringValue(rawValue)
   if (!quotedScalar && value.includes(",")) {
-    return {
-      values: value
-        .split(",")
-        .map((item) => item.trim())
-        .filter(Boolean),
-      consumed: 1,
-    }
+    return { values: splitOutsideBraces(value), consumed: 1 }
   }
 
   return { values: [value], consumed: 1 }
+}
+
+/** Commas inside `{ts,tsx}` belong to the glob, not to the list. */
+function splitOutsideBraces(value: string): string[] {
+  const values: string[] = []
+  let depth = 0
+  let start = 0
+  for (let index = 0; index < value.length; index += 1) {
+    const character = value[index]
+    if (character === "{") depth += 1
+    else if (character === "}" && depth > 0) depth -= 1
+    else if (character === "," && depth === 0) {
+      values.push(value.slice(start, index))
+      start = index + 1
+    }
+  }
+  values.push(value.slice(start))
+  return values.map((item) => item.trim()).filter(Boolean)
 }
 
 function isQuotedScalar(value: string): boolean {
