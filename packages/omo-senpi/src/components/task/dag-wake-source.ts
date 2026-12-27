@@ -38,6 +38,8 @@ export interface DagWakeSourceChannel {
 }
 
 export interface DagWakeSource {
+  // The runs of the attached session are known: a goal that waited for one before the restart hears that it is still there.
+  onAttached(): void
   // A run entering the live set: republish so continuation starts waiting on it.
   onRunStart(runId: string): void
   // A run leaving the live set: republish so continuation stops waiting on it, clearing at zero.
@@ -87,6 +89,7 @@ export function createDagWakeSource(deps: DagWakeSourceDeps): DagWakeSource {
   }
 
   return {
+    onAttached: () => publish(liveChannels()),
     onRunStart: () => publish(liveChannels()),
     onRunTerminal: () => publish(liveChannels()),
     emitShutdown: () => publish([]),

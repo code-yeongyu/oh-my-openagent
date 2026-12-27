@@ -19,6 +19,9 @@ import {
 import { FakeExtensionAPI } from "../../../test-support/fake-extension-api"
 import { RESUMPTION_CHANNEL_STATE_EVENT, createResumptionChannelEmitter } from "./resumption-channel-emitter"
 
+// The fixtures' children started a minute ago, so none of them counts as silent.
+const FIXTURE_CLOCK = { now: () => Date.parse("2026-08-08T01:03:03.000Z"), after: () => () => {} }
+
 const SESSION_ID = "parent-session"
 const TEAM_RUN_ID = "11111111-1111-4111-8111-111111111111"
 const tempRoots: string[] = []
@@ -95,6 +98,7 @@ function createHarness(
     wasBackground: (taskId: string) => records.find((record) => record.task_id === taskId)?.notify_on_terminal === true,
   }
   const emitter = createResumptionChannelEmitter({
+    clock: FIXTURE_CLOCK,
     pi,
     manager,
     sessionId: () => SESSION_ID,
@@ -220,6 +224,7 @@ describe("createResumptionChannelEmitter", () => {
       wasBackground: () => false,
     }
     const emitter = createResumptionChannelEmitter({
+      clock: FIXTURE_CLOCK,
       pi,
       manager,
       sessionId: () => SESSION_ID,
