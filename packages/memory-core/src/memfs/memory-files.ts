@@ -78,13 +78,15 @@ async function whileBusy(path: string, change: () => Promise<boolean>): Promise<
 
 /** Like the helper's write: beside the file, then renamed over it. */
 async function replaceFile(path: string, content: string): Promise<void> {
-  // Opened without changing it: what may not be written to, or is a folder, is refused.
+  // Opened without changing it: what may not be written to, or is no ordinary file, is refused.
   const old = await open(path, "r+").catch((error: unknown) => {
     if (fsErrorCode(error) === "ENOENT") return undefined
     throw error
   })
-  const mode = old === undefined ? OWNER_FILE_MODE : (await old.stat()).mode & 0o700
+  const stats = await old?.stat()
   await old?.close()
+  if (stats?.isFile() === false) throw new Error("not an ordinary file")
+  const mode = stats === undefined ? OWNER_FILE_MODE : stats.mode & 0o700
   const staged = join(dirname(path), `.omo-write-${randomUUID()}`)
   try {
     await writeFile(staged, content, { encoding: "utf8", flag: "wx", mode })

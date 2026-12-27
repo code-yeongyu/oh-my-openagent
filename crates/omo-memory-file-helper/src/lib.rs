@@ -131,9 +131,23 @@ fn write_whole(dir: &Dir, path: &Path, size: u64, input: &mut dyn Read) -> Resul
     } else {
         path.to_path_buf()
     };
-    // Opened without changing it: what may not be written to, or is a folder, is refused as before.
-    let old = match dir.open_with(&target, OpenOptions::new().write(true)) {
-        Ok(file) => Some(file.metadata().map_err(Failure::Io)?.permissions()),
+    // Opened without changing it: what may not be written to, or is no ordinary file, is refused. A named pipe would
+    // otherwise wait here for a reader.
+    let mut options = OpenOptions::new();
+    options.write(true);
+    #[cfg(unix)]
+    {
+        use cap_std::fs::OpenOptionsExt;
+        options.custom_flags(rustix::fs::OFlags::NONBLOCK.bits() as i32);
+    }
+    let old = match dir.open_with(&target, &options) {
+        Ok(file) => {
+            let entry = file.metadata().map_err(Failure::Io)?;
+            if !entry.is_file() {
+                return Err(Failure::Io(io::Error::other("not an ordinary file")));
+            }
+            Some(entry.permissions())
+        }
         Err(error) if error.kind() == io::ErrorKind::NotFound => None,
         Err(error) => return Err(at(&target)(error)),
     };

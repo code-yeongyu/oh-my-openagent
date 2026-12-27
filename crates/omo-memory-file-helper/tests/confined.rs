@@ -91,6 +91,25 @@ fn a_script_stays_executable_and_a_protected_file_stays_protected() {
     assert_eq!(fs::read_to_string(&script).unwrap(), "new");
 }
 
+#[cfg(unix)]
+#[test]
+fn a_write_to_a_named_pipe_is_refused_and_ends() {
+    use std::os::unix::fs::FileTypeExt;
+    let scratch = Scratch::new();
+    let pipe = scratch.root.join("pipe.md");
+    let made = std::process::Command::new("mkfifo").arg(&pipe).status();
+    assert!(made.unwrap().success());
+    let is_pipe = || fs::symlink_metadata(&pipe).unwrap().file_type().is_fifo();
+
+    // Without a reader, and with one that would take the text.
+    assert_eq!(code(write(&scratch.root, "pipe.md", "text")), "io");
+    let reader = fs::OpenOptions::new().read(true).write(true).open(&pipe);
+    assert_eq!(code(write(&scratch.root, "pipe.md", "text")), "io");
+    drop(reader);
+    assert!(is_pipe());
+    assert_eq!(fs::read_dir(&scratch.root).unwrap().count(), 1);
+}
+
 #[test]
 fn a_path_that_leads_out_changes_nothing() {
     let scratch = Scratch::new();

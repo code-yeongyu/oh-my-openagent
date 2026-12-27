@@ -100,6 +100,20 @@ describe.each(installations)("memoryFiles %s", (_, helper) => {
     },
   )
 
+  test.skipIf(process.platform === "win32")(
+    "#given a named pipe in memory #when it is written #then the write ends with an error and the pipe stays",
+    async () => {
+      const { root } = scratch()
+      const pipe = join(root, "system", "pipe.md")
+      expect(childProcess.spawnSync("mkfifo", [pipe]).status).toBe(0)
+
+      await expect(memoryFiles(root, helper).write(pipe, "text")).rejects.toBeInstanceOf(Error)
+
+      expect(fs.lstatSync(pipe).isFIFO()).toBe(true)
+      expect(fs.readdirSync(join(root, "system")).sort()).toEqual(["note.md", "pipe.md"])
+    },
+  )
+
   test("#given a taken name or a missing file #when it is moved or removed #then the caller sees the usual codes", async () => {
     const { root } = scratch()
     const files = memoryFiles(root, helper)
