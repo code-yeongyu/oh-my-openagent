@@ -156,7 +156,7 @@ printf 'worker-log\\n'
       } as HookEnv
       try {
         const logFile = resolveLogFile(fixture.agentDir, env)
-        expect(logFile).toBe(join(realpathSync(fixture.logDir), "oh-my-openagent-cleanup.log"))
+        expect(logFile).toBe(join(fixture.logDir, "oh-my-openagent-cleanup.log"))
         const result = Bun.spawnSync({
           cmd: ["bash", "./cleanup-hook.sh"],
           cwd: fixture.agentDir,
@@ -252,7 +252,7 @@ printf 'finished\\n' >&3
     } as HookEnv
     try {
       const logFile = resolveLogFile(fixture.agentDir, env)
-      expect(logFile).toBe(join(realpathSync(fixture.logDir), "oh-my-openagent-cleanup.log"))
+      expect(logFile).toBe(join(fixture.logDir, "oh-my-openagent-cleanup.log"))
       const result = Bun.spawnSync({
         cmd: ["bash", "./cleanup-hook.sh"],
         cwd: fixture.agentDir,
