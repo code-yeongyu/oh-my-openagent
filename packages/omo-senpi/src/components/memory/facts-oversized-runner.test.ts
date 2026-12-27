@@ -1,10 +1,17 @@
-import { expect, test } from "bun:test"
+import { expect, onTestFinished, test } from "bun:test"
 import type { AgentSession, CreateAgentSessionOptions } from "@code-yeongyu/senpi"
-import { FactsFailureStore, FactsQueue, GitMemoryRepo, factsQueuePaths } from "@oh-my-opencode/memory-core"
+import {
+  FactsFailureStore,
+  FactsQueue,
+  GitMemoryRepo,
+  factsQueuePaths,
+  loadFactsPersona,
+} from "@oh-my-opencode/memory-core"
 import type { ChildSessionEvent, ChildSessionListener, CreateChildSession } from "@oh-my-opencode/senpi-task"
 import { readFile } from "node:fs/promises"
 import { join } from "node:path"
 
+import { ModelRegistry, ModelRuntime } from "../../senpi-test-runtime"
 import type { FactsRecordTool } from "./facts-record-tool"
 import {
   enqueue,
@@ -183,3 +190,63 @@ test("#given oversized apply commits before queue cleanup crashes #when reconcil
   expect((await repo.log()).filter((commit) => commit.trailers["Omo-Facts-Batch"] !== undefined)).toHaveLength(1)
   expect(f.captured).toHaveLength(1)
 }, 30_000)
+
+test("#given a small and an oversized entry #when real children extract both #then the oversized run sends the same facts persona", async () => {
+  const f = await fixture()
+  await f.queue.markConsumed(await f.queue.listPending())
+  await enqueue(f.queue, f.identity, "small", "small-last", "small source")
+  await enqueue(f.queue, f.identity, "large", "last", SOURCE)
+  const sent: { readonly system: unknown; readonly large: boolean }[] = []
+  const server = Bun.serve({
+    port: 0,
+    async fetch(request) {
+      const text = await request.text()
+      const body = JSON.parse(text) as { messages: { role: string; content: unknown }[] }
+      sent.push({
+        system: body.messages.find((message) => message.role === "system")?.content,
+        large: text.length > SOURCE.length,
+      })
+      const base = { id: "completion-1", object: "chat.completion.chunk", created: 1, model: "mock-1" }
+      const chunks = [
+        {
+          ...base,
+          choices: [{ index: 0, delta: { role: "assistant", content: "No new facts." }, finish_reason: null }],
+        },
+        { ...base, choices: [{ index: 0, delta: {}, finish_reason: "stop" }] },
+      ]
+      return new Response(
+        [...chunks.map((chunk) => JSON.stringify(chunk)), "[DONE]"].map((d) => `data: ${d}\n\n`).join(""),
+        {
+          headers: { "content-type": "text/event-stream" },
+        },
+      )
+    },
+  })
+  onTestFinished(() => server.stop(true))
+  const registry = new ModelRegistry(ModelRuntime.createSync({ modelsPath: null }))
+  registry.registerProvider("omo-mock", {
+    api: "openai-completions",
+    baseUrl: `${server.url}v1`,
+    apiKey: "fixture-key",
+    models: [
+      {
+        id: "mock-1",
+        name: "mock-1",
+        reasoning: false,
+        input: ["text"],
+        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+        contextWindow: 1_048_576,
+        maxTokens: 8192,
+      },
+    ],
+  })
+  const options = runnerOptions(f.root, f.identity, f.queue, "empty", {
+    env: { HOME: f.root },
+    createRunner: undefined,
+    resolveModelRegistry: () => registry,
+  })
+  expect((await new FactsExtractorRunner(options).launchPending()).status).toBe("no_facts")
+  expect(sent.map((request) => request.large)).toEqual([false, true])
+  expect(sent[0]?.system).toStartWith(loadFactsPersona().trim())
+  expect(sent[1]?.system).toBe(sent[0]?.system)
+})

@@ -204,6 +204,7 @@ export {
   childStructuralToolNames,
   childVisibleToolNames,
   createChildResourceLoader,
+  defaultCreateChildSession,
   filterSharedParentTools,
   isTaskOrTeamFamilyTool,
   mergeChildCustomTools,
