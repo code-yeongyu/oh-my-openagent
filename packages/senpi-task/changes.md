@@ -1,3 +1,16 @@
+## 2026-12-27 - A refused follow-up does not settle a running turn (#18034)
+
+`createInputDelivery` remembers that the child accepted a turn, or was found at one after a restart. Until that turn
+settles, a refused follow-up is the sender's error alone; a refused first prompt or wake-up still fails the run (#18001).
+
+## 2026-12-27 - A held message is rejected when its task is aborted (#18024)
+
+The promise of a message that an input handler still holds is rejected on abort and dispose (AbortError), not only when the handler returns.
+
+## 2026-12-25 - Refusals and fallback events keep a model's tag (#17920)
+
+`model-refusals.ts` and `runtime-fallback-event.ts` read a selector with `splitModelDecorators`, like the rest of the package. Their own cut at the last colon took a tag for a level (#17742).
+
 ## 2026-12-26 - Let the child's session decide whether a message joins a run or starts one (#18006)
 
 Both RPC runners send a steer with `whenIdle: "start"` and keep a settled outcome until the new run's `agent_start`, so the finished record reopens. The in-process handle sends a message to a child that may be running through `prompt()` with `streamingBehavior`, because `steer()` and `followUp()` leave it on an idle session when the run ends first. A turn's outcome is read once the messages sent during it have settled; an abort does not wait for them. A message that starts with `/` goes out as a prompt with the options of `runners/message-text.ts`, so it is read as text.
