@@ -4,7 +4,7 @@ import { basename, join } from "node:path"
 
 import type { ColdWakeHost } from "../../src/cold-wake/index.ts"
 import { SessionHostLaunch } from "../../src/cold-wake/session-host-unit.ts"
-import type { RunCommand } from "../../src/install.ts"
+import type { RunCommand } from "../../src/run-command.ts"
 import { type DeviceServiceUnitNames, deviceServiceUnitNames } from "../../src/instance-names.ts"
 
 // omo#16914: one user's service manager holding two device service instances side by side. Unlike cold-wake-fakes.ts,

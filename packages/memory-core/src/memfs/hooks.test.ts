@@ -326,6 +326,20 @@ describe("pre-commit hook", () => {
     })
   }
 
+  it("#given a committed read_only note outside the checked folders #when it is edited #then the hook rejects the commit, and a note without a header still commits (#16207)", async () => {
+    const dir = await createRepo()
+    await seedServerFile(dir, "notes/facts/2026-12.md", LOCKED)
+
+    const refused = await commit(dir, { "notes/facts/2026-12.md": "- one line\n" }, "tamper")
+    expect(refused.code).not.toBe(0)
+    expect(refused.stdout + refused.stderr).toContain(
+      "notes/facts/2026-12.md: file is read_only and cannot be modified",
+    )
+
+    await run(["git", "reset", "-q", "--hard"], dir)
+    expect((await commit(dir, { "notes/topic.md": "no header\n" }, "add")).code).toBe(0)
+  })
+
   it("#given a file whose HEAD read_only is false #when the agent flips it to true #then the change is rejected", async () => {
     // given
     const dir = await createRepo()

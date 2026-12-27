@@ -32,6 +32,7 @@ import type { SenpiOmoConfigResult } from "../../config-resolution"
 import type { MemoryIdentityContext } from "../context"
 import type { ProjectMemoryScope } from "../project-memory-nudge"
 import { resolveMemoryModelRegistry } from "../model-registry-resolver"
+import { resolveMemorySessionModel } from "../session-model-resolver"
 import { toolArgTexts, ToolArgWindow } from "../recall-query-planner-tools"
 import { resolveAgentRecallSettings, type MemoryRecallWiring } from "../recall-wiring"
 import { loadSessionWindowRuntime } from "../session-window-runtime-loader"
@@ -95,6 +96,8 @@ interface CapturedSession {
   readBranch: SessionBranchReader
   /** The newest registry the hooks saw; the child starter reads it when a child starts. */
   registry: ChildModelRegistry | undefined
+  /** The model the session was on at the newest hook. */
+  model: ReturnType<typeof resolveMemorySessionModel>
   /** The parent session's project-trust decision, captured from the live hook ctx. */
   projectTrusted: boolean | undefined
 }
@@ -167,7 +170,12 @@ export function createKibitzerComposition(options: KibitzerCompositionOptions): 
     readBranch: SessionBranchReader,
   ): SessionSidecar {
     const cwd = options.cwd()
-    const captured: CapturedSession = { readBranch, registry: undefined, projectTrusted: undefined }
+    const captured: CapturedSession = {
+      readBranch,
+      registry: undefined,
+      model: undefined,
+      projectTrusted: undefined,
+    }
     const repo = new GitMemoryRepo({ dir: context.identityPaths.repo, agentId: context.identity })
     const startChild = createKibitzerSidecarChildStarter({
       cwd,
@@ -176,6 +184,8 @@ export function createKibitzerComposition(options: KibitzerCompositionOptions): 
       category: settings.category,
       loadConfig: () => options.loadConfig({ cwd: options.cwd() }).config,
       modelRegistry: () => captured.registry,
+      sessionModel: () => captured.model,
+      onSessionModel: (notice) => observe.onSessionModel(sessionId, notice),
       projectTrusted: () => captured.projectTrusted,
       ...(logger === undefined ? {} : { logger }),
       ...options.childStarter,
@@ -240,6 +250,7 @@ export function createKibitzerComposition(options: KibitzerCompositionOptions): 
 
   async function capture(kind: HookKind, payload: unknown, eventCtx: unknown): Promise<void> {
     const registry = resolveMemoryModelRegistry(eventCtx)
+    const model = resolveMemorySessionModel(eventCtx)
     const projectTrusted = readProjectTrusted(eventCtx)
     const snapshot = await options.recall.snapshotSession(eventCtx)
     if (snapshot === undefined) return
@@ -248,6 +259,7 @@ export function createKibitzerComposition(options: KibitzerCompositionOptions): 
     const record = sidecarFor(snapshot.id, readBranch)
     if (record === undefined) return
     if (registry !== undefined) record.captured.registry = registry
+    if (model !== undefined) record.captured.model = model
     if (projectTrusted !== undefined) record.captured.projectTrusted = projectTrusted
     let extraTexts: readonly string[]
     switch (kind) {

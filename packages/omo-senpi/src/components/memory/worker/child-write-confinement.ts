@@ -11,6 +11,10 @@ export const CHILD_WRITE_CONFINEMENT_FILENAME = "write-confinement.mjs"
  * does not run under `sandbox: "off"`, an unavailable sandbox under `"auto"`, or on Windows; this extension holds
  * everywhere.
  *
+ * Inside the worktree it also keeps existing notes (#16207): `write` only creates files, a note marked `read_only: true`
+ * stays as it is, and only a dream changes `notes/facts/`. `revert_file` takes an edit back to the run's launch commit and
+ * `delete_file` deletes, so neither needs an empty `write`.
+ *
  * It is loaded with `--extension` even under `--no-extensions` (senpi loads explicit paths either way), so it never
  * depends on omo's own extension, which is off inside the child. Built-in `edit`/`write` are confined via senpi's
  * filesystem policy (`pi.registerFilesystemPolicy`, canonical symlink-resolved target right before I/O, non-bypassable
@@ -21,17 +25,25 @@ export const CHILD_WRITE_CONFINEMENT_FILENAME = "write-confinement.mjs"
  */
 export function writeChildWriteConfinement(
   path: string,
-  input: { readonly memoryDir: string; readonly commitMessage: string },
+  input: {
+    readonly memoryDir: string
+    readonly commitMessage: string
+    readonly baseSha: string
+    readonly kind: "reflection" | "dream"
+  },
 ): Promise<void> {
   const roots = {
     memoryDir: input.memoryDir,
     root: realpathSync.native(input.memoryDir),
     commitMessage: join(realpathSync.native(dirname(input.commitMessage)), basename(input.commitMessage)),
+    baseSha: input.baseSha,
+    dream: input.kind === "dream",
   }
   return writeFile(path, `const ROOTS = ${JSON.stringify(roots)}\n${CONFINEMENT_MODULE}`, "utf8")
 }
 
-const CONFINEMENT_MODULE = `import { lstatSync, realpathSync } from "node:fs"
+const CONFINEMENT_MODULE = `import { execFileSync } from "node:child_process"
+import { lstatSync, mkdirSync, readFileSync, realpathSync, unlinkSync, writeFileSync } from "node:fs"
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path"
 
 function insideTree(root, target) {
@@ -42,6 +54,45 @@ function insideTree(root, target) {
 
 function allowed(target) {
   return target === ROOTS.commitMessage || insideTree(ROOTS.root, target)
+}
+
+const FACTS = "notes/facts/"
+const NEVER_DELETED = ["system/agreements.md", "system/boundaries.md"]
+const READ_ONLY = /^---\\r?\\n(?:(?!---).*\\r?\\n)*?read_only:[ \\t]*["']?true["']?[ \\t]*\\r?\\n/
+
+function exists(target) {
+  try {
+    lstatSync(target)
+    return true
+  } catch (error) {
+    if (error?.code === "ENOENT" || error?.code === "ENOTDIR") return false
+    throw error
+  }
+}
+
+function repositoryPath(target) {
+  return relative(ROOTS.root, target).split(sep).join("/")
+}
+
+/** Why this run may not do that to a file it can reach, or undefined. */
+function protection(action, target) {
+  if (target === ROOTS.commitMessage) {
+    return action === "delete" ? "The commit message file cannot be deleted or moved; overwrite it with \`write\`." : undefined
+  }
+  const path = repositoryPath(target)
+  if (!ROOTS.dream && path.toLowerCase().startsWith(FACTS)) {
+    return path + ": only the facts writer and dreams change " + FACTS + ". Put what you learned into another note."
+  }
+  if (!exists(target)) return undefined
+  if (action === "create") {
+    return (
+      path +
+      " already exists, and \`write\` only creates new files. Change it with \`edit\`, take your changes back with \`revert_file\`, or remove it with \`delete_file\`."
+    )
+  }
+  if (action === "delete" && NEVER_DELETED.includes(path.toLowerCase())) return path + " may not be deleted or moved."
+  if (lstatSync(target).isFile() && READ_ONLY.test(readFileSync(target, "utf8"))) return path + " is marked read_only: true and stays as it is."
+  return undefined
 }
 
 function realTarget(path) {
@@ -184,6 +235,62 @@ function parseApplyPatchOps(rawInput) {
   return { ok: true, ops }
 }
 
+const PATCH_ACTIONS = { add: "create", update: "change", delete: "delete" }
+
+function git(...args) {
+  return execFileSync("git", ["--literal-pathspecs", ...args], { cwd: ROOTS.root, maxBuffer: 1 << 28, windowsHide: true })
+}
+
+/** The file's content in the commit this run started from, or undefined when it is not in it. */
+function launchContent(target) {
+  const entry = git("ls-tree", "-z", ROOTS.baseSha, "--", repositoryPath(target)).toString("utf8")
+  if (entry === "") return undefined
+  const [, type, id] = entry.slice(0, entry.indexOf("\\t")).split(" ")
+  if (type !== "blob") throw new Error(repositoryPath(target) + " is not a file.")
+  return git("cat-file", "blob", id)
+}
+
+function revertFile(target) {
+  if (target === ROOTS.commitMessage) throw new Error("The commit message file is not part of the memory repository.")
+  const content = launchContent(target)
+  if (content !== undefined) {
+    mkdirSync(dirname(target), { recursive: true })
+    writeFileSync(target, content)
+    return "Restored " + repositoryPath(target) + " to what it was when this run started."
+  }
+  if (!exists(target)) throw new Error(repositoryPath(target) + " did not exist when this run started, and does not now.")
+  unlinkSync(target)
+  return "Removed " + repositoryPath(target) + ", which this run had created."
+}
+
+function deleteFile(target) {
+  const reason = protection("delete", target)
+  if (reason !== undefined) throw new Error(reason)
+  if (!exists(target)) throw new Error(repositoryPath(target) + " does not exist.")
+  if (!lstatSync(target).isFile()) throw new Error(repositoryPath(target) + " is not a file.")
+  unlinkSync(target)
+  return "Deleted " + repositoryPath(target) + "."
+}
+
+function fileTool(name, description, run) {
+  return {
+    name,
+    label: name,
+    description,
+    parameters: {
+      type: "object",
+      properties: { path: { type: "string", description: "Path of the file, absolute or relative to MEMORY_DIR" } },
+      required: ["path"],
+    },
+    executionMode: "sequential",
+    async execute(_id, { path }) {
+      const target = realTarget(resolve(ROOTS.root, path))
+      if (!allowed(target)) throw new Error(refusalMessage(path))
+      return { content: [{ type: "text", text: run(target) }], details: undefined }
+    },
+  }
+}
+
 function refusalMessage(target) {
   return (
     "Writes outside this run's memory worktree are refused: " +
@@ -198,13 +305,26 @@ export default function confineReflectionChildWrites(pi) {
   const registered =
     typeof pi.registerFilesystemPolicy === "function"
       ? pi.registerFilesystemPolicy({
-          check({ operation, canonicalPath }) {
-            if (operation !== "write" || allowed(resolve(canonicalPath))) return { allow: true }
-            return { allow: false, reason: refusalMessage(canonicalPath) }
+          check({ operation, canonicalPath, toolName }) {
+            if (operation !== "write") return { allow: true }
+            const target = resolve(canonicalPath)
+            const reason = allowed(target)
+              ? protection(toolName === "write" ? "create" : "change", target)
+              : refusalMessage(canonicalPath)
+            return reason === undefined ? { allow: true } : { allow: false, reason }
           },
         })
       : undefined
   const policyApplied = registered !== undefined && registered?.applied !== false
+
+  pi.registerTool(
+    fileTool(
+      "revert_file",
+      "Take back every change this run made to one memory file: restores it to its content at the start of the run, or removes it if this run created it.",
+      revertFile,
+    ),
+  )
+  pi.registerTool(fileTool("delete_file", "Delete one memory file.", deleteFile))
 
   pi.on("tool_call", (event, ctx) => {
     if (event.toolName === "apply_patch") {
@@ -221,18 +341,11 @@ export default function confineReflectionChildWrites(pi) {
           if (op.path.length === 0) return { block: true, reason: refusalMessage("(empty path)") }
           const target = realTarget(resolve(cwd, op.path))
           if (!allowed(target)) return { block: true, reason: refusalMessage(op.path) }
-          if (op.kind === "delete" && target === ROOTS.commitMessage) {
-            return {
-              block: true,
-              reason: "apply_patch refused: cannot delete COMMIT_MESSAGE_PATH; only files under MEMORY_DIR=" + ROOTS.memoryDir + " can be deleted.",
-            }
-          }
-          if (op.kind === "move" && realTarget(resolve(cwd, op.from)) === ROOTS.commitMessage) {
-            return {
-              block: true,
-              reason: "apply_patch refused: cannot move COMMIT_MESSAGE_PATH; update it in place or edit files under MEMORY_DIR=" + ROOTS.memoryDir + ".",
-            }
-          }
+          const reason =
+            op.kind === "move"
+              ? (protection("delete", realTarget(resolve(cwd, op.from))) ?? protection("create", target))
+              : protection(PATCH_ACTIONS[op.kind], target)
+          if (reason !== undefined) return { block: true, reason: "apply_patch refused: " + reason }
         }
         return undefined
       } catch (error) {

@@ -11,6 +11,10 @@ const RECEIPT_FILE = ".lazycodex-agent-models.json"
 // that matches follows the next bundled default, so a removed override does not stick forever.
 export type AgentModelReceipt = CodexAgentOverride
 
+export async function removeAgentModelReceipts(codexHome: string): Promise<void> {
+  await rm(receiptPath(codexHome), { force: true })
+}
+
 export async function readAgentModelReceipts(codexHome: string): Promise<ReadonlyMap<string, AgentModelReceipt>> {
   const content = await readTextIfExists(receiptPath(codexHome))
   if (content === null) return new Map()
