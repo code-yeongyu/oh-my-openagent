@@ -1,8 +1,7 @@
 import { existsSync, readFileSync, realpathSync } from "node:fs"
-import { homedir } from "node:os"
 import { dirname, join, resolve } from "node:path"
 
-import { OMO_HOME_ENV, omoHomeDir } from "@oh-my-opencode/utils/home-directory"
+import { OMO_HOME_ENV, omoHomeDir, userHomeDir } from "@oh-my-opencode/utils/home-directory"
 
 import type { ColdWakeHost, ColdWakeOutcome } from "./host.ts"
 import { readInstalledSessionHostUnit } from "./installed-unit.ts"
@@ -14,7 +13,7 @@ const real = (path: string): string => (existsSync(path) ? realpathSync(path) : 
 type Env = Readonly<Record<string, string | undefined>>
 
 /** The omo home `env` names, when it is not the default one. */
-export const ownOmoHome = (env: Env, home: string = homedir()): string | undefined => {
+export const ownOmoHome = (env: Env, home: string = userHomeDir()): string | undefined => {
   const omoHome = omoHomeDir(env, home)
   return real(omoHome) === real(omoHomeDir({}, home)) ? undefined : omoHome
 }
@@ -39,5 +38,7 @@ export function otherOmoHome(host: ColdWakeHost, launch: SessionHostLaunch): Col
   const agentDir = installed?.get("OMO_CODING_AGENT_DIR")
   const unnamed = agentDir !== undefined && real(dirname(agentDir)) === real(own) ? own : defaultHome
   const omoHome = installed?.get(OMO_HOME_ENV) ?? unnamed
+  // Another home that is gone keeps nobody out: nobody could remove its unit any more.
+  if (omoHome !== defaultHome && !existsSync(omoHome)) return undefined
   return real(omoHome) === real(own) ? undefined : { kind: "other_home", unit, omoHome }
 }

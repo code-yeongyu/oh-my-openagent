@@ -1,5 +1,6 @@
-import { afterEach, describe, expect, test } from "bun:test"
-import { existsSync, mkdirSync, readFileSync, symlinkSync } from "node:fs"
+import { afterAll, afterEach, describe, expect, test } from "bun:test"
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync } from "node:fs"
+import { tmpdir } from "node:os"
 import { join } from "node:path"
 
 import { type ColdWakeHost, installColdWake, uninstallColdWake } from "../../src/cold-wake/index.ts"
@@ -10,7 +11,8 @@ import { fakeLaunchd, fakeSystemd, LABEL_PLIST, removeTempHomes, UNIT_DIR } from
 
 afterEach(removeTempHomes)
 
-const BUNDLED = "/srv/bundled"
+const BUNDLED = mkdtempSync(join(tmpdir(), "omo-bundled-"))
+afterAll(() => rmSync(BUNDLED, { recursive: true, force: true }))
 const launchOf = (omoHome: string | undefined, agentDir: string) =>
   SessionHostLaunch.from({ omoBin: "/opt/omo", execPath: "/opt/omo", agentDir, ...(omoHome ? { omoHome } : {}) })
 const bundled = launchOf(BUNDLED, `${BUNDLED}/agent`)
@@ -26,6 +28,16 @@ const world = (platform: "linux" | "darwin") => {
 }
 
 describe.each(["linux", "darwin"] as const)("the session host unit on %s", (platform) => {
+  test("#given the home that has it is gone #when the other sets up its own #then it takes the unit over", async () => {
+    const { host, users } = world(platform)
+    const gone = mkdtempSync(join(tmpdir(), "omo-gone-"))
+    await installColdWake(host, launchOf(gone, join(gone, "agent")))
+    expect((await installColdWake(host, users)).kind).toBe("other_home")
+    rmSync(gone, { recursive: true })
+
+    expect((await installColdWake(host, users)).kind).toBe("installed")
+  })
+
   test("#given either home has it #when the other sets up or removes its own #then nothing is touched and the owner is named", async () => {
     for (const first of ["users", "bundled"] as const) {
       const { host, unit, runs, users } = world(platform)
