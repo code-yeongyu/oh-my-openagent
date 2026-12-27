@@ -131,6 +131,7 @@
     "packages/device-service-core/src/cold-wake/refresh.ts",
     "packages/device-service-core/src/cold-wake/service-table.ts",
     "packages/device-service-core/src/cold-wake/session-host-unit.ts",
+    "packages/device-service-core/src/cold-wake/unit-owner.ts",
     "packages/device-service-core/src/delegated-channel.ts",
     "packages/device-service-core/src/delivery-consumer.ts",
     "packages/device-service-core/src/device-service.ts",
