@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs"
+import { isAbsolute } from "node:path"
 import { createInterface } from "node:readline"
 import { pathToFileURL } from "node:url"
 
@@ -7,7 +8,7 @@ const emit = (value) =>
   new Promise((resolve) => {
     process.stdout.write(`${prefix}${JSON.stringify(value)}\n`, resolve)
   })
-const mod = await import(tlaModPath.startsWith("/") ? pathToFileURL(tlaModPath).href : tlaModPath)
+const mod = await import(isAbsolute(tlaModPath) ? pathToFileURL(tlaModPath).href : tlaModPath)
 
 async function checkModel(spec) {
   const t0 = performance.now()
