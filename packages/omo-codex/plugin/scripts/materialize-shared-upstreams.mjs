@@ -1,8 +1,9 @@
-import { execFileSync, spawn } from "node:child_process"
+import { execFileSync, spawn, spawnSync } from "node:child_process"
 import { dirname, join } from "node:path"
 import { setTimeout as sleep } from "node:timers/promises"
 import { fileURLToPath, pathToFileURL } from "node:url"
 
+import { windowsTreeKillArgs } from "../../../memory-core/src/concurrency/windows-process-tree.mjs"
 import { isCliEntry } from "./entry-guard.mjs"
 
 const pluginScriptsDir = dirname(fileURLToPath(import.meta.url))
@@ -49,11 +50,16 @@ async function updateSubmodules(attempt) {
   const force = process.env.CI && attempt > 1 ? ["--force"] : []
   const args = ["submodule", "update", "--init", "--recursive", ...force, ...upstreamPaths]
   // Only in CI: a process group of its own would not get a person's Ctrl+C. Windows has no such group.
-  if (!process.env.CI || process.platform === "win32") {
+  if (!process.env.CI) {
     execFileSync("git", args, { cwd: repoRoot, stdio: "inherit", windowsHide: true })
     return
   }
-  const git = spawn("git", args, { cwd: repoRoot, stdio: "inherit", windowsHide: true, detached: true })
+  const git = spawn("git", args, {
+    cwd: repoRoot,
+    stdio: "inherit",
+    windowsHide: true,
+    detached: process.platform !== "win32",
+  })
   const ended = new Promise((resolve, reject) => {
     git.once("error", reject)
     git.once("exit", (code, signal) => resolve(code ?? signal))
@@ -61,8 +67,16 @@ async function updateSubmodules(attempt) {
   const limit = sleep(CI_ATTEMPT_LIMIT_MS, undefined, { ref: false }).then(() => "limit")
   const result = await Promise.race([ended, limit])
   if (result === "limit") {
-    // The whole group: git alone would leave its download running and a half-made folder that fails the next attempt.
-    process.kill(-git.pid, "SIGTERM")
+    // The whole tree: git alone would leave its download running and a half-made folder that fails the next attempt.
+    const pid = git.pid
+    if (pid !== undefined) {
+      if (process.platform === "win32") {
+        const killArgs = windowsTreeKillArgs(pid)
+        if (killArgs.length > 0) spawnSync("taskkill", killArgs, { stdio: "ignore", windowsHide: true })
+      } else {
+        process.kill(-pid, "SIGTERM")
+      }
+    }
     await ended
     throw new Error(`git submodule update did not end within ${CI_ATTEMPT_LIMIT_MS / 1000} s`)
   }
