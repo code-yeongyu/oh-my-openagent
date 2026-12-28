@@ -34,6 +34,7 @@ const TASK_EVENTS = [
   "session_before_reload",
   "session_resumed",
   "session_before_switch",
+  "session_switch_failed",
   "session_before_compact",
   "session_compact",
   "session_compact_failed",
@@ -607,6 +608,41 @@ describe("omo-senpi task component wiring", () => {
     await replayPi.dispatch("agent_end", {}, liveContext)
 
     expect(store.load(terminal.task_id)?.notification.liveness_notified_epoch).toBe(0)
+  })
+
+  it("#given a session still recovering #when a switch is refused #then the recovery runs to its end", async () => {
+    // given
+    const cwd = tempProject()
+    const pi = new FakeExtensionAPI()
+    const base = composeTaskEngine({ pi, omoConfig: loadOmoConfig({ cwd }).config, cwd, sharedParentTools: () => [] })
+    const reconciling = Promise.withResolvers<{ outcomes: [] }>()
+    const polled = Promise.withResolvers<string>()
+    const engine: TaskEngine = {
+      ...base,
+      lifecycle: { ...base.lifecycle, reconcileOnSessionStart: () => reconciling.promise },
+    }
+    const transitions = createSessionTransitionBridge({ runtime: engine.runtime, notifier: engine.notifier })
+    wireEventBridge(pi, ctxFor(pi, createLogger()), engine, noopStatusUi, transitions, {
+      reconcileTeamMailbox: () => Promise.resolve(),
+      leadPollers: {
+        tick: () => {
+          polled.resolve("polled")
+          return Promise.resolve()
+        },
+        shutdown: () => undefined,
+      },
+      resumptionChannels: noopResumptionChannels,
+    })
+    const host = { sessionManager: { getSessionId: () => "session-a" } }
+    await pi.dispatch("session_start", {}, host)
+
+    // when
+    await pi.dispatch("session_before_switch", { reason: "new" }, host)
+    await pi.dispatch("session_switch_failed", { reason: "new", cancelled: true }, host)
+    reconciling.resolve({ outcomes: [] })
+
+    // then
+    expect(await polled.promise).toBe("polled")
   })
 
   it("#given a captured ui #when session_before_switch fires #then the ui bridge is cleared", async () => {

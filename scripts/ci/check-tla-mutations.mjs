@@ -200,6 +200,23 @@ const faults = {
   ],
   "remote-watch-boundary": [["if (seq >= 257)", "if (seq > 257)", "atMostOncePerAttach", "replay"]],
   "remote-watch-compaction": [["if (seq <= high)", "if (seq < high)", "noDuplicateStatus", "replay"]],
+  "session-transition-overlap": [
+    [
+      '  switches--\n  sync("a")',
+      '  switches--\n  if (compacting && switches === 0 && buffered) {\n    mark = "compacting"\n    buffered = false\n    delivered = true\n    return\n  }\n  sync("a")',
+      "deliversOnlyWhenIdle",
+      "switchFail",
+    ],
+    // Lost closing event: the engine never sends session_switch_failed; wrongly treating the
+    // compaction end as its close would release the buffer before session_start (expected: held
+    // until session_start drops/delivers it, as today).
+    [
+      '  compacting = false\n  sync("a")',
+      '  compacting = false\n  if (lostSwitch) switches = 0\n  sync("a")',
+      "lostEventKeepsBufferHeld",
+      "compactEnd",
+    ],
+  ],
   "omo-native-setup": [
     ['phase = "replan"', 'phase = "consent"', "choicesUseCurrentProviders", "consent"],
     ['if (all || answer === "apply")', 'if (all || answer !== "error")', "needsApproval", "consent"],

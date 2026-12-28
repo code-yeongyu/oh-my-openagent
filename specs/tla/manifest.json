@@ -278,6 +278,17 @@
       "description": "Join an overlapping host pre-warm before committing the session's automatic execution mode"
     },
     {
+      "id": "session-transition-overlap",
+      "spec": "specs/tla/session-transition-overlap.tla.ts",
+      "watch": [
+        "packages/omo-senpi/src/components/task/session-transition-bridge.ts",
+        "packages/omo-senpi/src/components/task/event-bridge.ts",
+        "packages/omo-senpi/src/components/task/runtime-context.ts",
+        "packages/omo-senpi/src/components/task/completion-bridge.ts"
+      ],
+      "description": "Keep every overlapping transition fact until it ends, mark the strongest, and release a held completion only when all are gone"
+    },
+    {
       "id": "task-steering-combined",
       "spec": "specs/tla/task-steering-combined.tla.ts",
       "watch": [
