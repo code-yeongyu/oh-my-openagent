@@ -8,6 +8,7 @@ import { autoModeMutations } from "./auto-mode-mutations.mjs"
 import { sessionLossMutations } from "./bundled-shell-session-loss-mutations.mjs"
 import { computerSessionMutations } from "./computer-session-mutations.mjs"
 import { configMigrationLockMutations } from "./config-migration-lock-mutations.mjs"
+import { memoryJournalLockMutations } from "./memory-journal-lock-mutations.mjs"
 import { flatAdoptionMutations } from "./flat-adoption-mutations.mjs"
 import { bundledShellMutations } from "./omo-native-bundled-shell-mutations.mjs"
 import { postMutationFormatterMutations } from "./post-mutation-formatter-mutations.mjs"
@@ -546,6 +547,7 @@ const faults = {
       "lateEnd",
     ],
   ],
+  "memory-journal-lock": memoryJournalLockMutations,
   "post-mutation-formatter": postMutationFormatterMutations,
   "config-migration-lock": configMigrationLockMutations,
   "ulw-loop-continuation-steer": continuationSteerMutations,
