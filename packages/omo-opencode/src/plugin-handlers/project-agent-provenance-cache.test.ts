@@ -112,15 +112,26 @@ test("does not attribute an incoming config override to a project file", async (
 
 test("uses host origin for incoming project agents and invalidates equal-value cache entries when it changes", async () => {
   writeAgent()
-  writeFileSync(path.join(directory, ".opencode", "agents", "filename.md"), "---\nname: alias\nmode: subagent\n---\nWorker\n")
+  writeFileSync(
+    path.join(directory, ".opencode", "agents", "filename.md"),
+    "---\nname: alias\nmode: subagent\n---\nWorker\n",
+  )
   const apply = handler()
-  const agent = { "project-worker": { mode: "subagent", prompt: "first source" }, alias: { mode: "subagent", prompt: "Worker" } }
+  const agent = {
+    "project-worker": { mode: "subagent", prompt: "first source" },
+    alias: { mode: "subagent", prompt: "Worker" },
+  }
   const config = (origins: Record<string, string>) => {
     const value = { agent }
     Object.defineProperty(value, Symbol.for("opencode.agent-origins.v1"), { value: origins })
     return value
   }
-  await apply(config({ "project-worker": path.join(directory, ".opencode", "agents", "project-worker.md"), alias: path.join(directory, ".opencode", "agents", "filename.md") }))
+  await apply(
+    config({
+      "project-worker": path.join(directory, ".opencode", "agents", "project-worker.md"),
+      alias: path.join(directory, ".opencode", "agents", "filename.md"),
+    }),
+  )
   expect(hasProjectAgentProvenance(directory, "project-worker")).toBe(true)
   expect(hasProjectAgentProvenance(directory, "alias")).toBe(true)
   await apply(config({ alias: path.join(directory, ".opencode", "agent", "filename.md") }))

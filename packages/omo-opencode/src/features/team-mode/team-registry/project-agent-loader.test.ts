@@ -7,22 +7,36 @@ import { TeamModeConfigSchema } from "../../../config/schema/team-mode"
 import { createTeamListTool } from "../tools/query"
 import { createTeamCreateTool } from "../tools/lifecycle-create-tool"
 import { replaceProjectAgentProvenance } from "../final-open-code-agent-registry"
-import { backgroundManager, createTeamRunMock, createToolContext, listActiveTeamsMock, loadRuntimeStateMock, resetLifecycleTestState } from "../tools/lifecycle-test-fixture"
+import {
+  backgroundManager,
+  createTeamRunMock,
+  createToolContext,
+  listActiveTeamsMock,
+  loadRuntimeStateMock,
+  resetLifecycleTestState,
+} from "../tools/lifecycle-test-fixture"
 import { unsafeTestValue } from "../../../../../../test-support/unsafe-test-value"
 
 const roots: string[] = []
-afterEach(() => { for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }) })
+afterEach(() => {
+  for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true })
+})
 
 function writeNamedSpec(baseDir: string, lead: string, worker: string): string {
   const specDir = path.join(baseDir, "teams", "project-members")
   mkdirSync(specDir, { recursive: true })
   const specPath = path.join(specDir, "config.json")
-  writeFileSync(specPath, JSON.stringify({
-    name: "project-members", leadAgentId: "lead", members: [
-      { name: "lead", kind: "subagent_type", subagent_type: lead },
-      { name: "worker", kind: "subagent_type", subagent_type: worker },
-    ],
-  }))
+  writeFileSync(
+    specPath,
+    JSON.stringify({
+      name: "project-members",
+      leadAgentId: "lead",
+      members: [
+        { name: "lead", kind: "subagent_type", subagent_type: lead },
+        { name: "worker", kind: "subagent_type", subagent_type: worker },
+      ],
+    }),
+  )
   return specPath
 }
 
@@ -35,17 +49,30 @@ test("named creation and listing defer project types while the core loader stays
   const config = TeamModeConfigSchema.parse({ base_dir: baseDir })
   await expect(loadTeamSpec("project-members", config, root)).rejects.toThrow("Unknown subagent_type")
   replaceProjectAgentProvenance(root, ["project-worker"])
-  const client = unsafeTestValue<Parameters<typeof createTeamCreateTool>[1]>({ app: { agents: async () => [{
-    name: "project-worker", mode: "subagent", native: false,
-    permission: [{ permission: "*", pattern: "*", action: "allow" }],
-  }] } })
+  const client = unsafeTestValue<Parameters<typeof createTeamCreateTool>[1]>({
+    app: {
+      agents: async () => [
+        {
+          name: "project-worker",
+          mode: "subagent",
+          native: false,
+          permission: [{ permission: "*", pattern: "*", action: "allow" }],
+        },
+      ],
+    },
+  })
   const tool = createTeamCreateTool(config, client, backgroundManager, undefined, undefined, {
-    loadTeamSpec, createTeamRun: createTeamRunMock, listActiveTeams: listActiveTeamsMock, loadRuntimeState: loadRuntimeStateMock,
+    loadTeamSpec,
+    createTeamRun: createTeamRunMock,
+    listActiveTeams: listActiveTeamsMock,
+    loadRuntimeState: loadRuntimeStateMock,
   })
   await tool.execute({ teamName: "project-members" }, { ...createToolContext("parent"), directory: root })
   expect(createTeamRunMock).toHaveBeenCalledTimes(1)
   const list = createTeamListTool(config, client, {
-    loadTeamSpec, aggregateStatus: mock(), listActiveTeams: async () => [],
+    loadTeamSpec,
+    aggregateStatus: mock(),
+    listActiveTeams: async () => [],
     discoverTeamSpecs: async () => [{ name: "project-members", scope: "user", path: specPath }],
   })
   const result = await list.execute({}, createToolContext("parent"))
@@ -63,9 +90,13 @@ test("rejects a project-defined lead in a named spec before team creation", asyn
   replaceProjectAgentProvenance(root, ["project-worker"])
   const client = unsafeTestValue<Parameters<typeof createTeamCreateTool>[1]>({})
   const tool = createTeamCreateTool(config, client, backgroundManager, undefined, undefined, {
-    loadTeamSpec, createTeamRun: createTeamRunMock, listActiveTeams: listActiveTeamsMock, loadRuntimeState: loadRuntimeStateMock,
+    loadTeamSpec,
+    createTeamRun: createTeamRunMock,
+    listActiveTeams: listActiveTeamsMock,
+    loadRuntimeState: loadRuntimeStateMock,
   })
-  await expect(tool.execute({ teamName: "project-members" }, { ...createToolContext("parent"), directory: root }))
-    .rejects.toThrow("cannot be a team lead")
+  await expect(
+    tool.execute({ teamName: "project-members" }, { ...createToolContext("parent"), directory: root }),
+  ).rejects.toThrow("cannot be a team lead")
   expect(createTeamRunMock).not.toHaveBeenCalled()
 })

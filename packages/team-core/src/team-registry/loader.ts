@@ -100,10 +100,7 @@ function createZodValidationError(rawSpec: unknown, error: ZodError): TeamSpecVa
   return new TeamSpecValidationError(message, "INVALID_TEAM_SPEC", field)
 }
 
-async function loadTeamSpecFromEntry(
-  entry: DiscoveredTeamSpec,
-  options?: LoadTeamSpecOptions,
-): Promise<TeamSpec> {
+async function loadTeamSpecFromEntry(entry: DiscoveredTeamSpec, options?: LoadTeamSpecOptions): Promise<TeamSpec> {
   let rawText: string
   try {
     rawText = await readFile(entry.path, "utf8")

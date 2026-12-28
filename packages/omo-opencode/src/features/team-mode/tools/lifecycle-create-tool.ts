@@ -118,12 +118,15 @@ export function createTeamCreateTool(
       const leadSessionId = args.leadSessionId ?? runtimeContext.sessionID
       if (!leadSessionId) throw new Error("team_create requires leadSessionId or tool context sessionID")
       const projectRoot = typeof runtimeContext.directory === "string" ? runtimeContext.directory : process.cwd()
-      const rawCallerAgentKey = typeof runtimeContext.agent === "string"
-        ? stripAgentListSortPrefix(runtimeContext.agent).trim().toLowerCase()
-        : undefined
-      if (rawCallerAgentKey !== undefined
-        && !Object.hasOwn(AGENT_ELIGIBILITY_REGISTRY, rawCallerAgentKey)
-        && rawCallerAgentKey in AGENT_ELIGIBILITY_REGISTRY) {
+      const rawCallerAgentKey =
+        typeof runtimeContext.agent === "string"
+          ? stripAgentListSortPrefix(runtimeContext.agent).trim().toLowerCase()
+          : undefined
+      if (
+        rawCallerAgentKey !== undefined &&
+        !Object.hasOwn(AGENT_ELIGIBILITY_REGISTRY, rawCallerAgentKey) &&
+        rawCallerAgentKey in AGENT_ELIGIBILITY_REGISTRY
+      ) {
         throw new Error(`team_create denied: caller '${rawCallerAgentKey}' is not a registered team lead agent.`)
       }
       const callerTeamLead = resolveCallerTeamLead(runtimeContext.agent)
@@ -142,15 +145,21 @@ export function createTeamCreateTool(
       }
       const defaultCategoryName = resolveDefaultInlineCategory(executorConfig?.userCategories)
       const spec = args.teamName
-        ? await deps.loadTeamSpec(args.teamName, config, projectRoot, { callerTeamLead, allowUnknownSubagentTypes: true })
+        ? await deps.loadTeamSpec(args.teamName, config, projectRoot, {
+            callerTeamLead,
+            allowUnknownSubagentTypes: true,
+          })
         : parseInlineTeamSpec(args.inline_spec, { callerTeamLead, defaultCategoryName })
       const leadMember = spec.members.find((member) => member.name === spec.leadAgentId)
-      if (leadMember?.kind === "subagent_type"
-        && !Object.hasOwn(AGENT_ELIGIBILITY_REGISTRY, leadMember.subagent_type)) {
+      if (
+        leadMember?.kind === "subagent_type" &&
+        !Object.hasOwn(AGENT_ELIGIBILITY_REGISTRY, leadMember.subagent_type)
+      ) {
         throw new Error(`Project-defined agent '${leadMember.subagent_type}' cannot be a team lead.`)
       }
-      const projectAgentMembers = spec.members.filter((member) => member.kind === "subagent_type"
-        && !Object.hasOwn(AGENT_ELIGIBILITY_REGISTRY, member.subagent_type))
+      const projectAgentMembers = spec.members.filter(
+        (member) => member.kind === "subagent_type" && !Object.hasOwn(AGENT_ELIGIBILITY_REGISTRY, member.subagent_type),
+      )
       const participantRuntime = await findParticipantRuntime(leadSessionId, config, deps)
       if (
         participantRuntime &&
@@ -158,22 +167,31 @@ export function createTeamCreateTool(
       ) {
         throw new Error(`team_create denied: session is already a participant of team ${participantRuntime.teamRunId}`)
       }
-      if (projectAgentMembers.length > 0 && typeof args.leadSessionId === "string"
-        && args.leadSessionId !== runtimeContext.sessionID) {
+      if (
+        projectAgentMembers.length > 0 &&
+        typeof args.leadSessionId === "string" &&
+        args.leadSessionId !== runtimeContext.sessionID
+      ) {
         const leadSession = await client.session.get({ path: { id: args.leadSessionId } })
         if (leadSession.error !== undefined) {
-          throw new Error(`team_create denied: failed to resolve explicit leadSessionId '${args.leadSessionId}': ${String(leadSession.error)}`)
+          throw new Error(
+            `team_create denied: failed to resolve explicit leadSessionId '${args.leadSessionId}': ${String(leadSession.error)}`,
+          )
         }
         const leadDirectory = leadSession.data?.directory
         if (leadDirectory === undefined || path.resolve(leadDirectory) !== path.resolve(projectRoot)) {
-          throw new Error(`team_create denied: explicit leadSessionId '${args.leadSessionId}' does not belong to directory '${projectRoot}'.`)
+          throw new Error(
+            `team_create denied: explicit leadSessionId '${args.leadSessionId}' does not belong to directory '${projectRoot}'.`,
+          )
         }
       }
-      await Promise.all(projectAgentMembers.map(async (member) => {
-        if (member.kind === "subagent_type") {
-          await resolveFinalProjectAgent(client, projectRoot, member.subagent_type)
-        }
-      }))
+      await Promise.all(
+        projectAgentMembers.map(async (member) => {
+          if (member.kind === "subagent_type") {
+            await resolveFinalProjectAgent(client, projectRoot, member.subagent_type)
+          }
+        }),
+      )
       const runtimeState = await deps.createTeamRun(
         spec,
         leadSessionId,

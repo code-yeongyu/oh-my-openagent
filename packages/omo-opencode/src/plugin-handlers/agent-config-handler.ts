@@ -97,7 +97,15 @@ export async function applyAgentConfig(params: ApplyAgentConfigParams): Promise<
   })
   replaceProjectAgentProvenance(
     params.ctx.directory,
-    collectProjectAgentNames(sources, params.pluginConfig, agents, disabledAgentNames, builtinAgents, params.config, params.ctx.directory),
+    collectProjectAgentNames(
+      sources,
+      params.pluginConfig,
+      agents,
+      disabledAgentNames,
+      builtinAgents,
+      params.config,
+      params.ctx.directory,
+    ),
   )
   return agents
 }
