@@ -153,11 +153,19 @@ async function realSession(options: Options = {}) {
   try {
     const child = options.calls === undefined ? f.nextChild() : undefined
     await withinMs(session.prompt("how do we handle kubernetes rollouts"), "the parent's turn")
-    if (child !== undefined) return { tools: (await child).input.tools.map((tool) => tool.name), answers, out: "" }
+    if (child !== undefined) {
+      const tools = (await child).input.tools.map((tool) => tool.name)
+      return { tools, answers, out: "", agentDirs: { session: agentDir, child: f.specs[0]?.agentDir } }
+    }
     await withinMs(childDone.promise, "the sidecar's last turn")
     await f.composition.whenIdle()
     const saved = await textBelow(f.context.identityPaths.root)
-    return { tools: [], answers, out: JSON.stringify([requests, f.pi.entries, f.pi.messages, f.warnings]) + saved }
+    return {
+      tools: [],
+      answers,
+      agentDirs: undefined,
+      out: JSON.stringify([requests, f.pi.entries, f.pi.messages, f.warnings]) + saved,
+    }
   } finally {
     await f.composition.onSessionShutdown(sessionManager.getSessionId())
     session.dispose()
@@ -180,8 +188,11 @@ const EVERY_WAY: readonly Call[] = [
   ["grep", { pattern: "PL", path: "memory/agents/somebody-else" }],
 ]
 
-test("#given an ordinary session of the pinned engine #when its sidecar starts #then the engine's own context gives it the file tools", async () => {
-  expect((await realSession()).tools).toEqual(["read", "grep", "session_entries", "memory", "nudge"])
+test("#given an ordinary session of the pinned engine #when its sidecar starts #then the engine's own context gives it the file tools and its agent directory", async () => {
+  const { tools, agentDirs } = await realSession()
+
+  expect(tools).toEqual(["read", "grep", "session_entries", "memory", "nudge"])
+  expect(agentDirs?.child).toBe(agentDirs?.session)
 })
 
 for (const grants of [[], ["extensions.prompt", "memory.read"]]) {
