@@ -45,7 +45,7 @@ curl -fsSL https://get.omo.dev/install.sh | bash
 omo
 ```
 
-В Windows запустите в PowerShell `irm https://get.omo.dev/install.ps1 | iex`. Скрипт ставит нативный `omo` для вашей ОС и процессора в `~/.local/bin` и сверяет его с контрольными суммами релиза. Если удобнее пакетный менеджер, `bun add -g omo-ai` (или `npm i -g omo-ai`) ставит тот же OmO. Пакет называется `omo-ai`, а пакет `omo` в npm не имеет к нам отношения. Windows CMD, исправление `PATH`, обновление и удаление описаны на [omo.dev/docs/install](https://omo.dev/docs/install).
+В Windows запустите в PowerShell `irm https://get.omo.dev/install.ps1 | iex`. Скрипт ставит нативный `omo` для вашей ОС и процессора в `~/.local/bin` и сверяет его с контрольными суммами релиза. Установили через npm или Bun? Пакет `omo-ai` пока остаётся на версии 5.1.164. Чтобы получить текущий OmO, выполните команду установки выше. Пакет `omo` в npm не имеет к нам отношения. Windows CMD, исправление `PATH`, обновление и удаление описаны на [omo.dev/docs/install](https://omo.dev/docs/install).
 
 Откройте проект, запустите `omo` и опишите задачу. На этом настройка закончена.
 
