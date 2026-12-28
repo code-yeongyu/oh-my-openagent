@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs"
 import { dirname, join } from "node:path"
+import { omoHomeDir } from "@oh-my-opencode/utils/home-directory"
 import { samePath } from "./legacy-omo-bin"
 import type { OmoBinEnvironment } from "./legacy-omo-bin"
 
@@ -19,10 +20,11 @@ export type OmoCommandVerification =
     }
   | { readonly ok: false; readonly warnings: readonly string[] }
 
-/** Where the install script's latest run put `omo`, from the receipt it writes (docs/reference/omo-install-contract.md). */
+/** Where the install script's latest run put `omo`, from the receipt it writes (docs/reference/omo-install-contract.md).
+ * The script knows no OMO_HOME, so neither does this lookup. */
 function installedOmo(homeDir: string): string | null {
   try {
-    const receipt: unknown = JSON.parse(readFileSync(join(homeDir, ".omo", "install.json"), "utf8"))
+    const receipt: unknown = JSON.parse(readFileSync(join(omoHomeDir({}, homeDir), "install.json"), "utf8"))
     const { schema, binPath } = Object.fromEntries(Object.entries(Object(receipt)))
     return schema === 1 && typeof binPath === "string" ? binPath : null
   } catch {
