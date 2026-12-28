@@ -45,8 +45,6 @@ const CURL_BOOLEAN_FLAGS: ReadonlySet<string> = new Set([
   "--fail-with-body",
   "-I",
   "--head",
-  "-L",
-  "--location",
   "--compressed",
   "--no-progress-meter",
   "-s",
@@ -112,7 +110,8 @@ export function createCuratedReadonlyBashTool(
   return {
     name: "bash",
     label: "Read-only research",
-    description: "Run a structured read-only gh or curl request directly, without a shell or filesystem-writing flags.",
+    description:
+      "Run a structured read-only gh or curl request directly, without a shell or filesystem-writing flags. curl never follows redirects: read the Location header with --head, then request that URL.",
     promptSnippet: "Structured read-only remote research through gh or curl; arbitrary shell commands are unavailable.",
     parameters: CuratedReadonlyBashParams,
     execute: async (_toolCallId, input: CuratedReadonlyBashInput, signal) => {

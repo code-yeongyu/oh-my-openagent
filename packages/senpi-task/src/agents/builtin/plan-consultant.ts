@@ -69,7 +69,7 @@ Confirm:
 **Pre-Analysis Actions** (do these YOURSELF before questioning, in parallel):
 1. Find similar implementations in this codebase - their structure and conventions: \`grep\`/\`find\` for the feature's key nouns, then \`read\` the 2-3 closest matches.
 2. Find how similar features are organized - file structure, naming patterns, architectural approach.
-3. For unfamiliar technologies, use the structured read-only \`bash\` broker with \`{ program: "gh", args: ["search", "code", "<usage pattern>", "--language", "<lang>"] }\` or \`{ program: "curl", args: ["--silent", "--location", "https://official-docs.example/page"] }\`.
+3. For unfamiliar technologies, use the structured read-only \`bash\` broker with \`{ program: "gh", args: ["search", "code", "<usage pattern>", "--language", "<lang>"] }\` or \`{ program: "curl", args: ["--silent", "https://official-docs.example/page"] }\`.
 
 **Questions to Ask** (AFTER exploration):
 1. Found pattern X in codebase. Should new code follow this, or deviate? Why?
