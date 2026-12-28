@@ -24,6 +24,7 @@ const summary = {
     running: result.daemon.running,
     version: result.daemon.version ?? null,
     error: result.daemon.error ?? null,
+    startBlocked: result.daemon.startBlocked ?? false,
   },
   browser: result.primary
     ? {
@@ -50,6 +51,7 @@ const summary = {
     version: b.browser_version,
   })),
   humanStep: result.humanStep,
+  nextStep: result.nextStep,
 }
 
 if (json) {
@@ -71,7 +73,10 @@ if (json) {
       `extension for ${r.browser}: ${r.registered ? (r.alreadyPresent ? "already registered" : "registered") : `not registered (${r.reason})`}`,
     )
   }
-  if (result.needsChoice) {
+  if (result.humanStep === null) {
+    // omowright gives the user no step while the daemon is down: nothing can tell whether the extension is enabled.
+    console.log(`\nDo not ask the user to enable the extension.\n  ${result.nextStep}\nThen re-run browser-doctor.mjs.`)
+  } else if (result.needsChoice) {
     console.log(
       `\nNothing was registered. ${result.humanStep}\nRe-run: node "<skill-root>/scripts/browser-install.mjs" --browser=<id>`,
     )

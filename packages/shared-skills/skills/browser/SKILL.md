@@ -116,7 +116,8 @@ const shot = await session.screenshot()                                         
 4. **Borrow a user tab explicitly** (`tabList({ scope: "user" })`, `tabBorrow(id)`, `tabReturn(id)`).
    Borrowing prompts the user; never invent tab ids and never repeat a denied borrow.
 5. **Always `stop()` the session**, and keep `focused: false`: the browser belongs to someone who is
-   probably using it.
+   probably using it. A session the doctor lists under `sessions` that this task did not start may be
+   stale or another agent's live one: stop it (`bsk session stop <id>`) only when you know nothing uses it.
 
 Every method, its options, the gated list and the failure codes: [references/commands.md](references/commands.md).
 

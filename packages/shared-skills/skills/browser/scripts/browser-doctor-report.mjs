@@ -14,6 +14,21 @@ function stateOf(report, outdated) {
   return report.identification.needsChoice ? "choose-browser" : "no-extension"
 }
 
+// A Date holds at most 8.64e15 ms either side of the epoch; toISOString() throws on anything finite beyond that.
+const validTimeMs = (ms) => Number.isFinite(ms) && Math.abs(ms) <= 8.64e15
+
+const sessionSummary = (session) => ({
+  sessionId: session.session_id,
+  browserInstanceId: session.browser_instance_id,
+  agentWindowId: session.agent_window_id ?? null,
+  createdAtMs: validTimeMs(session.created_at_ms) ? session.created_at_ms : null,
+})
+
+const sessionsNote = (count) =>
+  count > 0
+    ? `\n${count} BrowserSkill session(s) are open, each with an Agent Window. One you did not start may be left over from an earlier or cancelled task, or be another agent's live session: stop it with \`bsk session stop <id>\` only when you know nothing is using it (the daemon also stops sessions idle for 5 minutes).`
+    : ""
+
 const named = (browsers) => browsers.map((browser) => `${browser.browser_name} [${browser.instance_id}]`).join(", ")
 
 // With a 0.4.0 browser connected beside an up-to-date one, a session started without `browser` may land on the 0.4.0
@@ -36,7 +51,10 @@ function remedyFor(state, report, outdated) {
     case "no-cli":
       return 'Run node "<skill-root>/scripts/browser-install.mjs". It installs the CLI, starts the daemon and registers the extension; then tell the user the single step it prints.'
     case "no-daemon":
-      return 'Run node "<skill-root>/scripts/browser-install.mjs" (it starts the daemon through `bsk status`), then re-run this doctor.'
+      // omowright's step for a refused start names the foreground daemon; a retry cannot help there.
+      return report.daemon.startBlocked
+        ? report.nextStep
+        : 'Run node "<skill-root>/scripts/browser-install.mjs" (it starts the daemon through `bsk status`), then re-run this doctor. If the daemon still does not run, run `bsk daemon start --foreground` in a persistent background session. Do not ask the user to enable the extension: nothing can see it until the daemon runs.'
     case "no-extension":
       return (
         report.nextStep ??
@@ -56,6 +74,7 @@ export async function runBrowserDoctor({ omowright, entry, browser, doctorOption
     (connected) => connected.extension_version === TAB_GROUPING_EXTENSION_VERSION,
   )
   const state = stateOf(report, outdated)
+  const sessions = (report.daemon.sessions ?? []).map(sessionSummary)
   return {
     state,
     omowright: entry,
@@ -65,7 +84,9 @@ export async function runBrowserDoctor({ omowright, entry, browser, doctorOption
       version: report.daemon.version ?? null,
       protocolVersion: report.daemon.protocolVersion ?? null,
       error: report.daemon.error ?? null,
+      startBlocked: report.daemon.startBlocked ?? false,
     },
+    sessions,
     browser: report.primary
       ? {
           id: report.primary.id,
@@ -90,6 +111,6 @@ export async function runBrowserDoctor({ omowright, entry, browser, doctorOption
       extensionVersion: connected.extension_version ?? null,
     })),
     nextStep: report.nextStep,
-    remedy: remedyFor(state, report, outdated),
+    remedy: remedyFor(state, report, outdated) + sessionsNote(sessions.length),
   }
 }
