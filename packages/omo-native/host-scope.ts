@@ -57,10 +57,9 @@ export function cgroupPath(procCgroup: string): string | undefined {
   return /^0::(\/.*)$/m.exec(procCgroup)?.[1]
 }
 
-/** The slice of the user manager's tree that holds `cgroup`, or undefined for a login session or a system unit. */
-function callerSlice(cgroup: string): string | undefined {
-  const inManager = /\/user@\d+\.service\/(.*)$/.exec(cgroup)?.[1]
-  return inManager?.split("/").findLast((name) => name.endsWith(".slice"))
+/** The part of `cgroup` below the user's systemd manager, or undefined for a login session or a system unit. */
+function pathInUserManager(cgroup: string): string | undefined {
+  return /\/user@\d+\.service\/(.*)$/.exec(cgroup)?.[1]
 }
 
 function smallestLimit(cgroup: string, own: number, memoryMaxOf: (cgroup: string) => string | undefined): number {
@@ -113,8 +112,9 @@ export function planHostScope(probes: HostScopeProbes, pid: number, nonce: strin
   if (probes.platform !== "linux" || !isInternalSupervisorLaunch(probes.args)) return undefined
   if (!probes.hasUserBus() || !probes.ownsUserManager()) return undefined
   const cgroup = probes.cgroup() ?? ""
-  const slice = callerSlice(cgroup)
-  if (slice === undefined && !probes.lingers()) return undefined
+  const inManager = pathInUserManager(cgroup)
+  if (inManager === undefined && !probes.lingers()) return undefined
+  const slice = inManager?.split("/").findLast((name) => name.endsWith(".slice"))
   const busctl = probes.findBusctl()
   if (busctl === undefined) return undefined
   const memTotal = probes.memTotalBytes()

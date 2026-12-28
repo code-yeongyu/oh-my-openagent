@@ -41,7 +41,10 @@ function recordingProbes(overrides: Partial<HostScopeProbes> = {}): { probes: Ho
     },
     cgroup: () => "/user.slice/user-1000.slice/session-3.scope",
     memoryMaxOf: () => "max\n",
-    lingers: () => true,
+    lingers: () => {
+      calls.push("linger")
+      return true
+    },
     ...overrides,
   }
   return { probes, calls }
@@ -96,8 +99,8 @@ describe("host scope decision", () => {
     ["a launch that is not a host supervisor", { args: ["--mode", "rpc"] }, []],
     ["no user bus", { hasUserBus: () => false }, []],
     ["no user manager of its own", { ownsUserManager: () => false }, ["bus"]],
-    ["no busctl", { findBusctl: () => undefined }, ["bus", "manager"]],
-    ["an unreadable MemTotal", { memTotalBytes: () => undefined }, ["bus", "manager", "busctl"]],
+    ["no busctl", { findBusctl: () => undefined }, ["bus", "manager", "linger"]],
+    ["an unreadable MemTotal", { memTotalBytes: () => undefined }, ["bus", "manager", "linger", "busctl"]],
   ])("keeps the launch where it is for %s, probing only what the cheaper checks allow", (_label, overrides, probed) => {
     const { probes, calls } = recordingProbes(overrides)
     expect(planHostScope(probes, 4242, "abcdef012345")).toBeUndefined()
@@ -109,7 +112,7 @@ describe("host scope decision", () => {
   test("keeps the caller's slice and the smallest memory limit above it", () => {
     // given a supervisor started inside a unit capped at 600 bytes, below a slice capped at 800
     const limits: Record<string, string> = { [LANE]: "600\n", [LANE.replace("/lane.service", "")]: "800\n" }
-    const { probes } = recordingProbes({ cgroup: () => LANE, memoryMaxOf: (path) => limits[path] ?? "max\n" })
+    const { probes, calls } = recordingProbes({ cgroup: () => LANE, memoryMaxOf: (path) => limits[path] ?? "max\n" })
 
     // when
     const plan = planHostScope(probes, 4242, "abcdef012345")
@@ -117,15 +120,18 @@ describe("host scope decision", () => {
     // then the scope cannot use more than the unit it leaves, and stays below the same slice
     expect(plan?.argv).toEqual(startTransientScopeArgs("omo-host-4242-abcdef012345.scope", 4242, 600, "app-lane.slice"))
     expect(plan?.argv.slice(-4)).toEqual(["Slice", "s", "app-lane.slice", "0"])
+    // and logind is not asked: the answer cannot change the plan
+    expect(calls).not.toContain("linger")
   })
 
   test("leaves a host of a login session where it is when the user does not linger", () => {
     // a scope of the user manager would end with the last login session, which the session's own scope survives
     expect(planHostScope(recordingProbes({ lingers: () => false }).probes, 4242, "abcdef012345")).toBeUndefined()
     // a unit of the user manager ends then anyway, so it keeps its own scope and OOMPolicy
-    expect(
-      planHostScope(recordingProbes({ lingers: () => false, cgroup: () => LANE }).probes, 4242, "abcdef012345"),
-    ).toBeDefined()
+    for (const cgroup of [LANE, "/user.slice/user-1000.slice/user@1000.service/no-slice.service"]) {
+      const { probes } = recordingProbes({ lingers: () => false, cgroup: () => cgroup })
+      expect(planHostScope(probes, 4242, "abcdef012345")).toBeDefined()
+    }
   })
 
   test.skipIf(process.platform === "win32")("asks logind whether the uid lingers and takes no answer as yes", () => {

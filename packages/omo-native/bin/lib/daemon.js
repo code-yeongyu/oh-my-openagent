@@ -281,7 +281,7 @@ export function runDaemonCommand(args, options) {
     if (subcommand !== "run" || answer.exitCode !== DAEMON_EXIT.ok) return answer.exitCode
     if (args.includes("--pinned") && platform === "linux" && !(options.lingers ?? userLingers)())
       stderr.write(
-        "omo daemon: this user does not linger, so systemd can end the pinned host and its sessions when you log out; keep them with: loginctl enable-linger\n",
+        "omo daemon: this user does not linger, so systemd can end the pinned host and its sessions when you log out; to keep them, run: loginctl enable-linger, then omo daemon stop --drain, then omo daemon run --pinned\n",
       )
     const stale = handOverStaleHost({ engine, ensured: parsed, pluginRoot, policy, agentDir, env: commandEnv })
     if (stale !== undefined) reportStaleHandover(stale, args.includes("--json") ? stderr : stdout, stderr)
