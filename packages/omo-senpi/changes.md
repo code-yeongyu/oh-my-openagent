@@ -1,3 +1,11 @@
+## 2026-12-28 - Startup loads the thread client only when a session tool is used (#18094)
+
+The extension session tools are built from the store first; the thread client sidecar (`#omo-thread-session-runtime`) is imported only when a session tool is actually declared. Listing threads and sending a message to another session work as before, with the first such call loading the client. On a fresh install or update, preparing `omo-thread-client.js` used to write 2.44 MB and hit the first Enter in about half of fresh starts; a plain session no longer loads it.
+
+## 2026-12-25 - Host connections read JSONL in linear time (#17911)
+
+The wake carrier's connection and the local wire probe used to search everything received so far again for each chunk. They now use the framing in `senpi-task`'s `jsonl-lines.ts`, which searches only the new text. The carrier's frame limit and its malformed-frame errors are unchanged.
+
 ## 2026-11-08 - Side panel child spend survives row eviction (#12747)
 
 The side-panel store keeps at most `AGENT_ROW_CAP` child rows, but `refreshChildren` upserts every task record on every refresh. An evicted finished child looked new, so its cost was added again each time. Spend now lives in a per-child map outside the capped rows, and an evicted row stays the previous state of its child: an unchanged record neither recounts nor reports a change, and a revised cost replaces the earlier one.

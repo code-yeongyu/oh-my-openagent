@@ -104,16 +104,17 @@ oqa_free_port() {
   fi
 }
 
-# Poll an HTTP url until it accepts a connection (any status) or times out.
+# Poll an HTTP url until it answers (any status) or times out. Each request has its own limit: opencode can leave
+# the first one unanswered while it answers the next.
 # Usage: oqa_wait_http <url> [user:pass] [timeout_s]
 oqa_wait_http() {
   local url="$1" auth="${2:-}" timeout="${3:-25}" deadline
   deadline=$(( $(date +%s) + timeout ))
   while [ "$(date +%s)" -lt "$deadline" ]; do
     if [ -n "$auth" ]; then
-      curl -s -o /dev/null -u "$auth" "$url" && return 0
+      curl -s -m 2 -o /dev/null -u "$auth" "$url" && return 0
     else
-      curl -s -o /dev/null "$url" && return 0
+      curl -s -m 2 -o /dev/null "$url" && return 0
     fi
     sleep 0.2
   done
