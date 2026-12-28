@@ -56,21 +56,15 @@ describe("resolveNativeInstallPlan", () => {
     })
   })
 
-  test("#given Windows #then it runs the shipped script with Windows' own PowerShell, by its full path", () => {
-    expect(resolveNativeInstallPlan(true, "5.1.203", { SYSTEMROOT: "D:\\Win" })).toEqual({
-      command: "D:\\Win\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
-      args: ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File"],
-      scriptArgs: [],
-      script: { fileName: "install.ps1", text: shipped("install.ps1") },
-      manualCommand: "irm https://get.omo.dev/install.ps1 | iex",
-    })
-  })
-
-  test("#given a Windows directory that is missing or relative #then PowerShell still has a full path", () => {
-    for (const environment of [{}, { SystemRoot: "Windows" }, { SystemRoot: "" }])
-      expect(resolveNativeInstallPlan(true, "5.1.203", environment).command).toBe(
-        "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
-      )
+  test("#given Windows #then it runs the shipped script with Windows' own PowerShell, by its full path whatever the environment says", () => {
+    for (const environment of [{}, { SystemRoot: "Windows" }, { SystemRoot: "D:\\no such root" }])
+      expect(resolveNativeInstallPlan(true, "5.1.203", environment)).toEqual({
+        command: "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        args: ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File"],
+        scriptArgs: [],
+        script: { fileName: "install.ps1", text: shipped("install.ps1") },
+        manualCommand: "irm https://get.omo.dev/install.ps1 | iex",
+      })
   })
 
   test("#given a prerelease plugin #then both scripts are asked for the beta channel", () => {

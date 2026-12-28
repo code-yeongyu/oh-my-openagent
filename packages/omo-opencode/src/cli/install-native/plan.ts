@@ -1,6 +1,6 @@
-import { win32 } from "node:path"
 import installPs1 from "../../../../get-worker/scripts/install.ps1" with { type: "text" }
 import installSh from "../../../../get-worker/scripts/install.sh" with { type: "text" }
+import { windowsPowerShellPath } from "@oh-my-opencode/omo-codex/install/codex-windows-powershell"
 import { PUBLISHED_PACKAGE_NAME } from "../../shared"
 import { getBundledVersion } from "../../hooks/auto-update-checker/checker/bundled-version"
 import { isPrereleaseVersion } from "../../hooks/auto-update-checker/version-channel"
@@ -21,13 +21,6 @@ export interface NativeInstallPlan {
   readonly manualCommand: string
 }
 
-/** Windows PowerShell where Windows installs it: a bare name would be looked up in the working directory first. */
-function windowsPowerShell(environment: NodeJS.ProcessEnv): string {
-  const systemRoot = Object.entries(environment).find(([key]) => key.toLowerCase() === "systemroot")?.[1]
-  const root = systemRoot !== undefined && /^[A-Za-z]:[\\/]/.test(systemRoot) ? systemRoot : "C:\\Windows"
-  return win32.join(root, "System32", "WindowsPowerShell", "v1.0", "powershell.exe")
-}
-
 /** The install script of get.omo.dev, on this plugin's channel: `beta` for a prerelease build, else the script's default. */
 export function resolveNativeInstallPlan(
   isWindows: boolean,
@@ -38,7 +31,8 @@ export function resolveNativeInstallPlan(
   const scriptArgs = beta ? ["beta"] : []
   if (isWindows)
     return {
-      command: windowsPowerShell(environment),
+      // By its full path: a bare name would be looked up in the working directory first.
+      command: windowsPowerShellPath(environment),
       args: ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File"],
       scriptArgs,
       script: { fileName: "install.ps1", text: installPs1 },

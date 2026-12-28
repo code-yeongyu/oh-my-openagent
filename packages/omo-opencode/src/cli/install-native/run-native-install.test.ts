@@ -64,6 +64,24 @@ const legacyOmo = () =>
   })
 
 describe("runNativeInstall", () => {
+  test.each([
+    ["succeeds", { exitCode: 0 }],
+    ["fails", { exitCode: 1 }],
+    ["cannot be started or is interrupted", new Error("killed")],
+  ])(
+    "#given a script that %s #when the install ends #then the shell got a local file, no address, and the file is gone",
+    async (_, result) => {
+      const { calls, run } = setup({ result })
+
+      await run()
+
+      const { command = "", args = [], script } = calls[0] ?? {}
+      expect(script).toBe(resolveNativeInstallPlan(false).script.text)
+      expect([command, ...args].join(" ")).not.toMatch(/https?:/)
+      expect(args.map((arg) => existsSync(dirname(arg)))).toEqual([false])
+    },
+  )
+
   test("#given a working script #when it is installed #then only the script ran and its omo is verified", async () => {
     const { binPath, calls, run } = setup({ result: { exitCode: 0 } })
 

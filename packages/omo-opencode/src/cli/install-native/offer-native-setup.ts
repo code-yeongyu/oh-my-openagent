@@ -1,3 +1,4 @@
+import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
 import { spawnWithWindowsHide } from "../../shared/spawn-with-windows-hide"
 import type { NativeInstallOutcome } from "./run-native-install"
 
@@ -55,6 +56,7 @@ export function nativeSetupFollowUpLine(result: NativeSetupOfferResult): string 
 
 async function runSetupInheritingTerminal(binPath: string, args: readonly string[]): Promise<number> {
   const proc = spawnWithWindowsHide([binPath, ...args], {
+    cwd: userHomeDir(),
     env: process.env,
     stdin: "inherit",
     stdout: "inherit",
