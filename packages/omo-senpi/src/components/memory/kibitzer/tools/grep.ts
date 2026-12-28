@@ -6,7 +6,15 @@ import { Type, type Static } from "typebox"
 import type { WakeToolBudget } from "./budget"
 import type { KibitzerToolCaps } from "./caps"
 import { resolveWorkspacePath } from "./path-safety"
-import { boundedText, budgeted, okJson, refusedByRules, rejection, type KibitzerSidecarTool } from "./result"
+import {
+  boundedText,
+  budgeted,
+  okJson,
+  refusedByRules,
+  rejection,
+  type KibitzerSidecarTool,
+  type SidecarToolContext,
+} from "./result"
 
 export const KIBITZER_GREP_TOOL_NAME = "grep"
 
@@ -27,6 +35,8 @@ export interface KibitzerGrepToolInput {
   readonly budget: () => WakeToolBudget
   /** The session's own rules for a canonical path; what they refuse is not searched. */
   readonly mayRead: (canonicalPath: string) => boolean
+  /** Whether this session's permission rules let `read` open the file, as senpi's own grep asks for each file. */
+  readonly allowedToRead: (canonicalPath: string, ctx: SidecarToolContext | undefined) => Promise<boolean>
   /** Wall-clock source for the scan budget; injectable so tests do not sleep. */
   readonly now?: () => number
   /** Runner for the gitignore-aware candidate list; injectable for tests. */
@@ -95,55 +105,63 @@ export function createKibitzerGrepTool(input: KibitzerGrepToolInput): KibitzerSi
     label: "Kibitzer grep",
     description,
     parameters: KibitzerGrepParams,
-    execute: budgeted(input.budget, async (params: Static<typeof KibitzerGrepParams>, signal?: AbortSignal) => {
-      let pattern: RegExp
-      try {
-        pattern = new RegExp(params.pattern, params.ignore_case === true ? "i" : "")
-      } catch (error) {
-        return rejection("invalid_pattern", error instanceof Error ? error.message : String(error))
-      }
-      const resolved = await resolveWorkspacePath(input.workspaceRoot, params.path ?? ".")
-      if (!resolved.ok) return rejection(resolved.code, resolved.message, params.path)
-      if (!input.mayRead(resolved.path)) return refusedByRules(params.path)
-      let info
-      try {
-        info = await stat(resolved.path)
-      } catch {
-        return rejection("not_found", `"${params.path ?? "."}" does not exist.`, params.path)
-      }
-      const root = await realpath(input.workspaceRoot)
-      const now = input.now ?? Date.now
-      const context: ScanContext = { caps: input.caps, now, deadline: now() + input.caps.grepScanMs, signal }
-      const candidates = info.isFile()
-        ? ({ files: [resolved.path] } satisfies Candidates)
-        : await collectCandidates(root, resolved.path, input.git ?? createNodeGitExec(), context)
+    execute: budgeted(
+      input.budget,
+      async (params: Static<typeof KibitzerGrepParams>, signal?: AbortSignal, ctx?: SidecarToolContext) => {
+        let pattern: RegExp
+        try {
+          pattern = new RegExp(params.pattern, params.ignore_case === true ? "i" : "")
+        } catch (error) {
+          return rejection("invalid_pattern", error instanceof Error ? error.message : String(error))
+        }
+        const resolved = await resolveWorkspacePath(input.workspaceRoot, params.path ?? ".")
+        if (!resolved.ok) return rejection(resolved.code, resolved.message, params.path)
+        if (!input.mayRead(resolved.path)) return refusedByRules(params.path)
+        let info
+        try {
+          info = await stat(resolved.path)
+        } catch {
+          return rejection("not_found", `"${params.path ?? "."}" does not exist.`, params.path)
+        }
+        const root = await realpath(input.workspaceRoot)
+        const now = input.now ?? Date.now
+        const context: ScanContext = { caps: input.caps, now, deadline: now() + input.caps.grepScanMs, signal }
+        const candidates = info.isFile()
+          ? ({ files: [resolved.path] } satisfies Candidates)
+          : await collectCandidates(root, resolved.path, input.git ?? createNodeGitExec(), context)
 
-      const matches: KibitzerGrepMatch[] = []
-      let stopped = candidates.stopped
-      let bytes = 0
-      for (const file of candidates.files) {
-        if (context.signal?.aborted === true) {
-          stopped ??= "aborted"
-          break
+        const matches: KibitzerGrepMatch[] = []
+        let stopped = candidates.stopped
+        let bytes = 0
+        for (const file of candidates.files) {
+          if (context.signal?.aborted === true) {
+            stopped ??= "aborted"
+            break
+          }
+          if (bytes >= input.caps.grepScanBytes) {
+            stopped ??= "bytes"
+            break
+          }
+          if (now() >= context.deadline) {
+            stopped ??= "time"
+            break
+          }
+          if (!input.mayRead(file)) continue
+          const before = matches.length
+          const outcome = await grepFile(file, relative(root, file), pattern, matches, input.caps)
+          bytes += outcome.bytes
+          if ((matches.length > before || outcome.capped) && !(await input.allowedToRead(file, ctx))) {
+            matches.length = before
+            continue
+          }
+          if (outcome.capped) {
+            stopped ??= "matches"
+            break
+          }
         }
-        if (bytes >= input.caps.grepScanBytes) {
-          stopped ??= "bytes"
-          break
-        }
-        if (now() >= context.deadline) {
-          stopped ??= "time"
-          break
-        }
-        if (!input.mayRead(file)) continue
-        const outcome = await grepFile(file, relative(root, file), pattern, matches, input.caps)
-        bytes += outcome.bytes
-        if (outcome.capped) {
-          stopped ??= "matches"
-          break
-        }
-      }
-      return okJson(stopped === undefined ? { matches, truncated: false } : { matches, truncated: true, stopped })
-    }),
+        return okJson(stopped === undefined ? { matches, truncated: false } : { matches, truncated: true, stopped })
+      },
+    ),
   }
 }
 

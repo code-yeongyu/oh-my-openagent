@@ -14,7 +14,7 @@ import {
 import { rmEfaultTolerant } from "../../teardown.test-support"
 import { createWakeToolBudget, type WakeToolBudget } from "./budget"
 import { createKibitzerSidecarTools, type AnyKibitzerSidecarTool, type KibitzerSidecarToolsInput } from "./index"
-import type { KibitzerToolResult } from "./result"
+import type { KibitzerToolResult, SidecarToolContext } from "./result"
 
 export const IDENTITY = "agent-kibitzer-tools-test"
 export const AUTHOR: GitCommitAuthor = { agentId: IDENTITY, authorName: "Kibitzer Tools Test Agent" }
@@ -70,6 +70,18 @@ export async function commitLegacyMemory(repo: GitMemoryRepo, path: string, body
   ]) {
     const result = Bun.spawnSync(["git", ...argv], { cwd: repo.dir })
     if (result.exitCode !== 0) throw new Error(`git ${argv[0]} failed: ${result.stderr.toString()}`)
+  }
+}
+
+/** A session without rules: it runs a tool of `tools` as asked. */
+export function sessionOf(tools: readonly AnyKibitzerSidecarTool[]): SidecarToolContext {
+  return {
+    executeTool: async (name, args) => {
+      const tool = tools.find((candidate) => candidate.name === name)
+      if (tool === undefined) throw new Error(`no tool named ${name}`)
+      const result = await tool.execute(`nested-${name}`, args as never)
+      return { result, isError: result.isError === true } as never
+    },
   }
 }
 
@@ -129,7 +141,7 @@ export function harness(options: HarnessOptions): Harness {
     async call(name, params) {
       const tool = created.tools.find((candidate) => candidate.name === name)
       if (tool === undefined) throw new Error(`no tool named ${name}`)
-      return tool.execute(`call-${name}`, params as never)
+      return tool.execute(`call-${name}`, params as never, undefined, undefined, sessionOf(created.tools))
     },
   }
 }

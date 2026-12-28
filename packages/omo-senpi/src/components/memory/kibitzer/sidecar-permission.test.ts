@@ -118,6 +118,18 @@ test("#given a read rule in the user's settings #when the sidecar reads #then th
   expect(free).toContain("content of private.txt")
 })
 
+test("#given a read rule in the user's settings #when the sidecar searches #then that file's lines are left out, as in senpi's own grep", async () => {
+  const calls = [grep("."), grep("private.txt")]
+
+  const [all, named] = await answersTo({ permission: { read: { "private.txt": "deny" } } }, calls)
+  const [free] = await answersTo({}, calls)
+
+  expect(all).toContain("content of open.txt")
+  expect(all).not.toContain("content of private.txt")
+  expect(named).not.toContain("content of private.txt")
+  expect(free).toContain("content of private.txt")
+})
+
 test("#given a grep rule in the user's settings #when the sidecar searches #then the engine refuses it and still lets it read", async () => {
   const calls = [grep("private.txt"), read("open.txt")]
 

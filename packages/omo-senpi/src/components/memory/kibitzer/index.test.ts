@@ -15,6 +15,7 @@ import { GATE_ENTRY_TYPE, NUDGED_ENTRY_TYPE } from "./notice"
 import { kibitzerSidecarOwnerLockPath, kibitzerWakesFile, type KibitzerWakeRecord } from "./observe"
 import { KIBITZER_SIDECAR_TOOL_NAMES } from "./sidecar-prompt"
 import { withinMs } from "./sidecar.test-support"
+import { sessionOf } from "./tools/test-support"
 
 const K8S = "reference/kubernetes-rollouts.md"
 const HELM = "reference/helm-values.md"
@@ -188,7 +189,17 @@ describe("createKibitzerComposition", () => {
     for (const [name, params] of calls) {
       const tool = child.input.tools.find((entry) => entry.name === name)
       if (tool === undefined) throw new Error(`no ${name} tool`)
-      outputs.push(JSON.stringify(await tool.execute(`call-${outputs.length}`, params as never, undefined)))
+      outputs.push(
+        JSON.stringify(
+          await tool.execute(
+            `call-${outputs.length}`,
+            params as never,
+            undefined,
+            undefined,
+            sessionOf(child.input.tools),
+          ),
+        ),
+      )
     }
     child.settle(completed)
     await f.composition.whenIdle()
