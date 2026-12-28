@@ -148,12 +148,16 @@ describe("withLocalJournalLock", () => {
   test("#given a stale lock whose live pid now belongs to a different process #when acquiring #then the reused-pid lock is reclaimed", async () => {
     // given: the payload claims this live pid with a start identity that is not ours
     const lockPath = freshLockPath()
-    writeFileSync(lockPath, `${process.pid}\nps-lstart: Jan  1 00:00:00 2000\n`, {
+    const ownIdentity = await getProcessStartIdentity(process.pid)
+    const recordedIdentity =
+      ownIdentity === null
+        ? "ps-lstart: Jan  1 00:00:00 2000"
+        : `${ownIdentity.slice(0, ownIdentity.indexOf(":") + 1)}0`
+    writeFileSync(lockPath, `${process.pid}\n${recordedIdentity}\n`, {
       encoding: "utf8",
       mode: 0o600,
     })
 
-    const ownIdentity = await getProcessStartIdentity(process.pid)
     if (ownIdentity === null) {
       // when: the platform offers no start identity (win32), so the owner stays unverifiable
       const failure = await withLocalJournalLock(lockPath, async () => "acquired").then(

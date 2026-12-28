@@ -278,6 +278,17 @@
       "description": "Join an overlapping host pre-warm before committing the session's automatic execution mode"
     },
     {
+      "id": "session-transition-overlap",
+      "spec": "specs/tla/session-transition-overlap.tla.ts",
+      "watch": [
+        "packages/omo-senpi/src/components/task/session-transition-bridge.ts",
+        "packages/omo-senpi/src/components/task/event-bridge.ts",
+        "packages/omo-senpi/src/components/task/runtime-context.ts",
+        "packages/omo-senpi/src/components/task/completion-bridge.ts"
+      ],
+      "description": "Keep every overlapping transition fact until it ends, mark the strongest, and release a held completion only when all are gone"
+    },
+    {
       "id": "task-steering-combined",
       "spec": "specs/tla/task-steering-combined.tla.ts",
       "watch": [
@@ -748,6 +759,18 @@
         "packages/omo-senpi/src/extension/startup-deferral.test.ts"
       ],
       "description": "Deferred startup work opens once after the first provider request edge, the quiet wait or the hard ceiling; input only restarts the quiet wait, typing never restarts it, answers never open it, and shutdown drops pending work"
+    }
+,
+    {
+      "id": "memory-journal-lock",
+      "spec": "specs/tla/memory-journal-lock.tla.ts",
+      "watch": [
+        "packages/memory-core/src/journal/lock.ts",
+        "packages/memory-core/src/journal/lock.test.ts",
+        "packages/memory-core/src/journal/lock-recovery.test.ts",
+        "packages/memory-core/src/journal/lock-directory-guard.test.ts"
+      ],
+      "description": "Memory journal lock: directory flock guard keeps two new writers exclusive, crash releases the guard, and stale reclaim never removes a live new lock even beside an old contender"
     }
   ]
 }

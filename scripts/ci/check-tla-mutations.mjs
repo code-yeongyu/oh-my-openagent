@@ -8,6 +8,7 @@ import { autoModeMutations } from "./auto-mode-mutations.mjs"
 import { sessionLossMutations } from "./bundled-shell-session-loss-mutations.mjs"
 import { computerSessionMutations } from "./computer-session-mutations.mjs"
 import { configMigrationLockMutations } from "./config-migration-lock-mutations.mjs"
+import { memoryJournalLockMutations } from "./memory-journal-lock-mutations.mjs"
 import { flatAdoptionMutations } from "./flat-adoption-mutations.mjs"
 import { bundledShellMutations } from "./omo-native-bundled-shell-mutations.mjs"
 import { postMutationFormatterMutations } from "./post-mutation-formatter-mutations.mjs"
@@ -200,6 +201,23 @@ const faults = {
   ],
   "remote-watch-boundary": [["if (seq >= 257)", "if (seq > 257)", "atMostOncePerAttach", "replay"]],
   "remote-watch-compaction": [["if (seq <= high)", "if (seq < high)", "noDuplicateStatus", "replay"]],
+  "session-transition-overlap": [
+    [
+      '  switches--\n  sync("a")',
+      '  switches--\n  if (compacting && switches === 0 && buffered) {\n    mark = "compacting"\n    buffered = false\n    delivered = true\n    return\n  }\n  sync("a")',
+      "deliversOnlyWhenIdle",
+      "switchFail",
+    ],
+    // Lost closing event: the engine never sends session_switch_failed; wrongly treating the
+    // compaction end as its close would release the buffer before session_start (expected: held
+    // until session_start drops/delivers it, as today).
+    [
+      '  compacting = false\n  sync("a")',
+      '  compacting = false\n  if (lostSwitch) switches = 0\n  sync("a")',
+      "lostEventKeepsBufferHeld",
+      "compactEnd",
+    ],
+  ],
   "omo-native-setup": [
     ['phase = "replan"', 'phase = "consent"', "choicesUseCurrentProviders", "consent"],
     ['if (all || answer === "apply")', 'if (all || answer !== "error")', "needsApproval", "consent"],
@@ -529,6 +547,7 @@ const faults = {
       "lateEnd",
     ],
   ],
+  "memory-journal-lock": memoryJournalLockMutations,
   "post-mutation-formatter": postMutationFormatterMutations,
   "config-migration-lock": configMigrationLockMutations,
   "ulw-loop-continuation-steer": continuationSteerMutations,
