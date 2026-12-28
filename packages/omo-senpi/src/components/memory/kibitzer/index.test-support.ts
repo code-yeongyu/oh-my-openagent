@@ -66,6 +66,7 @@ export async function harness(
     readonly sessionModel?: SenpiModelPort
     readonly activeTools?: readonly string[]
     readonly permissionPreset?: string | undefined
+    readonly session?: { readonly grants?: ReadonlySet<string> } | undefined
   } = {
     categories: { quick: { model: "omo-mock/mock-1" } },
   },
@@ -195,6 +196,7 @@ export async function harness(
       get model(): unknown {
         return guard(setup.sessionModel)
       },
+      session: "session" in setup ? setup.session : { grants: undefined },
       hasPendingMessages: () => guard(false),
       isIdle: () => guard(false),
       ...(ctxOptions?.projectTrusted === undefined ? {} : { isProjectTrusted: () => guard(ctxOptions.projectTrusted) }),

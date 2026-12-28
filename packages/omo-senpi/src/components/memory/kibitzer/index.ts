@@ -120,6 +120,8 @@ interface CapturedSession {
   projectTrusted: boolean | undefined
   /** The parent session's own agent directory, where its settings and rules lie. */
   agentDir: string | undefined
+  /** Whether the engine says that the opener put no policy of its own on the session. */
+  unrestricted: boolean
 }
 
 interface SessionSidecar {
@@ -196,6 +198,7 @@ export function createKibitzerComposition(options: KibitzerCompositionOptions): 
       model: undefined,
       projectTrusted: undefined,
       agentDir: undefined,
+      unrestricted: false,
     }
     const repo = new GitMemoryRepo({ dir: context.identityPaths.repo, agentId: context.identity })
     const startChild = createKibitzerSidecarChildStarter({
@@ -212,7 +215,9 @@ export function createKibitzerComposition(options: KibitzerCompositionOptions): 
       ...options.childStarter,
     })
     // Nobody can be asked for a background read, so a preset that would ask gives none.
+    // A session with a policy of its own can carry file rules omo cannot ask for, so it gives none either.
     const fileAccess = () =>
+      captured.unrestricted &&
       FILE_READING_PRESETS.has(options.permissionPreset()) &&
       options.activeTools().some((name) => FILE_READING_TOOLS.has(name))
     // omo's own policy for the session's file tools: memory of other identities stays closed.
@@ -294,6 +299,8 @@ export function createKibitzerComposition(options: KibitzerCompositionOptions): 
     if (model !== undefined) record.captured.model = model
     if (projectTrusted !== undefined) record.captured.projectTrusted = projectTrusted
     if (isRecord(eventCtx) && typeof eventCtx.agentDir === "string") record.captured.agentDir = eventCtx.agentDir
+    record.captured.unrestricted =
+      isRecord(eventCtx) && isRecord(eventCtx.session) && eventCtx.session.grants === undefined
     let extraTexts: readonly string[]
     switch (kind) {
       case "prompt":

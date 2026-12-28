@@ -18,15 +18,19 @@ afterEach(() => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
 })
 
+type Call = readonly [tool: "read" | "grep", params: Readonly<Record<string, unknown>>]
+const read = (path: string): Call => ["read", { path }]
+const grep = (path: string): Call => ["grep", { pattern: "content", path }]
+
 /** The sidecar's own tools in a real child of a live parent; only the model's replies are scripted. */
-async function readsOf(settings: Record<string, unknown>, files: readonly string[]): Promise<readonly string[]> {
+async function answersTo(settings: Record<string, unknown>, calls: readonly Call[]): Promise<readonly string[]> {
   const senpi = await import("@code-yeongyu/senpi")
   const root = mkdtempSync(join(tmpdir(), "omo-sidecar-permission-"))
   roots.push(root)
   const agentDir = join(root, "agent")
   const cwd = join(root, "work")
   for (const directory of [agentDir, cwd]) mkdirSync(directory)
-  for (const file of files) writeFileSync(join(cwd, file), `content of ${file}`)
+  for (const file of ["private.txt", "open.txt"]) writeFileSync(join(cwd, file), `content of ${file}`)
   writeFileSync(join(agentDir, "settings.json"), JSON.stringify(settings))
 
   let turn = 0
@@ -54,12 +58,12 @@ async function readsOf(settings: Record<string, unknown>, files: readonly string
         answers = context.messages
           .filter((message) => message.role === "toolResult")
           .map((message) => JSON.stringify(message))
-        const file = files[turn++]
-        if (file === undefined) return streamMessage(assistant("scripted", "stop", "done", undefined, PROVIDER))
+        const call = calls[turn++]
+        if (call === undefined) return streamMessage(assistant("scripted", "stop", "done", undefined, PROVIDER))
         const reply = assistant("scripted", "toolUse", "", undefined, PROVIDER)
         return streamMessage({
           ...reply,
-          content: [{ type: "toolCall", id: `call-${turn}`, name: "read", arguments: { path: file } }],
+          content: [{ type: "toolCall", id: `call-${turn}`, name: call[0], arguments: call[1] }],
         })
       },
     },
@@ -104,10 +108,21 @@ async function readsOf(settings: Record<string, unknown>, files: readonly string
 }
 
 test("#given a read rule in the user's settings #when the sidecar reads #then the engine refuses that file and answers the other", async () => {
-  const files = ["private.txt", "open.txt"]
+  const calls = [read("private.txt"), read("open.txt")]
 
-  const [refused, answered] = await readsOf({ permission: { read: { "private.txt": "deny" } } }, files)
-  const [free] = await readsOf({}, files)
+  const [refused, answered] = await answersTo({ permission: { read: { "private.txt": "deny" } } }, calls)
+  const [free] = await answersTo({}, calls)
+
+  expect(refused).not.toContain("content of private.txt")
+  expect(answered).toContain("content of open.txt")
+  expect(free).toContain("content of private.txt")
+})
+
+test("#given a grep rule in the user's settings #when the sidecar searches #then the engine refuses it and still lets it read", async () => {
+  const calls = [grep("private.txt"), read("open.txt")]
+
+  const [refused, answered] = await answersTo({ permission: { grep: "deny" } }, calls)
+  const [free] = await answersTo({}, calls)
 
   expect(refused).not.toContain("content of private.txt")
   expect(answered).toContain("content of open.txt")
