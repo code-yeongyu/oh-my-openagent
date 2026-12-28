@@ -230,6 +230,42 @@ describe("look-at tool", () => {
       expect(result).toContain("multimodal-looker")
     })
 
+    test("#given OpenCode answers the prompt with an error #when the child has no assistant message #then look_at reports it without polling", async () => {
+      // given
+      const status = mock(async () => ({ data: {} }))
+      const lookAtTool = createLookAt(
+        unsafeTestValue({
+          client: {
+            app: {
+              agents: async () => ({
+                data: [{ name: "multimodal-looker", model: { providerID: "opencode", modelID: "missing-model" } }],
+              }),
+            },
+            session: {
+              get: async () => ({ data: { directory: "/project" } }),
+              create: async () => ({ data: { id: "ses_prompt_error_response" } }),
+              prompt: async () => ({
+                error: { name: "UnknownError", data: { message: "Unexpected server error." } },
+              }),
+              status,
+              messages: async () => ({ data: [{ info: { role: "user", time: { created: 1 } }, parts: [] }] }),
+            },
+          },
+          directory: "/project",
+        }),
+      )
+
+      // when
+      const result = await lookAtTool.execute(
+        { file_path: "/test/file.png", goal: "analyze image" },
+        createToolContext(),
+      )
+
+      // then
+      expect(result).toBe("Error: multimodal-looker failed (opencode/missing-model): Unexpected server error.")
+      expect(status).not.toHaveBeenCalled()
+    })
+
     // given sync prompt succeeds
     // when LookAt tool executed and no assistant message found
     // then returns error about no response

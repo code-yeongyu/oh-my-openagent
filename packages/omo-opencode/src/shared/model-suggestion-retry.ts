@@ -1,6 +1,7 @@
 import { parseModelSuggestion as parseModelSuggestionFromCore } from "@oh-my-opencode/model-core"
 import type { SessionPromptAsyncData, SessionPromptData } from "@opencode-ai/sdk"
 import { log } from "./logger"
+import { isRecord } from "./record-type-guard"
 import { createPromptTimeoutContext, PROMPT_TIMEOUT_MS, type PromptRetryOptions } from "./prompt-timeout-context"
 import {
   dispatchInternalPrompt,
@@ -34,6 +35,12 @@ function isAgentResolutionError(error: unknown): boolean {
 
 function shouldReleaseReservationAfterFailedAsyncPrompt(error: unknown): boolean {
   return parseModelSuggestionFromCore(error) !== null || isAgentResolutionError(error)
+}
+
+function throwReturnedPromptError(response: unknown): void {
+  if (isRecord(response) && response.error !== undefined && response.error !== null) {
+    throw response.error
+  }
 }
 
 type PromptAsyncArgs = Omit<SessionPromptAsyncData, "url" | "body"> & {
@@ -154,6 +161,9 @@ export async function promptSyncWithModelSuggestionRetry(
       if (!isInternalPromptDispatchAccepted(promptResult)) {
         throw new Error(`prompt skipped by gate: ${promptResult.status}`)
       }
+      if (promptResult.status === "dispatched") {
+        throwReturnedPromptError(promptResult.response)
+      }
       if (timeoutContext.wasTimedOut()) {
         throw new Error(`prompt timed out after ${timeoutMs}ms`)
       }
@@ -219,6 +229,9 @@ export async function promptSyncWithModelSuggestionRetry(
       }
       if (!isInternalPromptDispatchAccepted(promptResult)) {
         throw new Error(`prompt skipped by gate: ${promptResult.status}`)
+      }
+      if (promptResult.status === "dispatched") {
+        throwReturnedPromptError(promptResult.response)
       }
       if (timeoutContext.wasTimedOut()) {
         throw new Error(`prompt timed out after ${timeoutMs}ms`)
