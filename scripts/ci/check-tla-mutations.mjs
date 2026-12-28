@@ -902,6 +902,41 @@ const faults = {
     ],
     ['  entry = "absent"\n  lookAgain = false', "  lookAgain = false", "heldExactlyBySessions", "closeSession"],
   ],
+  "startup-request-gate": [
+    [
+      "  inputSeen = true\n  quietProgress = 0\n",
+      '  inputSeen = true\n  openBy("input")\n',
+      "inputDoesNotOpenGate",
+      "input",
+    ],
+    [
+      "export function answer() {\n  answerSeen = true\n}",
+      'export function answer() {\n  answerSeen = true\n  openBy("answer")\n}',
+      "answerIsNotTheGate",
+      "answer",
+    ],
+    [
+      '  if (!shutdown) openBy("request")',
+      "  // old rule: request left did not open the gate",
+      "requestLeftOpensGate",
+      "requestLeft",
+    ],
+    [
+      'if (quietProgress >= 2) openBy("quiet")',
+      "if (quietProgress >= 2) runQueued()",
+      "quietElapsedOpensGate",
+      "typing",
+    ],
+    ['if (maxProgress >= 4) openBy("limit")', "if (maxProgress >= 4) runQueued()", "limitOpensGate", "typing"],
+    ['  if (gate === "open") return\n', "", "openedAtMostOnce", "requestLeft"],
+    ["  shutdown = true\n  queued = false\n", "  shutdown = true\n", "shutdownDropsQueued", "stop"],
+    [
+      "export function typing() {\n  typed = true\n  advance()\n}",
+      'export function typing() {\n  typed = true\n  quietProgress = 0\n  if (maxProgress < 4) maxProgress += 1\n  if (maxProgress >= 4) openBy("limit")\n}',
+      "typingWithoutInputOpensOnQuiet",
+      "typing",
+    ],
+  ],
 }
 
 const { models } = JSON.parse(readFileSync("specs/tla/manifest.json", "utf8"))
