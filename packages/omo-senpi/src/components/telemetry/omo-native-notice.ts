@@ -1,3 +1,4 @@
+import { isTelemetrySwitchedOffInUserConfig } from "@oh-my-opencode/omo-config-core"
 import type { TelemetryDiagnosticInput, TelemetryEnv } from "@oh-my-opencode/telemetry-core"
 
 import type { ComponentContext, SenpiExtensionAPI } from "../../extension/types"
@@ -21,6 +22,8 @@ export type OmoNativeNoticeOptions = {
   readonly diagnostics?: (input: TelemetryDiagnosticInput) => void
   readonly env?: TelemetryEnv
   readonly stateDir?: string
+  /** The engine's own arguments; `--no-ask-user` there says nobody answers this terminal. */
+  readonly argv?: readonly string[]
 }
 
 export type OmoNativeNoticeRegistration = {
@@ -34,12 +37,15 @@ export type OmoNativeNoticeRegistration = {
  * consented. Only an interactive TUI session has that dialog: senpi's RPC mode binds a real UI context
  * whose `confirm` is forwarded to the client, and print mode's no-op `confirm` answers `false`, so the
  * presence of `confirm` proves nothing. Asking in an RPC session held `open_session` forever, because
- * no client can answer while the session is still opening (#15213, #15196). The question is skipped when the machine already opted out through the env matrix or
- * runs automated, because that user has already decided.
+ * no client can answer while the session is still opening (#15213, #15196). The question is skipped when the machine
+ * already opted out, through the env matrix or the persisted switch the question itself names, or runs automated,
+ * because that user has already decided. It is also skipped under `--no-ask-user`: a dialog there holds the session's
+ * first prompt until a person comes by.
  */
 export function createOmoNativeNoticeRegistration(options: OmoNativeNoticeOptions = {}): OmoNativeNoticeRegistration {
   const env = options.env ?? process.env
   const stateDir = options.stateDir ?? getOmoNativeStateDir(env)
+  const argv = options.argv ?? process.argv
   let diagnosticEmitted = false
 
   const reportOnce = (error: unknown): void => {
@@ -56,7 +62,9 @@ export function createOmoNativeNoticeRegistration(options: OmoNativeNoticeOption
   const mayAsk = (): boolean => {
     try {
       return (
+        !argv.includes("--no-ask-user") &&
         automatedRunReason(env) === undefined &&
+        !isTelemetrySwitchedOffInUserConfig(env) &&
         isTelemetryClientEnabled({ env, product: createOmoNativeProductConfig() })
       )
     } catch {

@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { describe, expect, it } from "bun:test"
@@ -229,6 +229,40 @@ describe("OmO Native telemetry consent question", () => {
       rmSync(stateDir, { recursive: true, force: true })
     }
   })
+
+  for (const decided of [
+    { name: "telemetry switched off in the user's omo.jsonc", config: '{ "telemetry": { "enabled": false } }', argv: [] },
+    { name: "an engine started with --no-ask-user", config: undefined, argv: ["omo", "--no-ask-user"] },
+  ]) {
+    it(`#given ${decided.name} #when a session starts #then no question is asked and nothing is recorded`, async () => {
+      const stateDir = mkdtempSync(join(tmpdir(), "omo-consent-q-"))
+      try {
+        const env = {
+          POSTHOG_API_KEY: "test-api-key",
+          SENPI_CODING_AGENT_DIR: stateDir,
+          HOME: stateDir,
+          OMO_TELEMETRY_ALLOW_AUTOMATION: "1",
+        }
+        if (decided.config !== undefined) {
+          mkdirSync(join(stateDir, ".omo"))
+          writeFileSync(join(stateDir, ".omo", "omo.jsonc"), decided.config)
+        }
+        const pi = new FakeExtensionAPI()
+        createOmoNativeNoticeRegistration({ env, stateDir, argv: decided.argv }).register(pi, {
+          config: pi,
+          logger: createSilentLogger(),
+        })
+        const questions: Question[] = []
+
+        await pi.dispatch("session_start", {}, askOnceUi(true, questions))
+
+        expect(questions).toEqual([])
+        expect(existsSync(consentMarkerPath(stateDir))).toBe(false)
+      } finally {
+        rmSync(stateDir, { recursive: true, force: true })
+      }
+    })
+  }
 
   it("#given the unconfigured project key #when a session starts #then no question is asked", async () => {
     const stateDir = mkdtempSync(join(tmpdir(), "omo-consent-q-"))
