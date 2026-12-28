@@ -32,14 +32,14 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/tla-tool
-          key: tla-tool-${{ runner.os }}-0.0.24
+          key: tla-tool-${{ runner.os }}-0.0.25
       - name: Install TLA-ts into temp tool dir
         shell: bash
         run: |
           set -euo pipefail
           if [ ! -f "$RUNNER_TEMP/tla-tool/node_modules/tla/dist/index.js" ]; then
             mkdir -p "$RUNNER_TEMP/tla-tool"
-            npm --prefix "$RUNNER_TEMP/tla-tool" install --no-save --silent tla@0.0.24
+            npm --prefix "$RUNNER_TEMP/tla-tool" install --no-save --silent tla@0.0.25
           fi
       - name: Check that every planted fault breaks its property
         shell: bash
@@ -77,14 +77,14 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/tla-tool
-          key: tla-tool-${{ runner.os }}-0.0.24
+          key: tla-tool-${{ runner.os }}-0.0.25
       - name: Install TLA-ts into temp tool dir
         shell: bash
         run: |
           set -euo pipefail
           if [ ! -f "$RUNNER_TEMP/tla-tool/node_modules/tla/dist/index.js" ]; then
             mkdir -p "$RUNNER_TEMP/tla-tool"
-            npm --prefix "$RUNNER_TEMP/tla-tool" install --no-save --silent tla@0.0.24
+            npm --prefix "$RUNNER_TEMP/tla-tool" install --no-save --silent tla@0.0.25
           fi
       - name: Run review evidence checks
         shell: bash
