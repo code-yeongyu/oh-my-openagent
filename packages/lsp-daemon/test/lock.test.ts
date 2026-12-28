@@ -149,6 +149,23 @@ describe("daemon lock", () => {
 			expect(tryAcquireLock(leave({ createdAt: beforeBoot }))).not.toBeNull();
 		});
 
+		it.skipIf(process.platform === "win32")("#when it is a bare pid from before this boot #then the lock is taken", () => {
+			const lockPath = tempLockPath();
+			mkdirSync(join(lockPath, ".."), { recursive: true });
+			writeFileSync(lockPath, `${process.pid}\n`);
+			const beforeBoot = new Date(Date.now() - uptime() * 1_000 - WEEK_MS);
+			utimesSync(lockPath, beforeBoot, beforeBoot);
+			expect(tryAcquireLock(lockPath)).not.toBeNull();
+		});
+
+		it.skipIf(process.platform === "win32")("#when only its mutation guard is left #then the lock is taken", () => {
+			const lockPath = tempLockPath();
+			mkdirSync(join(lockPath, ".."), { recursive: true });
+			const guard = { pid: process.pid, nonce: "gone", createdAt: Date.now(), identity: "linux:another-boot:1" };
+			writeFileSync(`${lockPath}.mutation`, `${JSON.stringify(guard)}\n`);
+			expect(tryAcquireLock(lockPath)).not.toBeNull();
+		});
+
 		it("#when an older release wrote it since this boot #then the lock stays held", () => {
 			expect(tryAcquireLock(leave({ createdAt: Date.now() }))).toBeNull();
 		});

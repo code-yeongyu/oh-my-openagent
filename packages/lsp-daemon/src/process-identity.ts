@@ -23,6 +23,8 @@ export function isProcessAlive(pid: number): boolean {
 /**
  * What tells a process from a later one that wears its pid, or null when the platform cannot say. Neither form moves
  * with the wall clock: Linux counts start ticks within one boot, and macOS keeps the start time it stamped at the fork.
+ * `memory-core/src/locks/process-identity.ts` answers the same question asynchronously and for more platforms; the lock
+ * here is taken synchronously, and this package does not depend on memory-core.
  */
 export function readProcessIdentity(pid: number): string | null {
 	if (process.platform === "linux") {
