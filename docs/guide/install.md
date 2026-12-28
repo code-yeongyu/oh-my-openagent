@@ -137,7 +137,7 @@ Then remove `%USERPROFILE%\.local\bin` from your User `PATH` if nothing else liv
 
 ## Behind a proxy or offline
 
-The installer needs HTTPS access to `get.omo.dev`. If that fails, it falls back to `registry.npmjs.org` (to resolve the channel) and `github.com` (for the files). On macOS, Linux and WSL it downloads with `curl` (or `wget`), which honor the `https_proxy` / `HTTPS_PROXY` environment variables. Windows PowerShell uses the system proxy settings.
+The installer needs HTTPS access to `get.omo.dev`. Only there does it learn the current version, so without an answer it stops and installs nothing; try again later, or pass an exact version. If only the files are unreachable there, it takes them from `github.com`. On macOS, Linux and WSL it downloads with `curl` (or `wget`), which honor the `https_proxy` / `HTTPS_PROXY` environment variables. Windows PowerShell uses the system proxy settings.
 
 The binary is self-contained. On first run it unpacks its runtime into `~/.omo/binary-runtime/<version>/` without downloading anything, so it runs on a machine with no internet access. To install on such a machine, download the asset for your platform and `SHA256SUMS` from [GitHub Releases](https://github.com/code-yeongyu/oh-my-openagent/releases) on a connected machine, verify it, and copy it to `~/.local/bin/omo`. The asset names and the manual steps are in the [compiled binary guide](https://github.com/code-yeongyu/oh-my-openagent/blob/dev/docs/guide/binary-install.md). Teams with an internal mirror can point `OMO_INSTALL_BASE_URL` at a server that copies the `get.omo.dev` paths (`/channels/<channel>`, `/v/<version>/<asset>`).
 

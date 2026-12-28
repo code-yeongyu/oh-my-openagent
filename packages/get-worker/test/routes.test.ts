@@ -60,13 +60,17 @@ describe("channel pointers", () => {
     expect(cached.headers.get("Cache-Control")).toBe("no-cache")
   })
 
-  test("falls back to the npm dist-tag and maps the npm pre-release form to the GitHub tag", async () => {
+  test("answers 503 without a pointer and asks no other source, which could name an older release", async () => {
     const h = harness()
-    globalThis.fetch = (async () =>
-      Response.json({ latest: "5.1.1", beta: "5.2.0-0.beta.3" })) as unknown as typeof fetch
-    const response = await route(get("/channels/beta"), h.ctx)
-    expect(await response.text()).toBe("5.2.0-beta.3\n")
-    expect(response.headers.get("X-Omo-Source")).toBe("npm")
+    const asked: string[] = []
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      asked.push(String(input))
+      return Response.json({ latest: "5.1.1", beta: "5.1.1" })
+    }) as unknown as typeof fetch
+    const response = await route(get("/channels/latest"), h.ctx)
+    expect(response.status).toBe(503)
+    expect(response.headers.get("Cache-Control")).toBe("no-store")
+    expect(asked).toEqual([])
   })
 
   test("rejects an unknown channel", async () => {
