@@ -13,6 +13,7 @@ import {
   startTransientScopeArgs,
   type HostScopeProbes,
 } from "../host-scope"
+import { userLingers } from "../bin/lib/linger.js"
 import { INTERNAL_SUPERVISOR_FLAG } from "../supervisor-fast-path"
 
 const SUPERVISOR_ARGS = [INTERNAL_SUPERVISOR_FLAG, "--socket", "/tmp/p.sock"]
@@ -127,6 +128,25 @@ describe("host scope decision", () => {
     ).toBeDefined()
   })
 
+  test.skipIf(process.platform === "win32")("asks logind whether the uid lingers and takes no answer as yes", () => {
+    const dir = mkdtempSync(join(tmpdir(), "omo-linger-"))
+    const loginctl = join(dir, "loginctl")
+    // uid 1000 does not linger, 1001 does, logind does not know any other
+    writeFileSync(
+      loginctl,
+      '#!/bin/sh\n[ "$1 $3 $4 $5" = "show-user -p Linger --value" ] || exit 2\ncase $2 in 1000) echo no ;; 1001) echo yes ;; *) exit 1 ;; esac\n',
+    )
+    chmodSync(loginctl, 0o755)
+    try {
+      expect(userLingers(1000, loginctl)).toBe(false)
+      expect(userLingers(1001, loginctl)).toBe(true)
+      expect(userLingers(4242, loginctl)).toBe(true)
+      expect(userLingers(1000, join(dir, "missing"))).toBe(true)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
   test("reads the cgroup v2 path and ignores v1 lines", () => {
     expect(cgroupPath("12:memory:/legacy\n0::/user.slice/a.scope\n")).toBe("/user.slice/a.scope")
     expect(cgroupPath("12:memory:/legacy\n")).toBeUndefined()
@@ -149,7 +169,7 @@ describe("host scope against the user manager", () => {
     const pid = dummy.pid
     if (pid === undefined) throw new Error("sleep did not start")
     try {
-      const plan = planHostScope(live, pid, `test${Date.now().toString(16)}`)
+      const plan = planHostScope({ ...live, lingers: () => true }, pid, `test${Date.now().toString(16)}`)
       if (plan === undefined) throw new Error("no plan on a host with a user manager")
 
       // when

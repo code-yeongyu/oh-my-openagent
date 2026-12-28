@@ -383,7 +383,7 @@ describe("omo daemon", () => {
     ["linux", false, true],
     ["linux", true, false],
     ["darwin", false, false],
-  ] as const)("a pinned run on %s, outliving a logout: %s, warns: %s", async (platform, outlives, warns) => {
+  ] as const)("a pinned run on %s, user lingers: %s, warns: %s", async (platform, lingers, warns) => {
     const { pluginRoot, agentDir } = workspace()
     const stderr = capture()
 
@@ -395,7 +395,7 @@ describe("omo daemon", () => {
       stdout: capture(),
       stderr,
       platform,
-      outlivesLogout: () => outlives,
+      lingers: () => lingers,
       threadSdk: warmingSdk().threadSdk,
     })
 
