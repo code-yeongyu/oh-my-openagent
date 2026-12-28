@@ -58,39 +58,43 @@ function installClock(start: number) {
 }
 
 describe("withLocalJournalLock directory guard", () => {
-  test("#given a new holder whose lock an old contender removed #when a new contender tries #then the directory guard keeps it out", async () => {
-    const lockPath = freshLockPath()
-    const ready = join(lockPath, "..", "ready")
-    const release = join(lockPath, "..", "release")
-    const child = Bun.spawn({
-      cmd: [process.execPath, "-e", holderSource(), lockPath, ready, release],
-      stdout: "ignore",
-      stderr: "pipe",
-    })
-    try {
-      await waitForFile(ready, child)
-      expect(readFileSync(lockPath, "utf8").startsWith(`${child.pid}\n`)).toBe(true)
-      // An old omo stale reclaimer unlinks the live new holder's lock without taking the directory guard.
-      unlinkSync(lockPath)
-      const start = realDateNow()
-      const clock = installClock(start)
-      const firstRead = clock.afterNextRead()
-      const acquisition = withLocalJournalLock(lockPath, async () => "entered").then(
-        () => "entered",
-        (error: unknown) => error,
-      )
-      await firstRead
-      clock.set(start + ACQUISITION_WAIT_MS + 1)
-      const result = await acquisition
-      expect(result).toBeInstanceOf(Error)
-      expect((result as Error).name).toBe("JournalLockTimeoutError")
-      expect(existsSync(ready)).toBe(true)
-      expect(existsSync(lockPath)).toBe(false)
-    } finally {
-      writeFileSync(release, "go")
-      await child.exited
-    }
-  })
+  // Windows has no lock on a folder; there the lock file alone decides, as before.
+  test.skipIf(process.platform === "win32")(
+    "#given a new holder whose lock an old contender removed #when a new contender tries #then the directory guard keeps it out",
+    async () => {
+      const lockPath = freshLockPath()
+      const ready = join(lockPath, "..", "ready")
+      const release = join(lockPath, "..", "release")
+      const child = Bun.spawn({
+        cmd: [process.execPath, "-e", holderSource(), lockPath, ready, release],
+        stdout: "ignore",
+        stderr: "pipe",
+      })
+      try {
+        await waitForFile(ready, child)
+        expect(readFileSync(lockPath, "utf8").startsWith(`${child.pid}\n`)).toBe(true)
+        // An old omo stale reclaimer unlinks the live new holder's lock without taking the directory guard.
+        unlinkSync(lockPath)
+        const start = realDateNow()
+        const clock = installClock(start)
+        const firstRead = clock.afterNextRead()
+        const acquisition = withLocalJournalLock(lockPath, async () => "entered").then(
+          () => "entered",
+          (error: unknown) => error,
+        )
+        await firstRead
+        clock.set(start + ACQUISITION_WAIT_MS + 1)
+        const result = await acquisition
+        expect(result).toBeInstanceOf(Error)
+        expect((result as Error).name).toBe("JournalLockTimeoutError")
+        expect(existsSync(ready)).toBe(true)
+        expect(existsSync(lockPath)).toBe(false)
+      } finally {
+        writeFileSync(release, "go")
+        await child.exited
+      }
+    },
+  )
 
   test("#given a live owner recorded in a different identity scheme #when a contender takes its turn #then the owner's lock is kept", async () => {
     const lockPath = freshLockPath()
