@@ -74,6 +74,10 @@ async function respawnFresh(input: {
       cwd: rebuilt.spec.cwd,
       state_dir: rebuilt.spec.stateDir,
       prompt: rebuilt.spec.prompt,
+      // Even without a transcript to reopen, a recorded host cannot migrate an opted-out child.
+      ...(rebuilt.spec.rules === false && input.record.host_session !== undefined
+        ? { hostSocket: input.record.host_session.socket }
+        : {}),
       ...respawnLaunchFacts(input.record, rebuilt, trusted),
     })
     return { ok: true, handle: adaptRpcHandle(handle) }

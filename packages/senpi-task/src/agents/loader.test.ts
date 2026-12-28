@@ -37,6 +37,29 @@ afterEach(() => {
 })
 
 describe("loadAgents", () => {
+  test("#given Markdown agent rules #when config overlays them #then missing keys keep the rules policy and explicit keys replace it", () => {
+    const fixture = makeFixture()
+    const directory = join(fixture.project, ".senpi", "agent")
+    writeText(join(directory, "inherit.md"), "---\nrules: false\n---\nSynthetic persona")
+    writeText(join(directory, "override.md"), "---\nrules: false\n---\nSynthetic persona")
+    const invalid = join(directory, "invalid.md")
+    writeText(invalid, '---\nrules: "false"\n---\nSynthetic persona')
+    writeText(
+      join(fixture.project, ".omo", "omo.json"),
+      `{"agents":{"inherit":{"model":"test/model"},"override":{"rules":true},"default":{"model":"test/model"}}}`,
+    )
+
+    const result = loadAgents({ homeDir: fixture.home, projectDir: fixture.project })
+
+    expect(result.agents.inherit).toMatchObject({ model: "test/model", rules: false })
+    expect(result.agents.override).toHaveProperty("rules", true)
+    expect(result.agents.default).not.toHaveProperty("rules")
+    expect(result.agents.invalid).toBeUndefined()
+    expect(result.diagnostics).toEqual([
+      expect.objectContaining({ kind: "validation", path: invalid, issuePaths: ["rules"] }),
+    ])
+  })
+
   test("#given home and project files #when loading #then later configured locations override earlier names", () => {
     // given
     const fixture = makeFixture()

@@ -129,6 +129,7 @@ export type ChildSpec = {
   readonly ownApprovalMode?: { readonly allowTools: readonly string[] }
   readonly agentType?: string
   readonly instructions?: string
+  readonly rules?: false
   readonly prompt: string
   /**
    * System prompt that REPLACES senpi's default for this child: the minimal child loader returns

@@ -28,6 +28,34 @@ function expectResolved(
 }
 
 describe("createTaskChildPlanner", () => {
+  test("#given one opted-out agent #when planning named agents and unrelated routes #then only the opt-out reaches the child plan", () => {
+    const selected = "openai/gpt-5.5"
+    const plan = createTaskChildPlanner(
+      { categories: { quick: { model: selected } } },
+      {
+        optedOut: { name: "optedOut", model: selected, rules: false },
+        optedIn: { name: "optedIn", model: selected, rules: true },
+        unspecified: { name: "unspecified", model: selected },
+      },
+      () => registry([model("openai", "gpt-5.5")]),
+    )
+    const spec = { prompt: "Review.", parent_session_id: "parent-1", depth: 0 }
+
+    expect(expectResolved(plan({ ...spec, subagent_type: "optedOut" })).plan).toHaveProperty("rules", false)
+    expect(expectResolved(plan({ ...spec, subagent_type: "optedOut", model: selected })).plan).toHaveProperty(
+      "rules",
+      false,
+    )
+    for (const route of [
+      { subagent_type: "optedIn" },
+      { subagent_type: "unspecified" },
+      { category: "quick" },
+      { model: selected },
+    ]) {
+      expect(expectResolved(plan({ ...spec, ...route })).plan).not.toHaveProperty("rules")
+    }
+  })
+
   test("#given a category with model metadata #when planned #then resolved_model preserves display, variant, and reasoning effort", () => {
     // given
     const planner = createTaskChildPlanner(

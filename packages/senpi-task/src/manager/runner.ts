@@ -118,8 +118,9 @@ export function createRpcManagedRunner(runner: RpcRunnerLike): ManagedRunner {
  * no carrier on this platform can hold refuse the launch here (`PersonaTooLargeError`), before any runner I/O.
  */
 export function rpcPersona(spec: Pick<ManagedStartSpec, keyof RpcPersona>): RpcPersona {
-  const persona = {
+  const persona: RpcPersona = {
     ...(spec.instructions !== undefined ? { instructions: spec.instructions } : {}),
+    ...(spec.rules === false ? { rules: false } : {}),
     ...(spec.toolAllowlist !== undefined ? { toolAllowlist: spec.toolAllowlist } : {}),
     ...(spec.toolDenylist !== undefined ? { toolDenylist: spec.toolDenylist } : {}),
     ...(spec.memberScopedToolNames !== undefined ? { memberScopedToolNames: spec.memberScopedToolNames } : {}),
@@ -153,6 +154,7 @@ function toChildSpec(spec: ManagedStartSpec, context: InProcessSessionContext): 
     ...(spec.resolvedModel !== undefined ? { resolvedModel: spec.resolvedModel } : {}),
     ...(spec.agentType !== undefined ? { agentType: spec.agentType } : {}),
     ...(spec.instructions !== undefined ? { instructions: spec.instructions } : {}),
+    ...(spec.rules === false ? { rules: false } : {}),
     ...(spec.toolAllowlist !== undefined ? { toolAllowlist: spec.toolAllowlist } : {}),
     ...(spec.toolDenylist !== undefined ? { toolDenylist: spec.toolDenylist } : {}),
     ...(spec.includeTaskTools !== undefined ? { includeTaskTools: spec.includeTaskTools } : {}),

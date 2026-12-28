@@ -16,6 +16,46 @@ function makeFixture(config: string): { readonly cwd: string; readonly homeDir: 
 }
 
 describe("the [native] harness block", () => {
+  test("#given layered agent rules #when the Native profile resolves #then only explicit booleans override earlier values", () => {
+    const fixture = makeFixture(`{
+      "agents": { "finder": { "rules": true }, "invalid": { "rules": false } },
+      "[native]": { "agents": { "finder": { "rules": false }, "restored": { "rules": false } } },
+      "profiles": { "focus": { "[native]": { "agents": { "restored": { "rules": true } } } } }
+    }`)
+    try {
+      mkdirSync(join(fixture.cwd, ".omo"))
+      writeFileSync(
+        join(fixture.cwd, ".omo", "omo.json"),
+        `{
+          "agents": {
+            "finder": { "model": "test/model" },
+            "invalid": { "rules": "true", "model": "test/model" },
+            "default": { "model": "test/model" }
+          }
+        }`,
+      )
+
+      const result = loadOmoConfig({
+        cwd: fixture.cwd,
+        env: { HOME: fixture.homeDir, OMO_PROFILE: "focus" },
+        harness: "native",
+        platform: "linux",
+      })
+
+      expect(result.config.agents).toEqual({
+        finder: { model: "test/model", rules: false },
+        invalid: { model: "test/model", rules: false },
+        default: { model: "test/model" },
+        restored: { rules: true },
+      })
+      expect(result.diagnostics.map(({ kind, issuePaths }) => ({ kind, issuePaths }))).toEqual([
+        { kind: "invalid-value", issuePaths: ["agents.invalid.rules"] },
+      ])
+    } finally {
+      rmSync(fixture.root, { force: true, recursive: true })
+    }
+  })
+
   test("#given a config whose harness block is spelled [native] #when loading the native view #then its values are applied", () => {
     // given
     const fixture = makeFixture(`{

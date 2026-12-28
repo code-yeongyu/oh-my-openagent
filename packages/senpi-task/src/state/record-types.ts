@@ -71,6 +71,7 @@ export type SpawnSpecV1 = {
   readonly cwd: string
   readonly prompt: string
   readonly instructions?: string
+  readonly rules?: boolean
   readonly member_scoped_tool_names?: readonly string[]
 }
 

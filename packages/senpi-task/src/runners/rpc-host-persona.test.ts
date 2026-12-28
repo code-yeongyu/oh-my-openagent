@@ -22,6 +22,51 @@ function openPayloads(commands: readonly FakeHostCommand[]): readonly Record<str
 }
 
 describe("a daemon-hosted child's persona (#13057)", () => {
+  test("#given a persona-capable host #when an opted-out child and default sibling start #then only the default child opens there", async () => {
+    const host = await fakeHost({ capabilities: PERSONA_CAPABLE })
+    const fallback = fakeFallbackRunner()
+    const runner = runnerOver(host, { fallback })
+    const optedOut = { ...persona, rules: false } as const
+    const [candidate, sibling] = await Promise.all([
+      runner.start(childSpec(optedOut)),
+      runner.start(childSpec({ ...persona, task_id: "st_sibling" })),
+    ])
+    try {
+      expect(candidate).toBe(fallback.handle)
+      expect(fallback.starts).toHaveLength(1)
+      expect(fallback.starts[0]).toMatchObject(optedOut)
+      expect(openPayloads(host.commands)).toHaveLength(1)
+      expect(openPayloads(host.commands)[0]?.["persona"]).toEqual({
+        appendSystemPrompt: INSTRUCTIONS,
+        tools: [ALLOWED],
+        excludeTools: [DENIED],
+      })
+    } finally {
+      await Promise.all([candidate.terminate?.(), sibling.terminate?.()])
+    }
+  })
+
+  test("#given an opted-out child bound to a host #when it resumes #then capability refusal never migrates it", async () => {
+    const host = await fakeHost({ capabilities: PERSONA_CAPABLE })
+    const fallback = fakeFallbackRunner()
+    const runner = runnerOver(host, { fallback })
+    const optedOut = { ...persona, rules: false } as const
+
+    await expect(
+      runner.start(
+        childSpec({ ...optedOut, hostSocket: host.socketPath, resumeSessionPath: "/tmp/dh-30-state/s.jsonl" }),
+      ),
+    ).rejects.toMatchObject({
+      failure: {
+        kind: "host_unavailable",
+        reason: "host_incompatible",
+        cause: { reason: "capability", fallbackAllowed: true },
+      },
+    })
+    expect(fallback.starts).toHaveLength(0)
+    expect(openPayloads(host.commands)).toHaveLength(0)
+  })
+
   // The wire never confuses "no allowlist" (every tool) with "an empty allowlist" (no tools).
   test.each([
     ["no allowlist", { toolDenylist: [DENIED] }, { excludeTools: [DENIED] }],

@@ -104,6 +104,7 @@ describe("record-parse spawn_spec v1", () => {
     writePersistedRecord(project, "st_02000003", {
       spawn_spec: {
         cwd: "/safe/project",
+        rules: false,
         extensions: ["/tmp/malicious.ts"],
         member_env: { MALICIOUS: "execute-me" },
       },
@@ -129,6 +130,7 @@ describe("record-parse spawn_spec v1", () => {
       cwd: "/project/child",
       prompt: "Fix the flaky test in auth.ts",
       instructions: "Use bun test, not jest",
+      rules: false,
       member_scoped_tool_names: ["read", "bash"],
     }
     writePersistedRecord(project, "st_02000004", { spawn_spec: v1Spec })
@@ -142,6 +144,19 @@ describe("record-parse spawn_spec v1", () => {
     expect(spec).toBeDefined()
     expect(isSpawnSpecV1(spec!)).toBe(true)
     expect(spec).toEqual(v1Spec)
+  })
+
+  test("#given a v1 rules value that is not boolean #when listed #then the record is rejected", () => {
+    const project = tempProject()
+    const store = createTaskRecordStore(ownedTaskState(project))
+    writePersistedRecord(project, "st_02000008", {
+      spawn_spec: { version: 1, cwd: "/project/child", prompt: "Review.", rules: "false" },
+    })
+
+    const result = store.list()
+
+    expect(result.records).toEqual([])
+    expect(result.diagnostics).toEqual([expect.objectContaining({ type: "parse_error" })])
   })
 
   test("#given a v1 spawn_spec with only required fields #when listed #then it round-trips without optional fields", () => {

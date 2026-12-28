@@ -143,6 +143,7 @@ export function buildManagedSpec(input: {
     ...(plan.variant !== undefined ? { reasoning: plan.variant, variant: plan.variant } : {}),
     ...(record.agent_type !== undefined ? { agentType: record.agent_type } : {}),
     ...(instructions !== undefined ? { instructions } : {}),
+    ...(plan.rules === false ? { rules: false } : {}),
     ...(record.tool_allow !== undefined ? { toolAllowlist: launchToolAllowlist(record) } : {}),
     ...(record.tool_deny !== undefined ? { toolDenylist: record.tool_deny } : {}),
     includeTaskTools: record.owner?.kind !== "dag",
@@ -166,6 +167,7 @@ export function buildSpawnSpecV1(spec: ManagedStartSpec): SpawnSpecV1 {
     cwd: spec.cwd,
     prompt: spec.prompt,
     ...(spec.instructions !== undefined ? { instructions: spec.instructions } : {}),
+    ...(spec.rules === false ? { rules: false } : {}),
     ...(spec.memberScopedToolNames !== undefined ? { member_scoped_tool_names: spec.memberScopedToolNames } : {}),
   }
 }
@@ -204,6 +206,7 @@ export function buildRespawnManagedSpec(record: TaskRecord, stateDir: string): B
       ...resolvedReasoningFields(record.resolved_model),
       ...(record.agent_type !== undefined ? { agentType: record.agent_type } : {}),
       ...(spawnSpec.instructions !== undefined ? { instructions: spawnSpec.instructions } : {}),
+      ...(spawnSpec.rules === false ? { rules: false } : {}),
       ...(record.tool_allow !== undefined ? { toolAllowlist: launchToolAllowlist(record) } : {}),
       ...(record.tool_deny !== undefined ? { toolDenylist: record.tool_deny } : {}),
       includeTaskTools: record.owner?.kind !== "dag",

@@ -8,6 +8,7 @@ export function agentPersona(name: string, definition: AgentDefinition): AgentPe
   return {
     agentType: name,
     ...(instructions !== undefined ? { instructions } : {}),
+    ...(definition.rules === false ? { rules: false } : {}),
     ...agentToolPolicy(definition),
     ...(agentExecutionMode !== undefined ? { agentExecutionMode } : {}),
     ...(definition.allowedSubagents !== undefined ? { allowedSubagents: definition.allowedSubagents } : {}),

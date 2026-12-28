@@ -57,6 +57,7 @@ export type ManagedStartSpec = {
   readonly variant?: string
   readonly agentType?: string
   readonly instructions?: string
+  readonly rules?: false
   readonly toolAllowlist?: readonly string[]
   // Names of tools the child must NOT get (the agent's disallowedTools or the category's `false` tools),
   // applied through senpi's excludeTools so a resumed child never comes back with a wider tool surface.
@@ -136,6 +137,7 @@ export type ResolvedChildPlan = {
   readonly agentType?: string
   readonly category?: string
   readonly instructions?: string
+  readonly rules?: false
   readonly toolAllowlist?: readonly string[]
   // The resolved agent's disallowedTools or the category's `false` tools, threaded onto the record as tool_deny.
   readonly toolDenylist?: readonly string[]
