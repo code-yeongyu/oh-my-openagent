@@ -302,15 +302,17 @@ swsp_poll_db_metrics() {
 }
 
 # Wait until a session is no longer in the server's active status map.
-# Args: server_url pass session_id timeout_s
+# The directory is required: without it the server opens its own working directory as a second project, and the first
+# open of a project installs packages into its .opencode.
+# Args: server_url pass session_id encoded_directory timeout_s
 swsp_wait_session_idle() {
-  local url="$1" pass="$2" ses_id="$3" timeout_s="${4:-120}"
+  local url="$1" pass="$2" ses_id="$3" enc_dir="$4" timeout_s="${5:-120}"
   local deadline
   deadline=$(( $(date +%s) + timeout_s ))
   while [ "$(date +%s)" -lt "$deadline" ]; do
     local status_json
-    status_json="$(curl -sf -u "opencode:${pass}" "${url}/session/status" 2>/dev/null)" || true
-    if [ -z "$status_json" ] || ! printf '%s' "$status_json" | grep -q "$ses_id" 2>/dev/null; then
+    if status_json="$(curl -sf -m 5 -u "opencode:${pass}" "${url}/session/status?directory=${enc_dir}" 2>/dev/null)" \
+      && ! printf '%s' "$status_json" | grep -q "$ses_id" 2>/dev/null; then
       return 0
     fi
     sleep 0.5
@@ -840,7 +842,7 @@ swsp_run_probe() {
 
   # Wait for parent session to go idle
   swsp_info "waiting for parent session to go idle..."
-  swsp_wait_session_idle "$OQA_SERVER_URL" "$pass" "$ses_id" 60
+  swsp_wait_session_idle "$OQA_SERVER_URL" "$pass" "$ses_id" "$enc_dir" 60
 
   # Re-read metrics after idle
   metrics="$(swsp_poll_db_metrics "$sandbox_db" '%Run the split probe:%' 10)"
