@@ -47,7 +47,7 @@ omo
 
 Unter Windows in PowerShell: `irm https://get.omo.dev/install.ps1 | iex`. Das Skript installiert die native `omo`-Binärdatei für dein Betriebssystem und deine CPU unter `~/.local/bin`, prüft sie anhand der Release-Prüfsummen und weicht auf GitHub Releases aus, falls der Mirror nicht erreichbar ist. Füge nach `bash` noch `-s -- beta` (oder eine Version wie `-s -- 5.1.1`) hinzu, um einen anderen Kanal zu wählen. Windows CMD, das Anpassen deines `PATH`, Updates und die Deinstallation werden unter [omo.dev/docs/install](https://omo.dev/docs/install) behandelt.
 
-Lieber über einen Paketmanager? `bun add -g omo-ai` (oder `npm i -g omo-ai`) installiert dasselbe OmO. Das Paket heißt `omo-ai`; das davon unabhängige Paket `omo` auf npm gehört jemand anderem.
+Mit npm oder Bun installiert? Das Paket `omo-ai` steht noch bei 5.1.164. Der Installationsbefehl oben bringt das aktuelle OmO. Das davon unabhängige Paket `omo` auf npm gehört jemand anderem.
 
 Öffne dein Projekt, führe `omo` aus, beschreibe die Aufgabe. Das ist das gesamte Setup.
 

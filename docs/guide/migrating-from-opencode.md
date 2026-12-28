@@ -2,7 +2,7 @@
 
 You've been running omo as the OpenCode plugin (oh-my-openagent 4.19.x, or a 5.x beta) and want the standalone `omo` command instead. This page walks that move, one command per step. Setup never writes to OpenCode's files, and you can run both editions side by side for as long as you like. The one OpenCode file omo does move, on its first session, is covered in [Keeping OpenCode around](#keeping-opencode-around).
 
-The standalone edition is called **OmO Native**. It ships as the npm package `omo-ai`, installs one command (`omo`), and runs a pinned senpi engine with the OMO extension built in. No host app, no plugin registration.
+The standalone edition is called **OmO Native**. It installs one command (`omo`) and runs a pinned senpi engine with the OMO extension built in. No host app, no plugin registration.
 
 Sections:
 
