@@ -26,10 +26,10 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: oven-sh/setup-bun@v2
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: "1.5.0"
       - name: Run isolated fixture-only PID route
@@ -45,7 +45,7 @@ jobs:
           cp "$RUNNER_TEMP/p2-pid-route.tsv" "$P2_OUT/p2-pid-route.${{ matrix.os }}.tsv"
       - name: Upload allowlisted verdict TSV
         if: always()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: p2-pid-route-${{ matrix.os }}
           path: ${{ runner.temp }}/p2-pid-route/*.tsv
@@ -67,13 +67,13 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: oven-sh/setup-bun@v2
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: "1.5.0"
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: p2-pid-route-macos-*
           path: fragments
@@ -84,7 +84,7 @@ jobs:
           bun script/qa/computer/probes/hosted-macos-p2-baseline.ts script/qa/computer/probes/hosted-macos-p2-baseline.tsv fragments/*/*.tsv > fresh.tsv
       - name: Upload merged allowlisted TSV
         if: always()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: p2-pid-route-ledger
           path: fresh.tsv

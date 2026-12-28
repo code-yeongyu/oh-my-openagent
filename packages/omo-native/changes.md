@@ -1,3 +1,7 @@
+## 2026-12-28 - The compiled start prints its banner first (#18095)
+
+`showStartupBanner` in `startup-banner.ts` prints the banner, and the loading line of an interactive start, as soon as the embedded manifest is read: before provisioning, the trust stage and the re-execs. `OMO_STARTUP_BANNER_SHOWN` keeps the re-executed processes silent, and `takeStartupBannerShown` removes it before the engine starts. A start whose first argument is a single bare word may be a command, so its banner is still printed once no command has answered.
+
 ## 2026-12-25 - Provisioning leaves nothing partial under a final name (#17910)
 
 `materializeProvisionedExecutable` moved to `provisioned-executable.ts`. On Windows it copies to a temporary file and renames it, compares an existing file byte for byte once (`omo.exe.verified` keeps the answer), moves a wrong file that is in use aside and retries a refused rename for about 3 seconds. `provisionEmbeddedRuntime` writes main files through `installFile` in `provisioned-file.ts`, as the shell pass does, and withdraws another build's marker first. The sweep of temporary files runs at every start, entry by entry, and never through a link. `bundled_shell_removed_again` is now `bundled_shell_missing_or_changed_again` and is printed once per build.
