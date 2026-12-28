@@ -6,7 +6,7 @@ import { Type, type Static } from "typebox"
 import type { WakeToolBudget } from "./budget"
 import type { KibitzerToolCaps } from "./caps"
 import { resolveWorkspacePath } from "./path-safety"
-import { boundedText, budgeted, okJson, rejection, type KibitzerSidecarTool } from "./result"
+import { boundedText, budgeted, okJson, refusedByRules, rejection, type KibitzerSidecarTool } from "./result"
 
 export const KIBITZER_GREP_TOOL_NAME = "grep"
 
@@ -25,6 +25,8 @@ export interface KibitzerGrepToolInput {
   readonly workspaceRoot: string
   readonly caps: KibitzerToolCaps
   readonly budget: () => WakeToolBudget
+  /** The session's own rules for a canonical path; what they refuse is not searched. */
+  readonly mayRead: (canonicalPath: string) => boolean
   /** Wall-clock source for the scan budget; injectable so tests do not sleep. */
   readonly now?: () => number
   /** Runner for the gitignore-aware candidate list; injectable for tests. */
@@ -102,6 +104,7 @@ export function createKibitzerGrepTool(input: KibitzerGrepToolInput): KibitzerSi
       }
       const resolved = await resolveWorkspacePath(input.workspaceRoot, params.path ?? ".")
       if (!resolved.ok) return rejection(resolved.code, resolved.message, params.path)
+      if (!input.mayRead(resolved.path)) return refusedByRules(params.path)
       let info
       try {
         info = await stat(resolved.path)
@@ -131,6 +134,7 @@ export function createKibitzerGrepTool(input: KibitzerGrepToolInput): KibitzerSi
           stopped ??= "time"
           break
         }
+        if (!input.mayRead(file)) continue
         const outcome = await grepFile(file, relative(root, file), pattern, matches, input.caps)
         bytes += outcome.bytes
         if (outcome.capped) {

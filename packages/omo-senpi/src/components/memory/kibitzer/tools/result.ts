@@ -57,6 +57,11 @@ export interface KibitzerRejection {
   readonly path?: string
 }
 
+/** The session's own file rules refuse this path. */
+export function refusedByRules(path?: string): KibitzerToolResult {
+  return rejection("unsupported_operation", "This session's rules do not allow that file.", path)
+}
+
 export function rejection(code: KibitzerRejectionCode, message: string, path?: string): KibitzerToolResult {
   const body: KibitzerRejection = { rejected: code, message, ...(path === undefined ? {} : { path }) }
   return { content: [{ type: "text", text: JSON.stringify(body) }], details: undefined, isError: true }

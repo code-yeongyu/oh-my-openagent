@@ -36,6 +36,17 @@ describe("createKibitzerSidecarTools registry", () => {
     expect(h.tools.map((tool) => tool.name)).toEqual(["session_entries", "memory", "nudge"])
   })
 
+  test("#given a file the session's own rules refuse #when the sidecar reads or searches #then it gets nothing of it", async () => {
+    const root = await workspace()
+    const h = harness({ workspaceRoot: root, repo: await memoryRepo(), mayRead: (path) => !path.endsWith("app.ts") })
+
+    expect((await h.call("read", { path: "src/app.ts" })).isError).toBe(true)
+    expect((await h.call("grep", { pattern: ".", path: "src/app.ts" })).isError).toBe(true)
+    const all = JSON.stringify((await h.call("grep", { pattern: "." })).content)
+    expect(all).toContain("matches")
+    expect(all).not.toContain("app.ts")
+  })
+
   test("#given a session that loses its file access later #when the sidecar reads or searches #then it gets nothing", async () => {
     let allowed = true
     const h = harness({ workspaceRoot: await workspace(), repo: await memoryRepo(), fileAccess: () => allowed })

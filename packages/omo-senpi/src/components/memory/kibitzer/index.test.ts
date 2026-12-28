@@ -122,6 +122,8 @@ describe("createKibitzerComposition", () => {
   test.each([
     ["with tools of its own and no file access", { activeTools: ["dori_link", "memory"] }],
     ["whose user is asked for every file", { permissionPreset: "ask" }],
+    ["with a preset omo does not know", { permissionPreset: "something-new" }],
+    ["without a permission system", { permissionPreset: undefined }],
   ])(
     "#given a session %s #when its sidecar starts #then it has no file tools, and memory and nudge stay",
     async (_name, session) => {

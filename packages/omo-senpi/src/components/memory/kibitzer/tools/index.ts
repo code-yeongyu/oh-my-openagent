@@ -46,6 +46,8 @@ export interface KibitzerSidecarToolsInput {
   readonly workspaceRoot: string
   /** Whether the parent session itself may read files. Without it the sidecar has no `read` and no `grep`. */
   readonly fileAccess: () => boolean
+  /** The session's own file rules, asked for every file the sidecar opens. */
+  readonly mayRead: (canonicalPath: string) => boolean
   /** The parent's branch entries, read on demand by `session_entries`. */
   readonly session: SessionEntrySource
   readonly memory: {
@@ -88,8 +90,8 @@ export function createKibitzerSidecarTools(input: KibitzerSidecarToolsInput): Ki
   const caps = resolveKibitzerToolCaps(input.caps)
   const searchedPaths = new Set<string>()
   const fileTools: readonly AnyKibitzerSidecarTool[] = [
-    createKibitzerReadTool({ workspaceRoot: input.workspaceRoot, caps, budget: input.budget }),
-    createKibitzerGrepTool({ workspaceRoot: input.workspaceRoot, caps, budget: input.budget }),
+    createKibitzerReadTool({ workspaceRoot: input.workspaceRoot, mayRead: input.mayRead, caps, budget: input.budget }),
+    createKibitzerGrepTool({ workspaceRoot: input.workspaceRoot, mayRead: input.mayRead, caps, budget: input.budget }),
   ]
   const tools: readonly AnyKibitzerSidecarTool[] = [
     ...(input.fileAccess() ? fileTools.map((tool) => whileAllowed(tool, input.fileAccess)) : []),

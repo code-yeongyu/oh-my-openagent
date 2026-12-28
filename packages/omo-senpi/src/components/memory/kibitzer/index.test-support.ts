@@ -65,7 +65,7 @@ export async function harness(
     readonly categories: OmoConfig["categories"]
     readonly sessionModel?: SenpiModelPort
     readonly activeTools?: readonly string[]
-    readonly permissionPreset?: string
+    readonly permissionPreset?: string | undefined
   } = {
     categories: { quick: { model: "omo-mock/mock-1" } },
   },
@@ -97,7 +97,7 @@ export async function harness(
     env: {},
     cwd: () => root,
     activeTools: () => setup.activeTools ?? ["read", "eval"],
-    permissionPreset: () => setup.permissionPreset,
+    permissionPreset: () => ("permissionPreset" in setup ? setup.permissionPreset : "full-access"),
     loadConfig: () => ({
       ...loadedMemoryConfig(memory),
       config: { memory, categories: setup.categories },

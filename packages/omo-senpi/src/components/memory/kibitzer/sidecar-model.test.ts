@@ -228,7 +228,7 @@ describe("resolveKibitzerSidecarModel connected-first ordering (#9216)", () => {
     const start = createKibitzerSidecarChildStarter({
       cwd: "/workspace",
       sessionDir: "/state/recall/sidecars/cGFyZW50LTE",
-      agentDir: "/home/agent",
+      agentDir: () => "/home/agent",
       loadConfig: () => unconnectedPin,
       modelRegistry: () => connectedRegistry(["anthropic/claude-haiku-5-5"]) as unknown as ChildModelRegistry,
       loadPersona: () => "persona text",
@@ -342,7 +342,7 @@ describe("createKibitzerSidecarChildStarter", () => {
   const base = {
     cwd: "/workspace",
     sessionDir: "/state/recall/sidecars/cGFyZW50LTE",
-    agentDir: "/home/agent",
+    agentDir: () => "/home/agent",
     loadConfig: () => config,
     // The resolver reads only the port half (getAvailable/find); the runner seam below never touches the rest.
     modelRegistry: () => registry as unknown as ChildModelRegistry,

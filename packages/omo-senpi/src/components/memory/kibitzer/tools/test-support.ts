@@ -93,6 +93,7 @@ export interface HarnessOptions {
   readonly caps?: KibitzerSidecarToolsInput["caps"]
   readonly queryExpansion?: boolean
   readonly fileAccess?: () => boolean
+  readonly mayRead?: (canonicalPath: string) => boolean
 }
 
 export function harness(options: HarnessOptions): Harness {
@@ -106,6 +107,7 @@ export function harness(options: HarnessOptions): Harness {
   const created = createKibitzerSidecarTools({
     workspaceRoot: options.workspaceRoot,
     fileAccess: options.fileAccess ?? (() => true),
+    mayRead: options.mayRead ?? (() => true),
     session,
     memory: {
       repo: options.repo,

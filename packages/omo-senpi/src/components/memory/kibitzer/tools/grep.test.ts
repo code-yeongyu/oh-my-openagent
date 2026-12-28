@@ -21,6 +21,7 @@ function grepTool(options: GrepOptions) {
   const budget = createWakeToolBudget(16)
   return createKibitzerGrepTool({
     workspaceRoot: options.root,
+    mayRead: () => true,
     caps: resolveKibitzerToolCaps(options.caps),
     budget: () => budget,
     ...(options.now === undefined ? {} : { now: options.now }),

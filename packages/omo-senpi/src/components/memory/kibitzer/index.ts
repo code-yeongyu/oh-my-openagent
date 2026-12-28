@@ -21,6 +21,7 @@ import {
   PendingNudges,
   RecallCorpusCache,
   RecallLedger,
+  resolveMemoryRoot,
   type RecallNudge,
 } from "@oh-my-opencode/memory-core"
 import type { ChildModelRegistry } from "@oh-my-opencode/senpi-task"
@@ -32,6 +33,7 @@ import type { SenpiOmoConfigResult } from "../../config-resolution"
 import type { MemoryIdentityContext } from "../context"
 import type { ProjectMemoryScope } from "../project-memory-nudge"
 import { resolveMemoryModelRegistry } from "../model-registry-resolver"
+import { buildMemoryFilesystemPolicy } from "../policy-guard"
 import { resolveMemorySessionModel } from "../session-model-resolver"
 import { toolArgTexts, ToolArgWindow } from "../recall-query-planner-tools"
 import { resolveAgentRecallSettings, type MemoryRecallWiring } from "../recall-wiring"
@@ -57,6 +59,15 @@ export type KibitzerChildStarterSeams = Pick<
 
 /** A session with any of these can read a file's content in its workspace; `find`, `ls` and `glob` only name files. */
 const FILE_READING_TOOLS: ReadonlySet<string> = new Set(["read", "grep", "bash", "powershell", "eval"])
+
+/** Presets that let the session read project files without a question. Any other, or none, gives the sidecar no files. */
+const FILE_READING_PRESETS: ReadonlySet<string | undefined> = new Set([
+  "full-access",
+  "workspace",
+  "accept-edits",
+  "auto",
+  "read-only",
+])
 
 export interface KibitzerCompositionOptions {
   readonly env: Readonly<Record<string, string | undefined>>
@@ -107,6 +118,8 @@ interface CapturedSession {
   model: ReturnType<typeof resolveMemorySessionModel>
   /** The parent session's project-trust decision, captured from the live hook ctx. */
   projectTrusted: boolean | undefined
+  /** The parent session's own agent directory, where its settings and rules lie. */
+  agentDir: string | undefined
 }
 
 interface SessionSidecar {
@@ -182,12 +195,13 @@ export function createKibitzerComposition(options: KibitzerCompositionOptions): 
       registry: undefined,
       model: undefined,
       projectTrusted: undefined,
+      agentDir: undefined,
     }
     const repo = new GitMemoryRepo({ dir: context.identityPaths.repo, agentId: context.identity })
     const startChild = createKibitzerSidecarChildStarter({
       cwd,
       sessionDir: kibitzerSidecarSessionDir(context.identityPaths.recall, sessionId),
-      agentDir: resolveAgentHome({ env: options.env }),
+      agentDir: () => captured.agentDir ?? resolveAgentHome({ env: options.env }),
       category: settings.category,
       loadConfig: () => options.loadConfig({ cwd: options.cwd() }).config,
       modelRegistry: () => captured.registry,
@@ -197,9 +211,14 @@ export function createKibitzerComposition(options: KibitzerCompositionOptions): 
       ...(logger === undefined ? {} : { logger }),
       ...options.childStarter,
     })
-    // The preset "ask" lets the user decide on every file. Nobody can be asked for a background read, so there is none.
+    // Nobody can be asked for a background read, so a preset that would ask gives none.
     const fileAccess = () =>
-      options.permissionPreset() !== "ask" && options.activeTools().some((name) => FILE_READING_TOOLS.has(name))
+      FILE_READING_PRESETS.has(options.permissionPreset()) &&
+      options.activeTools().some((name) => FILE_READING_TOOLS.has(name))
+    // omo's own policy for the session's file tools: memory of other identities stays closed.
+    const policy = buildMemoryFilesystemPolicy(() => context, resolveMemoryRoot(options.env, cwd))
+    const mayRead = (canonicalPath: string) =>
+      policy.check({ operation: "read", canonicalPath, toolName: "read" }).allow
     const sidecar = createKibitzerSidecar({
       sessionId,
       startChild,
@@ -208,6 +227,7 @@ export function createKibitzerComposition(options: KibitzerCompositionOptions): 
         createKibitzerSidecarTools({
           workspaceRoot: cwd,
           fileAccess,
+          mayRead,
           session: { entries: () => captured.readBranch() },
           memory: {
             repo,
@@ -273,6 +293,7 @@ export function createKibitzerComposition(options: KibitzerCompositionOptions): 
     if (registry !== undefined) record.captured.registry = registry
     if (model !== undefined) record.captured.model = model
     if (projectTrusted !== undefined) record.captured.projectTrusted = projectTrusted
+    if (isRecord(eventCtx) && typeof eventCtx.agentDir === "string") record.captured.agentDir = eventCtx.agentDir
     let extraTexts: readonly string[]
     switch (kind) {
       case "prompt":

@@ -251,7 +251,8 @@ export function kibitzerConfigurationFailure(error: unknown): KibitzerWakeConfig
 export interface KibitzerSidecarChildStarterOptions {
   readonly cwd: string
   readonly sessionDir: string
-  readonly agentDir: string
+  /** The parent session's agent directory, read when a child starts. */
+  readonly agentDir: () => string
   readonly category?: string
   readonly loadConfig: () => OmoConfig
   /** The newest registry snapshot the hooks captured; read at start time, never cached here. */
@@ -336,7 +337,7 @@ export function createKibitzerSidecarChildStarter(
         generation: input.generation,
         cwd: options.cwd,
         sessionDir: options.sessionDir,
-        agentDir: options.agentDir,
+        agentDir: options.agentDir(),
         ...(projectTrusted === undefined ? {} : { projectTrusted }),
         modelRegistry: registry,
         model:

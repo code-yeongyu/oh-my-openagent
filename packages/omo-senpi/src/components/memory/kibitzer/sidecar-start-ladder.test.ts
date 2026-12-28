@@ -63,7 +63,7 @@ function starterFor(createSession: CreateChildSession, warnings: string[]) {
   return createKibitzerSidecarChildStarter({
     cwd: root,
     sessionDir: join(root, "recall", "sidecars", "cGFyZW50LTE"),
-    agentDir: join(root, "agent"),
+    agentDir: () => join(root, "agent"),
     loadConfig: () => config,
     modelRegistry: () => registry,
     loadPersona: () => "persona text",

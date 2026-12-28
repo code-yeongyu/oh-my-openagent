@@ -33,6 +33,11 @@ export interface FilesystemPolicy {
   deniedRoots?: readonly string[]
 }
 
+/** omo's own policy answers at once. */
+export interface SynchronousFilesystemPolicy extends FilesystemPolicy {
+  check(request: Readonly<FilesystemPolicyRequest>): FilesystemPolicyDecision
+}
+
 interface FilesystemPolicyRegistration {
   /** Older hosts answer nothing; a host that prunes walks answers `{ applied: true, entryPruning: true }`. */
   registerFilesystemPolicy(policy: FilesystemPolicy): unknown
@@ -92,10 +97,10 @@ function hostPrunesWalks(answer: unknown): boolean {
  * memoised, so a host that asks repeatedly - per spawned sandbox, say - still pays one enumeration
  * per bound session, exactly as binding used to.
  */
-function buildMemoryFilesystemPolicy(
+export function buildMemoryFilesystemPolicy(
   boundContext: () => MemoryIdentityContext | undefined,
   memoryRoot: string,
-): FilesystemPolicy {
+): SynchronousFilesystemPolicy {
   const unboundAreas = stableRoots([join(memoryRoot, "agents"), join(memoryRoot, TRANSIENT_DIRNAME)])
   // Per bound identity, computed on its first call: a rebind to another identity gets its own roots.
   const layouts = new WeakMap<MemoryIdentityContext, IdentityLayout>()
