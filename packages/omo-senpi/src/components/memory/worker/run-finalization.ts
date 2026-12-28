@@ -67,6 +67,7 @@ export async function recoverUnpublishedWorktreeTip(
     runDir,
     agentId: context.identity.id,
     kind: ledger.kind === "dream" ? "dream" : "reflection",
+    targetDoc: ledger.targetDoc,
   })
   if (committed.status === "failed") return false
   await preflightReflectionDescriptions(worktree, ledger.baseSha, worktree.exec, context.warn)

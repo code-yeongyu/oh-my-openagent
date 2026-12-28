@@ -34,9 +34,9 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: oven-sh/setup-bun@v2
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: "1.5.0"
 
@@ -125,7 +125,7 @@ jobs:
 
       - name: Upload sanitized Spaces ledger
         if: always() && github.event_name == 'workflow_dispatch' && (inputs.probe == 'spaces-live' || inputs.probe == 'lease-space-visit')
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: hosted-macos-spaces-ledger-${{ matrix.os }}
           path: ${{ runner.temp }}/p1-spaces-live-ledger-*/spaces.${{ matrix.os }}.tsv
@@ -197,7 +197,7 @@ jobs:
 
       - name: Upload cursor-glide rows and samples
         if: always() && inputs.probe == 'presence'
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: cursor-glide-${{ matrix.os }}
           path: ${{ runner.temp }}/cursor-glide
@@ -245,7 +245,7 @@ jobs:
 
       - name: Upload pid-route matrix
         if: always() && inputs.probe == 'live'
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: hosted-macos-pid-route-${{ matrix.os }}
           path: ${{ runner.temp }}/hosted-macos-live-pid-route
@@ -253,7 +253,7 @@ jobs:
 
       - name: Upload ledger fragment
         if: always() && inputs.probe == 'live'
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: hosted-macos-live-${{ matrix.os }}
           path: ${{ runner.temp }}/hosted-macos-live
@@ -278,13 +278,13 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: oven-sh/setup-bun@v2
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: "1.5.0"
 
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: hosted-macos-live-*
           path: fragments
@@ -297,7 +297,7 @@ jobs:
 
       - name: Upload merged ledger
         if: always()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: hosted-macos-live-ledger
           path: hosted-macos-live.tsv
