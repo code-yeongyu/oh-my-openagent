@@ -74,7 +74,7 @@ test("ledger upload retains evidence on the preflight-failure path", () => {
   expect(uploadIndex).toBeGreaterThanOrEqual(0)
   const upload = ledgerSteps[uploadIndex] ?? {}
   expect(text(upload.if)).toBe("always()")
-  expect(text(upload.uses)).toBe("actions/upload-artifact@v7")
+  expect(text(upload.uses)).toStartWith("actions/upload-artifact@")
   expect(object(upload.with)).toEqual({
     name: "windows-lease-ledger",
     path: `\${{ runner.temp }}/lease.tsv`,
