@@ -186,7 +186,7 @@ describe("resolveMember", () => {
     }] } })
     const member = { name: "reviewer", kind: "subagent_type", subagent_type: "repository-reviewer", backendType: "in-process", isActive: true } satisfies Member
     const result = await resolveMember(member, ctx, "", "lead")
-    expect(result).toEqual({ memberName: "reviewer", agentToUse: "repository-reviewer", model: { providerID: "qa", modelID: "exact", variant: "high" }, fallbackChain: undefined, systemContent: undefined })
+    expect(result).toEqual({ memberName: "reviewer", agentToUse: "repository-reviewer", model: { providerID: "qa", modelID: "exact", variant: "high" }, fallbackChain: undefined, systemContent: "" })
     expect(resolveSubagentExecutionMock).not.toHaveBeenCalled()
     expect(buildSystemContentMock).not.toHaveBeenCalled()
   })
