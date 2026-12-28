@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs"
 import { dirname, join } from "node:path"
+import { samePath } from "./legacy-omo-bin"
 import type { OmoBinEnvironment } from "./legacy-omo-bin"
 
 export interface OmoVersionProbeResult {
@@ -52,7 +53,8 @@ export async function verifyOmoCommand(options: {
     }
   }
   const notes = [`${binPath} is ${printed}`]
-  if (!options.environment.pathDirectories.includes(dirname(binPath)))
+  const { isWindows, pathDirectories } = options.environment
+  if (!pathDirectories.some((directory) => samePath(directory, dirname(binPath), isWindows)))
     notes.push("Open a new terminal to use omo there.")
   return { ok: true, binPath, notes }
 }

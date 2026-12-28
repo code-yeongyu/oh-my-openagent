@@ -1,6 +1,6 @@
 import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
 import { spawnWithWindowsHide } from "../../shared/spawn-with-windows-hide"
-import { legacyOmoBins, resolveOmoBinEnvironment, scanOmoBins } from "./legacy-omo-bin"
+import { legacyOmoBins, resolveOmoBinEnvironment, samePath, scanOmoBins } from "./legacy-omo-bin"
 import type { OmoBinEntry, OmoBinEnvironment } from "./legacy-omo-bin"
 import { repairLegacyOmoBins } from "./repair-legacy-omo-bin"
 import { verifyOmoCommand } from "./verify-omo-command"
@@ -78,7 +78,7 @@ export async function runNativeInstall(
   // A pre-rename release owns a global `omo` that can come first on PATH. It goes only now that another omo works.
   const repair = repairLegacyOmoBins(legacyOmoBins(scanOmoBins(environment)), { isWindows: environment.isWindows })
   const first = scanOmoBins(environment).find((entry) => entry.onPath)
-  const inFront = first === undefined || first.binPath === binPath ? undefined : first
+  const inFront = first === undefined || samePath(first.binPath, binPath, environment.isWindows) ? undefined : first
   return {
     ok: true,
     verified: true,

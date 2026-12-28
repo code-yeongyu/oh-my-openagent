@@ -29,14 +29,17 @@ function setup(options: {
   readonly result: NativeInstallSpawnResult | Error
   readonly pathDirectories?: readonly string[]
   readonly answers?: string
+  /** A Windows host whose script put `omo` here. */
+  readonly windowsBinPath?: string
 }) {
   const homeDir = root("native-home")
-  const binPath = join(homeDir, ".local", "bin", "omo")
+  const binPath = options.windowsBinPath ?? join(homeDir, ".local", "bin", "omo")
+  const isWindows = options.windowsBinPath !== undefined
   const calls: { command: string; args: readonly string[] }[] = []
   const run = () =>
     runNativeInstall({
       homeDir,
-      environment: { pathDirectories: options.pathDirectories ?? [], extraDirectories: [], isWindows: false },
+      environment: { pathDirectories: options.pathDirectories ?? [], extraDirectories: [], isWindows },
       spawn: async (command, args) => {
         calls.push({ command, args })
         if (options.result instanceof Error) throw options.result
@@ -94,6 +97,19 @@ describe("runNativeInstall", () => {
     )
     expect(outcome.warnings[0]).toContain("bun remove -g omo-ai")
     expect(nativeInstallSuccessLine(outcome)).toContain(`Run ${binPath} setup`)
+  })
+
+  test("#given Windows and the new omo's folder in another spelling on PATH #then it is not taken for another omo", async () => {
+    const directory = join(root("native-windows"), "Bin")
+    mkdirSync(directory)
+    writeFileSync(join(directory, "omo.exe"), "")
+    const windowsBinPath = join(directory, "omo.exe").toLowerCase()
+
+    const outcome = await setup({ result: { exitCode: 0 }, pathDirectories: [directory], windowsBinPath }).run()
+
+    expect(outcome.warnings).toEqual([])
+    expect(outcome.setupCommand).toBe(NATIVE_SETUP_COMMAND)
+    expect(outcome.notes.join(" ")).not.toContain("new terminal")
   })
 
   test("#given a legacy global omo #when the install fails or the new omo does not answer #then the old command stays", async () => {
