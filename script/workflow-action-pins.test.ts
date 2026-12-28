@@ -23,14 +23,19 @@ function unpinned(source: string): string[] {
 
 test("every workflow and action, nested ones included, pins what it uses to a commit", () => {
   const listed = Bun.spawnSync(["git", "ls-files", "-z"], { cwd: ROOT }).stdout.toString().split("\0")
-  const files = listed.filter((file) => /(?:^|\/)\.github\/(?:workflows|actions)\/.*\.ya?ml$|(?:^|\/)action\.ya?ml$/.test(file))
+  const files = listed.filter((file) =>
+    /(?:^|\/)\.github\/(?:workflows|actions)\/.*\.ya?ml$|(?:^|\/)action\.ya?ml$/.test(file),
+  )
   expect(files).toContain(".github/workflows/ci.yml")
-  expect(files.flatMap((file) => unpinned(readFileSync(join(ROOT, file), "utf8")).map((use) => `${file}: ${use}`))).toEqual([])
+  expect(
+    files.flatMap((file) => unpinned(readFileSync(join(ROOT, file), "utf8")).map((use) => `${file}: ${use}`)),
+  ).toEqual([])
 })
 
 test("a tag, a branch and a short commit are not pins; a commit and a local path are fine", () => {
   const job = (use: string) => `jobs:\n  a:\n    steps:\n      - uses: ${use}\n`
   for (const use of ["actions/checkout@v7", "actions/checkout@main", "actions/checkout@3d3c42e", "actions/checkout"])
     expect(unpinned(job(use))).toEqual([use])
-  for (const use of [`actions/cache/save@${"a".repeat(40)} # v6.1.0`, "./.github/actions/setup"]) expect(unpinned(job(use))).toEqual([])
+  for (const use of [`actions/cache/save@${"a".repeat(40)} # v6.1.0`, "./.github/actions/setup"])
+    expect(unpinned(job(use))).toEqual([])
 })
