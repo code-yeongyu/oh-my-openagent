@@ -1,9 +1,10 @@
 import { mkdirSync, mkdtempSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { tmpdir, uptime } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { isProcessAlive, readLockPid, tryAcquireLock, unlinkQuietly } from "../src/lock.js";
+import { readLockPid, tryAcquireLock, unlinkQuietly } from "../src/lock.js";
+import { isProcessAlive } from "../src/process-identity.js";
 
 const tempDirectories: string[] = [];
 const DEAD_PID = 2_000_000_000;
@@ -127,5 +128,29 @@ describe("daemon lock", () => {
 		const handle = tryAcquireLock(lockPath);
 		expect(handle).not.toBeNull();
 		expect(readLockPid(lockPath)).toBe(process.pid);
+	});
+
+	// After a reboot or a container restart an unrelated program often wears the pid a crashed daemon wrote down.
+	describe("#given a lock left behind whose pid now belongs to another live process", () => {
+		const leave = (record: object): string => {
+			const lockPath = tempLockPath();
+			mkdirSync(join(lockPath, ".."), { recursive: true });
+			writeFileSync(lockPath, `${JSON.stringify({ pid: process.pid, nonce: "gone", ...record })}\n`);
+			return lockPath;
+		};
+		const WEEK_MS = 7 * 86_400_000;
+
+		it.skipIf(process.platform === "win32")("#when it carries another start identity #then the lock is taken", () => {
+			expect(tryAcquireLock(leave({ createdAt: Date.now(), identity: "linux:another-boot:1" }))).not.toBeNull();
+		});
+
+		it("#when an older release wrote it before this boot #then the lock is taken", () => {
+			const beforeBoot = Date.now() - uptime() * 1_000 - WEEK_MS;
+			expect(tryAcquireLock(leave({ createdAt: beforeBoot }))).not.toBeNull();
+		});
+
+		it("#when an older release wrote it since this boot #then the lock stays held", () => {
+			expect(tryAcquireLock(leave({ createdAt: Date.now() }))).toBeNull();
+		});
 	});
 });

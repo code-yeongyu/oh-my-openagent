@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { existsSync, lstatSync, readFileSync, statSync, unlinkSync } from "node:fs";
 import { dirname } from "node:path";
 
-import { tryAcquireLock, type LockHandle, isProcessAlive, unlinkQuietly } from "./lock.js";
+import { tryAcquireLock, type LockHandle, unlinkQuietly } from "./lock.js";
 import {
 	ensurePrivateDirectory,
 	readAuthToken,
@@ -11,6 +11,7 @@ import {
 	writePrivateFile,
 } from "./ipc-protocol.js";
 import type { DaemonPaths } from "./paths.js";
+import { identityField, isRecordedProcessAlive } from "./process-identity.js";
 
 export type EndpointIdentity =
 	| { readonly kind: "unix"; readonly path: string; readonly dev: number; readonly ino: number }
@@ -22,6 +23,8 @@ export type DaemonOwner = {
 	readonly nonce: string;
 	readonly startedAt: string;
 	readonly endpoint: EndpointIdentity;
+	/** Tells the daemon from a later process with its pid; absent in records of older releases. */
+	readonly identity?: string;
 };
 
 export type StartupLease = {
@@ -140,7 +143,8 @@ async function validateExistingOwner(
 			throw new DaemonAlreadyRunningError("LSP daemon already running");
 		}
 		if (ping) continue;
-		if (isProcessAlive(owner.pid)) throw new DaemonStartupDeferredError("owner_pid_live_unreachable");
+		if (isRecordedProcessAlive({ ...owner, createdAt: Date.parse(owner.startedAt) }))
+			throw new DaemonStartupDeferredError("owner_pid_live_unreachable");
 		// Compare the two file reads only: a live socket stat drifts across reboots (st_dev, tmpfs) while the pid is dead.
 		const reread = readDaemonOwner(paths);
 		if (!reread || !sameOwner(reread, owner)) {
@@ -169,6 +173,7 @@ function newOwner(paths: DaemonPaths): DaemonOwner {
 		nonce: randomUUID(),
 		startedAt: new Date().toISOString(),
 		endpoint: endpointIdentity(paths.socket),
+		...identityField(process.pid),
 	};
 }
 
@@ -179,7 +184,8 @@ function parseOwner(value: unknown): DaemonOwner | null {
 	const startedAt = Reflect.get(value, "startedAt");
 	const endpoint = parseEndpoint(Reflect.get(value, "endpoint"));
 	if (typeof pid !== "number" || typeof nonce !== "string" || typeof startedAt !== "string" || !endpoint) return null;
-	return { pid, nonce, startedAt, endpoint };
+	const identity = Reflect.get(value, "identity");
+	return { pid, nonce, startedAt, endpoint, ...(typeof identity === "string" ? { identity } : {}) };
 }
 
 function parseEndpoint(value: unknown): EndpointIdentity | null {
