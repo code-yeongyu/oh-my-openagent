@@ -1,7 +1,7 @@
 import { afterEach, expect, spyOn, test } from "bun:test"
 import { cleanupProjects as cleanupManagers } from "../manager/__fixtures__/manager-fakes"
 import { cleanupProjects } from "./__fixtures__/lifecycle-fakes"
-import { liveParentFixture } from "./__fixtures__/live-parent-fakes"
+import { CHILD_PID, liveParentFixture } from "./__fixtures__/live-parent-fakes"
 import { resolveContext } from "./context"
 import { expireSuspendedChild } from "./suspended-expiry"
 
@@ -60,7 +60,7 @@ for (const mode of ["in-process", "child-process", "host-session"] as const) {
         expect(f.signals).toHaveLength(0)
       } else if (mode === "child-process") {
         expect(f.alivePids.size).toBe(0)
-        expect(f.signals).toEqual([42424])
+        expect(f.signals).toEqual([CHILD_PID])
         expect(f.state.closes).toBe(0)
         expect(disposed).toHaveBeenCalledTimes(parked ? 0 : 1)
       } else {

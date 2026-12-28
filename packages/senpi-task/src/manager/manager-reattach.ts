@@ -1,5 +1,6 @@
 import { log } from "@oh-my-opencode/utils"
 
+import { childStartFields } from "../lifecycle/child-identity"
 import type { ReattachResult } from "../lifecycle/port"
 import { nextRunEpoch, type AwaitingInputReason, type TaskRecord } from "../state"
 import type { TaskRecordStore } from "../store"
@@ -93,6 +94,8 @@ export async function reattachManagedTask(input: {
       interrupt_cause: _interruptCause,
       failure_reason: _failureReason,
       final_response: _final,
+      child_start: _oldChildStart,
+      child_boot: _oldChildBoot,
       killed: _killed,
       fallback_handoff_epoch: _handoff,
       provisional_exit: _provisionalExit,
@@ -110,7 +113,7 @@ export async function reattachManagedTask(input: {
       started_at: fresh.started_at ?? timestamp,
       updated_at: timestamp,
       notification: { ...fresh.notification, run_epoch: epoch },
-      ...(input.handle.pid === undefined ? {} : { pid: input.handle.pid }),
+      ...childStartFields(input.handle.pid),
       ...(sessionId === undefined || sessionId.length === 0 ? {} : { child_session_id: sessionId }),
       ...(input.awaitingInput === undefined
         ? {}

@@ -297,6 +297,9 @@ function makeHarnessResult(input: HarnessResultInput): ChaosHarness {
         }
       }
     },
-    cleanup: () => rmSync(input.project, { recursive: true, force: true }),
+    cleanup: () => {
+      input.processes.releaseAll()
+      rmSync(input.project, { recursive: true, force: true })
+    },
   }
 }

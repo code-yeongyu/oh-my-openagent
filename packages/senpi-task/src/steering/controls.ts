@@ -180,11 +180,19 @@ export function createSteeringControls(
     })
     // The child is torn down inside this call, whatever its turn is doing (omo#15191): the lifecycle,
     // the sole destruction writer, terminates a process child and aborts then disposes an in-process one.
-    await port.destruction.destroyResidentTask(record.task_id, "cancel")
+    const stop = await port.destruction.destroyResidentTask(record.task_id, "cancel")
+    const fresh = port.store.load(record.task_id)
+    const prefix = handle === undefined && record.child_start !== undefined
+    const leftPid = prefix && fresh?.pid !== undefined && !isHostSessionRecord(fresh) ? fresh.pid : undefined
     return {
       kind: "cancelled",
       task_id: record.task_id,
       previous_status: record.status,
+      ...(leftPid === undefined || stop === undefined || stop === "ended"
+        ? {}
+        : stop === "unreadable"
+          ? { unproved_child: { pid: leftPid, reason: "left alone: child identity not provable" } }
+          : { survived_child: { pid: leftPid, reason: "survived SIGKILL" } }),
       ...((record.pending_steering?.length ?? 0) > 0 ? { undelivered_messages: record.pending_steering?.length } : {}),
     }
   }
