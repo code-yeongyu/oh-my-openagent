@@ -67,6 +67,10 @@ describe("resolveNativeInstallPlan", () => {
       })
   })
 
+  test("#given the PowerShell script #then it is plain ASCII, which Windows PowerShell 5.1 reads right without a byte order mark", () => {
+    expect(resolveNativeInstallPlan(true).script.text).toMatch(/^[\t\r\n\x20-\x7e]+$/)
+  })
+
   test("#given a prerelease plugin #then both scripts are asked for the beta channel", () => {
     const [unix, windows] = [false, true].map((isWindows) => resolveNativeInstallPlan(isWindows, "5.2.0-beta.1"))
     expect(unix).toMatchObject({ scriptArgs: ["beta"], manualCommand: expect.stringMatching(/\| bash -s -- beta$/) })

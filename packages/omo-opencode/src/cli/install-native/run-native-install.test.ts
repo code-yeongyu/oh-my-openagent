@@ -1,7 +1,7 @@
 /// <reference types="bun-types" />
 
 import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs"
-import { dirname, isAbsolute, join } from "node:path"
+import { dirname, isAbsolute, join, relative } from "node:path"
 import { afterEach, describe, expect, test } from "bun:test"
 import {
   NATIVE_SETUP_COMMAND,
@@ -64,6 +64,22 @@ const legacyOmo = () =>
   })
 
 describe("runNativeInstall", () => {
+  test.skipIf(process.platform === "win32")(
+    "#given a relative temporary directory #when the script is run from the home directory #then its path is still whole",
+    async () => {
+      const before = process.env["TMPDIR"]
+      process.env["TMPDIR"] = relative(process.cwd(), root("native-relative-tmp"))
+      try {
+        const { calls, run } = setup({ result: { exitCode: 0 } })
+        await run()
+        expect(calls[0]?.args.map((arg) => isAbsolute(arg))).toEqual([true])
+      } finally {
+        if (before === undefined) delete process.env["TMPDIR"]
+        else process.env["TMPDIR"] = before
+      }
+    },
+  )
+
   test.each([
     ["succeeds", { exitCode: 0 }],
     ["fails", { exitCode: 1 }],

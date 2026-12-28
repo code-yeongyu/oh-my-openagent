@@ -1,6 +1,6 @@
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
-import { join } from "node:path"
+import { join, resolve } from "node:path"
 import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
 import { spawnWithWindowsHide } from "../../shared/spawn-with-windows-hide"
 import { legacyOmoBins, resolveOmoBinEnvironment, samePath, scanOmoBins } from "./legacy-omo-bin"
@@ -95,9 +95,9 @@ export async function runNativeInstall(
   }
 }
 
-/** Runs `use` with the script in a new directory that only this user can enter, and removes it afterwards. */
+/** Runs `use` with the full path of the script in a new directory only this user can enter, and removes it afterwards. */
 async function withScriptFile<T>(script: NativeInstallPlan["script"], use: (path: string) => Promise<T>): Promise<T> {
-  const directory = mkdtempSync(join(tmpdir(), "omo-install-"))
+  const directory = mkdtempSync(join(resolve(tmpdir()), "omo-install-"))
   try {
     const path = join(directory, script.fileName)
     writeFileSync(path, script.text, { mode: 0o600, flag: "wx" })
