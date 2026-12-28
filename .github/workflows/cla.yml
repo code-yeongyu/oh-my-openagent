@@ -28,7 +28,7 @@ jobs:
     steps:
       # Trusted helper from this workflow's own commit (the default branch); never PR code.
       - name: Check out trusted CLA helper
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: ${{ github.repository }}
           ref: ${{ github.workflow_sha }}
@@ -41,7 +41,7 @@ jobs:
         id: cla_assistant
         if: github.event_name == 'issue_comment'
         continue-on-error: true
-        uses: contributor-assistant/github-action@v2.6.1
+        uses: contributor-assistant/github-action@ca4a40a7d1004f18d9960b404b97e5f30a505a08 # v2.6.1
         env: &cla_env
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with: &cla_with
@@ -70,7 +70,7 @@ jobs:
       # signatures. The second pass finds the request and records what was already signed, or fails the job as before.
       - name: CLA Assistant, second pass
         if: github.event_name == 'issue_comment' && steps.cla_assistant.outcome == 'failure'
-        uses: contributor-assistant/github-action@v2.6.1
+        uses: contributor-assistant/github-action@ca4a40a7d1004f18d9960b404b97e5f30a505a08 # v2.6.1
         env: *cla_env
         with: *cla_with
 
@@ -81,7 +81,7 @@ jobs:
         id: cla_state
         if: always()
         continue-on-error: true
-        uses: actions/github-script@v9
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
           PR_NUMBER: ${{ github.event.issue.number }}
         with:
@@ -98,7 +98,7 @@ jobs:
 
       - name: Report CLA result on the current PR head
         if: always()
-        uses: actions/github-script@v9
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
           PR_NUMBER: ${{ github.event.issue.number }}
           EXPECTED_SHA: ${{ steps.cla_state.outputs.head_sha }}

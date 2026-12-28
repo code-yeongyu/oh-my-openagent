@@ -227,7 +227,7 @@ describe("CI fast-path workflow wiring", () => {
     expect(mode["outputs"]).toHaveProperty("shard_timings_key", "${{ steps.shard-timings.outputs.cache-matched-key }}")
     const selector = mode["steps"].filter(isRecord).find((step) => step["id"] === "shard-timings")
     expect(selector).toMatchObject({
-      uses: "actions/cache/restore@v6",
+      uses: expect.stringMatching(/^actions\/cache\/restore@/),
       with: { "restore-keys": "ci-test-timings-" },
     })
     for (const [jobId, group] of [
@@ -240,7 +240,7 @@ describe("CI fast-path workflow wiring", () => {
       if (!isRecord(status) || !Array.isArray(status["steps"])) throw new Error(`${group} status must define steps`)
       const restore = job["steps"].filter(isRecord).find((step) => step["id"] === "shard-timings")
       expect(restore).toMatchObject({
-        uses: "actions/cache/restore@v6",
+        uses: expect.stringMatching(/^actions\/cache\/restore@/),
         with: {
           path: "${{ runner.temp }}/ci-test-timings.json",
           key: "${{ needs.ci-mode.outputs.shard_timings_key }}",
@@ -267,7 +267,7 @@ describe("CI fast-path workflow wiring", () => {
     expect(save["if"]).toBe("github.event_name == 'push' && github.ref == 'refs/heads/dev'")
     const steps = save["steps"].filter(isRecord)
     const merge = steps.findIndex((step) => String(step["run"]).startsWith("bun script/ci-shard-coverage.ts merge "))
-    const publish = steps.findIndex((step) => step["uses"] === "actions/cache/save@v6")
+    const publish = steps.findIndex((step) => String(step["uses"]).startsWith("actions/cache/save@"))
     expect(merge).toBeGreaterThanOrEqual(0)
     expect(publish).toBeGreaterThan(merge)
     expect(steps[publish]?.["with"]).toEqual({

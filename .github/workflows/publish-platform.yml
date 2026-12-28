@@ -100,9 +100,9 @@ jobs:
           - { host: win32-x64, runner: windows-latest, rust_target: x86_64-pc-windows-msvc, binary: senpi-desktop-engine.exe }
           - { host: win32-arm64, runner: windows-11-arm, rust_target: aarch64-pc-windows-msvc, binary: senpi-desktop-engine.exe }
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: oven-sh/setup-bun@v2
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: "1.5.0"
 
@@ -186,7 +186,7 @@ jobs:
           chmod 755 "$HELPER_DIR/omo-engine-trust-helper${EXE}"
 
       - name: Upload desktop engine artifact
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: desktop-engine-${{ matrix.host }}
           path: |
@@ -222,7 +222,7 @@ jobs:
       contents: read
       actions: write
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           sparse-checkout: |
             .github/scripts/instabox-start-watch.mjs
@@ -753,11 +753,11 @@ jobs:
         shell: bash
     steps:
       # The job holds a write token while it parses operator-supplied binaries: keep it out of .git/config.
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - uses: oven-sh/setup-bun@v2
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: "1.5.0"
 
@@ -893,7 +893,7 @@ jobs:
           install -m 0755 "$D/omo-keychain-darwin-universal" .omo/operator-darwin/release-binary-omo-keychain/
 
       - name: Upload desktop-engine-darwin-arm64
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: desktop-engine-darwin-arm64
           path: .omo/operator-darwin/desktop-engine-darwin-arm64/
@@ -901,7 +901,7 @@ jobs:
           if-no-files-found: error
 
       - name: Upload desktop-engine-darwin-x64
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: desktop-engine-darwin-x64
           path: .omo/operator-darwin/desktop-engine-darwin-x64/
@@ -909,7 +909,7 @@ jobs:
           if-no-files-found: error
 
       - name: Upload keychain-helper
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: keychain-helper
           path: .omo/operator-darwin/keychain-helper/omo-keychain.tar.gz
@@ -917,7 +917,7 @@ jobs:
           if-no-files-found: error
 
       - name: Upload release-binary-omo-keychain
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-binary-omo-keychain
           path: .omo/operator-darwin/release-binary-omo-keychain/omo-keychain-darwin-universal
@@ -925,7 +925,7 @@ jobs:
           if-no-files-found: error
 
       - name: Upload release-binary-darwin-arm64
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-binary-darwin-arm64
           path: .omo/operator-darwin/release-binary-darwin-arm64/omo-darwin-arm64
@@ -933,7 +933,7 @@ jobs:
           if-no-files-found: error
 
       - name: Upload release-binary-darwin-x64
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-binary-darwin-x64
           path: .omo/operator-darwin/release-binary-darwin-x64/omo-darwin-x64
@@ -941,7 +941,7 @@ jobs:
           if-no-files-found: error
 
       - name: Upload release-binary-darwin-x64-baseline
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-binary-darwin-x64-baseline
           path: .omo/operator-darwin/release-binary-darwin-x64-baseline/omo-darwin-x64-baseline
@@ -993,14 +993,14 @@ jobs:
       matrix:
         platform: [linux-x64, linux-x64-baseline, linux-arm64, linux-x64-musl, linux-x64-musl-baseline, linux-arm64-musl, windows-x64, windows-x64-baseline, windows-arm64]
     steps: &build-steps
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Set up Python for packaged eval
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
 
-      - uses: oven-sh/setup-bun@v2
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: "1.5.0"
 
@@ -1064,7 +1064,7 @@ jobs:
 
       - name: Build launcher
         if: steps.check.outputs.skip != 'true'
-        uses: nick-fields/retry@v4
+        uses: nick-fields/retry@ad984534de44a9489a53aefd81eb77f87c70dc60 # v4.0.0
         with:
           timeout_minutes: 5
           max_attempts: 5
@@ -1159,7 +1159,7 @@ jobs:
 
       - name: Download desktop engine for compiled payload
         if: steps.desktop-engine-target.outputs.host != ''
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: desktop-engine-${{ steps.desktop-engine-target.outputs.host }}
           path: .omo/desktop-engine-assets
@@ -1233,7 +1233,7 @@ jobs:
 
       - name: Download keychain helper
         if: startsWith(matrix.platform, 'darwin-') && (steps.release-assets.outputs.binary_exists != 'true' || steps.check.outputs.skip != 'true')
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: keychain-helper
           path: .omo/keychain-helper
@@ -1455,7 +1455,7 @@ jobs:
 
       - name: Upload artifact
         if: steps.check.outputs.skip != 'true'
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: binary-${{ matrix.platform }}
           path: |
@@ -1475,7 +1475,7 @@ jobs:
 
       - name: Upload release binary artifact
         if: steps.release-assets.outputs.binary_exists != 'true'
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ startsWith(matrix.platform, 'darwin-') && 'unsigned-' || '' }}release-binary-${{ matrix.platform }}
           path: .omo/release-binaries/omo-*
@@ -1819,7 +1819,7 @@ jobs:
       # Only the helper this job runs (non-cone, so no root files), pinned to the release commit; this runner has nothing else from the
       # repository (#16572 review). Runs first so it cannot clean a downloaded artifact.
       - name: Check out the release helper scripts
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.prepared_release_sha || github.sha }}
           persist-credentials: false
@@ -1899,7 +1899,7 @@ jobs:
         if: steps.check.outputs.skip_all != 'true'
         # A missing payload is decided by the next step with a clear reason, not by an opaque download error.
         continue-on-error: true
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: binary-${{ matrix.platform }}
           path: .
@@ -1933,7 +1933,7 @@ jobs:
           ls -la "$PACKAGE_DIR/"
           ls -la "$PACKAGE_DIR/bin/"
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         if: steps.check.outputs.skip_all != 'true' && steps.download.outcome == 'success'
         with:
           node-version: "24"
@@ -2014,9 +2014,9 @@ jobs:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: oven-sh/setup-bun@v2
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: "1.5.0"
 
@@ -2044,14 +2044,14 @@ jobs:
 
       - name: Download linux-arm64 release binary artifact
         if: steps.release-assets.outputs.linux_arm64_exists != 'true'
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: release-binary-linux-arm64
           path: .omo/release-binaries
 
       - name: Download linux-arm64-musl release binary artifact
         if: steps.release-assets.outputs.linux_arm64_musl_exists != 'true'
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: release-binary-linux-arm64-musl
           path: .omo/release-binaries
