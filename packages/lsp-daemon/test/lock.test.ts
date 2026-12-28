@@ -144,7 +144,7 @@ describe("daemon lock", () => {
 			expect(tryAcquireLock(leave({ createdAt: Date.now(), identity: "linux:another-boot:1" }))).not.toBeNull();
 		});
 
-		it("#when an older release wrote it before this boot #then the lock is taken", () => {
+		it.skipIf(process.platform === "win32")("#when an older release wrote it before this boot #then the lock is taken", () => {
 			const beforeBoot = Date.now() - uptime() * 1_000 - WEEK_MS;
 			expect(tryAcquireLock(leave({ createdAt: beforeBoot }))).not.toBeNull();
 		});

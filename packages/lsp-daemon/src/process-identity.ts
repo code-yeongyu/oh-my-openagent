@@ -49,19 +49,22 @@ let ownIdentity: string | null | undefined;
 
 /** The identity field of a record this process writes for `pid`; its own is read once. */
 export function identityField(pid: number): { readonly identity?: string } {
-	const identity = pid === process.pid ? (ownIdentity ??= readProcessIdentity(pid)) : readProcessIdentity(pid);
+	if (pid === process.pid && ownIdentity === undefined) ownIdentity = readProcessIdentity(pid);
+	const identity = pid === process.pid ? (ownIdentity ?? null) : readProcessIdentity(pid);
 	return identity === null ? {} : { identity };
 }
 
 /**
  * Whether the process that wrote the record still runs. A live pid alone does not prove it: after a reboot or a
  * container restart an unrelated program often wears it, for as long as that program lives. A record without an
- * identity is judged by its age, since nothing written before this boot has a live writer.
+ * identity is judged by its age, since nothing written before this boot has a live writer. Where the platform cannot
+ * name a start, the pid alone decides.
  */
 export function isRecordedProcessAlive(recorded: RecordedProcess): boolean {
 	if (!isProcessAlive(recorded.pid)) return false;
+	const current = readProcessIdentity(recorded.pid);
+	if (current === null) return true;
 	// A date that does not parse compares as false, so such a record keeps its owner.
 	if (recorded.identity === undefined) return !(recorded.createdAt < Date.now() - uptime() * 1_000);
-	const current = readProcessIdentity(recorded.pid);
-	return current === null || current === recorded.identity;
+	return current === recorded.identity;
 }
