@@ -55,7 +55,7 @@ Dans une session, `/thinking <level>` définit le niveau de réflexion du modèl
 
 Vous venez de l'édition OpenCode ou de LazyCodex ? Lancez `omo setup` une fois. Cette commande transfère vos clés de fournisseurs, vos fournisseurs personnalisés, vos serveurs MCP, vos skills et vos choix de modèles. `omo doctor` indique ensuite quelles catégories de tâches vos fournisseurs peuvent exécuter et ce qu'il reste de l'ancienne installation. Le guide complet se trouve dans [Migrer depuis OpenCode](docs/guide/migrating-from-opencode.md).
 
-Pour mettre à jour, relancez la commande d'installation (une installation via gestionnaire de paquets se met à jour avec `omo update`). `rm ~/.local/bin/omo` supprime l'installation binaire ; `bun remove -g omo-ai` (ou `npm uninstall -g omo-ai`) supprime l'installation par paquet.
+Pour mettre à jour, relancez la commande d'installation. `rm ~/.local/bin/omo` supprime l'installation binaire ; `bun remove -g omo-ai` (ou `npm uninstall -g omo-ai`) supprime l'installation par paquet.
 
 ## Pourquoi OmO
 

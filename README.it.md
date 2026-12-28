@@ -55,7 +55,7 @@ In una sessione, `/thinking <level>` imposta quanto a fondo riflette il modello 
 
 Vieni dall'edizione OpenCode o da LazyCodex? Esegui `omo setup` una sola volta. Trasferisce le chiavi dei provider, i provider personalizzati, i server MCP, le skill e le scelte dei modelli. `omo doctor` mostra poi quali categorie di attività possono eseguire i tuoi provider e cosa ha lasciato la vecchia installazione. La guida completa è in [Migrazione da OpenCode](docs/guide/migrating-from-opencode.md).
 
-Per aggiornare, esegui di nuovo il comando di installazione (un'installazione tramite gestore di pacchetti si aggiorna con `omo update`). `rm ~/.local/bin/omo` rimuove l'installazione del binario; `bun remove -g omo-ai` (o `npm uninstall -g omo-ai`) rimuove l'installazione del pacchetto.
+Per aggiornare, esegui di nuovo il comando di installazione. `rm ~/.local/bin/omo` rimuove l'installazione del binario; `bun remove -g omo-ai` (o `npm uninstall -g omo-ai`) rimuove l'installazione del pacchetto.
 
 ## Perché OmO
 

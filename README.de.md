@@ -55,7 +55,7 @@ In einer Session legt `/thinking <level>` fest, wie intensiv das Modell nachdenk
 
 Kommst du von der OpenCode-Edition oder von LazyCodex? Führe einmalig `omo setup` aus. Dabei werden deine Provider-Keys, eigenen Provider, MCP-Server, Skills und deine Modellauswahl übernommen. `omo doctor` zeigt anschließend, welche Aufgabenkategorien deine Provider ausführen können und was von der alten Installation übrig geblieben ist. Die vollständige Anleitung findest du unter [Migration von OpenCode](docs/guide/migrating-from-opencode.md).
 
-Zum Aktualisieren führst du den Installationsbefehl einfach erneut aus (eine Installation per Paketmanager aktualisierst du mit `omo update`). `rm ~/.local/bin/omo` entfernt die Binärinstallation; `bun remove -g omo-ai` (oder `npm uninstall -g omo-ai`) entfernt die Paketinstallation.
+Zum Aktualisieren führst du den Installationsbefehl einfach erneut aus. `rm ~/.local/bin/omo` entfernt die Binärinstallation; `bun remove -g omo-ai` (oder `npm uninstall -g omo-ai`) entfernt die Paketinstallation.
 
 ## Warum OmO
 
