@@ -61,6 +61,7 @@ import { refuseRetiredCommand } from "./bin/lib/retired-command.js"
 import { ExtraCaCertificatesError, parseExtraCaCertificates } from "./compiled-ca-trust"
 import { adoptedEngineTrust, buildTrustLaunchEnvironment } from "@code-yeongyu/senpi/engine-trust"
 import { runTrustStage } from "./trust-stage"
+import { showStartupBanner, takeStartupBannerShown } from "./startup-banner"
 import { resolveEngineTrustHelperPath } from "./engine-trust-helper-path"
 import { claimMemorySyncAtBoot } from "./memory-sync-boot"
 import { hostHelp } from "./bin/lib/host-help.js"
@@ -542,6 +543,18 @@ async function main(): Promise<void> {
     await handOffToProvisionedRuntime(overtaken, { launcher: process.env[PROVISIONED_LAUNCHER_ENV] })
     return
   }
+  showStartupBanner({
+    args: process.argv.slice(2),
+    lines: compiledBannerLines(manifest),
+    terminal: {
+      stdin: process.stdin.isTTY === true,
+      stdout: process.stdout.isTTY === true,
+      stderr: process.stderr.isTTY === true,
+    },
+    env: process.env,
+    // Not console.error: Bun renders that red, and the banner is not an error (#8442).
+    write: (text) => process.stderr.write(text),
+  })
   const handedOff = meant === expected
   const launch = planProvisionedLaunch(runningExecutable, expected)
   const service =
@@ -644,6 +657,7 @@ async function main(): Promise<void> {
     })
     return
   }
+  const bannerShown = takeStartupBannerShown(process.env)
   const execDir = launch.execDir
   // Inspector and custom execArgv isolation is unsupported in compiled binaries; the provisioned
   // executable delegates to the engine in-process as required by the native startup contract.
@@ -655,8 +669,7 @@ async function main(): Promise<void> {
     launcher: launch.launcher,
     env: process.env,
   })
-  if (shouldPrintCompiledBanner(process.argv.slice(2), process.stderr.isTTY === true)) {
-    // Not console.error: Bun renders that red, and the banner is not an error (#8442).
+  if (!bannerShown && shouldPrintCompiledBanner(process.argv.slice(2), process.stderr.isTTY === true)) {
     for (const line of compiledBannerLines(manifest)) process.stderr.write(`${line}\n`)
   }
   process.argv.splice(2, process.argv.length - 2, ...buildSenpiArgs(process.argv.slice(2), execDir))
