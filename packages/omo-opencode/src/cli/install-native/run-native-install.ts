@@ -1,3 +1,6 @@
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
 import { spawnWithWindowsHide } from "../../shared/spawn-with-windows-hide"
 import { legacyOmoBins, resolveOmoBinEnvironment, samePath, scanOmoBins } from "./legacy-omo-bin"
@@ -63,7 +66,9 @@ export async function runNativeInstall(
   })
 
   try {
-    const result = await dependencies.spawn(plan.command, plan.args)
+    const result = await withScriptFile(plan.script, (path) =>
+      dependencies.spawn(plan.command, [...plan.args, path, ...plan.scriptArgs]),
+    )
     if (result.exitCode !== 0) return failed(describeExit(result))
   } catch (error) {
     return failed(error instanceof Error ? error.message : String(error))
@@ -87,6 +92,18 @@ export async function runNativeInstall(
     plan,
     notes: [...verification.notes, ...repair.notes],
     warnings: inFront === undefined ? repair.warnings : [...repair.warnings, inFrontWarning(inFront, binPath)],
+  }
+}
+
+/** Runs `use` with the script in a new directory that only this user can enter, and removes it afterwards. */
+async function withScriptFile<T>(script: NativeInstallPlan["script"], use: (path: string) => Promise<T>): Promise<T> {
+  const directory = mkdtempSync(join(tmpdir(), "omo-install-"))
+  try {
+    const path = join(directory, script.fileName)
+    writeFileSync(path, script.text, { mode: 0o600, flag: "wx" })
+    return await use(path)
+  } finally {
+    rmSync(directory, { recursive: true, force: true })
   }
 }
 
@@ -122,6 +139,7 @@ function defaultNativeInstallDependencies(): NativeInstallDependencies {
     homeDir,
     spawn: async (command, args) => {
       const proc = spawnWithWindowsHide([command, ...args], {
+        cwd: homeDir,
         env: process.env,
         stdout: "inherit",
         stderr: "inherit",
@@ -130,6 +148,7 @@ function defaultNativeInstallDependencies(): NativeInstallDependencies {
     },
     probeVersion: async (command, args) => {
       const proc = spawnWithWindowsHide([command, ...args], {
+        cwd: homeDir,
         env: process.env,
         stdout: "pipe",
         stderr: "pipe",

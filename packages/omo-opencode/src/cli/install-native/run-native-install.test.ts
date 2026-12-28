@@ -1,7 +1,7 @@
 /// <reference types="bun-types" />
 
-import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs"
-import { join } from "node:path"
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs"
+import { dirname, isAbsolute, join } from "node:path"
 import { afterEach, describe, expect, test } from "bun:test"
 import {
   NATIVE_SETUP_COMMAND,
@@ -35,13 +35,14 @@ function setup(options: {
   const homeDir = root("native-home")
   const binPath = options.windowsBinPath ?? join(homeDir, ".local", "bin", "omo")
   const isWindows = options.windowsBinPath !== undefined
-  const calls: { command: string; args: readonly string[] }[] = []
+  const calls: { command: string; args: readonly string[]; script: string; mode: number }[] = []
   const run = () =>
     runNativeInstall({
       homeDir,
       environment: { pathDirectories: options.pathDirectories ?? [], extraDirectories: [], isWindows },
       spawn: async (command, args) => {
-        calls.push({ command, args })
+        const path = args.find((arg) => isAbsolute(arg)) ?? ""
+        calls.push({ command, args, script: readFileSync(path, "utf8"), mode: statSync(dirname(path)).mode & 0o777 })
         if (options.result instanceof Error) throw options.result
         if (options.result.exitCode === 0) {
           mkdirSync(join(homeDir, ".omo"))
@@ -68,8 +69,11 @@ describe("runNativeInstall", () => {
 
     const outcome = await run()
 
-    const { command, args } = resolveNativeInstallPlan(false)
-    expect(calls).toEqual([{ command, args }])
+    const { command, script } = resolveNativeInstallPlan(false)
+    expect(calls).toHaveLength(1)
+    expect(calls[0]).toMatchObject({ command, script: script.text })
+    if (process.platform !== "win32") expect(calls[0]?.mode).toBe(0o700)
+    expect(calls[0]?.args.filter((arg) => existsSync(arg))).toEqual([])
     expect(outcome).toMatchObject({ ok: true, verified: true, omoBinPath: binPath, warnings: [] })
   })
 

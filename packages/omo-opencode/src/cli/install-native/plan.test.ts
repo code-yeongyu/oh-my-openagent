@@ -1,5 +1,6 @@
 /// <reference types="bun-types" />
 
+import { readFileSync } from "node:fs"
 import { describe, expect, test } from "bun:test"
 import packageJson from "../../../../../package.json" with { type: "json" }
 import { formatNativeInstallEntryCommand, resolveNativeInstallPlan } from "./plan"
@@ -42,24 +43,39 @@ describe("formatNativeInstallEntryCommand channel tag", () => {
 })
 
 describe("resolveNativeInstallPlan", () => {
-  test("#given a stable plugin #then it runs the script omo.dev shows, and a failed download fails the install", () => {
-    const line = "curl -fsSL https://get.omo.dev/install.sh | bash"
+  const shipped = (name: string) =>
+    readFileSync(new URL(`../../../../get-worker/scripts/${name}`, import.meta.url), "utf8")
+
+  test("#given a stable plugin #then it runs the shipped script, and names the line omo.dev shows", () => {
     expect(resolveNativeInstallPlan(false, "5.1.203")).toEqual({
       command: "bash",
-      args: ["-c", `set -o pipefail; ${line}`],
-      manualCommand: line,
+      args: [],
+      scriptArgs: [],
+      script: { fileName: "install.sh", text: shipped("install.sh") },
+      manualCommand: "curl -fsSL https://get.omo.dev/install.sh | bash",
     })
   })
 
-  test("#given Windows #then it runs the PowerShell script", () => {
-    const plan = resolveNativeInstallPlan(true, "5.1.203")
-    expect(plan.command).toBe("powershell")
-    expect(plan.args.at(-1)).toBe("irm https://get.omo.dev/install.ps1 | iex")
-    expect(plan.manualCommand).toBe("irm https://get.omo.dev/install.ps1 | iex")
+  test("#given Windows #then it runs the shipped script with Windows' own PowerShell, by its full path", () => {
+    expect(resolveNativeInstallPlan(true, "5.1.203", { SYSTEMROOT: "D:\\Win" })).toEqual({
+      command: "D:\\Win\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+      args: ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File"],
+      scriptArgs: [],
+      script: { fileName: "install.ps1", text: shipped("install.ps1") },
+      manualCommand: "irm https://get.omo.dev/install.ps1 | iex",
+    })
+  })
+
+  test("#given a Windows directory that is missing or relative #then PowerShell still has a full path", () => {
+    for (const environment of [{}, { SystemRoot: "Windows" }, { SystemRoot: "" }])
+      expect(resolveNativeInstallPlan(true, "5.1.203", environment).command).toBe(
+        "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+      )
   })
 
   test("#given a prerelease plugin #then both scripts are asked for the beta channel", () => {
-    expect(resolveNativeInstallPlan(false, "5.2.0-beta.1").manualCommand).toEndWith("| bash -s -- beta")
-    expect(resolveNativeInstallPlan(true, "5.2.0-beta.1").manualCommand).toEndWith(" beta")
+    const [unix, windows] = [false, true].map((isWindows) => resolveNativeInstallPlan(isWindows, "5.2.0-beta.1"))
+    expect(unix).toMatchObject({ scriptArgs: ["beta"], manualCommand: expect.stringMatching(/\| bash -s -- beta$/) })
+    expect(windows).toMatchObject({ scriptArgs: ["beta"], manualCommand: expect.stringMatching(/ beta$/) })
   })
 })
