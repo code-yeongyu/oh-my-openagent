@@ -3,7 +3,6 @@ import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
-import { useTestTimeout } from "../../../../../../test-support/test-deadline"
 import { spawnTimeout } from "../../../../test-support/spawn-timeout"
 
 const packageRoot = fileURLToPath(new URL("../../../..", import.meta.url))
@@ -52,7 +51,6 @@ console.log(JSON.stringify({ loads, names: tools.map((tool) => tool.name) }))
 `
 
 test("#given a store with no declared session tool #when a session builds its extension session tools #then the thread client sidecar is never loaded", async () => {
-  useTestTimeout(45_000)
   const home = mkdtempSync(join(tmpdir(), "omo-extension-tools-sidecar-"))
   let exitCode: number
   let stdout: string
@@ -75,4 +73,4 @@ test("#given a store with no declared session tool #when a session builds its ex
   }
   expect(exitCode, stderr).toBe(0)
   expect(JSON.parse(stdout)).toEqual({ loads: 0, names: [] })
-}, 45_000)
+})
