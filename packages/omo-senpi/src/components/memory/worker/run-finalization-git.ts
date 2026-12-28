@@ -65,6 +65,7 @@ export async function resolveFinalizationDecision(
       runDir,
       agentId: context.identity.id,
       kind: ledger.kind === "dream" ? "dream" : "reflection",
+      targetDoc: ledger.targetDoc,
     })
     if (committed.status === "failed") {
       const decision = { outcome: "failed" as const, reason: "completion_validation", detail: committed.detail }

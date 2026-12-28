@@ -24,27 +24,33 @@ export type ChildEditsCommit =
  */
 export async function commitReflectionChildEdits(
   worktree: ReflectionWorktree,
-  input: { readonly runDir: string; readonly agentId: string; readonly kind: "reflection" | "dream" },
+  input: {
+    readonly runDir: string
+    readonly agentId: string
+    readonly kind: "reflection" | "dream"
+    /** The one document the run may change: a message file an earlier run committed is not its to remove. */
+    readonly targetDoc: string | undefined
+  },
 ): Promise<ChildEditsCommit> {
   if (await gitAdministrationChanged(worktree)) return { status: "untouched" }
   const status = await git(worktree, ["status", "--porcelain=v1", "-z", "--untracked-files=all"])
   if (status.code !== 0) return failed("git status", status.stderr)
   const paths = porcelainPaths(status.stdout)
   if (paths.length === 0) return { status: "untouched" }
-  const misplacedMessage = await takeMisplacedMessage(worktree.dir, new Set(paths.map(({ path }) => path)))
-  const emptied: string[] = []
+  const misplaced = await takeMisplacedMessage(worktree.dir, paths, input.targetDoc !== undefined)
+  const restore = [...misplaced.restore]
   for (const { path, isNew } of paths) {
-    if ((await settleEdit(join(worktree.dir, path), path, isNew)) === "emptied") emptied.push(path)
+    if ((await settleEdit(join(worktree.dir, path), path, isNew)) === "emptied") restore.push(path)
   }
-  if (emptied.length > 0) {
-    const restored = await git(worktree, ["--literal-pathspecs", "checkout", "-q", "HEAD", "--", ...emptied])
+  if (restore.length > 0) {
+    const restored = await git(worktree, ["--literal-pathspecs", "checkout", "-q", "HEAD", "--", ...restore])
     if (restored.code !== 0) return failed("git checkout", restored.stderr)
   }
   const added = await git(worktree, ["add", "-A", "--", "."])
   if (added.code !== 0) return failed("git add", added.stderr)
   const staged = await git(worktree, ["diff", "--cached", "--quiet"])
   if (staged.code === 0) return { status: "untouched" }
-  const message = await childMessage(input.runDir, input.kind, misplacedMessage)
+  const message = await childMessage(input.runDir, input.kind, misplaced.message)
   const committed = await git(worktree, ["commit", "-q", "-F", "-", "--trailer", `Agent-ID: ${input.agentId}`], message)
   if (committed.code !== 0) return failed("git commit", committed.stderr || committed.stdout)
   return { status: "committed" }
@@ -98,20 +104,30 @@ async function settleEdit(file: string, path: string, isNew: boolean): Promise<"
   return "kept"
 }
 
-/** Removes message files from the worktree root. Answers the text this run wrote; one an earlier run committed is stale. */
-async function takeMisplacedMessage(dir: string, changed: ReadonlySet<string>): Promise<string> {
+/**
+ * Takes message files out of the worktree root. Answers the text this run wrote; one an earlier run committed is stale.
+ * With `keepCommitted` a committed one stays, and `restore` names it when this run changed it.
+ */
+async function takeMisplacedMessage(
+  dir: string,
+  edits: readonly { readonly path: string; readonly isNew: boolean }[],
+  keepCommitted: boolean,
+): Promise<{ readonly message: string; readonly restore: readonly string[] }> {
   let message = ""
+  const restore: string[] = []
   for (const name of MISPLACED_MESSAGE_FILENAMES) {
     const file = join(dir, name)
+    const edit = edits.find(({ path }) => path === name)
     try {
       if (!(await lstat(file)).isFile()) continue
-      if (changed.has(name)) message ||= await readFile(file, "utf8")
-      await unlink(file)
+      if (edit !== undefined) message ||= await readFile(file, "utf8")
+      if (!keepCommitted || edit?.isNew === true) await unlink(file)
+      else if (edit !== undefined) restore.push(name)
     } catch (error) {
       if (errorCode(error) !== "ENOENT") throw error
     }
   }
-  return message
+  return { message, restore }
 }
 
 async function childMessage(runDir: string, kind: "reflection" | "dream", misplaced: string): Promise<string> {

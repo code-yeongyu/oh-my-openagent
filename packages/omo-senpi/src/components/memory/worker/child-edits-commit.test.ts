@@ -25,6 +25,7 @@ async function commitNote(description: string) {
     runDir: root,
     agentId: "agent-test",
     kind: "reflection",
+    targetDoc: undefined,
   })
   const shown = await worktree.exec.run(["show", "HEAD:system/brief.md"], { cwd: worktree.dir, timeoutMs: 30_000 })
   return { result, committed: shown.stdout }
@@ -67,6 +68,7 @@ describe("a commit message the child wrote into its worktree", () => {
       runDir: root,
       agentId: "agent-test",
       kind: "reflection",
+      targetDoc: undefined,
     })
     expect(result).toEqual({ status: "committed" })
     const git = async (...argv: string[]) =>
@@ -125,7 +127,12 @@ test("#given a child that empties a note and an own draft #when its edits are co
   await writeFile(join(worktree.dir, "system", "[base].md"), "")
   await writeFile(join(worktree.dir, "system", "draft.md"), "")
 
-  const result = await commitReflectionChildEdits(worktree, { runDir: root, agentId: "agent-test", kind: "dream" })
+  const result = await commitReflectionChildEdits(worktree, {
+    runDir: root,
+    agentId: "agent-test",
+    kind: "dream",
+    targetDoc: undefined,
+  })
 
   expect(result).toEqual({ status: "untouched" })
   expect(await readFile(join(worktree.dir, "system", "[base].md"), "utf8")).toBe(base)
