@@ -16,6 +16,20 @@ const PROJECT_CWD_ENV = "OMO_AST_GREP_PROJECT_CWD"
 // Lets a bun-compiled host binary (process.execPath) execute the staged script;
 // inert for node and for the bun interpreter itself.
 const BUN_BE_BUN_ENV = "BUN_BE_BUN"
+// senpi starts an MCP server with HOME, PATH and a few more names. These decide where the server looks for sg, and
+// whether and how it may download it.
+const FORWARDED_ENV = [
+  "OMO_HOME",
+  "OMO_AST_GREP_SG_PATH",
+  "OMO_OFFLINE",
+  "SENPI_OFFLINE",
+  "PI_OFFLINE",
+  "HTTPS_PROXY",
+  "https_proxy",
+  "NO_PROXY",
+  "no_proxy",
+  "NODE_EXTRA_CA_CERTS",
+] as const
 
 export function createAstGrepComponent(options: AstGrepComponentOptions = {}): OmoSenpiComponent {
   const env = options.env ?? process.env
@@ -47,7 +61,11 @@ export function createAstGrepComponent(options: AstGrepComponentOptions = {}): O
         type: "stdio",
         command: nodeExecutable,
         args: [entry, "mcp"],
-        env: { [PROJECT_CWD_ENV]: env[PROJECT_CWD_ENV] ?? resolveCwd(), [BUN_BE_BUN_ENV]: "1" },
+        env: {
+          ...forwardedEnv(env),
+          [PROJECT_CWD_ENV]: env[PROJECT_CWD_ENV] ?? resolveCwd(),
+          [BUN_BE_BUN_ENV]: "1",
+        },
         enabled: true,
         lifecycle: "lazy",
         // The three tools cost ~2K prompt tokens per request and ~1.6% of sessions call them. Search
@@ -57,6 +75,15 @@ export function createAstGrepComponent(options: AstGrepComponentOptions = {}): O
       })
     },
   }
+}
+
+function forwardedEnv(env: Record<string, string | undefined>): Record<string, string> {
+  return Object.fromEntries(
+    FORWARDED_ENV.flatMap((name) => {
+      const value = env[name]
+      return value === undefined ? [] : [[name, value]]
+    }),
+  )
 }
 
 function resolvePackagedAstGrepEntry(importerUrl: string = import.meta.url): string {
