@@ -31,7 +31,7 @@ OmO creates random, pseudonymous install ids on your computer and stores them th
 
 ## You are asked first
 
-The first time you start OmO Native in a terminal, it asks whether it may send telemetry, and remembers your answer on your computer. Until you say yes it sends nothing, and runs that cannot ask (scripts, `-p` print runs, programs that drive OmO, CI) send nothing either. OmO Desktop asks in its own notice when it first starts; the two answers are separate. The question is skipped, and nothing is recorded, when `omo.jsonc` already switches telemetry off or when you start OmO with `--no-ask-user`. The OpenCode plugin and the Codex adapter do not ask: they send their once-a-day activity event unless you turn it off below.
+The first time you start OmO Native in a terminal, it asks whether it may send telemetry, and remembers your answer on your computer. Until you say yes it sends nothing, and runs that cannot ask (scripts, `-p` print runs, programs that drive OmO, CI) send nothing either. OmO Desktop asks in its own notice when it first starts; the two answers are separate. The question is skipped, and nothing is recorded, when your `omo.jsonc` already has `"telemetry": { "enabled": false }` at the top level or when you start OmO with `--no-ask-user`. The OpenCode plugin and the Codex adapter do not ask: they send their once-a-day activity event unless you turn it off below.
 
 ## Turn it off
 
