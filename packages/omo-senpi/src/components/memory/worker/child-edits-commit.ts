@@ -8,6 +8,9 @@ const MAX_MESSAGE_CHARS = 16 * 1024
 
 export const CHILD_COMMIT_MESSAGE_FILENAME = "commit-message.txt"
 
+/** Where a child writes the message when it takes the variable, or the file's name, for a path in its worktree. */
+const MISPLACED_MESSAGE_FILENAMES = [CHILD_COMMIT_MESSAGE_FILENAME, "COMMIT_MESSAGE_PATH", "$COMMIT_MESSAGE_PATH"]
+
 export type ChildEditsCommit =
   { readonly status: "untouched" | "committed" } | { readonly status: "failed"; readonly detail: string }
 
@@ -15,8 +18,8 @@ export type ChildEditsCommit =
  * A reflection or dream child runs with file tools only (#16172): no shell, so no git. The parent stages and
  * commits what it left in its worktree before the completion gate validates the run. An emptied file is never a deletion
  * (#16207): an existing one gets its text back, a new one is left out. A description it left unquoted is quoted, because the commit hook
- * would refuse the whole run for it (#17959). The message is the child's; the Agent-ID trailer is the
- * parent's to state. A clean worktree, or one whose git administration files the child changed, is left untouched
+ * would refuse the whole run for it (#17959). The message is the child's, also when it wrote it into the worktree,
+ * and that file is never committed; the Agent-ID trailer is the parent's to state. A clean worktree, or one whose git administration files the child changed, is left untouched
  * so the completion gate decides it: no git command runs against a tampered worktree.
  */
 export async function commitReflectionChildEdits(
@@ -28,6 +31,7 @@ export async function commitReflectionChildEdits(
   if (status.code !== 0) return failed("git status", status.stderr)
   const paths = porcelainPaths(status.stdout)
   if (paths.length === 0) return { status: "untouched" }
+  const misplacedMessage = await takeMisplacedMessage(worktree.dir, new Set(paths.map(({ path }) => path)))
   const emptied: string[] = []
   for (const { path, isNew } of paths) {
     if ((await settleEdit(join(worktree.dir, path), path, isNew)) === "emptied") emptied.push(path)
@@ -40,7 +44,7 @@ export async function commitReflectionChildEdits(
   if (added.code !== 0) return failed("git add", added.stderr)
   const staged = await git(worktree, ["diff", "--cached", "--quiet"])
   if (staged.code === 0) return { status: "untouched" }
-  const message = await childMessage(input.runDir, input.kind)
+  const message = await childMessage(input.runDir, input.kind, misplacedMessage)
   const committed = await git(worktree, ["commit", "-q", "-F", "-", "--trailer", `Agent-ID: ${input.agentId}`], message)
   if (committed.code !== 0) return failed("git commit", committed.stderr || committed.stdout)
   return { status: "committed" }
@@ -94,13 +98,24 @@ async function settleEdit(file: string, path: string, isNew: boolean): Promise<"
   return "kept"
 }
 
-async function childMessage(runDir: string, kind: "reflection" | "dream"): Promise<string> {
-  let written = ""
-  try {
-    written = await readFile(join(runDir, CHILD_COMMIT_MESSAGE_FILENAME), "utf8")
-  } catch (error) {
-    if (errorCode(error) !== "ENOENT") throw error
+/** Removes message files from the worktree root. Answers the text this run wrote; one an earlier run committed is stale. */
+async function takeMisplacedMessage(dir: string, changed: ReadonlySet<string>): Promise<string> {
+  let message = ""
+  for (const name of MISPLACED_MESSAGE_FILENAMES) {
+    const file = join(dir, name)
+    try {
+      if (!(await lstat(file)).isFile()) continue
+      if (changed.has(name)) message ||= await readFile(file, "utf8")
+      await unlink(file)
+    } catch (error) {
+      if (errorCode(error) !== "ENOENT") throw error
+    }
   }
+  return message
+}
+
+async function childMessage(runDir: string, kind: "reflection" | "dream", misplaced: string): Promise<string> {
+  const written = (await readOptional(join(runDir, CHILD_COMMIT_MESSAGE_FILENAME))) || misplaced
   const lines = written
     .slice(0, MAX_MESSAGE_CHARS)
     .replace(/\r\n?/g, "\n")
