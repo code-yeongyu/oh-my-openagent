@@ -12,7 +12,7 @@ import { IdleInjectionCoordinator } from "./idle-injection-coordinator"
 import { deliverItems } from "./deliver-items"
 import { publishWakeQueueBaselineOnSessionStart, publishWakeQueueChildWork } from "./wake-queue-source"
 import {
-  createFirstPaintScheduler,
+  createFirstRequestScheduler,
   createStartupDeferral,
   type ExtensionPlacement,
   type StartupWorkScheduler,
@@ -203,7 +203,7 @@ export function composeOmoSenpiExtension(
     const startupDeferral = createStartupDeferral({
       schedule:
         options.scheduleStartupWork ??
-        createFirstPaintScheduler({
+        createFirstRequestScheduler({
           on: (event, handler, registrationOptions) => pi.on(event, handler, registrationOptions),
           placement: options.placement?.() ?? "fused",
         }),
