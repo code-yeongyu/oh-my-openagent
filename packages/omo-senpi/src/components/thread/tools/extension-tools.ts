@@ -73,6 +73,10 @@ export async function buildExtensionTools(
   originate?: OriginateNotice,
   log: (line: string) => void = () => undefined,
 ): Promise<AnyTool[]> {
+  // The store lists the declared session tools without loading a module. Only a declaration needs the thread client
+  // sidecar (the session channel it wraps), so a store with none never loads the 805 kB sidecar at the first paint,
+  // at the first input or at a turn: the thread client loads on the first thread or relay use instead.
+  if ((await options.store.sessionCallableOps()).length === 0) return []
   const session = lazyThreadSession(options)
   const bind = async (ectx?: unknown) =>
     (await session.get()).forTool({ callerId: runtimeIdOf(options, ectx) }, async (result, caller) => {
@@ -108,10 +112,11 @@ export type ExtensionToolHost = {
  * and logged once per process. A wake hint that could not be written after a committed call is
  * logged once; the connector's backstop covers it.
  *
- * Reading the declarations loads the thread client sidecar and opens the store, about 67 ms, so a terminal does it
- * after first paint. A prompt, a turn or a prompt-cache preview that comes first starts the read and waits for it, so
- * every turn has the tools; a read whose session has ended or been replaced registers and logs nothing. Other modes
- * answer clients that may list the tools as soon as the session is open, so they keep waiting at `session_start`.
+ * Reading the declarations asks the store (no module load) and loads the thread client sidecar only when one is
+ * declared, so a terminal does it after first paint without reading the sidecar in a plain session. A prompt, a turn
+ * or a prompt-cache preview that comes first starts the read and waits for it, so every turn has the tools; a read
+ * whose session has ended or been replaced registers and logs nothing. Other modes answer clients that may list the
+ * tools as soon as the session is open, so they keep waiting at `session_start`.
  */
 export function registerExtensionTools(
   pi: ExtensionToolHost & Required<Pick<ExtensionToolHost, "on">>,

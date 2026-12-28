@@ -130,6 +130,7 @@ async function reflect(kind: "reflection" | "dream", seed: Readonly<Record<strin
     runDir: spawn.paths.sessionDir,
     agentId: "agent-test",
     kind,
+    targetDoc: undefined,
   })
   expect(committed.status).not.toBe("failed")
   const validation = await validateCompletion(worktree, worktree.baseSha, worktree.exec, { kind })

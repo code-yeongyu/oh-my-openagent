@@ -7,6 +7,63 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [5.1.201] - 2026-12-28
+
+**`omo` shows its version and a loading line as soon as it starts.** The standalone binary used to stay blank until its runtime was unpacked and checked, which took about 2.5 seconds on the first start after an install or update. Startup itself takes as long as before. ([#18095](https://github.com/code-yeongyu/oh-my-openagent/pull/18095))
+
+### Changed
+
+- omo loads the thread client sidecar only when a session tool is used: pressing Enter as soon as omo is ready starts the first turn about 50 ms sooner, and a plain session on a fresh install or update no longer loads the client (2.44 MB prepared on about half of fresh starts) ([#18094](https://github.com/code-yeongyu/oh-my-openagent/issues/18094)). ([#18096](https://github.com/code-yeongyu/oh-my-openagent/pull/18096))
+
+### Fixed
+
+- A memory reflection or dream keeps its own commit message when the model writes that message into the memory folder. Before, the commit said only "update memory" and the message was saved as a memory file. A file left by an earlier run is removed with the next one ([#18086](https://github.com/code-yeongyu/oh-my-openagent/pull/18086), fixes [#18085](https://github.com/code-yeongyu/oh-my-openagent/issues/18085)).
+- A large answer from an engine host no longer blocks the session while it arrives: every JSONL reader of a host connection now takes time in proportion to the bytes received, not to their square (#17911). ([#17913](https://github.com/code-yeongyu/oh-my-openagent/pull/17913))
+
+## [5.1.200] - 2026-12-28
+
+### Internal
+
+- CI checks the formal models with TLA-ts 0.0.25. The largest one finishes well within its two-minute limit again, with the same states and properties checked ([#18083](https://github.com/code-yeongyu/oh-my-openagent/pull/18083), fixes [#18082](https://github.com/code-yeongyu/oh-my-openagent/issues/18082)).
+
+### Fixed
+
+- Windows binary: a first start that is killed while it copies `omo.exe` no longer leaves a partial file that later starts run. Files of the runtime are written completely before they get their name, also when two first starts share a nearly full disk ([#17803](https://github.com/code-yeongyu/oh-my-openagent/issues/17803), [#17738](https://github.com/code-yeongyu/oh-my-openagent/issues/17738)). ([#17910](https://github.com/code-yeongyu/oh-my-openagent/pull/17910))
+- Windows binary: the notice that a file of the bundled shell is missing again is printed once instead of at every start, and leftover temporary files are removed at every start. ([#17910](https://github.com/code-yeongyu/oh-my-openagent/pull/17910))
+
+## [5.1.199] - 2026-12-27
+
+### Changed
+
+- Senpi moves to 2026.12.27-15 ([#18080](https://github.com/code-yeongyu/oh-my-openagent/pull/18080)):
+  - Changing the size of a multiplexer pane no longer repeats text in the scrollback or tears it apart. Thanks to @devswha for the report ([#18077](https://github.com/code-yeongyu/oh-my-openagent/issues/18077)).
+  - A reply that brings only empty thinking is stopped after 100 empty blocks in a row and tried again ([#18035](https://github.com/code-yeongyu/oh-my-openagent/issues/18035)).
+  - Long sessions no longer slow down with every message.
+  - Keys typed while the settings reload are kept.
+  - A terminal attached to a running host no longer shows messages that are meant for the model only.
+  - A message that a model's safety rules refused is no longer sent again by itself, for example after a compaction.
+  - On Linux, setting the system clock no longer lets a second process open a session that is in use.
+  - Many sessions on one MCP server send one request when its tool list is refreshed, instead of one each. Thanks to @lee98www for the report ([#18050](https://github.com/code-yeongyu/oh-my-openagent/issues/18050)).
+  - Kimi K3 no longer calls the question tool without a question.
+  - The AWS SDK, two transports and the sign-in flows load on first use, so the program starts faster.
+  - The `persistent` thinking level of GPT-6.3 Astra runs as `max` and says so, until OpenAI's own mode is supported.
+
+### Fixed
+
+- An approval question always needs an answer, also when the model says otherwise in the call ([#18080](https://github.com/code-yeongyu/oh-my-openagent/pull/18080)).
+
+## [5.1.198] - 2026-12-27
+
+### Internal
+
+- Pull requests that touch computer use check the engine for Windows as well, so a fault in its Windows build no longer shows only after the merge. One test that needs a read-only folder runs on Unix only ([#18075](https://github.com/code-yeongyu/oh-my-openagent/pull/18075)).
+- In CI, a repeated download of the design submodules fills every folder, also after the first attempt ended midway ([#18065](https://github.com/code-yeongyu/oh-my-openagent/pull/18065), fixes [#18062](https://github.com/code-yeongyu/oh-my-openagent/issues/18062)).
+
+### Fixed
+
+- A refused computer session open leaves the session closed, so a click or capture after it can no longer use the previously opened session ([#18073](https://github.com/code-yeongyu/oh-my-openagent/pull/18073), fixes [#18066](https://github.com/code-yeongyu/oh-my-openagent/issues/18066)).
+- A Codex install that fails halfway no longer removes the agent files and commands of the version before ([#17978](https://github.com/code-yeongyu/oh-my-openagent/pull/17978)).
+
 ## [5.1.197] - 2026-12-27
 
 ### Internal

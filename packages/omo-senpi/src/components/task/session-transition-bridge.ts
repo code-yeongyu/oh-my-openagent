@@ -35,43 +35,70 @@ export interface SessionTransitionBridge {
  * .flushBuffered has no caller and TaskRuntimeContext.setTransition is never invoked, so completions
  * that arrive while the parent is compacting/switching/shutting down would buffer forever and leak.
  *
- * Contract: a transition edge marks the runtime (so the completion push buffers) and remembers the
- * transitioning session id; the next resume edge of the SAME session flushes-and-delivers, while a
- * DIFFERENT session taking over flushes-as-dropped (the notification_dropped path).
+ * Facts overlap: a switch can be announced during a compaction, shutdown can cut short either, and
+ * two switches can be pending at once (concurrent newSession/switchSession). Fork announcements
+ * (session_before_fork) and tree navigation (session_before_tree/session_tree) are separate engine
+ * events with no handler in this bridge. Each fact owns its own flag/counter; the runtime sees the
+ * strongest active one (shutdown > switch > compact) and the buffer is released only when all are
+ * inactive, so a refused switch cannot release what a compaction still holds. A DIFFERENT session
+ * taking over flushes-as-dropped; the same session resuming delivers.
  */
 export function createSessionTransitionBridge(deps: SessionTransitionBridgeDeps): SessionTransitionBridge {
-  let marked: { readonly transition: ParentTransition; readonly sessionId: string | undefined } | undefined
+  let compacting = false
+  let switches = 0
+  let shutdown = false
+  let buffered: { readonly sessionId: string | undefined } | undefined
 
-  function mark(transition: Exclude<ParentTransition, undefined>, sessionId: string | undefined): void {
-    deps.runtime.setTransition(transition)
-    marked = { transition, sessionId }
-  }
+  const active = (): boolean => shutdown || switches > 0 || compacting
+  const strongest = (): ParentTransition =>
+    shutdown ? "session_shutdown" : switches > 0 ? "session_switching" : compacting ? "compacting" : undefined
 
-  // Resolve a resume edge: deliver the buffer when the same session returns, drop it when replaced.
-  function resolve(currentSessionId: string | undefined): void {
-    const buffered = marked?.sessionId
-    deps.runtime.setTransition(undefined)
-    marked = undefined
-    if (buffered === undefined) return
-    const replaced = currentSessionId === undefined || currentSessionId !== buffered
-    deps.notifier.flushBuffered({ sessionId: buffered, replaced })
-  }
-
-  // An end counts only for the transition it ends: a shutdown stays marked when the compaction it cut short ends, and
-  // a compaction when a switch announced during it is refused.
-  const endOf =
-    (transition: ParentTransition) =>
-    (sessionId: string | undefined): void => {
-      if (marked?.transition === transition) resolve(sessionId)
+  function sync(currentSessionId: string | undefined): void {
+    if (active()) {
+      deps.runtime.setTransition(strongest())
+      return
     }
+    const owner = buffered
+    buffered = undefined
+    deps.runtime.setTransition(undefined)
+    if (owner === undefined || owner.sessionId === undefined) return
+    const replaced = currentSessionId === undefined || currentSessionId !== owner.sessionId
+    deps.notifier.flushBuffered({ sessionId: owner.sessionId, replaced })
+  }
+
+  function mark(sessionId: string | undefined): void {
+    buffered = { sessionId }
+    deps.runtime.setTransition(strongest())
+  }
 
   return {
-    onBeforeSwitch: (sessionId) => mark("session_switching", sessionId),
-    // The SAME session resumes after either, so its completion buffer is delivered, never dropped.
-    onSwitchFailed: endOf("session_switching"),
-    onBeforeCompact: (sessionId) => mark("compacting", sessionId),
-    onShutdown: (sessionId) => mark("session_shutdown", sessionId),
-    onCompact: endOf("compacting"),
-    onSessionStart: (sessionId) => resolve(sessionId),
+    onBeforeSwitch: (sessionId) => {
+      switches += 1
+      mark(sessionId)
+    },
+    onSwitchFailed: (sessionId) => {
+      if (switches === 0) return
+      switches -= 1
+      sync(sessionId)
+    },
+    onBeforeCompact: (sessionId) => {
+      compacting = true
+      mark(sessionId)
+    },
+    onCompact: (sessionId) => {
+      if (!compacting) return
+      compacting = false
+      sync(sessionId)
+    },
+    onShutdown: (sessionId) => {
+      shutdown = true
+      mark(sessionId)
+    },
+    onSessionStart: (sessionId) => {
+      compacting = false
+      switches = 0
+      shutdown = false
+      sync(sessionId)
+    },
   }
 }

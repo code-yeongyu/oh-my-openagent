@@ -90,22 +90,22 @@ describe("omo-senpi composition on the hand side of a split session", () => {
     expect(catalog(hand)).toEqual(catalog(fused))
   })
 
-  it("#given composition with deferred startup work #when the host loads it for the hand #then no first-paint edge handler is registered there", async () => {
+  it("#given composition with deferred startup work #when the host loads it for the hand #then no first-request edge handler is registered there", async () => {
     // when
     const hand = await loadFor(composeOmoSenpiExtension([deferringComponent]), "hand")
 
     // then
+    expect(hand.handlers.get("before_provider_request") ?? []).toHaveLength(0)
     expect(hand.handlers.get("input") ?? []).toHaveLength(0)
-    expect(hand.handlers.get("before_agent_start") ?? []).toHaveLength(0)
   })
 
-  it("#given composition with deferred startup work #when the host loads it fused #then the first-paint edges are registered exactly as today", async () => {
+  it("#given composition with deferred startup work #when the host loads it fused #then the first-request edges are registered once each", async () => {
     // when
     const fused = await loadFor(composeOmoSenpiExtension([deferringComponent]), "fused")
 
     // then
+    expect(fused.handlers.get("before_provider_request") ?? []).toHaveLength(1)
     expect(fused.handlers.get("input") ?? []).toHaveLength(1)
-    expect(fused.handlers.get("before_agent_start") ?? []).toHaveLength(1)
   })
 
   it("#given a hand placement #when composition defers startup work #then the work runs on the next tick with no paint edge", async () => {
@@ -127,13 +127,13 @@ describe("omo-senpi composition on the hand side of a split session", () => {
     expect(ran).toBe(1)
   })
 
-  it("#given composition with deferred startup work #when the host loads it as a hosted hand #then the first-paint edges stay registered there", async () => {
+  it("#given composition with deferred startup work #when the host loads it as a hosted hand #then the first-request edges stay registered there", async () => {
     // when
     const hostedHand = await loadFor(composeOmoSenpiExtension([deferringComponent]), "hosted-hand")
 
     // then
+    expect(hostedHand.handlers.get("before_provider_request") ?? []).toHaveLength(1)
     expect(hostedHand.handlers.get("input") ?? []).toHaveLength(1)
-    expect(hostedHand.handlers.get("before_agent_start") ?? []).toHaveLength(1)
   })
 })
 
