@@ -5,6 +5,7 @@ import { spawnSync } from "node:child_process"
 import { mkdtempSync, readFileSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { POSIX_WORKFLOW_ONLY } from "./fixtures/workflow-shell"
 import { fileURLToPath } from "node:url"
 
 const guardPath = fileURLToPath(new URL("./ci-leg-tests-guard.mjs", import.meta.url))
@@ -132,9 +133,7 @@ describe("a leg that skipped tests the change needed", () => {
 })
 
 describe("a leg that skipped tests on purpose", () => {
-  // Pull requests run macOS and Windows only when a platform-specific path changed (or a
-  // full-matrix label is set); every other change, runtime code included, is proven there by
-  // the post-merge dev push, which always runs the full matrix.
+  // Pull requests run Linux only; the post-merge dev push runs macOS and Windows (#16077).
   test("#given a pull request outside the full matrix on a Windows leg #then the leg passes and says tests were intentionally not run", () => {
     const result = runLeg({
       outcomes: ["skipped", "skipped", "skipped"],
@@ -160,7 +159,7 @@ describe("a leg that skipped tests on purpose", () => {
     expect(result.summary).toContain("web or docs only")
   })
 
-  test("#given a generated release merge whose version bumps touch runtime paths #then the skipped legs pass instead of reddening the release", () => {
+  test("#given a generated release merge that skipped heavy work despite requiring a full matrix #then the skipped leg fails", () => {
     const result = runLeg({
       outcomes: ["skipped", "skipped"],
       os: "windows-latest",
@@ -168,13 +167,12 @@ describe("a leg that skipped tests on purpose", () => {
       fullMatrix: "true",
     })
 
-    expect(result.status).toBe(0)
-    expect(result.stdout).toContain("::notice title=tests intentionally not run::")
-    expect(result.stdout).not.toContain("ci:full-matrix")
+    expect(result.status).toBe(1)
+    expect(result.stdout).toContain("::error title=tests not run::")
   })
 })
 
-describe("macOS status jobs forwarding combined-job outcomes", () => {
+describe.skipIf(POSIX_WORKFLOW_ONLY)("macOS status jobs forwarding combined-job outcomes", () => {
   test.each([
     ["all passed", "success", "success success", "true", "true", "true", 0],
     ["another part failed", "failure", "success success", "true", "true", "true", 0],
@@ -183,31 +181,51 @@ describe("macOS status jobs forwarding combined-job outcomes", () => {
     ["install failed", "failure", "skipped skipped", "true", "true", "true", 1],
     ["only LSP ran", "failure", "success skipped", "true", "true", "true", 1],
     ["full matrix disabled", "skipped", "", "true", "false", "false", 0],
-    ["heavy work disabled", "skipped", "", "false", "true", "true", 0],
+    ["heavy work disabled despite required matrix", "skipped", "", "false", "true", "true", 1],
+    ["a skipped required job cannot report passing steps", "skipped", "success", "false", "true", "true", 1],
     ["unexpected skip", "skipped", "", "true", "true", "true", 1],
     ["classification missing", "skipped", "", "", "", "", 1],
-  ])("#given %s #when the real status script runs #then it propagates the verdict", (
-    _name, jobStatus, outcomes, runHeavy, fullMatrix, runtimeTouching, exitCode,
-  ) => {
-    const root = mkdtempSync(join(tmpdir(), "ci-macos-status-"))
-    scratchRoots.push(root)
-    const result = spawnSync("bash", [fileURLToPath(new URL("../.github/scripts/ci-macos-status.sh", import.meta.url))], {
-      cwd: fileURLToPath(new URL("..", import.meta.url)),
-      encoding: "utf8",
-      env: {
-        ...process.env,
-        GITHUB_STEP_SUMMARY: join(root, "summary.md"),
-        LEG_OS: "macos-latest",
-        LEG_JOB_STATUS: jobStatus,
-        TEST_OUTCOMES: outcomes,
-        RUN_HEAVY: runHeavy,
-        FULL_MATRIX: fullMatrix,
-        RUNTIME_TOUCHING: runtimeTouching,
-      },
-    })
-    expect({ status: result.status, stderr: result.stderr }).toEqual({ status: exitCode, stderr: "" })
-    if (jobStatus === "skipped" && exitCode === 0) {
-      expect(result.stdout).toContain("::notice title=tests intentionally not run::")
-    }
-  })
+    ["both source jobs passed", "success success", "success success success", "true", "true", "true", 0],
+    ["the other source job failed elsewhere", "success failure", "success success success", "true", "true", "true", 0],
+    ["a part in the second source job failed", "success failure", "success failure success", "true", "true", "true", 1],
+    ["both source jobs skipped as intended", "skipped skipped", "missing missing missing", "true", "false", "false", 0],
+    ["one source job never ran", "success skipped", "success missing success", "true", "true", "true", 1],
+    [
+      "one source job cancelled before its parts",
+      "success cancelled",
+      "success missing success",
+      "true",
+      "true",
+      "true",
+      1,
+    ],
+  ])(
+    "#given %s #when the real status script runs #then it propagates the verdict",
+    (_name, jobStatus, outcomes, runHeavy, fullMatrix, runtimeTouching, exitCode) => {
+      const root = mkdtempSync(join(tmpdir(), "ci-macos-status-"))
+      scratchRoots.push(root)
+      const result = spawnSync(
+        "bash",
+        [fileURLToPath(new URL("../.github/scripts/ci-macos-status.sh", import.meta.url))],
+        {
+          cwd: fileURLToPath(new URL("..", import.meta.url)),
+          encoding: "utf8",
+          env: {
+            ...process.env,
+            GITHUB_STEP_SUMMARY: join(root, "summary.md"),
+            LEG_OS: "macos-latest",
+            LEG_JOB_STATUS: jobStatus,
+            TEST_OUTCOMES: outcomes,
+            RUN_HEAVY: runHeavy,
+            FULL_MATRIX: fullMatrix,
+            RUNTIME_TOUCHING: runtimeTouching,
+          },
+        },
+      )
+      expect({ status: result.status, stderr: result.stderr }).toEqual({ status: exitCode, stderr: "" })
+      if (jobStatus === "skipped" && exitCode === 0) {
+        expect(result.stdout).toContain("::notice title=tests intentionally not run::")
+      }
+    },
+  )
 })

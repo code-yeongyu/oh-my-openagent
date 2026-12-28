@@ -11,10 +11,15 @@ export function killProcess(pid) {
   }
 }
 
+/** Whether `pid` names one process. 0 and negative numbers name a group, and the group of 1 is every process. */
+export function isProcessId(pid) {
+  return Number.isSafeInteger(pid) && pid > 1
+}
+
 export async function terminateProcessTree(pid, operations = {}) {
   const platform = operations.platform ?? process.platform
-  if (!Number.isSafeInteger(pid) || pid <= 0) {
-    return { kind: "failed", pid, platform, status: null, error: "pid must be a positive safe integer" }
+  if (!isProcessId(pid)) {
+    return { kind: "failed", pid, platform, status: null, error: "pid must be a safe integer above 1" }
   }
   const processAlive = operations.isProcessAlive ?? isProcessAlive
   if (!processAlive(pid)) return { kind: "already-exited", pid, platform }
@@ -33,7 +38,13 @@ export async function terminateProcessTree(pid, operations = {}) {
     signal(-pid, "SIGKILL")
   } catch (error) {
     if (isMissingProcess(error)) return { kind: "already-exited", pid, platform }
-    return { kind: "failed", pid, platform, status: null, error: error instanceof Error ? error.message : String(error) }
+    return {
+      kind: "failed",
+      pid,
+      platform,
+      status: null,
+      error: error instanceof Error ? error.message : String(error),
+    }
   }
   const pause = operations.pause ?? delay
   const pollAttempts = operations.pollAttempts ?? 20
@@ -45,8 +56,7 @@ export async function terminateProcessTree(pid, operations = {}) {
 }
 
 export async function killProcessGroup(pid, operations = {}) {
-  const terminate = operations.terminateProcessTree
-    ?? ((targetPid) => terminateProcessTree(targetPid, operations))
+  const terminate = operations.terminateProcessTree ?? ((targetPid) => terminateProcessTree(targetPid, operations))
   return (await terminate(pid)).kind !== "failed"
 }
 
@@ -68,8 +78,7 @@ export function createOwnedProcessRegistry() {
 export async function cleanupProcessGroups(groupIds, operations = {}) {
   const platform = operations.platform ?? process.platform
   if (platform === "win32") {
-    const terminate = operations.terminateProcessTree
-      ?? ((targetPid) => terminateProcessTree(targetPid, operations))
+    const terminate = operations.terminateProcessTree ?? ((targetPid) => terminateProcessTree(targetPid, operations))
     let leaked = 0
     for (const groupId of groupIds) {
       if ((await terminate(groupId))?.kind === "failed") leaked += 1

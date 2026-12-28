@@ -8,9 +8,22 @@ export class TelemetryDeliveryError extends Error {
   readonly status: number | undefined
 
   constructor(status: number | undefined, cause?: unknown) {
-    super(status === undefined ? "telemetry event was not delivered (no response)" : `telemetry event was rejected with HTTP ${status}`, { cause })
+    super(
+      status === undefined
+        ? "telemetry event was not delivered (no response)"
+        : `telemetry event was rejected with HTTP ${status}`,
+      { cause },
+    )
     this.name = "TelemetryDeliveryError"
     this.status = status
     this.permanent = status !== undefined && PERMANENT_STATUSES.has(status)
+  }
+
+  /**
+   * Structural, not `instanceof`: each lazily loaded telemetry sidecar bundles its own copy of the class, so an error
+   * raised in one bundle (the OTLP sender) is not an instance of the class another bundle (the recovery sidecar) holds.
+   */
+  static isPermanent(error: unknown): boolean {
+    return error instanceof Error && error.name === "TelemetryDeliveryError" && Reflect.get(error, "permanent") === true
   }
 }

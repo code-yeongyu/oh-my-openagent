@@ -19,7 +19,7 @@ describe("createNodeGitExec filesystem fixtures", () => {
       expect(result.stderr).toContain("No such file or directory")
     })
 
-    test("#when the bare runner reports the missing-cwd result #then Windows fallbacks are not attempted", async () => {
+    test("#when the first candidate reports the missing-cwd result #then later Windows fallbacks are not attempted", async () => {
       const attempts: string[] = []
       const missingCwdResult: GitExecResult = {
         code: 128,
@@ -37,11 +37,11 @@ describe("createNodeGitExec filesystem fixtures", () => {
       const result = await exec.run(["status"], {
         cwd: process.cwd(),
         timeoutMs: 5000,
-        env: { PATH: "/nonexistent", ProgramFiles: "C:\\Program Files" },
+        env: { PATH: "/nonexistent", ProgramFiles: "C:\\Program Files", ProgramW6432: "D:\\Program Files" },
       })
 
       expect(result).toBe(missingCwdResult)
-      expect(attempts).toEqual(["git"])
+      expect(attempts).toEqual(["C:\\Program Files\\Git\\cmd\\git.exe"])
     })
   })
 

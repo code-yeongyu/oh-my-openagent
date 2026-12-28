@@ -1,4 +1,3 @@
-import { createServer } from "node:http"
 import type { RuntimeSkillSourceEntry } from "./runtime-skill-config"
 
 export type RuntimeSkillSourceServer = {
@@ -45,10 +44,7 @@ async function writeResponse(
   response: Response,
   output: { writeHead(statusCode: number, headers: Record<string, string>): unknown; end(chunk: Uint8Array): unknown },
 ): Promise<void> {
-  output.writeHead(
-    response.status,
-    Object.fromEntries(response.headers.entries()),
-  )
+  output.writeHead(response.status, Object.fromEntries(response.headers.entries()))
   output.end(new Uint8Array(await response.arrayBuffer()))
 }
 
@@ -58,9 +54,7 @@ export async function createRuntimeSkillSourceServer(
   },
   runtimeEnv: Pick<RuntimeSkillSourceRuntime, "Bun"> = runtime,
 ): Promise<RuntimeSkillSourceServer> {
-  const skillMarkdownByPath = new Map(
-    options.skills.map((skill) => [`/${skill.name}/SKILL.md`, skill.markdown]),
-  )
+  const skillMarkdownByPath = new Map(options.skills.map((skill) => [`/${skill.name}/SKILL.md`, skill.markdown]))
   const index = {
     skills: options.skills.map((skill) => ({
       name: skill.name,
@@ -82,6 +76,7 @@ export async function createRuntimeSkillSourceServer(
 
   const bun = runtimeEnv.Bun
   if (!bun) {
+    const { createServer } = await import("node:http")
     const server = createServer(async (request, response) => {
       try {
         const sourceUrl = new URL(request.url ?? "/", "http://127.0.0.1")

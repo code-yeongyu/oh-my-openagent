@@ -8,10 +8,19 @@ import type { RecallDocument } from "./provider"
 export const PROJECT_MEMORY_PATH_PREFIX = "@project/"
 
 export function qualifyProjectDocuments(identityId: string, documents: readonly RecallDocument[]): RecallDocument[] {
-  return documents.map((document) => ({ ...document, path: `${PROJECT_MEMORY_PATH_PREFIX}${identityId}/${document.path}` }))
+  return documents.map((document) => ({
+    path: `${PROJECT_MEMORY_PATH_PREFIX}${identityId}/${document.path}`,
+    description: document.description,
+    // Read through: copying the body would keep the text of every project note in the heap (#17746).
+    get body() {
+      return document.body
+    },
+  }))
 }
 
-export function parseProjectMemoryPath(path: string): { readonly identityId: string; readonly path: string } | undefined {
+export function parseProjectMemoryPath(
+  path: string,
+): { readonly identityId: string; readonly path: string } | undefined {
   if (!path.startsWith(PROJECT_MEMORY_PATH_PREFIX)) return undefined
   const rest = path.slice(PROJECT_MEMORY_PATH_PREFIX.length)
   const slash = rest.indexOf("/")

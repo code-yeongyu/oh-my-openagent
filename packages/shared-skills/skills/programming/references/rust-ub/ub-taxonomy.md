@@ -20,7 +20,7 @@ MIRIFLAGS="-Zmiri-tree-borrows" cargo +nightly miri test  # Tree Borrows (relaxe
 ```
 If code passes Tree Borrows but fails Stacked Borrows, it is *likely* sound but *possibly* relying on unspecified behavior. Fix it anyway — Stacked Borrows is the conservative bet.
 
-**Fix pattern:** Use `UnsafeCell` for all interior mutability. Never cast `&T` to `*mut T`. Derive mutable pointers from `*mut T` obtained via `UnsafeCell::get()` or `addr_of_mut!()`.
+**Fix pattern:** Use `UnsafeCell` for all interior mutability. Never cast `&T` to `*mut T`. Derive mutable pointers from `*mut T` obtained via `UnsafeCell::get()` or `&raw mut`.
 
 ---
 
@@ -189,14 +189,14 @@ MIRIFLAGS="-Zmiri-strict-provenance" cargo +nightly miri test
 **Canonical triggers:**
 - Casting an integer to a pointer and dereferencing it (`addr as *const T`).
 - Roundtripping a pointer through `usize` and back (`ptr as usize as *const T`) — the provenance is lost.
-- Using `ptr::from_exposed_addr` without a corresponding `ptr.expose_provenance()`.
+- Rebuilding a pointer from an integer instead of preserving its provenance.
 
 **Miri detection:** YES with strict provenance:
 ```bash
 MIRIFLAGS="-Zmiri-strict-provenance" cargo +nightly miri test
 ```
 
-**Fix pattern:** Use `ptr::with_exposed_provenance` / `ptr.expose_provenance()` for legitimate int-to-ptr roundtrips. Avoid `as usize as *const T` entirely. Use `sptr` crate for provenance-safe pointer manipulation on stable.
+**Fix pattern:** Use `p.addr()` to read an address and `p.with_addr(a)` or `p.map_addr(f)` to rebuild a pointer. Use `expose_provenance` only when an integer must round-trip through foreign code.
 
 ---
 

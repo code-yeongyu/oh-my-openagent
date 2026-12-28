@@ -8,6 +8,7 @@ import type { HostSessionPort } from "./handle-port"
 const ABORT_GRACE_MS = 2_000
 
 export interface HostTeardownInput {
+  readonly confirmClose?: boolean
   readonly taskId: string
   readonly closeGraceMs: number
   port(): HostSessionPort
@@ -59,9 +60,13 @@ export function createHandleTeardown(host: HandleTeardownHost): HandleTeardown {
   let markedTerminal = host.openedAttached
   let lastStatus: TaskStatus | undefined
   const sendNow = (status: TaskStatus): void => {
-    const failed = (error: unknown): void => log("senpi-task host task_status publish failed", { taskId: host.taskId, status, error: String(error) })
+    const failed = (error: unknown): void =>
+      log("senpi-task host task_status publish failed", { taskId: host.taskId, status, error: String(error) })
     try {
-      void host.port().send({ type: "set_session_context", patch: { task_status: status } }).catch(failed)
+      void host
+        .port()
+        .send({ type: "set_session_context", patch: { task_status: status } })
+        .catch(failed)
     } catch (error) {
       failed(error)
     }
@@ -109,6 +114,68 @@ export function createHandleTeardown(host: HandleTeardownHost): HandleTeardown {
   }
 }
 
+export type ConfirmedCloseOutcome =
+  | { readonly kind: "confirmed" }
+  | { readonly kind: "failed" }
+  | {
+      readonly kind: "pending"
+      readonly settled: Promise<boolean>
+      readonly cancel: () => Promise<void>
+    }
+
+/**
+ * Confirmed cancellation teardown (#17468): bounds the fast-return wait by `closeGraceMs` without
+ * destroying the connection while `closeConfirmed()` is still in flight. When the host answers
+ * after `closeGraceMs`, `settled` resolves `true` so the caller settles `cancelled` immediately;
+ * callers can also race a fresh-connection retry in parallel and call `cancel()` once either wins.
+ */
+export async function endSessionOnHostConfirmed(input: HostTeardownInput): Promise<ConfirmedCloseOutcome> {
+  const bestEffort = async (work: () => Promise<void>, step: string): Promise<void> => {
+    try {
+      await work()
+    } catch (error) {
+      log("senpi-task host session teardown step failed", { taskId: input.taskId, step, error: String(error) })
+    }
+  }
+  await settleWithin(
+    bestEffort(() => input.port().send({ type: "abort" }), "abort"),
+    ABORT_GRACE_MS,
+  )
+  const port = input.port()
+  const settled = (async (): Promise<boolean> => {
+    try {
+      if (port.closeConfirmed !== undefined) {
+        await port.closeConfirmed()
+        return true
+      }
+      return await port.close()
+    } catch (error) {
+      log("senpi-task host session teardown step failed", {
+        taskId: input.taskId,
+        step: "close_session",
+        error: String(error),
+      })
+      return false
+    }
+  })()
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const first = await Promise.race([
+    settled.then((ok) => (ok ? ("confirmed" as const) : ("failed" as const))),
+    new Promise<"timeout">((resolve) => {
+      timer = setTimeout(() => resolve("timeout"), input.closeGraceMs)
+      timer.unref?.()
+    }),
+  ])
+  if (timer !== undefined) clearTimeout(timer)
+  if (first === "confirmed") return { kind: "confirmed" }
+  if (first === "failed") return { kind: "failed" }
+  return {
+    kind: "pending",
+    settled,
+    cancel: () => port.detach().catch(() => undefined),
+  }
+}
+
 // Bounded teardown: a daemon that never answers must not hold the parent's shutdown open, and a
 // session is never ended with a signal.
 export async function endSessionOnHost(input: HostTeardownInput, next: "closed" | "terminated"): Promise<boolean> {
@@ -119,11 +186,22 @@ export async function endSessionOnHost(input: HostTeardownInput, next: "closed" 
       log("senpi-task host session teardown step failed", { taskId: input.taskId, step, error: String(error) })
     }
   }
-  if (next === "terminated") await settleWithin(bestEffort(() => input.port().send({ type: "abort" }), "abort"), ABORT_GRACE_MS)
+  if (next === "terminated")
+    await settleWithin(
+      bestEffort(() => input.port().send({ type: "abort" }), "abort"),
+      ABORT_GRACE_MS,
+    )
   let answered = false
-  await settleWithin(bestEffort(async () => {
-    answered = await input.port().close()
-  }, "close_session"), input.closeGraceMs)
+  await settleWithin(
+    bestEffort(async () => {
+      const port = input.port()
+      if (input.confirmClose && port.closeConfirmed !== undefined) {
+        await port.closeConfirmed()
+        answered = true
+      } else answered = await port.close()
+    }, "close_session"),
+    input.closeGraceMs,
+  )
   return answered
 }
 

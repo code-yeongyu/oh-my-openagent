@@ -6,6 +6,7 @@ import { crampedPadding } from "./cramped-padding"
 import { edgeFlushCards } from "./edge-flush-cards"
 import { firstViewportColumnOverflow } from "./first-viewport-column-overflow"
 import { headingRhythm } from "./heading-rhythm"
+import { hoverLayoutShift } from "./hover-layout-shift"
 import { monotonousSpacing } from "./monotonous-spacing"
 import { nestedCards } from "./nested-cards"
 import { straggler } from "./straggler"
@@ -15,7 +16,19 @@ import { unbalancedHeading } from "./unbalanced-heading"
 import { viewportReflow } from "./viewport-reflow"
 
 export const LAYOUT_RULES: readonly Rule[] = [
-	nestedCards, monotonousSpacing, edgeFlushCards, textOcclusion, firstViewportColumnOverflow,
-	crampedPadding, bodyTextViewportEdge, textOverflow, clippedOverflowContainer, headingRhythm,
-	straggler, unbalancedHeading, contentHiddenAtRest, viewportReflow,
+  nestedCards,
+  monotonousSpacing,
+  edgeFlushCards,
+  textOcclusion,
+  firstViewportColumnOverflow,
+  crampedPadding,
+  bodyTextViewportEdge,
+  textOverflow,
+  clippedOverflowContainer,
+  headingRhythm,
+  hoverLayoutShift,
+  straggler,
+  unbalancedHeading,
+  contentHiddenAtRest,
+  viewportReflow,
 ]

@@ -1,16 +1,23 @@
 import { join } from "path"
 import { lstatSync } from "node:fs"
-import * as yaml from "js-yaml"
+import { createRequire } from "node:module"
+import type * as YamlNS from "js-yaml"
+const requireYaml = createRequire(import.meta.url)
+let cachedYaml: typeof YamlNS | undefined
+function getYaml(): typeof YamlNS {
+  if (cachedYaml === undefined) cachedYaml = requireYaml("js-yaml") as typeof YamlNS
+  return cachedYaml
+}
 import type { SkillMcpConfig } from "../../types"
 import { readSkillFileChecked } from "./checked-skill-read"
 import { reportSkillLoadError, type SkillProvenance, type SkillDiagnosticSink } from "./skill-provenance"
 
 export function parseSkillMcpConfigFromFrontmatter(content: string): SkillMcpConfig | undefined {
   const frontmatterMatch = content.match(/^---\r?\n([\s\S]*?)\r?\n---/)
-  if (!frontmatterMatch) return undefined
+  if (!frontmatterMatch || !frontmatterMatch[1].includes("mcp")) return undefined
 
   try {
-    const parsed = yaml.load(frontmatterMatch[1]) as Record<string, unknown>
+    const parsed = getYaml().load(frontmatterMatch[1]) as Record<string, unknown>
     if (parsed && typeof parsed === "object" && "mcp" in parsed && parsed.mcp) {
       return parsed.mcp as SkillMcpConfig
     }
@@ -23,15 +30,25 @@ export function parseSkillMcpConfigFromFrontmatter(content: string): SkillMcpCon
   return undefined
 }
 
-export async function loadMcpJsonFromDir(skillDir: string, provenance: SkillProvenance = { kind: "user", selectedRoot: skillDir }, onDiagnostic?: SkillDiagnosticSink): Promise<SkillMcpConfig | undefined> {
+export async function loadMcpJsonFromDir(
+  skillDir: string,
+  provenance: SkillProvenance = { kind: "user", selectedRoot: skillDir },
+  onDiagnostic?: SkillDiagnosticSink,
+): Promise<SkillMcpConfig | undefined> {
   return readMcpJsonFromDirChecked(skillDir, provenance, onDiagnostic)
 }
 
-export function readMcpJsonFromDirChecked(skillDir: string, provenance: SkillProvenance, onDiagnostic?: SkillDiagnosticSink): SkillMcpConfig | undefined {
+export function readMcpJsonFromDirChecked(
+  skillDir: string,
+  provenance: SkillProvenance,
+  onDiagnostic?: SkillDiagnosticSink,
+): SkillMcpConfig | undefined {
   const mcpJsonPath = join(skillDir, "mcp.json")
 
   try {
-    try { lstatSync(mcpJsonPath) } catch (error) {
+    try {
+      lstatSync(mcpJsonPath)
+    } catch (error) {
       if (error instanceof Error && "code" in error && error.code === "ENOENT") return undefined
       throw error
     }
@@ -44,7 +61,7 @@ export function readMcpJsonFromDirChecked(skillDir: string, provenance: SkillPro
 
     if (parsed && typeof parsed === "object" && !("mcpServers" in parsed)) {
       const hasCommandField = Object.values(parsed).some(
-        (value) => value && typeof value === "object" && "command" in (value as Record<string, unknown>)
+        (value) => value && typeof value === "object" && "command" in (value as Record<string, unknown>),
       )
       if (hasCommandField) {
         return parsed as SkillMcpConfig

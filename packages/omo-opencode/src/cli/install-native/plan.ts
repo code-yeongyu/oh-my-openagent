@@ -21,7 +21,7 @@ export interface NativeInstallPlan {
 }
 
 const PLANS: Record<NativePackageManager, NativeInstallPlan> = {
-  bun: { packageManager: "bun", command: "bun", args: ["add", "-g", NATIVE_PACKAGE_SPEC] },
+  bun: { packageManager: "bun", command: "bun", args: ["add", "-g", "--trust", NATIVE_PACKAGE_SPEC] },
   npm: { packageManager: "npm", command: "npm", args: ["i", "-g", NATIVE_PACKAGE_SPEC] },
 }
 

@@ -22,9 +22,7 @@ afterEach(async () => {
   await Promise.all(tempDirs.splice(0).map((dir) => removeTree(dir, { maxRetries: 10, retryDelay: 200 })))
 })
 
-const SEEDS = [
-  { relativePath: "system/persona.md", content: "---\ndescription: Persona\n---\nseeded persona\n" },
-]
+const SEEDS = [{ relativePath: "system/persona.md", content: "---\ndescription: Persona\n---\nseeded persona\n" }]
 
 interface Harness {
   readonly root: string
@@ -77,6 +75,18 @@ describe("/memfs backup", () => {
     expect(copied).toContain("seeded persona")
   })
 
+  test("#given recall note text cached in the git dir #when backup runs #then the copy leaves that cache out and keeps the repository", async () => {
+    const { identityRoot, repoDir, pi, ctx } = await harness()
+    await mkdir(join(repoDir, ".git", "omo-recall-text"))
+    await writeFile(join(repoDir, ".git", "omo-recall-text", "a.seg"), "cache")
+
+    await invoke(pi, "memfs", "backup", ctx)
+
+    const copied = await readdir(join(identityRoot, (await backupNames(identityRoot))[0] ?? "", ".git"))
+    expect(copied).toContain("HEAD")
+    expect(copied).not.toContain("omo-recall-text")
+  })
+
   test("#given a backup already exists for the same clock #when backup runs again #then the existing backup is not clobbered", async () => {
     // given
     const { identityRoot, pi, ctx, deps } = await harness()
@@ -92,8 +102,9 @@ describe("/memfs backup", () => {
     // then
     expect(await backupNames(identityRoot)).toEqual([existingName, `${existingName}-2`])
     expect(await readFile(existingPersona, "utf8")).toBe("existing backup sentinel\n")
-    expect(await readFile(join(identityRoot, `${existingName}-2`, "system", "persona.md"), "utf8"))
-      .toContain("seeded persona")
+    expect(await readFile(join(identityRoot, `${existingName}-2`, "system", "persona.md"), "utf8")).toContain(
+      "seeded persona",
+    )
   })
 })
 
@@ -207,8 +218,8 @@ describe("/memfs diff", () => {
 describe("/memfs tokens", () => {
   test("#given system files #when tokens runs #then a bytes/4 estimate and per-file rows render", async () => {
     // given
-    const { repoDir, pi, ctx } = await harness()
-    const persona = await readFile(join(repoDir, "system", "persona.md"), "utf8")
+    const { pi, ctx } = await harness()
+    const persona = "<self>\n<projection>$MEMORY_DIR/system/persona.md</projection>\nseeded persona\n</self>"
     const expected = Math.ceil(Buffer.byteLength(persona, "utf8") / 4)
 
     // when

@@ -4,11 +4,12 @@ import { describe, expect, it } from "bun:test"
 import * as fs from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { clearSkillCache } from "../../../features/opencode-skill-loader/skill-content"
 import { createMockSkill, createSkillTool, mockContext } from "./test-support"
 
 describe("skill tool - dynamic discovery", () => {
   it("caches discovered skills across tool instances until the shared cache resets", async () => {
+    // test-support reloads the skill cache before each test, so read the same instance as the tool.
+    const { clearSkillCache } = await import("../../../features/opencode-skill-loader/skill-content")
     clearSkillCache()
     const originalDirectory = process.cwd()
     const temporaryDirectory = fs.mkdtempSync(join(tmpdir(), "skill-tool-cache-"))
@@ -16,7 +17,10 @@ describe("skill tool - dynamic discovery", () => {
     const secondSkillDirectory = join(temporaryDirectory, ".opencode", "skills", "second-skill")
 
     fs.mkdirSync(initialSkillDirectory, { recursive: true })
-    fs.writeFileSync(join(initialSkillDirectory, "SKILL.md"), "---\ndescription: Initial skill\n---\nInitial skill body")
+    fs.writeFileSync(
+      join(initialSkillDirectory, "SKILL.md"),
+      "---\ndescription: Initial skill\n---\nInitial skill body",
+    )
     process.chdir(temporaryDirectory)
 
     try {
@@ -50,7 +54,6 @@ describe("skill tool - dynamic discovery", () => {
     const result = await tool.execute({ name: "synthetic-only" }, mockContext)
 
     expect(result).toContain(syntheticSkill.definition.template)
-
   })
 
   it("prefers disk-discovered skills over pre-provided ones", async () => {
@@ -80,6 +83,8 @@ describe("skill tool - dynamic description cache invalidation", () => {
   })
 
   it("picks up new disk skills only after the shared skill cache resets", async () => {
+    // test-support reloads the skill cache before each test, so read the same instance as the tool.
+    const { clearSkillCache } = await import("../../../features/opencode-skill-loader/skill-content")
     clearSkillCache()
     const originalDirectory = process.cwd()
     const temporaryDirectory = fs.mkdtempSync(join(tmpdir(), "skill-tool-refresh-"))
@@ -87,7 +92,10 @@ describe("skill tool - dynamic description cache invalidation", () => {
     const secondSkillDirectory = join(temporaryDirectory, ".opencode", "skills", "second-skill")
 
     fs.mkdirSync(initialSkillDirectory, { recursive: true })
-    fs.writeFileSync(join(initialSkillDirectory, "SKILL.md"), "---\ndescription: Initial skill\n---\nInitial skill body")
+    fs.writeFileSync(
+      join(initialSkillDirectory, "SKILL.md"),
+      "---\ndescription: Initial skill\n---\nInitial skill body",
+    )
     process.chdir(temporaryDirectory)
 
     try {

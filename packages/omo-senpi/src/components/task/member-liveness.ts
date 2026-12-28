@@ -44,14 +44,11 @@ const DELIVERY_KEY_PREFIX = "team-member-liveness:"
 const WAKE_MESSAGE_TYPE = "omo-senpi:wake"
 const DEFAULT_MAX_RETRIES = 3
 
-export function createTeamMemberLivenessNotifier(
-  deps: TeamMemberLivenessNotifierDeps,
-): TeamMemberLivenessNotifier {
+export function createTeamMemberLivenessNotifier(deps: TeamMemberLivenessNotifierDeps): TeamMemberLivenessNotifier {
   const delivered = new Set<string>()
   const pendingAcknowledgement = new Map<string, TaskRecord>()
   const deliveryRetries = new Map<string, number>()
-  const markerIndex = deps.markerIndex
-    ?? createIncrementalSessionMarkerIndex(livenessDeliveryKeysFromSessionText)
+  const markerIndex = deps.markerIndex ?? createIncrementalSessionMarkerIndex(livenessDeliveryKeysFromSessionText)
   const scheduleRetry = deps.scheduleRetry ?? defaultScheduleRetry
   const maxDeliveryRetries = deps.maxDeliveryRetries ?? DEFAULT_MAX_RETRIES
   const maxPersistenceRetries = deps.maxPersistenceRetries ?? DEFAULT_MAX_RETRIES
@@ -99,6 +96,7 @@ export function createTeamMemberLivenessNotifier(
       content: livenessContent(details),
       display: false,
       details: deliveryDetails,
+      onFlushed: () => acknowledge(key),
       onDeliveryFailed: (error: unknown) => failDelivery(key, record, error),
     }
     if (deps.coordinator !== undefined) {
@@ -117,12 +115,15 @@ export function createTeamMemberLivenessNotifier(
       return
     }
     try {
-      const result = deps.pi.sendMessage({
-        customType: injection.customType,
-        content: injection.content,
-        display: injection.display,
-        details: injection.details,
-      }, { triggerTurn: true, deliverAs: "steer" })
+      const result = deps.pi.sendMessage(
+        {
+          customType: injection.customType,
+          content: injection.content,
+          display: injection.display,
+          details: injection.details,
+        },
+        { triggerTurn: true, deliverAs: "steer" },
+      )
       if (isPromiseLike(result)) void result.catch((error: unknown) => failDelivery(key, record, error))
     } catch (error) {
       failDelivery(key, record, error)
@@ -180,10 +181,7 @@ export function livenessDeliveryKeysFromSessionText(text: string): readonly stri
 
 export function livenessDetails(record: TaskRecord): TeamMemberLivenessDetails | undefined {
   const memberName = parseTeamMemberTaskIdentity(record)?.memberName
-  if (
-    memberName === undefined
-    || (record.status !== "error" && record.status !== "lost" && record.killed !== true)
-  ) {
+  if (memberName === undefined || (record.status !== "error" && record.status !== "lost" && record.killed !== true)) {
     return undefined
   }
   // A suspended record (persisted_only/rpc_detached) sits between shutdown and revival: the member
@@ -202,14 +200,22 @@ export function livenessContent(details: TeamMemberLivenessDetails): string {
   return `Team member liveness: ${details.memberName} exited abnormally; last known state: ${details.lastKnownState}.${reason}`
 }
 
+function wakeDetailEntries(details: unknown): readonly unknown[] {
+  if (Array.isArray(details)) return details
+  if (isRecord(details) && Array.isArray(details.producerDetails)) return details.producerDetails
+  return []
+}
+
 function messageDeliveryKeys(message: Record<string, unknown>): readonly string[] {
   if (message.customType === TEAM_MEMBER_LIVENESS_MESSAGE_TYPE) {
     const key = readDeliveryKey(message.details)
     return key === undefined ? [] : [key]
   }
-  if (message.customType !== WAKE_MESSAGE_TYPE || !Array.isArray(message.details)) return []
+  if (message.customType !== WAKE_MESSAGE_TYPE) return []
+  const entries = wakeDetailEntries(message.details)
+  if (entries.length === 0) return []
   const keys = new Set<string>()
-  for (const entry of message.details) {
+  for (const entry of entries) {
     if (!isRecord(entry) || entry.customType !== TEAM_MEMBER_LIVENESS_MESSAGE_TYPE) continue
     const key = readDeliveryKey(entry.details)
     if (key !== undefined) keys.add(key)

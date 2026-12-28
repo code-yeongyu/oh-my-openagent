@@ -18,7 +18,8 @@ interface LegacyRender {
   readonly landed: boolean
 }
 
-const isObject = (value: unknown): value is Readonly<Record<string, unknown>> => typeof value === "object" && value !== null
+const isObject = (value: unknown): value is Readonly<Record<string, unknown>> =>
+  typeof value === "object" && value !== null
 
 const isText = (value: unknown): value is string | null => value === null || typeof value === "string"
 
@@ -40,7 +41,7 @@ export async function adoptLegacyRenders(
   deps: EngineDeps,
   cycle: CycleRecord,
   recorded: ReadonlySet<string>,
-  readWorking: (key: string) => Promise<string | null>,
+  readWorking: (key: string) => Promise<string | null | undefined>,
 ): Promise<void> {
   const known = new Set(deps.store.keys())
   for (const [key, render] of legacyRenders(cycle)) {

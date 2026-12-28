@@ -1,17 +1,12 @@
-import { GitMemoryRepo } from "@oh-my-opencode/memory-core"
-
 import type { MemoryIdentityContext } from "./context"
 import {
+  createGitRepo,
   formatMemoryStatusLine,
   formatRelativeAge,
   readMemoryStatusSegments,
   type GitRepoForStatus,
 } from "./status"
-import {
-  createMemoryFooterLive,
-  type MemoryFooterTimers,
-  type MemoryFooterUi,
-} from "./status-live"
+import { createMemoryFooterLive, type MemoryFooterTimers, type MemoryFooterUi } from "./status-live"
 import type { SyncStatusReader } from "./sync-status-surface"
 
 const SECOND_MS = 1_000
@@ -43,11 +38,9 @@ export interface MemoryFooterStatusLive {
  * session, computes the todo-18 segment line, and gates recomputation behind a cheap fingerprint
  * so agent_settled does not shell out to git on every event.
  */
-export function createMemoryFooterStatusLive(
-  options: MemoryFooterStatusLiveOptions,
-): MemoryFooterStatusLive {
+export function createMemoryFooterStatusLive(options: MemoryFooterStatusLiveOptions): MemoryFooterStatusLive {
   const now = options.now ?? Date.now
-  const createRepo = options.createGitRepo ?? defaultGitRepo
+  const createRepo = options.createGitRepo ?? createGitRepo
   const repos = new Map<string, GitRepoForStatus>()
   let currentSessionId: string | undefined
 
@@ -60,6 +53,7 @@ export function createMemoryFooterStatusLive(
   }
 
   const live = createMemoryFooterLive({
+    now,
     ...(options.timers === undefined ? {} : { timers: options.timers }),
     fingerprint: async (identity) => {
       const sessionId = currentSessionId
@@ -75,7 +69,7 @@ export function createMemoryFooterStatusLive(
         segments.backlogSteps,
         segments.streak,
         options.isActive(identity),
-        segments.syncBlocked === true ? "sync-blocked" : "sync-ok",
+        segments.syncBlocked === true ? "sync-blocked" : segments.syncHeld === true ? "sync-held" : "sync-ok",
       ].join("|")
     },
     refreshSegments: async (identity) => {
@@ -125,16 +119,5 @@ export function createMemoryFooterStatusLive(
     settled() {
       return live.settled()
     },
-  }
-}
-
-function defaultGitRepo(repoPath: string): GitRepoForStatus {
-  const repo = new GitMemoryRepo({ dir: repoPath, agentId: "omo-status" })
-  return {
-    head: () => repo.head(),
-    headCommitTimestamp: () => repo.headCommitTimestamp(),
-    lsTree: (revision, path) => repo.lsTree(revision, path),
-    show: (revision, path) => repo.show(revision, path),
-    status: (paths) => repo.status(paths ?? []),
   }
 }

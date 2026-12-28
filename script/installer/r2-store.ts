@@ -7,10 +7,17 @@ export interface R2Store {
   stream(key: string): ReadableStream<Uint8Array>
   readText(key: string): Promise<string | null>
   write(key: string, body: string, contentType: string): Promise<void>
+  /**
+   * One PUT attempt, no retry: for callers that must re-check state before every attempt. It stops at `deadline`
+   * (its own 5-minute one when none is passed) with an error the retry loop does not retry.
+   */
+  writeOnce(key: string, body: string, contentType: string, deadline?: AbortSignal): Promise<void>
   listReleaseVersions(): Promise<string[]>
   deletePrefix(prefix: string): Promise<void>
   countObjects(prefix: string): Promise<number>
 }
+
+const WRITE_DEADLINE_MS = 5 * 60_000
 
 /** Every key is relative to `prefix`; a dry run gets a scratch prefix so it can never touch real objects. */
 export function createR2Store(credentials: R2Credentials, prefix: string): R2Store {
@@ -27,11 +34,34 @@ export function createR2Store(credentials: R2Credentials, prefix: string): R2Sto
     const keys: string[] = []
     let token: string | undefined
     do {
-      const page = await client.list({ prefix: full(under), maxKeys: 1000, ...(token ? { continuationToken: token } : {}) })
+      const page = await client.list({
+        prefix: full(under),
+        maxKeys: 1000,
+        ...(token ? { continuationToken: token } : {}),
+      })
       for (const entry of page.contents ?? []) keys.push(entry.key)
       token = page.isTruncated ? page.nextContinuationToken : undefined
     } while (token)
     return keys
+  }
+
+  async function writeOnce(
+    key: string,
+    body: string,
+    contentType: string,
+    deadline = AbortSignal.timeout(WRITE_DEADLINE_MS),
+  ): Promise<void> {
+    const file = new Blob([body], { type: contentType })
+    const hash = new Bun.CryptoHasher("sha256").update(body).digest("hex")
+    try {
+      deadline.throwIfAborted()
+      await putVerified(credentials, full(key), file, hash, { "content-type": contentType }, deadline)
+    } catch (error) {
+      if (!deadline.aborted) throw error
+      throw new MirrorPlanError(
+        `Timed out writing ${full(key)}; verify the stored pointer before rerunning installer-mirror for the same tag and channel.`,
+      )
+    }
   }
 
   return {
@@ -40,10 +70,11 @@ export function createR2Store(credentials: R2Credentials, prefix: string): R2Sto
     async readText(key) {
       return (await client.exists(full(key))) ? client.file(full(key)).text() : null
     },
+    writeOnce,
     async write(key, body, contentType) {
-      const file = new Blob([body], { type: contentType })
-      const hash = new Bun.CryptoHasher("sha256").update(body).digest("hex")
-      await withRetry(`write ${full(key)}`, () => putVerified(credentials, full(key), file, hash, { "content-type": contentType }))
+      // One deadline bounds every attempt of this write together.
+      const deadline = AbortSignal.timeout(WRITE_DEADLINE_MS)
+      await withRetry(`write ${full(key)}`, () => writeOnce(key, body, contentType, deadline))
     },
     async listReleaseVersions() {
       const versions = new Set<string>()

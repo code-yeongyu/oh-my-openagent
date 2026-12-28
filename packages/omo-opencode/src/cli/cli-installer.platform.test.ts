@@ -15,6 +15,7 @@ const codexResult: CodexInstallResult = {
   configPath: "/tmp/codex-config.toml",
   codexHome: "/tmp/codex-home",
   gitBashPath: null,
+  legacyClaudeNotices: [],
   projectCleanup: {
     projectRoot: null,
     configPath: null,
@@ -63,7 +64,7 @@ function stubOpenCodeSuccess(): void {
     hasZaiCodingPlan: false,
     hasKimiForCoding: false,
     hasOpencodeGo: false,
-      hasBailianCodingPlan: false,
+    hasBailianCodingPlan: false,
     hasVercelAiGateway: false,
   })
   spyOn(configManager, "isOpenCodeInstalled").mockResolvedValue(true)

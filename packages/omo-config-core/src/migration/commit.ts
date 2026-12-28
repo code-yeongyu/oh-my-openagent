@@ -1,20 +1,28 @@
-import { basename, dirname, join, resolve } from "node:path"
+import { basename, dirname, resolve } from "node:path"
 import { isPlainObject } from "../internal/plain-object"
 import { parseJsoncSafe } from "../internal/jsonc-parse"
 import { toPosixPath } from "../internal/posix-path"
-import { resolveHomeDir } from "../loader"
+import { resolveOmoHomeDir } from "../loader"
 import { OMO_CONFIG_HARNESS_IDS, OMO_CONFIG_LEGACY_HARNESS_IDS, OmoConfigSchema, harnessBlockKey } from "../schema"
 import { updateOmoConfig } from "../writer"
 import { diffEdits, withoutMarker } from "./diff-edits"
 import { collectMigrationEdits, mergeWithoutClobber } from "./merge"
 import { hasMigrationMarker } from "./predicate"
-import { MigrationTransactionError, MigrationValidationError, type MigrationEnvironment, type MigrationFileSystem, type MigrationTargetWriter } from "./types"
+import {
+  MigrationTransactionError,
+  MigrationValidationError,
+  type MigrationEnvironment,
+  type MigrationFileSystem,
+  type MigrationTargetWriter,
+} from "./types"
 
 function parseDocument(path: string, content: string): Record<string, unknown> {
   const parsed = parseJsoncSafe<unknown>(content)
   if (parsed.errors.length > 0 || !isPlainObject(parsed.data)) {
     const detail = parsed.errors.map((error) => `${error.message} at ${error.offset}`).join(", ")
-    throw new MigrationTransactionError(`Migration document at ${path} is not a JSONC object${detail === "" ? "" : `: ${detail}`}`)
+    throw new MigrationTransactionError(
+      `Migration document at ${path} is not a JSONC object${detail === "" ? "" : `: ${detail}`}`,
+    )
   }
   return parsed.data
 }
@@ -24,7 +32,11 @@ function targetDocument(path: string, fileSystem: MigrationFileSystem): Record<s
   return parseDocument(path, fileSystem.readFileSync(path, "utf-8"))
 }
 
-function markerValue(target: Readonly<Record<string, unknown>>, migrationId: string, targetPath: string): readonly string[] {
+function markerValue(
+  target: Readonly<Record<string, unknown>>,
+  migrationId: string,
+  targetPath: string,
+): readonly string[] {
   const value = target["_migrations"]
   if (value === undefined) return [migrationId]
   if (!Array.isArray(value) || !value.every((entry) => typeof entry === "string")) {
@@ -39,7 +51,9 @@ function markerValue(target: Readonly<Record<string, unknown>>, migrationId: str
  * migration whose output must be stripped too, otherwise a `[senpi].codegraph` leftover survives
  * the rename as `[native].codegraph` and strict validation still rejects the file.
  */
-const OMO_HARNESS_BLOCKS: readonly string[] = [...OMO_CONFIG_HARNESS_IDS, ...OMO_CONFIG_LEGACY_HARNESS_IDS].map(harnessBlockKey)
+const OMO_HARNESS_BLOCKS: readonly string[] = [...OMO_CONFIG_HARNESS_IDS, ...OMO_CONFIG_LEGACY_HARNESS_IDS].map(
+  harnessBlockKey,
+)
 
 type RetiredCodegraphCleanup = {
   readonly diagnostics: readonly string[]
@@ -53,15 +67,15 @@ function stripRetiredCodegraph(document: Readonly<Record<string, unknown>>): Ret
   const strip = (value: unknown, path: readonly string[]): void => {
     if (!isPlainObject(value)) return
     if (Object.prototype.hasOwnProperty.call(value, "codegraph")) {
-      delete value.codegraph
+      delete value["codegraph"]
       removedPaths.push([...path, "codegraph"])
     }
   }
 
   strip(stripped, [])
   for (const harness of OMO_HARNESS_BLOCKS) strip(stripped[harness], [harness])
-  if (isPlainObject(stripped.profiles)) {
-    for (const [profileName, profile] of Object.entries(stripped.profiles)) {
+  if (isPlainObject(stripped["profiles"])) {
+    for (const [profileName, profile] of Object.entries(stripped["profiles"])) {
       strip(profile, ["profiles", profileName])
       if (!isPlainObject(profile)) continue
       for (const harness of OMO_HARNESS_BLOCKS) strip(profile[harness], ["profiles", profileName, harness])
@@ -87,9 +101,11 @@ function validateTarget(targetPath: string, document: Readonly<Record<string, un
   throw new MigrationValidationError(targetPath, detail)
 }
 
-function writerInput(targetPath: string, env: MigrationEnvironment): { readonly projectDir?: string; readonly scope: "project" | "user" } {
-  const homeDir = resolveHomeDir(env)
-  const userDirectory = toPosixPath(join(homeDir, ".omo"))
+function writerInput(
+  targetPath: string,
+  env: MigrationEnvironment,
+): { readonly projectDir?: string; readonly scope: "project" | "user" } {
+  const userDirectory = toPosixPath(resolveOmoHomeDir(env))
   const fileName = basename(targetPath)
   if (toPosixPath(dirname(targetPath)) === userDirectory && (fileName === "omo.json" || fileName === "omo.jsonc")) {
     return { scope: "user" }
@@ -148,7 +164,11 @@ export function prepareTargetWrite(input: {
     { path: ["_migrations"], value: marker },
   ]
   return {
-    diagnostics: uniqueDiagnostics([...merged.diagnostics, ...targetCleanup.diagnostics, ...additionsCleanup.diagnostics]),
+    diagnostics: uniqueDiagnostics([
+      ...merged.diagnostics,
+      ...targetCleanup.diagnostics,
+      ...additionsCleanup.diagnostics,
+    ]),
     document,
     edits,
   }

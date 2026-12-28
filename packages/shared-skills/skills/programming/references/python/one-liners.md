@@ -105,7 +105,7 @@ bun run ../../scripts/python/new-script.ts my_tool --deps polars --deps duckdb -
 | Use case | Dependencies line |
 |---|---|
 | API client | `"httpx2[http2,brotli,zstd]"` |
-| Data processing | `"polars"`, `"duckdb"` |
+| Data processing | `"polars"`, `"duckdb"`, `"pyarrow"` |
 | CLI tool | `"typer"`, `"rich"` |
 | Web scraping | `"httpx2[http2,brotli,zstd]"`, `"selectolax"` |
 | File watcher | `"watchfiles"` |
@@ -251,14 +251,14 @@ if __name__ == "__main__":
 
 ## Anti-patterns
 
-| ❌ Don't | ✅ Do |
+| Don't | Do |
 |---|---|
 | `pip install httpx2 && python script.py` | `uv run script.py` |
 | `requirements.txt` alongside script | PEP 723 inline metadata |
 | `python -m venv .venv && ...` | `uv run --script` handles it |
 | Script without usage comment | Always include the "How to run" block |
 | `import asyncio; asyncio.run(main())` | `import anyio; anyio.run(main)` |
-| Bare `httpx2.AsyncClient()` | Full production defaults (see `references/httpx2-optimization.md`) |
+| Bare `httpx2.AsyncClient()` | Full production defaults (see `references/python/httpx2-optimization.md`) |
 
 ## Sources
 

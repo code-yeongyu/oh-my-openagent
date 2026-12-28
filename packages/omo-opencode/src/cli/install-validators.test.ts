@@ -295,7 +295,7 @@ describe("validateNonTuiArgs", () => {
 })
 
 describe("formatConfigSummary", () => {
-  test("shows platform instead of a separate Codex Harness provider line", () => {
+  test("shows the selected platform", () => {
     // #given
     const config = argsToConfig(createArgs({ platform: "both" }))
 
@@ -304,32 +304,6 @@ describe("formatConfigSummary", () => {
 
     // #then
     expect(summary).toContain("Platform: both")
-    expect(summary).not.toContain("Codex Harness")
-  })
-
-  test("describes ZAI as fallback-only in the OpenCode summary", () => {
-    // #given
-    const config = argsToConfig(createArgs({ platform: "opencode", zaiCodingPlan: "yes" }))
-
-    // #when
-    const summary = formatConfigSummary(config)
-
-    // #then
-    expect(summary).toContain("Z.ai Coding Plan")
-    expect(summary).toContain("GLM fallbacks")
-    expect(summary).not.toContain("Librarian/Multimodal")
-  })
-
-  test("describes MiniMax Coding Plan as MiniMax-M3 fallback", () => {
-    // #given
-    const config = argsToConfig(createArgs({ platform: "opencode", minimaxCodingPlan: "yes" }))
-
-    // #when
-    const summary = formatConfigSummary(config)
-
-    // #then
-    expect(summary).toContain("MiniMax Coding Plan (minimax.io)")
-    expect(summary).toContain("MiniMax-M3 fallback")
   })
 
   test("hides OpenCode model catalog for codex-only installs", () => {

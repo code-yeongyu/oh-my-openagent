@@ -1,5 +1,12 @@
 import type { ChildModelRegistry, ParentState } from "@oh-my-opencode/senpi-task"
-import { RELEASE_RUN_FENCE, type EnginePauseState, type EngineRunHoldContext, type RunRef } from "../../../../senpi-task/src/pause/ports"
+import {
+  RELEASE_RUN_FENCE,
+  type EnginePauseState,
+  type EngineRunHoldContext,
+  type RunRef,
+} from "../../../../senpi-task/src/pause/ports"
+
+import type { DialogUi } from "../../extension/types"
 
 // Structural slice of senpi's ExtensionContext the task runtime reads. ExtensionContext satisfies it;
 // tests pass a tiny fake. `ui` lives on ExtensionContext (event/command contexts), NOT ExtensionAPI,
@@ -29,14 +36,21 @@ export interface LiveTaskContext extends EngineRunHoldContext {
 // The slice of senpi's ExtensionUIContext the task component drives (setStatus/setWidget power the
 // footer + below-editor widget, select/confirm power /task-kill, notify powers headless-safe warnings).
 // senpi's real ExtensionUIContext satisfies this structurally.
-export interface CapturedUi {
+export interface CapturedUi extends DialogUi {
   notify(message: string, type?: "info" | "warning" | "error"): void
   setStatus(key: string, text: string | undefined): void
   // senpi#2471: absent on engines before it, so the footer simply shows no subagent figure there.
   setSubagentCost?(costUsd: number | undefined): void
   setWidget(key: string, content: string[] | undefined, options?: { placement?: "belowEditor" | "aboveEditor" }): void
-  select(title: string, options: string[], opts?: { signal?: unknown; timeout?: number }): Promise<string | undefined>
-  confirm(title: string, message: string, opts?: { signal?: unknown; timeout?: number }): Promise<boolean>
+}
+
+export function notifyTaskUser(
+  context: Pick<LiveTaskContext, "mode" | "ui">,
+  notice: string,
+  level: "info" | "warning",
+): void {
+  if (context.mode === "print" || context.mode === "json") process.stderr.write(`${notice}\n`)
+  else context.ui?.notify(notice, level)
 }
 
 export type ParentTransition = "compacting" | "session_switching" | "session_shutdown" | undefined
@@ -68,6 +82,8 @@ export class TaskRuntimeContext {
   #sessionId: string | undefined
   #sessionFile: string | undefined
   #mode: string | undefined
+  #hasSessionUi = false
+  #hasSessionMode = false
   #projectTrusted: boolean | undefined
 
   constructor(cwd: string) {
@@ -82,11 +98,23 @@ export class TaskRuntimeContext {
     if ("effectiveServiceTier" in ctx || "serviceTier" in ctx) {
       this.#parentServiceTier = asParentServiceTier(ctx.effectiveServiceTier) ?? asParentServiceTier(ctx.serviceTier)
     }
-    if (ctx.ui !== undefined) this.#ui = ctx.ui
-    if (typeof ctx.mode === "string") this.#mode = ctx.mode
     if (ctx.sessionManager !== undefined) {
-      this.#sessionId = ctx.sessionManager.getSessionId()
+      const sessionId = ctx.sessionManager.getSessionId()
+      if (sessionId !== this.#sessionId) {
+        // Partial captures retain the shared UI and mode, but they cannot authorize a Resume notice.
+        this.#hasSessionUi = false
+        this.#hasSessionMode = false
+      }
+      this.#sessionId = sessionId
       this.#sessionFile = ctx.sessionManager.getSessionFile?.()
+    }
+    if (ctx.ui !== undefined) {
+      this.#ui = ctx.ui
+      this.#hasSessionUi = ctx.sessionManager !== undefined
+    }
+    if (typeof ctx.mode === "string") {
+      this.#mode = ctx.mode
+      this.#hasSessionMode = ctx.sessionManager !== undefined
     }
     if (typeof ctx.isIdle === "function") this.#idle = ctx.isIdle()
     if (typeof ctx.isProjectTrusted === "function") this.#projectTrusted = ctx.isProjectTrusted()
@@ -147,6 +175,20 @@ export class TaskRuntimeContext {
 
   ui(): CapturedUi | undefined {
     return this.#ui
+  }
+
+  notifyResumeFailure(parentSessionId: string, text: string): boolean {
+    if (
+      this.#sessionId !== parentSessionId ||
+      this.#transition === "session_switching" ||
+      this.#transition === "session_shutdown"
+    )
+      return false
+    const mode = this.#hasSessionMode ? this.#mode : undefined
+    const ui = this.#hasSessionUi ? this.#ui : undefined
+    if (mode !== "print" && mode !== "json" && ui === undefined) return false
+    notifyTaskUser({ mode, ui }, text, "warning")
+    return true
   }
 
   sessionId(): string | undefined {

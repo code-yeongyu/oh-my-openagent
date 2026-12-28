@@ -20,8 +20,8 @@ export interface GraphSceneProps {
   readonly onFailure: () => void
 }
 
-function Scene({ mobile, active, rotation, focusRequest, onReady }: GraphSceneProps) {
-  const { camera, invalidate } = useThree()
+function Scene({ mobile, active, rotation, focusRequest, onReady, onFailure }: GraphSceneProps) {
+  const { camera, gl, invalidate } = useThree()
   const controls = useRef<Controls>(null)
   const [hovered, setHovered] = useState<string | null>(null)
   const focus = useGraphFocus()
@@ -42,6 +42,11 @@ function Scene({ mobile, active, rotation, focusRequest, onReady }: GraphScenePr
     target: Vector3
   } | null>(null)
   useEffect(() => () => texture.dispose(), [texture])
+  useEffect(() => {
+    const canvas = gl.domElement
+    canvas.addEventListener("webglcontextlost", onFailure, { once: true })
+    return () => canvas.removeEventListener("webglcontextlost", onFailure)
+  }, [gl, onFailure])
   useEffect(() => {
     if (active) return
     const timer = window.setInterval(invalidate, 1000)
@@ -155,9 +160,6 @@ export default function GraphScene(props: GraphSceneProps) {
       gl={{ antialias: !props.mobile, powerPreference: "high-performance", alpha: true }}
       frameloop={props.active ? "always" : "demand"}
       onPointerMissed={() => setFocused(null)}
-      onCreated={({ gl }) => {
-        gl.domElement.addEventListener("webglcontextlost", props.onFailure, { once: true })
-      }}
     >
       <Scene {...props} />
     </Canvas>

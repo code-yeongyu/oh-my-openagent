@@ -1,11 +1,7 @@
 import { describe, expect, test } from "bun:test"
 
 import { GitNotFoundError, GitTimeoutError } from "./errors"
-import {
-  createNodeGitExec,
-  type GitExecResult,
-  type NodeGitExecRuntime,
-} from "./exec"
+import { createNodeGitExec, type GitExecResult, type NodeGitExecRuntime } from "./exec"
 
 type CommandRunner = NonNullable<NodeGitExecRuntime["runCommand"]>
 
@@ -34,22 +30,37 @@ function execOptions(environment: NodeJS.ProcessEnv) {
   }
 }
 
-function createHermeticExec(runCommand: CommandRunner, platform: NodeJS.Platform = "win32") {
-  return createNodeGitExec({ platform, runCommand })
+// The Windows disk these rows model: git.exe in C:\Git\cmd, which a fully qualified PATH entry names.
+const PATH_GIT = "C:\\Git\\cmd\\git.exe"
+const onDisk = (files: readonly string[]) => (path: string) => files.includes(path)
+
+function createHermeticExec(
+  runCommand: CommandRunner,
+  platform: NodeJS.Platform = "win32",
+  isFile: (path: string) => boolean = () => false,
+) {
+  return createNodeGitExec({ platform, runCommand, isFile })
 }
 
 describe("createNodeGitExec", () => {
-  test("#given Git resolves on PATH #when Windows roots exist #then bare Git keeps precedence", async () => {
+  test("#given Git on a fully qualified PATH entry #when Windows roots exist #then git starts from that absolute path first", async () => {
     const attempts: string[] = []
-    const exec = createHermeticExec(async (executable) => {
-      attempts.push(executable)
-      return SUCCESS
-    })
+    const exec = createHermeticExec(
+      async (executable) => {
+        attempts.push(executable)
+        return SUCCESS
+      },
+      "win32",
+      onDisk([PATH_GIT]),
+    )
 
-    const result = await exec.run(["--version"], execOptions({ ProgramFiles: "C:\\Program Files" }))
+    const result = await exec.run(
+      ["--version"],
+      execOptions({ PATH: "C:\\Git\\cmd", ProgramFiles: "C:\\Program Files" }),
+    )
 
     expect(result).toBe(SUCCESS)
-    expect(attempts).toEqual(["git"])
+    expect(attempts).toEqual([PATH_GIT])
   })
 
   test("#given a non-Windows platform and missing Git #when git runs #then Windows roots are not attempted", async () => {
@@ -60,68 +71,71 @@ describe("createNodeGitExec", () => {
       throw original
     }, "linux")
 
-    await expect(
-      exec.run(["--version"], execOptions({ ProgramFiles: "C:\\Program Files" })),
-    ).rejects.toBe(original)
+    await expect(exec.run(["--version"], execOptions({ ProgramFiles: "C:\\Program Files" }))).rejects.toBe(original)
     expect(attempts).toEqual(["git"])
   })
 
   for (const code of ["EACCES", "EPERM", "EIO"] as const) {
-    test(`#given bare Git reports GitNotFoundError caused by ${code} #when Windows roots exist #then the error propagates without fallback`, async () => {
+    test(`#given PATH Git reports GitNotFoundError caused by ${code} #when Windows roots exist #then the error propagates without fallback`, async () => {
       const failure = new GitNotFoundError({ cause: spawnError(code) })
       const attempts: string[] = []
-      const exec = createHermeticExec(async (executable) => {
-        attempts.push(executable)
-        throw failure
-      })
+      const exec = createHermeticExec(
+        async (executable) => {
+          attempts.push(executable)
+          throw failure
+        },
+        "win32",
+        onDisk([PATH_GIT]),
+      )
 
       await expect(
-        exec.run(["--version"], execOptions({ ProgramFiles: "C:\\Program Files" })),
+        exec.run(["--version"], execOptions({ PATH: "C:\\Git\\cmd", ProgramFiles: "C:\\Program Files" })),
       ).rejects.toBe(failure)
-      expect(attempts).toEqual(["git"])
+      expect(attempts).toEqual([PATH_GIT])
     })
   }
 
   test("#given UNC, device-prefix, and root-relative roots #when fallback runs #then only a drive-qualified local root is attempted", async () => {
-    const original = missingGitError()
     const attempts: string[] = []
     const exec = createHermeticExec(async (executable) => {
       attempts.push(executable)
-      if (executable === "git") throw original
       return SUCCESS
     })
 
-    const result = await exec.run(["--version"], execOptions({
-      ProgramFiles: "\\\\server\\share",
-      ProgramW6432: "\\\\?\\C:\\Program Files",
-      "ProgramFiles(x86)": "\\Program Files (x86)",
-      LOCALAPPDATA: "C:\\Users\\Example User\\AppData\\Local",
-    }))
+    const result = await exec.run(
+      ["--version"],
+      execOptions({
+        ProgramFiles: "\\\\server\\share",
+        ProgramW6432: "\\\\?\\C:\\Program Files",
+        "ProgramFiles(x86)": "\\Program Files (x86)",
+        LOCALAPPDATA: "C:\\Users\\Example User\\AppData\\Local",
+      }),
+    )
 
     expect(result).toBe(SUCCESS)
-    expect(attempts).toEqual([
-      "git",
-      "C:\\Users\\Example User\\AppData\\Local\\Programs\\Git\\cmd\\git.exe",
-    ])
+    expect(attempts).toEqual(["C:\\Users\\Example User\\AppData\\Local\\Programs\\Git\\cmd\\git.exe"])
   })
 
   test("#given distinct standard roots #when every executable is absent #then candidates are attempted in deterministic order", async () => {
-    const original = missingGitError()
     const attempts: string[] = []
     const exec = createHermeticExec(async (executable) => {
       attempts.push(executable)
-      throw executable === "git" ? original : missingGitError()
+      throw missingGitError()
     })
 
-    await expect(exec.run(["--version"], execOptions({
-      ProgramFiles: "C:\\Program Files",
-      ProgramW6432: "D:\\Program Files",
-      "ProgramFiles(x86)": "E:\\Program Files (x86)",
-      LOCALAPPDATA: "F:\\User Data",
-    }))).rejects.toBe(original)
+    await expect(
+      exec.run(
+        ["--version"],
+        execOptions({
+          ProgramFiles: "C:\\Program Files",
+          ProgramW6432: "D:\\Program Files",
+          "ProgramFiles(x86)": "E:\\Program Files (x86)",
+          LOCALAPPDATA: "F:\\User Data",
+        }),
+      ),
+    ).rejects.toBeInstanceOf(GitNotFoundError)
 
     expect(attempts).toEqual([
-      "git",
       "C:\\Program Files\\Git\\cmd\\git.exe",
       "D:\\Program Files\\Git\\cmd\\git.exe",
       "E:\\Program Files (x86)\\Git\\cmd\\git.exe",
@@ -130,129 +144,134 @@ describe("createNodeGitExec", () => {
   })
 
   test("#given duplicate standard roots #when fallback runs #then equivalent candidates are attempted once", async () => {
-    const original = missingGitError()
     const attempts: string[] = []
     const exec = createHermeticExec(async (executable) => {
       attempts.push(executable)
-      throw executable === "git" ? original : missingGitError()
+      throw missingGitError()
     })
 
-    await expect(exec.run(["--version"], execOptions({
-      ProgramFiles: "C:\\Program Files",
-      ProgramW6432: "c:\\PROGRAM FILES",
-      "ProgramFiles(x86)": "D:\\Program Files (x86)",
-    }))).rejects.toBe(original)
+    await expect(
+      exec.run(
+        ["--version"],
+        execOptions({
+          ProgramFiles: "C:\\Program Files",
+          ProgramW6432: "c:\\PROGRAM FILES",
+          "ProgramFiles(x86)": "D:\\Program Files (x86)",
+        }),
+      ),
+    ).rejects.toBeInstanceOf(GitNotFoundError)
 
-    expect(attempts).toEqual([
-      "git",
-      "C:\\Program Files\\Git\\cmd\\git.exe",
-      "D:\\Program Files (x86)\\Git\\cmd\\git.exe",
-    ])
+    expect(attempts).toEqual(["C:\\Program Files\\Git\\cmd\\git.exe", "D:\\Program Files (x86)\\Git\\cmd\\git.exe"])
   })
 
   test("#given the first fallback executable disappears #when its spawn yields ENOENT #then the next candidate is attempted", async () => {
-    const original = missingGitError()
     const attempts: string[] = []
     const exec = createHermeticExec(async (executable) => {
       attempts.push(executable)
-      if (executable === "git") throw original
       if (executable.startsWith("C:")) throw missingGitError()
       return SUCCESS
     })
 
-    const result = await exec.run(["--version"], execOptions({
-      ProgramFiles: "C:\\Program Files",
-      ProgramW6432: "D:\\Program Files",
-    }))
+    const result = await exec.run(
+      ["--version"],
+      execOptions({
+        ProgramFiles: "C:\\Program Files",
+        ProgramW6432: "D:\\Program Files",
+      }),
+    )
 
     expect(result).toBe(SUCCESS)
-    expect(attempts).toEqual([
-      "git",
-      "C:\\Program Files\\Git\\cmd\\git.exe",
-      "D:\\Program Files\\Git\\cmd\\git.exe",
-    ])
+    expect(attempts).toEqual(["C:\\Program Files\\Git\\cmd\\git.exe", "D:\\Program Files\\Git\\cmd\\git.exe"])
   })
 
   for (const code of ["EACCES", "EPERM", "EIO"] as const) {
     test(`#given a fallback reports GitNotFoundError caused by ${code} #when fallback runs #then the error propagates without trying later candidates`, async () => {
-      const original = missingGitError()
       const failure = new GitNotFoundError({ cause: spawnError(code) })
       const attempts: string[] = []
       const exec = createHermeticExec(async (executable) => {
         attempts.push(executable)
-        if (executable === "git") throw original
         throw failure
       })
 
-      await expect(exec.run(["--version"], execOptions({
-        ProgramFiles: "C:\\Program Files",
-        ProgramW6432: "D:\\Program Files",
-      }))).rejects.toBe(failure)
-      expect(attempts).toEqual(["git", "C:\\Program Files\\Git\\cmd\\git.exe"])
+      await expect(
+        exec.run(
+          ["--version"],
+          execOptions({
+            ProgramFiles: "C:\\Program Files",
+            ProgramW6432: "D:\\Program Files",
+          }),
+        ),
+      ).rejects.toBe(failure)
+      expect(attempts).toEqual(["C:\\Program Files\\Git\\cmd\\git.exe"])
     })
   }
 
   for (const code of ["EACCES", "EPERM", "EIO"] as const) {
     test(`#given a fallback spawn ${code} #when fallback runs #then the error propagates without trying later candidates`, async () => {
-      const original = missingGitError()
       const failure = spawnError(code)
       const attempts: string[] = []
       const exec = createHermeticExec(async (executable) => {
         attempts.push(executable)
-        if (executable === "git") throw original
         throw failure
       })
 
-      await expect(exec.run(["--version"], execOptions({
-        ProgramFiles: "C:\\Program Files",
-        ProgramW6432: "D:\\Program Files",
-      }))).rejects.toBe(failure)
-      expect(attempts).toEqual(["git", "C:\\Program Files\\Git\\cmd\\git.exe"])
+      await expect(
+        exec.run(
+          ["--version"],
+          execOptions({
+            ProgramFiles: "C:\\Program Files",
+            ProgramW6432: "D:\\Program Files",
+          }),
+        ),
+      ).rejects.toBe(failure)
+      expect(attempts).toEqual(["C:\\Program Files\\Git\\cmd\\git.exe"])
     })
   }
 
   test("#given a fallback timeout #when fallback runs #then the timeout propagates without trying later candidates", async () => {
-    const original = missingGitError()
     const timeout = new GitTimeoutError(["--version"], 5000)
     const attempts: string[] = []
     const exec = createHermeticExec(async (executable) => {
       attempts.push(executable)
-      if (executable === "git") throw original
       throw timeout
     })
 
-    await expect(exec.run(["--version"], execOptions({
-      ProgramFiles: "C:\\Program Files",
-      ProgramW6432: "D:\\Program Files",
-    }))).rejects.toBe(timeout)
-    expect(attempts).toEqual(["git", "C:\\Program Files\\Git\\cmd\\git.exe"])
+    await expect(
+      exec.run(
+        ["--version"],
+        execOptions({
+          ProgramFiles: "C:\\Program Files",
+          ProgramW6432: "D:\\Program Files",
+        }),
+      ),
+    ).rejects.toBe(timeout)
+    expect(attempts).toEqual(["C:\\Program Files\\Git\\cmd\\git.exe"])
   })
 
   test("#given a fallback nonzero result #when fallback runs #then the result returns without trying later candidates", async () => {
-    const original = missingGitError()
     const nonzero: GitExecResult = { code: 128, stdout: "", stderr: "fatal: command failed" }
     const attempts: string[] = []
     const exec = createHermeticExec(async (executable) => {
       attempts.push(executable)
-      if (executable === "git") throw original
       return nonzero
     })
 
-    const result = await exec.run(["status"], execOptions({
-      ProgramFiles: "C:\\Program Files",
-      ProgramW6432: "D:\\Program Files",
-    }))
+    const result = await exec.run(
+      ["status"],
+      execOptions({
+        ProgramFiles: "C:\\Program Files",
+        ProgramW6432: "D:\\Program Files",
+      }),
+    )
 
     expect(result).toBe(nonzero)
-    expect(attempts).toEqual(["git", "C:\\Program Files\\Git\\cmd\\git.exe"])
+    expect(attempts).toEqual(["C:\\Program Files\\Git\\cmd\\git.exe"])
   })
 
-  test("#given stdin and a Windows fallback #when bare Git is absent #then stdin reaches the fallback runner", async () => {
-    const original = missingGitError()
+  test("#given stdin and a Windows fallback #when PATH has no Git #then stdin reaches the fallback runner", async () => {
     const inputs: Array<string | Buffer | undefined> = []
     const exec = createHermeticExec(async (executable, _argv, options) => {
       inputs.push(options.stdin)
-      if (executable === "git") throw original
       return SUCCESS
     })
 
@@ -261,35 +280,40 @@ describe("createNodeGitExec", () => {
       stdin: "fallback-input",
     })
 
-    expect(inputs).toEqual(["fallback-input", "fallback-input"])
+    expect(inputs).toEqual(["fallback-input"])
   })
 
-  test("#given a Windows fallback #when bare Git is absent #then every attempt carries the fsmonitor override ahead of the caller argv", async () => {
-    const original = missingGitError()
+  test("#given a Windows fallback #when PATH has no Git #then the attempt carries the fsmonitor override ahead of the caller argv", async () => {
     const argvs: Array<readonly string[]> = []
     const exec = createHermeticExec(async (executable, argv) => {
       argvs.push(argv)
-      if (executable === "git") throw original
       return SUCCESS
     })
 
-    await exec.run(["-c", "user.name=fixture-writer", "status", "--porcelain"], execOptions({ ProgramFiles: "C:\\Program Files" }))
+    await exec.run(
+      ["-c", "user.name=fixture-writer", "status", "--porcelain"],
+      execOptions({ ProgramFiles: "C:\\Program Files" }),
+    )
 
     const expected = ["-c", "core.fsmonitor=false", "-c", "user.name=fixture-writer", "status", "--porcelain"]
-    expect(argvs).toEqual([expected, expected])
+    expect(argvs).toEqual([expected])
   })
 
-  test("#given bare Git fails with a non-ENOENT error #when Windows roots exist #then the error propagates without fallback", async () => {
+  test("#given PATH Git fails with a non-ENOENT error #when Windows roots exist #then the error propagates without fallback", async () => {
     const failure = spawnError("EACCES")
     const attempts: string[] = []
-    const exec = createHermeticExec(async (executable) => {
-      attempts.push(executable)
-      throw failure
-    })
+    const exec = createHermeticExec(
+      async (executable) => {
+        attempts.push(executable)
+        throw failure
+      },
+      "win32",
+      onDisk([PATH_GIT]),
+    )
 
     await expect(
-      exec.run(["--version"], execOptions({ ProgramFiles: "C:\\Program Files" })),
+      exec.run(["--version"], execOptions({ PATH: "C:\\Git\\cmd", ProgramFiles: "C:\\Program Files" })),
     ).rejects.toBe(failure)
-    expect(attempts).toEqual(["git"])
+    expect(attempts).toEqual([PATH_GIT])
   })
 })

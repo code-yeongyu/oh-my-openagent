@@ -28,6 +28,17 @@ fn string_ids_are_echoed_verbatim() {
 }
 
 #[test]
+fn a_backend_without_a_privacy_probe_withholds_pictures_without_changing_public_status() {
+    let mut engine = Engine::spawn(&[fake_backend(TWO_DISPLAYS)]);
+    engine.call(1, "session.open", json!({}));
+    let host = engine.call(2, "session.viewerStatus", json!({}));
+    assert_eq!(host["result"]["pictureState"], "unknown");
+    let public = engine.call(3, "stopPath.status", json!({}));
+    assert!(public["result"].get("pictureState").is_none());
+    assert!(engine.finish().success());
+}
+
+#[test]
 fn an_unconstructible_backend_reports_unavailable_and_exits_zero_at_eof() {
     // Given: the selected scenario cannot be loaded, so no backend exists.
     let mut engine = Engine::spawn(&[fake_backend("does/not/exist.json")]);
@@ -70,6 +81,46 @@ fn requests_after_session_close_fail_closed() {
     let displays = engine.call(3, "displays", json!({}));
     assert_eq!(error_code(&displays), &json!("Closed"));
     assert_eq!(displays["error"]["code"], json!(-32012));
+}
+
+#[test]
+fn an_object_mode_mutation_after_session_close_is_not_delivered_and_safe_to_retry() {
+    // Given an object-mode session that was closed.
+    let mut engine = Engine::spawn(&[fake_backend(TWO_DISPLAYS)]);
+    engine.call(1, "session.open", json!({"reportMode": "object"}));
+    assert_eq!(
+        engine.call(2, "session.close", json!({}))["result"],
+        Value::Null
+    );
+    // When a mutating and a read request follow the close.
+    let click = engine.call(3, "click", json!({"target": "101", "x": 10.0, "y": 10.0}));
+    let displays = engine.call(4, "displays", json!({}));
+    // Then the mutation's refusal says nothing was sent; the read carries no disposition.
+    assert_eq!(error_code(&click), &json!("Closed"));
+    assert_eq!(
+        click["error"]["data"]["disposition"],
+        json!({"delivery": "not_delivered", "retry": "safe"})
+    );
+    assert_eq!(error_code(&displays), &json!("Closed"));
+    assert_eq!(displays["error"]["data"].get("disposition"), None);
+}
+
+#[test]
+fn a_null_mode_mutation_after_session_close_carries_no_disposition() {
+    // Given a null-mode session that was closed.
+    let mut engine = Engine::spawn(&[fake_backend(TWO_DISPLAYS)]);
+    engine.call(1, "session.open", json!({}));
+    assert_eq!(
+        engine.call(2, "session.close", json!({}))["result"],
+        Value::Null
+    );
+    // When a mutating request follows the close.
+    let click = engine.call(3, "click", json!({"target": "101", "x": 10.0, "y": 10.0}));
+    // Then the legacy Closed reply is unchanged.
+    assert_eq!(
+        click["error"],
+        json!({"code": -32012, "message": "desktop session is closed", "data": {"code": "Closed", "hint": null}})
+    );
 }
 
 #[test]

@@ -1,12 +1,12 @@
 import { describe, expect, test } from "bun:test"
+import { z } from "zod"
 
-import {
-  OmoTaskSettingsLayerSchema,
-  OmoTaskSettingsSchema,
-  resolveOmoTaskSettings,
-  type OmoTaskSettings,
-} from "./task"
+import { OmoTaskSettingsLayerSchema, OmoTaskSettingsSchema, resolveOmoTaskSettings, type OmoTaskSettings } from "./task"
 import { OmoConfigSchema } from "./config"
+
+// The JSON Schema the omo schema generator (script/build-omo-schema-document.ts) derives from OmoConfigSchema, with its
+// options. Not the committed assets/omo.schema.json: that file describes the last release (#13256).
+const generatedOmoJsonSchema = () => z.toJSONSchema(OmoConfigSchema, { target: "draft-7", unrepresentable: "any" })
 
 // 0 is the unbounded sentinel for the concurrency/residency caps: the engine already maps it to
 // Infinity (TaskConcurrency.getLimit) and to "admit every child" (residency admission), so the
@@ -29,7 +29,7 @@ describe("OmoTaskSettingsSchema zero-as-unlimited concurrency", () => {
   })
 
   test("#given generated schema #when global concurrency values validate #then zero and four pass and negative one fails", async () => {
-    const schemaText = await Bun.file("assets/omo.schema.json").text()
+    const schemaText = JSON.stringify(generatedOmoJsonSchema(), null, 2)
     expect(schemaText).toContain('"global_concurrency"')
     expect(schemaText).toContain('"minimum": 0')
     expect(OmoTaskSettingsSchema.safeParse({ global_concurrency: 4 }).success).toBe(true)
@@ -90,7 +90,7 @@ describe("OmoTaskSettingsSchema zero-as-unlimited concurrency", () => {
     expect(parsed.residency_max_children).toBe(0)
   })
 
-  test("#given \"unlimited\" on a concurrency field #when task settings parse #then only numbers are accepted", () => {
+  test('#given "unlimited" on a concurrency field #when task settings parse #then only numbers are accepted', () => {
     // given
     const input = { default_concurrency: "unlimited" }
 
@@ -130,13 +130,21 @@ describe("OmoTaskSettingsSchema zero-as-unlimited concurrency", () => {
 describe("OmoTaskSettingsSchema resident idle timeout", () => {
   test("#given absent retention #when resolved #then the approved default and expunge TTL stay independent", () => {
     expect(OmoTaskSettingsSchema.parse({})).toMatchObject({ resident_idle_timeout_ms: 900000, ttl_ms: 86400000 })
-    expect(resolveOmoTaskSettings({ resident_idle_timeout_ms: 37 })).toMatchObject({ resident_idle_timeout_ms: 37, ttl_ms: 86400000 })
+    expect(resolveOmoTaskSettings({ resident_idle_timeout_ms: 37 })).toMatchObject({
+      resident_idle_timeout_ms: 37,
+      ttl_ms: 86400000,
+    })
     expect(OmoTaskSettingsLayerSchema.parse({})).not.toHaveProperty("resident_idle_timeout_ms")
   })
   test("#given positive safe integer milliseconds #when each boundary parses #then values are preserved", () => {
     for (const value of [1, 37, 900000, Number.MAX_SAFE_INTEGER]) {
-      expect(OmoTaskSettingsSchema.parse({ resident_idle_timeout_ms: value })).toHaveProperty("resident_idle_timeout_ms", value)
-      expect(OmoTaskSettingsLayerSchema.parse({ resident_idle_timeout_ms: value })).toEqual({ resident_idle_timeout_ms: value })
+      expect(OmoTaskSettingsSchema.parse({ resident_idle_timeout_ms: value })).toHaveProperty(
+        "resident_idle_timeout_ms",
+        value,
+      )
+      expect(OmoTaskSettingsLayerSchema.parse({ resident_idle_timeout_ms: value })).toEqual({
+        resident_idle_timeout_ms: value,
+      })
     }
   })
   test("#given invalid durations #when each schema boundary parses #then no disable sentinel or coercion is accepted", () => {
@@ -148,8 +156,8 @@ describe("OmoTaskSettingsSchema resident idle timeout", () => {
 })
 
 describe("OmoTaskSettingsSchema host shard prewarm", () => {
-  test("#given no prewarm override #when task settings parse #then the session's host warms on its first turn", () => {
-    expect(OmoTaskSettingsSchema.parse({}).host_shard_prewarm).toBe("first-turn")
+  test("#given no prewarm override #when task settings parse #then the session's host warms on its first delegation intent", () => {
+    expect(OmoTaskSettingsSchema.parse({}).host_shard_prewarm).toBe("intent")
     expect(OmoTaskSettingsSchema.parse({ host_shard_prewarm: "off" }).host_shard_prewarm).toBe("off")
     expect(OmoTaskSettingsLayerSchema.parse({})).not.toHaveProperty("host_shard_prewarm")
   })
@@ -158,6 +166,9 @@ describe("OmoTaskSettingsSchema host shard prewarm", () => {
     expect(OmoTaskSettingsSchema.parse({ host_shard_prewarm: "first-turn" }).host_shard_prewarm).toBe("first-turn")
     expect(OmoTaskSettingsLayerSchema.parse({ host_shard_prewarm: "session-start" })).toEqual({
       host_shard_prewarm: "session-start",
+    })
+    expect(OmoTaskSettingsLayerSchema.parse({ host_shard_prewarm: "intent" })).toEqual({
+      host_shard_prewarm: "intent",
     })
   })
 
@@ -169,9 +180,9 @@ describe("OmoTaskSettingsSchema host shard prewarm", () => {
     expect(invalidSharding.success).toBe(false)
     if (!invalidPrewarm.success && !invalidSharding.success) {
       expect(invalidPrewarm.error.issues.map((issue) => issue.path.join(".")).join(",")).toContain("host_shard_prewarm")
-      expect(invalidSharding.error.issues.map((issue) => `${issue.path.join(".")}:${issue.message}`).join(",")).toContain(
-        "host_sharding",
-      )
+      expect(
+        invalidSharding.error.issues.map((issue) => `${issue.path.join(".")}:${issue.message}`).join(","),
+      ).toContain("host_sharding")
     }
   })
 })
@@ -209,7 +220,9 @@ describe("OmoTaskSettingsSchema warnings", () => {
     // then
     expect(result.success).toBe(false)
     if (result.success) throw new Error("Expected task settings parsing to fail")
-    expect(result.error.issues.map((issue) => issue.path.join(".")).join(",")).toContain("warnings.unavailable_categories")
+    expect(result.error.issues.map((issue) => issue.path.join(".")).join(",")).toContain(
+      "warnings.unavailable_categories",
+    )
   })
 })
 
@@ -463,7 +476,7 @@ describe("OmoTaskSettingsSchema shared-daemon keys", () => {
 
   test("#given the generated json schema #when the daemon keys are looked up #then auto and the runner enum are published", async () => {
     // given
-    const schema: unknown = JSON.parse(await Bun.file("assets/omo.schema.json").text())
+    const schema: unknown = generatedOmoJsonSchema()
 
     // when
     const task = taskProperties(schema)
@@ -477,9 +490,9 @@ describe("OmoTaskSettingsSchema shared-daemon keys", () => {
 })
 
 function taskProperties(schema: unknown): Record<string, unknown> {
-  const definitions = (schema as { $defs?: Record<string, unknown>; properties?: Record<string, unknown> })
+  const definitions = schema as { $defs?: Record<string, unknown>; properties?: Record<string, unknown> }
   const task = definitions.properties?.["task"]
   const properties = (task as { properties?: Record<string, unknown> } | undefined)?.properties
-  if (properties === undefined) throw new Error("assets/omo.schema.json has no task properties block")
+  if (properties === undefined) throw new Error("the generated omo schema has no task properties block")
   return properties
 }

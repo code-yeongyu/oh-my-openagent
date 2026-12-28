@@ -14,7 +14,11 @@ async function createPlatformBin(binDir: string, name: string, target: string): 
   await symlink(target, join(binDir, name))
 }
 
-async function createInstalledCodexHome(): Promise<{ readonly codexHome: string; readonly binDir: string; readonly pluginRoot: string }> {
+async function createInstalledCodexHome(): Promise<{
+  readonly codexHome: string
+  readonly binDir: string
+  readonly pluginRoot: string
+}> {
   const root = await mkdtemp(join(tmpdir(), "omo-codex-doctor-"))
   const codexHome = join(root, ".codex")
   const binDir = join(root, "bin")
@@ -24,7 +28,10 @@ async function createInstalledCodexHome(): Promise<{ readonly codexHome: string;
   await mkdir(join(codexHome, "agents"), { recursive: true })
   await mkdir(binDir, { recursive: true })
   await writeFile(join(pluginRoot, ".codex-plugin", "plugin.json"), JSON.stringify({ name: "omo", version: "4.7.5" }))
-  await writeFile(join(pluginRoot, "lazycodex-install.json"), JSON.stringify({ packageName: "lazycodex-ai", version: "4.7.5" }))
+  await writeFile(
+    join(pluginRoot, "lazycodex-install.json"),
+    JSON.stringify({ packageName: "lazycodex-ai", version: "4.7.5" }),
+  )
   await writeFile(
     join(codexHome, "config.toml"),
     [
@@ -184,8 +191,12 @@ describe("codex doctor checks", () => {
     await writeFile(
       wrapperPath,
       process.platform === "win32"
-        ? ["@echo off", "rem OMO_GENERATED_RUNTIME_WRAPPER", `"%%BUN_BINARY%%" "${missingCliPath}" %%*`, ""].join("\r\n")
-        : ["#!/bin/sh", "# OMO_GENERATED_RUNTIME_WRAPPER", `exec "$BUN_BINARY" "${missingCliPath}" "$@"`, ""].join("\n"),
+        ? ["@echo off", "rem OMO_GENERATED_RUNTIME_WRAPPER", `"%%BUN_BINARY%%" "${missingCliPath}" %%*`, ""].join(
+            "\r\n",
+          )
+        : ["#!/bin/sh", "# OMO_GENERATED_RUNTIME_WRAPPER", `exec "$BUN_BINARY" "${missingCliPath}" "$@"`, ""].join(
+            "\n",
+          ),
     )
 
     // when
@@ -220,7 +231,10 @@ describe("codex doctor checks", () => {
     // given
     const { codexHome, binDir } = await createInstalledCodexHome()
     const legacyPath = join(binDir, process.platform === "win32" ? "omo.cmd" : "omo")
-    await writeFile(legacyPath, process.platform === "win32" ? "@echo off\r\necho user owned\r\n" : "#!/bin/sh\necho user-owned\n")
+    await writeFile(
+      legacyPath,
+      process.platform === "win32" ? "@echo off\r\necho user owned\r\n" : "#!/bin/sh\necho user-owned\n",
+    )
 
     // when
     const result = await checkCodexRuntimeWrapper({ codexHome, binDir })
@@ -297,7 +311,9 @@ describe("codex doctor checks", () => {
     expect(summary.config.companionPluginEnabled).toBe(true)
     expect(summary.config.companionLifecycleHookStateEvents).toEqual(["session_start", "stop"])
     expect(result.details).toContain("Companion plugin: codex@openai-codex enabled (SessionStart, Stop hook trust)")
-    const issue = result.issues.find((entry) => entry.title === "Codex Companion lifecycle hooks may conflict with LazyCodex")
+    const issue = result.issues.find(
+      (entry) => entry.title === "Codex Companion lifecycle hooks may conflict with LazyCodex",
+    )
     expect(issue).toBeDefined()
     expect(issue?.severity).toBe("warning")
     expect(issue?.description).toContain("codex@openai-codex is enabled")
@@ -343,6 +359,30 @@ describe("codex doctor checks", () => {
     expect(stampIssue?.severity).toBe("warning")
     expect(stampIssue?.description).toContain("oh-my-openagent 4.8.1")
     expect(stampIssue?.fix).toContain("npx lazycodex-ai install")
+  })
+
+  test.each([
+    [
+      "hooks of an old lazycodex install",
+      (home: string) => JSON.stringify({ hooks: { Stop: [{ hooks: [{ command: `node ${home}/omo/stop.js` }] }] } }),
+      "An old lazycodex install still runs hooks in Claude Code",
+    ],
+    ["settings that do not parse", () => "{", "Claude Code settings could not be checked for old lazycodex hooks"],
+  ])("#given Claude Code has %s #when checking Codex doctor #then it warns", async (_name, settings, title) => {
+    const { codexHome, binDir } = await createInstalledCodexHome()
+    const claudeHome = join(codexHome, "..", ".claude")
+    await mkdir(join(claudeHome, "omo"), { recursive: true })
+    await writeFile(join(claudeHome, "omo", "lazycodex-install.json"), JSON.stringify({ packageName: "lazycodex-ai" }))
+    await writeFile(join(claudeHome, "settings.json"), settings(claudeHome))
+
+    const result = await checkCodex({
+      codexHome,
+      claudeHome,
+      binDir,
+      detectCodexInstallation: async () => ({ found: true, source: "cli", path: "/usr/local/bin/codex" }),
+    })
+
+    expect(result.issues.find((issue) => issue.title === title)?.severity).toBe("warning")
   })
 
   test("#given malformed lazycodex install snapshot #when gathering Codex summary #then does not crash", async () => {

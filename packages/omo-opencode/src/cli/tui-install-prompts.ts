@@ -1,11 +1,6 @@
 import * as p from "@clack/prompts"
 import type { Option } from "@clack/prompts"
-import type {
-  ClaudeSubscription,
-  DetectedConfig,
-  InstallConfig,
-  InstallPlatform,
-} from "./types"
+import type { ClaudeSubscription, DetectedConfig, InstallConfig, InstallPlatform } from "./types"
 import { detectedToInitialValues } from "./install-validators"
 import { ULTIMATE_FALLBACK } from "./model-fallback"
 import { isNativeDevPlatformEnabled } from "./native-dev-platform-flag"
@@ -146,7 +141,7 @@ export async function promptInstallConfig(
     message: "Do you have a Z.ai Coding Plan subscription?",
     options: [
       { value: "no", label: "No", hint: "Will use other configured providers" },
-      { value: "yes", label: "Yes", hint: "Fallback for Librarian and Multimodal Looker" },
+      { value: "yes", label: "Yes", hint: "Fallback for Multimodal Looker" },
     ],
     initialValue: initial.zaiCodingPlan,
   })
@@ -235,10 +230,7 @@ export async function promptInstallConfig(
   }
 }
 
-async function resolveCodexAutonomous(
-  hasCodex: boolean,
-  override: boolean | undefined,
-): Promise<boolean | null> {
+async function resolveCodexAutonomous(hasCodex: boolean, override: boolean | undefined): Promise<boolean | null> {
   if (!hasCodex) return false
   if (override !== undefined) return override
   return true

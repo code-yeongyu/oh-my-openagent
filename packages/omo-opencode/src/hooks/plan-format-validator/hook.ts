@@ -18,11 +18,12 @@ const FENCE_PATTERN = /^[ \t]{0,3}(`{3,}|~{3,})(.*)$/
  * The five Effort bands the plan template offers. Effort is a size signal, never a wall-clock
  * estimate: a plan that says "200 hours" is model prose, not a measurement.
  */
-export const PLAN_EFFORT_BANDS = ["Quick", "Short", "Medium", "Large", "XL"] as const
+const PLAN_EFFORT_BANDS = ["Quick", "Short", "Medium", "Large", "XL"] as const
 export type PlanEffortBand = (typeof PLAN_EFFORT_BANDS)[number]
 
 const EFFORT_LINE = /^(\*\*Effort:\*\*[ \t]*)(.*)$/
-const DURATION_VALUE = /(\d+(?:[.,]\d+)?)\s*(?:-|–|to)?\s*(\d+(?:[.,]\d+)?)?\s*(min(?:ute)?s?|h(?:ou)?rs?|d(?:ay)?s?|w(?:ee)?ks?|mo(?:nth)?s?)\b/i
+const DURATION_VALUE =
+  /(\d+(?:[.,]\d+)?)\s*(?:-|–|to)?\s*(\d+(?:[.,]\d+)?)?\s*(min(?:ute)?s?|h(?:ou)?rs?|d(?:ay)?s?|w(?:ee)?ks?|mo(?:nth)?s?)\b/i
 
 const HOURS_PER_UNIT: Readonly<Record<string, number>> = {
   min: 1 / 60,
@@ -48,7 +49,7 @@ function unitKey(unit: string): string {
 }
 
 /** Maps a written duration ("200 hours", "3 days", "2-3 weeks") to the band that bounds it. */
-export function effortBandForDuration(value: string): PlanEffortBand | null {
+function effortBandForDuration(value: string): PlanEffortBand | null {
   const match = value.match(DURATION_VALUE)
   if (match === null) return null
   const upper = (match[2] ?? match[1] ?? "").replace(",", ".")
@@ -71,7 +72,7 @@ type EffortNormalization = {
  * Rewrites an `**Effort:**` value that carries a duration to the bounding band. Band values,
  * localized labels, and anything without a number+unit are left alone.
  */
-export function normalizePlanEffort(content: string): EffortNormalization | null {
+function normalizePlanEffort(content: string): EffortNormalization | null {
   const lines = content.split(/\r?\n/)
   for (let index = 0; index < lines.length; index += 1) {
     const line = lines[index] ?? ""

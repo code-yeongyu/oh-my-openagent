@@ -44,9 +44,17 @@ interface MockStepUsage {
 
 type MockStep =
   | { type: "text"; text: string; usage?: MockStepUsage; delayMs?: number }
-  | { type: "tool_call"; name: string; arguments: Record<string, unknown>; id?: string; usage?: MockStepUsage; delayMs?: number }
+  | {
+      type: "tool_call"
+      name: string
+      arguments: Record<string, unknown>
+      id?: string
+      usage?: MockStepUsage
+      delayMs?: number
+    }
 
 interface MockScript {
+  retryPreviousToolOnErrorOrNudge?: string
   parentSteps: MockStep[]
   childSteps: MockStep[]
   models?: readonly string[]
@@ -67,6 +75,8 @@ interface Model<TApi extends string = Api> {
 }
 
 interface Message {
+  toolCallId?: string
+  isError?: boolean
   role: string
   content: string | Array<{ type?: string; text?: string }>
 }
@@ -82,8 +92,7 @@ interface SimpleStreamOptions {
 }
 
 type AssistantContent =
-  | { type: "text"; text: string }
-  | { type: "toolCall"; id: string; name: string; arguments: Record<string, unknown> }
+  { type: "text"; text: string } | { type: "toolCall"; id: string; name: string; arguments: Record<string, unknown> }
 
 interface AssistantMessage {
   role: "assistant"
@@ -201,11 +210,7 @@ export function messagesContainChild(context: Context): boolean {
   return false
 }
 
-export function stepToAssistantMessage(
-  step: MockStep,
-  callCount: number,
-  modelId = "mock-1",
-): AssistantMessage {
+export function stepToAssistantMessage(step: MockStep, callCount: number, modelId = "mock-1"): AssistantMessage {
   const content: AssistantContent[] =
     step.type === "text"
       ? [{ type: "text", text: step.text }]
@@ -233,16 +238,12 @@ function streamMockResponse(streamModel: Model<Api>, context: Context, options?:
   // in-process signal.
   const isChild = messagesContainChild(context) || process.argv.includes("rpc")
   if (isChild && script.failChildModels?.includes(streamModel.id)) {
-    if (process.argv.includes("rpc")) {
+    if (process.argv.includes("rpc") && !process.argv.includes("--multi-session")) {
       queueMicrotask(() => process.exit(42))
       return stream
     }
     const failure: AssistantMessage = {
-      ...stepToAssistantMessage(
-        { type: "text", text: "" },
-        1,
-        streamModel.id,
-      ),
+      ...stepToAssistantMessage({ type: "text", text: "" }, 1, streamModel.id),
       stopReason: "error",
       errorMessage: "mock provider capacity exhausted",
     }
@@ -255,8 +256,7 @@ function streamMockResponse(streamModel: Model<Api>, context: Context, options?:
   }
   const dumpTarget = env.MOCK_DUMP_SYSTEM
   if (typeof dumpTarget === "string" && dumpTarget.length > 0) {
-    const systemPrompt = (context as { systemPrompt?: unknown }).systemPrompt
-    const rendered = typeof systemPrompt === "string" ? systemPrompt : JSON.stringify(systemPrompt ?? null)
+    const rendered = JSON.stringify(context.messages?.filter((message) => message.role === "system") ?? [])
     appendFileSync(dumpTarget, `\n=== model=${streamModel.id} cwd=${context.cwd ?? process.cwd()} ===\n${rendered}\n`)
   }
   // Tool descriptions exist only on the model request, so a driver that asserts on wording
@@ -269,7 +269,23 @@ function streamMockResponse(streamModel: Model<Api>, context: Context, options?:
   }
   const steps = isChild ? script.childSteps : script.parentSteps
   const index = isChild ? childCallCount : parentCallCount
-  const step = steps[Math.min(index, steps.length - 1)]
+  let step = steps[Math.min(index, steps.length - 1)]
+  const previous = steps[index - 1]
+  if (
+    !isChild &&
+    previous?.type === "tool_call" &&
+    previous.id &&
+    previous.id === script.retryPreviousToolOnErrorOrNudge
+  ) {
+    const messages = context.messages ?? []
+    const resultIndex = messages.findIndex((m) => m.role === "toolResult" && m.toolCallId === previous.id)
+    if (
+      resultIndex >= 0 &&
+      (messages[resultIndex].isError || messages.slice(resultIndex + 1).some((m) => m.role === "user"))
+    ) {
+      step = { ...previous, id: `${previous.id}-retry` }
+    }
+  }
   if (isChild) childCallCount += 1
   else parentCallCount += 1
   const message = stepToAssistantMessage(step, index + 1, streamModel.id)
@@ -293,7 +309,7 @@ function streamMockResponse(streamModel: Model<Api>, context: Context, options?:
       stream.push({ type: "text_end", contentIndex: 0, content: step.text, partial: message })
     } else {
       const toolCall = message.content[0]
-      stream.push({ type: "toolcall_start", contentIndex: 0, partial: { ...message, content: [] } })
+      stream.push({ type: "toolcall_start", contentIndex: 0, partial: { ...message, content: [toolCall] } })
       stream.push({ type: "toolcall_delta", contentIndex: 0, delta: JSON.stringify(step.arguments), partial: message })
       stream.push({ type: "toolcall_end", contentIndex: 0, toolCall, partial: message })
     }
@@ -303,7 +319,14 @@ function streamMockResponse(streamModel: Model<Api>, context: Context, options?:
   if (delayMs === 0) queueMicrotask(emit)
   else {
     const timer = setTimeout(emit, delayMs)
-    options?.signal?.addEventListener("abort", () => { clearTimeout(timer); emit() }, { once: true })
+    options?.signal?.addEventListener(
+      "abort",
+      () => {
+        clearTimeout(timer)
+        emit()
+      },
+      { once: true },
+    )
   }
 
   return stream

@@ -1,6 +1,6 @@
 import { Type, type Static } from "typebox"
 
-import { EXCLUDED_CUSTOM_TYPES, readSession, textOf } from "../../recall-session-read"
+import { EXCLUDED_CUSTOM_TYPES, textOf } from "../../recall-session-read"
 import { GATE_ENTRY_TYPE, NUDGED_ENTRY_TYPE, UNAVAILABLE_ENTRY_TYPE } from "../notice"
 import type { WakeToolBudget } from "./budget"
 import type { KibitzerToolCaps } from "./caps"
@@ -20,25 +20,11 @@ export const HIDDEN_SESSION_CUSTOM_TYPES: ReadonlySet<string> = new Set([
 ])
 
 /**
- * The parent-maintained branch snapshot. The parent refreshes it synchronously at every hook while
- * the ctx is alive (the host disposes the ctx when the handler returns); the sidecar tool reads only
- * this plain copy, never the live session manager.
+ * The parent's branch entries, read when the sidecar asks. The parent captures the manager behind
+ * this reader while the hook ctx is alive and never keeps the branch itself.
  */
-export interface SessionBranchSnapshot {
-  refresh(eventCtx: unknown): void
-  entries(): readonly unknown[]
-}
-
-export function createSessionBranchSnapshot(): SessionBranchSnapshot {
-  let entries: readonly unknown[] = []
-  return {
-    refresh(eventCtx) {
-      const session = readSession(eventCtx)
-      if (session === undefined) return
-      entries = [...session.entries]
-    },
-    entries: () => entries,
-  }
+export interface SessionEntrySource {
+  entries(): Promise<readonly unknown[]> | readonly unknown[]
 }
 
 export interface SessionEntryRow {
@@ -61,7 +47,11 @@ export interface SessionEntriesPage {
 type SessionEntryCaps = Pick<KibitzerToolCaps, "sessionEntries" | "sessionEntryChars">
 
 /** Entries strictly after `since`, hidden types omitted, bounded to `sessionEntries` rows. */
-export function sessionEntriesSince(entries: readonly unknown[], since: number, caps: SessionEntryCaps): SessionEntriesPage {
+export function sessionEntriesSince(
+  entries: readonly unknown[],
+  since: number,
+  caps: SessionEntryCaps,
+): SessionEntriesPage {
   const rows: SessionEntryRow[] = []
   let hidden = 0
   let nextSince = since
@@ -116,7 +106,8 @@ function messageText(message: Record<string, unknown>): string {
       parts.push(`[tool ${name}] ${safeJson(block.arguments)}`)
     }
   }
-  if (message.role === "toolResult" && typeof message.toolName === "string") parts.unshift(`[result ${message.toolName}]`)
+  if (message.role === "toolResult" && typeof message.toolName === "string")
+    parts.unshift(`[result ${message.toolName}]`)
   return parts.join("\n")
 }
 
@@ -132,12 +123,20 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value)
 }
 
-export const KibitzerSessionEntriesParams = Type.Object({
-  since: Type.Optional(Type.Integer({ minimum: -1, description: "Cursor of the last entry already seen; -1 (default) starts from the beginning." })),
-}, { additionalProperties: false })
+export const KibitzerSessionEntriesParams = Type.Object(
+  {
+    since: Type.Optional(
+      Type.Integer({
+        minimum: -1,
+        description: "Cursor of the last entry already seen; -1 (default) starts from the beginning.",
+      }),
+    ),
+  },
+  { additionalProperties: false },
+)
 
 export interface KibitzerSessionEntriesToolInput {
-  readonly session: Pick<SessionBranchSnapshot, "entries">
+  readonly session: SessionEntrySource
   readonly caps: KibitzerToolCaps
   readonly budget: () => WakeToolBudget
 }
@@ -151,6 +150,7 @@ export function createKibitzerSessionEntriesTool(
     description: `Read the primary agent's session entries after a cursor (at most ${input.caps.sessionEntries} per call).`,
     parameters: KibitzerSessionEntriesParams,
     execute: budgeted(input.budget, async (params: Static<typeof KibitzerSessionEntriesParams>) =>
-      okJson(sessionEntriesSince(input.session.entries(), params.since ?? -1, input.caps))),
+      okJson(sessionEntriesSince(await input.session.entries(), params.since ?? -1, input.caps)),
+    ),
   }
 }

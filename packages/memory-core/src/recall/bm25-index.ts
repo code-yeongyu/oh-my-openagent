@@ -6,6 +6,7 @@
 // only the changed notes and recounts document frequency from the cached arrays. A new process can
 // also take a document's arrays from the persisted term store (bm25-store.ts) instead of tokenizing it.
 
+import { ownedString } from "./note"
 import type { RecallDocument } from "./provider"
 
 export interface DocumentTermsInput {
@@ -61,8 +62,10 @@ function intern(term: string): number {
   const known = dictionary.get(term)
   if (known !== undefined) return known
   const id = dictionary.size
-  dictionary.set(term, id)
-  vocabulary.push(term)
+  // A term is a slice of the note it was cut from; kept as it is, it would keep that whole note alive (#17746).
+  const owned = ownedString(term)
+  dictionary.set(owned, id)
+  vocabulary.push(owned)
   return id
 }
 
@@ -85,15 +88,26 @@ function currentTerms(document: RecallDocument): DocumentTerms | undefined {
   return cached !== undefined && cached.generation === generation ? cached : undefined
 }
 
-function build(documents: readonly RecallDocument[], read: (document: RecallDocument) => DocumentTermsInput): RecallBm25Index {
+/** Tokenizes one document ahead of an index build, which then takes its terms from the cache. */
+export function encodeRecallDocument(
+  document: RecallDocument,
+  read: (document: RecallDocument) => DocumentTermsInput,
+): DocumentTerms {
+  const terms = encode(read(document))
+  DOCUMENT_TERMS.set(document, terms)
+  return terms
+}
+
+function build(
+  documents: readonly RecallDocument[],
+  read: (document: RecallDocument) => DocumentTermsInput,
+): RecallBm25Index {
   let fresh = 0
   const encoded = documents.map((document) => {
     const cached = currentTerms(document)
     if (cached !== undefined) return cached
     fresh += 1
-    const terms = encode(read(document))
-    DOCUMENT_TERMS.set(document, terms)
-    return terms
+    return encodeRecallDocument(document, read)
   })
   const documentFrequency = new Uint32Array(dictionary.size)
   let live = 0
@@ -145,7 +159,10 @@ export function recallBm25IndexFor(
 }
 
 /** What the memory report reads for these documents: their cached term arrays and the process dictionary. */
-export function recallTermFigures(documents: Iterable<RecallDocument>): { readonly termArrayBytes: number; readonly vocabularyTerms: number } {
+export function recallTermFigures(documents: Iterable<RecallDocument>): {
+  readonly termArrayBytes: number
+  readonly vocabularyTerms: number
+} {
   let termArrayBytes = 0
   for (const document of documents) {
     const terms = currentTerms(document)

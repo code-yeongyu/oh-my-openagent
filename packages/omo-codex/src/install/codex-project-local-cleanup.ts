@@ -1,14 +1,10 @@
-import { copyFile, lstat, readFile, writeFile } from "node:fs/promises"
+import { lstat } from "node:fs/promises"
 import { dirname, join, resolve } from "node:path"
+import { readCodexConfig, writeProjectCodexConfig } from "./codex-config-atomic-write"
 import { escapeRegExp, findTomlSection, removeSetting } from "./toml-section-editor"
 
 const LEGACY_AGENT_CONFLICT_KEYS = ["max_threads"] as const
-const PROJECT_LOCAL_ARTIFACT_PATHS = [
-  ".codex/hooks.json",
-  ".codex/agents",
-  ".codex/prompts",
-  ".codex/skills",
-] as const
+const PROJECT_LOCAL_ARTIFACT_PATHS = [".codex/hooks.json", ".codex/agents", ".codex/prompts", ".codex/skills"] as const
 
 type LegacyAgentConflictKey = (typeof LEGACY_AGENT_CONFLICT_KEYS)[number]
 
@@ -52,7 +48,8 @@ export async function repairNearestProjectLocalCodexArtifacts(input: {
   const artifacts = await collectProjectLocalArtifacts(project.artifactRoots)
   const configs: ProjectLocalCodexConfigCleanup[] = []
   for (const configPath of project.configPaths) {
-    const original = await readFile(configPath, "utf8")
+    const original = readCodexConfig(configPath)
+    if (original === undefined) continue
     const repair = repairProjectLocalCodexConfigText(original)
     if (!repair.changed) {
       configs.push({
@@ -65,8 +62,7 @@ export async function repairNearestProjectLocalCodexArtifacts(input: {
     }
 
     const backupPath = `${configPath}.backup-${formatBackupTimestamp(input.now?.() ?? new Date())}`
-    await copyFile(configPath, backupPath)
-    await writeFile(configPath, `${repair.config.trimEnd()}\n`)
+    writeProjectCodexConfig(configPath, `${repair.config.trimEnd()}\n`, { path: backupPath, content: original })
     configs.push({
       projectRoot: project.projectRoot,
       configPath,
@@ -112,7 +108,7 @@ function uniqueRemovedKeys(configs: readonly ProjectLocalCodexConfigCleanup[]): 
 }
 
 function lastValue<T>(values: readonly T[]): T | null {
-  return values.length > 0 ? values[values.length - 1] ?? null : null
+  return values.length > 0 ? (values[values.length - 1] ?? null) : null
 }
 
 export function repairProjectLocalCodexConfigText(config: string): {
@@ -205,7 +201,9 @@ function artifactRootsForConfigPaths(configPaths: readonly string[]): readonly s
   return roots.reverse()
 }
 
-async function collectProjectLocalArtifacts(projectRoots: readonly string[]): Promise<readonly ProjectLocalCodexArtifact[]> {
+async function collectProjectLocalArtifacts(
+  projectRoots: readonly string[],
+): Promise<readonly ProjectLocalCodexArtifact[]> {
   const artifacts: ProjectLocalCodexArtifact[] = []
   const seenPaths = new Set<string>()
   for (const projectRoot of projectRoots) {

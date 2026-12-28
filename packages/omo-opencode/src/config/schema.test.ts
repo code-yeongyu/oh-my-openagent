@@ -122,13 +122,7 @@ describe("disabled_mcps schema", () => {
   test("should accept MCP names with various naming patterns", () => {
     // given
     const config = {
-      disabled_mcps: [
-        "my-custom-mcp",
-        "my_custom_mcp",
-        "myCustomMcp",
-        "my.custom.mcp",
-        "my-custom-mcp-123",
-      ],
+      disabled_mcps: ["my-custom-mcp", "my_custom_mcp", "myCustomMcp", "my.custom.mcp", "my-custom-mcp-123"],
     }
 
     // when
@@ -276,13 +270,16 @@ describe("AgentOverrideConfigSchema", () => {
 
     test("accepts config without skills", () => {
       // given
-      const config = { temperature: 0.5 }
+      const config = { category: "visual-engineering" }
 
       // when
       const result = AgentOverrideConfigSchema.safeParse(config)
 
       // then
       expect(result.success).toBe(true)
+      if (result.success) {
+        expect(result.data.skills).toBeUndefined()
+      }
     })
 
     test("rejects non-array skills", () => {
@@ -314,9 +311,9 @@ describe("AgentOverrideConfigSchema", () => {
 
     test("accepts both model and category (deprecated usage)", () => {
       // given - category should take precedence at runtime, but both should validate
-      const config = { 
+      const config = {
         model: "openai/gpt-5.4",
-        category: "ultrabrain"
+        category: "deep",
       }
 
       // when
@@ -326,7 +323,7 @@ describe("AgentOverrideConfigSchema", () => {
       expect(result.success).toBe(true)
       if (result.success) {
         expect(result.data.model).toBe("openai/gpt-5.4")
-        expect(result.data.category).toBe("ultrabrain")
+        expect(result.data.category).toBe("deep")
       }
     })
   })
@@ -334,9 +331,9 @@ describe("AgentOverrideConfigSchema", () => {
   describe("combined fields", () => {
     test("accepts category with skills", () => {
       // given
-      const config = { 
+      const config = {
         category: "visual-engineering",
-        skills: ["frontend"]
+        skills: ["frontend"],
       }
 
       // when
@@ -352,11 +349,11 @@ describe("AgentOverrideConfigSchema", () => {
 
     test("accepts category with skills and other fields", () => {
       // given
-      const config = { 
-        category: "ultrabrain",
+      const config = {
+        category: "deep",
         skills: ["code-reviewer"],
         temperature: 0.3,
-        prompt_append: "Extra instructions"
+        prompt_append: "Extra instructions",
       }
 
       // when
@@ -365,7 +362,7 @@ describe("AgentOverrideConfigSchema", () => {
       // then
       expect(result.success).toBe(true)
       if (result.success) {
-        expect(result.data.category).toBe("ultrabrain")
+        expect(result.data.category).toBe("deep")
         expect(result.data.skills).toEqual(["code-reviewer"])
         expect(result.data.temperature).toBe(0.3)
         expect(result.data.prompt_append).toBe("Extra instructions")
@@ -473,7 +470,11 @@ describe("CategoryConfigSchema", () => {
     const schemas = [
       { name: "Category", schema: CategoryConfigSchema, build: (v: string) => ({ reasoningEffort: v }) },
       { name: "AgentOverride", schema: AgentOverrideConfigSchema, build: (v: string) => ({ reasoningEffort: v }) },
-      { name: "FallbackModel", schema: FallbackModelObjectSchema, build: (v: string) => ({ model: "openai/gpt-5", reasoningEffort: v }) },
+      {
+        name: "FallbackModel",
+        schema: FallbackModelObjectSchema,
+        build: (v: string) => ({ model: "openai/gpt-5", reasoningEffort: v }),
+      },
     ]
 
     // when / then: every schema accepts every value — guards against drift
@@ -500,13 +501,17 @@ describe("CategoryConfigSchema", () => {
 describe("BuiltinCategoryNameSchema", () => {
   test("accepts all builtin category names", () => {
     // given
-    const categories = ["visual-engineering", "ultrabrain", "artistry", "quick", "unspecified-low", "unspecified-high", "writing"]
+    const categories = ["visual-engineering", "deep", "quick", "unspecified-low", "unspecified-high"]
 
     // when / #then
     for (const cat of categories) {
       const result = BuiltinCategoryNameSchema.safeParse(cat)
       expect(result.success).toBe(true)
     }
+  })
+
+  test.each(["artistry", "writing", "git", "ultrabrain"])("rejects retired builtin %s", (name) => {
+    expect(BuiltinCategoryNameSchema.safeParse(name).success).toBe(false)
   })
 })
 
@@ -618,9 +623,7 @@ describe("Sisyphus-Junior agent override", () => {
     // then
     expect(result.success).toBe(true)
     if (result.success) {
-      expect(result.data.agents?.["sisyphus-junior"]?.prompt_append).toBe(
-        "Additional instructions for sisyphus-junior"
-      )
+      expect(result.data.agents?.["sisyphus-junior"]?.prompt_append).toBe("Additional instructions for sisyphus-junior")
     }
   })
 
@@ -683,7 +686,7 @@ describe("Sisyphus-Junior agent override", () => {
     const config = {
       agents: {
         metis: {
-          category: "ultrabrain",
+          category: "deep",
         },
         momus: {
           category: "quick",
@@ -697,7 +700,7 @@ describe("Sisyphus-Junior agent override", () => {
     // then
     expect(result.success).toBe(true)
     if (result.success) {
-      expect(result.data.agents?.metis?.category).toBe("ultrabrain")
+      expect(result.data.agents?.metis?.category).toBe("deep")
       expect(result.data.agents?.momus?.category).toBe("quick")
     }
   })
@@ -1063,7 +1066,6 @@ describe("ExperimentalConfigSchema feature flags", () => {
     //#then
     expect(result.success).toBe(false)
   })
-
 })
 
 describe("GitMasterConfigSchema", () => {

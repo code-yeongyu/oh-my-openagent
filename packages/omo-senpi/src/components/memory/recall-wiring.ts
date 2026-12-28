@@ -18,8 +18,8 @@ import {
   GitMemoryRepo,
   PendingNudges,
   RecallCorpusCache,
-  type RecallDocument,
   RecallLedger,
+  retryLostRecallText,
   planRecallQueries,
   selectRecallCandidates,
   type RecallCandidate,
@@ -36,21 +36,12 @@ import { createProjectSourceMentions } from "./project-recall-mentions"
 import { projectDocumentsOf, selectWithProjectSeats, type ProjectRecallCorpus } from "./project-recall-seats"
 import { createRecallDrain, type PendingNudgesPort } from "./recall-drain"
 import { createTranscriptMentionIndex } from "./recall-transcript-mentions"
-import {
-  judgeTranscript,
-  readSession,
-  userTexts,
-  type RecallSession,
-  type RecallSessionSnapshot,
-  type RecallTranscriptTurn,
-} from "./recall-session-read"
+import type { RecallTranscriptTurn } from "./recall-session-read"
+import { loadSessionWindowRuntime } from "./session-window-runtime-loader"
+import type { SessionWindow } from "./session-window"
 
-export {
-  RECALL_CUSTOM_TYPE,
-  type RecallSession,
-  type RecallSessionSnapshot,
-  type RecallTranscriptTurn,
-} from "./recall-session-read"
+export { RECALL_CUSTOM_TYPE, type RecallTranscriptTurn } from "./recall-session-read"
+export type { SessionWindow } from "./session-window"
 export type { PendingNudgesPort }
 
 export type ResolvedMemoryRecallSettings = OmoMemoryRecall
@@ -106,18 +97,15 @@ export interface CollectedRecallCandidates {
 export interface MemoryRecallWiring {
   register(pi: MemoryExtensionAPI): void
   /** Settle-time seam: lexical candidates for the completed turn, or undefined when there are none. */
-  collectCandidates(
-    eventCtx: unknown,
-    extraTexts?: readonly string[],
-  ): Promise<CollectedRecallCandidates | undefined>
+  collectCandidates(eventCtx: unknown, extraTexts?: readonly string[]): Promise<CollectedRecallCandidates | undefined>
   /**
    * Synchronous ctx read for detached callers. Returns undefined when the ctx carries no usable
    * session; never throws, so a disposed ctx degrades to "no candidates" instead of a failed turn.
    */
-  snapshotSession(eventCtx: unknown): RecallSessionSnapshot | undefined
+  snapshotSession(eventCtx: unknown): Promise<SessionWindow | undefined>
   /** Collection over an already-captured snapshot; touches no ctx at all. */
   collectCandidatesFromSnapshot(
-    snapshot: RecallSessionSnapshot,
+    snapshot: SessionWindow,
     extraTexts?: readonly string[],
   ): Promise<CollectedRecallCandidates | undefined>
 }
@@ -131,7 +119,8 @@ const CHILD_SENTINELS = ["SENPI_MEMORY_REFLECTION", "SENPI_MEMORY_FACTS"] as con
 export function createMemoryRecallWiring(options: MemoryRecallWiringOptions): MemoryRecallWiring {
   const corpusCache = options.corpusCache ?? new RecallCorpusCache()
   const transcriptMentions = createTranscriptMentionIndex()
-  const projectSourceMentions = options.projectSource === undefined ? undefined : createProjectSourceMentions(options.projectSource)
+  const projectSourceMentions =
+    options.projectSource === undefined ? undefined : createProjectSourceMentions(options.projectSource)
   const createRepo = options.createRepo ?? defaultCreateRepo
   const ledgerFor = options.ledgerFor ?? ((context) => new RecallLedger(context.identityPaths.recallLedger))
   const pendingFor = options.pendingFor ?? ((context) => new PendingNudges(context.identityPaths.recallPending))
@@ -145,17 +134,33 @@ export function createMemoryRecallWiring(options: MemoryRecallWiringOptions): Me
     ...(options.logger === undefined ? {} : { logger: options.logger }),
   })
 
-  async function collect(eventCtx: unknown, extraTexts: readonly string[] = []): Promise<CollectedRecallCandidates | undefined> {
+  async function collect(
+    eventCtx: unknown,
+    extraTexts: readonly string[] = [],
+  ): Promise<CollectedRecallCandidates | undefined> {
     if (CHILD_SENTINELS.some((sentinel) => options.env[sentinel] === "1")) return undefined
     // agent_settled carries no session fields, so the session is read from the event context the
     // same way the before_agent_start handler reads it.
-    const session = readSession(eventCtx)
+    const session = await (await loadSessionWindowRuntime()).readSessionWindow(eventCtx)
     if (session === undefined) return undefined
     return await collectFrom(session, extraTexts)
   }
 
-  /** The ctx-free remainder of collection: everything below runs off plain captured values. */
-  async function collectFrom(session: RecallSession, extraTexts: readonly string[] = []): Promise<CollectedRecallCandidates | undefined> {
+  /**
+   * The ctx-free remainder of collection: everything below runs off plain captured values. Note text is read from
+   * disk while ranking; when its file went away in between, the next corpus load reads the notes from git again.
+   */
+  async function collectFrom(
+    session: SessionWindow,
+    extraTexts: readonly string[] = [],
+  ): Promise<CollectedRecallCandidates | undefined> {
+    return await retryLostRecallText(() => collectOnce(session, extraTexts))
+  }
+
+  async function collectOnce(
+    session: SessionWindow,
+    extraTexts: readonly string[],
+  ): Promise<CollectedRecallCandidates | undefined> {
     if (CHILD_SENTINELS.some((sentinel) => options.env[sentinel] === "1")) return undefined
     const context = options.resolveContext(session.id)
     if (context === undefined) return undefined
@@ -166,38 +171,45 @@ export function createMemoryRecallWiring(options: MemoryRecallWiringOptions): Me
     // USER-role texts only: candidates are keyed on user intent, and assistant prose (which often
     // paraphrases memory back at the user) would skew matching. Tool-arg harvests get their own
     // newest-first slots so a filename can score even when user chatter owns both default singles.
-    const texts = userTexts(session.entries)
+    const texts = session.userTexts
     if (texts.length === 0 && extraTexts.length === 0) return undefined
-    const queries = extraTexts.length === 0
-      ? planRecallQueries(texts)
-      : planRecallQueries(texts, { toolTexts: [...extraTexts].reverse() })
+    const queries =
+      extraTexts.length === 0
+        ? planRecallQueries(texts)
+        : planRecallQueries(texts, { toolTexts: [...extraTexts].reverse() })
     if (queries.length === 0) return undefined
 
     const repo = createRepo(context)
-    const own = await corpusCache.load(repo)
-    const projects = await options.projectCorpora?.(session.id) ?? []
+    const own = await corpusCache.loadForRanking(repo)
+    const projects = (await options.projectCorpora?.(session.id)) ?? []
     const projectDocuments = projects.length === 0 ? [] : projectDocumentsOf(projects)
     const allDocuments = withProjectDocuments(own.documents, projectDocuments)
     if (allDocuments.length === 0) return undefined
 
-    // Raw entries include tool calls/results that the judge's text-only window omits. The index
-    // scans the bounded window per entry and caches by entry id, so a trigger costs only the new
-    // entries; see recall-transcript-mentions.ts for the equivalence with the whole-window scan.
+    // Raw entries include tool calls/results that the judge's text-only window omits. The window
+    // carries the newest 200 entries; the index caches mentions by entry id, so a trigger costs only
+    // the new entries; see recall-transcript-mentions.ts for the equivalence with the whole-window scan.
     const excludePaths = transcriptMentions.excludedPaths({
       sessionId: session.id,
-      entries: session.entries,
+      entries: session.mentionWindow,
       documents: allDocuments,
     })
-    for (const path of projectSourceMentions?.excludedPaths(session.id, session.entries, projectDocuments) ?? []) excludePaths.add(path)
+    for (const path of projectSourceMentions?.excludedPaths(session.id, session.mentionWindow, projectDocuments) ?? [])
+      excludePaths.add(path)
 
     const ledger = ledgerFor(context)
     const surfaced = await ledger.surfacedPaths(session.id)
-    const candidates = selectWithProjectSeats(own.documents, projects, recall.max_items, (documents, extraQueries, identityId) =>
-      selectRecallCandidates(documents, [...queries, ...extraQueries], {
-        maxItems: recall.max_items,
-        surfaced: pathsInCorpus(surfaced, identityId),
-        excludePaths: pathsInCorpus(excludePaths, identityId),
-      }))
+    const candidates = selectWithProjectSeats(
+      own.documents,
+      projects,
+      recall.max_items,
+      (documents, extraQueries, identityId) =>
+        selectRecallCandidates(documents, [...queries, ...extraQueries], {
+          maxItems: recall.max_items,
+          surfaced: pathsInCorpus(surfaced, identityId),
+          excludePaths: pathsInCorpus(excludePaths, identityId),
+        }),
+    )
     if (candidates.length === 0) return undefined
     return {
       sessionId: session.id,
@@ -205,7 +217,7 @@ export function createMemoryRecallWiring(options: MemoryRecallWiringOptions): Me
       candidates,
       surfaced,
       maxItems: recall.max_items,
-      transcript: judgeTranscript(session.entries),
+      transcript: session.judgeTranscript,
     }
   }
 
@@ -222,9 +234,9 @@ export function createMemoryRecallWiring(options: MemoryRecallWiringOptions): Me
         return undefined
       }
     },
-    snapshotSession(eventCtx): RecallSessionSnapshot | undefined {
+    async snapshotSession(eventCtx): Promise<SessionWindow | undefined> {
       try {
-        return readSession(eventCtx)
+        return await (await loadSessionWindowRuntime()).readSessionWindow(eventCtx)
       } catch (error) {
         // A disposed ctx throws on every property read; that is a silent skip, not a turn failure.
         options.logger?.warn("omo-senpi memory recall session snapshot skipped", { error: describe(error) })

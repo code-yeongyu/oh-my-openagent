@@ -8,6 +8,7 @@ import {
   cancelUnreachable,
   commandsSeen,
   concurrencyOf,
+  cutWithReopenHeld,
   hostHolds,
   recordAt,
   sessionOf,
@@ -55,7 +56,9 @@ describe("a pending cancel always ends the run", () => {
     // then
     expect(failed).toBe(true)
     expect(stopped.status).toBe("cancelled")
-    expect(String((await bounded(nextPrompt, "the next child's prompt")).payload.message)).toBe("host child parent-a #1")
+    expect(String((await bounded(nextPrompt, "the next child's prompt")).payload.message)).toBe(
+      "host child parent-a #1",
+    )
     expect(recordAt(parent, 1).status).toBe("running")
     expect(concurrencyOf(parent).getCount(HOST_CHILD_MODEL)).toBe(1)
   })
@@ -73,7 +76,9 @@ describe("a pending cancel always ends the run", () => {
     // when - every remaining reopen attempt is refused
     world.host.failOpen({ code: "open_failed", detail: "the session store is unavailable" })
     world.host.allowReply("open_session")
-    const lastAttempt = commandsSeen(world.host, "open_session", opensBefore + 1).then(() => world.host.failOpen(undefined))
+    const lastAttempt = commandsSeen(world.host, "open_session", opensBefore + 1).then(() =>
+      world.host.failOpen(undefined),
+    )
     const nextPrompt = world.host.waitForCommand("prompt")
     world.host.cutConnections()
     await bounded(lastAttempt, "the last reopen attempt")
@@ -83,7 +88,42 @@ describe("a pending cancel always ends the run", () => {
     expect(stopped.status).toBe("cancelled")
     await bounded(session.processExit ?? Promise.resolve(), "the cancelled child's process exit")
     expect(hostHolds(world, child)).toBe(false)
-    expect(String((await bounded(nextPrompt, "the next child's prompt")).payload.message)).toBe("host child parent-a #1")
+    expect(String((await bounded(nextPrompt, "the next child's prompt")).payload.message)).toBe(
+      "host child parent-a #1",
+    )
+    expect(recordAt(parent, 1).status).toBe("running")
+  })
+
+  test("#given a pending cancel #when transport recovery is already in flight #then the cancel stays pending until the reopen completes and closes the host session", async () => {
+    // given
+    const lane = await startCancelLane(worlds, 1)
+    const { world, parent } = lane
+    await parent.startChildren(2)
+    const child = recordAt(parent, 0)
+    const session = sessionOf(world, child)
+    const releaseOpen = await cutWithReopenHeld(world)
+    const closed = world.host.waitForCommand("close_session")
+    const nextPrompt = world.host.waitForCommand("prompt")
+    const cancelled = await bounded(
+      runTaskCancel(parent.manager, { task_id: child.task_id }, parent.sessionId),
+      "task_cancel",
+    )
+    expect(cancelled.details).toMatchObject({ kind: "cancel_pending", task_id: child.task_id })
+    expect(parent.store.load(child.task_id)?.status).toBe("running")
+    expect(hostHolds(world, child)).toBe(true)
+
+    // when - the held reopen reply lands
+    releaseOpen()
+    await bounded(closed, "the late reopened session close")
+    const stopped = await bounded(parent.manager.waitFor(child.task_id), "the cancelled record")
+
+    // then
+    expect(stopped.status).toBe("cancelled")
+    await bounded(session.processExit ?? Promise.resolve(), "the cancelled child's process exit")
+    expect(hostHolds(world, child)).toBe(false)
+    expect(String((await bounded(nextPrompt, "the next child's prompt")).payload.message)).toBe(
+      "host child parent-a #1",
+    )
     expect(recordAt(parent, 1).status).toBe("running")
   })
 
@@ -112,6 +152,41 @@ describe("a pending cancel always ends the run", () => {
     await bounded(session.processExit ?? Promise.resolve(), "the cancelled child's process exit")
   })
 
+  test("#given a running child whose parent has detached #when it is cancelled while detached #then the cancel remains pending until the next parent session owns the stop", async () => {
+    // given
+    const lane = await startCancelLane(worlds, 1)
+    const { world, parent } = lane
+    await parent.startChildren(1)
+    const child = recordAt(parent, 0)
+    const session = sessionOf(world, child)
+    await parent.lifecycle.suspendOnSessionShutdown({ parentSessionId: parent.sessionId, reason: "session_shutdown" })
+
+    // when - cancellation is requested after the parent has detached from the host session
+    const pending = await bounded(
+      runTaskCancel(parent.manager, { task_id: child.task_id }, parent.sessionId),
+      "detached task_cancel",
+    )
+
+    // then - no detached handle settles the record or releases the host session
+    expect(pending.details.kind).toBe("cancel_pending")
+    expect(parent.store.load(child.task_id)).toMatchObject({
+      status: "running",
+      residency_state: "rpc_detached",
+      cancel_requested: expect.anything(),
+    })
+    expect(hostHolds(world, child)).toBe(true)
+
+    // when - the next parent session reconciles the detached cancel
+    world.host.allowReply("open_session")
+    const restarted = world.connect(parent.sessionId, lane.options)
+    await restarted.lifecycle.reconcileOnSessionStart(parent.sessionId)
+
+    // then
+    expect(restarted.store.load(child.task_id)?.status).toBe("cancelled")
+    expect(hostHolds(world, child)).toBe(false)
+    await bounded(session.processExit ?? Promise.resolve(), "the cancelled child's process exit")
+  })
+
   test("#given a pending cancel #when the task is interrupted or cancelled again before the stop lands #then neither overrides it: the run ends cancelled, once", async () => {
     // given
     const lane = await startCancelLane(worlds, 1)
@@ -122,8 +197,15 @@ describe("a pending cancel always ends the run", () => {
 
     // when
     const interrupted = await bounded(parent.manager.interruptTask(child.task_id), "task interrupt")
-    const again = await bounded(runTaskCancel(parent.manager, { task_id: child.task_id }), "the second task_cancel")
-    const pendingView = await runTaskOutput({ manager: parent.manager, stateDir: parent.store.stateDir }, { task_id: child.task_id }, parent.sessionId)
+    const again = await bounded(
+      runTaskCancel(parent.manager, { task_id: child.task_id }, parent.sessionId),
+      "the second task_cancel",
+    )
+    const pendingView = await runTaskOutput(
+      { manager: parent.manager, stateDir: parent.store.stateDir },
+      { task_id: child.task_id },
+      parent.sessionId,
+    )
 
     // then - still pending, still running
     expect(interrupted.kind).toBe("noop")
@@ -141,7 +223,11 @@ describe("a pending cancel always ends the run", () => {
     // then
     expect(stopped.status).toBe("cancelled")
     expect(world.commandsOfType("close_session")).toBe(1)
-    const finalView = await runTaskOutput({ manager: parent.manager, stateDir: parent.store.stateDir }, { task_id: child.task_id }, parent.sessionId)
+    const finalView = await runTaskOutput(
+      { manager: parent.manager, stateDir: parent.store.stateDir },
+      { task_id: child.task_id },
+      parent.sessionId,
+    )
     expect(finalView.details.kind === "status" ? finalView.details.snapshot.stop : "no status view").toBeUndefined()
   })
 
@@ -174,7 +260,9 @@ describe("a pending cancel always ends the run", () => {
     // then
     expect(skipped).toBe(true)
     expect(stopped.status).toBe("cancelled")
-    expect(String((await bounded(nextPrompt, "the next child's prompt")).payload.message)).toBe("host child parent-a #1")
+    expect(String((await bounded(nextPrompt, "the next child's prompt")).payload.message)).toBe(
+      "host child parent-a #1",
+    )
     expect(concurrencyOf(parent).getCount(HOST_CHILD_MODEL)).toBe(1)
   })
 
@@ -243,5 +331,4 @@ describe("a pending cancel always ends the run", () => {
     expect(hostHolds(world, child)).toBe(false)
     await bounded(session.processExit ?? Promise.resolve(), "the cancelled child's process exit")
   })
-
 })

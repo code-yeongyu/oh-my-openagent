@@ -1,5 +1,5 @@
 import { existsSync, readFileSync } from "node:fs"
-import { homedir } from "node:os"
+import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
 import { resolve } from "node:path"
 
 import { projectLspConfigPaths, userLspConfigPath } from "../config-paths.js"
@@ -45,7 +45,7 @@ function getConfigPaths(): { readonly project: string; readonly user: string } {
   const projectPaths = projectLspConfigPaths(process.cwd())
   return {
     project: projectPaths.find((path) => existsSync(path)) ?? projectPaths[0] ?? "",
-    user: userLspConfigPath(resolve(process.env.HOME?.trim() || homedir())),
+    user: userLspConfigPath(resolve(process.env.HOME?.trim() || userHomeDir())),
   }
 }
 

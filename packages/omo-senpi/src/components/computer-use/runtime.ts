@@ -13,6 +13,8 @@ import { defaultEngineChild, describeEngineSource } from "./engine-source"
 import { engineErrorCode, TrackedDesktopService, type TrackedDesktopServiceOptions } from "./engine-status"
 import { describeEnginePermissions } from "./permission-status"
 
+export { createComputerEvalRuntime } from "./eval-engine"
+
 export interface ComputerUseRuntimeOptions {
   readonly settings: ComputerSettings
   readonly executeTool: ComputerToolDeps["executeTool"]
@@ -40,7 +42,11 @@ export function createComputerUseRuntime(options: ComputerUseRuntimeOptions) {
     ...(options.fullAccess === undefined ? {} : { fullAccess: options.fullAccess }),
   })
   const handle = new ComputerHandle({ service, settings: () => options.settings })
-  const deps: ComputerToolDeps = { handle, executeTool: options.executeTool, confirmControl: (request) => confirmComputerControl(request, { fullAccess: options.fullAccess }) }
+  const deps: ComputerToolDeps = {
+    handle,
+    executeTool: options.executeTool,
+    confirmControl: (request) => confirmComputerControl(request, { fullAccess: options.fullAccess }),
+  }
   return {
     handle,
     service,

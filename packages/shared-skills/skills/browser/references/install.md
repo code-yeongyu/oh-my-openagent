@@ -1,5 +1,23 @@
 # Installing the attached engine
 
+## Doctor states
+
+`node "<skill-root>/scripts/browser-doctor.mjs" --json` reports one state:
+
+| State | Meaning | Next |
+|---|---|---|
+| `ready` | CLI, daemon and a connected browser | start a session |
+| `no-cli` / `no-daemon` / `no-extension` | something is missing | `node "<skill-root>/scripts/browser-install.mjs" [--browser=<id>]` prepares everything it can for **the browser the user uses**, then prints the **single** step only the user can do (relaunch that browser and click **Enable**); relay it verbatim, wait, re-run the doctor |
+| `choose-browser` | the signals do not single out one browser (Safari/Firefox default, an idle default while another browser runs, several in use) | nothing was installed; take the browser from memory or ask the user, then `browser-install.mjs --browser=<id>` |
+| `no-browser-support` | no Chromium-family profile on this machine | say so and stop |
+| `outdated-extension` | the only connected extension is BrowserSkill 0.4.0, which leaves a "BrowserSkill" tab group in the user's browser after every task | start no session; relay the doctor's remedy (update the extension to 0.4.1 or later, delete saved "BrowserSkill" groups by hand), then re-run the doctor |
+
+**Install into the browser the user actually uses, never into whatever happens to be on disk.** Before
+installing, check your memory for the user's browser; otherwise read the doctor's `browser` (picked
+from the OS default browser, running apps and recent use — `candidates` shows the evidence). If memory
+and the doctor disagree, or the doctor says `choose-browser`, ask the user. Pass the answer as
+`--browser=<id>` and record it in memory. A Chrome that is merely installed is not their browser.
+
 Three pieces. The onboarding script prepares all three; a human finishes exactly one.
 
 | Piece | Channel | Automatable |
@@ -19,7 +37,8 @@ still decide where the CLI and daemon are found, here and everywhere else.
 | | |
 |---|---|
 | Operating systems | macOS (Apple Silicon and Intel), Linux (x64, ARM64), Windows x64 |
-| Browsers | Chrome, Microsoft Edge, Brave, Chromium, Arc, Dia, Vivaldi, Opera, Comet, Naver Whale — whichever the doctor lists under `candidates` |
+| Browsers | Chrome, Microsoft Edge, Brave, Chromium, Arc, Dia, Vivaldi, Opera, Comet, Naver Whale — whichever the doctor lists under `candidates`; plus Firefox 153+ via BrowserSkill 0.7.0 (MV3 Standard Mode and WebDriver BiDi Enhanced Mode, installed from GitHub Releases) |
+| Protocol (BrowserSkill 0.7.0) | Protocol `2.1` (backward-compatible with `2.0`). Protocol `2.0+` dropped `1.x` shims, so CLI/daemon and extension must be upgraded together; `bsk status` and `bsk doctor` report protocol mismatches directly. |
 
 ## Which browser
 
@@ -42,8 +61,12 @@ Order of authority:
 Anything else is `choose-browser` (doctor) / `needsChoice: true` (install): nothing is registered and
 `candidates` lists every browser with its signals. Ask the user which one they use, run the install
 with `--browser=<id>`, and save the answer to memory so the next session does not ask again. When
-the default browser is Safari or Firefox, BrowserSkill cannot drive it — say so and ask which
-Chromium-family browser to use.
+the default browser is Safari, BrowserSkill cannot drive it — say so and ask which supported browser
+to use. For Firefox 153+, BrowserSkill 0.7.0 supports both Standard Mode (on-demand MV3 injection,
+zero static content scripts) and user-confirmed WebDriver BiDi Enhanced Mode (`bsk browser enhance
+--wait` / `bsk browser restore-normal` for trusted input, `evaluate`, `emulate`, and video); install
+the Firefox MV3 package from upstream's GitHub Releases (`browser-install.mjs` automates
+external-extension registration for Chromium-family browsers only).
 
 The doctor also lists `registeredElsewhere`: browsers that still carry an entry from an older
 onboarding. They are not removed automatically (removing the entry uninstalls an extension the user
@@ -78,6 +101,7 @@ installs. The script detects that (`reason: "blocklisted"`) and prints the store
 
 - Chrome: https://chromewebstore.google.com/detail/hhcmgoofomhgciiibhipgmgkgnoenaoi
 - Edge: https://microsoftedge.microsoft.com/addons/detail/browserskill/emacgiaaaiojkkpkddmmdfhmokgmnikg
+- Firefox (153+ MV3): https://github.com/Tencent/BrowserSkill/releases
 
 Enterprise force-install policies are deliberately not used: they brand the browser "managed by
 your organization" and the user cannot remove the extension.

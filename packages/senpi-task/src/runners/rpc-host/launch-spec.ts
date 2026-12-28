@@ -26,21 +26,39 @@ export class DaemonLaunchSpecError extends Error {
 
 const SPEC_ENV_KEY = /^(SENPI|OMO|PI)_[A-Z0-9_]+$/
 
-const daemonLaunchSpecSchema = z.object({
-  spec_version: z.literal(1),
-  core: z.object({
-    session_runtime: z.literal("in-process"),
-    multi_session: z.literal(true),
-    extensions: z.array(z.string().min(1)).min(1),
-  }).strict(),
-  tunables: z.object({
-    idleExitMs: z.number().int().positive(),
-    coldStart: z.enum(["transient", "persistent"]),
-  }).strict(),
-  env: z.record(z.string(), z.string()),
-}).strict()
+const daemonLaunchSpecSchema = z
+  .object({
+    spec_version: z.literal(1),
+    core: z
+      .object({
+        session_runtime: z.literal("in-process"),
+        multi_session: z.literal(true),
+        extensions: z.array(z.string().min(1)).min(1),
+        // senpi#8586: the host runs `--no-extensions`, so its sessions load `extensions` and nothing discovered.
+        no_extensions: z.literal(true).optional(),
+      })
+      .strict(),
+    tunables: z
+      .object({
+        idleExitMs: z.number().int().positive(),
+        coldStart: z.enum(["transient", "persistent"]),
+      })
+      .strict(),
+    env: z.record(z.string(), z.string()),
+  })
+  .strict()
 
 export type DaemonLaunchSpec = z.infer<typeof daemonLaunchSpecSchema>
+
+/**
+ * The spec a TASK host runs: the shipped spec without extension discovery (#8975). In-process children
+ * (`noExtensions`) and per-child RPC children (`--no-extensions`) load only the extensions omo names, so a child on
+ * the task host must too: agent-dir, project and settings extensions never run inside a task child. The shipped
+ * file itself stays discovering, because `omo daemon run` and Desktop thread hosts serve user sessions from it.
+ */
+export function taskHostLaunchSpec(spec: DaemonLaunchSpec): DaemonLaunchSpec {
+  return { ...spec, core: { ...spec.core, no_extensions: true } }
+}
 
 export function resolveDaemonLaunchSpecPath(pluginRoot: string): string {
   return join(pluginRoot, DAEMON_LAUNCH_SPEC_FILENAME)
@@ -84,10 +102,7 @@ export function readDaemonLaunchSpec(path: string): DaemonLaunchSpec {
   for (const extension of spec.core.extensions) {
     const resolved = resolveContainedExtension(specDir, extension)
     if (!existsSync(resolved)) {
-      throw new DaemonLaunchSpecError(
-        "launch_spec_missing_extension",
-        `launch_spec_missing_extension: ${extension}`,
-      )
+      throw new DaemonLaunchSpecError("launch_spec_missing_extension", `launch_spec_missing_extension: ${extension}`)
     }
   }
 

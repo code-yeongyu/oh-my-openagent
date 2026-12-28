@@ -7,6 +7,7 @@ import { mergeSkillDefinitions } from "./merger/skill-definition-merger"
 import { normalizeSkillsConfig } from "./merger/skills-config-normalizer"
 import { SCOPE_PRIORITY } from "./merger/scope-priority"
 import { isDisabledSkillAlias } from "./skill-discovery"
+import { normalizeSkillAliasName } from "./skill-disable-config"
 import { getSkillSourceProvenance } from "./config-source-discovery"
 
 export interface MergeSkillsOptions {
@@ -20,13 +21,7 @@ function isDisabledConfigEntry(entry: boolean | SkillDefinition): boolean {
   return entry.disable === true
 }
 
-function normalizeSkillAliasName(name: string): string {
-  return name.toLowerCase()
-}
-
-function collectDisabledSkillNames(
-  normalizedConfig: ReturnType<typeof normalizeSkillsConfig>,
-): Set<string> {
+function collectDisabledSkillNames(normalizedConfig: ReturnType<typeof normalizeSkillsConfig>): Set<string> {
   const disabledSkillNames = new Set(normalizedConfig.disable.map(normalizeSkillAliasName))
   for (const [name, entry] of Object.entries(normalizedConfig.entries)) {
     if (isDisabledConfigEntry(entry)) {
@@ -44,7 +39,7 @@ export function mergeSkills(
   userOpencodeSkills: LoadedSkill[],
   projectClaudeSkills: LoadedSkill[],
   projectOpencodeSkills: LoadedSkill[],
-  options: MergeSkillsOptions = {}
+  options: MergeSkillsOptions = {},
 ): LoadedSkill[] {
   const skillMap = new Map<string, LoadedSkill>()
 

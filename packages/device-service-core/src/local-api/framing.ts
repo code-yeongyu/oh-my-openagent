@@ -1,3 +1,4 @@
+// Vendored from sisyphuslabs/omo-relay-daemon@dbc3ff7841c93b901476842f242d4bc9fb711604 packages/local-api/src/framing.ts
 import { LocalApiError } from "./errors.ts";
 
 // Framing: LF-delimited UTF-8 JSON, one object per line, at most LOCAL_LINE_MAX bytes per line (the LF not counted).

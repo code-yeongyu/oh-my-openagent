@@ -10,8 +10,7 @@ const BUSY_CHILD_REJECTION =
   "Agent is already processing. Specify streamingBehavior ('steer' or 'followUp') to queue the message."
 
 function busyOn(type: HostSessionCommand["type"]): (command: HostSessionCommand) => Promise<void> {
-  return (command) =>
-    command.type === type ? Promise.reject(new Error(BUSY_CHILD_REJECTION)) : Promise.resolve()
+  return (command) => (command.type === type ? Promise.reject(new Error(BUSY_CHILD_REJECTION)) : Promise.resolve())
 }
 
 function prompts(sent: readonly HostSessionCommand[]): readonly HostSessionCommand[] {
@@ -33,7 +32,12 @@ describe("host session delivery semantics", () => {
 
     // then
     expect(prompts(port.sent)).toEqual([
-      { type: "prompt", message: "do the daemon child work", streamingBehavior: "steer", clientMessageId: "st_29_delivery:0:1" },
+      {
+        type: "prompt",
+        message: "do the daemon child work",
+        streamingBehavior: "steer",
+        clientMessageId: "st_29_delivery:0:1",
+      },
     ])
     await handle.dispose()
   })
@@ -47,7 +51,9 @@ describe("host session delivery semantics", () => {
     await handle.steer("keep going")
 
     // then
-    expect(prompts(port.sent)).toEqual([{ type: "prompt", message: "keep going", streamingBehavior: "followUp", clientMessageId: "st_29_delivery:0:2" }])
+    expect(prompts(port.sent)).toEqual([
+      { type: "prompt", message: "keep going", streamingBehavior: "followUp", clientMessageId: "st_29_delivery:0:2" },
+    ])
     await handle.dispose()
   })
 
@@ -81,6 +87,73 @@ describe("host session delivery semantics", () => {
     const outcome = await handle.waitForOutcome()
     expect(outcome.status).toBe("error")
     expect(outcome.status === "error" ? outcome.failure.kind : undefined).toBe("child-prompt-failed")
+    await handle.dispose()
+  })
+})
+
+describe("a follow-up that the session refuses", () => {
+  const refusing = () => {
+    let refuse = false
+    const port = fakeSessionPort((command) =>
+      refuse && command.type === "prompt" ? Promise.reject(new Error("refused while it compacts")) : Promise.resolve(),
+    )
+    return { port, handle: handleOverPort(port), refuse: () => void (refuse = true) }
+  }
+  const finish = (port: ReturnType<typeof fakeSessionPort>, text: string) => {
+    const message = { role: "assistant", content: [{ type: "text", text }], stopReason: "stop" }
+    port.emitEvent(event({ type: "message_end", message }))
+    port.emitEvent(event({ type: "agent_end", willRetry: false, messages: [message] }))
+    port.emitEvent(event({ type: "agent_idle" }))
+  }
+
+  test("#given a child at work #when it refuses a follow-up #then the sender hears it and the turn ends with the child's own answer", async () => {
+    // given
+    const { port, handle, refuse } = refusing()
+    await handle.startInitialPrompt("work")
+    refuse()
+
+    // when
+    await expect(handle.followUp("one more thing")).rejects.toThrow("refused while it compacts")
+    finish(port, "the work is done")
+
+    // then
+    expect(await handle.waitForOutcome()).toMatchObject({ status: "completed", finalResponse: "the work is done" })
+    await handle.dispose()
+  })
+
+  test("#given a child that omo found at work after a restart #when it refuses a follow-up #then the turn ends with the child's own answer", async () => {
+    // given
+    const { port, handle, refuse } = refusing()
+    const found = handle.reconcileTurn({})
+    await port.answerState({ sessionId: "child", isStreaming: true })
+    expect(await found).toBe("streaming")
+    refuse()
+
+    // when
+    await expect(handle.followUp("one more thing")).rejects.toThrow("refused while it compacts")
+    finish(port, "the work is done")
+
+    // then
+    expect(await handle.waitForOutcome()).toMatchObject({ status: "completed", finalResponse: "the work is done" })
+    await handle.dispose()
+  })
+
+  test("#given a child whose turn ended #when it refuses the message that was to wake it #then the new run fails", async () => {
+    // given
+    const { port, handle, refuse } = refusing()
+    await handle.startInitialPrompt("work")
+    finish(port, "first answer")
+    expect((await handle.waitForOutcome()).status).toBe("completed")
+    refuse()
+
+    // when
+    await expect(handle.followUp("one more thing")).rejects.toThrow("refused while it compacts")
+
+    // then
+    expect(await handle.waitForOutcome()).toMatchObject({
+      status: "error",
+      failure: { kind: "child-prompt-failed" },
+    })
     await handle.dispose()
   })
 })
@@ -176,7 +249,10 @@ describe("host session heartbeat", () => {
     // given
     const port = fakeSessionPort()
     const observed = Promise.withResolvers<void>()
-    const handle = handleOverPort(port, 1, () => { observed.resolve(); return 7 })
+    const handle = handleOverPort(port, 1, () => {
+      observed.resolve()
+      return 7
+    })
     expect(handle.lastSeen()).toBeUndefined()
 
     // when

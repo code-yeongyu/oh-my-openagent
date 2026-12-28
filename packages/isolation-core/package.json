@@ -10,11 +10,12 @@
   },
   "types": "./src/index.ts",
   "scripts": {
-    "typecheck": "tsgo --noEmit -p tsconfig.json",
+    "typecheck": "bun check --no-script --all -p tsconfig.json",
     "test": "bun test src/"
   },
   "dependencies": {
-    "@oh-my-opencode/memory-core": "workspace:*"
+    "@oh-my-opencode/memory-core": "workspace:*",
+    "@oh-my-opencode/utils": "workspace:*"
   },
   "sideEffects": false
 }

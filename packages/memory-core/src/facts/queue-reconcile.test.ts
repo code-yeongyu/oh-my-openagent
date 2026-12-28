@@ -6,11 +6,7 @@ import { realpathSync } from "node:fs"
 
 import { buildIdentityPaths, type MemoryIdentityPaths } from "../identity"
 import type { TranscriptEntry } from "../journal"
-import {
-  FactsQueue,
-  factsQueuePaths,
-  type FactsEnqueueRequest,
-} from "./queue"
+import { FactsQueue, factsQueuePaths, type FactsEnqueueRequest } from "./queue"
 import { removeTree } from "../../../../test-support/remove-tree"
 
 const IDENTITY = "facts-queue-agent"
@@ -67,12 +63,30 @@ function clockFrom(start: number): () => Date {
 
 async function queueFileNames(paths: MemoryIdentityPaths): Promise<string[]> {
   const names = await readdir(paths.factsQueue).catch(() => [])
-  return names.filter((name) =>
-    name.endsWith(".json") && name !== "consumed.json" && name !== "claims.json"
-  ).sort()
+  return names.filter((name) => name.endsWith(".json") && name !== "consumed.json" && name !== "claims.json").sort()
 }
 
 describe("facts queue reconcile", () => {
+  test("#given a crashed owner leaves its claim #when a fresh process retries #then only expiry permits reclaim and the old owner cannot release it", async () => {
+    let now = Date.parse("2026-01-01T00:00:00.000Z")
+    const paths = await identityFixture()
+    const crashed = new FactsQueue({ identityPaths: paths, now: () => new Date(now) })
+    await crashed.enqueue(request(journal(2)))
+    const entries = await crashed.listPending()
+    expect(await crashed.claim(entries, "crashed-owner")).toHaveLength(1)
+
+    const recovered = new FactsQueue({ identityPaths: paths, now: () => new Date(now) })
+    expect(await recovered.claim(entries, "next-owner")).toHaveLength(0)
+    now += 15 * 60_000
+    expect(await recovered.claim(entries, "next-owner")).toHaveLength(0)
+    now += 1
+    expect(await recovered.claim(entries, "next-owner")).toHaveLength(1)
+    await crashed.releaseClaim(entries, "crashed-owner")
+    expect(await recovered.claim(entries, "third-owner")).toHaveLength(0)
+    await recovered.releaseClaim(entries, "next-owner")
+    expect(await recovered.claim(entries, "third-owner")).toHaveLength(1)
+  })
+
   test("#given a leftover queue file with no completion #when reconcile runs #then it is listed as launchable", async () => {
     // given
     const paths = await identityFixture()
@@ -115,9 +129,7 @@ describe("facts queue reconcile", () => {
 
     // then
     expect(await queueFileNames(paths)).toHaveLength(0)
-    const consumed: unknown = JSON.parse(
-      await readFile(factsQueuePaths(paths).consumedPath, "utf8"),
-    )
+    const consumed: unknown = JSON.parse(await readFile(factsQueuePaths(paths).consumedPath, "utf8"))
     expect(consumed).toMatchObject({
       version: 1,
       consumed: { [CONVERSATION]: { end_message_id: "m2" } },

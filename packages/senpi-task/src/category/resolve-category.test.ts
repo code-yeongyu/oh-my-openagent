@@ -1,7 +1,6 @@
 import { describe, expect, test } from "bun:test"
 
 import { BUILTIN_CATEGORY_DEFAULTS, BUILTIN_CATEGORY_REQUIRES_MODEL, resolveCategory } from "./index"
-import { FABLE_55_RELEASED } from "@oh-my-opencode/model-core"
 
 type FakeModel = {
   readonly provider: string
@@ -25,7 +24,9 @@ function registry(models: readonly FakeModel[]): FakeRegistry {
   }
 }
 
-function expectResolved(result: ReturnType<typeof resolveCategory<FakeModel>>): Extract<typeof result, { readonly kind: "resolved" }> {
+function expectResolved(
+  result: ReturnType<typeof resolveCategory<FakeModel>>,
+): Extract<typeof result, { readonly kind: "resolved" }> {
   if (result.kind !== "resolved") {
     throw new Error(`Expected resolved category, got ${result.kind}`)
   }
@@ -33,26 +34,6 @@ function expectResolved(result: ReturnType<typeof resolveCategory<FakeModel>>): 
 }
 
 const gpt56CategoryCases = [
-  {
-    category: "ultrabrain",
-    modelId: "gpt-5.6-sol",
-    nativeVariant: "max",
-    mixedWinner: { provider: "github-copilot", modelId: "gpt-5.6-sol", variant: "max" },
-    copilotVariant: "max",
-    copilotFallbackEntry: { providers: ["github-copilot"] as string[], model: "gpt-5.6-sol", variant: "max" },
-  },
-  {
-    category: "deep",
-    modelId: "gpt-5.6-sol",
-    nativeVariant: "medium",
-    mixedWinner: { provider: "github-copilot", modelId: "gpt-5.6-sol", variant: "medium" },
-    copilotVariant: "medium",
-    copilotFallbackEntry: {
-      providers: ["chatgpt-subscription", "openai", "github-copilot", "opencode"] as string[],
-      model: "gpt-5.6-sol",
-      variant: "medium",
-    },
-  },
   {
     category: "unspecified-low",
     modelId: "gpt-5.6-sol",
@@ -74,10 +55,10 @@ describe("resolveCategory", () => {
 
     // when
     const result = resolveCategory(
-      "ultrabrain",
+      "deep",
       {
         categories: {
-          ultrabrain: {
+          deep: {
             model: "anthropic/claude-opus-4-7",
             variant: "max",
             prompt_append: "fixture-overlay",
@@ -101,17 +82,13 @@ describe("resolveCategory", () => {
     const models = registry([model("openai", "gpt-5.5")])
 
     // when
-    const result = resolveCategory(
-      "ultrabrain",
-      { categories: { ultrabrain: { disable: true } } },
-      models,
-    )
+    const result = resolveCategory("deep", { categories: { deep: { disable: true } } }, models)
 
     // then
     expect(result.kind).toBe("disabled")
     if (result.kind !== "disabled") throw new Error("Expected disabled result")
     expect(result.reason).toContain("disabled")
-    expect(result.availableCategories).toContain("ultrabrain")
+    expect(result.availableCategories).toContain("deep")
   })
 
   test("#given primary model is unavailable and omo fallback exists #when resolved #then delegate-core fallback reaches the registry model", () => {
@@ -120,8 +97,8 @@ describe("resolveCategory", () => {
 
     // when
     const result = resolveCategory(
-      "ultrabrain",
-      { categories: { ultrabrain: { fallback_models: ["google/gemini-3.1-pro high"] } } },
+      "deep",
+      { categories: { deep: { fallback_models: ["google/gemini-3.1-pro high"] } } },
       models,
     )
 
@@ -135,10 +112,7 @@ describe("resolveCategory", () => {
 
   test("#given configured runtime fallback preserves requested and resolved models #when resolved #then the ordered runtime chain is retained", () => {
     // given
-    const models = registry([
-      model("vendor-b", "fallback-model"),
-      model("vendor-c", "final-model"),
-    ])
+    const models = registry([model("vendor-b", "fallback-model"), model("vendor-c", "final-model")])
 
     // when
     const result = resolveCategory(
@@ -147,10 +121,7 @@ describe("resolveCategory", () => {
         categories: {
           quick: {
             model: "vendor-a/primary-model",
-            fallback_models: [
-              "vendor-b/fallback-model",
-              "vendor-c/final-model",
-            ],
+            fallback_models: ["vendor-b/fallback-model", "vendor-c/final-model"],
           },
         },
       },
@@ -181,10 +152,7 @@ describe("resolveCategory", () => {
 
   test("#given a canonical models chain with per-entry reasoning #when resolved #then the canonical chain and reasoning reach the resolved model", () => {
     // given
-    const models = registry([
-      model("vendor-a", "primary-model"),
-      model("vendor-b", "fallback-model"),
-    ])
+    const models = registry([model("vendor-a", "primary-model"), model("vendor-b", "fallback-model")])
 
     // when
     const result = resolveCategory(
@@ -272,42 +240,42 @@ describe("resolveCategory", () => {
     })
   })
 
-  test("#given writing's Opus 5.5 default is unavailable and Opus 4.6 is available #when resolved #then the Opus 4.6 rung is selected at max", () => {
+  test("#given no Fable model #when visual-engineering resolves #then Opus 5.6 wins over an older Opus at max", () => {
     // given
-    const models = registry([model("anthropic", "claude-fable-5-1"), model("anthropic", "claude-opus-4-6")])
+    const models = registry([model("anthropic", "claude-opus-4-6"), model("anthropic", "claude-opus-5-6")])
 
     // when
-    const result = resolveCategory("writing", {}, models)
+    const result = resolveCategory("visual-engineering", {}, models)
 
     // then
     const resolved = expectResolved(result)
     expect(resolved.spec.provider).toBe("anthropic")
-    expect(resolved.spec.modelId).toBe("claude-opus-4-6")
+    expect(resolved.spec.modelId).toBe("claude-opus-5-6")
     expect(resolved.spec.variant).toBe("max")
     expect(resolved.modelSelection.matchedFallback).toBe(true)
     expect(resolved.modelSelection.fallbackEntry).toEqual({
       providers: ["anthropic-subscription", "anthropic", "anthropic-api", "github-copilot", "opencode"],
-      model: "claude-opus-4-6",
+      model: "claude-opus-5-6",
       variant: "max",
     })
   })
 
-  test("#given only writing's last rung is available #when resolved #then Opus 4.6 is selected at max", () => {
+  test("#given only unspecified-high's last rung is available #when resolved #then Kimi is selected at max", () => {
     // given
-    const models = registry([model("anthropic", "claude-opus-4-6")])
+    const models = registry([model("kimi-coding", "k3.1-pro")])
 
     // when
-    const result = resolveCategory("writing", {}, models)
+    const result = resolveCategory("unspecified-high", {}, models)
 
     // then
     const resolved = expectResolved(result)
-    expect(resolved.spec.provider).toBe("anthropic")
-    expect(resolved.spec.modelId).toBe("claude-opus-4-6")
+    expect(resolved.spec.provider).toBe("kimi-coding")
+    expect(resolved.spec.modelId).toBe("k3.1-pro")
     expect(resolved.spec.variant).toBe("max")
     expect(resolved.modelSelection.matchedFallback).toBe(true)
     expect(resolved.modelSelection.fallbackEntry).toEqual({
-      providers: ["anthropic-subscription", "anthropic", "anthropic-api", "github-copilot", "opencode"],
-      model: "claude-opus-4-6",
+      providers: ["kimi-coding", "kimi-for-coding", "moonshotai", "opencode-go"],
+      model: "kimi-k3.1-pro",
       variant: "max",
     })
   })
@@ -343,10 +311,7 @@ describe("resolveCategory", () => {
   test("#given an unlisted Vercel gateway and Copilot GPT models #when deep categories resolve #then the listed Copilot rung wins", () => {
     for (const { category, modelId, mixedWinner } of gpt56CategoryCases) {
       const gatewayModelId = `openai/${modelId}`
-      const models = registry([
-        model("github-copilot", modelId),
-        model("vercel", gatewayModelId),
-      ])
+      const models = registry([model("github-copilot", modelId), model("vercel", gatewayModelId)])
       const result = expectResolved(resolveCategory(category, {}, models))
 
       expect(result.spec.provider).toBe(mixedWinner.provider)
@@ -373,30 +338,12 @@ describe("resolveCategory", () => {
     expect(result.kind).toBe("model_unavailable")
   })
 
-  test("#given no category or fallback model resolves and a system default is available #when resolved #then delegate-core reaches the system default", () => {
-    // given
-    const models = registry([model("local", "system-default")])
-
-    // when
-    const result = resolveCategory("quick", {}, models, { systemDefaultModel: "local/system-default" })
-
-    // then
-    const resolved = expectResolved(result)
-    expect(resolved.spec.provider).toBe("local")
-    expect(resolved.spec.modelId).toBe("system-default")
-    expect(resolved.modelSelection.matchedFallback).toBe(false)
-  })
-
   test("#given selected model is absent from registry #when resolved #then unavailable result names attempted and available models", () => {
     // given
     const models = registry([model("anthropic", "claude-sonnet-4-6")])
 
     // when
-    const result = resolveCategory(
-      "quick",
-      { categories: { quick: { model: "openai/not-installed" } } },
-      models,
-    )
+    const result = resolveCategory("quick", { categories: { quick: { model: "openai/not-installed" } } }, models)
 
     // then
     expect(result.kind).toBe("model_unavailable")
@@ -467,13 +414,15 @@ describe("resolveCategory", () => {
 })
 
 describe("builtin category defaults", () => {
-  test.each(["architect", "artistry", "visual-engineering"])("%s prefers 5.5 and falls back to 5.1 at the same effort", (name) => {
+  test.each([
+    ["architect", "xhigh"],
+    ["visual-engineering", "max"],
+  ])("%s prefers 5.2 and falls back to 5.1 at the same effort", (name: string, variant: string) => {
     // given / when / then
-    for (const ids of [["claude-fable-5-5", "claude-fable-5-1"], ["claude-fable-5-1"]]) {
+    for (const ids of [["claude-fable-5-2", "claude-fable-5-1"], ["claude-fable-5-1"]]) {
       const result = expectResolved(resolveCategory(name, {}, registry(ids.map((id) => model("anthropic", id)))))
-      // While FABLE_55_RELEASED is false the 5.5 rung is absent, so 5.1 runs even when 5.5 is listed.
-      const expected = FABLE_55_RELEASED ? ids[0] : "claude-fable-5-1"
-      expect([result.spec.provider, result.spec.modelId, result.spec.variant]).toEqual(["anthropic", expected, "max"])
+      const expected = ids[0]
+      expect([result.spec.provider, result.spec.modelId, result.spec.variant]).toEqual(["anthropic", expected, variant])
     }
   })
 
@@ -483,24 +432,21 @@ describe("builtin category defaults", () => {
 
     // then: declared order plus each category's primary provider, model, and variant
     expect(defaults.map(({ config, name }) => [name, config.model, config.variant])).toEqual([
-      ["visual-engineering", "google/gemini-4-argon", "low"],
-      ["artistry", FABLE_55_RELEASED ? "anthropic/claude-fable-5-5" : "anthropic/claude-fable-5-1", "max"],
-      ["ultrabrain", "chatgpt-subscription/gpt-6-astra", "max"],
-      ["deep-low", "chatgpt-subscription/gpt-6.1-sol", "medium"],
-      ["deep-high", "chatgpt-subscription/gpt-6-astra", "high"],
+      ["visual-engineering", "anthropic-subscription/claude-fable-5-2", "max"],
+      ["deep", "chatgpt-subscription/gpt-6.3-astra", "medium"],
       ["quick", "chatgpt-subscription/gpt-6-luna-fast", "low"],
       ["unspecified-low", "anthropic/claude-sonnet-5-5", "medium"],
-      ["unspecified-high", "anthropic/claude-opus-5-5", "medium"],
-      ["architect", FABLE_55_RELEASED ? "anthropic/claude-fable-5-5" : "anthropic/claude-fable-5-1", "max"],
-      ["writing", "google/gemini-4-argon", "low"],
+      ["unspecified-high", "anthropic/claude-opus-5-6", "medium"],
+      ["architect", "anthropic/claude-fable-5-2", "xhigh"],
     ])
 
     // then: availability gating applies only to the model-gated builtins; any listed id opens the gate
     expect(BUILTIN_CATEGORY_REQUIRES_MODEL).toEqual({
-      architect: [...(FABLE_55_RELEASED ? ["claude-fable-5-5"] : []), "claude-fable-5-1"],
-      ultrabrain: ["gpt-6-astra", "gpt-5.6-sol"],
-      "deep-low": ["gpt-6.1-sol", "gpt-6.1-sol-fast", "gpt-5.6-sol-fast", "gpt-5.6-sol"],
-      "deep-high": ["gpt-6-astra"],
+      architect: ["claude-fable-5-2", "claude-fable-5-1"],
+      deep: ["gpt-6.3-astra", "gpt-6.2-astra"],
     })
+
+    // then: only deep resolves on exact ids; architect keeps its chain matching
+    expect(defaults.filter((definition) => definition.exactModels === true).map(({ name }) => name)).toEqual(["deep"])
   })
 })

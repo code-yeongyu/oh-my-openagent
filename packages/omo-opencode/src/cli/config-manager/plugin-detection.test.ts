@@ -7,6 +7,7 @@ import { join } from "node:path"
 import { resetConfigContext } from "./config-context"
 import { detectCurrentConfig } from "./detect-current-config"
 import { addPluginToOpenCodeConfig } from "./add-plugin-to-opencode-config"
+import { parseOpenCodeConfigFileWithError } from "./parse-opencode-config-file"
 import * as pluginNameWithVersion from "./plugin-name-with-version"
 
 const sourcePlugin = new URL("../../index.ts", import.meta.url).href
@@ -41,7 +42,11 @@ describe("detectCurrentConfig - single package detection", () => {
 
   it("detects both legacy and canonical plugin entries", () => {
     // given
-    writeFileSync(testConfigPath, JSON.stringify({ plugin: ["oh-my-opencode", "oh-my-openagent@3.11.0"] }, null, 2) + "\n", "utf-8")
+    writeFileSync(
+      testConfigPath,
+      JSON.stringify({ plugin: ["oh-my-opencode", "oh-my-openagent@3.11.0"] }, null, 2) + "\n",
+      "utf-8",
+    )
 
     // when
     const result = detectCurrentConfig()
@@ -64,9 +69,17 @@ describe("detectCurrentConfig - single package detection", () => {
   it("detects OpenCode Go from the existing omo config", () => {
     // given
     writeFileSync(testConfigPath, JSON.stringify({ plugin: ["oh-my-opencode"] }, null, 2) + "\n", "utf-8")
-    writeFileSync(testOmoConfigPath, JSON.stringify({
-      "[opencode]": { agents: { atlas: { model: "opencode-go/kimi-k2.6" } } },
-    }, null, 2) + "\n", "utf-8")
+    writeFileSync(
+      testOmoConfigPath,
+      JSON.stringify(
+        {
+          "[opencode]": { agents: { atlas: { model: "opencode-go/kimi-k2.6" } } },
+        },
+        null,
+        2,
+      ) + "\n",
+      "utf-8",
+    )
 
     // when
     const result = detectCurrentConfig()
@@ -118,7 +131,9 @@ describe("addPluginToOpenCodeConfig - single package writes", () => {
     // Mock npm dist-tags lookup so tests don't make real network calls that
     // timeout under CI load. Individual tests override this with version-pinned
     // expectations when they need to assert on the version-tagged entry.
-    getPluginNameWithVersionSpy = spyOn(pluginNameWithVersion, "getPluginNameWithVersion").mockResolvedValue("oh-my-openagent")
+    getPluginNameWithVersionSpy = spyOn(pluginNameWithVersion, "getPluginNameWithVersion").mockResolvedValue(
+      "oh-my-openagent",
+    )
   })
 
   afterEach(() => {
@@ -156,7 +171,9 @@ describe("addPluginToOpenCodeConfig - single package writes", () => {
 
   it("updates a version-pinned legacy entry to the requested version", async () => {
     // given
-    const getPluginNameWithVersionSpy = spyOn(pluginNameWithVersion, "getPluginNameWithVersion").mockResolvedValue("oh-my-openagent@3.16.0")
+    const getPluginNameWithVersionSpy = spyOn(pluginNameWithVersion, "getPluginNameWithVersion").mockResolvedValue(
+      "oh-my-openagent@3.16.0",
+    )
     writeFileSync(testConfigPath, JSON.stringify({ plugin: ["oh-my-opencode@3.15.0"] }, null, 2) + "\n", "utf-8")
 
     // when
@@ -171,7 +188,11 @@ describe("addPluginToOpenCodeConfig - single package writes", () => {
 
   it("removes stale legacy entry when canonical and legacy entries both exist", async () => {
     // given
-    writeFileSync(testConfigPath, JSON.stringify({ plugin: ["oh-my-openagent", "oh-my-opencode"] }, null, 2) + "\n", "utf-8")
+    writeFileSync(
+      testConfigPath,
+      JSON.stringify({ plugin: ["oh-my-openagent", "oh-my-opencode"] }, null, 2) + "\n",
+      "utf-8",
+    )
 
     // when
     const result = await addPluginToOpenCodeConfig("3.11.0")
@@ -184,7 +205,9 @@ describe("addPluginToOpenCodeConfig - single package writes", () => {
 
   it("preserves a canonical entry when the same version is re-installed", async () => {
     // given
-    const getPluginNameWithVersionSpy = spyOn(pluginNameWithVersion, "getPluginNameWithVersion").mockResolvedValue("oh-my-openagent@3.10.0")
+    const getPluginNameWithVersionSpy = spyOn(pluginNameWithVersion, "getPluginNameWithVersion").mockResolvedValue(
+      "oh-my-openagent@3.10.0",
+    )
     writeFileSync(testConfigPath, JSON.stringify({ plugin: ["oh-my-openagent@3.10.0"] }, null, 2) + "\n", "utf-8")
 
     // when
@@ -199,7 +222,9 @@ describe("addPluginToOpenCodeConfig - single package writes", () => {
 
   it("blocks a downgrade for a version-pinned canonical entry", async () => {
     // given
-    const getPluginNameWithVersionSpy = spyOn(pluginNameWithVersion, "getPluginNameWithVersion").mockResolvedValue("oh-my-openagent@3.15.0")
+    const getPluginNameWithVersionSpy = spyOn(pluginNameWithVersion, "getPluginNameWithVersion").mockResolvedValue(
+      "oh-my-openagent@3.15.0",
+    )
     writeFileSync(testConfigPath, JSON.stringify({ plugin: ["oh-my-openagent@3.16.0"] }, null, 2) + "\n", "utf-8")
 
     // when
@@ -227,6 +252,20 @@ describe("addPluginToOpenCodeConfig - single package writes", () => {
     const savedContent = readFileSync(testConfigPath, "utf-8")
     expect(savedContent.includes('"plugin": [\n    "oh-my-openagent"\n  ]')).toBe(true)
     expect(savedContent.includes("oh-my-opencode")).toBe(false)
+  })
+
+  it("adds a plugin after a commented JSONC plugin example", async () => {
+    // given
+    testConfigPath = join(testConfigDir, "opencode.jsonc")
+    writeFileSync(testConfigPath, '{\n  // "plugin": ["oh-my-opencode"]\n  "provider": {}\n}\n', "utf-8")
+
+    // when
+    const result = await addPluginToOpenCodeConfig("3.11.0")
+
+    // then
+    expect(result.success).toBe(true)
+    expect(parseOpenCodeConfigFileWithError(testConfigPath).config?.plugin).toEqual(["oh-my-openagent"])
+    expect(readFileSync(testConfigPath, "utf-8")).toContain('// "plugin": ["oh-my-opencode"]')
   })
 
   it("mirrors an existing source plugin entry into profile configs", async () => {

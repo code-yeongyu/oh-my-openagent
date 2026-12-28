@@ -1,21 +1,6 @@
-# packages/ast-grep-mcp - ast-grep stdio MCP
+# ast-grep-mcp - ast-grep stdio MCP
 
-## OVERVIEW
-
-Local stdio MCP server (`@oh-my-opencode/ast-grep-mcp`, private, bin `omo-ast-grep`) exposing structural code search/rewrite via the `sg` (ast-grep) CLI. Server name `ast_grep`, 3 tools: `search`, `rewrite`, `scan`. Built on `mcp-stdio-core` + `utils`.
-
-## STRUCTURE
-
-```
-src/
-├── cli.ts          # stdio entry (bundled to dist/cli.js by `bun run build`)
-├── index.ts        # barrel: AST_GREP_MCP_NAME + mcp exports
-├── mcp.ts          # tool defs, JSON-RPC handling, runMcpStdioServer
-├── sg-runner.ts    # spawns sg with JSON output, bounded timeout
-├── normalize.ts    # match/diagnostic normalization
-├── pattern-hints.ts# rejects likely-invalid patterns ($$NAME etc.); `force` bypasses
-└── tools/          # search.ts / rewrite.ts / scan.ts implementations
-```
+Stdio MCP server `ast_grep` (bin `omo-ast-grep`) with the tools `search`, `rewrite` and `scan` over the `sg` CLI. Bun builds it into one Node-targeted `dist/cli.js`, which only the Senpi plugin ships.
 
 ## WHERE TO LOOK
 
@@ -23,7 +8,8 @@ src/
 |------|----------|
 | Add/modify a tool schema | `src/mcp.ts` (tool defs) + `src/tools/*.ts` |
 | sg process invocation, timeouts | `src/sg-runner.ts` |
-| Pattern validation hints | `src/pattern-hints.ts` |
+| Pattern validation hints; `force` bypasses the hard rejections | `src/pattern-hints.ts` |
+| Match and diagnostic normalization | `src/normalize.ts` |
 | Senpi plugin staging | `packages/omo-senpi/plugin/scripts/stage-ast-grep-mcp-runtime.mjs` (copies `dist/cli.js` to plugin `runtime/ast-grep-mcp/`) |
 
 ## CONVENTIONS
@@ -37,5 +23,5 @@ src/
 
 - Never combine JSON output and mutation in one `sg` invocation (sg cannot do both safely).
 - No ambient `sgconfig.yml` discovery in `scan`: exactly one explicit rule source (`ruleFile` XOR `inlineRules`).
-- Model-facing tool descriptions are verbatim contracts (`search`'s is marked `do not modify`) — never reword them.
-- `sg` CLI name is deprecated in favor of `ast-grep`; the runner still invokes `sg` — don't churn the binary name.
+- Model-facing tool descriptions are verbatim contracts (`search`'s is marked `do not modify`); never reword them.
+- `sg` CLI name is deprecated in favor of `ast-grep`; the runner still invokes `sg`, so do not churn the binary name.

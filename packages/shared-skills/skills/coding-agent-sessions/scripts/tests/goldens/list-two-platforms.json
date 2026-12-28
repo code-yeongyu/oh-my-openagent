@@ -1,0 +1,134 @@
+{
+  "count": 7,
+  "results": [
+    {
+      "platform": "claude",
+      "id": "claude-beta",
+      "path": "<ROOT>/home/.claude/transcripts/claude-beta.jsonl",
+      "cwd": "/tmp/beta",
+      "created_at": "2026-06-11T00:00:00Z",
+      "updated_at": "2026-06-11T00:00:03Z",
+      "provider": null,
+      "model": null,
+      "first_user_message": "unrelated",
+      "last_user_message": "alpha review notes",
+      "usage": {},
+      "parent_id": null,
+      "agent": null,
+      "subagent_count": 0,
+      "detail_hint": "python3 -B scripts/find-agent-sessions.py read claude-beta --platform claude"
+    },
+    {
+      "platform": "claude",
+      "id": "main-sid",
+      "path": "<ROOT>/home/.claude/projects/-tmp-work/main-sid.jsonl",
+      "cwd": "/tmp/work",
+      "created_at": "2026-06-10T06:56:20.048Z",
+      "updated_at": "2026-06-10T06:56:23.048Z",
+      "provider": null,
+      "model": "claude-synthetic-1",
+      "first_user_message": "build the feature alpha-edge",
+      "last_user_message": "ship it omega-edge",
+      "usage": {
+        "input": 10,
+        "output": 5,
+        "cacheRead": 3
+      },
+      "parent_id": null,
+      "agent": null,
+      "subagent_count": 2,
+      "detail_hint": "python3 -B scripts/find-agent-sessions.py read main-sid --platform claude"
+    },
+    {
+      "platform": "codex",
+      "id": "thread-7",
+      "path": "<ROOT>/home/.codex/sessions/2026/06/02/rollout-2026-06-02T00-00-00-thread-7.jsonl",
+      "cwd": "/tmp/codex",
+      "created_at": "2026-06-02T11:33:20+00:00",
+      "updated_at": "2026-06-02T11:36:40+00:00",
+      "provider": "openai",
+      "model": "gpt-synthetic",
+      "first_user_message": "alpha-edge",
+      "last_user_message": "alpha-edge",
+      "usage": {
+        "total_tokens": 9
+      },
+      "parent_id": null,
+      "agent": null,
+      "subagent_count": 0,
+      "detail_hint": "python3 -B scripts/find-agent-sessions.py read thread-7 --platform codex"
+    },
+    {
+      "platform": "codex",
+      "id": "parent-1",
+      "path": "/tmp/p.jsonl",
+      "cwd": "/tmp/codex",
+      "created_at": "2026-06-01T07:46:40+00:00",
+      "updated_at": "2026-06-01T07:50:00+00:00",
+      "provider": "openai",
+      "model": "gpt-synthetic",
+      "first_user_message": "do it alpha",
+      "last_user_message": "do it alpha",
+      "usage": {
+        "total_tokens": 9
+      },
+      "parent_id": null,
+      "agent": null,
+      "subagent_count": 1,
+      "detail_hint": "python3 -B scripts/find-agent-sessions.py read parent-1 --platform codex"
+    },
+    {
+      "platform": "claude",
+      "id": "claude-pc",
+      "path": "<ROOT>/home/.claude/pre-compact-session-histories/claude-pc.jsonl",
+      "cwd": "/tmp/pc",
+      "created_at": "2026-05-02T00:00:00Z",
+      "updated_at": "2026-05-02T00:00:00Z",
+      "provider": null,
+      "model": null,
+      "first_user_message": "pre compact prompt",
+      "last_user_message": "pre compact prompt",
+      "usage": {},
+      "parent_id": null,
+      "agent": null,
+      "subagent_count": 0,
+      "detail_hint": "python3 -B scripts/find-agent-sessions.py read claude-pc --platform claude"
+    },
+    {
+      "platform": "codex",
+      "id": "2026-05-01T00-00-00-arch-1",
+      "path": "<ROOT>/home/.codex/archived_sessions/rollout-2026-05-01T00-00-00-arch-1.jsonl",
+      "cwd": null,
+      "created_at": "2026-05-01T00:00:01.000Z",
+      "updated_at": "2026-05-01T00:00:01.000Z",
+      "provider": null,
+      "model": null,
+      "first_user_message": "archived rollout prompt",
+      "last_user_message": "archived rollout prompt",
+      "usage": {},
+      "parent_id": null,
+      "agent": null,
+      "subagent_count": 0,
+      "detail_hint": "python3 -B scripts/find-agent-sessions.py read 2026-05-01T00-00-00-arch-1 --platform codex"
+    },
+    {
+      "platform": "codex",
+      "id": "old-1",
+      "path": "/tmp/o.jsonl",
+      "cwd": "/tmp/codex-old",
+      "created_at": "2026-02-02T02:40:00+00:00",
+      "updated_at": "2026-02-02T02:43:20+00:00",
+      "provider": "openai",
+      "model": "gpt-legacy",
+      "first_user_message": "legacy prompt",
+      "last_user_message": "legacy prompt",
+      "usage": {
+        "total_tokens": 1
+      },
+      "parent_id": null,
+      "agent": null,
+      "subagent_count": 0,
+      "detail_hint": "python3 -B scripts/find-agent-sessions.py read old-1 --platform codex"
+    }
+  ]
+}

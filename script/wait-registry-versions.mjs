@@ -1,11 +1,14 @@
 #!/usr/bin/env node
 // Waits until every named package serves EXACTLY its version from the npm registry, read with no-cache
-// so a cached 404 cannot hide a landed version, and fails once ONE shared deadline (probe time counted) passes.
-// npm answers a publish with 202 "being processed": 5.1.38's oh-my-openagent printed
-// "+ oh-my-openagent@5.1.38" at 10:09Z and was served only from 10:34Z, while the old check waited on
-// omo-ai alone. Every published package is read back, all in one polling window.
+// so a cached 404 cannot hide a landed version. npm answers a publish with 202 "being processed": 5.1.38's
+// oh-my-openagent printed "+ oh-my-openagent@5.1.38" at 10:09Z and was served only from 10:34Z, while the old
+// check waited on omo-ai alone, so every published package is read back.
+// Each package has its OWN budget and its own polling loop (#9778): a sibling whose probes hang cannot eat
+// another package's probes or stretch its deadline, and a failure names the package that ran out, with its
+// own probe count and wait.
 
 const PROBE_TIMEOUT_MS = 15_000
+const PROGRESS_EVERY_PROBES = 20
 
 /** Splits "name@version" (a scoped "@scope/name@version" too). */
 export function parseSpec(spec) {
@@ -40,35 +43,65 @@ export async function pendingSpecs(specs, fetchImpl = fetch) {
   return pending
 }
 
-export async function waitForRegistryVersions({ specs, deadlineMs, delayMs, fetchImpl = fetch, now = Date.now, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), log = console.log }) {
-  // ONE deadline shared by every package, probe time included: the step can never outrun it by more
-  // than one probe round, so a missing package fails with its name instead of a job timeout.
+const seconds = (ms) => Math.round(ms / 1000)
+
+// One package's wait, probe time included in its budget: it overruns the budget by at most one probe.
+async function waitForPackage({ spec, budgetMs, delayMs, fetchImpl, now, sleep, log }) {
   const start = now()
-  let pending = specs.map((spec) => ({ spec, reason: "not probed" }))
-  for (let round = 1; ; round++) {
-    pending = await pendingSpecs(pending.map((p) => p.spec), fetchImpl)
-    const elapsed = now() - start
-    if (pending.length === 0) {
-      log(`all ${specs.length} packages are served at their exact versions (round ${round}, ${Math.round(elapsed / 1000)} s)`)
-      return { ok: true, pending: [] }
+  for (let probes = 1; ; probes++) {
+    const [miss] = await pendingSpecs([spec], fetchImpl)
+    const waitedMs = now() - start
+    if (miss === undefined) {
+      log(`${spec} is served (probe ${probes}, ${seconds(waitedMs)} s)`)
+      return undefined
     }
-    const remaining = deadlineMs - elapsed
-    log(`waiting for ${pending.length} package(s) (round ${round}, ${Math.max(0, Math.round(remaining / 1000))} s left): ${pending.map((p) => `${p.spec} (${p.reason})`).join(", ")}`)
-    if (remaining <= 0) return { ok: false, pending }
+    const remaining = budgetMs - waitedMs
+    if (remaining <= 0) {
+      log(`${spec} was not served within its ${seconds(budgetMs)} s budget (probe ${probes}: ${miss.reason})`)
+      return { spec, reason: miss.reason, probes, waitedMs }
+    }
+    if (probes === 1 || probes % PROGRESS_EVERY_PROBES === 0)
+      log(`waiting for ${spec} (probe ${probes}: ${miss.reason}; ${seconds(remaining)} s of its budget left)`)
     await sleep(Math.min(delayMs, remaining))
   }
 }
 
+export async function waitForRegistryVersions({
+  specs,
+  budgetMs,
+  delayMs,
+  fetchImpl = fetch,
+  now = Date.now,
+  sleep = (ms) => new Promise((r) => setTimeout(r, ms)),
+  log = console.log,
+}) {
+  const outcomes = await Promise.all(
+    specs.map((spec) => waitForPackage({ spec, budgetMs, delayMs, fetchImpl, now, sleep, log })),
+  )
+  const pending = outcomes.filter((outcome) => outcome !== undefined)
+  if (pending.length === 0) log(`all ${specs.length} packages are served at their exact versions`)
+  return { ok: pending.length === 0, pending }
+}
+
+/** One GitHub error annotation per package that ran out of its budget, so each failure is attributed by name. */
+export function registryWaitFailureLines(pending, budgetMs) {
+  return pending.map(({ spec, reason, probes, waitedMs }) => {
+    const { name } = parseSpec(spec)
+    return `::error::${spec} was not served within its own ${seconds(budgetMs)} s budget (last probe: ${reason}; ${probes} probes over ${seconds(waitedMs)} s). Its publish printed success, so npm accepted and then dropped or held it; check https://www.npmjs.com/package/${name} before re-running.`
+  })
+}
+
 /** Every platform package the release publishes, from the root manifest's optionalDependencies: the
- * one list `publish-release-platform-workflow.test.ts` holds equal to build-binaries PLATFORMS, in both
- * the oh-my-opencode-<platform> and oh-my-openagent-<platform> families. */
+ * one list `publish-release-platform-workflow.test.ts` holds equal to build-binaries PLATFORMS. Only the
+ * oh-my-opencode-<platform> family is published: the oh-my-openagent wrapper reaches its binary through the payload. */
 export function platformPackageNames(rootManifest) {
   const prefix = "oh-my-opencode-"
   const platforms = Object.keys(rootManifest.optionalDependencies ?? {})
     .filter((name) => name.startsWith(prefix))
     .map((name) => name.slice(prefix.length))
-  if (platforms.length === 0) throw new Error("root package.json optionalDependencies lists no oh-my-opencode-<platform> package")
-  return platforms.flatMap((platform) => [`oh-my-opencode-${platform}`, `oh-my-openagent-${platform}`])
+  if (platforms.length === 0)
+    throw new Error("root package.json optionalDependencies lists no oh-my-opencode-<platform> package")
+  return platforms.map((platform) => `oh-my-opencode-${platform}`)
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {
@@ -91,11 +124,13 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     console.error("usage: node script/wait-registry-versions.mjs [--platform-packages <version>] <name@version...>")
     process.exit(2)
   }
-  const deadlineMs = Number(process.env.REGISTRY_WAIT_DEADLINE_SECONDS ?? 3600) * 1000
+  // Each package gets this budget on its own clock; the packages wait concurrently, so the step takes about one
+  // budget (plus one probe) in total, however many packages it reads back.
+  const budgetMs = Number(process.env.REGISTRY_WAIT_BUDGET_SECONDS ?? 3600) * 1000
   const delayMs = Number(process.env.REGISTRY_WAIT_DELAY_SECONDS ?? 15) * 1000
-  const result = await waitForRegistryVersions({ specs, deadlineMs, delayMs })
+  const result = await waitForRegistryVersions({ specs, budgetMs, delayMs })
   if (!result.ok) {
-    console.log(`::error::npm never served: ${result.pending.map((p) => `${p.spec} (${p.reason})`).join(", ")}. publish printed success for each, so npm accepted and then dropped or held them; check https://www.npmjs.com/package/<name> before re-running.`)
+    for (const line of registryWaitFailureLines(result.pending, budgetMs)) console.log(line)
     process.exit(1)
   }
 }

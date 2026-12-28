@@ -1,0 +1,92 @@
+//! What a settle reads: the backend's monotonic clock and its settle source. A wait under a
+//! guarded foreground lease is cut into guard polls, so the user's input ends the lease during it.
+
+use omo_computer_core::backend::{
+    AxEvent, Backend, BackendResult, NotificationFingerprint, SettleSource,
+};
+use omo_computer_core::observation::BusyIndicator;
+
+use crate::grant::{Control, GUARD_POLL_MS};
+
+/// The reads one settle takes. The engine's feed is its backend; a test feed may step a wall
+/// clock beside the monotonic one to prove that a wait reads only the monotonic one.
+pub trait Feed {
+    /// The backend's monotonic clock in milliseconds.
+    fn now_ms(&self) -> u64;
+
+    /// The next observer event, or `None` at `until_ms`.
+    ///
+    /// # Errors
+    /// The backend has no observer.
+    fn wait_event(&mut self, until_ms: u64) -> BackendResult<Option<AxEvent>>;
+
+    /// The loading indicator `window` shows now.
+    ///
+    /// # Errors
+    /// The indicator cannot be read.
+    fn busy(&mut self, window: &str) -> BackendResult<Option<BusyIndicator>>;
+}
+
+/// The engine's feed: the session's backend, its clock and its settle source.
+pub(crate) struct BackendFeed<'a> {
+    control: &'a mut Control,
+    backend: &'a mut dyn Backend,
+    source: Box<dyn SettleSource>,
+}
+
+/// The feed of `backend`; `None` when it has no clock or no settle source.
+pub(crate) fn feed<'a>(
+    backend: &'a mut dyn Backend,
+    control: &'a mut Control,
+) -> Option<BackendFeed<'a>> {
+    backend.clock()?;
+    let source = backend.settle_source()?;
+    Some(BackendFeed {
+        control,
+        backend,
+        source,
+    })
+}
+
+impl BackendFeed<'_> {
+    /// The backend, for the reads a `waitFor` predicate matches an event against.
+    pub(crate) fn backend(&mut self) -> &mut dyn Backend {
+        &mut *self.backend
+    }
+
+    /// # Errors
+    /// The backend has no notification surface.
+    pub(crate) fn notifications(&mut self) -> BackendResult<Vec<NotificationFingerprint>> {
+        self.source.notifications()
+    }
+}
+
+impl Feed for BackendFeed<'_> {
+    fn now_ms(&self) -> u64 {
+        self.backend.clock().map_or(0, |clock| clock.now_ms())
+    }
+
+    fn wait_event(&mut self, until_ms: u64) -> BackendResult<Option<AxEvent>> {
+        // A source may serve its queue before it looks at the clock. A wait that reads the window on
+        // each event would then never end while events keep coming.
+        if self.now_ms() >= until_ms {
+            return Ok(None);
+        }
+        loop {
+            let step = if self.control.is_guarded() {
+                until_ms.min(self.now_ms().saturating_add(GUARD_POLL_MS))
+            } else {
+                until_ms
+            };
+            let event = self.source.wait_event(step)?;
+            self.control.poll_guard(self.backend);
+            if event.is_some() || step == until_ms {
+                return Ok(event);
+            }
+        }
+    }
+
+    fn busy(&mut self, window: &str) -> BackendResult<Option<BusyIndicator>> {
+        self.source.busy(window)
+    }
+}

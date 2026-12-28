@@ -9,10 +9,13 @@ import {
   type KibitzerSidecarOptions,
   type KibitzerSidecarTimers,
 } from "./sidecar"
+import { newestAssistant } from "../recall-session-read.test-support"
+import type { BranchPosition } from "../session-window"
 import type { KibitzerWakeOutcome } from "./sidecar-outcome"
 import { createKibitzerSidecarNudgeTool } from "./tools/nudge"
 import type { KibitzerToolResult } from "./tools/result"
 import type { KibitzerWakeAdmission, KibitzerWakeLease, KibitzerWakeSlot } from "./wake-slot"
+import { remainingTestTime } from "../../../../../../test-support/test-deadline"
 
 export const SESSION_ID = "parent-session-1"
 
@@ -21,12 +24,20 @@ export function candidate(path: string, score = 1): RecallCandidate {
 }
 
 /** A user message on the parent branch; the branch length is the event cursor. */
+export function positionOf(branch: readonly unknown[]): BranchPosition {
+  return { cursor: branch.length, newestAssistant: newestAssistant(branch) }
+}
+
 export function branchOf(length: number): unknown[] {
-  return Array.from({ length }, (_, index) => ({ type: "message", id: `entry-${index}`, message: { role: "user", content: [{ type: "text", text: `turn ${index}` }] } }))
+  return Array.from({ length }, (_, index) => ({
+    type: "message",
+    id: `entry-${index}`,
+    message: { role: "user", content: [{ type: "text", text: `turn ${index}` }] },
+  }))
 }
 
 /** Rejects after `ms` so a test that waits for a signal that never comes fails with a name, not a hang. */
-export function withinMs<T>(promise: Promise<T>, label: string, ms = 2_000): Promise<T> {
+export function withinMs<T>(promise: Promise<T>, label: string, ms = remainingTestTime()): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined
   const deadline = new Promise<never>((_, reject) => {
     timer = setTimeout(() => reject(new Error(`timed out after ${ms}ms waiting for ${label}`)), ms)
@@ -109,7 +120,10 @@ export interface FakeChild {
   nudge(path: string, hint: string): Promise<KibitzerToolResult>
 }
 
-export function fakeChild(input: KibitzerSidecarChildInput, sessionId = `kibitzer-child-${input.generation}`): FakeChild {
+export function fakeChild(
+  input: KibitzerSidecarChildInput,
+  sessionId = `kibitzer-child-${input.generation}`,
+): FakeChild {
   const steers: string[] = []
   const followUps: string[] = []
   const queuedFollowUps: string[] = []
@@ -168,7 +182,10 @@ export function fakeChild(input: KibitzerSidecarChildInput, sessionId = `kibitze
     const toolCallId = `call-${counters.calls}`
     emit({ type: "tool_execution_start", ...({ toolCallId, toolName: name, args: params } as Record<string, unknown>) })
     const result = await definition.execute(toolCallId, params as never)
-    emit({ type: "tool_execution_end", ...({ toolCallId, toolName: name, isError: result.isError === true } as Record<string, unknown>) })
+    emit({
+      type: "tool_execution_end",
+      ...({ toolCallId, toolName: name, isError: result.isError === true } as Record<string, unknown>),
+    })
     return result
   }
 
@@ -343,13 +360,17 @@ export function sidecarHarness(overrides: Partial<KibitzerSidecarOptions> = {}):
     timers,
     clock,
     offer: (candidates, maxItems = 2) => sidecar.offer({ candidates, surfaced: new Set(surfaced), maxItems }),
-    nextWake: () => withinMs(new Promise<KibitzerWakeOutcome>((resolve) => wakeWaiters.push(resolve)), "the next wake outcome"),
+    nextWake: () =>
+      withinMs(new Promise<KibitzerWakeOutcome>((resolve) => wakeWaiters.push(resolve)), "the next wake outcome"),
     nextChild: () => withinMs(new Promise<FakeChild>((resolve) => childWaiters.push(resolve)), "the next child"),
     toolCall(cursor, tool = "read", input = { path: `src/file-${cursor}.ts` }) {
-      sidecar.events.onToolCall({ toolName: tool, toolCallId: `parent-call-${cursor}`, input }, branchOf(cursor))
+      sidecar.events.onToolCall(
+        { toolName: tool, toolCallId: `parent-call-${cursor}`, input },
+        positionOf(branchOf(cursor)),
+      )
     },
     prompt(cursor, text) {
-      sidecar.events.onPrompt({ type: "before_agent_start", prompt: text }, branchOf(cursor))
+      sidecar.events.onPrompt({ type: "before_agent_start", prompt: text }, positionOf(branchOf(cursor)))
     },
   }
 }

@@ -36,6 +36,8 @@ export async function reattachManagedTask(input: {
   // The respawn that minted this handle re-joined a session whose last turn ended aborted (or never
   // answered) and idle: the new run is stamped "resumed, waiting for input" (senpi#3266).
   readonly awaitingInput?: { readonly reason: AwaitingInputReason }
+  // The respawn delivered a continuation to this handle: the reattach ends when its run is decided.
+  readonly followContinuation?: () => Promise<void>
 }): Promise<ReattachResult> {
   let fresh = input.store.load(input.record.task_id)
   if (fresh?.host_pid !== input.hostPid || fresh.residency_state !== "resident" || fresh.killed === true) {
@@ -45,7 +47,11 @@ export async function reattachManagedTask(input: {
   // The revival that launched this handle must still hold the claim it launched under: another revival
   // may have claimed the task since (at the same epoch when the task was interrupted or terminal), and
   // an obsolete handle must not attach on that newer claim.
-  if (input.record.residency_claim !== undefined && (fresh.residency_claim !== input.record.residency_claim || fresh.notification.run_epoch !== input.record.notification.run_epoch)) {
+  if (
+    input.record.residency_claim !== undefined &&
+    (fresh.residency_claim !== input.record.residency_claim ||
+      fresh.notification.run_epoch !== input.record.notification.run_epoch)
+  ) {
     await letGoOfRejected(input.handle)
     return { ok: false, kind: "failed", reason: "the revival's residency claim was superseded" }
   }
@@ -76,6 +82,9 @@ export async function reattachManagedTask(input: {
       if (hasChildIdentity(identity) || childSession.child_session_id !== undefined) {
         input.store.mutate(fresh.task_id, (current) => ({ ...current, ...identity, ...childSession }))
       }
+      // The host's notice marked the turn interrupted while the continuation it was sent is about to
+      // reopen the record: the revival is not done until that run reopened it or ended (#15125).
+      if (fresh.status === "interrupted" && input.followContinuation !== undefined) await input.followContinuation()
       return { ok: true }
     }
     const {
@@ -103,7 +112,9 @@ export async function reattachManagedTask(input: {
       notification: { ...fresh.notification, run_epoch: epoch },
       ...(input.handle.pid === undefined ? {} : { pid: input.handle.pid }),
       ...(sessionId === undefined || sessionId.length === 0 ? {} : { child_session_id: sessionId }),
-      ...(input.awaitingInput === undefined ? {} : { awaiting_input: { reason: input.awaitingInput.reason, since: timestamp } }),
+      ...(input.awaitingInput === undefined
+        ? {}
+        : { awaiting_input: { reason: input.awaitingInput.reason, since: timestamp } }),
     }
     input.store.replace(reattached)
     input.armOutcome(reattached, input.handle, epoch)

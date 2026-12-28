@@ -1,10 +1,21 @@
 import { join } from "node:path"
 
 import { readdir, rm } from "@oh-my-opencode/memory-core/fs"
-import { GitMemoryRepo, getPidLiveness, getProcessStartIdentity, type MemoryIdentity } from "@oh-my-opencode/memory-core"
+import {
+  GitMemoryRepo,
+  getPidLiveness,
+  getProcessStartIdentity,
+  type MemoryIdentity,
+  type StrandedWorktreeSwapError,
+} from "@oh-my-opencode/memory-core"
 
 import type { ComponentLogger } from "../../extension/types"
-import { activeAppliedBatches, appliedFactsDir, applyFactsWithRetries, type AppliedFactsRequest } from "./facts-batch-apply"
+import {
+  activeAppliedBatches,
+  appliedFactsDir,
+  applyFactsWithRetries,
+  type AppliedFactsRequest,
+} from "./facts-batch-apply"
 import { describe } from "./facts-run-storage"
 import type { FactsRunLedger } from "./facts-runner-types"
 import { readRunJson } from "./worker/run-artifacts"
@@ -14,7 +25,8 @@ import { readRunJson } from "./worker/run-artifacts"
  * the extractor runs' rules: a live owner is left alone, a malformed envelope is invisible, an
  * envelope that never planned wrote nothing and is pruned, and a planned one is finished through
  * `applyFactsWithRetries` (the batch receipt makes it idempotent) and then removed, whatever its
- * terminal outcome. A busy memory-write lock keeps it for the next maintenance pass.
+ * terminal outcome. A busy memory-write lock, or another process still working in the repository, keeps it for the
+ * next maintenance pass.
  * Returns true while any envelope is still owned or pending.
  */
 export async function reconcileAppliedFactsBatches(options: {
@@ -57,9 +69,14 @@ export async function reconcileAppliedFactsBatches(options: {
       }
       outcome = applied.outcome
     } catch (error) {
+      if ((error as Partial<StrandedWorktreeSwapError>).waiting) {
+        active = true
+        continue
+      }
       outcome = `failed: ${describe(error)}`
     }
-    if (outcome !== "committed") options.logger?.warn("facts applied batch recovery ended without a commit", { batchId: name, outcome })
+    if (outcome !== "committed")
+      options.logger?.warn("facts applied batch recovery ended without a commit", { batchId: name, outcome })
     await rm(runDir, { recursive: true, force: true })
   }
   return active

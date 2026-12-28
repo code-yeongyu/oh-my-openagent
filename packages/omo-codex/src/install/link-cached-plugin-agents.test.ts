@@ -2,10 +2,14 @@
 /// <reference types="bun-types" />
 
 import { describe, expect, test } from "bun:test"
-import { lstat, mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises"
+import { chmod, lstat, mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { capturePreservedAgentReasoning, capturePreservedAgentServiceTier, linkCachedPluginAgents } from "./link-cached-plugin-agents"
+import {
+  capturePreservedAgentReasoning,
+  capturePreservedAgentServiceTier,
+  linkCachedPluginAgents,
+} from "./link-cached-plugin-agents"
 
 async function makeFixture(): Promise<{ codexHome: string; pluginRoot: string }> {
   const root = await mkdtemp(join(tmpdir(), "omo-codex-agents-"))
@@ -13,18 +17,8 @@ async function makeFixture(): Promise<{ codexHome: string; pluginRoot: string }>
   const pluginRoot = join(root, "plugin")
   await mkdir(join(pluginRoot, "components", "ultrawork", "agents"), { recursive: true })
   await mkdir(join(pluginRoot, "components", "ulw-loop", "agents"), { recursive: true })
-  await writeFile(
-    join(pluginRoot, "components", "ultrawork", "agents", "explorer.toml"),
-    'name = "explorer"\n',
-  )
-  await writeFile(
-    join(pluginRoot, "components", "ultrawork", "agents", "librarian.toml"),
-    'name = "librarian"\n',
-  )
-  await writeFile(
-    join(pluginRoot, "components", "ulw-loop", "agents", "planner.toml"),
-    'name = "planner"\n',
-  )
+  await writeFile(join(pluginRoot, "components", "ultrawork", "agents", "explorer.toml"), 'name = "explorer"\n')
+  await writeFile(join(pluginRoot, "components", "ulw-loop", "agents", "planner.toml"), 'name = "planner"\n')
   return { codexHome, pluginRoot }
 }
 
@@ -37,11 +31,7 @@ describe("linkCachedPluginAgents", () => {
     const linked = await linkCachedPluginAgents({ codexHome, pluginRoot, platform: "linux" })
 
     // then
-    expect(linked.map((entry) => entry.name).sort()).toEqual([
-      "explorer.toml",
-      "librarian.toml",
-      "planner.toml",
-    ])
+    expect(linked.map((entry) => entry.name).sort()).toEqual(["explorer.toml", "planner.toml"])
     for (const entry of linked) {
       const linkStat = await lstat(entry.path)
       expect(linkStat.isSymbolicLink()).toBe(false)
@@ -59,7 +49,7 @@ describe("linkCachedPluginAgents", () => {
     const linked = await linkCachedPluginAgents({ codexHome, pluginRoot, platform: "darwin" })
 
     // then
-    expect(linked).toHaveLength(3)
+    expect(linked).toHaveLength(2)
     for (const entry of linked) {
       const linkStat = await lstat(entry.path)
       expect(linkStat.isSymbolicLink()).toBe(false)
@@ -75,7 +65,7 @@ describe("linkCachedPluginAgents", () => {
     const linked = await linkCachedPluginAgents({ codexHome, pluginRoot, platform: "win32" })
 
     // then
-    expect(linked).toHaveLength(3)
+    expect(linked).toHaveLength(2)
     for (const entry of linked) {
       const linkStat = await lstat(entry.path)
       expect(linkStat.isSymbolicLink()).toBe(false)
@@ -101,6 +91,29 @@ describe("linkCachedPluginAgents", () => {
     expect(linkStat.isFile()).toBe(true)
     expect(await readFile(join(agentsDir, "explorer.toml"), "utf8")).toBe('name = "explorer"\n')
   })
+
+  test.skipIf(process.platform === "win32")(
+    "#given an installed agent #when copying the bundled replacement fails #then the installed file is still there",
+    async () => {
+      // given
+      const { codexHome, pluginRoot } = await makeFixture()
+      const agentsDir = join(codexHome, "agents")
+      await mkdir(agentsDir, { recursive: true })
+      const installed = join(agentsDir, "explorer.toml")
+      await writeFile(installed, 'name = "explorer"\nmodel = "user-choice"\n')
+      const bundled = join(pluginRoot, "components", "ultrawork", "agents", "explorer.toml")
+      await chmod(bundled, 0o000)
+
+      // when
+      const failed = await linkCachedPluginAgents({ codexHome, pluginRoot, platform: "linux" }).catch(
+        (error: unknown) => error,
+      )
+
+      // then
+      expect(failed).toBeInstanceOf(Error)
+      expect(await readFile(installed, "utf8")).toBe('name = "explorer"\nmodel = "user-choice"\n')
+    },
+  )
 
   test("overwrites stale copies on Windows", async () => {
     // given
@@ -250,7 +263,6 @@ describe("linkCachedPluginAgents", () => {
     const manifest = JSON.parse(manifestContent) as { agents: string[] }
     expect(manifest.agents.sort()).toEqual([
       join(codexHome, "agents", "explorer.toml"),
-      join(codexHome, "agents", "librarian.toml"),
       join(codexHome, "agents", "planner.toml"),
     ])
   })
@@ -265,9 +277,9 @@ describe("linkCachedPluginAgents", () => {
     const linked = await linkCachedPluginAgents({ codexHome, pluginRoot, platform: "linux" })
 
     // then
-    expect(linked).toHaveLength(3)
+    expect(linked).toHaveLength(2)
     const entries = (await readdir(join(codexHome, "agents"))).sort()
-    expect(entries).toEqual([".lazycodex-agent-models.json", "explorer.toml", "librarian.toml", "planner.toml"])
+    expect(entries).toEqual([".lazycodex-agent-models.json", "explorer.toml", "planner.toml"])
   })
 
   test("discovers TOMLs across multiple component agent directories", async () => {
@@ -295,9 +307,9 @@ describe("linkCachedPluginAgents", () => {
 
     // then
     expect(linked).toEqual([])
-    const manifest = JSON.parse(
-      await readFile(join(pluginRoot, ".installed-agents.json"), "utf8"),
-    ) as { agents: string[] }
+    const manifest = JSON.parse(await readFile(join(pluginRoot, ".installed-agents.json"), "utf8")) as {
+      agents: string[]
+    }
     expect(manifest.agents).toEqual([])
   })
 
@@ -309,7 +321,7 @@ describe("linkCachedPluginAgents", () => {
     const linked = await linkCachedPluginAgents({ codexHome, pluginRoot })
 
     // then
-    expect(linked).toHaveLength(3)
+    expect(linked).toHaveLength(2)
     for (const entry of linked) {
       const linkStat = await lstat(entry.path)
       expect(linkStat.isSymbolicLink()).toBe(false)

@@ -7,10 +7,7 @@ import { nodeById, type SchedulerContext } from "./scheduler-context"
 import type { DagNodeId } from "./types"
 import type { DagRunRecordV1 } from "./manager"
 
-function dagNodeExecutionMode(
-  context: SchedulerContext,
-  route: DagRoute,
-): { readonly execution_mode?: ExecutionMode } {
+function dagNodeExecutionMode(context: SchedulerContext, route: DagRoute): { readonly execution_mode?: ExecutionMode } {
   if (context.executionMode === undefined) return {}
   const mode = resolveDagNodeExecutionMode({ ...context.executionMode, route })
   return mode === undefined ? {} : { execution_mode: mode }
@@ -57,18 +54,23 @@ export function owner(context: SchedulerContext, nodeId: DagNodeId): DagTaskOwne
     kind: "dag",
     runId: record.runId,
     nodeId,
+    execAttempt: execAttempt ?? 0,
     // execAttempt (NOT the display attempt) scopes the owner identity: a retried or
     // amend-invalidated node claims a new one, while an untouched node keeps the legacy value.
-    fingerprint: dagFingerprint(ownerFingerprintInput({
-      definitionFingerprint: record.definitionFingerprint,
-      nodeId,
-      ...(execAttempt === undefined ? {} : { execAttempt }),
-    })),
+    fingerprint: dagFingerprint(
+      ownerFingerprintInput({
+        definitionFingerprint: record.definitionFingerprint,
+        nodeId,
+        ...(execAttempt === undefined ? {} : { execAttempt }),
+      }),
+    ),
   }
 }
 
 export function isRunnable(record: DagRunRecordV1, nodeId: DagNodeId): boolean {
   const node = nodeById(record, nodeId)
-  return (node.state === "pending" || node.state === "blocked") &&
+  return (
+    (node.state === "pending" || node.state === "blocked") &&
     node.dependsOn.every((dependencyId) => nodeById(record, dependencyId).state === "completed")
+  )
 }

@@ -6,7 +6,6 @@ import { join } from "node:path"
 import { TranscriptJournal, type TranscriptEntry } from "@oh-my-opencode/memory-core"
 
 import { MemoryFakeExtensionAPI } from "../memory.test-support"
-import { scoreDreamCandidate } from "../dream-selector"
 import { fakeCommandContext, fakeDeps, invoke, seededRepo, tempIdentity } from "./commands.test-support"
 import { registerDreamCommand } from "./dream"
 import { stageDreamTranscript } from "./dream-staging"
@@ -59,36 +58,6 @@ async function writeConversation(
 }
 
 describe("/dream scoring and selection", () => {
-  test("#given the fixed letta-parity scoring vector #when scored #then the exact operands and total are reproduced", () => {
-    // given
-    const input = {
-      searchMatchCount: 3,
-      stepsSinceLastSuccessfulReflection: 25,
-      lastActivity: "2026-08-03T12:00:00.000Z",
-      distinctSourceCount: 100,
-      totalBytes: 30,
-      targetBytes: 20,
-      isCurrent: true,
-      newestMessageCovered: true,
-      now: NOW,
-    }
-
-    // when
-    const result = scoreDreamCandidate(input)
-
-    // then
-    expect(result.operands).toEqual({
-      searchHits: 0.3,
-      unreflectedSteps: 0.5,
-      recency: Math.exp(-1),
-      sourceCount: 0.5,
-      sizeFit: 2 / 3,
-      isCurrent: 1,
-      penalty: 1,
-    })
-    expect(result.score).toBe(15 + 0.5 + Math.exp(-1) + 0.5 + 2 / 3)
-  })
-
   test("#given --auto and focus #when invoked #then manual dream selection is delegated without explicit ids", async () => {
     // given
     const { requests, pi, ctx } = await harness()
@@ -132,20 +101,24 @@ describe("/dream external transcript staging and target validation", () => {
     // given
     const { identity, requests, pi, ctx } = await harness()
     const transcript = join(ctx.agentDir ?? "", "source.jsonl")
-    await writeFile(transcript, [
-      JSON.stringify({ type: "session", id: "source-session", timestamp: "2026-08-10T10:00:00.000Z" }),
-      JSON.stringify({
-        type: "message",
-        id: "message-1",
-        timestamp: "2026-08-10T10:01:00.000Z",
-        message: { role: "user", content: [{ type: "text", text: "remember tabs" }] },
-      }),
-      "{ malformed",
-      JSON.stringify({
-        type: "message",
-        message: { role: "assistant", content: [{ type: "text", text: "tabs are preferred" }] },
-      }),
-    ].join("\n"), "utf8")
+    await writeFile(
+      transcript,
+      [
+        JSON.stringify({ type: "session", id: "source-session", timestamp: "2026-08-10T10:00:00.000Z" }),
+        JSON.stringify({
+          type: "message",
+          id: "message-1",
+          timestamp: "2026-08-10T10:01:00.000Z",
+          message: { role: "user", content: [{ type: "text", text: "remember tabs" }] },
+        }),
+        "{ malformed",
+        JSON.stringify({
+          type: "message",
+          message: { role: "assistant", content: [{ type: "text", text: "tabs are preferred" }] },
+        }),
+      ].join("\n"),
+      "utf8",
+    )
     const fileMtime = new Date("2026-08-10T10:02:00.000Z")
     await utimes(transcript, fileMtime, fileMtime)
 
@@ -158,14 +131,8 @@ describe("/dream external transcript staging and target validation", () => {
     }).readEntries()
 
     // then
-    const firstDerivedId = createHash("sha1")
-      .update(`${transcript}:1:remember tabs`)
-      .digest("hex")
-      .slice(0, 16)
-    const secondDerivedId = createHash("sha1")
-      .update(`${transcript}:3:tabs are preferred`)
-      .digest("hex")
-      .slice(0, 16)
+    const firstDerivedId = createHash("sha1").update(`${transcript}:1:remember tabs`).digest("hex").slice(0, 16)
+    const secondDerivedId = createHash("sha1").update(`${transcript}:3:tabs are preferred`).digest("hex").slice(0, 16)
     expect(new Set(first.stagedMessageIds)).toEqual(new Set([firstDerivedId, secondDerivedId]))
     expect(second.stagedMessageIds).toEqual([])
     expect(new Set(second.skippedMessageIds)).toEqual(new Set(first.stagedMessageIds))

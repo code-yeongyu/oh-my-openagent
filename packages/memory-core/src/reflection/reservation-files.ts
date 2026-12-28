@@ -4,11 +4,13 @@ import { dirname, join } from "node:path"
 
 import { mkdir, readFile, readdir, rename, unlink, writeFile } from "../fs/resilient"
 import { getProcessStartIdentity } from "../locks"
+import { currentLauncherMachineId } from "./launcher-host"
 import type { ReflectionRequest, ReservedRun } from "./machine"
 
 export interface ReflectionLauncherIdentity {
   readonly pid: number
   readonly hostname: string
+  readonly machineId: string | null
   readonly processStart: string | null
 }
 
@@ -71,15 +73,43 @@ export async function writeOptionalRun(path: string, run: ReservedRun | undefine
   await writeJsonAtomic(path, run)
 }
 
+/**
+ * Moves a reservation file aside as `<file>.<label>-<time>`, bytes unchanged, never deleting it: a torn
+ * `active.lock` (#11976 case E) or a `pending.json` queued behind a stale holder (#15917). The caller holds the
+ * scheduler lock and has decided the file must never run. Returns the new name, or undefined when the file is
+ * gone or no longer the bytes the caller decided on.
+ */
+export async function moveReservationFileAside(
+  reflectionDir: string,
+  file: "active.lock" | "pending.json",
+  label: "torn" | "stale",
+  expected: string,
+  at: Date,
+): Promise<string | undefined> {
+  const path = join(reflectionDir, file)
+  let current: string
+  try {
+    current = await readFile(path, "utf8")
+  } catch (error) {
+    if (errorCode(error) === "ENOENT") return undefined
+    throw error
+  }
+  if (current !== expected) return undefined
+  const name = `${file}.${label}-${at.toISOString().replace(/[:.]/g, "-")}`
+  await rename(path, join(reflectionDir, name))
+  return name
+}
+
 export async function currentLauncherIdentity(): Promise<ReflectionLauncherIdentity> {
   return {
     pid: process.pid,
     hostname: hostname(),
+    machineId: await currentLauncherMachineId(),
     processStart: await getProcessStartIdentity(process.pid),
   }
 }
 
-function isReservedRun(value: unknown): value is ReservedRun {
+export function isReservedRun(value: unknown): value is ReservedRun {
   if (!value || typeof value !== "object") return false
   const run = value as Record<string, unknown>
   return typeof run.runId === "string" && run.runId.length > 0 && isReflectionRequest(run.request)
@@ -89,11 +119,18 @@ function isReflectionRequest(value: unknown): value is ReflectionRequest {
   if (!value || typeof value !== "object") return false
   const request = value as Record<string, unknown>
   return (
-    (request.trigger === "manual" || request.trigger === "compaction" || request.trigger === "step-count" || request.trigger === "dream") &&
+    (request.trigger === "manual" ||
+      request.trigger === "compaction" ||
+      request.trigger === "step-count" ||
+      request.trigger === "dream") &&
     (request.trigger === "dream"
-      ? request.origin === "manual" || request.origin === "idle" || request.origin === "shutdown" || request.origin === "pressure"
+      ? request.origin === "manual" ||
+        request.origin === "idle" ||
+        request.origin === "shutdown" ||
+        request.origin === "pressure"
       : request.origin === undefined) &&
-    Array.isArray(request.conversationIds) && request.conversationIds.every((id) => typeof id === "string") &&
+    Array.isArray(request.conversationIds) &&
+    request.conversationIds.every((id) => typeof id === "string") &&
     Array.isArray(request.snapshots) &&
     (request.targetDoc === undefined || (request.trigger === "dream" && typeof request.targetDoc === "string"))
   )

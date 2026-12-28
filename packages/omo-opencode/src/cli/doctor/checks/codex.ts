@@ -1,10 +1,11 @@
 import { isPlainRecord } from "@oh-my-opencode/utils"
 import { existsSync } from "node:fs"
 import { lstat, readdir, readFile } from "node:fs/promises"
-import { homedir } from "node:os"
+import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
 import { basename, join, resolve } from "node:path"
 import { detectCodexInstallation, type CodexInstallationDetection } from "../../install-codex"
 import { resolveCodexInstallerBinDir } from "../../install-codex/install-codex"
+import { findLegacyClaudeHooks, isDefaultCodexHome, resolveClaudeHome } from "../../install-codex/legacy-claude-install"
 import { parseHookStateHeaderKey, splitTomlSections } from "../../install-codex/codex-config-toml-sections"
 import { CHECK_IDS, CHECK_NAMES } from "../framework/constants"
 import type { CheckResult, CodexConfigSummary, CodexDoctorSummary, DoctorIssue } from "../framework/types"
@@ -14,6 +15,7 @@ type DetectCodexInstallation = () => Promise<CodexInstallationDetection>
 
 export interface CodexDoctorDeps {
   readonly codexHome?: string
+  readonly claudeHome?: string
   readonly binDir?: string
   readonly detectCodexInstallation?: DetectCodexInstallation
   readonly installerVersion?: string
@@ -40,7 +42,7 @@ const CODEX_BIN_NAMES = [
 ] as const
 
 export async function gatherCodexSummary(deps: CodexDoctorDeps = {}): Promise<CodexDoctorSummary> {
-  const codexHome = resolve(deps.codexHome ?? process.env.CODEX_HOME ?? join(homedir(), ".codex"))
+  const codexHome = resolve(deps.codexHome ?? process.env.CODEX_HOME ?? join(userHomeDir(), ".codex"))
   const binDir = resolveCodexInstallerBinDir({ binDir: deps.binDir, codexHome, env: process.env })
   const detection = await (deps.detectCodexInstallation ?? detectCodexInstallation)()
   const pluginRoot = await resolveInstalledPluginRoot(codexHome)
@@ -71,6 +73,7 @@ export async function gatherCodexSummary(deps: CodexDoctorDeps = {}): Promise<Co
 export async function checkCodex(deps: CodexDoctorDeps = {}): Promise<CheckResult> {
   const summary = await gatherCodexSummary(deps)
   const issues = buildCodexIssues(summary)
+  issues.push(...(await legacyClaudeIssues(deps.claudeHome ?? resolveClaudeHome(), join(summary.configPath, ".."))))
   const status = issues.some((issue) => issue.severity === "error") ? "fail" : issues.length > 0 ? "warn" : "pass"
   return {
     name: CHECK_NAMES[CHECK_IDS.CODEX],
@@ -89,6 +92,41 @@ export async function checkCodex(deps: CodexDoctorDeps = {}): Promise<CheckResul
       `Agents: ${summary.agents.length > 0 ? summary.agents.join(", ") : "none"}`,
     ],
     issues,
+  }
+}
+
+async function legacyClaudeIssues(claudeHome: string, codexHome: string): Promise<DoctorIssue[]> {
+  const affected: Pick<DoctorIssue, "severity" | "affects"> = { severity: "warning", affects: ["claude-code hooks"] }
+  const settingsPath = join(claudeHome, "settings.json")
+  try {
+    const { removable, unclear } = await findLegacyClaudeHooks(claudeHome)
+    const issues: DoctorIssue[] = []
+    if (removable > 0)
+      issues.push({
+        title: "An old lazycodex install still runs hooks in Claude Code",
+        description: `${removable} hook(s) in ${settingsPath} run from ${join(claudeHome, "omo")}, which nothing updates any more.`,
+        fix: isDefaultCodexHome(codexHome)
+          ? "Run: npx lazycodex-ai install"
+          : "Run with CODEX_HOME unset: npx lazycodex-ai install. This also installs the plugin into ~/.codex.",
+        ...affected,
+      })
+    if (unclear > 0)
+      issues.push({
+        title: "Claude Code hooks mention an old lazycodex install",
+        description: `${unclear} hook(s) in ${settingsPath} mention ${join(claudeHome, "omo")}. They may be your own, so the installer keeps them.`,
+        fix: `Check them in ${settingsPath} by hand.`,
+        ...affected,
+      })
+    return issues
+  } catch (error) {
+    return [
+      {
+        title: "Claude Code settings could not be checked for old lazycodex hooks",
+        description: `${settingsPath}: ${error instanceof Error ? error.message : String(error)}`,
+        fix: `Repair ${settingsPath}, then rerun the doctor.`,
+        ...affected,
+      },
+    ]
   }
 }
 
@@ -142,7 +180,7 @@ function buildCodexIssues(summary: CodexDoctorSummary): DoctorIssue[] {
   if (!summary.config.marketplaceConfigured) {
     issues.push({
       title: "LazyCodex marketplace is not configured",
-      description: 'Expected [marketplaces.sisyphuslabs] in Codex config.',
+      description: "Expected [marketplaces.sisyphuslabs] in Codex config.",
       fix: "Run: npx lazycodex-ai install",
       severity: "error",
       affects: ["plugin loading"],
@@ -176,7 +214,10 @@ async function resolveInstalledPluginRoot(codexHome: string): Promise<string | n
   const pluginRoot = join(codexHome, "plugins", "cache", MARKETPLACE_NAME, PLUGIN_NAME)
   if (!existsSync(pluginRoot)) return null
   const versions = await readdir(pluginRoot, { withFileTypes: true })
-  const candidates = versions.filter((entry) => entry.isDirectory()).map((entry) => entry.name).sort(compareVersionsDescending)
+  const candidates = versions
+    .filter((entry) => entry.isDirectory())
+    .map((entry) => entry.name)
+    .sort(compareVersionsDescending)
   return candidates.length === 0 ? null : join(pluginRoot, candidates[0] ?? DEFAULT_PLUGIN_VERSION)
 }
 
@@ -199,7 +240,10 @@ async function readCodexConfigSummary(configPath: string): Promise<CodexConfigSu
     pluginEnabled: settingEnabled(sectionBody(content, 'plugins."omo@sisyphuslabs"'), "enabled"),
     pluginsFeatureEnabled: featureEnabled(content, "plugins"),
     pluginHooksFeatureEnabled: featureEnabled(content, "plugin_hooks"),
-    companionPluginEnabled: settingEnabled(sectionBody(content, `plugins.${JSON.stringify(COMPANION_PLUGIN_KEY)}`), "enabled"),
+    companionPluginEnabled: settingEnabled(
+      sectionBody(content, `plugins.${JSON.stringify(COMPANION_PLUGIN_KEY)}`),
+      "enabled",
+    ),
     companionLifecycleHookStateEvents: readCompanionLifecycleHookStateEvents(content),
   }
 }
@@ -216,7 +260,10 @@ async function readLinkedAgents(codexHome: string): Promise<readonly string[]> {
   const agentsDir = join(codexHome, "agents")
   if (!existsSync(agentsDir)) return []
   const entries = await readdir(agentsDir, { withFileTypes: true })
-  return entries.filter((entry) => entry.isFile() || entry.isSymbolicLink()).map((entry) => basename(entry.name, ".toml")).sort()
+  return entries
+    .filter((entry) => entry.isFile() || entry.isSymbolicLink())
+    .map((entry) => basename(entry.name, ".toml"))
+    .sort()
 }
 
 async function readJson(path: string): Promise<JsonRecord | null> {
@@ -249,18 +296,22 @@ function hasCompanionLifecycleSurface(config: CodexConfigSummary): boolean {
 
 function companionLifecycleSurfaceDescription(config: CodexConfigSummary): string {
   const states = config.companionLifecycleHookStateEvents
-  const stateText = states.length > 0
-    ? `trusted ${formatCompanionLifecycleEvents(states)} hook state`
-    : "no trusted SessionStart/Stop hook state detected"
-  const pluginText = config.companionPluginEnabled ? `${COMPANION_PLUGIN_KEY} is enabled` : `${COMPANION_PLUGIN_KEY} appears disabled`
+  const stateText =
+    states.length > 0
+      ? `trusted ${formatCompanionLifecycleEvents(states)} hook state`
+      : "no trusted SessionStart/Stop hook state detected"
+  const pluginText = config.companionPluginEnabled
+    ? `${COMPANION_PLUGIN_KEY} is enabled`
+    : `${COMPANION_PLUGIN_KEY} appears disabled`
   return `${pluginText}, with ${stateText}.`
 }
 
 function formatCompanionPluginStatus(config: CodexConfigSummary): string {
   if (config.companionPluginEnabled) {
-    const suffix = config.companionLifecycleHookStateEvents.length > 0
-      ? ` (${formatCompanionLifecycleEvents(config.companionLifecycleHookStateEvents)} hook trust)`
-      : ""
+    const suffix =
+      config.companionLifecycleHookStateEvents.length > 0
+        ? ` (${formatCompanionLifecycleEvents(config.companionLifecycleHookStateEvents)} hook trust)`
+        : ""
     return `${COMPANION_PLUGIN_KEY} enabled${suffix}`
   }
   if (config.companionLifecycleHookStateEvents.length > 0) {
@@ -326,8 +377,6 @@ function compareVersionsDescending(left: string, right: string): number {
   }
   return right.localeCompare(left)
 }
-
-
 
 async function pathExists(path: string): Promise<boolean> {
   try {

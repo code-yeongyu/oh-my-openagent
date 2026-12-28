@@ -1,8 +1,9 @@
+import { isTelemetrySwitchedOffInUserConfig } from "@oh-my-opencode/omo-config-core"
 import {
   createDefaultPostHogTransport,
   createTelemetryClient,
   getDefaultTelemetryOsProvider,
-  getTelemetryInstallDistinctId,
+  getTelemetryIdentity,
 } from "@oh-my-opencode/telemetry-core"
 import type {
   PostHogActivityCaptureState,
@@ -34,9 +35,7 @@ function resolveTransportFactory(): TelemetryTransportFactory {
 }
 
 /** @internal test-only */
-export function __setActivityStateProviderForTesting(
-  provider: typeof getPostHogActivityCaptureState,
-): void {
+export function __setActivityStateProviderForTesting(provider: typeof getPostHogActivityCaptureState): void {
   activityStateProviderOverride = provider
 }
 
@@ -99,7 +98,7 @@ function isTruthy(value: string | undefined): boolean {
 }
 
 export function shouldDisablePostHog(env: TelemetryEnv, configEnabled: boolean | undefined): boolean {
-  if (configEnabled === false) {
+  if (configEnabled === false || isTelemetrySwitchedOffInUserConfig(env)) {
     return true
   }
 
@@ -168,9 +167,12 @@ function createPostHogClient(source: PostHogSource, options: CreatePostHogOption
         return
       }
 
+      const identity = getTelemetryIdentity(getPostHogActivityStateDir(), { env })
       client.trackActive({
         dayUTC: activityState.dayUTC,
-        distinctId: getTelemetryInstallDistinctId(getPostHogActivityStateDir()),
+        distinctId: identity.distinctId,
+        idScheme: identity.idScheme,
+        installHash: identity.installHash,
         reason,
       })
     },

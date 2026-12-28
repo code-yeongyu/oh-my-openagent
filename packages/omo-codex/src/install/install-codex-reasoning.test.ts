@@ -1,19 +1,20 @@
 /// <reference path="../../../../bun-test.d.ts" />
 /// <reference types="bun-types" />
 
-import { expect, test } from "bun:test"
-import { mkdir, mkdtemp, readFile, readlink, stat, writeFile } from "node:fs/promises"
+import { afterEach, expect, test } from "bun:test"
+import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { runCodexInstaller } from "./install-codex"
+import { createCodexInstallSandbox, disposeCodexInstallSandboxes } from "../../scripts/codex-install-sandbox"
 
 const skipAstGrepInstall = async () => ({ kind: "skipped" as const, reason: "test" })
 
 test("#given a canonical reasoning level #when the Codex installer runs #then config.toml carries the mapped model_reasoning_effort", async () => {
   // given
   const repoRoot = await mkdtemp(join(tmpdir(), "omo-codex-packaged-root-"))
-  const codexHome = await mkdtemp(join(tmpdir(), "omo-codex-packaged-home-"))
-  const binDir = await mkdtemp(join(tmpdir(), "omo-codex-packaged-bin-"))
+  const sandbox = createCodexInstallSandbox("reasoning")
+  const codexHome = sandbox.codexHome
   const codexPackageRoot = join(repoRoot, "packages", "omo-codex")
   const pluginRoot = join(codexPackageRoot, "plugin")
   const lspRuntimeRoot = join(repoRoot, "packages", "lsp-daemon")
@@ -42,7 +43,10 @@ test("#given a canonical reasoning level #when the Codex installer runs #then co
       scripts: { build: "exit 42" },
     }),
   )
-  await writeFile(join(pluginRoot, "components", "ulw-loop", "package.json"), JSON.stringify({ name: "@code-yeongyu/codex-ulw-loop", version: "0.1.0" }))
+  await writeFile(
+    join(pluginRoot, "components", "ulw-loop", "package.json"),
+    JSON.stringify({ name: "@code-yeongyu/codex-ulw-loop", version: "0.1.0" }),
+  )
   await writeFile(
     join(pluginRoot, "components", "ulw-loop", "hooks", "hooks.json"),
     JSON.stringify({
@@ -52,7 +56,7 @@ test("#given a canonical reasoning level #when the Codex installer runs #then co
             hooks: [
               {
                 type: "command",
-                command: 'node "${PLUGIN_ROOT}/dist/cli.js" hook user-prompt-submit',
+                command: `node "\${PLUGIN_ROOT}/dist/cli.js" hook user-prompt-submit`,
                 statusMessage: "LazyCodex(0.1.0): Checking Ulw-Loop Steering",
               },
             ],
@@ -71,7 +75,7 @@ test("#given a canonical reasoning level #when the Codex installer runs #then co
             hooks: [
               {
                 type: "command",
-                command: 'node "${PLUGIN_ROOT}/components/comment-checker/dist/cli.js" hook post-tool-use',
+                command: `node "\${PLUGIN_ROOT}/components/comment-checker/dist/cli.js" hook post-tool-use`,
                 statusMessage: "LazyCodex(0.1.0): Checking Comments",
               },
             ],
@@ -82,27 +86,31 @@ test("#given a canonical reasoning level #when the Codex installer runs #then co
   )
   await writeFile(
     join(pluginRoot, ".mcp.json"),
-    JSON.stringify({ mcpServers: { lsp: { command: "node", args: ["../../lsp-daemon/dist/cli.js", "mcp"], cwd: "." } } }),
+    JSON.stringify({
+      mcpServers: { lsp: { command: "node", args: ["../../lsp-daemon/dist/cli.js", "mcp"], cwd: "." } },
+    }),
   )
   await writeFile(join(pluginRoot, "dist", "cli.js"), "#!/usr/bin/env node\n")
   await writeFile(join(pluginRoot, "components", "comment-checker", "dist", "cli.js"), "#!/usr/bin/env node\n")
   await writeFile(join(lspRuntimeRoot, "dist", "cli.js"), "#!/usr/bin/env node\n")
 
   // when
-  const result = await runCodexInstaller({
-    codexHome,
-    binDir,
-    repoRoot,
-    platform: "linux",
-    reasoning: "off",
-    astGrepInstaller: skipAstGrepInstall,
-    runCommand: async (command, args, options) => {
-      commands.push([command, args.join(" "), options.cwd])
-    },
-  })
+  await runCodexInstaller(
+    sandbox.options({
+      repoRoot,
+      platform: "linux",
+      reasoning: "off",
+      astGrepInstaller: skipAstGrepInstall,
+      runCommand: async (command, args, options) => {
+        commands.push([command, args.join(" "), options.cwd])
+      },
+    }),
+  )
 
   // then
   const configToml = await readFile(join(codexHome, "config.toml"), "utf8")
   expect(configToml).toContain('model_reasoning_effort = "none"')
   expect(configToml).not.toContain('model_reasoning_effort = "high"')
 })
+
+afterEach(disposeCodexInstallSandboxes)

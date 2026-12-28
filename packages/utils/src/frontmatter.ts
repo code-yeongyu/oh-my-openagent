@@ -1,4 +1,15 @@
-import * as yaml from "js-yaml"
+import { createRequire } from "node:module"
+import type * as YamlNS from "js-yaml"
+
+let cachedYaml: typeof YamlNS | undefined
+function loadYaml(): typeof YamlNS {
+  if (cachedYaml === undefined) {
+    cachedYaml = (
+      typeof require === "function" ? require("js-yaml") : createRequire(import.meta.url)("js-yaml")
+    ) as typeof YamlNS
+  }
+  return cachedYaml
+}
 
 export type FrontmatterMode = "default" | "rule"
 
@@ -28,7 +39,7 @@ type ParsedGlobValue = {
 
 export function parseFrontmatter<T = Record<string, unknown>>(
   content: string,
-  options: ParseFrontmatterOptions = {}
+  options: ParseFrontmatterOptions = {},
 ): FrontmatterResult<T> {
   if (options.mode === "rule") return parseRuleFrontmatter<T>(content)
 
@@ -45,6 +56,7 @@ export function parseFrontmatter<T = Record<string, unknown>>(
 
   try {
     // Use JSON_SCHEMA for security - prevents code execution via YAML tags
+    const yaml = loadYaml()
     const parsed = yaml.load(yamlContent, { schema: yaml.JSON_SCHEMA })
     const data = (parsed ?? {}) as T
     return { data, body, hadFrontmatter: true, parseError: false }
@@ -111,11 +123,21 @@ function parseGlobValue(rawValue: string, lines: readonly string[], currentIndex
     return parsed.values.length > 0 ? { value: parsed.values, consumed: parsed.consumed } : { value: "", consumed: 1 }
   }
   const value = parseString(rawValue)
-  if (value.includes(",")) return { value: value.split(",").map((item) => item.trim()).filter(Boolean), consumed: 1 }
+  if (value.includes(","))
+    return {
+      value: value
+        .split(",")
+        .map((item) => item.trim())
+        .filter(Boolean),
+      consumed: 1,
+    }
   return { value, consumed: 1 }
 }
 
-function parseMultilineArray(lines: readonly string[], currentIndex: number): { readonly values: readonly string[]; readonly consumed: number } {
+function parseMultilineArray(
+  lines: readonly string[],
+  currentIndex: number,
+): { readonly values: readonly string[]; readonly consumed: number } {
   const values: string[] = []
   let consumed = 1
   for (let index = currentIndex + 1; index < lines.length; index += 1) {
@@ -211,7 +233,10 @@ function openingDelimiterLength(content: string): number {
   return 0
 }
 
-function findClosingDelimiter(content: string, openingLength: number): { readonly start: number; readonly bodyStart: number } | null {
+function findClosingDelimiter(
+  content: string,
+  openingLength: number,
+): { readonly start: number; readonly bodyStart: number } | null {
   let lineStart = openingLength
   while (lineStart <= content.length) {
     const nextNewline = content.indexOf("\n", lineStart)

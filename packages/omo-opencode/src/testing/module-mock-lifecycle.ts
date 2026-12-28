@@ -1,5 +1,6 @@
 import { createRequire } from "node:module"
-import { pathToFileURL } from "node:url"
+import { dirname } from "node:path"
+import { fileURLToPath, pathToFileURL } from "node:url"
 
 type MockModuleFactory = () => Record<string, unknown>
 
@@ -8,9 +9,7 @@ type MockApi = {
   restore: () => unknown
 }
 
-type ModuleLoadResult =
-  | { ok: true; value: unknown }
-  | { ok: false; error: Error }
+type ModuleLoadResult = { ok: true; value: unknown } | { ok: false; error: Error }
 
 type ModuleSnapshot = {
   restoreSpecifier: string
@@ -28,6 +27,7 @@ type ModuleMockLifecycleOptions = {
   resolveSpecifier?: (specifier: string, callerUrl: string) => string
   loadUnmockedModule?: (specifier: string, callerUrl: string) => ModuleLoadResult
   shouldPreserveActiveMocksOnRestore?: () => boolean
+  restoreKeepsModuleMocks?: boolean
   registerGlobalRestore?: boolean
 }
 
@@ -107,7 +107,7 @@ function defaultGetCallerUrl(): string {
 
 function defaultResolveSpecifier(specifier: string, callerUrl: string): string {
   try {
-    return import.meta.resolve(specifier, callerUrl)
+    return Bun.resolveSync(specifier, dirname(fileURLToPath(callerUrl)))
   } catch (error) {
     if (error instanceof Error) {
       return specifier
@@ -138,6 +138,7 @@ export function installModuleMockLifecycle(
   restoreModuleMocks: () => void
   restoreModuleMocksForTestFile: (callerUrl: string) => void
 } {
+  const nativeFileMocks = options.restoreKeepsModuleMocks ?? false
   const snapshots = new Map<string, ModuleSnapshot>()
   const activeMocks = new Map<string, ActiveModuleMock[]>()
   const delegateModule = mockApi.module.bind(mockApi)
@@ -145,9 +146,11 @@ export function installModuleMockLifecycle(
   const getCallerUrl = options.getCallerUrl ?? defaultGetCallerUrl
   const resolveSpecifier = options.resolveSpecifier ?? defaultResolveSpecifier
   const loadUnmockedModule = options.loadUnmockedModule ?? defaultLoadUnmockedModule
-  const shouldPreserveActiveMocksOnRestore = options.shouldPreserveActiveMocksOnRestore ?? (() => {
-    return new Error().stack?.includes("/test-setup.ts") ?? false
-  })
+  const shouldPreserveActiveMocksOnRestore =
+    options.shouldPreserveActiveMocksOnRestore ??
+    (() => {
+      return new Error().stack?.includes("/test-setup.ts") ?? false
+    })
   const preserveOwners = new Set<string>()
   let handledPreserveCleanup = false
 
@@ -194,7 +197,9 @@ export function installModuleMockLifecycle(
     }
 
     if (!removedMocks) {
-      if (options.bunRestoreAlreadyRan) {
+      // Bun 1.5 preserves module mocks across mock.restore() and rolls them back at file exit.
+      // Replaying an intact factory here makes that rollback resurrect a mock in the next file.
+      if (options.bunRestoreAlreadyRan && !nativeFileMocks) {
         replayActiveMocks()
       }
       return
@@ -303,9 +308,9 @@ export function installModuleMockLifecycle(
 
     const activeMockStack = activeMocks.get(restoreSpecifier) ?? []
     const nextActiveMockStack = activeMockStack.filter((activeMock) => activeMock.ownerUrl !== callerUrl)
-    nextActiveMockStack.push({ specifier, factory, ownerUrl: callerUrl })
+    nextActiveMockStack.push({ specifier: restoreSpecifier, factory, ownerUrl: callerUrl })
     activeMocks.set(restoreSpecifier, nextActiveMockStack)
-    return delegateModule(specifier, factory)
+    return delegateModule(restoreSpecifier, factory)
   }
 
   mockApi.restore = (): unknown => {

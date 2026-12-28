@@ -6,7 +6,7 @@ Upstream repository: `https://github.com/Owl-Listener/designpowers`
 
 Local upstream submodule: `packages/shared-skills/upstreams/designpowers`
 
-Pinned upstream commit: `cb00757da9d554591fa78d27aa1854d60a05c4f7`
+Pinned upstream commit: `3870170c68db654261d5d0aaafe9f18e1d68c149`
 
 ## Materialized Files
 

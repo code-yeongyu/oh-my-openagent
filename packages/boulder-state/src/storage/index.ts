@@ -1,3 +1,4 @@
+export { markCompletionNudged } from "./completion-nudge"
 export { getBoulderFilePath, resolveBoulderPlanPath, resolveBoulderPlanPathForWork } from "./path"
 export { findPrometheusPlans, getPlanName, getPlanProgress } from "./plan-progress"
 export {
@@ -28,4 +29,13 @@ export {
   STALE_WORK_THRESHOLD_ENV_KEY,
 } from "./stale-work"
 export { endTaskTimer, startTaskTimer, upsertTaskSessionState, upsertTaskSessionStateForWork } from "./task"
-export { addBoulderWork, clearBoulderState, completeBoulder, createBoulderState, generateWorkId, selectActiveWork, writeBoulderState } from "./write-state"
+export {
+  addBoulderWork,
+  type BoulderWriteResult,
+  clearBoulderState,
+  completeBoulder,
+  createBoulderState,
+  generateWorkId,
+  selectActiveWork,
+  writeBoulderState,
+} from "./write-state"

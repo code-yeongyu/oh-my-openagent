@@ -1,6 +1,6 @@
 # LaTeX Report Reference (ulw-research Phase 6)
 
-Read this end to end when Phase 6 routes the final materials to LaTeX. It is the operational contract for producing a typeset research report: scaffold, compile, verify, polish. The deliverable is the compiled PDF plus the `.tex` sources, and the same two delivery gates apply (visual QA on rendered pages, then the `writing` proofread pass).
+Read this end to end when Phase 6 routes the final materials to LaTeX. It is the operational contract for producing a typeset research report: scaffold, compile, verify, polish. The deliverable is the compiled PDF plus the `.tex` sources, and the same two delivery gates apply (visual QA on rendered pages, then the `unspecified-low` proofread pass).
 
 ## When this route runs
 
@@ -90,8 +90,9 @@ Start from this, not from memory. It is engine-agnostic and carries the packages
 
 ```latex
 \usepackage{fontspec}
-\setmainfont{Noto Serif CJK KR}      % or Pretendard, Noto Sans CJK KR — whatever fc-list proves exists
+\usepackage{xeCJK}
 \setmainfont{Latin Modern Roman}     % optional: keep Latin in the report's serif
+\setCJKmainfont{Noto Serif CJK KR}   % or Pretendard, Noto Sans CJK KR — whatever fc-list proves exists
 ```
 
 Fonts, colors, and heading style come from `design-spec.md` when one exists — one palette and one font family govern prose, charts, and diagrams alike; a figure in a random default font inside a styled report is a defect.

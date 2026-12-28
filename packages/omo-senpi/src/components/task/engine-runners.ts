@@ -3,18 +3,24 @@ import type { OmoTaskSettings } from "@oh-my-opencode/omo-config-core"
 import {
   InProcessRunner,
   RpcHostRunner,
+  childModelScope,
   RpcProcessRunner,
   createInProcessManagedRunner,
   createParentRegistrySessionContext,
   createRpcManagedRunner,
   parseExtensionEntries,
+  refuseChildWhenEngineCannotEnforce,
+  refuseLaunchOutsideAllowedProviders,
   selectPackageExtensionPaths,
   withoutExcludedFallbacks,
   withoutExcludedSelectors,
+  type EngineRefusalProbe,
   type KernelToolBindingRegistry,
   type ManagedRunner,
   type RpcChildHandle,
   type RpcRunnerSpec,
+  type ChildDialogForwarder,
+  type ParentPermissionMode,
 } from "@oh-my-opencode/senpi-task"
 
 import { createRpcModelAdmission } from "@oh-my-opencode/senpi-task/rpc-model-admission"
@@ -28,10 +34,7 @@ import type { TaskHostRouting } from "./shard-routing"
 // Question tools need a parent user UI. Memory stays available to match process children; its
 // invocation context supplies the child session identity while the shared definition preserves the
 // parent's live service/client instances.
-export const TASK_CHILD_UI_ONLY_TOOL_NAMES: readonly string[] = [
-  "request_user_input",
-  "ask_user_question",
-]
+export const TASK_CHILD_UI_ONLY_TOOL_NAMES: readonly string[] = ["request_user_input", "ask_user_question"]
 
 export interface RunnerBuildContext {
   readonly runtime: TaskRuntimeContext
@@ -50,13 +53,22 @@ export interface RunnerBuildContext {
   readonly resolveInheritedExtensions?: () => Promise<readonly string[]>
   // Where a daemon fallback reason goes. Defaults to the module logger; the engine passes the
   // session's deduped notice list so the same reason reaches `task_output` exactly once.
-  readonly onHostWarning?: (message: string) => void | (() => void)
+  readonly onHostWarning?: (message: string, token?: string) => void | (() => void)
   // WHERE this session's `process` children open (its own task host) and the task store the index
   // records. The engine always passes it; the host runner cannot be built without it.
   readonly hostRouting?: TaskHostRouting
   // omo.json exclude_models: an in-process child respawned or resumed on an excluded model fails
-  // model_unavailable instead of running it.
-  readonly excludeModels?: readonly string[]
+  // model_unavailable instead of running it. Read at every launch, so a mid-session edit applies.
+  readonly excludeModels?: () => readonly string[] | undefined
+  // omo.json task.allowedProviders (omo#10378): every provider request an in-process child sends is refused outside the
+  // list read at that request (a process child runs omo, whose own gate does the same), and fallback chains are cut
+  // to the listed providers at every launch so a child never falls back onto a refused one.
+  readonly allowedProviders?: () => readonly string[] | undefined
+  // Whether the engine refuses a provider request the allowedProviders gate throws on; absent, the loaded engine is asked.
+  readonly engineRefusesProviderRequests?: EngineRefusalProbe
+  // Where children ask: the parent's UI, and the parent's approval mode they open with and follow (#6189).
+  readonly dialogForwarder?: ChildDialogForwarder
+  readonly parentPermission?: ParentPermissionMode
 }
 
 export interface TaskRunnerFactories {
@@ -79,13 +91,22 @@ function buildInProcessRunner(build: RunnerBuildContext): ManagedRunner {
     uiOnlyToolNames: TASK_CHILD_UI_ONLY_TOOL_NAMES,
     depthPolicy: { maxDepth: Math.max(build.settings.max_depth + 1, 1) },
     ...(build.kernelToolBindings === undefined ? {} : { kernelToolBindings: build.kernelToolBindings }),
+    ...(build.dialogForwarder === undefined ? {} : { dialogs: build.dialogForwarder }),
+    ...(build.allowedProviders === undefined ? {} : { allowedProviders: build.allowedProviders }),
+    ...(build.engineRefusesProviderRequests === undefined
+      ? {}
+      : { engineRefusesProviderRequests: build.engineRefusesProviderRequests }),
   })
   const context = createParentRegistrySessionContext(
     () => build.runtime.modelRegistry(),
     () => build.runtime.projectTrusted(),
-    () => build.excludeModels,
+    () => build.excludeModels?.(),
   )
-  return withoutExcludedFallbacks(createInProcessManagedRunner(inProcess, context), build.excludeModels)
+  return withoutExcludedFallbacks(
+    createInProcessManagedRunner(inProcess, context),
+    build.excludeModels,
+    build.allowedProviders,
+  )
 }
 
 // Package discovery reads settings and stats every installed package root. On a stuck mount that
@@ -127,11 +148,17 @@ export function createInheritedExtensionsResolver(build: RunnerBuildContext): ()
     const { DefaultPackageManager, SettingsManager } = await loadSenpiBarrel()
     const cwd = build.runtime.cwd()
     const agentDir = build.agentDir ?? resolveAgentHome({ env: build.env ?? process.env })
+    // The parent's own trust decision decides whether project packages reach a child; an unknown decision is untrusted,
+    // as for in-process children (senpi#8334).
     return new DefaultPackageManager({
       cwd,
       agentDir,
-      settingsManager: SettingsManager.create(cwd, agentDir),
-    }).listConfiguredPackages().flatMap(({ installedPath }) => installedPath === undefined ? [] : [installedPath])
+      settingsManager: SettingsManager.create(cwd, agentDir, {
+        projectTrusted: build.runtime.projectTrusted() ?? false,
+      }),
+    })
+      .listConfiguredPackages()
+      .flatMap(({ installedPath }) => (installedPath === undefined ? [] : [installedPath]))
   }
 
   return async () => {
@@ -140,16 +167,14 @@ export function createInheritedExtensionsResolver(build: RunnerBuildContext): ()
     let installedPackageRoots: readonly string[] = []
     try {
       installedPackageRoots = await withTimeout(discoverRoots(), PACKAGE_DISCOVERY_TIMEOUT_MS, "package discovery")
-    } catch (error) { // no-excuse-ok: catch - discovery is best-effort and must never block a spawn.
+    } catch (error) {
+      // no-excuse-ok: catch - discovery is best-effort and must never block a spawn.
       log("omo-senpi package extension discovery failed; task children inherit argv extensions only", {
         error: String(error),
       })
       installedPackageRoots = []
     }
-    return [
-      ...argvEntries,
-      ...selectPackageExtensionPaths(argvEntries, loadedExtensionPaths, installedPackageRoots),
-    ]
+    return [...argvEntries, ...selectPackageExtensionPaths(argvEntries, loadedExtensionPaths, installedPackageRoots)]
   }
 }
 
@@ -159,15 +184,29 @@ function buildProcessRunner(build: RunnerBuildContext): ManagedRunner {
   return createRpcManagedRunner({
     settleTeardowns: () => runner.settleTeardowns(),
     async start(spec) {
-      const filtered = withoutExcludedRpcFallbacks(spec, build.excludeModels)
-      if (filtered.extensions !== undefined) return runner.start(filtered)
-      return runner.start({ ...filtered, extensions: await resolveInheritedExtensions() })
+      const admitted = await admitProcessLaunch(spec, build)
+      if (admitted.extensions !== undefined) return runner.start(admitted)
+      return runner.start({ ...admitted, extensions: await resolveInheritedExtensions() })
     },
   })
 }
 
-function withoutExcludedRpcFallbacks(spec: RpcRunnerSpec, excludeModels: readonly string[] | undefined): RpcRunnerSpec {
-  return spec.fallbackModels === undefined ? spec : { ...spec, fallbackModels: withoutExcludedSelectors(spec.fallbackModels, excludeModels) }
+/**
+ * Every process launch, fresh or respawned, under omo.json task.allowedProviders (omo#10378): refused outright on an
+ * engine that cannot refuse a provider request; otherwise its fallback chain is cut to the listed providers, the
+ * launch demands the child's spawn ancestry, which the child's own gate keys on, and it carries the model scope the
+ * child must hold (refused when no listed model is available, since an empty scope means every model).
+ */
+async function admitProcessLaunch(spec: RpcRunnerSpec, build: RunnerBuildContext): Promise<RpcRunnerSpec> {
+  const allowed = build.allowedProviders?.()
+  await refuseChildWhenEngineCannotEnforce(allowed, build.engineRefusesProviderRequests)
+  refuseLaunchOutsideAllowedProviders(spec.model, allowed)
+  const filtered =
+    spec.fallbackModels === undefined
+      ? spec
+      : { ...spec, fallbackModels: withoutExcludedSelectors(spec.fallbackModels, build.excludeModels?.(), allowed) }
+  const scopedModels = childModelScope(build.runtime.modelRegistry(), allowed)
+  return scopedModels === undefined ? filtered : { ...filtered, requireAncestry: true, scopedModels }
 }
 
 /**
@@ -175,16 +214,19 @@ function withoutExcludedRpcFallbacks(spec: RpcRunnerSpec, excludeModels: readonl
  * carries no inherited extensions at all, so a revived child lost every package provider its first
  * launch had and failed admission against the model recorded in its own record.
  */
-export function buildRespawnRunner(
-  build: RunnerBuildContext,
-): { start(spec: RpcRunnerSpec): Promise<RpcChildHandle>; settleTeardowns(): Promise<void> } {
+export function buildRespawnRunner(build: RunnerBuildContext): {
+  start(spec: RpcRunnerSpec): Promise<RpcChildHandle>
+  settleTeardowns(): Promise<void>
+} {
   const runner = buildProcessChildRunner(build)
   const resolveInheritedExtensions = build.resolveInheritedExtensions ?? createInheritedExtensionsResolver(build)
   return {
     settleTeardowns: () => runner.settleTeardowns(),
     start: async (spec) => {
-      const filtered = withoutExcludedRpcFallbacks(spec, build.excludeModels)
-      return runner.start(filtered.extensions === undefined ? { ...filtered, extensions: await resolveInheritedExtensions() } : filtered)
+      const admitted = await admitProcessLaunch(spec, build)
+      return runner.start(
+        admitted.extensions === undefined ? { ...admitted, extensions: await resolveInheritedExtensions() } : admitted,
+      )
     },
   }
 }
@@ -197,10 +239,19 @@ export function buildRespawnRunner(
  */
 export function buildProcessChildRunner(build: RunnerBuildContext): RpcHostRunner | RpcProcessRunner {
   const inheritedExtensions = parseExtensionEntries(process.argv)
-  const modelAdmission = build.excludeModels === undefined ? {} : { modelAdmission: createRpcModelAdmission({ excludeModels: build.excludeModels }) }
+  const modelAdmission =
+    build.excludeModels === undefined
+      ? {}
+      : { modelAdmission: createRpcModelAdmission({ excludeModels: build.excludeModels }) }
+  const parentLink = {
+    ...(build.dialogForwarder === undefined ? {} : { dialogs: build.dialogForwarder }),
+    ...(build.parentPermission === undefined ? {} : { parentPermission: build.parentPermission }),
+  }
   const perChild = new RpcProcessRunner({
     inheritedExtensions,
+    ...(build.allowedProviders === undefined ? {} : { allowedProviders: build.allowedProviders }),
     ...modelAdmission,
+    ...parentLink,
     ...(build.onHostWarning === undefined ? {} : { onWarning: build.onHostWarning }),
   })
   const platform = build.platform ?? process.platform
@@ -214,6 +265,7 @@ export function buildProcessChildRunner(build: RunnerBuildContext): RpcHostRunne
     agentDir: build.agentDir ?? resolveAgentHome({ env }),
     env,
     inheritedExtensions,
+    ...parentLink,
     fallback: perChild,
     ...(build.onHostWarning === undefined ? {} : { onWarning: build.onHostWarning }),
     ensureDaemon: routing.ensureDaemon,

@@ -10,7 +10,9 @@ import { IdleInjectionCoordinator } from "../../extension/idle-injection-coordin
 import {
   TEAM_MEMBER_LIVENESS_MESSAGE_TYPE,
   createTeamMemberLivenessNotifier,
+  livenessDeliveryKeysFromSessionText,
 } from "./member-liveness"
+import { remainingTestTime } from "../../../../../test-support/test-deadline"
 
 const roots: string[] = []
 
@@ -45,12 +47,21 @@ describe("team member liveness notifier", () => {
     const scheduled: Array<() => void> = []
     const coordinator = new IdleInjectionCoordinator(
       (message, options) => {
-        expect(options.items.every(item => item.runRef?.kind === "team"
-          && item.runRef.id === "11111111-1111-4111-8111-111111111111")).toBe(true)
-        pi.sendMessage({ ...message, content: options.items.map(item => item.content).join("\n\n") },
-          { triggerTurn: true, deliverAs: options.deliverAs })
+        expect(
+          options.items.every(
+            (item) => item.runRef?.kind === "team" && item.runRef.id === "11111111-1111-4111-8111-111111111111",
+          ),
+        ).toBe(true)
+        pi.sendMessage(
+          { ...message, content: options.items.map((item) => item.content).join("\n\n") },
+          { triggerTurn: true, deliverAs: options.deliverAs },
+        )
       },
-      { scheduleFlush: (flush) => { scheduled.push(flush) } },
+      {
+        scheduleFlush: (flush) => {
+          scheduled.push(flush)
+        },
+      },
     )
     const notifier = createTeamMemberLivenessNotifier({ pi, coordinator, isStreaming: () => true })
 
@@ -58,24 +69,29 @@ describe("team member liveness notifier", () => {
     notifier.notifyTerminal(memberRecord())
     for (const flush of scheduled) flush()
 
-    expect(pi.messages).toEqual([{
-      message: {
-        customType: "omo-senpi:wake",
-        content: "Team member liveness: alpha exited abnormally; last known state: error. Reason: RPC child killed by signal SIGKILL",
-        display: false,
-        details: [{
-          customType: TEAM_MEMBER_LIVENESS_MESSAGE_TYPE,
-          details: {
-              memberName: "alpha",
-              lastKnownState: "error",
-              reason: "RPC child killed by signal SIGKILL",
-              killed: true,
-              deliveryKey: "team-member-liveness:st_00000001:0",
-          },
-        }],
+    expect(pi.messages).toEqual([
+      {
+        message: {
+          customType: "omo-senpi:wake",
+          content:
+            "Team member liveness: alpha exited abnormally; last known state: error. Reason: RPC child killed by signal SIGKILL",
+          display: false,
+          details: [
+            {
+              customType: TEAM_MEMBER_LIVENESS_MESSAGE_TYPE,
+              details: {
+                memberName: "alpha",
+                lastKnownState: "error",
+                reason: "RPC child killed by signal SIGKILL",
+                killed: true,
+                deliveryKey: "team-member-liveness:st_00000001:0",
+              },
+            },
+          ],
+        },
+        options: { triggerTurn: true, deliverAs: "steer" },
       },
-      options: { triggerTurn: true, deliverAs: "steer" },
-    }])
+    ])
   })
 
   test("#given an injected liveness message not yet persisted #when persistence checks run #then ack waits for the exact JSONL marker", async () => {
@@ -85,7 +101,9 @@ describe("team member liveness notifier", () => {
     const persisted: number[] = []
     const retries: Array<() => void> = []
     let resolvePersisted: () => void = () => undefined
-    const persistedSignal = new Promise<void>((resolve) => { resolvePersisted = resolve })
+    const persistedSignal = new Promise<void>((resolve) => {
+      resolvePersisted = resolve
+    })
     const notifier = createTeamMemberLivenessNotifier({
       pi: new FakeExtensionAPI(),
       isStreaming: () => false,
@@ -102,15 +120,18 @@ describe("team member liveness notifier", () => {
     expect(persisted).toEqual([])
     expect(retries).toHaveLength(1)
 
-    writeFileSync(sessionFile, `${JSON.stringify({
-      type: "custom_message",
-      customType: TEAM_MEMBER_LIVENESS_MESSAGE_TYPE,
-      content: "liveness",
-      display: false,
-      details: { deliveryKey: "team-member-liveness:st_00000001:0" },
-    })}\n`)
+    writeFileSync(
+      sessionFile,
+      `${JSON.stringify({
+        type: "custom_message",
+        customType: TEAM_MEMBER_LIVENESS_MESSAGE_TYPE,
+        content: "liveness",
+        display: false,
+        details: { deliveryKey: "team-member-liveness:st_00000001:0" },
+      })}\n`,
+    )
     retries.shift()?.()
-    await withTimeout(persistedSignal, 1_000)
+    await withTimeout(persistedSignal, remainingTestTime(), "persistedSignal")
 
     expect(persisted).toEqual([0])
   })
@@ -127,12 +148,15 @@ describe("team member liveness notifier", () => {
         },
       },
       isStreaming: () => false,
-      scheduleRetry: (retry) => { retries.push(retry); retryQueued.resolve() },
+      scheduleRetry: (retry) => {
+        retries.push(retry)
+        retryQueued.resolve()
+      },
       maxDeliveryRetries: 1,
     })
 
     notifier.notifyTerminal(memberRecord())
-    await withTimeout(retryQueued.promise, 1000)
+    await withTimeout(retryQueued.promise, remainingTestTime(), "retryQueued.promise")
     expect(attempts).toEqual(["send"])
     expect(retries).toHaveLength(1)
 
@@ -152,13 +176,16 @@ describe("team member liveness notifier", () => {
       pi: new FakeExtensionAPI(),
       coordinator,
       isStreaming: () => false,
-      scheduleRetry: (retry) => { retries.push(retry); retryQueued.resolve() },
+      scheduleRetry: (retry) => {
+        retries.push(retry)
+        retryQueued.resolve()
+      },
       maxDeliveryRetries: 1,
     })
 
     notifier.notifyTerminal(memberRecord())
     coordinator.flushOnIdle()
-    await withTimeout(retryQueued.promise, 1000)
+    await withTimeout(retryQueued.promise, remainingTestTime(), "retryQueued.promise")
     expect(retries).toHaveLength(1)
 
     retries.shift()?.()
@@ -214,7 +241,11 @@ describe("team member liveness notifier", () => {
   test("#given a normal member completion #when observed #then no liveness event is injected", () => {
     const sent: Record<string, unknown>[] = []
     const notifier = createTeamMemberLivenessNotifier({
-      pi: { sendMessage: (message) => { sent.push(message) } },
+      pi: {
+        sendMessage: (message) => {
+          sent.push(message)
+        },
+      },
       isStreaming: () => false,
     })
 
@@ -226,16 +257,22 @@ describe("team member liveness notifier", () => {
   test("#given a completed resident process was later marked killed #when observed #then liveness preserves the completed turn as its last known state", () => {
     const sent: Record<string, unknown>[] = []
     const notifier = createTeamMemberLivenessNotifier({
-      pi: { sendMessage: (message) => { sent.push(message) } },
+      pi: {
+        sendMessage: (message) => {
+          sent.push(message)
+        },
+      },
       isStreaming: () => false,
     })
 
-    notifier.notifyTerminal(memberRecord({
-      status: "completed",
-      residency_state: "disposed",
-      killed: true,
-      error_message: "reattach disabled for crashed resident",
-    }))
+    notifier.notifyTerminal(
+      memberRecord({
+        status: "completed",
+        residency_state: "disposed",
+        killed: true,
+        error_message: "reattach disabled for crashed resident",
+      }),
+    )
 
     expect(sent[0]?.details).toMatchObject({
       memberName: "alpha",
@@ -249,7 +286,11 @@ describe("team member liveness notifier", () => {
     // given a member whose errored record was suspended at session shutdown and still awaits revival
     const sent: Record<string, unknown>[] = []
     const notifier = createTeamMemberLivenessNotifier({
-      pi: { sendMessage: (message) => { sent.push(message) } },
+      pi: {
+        sendMessage: (message) => {
+          sent.push(message)
+        },
+      },
       isStreaming: () => false,
     })
 
@@ -260,12 +301,58 @@ describe("team member liveness notifier", () => {
     // then the member is treated as suspended, not dead
     expect(sent).toEqual([])
   })
+
+  test("#given an omo-senpi:wake entry whose details were wrapped under producerDetails #when scanning session text #then its liveness delivery key is extracted", () => {
+    const line = JSON.stringify({
+      type: "custom_message",
+      customType: "omo-senpi:wake",
+      content: "Team member liveness: alpha exited abnormally; last known state: lost.",
+      display: false,
+      details: {
+        ticketId: "ticket-1",
+        producerDetails: [
+          {
+            customType: TEAM_MEMBER_LIVENESS_MESSAGE_TYPE,
+            details: {
+              memberName: "alpha",
+              lastKnownState: "lost",
+              deliveryKey: "team-member-liveness:st_00000001:1",
+            },
+          },
+        ],
+      },
+    })
+
+    expect(livenessDeliveryKeysFromSessionText(`${line}\n`)).toEqual(["team-member-liveness:st_00000001:1"])
+  })
+
+  test("#given coordinator delivery confirms persistence via custody receipt #when flushed #then markDelivered acknowledges the liveness epoch", () => {
+    const deliveredEpochs: number[] = []
+    const coordinator = new IdleInjectionCoordinator((_message, options) =>
+      options.items.map((item) => ({
+        itemId: item.itemId,
+        disposition: "message_persisted" as const,
+        entryId: "entry-1",
+      })),
+    )
+    const notifier = createTeamMemberLivenessNotifier({
+      pi: new FakeExtensionAPI(),
+      coordinator,
+      isStreaming: () => false,
+      markDelivered: (record) => deliveredEpochs.push(record.notification.run_epoch),
+    })
+
+    notifier.notifyTerminal(memberRecord({ notification: { run_epoch: 2, notified_epoch: 1 } }))
+    coordinator.flushOnIdle()
+
+    expect(deliveredEpochs).toEqual([2])
+  })
 })
 
-async function withTimeout<T>(signal: Promise<T>, timeoutMs: number): Promise<T> {
+async function withTimeout<T>(signal: Promise<T>, timeoutMs: number, what: string): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined
   const timeout = new Promise<never>((_resolve, reject) => {
-    timer = setTimeout(() => reject(new Error(`timed out after ${timeoutMs}ms`)), timeoutMs)
+    timer = setTimeout(() => reject(new Error(`${what} did not arrive within ${timeoutMs}ms`)), timeoutMs)
   })
   try {
     return await Promise.race([signal, timeout])

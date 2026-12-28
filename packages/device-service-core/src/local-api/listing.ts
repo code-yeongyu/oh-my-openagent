@@ -1,3 +1,4 @@
+// Vendored from sisyphuslabs/omo-relay-daemon@dbc3ff7841c93b901476842f242d4bc9fb711604 packages/local-api/src/listing.ts
 import { lineBytes } from "./limits.ts";
 import { LocalApiError } from "./errors.ts";
 import type { ListingBegin, ListingEnd, ListingRow, ListingRows } from "./protocol.ts";

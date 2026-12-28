@@ -1,1 +1,1 @@
-export { isMarkdownFile, isSymbolicLink, resolveSymlink, resolveSymlinkAsync } from "@oh-my-opencode/utils"
+export { isMarkdownFile, isSymbolicLink, resolveSymlink } from "@oh-my-opencode/utils"

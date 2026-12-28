@@ -1,6 +1,7 @@
-import { rmSync, writeFileSync } from "node:fs"
+import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 
+import { cleanupSandbox } from "./drive.mjs"
 import {
   createCrashOperations,
   emptyMailboxState,
@@ -9,31 +10,62 @@ import {
   writeRunLogs,
 } from "./team-e2e-crash-state.mjs"
 import { parseEvents, processedMessagePath, unreadMessagePath } from "./team-e2e-support.mjs"
-import { CRASH_RESTART_SCRIPT, CRASH_SEED_SCRIPT, crashReplacementScript } from "./team-e2e-scripts.mjs"
+import { CRASH_RESTART_SCRIPT, crashReplacementScript, crashSeedScript } from "./team-e2e-scripts.mjs"
 
 const HOLD_TIMEOUT_MS = 60_000
 const TEAM_LIVENESS_TYPE = "senpi-task.team-member-liveness"
 const ABNORMAL_MEMBER_STATES = new Set(["error", "lost"])
 
-export function hasCrashLivenessEvent(stdout) {
+const CRASH_LIVENESS_LINE = /^Team member liveness: crash exited abnormally; last known state: (?:error|lost)\./
+
+function wakeEntriesFromDetails(details) {
+  if (Array.isArray(details)) return details
+  if (details !== null && typeof details === "object" && Array.isArray(details.producerDetails)) {
+    return details.producerDetails
+  }
+  return []
+}
+
+function messageCarriesCrashLiveness(message) {
+  if (message === undefined || message === null || typeof message !== "object") return false
+  if (message.customType === TEAM_LIVENESS_TYPE && isCrashLivenessDetails(message.details)) return true
+  if (message.customType !== "omo-senpi:wake") return false
+  if (message.details !== undefined) {
+    return wakeEntriesFromDetails(message.details).some(
+      (entry) => entry?.customType === TEAM_LIVENESS_TYPE && isCrashLivenessDetails(entry.details),
+    )
+  }
+  return message.role === "custom" && typeof message.content === "string" && CRASH_LIVENESS_LINE.test(message.content)
+}
+
+export function hasCrashLivenessEvent(stdout, sessionText = "") {
   for (const event of parseEvents(stdout)) {
     if (event?.type !== "message_start" && event?.type !== "message_end") continue
-    const message = event?.message
-    if (message === undefined || message === null || typeof message !== "object") continue
-    if (message.customType === TEAM_LIVENESS_TYPE && isCrashLivenessDetails(message.details)) return true
-    if (message.customType !== "omo-senpi:wake" || !Array.isArray(message.details)) continue
-    for (const entry of message.details) {
-      if (entry?.customType === TEAM_LIVENESS_TYPE && isCrashLivenessDetails(entry.details)) return true
-    }
+    if (messageCarriesCrashLiveness(event?.message)) return true
+  }
+  for (const entry of parseEvents(sessionText)) {
+    if (entry?.type !== "custom_message") continue
+    if (messageCarriesCrashLiveness(entry)) return true
   }
   return false
 }
 
+function readParentSessionsText(sandbox) {
+  const dir = join(sandbox.root, "sessions")
+  if (!existsSync(dir)) return ""
+  return readdirSync(dir)
+    .filter((entry) => entry.endsWith(".jsonl"))
+    .map((entry) => readFileSync(join(dir, entry), "utf8"))
+    .join("\n")
+}
+
 function isCrashLivenessDetails(details) {
-  return details !== null
-    && typeof details === "object"
-    && details.memberName === "crash"
-    && (ABNORMAL_MEMBER_STATES.has(details.lastKnownState) || details.killed === true)
+  return (
+    details !== null &&
+    typeof details === "object" &&
+    details.memberName === "crash" &&
+    (ABNORMAL_MEMBER_STATES.has(details.lastKnownState) || details.killed === true)
+  )
 }
 
 export async function runCrashRestartScenario(input) {
@@ -52,7 +84,7 @@ export async function runCrashRestartScenario(input) {
       senpiBin: input.senpiBin,
       sandbox,
       prompt: "seed a member delivery and hold after injection",
-      script: CRASH_SEED_SCRIPT,
+      script: crashSeedScript(join(sandbox.root, "crash-lead-hold")),
       extraEnv: { SENPI_TASK_QA_HOLD_AFTER_INJECT: markerPath },
     })
     const target = await ops.pollUntil(
@@ -63,20 +95,20 @@ export async function runCrashRestartScenario(input) {
     const before = ops.readCrashReservationState(sandbox, target)
     const parentAliveAtHold = initial.pid !== undefined && ops.isProcessAlive(initial.pid)
     const memberAliveAtHold = target.pid !== undefined && ops.isProcessAlive(target.pid)
-    const memberKilled = parentAliveAtHold && memberAliveAtHold && target.pid !== undefined
-      ? ops.killProcess(target.pid)
-      : false
+    const memberKilled =
+      parentAliveAtHold && memberAliveAtHold && target.pid !== undefined ? ops.killProcess(target.pid) : false
     const memberTerminal = memberKilled
       ? await ops.pollUntil(
-        () => Promise.resolve(ops.readMemberTerminal(sandbox, target)),
-        (value) => value.kind !== undefined,
-        HOLD_TIMEOUT_MS,
-      )
+          () => Promise.resolve(ops.readMemberTerminal(sandbox, target)),
+          (value) => value.kind !== undefined,
+          HOLD_TIMEOUT_MS,
+        )
       : { kind: undefined }
     const parentAliveBeforeTermination = initial.pid !== undefined && ops.isProcessAlive(initial.pid)
-    const parentTermination = parentAliveBeforeTermination && memberTerminal.kind !== undefined && initial.pid !== undefined
-      ? await ops.terminateProcessTree(initial.pid)
-      : failedParentTermination(initial.pid, "parent was not live after the member terminal transition")
+    const parentTermination =
+      parentAliveBeforeTermination && memberTerminal.kind !== undefined && initial.pid !== undefined
+        ? await ops.terminateProcessTree(initial.pid)
+        : failedParentTermination(initial.pid, "parent was not live after the member terminal transition")
     const reservationAged = target.ready ? ops.ageCrashReservation(sandbox, target) : false
     const initialResult = await initial.completion
     const afterKillRecord = target.taskId === undefined ? undefined : ops.taskRecord(sandbox, target.taskId)
@@ -97,7 +129,7 @@ export async function runCrashRestartScenario(input) {
       }).completion
       restartStatus = restartResult.status
       writeRunLogs(input.outDir, "crash-restart", restartResult)
-      livenessInjected = hasCrashLivenessEvent(restartResult.stdout)
+      livenessInjected = hasCrashLivenessEvent(restartResult.stdout, readParentSessionsText(sandbox))
       afterRestartRecord = target.taskId === undefined ? undefined : ops.taskRecord(sandbox, target.taskId)
       afterReclaim = ops.readPostCrashMailbox(sandbox, target)
       afterReplacement = await runReplacementMember(input, sandbox, target, ops)
@@ -124,7 +156,7 @@ export async function runCrashRestartScenario(input) {
     writeFileSync(join(input.outDir, "crash-recovery.json"), `${JSON.stringify(evidence, null, 2)}\n`)
     return evaluateCrashRecovery(evidence)
   } finally {
-    rmSync(sandbox.root, { recursive: true, force: true })
+    cleanupSandbox(sandbox)
   }
 }
 
@@ -132,33 +164,32 @@ export function evaluateCrashRecovery(evidence) {
   const runEpoch = evidence.afterRestartRecord?.notification?.run_epoch
   const livenessNotifiedEpoch = evidence.afterRestartRecord?.notification?.liveness_notified_epoch
   return {
-    crashHoldReached: evidence.target.ready && evidence.parentAliveAtHold === true && evidence.memberAliveAtHold === true,
+    crashHoldReached:
+      evidence.target.ready && evidence.parentAliveAtHold === true && evidence.memberAliveAtHold === true,
     crashKilledMemberAtHold:
-      evidence.memberKilled === true
-      && evidence.memberTerminal?.kind !== undefined
-      && evidence.parentAliveBeforeTermination === true
-      && evidence.parentTermination?.kind === "terminated"
-      && evidence.initialStatus !== 0,
+      evidence.memberKilled === true &&
+      evidence.memberTerminal?.kind !== undefined &&
+      evidence.parentAliveBeforeTermination === true &&
+      evidence.parentTermination?.kind === "terminated" &&
+      evidence.initialStatus !== 0,
     crashReservationUncommittedAtKill:
-      evidence.before.reservedExists === true
-      && evidence.before.processedExists === false
-      && evidence.before.eventCount === 0,
+      evidence.before.reservedExists === true &&
+      evidence.before.processedExists === false &&
+      evidence.before.eventCount === 0,
     crashReservationRestoredUnread:
-      evidence.reservationAged === true
-      && evidence.afterReclaim.reservedExists === false
-      && evidence.afterReclaim.unreadExists === true,
+      evidence.reservationAged === true &&
+      evidence.afterReclaim.reservedExists === false &&
+      evidence.afterReclaim.unreadExists === true,
     crashReservationNoResidue: evidence.afterReplacement.reservedExists === false,
     crashReservedMessageDeliveredExactlyOnce:
-      evidence.afterReplacement.unreadExists === false
-      && evidence.afterReplacement.processedExists === true
-      && evidence.afterReplacement.eventCount === 1
-      && evidence.afterReplacement.envelopeCount === 1,
+      evidence.afterReplacement.unreadExists === false &&
+      evidence.afterReplacement.processedExists === true &&
+      evidence.afterReplacement.eventCount === 1 &&
+      evidence.afterReplacement.envelopeCount === 1,
     crashRestartExitClean: evidence.restartStatus === 0,
     crashLivenessInjectedToLead: evidence.livenessInjected === true,
     crashLivenessAcknowledged:
-      typeof runEpoch === "number"
-      && typeof livenessNotifiedEpoch === "number"
-      && livenessNotifiedEpoch >= runEpoch,
+      typeof runEpoch === "number" && typeof livenessNotifiedEpoch === "number" && livenessNotifiedEpoch >= runEpoch,
   }
 }
 

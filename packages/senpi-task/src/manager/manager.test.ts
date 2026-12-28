@@ -4,7 +4,6 @@ import { afterEach, describe, expect, test } from "bun:test"
 
 import type { Theme, ThemeColor } from "@code-yeongyu/senpi"
 
-import "./residency-unlimited.test"
 import { createTaskLifecycle } from "../lifecycle"
 import type { ResidentHandle, ResidencyRegistry } from "../lifecycle"
 import type { ResolvedModelRecord } from "../state"
@@ -29,6 +28,7 @@ import {
 import { createTaskManager } from "./manager"
 import type { ChildPlanner, ManagedRunner, SpawnAdmission, TaskManager } from "./types"
 import { NO_HOST_ENDPOINT } from "../lifecycle/host-session"
+import { ownedTaskState } from "../store/__fixtures__/owned-task-state"
 
 const RENDERER_THEME = {
   fg: (_color: ThemeColor, text: string) => text,
@@ -52,7 +52,7 @@ function toResidentHandle(handle: ManagedChildHandle | undefined): ResidentHandl
 
 function makeLifecycleManager(runner: ManagedRunner, config = settings({ default_concurrency: 1, max_depth: 1 })) {
   const project = tempProject()
-  const store = createTaskRecordStore({ project_dir: project })
+  const store = createTaskRecordStore(ownedTaskState(project))
   let managerRef: TaskManager | undefined
   const getManager = (): TaskManager => {
     if (managerRef === undefined) throw new Error("manager accessed before test composition finished")
@@ -398,7 +398,11 @@ describe("TaskManager.start", () => {
     })
     const runner = new FakeRunner()
     runner.childEffectiveModel = { provider: "anthropic", id: "model-b" }
-    const { manager, store } = makeManager({ planner, process: runner, config: settings({ default_execution_mode: "process" }) })
+    const { manager, store } = makeManager({
+      planner,
+      process: runner,
+      config: settings({ default_execution_mode: "process" }),
+    })
 
     // when
     const result = await manager.start(baseSpec({}))
@@ -413,7 +417,7 @@ describe("TaskManager.start", () => {
     expect(result.effective_model).toMatchObject({ provider: "anthropic", model_id: "model-b" })
   })
 
-  test("#given a resolved ultrabrain plan whose runner throws #when the real task mapping renders start_failed #then resolved context reaches the error row without the prompt", async () => {
+  test("#given a resolved unspecified-low plan whose runner throws #when the real task mapping renders start_failed #then resolved context reaches the error row without the prompt", async () => {
     // given
     const resolvedModel: ResolvedModelRecord = {
       provider: "openai",
@@ -424,7 +428,7 @@ describe("TaskManager.start", () => {
     }
     const planner: ChildPlanner = () => ({
       kind: "resolved",
-      plan: { model: "openai/gpt-5.6-sol", resolved_model: resolvedModel, category: "ultrabrain" },
+      plan: { model: "openai/gpt-5.6-sol", resolved_model: resolvedModel, category: "unspecified-low" },
     })
     const runner = new FakeRunner()
     runner.throwOnStart = true
@@ -434,7 +438,7 @@ describe("TaskManager.start", () => {
     // when
     const result = await buildTaskExecute(makeDeps(manager))(
       "call-start-failed",
-      { prompt: privatePrompt, category: "ultrabrain", run_in_background: true },
+      { prompt: privatePrompt, category: "unspecified-low", run_in_background: true },
       undefined,
       undefined,
       CTX,
@@ -447,7 +451,7 @@ describe("TaskManager.start", () => {
       status: "error",
       mode: "spawn",
       name: result.details.task_id,
-      category: "ultrabrain",
+      category: "unspecified-low",
       execution_mode: "in-process",
       model: "openai/gpt-5.6-sol",
       resolved_model: resolvedModel,
@@ -455,7 +459,7 @@ describe("TaskManager.start", () => {
       reason: "Task runner failed to start.",
     })
     expect(row).toBe(
-      `task category:ultrabrain(openai/gpt-5.6-sol:xhigh) <i>background</i> error id:${result.details.task_id} reason:Task runner failed to start.`,
+      `task category:unspecified-low(openai/gpt-5.6-sol:xhigh) <i>background</i> error id:${result.details.task_id} reason:Task runner failed to start.`,
     )
     expect(JSON.stringify({ result, row })).not.toContain(privatePrompt)
   })
@@ -566,7 +570,11 @@ describe("TaskManager.waitFor", () => {
 describe("TaskManager child subscriptions", () => {
   test("#given a pending task #when its concurrency slot is promoted #then the deferred child listener attaches to its managed handle", async () => {
     const runner = new FakeRunner()
-    const { manager } = makeManager({ config: settings({ default_concurrency: 1 }), inProcess: runner, process: runner })
+    const { manager } = makeManager({
+      config: settings({ default_concurrency: 1 }),
+      inProcess: runner,
+      process: runner,
+    })
     const first = await manager.start(baseSpec({ name: "running" }))
     const queued = await manager.start(baseSpec({ name: "queued" }))
     if (first.kind !== "started" || queued.kind !== "started") throw new Error("expected starts")
@@ -609,7 +617,9 @@ describe("TaskManager pending cancellation", () => {
     expect((await waiting).status).toBe("cancelled")
     expect(store.load(queued.task_id)?.status).toBe("cancelled")
     expect(store.load(queued.task_id)?.residency_state).toBe("disposed")
-    expect(manager.list({ scope: "all" }).find((entry) => entry.record.task_id === queued.task_id)?.queue_position).toBeUndefined()
+    expect(
+      manager.list({ scope: "all" }).find((entry) => entry.record.task_id === queued.task_id)?.queue_position,
+    ).toBeUndefined()
 
     const later = await manager.start(baseSpec({ name: "later" }))
     expect(later.kind).toBe("started")
@@ -621,7 +631,7 @@ describe("TaskManager pending cancellation", () => {
   test("#given a grant whose start transition loses to cancel w2pend #when the slot transfers #then the runner is skipped and the slot is released", async () => {
     // given
     const project = tempProject()
-    const backing = createTaskRecordStore({ project_dir: project })
+    const backing = createTaskRecordStore(ownedTaskState(project))
     let cancelBeforeStartTaskId: string | undefined
     const store = {
       ...backing,

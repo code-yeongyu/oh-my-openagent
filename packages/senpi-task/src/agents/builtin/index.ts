@@ -3,7 +3,6 @@ import type { AgentDefinition } from "../types"
 import { CODE_REVIEWER_AGENT } from "./code-reviewer"
 import { EXPLORE_AGENT } from "./explore"
 import { GATE_REVIEWER_AGENT } from "./gate-reviewer"
-import { LIBRARIAN_AGENT } from "./librarian"
 import { PLAN_CONSULTANT_AGENT } from "./plan-consultant"
 import { PLAN_REVIEWER_AGENT } from "./plan-reviewer"
 import { QA_EXECUTOR_AGENT } from "./qa-executor"
@@ -13,7 +12,6 @@ export { AGENT_FALLBACK_CHAINS } from "./fallback-chains"
 
 export const CURATED_READONLY_AGENT_DEFAULTS: readonly AgentDefinition[] = [
   EXPLORE_AGENT,
-  LIBRARIAN_AGENT,
   PLAN_CONSULTANT_AGENT,
   PLAN_REVIEWER_AGENT,
 ] as const

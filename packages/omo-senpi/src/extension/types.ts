@@ -16,10 +16,17 @@ export type ReadClassifier = (input: {
 
 export interface BeforeAgentStartHandlerOptions {
   previewSafe?: boolean
+  /** senpi `runs`: the side of a split session this handler belongs on; a fused session registers it either way. */
+  runs?: "brain" | "hand"
   /** Stable omo subscriber name, retained in bundled settle diagnostics. */
   hookLabel?: string
   /** Required read-only status delivery before host settlement; never journal writes, reflection or recovery. */
   settleDelivery?: boolean
+}
+
+/** senpi's `context` registration option: `false` declares that the handler never edits a message it is given in place. */
+export interface ContextHandlerOptions {
+  mutatesMessages?: boolean
 }
 
 export interface SettleObserver {
@@ -28,14 +35,58 @@ export interface SettleObserver {
   phase(label: string): void
 }
 
+type DialogOptions = {
+  readonly signal?: AbortSignal
+  readonly timeout?: number
+  readonly toolCallId?: string
+  readonly parentToolCallId?: string
+}
+
+/** The prompting dialogs of senpi's ExtensionUIContext; `input`/`editor` are optional so narrow fakes still fit. */
+export interface DialogUi {
+  select(title: string, options: string[], opts?: DialogOptions): Promise<string | undefined>
+  confirm(title: string, message: string, opts?: DialogOptions): Promise<boolean>
+  input?(title: string, placeholder?: string, opts?: DialogOptions): Promise<string | undefined>
+  editor?(title: string, prefill?: string, opts?: DialogOptions): Promise<string | undefined>
+}
+
 /** Figures for one section of senpi's on-demand memory report. */
 export type MemoryReporter = () => Readonly<Record<string, number>>
 
 /** Structural transport capability; absent on internal calls and older hosts. */
+/** senpi's `rpc.handle` options: `observe` marks a side-effect-free read that `read_extension_state` may reach (senpi#7107). */
+export interface ExtensionRpcHandleOptions {
+  readonly observe?: "device" | "session"
+}
+
 export interface ExtensionRpcRequestContext {
   readonly ownerId: string
   readonly disconnectSignal: AbortSignal
   readonly admit: <T>(dispatch: () => T) => T
+}
+
+/** senpi's `monitor` rpc remote-target seam (oh-my-openagent#12719): a `<device>/<session>` or `<device>/*` target. */
+export type RpcRemoteTarget = { readonly device: string; readonly session: string }
+export type RpcRemoteRow = { readonly sessionId: string; readonly durableSessionId?: string; readonly status: string }
+export type RpcRemoteState = {
+  readonly rows: readonly RpcRemoteRow[]
+  readonly settledTurns?: readonly { readonly sessionId: string; readonly turnId: string }[]
+  readonly cursor?: string
+}
+export type RpcRemoteHandlers = {
+  readonly record: (record: Readonly<Record<string, unknown>>) => void
+  readonly resynced: (state: RpcRemoteState) => void
+  readonly lost: (reason: string) => void
+  readonly ended: (reason: string) => void
+  readonly cursor?: (cursor: string) => void
+}
+export type RpcRemoteOpenOptions = { readonly events?: unknown; readonly resumeFrom?: string }
+export type RpcRemoteSource = {
+  open(
+    target: RpcRemoteTarget,
+    options: RpcRemoteOpenOptions,
+    handlers: RpcRemoteHandlers,
+  ): Promise<{ readonly initial: RpcRemoteState; readonly stop: () => void }>
 }
 
 export interface SenpiExtensionAPI {
@@ -56,11 +107,15 @@ export interface SenpiExtensionAPI {
   on(
     event: string,
     handler: (payload: unknown, ctx?: unknown, observer?: SettleObserver) => unknown | Promise<unknown>,
-    options?: BeforeAgentStartHandlerOptions,
+    options?: BeforeAgentStartHandlerOptions & ContextHandlerOptions,
   ): void
   rpc?: {
     emit(name: string, data: unknown): void
-    handle?(name: string, handler: (data: unknown, context?: ExtensionRpcRequestContext) => unknown | Promise<unknown>): void
+    handle?(
+      name: string,
+      handler: (data: unknown, context?: ExtensionRpcRequestContext) => unknown | Promise<unknown>,
+      options?: ExtensionRpcHandleOptions,
+    ): void
   }
   events?: {
     emit(name: string, data: unknown): void
@@ -86,8 +141,13 @@ export interface SenpiExtensionAPI {
   getSessionName?(): string | undefined
   /** The permission preset senpi enforces for this session (senpi #3301); undefined without the permission system. */
   getPermissionPreset?(): string | undefined
+  /** Dialogs every client attached to the session may answer (senpi#6204); absent on older engines. */
+  readonly sessionDialog?: DialogUi
   sendMessage(message: Record<string, unknown>, options?: Record<string, unknown>): void | Promise<void>
-  sendUserMessage(content: string | readonly Record<string, unknown>[], options?: { deliverAs?: "steer" | "followUp" }): void
+  sendUserMessage(
+    content: string | readonly Record<string, unknown>[],
+    options?: { deliverAs?: "steer" | "followUp" },
+  ): void
   /** senpi's slash-command registry: extension commands, prompt templates, and `skill:<name>` entries. */
   getCommands?(): readonly {
     readonly name: string
@@ -98,6 +158,8 @@ export interface SenpiExtensionAPI {
   /** Feature-detected until the pinned Senpi runtime exports read classifiers. */
   registerReadClassifier?(classifier: ReadClassifier): () => void
   registerRemovedToolHint?(name: string, hint: string): void
+  /** Serves `monitor` rpc remote targets (senpi 2026.11.7+); feature-detected. */
+  registerRpcRemoteSource?(source: RpcRemoteSource): (() => void) | void
   /** Feature-detected: senpi runtimes before 2026.10.7 have no eval-handle capability slot. */
   provideEvalHandleHost?(host: EvalHandleHost): void
   registerMessageRenderer?(customType: string, renderer: unknown): void
@@ -122,11 +184,14 @@ export interface SenpiExtensionAPI {
   ): { readonly text: string; readonly counts: Readonly<Record<string, number>> }
   /**
    * The engine's session lifecycle (senpi#3864). `markRunCompleted` tells it a workflow run finished inside the
-   * current epoch, so the epoch's `done` reads `completion.kind = "run"`. Feature-detected: hosts before senpi
-   * 2026.10.23-1 expose nothing.
+   * current epoch, so the epoch's `done` reads `completion.kind = "run"`. `obligations` names a delivery, so that sending
+   * it again is the same delivery and not a second one. Feature-detected: hosts before senpi 2026.10.23-1 expose nothing.
    */
   readonly lifecycle?: {
     markRunCompleted(run: { readonly runId: string }): void
+    readonly obligations?: {
+      open(key: string, kind: "children" | "background"): { ticket(): string; close(reason: "cancelled"): void }
+    }
   }
   /** Run a command. Feature-detected: hosts older than the release that added it expose nothing. */
   exec?(

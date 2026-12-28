@@ -30,7 +30,10 @@ describe("createBackgroundUpdateCheckRunner — OpenCode-managed sandbox (#4318)
     const getCachedVersion = mock(() => "4.1.2")
     const getLatestVersion = mock(async () => "4.3.1")
     const extractChannel = mock(() => "stable")
-    const syncCachePackageJsonToIntent = mock(() => ({ synced: true, error: null as null | "parse_error" | "write_error" }))
+    const syncCachePackageJsonToIntent = mock(() => ({
+      synced: true,
+      error: null as null | "parse_error" | "write_error",
+    }))
     const invalidatePackage = mock(() => true)
     const runBunInstallWithDetails = mock(async () => ({ success: true }))
     const getOpenCodeCacheDir = mock(() => "/cache")
@@ -39,7 +42,9 @@ describe("createBackgroundUpdateCheckRunner — OpenCode-managed sandbox (#4318)
     const showUpdateAvailableToast = mock(async () => {})
     const showAutoUpdatedToast = mock(async () => {})
     const logCalls: unknown[][] = []
-    const log = mock((...args: unknown[]) => { logCalls.push(args) })
+    const log = mock((...args: unknown[]) => {
+      logCalls.push(args)
+    })
 
     // KEY: import.meta.url resolves to a workspace that is neither the flat
     // cacheDir nor configDir — i.e. an OpenCode-managed sandbox. The current
@@ -53,7 +58,8 @@ describe("createBackgroundUpdateCheckRunner — OpenCode-managed sandbox (#4318)
       // The deps shape uses node's `join`; positional posix is enough for the
       // mocks below and lets us avoid pulling in node:path in this test.
       join: joinPosix as unknown as typeof import("node:path").join,
-      runBunInstallWithDetails: runBunInstallWithDetails as unknown as typeof import("../../../cli/config-manager").runBunInstallWithDetails,
+      runBunInstallWithDetails:
+        runBunInstallWithDetails as unknown as typeof import("../../../cli/config-manager").runBunInstallWithDetails,
       log: log as unknown as typeof import("../../../shared/logger").log,
       getOpenCodeCacheDir,
       getOpenCodeConfigPaths,
@@ -62,7 +68,8 @@ describe("createBackgroundUpdateCheckRunner — OpenCode-managed sandbox (#4318)
       findPluginEntry,
       getCachedVersion,
       getLatestVersion,
-      syncCachePackageJsonToIntent: syncCachePackageJsonToIntent as unknown as typeof import("../checker").syncCachePackageJsonToIntent,
+      syncCachePackageJsonToIntent:
+        syncCachePackageJsonToIntent as unknown as typeof import("../checker").syncCachePackageJsonToIntent,
       showUpdateAvailableToast,
       showAutoUpdatedToast,
       getModuleHostingWorkspace,
@@ -95,7 +102,10 @@ describe("createBackgroundUpdateCheckRunner — OpenCode-managed sandbox (#4318)
     const getCachedVersion = mock(() => "4.1.2")
     const getLatestVersion = mock(async () => "4.3.1")
     const extractChannel = mock(() => "stable")
-    const syncCachePackageJsonToIntent = mock(() => ({ synced: true, error: null as null | "parse_error" | "write_error" }))
+    const syncCachePackageJsonToIntent = mock(() => ({
+      synced: true,
+      error: null as null | "parse_error" | "write_error",
+    }))
     const invalidatePackage = mock(() => true)
     const runBunInstallWithDetails = mock(async () => ({ success: true }))
     const getOpenCodeCacheDir = mock(() => "/cache")
@@ -110,7 +120,8 @@ describe("createBackgroundUpdateCheckRunner — OpenCode-managed sandbox (#4318)
     const runner = createBackgroundUpdateCheckRunner({
       existsSync,
       join: joinPosix as unknown as typeof import("node:path").join,
-      runBunInstallWithDetails: runBunInstallWithDetails as unknown as typeof import("../../../cli/config-manager").runBunInstallWithDetails,
+      runBunInstallWithDetails:
+        runBunInstallWithDetails as unknown as typeof import("../../../cli/config-manager").runBunInstallWithDetails,
       log: log as unknown as typeof import("../../../shared/logger").log,
       getOpenCodeCacheDir,
       getOpenCodeConfigPaths,
@@ -119,7 +130,8 @@ describe("createBackgroundUpdateCheckRunner — OpenCode-managed sandbox (#4318)
       findPluginEntry,
       getCachedVersion,
       getLatestVersion,
-      syncCachePackageJsonToIntent: syncCachePackageJsonToIntent as unknown as typeof import("../checker").syncCachePackageJsonToIntent,
+      syncCachePackageJsonToIntent:
+        syncCachePackageJsonToIntent as unknown as typeof import("../checker").syncCachePackageJsonToIntent,
       showUpdateAvailableToast,
       showAutoUpdatedToast,
       getModuleHostingWorkspace,
@@ -150,7 +162,10 @@ describe("createBackgroundUpdateCheckRunner — OpenCode-managed sandbox (#4318)
     const getCachedVersion = mock(() => "4.1.2")
     const getLatestVersion = mock(async () => "4.3.1")
     const extractChannel = mock(() => "stable")
-    const syncCachePackageJsonToIntent = mock(() => ({ synced: true, error: null as null | "parse_error" | "write_error" }))
+    const syncCachePackageJsonToIntent = mock(() => ({
+      synced: true,
+      error: null as null | "parse_error" | "write_error",
+    }))
     const invalidatePackage = mock(() => true)
     const runBunInstallWithDetails = mock(async () => {
       throw nonError
@@ -166,7 +181,8 @@ describe("createBackgroundUpdateCheckRunner — OpenCode-managed sandbox (#4318)
     const runner = createBackgroundUpdateCheckRunner({
       existsSync,
       join: joinPosix as unknown as typeof import("node:path").join,
-      runBunInstallWithDetails: runBunInstallWithDetails as unknown as typeof import("../../../cli/config-manager").runBunInstallWithDetails,
+      runBunInstallWithDetails:
+        runBunInstallWithDetails as unknown as typeof import("../../../cli/config-manager").runBunInstallWithDetails,
       log: log as unknown as typeof import("../../../shared/logger").log,
       getOpenCodeCacheDir,
       getOpenCodeConfigPaths,
@@ -175,7 +191,8 @@ describe("createBackgroundUpdateCheckRunner — OpenCode-managed sandbox (#4318)
       findPluginEntry,
       getCachedVersion,
       getLatestVersion,
-      syncCachePackageJsonToIntent: syncCachePackageJsonToIntent as unknown as typeof import("../checker").syncCachePackageJsonToIntent,
+      syncCachePackageJsonToIntent:
+        syncCachePackageJsonToIntent as unknown as typeof import("../checker").syncCachePackageJsonToIntent,
       showUpdateAvailableToast,
       showAutoUpdatedToast,
       getModuleHostingWorkspace,
@@ -213,7 +230,9 @@ describe("createBackgroundUpdateCheckRunner — sandbox refresh + strictly-newer
     const deps = {
       existsSync: mock(() => false),
       join: joinPosix as unknown as typeof import("node:path").join,
-      runBunInstallWithDetails: mock(async () => ({ success: true })) as unknown as typeof import("../../../cli/config-manager").runBunInstallWithDetails,
+      runBunInstallWithDetails: mock(async () => ({
+        success: true,
+      })) as unknown as typeof import("../../../cli/config-manager").runBunInstallWithDetails,
       log: mock(() => {}) as unknown as typeof import("../../../shared/logger").log,
       getOpenCodeCacheDir: mock(() => "/cache"),
       getOpenCodeConfigPaths: mock(() => ({ configDir })),
@@ -222,7 +241,10 @@ describe("createBackgroundUpdateCheckRunner — sandbox refresh + strictly-newer
       findPluginEntry,
       getCachedVersion: mock(() => overrides.cachedVersion),
       getLatestVersion: mock(async () => overrides.latestVersion),
-      syncCachePackageJsonToIntent: mock(() => ({ synced: true, error: null as null | "parse_error" | "write_error" })) as unknown as typeof import("../checker").syncCachePackageJsonToIntent,
+      syncCachePackageJsonToIntent: mock(() => ({
+        synced: true,
+        error: null as null | "parse_error" | "write_error",
+      })) as unknown as typeof import("../checker").syncCachePackageJsonToIntent,
       showUpdateAvailableToast: mock(async () => {}),
       showAutoUpdatedToast: mock(async () => {}),
       getModuleHostingWorkspace: mock(() => sandboxDir),
@@ -308,8 +330,84 @@ describe("createBackgroundUpdateCheckRunner — sandbox refresh + strictly-newer
     await runner(createCtx(), /* autoUpdate */ true, restartToApply)
 
     // then - the message points at the directory to remove
-    const [, , message] = deps.showUpdateAvailableToast.mock.calls[0] as unknown as [unknown, string, (isUpdate: boolean, latest?: string) => string]
+    const [, , message] = deps.showUpdateAvailableToast.mock.calls[0] as unknown as [
+      unknown,
+      string,
+      (isUpdate: boolean, latest?: string) => string,
+    ]
     expect(message).not.toBe(restartToApply)
     expect(message(true, "5.0.0-beta.89")).toContain(sandboxDir)
+  })
+
+  test("#given registry lookup returns null #when the background check runs #then it reports fetch-failed so the hook can retry (#17606)", async () => {
+    // given
+    const { deps } = createSandboxDeps({ cachedVersion: "5.1.120", latestVersion: "5.1.164" })
+    deps.getLatestVersion = mock(async () => null as unknown as string)
+    const runner = createBackgroundUpdateCheckRunner(deps as Parameters<typeof createBackgroundUpdateCheckRunner>[0])
+
+    // when
+    const result = await runner(createCtx(), true, (_isUpdate, latest) => `v${latest} available.`)
+
+    // then
+    expect(result).toEqual({ status: "fetch-failed" })
+  })
+
+  test("#given an OpenCode-managed sandbox where side-by-side staging succeeds #when the background check runs #then the update is applied for the next start without deferring to exit (#17606)", async () => {
+    // given
+    const { deps, sandboxDir } = createSandboxDeps({ cachedVersion: "5.1.120", latestVersion: "5.1.164" })
+    const stageSandboxUpdate = mock(async () => ({
+      status: "staged" as const,
+      installedVersion: "5.1.164",
+      sandboxDir: "/cache/packages/.oh-my-openagent@beta.gen-5.1.164",
+    }))
+    const runner = createBackgroundUpdateCheckRunner({
+      ...deps,
+      stageSandboxUpdate,
+    } as Parameters<typeof createBackgroundUpdateCheckRunner>[0])
+
+    // when
+    const result = await runner(createCtx(), true, (_isUpdate, latest) => `v${latest} available.`)
+
+    // then
+    expect(stageSandboxUpdate).toHaveBeenCalledTimes(1)
+    expect(stageSandboxUpdate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        sandboxDir,
+        currentVersion: "5.1.120",
+        targetVersion: "5.1.164",
+      }),
+    )
+    expect(deps.scheduleSandboxRefresh).not.toHaveBeenCalled()
+    expect(deps.showAutoUpdatedToast).toHaveBeenCalledWith(expect.anything(), "5.1.120", "5.1.164")
+    expect(result).toEqual(expect.objectContaining({ status: "updated", latestVersion: "5.1.164" }))
+  })
+
+  test("#given another process already staged the update #when shouldNotify suppresses duplicates #then toast fires once per version (#17606)", async () => {
+    // given
+    const { deps } = createSandboxDeps({ cachedVersion: "5.1.120", latestVersion: "5.1.164" })
+    const stageSandboxUpdate = mock(async () => ({
+      status: "already-staged" as const,
+      installedVersion: "5.1.164",
+    }))
+    const runner = createBackgroundUpdateCheckRunner({
+      ...deps,
+      stageSandboxUpdate,
+    } as Parameters<typeof createBackgroundUpdateCheckRunner>[0])
+    const seen = new Set<string>()
+    const shouldNotify = (key: string) => {
+      if (seen.has(key)) return false
+      seen.add(key)
+      return true
+    }
+
+    // when
+    const first = await runner(createCtx(), true, (_isUpdate, latest) => `v${latest} available.`, { shouldNotify })
+    const second = await runner(createCtx(), true, (_isUpdate, latest) => `v${latest} available.`, { shouldNotify })
+
+    // then
+    expect(first.status).toBe("updated")
+    expect(second.status).toBe("updated")
+    expect(deps.showAutoUpdatedToast).toHaveBeenCalledTimes(1)
+    expect(deps.scheduleSandboxRefresh).not.toHaveBeenCalled()
   })
 })

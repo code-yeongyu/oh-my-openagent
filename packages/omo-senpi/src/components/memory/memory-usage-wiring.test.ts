@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import { writeFile } from "node:fs/promises"
 import { join } from "node:path"
+import { acquireLock, createLockRecord, releaseLock } from "@oh-my-opencode/memory-core"
 import { FakeExtensionAPI } from "../../../test-support/fake-extension-api"
 import { readMemoryUsageLedger, memoryUsagePaths } from "./memory-usage-ledger"
 import { MemoryUsageTracker } from "./memory-usage-tracker"
@@ -14,7 +15,7 @@ describe("registerMemoryUsage", () => {
     const pi = new FakeExtensionAPI()
     const sessionContext = eventContext("session-1")
     const trackers = registerMemoryUsage(pi, {
-      resolveContext: (candidate) => candidate === sessionContext ? context : undefined,
+      resolveContext: (candidate) => (candidate === sessionContext ? context : undefined),
       resolveCwd: () => repoDir,
       now: () => new Date("2026-01-15T10:00:00Z"),
     })
@@ -117,11 +118,7 @@ describe("registerMemoryUsage", () => {
       resolveCwd: () => repoDir,
       now: () => new Date("2026-01-15T10:00:00Z"),
     })
-    await pi.dispatch(
-      "tool_call",
-      toolCall("read", { path: "/tmp/some-other-file.md" }),
-      eventContext("session-1"),
-    )
+    await pi.dispatch("tool_call", toolCall("read", { path: "/tmp/some-other-file.md" }), eventContext("session-1"))
     const tracker = trackers.get(context.identity)
     await tracker?.flush()
     const ledger = await readMemoryUsageLedger(memoryUsagePaths(context.identityPaths).ledgerPath)
@@ -139,12 +136,46 @@ describe("memory usage flush failures", () => {
       paths: { ...paths, lockPath: join(blocker, "memory-usage.lock") },
       repoDir,
       logger: {
-        debug: () => {}, info: () => {}, error: () => {},
-        warn: (message) => { warnings.push(message) },
+        debug: () => {},
+        info: () => {},
+        error: () => {},
+        warn: (message) => {
+          warnings.push(message)
+        },
       },
     })
     tracker.recordRead(join(repoDir, "reference", "project", "foo.md"))
     await expect(tracker.flush()).resolves.toBeUndefined()
     expect(warnings).toEqual(["memory-usage ledger flush failed"])
+  })
+})
+
+describe("memory usage flush while another batch is in flight", () => {
+  test("#given a batch flush waits on the ledger lock #when another read lands before shutdown #then the shutdown flush records both", async () => {
+    // #given
+    const { paths, repoDir } = await fixture()
+    const tracker = new MemoryUsageTracker({
+      paths,
+      repoDir,
+      now: () => new Date("2026-01-15T10:00:00Z"),
+    })
+    const holder = await createLockRecord("memory-usage")
+    await acquireLock(paths.lockPath, holder, { waitTimeoutMs: 5_000, retryDelayMs: 5 })
+    try {
+      tracker.recordRead(join(repoDir, "reference", "project", "foo.md"))
+      // #when: the first flush is in flight (blocked on the ledger lock this test holds)
+      const firstFlush = tracker.flush()
+      tracker.recordRead(join(repoDir, "notes", "facts.md"))
+      const shutdownFlush = tracker.flush()
+      await releaseLock(paths.lockPath, holder)
+      await Promise.all([firstFlush, shutdownFlush])
+
+      // #then
+      const ledger = await readMemoryUsageLedger(paths.ledgerPath)
+      expect(ledger["reference/project/foo.md"]).toEqual({ count: 1, lastUsedAt: "2026-01-15T10:00:00.000Z" })
+      expect(ledger["notes/facts.md"]).toEqual({ count: 1, lastUsedAt: "2026-01-15T10:00:00.000Z" })
+    } finally {
+      await releaseLock(paths.lockPath, holder)
+    }
   })
 })

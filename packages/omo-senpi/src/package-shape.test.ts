@@ -79,14 +79,22 @@ describe("omo-senpi package shape", () => {
     expect(readBoolean(manifest, "private")).toBe(true)
     expect(readString(manifest, "type")).toBe("module")
     expect(readString(manifest, "version")).toBe(readString(rootManifest, "version"))
-    expect(Object.keys(exportsMap).toSorted()).toEqual([".", "./agent-home", "./extension", "./install", "./onboarding/session-history"])
+    expect(Object.keys(exportsMap).toSorted()).toEqual([
+      ".",
+      "./agent-home",
+      "./config-resolution",
+      "./extension",
+      "./install",
+      "./onboarding/session-history",
+    ])
     expect(scripts).toMatchObject({
-      typecheck: "tsgo --noEmit -p tsconfig.json",
+      typecheck: "bun check --no-script --all -p tsconfig.json",
       test: "bun test src/**/*.test.ts",
     })
-    expect(peerDependencies["@code-yeongyu/senpi"]).toBe("2026.11.2-3")
+    const senpiPin = readStringRecord(rootManifest, "devDependencies")["@code-yeongyu/senpi"] ?? "missing"
+    expect(peerDependencies["@code-yeongyu/senpi"]).toBe(senpiPin)
     expect(peerDependenciesMeta["@code-yeongyu/senpi"]).toMatchObject({ optional: true })
-    expect(devDependencies["@code-yeongyu/senpi"]).toBe("2026.11.2-3")
+    expect(devDependencies["@code-yeongyu/senpi"]).toBe(senpiPin)
     expect(dependencies).toMatchObject({
       "@oh-my-opencode/utils": "workspace:*",
       "@oh-my-opencode/comment-checker-core": "workspace:*",

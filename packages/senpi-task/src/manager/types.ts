@@ -1,3 +1,4 @@
+import type { ResolveRouteGateway, TaskRoute } from "./task-route"
 import type { ToolDefinition } from "@code-yeongyu/senpi"
 import type { DelegateFallbackEntry } from "@oh-my-opencode/delegate-core"
 import type { OmoTaskSettings } from "@oh-my-opencode/omo-config-core"
@@ -14,6 +15,8 @@ import type {
   TaskStatus,
 } from "../state"
 import type { DestructionPort, SendOutcome } from "../steering"
+import type { OwnerProcessView } from "../lifecycle/owner-process"
+import type { TeardownStepDeadline } from "../lifecycle/teardown-budget"
 import type { TaskRecordStore } from "../store"
 import type { ManagedChildHandle } from "./child-handle"
 import type { ExecutionMode, ExecutionModeGate } from "./execution-mode"
@@ -25,12 +28,16 @@ import type { ChildCreationPort, ChildPausePort, ResumedChildTurn, RunPauseOwner
 import type { AdmissionBarrier, ResumeCredential } from "../pause/admission-barrier"
 import type { HeldStart, StartAdmission } from "./start-admission"
 import type { HostLivenessStatus } from "../runners/rpc-host/handle-heartbeat"
+import type { OwnerResumeFence } from "./owner-resume"
+import type { RefreshableModelCatalog } from "../senpi/catalog-refresh"
 
 export type { ExecutionMode, ExecutionModeGate } from "./execution-mode"
 
 // The unified spec both runner adapters accept. A superset: the rpc adapter uses the subset it
 // needs (task_id, cwd, state_dir, prompt); the in-process adapter also consumes model/tools/agent.
 export type ManagedStartSpec = {
+  readonly onProviderRequest?: () => void
+  readonly probeProviderRequest?: boolean
   readonly admission?: StartAdmission
   readonly taskId: string
   readonly cwd: string
@@ -45,12 +52,14 @@ export type ManagedStartSpec = {
   // The canonical resolved model (provider + model_id) chosen at plan time. Resume-time resolution
   // matches on this pair - never on the human display string, which need not be a registry id.
   readonly resolvedModel?: ResolvedModelRecord
+  // The child's thinking level. `variant` is its older spelling and counts only without `reasoning`.
+  readonly reasoning?: string
   readonly variant?: string
   readonly agentType?: string
   readonly instructions?: string
   readonly toolAllowlist?: readonly string[]
-  // Names of tools the child must NOT get (the agent definition's disallowedTools), applied through
-  // senpi's excludeTools so a resumed child never comes back with a wider tool surface.
+  // Names of tools the child must NOT get (the agent's disallowedTools or the category's `false` tools),
+  // applied through senpi's excludeTools so a resumed child never comes back with a wider tool surface.
   readonly toolDenylist?: readonly string[]
   readonly includeTaskTools?: boolean
   // Names of the member-scoped ToolDefinitions, persisted on spawn_spec so a respawn can re-resolve
@@ -128,7 +137,7 @@ export type ResolvedChildPlan = {
   readonly category?: string
   readonly instructions?: string
   readonly toolAllowlist?: readonly string[]
-  // The resolved agent's disallowedTools, threaded onto the record as tool_deny.
+  // The resolved agent's disallowedTools or the category's `false` tools, threaded onto the record as tool_deny.
   readonly toolDenylist?: readonly string[]
   readonly promptAppend?: string
   readonly allowedSubagents?: readonly string[]
@@ -164,6 +173,8 @@ export type StartResult =
       readonly status: "running" | "pending"
       readonly name: string
       readonly resolved_model?: ResolvedModelRecord
+      // The resolved route at start (omo#10378): provider, model, effort and gateway.
+      readonly route?: TaskRoute
       // The model the child ACTUALLY started on, read from the child itself (never the plan) -
       // absent for a queued start that has not launched yet (#9722).
       readonly effective_model?: EffectiveModelRecord
@@ -235,13 +246,17 @@ export type ContinueResult =
       readonly status: TaskStatus
       readonly delivered: ContinueDelivery
     }
-  | { readonly kind: "not_continuable"; readonly task_id?: string; readonly reason: string; readonly suggestion: string }
+  | {
+      readonly kind: "not_continuable"
+      readonly task_id?: string
+      readonly reason: string
+      readonly suggestion: string
+    }
 
-export type ForgetOptions = { readonly path: "park" | "evict" } | { readonly path: "end"; readonly reason?: "target_gone" }
+export type ForgetOptions =
+  { readonly path: "park" | "evict" } | { readonly path: "end"; readonly reason?: "target_gone" }
 
-export type ListScope =
-  | { readonly scope: "parent-session"; readonly session_id: string }
-  | { readonly scope: "all" }
+export type ListScope = { readonly scope: "parent-session"; readonly session_id: string } | { readonly scope: "all" }
 
 export type ListedTask = {
   readonly record: TaskRecord
@@ -272,6 +287,8 @@ export type TrustedRespawnLaunch = {
 
 export type TrustedRespawnLaunchResolver = (record: TaskRecord) => Promise<TrustedRespawnLaunch | undefined>
 
+export type { OwnerResumeFence, OwnerResumeVerdict } from "./owner-resume"
+
 export type TaskManagerOptions = {
   readonly onChildLiveness?: (record: TaskRecord, status: HostLivenessStatus) => void
   readonly onPausedChild?: (record: TaskRecord, owner: RunPauseOwner, childSeq: number) => void
@@ -287,13 +304,23 @@ export type TaskManagerOptions = {
   readonly store: TaskRecordStore
   readonly runners: Readonly<Record<ExecutionMode, ManagedRunner>>
   readonly planner: ChildPlanner
+  // The live registry's refreshable catalog: a spawn planned as model_unavailable is re-planned once after one
+  // refresh, so a stale extension catalog never refuses a model its provider serves (#16731).
+  readonly modelCatalog?: () => RefreshableModelCatalog | undefined
   readonly config: OmoTaskSettings
   readonly cwd: string
   readonly now?: () => number
+  // How long the one same-provider rung an ambiguous usage limit hops onto may stay silent (#11383); default 60 s.
+  readonly limitProbeTimeoutMs?: number
   readonly scheduleExitConfirmation?: ExitConfirmationSchedule
   // Injected by lifecycle (todo 12). Steering-driven cancel delegates destruction here; defaults to
   // a no-op so the manager stays usable before lifecycle wiring lands.
   readonly destruction?: DestructionPort
+  // Asked about a DAG-owned record inside the same record mutation that would reopen its settled child
+  // for a run the child started on its own (#11381); absent -> every such reopen proceeds.
+  readonly ownerResumeFence?: OwnerResumeFence
+  // Budget for each step of stopping a refused self-started turn; injectable so a test owns the clock.
+  readonly teardownStepDeadline?: TeardownStepDeadline
   // Injected by the todo-17 wiring. Consulted at spawn so the residency cap (LRU eviction) gates a
   // new child; absent -> admission is skipped (pre-wiring/unit behaviour, no cap enforcement).
   readonly admit?: AdmitResident
@@ -309,11 +336,15 @@ export type TaskManagerOptions = {
   readonly hostPid?: number
   // Whether a recorded owner host still runs; defaults to the lifecycle's signal-0 probe.
   readonly isProcessAlive?: (pid: number) => boolean
+  // When the recorded owner pid started; a process born after the record was written never owns it.
+  readonly ownerProcesses?: OwnerProcessView
   // The parent engine's RUNTIME-ONLY kernel-tool capability map (item 6). Shared with the runner so
   // a same-host parked child revives onto the same live parent closures; absent = no kernel tools.
   readonly kernelToolBindings?: KernelToolBindingRegistry
   // The names a child of this parent already carries (same list the task tool grant reads).
   readonly resolveChildToolNames?: () => readonly string[]
+  // The endpoint host of a provider's model in the live registry, named as the gateway of a started task's route.
+  readonly resolveRouteGateway?: ResolveRouteGateway
   // Resolves `task.default_execution_mode: "auto"` ONCE per parent session (the shared-daemon
   // capability check). Absent -> `auto` reads as in-process, which is what a wiring without a
   // daemon (tests, a pinned engine without the host surface) must do.

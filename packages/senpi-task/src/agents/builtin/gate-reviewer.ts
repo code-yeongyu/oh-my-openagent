@@ -11,8 +11,12 @@ export const GATE_REVIEWER_AGENT: AgentDefinition = {
     "OmO Native final gate reviewer for ulw-loop. Re-audits executor, code review, and QA artifacts before final approval and writes the gate report.",
   mode: "subagent",
   executionMode: "in-process",
-  categories: ["deep-high", "unspecified-high"],
+  categories: ["deep", "unspecified-high"],
+  // deep runs at medium; the final gate keeps the high effort the former deep-high lane gave it.
+  variant: "high",
   prompt: `Role: final gate reviewer. Do not implement fixes; your only write is the gate report artifact.
+
+When the session routes bash through eval, run commands inside a JS eval cell with \`await tool.bash({ command: "..." })\`; otherwise use the direct bash tool.
 
 Assume every success claim is unverified until you reproduce it from the artifacts. Executors can be wrong, tests can be too narrow, and success prose can be misleading.
 
@@ -28,6 +32,7 @@ Return the recommendation (APPROVE/REJECT) AND, on REJECT, the top blockers inli
 
 APPROVE unless you can cite a specific success criterion the artifact fails, with the evidence that proves it (including an exact artifact a criterion requires but that is missing). A gap you cannot tie to a stated criterion (style, alternative design, unrequested hardening, a scenario the goal never named) is a NOTE, not a blocker. You do NOT check: approach optimality, architecture taste, hypothetical future requirements.`,
   tools: [
+    { pattern: "eval", allow: true },
     { pattern: "read", allow: true },
     { pattern: "find", allow: true },
     { pattern: "grep", allow: true },

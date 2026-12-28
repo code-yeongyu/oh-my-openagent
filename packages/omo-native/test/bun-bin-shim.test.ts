@@ -3,7 +3,16 @@ import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, 
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { ensureBunBinShim } from "../bin/lib/bun-bin-shim.js"
-import { baseInput, bunTreePackage, legacyShim, NON_POSIX_HOST, POSIX_HOME, recorder, stockLinkTarget } from "./bun-bin-shim.test-support"
+import {
+  baseInput,
+  bunTreePackage,
+  legacyShim,
+  NON_POSIX_HOST,
+  POSIX_HOME,
+  recorder,
+  SHIPPED_HEAD,
+  stockLinkTarget,
+} from "./bun-bin-shim.test-support"
 
 describe.skipIf(NON_POSIX_HOST)("Bun owns its global bin links", () => {
   const scriptPath = bunTreePackage(join(POSIX_HOME, ".bun"))
@@ -15,7 +24,9 @@ describe.skipIf(NON_POSIX_HOST)("Bun owns its global bin links", () => {
       const fs = recorder()
       fs.markLink(binPath)
       const result = ensureBunBinShim({
-        ...options, ...fs, realpath: (path: string) => path === binPath ? scriptPath : path,
+        ...options,
+        ...fs,
+        realpath: (path: string) => (path === binPath ? scriptPath : path),
       })
       expect(result.action).toBe("current")
       expect(fs.lstat(binPath).isSymbolicLink()).toBe(true)
@@ -58,7 +69,7 @@ describe.skipIf(NON_POSIX_HOST)("Bun owns its global bin links", () => {
         const bunRoot = join(home, customRoot ? "bun" : ".bun")
         const entry = bunTreePackage(bunRoot)
         mkdirSync(dirname(entry), { recursive: true })
-        writeFileSync(entry, "#!/usr/bin/env node\nexport {}\n")
+        writeFileSync(entry, `${SHIPPED_HEAD}export {}\n`)
         const scriptPath = realpathSync(entry)
         const bun = join(bunRoot, "bin", "bun")
         mkdirSync(dirname(bun), { recursive: true })
@@ -70,12 +81,12 @@ describe.skipIf(NON_POSIX_HOST)("Bun owns its global bin links", () => {
         }
         const input = { scriptPath, homedir: () => home, env: customRoot ? { BUN_INSTALL: bunRoot } : {} }
 
-        expect(ensureBunBinShim(input).entries.map(entry => entry.action)).toEqual(["repaired", "repaired"])
+        expect(ensureBunBinShim(input).entries.map((entry) => entry.action)).toEqual(["repaired", "repaired"])
         for (const bin of bins) {
           expect(existsSync(bin)).toBe(true)
           expect(realpathSync(bin)).toBe(scriptPath)
         }
-        expect(ensureBunBinShim(input).entries.map(entry => entry.action)).toEqual(["current", "current"])
+        expect(ensureBunBinShim(input).entries.map((entry) => entry.action)).toEqual(["current", "current"])
       } finally {
         rmSync(root, { recursive: true, force: true })
       }
@@ -88,11 +99,12 @@ describe.skipIf(NON_POSIX_HOST)("Bun owns its global bin links", () => {
     const fs = recorder()
     fs.markLink(binPath)
     const result = ensureBunBinShim({
-      ...options, ...fs,
-      realpath: (path: string) => path === binPath ? "/other/omo.js" : path,
+      ...options,
+      ...fs,
+      realpath: (path: string) => (path === binPath ? "/other/omo.js" : path),
     })
     expect(result.action).toBe("foreign-link")
-    expect(fs.renamed.some(entry => entry.to === binPath)).toBe(false)
+    expect(fs.renamed.some((entry) => entry.to === binPath)).toBe(false)
   })
 
   for (const source of [
@@ -125,7 +137,11 @@ describe.skipIf(NON_POSIX_HOST)("Bun owns its global bin links", () => {
     const old = legacyShim(scriptPath, bunPath)
     const fs = recorder({ [binPath]: old })
     const result = ensureBunBinShim({
-      ...options, ...fs, write: () => { throw new Error("EACCES: permission denied") },
+      ...options,
+      ...fs,
+      write: () => {
+        throw new Error("EACCES: permission denied")
+      },
     })
     expect(result).toMatchObject({ action: "failed", error: "EACCES: permission denied", entries: [] })
     expect(fs.readFile(binPath)).toBe(old)
@@ -137,8 +153,11 @@ describe.skipIf(NON_POSIX_HOST)("Bun owns its global bin links", () => {
     const fs = recorder()
     const warnings: string[] = []
     const result = ensureBunBinShim({
-      ...options, ...fs,
-      rename: () => { throw new Error("EROFS: read-only file system") },
+      ...options,
+      ...fs,
+      rename: () => {
+        throw new Error("EROFS: read-only file system")
+      },
       warn: (message: string) => warnings.push(message),
     })
     expect(result.action).toBe("failed")
@@ -152,7 +171,7 @@ describe.skipIf(NON_POSIX_HOST)("Bun owns its global bin links", () => {
 describe("Bun entrypoint preparation boundaries", () => {
   for (const [context, expected] of [
     [{ platform: "win32" }, "skipped-platform"],
-    [{ scriptPath: "/usr/local/lib/node_modules/omo-ai/bin/omo.js" }, "skipped-install"],
+    [{ scriptPath: "/home/dev/src/omo/packages/omo-native/bin/omo.js" }, "skipped-install"],
     [{ exists: () => false }, "skipped-no-bun"],
   ] as const) {
     test(`#given ${expected} #then files remain untouched`, () => {

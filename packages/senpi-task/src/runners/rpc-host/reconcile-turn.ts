@@ -2,7 +2,12 @@ import { log } from "@oh-my-opencode/utils"
 
 import { sessionTailReconciliation } from "../../manager/interrupted-turn"
 import type { TaskRecord } from "../../state"
-import type { RunnerOutcome } from "../in-process/child-handle"
+import {
+  abandonedAsyncWorkOutcome,
+  pendingWorkOf,
+  type PendingWorkEvidence,
+  type UnfinishedOutcome,
+} from "../pending-async-work"
 import { reattachContinuationPrompt } from "./reattach"
 import type { HostSessionLiveness } from "./handle-port"
 
@@ -18,11 +23,17 @@ export type InputEffectStatus = {
   }
 }
 
-export type HostTurnReconciliation = "streaming" | "adopted" | "continued" | "idle_queued" | "idle_empty" | "interrupted" | "stopped_deadline" | "failed"
+export type HostTurnReconciliation =
+  "streaming" | "adopted" | "continued" | "idle_queued" | "idle_empty" | "interrupted" | "stopped_deadline" | "failed"
 
 export type ReconciledTurnNotice =
   | { readonly kind: "adopted"; readonly entryId: string }
-  | { readonly kind: "interrupted"; readonly reason: string; readonly action?: string; readonly deadline?: Readonly<Record<string, unknown>> }
+  | {
+      readonly kind: "interrupted"
+      readonly reason: string
+      readonly action?: string
+      readonly deadline?: Readonly<Record<string, unknown>>
+    }
   | { readonly kind: "idle_queued"; readonly reason: string }
 
 export interface ReconcileTurnPort {
@@ -32,12 +43,16 @@ export interface ReconcileTurnPort {
   /** The host reopened the session from its file, so no turn can be running there. */
   readonly reopened?: boolean
   readonly adoptedEntryId?: string
-  settle(outcome: RunnerOutcome): void
+  /** Any end of the turn but an answer: those enter only through `adopt`, with their evidence. */
+  settle(outcome: UnfinishedOutcome): void
+  /** `evidence`: what the transcript records about the child's own async work after this answer (omo#10487). */
+  adopt(finalResponse: string, evidence: PendingWorkEvidence): void
   notify(notice: ReconciledTurnNotice): void
 }
 
 const INTERRUPTED_REASON = "The child's previous turn was interrupted; its continuation is being delivered."
-export const DEADLINE_REASON = "The child stopped because its turn deadline expired. Action: inspect task_output, then use task_send to continue it."
+export const DEADLINE_REASON =
+  "The child stopped because its turn deadline expired. Action: inspect task_output, then use task_send to continue it."
 const QUEUED_REASON = "The child is idle with queued input. Action: use task_send to start its next turn."
 export const HOST_RESPAWN_CONTINUATION =
   "Your previous turn was interrupted by a host process restart. Resume your task from its current state and finish it - do not restart from scratch, and do not repeat work already recorded in this session."
@@ -72,11 +87,18 @@ export async function reconcileHostTurn(
   }
   const tail = await sessionTailReconciliation(sessionPath, [reattachContinuationPrompt(), HOST_RESPAWN_CONTINUATION])
   const outcome = receipt?.state === "done" ? receipt.outcome : undefined
-  const deadline = outcome?.kind === "deadline"
-    ? outcome.deadline ?? {}
-    : outcome === undefined ? tail?.endEvent?.deadline : undefined
+  const deadline =
+    outcome?.kind === "deadline"
+      ? (outcome.deadline ?? {})
+      : outcome === undefined
+        ? tail?.endEvent?.deadline
+        : undefined
   if (outcome?.kind === "deadline" || (deadline !== undefined && typeof deadline === "object" && deadline !== null)) {
-    port.notify({ kind: "interrupted", reason: DEADLINE_REASON, deadline: typeof deadline === "object" && deadline !== null ? { ...deadline } : {} })
+    port.notify({
+      kind: "interrupted",
+      reason: DEADLINE_REASON,
+      deadline: typeof deadline === "object" && deadline !== null ? { ...deadline } : {},
+    })
     port.settle({ status: "cancelled" })
     return "stopped_deadline"
   }
@@ -108,10 +130,24 @@ export async function reconcileHostTurn(
   if (finished !== undefined || outcome?.kind === "completed") {
     // Pre-S1 test transcripts need not carry ids; real message entries always do.
     const entryId = tail?.entryId
-    if (entryId !== undefined && (entryId === port.adoptedEntryId ||
-      (entryId === record.host_session?.adopted_entry_id && record.final_response !== undefined))) return "adopted"
-    if (entryId !== undefined && entryId !== record.host_session?.adopted_entry_id) port.notify({ kind: "adopted", entryId })
-    port.settle({ status: "completed", finalResponse: finished ?? "" })
+    if (
+      entryId !== undefined &&
+      (entryId === port.adoptedEntryId ||
+        (entryId === record.host_session?.adopted_entry_id && record.final_response !== undefined))
+    )
+      return "adopted"
+    // omo#10487: an answer the child gave while its own async work was still pending is an interim
+    // note. A session reopened from its file runs nothing the old one started, so that work is lost;
+    // a live one holds the note on its work until the turn that work wakes answers.
+    const evidence = tail?.workEvidence ?? "unrecorded"
+    const held = pendingWorkOf(evidence)
+    if (held !== undefined && port.reopened === true) {
+      port.settle(abandonedAsyncWorkOutcome(held))
+      return "failed"
+    }
+    if (entryId !== undefined && entryId !== record.host_session?.adopted_entry_id)
+      port.notify({ kind: "adopted", entryId })
+    port.adopt(finished ?? "", evidence)
     return "adopted"
   }
   if (outcome === undefined && tail?.endsAtIgnoredUserPrompt === true) {
@@ -123,11 +159,14 @@ export async function reconcileHostTurn(
     port.settle({ status: "cancelled" })
     return "interrupted"
   }
-  if (receipt?.state === "applied" || (tail === undefined && port.interruptedWithoutTranscript === true) ||
-    tail?.needsContinuation === true) {
+  if (
+    receipt?.state === "applied" ||
+    (tail === undefined && port.interruptedWithoutTranscript === true) ||
+    tail?.needsContinuation === true
+  ) {
     if (tail?.lastMessage.stopReason === "aborted") port.notify({ kind: "interrupted", reason: INTERRUPTED_REASON })
     return "continued"
   }
-  port.settle({ status: "completed", finalResponse: "" })
+  port.adopt("", tail?.workEvidence ?? "unrecorded")
   return "idle_empty"
 }

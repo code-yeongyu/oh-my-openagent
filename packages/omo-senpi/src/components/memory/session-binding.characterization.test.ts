@@ -20,6 +20,7 @@ import {
 } from "./memory.test-support"
 import type { SyncRunner } from "./sync-runner"
 import { rmSyncEfaultTolerant } from "./teardown.test-support"
+import { SessionManager } from "../../senpi-test-runtime"
 
 const roots: string[] = []
 const started: Array<{ readonly pi: MemoryFakeExtensionAPI; readonly ctx: ReturnType<typeof componentContext> }> = []
@@ -36,7 +37,8 @@ afterEach(async () => {
     await pi.dispatch("session_shutdown", {}, sessionContext())
     overBudget.push(...ctx.logs.filter((entry) => entry.message === "memory shutdown drain hit its budget"))
   }
-  for (const root of roots.splice(0)) rmSyncEfaultTolerant(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })
+  for (const root of roots.splice(0))
+    rmSyncEfaultTolerant(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })
   expect(overBudget).toEqual([])
 })
 
@@ -47,24 +49,42 @@ function tempDir(prefix: string): string {
 }
 
 type SyncCall =
-  | { readonly kind: "acquire"; readonly identity: string; readonly repo: string; readonly profile: unknown; readonly projectDir: unknown }
+  | {
+      readonly kind: "acquire"
+      readonly identity: string
+      readonly repo: string
+      readonly profile: unknown
+      readonly projectDir: unknown
+    }
   | { readonly kind: "release"; readonly repo: string }
 
 function recordingSyncRunner(calls: SyncCall[]): SyncRunner {
   return {
     acquire: async (identity, paths, _settings, options) => {
-      calls.push({ kind: "acquire", identity, repo: paths.repo, profile: options?.profile, projectDir: options?.projectDir })
+      calls.push({
+        kind: "acquire",
+        identity,
+        repo: paths.repo,
+        profile: options?.profile,
+        projectDir: options?.projectDir,
+      })
     },
     release: async (repo) => {
       calls.push({ kind: "release", repo })
     },
+    idleTurnedOff: async () => {},
+    resumeIdle: async () => {},
     status: async () => null,
     deviceName: () => undefined,
   }
 }
 
 function boundEntry(identity: string, repoPath: string, boundAt = 1): SessionEntryFixture {
-  return { type: "custom", customType: MEMORY_BINDING_CUSTOM_TYPE, data: createMemoryBinding({ identity, repoPath, boundAt }) }
+  return {
+    type: "custom",
+    customType: MEMORY_BINDING_CUSTOM_TYPE,
+    data: createMemoryBinding({ identity, repoPath, boundAt }),
+  }
 }
 
 function harness(options: { readonly agent?: string; readonly now?: number } = {}) {
@@ -108,12 +128,16 @@ describe("X8c memory binding at session_start (characterization)", () => {
     await h.pi.dispatch("session_start", {}, sessionContext({ notifications, cwd: sessionCwd }))
 
     // then
-    expect(h.pi.entries).toEqual([{
-      customType: MEMORY_BINDING_CUSTOM_TYPE,
-      data: createMemoryBinding({ identity: identity.id, repoPath: identity.paths.repo, boundAt: 1234 }),
-      options: { startupBookkeeping: true },
-    }])
-    expect(h.syncCalls).toEqual([{ kind: "acquire", identity: identity.id, repo: identity.paths.repo, profile: "auto", projectDir: sessionCwd }])
+    expect(h.pi.entries).toEqual([
+      {
+        customType: MEMORY_BINDING_CUSTOM_TYPE,
+        data: createMemoryBinding({ identity: identity.id, repoPath: identity.paths.repo, boundAt: 1234 }),
+        options: { startupBookkeeping: true },
+      },
+    ])
+    expect(h.syncCalls).toEqual([
+      { kind: "acquire", identity: identity.id, repo: identity.paths.repo, profile: "auto", projectDir: sessionCwd },
+    ])
     expect(supervisorDelta(before)).toBe(1)
     expect(notifications).toEqual([])
   })
@@ -128,12 +152,22 @@ describe("X8c memory binding at session_start (characterization)", () => {
     await h.pi.dispatch("session_start", {}, sessionContext())
 
     // then
-    expect(h.pi.entries).toEqual([{
-      customType: MEMORY_BINDING_CUSTOM_TYPE,
-      data: createMemoryBinding({ identity: hostIdentity.id, repoPath: hostIdentity.paths.repo, boundAt: 1235 }),
-      options: { startupBookkeeping: true },
-    }])
-    expect(h.syncCalls).toEqual([{ kind: "acquire", identity: hostIdentity.id, repo: hostIdentity.paths.repo, profile: "auto", projectDir: h.hostCwd }])
+    expect(h.pi.entries).toEqual([
+      {
+        customType: MEMORY_BINDING_CUSTOM_TYPE,
+        data: createMemoryBinding({ identity: hostIdentity.id, repoPath: hostIdentity.paths.repo, boundAt: 1235 }),
+        options: { startupBookkeeping: true },
+      },
+    ])
+    expect(h.syncCalls).toEqual([
+      {
+        kind: "acquire",
+        identity: hostIdentity.id,
+        repo: hostIdentity.paths.repo,
+        profile: "auto",
+        projectDir: h.hostCwd,
+      },
+    ])
     expect(supervisorDelta(before)).toBe(1)
   })
 
@@ -148,16 +182,24 @@ describe("X8c memory binding at session_start (characterization)", () => {
     const before = memoryModuleSupervisor.refCount
 
     // when
-    await h.pi.dispatch("session_start", {}, sessionContext({ entries: [boundEntry(recorded.id, recorded.paths.repo)], notifications, cwd: sessionCwd }))
+    await h.pi.dispatch(
+      "session_start",
+      {},
+      sessionContext({ entries: [boundEntry(recorded.id, recorded.paths.repo)], notifications, cwd: sessionCwd }),
+    )
 
     // then
-    expect(h.pi.entries).toEqual([{
-      customType: MEMORY_BINDING_CUSTOM_TYPE,
-      data: createMemoryBinding({ identity: recorded.id, repoPath: recorded.paths.repo, boundAt: 1236 }),
-      options: { startupBookkeeping: true },
-    }])
+    expect(h.pi.entries).toEqual([
+      {
+        customType: MEMORY_BINDING_CUSTOM_TYPE,
+        data: createMemoryBinding({ identity: recorded.id, repoPath: recorded.paths.repo, boundAt: 1236 }),
+        options: { startupBookkeeping: true },
+      },
+    ])
     expect(h.ctx.logs.filter((entry) => entry.level === "info" && entry.message.includes("rebound"))).toHaveLength(1)
-    expect(h.syncCalls).toEqual([{ kind: "acquire", identity: recorded.id, repo: recorded.paths.repo, profile: "auto", projectDir: sessionCwd }])
+    expect(h.syncCalls).toEqual([
+      { kind: "acquire", identity: recorded.id, repo: recorded.paths.repo, profile: "auto", projectDir: sessionCwd },
+    ])
     expect(supervisorDelta(before)).toBe(1)
     expect(notifications).toEqual([])
   })
@@ -172,7 +214,11 @@ describe("X8c memory binding at session_start (characterization)", () => {
       boundEntry(older.id, older.paths.repo, 1),
       boundEntry(latest.id, latest.paths.repo, 2),
       { type: "custom", customType: MEMORY_BINDING_CUSTOM_TYPE, data: { identity: older.id } },
-      { type: "message", customType: MEMORY_BINDING_CUSTOM_TYPE, data: createMemoryBinding({ identity: older.id, repoPath: older.paths.repo, boundAt: 3 }) },
+      {
+        type: "message",
+        customType: MEMORY_BINDING_CUSTOM_TYPE,
+        data: createMemoryBinding({ identity: older.id, repoPath: older.paths.repo, boundAt: 3 }),
+      },
     ]
     const before = memoryModuleSupervisor.refCount
 
@@ -180,11 +226,13 @@ describe("X8c memory binding at session_start (characterization)", () => {
     await h.pi.dispatch("session_start", {}, sessionContext({ entries, cwd: sessionCwd }))
 
     // then
-    expect(h.pi.entries).toEqual([{
-      customType: MEMORY_BINDING_CUSTOM_TYPE,
-      data: createMemoryBinding({ identity: latest.id, repoPath: latest.paths.repo, boundAt: 1237 }),
-      options: { startupBookkeeping: true },
-    }])
+    expect(h.pi.entries).toEqual([
+      {
+        customType: MEMORY_BINDING_CUSTOM_TYPE,
+        data: createMemoryBinding({ identity: latest.id, repoPath: latest.paths.repo, boundAt: 1237 }),
+        options: { startupBookkeeping: true },
+      },
+    ])
     expect(supervisorDelta(before)).toBe(1)
   })
 
@@ -197,14 +245,20 @@ describe("X8c memory binding at session_start (characterization)", () => {
     const before = memoryModuleSupervisor.refCount
 
     // when
-    await h.pi.dispatch("session_start", {}, sessionContext({ entries: [boundEntry(identity.id, "/elsewhere/repo")], notifications, cwd: sessionCwd }))
+    await h.pi.dispatch(
+      "session_start",
+      {},
+      sessionContext({ entries: [boundEntry(identity.id, "/elsewhere/repo")], notifications, cwd: sessionCwd }),
+    )
 
     // then
-    expect(h.pi.entries).toEqual([{
-      customType: MEMORY_BINDING_CUSTOM_TYPE,
-      data: createMemoryBinding({ identity: identity.id, repoPath: identity.paths.repo, boundAt: 1238 }),
-      options: { startupBookkeeping: true },
-    }])
+    expect(h.pi.entries).toEqual([
+      {
+        customType: MEMORY_BINDING_CUSTOM_TYPE,
+        data: createMemoryBinding({ identity: identity.id, repoPath: identity.paths.repo, boundAt: 1238 }),
+        options: { startupBookkeeping: true },
+      },
+    ])
     expect(notifications).toEqual([])
     expect(supervisorDelta(before)).toBe(1)
   })
@@ -218,7 +272,11 @@ describe("X8c memory binding at session_start (characterization)", () => {
     const before = memoryModuleSupervisor.refCount
 
     // when
-    await h.pi.dispatch("before_agent_start", {}, sessionContext({ entries: [boundEntry(identity.id, "/elsewhere/repo")], notifications, cwd: sessionCwd }))
+    await h.pi.dispatch(
+      "before_agent_start",
+      {},
+      sessionContext({ entries: [boundEntry(identity.id, "/elsewhere/repo")], notifications, cwd: sessionCwd }),
+    )
 
     // then
     expect(h.pi.entries).toEqual([])
@@ -245,11 +303,53 @@ describe("X8c memory binding at session_start (characterization)", () => {
 
     // then
     expect([afterFirstStart, afterRebind, notifications.length]).toEqual([1, 1, 2])
-    expect(notifications.every((notice) => notice.level === "error" && notice.message.includes("memory identity conflict"))).toBe(true)
-    expect(h.ctx.logs.filter((entry) => entry.level === "warn" && entry.message.includes("failed closed"))).toHaveLength(2)
+    expect(
+      notifications.every((notice) => notice.level === "error" && notice.message.includes("memory identity conflict")),
+    ).toBe(true)
+    expect(
+      h.ctx.logs.filter((entry) => entry.level === "warn" && entry.message.includes("failed closed")),
+    ).toHaveLength(2)
     expect(h.pi.entries).toEqual([])
     expect(h.syncCalls).toEqual([])
     expect(supervisorDelta(before)).toBe(0)
+  })
+
+  // #15434: a bind that fails closed retries on every before_agent_start; reading the whole history there re-parsed
+  // the full transcript each turn of a shared host.
+  test("#given a real session whose recorded binding conflicts #when before_agent_start retries the bind every turn #then the conflict holds and the whole history is never read", async () => {
+    // given
+    const h = harness({ agent: "explicit-agent" })
+    const sessionCwd = h.workspace()
+    const manager = SessionManager.inMemory(sessionCwd)
+    const recorded = boundEntry("different-identity", "/elsewhere/repo")
+    manager.appendCustomEntry(MEMORY_BINDING_CUSTOM_TYPE, recorded.data)
+    let wholeHistoryReads = 0
+    const getEntries = manager.getEntries.bind(manager)
+    const entries = manager.entries.bind(manager)
+    manager.getEntries = (...args) => {
+      wholeHistoryReads++
+      return getEntries(...args)
+    }
+    manager.entries = (...args) => {
+      wholeHistoryReads++
+      return entries(...args)
+    }
+    const notifications: Array<{ message: string; level: string }> = []
+    const event = {
+      sessionManager: manager,
+      ui: { notify: (message: string, level: string) => notifications.push({ message, level }) },
+      cwd: sessionCwd,
+    }
+
+    // when
+    await h.pi.dispatch("session_start", {}, event)
+    wholeHistoryReads = 0
+    for (let turn = 0; turn < 10; turn++) await h.pi.dispatch("before_agent_start", {}, event)
+
+    // then
+    expect(notifications).toEqual([{ message: expect.stringContaining("memory identity conflict"), level: "error" }])
+    expect(h.pi.entries).toEqual([])
+    expect(wholeHistoryReads).toBe(0)
   })
 
   test("#given a bound session #when before_agent_start fires #then it is not bound again", async () => {
@@ -283,7 +383,10 @@ describe("X8c memory binding at session_start (characterization)", () => {
 
     // then
     expect(afterFirst).toBe(1)
-    expect(h.pi.entries.map((entry) => entry.customType)).toEqual([MEMORY_BINDING_CUSTOM_TYPE, MEMORY_BINDING_CUSTOM_TYPE])
+    expect(h.pi.entries.map((entry) => entry.customType)).toEqual([
+      MEMORY_BINDING_CUSTOM_TYPE,
+      MEMORY_BINDING_CUSTOM_TYPE,
+    ])
     expect(h.pi.entries.every((entry) => entry.options?.startupBookkeeping === true)).toBe(true)
     expect(h.syncCalls.map((call) => call.kind)).toEqual(["acquire", "release", "acquire"])
     expect(h.syncCalls[1]).toEqual({ kind: "release", repo: identity.paths.repo })
@@ -301,11 +404,13 @@ describe("X8c memory binding at session_start (characterization)", () => {
     await h.pi.dispatch("session_start", {}, { ...sessionContext({ cwd: sessionCwd }), hasUI: false })
 
     // then
-    expect(h.pi.entries).toEqual([{
-      customType: MEMORY_BINDING_CUSTOM_TYPE,
-      data: createMemoryBinding({ identity: identity.id, repoPath: identity.paths.repo, boundAt: 1241 }),
-      options: { startupBookkeeping: true },
-    }])
+    expect(h.pi.entries).toEqual([
+      {
+        customType: MEMORY_BINDING_CUSTOM_TYPE,
+        data: createMemoryBinding({ identity: identity.id, repoPath: identity.paths.repo, boundAt: 1241 }),
+        options: { startupBookkeeping: true },
+      },
+    ])
     expect(h.syncCalls).toEqual([])
     expect(supervisorDelta(before)).toBe(1)
   })

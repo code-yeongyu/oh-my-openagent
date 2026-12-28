@@ -10,15 +10,13 @@ describe("managed bundled agent effort migration", () => {
     await mkdir(join(codexHome, "agents"), { recursive: true })
     await writeFile(join(codexHome, "agents", "momus.toml"), agentToml("momus", "gpt-5.5", "xhigh"))
     await writeFile(join(codexHome, "agents", "explorer.toml"), agentToml("explorer", "gpt-5.6-luna-fast", "low"))
-    await writeFile(join(codexHome, "agents", "librarian.toml"), agentToml("librarian", "gpt-5.6-luna-fast", "low"))
     const preservedReasoning = await capturePreservedAgentReasoning({ codexHome })
 
     await linkCachedPluginAgents({ codexHome, pluginRoot, preservedReasoning })
 
     expect(await readAgentEffort(codexHome, "momus")).toBe("high")
-    // explorer/librarian chain lands on the newest bundled default (luna/low), 2026-07-11
+    // Explorer's chain lands on the newest bundled default.
     expect(await readAgentEffort(codexHome, "explorer")).toBe("low")
-    expect(await readAgentEffort(codexHome, "librarian")).toBe("low")
   })
 
   test("#given custom installed support-agent efforts #when agents are re-linked #then preserves customization", async () => {
@@ -26,14 +24,12 @@ describe("managed bundled agent effort migration", () => {
     await mkdir(join(codexHome, "agents"), { recursive: true })
     await writeFile(join(codexHome, "agents", "momus.toml"), agentToml("momus", "gpt-5.6-sol", "high"))
     await writeFile(join(codexHome, "agents", "explorer.toml"), agentToml("explorer", "gpt-5.6-terra", "xhigh"))
-    await writeFile(join(codexHome, "agents", "librarian.toml"), agentToml("librarian", "gpt-5.6-terra", "high"))
     const preservedReasoning = await capturePreservedAgentReasoning({ codexHome })
 
     await linkCachedPluginAgents({ codexHome, pluginRoot, preservedReasoning })
 
     expect(await readAgentEffort(codexHome, "momus")).toBe("high")
     expect(await readAgentEffort(codexHome, "explorer")).toBe("xhigh")
-    expect(await readAgentEffort(codexHome, "librarian")).toBe("high")
   })
 
   test("#given old effort on a non-default model #when agents are re-linked #then preserves customization", async () => {
@@ -56,7 +52,6 @@ async function makeAgentFixture(): Promise<{ readonly codexHome: string; readonl
   await mkdir(agentsDir, { recursive: true })
   await writeFile(join(agentsDir, "momus.toml"), agentToml("momus", "gpt-5.6-terra", "high"))
   await writeFile(join(agentsDir, "explorer.toml"), agentToml("explorer", "gpt-5.6-terra", "medium"))
-  await writeFile(join(agentsDir, "librarian.toml"), agentToml("librarian", "gpt-5.6-terra", "medium"))
   return { codexHome, pluginRoot }
 }
 

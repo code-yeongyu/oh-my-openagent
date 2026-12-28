@@ -1,9 +1,4 @@
-export type {
-  AvailableAgent,
-  AvailableTool,
-  AvailableSkill,
-  AvailableCategory,
-} from "./dynamic-agent-prompt-types"
+export type { AvailableAgent, AvailableTool, AvailableSkill, AvailableCategory } from "./dynamic-agent-prompt-types"
 
 export { categorizeTools } from "./dynamic-agent-tool-categorization"
 
@@ -12,7 +7,6 @@ export {
   buildKeyTriggersSection,
   buildToolSelectionTable,
   buildExploreSection,
-  buildLibrarianSection,
   buildDelegationTable,
   buildOracleSection,
   buildNonClaudePlannerSection,
@@ -24,7 +18,6 @@ export { buildCategorySkillsDelegationGuide } from "./dynamic-agent-category-ski
 export {
   buildHardBlocksSection,
   buildAntiPatternsSection,
-  buildToolCallFormatSection,
   buildUltraworkSection,
   buildAntiDuplicationSection,
 } from "./dynamic-agent-policy-sections"

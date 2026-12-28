@@ -10,19 +10,25 @@
 // reading it one `git show` per file from every live session was a machine-wide git storm.
 
 import type { CompiledBlockStoreModule } from "../compile/cache"
-import { join } from "node:path"
-
-import { readFile, realpathSync, stat } from "../fs/resilient"
+import { InFlightReads } from "../compile/in-flight-reads"
+import { realpathSync } from "../fs/resilient"
 import type { GitMemoryRepo } from "../git"
 import { parseMemoryFile } from "../memfs"
 import { recallDocumentTerms } from "./bm25"
-import { onRecallDocumentsEncoded, recallTermAccess, recallTermFigures } from "./bm25-index"
+import { encodeRecallDocument, onRecallDocumentsEncoded, recallTermAccess, recallTermFigures } from "./bm25-index"
 import type { RecallTermIndex, RecallTermPersistence } from "./bm25-persist"
+import { headSignature } from "./head-signature"
+import { RecallNote } from "./note"
+import type { LoadedBlob, LoadedBlobs, NoteTexts } from "./note-load"
+import { LARGE_CORPUS_MIN_DOCUMENTS } from "./strategy"
 
 export interface RecallDocument {
   readonly path: string
   readonly description: string
+  /** May be read from disk on each access (note.ts); read it once per use. */
   readonly body: string
+  /** SHA-1 of the text the BM25 terms are made from, when it is known without reading the body. */
+  readonly textKey?: string | undefined
 }
 
 export interface RecallCorpus {
@@ -46,14 +52,6 @@ export async function loadRecallCorpus(repo: GitMemoryRepo): Promise<RecallCorpu
   return (await loadCorpusAtRevision(repo, revision, new Map())).corpus
 }
 
-/** A parsed file keyed by the blob it came from; `undefined` records an unparseable blob. */
-interface LoadedBlob {
-  readonly oid: string
-  readonly document: RecallDocument | undefined
-}
-
-type LoadedBlobs = ReadonlyMap<string, LoadedBlob>
-
 /**
  * Reads only the blobs `previous` does not already hold for the same path and oid, so a HEAD move
  * costs one `ls-tree` plus one `cat-file --batch` over the changed files. Reused documents keep
@@ -63,19 +61,27 @@ async function loadCorpusAtRevision(
   repo: GitMemoryRepo,
   revision: string,
   previous: LoadedBlobs,
+  texts?: NoteTexts,
 ): Promise<{ readonly corpus: RecallCorpus; readonly loaded: LoadedBlobs }> {
   const entries = (await repo.lsTreeBlobs(revision)).filter((entry) => isRecallCandidatePath(entry.path))
+  if (texts !== undefined) return corpusOf(revision, await texts.load(repo, entries, previous))
   const blobs = await repo.readBlobs(
     entries.filter((entry) => previous.get(entry.path)?.oid !== entry.oid).map((entry) => entry.oid),
   )
   const loaded = new Map<string, LoadedBlob>()
-  const documents: RecallDocument[] = []
   for (const { path, oid } of entries) {
     const reused = previous.get(path)
     const document = reused?.oid === oid ? reused.document : parseRecallDocument(path, requireBlob(blobs, oid, path))
     loaded.set(path, { oid, document })
-    if (document !== undefined) documents.push(document)
   }
+  return corpusOf(revision, loaded)
+}
+
+function corpusOf(
+  revision: string,
+  loaded: LoadedBlobs,
+): { readonly corpus: RecallCorpus; readonly loaded: LoadedBlobs } {
+  const documents = [...loaded.values()].flatMap(({ document }) => (document === undefined ? [] : [document]))
   documents.sort((left, right) => left.path.localeCompare(right.path))
   return { corpus: { revision, documents }, loaded }
 }
@@ -116,6 +122,10 @@ export interface RecallCorpusCacheOptions {
    * cache that loaded the repository is alive.
    */
   readonly shared?: boolean
+  /** Note text kept in the heap before it moves to disk; the default suits production, tests lower it. */
+  readonly maxHeapTextUnits?: number
+  /** How long a load waits for another session that is writing the same notes to disk; tests shorten it. */
+  readonly textFillWaitMs?: number
   /** Told when the persisted recall terms cannot be read or saved; recall itself is unaffected. */
   readonly onTermStoreError?: (error: unknown) => void
   /**
@@ -125,9 +135,10 @@ export interface RecallCorpusCacheOptions {
   readonly termStore?: () => Promise<RecallTermStoreModule>
 }
 
-/** The recall-store sidecar: the persisted recall terms and the persisted compiled memory blocks. */
+/** The recall-store sidecar: the persisted recall terms, the note texts and the persisted compiled memory blocks. */
 export interface RecallTermStoreModule extends CompiledBlockStoreModule {
   readonly RecallTermPersistence: typeof RecallTermPersistence
+  readonly NoteTexts: typeof NoteTexts
 }
 
 /** The live index a persisted store reads and seeds. */
@@ -135,6 +146,7 @@ export const recallTermIndex: RecallTermIndex = {
   onEncoded: onRecallDocumentsEncoded,
   access: recallTermAccess,
   terms: recallDocumentTerms,
+  encode: (document) => void encodeRecallDocument(document, recallDocumentTerms),
 }
 
 const sharedCaches = new Map<string, WeakRef<RecallCorpusCache>>()
@@ -175,7 +187,7 @@ export interface RecallMemoryFigures {
   /** Caches holding a parsed corpus; a shared corpus counts once however many sessions hold it. */
   readonly corpusCaches: number
   readonly documents: number
-  /** UTF-16 size of every held document's path, description and body. */
+  /** UTF-16 size of every held document's path and description, and of the note text that is in the heap. */
   readonly documentTextBytes: number
   /** Term id and count arrays the BM25 index keeps for those documents. */
   readonly termArrayBytes: number
@@ -183,58 +195,38 @@ export interface RecallMemoryFigures {
   readonly vocabularyTerms: number
 }
 
-export function recallMemoryFigures(): RecallMemoryFigures {
+/**
+ * The recall layer's figures in the on-demand memory report. Without `of`, every live cache in the
+ * process counts (the memory report's process-wide view). With `of`, only those caches - and the
+ * shared per-repository caches they keep alive - count, so an owner reading its own figures is
+ * unaffected by unrelated caches being created or collected around it (#12539).
+ */
+export function recallMemoryFigures(of?: ReadonlySet<RecallCorpusCache>): RecallMemoryFigures {
+  const scope = of === undefined ? undefined : withHeldCaches(of)
   const documents = new Set<RecallDocument>()
   let corpusCaches = 0
   for (const ref of liveCaches) {
-    const held = ref.deref()?.heldDocuments()
+    const cache = ref.deref()
+    if (cache === undefined) continue
+    if (scope !== undefined && !scope.has(cache)) continue
+    const held = cache.heldDocuments()
     if (held === undefined) continue
     corpusCaches += 1
     for (const document of held) documents.add(document)
   }
   let documentTextBytes = 0
   for (const document of documents) {
-    documentTextBytes += 2 * (document.path.length + document.description.length + document.body.length)
+    const text = document instanceof RecallNote ? document.heldUnits : document.body.length
+    documentTextBytes += 2 * (document.path.length + document.description.length + text)
   }
   return { corpusCaches, documents: documents.size, documentTextBytes, ...recallTermFigures(documents) }
 }
 
-const REF_NAME = /^refs\/[A-Za-z0-9._\-/]+$/
-
-/**
- * Filesystem fingerprint of what `git rev-parse --verify HEAD` would read: the HEAD file's content
- * plus (mtimeMs,size) of HEAD, of the branch ref HEAD points at, and of packed-refs. Absent ref
- * files are recorded as absent, so packing or unpacking a ref changes the fingerprint too.
- * `undefined` means "cannot be fingerprinted" and always falls open to the git call.
- */
-async function headSignature(dir: string): Promise<string | undefined> {
-  try {
-    const gitDir = join(dir, ".git")
-    // A worktree or submodule checkout has a `.git` FILE pointing elsewhere: not fingerprinted here.
-    if (!(await stat(gitDir)).isDirectory()) return undefined
-    const headPath = join(gitDir, "HEAD")
-    const headStat = await stat(headPath)
-    const head = (await readFile(headPath, "utf8")).trim()
-    const parts = [`head=${head}`, `head-stat=${headStat.mtimeMs}:${headStat.size}`]
-    if (head.startsWith("ref:")) {
-      const ref = head.slice("ref:".length).trim()
-      if (!REF_NAME.test(ref)) return undefined
-      parts.push(`ref=${await fileSignature(join(gitDir, ...ref.split("/")))}`)
-      parts.push(`packed=${await fileSignature(join(gitDir, "packed-refs"))}`)
-    }
-    return parts.join("|")
-  } catch {
-    return undefined
-  }
-}
-
-async function fileSignature(path: string): Promise<string> {
-  try {
-    const info = await stat(path)
-    return `${info.mtimeMs}:${info.size}`
-  } catch {
-    return "absent"
-  }
+/** A caller's own caches plus the shared per-repository caches they keep alive. */
+function withHeldCaches(of: ReadonlySet<RecallCorpusCache>): ReadonlySet<RecallCorpusCache> {
+  const all = new Set(of)
+  for (const cache of of) for (const held of cache.heldCaches()) all.add(held)
+  return all
 }
 
 /**
@@ -248,12 +240,17 @@ export class RecallCorpusCache {
   private probe: HeadProbe | undefined
   private blobs: { readonly dir: string; readonly loaded: LoadedBlobs } | undefined
   private terms: RecallTermPersistence | undefined
+  private texts: NoteTexts | undefined
+  /** The load that replaces a corpus whose text was lost; it is not replaced again while it runs. */
+  private recovery: RecallCorpusCacheEntry | undefined
+  private lastLoad: Promise<RecallCorpus> | undefined
   /** Every repository's persisted terms this cache attached, so `settled()` covers a save started before a switch. */
   private readonly attached = new Set<RecallTermPersistence>()
   private readonly resolveHead: (repo: GitMemoryRepo) => Promise<string | null>
   private readonly options: RecallCorpusCacheOptions
   /** Shared mode only: the process-wide caches this instance keeps alive, one per repository. */
   private readonly held = new Map<string, RecallCorpusCache>()
+  private readonly reads = new InFlightReads()
 
   constructor(options: RecallCorpusCacheOptions = {}) {
     this.options = options
@@ -269,9 +266,34 @@ export class RecallCorpusCache {
     return [...this.blobs.loaded.values()].flatMap((blob) => (blob.document === undefined ? [] : [blob.document]))
   }
 
-  async load(repo: GitMemoryRepo): Promise<RecallCorpus> {
+  /** The shared per-repository caches this cache keeps alive (memory-report scoping only). */
+  heldCaches(): Iterable<RecallCorpusCache> {
+    return this.held.values()
+  }
+
+  load(repo: GitMemoryRepo): Promise<RecallCorpus> {
     if (this.options.shared === true) return this.sharedFor(repo.dir).load(repo)
+    return this.reads.track(() => this.loadOwn(repo))
+  }
+
+  /** The corpus with every note's terms made, so that ranking it does not tokenize it in one blocking step. */
+  async loadForRanking(repo: GitMemoryRepo): Promise<RecallCorpus> {
+    if (this.options.shared === true) return await this.sharedFor(repo.dir).loadForRanking(repo)
+    const corpus = await this.load(repo)
+    // Not a tracked read: it holds no file or process open between slices, and a shutdown must not wait for it.
+    // A smaller memory ranks by substring unless it is CJK, and tokenizing that few notes is not worth a store.
+    if (this.terms?.dir === repo.dir && corpus.documents.length >= LARGE_CORPUS_MIN_DOCUMENTS)
+      await this.terms.prepare(corpus.documents)
+    return corpus
+  }
+
+  private async loadOwn(repo: GitMemoryRepo): Promise<RecallCorpus> {
     const signature = await headSignature(repo.dir)
+    const isDamaged = this.texts?.isDamaged === true
+    if (isDamaged && this.entry !== this.recovery) {
+      this.entry = undefined
+      this.probe = undefined
+    }
     if (
       this.entry !== undefined &&
       signature !== undefined &&
@@ -291,10 +313,12 @@ export class RecallCorpusCache {
     const pending =
       revision === null
         ? Promise.resolve<RecallCorpus>({ revision: null, documents: [] })
-        : this.loadRevision(repo, revision)
+        : this.loadAfterPrevious(repo, revision, this.lastLoad)
     const entry: RecallCorpusCacheEntry = { revision, pending }
     this.entry = entry
     this.probe = probe
+    this.lastLoad = pending
+    if (isDamaged) this.recovery = entry
     try {
       return await pending
     } catch (error) {
@@ -303,11 +327,18 @@ export class RecallCorpusCache {
         this.probe = undefined
       }
       throw error
+    } finally {
+      if (this.recovery === entry) this.recovery = undefined
     }
   }
 
-  /** Settles once no persisted-terms save started by this cache, or a shared cache it holds, is running. */
+  /**
+   * Settles once no corpus load (its HEAD read and git reads included) or persisted-terms save started by this cache,
+   * or a shared cache it holds, is running. A session shutdown waits on this before the identity directory may be
+   * removed (#11135).
+   */
   async settled(): Promise<void> {
+    await this.reads.settled()
     await Promise.all([
       ...[...this.attached].map((terms) => terms.settled()),
       ...[...this.held.values()].map((cache) => cache.settled()),
@@ -319,6 +350,7 @@ export class RecallCorpusCache {
     this.entry = undefined
     this.probe = undefined
     this.blobs = undefined
+    this.texts = undefined
   }
 
   private sharedFor(dir: string): RecallCorpusCache {
@@ -331,13 +363,46 @@ export class RecallCorpusCache {
     return cache
   }
 
+  /**
+   * Loads run one after another. A HEAD that moved during the first load of a large memory started a second load beside
+   * it, which knew none of the notes the first one was reading and held the whole corpus once more (#17746).
+   */
+  private async loadAfterPrevious(
+    repo: GitMemoryRepo,
+    revision: string,
+    previous: Promise<RecallCorpus> | undefined,
+  ): Promise<RecallCorpus> {
+    // Its own caller sees that load fail; this one only waits for it to end.
+    await previous?.catch(() => undefined)
+    return await this.loadRevision(repo, revision)
+  }
+
   private async loadRevision(repo: GitMemoryRepo, revision: string): Promise<RecallCorpus> {
     const previous = this.blobs?.dir === repo.dir ? this.blobs.loaded : new Map<string, LoadedBlob>()
-    const { corpus, loaded } = await loadCorpusAtRevision(repo, revision, previous)
+    if (this.texts?.dir !== repo.dir) this.texts = await this.textsFor(repo.dir)
+    const { corpus, loaded } = await loadCorpusAtRevision(repo, revision, previous, this.texts)
     this.blobs = { dir: repo.dir, loaded }
     if (this.terms?.dir !== repo.dir) this.terms = await this.persistenceFor(repo.dir)
     await this.terms?.attach(corpus.documents)
     return corpus
+  }
+
+  private async textsFor(dir: string): Promise<NoteTexts | undefined> {
+    if (this.options.termStore === undefined) return undefined
+    const onError = this.options.onTermStoreError ?? (() => undefined)
+    try {
+      const store = await this.options.termStore()
+      return await store.NoteTexts.open({
+        dir,
+        onError,
+        maxHeapUnits: this.options.maxHeapTextUnits,
+        fillWaitMs: this.options.textFillWaitMs,
+        Note: RecallNote,
+      })
+    } catch (error) {
+      onError(error)
+      return undefined
+    }
   }
 
   private async persistenceFor(dir: string): Promise<RecallTermPersistence | undefined> {

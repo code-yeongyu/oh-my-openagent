@@ -44,7 +44,7 @@ describe("childFailureCause", () => {
 
   test("#given prose above a named error #when it is distilled #then the named error wins over line order", () => {
     // given
-    const detail = ["Resolving the model catalog", "Error: Model \"fake/one\" not found."].join("\n")
+    const detail = ["Resolving the model catalog", 'Error: Model "fake/one" not found.'].join("\n")
 
     // when / then
     expect(childFailureCause(detail)).toBe('Error: Model "fake/one" not found.')
@@ -52,7 +52,12 @@ describe("childFailureCause", () => {
 
   test("#given only machinery #when it is distilled #then there is no cause to show", () => {
     // given
-    const detail = ['345 |   dark: JSON.parse(x),', "      ^", "  at loadTheme (theme.js:513:23)", "Bun v1.4.2 (macOS arm64)"].join("\n")
+    const detail = [
+      "345 |   dark: JSON.parse(x),",
+      "      ^",
+      "  at loadTheme (theme.js:513:23)",
+      "Bun v1.4.2 (macOS arm64)",
+    ].join("\n")
 
     // when / then
     expect(childFailureCause(detail)).toBeUndefined()
@@ -99,5 +104,22 @@ describe("failureFingerprint", () => {
   test("#given no reason and no detail #when the fingerprint is built #then it degrades to the failed key", () => {
     // when / then
     expect(failureFingerprint(undefined, undefined)).toBe("failed:")
+  })
+})
+
+describe("strict supervisor failure causes", () => {
+  test("#given warnings and source text before an error #when strict extraction is requested #then only the actual error is selected", () => {
+    const detail =
+      "Warning: diagnostic mode enabled\nconst source = true\n\u001b[31mError: supervisor startup failed\u001b[0m\n    at startup (entry.ts:1:2)"
+    expect(childFailureCause(detail, { structuredOnly: true })).toBe("Error: supervisor startup failed")
+  })
+
+  test.each(["Warning: diagnostic mode enabled", 'const source = "private code"', "Error was logged earlier"])(
+    "#given %s without a structured failure #when strict extraction is requested #then no cause is invented",
+    (detail) => expect(childFailureCause(detail, { structuredOnly: true })).toBeUndefined(),
+  )
+
+  test("#given legacy unstructured child detail #when default extraction is requested #then its existing fallback stays unchanged", () => {
+    expect(childFailureCause("plain child failure")).toBe("plain child failure")
   })
 })

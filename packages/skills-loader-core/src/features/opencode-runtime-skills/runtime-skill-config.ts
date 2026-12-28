@@ -1,4 +1,4 @@
-import { isPlainRecord } from "@oh-my-opencode/utils"
+import { isPlainRecord } from "@oh-my-opencode/utils/record-type-guard"
 import type { RuntimeSkillConfig } from "../../types"
 import { securityResearchSkill, securityReviewSkill } from "../builtin-skills/skills/index"
 import { collectDisabledSkillAliases } from "../opencode-skill-loader/skill-disable-config"
@@ -16,8 +16,6 @@ export type OpenCodeSkillHostConfig = Record<string, unknown> & {
   skills?: OpenCodeSkillsHostConfig
 }
 
-
-
 function toStringList(value: unknown): string[] {
   if (!Array.isArray(value)) return []
   return value.filter((item): item is string => typeof item === "string")
@@ -28,9 +26,7 @@ function appendUnique(values: readonly string[], next: string): string[] {
   return [...values, next]
 }
 
-export function selectRuntimeSecuritySkills(
-  pluginConfig: RuntimeSkillConfig = {},
-): RuntimeSkillSourceEntry[] {
+export function selectRuntimeSecuritySkills(pluginConfig: RuntimeSkillConfig = {}): RuntimeSkillSourceEntry[] {
   const disabledSkills = collectDisabledSkillAliases(pluginConfig)
   const includeResearch = !disabledSkills.has("security-research")
   const includeReview = !disabledSkills.has("security-review")

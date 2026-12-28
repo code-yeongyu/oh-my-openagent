@@ -14,7 +14,12 @@ const ENTRY_POINTS = ["spawnSync", "spawn", "execFileSync", "execFile", "execSyn
 
 // Calls whose call text cannot carry the literal flag. Each entry names the reason; an intentionally
 // visible process would also be listed here.
-const ALLOWLIST: readonly { readonly file: string; readonly callee: string; readonly via: string; readonly reason: string }[] = [
+const ALLOWLIST: readonly {
+  readonly file: string
+  readonly callee: string
+  readonly via: string
+  readonly reason: string
+}[] = [
   {
     file: "runtime/spawn.ts",
     callee: "nodeSpawn",
@@ -76,6 +81,16 @@ function importedEntryPoints(source: string): readonly string[] {
   return [...locals]
 }
 
+function namespaceImports(source: string): readonly string[] {
+  const namespaces = new Set<string>()
+  for (const [, name] of source.matchAll(
+    /import\s*\*\s*as\s+([A-Za-z_$][\w$]*)\s+from\s*["']node:child_process["']/g,
+  )) {
+    namespaces.add((name ?? "").trim())
+  }
+  return [...namespaces]
+}
+
 function callText(source: string, openingParen: number): string {
   let depth = 0
   for (let index = openingParen; index < source.length; index += 1) {
@@ -109,6 +124,22 @@ function collectCalls(file: string, source: string): readonly ChildProcessCall[]
       })
     }
   }
+  // Namespace imports (`import * as childProcess`) hide every call behind
+  // `childProcess.execFileSync(...)`, which the named-import walk above cannot
+  // see. Audit them too so the gate cannot be bypassed by the import style.
+  for (const namespace of namespaceImports(source)) {
+    for (const entry of ENTRY_POINTS) {
+      for (const match of source.matchAll(new RegExp(String.raw`(?<![\w$.])${namespace}\.${entry}\(`, "g"))) {
+        if (isCommentLine(source, match.index)) continue
+        calls.push({
+          file,
+          line: source.slice(0, match.index).split("\n").length,
+          callee: `${namespace}.${entry}`,
+          text: `${namespace}.${entry}${callText(source, match.index + match[0].length - 1)}`,
+        })
+      }
+    }
+  }
   // Bun's own spawn API (#9840): `Bun.spawn*` directly, or a runtime handle named `bun`. It accepts
   // windowsHide too, and is the path taken whenever the code runs under Bun.
   for (const match of source.matchAll(/(?<![\w$])((?:Bun|bun)\.spawn(?:Sync)?)\(/g)) {
@@ -128,7 +159,9 @@ function auditedCalls(): readonly ChildProcessCall[] {
 }
 
 function isAllowlisted(call: ChildProcessCall): boolean {
-  return ALLOWLIST.some((entry) => entry.file === call.file && entry.callee === call.callee && call.text.includes(entry.via))
+  return ALLOWLIST.some(
+    (entry) => entry.file === call.file && entry.callee === call.callee && call.text.includes(entry.via),
+  )
 }
 
 describe("utils win32 console suppression", () => {
@@ -162,7 +195,12 @@ describe("utils win32 console suppression", () => {
       const calls = auditedCalls()
 
       // when
-      const stale = ALLOWLIST.filter((entry) => !calls.some((call) => call.file === entry.file && call.callee === entry.callee && call.text.includes(entry.via)))
+      const stale = ALLOWLIST.filter(
+        (entry) =>
+          !calls.some(
+            (call) => call.file === entry.file && call.callee === entry.callee && call.text.includes(entry.via),
+          ),
+      )
 
       // then
       expect(stale).toEqual([])
@@ -196,6 +234,23 @@ describe("utils win32 console suppression", () => {
 
       // then
       expect(calls.map((call) => call.callee)).toEqual(["run"])
+      expect(calls[0]?.text.includes("windowsHide: true")).toBe(false)
+    })
+  })
+
+  describe("#given a namespace import without the flag", () => {
+    test("#when the source is audited #then the call is reported, not silently skipped", () => {
+      // given
+      const source = [
+        'import * as childProcess from "node:child_process"',
+        'childProcess.execFileSync("git", ["status"], { encoding: "utf8" })',
+      ].join("\n")
+
+      // when
+      const calls = collectCalls("fixture.ts", source)
+
+      // then
+      expect(calls.map((call) => call.callee)).toEqual(["childProcess.execFileSync"])
       expect(calls[0]?.text.includes("windowsHide: true")).toBe(false)
     })
   })

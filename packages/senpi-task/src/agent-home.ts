@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs"
-import { homedir } from "node:os"
+import { omoHomeDir, userHomeDir } from "@oh-my-opencode/utils/home-directory"
 import { join, resolve } from "node:path"
 
 /**
@@ -12,11 +12,7 @@ import { join, resolve } from "node:path"
  * environment always wins over detection.
  */
 
-export const AGENT_DIR_ENV_NAMES = [
-  "OMO_CODING_AGENT_DIR",
-  "SENPI_CODING_AGENT_DIR",
-  "PI_CODING_AGENT_DIR",
-] as const
+export const AGENT_DIR_ENV_NAMES = ["OMO_CODING_AGENT_DIR", "SENPI_CODING_AGENT_DIR", "PI_CODING_AGENT_DIR"] as const
 
 /** Marker proving a directory really holds engine state rather than sharing its name. */
 export const AGENT_HOME_SENTINEL = "settings.json"
@@ -30,14 +26,14 @@ export interface ResolveAgentHomeOptions {
 }
 
 export function resolveAgentHome(options: ResolveAgentHomeOptions): string {
-  const { env, homeDir = homedir(), exists = existsSync } = options
+  const { env, homeDir = userHomeDir(), exists = existsSync } = options
 
   for (const name of AGENT_DIR_ENV_NAMES) {
     const configured = env[name]?.trim()
     if (configured) return resolve(configured)
   }
 
-  const brandedHome = join(homeDir, ".omo")
+  const brandedHome = omoHomeDir(env, homeDir)
   const canonical = join(brandedHome, "agent")
   if (exists(join(canonical, AGENT_HOME_SENTINEL))) return canonical
   if (exists(join(brandedHome, AGENT_HOME_SENTINEL))) return brandedHome

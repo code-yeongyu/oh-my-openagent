@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs"
-import { homedir } from "node:os"
+import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
 import { fileURLToPath } from "node:url"
 
 import type { ComponentContext, OmoSenpiComponent, SenpiExtensionAPI } from "../../extension/types"
@@ -38,7 +38,7 @@ export function createXSearchComponent(options: XSearchComponentOptions = {}): O
   return {
     name: X_SEARCH_COMPONENT_NAME,
     register(pi: SenpiExtensionAPI, ctx: ComponentContext): void {
-      const agentDir = options.agentDir ?? resolveAgentHome({ env, homeDir: options.homeDir ?? homedir() })
+      const agentDir = options.agentDir ?? resolveAgentHome({ env, homeDir: options.homeDir ?? userHomeDir() })
       const connected = hasXaiCredential({ agentDir, env })
       // Both outcomes are expected states: the default logger prints info to the terminal before the
       // TUI takes over, so they stay on the optional debug channel instead of greeting every startup.

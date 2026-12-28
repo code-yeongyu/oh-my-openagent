@@ -3,8 +3,14 @@
 import { describe, expect, it } from "bun:test"
 
 import { FakeExtensionAPI } from "../../../test-support/fake-extension-api"
+import { matchedSkillPointerNames } from "../skill-pointers"
 import { classifyUltraworkInput } from "./index"
-import { dispatchInput, expectHiddenInjection, expectNoInjection, registerIsolatedUltrawork } from "./ultrawork.test-support"
+import {
+  dispatchInput,
+  expectHiddenInjection,
+  expectNoInjection,
+  registerIsolatedUltrawork,
+} from "./ultrawork.test-support"
 
 const fresh = { wasArmed: false, compactRearmPending: false } as const
 const classify = (text: string) => classifyUltraworkInput({ text, source: "interactive" }, fresh)
@@ -45,6 +51,34 @@ describe("omo-senpi ultrawork references do not arm", () => {
     }
   })
 
+  // #14389: pasted advice that forbids the mode armed it. A prohibition word right before the keyword
+  // ("avoid ulw", "no ultrawork", a bulleted rule list) is advice, not a request.
+  it("#given advice that forbids the mode without a 'do not use' verb #when classified #then it does not arm", () => {
+    for (const text of [
+      "avoid ulw for small fixes",
+      "No ultrawork here, a quick answer is enough.",
+      "skip ulw this time",
+      "answer without ultrawork",
+      "don't ulw this one",
+      "never ultrawork a one-line change",
+      "avoid using ulw or mass-ulw on this repo",
+      "skip ulw, ulw-loop and ultrawork here",
+      "Rules from the guide:\n- avoid ulw on tiny tasks\n- no ultrawork for docs\n- skip ulw-loop when unsure",
+      // #9746: a negation attached to the noun, with an article or as "instead of", is still a prohibition.
+      "this pins the pointer but no ultrawork arm",
+      "answer it without ulw",
+      "this is not an ulw task",
+      "skip mass ulw research here",
+      "not a ulw run, just answer",
+      "answer directly instead of ulw",
+      "answer directly instead of an ulw-research run",
+    ]) {
+      expect({ text, effective: classify(text).effective }).toEqual({ text, effective: false })
+      expect(classify(text).suppressionReason).toBe("negated_mention")
+      expect({ text, pointers: matchedSkillPointerNames(text) }).toEqual({ text, pointers: [] })
+    }
+  })
+
   it("#given a URL or a code span carrying the bare keyword #when classified #then it does not arm", () => {
     for (const text of ["see https://example.com/search?q=ulw&page=2", "the flag is `ulw` in the config"]) {
       expect({ text, effective: classify(text).effective }).toEqual({ text, effective: false })
@@ -59,6 +93,7 @@ describe("omo-senpi ultrawork references do not arm", () => {
       "ulw",
       "ULW fix it",
       "ULTRAWORK: ship the release",
+      "ultrawork fix the failing test",
       "이거 끝까지 해줘 ulw",
       "mass ulw research the market",
       "can you ulw this refactor for me",
@@ -71,6 +106,16 @@ describe("omo-senpi ultrawork references do not arm", () => {
       "ulw fix src/foo.ts",
       "ulw-loop.",
       "ulw-plan.",
+      "avoid regressions, ulw the fix",
+      "no worries, ulw this",
+      "skip the docs. ulw the fix",
+      // The prohibition covers only the keyword list it names; a comma then a request still arms (#14392 review M1).
+      "No ulw-loop, just ulw this",
+      "skip ulw-plan, ulw the fix",
+      "without ultrawork the answer was bad, so ulw this",
+      "no tmux, ulw this",
+      "not that one. ulw the fix",
+      "it is not hard, ulw this",
     ]) {
       expect({ text, effective: classify(text).effective }).toEqual({ text, effective: true })
     }
@@ -92,6 +137,9 @@ describe("omo-senpi ultrawork references do not arm", () => {
   it("#given only references #when dispatched through the input handler #then nothing is injected", async () => {
     const pi = new FakeExtensionAPI()
     await registerIsolatedUltrawork(pi)
-    expectNoInjection(pi, await dispatchInput(pi, "Do not load mass-ulw or ulw-research. Results go to .omo/ulw/x.md", "interactive"))
+    expectNoInjection(
+      pi,
+      await dispatchInput(pi, "Do not load mass-ulw or ulw-research. Results go to .omo/ulw/x.md", "interactive"),
+    )
   })
 })

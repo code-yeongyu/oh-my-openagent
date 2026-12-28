@@ -3,13 +3,24 @@ import { afterEach, describe, expect, spyOn, test } from "bun:test"
 import type { ManagedChildHandle } from "./child-handle"
 import type { ManagedStartSpec } from "./types"
 import { RunnerError } from "../runners/in-process/runner-error"
+import { ChildParentLink } from "../runners/parent-link"
+import { openTaskHostSession } from "../runners/rpc-host/open-session"
+import { childSpec } from "../runners/rpc-host.test-support"
 import { bounded } from "../lifecycle/__fixtures__/live-parent-clock"
 import { FakeRegistry, readEvents } from "../lifecycle/__fixtures__/lifecycle-fakes"
 import { createTaskLifecycle } from "../lifecycle"
 import { hostLifecycleDeps } from "../lifecycle/__fixtures__/host-session-fakes"
 import { isRevivalCandidate } from "../lifecycle/revival-selection"
-import { FakeRunner, baseSpec, cleanupProjects, launchSettled, makeManager, settings } from "./__fixtures__/manager-fakes"
-import { resetTestDeadline } from "../../../../test-support/test-deadline"
+import {
+  FakeRunner,
+  baseSpec,
+  cleanupProjects,
+  launchSettled,
+  makeHandle,
+  makeManager,
+  settings,
+} from "./__fixtures__/manager-fakes"
+import { resetTestDeadline, useTestTimeout } from "../../../../test-support/test-deadline"
 
 afterEach(cleanupProjects)
 
@@ -57,11 +68,12 @@ class SessionOwningRegistry extends FakeRegistry {
 
 const oneLane = () => settings({ default_concurrency: 1, global_concurrency: 0 })
 
-const hostBusy = () => new RunnerError({
-  kind: "host_unavailable",
-  reason: "host_busy",
-  message: "the task host accepts connections but its event loop is not answering",
-})
+const hostBusy = () =>
+  new RunnerError({
+    kind: "host_unavailable",
+    reason: "host_busy",
+    message: "the task host accepts connections but its event loop is not answering",
+  })
 
 describe("task start against a busy host (#10042)", () => {
   for (const runInBackground of [true, false]) {
@@ -163,7 +175,9 @@ describe("task start against a busy host (#10042)", () => {
     const whenLaunched = h.manager.whenLaunched?.bind(h.manager)
     if (whenLaunched === undefined) throw new Error("the manager exposes no whenLaunched")
     let launched = false
-    const settled = whenLaunched(started.task_id).then(() => { launched = true })
+    const settled = whenLaunched(started.task_id).then(() => {
+      launched = true
+    })
 
     // when
     held.release.resolve(undefined)
@@ -177,6 +191,7 @@ describe("task start against a busy host (#10042)", () => {
   for (const elapsedMs of [2_500, 11_000]) {
     test(`#given a gated cold launch #when its guard clock advances ${elapsedMs}ms within the test budget #then the child completes`, async () => {
       // given - the runner gate is the launch seam; no real machine or socket timing is needed.
+      useTestTimeout(15_000)
       const held = new BusyHostRunner()
       const h = makeManager({ inProcess: held })
       const started = await bounded(h.manager.start(baseSpec({ run_in_background: true })))
@@ -185,13 +200,18 @@ describe("task start against a busy host (#10042)", () => {
       const clock = spyOn(performance, "now").mockReturnValue(0)
       resetTestDeadline()
       const timers: Array<{ fire: () => void; delay: number }> = []
-      const schedule = spyOn(globalThis, "setTimeout").mockImplementation(Object.assign((fire: () => void, delay?: number) => {
-        timers.push({ fire: () => fire(), delay: delay ?? 0 })
-        return 0 as unknown as ReturnType<typeof setTimeout>
-      }, setTimeout))
+      const schedule = spyOn(globalThis, "setTimeout").mockImplementation(
+        Object.assign((fire: () => void, delay?: number) => {
+          timers.push({ fire: () => fire(), delay: delay ?? 0 })
+          return 0 as unknown as ReturnType<typeof setTimeout>
+        }, setTimeout),
+      )
       const settled = launchSettled(h.manager, started, 15_000)
       schedule.mockRestore()
-      const observed = settled.then(value => ({ value }), (error: unknown) => ({ error }))
+      const observed = settled.then(
+        (value) => ({ value }),
+        (error: unknown) => ({ error }),
+      )
       try {
         // when - advance only the fixture's guard clock, with the real launch still gated.
         clock.mockReturnValue(elapsedMs)
@@ -219,6 +239,7 @@ describe("task start against a busy host (#10042)", () => {
   }
 
   test("#given a launch that never settles #when its fixture deadline expires #then it fails within the bound naming the task and budget", async () => {
+    useTestTimeout(15_000)
     // given
     const held = new BusyHostRunner()
     const h = makeManager({ inProcess: held })
@@ -228,11 +249,13 @@ describe("task start against a busy host (#10042)", () => {
     const timers: Array<() => void> = []
     const delays: number[] = []
     const clock = spyOn(performance, "now").mockReturnValue(performance.now() + 14_000)
-    const schedule = spyOn(globalThis, "setTimeout").mockImplementation(Object.assign((fire: () => void, delay?: number) => {
-      timers.push(() => fire())
-      delays.push(delay ?? 0)
-      return 0 as unknown as ReturnType<typeof setTimeout>
-    }, setTimeout))
+    const schedule = spyOn(globalThis, "setTimeout").mockImplementation(
+      Object.assign((fire: () => void, delay?: number) => {
+        timers.push(() => fire())
+        delays.push(delay ?? 0)
+        return 0 as unknown as ReturnType<typeof setTimeout>
+      }, setTimeout),
+    )
     const settled = launchSettled(h.manager, started, 15_000)
     schedule.mockRestore()
     clock.mockRestore()
@@ -275,7 +298,9 @@ describe("task start against a busy host (#10042)", () => {
     })
 
     // when
-    const sent = await bounded(h.manager.sendToTask({ idOrName: started.task_id, message: "steer while starting", deliverAs: "steer" }))
+    const sent = await bounded(
+      h.manager.sendToTask({ idOrName: started.task_id, message: "steer while starting", deliverAs: "steer" }),
+    )
     expect(sent.kind).toBe("queued")
     held.release.resolve(undefined)
     await bounded(delivered.promise)
@@ -310,7 +335,9 @@ describe("task start against a busy host (#10042)", () => {
     await bounded(runner.heldStart.promise)
 
     // when
-    const sent = await bounded(h.manager.sendToTask({ idOrName: second.task_id, message: "steer while starting", deliverAs: "steer" }))
+    const sent = await bounded(
+      h.manager.sendToTask({ idOrName: second.task_id, message: "steer while starting", deliverAs: "steer" }),
+    )
     expect(sent.kind).toBe("queued")
     runner.release.resolve()
     await bounded(delivered.promise)
@@ -364,6 +391,100 @@ describe("task start against a busy host (#10042)", () => {
     expect(readEvents(h.store, started.task_id)).toContain("suspended")
   })
 
+  test.each([true, false])(
+    "#given a background host launch blocked on model admission #when its parent retires before open with resume_children=%s #then it either revives once or reports why it stopped (#16646)",
+    async (resumeChildren) => {
+      // given
+      const admission = Promise.withResolvers<void>()
+      let retired = false
+      let permissionReads = 0
+      const permission = {
+        current: () => {
+          permissionReads += 1
+          throw new Error("This extension ctx is stale after session replacement or reload.")
+        },
+        isRetired: () => retired,
+        onChange: () => () => undefined,
+      }
+      const parent = new ChildParentLink("host-child", undefined, permission)
+      const { manager, store, project } = makeManager({
+        config: settings({ resume_children: resumeChildren }),
+        process: {
+          async start() {
+            await admission.promise
+            await openTaskHostSession({
+              client: {
+                async open(request) {
+                  parent.named(request)
+                  throw new Error("the retired parent's child must not be opened")
+                },
+              },
+              spec: childSpec(),
+              sessionPath: "child.jsonl",
+            })
+            throw new Error("the retired parent's child must not start")
+          },
+        },
+      })
+      const started = await bounded(manager.start(baseSpec({ execution_mode: "process", run_in_background: true })))
+      if (started.kind !== "started") throw new Error("fixture did not start")
+      expect(started.starting).toBe(true)
+
+      // when
+      retired = true
+      const shutdown = manager.settleLaunchesForShutdown?.(2_000)
+      admission.resolve()
+      await bounded(shutdown ?? Promise.resolve())
+
+      // then
+      const parked = store.load(started.task_id)
+      if (!resumeChildren) {
+        expect(parked).toMatchObject({
+          status: "error",
+          error_message: "The parent session shut down before the child session could open.",
+        })
+        expect(permissionReads).toBe(0)
+        return
+      }
+
+      expect(parked).toMatchObject({
+        status: "running",
+        residency_state: "persisted_only",
+        spawn_spec: expect.any(Object),
+      })
+      if (parked == null) throw new Error("parked record missing")
+      expect(parked.host_pid).toBeUndefined()
+      expect(parked.started_at).toBeUndefined()
+      expect(readEvents(store, started.task_id)).toContain("suspended")
+      expect(readEvents(store, started.task_id)).not.toContain("task_start_failed")
+      expect(permissionReads).toBe(0)
+
+      // when the parent session returns
+      const resumed = makeManager({ project, store })
+      const host = hostLifecycleDeps({
+        store,
+        hostPid: process.pid,
+        respawn: async (record) => ({ ok: true, handle: makeHandle(record.task_id).handle }),
+      })
+      const lifecycle = createTaskLifecycle({
+        ...host.deps,
+        registry: new SessionOwningRegistry(parked.parent_session_id),
+        config: settings(),
+        reserveReattach: () => ({ ok: true, release: () => undefined }),
+        reattach: (record, handle, awaitingInput) => resumed.manager.reattach(record, handle, awaitingInput),
+      })
+      try {
+        const result = await bounded(lifecycle.reconcileOnSessionStart(parked.parent_session_id))
+        expect(result.outcomes).toContainEqual(expect.objectContaining({ task_id: started.task_id, kind: "resumed" }))
+        await bounded(lifecycle.reconcileOnSessionStart(parked.parent_session_id))
+        expect(host.respawned).toEqual([{ task_id: started.task_id, sessionPath: undefined }])
+        expect(resumed.manager.residentTaskIds()).toContain(started.task_id)
+      } finally {
+        lifecycle.dispose?.()
+      }
+    },
+  )
+
   test("#given a launch parked unadmitted at shutdown #when its session resumes #then reconcile relaunches it fresh instead of expiring it as unresumable", async () => {
     // given
     const held = new BusyHostRunner()
@@ -381,7 +502,12 @@ describe("task start against a busy host (#10042)", () => {
       hostPid: 999_999_993,
       respawn: async (record, resumeSessionPath) => {
         respawned.push(`${record.task_id}:${resumeSessionPath ?? "fresh"}`)
-        return { ok: false, disposition: "retryable", code: "model_unavailable", reason: "fixture stops after the relaunch attempt" }
+        return {
+          ok: false,
+          disposition: "retryable",
+          code: "model_unavailable",
+          reason: "fixture stops after the relaunch attempt",
+        }
       },
     })
     const lifecycle = createTaskLifecycle({

@@ -3,8 +3,8 @@ import { describe, expect, test } from "bun:test"
 import { MEMORY_NOTICE_CUSTOM_TYPE } from "../../prompt"
 import { RECALL_CUSTOM_TYPE } from "../../recall-session-read"
 import { GATE_ENTRY_TYPE, NUDGED_ENTRY_TYPE } from "../notice"
-import { createSessionBranchSnapshot, HIDDEN_SESSION_CUSTOM_TYPES, sessionEntriesSince } from "./session-read"
-import { customEntry, customMessage, harness, jsonOf, memoryRepo, message, sessionContext, tempRoot } from "./test-support"
+import { HIDDEN_SESSION_CUSTOM_TYPES, sessionEntriesSince } from "./session-read"
+import { customEntry, customMessage, harness, jsonOf, memoryRepo, message, tempRoot } from "./test-support"
 
 interface EntryRow {
   readonly cursor: number
@@ -12,27 +12,6 @@ interface EntryRow {
   readonly role?: string
   readonly text?: string
 }
-
-describe("createSessionBranchSnapshot", () => {
-  test("#given a hook ctx #when refreshed #then the snapshot is a plain copy of getBranch() read synchronously", () => {
-    const snapshot = createSessionBranchSnapshot()
-    const live: unknown[] = [message("user", "first", "e1")]
-    snapshot.refresh(sessionContext(live))
-    live.push(message("assistant", "second", "e2"))
-
-    expect(snapshot.entries()).toHaveLength(1)
-    snapshot.refresh(sessionContext(live))
-    expect(snapshot.entries()).toHaveLength(2)
-  })
-
-  test("#given a ctx without a session manager #when refreshed #then the previous snapshot is kept", () => {
-    const snapshot = createSessionBranchSnapshot()
-    snapshot.refresh(sessionContext([message("user", "first", "e1")]))
-    snapshot.refresh({})
-    snapshot.refresh(undefined)
-    expect(snapshot.entries()).toHaveLength(1)
-  })
-})
 
 describe("sessionEntriesSince", () => {
   const caps = { sessionEntries: 30, sessionEntryChars: 600 }
@@ -90,11 +69,20 @@ describe("sessionEntriesSince", () => {
   test("#given assistant tool calls and tool results #when listing #then they are summarized as bounded text", () => {
     const entries = [
       {
-        type: "message", id: "e0", parentId: null, timestamp: "t",
-        message: { role: "assistant", content: [{ type: "toolCall", id: "c1", name: "bash", arguments: { command: "ls" } }] },
+        type: "message",
+        id: "e0",
+        parentId: null,
+        timestamp: "t",
+        message: {
+          role: "assistant",
+          content: [{ type: "toolCall", id: "c1", name: "bash", arguments: { command: "ls" } }],
+        },
       },
       {
-        type: "message", id: "e1", parentId: null, timestamp: "t",
+        type: "message",
+        id: "e1",
+        parentId: null,
+        timestamp: "t",
         message: { role: "toolResult", toolCallId: "c1", toolName: "bash", content: [{ type: "text", text: "a.txt" }] },
       },
     ]
@@ -109,15 +97,15 @@ describe("sessionEntriesSince", () => {
 })
 
 describe("session_entries tool", () => {
-  test("#given a refreshed snapshot #when the tool is called #then it pages the snapshot from since", async () => {
+  test("#given a session source #when the tool is called #then it pages the entries from since", async () => {
     const root = await tempRoot()
     const repo = await memoryRepo()
     const h = harness({ workspaceRoot: root, repo })
-    h.snapshot.refresh(sessionContext([
+    h.session.set([
       message("user", "one", "e0"),
       customEntry(NUDGED_ENTRY_TYPE, "e1"),
       message("assistant", "two", "e2"),
-    ]))
+    ])
 
     const page = jsonOf(await h.call("session_entries", { since: 0 }))
     expect((page.entries as EntryRow[]).map((row) => row.text)).toEqual(["two"])

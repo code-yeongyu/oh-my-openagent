@@ -24,11 +24,14 @@ const fileBytes = async (path: string): Promise<Uint8Array> => new Uint8Array(aw
 const sha256 = (data: Uint8Array): string => createHash("sha256").update(data).digest("hex")
 
 describe("vendored strict-ed25519 in the device service client", () => {
-  test.each(Object.entries(FILES))("%s matches its pinned sha256 and the canonical copy byte for byte", async (name, expected) => {
-    const vendored = await fileBytes(join(VENDORED, name))
-    expect(sha256(vendored)).toBe(expected)
-    expect(Buffer.compare(vendored, await fileBytes(join(CANONICAL, name)))).toBe(0)
-  })
+  test.each(Object.entries(FILES))(
+    "%s matches its pinned sha256 and the canonical copy byte for byte",
+    async (name, expected) => {
+      const vendored = await fileBytes(join(VENDORED, name))
+      expect(sha256(vendored)).toBe(expected)
+      expect(Buffer.compare(vendored, await fileBytes(join(CANONICAL, name)))).toBe(0)
+    },
+  )
 
   test.each(corpus.ed25519)("Ed25519 $id $name", async (c) => {
     expect(strictEd25519Key(bytes(c.key))).toBe(c.keyValid)
@@ -37,13 +40,37 @@ describe("vendored strict-ed25519 in the device service client", () => {
     expect(strictEd25519Precheck(bytes(c.key), bytes(c.sig)).ok).toBe(c.verdict !== "malformed")
   })
 
-  test("every case marked nativeBun is a forgery the runtime's own verifier accepts, so the precheck is what refuses it", async () => {
-    const forgeries = corpus.ed25519.filter((c) => "nativeBun" in c && c.nativeBun === true)
-    expect(forgeries.length).toBeGreaterThan(0)
-    for (const c of forgeries) {
-      expect(await nativeEd25519Verify(bytes(c.key), bytes(c.sig), bytes(c.msg))).toBe(true)
+  // nativeBun records the original runtime's behavior, not a verification rule. Keep the pinned runtime's
+  // control results separate from the strict precheck: a runtime change must never change the policy.
+  test("Bun 1.5.0 verifies the positive controls and the precheck rejects every historical nativeBun case", async () => {
+    const valid = corpus.ed25519.filter((c) => c.verdict === "ok")
+    expect(valid.length).toBeGreaterThan(0)
+    for (const c of valid) expect(await nativeEd25519Verify(bytes(c.key), bytes(c.sig), bytes(c.msg))).toBe(true)
+
+    const controls = corpus.ed25519.filter((c) => "nativeBun" in c && c.nativeBun === true)
+    expect(controls.length).toBeGreaterThan(0)
+    const nativeResults: boolean[] = []
+    for (const c of controls) {
       expect(strictEd25519Precheck(bytes(c.key), bytes(c.sig)).ok).toBe(false)
+      nativeResults.push(await nativeEd25519Verify(bytes(c.key), bytes(c.sig), bytes(c.msg)))
     }
+    expect(nativeResults).toMatchInlineSnapshot(`
+      [
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        true,
+      ]
+    `)
   })
 
   test.each(corpus.x25519.keys)("X25519 key $name", (c) => {

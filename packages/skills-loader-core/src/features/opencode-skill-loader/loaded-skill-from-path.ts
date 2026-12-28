@@ -1,14 +1,19 @@
 import { existsSync } from "node:fs"
 import { basename, dirname, join } from "path"
-import { parseFrontmatter } from "@oh-my-opencode/utils"
-import { sanitizeModelField } from "@oh-my-opencode/model-core"
+import { parseFrontmatter } from "@oh-my-opencode/utils/frontmatter"
+import { sanitizeModelField } from "@oh-my-opencode/model-core/model-sanitizer"
 import { resolveSkillPathReferences } from "../../shared/skill-path-resolver"
 import type { CommandDefinition } from "@oh-my-opencode/claude-code-compat-core/claude-code-command-loader/types"
 import { parseAllowedTools } from "./allowed-tools-parser"
 import { loadMcpJsonFromDir, parseSkillMcpConfigFromFrontmatter } from "./skill-mcp-config"
 import type { SkillScope, SkillMetadata, LoadedSkill, LazyContentLoader } from "./types"
 import { readSkillFileChecked } from "./checked-skill-read"
-import { reportSkillLoadError, skillProvenance, type SkillProvenance, type SkillDiagnosticSink } from "./skill-provenance"
+import {
+  reportSkillLoadError,
+  skillProvenance,
+  type SkillProvenance,
+  type SkillDiagnosticSink,
+} from "./skill-provenance"
 
 export async function loadSkillFromPath(options: {
   skillPath: string
@@ -61,7 +66,8 @@ export async function loadSkillFromPath(options: {
     return {
       name: skillName,
       provenance,
-      mcpSourcePath: mcpJsonMcp && existsSync(join(mcpDirectory, "mcp.json")) ? join(mcpDirectory, "mcp.json") : options.skillPath,
+      mcpSourcePath:
+        mcpJsonMcp && existsSync(join(mcpDirectory, "mcp.json")) ? join(mcpDirectory, "mcp.json") : options.skillPath,
       path: options.skillPath,
       resolvedPath: options.resolvedPath,
       definition,

@@ -1,5 +1,6 @@
 export * from "./contracts"
 export * from "./errors"
+export { THREAD_OPERATION_ERROR_CODES, type ThreadOperationErrorCode } from "./operation-errors"
 export * from "./address-book"
 export * from "./addressing"
 export * from "./endpoint-registry"

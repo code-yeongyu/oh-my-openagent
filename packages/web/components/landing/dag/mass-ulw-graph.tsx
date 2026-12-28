@@ -1,12 +1,12 @@
 "use client"
 
-import { useRef, type JSX } from "react"
+import { useMemo, useRef, type JSX } from "react"
 
 import { useGraphFocus } from "@/components/landing/graph/use-graph-focus"
 
 import { DagGraphView, type DagGraphViewProps } from "./dag-graph-view"
 import { DesktopFrame, type DesktopFrameLabels } from "./desktop-frame"
-import { FINAL_RUN, runAt } from "./scenario"
+import { eventIndexAt, FINAL_RUN, runAtEventIndex } from "./scenario"
 import { USER_COMMAND } from "./scenario-data"
 import { useDagPlayback, usePrefersReducedMotion } from "./use-dag-playback"
 
@@ -38,7 +38,11 @@ export function MassUlwGraph({
   const reducedMotion = usePrefersReducedMotion()
   const clock = useDagPlayback(ref, !reducedMotion)
   const { setFocused } = useGraphFocus()
-  const run = reducedMotion ? FINAL_RUN : runAt(clock.clockMs)
+  const eventIndex = reducedMotion ? Number.MAX_SAFE_INTEGER : eventIndexAt(clock.clockMs)
+  const run = useMemo(
+    () => (reducedMotion ? FINAL_RUN : runAtEventIndex(eventIndex)),
+    [eventIndex, reducedMotion],
+  )
   const clockMs = reducedMotion ? Number.MAX_SAFE_INTEGER : clock.clockMs
   const view = (
     <DagGraphView

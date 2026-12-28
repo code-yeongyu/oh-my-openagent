@@ -1,0 +1,98 @@
+{
+  "count": 5,
+  "results": [
+    {
+      "platform": "codex",
+      "id": "thread-7",
+      "path": "<ROOT>/home/.codex/sessions/2026/06/02/rollout-2026-06-02T00-00-00-thread-7.jsonl",
+      "cwd": "/tmp/codex",
+      "created_at": "2026-06-02T11:33:20+00:00",
+      "updated_at": "2026-06-02T11:36:40+00:00",
+      "provider": "openai",
+      "model": "gpt-synthetic",
+      "first_user_message": "alpha-edge",
+      "last_user_message": "alpha-edge",
+      "usage": {
+        "total_tokens": 9
+      },
+      "parent_id": null,
+      "agent": null,
+      "subagent_count": 0,
+      "detail_hint": "python3 -B scripts/find-agent-sessions.py read thread-7 --platform codex"
+    },
+    {
+      "platform": "codex",
+      "id": "child-1",
+      "path": "/tmp/c.jsonl",
+      "cwd": "/tmp/codex",
+      "created_at": "2026-06-01T07:47:30+00:00",
+      "updated_at": "2026-06-01T07:50:10+00:00",
+      "provider": "openai",
+      "model": "gpt-synthetic",
+      "first_user_message": "sub task",
+      "last_user_message": "sub task",
+      "usage": {
+        "total_tokens": 3
+      },
+      "parent_id": "parent-1",
+      "agent": "Mencius (worker)",
+      "subagent_count": 0,
+      "detail_hint": "python3 -B scripts/find-agent-sessions.py read child-1 --platform codex"
+    },
+    {
+      "platform": "codex",
+      "id": "parent-1",
+      "path": "/tmp/p.jsonl",
+      "cwd": "/tmp/codex",
+      "created_at": "2026-06-01T07:46:40+00:00",
+      "updated_at": "2026-06-01T07:50:00+00:00",
+      "provider": "openai",
+      "model": "gpt-synthetic",
+      "first_user_message": "do it alpha",
+      "last_user_message": "do it alpha",
+      "usage": {
+        "total_tokens": 9
+      },
+      "parent_id": null,
+      "agent": null,
+      "subagent_count": 1,
+      "detail_hint": "python3 -B scripts/find-agent-sessions.py read parent-1 --platform codex"
+    },
+    {
+      "platform": "codex",
+      "id": "child-9",
+      "path": "<ROOT>/home/.codex/sessions/2026/06/01/rollout-2026-06-01T00-00-00-child-9.jsonl",
+      "cwd": "/tmp/codex",
+      "created_at": "2026-06-01T00:00:00.000Z",
+      "updated_at": "2026-06-01T00:00:01.000Z",
+      "provider": "openai",
+      "model": null,
+      "first_user_message": "spawned task prompt",
+      "last_user_message": "spawned task prompt",
+      "usage": {},
+      "parent_id": "parent-9",
+      "agent": "Tesla (explorer)",
+      "subagent_count": 0,
+      "detail_hint": "python3 -B scripts/find-agent-sessions.py read child-9 --platform codex"
+    },
+    {
+      "platform": "codex",
+      "id": "old-1",
+      "path": "/tmp/o.jsonl",
+      "cwd": "/tmp/codex-old",
+      "created_at": "2026-02-02T02:40:00+00:00",
+      "updated_at": "2026-02-02T02:43:20+00:00",
+      "provider": "openai",
+      "model": "gpt-legacy",
+      "first_user_message": "legacy prompt",
+      "last_user_message": "legacy prompt",
+      "usage": {
+        "total_tokens": 1
+      },
+      "parent_id": null,
+      "agent": null,
+      "subagent_count": 0,
+      "detail_hint": "python3 -B scripts/find-agent-sessions.py read old-1 --platform codex"
+    }
+  ]
+}

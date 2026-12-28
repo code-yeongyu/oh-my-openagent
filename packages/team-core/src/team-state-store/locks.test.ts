@@ -267,7 +267,10 @@ test("#given a recycled-pid lock file #when withLock runs #then it reaps and acq
   const start = await getProcessStartIdentity(process.pid)
   if (start === null) throw new Error("process-start identity unavailable")
   const priorStart = `${start.slice(0, start.indexOf(":"))}:0`
-  await writeFile(lockPath, `prior-owner\n${process.pid}\n${Date.now()}\n00000000-0000-4000-8000-000000000002\n${priorStart}\n`)
+  await writeFile(
+    lockPath,
+    `prior-owner\n${process.pid}\n${Date.now()}\n00000000-0000-4000-8000-000000000002\n${priorStart}\n`,
+  )
   expect(lockOwnerInstanceId).not.toBe("00000000-0000-4000-8000-000000000002")
 
   // when
@@ -295,7 +298,11 @@ test("#given a lock held by a live foreign pid #when detectStaleLock runs #then 
   const { detectStaleLock } = await import("./locks")
   const rootDirectory = await createTempDirectory("locks-foreign-live-")
   const lockPath = join(rootDirectory, "lock")
-  const child = Bun.spawn([process.execPath, "-e", "process.stdin.resume()"], { stdin: "pipe", stdout: "ignore", stderr: "ignore" })
+  const child = Bun.spawn([process.execPath, "-e", "process.stdin.resume()"], {
+    stdin: "pipe",
+    stdout: "ignore",
+    stderr: "ignore",
+  })
   try {
     const childPid = child.pid
     if (childPid === undefined) throw new Error("foreign holder spawn produced no pid")
@@ -310,4 +317,35 @@ test("#given a lock held by a live foreign pid #when detectStaleLock runs #then 
     await child.exited
     await rm(rootDirectory, { recursive: true, force: true })
   }
+})
+
+test("publishes a complete lock record before staleAfterMs zero contenders can observe it", async () => {
+  const { publishLockRecord } = await import("./lock-publish")
+  const { reapStaleLock } = await import("./locks")
+  const rootDirectory = await createTempDirectory("locks-atomic-publish-")
+  const lockPath = join(rootDirectory, "lock")
+  let firstTempOpened = false
+  const firstOpened = createSignal()
+  const releaseFirst = createSignal()
+
+  const first = publishLockRecord(lockPath, "first\n1\n1\n", {
+    beforeRecordWrite: async () => {
+      if (!firstTempOpened) {
+        firstTempOpened = true
+        firstOpened.resolve()
+        await releaseFirst.promise
+      }
+    },
+  })
+
+  await firstOpened.promise
+  expect(await reapStaleLock(lockPath, 0)).toBe("absent")
+  const second = await publishLockRecord(lockPath, "second\n2\n2\n")
+  expect(second).toBe(true)
+  expect(await readFile(lockPath, "utf8")).toBe("second\n2\n2\n")
+
+  releaseFirst.resolve()
+  expect(await first).toBe(false)
+  expect(await readFile(lockPath, "utf8")).toBe("second\n2\n2\n")
+  await rm(rootDirectory, { recursive: true, force: true })
 })

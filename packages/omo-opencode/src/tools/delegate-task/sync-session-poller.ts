@@ -6,6 +6,7 @@ import { log } from "../../shared/logger"
 import { normalizeSDKResponse } from "../../shared"
 import { MIN_SESSION_GONE_POLLS } from "../../features/background-agent/session-existence"
 import { formatDeletedSyncSessionError, isSyncSessionDeleted } from "./sync-session-existence"
+import { latestAssistantText } from "./sync-session-latest-text"
 
 export { isSessionComplete } from "./sync-session-turns"
 
@@ -22,11 +23,13 @@ function wait(milliseconds: number): Promise<void> {
 
 function abortSyncSession(client: OpencodeClient, sessionID: string, reason: string): void {
   log("[task] Aborting sync session", { sessionID, reason })
-  void client.session.abort({
-    path: { id: sessionID },
-  }).catch((error: unknown) => {
-    log("[task] Failed to abort sync session", { sessionID, reason, error: String(error) })
-  })
+  void client.session
+    .abort({
+      path: { id: sessionID },
+    })
+    .catch((error: unknown) => {
+      log("[task] Failed to abort sync session", { sessionID, reason, error: String(error) })
+    })
 }
 
 function isActiveSessionStatus(status: { type: string } | undefined): boolean {
@@ -45,10 +48,7 @@ function hasMessagesAfterAnchor(
   return anchorMessageCount === undefined || messages.length > anchorMessageCount
 }
 
-async function fetchSessionMessages(
-  client: OpencodeClient,
-  sessionID: string
-): Promise<SessionMessage[]> {
+async function fetchSessionMessages(client: OpencodeClient, sessionID: string): Promise<SessionMessage[]> {
   const messagesResult = await client.session.messages({ path: { id: sessionID }, query: { limit: 100 } })
   const rawData = (messagesResult as { data?: unknown })?.data ?? messagesResult
   return Array.isArray(rawData) ? (rawData as SessionMessage[]) : []
@@ -70,13 +70,19 @@ export async function pollSyncSession(
     hasActiveChildBackgroundTasks?: (sessionID: string) => boolean
     hasPendingParentWake?: (sessionID: string) => boolean
     childWakeGraceMs?: number
+    /** Injectable clock (default Date.now). Tests drive a virtual clock so no poll result depends on wall time. */
+    now?: () => number
+    /** Injectable poll delay (default real timer wait). Tests advance the virtual clock here instead of sleeping. */
+    sleep?: (ms: number) => Promise<void>
   },
-  timeoutMs?: number
+  timeoutMs?: number,
 ): Promise<string | null> {
+  const now = input.now ?? Date.now
+  const sleep = input.sleep ?? wait
   const syncTiming = getTimingConfig()
   const maxPollTimeMs = Math.max(timeoutMs ?? getDefaultSyncPollTimeoutMs(), 50)
   const maxTurns = input.maxAssistantTurns ?? DEFAULT_MAX_ASSISTANT_TURNS
-  const pollStart = Date.now()
+  const pollStart = now()
   let inactiveStart = pollStart
   let pollCount = 0
   let nonActivePollsSinceMessageFetch = 0
@@ -114,14 +120,14 @@ export async function pollSyncSession(
     if (childWaitAssistantId === undefined || currentAssistantId !== childWaitAssistantId) {
       return false
     }
-    childSettleStartedAt ||= Date.now()
-    return Date.now() - childSettleStartedAt < childSettleMs
+    childSettleStartedAt ||= now()
+    return now() - childSettleStartedAt < childSettleMs
   }
 
   log("[task] Starting poll loop", { sessionID: input.sessionID, agentToUse: input.agentToUse, maxTurns })
 
   while (true) {
-    const inactiveElapsedMs = Date.now() - inactiveStart
+    const inactiveElapsedMs = now() - inactiveStart
     if (inactiveElapsedMs >= maxPollTimeMs) {
       timedOut = true
       break
@@ -143,17 +149,13 @@ export async function pollSyncSession(
             error: errorMessage,
           })
           if (attempt < abortFetchAttempts) {
-            await wait(syncTiming.POLL_INTERVAL_MS)
+            await sleep(syncTiming.POLL_INTERVAL_MS)
           }
         }
       }
 
       if (finalMessages) {
-        const hasNewMessages = hasMessagesAfterAnchor(
-          finalMessages,
-          input.anchorMessageID,
-          input.anchorMessageCount,
-        )
+        const hasNewMessages = hasMessagesAfterAnchor(finalMessages, input.anchorMessageID, input.anchorMessageCount)
         if (hasNewMessages && isSessionComplete(finalMessages)) {
           log("[task] Abort detected after session already completed", { sessionID: input.sessionID })
           return null
@@ -166,17 +168,21 @@ export async function pollSyncSession(
       return `Task aborted.\n\nSession ID: ${input.sessionID}`
     }
 
-    await wait(syncTiming.POLL_INTERVAL_MS)
+    await sleep(syncTiming.POLL_INTERVAL_MS)
     pollCount++
 
-    let sessionStatus: ({ type: string; updatedAt?: string | number; revision?: string | number; messageCount?: number } & Record<string, unknown>) | undefined
+    let sessionStatus:
+      | ({ type: string; updatedAt?: string | number; revision?: string | number; messageCount?: number } & Record<
+          string,
+          unknown
+        >)
+      | undefined
     let statusFetched = false
     try {
       const statusResult = await client.session.status()
       const allStatuses = normalizeSDKResponse(statusResult, {} as Record<string, { type: string }>)
       sessionStatus = allStatuses[input.sessionID] as typeof sessionStatus
       statusFetched = true
-
     } catch (error) {
       const errorMessage = error instanceof Error ? error.message : String(error)
       log("[task] Poll status fetch failed, checking messages", { sessionID: input.sessionID, error: errorMessage })
@@ -186,7 +192,7 @@ export async function pollSyncSession(
       log("[task] Poll status", {
         sessionID: input.sessionID,
         pollCount,
-        elapsed: Math.floor((Date.now() - pollStart) / 1000) + "s",
+        elapsed: Math.floor((now() - pollStart) / 1000) + "s",
         inactiveElapsed: Math.floor(inactiveElapsedMs / 1000) + "s",
         sessionStatus: sessionStatus?.type ?? "not_in_status",
       })
@@ -195,7 +201,9 @@ export async function pollSyncSession(
     // Idle sessions are also absent from the status map, so absence alone is not terminal;
     // a session that the server repeatedly reports as not found is gone and can never finish.
     if (statusFetched && sessionStatus === undefined) {
-      consecutiveDeletedChecks = await isSyncSessionDeleted(client, input.sessionID) ? consecutiveDeletedChecks + 1 : 0
+      consecutiveDeletedChecks = (await isSyncSessionDeleted(client, input.sessionID))
+        ? consecutiveDeletedChecks + 1
+        : 0
       if (consecutiveDeletedChecks >= MIN_SESSION_GONE_POLLS) {
         log("[task] Poll stopped - session no longer exists", { sessionID: input.sessionID, pollCount })
         if (input.toastManager && input.taskId) input.toastManager.removeTask(input.taskId)
@@ -206,16 +214,22 @@ export async function pollSyncSession(
     }
 
     const isActive = isActiveSessionStatus(sessionStatus)
-    const statusRevision = sessionStatus && (sessionStatus.updatedAt ?? sessionStatus.revision ?? sessionStatus.messageCount ?? sessionStatus.type)
+    const statusRevision =
+      sessionStatus &&
+      (sessionStatus.updatedAt ?? sessionStatus.revision ?? sessionStatus.messageCount ?? sessionStatus.type)
     const statusChanged = statusRevision !== undefined && String(statusRevision) !== lastStatusRevision
-    if (statusChanged) inactiveStart = Date.now()
+    if (statusChanged) inactiveStart = now()
 
     // An active status (busy/retry/running) is not progress by itself: a child that hit a
     // terminal provider error can sit in "busy" forever with an unchanged message set.
     // Keep inspecting messages on the same staleness cadence so the error surfaces and the
     // inactivity timer only resets on observable change.
     nonActivePollsSinceMessageFetch++
-    if (hasFetchedNonActiveMessages && !statusChanged && nonActivePollsSinceMessageFetch < MAX_NON_ACTIVE_STATUS_STALENESS_POLLS) {
+    if (
+      hasFetchedNonActiveMessages &&
+      !statusChanged &&
+      nonActivePollsSinceMessageFetch < MAX_NON_ACTIVE_STATUS_STALENESS_POLLS
+    ) {
       continue
     }
     lastStatusRevision = statusRevision === undefined ? lastStatusRevision : String(statusRevision)
@@ -239,7 +253,7 @@ export async function pollSyncSession(
       (messages.length !== lastObservedMessageCount || currentAssistantId !== lastObservedAssistantId)
     lastObservedMessageCount = messages.length
     lastObservedAssistantId = currentAssistantId
-    if (messageStateChanged) inactiveStart = Date.now()
+    if (messageStateChanged) inactiveStart = now()
 
     const sessionError = getTerminalSessionError(messages)
     if (sessionError) {
@@ -272,7 +286,9 @@ export async function pollSyncSession(
         })
         abortSyncSession(client, input.sessionID, "max_turns_exceeded")
         if (input.toastManager && input.taskId) input.toastManager.removeTask(input.taskId)
-        return `Task aborted: subagent exceeded ${maxTurns} assistant turns without completing. This usually indicates an infinite tool-call loop. Session ID: ${input.sessionID}`
+        const abortLine = `Task aborted: subagent exceeded ${maxTurns} assistant turns without completing. This usually indicates an infinite tool-call loop. Session ID: ${input.sessionID}`
+        const latestText = latestAssistantText(messages)
+        return latestText ? `${abortLine}\n\nLatest assistant text before the abort:\n${latestText}` : abortLine
       }
     }
 

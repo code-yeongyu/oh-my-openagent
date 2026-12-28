@@ -55,7 +55,6 @@ reportUnusedCallResult = "warning"       # flag ignored return values
 reportUnnecessaryTypeIgnoreComment = "error"  # stale type: ignore comments must die
 reportUnusedVariable = "error"           # unused variables are errors
 reportMissingParameterType = "error"     # every parameter must have a type
-reportMissingReturnType = "error"        # every function must declare its return type
 reportPrivateUsage = "error"             # respect _private convention
 
 # Optional: gradual adoption baseline
@@ -209,7 +208,7 @@ A single `make ci` target combining the four works fine.
 
 ## Enforcement summary
 
-The config above, combined with `scripts/check-no-excuse-rules.py`, enforces:
+The config above, combined with `scripts/python/check-no-excuse-rules.py`, enforces:
 
 | What | How |
 |---|---|

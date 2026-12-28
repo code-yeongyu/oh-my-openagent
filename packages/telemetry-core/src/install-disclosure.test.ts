@@ -27,7 +27,9 @@ describe("telemetry install disclosure shipped copies", () => {
   test("#given install.ps1 #when its printed lines are read #then the disclosure block equals the source", () => {
     const source = readFileSync(join(repoRoot, "packages", "get-worker", "scripts", "install.ps1"), "utf8")
 
-    expect(disclosureBlock(printedLines(source, /^\s*Write-OmoSay '(.*)'\r?$/gm))).toEqual(TELEMETRY_INSTALL_DISCLOSURE_LINES)
+    expect(disclosureBlock(printedLines(source, /^\s*Write-OmoSay '(.*)'\r?$/gm))).toEqual(
+      TELEMETRY_INSTALL_DISCLOSURE_LINES,
+    )
   })
 
   test("#given omo setup #when its telemetry notice is loaded #then it equals the source", async () => {
@@ -35,5 +37,15 @@ describe("telemetry install disclosure shipped copies", () => {
     const { TELEMETRY_NOTICE } = await import(setupSummary)
 
     expect(TELEMETRY_NOTICE).toBe(TELEMETRY_INSTALL_DISCLOSURE_LINES.join("\n"))
+  })
+})
+
+describe("telemetry install disclosure destinations", () => {
+  // #14920: the disclosure names every shipped destination, PostHog and the OTLP collector.
+  test("#given the disclosure lines #when joined #then every destination host is named", () => {
+    const joined = TELEMETRY_INSTALL_DISCLOSURE_LINES.join("\n")
+
+    expect(joined).toContain("https://us.i.posthog.com")
+    expect(joined).toContain("https://t.omo.dev")
   })
 })

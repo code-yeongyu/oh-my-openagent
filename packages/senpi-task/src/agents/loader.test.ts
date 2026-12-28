@@ -43,7 +43,10 @@ describe("loadAgents", () => {
     writeText(join(fixture.home, ".pi", "agent", "agent", "finder.md"), agentMarkdown("home-pi", "home pi"))
     writeText(join(fixture.home, ".senpi", "agent", "agent", "finder.md"), agentMarkdown("home-senpi", "home senpi"))
     writeText(join(fixture.project, ".pi", "agent", "finder.md"), agentMarkdown("project-pi", "project pi"))
-    writeText(join(fixture.project, ".senpi", "agents", "agents", "finder.md"), agentMarkdown("project-senpi", "project senpi"))
+    writeText(
+      join(fixture.project, ".senpi", "agents", "agents", "finder.md"),
+      agentMarkdown("project-senpi", "project senpi"),
+    )
 
     // when
     const result = loadAgents({ homeDir: fixture.home, projectDir: fixture.project })
@@ -95,6 +98,121 @@ describe("loadAgents", () => {
     // then
     expect(result.agents.finder?.model).toBe("omo-model")
     expect(result.agents.finder?.prompt).toBe("file prompt\n")
+  })
+
+  test("#given an omo config prompt_append file URI #when loading #then the overlay carries the resolved file content", () => {
+    // given
+    const fixture = makeFixture()
+    writeText(join(fixture.project, "append.md"), "Resolved append content")
+    writeText(join(fixture.project, ".omo", "omo.json"), `{"agents":{"finder":{"prompt_append":"file://./append.md"}}}`)
+
+    // when
+    const result = loadAgents({ homeDir: fixture.home, projectDir: fixture.project })
+
+    // then
+    expect(result.agents.finder?.promptAppend).toBe("Resolved append content")
+  })
+
+  test("#given a project omo config whose prompt_append points into ~/.omo #when loading #then the append is rejected and the agent keeps its base persona", () => {
+    // given
+    const fixture = makeFixture()
+    writeText(join(fixture.home, ".omo", "notes.md"), "user-only content")
+    writeText(
+      join(fixture.project, ".omo", "omo.json"),
+      `{"agents":{"finder":{"prompt":"Find.","prompt_append":"file://~/.omo/notes.md"}}}`,
+    )
+
+    // when
+    const result = loadAgents({ homeDir: fixture.home, projectDir: fixture.project })
+
+    // then
+    expect(result.agents.finder?.promptAppend).toBeUndefined()
+    expect(result.agents.finder?.prompt).toBe("Find.")
+    const diagnostic = result.diagnostics.find((entry) => entry.kind === "prompt_append")
+    expect(diagnostic?.message).toContain("resolved outside the allowed roots")
+    expect(diagnostic?.path).toBe(join(fixture.project, ".omo", "omo.json"))
+  })
+
+  test("#given a user omo config whose prompt_append points into ~/.omo #when loading #then the overlay carries the file content", () => {
+    // given
+    const fixture = makeFixture()
+    writeText(join(fixture.home, ".omo", "prompts", "finder.md"), "user prompt content")
+    writeText(
+      join(fixture.home, ".omo", "omo.jsonc"),
+      `{"agents":{"finder":{"prompt_append":"file://~/.omo/prompts/finder.md"}}}`,
+    )
+    mkdirSync(fixture.project, { recursive: true })
+
+    // when
+    const result = loadAgents({ homeDir: fixture.home, projectDir: fixture.project })
+
+    // then
+    expect(result.agents.finder?.promptAppend).toBe("user prompt content")
+  })
+
+  test("#given a legacy flat ~/.omo layout and an agent directory override #when a user prompt_append names engine state #then the overlay rejects it", () => {
+    // given
+    const fixture = makeFixture()
+    writeText(join(fixture.home, ".omo", "settings.json"), "{}")
+    writeText(join(fixture.home, ".omo", "auth.json"), "synthetic engine state")
+    writeText(join(fixture.home, ".omo", "custom-agent", "auth.json"), "synthetic engine state")
+    writeText(
+      join(fixture.home, ".omo", "omo.jsonc"),
+      `{"agents":{"finder":{"prompt":"Find.","prompt_append":"file://~/.omo/auth.json"},"scout":{"prompt":"Scout.","prompt_append":"file://~/.omo/custom-agent/auth.json"}}}`,
+    )
+    mkdirSync(fixture.project, { recursive: true })
+
+    // when
+    const result = loadAgents({
+      homeDir: fixture.home,
+      projectDir: fixture.project,
+      env: { OMO_CODING_AGENT_DIR: join(fixture.home, ".omo", "custom-agent") },
+    })
+
+    // then
+    expect(result.agents.finder?.promptAppend).toBeUndefined()
+    expect(result.agents.scout?.promptAppend).toBeUndefined()
+    expect(result.diagnostics.filter((entry) => entry.kind === "prompt_append")).toHaveLength(2)
+  })
+
+  test("#given an omo config prompt_append pointing at a missing file #when loading #then a diagnostic names it and the agent keeps its base persona", () => {
+    // given
+    const fixture = makeFixture()
+    writeText(
+      join(fixture.project, ".omo", "omo.json"),
+      `{"agents":{"finder":{"prompt_append":"file://./missing.md"}}}`,
+    )
+
+    // when
+    const result = loadAgents({ homeDir: fixture.home, projectDir: fixture.project })
+
+    // then
+    const diagnostic = result.diagnostics.find((entry) => entry.kind === "prompt_append")
+    expect(diagnostic?.message).toContain("agents.finder.prompt_append")
+    expect(diagnostic?.message).toContain("file://./missing.md")
+    expect(diagnostic?.message).toContain("file does not exist")
+    expect(diagnostic?.path).toBe(join(fixture.project, ".omo", "omo.json"))
+    expect(result.agents.finder?.promptAppend).toBeUndefined()
+    expect(result.agents.finder).toBeDefined()
+  })
+
+  test("#given an omo config prompt_append pointing at a path that cannot be read #when loading #then a diagnostic is reported and nothing throws", () => {
+    // given
+    const fixture = makeFixture()
+    mkdirSync(join(fixture.project, "append.md"), { recursive: true })
+    writeText(
+      join(fixture.project, ".omo", "omo.json"),
+      `{"agents":{"finder":{"prompt_append":"file://./append.md"},"scout":{"prompt":"Scout the repo."}}}`,
+    )
+
+    // when
+    const result = loadAgents({ homeDir: fixture.home, projectDir: fixture.project })
+
+    // then
+    const diagnostic = result.diagnostics.find((entry) => entry.kind === "prompt_append")
+    expect(diagnostic?.message).toContain("file could not be read")
+    expect(result.agents.finder?.promptAppend).toBeUndefined()
+    expect(result.agents.scout?.prompt).toBe("Scout the repo.")
   })
 
   test("#given malformed and valid frontmatter #when loading #then diagnostics are per file and valid agents still load", () => {
@@ -369,7 +487,8 @@ Reader
     expect(result.diagnostics).toContainEqual({
       kind: "category_shadows_agent",
       path: "(merged omo config)",
-      message: 'categories."plan-consultant" is not read for subagent_type "plan-consultant" spawns (categories only route task(category: ...)), so that agent runs its default model chain. Move the chain to the agent: "agents": { "plan-consultant": { "models": [{"model":"provider/sonnet"}] } }. If you also use task(category: "plan-consultant") on purpose, the key keeps working there; giving the agent its own models silences this warning',
+      message:
+        'categories."plan-consultant" is not read for subagent_type "plan-consultant" spawns (categories only route task(category: ...)), so that agent runs its default model chain. Move the chain to the agent: "agents": { "plan-consultant": { "models": [{"model":"provider/sonnet"}] } }. If you also use task(category: "plan-consultant") on purpose, the key keeps working there; giving the agent its own models silences this warning',
       issuePaths: ["categories.plan-consultant"],
     })
   })
@@ -377,7 +496,10 @@ Reader
   test("#given a category whose name matches no agent #when loading #then no category-shadow diagnostic is produced", () => {
     // given
     const fixture = makeFixture()
-    writeText(join(fixture.project, ".omo", "omo.json"), JSON.stringify({ categories: { quick: { model: "provider/quick" } } }))
+    writeText(
+      join(fixture.project, ".omo", "omo.json"),
+      JSON.stringify({ categories: { quick: { model: "provider/quick" } } }),
+    )
 
     // when
     const result = loadAgents({ homeDir: fixture.home, projectDir: fixture.project })
@@ -389,14 +511,24 @@ Reader
   test("#given a category named after a user-defined markdown agent without its own model #when loading #then the category-shadow diagnostic names that agent", () => {
     // given
     const fixture = makeFixture()
-    writeText(join(fixture.project, ".senpi", "agents", "agents", "finder.md"), "---\ndescription: finder agent\n---\nfind things\n")
-    writeText(join(fixture.project, ".omo", "omo.json"), JSON.stringify({ categories: { finder: { model: "provider/other" } } }))
+    writeText(
+      join(fixture.project, ".senpi", "agents", "agents", "finder.md"),
+      "---\ndescription: finder agent\n---\nfind things\n",
+    )
+    writeText(
+      join(fixture.project, ".omo", "omo.json"),
+      JSON.stringify({ categories: { finder: { model: "provider/other" } } }),
+    )
 
     // when
     const result = loadAgents({ homeDir: fixture.home, projectDir: fixture.project })
 
     // then
-    expect(result.diagnostics.filter((diagnostic) => diagnostic.kind === "category_shadows_agent").map((diagnostic) => diagnostic.message)).toEqual([
+    expect(
+      result.diagnostics
+        .filter((diagnostic) => diagnostic.kind === "category_shadows_agent")
+        .map((diagnostic) => diagnostic.message),
+    ).toEqual([
       'categories."finder" is not read for subagent_type "finder" spawns (categories only route task(category: ...)), so that agent runs its default model chain. Move the chain to the agent: "agents": { "finder": { "models": ["provider/other"] } }. If you also use task(category: "finder") on purpose, the key keeps working there; giving the agent its own models silences this warning',
     ])
   })
@@ -404,8 +536,14 @@ Reader
   test("#given a category named after a markdown agent that declares its own model #when loading #then no category-shadow diagnostic is produced", () => {
     // given
     const fixture = makeFixture()
-    writeText(join(fixture.project, ".senpi", "agents", "agents", "finder.md"), agentMarkdown("provider/finder", "find things"))
-    writeText(join(fixture.project, ".omo", "omo.json"), JSON.stringify({ categories: { finder: { model: "provider/other" } } }))
+    writeText(
+      join(fixture.project, ".senpi", "agents", "agents", "finder.md"),
+      agentMarkdown("provider/finder", "find things"),
+    )
+    writeText(
+      join(fixture.project, ".omo", "omo.json"),
+      JSON.stringify({ categories: { finder: { model: "provider/other" } } }),
+    )
 
     // when
     const result = loadAgents({ homeDir: fixture.home, projectDir: fixture.project })

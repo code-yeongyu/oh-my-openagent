@@ -39,8 +39,11 @@ function shownState(previous: NudgeState, now: number, version: string): NudgeSt
 }
 
 export function decideNativeEditionNudge(input: NudgeDecisionInput): NudgeDecision {
-  const deny = (reason: NudgeSuppressionReason, nextState: NudgeState | null = null): NudgeDecision =>
-    ({ show: false, reason, nextState })
+  const deny = (reason: NudgeSuppressionReason, nextState: NudgeState | null = null): NudgeDecision => ({
+    show: false,
+    reason,
+    nextState,
+  })
 
   // A recorded opt-out or a completed migration outranks every other field, so a corrupted or
   // hand-edited state file can never resurrect a nudge the user already dismissed for good.
@@ -67,17 +70,4 @@ export function decideNativeEditionNudge(input: NudgeDecisionInput): NudgeDecisi
   if (input.now < current.nextEligibleAt) return deny("not-yet-eligible")
 
   return { show: true, reason: "eligible", nextState: shownState(current, input.now, input.version) }
-}
-
-export function snoozedState(previous: NudgeState, now: number, version: string, snoozeMs: number): NudgeState {
-  return { ...previous, nextEligibleAt: now + snoozeMs, decision: "snoozed", decidedAt: now, writtenBy: version }
-}
-
-export function decidedState(
-  previous: NudgeState,
-  now: number,
-  version: string,
-  decision: "never" | "migrated",
-): NudgeState {
-  return { ...previous, decision, decidedAt: now, writtenBy: version }
 }

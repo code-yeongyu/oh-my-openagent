@@ -1,5 +1,7 @@
 import { resolveModelForDelegateTask, type DelegateFallbackEntry } from "@oh-my-opencode/delegate-core"
+import { splitReasoningSuffix } from "@oh-my-opencode/model-core"
 import type { OmoFallbackModelObject, OmoModelProfile } from "@oh-my-opencode/omo-config-core"
+import { splitModelDecorators } from "@oh-my-opencode/senpi-task/model-decorators"
 
 import { BUILTIN_MODEL_PROFILES } from "./builtin-profiles"
 import type { DeclaredModelProvider } from "./custom-providers"
@@ -70,12 +72,15 @@ function builtinRung(entry: DelegateFallbackEntry): ModelProfileRung {
 // `{ model, reasoning }` object form. A bare id leaves `providers` EMPTY on purpose: the matcher
 // then accepts that model from whichever provider the registry serves it through, which is exactly
 // what a user who named no provider asked for.
-function userRung(entry: string | OmoFallbackModelObject): ModelProfileRung {
+//
+// A model's own name can carry a colon too (`ollama/deepseek-v4.1-flash:1214`, `x/model:max`): a name
+// the registry lists as written stays whole, and off any other only a known reasoning level is cut (#17742).
+function userRung(entry: string | OmoFallbackModelObject, availableModels: ReadonlySet<string>): ModelProfileRung {
   const raw = typeof entry === "string" ? entry.trim() : entry.model.trim()
-  const suffixIndex = raw.lastIndexOf(":")
-  const selector = suffixIndex > 0 ? raw.slice(0, suffixIndex) : raw
-  const suffixReasoning = suffixIndex > 0 ? raw.slice(suffixIndex + 1) : undefined
-  const reasoning = (typeof entry === "string" ? undefined : entry.reasoning) ?? suffixReasoning
+  const { base: selector, level } = isListedName(raw, availableModels)
+    ? { base: raw, level: undefined }
+    : splitDecorators(raw)
+  const reasoning = (typeof entry === "string" ? undefined : entry.reasoning) ?? level
 
   const separatorIndex = selector.indexOf("/")
   const scoped = separatorIndex > 0 && separatorIndex < selector.length - 1
@@ -86,6 +91,19 @@ function userRung(entry: string | OmoFallbackModelObject): ModelProfileRung {
   }
 }
 
+/** A service tier (`:priority`) is no part of the name either; a session's profile does not set one. */
+function splitDecorators(name: string): { readonly base: string; readonly level?: string | undefined } {
+  const { base, thinkingLevel, serviceTier } = splitModelDecorators(name)
+  return serviceTier === undefined
+    ? splitReasoningSuffix(name, { allowMaxSuffix: true })
+    : { base, level: thinkingLevel }
+}
+
+function isListedName(name: string, availableModels: ReadonlySet<string>): boolean {
+  if (name.includes("/")) return availableModels.has(name)
+  return [...availableModels].some((slug) => slug.slice(slug.indexOf("/") + 1) === name)
+}
+
 /**
  * The builtin table overlaid with `omo.json` `model_profiles`. A user entry replaces a builtin of
  * the same name WHOLESALE - no per-field merge, so a label-only override does not inherit the
@@ -93,7 +111,8 @@ function userRung(entry: string | OmoFallbackModelObject): ModelProfileRung {
  * user's label.
  */
 export function mergeModelProfiles(
-  profiles?: Readonly<Record<string, OmoModelProfile>> | undefined,
+  profiles: Readonly<Record<string, OmoModelProfile>> | undefined,
+  availableModels: ReadonlySet<string>,
 ): Readonly<Record<string, ModelProfileDefinition>> {
   const merged = new Map<string, ModelProfileDefinition>()
   for (const [id, builtin] of Object.entries(BUILTIN_MODEL_PROFILES)) {
@@ -124,7 +143,7 @@ export function mergeModelProfiles(
         ...(family !== undefined ? { family } : {}),
         ...(tier !== undefined ? { tier } : {}),
       },
-      models: (entry.models ?? []).map(userRung),
+      models: (entry.models ?? []).map((model) => userRung(model, availableModels)),
     })
   }
   // fromEntries defines own data properties, so a `__proto__` key in a config file stays inert data.
@@ -147,11 +166,18 @@ function unknownProfileMessage(name: string, known: readonly string[]): string {
 // is answered here, above, instead of letting the cold-cache branch guess a provider. A rung that
 // lists providers is served only by them, so a builtin lane never lands the session on a gateway's
 // copy of its model (#9146); only a user's bare model id, which names no provider, matches anywhere.
-function matchRung(rung: ModelProfileRung, availableModels: ReadonlySet<string>): RungMatch | undefined {
+// Only a builtin rung follows its family to the newest member the registry lists (#16240): a pin or a
+// user rung names exactly the model the user chose.
+function matchRung(
+  rung: ModelProfileRung,
+  availableModels: ReadonlySet<string>,
+  source: ModelProfileSummary["source"],
+): RungMatch | undefined {
   const selection = resolveModelForDelegateTask(
     {
       fallbackChain: [{ providers: [...rung.providers], model: rung.model }],
       allowUnlistedProviders: rung.providers.length === 0,
+      literalRungs: source !== "builtin",
       availableModels,
     },
     { connectedProviders: null, hasProviderModelsCache: true, hasConnectedProvidersCache: true },
@@ -203,7 +229,7 @@ function matchProfileRung(
   if (definition.profile.source === "user" && rung.providers.length > 0) {
     return matchScopedUserRung(rung, availableModels)
   }
-  const listed = matchRung(rung, availableModels)
+  const listed = matchRung(rung, availableModels, definition.profile.source)
   if (listed !== undefined || definition.profile.source !== "builtin") return listed
   return matchCustomProvider(rung, availableModels, customProviders)
 }
@@ -223,13 +249,16 @@ export function resolveModelProfile(input: ResolveModelProfileInput): ModelProfi
   // truth exists and `settings.json` is never consulted for "the user pinned a model".
   if (active.includes("/")) {
     const profile: ModelProfileSummary = { id: active, displayName: active, source: "pin" }
-    const match = availableModels.size === 0 ? undefined : matchRung(userRung(active), availableModels)
+    const match =
+      availableModels.size === 0
+        ? undefined
+        : matchRung(userRung(active, availableModels), availableModels, profile.source)
     return match === undefined
       ? { kind: "unavailable", profile, chain: [active] }
       : { kind: "resolved", profile, ...match, skipped: [] }
   }
 
-  const profiles = mergeModelProfiles(input.profiles)
+  const profiles = mergeModelProfiles(input.profiles, availableModels)
   const definition = Object.hasOwn(profiles, active) ? profiles[active] : undefined
   if (definition === undefined) {
     const known = Object.keys(profiles).sort()

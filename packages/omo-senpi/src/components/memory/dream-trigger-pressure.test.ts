@@ -20,6 +20,7 @@ describe("pressure dream origin", () => {
     const f = await fixture({
       conversationText: null,
       reservationStore: {
+        readState: async () => ({}),
         tryReserve: async (request) => {
           reservations.push(request)
           return { status: "active", run }
@@ -37,12 +38,14 @@ describe("pressure dream origin", () => {
     })
 
     expect(outcome).toEqual({ fired: true, runId: "run-pressure", status: "active" })
-    expect(reservations).toEqual([{
-      trigger: "dream",
-      origin: "pressure",
-      conversationIds: [],
-      snapshots: [],
-    }])
+    expect(reservations).toEqual([
+      {
+        trigger: "dream",
+        origin: "pressure",
+        conversationIds: [],
+        snapshots: [],
+      },
+    ])
     expect(f.launches).toEqual([run])
   })
 })

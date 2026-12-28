@@ -1,0 +1,233 @@
+/// <reference types="bun-types" />
+
+import { describe, expect, test } from "bun:test"
+import { readFileSync } from "node:fs"
+import { load } from "js-yaml"
+import { z } from "zod"
+
+/**
+ * #16569 contract for publish-platform's darwin chain: InstaBox builds (macOS only where a native compile or run is
+ * required, keyless), every Developer ID signature and notarization on a minimal hosted Ubuntu job (rcodesign), each
+ * artifact handed on by name and checked by sha256, and the darwin legs published only after a keyless macOS job ran
+ * the signed bytes. js-yaml resolves the workflow's anchors, so each job is read as Actions runs it.
+ */
+
+const Step = z
+  .object({
+    name: z.string().optional(),
+    if: z.string().optional(),
+    run: z.string().optional(),
+    uses: z.string().optional(),
+    env: z.record(z.string(), z.unknown()).optional(),
+    with: z.record(z.string(), z.unknown()).optional(),
+  })
+  .passthrough()
+const Job = z
+  .object({
+    if: z.string().optional(),
+    needs: z.union([z.string(), z.array(z.string())]).optional(),
+    "runs-on": z.string().optional(),
+    outputs: z.record(z.string(), z.string()).optional(),
+    strategy: z
+      .object({ matrix: z.record(z.string(), z.unknown()) })
+      .partial()
+      .optional(),
+    steps: z.array(Step).default([]),
+  })
+  .passthrough()
+type Job = z.infer<typeof Job>
+type Step = z.infer<typeof Step>
+
+const text = readFileSync(new URL("../.github/workflows/publish-platform.yml", import.meta.url), "utf8")
+const jobs = z.object({ jobs: z.record(z.string(), Job) }).parse(load(text)).jobs
+
+function job(name: string): Job {
+  const found = jobs[name]
+  if (!found) throw new Error(`publish-platform.yml has no ${name} job`)
+  return found
+}
+
+function needsOf(entry: Job): string[] {
+  return entry.needs === undefined ? [] : [entry.needs].flat()
+}
+
+function upstream(name: string): Set<string> {
+  const seen = new Set<string>()
+  const visit = (current: string) => {
+    for (const dep of needsOf(job(current))) {
+      if (seen.has(dep)) continue
+      seen.add(dep)
+      visit(dep)
+    }
+  }
+  visit(name)
+  return seen
+}
+
+function stepIndex(entry: Job, predicate: (step: Step) => boolean, label: string): number {
+  const index = entry.steps.findIndex(predicate)
+  if (index < 0) throw new Error(`missing step: ${label}`)
+  return index
+}
+
+const runIncludes = (needle: string) => (step: Step) => (step.run ?? "").includes(needle)
+const uploads = (entry: Job) => entry.steps.filter((step) => (step.uses ?? "").startsWith("actions/upload-artifact"))
+
+const SIGNING_SECRET = /secrets\.(CSC_LINK|CSC_KEY_PASSWORD|APPLE_API_KEY|APPLE_API_KEY_ID|APPLE_API_ISSUER)\b/
+const HOSTED_UBUNTU = /^ubuntu-\d+\.\d+$/
+const SIGN_JOBS = ["sign-capture-helpers", "sign-desktop-engine-darwin", "sign-darwin", "sign-keychain-helper"]
+const MACOS_JOBS = ["darwin-helpers", "darwin-smoke", "desktop-engine-darwin"]
+
+describe("publish-platform darwin chain (#16569)", () => {
+  test("#then only the four sign jobs read Developer ID material, each on a literal hosted Ubuntu label", () => {
+    const holders = Object.entries(jobs).filter(([, entry]) => SIGNING_SECRET.test(JSON.stringify(entry)))
+    expect(holders.map(([name]) => name).sort()).toEqual([...SIGN_JOBS].sort())
+    for (const [name, entry] of holders) {
+      expect({ name, runsOn: entry["runs-on"] }).toEqual({ name, runsOn: expect.stringMatching(HOSTED_UBUNTU) })
+    }
+  })
+
+  test("#then no job on a non-hosted runner can read any secret", () => {
+    for (const [name, entry] of Object.entries(jobs)) {
+      const runsOn = entry["runs-on"] ?? ""
+      if (/^(ubuntu|windows|macos)-[\w.-]+$/.test(runsOn)) continue
+      expect({ name, secrets: JSON.stringify(entry).match(/secrets\.\w+/g) ?? [] }).toEqual({ name, secrets: [] })
+    }
+  })
+
+  test("#then the macOS jobs are keyless, never hosted macOS, and form one chain so a release holds one Mac at a time", () => {
+    const macos = Object.entries(jobs).filter(([, entry]) => /macos/.test(entry["runs-on"] ?? ""))
+    expect(macos.map(([name, entry]) => [name, entry["runs-on"]]).sort()).toEqual(
+      MACOS_JOBS.map((name) => [name, "instabox-macos"]),
+    )
+    for (const name of MACOS_JOBS) expect(job(name).strategy?.matrix).toBeUndefined()
+    expect(upstream("desktop-engine-darwin").has("darwin-helpers")).toBe(true)
+    expect(upstream("darwin-smoke").has("desktop-engine-darwin")).toBe(true)
+  })
+
+  test.each([
+    ["sign-capture-helpers", "darwin-helpers"],
+    ["sign-keychain-helper", "darwin-helpers"],
+    ["sign-desktop-engine-darwin", "desktop-engine-darwin"],
+    ["sign-darwin", "build-darwin"],
+  ])("#given %s #then it refuses input whose sha256 differs from %s's output before it signs", (name, producer) => {
+    const entry = job(name)
+    expect(needsOf(entry)).toContain(producer)
+    const check = stepIndex(
+      entry,
+      (step) =>
+        JSON.stringify(step.env ?? {}).includes(`needs.${producer}.outputs.`) && /sha256sum -c/.test(step.run ?? ""),
+      `${name} digest check`,
+    )
+    const sign = stepIndex(entry, runIncludes("rcodesign-sign-and-notarize.sh"), `${name} signing`)
+    expect(check).toBeLessThan(sign)
+  })
+
+  test.each([
+    ["sign-capture-helpers", "--sign-only \\\n  --identifier ai.sisyphuslabs.senpi-desktop-engine", false],
+    ["sign-keychain-helper", "--identifier com.mengmota.omo-keychain-helper", true],
+    ["sign-desktop-engine-darwin", "--sign-only \\\n  --identifier ai.sisyphuslabs.omo-engine-trust-helper", true],
+    ["sign-desktop-engine-darwin", "--identifier ai.sisyphuslabs.senpi-desktop-engine \\\n", true],
+    [
+      "sign-darwin",
+      "--identifier ai.sisyphuslabs.omo \\\n  --entitlements .github/scripts/omo-bun-executable.entitlements",
+      true,
+    ],
+  ])(
+    "#given %s #then it signs with rcodesign as %j and verifies on Linux before any upload",
+    (name, args, notarized) => {
+      const entry = job(name)
+      const sign = stepIndex(entry, runIncludes("rcodesign-sign-and-notarize.sh"), `${name} signing`)
+      expect((entry.steps[sign]?.run ?? "").replace(/^ +/gm, "  ")).toContain(args.replace(/^ +/gm, "  "))
+      expect(entry.steps.filter(runIncludes("macos-sign-and-notarize.sh"))).toEqual([])
+      const verify = stepIndex(entry, runIncludes("darwin-signature-verify.ts"), `${name} verify`)
+      expect(verify).toBeGreaterThan(sign)
+      if (notarized) expect(entry.steps[verify]?.run ?? "").toContain("--notarized")
+      const install = stepIndex(entry, runIncludes("install-rcodesign.sh"), `${name} rcodesign install`)
+      expect(install).toBeLessThan(sign)
+      for (const upload of uploads(entry)) expect(entry.steps.indexOf(upload)).toBeGreaterThan(verify)
+    },
+  )
+
+  test("#then the keychain helper is always Developer ID signed and checked against its exact requirement", () => {
+    const entry = job("sign-keychain-helper")
+    const sign = entry.steps[stepIndex(entry, runIncludes("rcodesign-sign-and-notarize.sh"), "keychain signing")]
+    expect(sign?.env?.MACOS_SIGNING_REQUIRED).toBe("true")
+    const verify = entry.steps[stepIndex(entry, runIncludes("darwin-signature-verify.ts"), "keychain verify")]
+    expect(verify?.if).toBeUndefined()
+    expect(verify?.run ?? "").toContain("--keychain-helper")
+  })
+
+  test("#then darwin release binaries build with the build job's own steps on InstaBox Linux and upload unsigned", () => {
+    const build = job("build")
+    const darwin = job("build-darwin")
+    expect(darwin.steps).toEqual(build.steps)
+    expect(darwin["runs-on"]).toBe("instabox-large")
+    expect(darwin.strategy?.matrix?.platform).toEqual(["darwin-arm64", "darwin-x64", "darwin-x64-baseline"])
+    expect(JSON.stringify(build.strategy?.matrix?.platform)).not.toContain("darwin-")
+    expect(needsOf(darwin).sort()).toEqual(["operator-darwin", "sign-desktop-engine-darwin", "sign-keychain-helper"])
+    const upload = uploads(build).find((step) => String(step.with?.name).includes("release-binary-"))
+    expect(String(upload?.with?.name)).toBe(
+      "${{ startsWith(matrix.platform, 'darwin-') && 'unsigned-' || '' }}release-binary-${{ matrix.platform }}",
+    )
+    for (const platform of ["darwin-arm64", "darwin-x64", "darwin-x64-baseline"])
+      expect(darwin.outputs?.[platform]).toBe(`\${{ steps.unsigned-digest.outputs.${platform} }}`)
+  })
+
+  test("#then only the sign jobs and the verified operator path upload signed darwin artifacts", () => {
+    const signedName = /^(release-binary-darwin-|desktop-engine-darwin-|keychain-helper$|release-binary-omo-keychain$)/
+    for (const [name, entry] of Object.entries(jobs)) {
+      for (const upload of uploads(entry)) {
+        const artifact = String(upload.with?.name)
+        if (!signedName.test(artifact)) continue
+        expect({ name, artifact, allowed: [...SIGN_JOBS, "operator-darwin"].includes(name) }).toEqual({
+          name,
+          artifact,
+          allowed: true,
+        })
+      }
+    }
+  })
+
+  test("#then no artifact upload can carry a key file", () => {
+    const paths = Object.values(jobs)
+      .flatMap((entry) => uploads(entry))
+      .map((step) => String(step.with?.path))
+    expect(paths.length).toBeGreaterThan(0)
+    for (const path of paths)
+      expect(path).not.toMatch(/\.keychain(-db)?\b|\.p12\b|\.p8\b|\.pem\b|RUNNER_TEMP|runner\.temp/i)
+  })
+
+  test("#then darwin-smoke checks the signed bytes, codesign and Gatekeeper, then runs them, before publish", () => {
+    const smoke = job("darwin-smoke")
+    expect(needsOf(smoke).sort()).toEqual(["sign-darwin", "sign-desktop-engine-darwin"])
+    const digest = stepIndex(smoke, runIncludes("shasum -a 256 -c SHA256SUMS"), "signed digest check")
+    const gatekeeper = stepIndex(smoke, runIncludes("codesign --verify --strict"), "codesign and Gatekeeper")
+    expect(smoke.steps[gatekeeper]?.run ?? "").toContain("source=Notarized Developer ID")
+    const run = stepIndex(smoke, runIncludes('"$BIN" --version'), "release binary smoke")
+    expect(smoke.steps[run]?.run ?? "").toContain("bun script/keychain-helper-release.ts verify")
+    expect(digest).toBeLessThan(gatekeeper)
+    expect(gatekeeper).toBeLessThan(run)
+
+    const publish = job("publish")
+    expect(needsOf(publish)).toContain("darwin-smoke")
+    const gate = publish.steps.find((step) => step.name === "Require the darwin smoke for darwin legs")
+    expect(gate?.if).toBe("startsWith(matrix.platform, 'darwin-') && inputs.operator_darwin_artifacts == ''")
+    expect(gate?.env?.DARWIN_SMOKE_RESULT).toBe("${{ needs.darwin-smoke.result }}")
+  })
+
+  test("#then operator-built darwin artifacts skip the whole chain", () => {
+    for (const name of [
+      ...MACOS_JOBS,
+      "sign-capture-helpers",
+      "sign-keychain-helper",
+      "sign-desktop-engine-darwin",
+      "sign-darwin",
+    ])
+      expect({ name, guarded: (job(name).if ?? "").includes("inputs.operator_darwin_artifacts == ''") }).toEqual({
+        name,
+        guarded: true,
+      })
+    expect(job("build-darwin").if ?? "").toContain("needs.operator-darwin.result == 'success'")
+  })
+})

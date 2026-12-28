@@ -1,15 +1,32 @@
 #!/usr/bin/env bun
-import { z } from "zod"
+// This script runs in the job that holds the Discord webhook, which installs no dependencies (#16569): it imports
+// nothing outside the runtime, so no third-party code shares a process with the key.
 
 const repository = "code-yeongyu/oh-my-openagent"
 const stableTag = /^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/
-const releaseSchema = z.object({
-  tag_name: z.string(),
-  body: z.string().nullable(),
-  draft: z.boolean(),
-  prerelease: z.boolean(),
-})
-const messageSchema = z.object({ id: z.string().regex(/^\d+$/) })
+type Release = { tag_name: string; body: string | null; draft: boolean; prerelease: boolean }
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value)
+}
+
+function parseRelease(value: unknown): Release {
+  if (
+    !isRecord(value) ||
+    typeof value.tag_name !== "string" ||
+    (value.body !== null && typeof value.body !== "string") ||
+    typeof value.draft !== "boolean" ||
+    typeof value.prerelease !== "boolean"
+  )
+    throw new AnnouncementError("GitHub returned invalid release metadata")
+  return { tag_name: value.tag_name, body: value.body, draft: value.draft, prerelease: value.prerelease }
+}
+
+function parseMessageId(value: unknown): string {
+  if (!isRecord(value) || typeof value.id !== "string" || !/^\d+$/.test(value.id))
+    throw new AnnouncementError("Discord POST did not return a created message")
+  return value.id
+}
 type Fetch = (url: string, init?: RequestInit) => Promise<Response>
 type Options = {
   readonly tag: string
@@ -31,7 +48,8 @@ export function composeMessage(tag: string, body: string | null): string {
     const delimiter = line.match(/^ {0,3}(`{3,}|~{3,})(.*)$/)
     if (delimiter) {
       if (!fence) fence = delimiter[1]
-      else if (delimiter[1][0] === fence[0] && delimiter[1].length >= fence.length && !delimiter[2].trim()) fence = undefined
+      else if (delimiter[1][0] === fence[0] && delimiter[1].length >= fence.length && !delimiter[2].trim())
+        fence = undefined
     }
     if (!line.trim() && !fence) {
       if (lines.length) paragraphs.push(lines.join("\n").trim())
@@ -91,19 +109,28 @@ export async function announce(options: Options, fetcher: Fetch = fetch, log: (l
   } catch {
     throw new AnnouncementError("Webhook URL is invalid")
   }
-  if (webhook.protocol !== "https:" || webhook.hostname !== "discord.com" ||
-      !/^\/api(?:\/v\d+)?\/webhooks\/\d+\/[^/]+\/?$/.test(webhook.pathname)) {
+  if (
+    webhook.protocol !== "https:" ||
+    webhook.hostname !== "discord.com" ||
+    !/^\/api(?:\/v\d+)?\/webhooks\/\d+\/[^/]+\/?$/.test(webhook.pathname)
+  ) {
     throw new AnnouncementError("Webhook URL is invalid")
   }
-  const response = await request(fetcher, new URL(`https://api.github.com/repos/${repository}/releases/tags/${options.tag}`),
-    "GET", undefined, options.token)
+  const response = await request(
+    fetcher,
+    new URL(`https://api.github.com/repos/${repository}/releases/tags/${options.tag}`),
+    "GET",
+    undefined,
+    options.token,
+  )
   if (!response.ok) throw new AnnouncementError(`GitHub release lookup returned HTTP ${response.status}`)
-  let release: z.infer<typeof releaseSchema>
+  let metadata: unknown
   try {
-    release = releaseSchema.parse(await response.json())
+    metadata = await response.json()
   } catch {
     throw new AnnouncementError("GitHub returned invalid release metadata")
   }
+  const release = parseRelease(metadata)
   if (release.tag_name !== options.tag) throw new AnnouncementError("GitHub returned a different release tag")
   if (release.draft || release.prerelease) return "skipped"
   const content = composeMessage(options.tag, release.body)
@@ -117,27 +144,34 @@ export async function announce(options: Options, fetcher: Fetch = fetch, log: (l
     return "dry-run"
   }
   webhook.searchParams.set("wait", "true")
-  const posted = await request(fetcher, webhook, "POST", JSON.stringify({
-    content: options.probe
-      ? `Release announcement pipeline check for ${options.tag}; this message deletes itself.`
-      : content,
-    allowed_mentions: { parse: [] },
-  }))
+  const posted = await request(
+    fetcher,
+    webhook,
+    "POST",
+    JSON.stringify({
+      content: options.probe
+        ? `Release announcement pipeline check for ${options.tag}; this message deletes itself.`
+        : content,
+      allowed_mentions: { parse: [] },
+    }),
+  )
   if (!posted.ok) throw new AnnouncementError(`Discord POST returned HTTP ${posted.status}`)
-  let message: z.infer<typeof messageSchema>
+  let created: unknown
   try {
-    message = messageSchema.parse(await posted.json())
+    created = await posted.json()
   } catch {
     throw new AnnouncementError("Discord POST did not return a created message")
   }
+  const messageId = parseMessageId(created)
   if (!options.probe) return "posted"
   const messageUrl = new URL(webhook)
-  messageUrl.pathname = `${webhook.pathname.replace(/\/$/, "")}/messages/${message.id}`
+  messageUrl.pathname = `${webhook.pathname.replace(/\/$/, "")}/messages/${messageId}`
   messageUrl.searchParams.delete("wait")
   const deleted = await request(fetcher, messageUrl, "DELETE")
   if (!deleted.ok) throw new AnnouncementError(`Discord DELETE returned HTTP ${deleted.status}`)
   const verified = await request(fetcher, messageUrl, "GET")
-  if (verified.status !== 404) throw new AnnouncementError(`Discord deletion verification returned HTTP ${verified.status}, expected 404`)
+  if (verified.status !== 404)
+    throw new AnnouncementError(`Discord deletion verification returned HTTP ${verified.status}, expected 404`)
   return "probe"
 }
 
@@ -151,9 +185,13 @@ if (import.meta.main) {
   if (webhook) console.log(`::add-mask::${escapeCommand(webhook)}`)
   try {
     const event = process.env.ANNOUNCEMENT_EVENT ?? process.env.GITHUB_EVENT_NAME
-    if (event !== "release" && event !== "workflow_dispatch" && event !== "workflow_call") throw new AnnouncementError("Unsupported workflow event")
+    if (event !== "release" && event !== "workflow_dispatch" && event !== "workflow_call")
+      throw new AnnouncementError("Unsupported workflow event")
     const result = await announce({
-      tag, event, webhook, token: process.env.GH_TOKEN,
+      tag,
+      event,
+      webhook,
+      token: process.env.GH_TOKEN,
       dryRun: process.env.DRY_RUN === "true",
       probe: process.env.PROBE === "true",
     })

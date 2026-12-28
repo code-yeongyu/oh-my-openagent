@@ -24,16 +24,16 @@ tmux kill-session -t <session-name>
 tmux ls                                          # confirm gone
 
 # --- Temp fixtures / scratch scripts ---
-rm -f /tmp/debug-*.*
-ls /tmp/debug-*.* 2>/dev/null                    # confirm gone (ls returns non-zero when no match)
+rm -f <recorded-debug-path>
+test ! -e <recorded-debug-path>                  # confirm gone
 
 # --- Background processes (debugger-attached runtimes) ---
-pkill -f 'node --inspect' || true
-pkill -f 'python -m pdb' || true
-pkill -f 'debugpy' || true
-pkill -f 'dlv' || true
-pkill -f 'gdb' || true
-pkill -f 'lldb' || true
+kill <recorded-pid> || true                      # node --inspect, recorded PID only
+kill <recorded-pid> || true                      # python -m pdb, recorded PID only
+kill <recorded-pid> || true                      # debugpy, recorded PID only
+kill <recorded-pid> || true                      # dlv, recorded PID only
+kill <recorded-pid> || true                      # gdb, recorded PID only
+kill <recorded-pid> || true                      # lldb, recorded PID only
 
 # --- Debug-relevant ports confirmed free ---
 lsof -iTCP:9229 -sTCP:LISTEN -nP 2>/dev/null     # Node inspector default
@@ -51,7 +51,7 @@ unset DEBUG
 # rm -rf ~/ghidra-projects/debug-scratch
 
 # --- Core dumps from debugging (if any) ---
-rm -f ./core ./core.* ~/core.*
+rm -f <recorded-core-path>
 
 # --- Playwright trace files ---
 rm -rf playwright-report/ test-results/
@@ -108,13 +108,13 @@ Last gate before reporting done. All four gates must be true, and all four must 
 
 ### The four gates
 
-1. **Red→green toggle confirmed** — show the failing test output from before the fix and passing output after. Both outputs visible in the reply or the journal.
+1. **Red→green toggle confirmed** — show the failing test output from before the fix and passing output after. Both outputs visible in the final message (the journal was removed in Phase 9).
 
 2. **Full test suite green** — show the suite's final pass line (e.g. `42 passed in 3.14s`). Not just the new test.
 
 3. **Manual QA reproduced the fix** — show the command or scenario that originally failed and its now-correct output. Verbatim, not paraphrased.
 
-4. **Working tree clean of debug artifacts** — show `git diff --stat` output containing only fix + test, plus `git status` clean of untracked debug files.
+4. **Working tree clean of debug artifacts** — show `git diff --stat` output containing only fix + test (plus the `specs/tla` model the fix came from and the Phase 7 oversized-file split, if either exists), plus `git status` clean of untracked debug files.
 
 If any of the four lacks evidence, you have not finished — return to the appropriate phase.
 

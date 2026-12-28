@@ -10,9 +10,19 @@
 // Payload readers live in `events-payload`, the redaction / truncation / digest text in
 // `events-text`; this module is the stream, the rendered fragment and the public surface.
 
+import { describe } from "./describe-error"
 import type { ComponentLogger } from "../../../extension/types"
-import { newestAssistant, promptText, toolArgsText, toolCallOf, toolResultOf } from "./events-payload"
-import { DIGEST_TAIL_FRAGMENTS, digestLine, escapeXml, fragmentOf, redactKibitzerEventText, truncateHead, type FoldState } from "./events-text"
+import type { BranchPosition } from "../session-window"
+import { promptText, toolArgsText, toolCallOf, toolResultOf } from "./events-payload"
+import {
+  DIGEST_TAIL_FRAGMENTS,
+  digestLine,
+  escapeXml,
+  fragmentOf,
+  redactKibitzerEventText,
+  truncateHead,
+  type FoldState,
+} from "./events-text"
 
 export { KIBITZER_DIGEST_MAX_CHARS, redactKibitzerEventText } from "./events-text"
 
@@ -26,13 +36,18 @@ export interface KibitzerEventCaps {
   readonly prompt: number
 }
 
-export const DEFAULT_KIBITZER_EVENT_CAPS: KibitzerEventCaps = { toolArgs: 400, resultHead: 600, assistant: 1500, prompt: 4000 }
+export const DEFAULT_KIBITZER_EVENT_CAPS: KibitzerEventCaps = {
+  toolArgs: 400,
+  resultHead: 600,
+  assistant: 1500,
+  prompt: 4000,
+}
 export const KIBITZER_EVENT_BUFFER_SIZE = 20
 
 export interface KibitzerEvent {
   /** Monotonic per stream lifetime; survives drains so wake envelopes never reuse a number. */
   readonly seq: number
-  /** Parent branch position at capture: `sessionManager.getBranch().length`. */
+  /** Parent branch position at capture: the bounded window's branch length. */
   readonly cursor: number
   /** Epoch milliseconds from the stream clock. */
   readonly at: number
@@ -72,14 +87,14 @@ export interface KibitzerEventStreamOptions {
 }
 
 /**
- * One stream per main session. Capture methods take the raw hook payload plus the branch snapshot
- * the hook read synchronously (`sessionManager.getBranch()`); they return whether an event was
- * recorded and never throw into the parent hook.
+ * One stream per main session. Capture methods take the raw hook payload plus the bounded branch
+ * position the hook captured; they return whether an event was recorded and never throw into the
+ * parent hook.
  */
 export interface KibitzerEventStream {
-  onPrompt(payload: unknown, branch: unknown): boolean
-  onToolCall(payload: unknown, branch: unknown): boolean
-  onToolResult(payload: unknown, branch: unknown): boolean
+  onPrompt(payload: unknown, position: BranchPosition): boolean
+  onToolCall(payload: unknown, position: BranchPosition): boolean
+  onToolResult(payload: unknown, position: BranchPosition): boolean
   /** Buffered (unfolded) events, at most `KIBITZER_EVENT_BUFFER_SIZE`. */
   size(): number
   /** Cursor of the newest recorded event across drains; the seed for `session_entries(since)`. */
@@ -134,7 +149,15 @@ export function createKibitzerEventStream(options: KibitzerEventStreamOptions = 
   function foldInto(event: KibitzerEvent): void {
     const fragment = fragmentOf(event)
     if (fold === undefined) {
-      fold = { count: 1, firstSeq: event.seq, lastSeq: event.seq, firstCursor: event.cursor, lastCursor: event.cursor, head: fragment, tail: [] }
+      fold = {
+        count: 1,
+        firstSeq: event.seq,
+        lastSeq: event.seq,
+        firstCursor: event.cursor,
+        lastCursor: event.cursor,
+        head: fragment,
+        tail: [],
+      }
       return
     }
     fold.count += 1
@@ -148,12 +171,11 @@ export function createKibitzerEventStream(options: KibitzerEventStreamOptions = 
    * Records the branch position and emits the newest assistant text once. A shorter branch than
    * last time means the parent switched or forked, so assistant positions start over.
    */
-  function observe(branch: unknown): number {
-    if (!Array.isArray(branch)) return latestCursor ?? 0
-    if (branch.length < branchLength) assistantIndex = -1
-    branchLength = branch.length
-    const cursor = branch.length
-    const newest = newestAssistant(branch)
+  function observe(position: BranchPosition): number {
+    if (position.cursor < branchLength) assistantIndex = -1
+    branchLength = position.cursor
+    const cursor = position.cursor
+    const newest = position.newestAssistant
     if (newest !== undefined && newest.index > assistantIndex) {
       assistantIndex = newest.index
       if (newest.text.length > 0) push({ kind: "assistant", cursor, ...bounded(newest.text, caps.assistant) })
@@ -162,14 +184,17 @@ export function createKibitzerEventStream(options: KibitzerEventStreamOptions = 
   }
 
   function batch(): KibitzerEventBatch {
-    const digest: KibitzerEventDigest | undefined = fold === undefined ? undefined : {
-      count: fold.count,
-      firstSeq: fold.firstSeq,
-      lastSeq: fold.lastSeq,
-      firstCursor: fold.firstCursor,
-      lastCursor: fold.lastCursor,
-      line: digestLine(fold),
-    }
+    const digest: KibitzerEventDigest | undefined =
+      fold === undefined
+        ? undefined
+        : {
+            count: fold.count,
+            firstSeq: fold.firstSeq,
+            lastSeq: fold.lastSeq,
+            firstCursor: fold.firstCursor,
+            lastCursor: fold.lastCursor,
+            line: digestLine(fold),
+          }
     const first = digest?.firstCursor ?? events[0]?.cursor
     const last = events.at(-1)?.cursor ?? digest?.lastCursor
     return {
@@ -180,20 +205,20 @@ export function createKibitzerEventStream(options: KibitzerEventStreamOptions = 
   }
 
   return {
-    onPrompt(payload, branch): boolean {
+    onPrompt(payload, position): boolean {
       return guarded("prompt", () => {
         const text = promptText(payload)
         if (text === undefined) return false
-        const cursor = observe(branch)
+        const cursor = observe(position)
         push({ kind: "prompt", cursor, ...bounded(text, caps.prompt) })
         return true
       })
     },
-    onToolCall(payload, branch): boolean {
+    onToolCall(payload, position): boolean {
       return guarded("tool_call", () => {
         const call = toolCallOf(payload)
         if (call === undefined) return false
-        const cursor = observe(branch)
+        const cursor = observe(position)
         push({
           kind: "tool_call",
           cursor,
@@ -204,11 +229,11 @@ export function createKibitzerEventStream(options: KibitzerEventStreamOptions = 
         return true
       })
     },
-    onToolResult(payload, branch): boolean {
+    onToolResult(payload, position): boolean {
       return guarded("tool_result", () => {
         const result = toolResultOf(payload)
         if (result === undefined) return false
-        const cursor = observe(branch)
+        const cursor = observe(position)
         push({
           kind: "tool_result",
           cursor,
@@ -236,7 +261,9 @@ export function createKibitzerEventStream(options: KibitzerEventStreamOptions = 
 export function renderKibitzerEventBatch(batch: KibitzerEventBatch): string {
   const lines: string[] = []
   if (batch.digest !== undefined) {
-    lines.push(`<digest folded="${batch.digest.count}" cursor="${batch.digest.firstCursor}..${batch.digest.lastCursor}">${escapeXml(batch.digest.line)}</digest>`)
+    lines.push(
+      `<digest folded="${batch.digest.count}" cursor="${batch.digest.firstCursor}..${batch.digest.lastCursor}">${escapeXml(batch.digest.line)}</digest>`,
+    )
   }
   for (const event of batch.events) lines.push(renderEvent(event))
   return lines.join("\n")
@@ -249,8 +276,4 @@ function renderEvent(event: KibitzerEvent): string {
   if (event.isError !== undefined) attributes.push(`error="${event.isError}"`)
   if (event.truncated) attributes.push('truncated="true"')
   return `<event ${attributes.join(" ")}>${escapeXml(event.body)}</event>`
-}
-
-function describe(error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
 }

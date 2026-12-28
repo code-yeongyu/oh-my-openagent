@@ -1,14 +1,16 @@
-import { afterEach, describe, expect, test } from "bun:test"
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
+import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test"
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs"
 import { spawnSync } from "node:child_process"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { removeTreeSync } from "../../../test-support/remove-tree"
+import { remainingTestTime } from "../../../test-support/test-deadline"
 import { removeLegacyServiceCredentials } from "../bin/lib/legacy-service-credentials.js"
 
 const homes: string[] = []
 
 afterEach(() => {
-  for (const home of homes.splice(0)) rmSync(home, { recursive: true, force: true })
+  for (const home of homes.splice(0)) removeTreeSync(home)
 })
 
 function homeWith(content?: string): { home: string; path: string } {
@@ -33,35 +35,83 @@ const LEGACY = JSON.stringify({
 // The #10697 plaintext file holds a refresh token and both private keys: it must be gone after ANY first command
 // after upgrading, including the hidden verbs a host or the desktop may call without ever doing a normal launch
 // (#10658 delta review MEDIUM). Only side-effect-free invocations are spawned; login/logout would reach the real keychain.
-const FIRST_COMMANDS: readonly (readonly string[])[] = [["sync", "--help"], ["account", "--help"], ["--version"], ["-v"]]
+const VERSION = /^omo \S+ \(engine: /
+const FIRST_COMMANDS = [
+  { args: ["sync", "--help"], output: /^usage: omo sync\b/i },
+  { args: ["account", "--help"], output: /^usage: omo account\b/i },
+  { args: ["--version"], output: VERSION },
+  { args: ["-v"], output: VERSION },
+]
+
+function firstCommand(entry: string, args: string[], output: RegExp, extraCa?: string) {
+  const { home, path } = homeWith(LEGACY)
+  const run = spawnSync(process.execPath, [entry, ...args], {
+    env: {
+      PATH: process.env.PATH,
+      HOME: home,
+      USERPROFILE: home,
+      TMPDIR: home,
+      TMP: home,
+      TEMP: home,
+      OMO_RUNTIME: "bun",
+      OMO_EXTRA_CA_CERTIFICATES: extraCa,
+    },
+    encoding: "utf8",
+    windowsHide: true,
+    timeout: Math.max(1, Math.floor(remainingTestTime())),
+    killSignal: "SIGKILL",
+  })
+  expect({ error: run.error, signal: run.signal, status: run.status }, run.stderr?.slice(-1000)).toEqual({
+    error: undefined,
+    signal: null,
+    status: 0,
+  })
+  expect(run.stdout).toMatch(output)
+  expect(existsSync(path)).toBe(false)
+  return run.stderr
+}
 
 describe("a first command after upgrading", () => {
-  const isolatedEnv = (home: string) => ({ PATH: process.env.PATH, HOME: home, USERPROFILE: home, OMO_RUNTIME: "bun" })
+  const native = join(import.meta.dir, "..")
+  let dir: string
 
-  for (const args of FIRST_COMMANDS) {
+  // Run the real main in a new process per case, but resolve its module graph only once (#13374).
+  beforeAll(async () => {
+    dir = mkdtempSync(join(tmpdir(), "omo-first-command-"))
+    const build = await Bun.build({
+      entrypoints: [join(native, "compile-entry.ts")],
+      outdir: dir,
+      target: "bun",
+      splitting: true,
+      minify: { whitespace: true },
+    })
+    if (!build.success) throw new Error(build.logs.join("\n"))
+    copyFileSync(join(native, "package.json"), join(dir, "package.json"))
+  }, 60_000)
+  afterAll(() => {
+    if (dir) removeTreeSync(dir)
+  })
+
+  for (const { args, output } of FIRST_COMMANDS) {
     test(`#given the legacy file #when \`omo ${args.join(" ")}\` runs through bin/omo.js #then the file is removed`, () => {
-      const { home, path } = homeWith(LEGACY)
-      spawnSync(process.execPath, [join(import.meta.dir, "..", "bin", "omo.js"), ...args], { env: isolatedEnv(home), encoding: "utf8", windowsHide: true })
-      expect(existsSync(path)).toBe(false)
+      firstCommand(join(native, "bin", "omo.js"), args, output)
     })
 
-    // Run as the main module, like the release binary: its main() answers some commands before runCompiledLauncher.
     test(`#given the legacy file #when \`omo ${args.join(" ")}\` runs through the compiled entry's main #then the file is removed`, () => {
-      const { home, path } = homeWith(LEGACY)
-      spawnSync(process.execPath, [join(import.meta.dir, "..", "compile-entry.ts"), ...args], { env: isolatedEnv(home), encoding: "utf8", windowsHide: true })
-      expect(existsSync(path)).toBe(false)
+      firstCommand(join(dir, "compile-entry.js"), args, output)
     })
   }
-})
 
-describe("a first command the release entry answers before any launch", () => {
-  // A refused extra-CA value makes main() answer and return before the launcher (#10215). The legacy cleanup must
-  // already have run (#10658 round 2): it is main()'s first step, shared by every command and every early return.
   test("#given the legacy file and a refused extra-CA value #when the compiled entry's main answers --version #then the file is removed", () => {
-    const { home, path } = homeWith(LEGACY)
-    const env = { PATH: process.env.PATH, HOME: home, USERPROFILE: home, OMO_RUNTIME: "bun", OMO_EXTRA_CA_CERTIFICATES: "-----BEGIN PRIVATE KEY-----\nAAAA\n-----END PRIVATE KEY-----\n" }
-    spawnSync(process.execPath, [join(import.meta.dir, "..", "compile-entry.ts"), "--version"], { env, encoding: "utf8", windowsHide: true })
-    expect(existsSync(path)).toBe(false)
+    const stderr = firstCommand(
+      join(dir, "compile-entry.js"),
+      ["--version"],
+      VERSION,
+      "-----BEGIN PRIVATE KEY-----\nAAAA\n-----END PRIVATE KEY-----\n",
+    )
+    expect(stderr).toContain(
+      "OMO_EXTRA_CA_CERTIFICATES contains a PRIVATE KEY block; every other command refuses to start",
+    )
   })
 })
 
@@ -128,23 +178,29 @@ describe("removeLegacyServiceCredentials", () => {
     expect(existsSync(join(home, ".omo"))).toBe(true)
   })
 
-  test.skipIf(process.platform === "win32")("#given a FIFO at the credentials path #when it runs #then it is kept", () => {
-    const { home, path } = homeWith()
-    const made = spawnSync("mkfifo", [path])
-    expect(made.status).toBe(0)
-    expect(removeLegacyServiceCredentials(home)).toBe(false)
-    expect(existsSync(path)).toBe(true)
-  })
-
-  test.skipIf(process.platform === "win32" || process.getuid?.() === 0)("#given a read-only `.omo` holding a legacy file #when unlink is refused #then it reports false and keeps the file", () => {
-    const { home, path } = homeWith(LEGACY)
-    const dir = join(home, ".omo")
-    chmodSync(dir, 0o500)
-    try {
+  test.skipIf(process.platform === "win32")(
+    "#given a FIFO at the credentials path #when it runs #then it is kept",
+    () => {
+      const { home, path } = homeWith()
+      const made = spawnSync("mkfifo", [path])
+      expect(made.status).toBe(0)
       expect(removeLegacyServiceCredentials(home)).toBe(false)
       expect(existsSync(path)).toBe(true)
-    } finally {
-      chmodSync(dir, 0o700)
-    }
-  })
+    },
+  )
+
+  test.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
+    "#given a read-only `.omo` holding a legacy file #when unlink is refused #then it reports false and keeps the file",
+    () => {
+      const { home, path } = homeWith(LEGACY)
+      const dir = join(home, ".omo")
+      chmodSync(dir, 0o500)
+      try {
+        expect(removeLegacyServiceCredentials(home)).toBe(false)
+        expect(existsSync(path)).toBe(true)
+      } finally {
+        chmodSync(dir, 0o700)
+      }
+    },
+  )
 })

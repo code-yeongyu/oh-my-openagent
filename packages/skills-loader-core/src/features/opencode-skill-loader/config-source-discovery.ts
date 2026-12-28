@@ -1,7 +1,6 @@
 import * as fs from "node:fs/promises"
-import { homedir } from "os"
+import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
 import { dirname, extname, isAbsolute, join, relative } from "path"
-import picomatch from "picomatch"
 import type { SkillsConfig } from "../../types"
 import { normalizeSkillsConfig } from "./merger/skills-config-normalizer"
 import { deduplicateSkillsByName } from "./skill-deduplication"
@@ -9,7 +8,13 @@ import { loadSkillsFromDir } from "./skill-directory-loader"
 import { inferSkillNameFromFileName, loadSkillFromPath } from "./loaded-skill-from-path"
 import type { LoadedSkill } from "./types"
 import { detectWorktreePath } from "../../shared/project-discovery-dirs"
-import { skillProvenance, checkSkillPath, reportSkillLoadError, type SkillProvenance, type SkillDiagnosticSink } from "./skill-provenance"
+import {
+  skillProvenance,
+  checkSkillPath,
+  reportSkillLoadError,
+  type SkillProvenance,
+  type SkillDiagnosticSink,
+} from "./skill-provenance"
 
 const sourceOrigins = new WeakMap<object, SkillProvenance>()
 export function setSkillSourceProvenance(config: SkillsConfig, provenance: SkillProvenance): void {
@@ -27,11 +32,11 @@ function isHttpUrl(path: string): boolean {
 
 function toAbsolutePath(path: string, configDir: string): string {
   if (path === "~") {
-    return homedir()
+    return userHomeDir()
   }
 
   if (path.startsWith("~/")) {
-    return join(homedir(), path.slice(2))
+    return join(userHomeDir(), path.slice(2))
   }
 
   if (isAbsolute(path)) {
@@ -48,8 +53,13 @@ export function normalizePathForGlob(path: string): string {
   return path.split("\\").join("/")
 }
 
-function filterByGlob(skills: LoadedSkill[], sourceBaseDir: string, globPattern?: string): LoadedSkill[] {
+async function filterByGlob(
+  skills: LoadedSkill[],
+  sourceBaseDir: string,
+  globPattern?: string,
+): Promise<LoadedSkill[]> {
   if (!globPattern) return skills
+  const { default: picomatch } = await import("picomatch")
 
   return skills.filter((skill) => {
     if (!skill.path) return false
@@ -73,7 +83,9 @@ async function loadSourcePath(options: {
   const absolutePath = toAbsolutePath(options.sourcePath, options.configDir)
   const provenance = skillProvenance(absolutePath, "config", { ...options.provenance, selectedRoot: absolutePath })
   if (provenance.kind === "project-auto") {
-    try { checkSkillPath(absolutePath, provenance, true) } catch (error) {
+    try {
+      checkSkillPath(absolutePath, provenance, true)
+    } catch (error) {
       reportSkillLoadError(error, absolutePath, options.onDiagnostic)
       return []
     }
@@ -96,7 +108,7 @@ async function loadSourcePath(options: {
       onDiagnostic: options.onDiagnostic,
     })
     if (!loaded) return []
-    return filterByGlob([loaded], dirname(realSourcePath), options.globPattern)
+    return await filterByGlob([loaded], dirname(realSourcePath), options.globPattern)
   }
 
   if (!stat.isDirectory()) return []
@@ -108,7 +120,7 @@ async function loadSourcePath(options: {
     provenance,
     onDiagnostic: options.onDiagnostic,
   })
-  return filterByGlob(directorySkills, realSourcePath, options.globPattern)
+  return await filterByGlob(directorySkills, realSourcePath, options.globPattern)
 }
 
 export async function discoverConfigSourceSkills(options: {
@@ -121,20 +133,27 @@ export async function discoverConfigSourceSkills(options: {
 }): Promise<LoadedSkill[]> {
   const normalized = normalizeSkillsConfig(options.config)
   if (normalized.sources.length === 0) return []
-  const provenance = options.provenance ?? (options.config && sourceOrigins.get(options.config)) ?? {
-    kind: "project-auto", selectedRoot: options.configDir, projectRoot: detectWorktreePath(options.configDir) ?? options.configDir,
-  }
+  const provenance = options.provenance ??
+    (options.config && sourceOrigins.get(options.config)) ?? {
+      kind: "project-auto",
+      selectedRoot: options.configDir,
+      projectRoot: detectWorktreePath(options.configDir) ?? options.configDir,
+    }
 
   const loadedBySource = await Promise.all(
     normalized.sources.map((source) => {
       const sourcePath = typeof source === "string" ? source : source.path
-      const userSelected = options.userSources?.some((path) =>
-        toAbsolutePath(path, options.configDir) === toAbsolutePath(sourcePath, options.configDir))
-      const projectSelected = options.projectSources?.some((path) =>
-        toAbsolutePath(path, options.configDir) === toAbsolutePath(sourcePath, options.configDir))
+      const userSelected = options.userSources?.some(
+        (path) => toAbsolutePath(path, options.configDir) === toAbsolutePath(sourcePath, options.configDir),
+      )
+      const projectSelected = options.projectSources?.some(
+        (path) => toAbsolutePath(path, options.configDir) === toAbsolutePath(sourcePath, options.configDir),
+      )
       const sourceProvenance: SkillProvenance = userSelected
         ? { ...provenance, kind: "user" }
-        : projectSelected ? { ...provenance, kind: "project-auto" } : provenance
+        : projectSelected
+          ? { ...provenance, kind: "project-auto" }
+          : provenance
       if (typeof source === "string") {
         return loadSourcePath({
           sourcePath: source,

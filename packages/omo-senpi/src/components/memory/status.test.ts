@@ -4,12 +4,24 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { rmSyncEfaultTolerant } from "./teardown.test-support"
 
-import { GitMemoryRepo, buildIdentityPaths } from "@oh-my-opencode/memory-core"
+import {
+  AGREEMENTS_PATH,
+  GitMemoryRepo,
+  acquireLock,
+  buildIdentityPaths,
+  createLockRecord,
+  memoryWriterLockPath,
+  releaseLock,
+  renderMemoryFile,
+} from "@oh-my-opencode/memory-core"
+import { writeFile } from "@oh-my-opencode/memory-core/fs"
 
 import { createMemoryIdentityContext } from "./context"
+import { guardedStatus, readUi } from "./wiring-context"
 import {
   MEMORY_STATUS_KEY,
   SYNC_BLOCKED_SEGMENT,
+  SYNC_HELD_SEGMENT,
   estimateSystemTokens,
   estimateSystemTokensCached,
   refreshMemoryStatus,
@@ -19,7 +31,8 @@ import {
 
 const roots: string[] = []
 afterEach(() => {
-  for (const root of roots.splice(0)) rmSyncEfaultTolerant(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })
+  for (const root of roots.splice(0))
+    rmSyncEfaultTolerant(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })
 })
 
 interface RecordingUi {
@@ -61,10 +74,7 @@ async function createFixtureRepo(
 }
 
 function contextFor(repoPath: string, identity = "agent-test-id") {
-  const paths = buildIdentityPaths(
-    join(repoPath, "..", "..", ".."),
-    identity,
-  )
+  const paths = buildIdentityPaths(join(repoPath, "..", "..", ".."), identity)
   return createMemoryIdentityContext({
     identity,
     identityPaths: { ...paths, repo: repoPath },
@@ -72,12 +82,18 @@ function contextFor(repoPath: string, identity = "agent-test-id") {
   })
 }
 
+function committedFiles(files: Readonly<Record<string, string>>): Pick<GitRepoForStatus, "lsTreeBlobs" | "readBlobs"> {
+  return {
+    lsTreeBlobs: async () => Object.keys(files).map((path) => ({ path, oid: `oid:${path}` })),
+    readBlobs: async (oids) => new Map(oids.map((oid) => [oid, files[oid.slice("oid:".length)] ?? ""])),
+  }
+}
+
 function segmentRepo(overrides: Partial<GitRepoForStatus> = {}): GitRepoForStatus {
   return {
     head: async () => "abcdef1234567890",
     headCommitTimestamp: async () => Date.parse("2026-08-10T00:00:00.000Z") / 1000,
-    lsTree: async () => [],
-    show: async () => "",
+    ...committedFiles({}),
     status: async () => "",
     ...overrides,
   }
@@ -96,12 +112,21 @@ function segmentContext(input: {
   const paths = buildIdentityPaths(root, identity)
   if (input.parked === true) {
     mkdirSync(paths.reflection, { recursive: true })
-    writeFileSync(join(paths.reflection, "park.json"), JSON.stringify({
-      version: 1,
-      streak: 3,
-      parkedAt: new Date(SEGMENT_NOW - 60_000).toISOString(),
-      lastFailure: { runId: "run-2", at: new Date(SEGMENT_NOW - 60_000).toISOString(), fingerprint: "spawn_failed:Model not found", retryable: false, reason: "spawn_failed" },
-    }))
+    writeFileSync(
+      join(paths.reflection, "park.json"),
+      JSON.stringify({
+        version: 1,
+        streak: 3,
+        parkedAt: new Date(SEGMENT_NOW - 60_000).toISOString(),
+        lastFailure: {
+          runId: "run-2",
+          at: new Date(SEGMENT_NOW - 60_000).toISOString(),
+          fingerprint: "spawn_failed:Model not found",
+          retryable: false,
+          reason: "spawn_failed",
+        },
+      }),
+    )
   }
   if (input.sessionId !== undefined && input.backlogSteps !== undefined) {
     const stateDir = join(paths.transcripts, input.sessionId)
@@ -156,10 +181,183 @@ describe("refreshMemoryStatus segments", () => {
       checkAdvisory: false,
     })
 
-    expect(recorder.statusCalls).toEqual([
-      { key: MEMORY_STATUS_KEY, text: "mem:fake-agent 1m ago*" },
-    ])
+    expect(recorder.statusCalls).toEqual([{ key: MEMORY_STATUS_KEY, text: "mem:fake-agent 1m ago*" }])
   }, 30_000)
+
+  test("#given a writer between its file write and its commit under the memory-write lock #when refresh samples the tree #then it waits for the commit and shows no dirty marker", async () => {
+    // #13046: the dirty marker is a sample of the working tree, and a writer leaves the tree dirty from its file
+    // write until its commit, all under the memory-write lock. The writer here commits and releases only after real
+    // file I/O, so a sampler that does not take the lock reads the tree mid-write; one that does sees the commit.
+    const context = segmentContext({})
+    mkdirSync(context.identityPaths.locks, { recursive: true })
+    const lockPath = memoryWriterLockPath(context.identityPaths.locks)
+    const writer = await createLockRecord("test memory writer")
+    await acquireLock(lockPath, writer)
+    let uncommitted = true
+    let committed: Promise<void> | undefined
+    const recorder = recordingUi()
+
+    await refreshMemoryStatus({
+      context,
+      ui: recorder.ui,
+      compileWarnTokens: 30_000,
+      alreadyNotified: false,
+      checkAdvisory: false,
+      now: () => SEGMENT_NOW,
+      gitRepo: segmentRepo({
+        headCommitTimestamp: async () => {
+          committed ??= (async () => {
+            await writeFile(join(context.identityPaths.locks, "writer-commit-marker"), "committed")
+            uncommitted = false
+            await releaseLock(lockPath, writer)
+          })()
+          return Date.parse("2026-08-10T00:00:00.000Z") / 1000
+        },
+        status: async () => (uncommitted ? " M system/persona.md\n" : ""),
+      }),
+    })
+    await committed
+
+    expect(recorder.statusCalls).toEqual([{ key: MEMORY_STATUS_KEY, text: "mem:fake-agent 1m ago" }])
+  })
+
+  test("#given an older refresh whose read lands after a newer refresh published #when both finish #then the older line never replaces the newer one", async () => {
+    // #13046: footer refreshes read memory state at different moments and finish in any order. The older refresh
+    // here starts first, reads the tree while a write is still uncommitted, and finishes only after a newer refresh
+    // has read the committed tree and published; publishing its result would put a stale line back on screen.
+    const context = segmentContext({})
+    const recorder = recordingUi()
+    const shared = {
+      context,
+      ui: recorder.ui,
+      compileWarnTokens: 30_000,
+      alreadyNotified: false,
+      checkAdvisory: false,
+      now: () => SEGMENT_NOW,
+    }
+    let finishOlderRead: (porcelain: string) => void = () => {}
+    const olderRead = new Promise<string>((resolve) => {
+      finishOlderRead = resolve
+    })
+    let markOlderReading: () => void = () => {}
+    const olderReading = new Promise<void>((resolve) => {
+      markOlderReading = resolve
+    })
+
+    const older = refreshMemoryStatus({
+      ...shared,
+      gitRepo: segmentRepo({
+        status: () => {
+          markOlderReading()
+          return olderRead
+        },
+      }),
+    })
+    await olderReading
+    await refreshMemoryStatus({ ...shared, gitRepo: segmentRepo({ status: async () => "" }) })
+    finishOlderRead(" M system/persona.md\n")
+    await older
+
+    expect(recorder.statusCalls).toEqual([{ key: MEMORY_STATUS_KEY, text: "mem:fake-agent 1m ago" }])
+  })
+
+  test("#given the settle publisher's guarded handle and a newer refresh through the host #when the settle read lands last #then the settle line never replaces the newer one", async () => {
+    // #14825 review M1: the agent_settled footer refresh publishes through a guarded wrapper of the host handle. That
+    // wrapper must share the host's refresh sequence, or its older read overwrites a line a newer refresh published.
+    const context = segmentContext({})
+    const recorder = recordingUi()
+    const eventCtx = { ui: recorder.ui }
+    const host = readUi(eventCtx)
+    if (host === undefined) throw new Error("readUi returned no handle")
+    const settleHandle = guardedStatus(host, () => true)
+    const shared = {
+      context,
+      compileWarnTokens: 30_000,
+      alreadyNotified: false,
+      checkAdvisory: false,
+      now: () => SEGMENT_NOW,
+    }
+    let finishSettleRead: (porcelain: string) => void = () => {}
+    const settleRead = new Promise<string>((resolve) => {
+      finishSettleRead = resolve
+    })
+    let markSettleReading: () => void = () => {}
+    const settleReading = new Promise<void>((resolve) => {
+      markSettleReading = resolve
+    })
+
+    const settle = refreshMemoryStatus({
+      ...shared,
+      ui: { ...settleHandle, notify: () => {} },
+      gitRepo: segmentRepo({
+        status: () => {
+          markSettleReading()
+          return settleRead
+        },
+      }),
+    })
+    await settleReading
+    await refreshMemoryStatus({ ...shared, ui: host, gitRepo: segmentRepo({ status: async () => "" }) })
+    finishSettleRead(" M system/persona.md\n")
+    await settle
+
+    expect(recorder.statusCalls).toEqual([{ key: MEMORY_STATUS_KEY, text: "mem:fake-agent 1m ago" }])
+  })
+
+  test("#given a refresh in flight when the footer is cleared #when its read lands after the clear #then the cleared footer stays clear", async () => {
+    // #14825 review L1: a clear (session start or shutdown) supersedes every refresh already requested, the newest too.
+    const context = segmentContext({})
+    const recorder = recordingUi()
+    const host = readUi({ ui: recorder.ui })
+    if (host === undefined) throw new Error("readUi returned no handle")
+    let finishRead: (porcelain: string) => void = () => {}
+    const read = new Promise<string>((resolve) => {
+      finishRead = resolve
+    })
+    let markReading: () => void = () => {}
+    const reading = new Promise<void>((resolve) => {
+      markReading = resolve
+    })
+
+    const inFlight = refreshMemoryStatus({
+      context,
+      ui: host,
+      compileWarnTokens: 30_000,
+      alreadyNotified: false,
+      checkAdvisory: false,
+      now: () => SEGMENT_NOW,
+      gitRepo: segmentRepo({
+        status: () => {
+          markReading()
+          return read
+        },
+      }),
+    })
+    await reading
+    host.setStatus(MEMORY_STATUS_KEY, undefined)
+    finishRead("")
+    await inFlight
+
+    expect(recorder.statusCalls).toEqual([{ key: MEMORY_STATUS_KEY, text: undefined }])
+  })
+
+  test("#given a tree left dirty with no writer holding the lock #when refresh runs #then the dirty marker still renders", async () => {
+    const context = segmentContext({})
+    mkdirSync(context.identityPaths.locks, { recursive: true })
+    const recorder = recordingUi()
+
+    await refreshMemoryStatus({
+      context,
+      ui: recorder.ui,
+      compileWarnTokens: 30_000,
+      alreadyNotified: false,
+      checkAdvisory: false,
+      now: () => SEGMENT_NOW,
+      gitRepo: segmentRepo({ status: async () => " M system/persona.md\n" }),
+    })
+
+    expect(recorder.statusCalls).toEqual([{ key: MEMORY_STATUS_KEY, text: "mem:fake-agent 1m ago*" }])
+  })
 
   test("#given a clean worktree with a backlog of fourteen steps #when refresh runs #then the backlog segment renders", async () => {
     const context = segmentContext({ sessionId: "session-a", backlogSteps: 14 })
@@ -176,9 +374,7 @@ describe("refreshMemoryStatus segments", () => {
       sessionId: "session-a",
     })
 
-    expect(recorder.statusCalls).toEqual([
-      { key: MEMORY_STATUS_KEY, text: "mem:fake-agent 1m ago (+14)" },
-    ])
+    expect(recorder.statusCalls).toEqual([{ key: MEMORY_STATUS_KEY, text: "mem:fake-agent 1m ago (+14)" }])
   }, 30_000)
 
   test("#given a zero backlog #when refresh runs #then no backlog segment renders", async () => {
@@ -196,9 +392,7 @@ describe("refreshMemoryStatus segments", () => {
       sessionId: "session-a",
     })
 
-    expect(recorder.statusCalls).toEqual([
-      { key: MEMORY_STATUS_KEY, text: "mem:fake-agent 1m ago" },
-    ])
+    expect(recorder.statusCalls).toEqual([{ key: MEMORY_STATUS_KEY, text: "mem:fake-agent 1m ago" }])
   }, 30_000)
 
   test("#given three consecutive reflection failures #when refresh runs #then the streak badge renders", async () => {
@@ -215,9 +409,7 @@ describe("refreshMemoryStatus segments", () => {
       checkAdvisory: false,
     })
 
-    expect(recorder.statusCalls).toEqual([
-      { key: MEMORY_STATUS_KEY, text: "mem:fake-agent 1m ago !3" },
-    ])
+    expect(recorder.statusCalls).toEqual([{ key: MEMORY_STATUS_KEY, text: "mem:fake-agent 1m ago !3" }])
   }, 30_000)
 
   test("#given automatic reflection is parked #when refresh runs #then the footer says paused after the streak badge", async () => {
@@ -234,9 +426,7 @@ describe("refreshMemoryStatus segments", () => {
       checkAdvisory: false,
     })
 
-    expect(recorder.statusCalls).toEqual([
-      { key: MEMORY_STATUS_KEY, text: "mem:fake-agent 1m ago !3 paused" },
-    ])
+    expect(recorder.statusCalls).toEqual([{ key: MEMORY_STATUS_KEY, text: "mem:fake-agent 1m ago !3 paused" }])
   }, 30_000)
 
   test("#given only two consecutive failures #when refresh runs #then no streak badge renders", async () => {
@@ -253,9 +443,7 @@ describe("refreshMemoryStatus segments", () => {
       checkAdvisory: false,
     })
 
-    expect(recorder.statusCalls).toEqual([
-      { key: MEMORY_STATUS_KEY, text: "mem:fake-agent 1m ago" },
-    ])
+    expect(recorder.statusCalls).toEqual([{ key: MEMORY_STATUS_KEY, text: "mem:fake-agent 1m ago" }])
   }, 30_000)
 
   test("#given dirty, backlog, and streak all present #when refresh runs #then segments render in fixed order", async () => {
@@ -278,9 +466,7 @@ describe("refreshMemoryStatus segments", () => {
       sessionId: "session-a",
     })
 
-    expect(recorder.statusCalls).toEqual([
-      { key: MEMORY_STATUS_KEY, text: "mem:agent 1m ago* (+7) !3" },
-    ])
+    expect(recorder.statusCalls).toEqual([{ key: MEMORY_STATUS_KEY, text: "mem:agent 1m ago* (+7) !3" }])
   }, 30_000)
 
   test("#given an assembled line over sixty characters #when refresh runs #then segments drop right to left until it fits", async () => {
@@ -300,9 +486,7 @@ describe("refreshMemoryStatus segments", () => {
     })
 
     // base `mem:<45 chars> 1m ago` is 56; `*` fits at 57, `* (+7)` would be 62.
-    expect(recorder.statusCalls).toEqual([
-      { key: MEMORY_STATUS_KEY, text: `mem:${identity} 1m ago*` },
-    ])
+    expect(recorder.statusCalls).toEqual([{ key: MEMORY_STATUS_KEY, text: `mem:${identity} 1m ago*` }])
     expect(recorder.statusCalls[0]?.text?.length).toBeLessThanOrEqual(60)
   }, 30_000)
 
@@ -322,9 +506,7 @@ describe("refreshMemoryStatus segments", () => {
       sessionId: "session-a",
     })
 
-    expect(recorder.statusCalls).toEqual([
-      { key: MEMORY_STATUS_KEY, text: `mem:${identity} 1m ago` },
-    ])
+    expect(recorder.statusCalls).toEqual([{ key: MEMORY_STATUS_KEY, text: `mem:${identity} 1m ago` }])
   }, 30_000)
 
   test("#given memory sync failing #when refresh runs #then the footer says sync blocked, kept even when other segments drop (omo #10637)", async () => {
@@ -332,7 +514,12 @@ describe("refreshMemoryStatus segments", () => {
     const context = segmentContext({ identity, sessionId: "session-a", backlogSteps: 7, failures: 3 })
     const recorder = recordingUi()
     const repos: string[] = []
-    const failing = { kind: "failing", since: 0, attempts: 1, failure: { kind: "offline", reason: "r", action: "a" } } as const
+    const failing = {
+      kind: "failing",
+      since: 0,
+      attempts: 1,
+      failure: { kind: "offline", reason: "r", action: "a" },
+    } as const
 
     await refreshMemoryStatus({
       context,
@@ -355,6 +542,44 @@ describe("refreshMemoryStatus segments", () => {
     ])
     expect(recorder.statusCalls[0]?.text?.length).toBeLessThanOrEqual(60)
   }, 30_000)
+
+  const heldFailure = {
+    kind: "oversized_item",
+    keys: ["big.md"],
+    stuck: [],
+    limitBytes: 8388608,
+    reason: "r",
+    action: "a",
+  } as const
+  test.each([
+    ["holding files", { kind: "held", at: 1, held: { since: 0, attempts: 1, failure: heldFailure } } as const],
+    [
+      "paused at a refused entry while holding files",
+      { kind: "paused", seq: 1, code: "signature", held: { since: 0, attempts: 1, failure: heldFailure } } as const,
+    ],
+  ])(
+    "#given memory sync %s #when refresh runs #then the footer says sync held, never sync blocked (#12284)",
+    async (_name, status) => {
+      const identity = "a".repeat(32)
+      const context = segmentContext({ identity, sessionId: "session-a" })
+      const recorder = recordingUi()
+      await refreshMemoryStatus({
+        context,
+        ui: recorder.ui,
+        compileWarnTokens: 30_000,
+        alreadyNotified: false,
+        gitRepo: segmentRepo({}),
+        now: () => SEGMENT_NOW,
+        checkAdvisory: false,
+        sessionId: "session-a",
+        syncStatus: async () => status,
+      })
+      expect(recorder.statusCalls).toEqual([
+        { key: MEMORY_STATUS_KEY, text: `mem:${identity} 1m ago${SYNC_HELD_SEGMENT}` },
+      ])
+    },
+    30_000,
+  )
 
   test("#given memory sync synced, idle, or a reader that throws #when refresh runs #then no sync segment renders (omo #10637)", async () => {
     const context = segmentContext({})
@@ -469,9 +694,7 @@ describe("refreshMemoryStatus segments", () => {
       checkAdvisory: false,
     })
 
-    expect(recorder.statusCalls).toEqual([
-      { key: MEMORY_STATUS_KEY, text: "mem:fake-agent 1m ago" },
-    ])
+    expect(recorder.statusCalls).toEqual([{ key: MEMORY_STATUS_KEY, text: "mem:fake-agent 1m ago" }])
   }, 30_000)
 })
 
@@ -480,8 +703,7 @@ describe("refreshMemoryStatus", () => {
     const fakeRepo: GitRepoForStatus = {
       head: async () => "abcdef1234567890",
       headCommitTimestamp: async () => Date.parse("2026-08-10T00:00:00.000Z") / 1000,
-      lsTree: async () => [],
-      show: async () => "",
+      ...committedFiles({}),
       status: async () => "",
     }
     const context = createMemoryIdentityContext({
@@ -500,9 +722,7 @@ describe("refreshMemoryStatus", () => {
       now: () => Date.parse("2026-08-10T00:01:30.000Z"),
     })
 
-    expect(recorder.statusCalls).toEqual([
-      { key: MEMORY_STATUS_KEY, text: "mem:fake-agent 1m ago" },
-    ])
+    expect(recorder.statusCalls).toEqual([{ key: MEMORY_STATUS_KEY, text: "mem:fake-agent 1m ago" }])
   }, 30_000)
 
   test("#given committed HEAD ages across display buckets #when refresh runs #then compact labels follow the system clock", async () => {
@@ -515,8 +735,7 @@ describe("refreshMemoryStatus", () => {
       const fakeRepo: GitRepoForStatus = {
         head: async () => "abcdef1234567890",
         headCommitTimestamp: async () => (now - ageMs) / 1000,
-        lsTree: async () => [],
-        show: async () => "",
+        ...committedFiles({}),
         status: async () => "",
       }
       const context = createMemoryIdentityContext({
@@ -535,9 +754,7 @@ describe("refreshMemoryStatus", () => {
         now: () => now,
       })
 
-      expect(recorder.statusCalls).toEqual([
-        { key: MEMORY_STATUS_KEY, text: `mem:fake-agent ${expected}` },
-      ])
+      expect(recorder.statusCalls).toEqual([{ key: MEMORY_STATUS_KEY, text: `mem:fake-agent ${expected}` }])
     }
   }, 30_000)
 
@@ -546,8 +763,7 @@ describe("refreshMemoryStatus", () => {
     const fakeRepo: GitRepoForStatus = {
       head: async () => "abcdef1234567890",
       headCommitTimestamp: async () => null,
-      lsTree: async () => ["system/persona.md"],
-      show: async () => "P".repeat(320),
+      ...committedFiles({ "system/persona.md": renderMemoryFile({ description: "Persona" }, "P".repeat(250)) }),
       status: async () => "",
     }
     const context = createMemoryIdentityContext({
@@ -563,7 +779,9 @@ describe("refreshMemoryStatus", () => {
       compileWarnTokens: 100,
       alreadyNotified: false,
       gitRepo: fakeRepo,
-      requestPressureDream: async () => { pressureRequests.push(1) },
+      requestPressureDream: async () => {
+        pressureRequests.push(1)
+      },
     })
 
     expect(pressureRequests).toHaveLength(1)
@@ -575,8 +793,7 @@ describe("refreshMemoryStatus", () => {
     const fakeRepo: GitRepoForStatus = {
       head: async () => "abcdef1234567890",
       headCommitTimestamp: async () => null,
-      lsTree: async () => ["system/persona.md"],
-      show: async () => "P".repeat(316),
+      ...committedFiles({ "system/persona.md": renderMemoryFile({ description: "Persona" }, "P".repeat(246)) }),
       status: async () => "",
     }
     const context = createMemoryIdentityContext({
@@ -591,10 +808,46 @@ describe("refreshMemoryStatus", () => {
       compileWarnTokens: 100,
       alreadyNotified: false,
       gitRepo: fakeRepo,
-      requestPressureDream: async () => { pressureRequests.push(1) },
+      requestPressureDream: async () => {
+        pressureRequests.push(1)
+      },
     })
 
     expect(pressureRequests).toEqual([])
+  })
+
+  test("#given a ledger whose hidden receipts alone exceed the advisory #when refresh runs #then no dream is requested and no advisory notify fires", async () => {
+    const pressureRequests: number[] = []
+    const receipts = `<!-- agreement-event: ${"a".repeat(64)} -->\n`.repeat(1500)
+    const agreement =
+      "- [project] Keep tests. <!-- id: 0123456789; by: human; n: 1; since: 2026-10-01; status: active -->"
+    const fakeRepo: GitRepoForStatus = {
+      head: async () => "abcdef1234567890",
+      headCommitTimestamp: async () => null,
+      ...committedFiles({
+        [AGREEMENTS_PATH]: renderMemoryFile({ description: "Ledger" }, `${agreement}\n${receipts}`),
+      }),
+      status: async () => "",
+    }
+    const recorder = recordingUi()
+
+    await refreshMemoryStatus({
+      context: createMemoryIdentityContext({
+        identity: "pressure-agent",
+        identityPaths: buildIdentityPaths("/tmp/nonexistent", "pressure-agent"),
+        binding: { identity: "pressure-agent", repoPathHash: "hash", boundAt: 1 },
+      }),
+      ui: recorder.ui,
+      compileWarnTokens: 30_000,
+      alreadyNotified: false,
+      gitRepo: fakeRepo,
+      requestPressureDream: () => {
+        pressureRequests.push(1)
+      },
+    })
+
+    expect(pressureRequests).toEqual([])
+    expect(recorder.notifications).toEqual([])
   })
 
   test("#given pressure advisory work is already deduped #when refresh runs over threshold #then neither estimate-driven path fires again", async () => {
@@ -602,8 +855,11 @@ describe("refreshMemoryStatus", () => {
     const fakeRepo: GitRepoForStatus = {
       head: async () => "abcdef1234567890",
       headCommitTimestamp: async () => null,
-      lsTree: async () => { calls.tree += 1; return ["system/persona.md"] },
-      show: async () => "P".repeat(400),
+      ...committedFiles({ "system/persona.md": renderMemoryFile({ description: "Persona" }, "P".repeat(400)) }),
+      lsTreeBlobs: async () => {
+        calls.tree += 1
+        return []
+      },
       status: async () => "",
     }
     const context = createMemoryIdentityContext({
@@ -618,14 +874,16 @@ describe("refreshMemoryStatus", () => {
       compileWarnTokens: 100,
       alreadyNotified: true,
       gitRepo: fakeRepo,
-      requestPressureDream: async () => { calls.pressure += 1 },
+      requestPressureDream: async () => {
+        calls.pressure += 1
+      },
     })
 
     expect(calls).toEqual({ tree: 0, pressure: 0 })
   })
 
   test("#given system markdown under the advisory threshold #when refresh runs #then no advisory notify fires", async () => {
-    const smallContent = "x".repeat(100)
+    const smallContent = renderMemoryFile({ description: "Small" }, "x".repeat(100))
     const { repoPath } = await createFixtureRepo([
       { relativePath: "system/persona.md", content: smallContent },
       { relativePath: "system/notes.md", content: smallContent },
@@ -645,7 +903,7 @@ describe("refreshMemoryStatus", () => {
   }, 30_000)
 
   test("#given system markdown at or above the advisory threshold #when refresh runs #then one warning notify fires with token estimate", async () => {
-    const bigContent = "A".repeat(120_000)
+    const bigContent = renderMemoryFile({ description: "Large" }, "A".repeat(120_000))
     const { repoPath } = await createFixtureRepo([
       { relativePath: "system/persona.md", content: bigContent },
       { relativePath: "system/extra.md", content: bigContent },
@@ -672,8 +930,7 @@ describe("refreshMemoryStatus", () => {
     const fakeRepo: GitRepoForStatus = {
       head: async () => "abcdef1234567890",
       headCommitTimestamp: async () => Date.parse("2026-08-10T00:00:00.000Z") / 1000,
-      lsTree: async () => ["system/persona.md"],
-      show: async () => "oversized memory body",
+      ...committedFiles({ "system/persona.md": renderMemoryFile({ description: "Persona" }, "oversized memory body") }),
       status: async () => "",
     }
     const context = createMemoryIdentityContext({
@@ -701,8 +958,7 @@ describe("refreshMemoryStatus", () => {
     const fakeRepo: GitRepoForStatus = {
       head: async () => "abcdef1234567890",
       headCommitTimestamp: async () => Date.parse("2026-08-10T00:00:00.000Z") / 1000,
-      lsTree: async () => ["system/persona.md"],
-      show: async () => "oversized memory body",
+      ...committedFiles({ "system/persona.md": renderMemoryFile({ description: "Persona" }, "oversized memory body") }),
       status: async () => "",
     }
     const context = createMemoryIdentityContext({
@@ -722,17 +978,13 @@ describe("refreshMemoryStatus", () => {
       checkAdvisory: false,
     })
 
-    expect(recorder.statusCalls).toEqual([
-      { key: MEMORY_STATUS_KEY, text: "mem:fake-agent 1m ago" },
-    ])
+    expect(recorder.statusCalls).toEqual([{ key: MEMORY_STATUS_KEY, text: "mem:fake-agent 1m ago" }])
     expect(recorder.notifications).toEqual([])
   }, 30_000)
 
   test("#given an already-notified session #when refresh runs again over threshold #then no second notify fires", async () => {
-    const bigContent = "B".repeat(120_000)
-    const { repoPath } = await createFixtureRepo([
-      { relativePath: "system/persona.md", content: bigContent },
-    ])
+    const bigContent = renderMemoryFile({ description: "Large" }, "B".repeat(120_000))
+    const { repoPath } = await createFixtureRepo([{ relativePath: "system/persona.md", content: bigContent }])
     const context = contextFor(repoPath)
     const recorder = recordingUi()
 
@@ -774,8 +1026,7 @@ describe("refreshMemoryStatus", () => {
     const fakeRepo: GitRepoForStatus = {
       head: async () => "abcdef1234567890",
       headCommitTimestamp: async () => null,
-      lsTree: async () => ["system/persona.md"],
-      show: async () => "persona body",
+      ...committedFiles({ "system/persona.md": "persona body" }),
       status: async () => "",
     }
     const context = createMemoryIdentityContext({
@@ -801,8 +1052,7 @@ describe("refreshMemoryStatus", () => {
     const fakeRepo: GitRepoForStatus = {
       head: async () => "abcdef1234567890",
       headCommitTimestamp: async () => Date.parse("2026-08-10T00:02:00.000Z") / 1000,
-      lsTree: async () => [],
-      show: async () => "",
+      ...committedFiles({}),
       status: async () => "",
     }
     const context = createMemoryIdentityContext({
@@ -825,7 +1075,7 @@ describe("refreshMemoryStatus", () => {
   }, 30_000)
 
   test("#given system files with non-system markdown excluded #when refresh estimates tokens #then only system/**/*.md counts", async () => {
-    const content = "C".repeat(200_000)
+    const content = renderMemoryFile({ description: "Large" }, "C".repeat(199_930))
     const { repoPath } = await createFixtureRepo([
       { relativePath: "system/persona.md", content },
       { relativePath: "notes.md", content },
@@ -852,15 +1102,20 @@ describe("refreshMemoryStatus", () => {
 
 describe("estimateSystemTokensCached", () => {
   function countingRepo(overrides: Partial<GitRepoForStatus> = {}): GitRepoForStatus & { calls: number } {
+    const files = committedFiles({
+      "system/persona.md": renderMemoryFile({ description: "Persona" }, "x".repeat(400)),
+      "system/notes.txt": "",
+      "docs/readme.md": "",
+    })
     const repo = {
       calls: 0,
-      async lsTree(): Promise<string[]> {
+      async lsTreeBlobs() {
         repo.calls += 1
-        return ["system/persona.md", "system/notes.txt", "docs/readme.md"]
+        return files.lsTreeBlobs()
       },
-      async show(_revision: string, path: string): Promise<string> {
+      async readBlobs(oids: readonly string[]) {
         repo.calls += 1
-        return path === "system/persona.md" ? "x".repeat(400) : ""
+        return files.readBlobs(oids)
       },
       ...overrides,
     } as GitRepoForStatus & { calls: number }
@@ -902,7 +1157,7 @@ describe("estimateSystemTokensCached", () => {
     // silencing the advisory exactly when it cannot be trusted
     let attempts = 0
     const repo = countingRepo({
-      async lsTree(): Promise<string[]> {
+      async lsTreeBlobs(): Promise<never> {
         attempts += 1
         throw new Error("tree unreadable")
       },
@@ -918,19 +1173,19 @@ describe("estimateSystemTokensCached", () => {
 
   test("#given a system file holding invalid UTF-8 #when the estimate is requested #then it counts the decoded text the model is shown", async () => {
     // given - three invalid bytes decode to three U+FFFD, nine bytes, not the three git stored
-    const repo = countingRepo({
-      async lsTree(): Promise<string[]> {
-        return ["system/raw.md"]
-      },
-      async show(): Promise<string> {
-        return new TextDecoder().decode(new Uint8Array([0xff, 0xfe, 0x80]))
-      },
-    })
+    const repo = countingRepo(
+      committedFiles({
+        "system/persona.md": renderMemoryFile(
+          { description: "Persona" },
+          new TextDecoder().decode(new Uint8Array([0xff, 0xfe, 0x80])),
+        ),
+      }),
+    )
 
     // when
     const estimate = await estimateSystemTokensCached(repo, "head-1", new Map())
 
     // then
-    expect(estimate).toBe(Math.floor(9 / 4))
+    expect(estimate).toBe(Math.floor((70 + 9) / 4))
   })
 })

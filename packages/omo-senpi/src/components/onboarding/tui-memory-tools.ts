@@ -2,6 +2,7 @@ import type { AgentToolResult, ToolDefinition } from "@code-yeongyu/senpi"
 import { type Static, Type } from "typebox"
 
 import { sessionFactsApplier, type MemoryFactsApplyResponse } from "../memory/facts-apply-rpc"
+import { onboardingRuntimeUnavailable } from "./scan-runtime-loader"
 import type { SessionDigest } from "./session-history"
 import type { OnboardingFactCandidate } from "./understand-contract"
 import type { OnboardingUnderstandingSeams } from "./understand-start"
@@ -65,8 +66,9 @@ export function createOnboardingMemoryTools(options: TuiMemoryToolsOptions): {
   const runtime = async (): Promise<TuiMemoryToolsRuntime | string> => {
     try {
       return await options.loadRuntime()
-    } catch (error) {
-      return `The onboarding runtime could not load (${error instanceof Error ? error.message : String(error)}); continue with the scan rows only.`
+    } catch {
+      // no-excuse-ok: catch - the tool boundary: any load failure becomes the fixed sentence the model reads (#15352).
+      return `${onboardingRuntimeUnavailable()} Continue with the scan rows only.`
     }
   }
 
@@ -85,11 +87,27 @@ export function createOnboardingMemoryTools(options: TuiMemoryToolsOptions): {
     searchKeywords: ["onboarding", "understanding", "memory candidates", "facts"],
     allowLazyActivation: true,
     executionMode: "sequential",
-    async execute(_toolCallId, params: Static<typeof OnboardingUnderstandParams>, signal, _onUpdate, ectx): Promise<AgentToolResult<OnboardingUnderstandDetails>> {
-      if (params.consent !== true) return failure("Ask the user first: understanding sends session digests to the model provider. Call again with consent: true once they agree.")
+    async execute(
+      _toolCallId,
+      params: Static<typeof OnboardingUnderstandParams>,
+      signal,
+      _onUpdate,
+      ectx,
+    ): Promise<AgentToolResult<OnboardingUnderstandDetails>> {
+      if (params.consent !== true)
+        return failure(
+          "Ask the user first: understanding sends session digests to the model provider. Call again with consent: true once they agree.",
+        )
       const loaded = await runtime()
       if (typeof loaded === "string") return failure(loaded)
-      return loaded.executeOnboardingUnderstand({ params, signal, ectx, runs, scan: options.scan, ...(options.seams === undefined ? {} : { seams: options.seams }) })
+      return loaded.executeOnboardingUnderstand({
+        params,
+        signal,
+        ectx,
+        runs,
+        scan: options.scan,
+        ...(options.seams === undefined ? {} : { seams: options.seams }),
+      })
     },
   }
 
@@ -105,7 +123,13 @@ export function createOnboardingMemoryTools(options: TuiMemoryToolsOptions): {
     searchKeywords: ["onboarding", "remember", "memory", "facts"],
     allowLazyActivation: true,
     executionMode: "sequential",
-    async execute(_toolCallId, params: Static<typeof OnboardingMemoryApplyParams>, _signal, _onUpdate, ectx): Promise<AgentToolResult<MemoryFactsApplyResponse | undefined>> {
+    async execute(
+      _toolCallId,
+      params: Static<typeof OnboardingMemoryApplyParams>,
+      _signal,
+      _onUpdate,
+      ectx,
+    ): Promise<AgentToolResult<MemoryFactsApplyResponse | undefined>> {
       const loaded = await runtime()
       if (typeof loaded === "string") return failure(loaded)
       return loaded.executeOnboardingMemoryApply({ params, ectx, runs, applier: sessionFactsApplier() })

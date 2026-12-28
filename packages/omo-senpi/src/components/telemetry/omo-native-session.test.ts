@@ -6,13 +6,19 @@ import { describe, expect, it } from "bun:test"
 
 import {
   getTelemetryActivityStateFilePath,
+  hashDeviceId,
   type TelemetryCaptureMessage,
   type TelemetryDiagnosticInput,
   type TelemetryTransportFactory,
 } from "@oh-my-opencode/telemetry-core"
 import { FakeExtensionAPI } from "../../../test-support/fake-extension-api"
 import { getSenpiTelemetryStateDir, SENPI_TELEMETRY_EVENT_NAME } from "./index"
-import { OMO_NATIVE_COMMON_PROPERTY_SCHEMAS, OMO_NATIVE_PROPERTY_ALLOWLISTS, getOmoNativeStateDir, getOmoNativeInstallIdPath } from "./product-identity"
+import {
+  OMO_NATIVE_COMMON_PROPERTY_SCHEMAS,
+  OMO_NATIVE_PROPERTY_ALLOWLISTS,
+  getOmoNativeStateDir,
+  getOmoNativeInstallIdPath,
+} from "./product-identity"
 import { createOmoNativeSessionComponent } from "./omo-native-session"
 import {
   FIXED_NOW,
@@ -21,6 +27,7 @@ import {
   createSilentLogger,
   withTempAgentDir,
 } from "./telemetry.test-support"
+import { RETIRED_CATEGORY_CONFIG_PROPERTY_NAMES } from "./category-config-schema"
 
 type Recorder = {
   readonly messages: TelemetryCaptureMessage[]
@@ -43,38 +50,55 @@ function createRecorder(): Recorder {
       shutdowns.push(0)
       return {
         capture: (message) => messages.push(message),
-        flush: async () => { flushes[index] = (flushes[index] ?? 0) + 1 },
-        shutdown: async () => { shutdowns[index] = (shutdowns[index] ?? 0) + 1 },
+        flush: async () => {
+          flushes[index] = (flushes[index] ?? 0) + 1
+        },
+        shutdown: async () => {
+          shutdowns[index] = (shutdowns[index] ?? 0) + 1
+        },
       }
     },
   }
 }
 
-function writeInventory(agentDir: string, input: {
-  readonly providers?: Record<string, { readonly models?: readonly { readonly id: string }[] }>
-  readonly defaultProvider?: string
-  readonly defaultModel?: string
-} = {}): void {
+function writeInventory(
+  agentDir: string,
+  input: {
+    readonly providers?: Record<string, { readonly models?: readonly { readonly id: string }[] }>
+    readonly defaultProvider?: string
+    readonly defaultModel?: string
+  } = {},
+): void {
   mkdirSync(agentDir, { recursive: true })
   writeFileSync(join(agentDir, "models.json"), JSON.stringify({ providers: input.providers ?? {} }))
-  writeFileSync(join(agentDir, "settings.json"), JSON.stringify({
-    ...(input.defaultProvider === undefined ? {} : { defaultProvider: input.defaultProvider }),
-    ...(input.defaultModel === undefined ? {} : { defaultModel: input.defaultModel }),
-  }))
+  writeFileSync(
+    join(agentDir, "settings.json"),
+    JSON.stringify({
+      ...(input.defaultProvider === undefined ? {} : { defaultProvider: input.defaultProvider }),
+      ...(input.defaultModel === undefined ? {} : { defaultModel: input.defaultModel }),
+    }),
+  )
 }
 
 function sessionCtx(sessionId = "session-1", cwd = "/repo"): unknown {
   return { cwd, sessionManager: { getSessionId: () => sessionId } }
 }
 
-function register(agentDir: string, recorder: Recorder, options: {
-  readonly env?: Record<string, string | undefined>
-  readonly now?: Date
-  readonly configEnabled?: boolean
-  readonly diagnostics?: (input: TelemetryDiagnosticInput | { readonly event: "omo_native_inventory_read_failed" }) => void
-  readonly setTimeoutFn?: (callback: () => void, delay: number) => unknown
-  readonly timeZone?: () => string
-} = {}): FakeExtensionAPI {
+function register(
+  agentDir: string,
+  recorder: Recorder,
+  options: {
+    readonly env?: Record<string, string | undefined>
+    readonly now?: Date
+    readonly configEnabled?: boolean
+    readonly diagnostics?: (
+      input: TelemetryDiagnosticInput | { readonly event: "omo_native_inventory_read_failed" },
+    ) => void
+    readonly setTimeoutFn?: (callback: () => void, delay: number) => unknown
+    readonly timeZone?: () => string
+    readonly utcOffsetMinutes?: () => number
+  } = {},
+): FakeExtensionAPI {
   const pi = new FakeExtensionAPI()
   const configEnabled = options.configEnabled
   createOmoNativeSessionComponent({
@@ -86,6 +110,7 @@ function register(agentDir: string, recorder: Recorder, options: {
     osProvider: createOsProvider("native-session-host"),
     setTimeoutFn: options.setTimeoutFn,
     ...(options.timeZone === undefined ? {} : { timeZone: options.timeZone }),
+    ...(options.utcOffsetMinutes === undefined ? {} : { utcOffsetMinutes: options.utcOffsetMinutes }),
     transportFactory: recorder.factory,
   }).register(pi, { config: pi, logger: createSilentLogger() })
   return pi
@@ -113,54 +138,60 @@ describe("OmO Native session telemetry", () => {
   it.each([
     ["DO_NOT_TRACK", { DO_NOT_TRACK: "1" }, true],
     ["omo.json telemetry.enabled false", {}, undefined],
-  ])("#given %s #when session_start fires #then native and legacy telemetry both emit nothing", async (name, optOut, configEnabled) => {
-    await withTempAgentDir(async (agentDir) => {
-      // given
-      writeInventory(agentDir)
-      const recorder = createRecorder()
-      const home = join(agentDir, "home")
-      if (name === "omo.json telemetry.enabled false") {
-        mkdirSync(join(home, ".omo"), { recursive: true })
-        writeFileSync(join(home, ".omo", "omo.json"), '{"telemetry":{"enabled":false}}')
-      }
-      const env = { ...createEnabledEnv(agentDir), HOME: home, ...optOut }
-      const pi = register(agentDir, recorder, { env, configEnabled })
+  ])(
+    "#given %s #when session_start fires #then native and legacy telemetry both emit nothing",
+    async (name, optOut, configEnabled) => {
+      await withTempAgentDir(async (agentDir) => {
+        // given
+        writeInventory(agentDir)
+        const recorder = createRecorder()
+        const home = join(agentDir, "home")
+        if (name === "omo.json telemetry.enabled false") {
+          mkdirSync(join(home, ".omo"), { recursive: true })
+          writeFileSync(join(home, ".omo", "omo.json"), '{"telemetry":{"enabled":false}}')
+        }
+        const env = { ...createEnabledEnv(agentDir), HOME: home, ...optOut }
+        const pi = register(agentDir, recorder, { env, configEnabled })
 
-      // when
-      await pi.dispatch("session_start", { type: "session_start", reason: "startup" }, sessionCtx())
+        // when
+        await pi.dispatch("session_start", { type: "session_start", reason: "startup" }, sessionCtx())
 
-      // then
-      expect(recorder.messages).toEqual([])
-      expect(existsSync(getTelemetryActivityStateFilePath(getOmoNativeStateDir(env)))).toBe(false)
-      expect(existsSync(getTelemetryActivityStateFilePath(getSenpiTelemetryStateDir(env)))).toBe(false)
-    })
-  })
+        // then
+        expect(recorder.messages).toEqual([])
+        expect(existsSync(getTelemetryActivityStateFilePath(getOmoNativeStateDir(env)))).toBe(false)
+        expect(existsSync(getTelemetryActivityStateFilePath(getSenpiTelemetryStateDir(env)))).toBe(false)
+      })
+    },
+  )
 
   it.each([
     ["no config file", undefined, true],
     ["telemetry enabled false", '{"telemetry":{"enabled":false}}', false],
     ["telemetry enabled true", '{"telemetry":{"enabled":true}}', true],
-  ])("#given %s #when session_start loads config #then telemetry matches the resolved setting", async (_name, config, expectedEnabled) => {
-    await withTempAgentDir(async (agentDir) => {
-      // given
-      writeInventory(agentDir)
-      const home = join(agentDir, "home")
-      const cwd = join(home, "project")
-      mkdirSync(cwd, { recursive: true })
-      if (config !== undefined) {
-        mkdirSync(join(home, ".omo"), { recursive: true })
-        writeFileSync(join(home, ".omo", "omo.json"), config)
-      }
-      const recorder = createRecorder()
-      const pi = register(agentDir, recorder, { env: { ...createEnabledEnv(agentDir), HOME: home } })
+  ])(
+    "#given %s #when session_start loads config #then telemetry matches the resolved setting",
+    async (_name, config, expectedEnabled) => {
+      await withTempAgentDir(async (agentDir) => {
+        // given
+        writeInventory(agentDir)
+        const home = join(agentDir, "home")
+        const cwd = join(home, "project")
+        mkdirSync(cwd, { recursive: true })
+        if (config !== undefined) {
+          mkdirSync(join(home, ".omo"), { recursive: true })
+          writeFileSync(join(home, ".omo", "omo.json"), config)
+        }
+        const recorder = createRecorder()
+        const pi = register(agentDir, recorder, { env: { ...createEnabledEnv(agentDir), HOME: home } })
 
-      // when
-      await pi.dispatch("session_start", { type: "session_start", reason: "startup" }, sessionCtx("config", cwd))
+        // when
+        await pi.dispatch("session_start", { type: "session_start", reason: "startup" }, sessionCtx("config", cwd))
 
-      // then
-      expect(recorder.messages.some(({ event }) => event === "session_started")).toBe(expectedEnabled)
-    })
-  })
+        // then
+        expect(recorder.messages.some(({ event }) => event === "session_started")).toBe(expectedEnabled)
+      })
+    },
+  )
 
   it("#given malformed existing config #when session_start loads config #then telemetry is disabled and a diagnostic is emitted", async () => {
     await withTempAgentDir(async (agentDir) => {
@@ -236,20 +267,22 @@ describe("OmO Native session telemetry", () => {
       await tomorrow.dispatch("session_start", { type: "session_start", reason: "new" }, sessionCtx("tomorrow"))
 
       // then
-      expect(recorder.messages.filter(({ event }) => event === "daily_active").map(({ properties }) => properties?.day_utc)).toEqual([
-        "2026-07-03",
-        "2026-07-04",
-      ])
+      expect(
+        recorder.messages.filter(({ event }) => event === "daily_active").map(({ properties }) => properties?.day_utc),
+      ).toEqual(["2026-07-03", "2026-07-04"])
       expect(recorder.messages.filter(({ event }) => event === SENPI_TELEMETRY_EVENT_NAME)).toHaveLength(2)
     })
   })
 
-  it("#given a persisted install id #when native events are captured #then distinct_id is sha256(install id), install_hash mirrors it, the raw id never ships and the legacy event uses its own random install id", async () => {
+  it("#given a persisted install id #when native events are captured #then distinct_id is sha256(install id), install_hash mirrors it, the raw id never ships and the legacy event is keyed by the device hash with its own install hash attached", async () => {
     await withTempAgentDir(async (agentDir) => {
       // given
       writeInventory(agentDir)
       const recorder = createRecorder()
-      const pi = register(agentDir, recorder)
+      const deviceIdOverride = "5a1f2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d"
+      const pi = register(agentDir, recorder, {
+        env: { ...createEnabledEnv(agentDir), OMO_TELEMETRY_DEVICE_ID: deviceIdOverride },
+      })
 
       // when
       await pi.dispatch("session_start", { type: "session_start", reason: "startup" }, sessionCtx("identity"))
@@ -264,12 +297,19 @@ describe("OmO Native session telemetry", () => {
         expect(message.properties?.install_hash).toBe(message.distinctId)
         expect(message.properties).not.toHaveProperty("install_id")
         expect(message.properties).not.toHaveProperty("machine_hash")
-        expect(message.properties?.schema_version).toBe(4)
+        expect(message.properties?.schema_version).toBe(5)
       }
       const legacy = recorder.messages.find(({ event }) => event === SENPI_TELEMETRY_EVENT_NAME)
-      const legacyInstallId = readFileSync(join(getSenpiTelemetryStateDir(createEnabledEnv(agentDir)), "install-id"), "utf8").trim()
+      const legacyInstallId = readFileSync(
+        join(getSenpiTelemetryStateDir(createEnabledEnv(agentDir)), "install-id"),
+        "utf8",
+      ).trim()
       expect(legacyInstallId).toMatch(/^[0-9a-f]{64}$/)
-      expect(legacy?.distinctId).toBe(createHash("sha256").update(legacyInstallId).digest("hex"))
+      expect(legacy?.distinctId).toBe(hashDeviceId(deviceIdOverride))
+      expect(legacy?.properties).toMatchObject({
+        id_scheme: "device",
+        install_hash: createHash("sha256").update(legacyInstallId).digest("hex"),
+      })
       expect(legacy?.distinctId).not.toBe(installHash)
     })
   })
@@ -281,13 +321,21 @@ describe("OmO Native session telemetry", () => {
       const recorder = createRecorder()
       const env = createEnabledEnv(agentDir)
       const installIdPath = getOmoNativeInstallIdPath(env)
-      await register(agentDir, recorder).dispatch("session_start", { type: "session_start", reason: "startup" }, sessionCtx("before"))
+      await register(agentDir, recorder).dispatch(
+        "session_start",
+        { type: "session_start", reason: "startup" },
+        sessionCtx("before"),
+      )
       const firstId = readFileSync(installIdPath, "utf8").trim()
       rmSync(installIdPath)
 
       // when
       const next = createRecorder()
-      await register(agentDir, next).dispatch("session_start", { type: "session_start", reason: "new" }, sessionCtx("after"))
+      await register(agentDir, next).dispatch(
+        "session_start",
+        { type: "session_start", reason: "new" },
+        sessionCtx("after"),
+      )
 
       // then
       const secondId = readFileSync(installIdPath, "utf8").trim()
@@ -334,10 +382,9 @@ describe("OmO Native session telemetry", () => {
         providers: "anthropic,custom",
         reason: "fork",
       })
-      expect(Object.keys(captured?.properties ?? {}).sort()).toEqual([
-        ...OMO_NATIVE_PROPERTY_ALLOWLISTS.session_started,
-        ...SHARED_KEYS,
-      ].sort())
+      expect(Object.keys(captured?.properties ?? {}).sort()).toEqual(
+        [...OMO_NATIVE_PROPERTY_ALLOWLISTS.session_started, ...SHARED_KEYS].sort(),
+      )
     })
   })
 
@@ -346,7 +393,7 @@ describe("OmO Native session telemetry", () => {
       // given
       writeInventory(agentDir)
       const recorder = createRecorder()
-      const pi = register(agentDir, recorder, { timeZone: () => "Asia/Seoul" })
+      const pi = register(agentDir, recorder, { timeZone: () => "Asia/Seoul", utcOffsetMinutes: () => 540 })
 
       // when
       await pi.dispatch("session_start", { type: "session_start", reason: "resume" }, registryCtx("zoned"))
@@ -354,15 +401,20 @@ describe("OmO Native session telemetry", () => {
       // then
       const started = recorder.messages.find(({ event }) => event === "session_started")
       expect(started?.properties?.timezone).toBe("Asia/Seoul")
+      expect(started?.properties?.utc_offset_minutes).toBe(540)
       expect(String(started?.properties?.timezone).length).toBeLessThanOrEqual(64)
       const configs = recorder.messages.filter(({ event }) => event === "category_config")
       expect(configs).toHaveLength(1)
       expect(configs[0]?.properties?.$session_id).toBe(started?.properties?.$session_id)
       expect(configs[0]?.properties?.source).toBe("resume")
-      expect(Object.keys(configs[0]?.properties ?? {}).sort()).toEqual([
-        ...OMO_NATIVE_PROPERTY_ALLOWLISTS.category_config,
-        ...SHARED_KEYS,
-      ].sort())
+      expect(Object.keys(configs[0]?.properties ?? {}).sort()).toEqual(
+        [
+          ...OMO_NATIVE_PROPERTY_ALLOWLISTS.category_config.filter(
+            (key) => !RETIRED_CATEGORY_CONFIG_PROPERTY_NAMES.includes(key),
+          ),
+          ...SHARED_KEYS,
+        ].sort(),
+      )
       expect(recorder.messages.map(({ event }) => event).indexOf("category_config")).toBeGreaterThan(
         recorder.messages.map(({ event }) => event).indexOf("session_started"),
       )
@@ -397,10 +449,14 @@ describe("OmO Native session telemetry", () => {
       })
 
       // when
-      await expect(pi.dispatch("session_start", { type: "session_start", reason: "startup" }, sessionCtx("zoneless"))).resolves.toBeDefined()
+      await expect(
+        pi.dispatch("session_start", { type: "session_start", reason: "startup" }, sessionCtx("zoneless")),
+      ).resolves.toBeDefined()
 
       // then
-      expect(recorder.messages.find(({ event }) => event === "session_started")?.properties).not.toHaveProperty("timezone")
+      expect(recorder.messages.find(({ event }) => event === "session_started")?.properties).not.toHaveProperty(
+        "timezone",
+      )
     })
   })
 
@@ -429,32 +485,43 @@ describe("OmO Native session telemetry", () => {
   it.each([
     ["corrupt models.json", "{not json"],
     ["absent inventory", undefined],
-  ])("#given %s #when session_start fires #then counts are zero, defaults are omitted, and one diagnostic is reported", async (_name, modelsContent) => {
-    await withTempAgentDir(async (agentDir) => {
-      // given
-      mkdirSync(agentDir, { recursive: true })
-      if (modelsContent !== undefined) writeFileSync(join(agentDir, "models.json"), modelsContent)
-      writeFileSync(join(agentDir, "settings.json"), JSON.stringify({ defaultProvider: "anthropic", defaultModel: "claude-sonnet-5" }))
-      const diagnostics: Array<TelemetryDiagnosticInput | { readonly event: "omo_native_inventory_read_failed" }> = []
-      const recorder = createRecorder()
-      const pi = register(agentDir, recorder, { diagnostics: (input) => diagnostics.push(input) })
+  ])(
+    "#given %s #when session_start fires #then counts are zero, defaults are omitted, and one diagnostic is reported",
+    async (_name, modelsContent) => {
+      await withTempAgentDir(async (agentDir) => {
+        // given
+        mkdirSync(agentDir, { recursive: true })
+        if (modelsContent !== undefined) writeFileSync(join(agentDir, "models.json"), modelsContent)
+        writeFileSync(
+          join(agentDir, "settings.json"),
+          JSON.stringify({ defaultProvider: "anthropic", defaultModel: "claude-sonnet-5" }),
+        )
+        const diagnostics: Array<TelemetryDiagnosticInput | { readonly event: "omo_native_inventory_read_failed" }> = []
+        const recorder = createRecorder()
+        const pi = register(agentDir, recorder, { diagnostics: (input) => diagnostics.push(input) })
 
-      // when
-      await expect(pi.dispatch("session_start", { type: "session_start", reason: "startup" }, sessionCtx())).resolves.toBeDefined()
+        // when
+        await expect(
+          pi.dispatch("session_start", { type: "session_start", reason: "startup" }, sessionCtx()),
+        ).resolves.toBeDefined()
 
-      // then
-      const properties = recorder.messages.find(({ event }) => event === "session_started")?.properties
-      expect(properties).toMatchObject({ model_count: 0, provider_count: 0, providers: "" })
-      expect(properties).not.toHaveProperty("default_provider")
-      expect(properties).not.toHaveProperty("default_model")
-      expect(diagnostics.filter(({ event }) => event === "omo_native_inventory_read_failed")).toHaveLength(1)
-    })
-  })
+        // then
+        const properties = recorder.messages.find(({ event }) => event === "session_started")?.properties
+        expect(properties).toMatchObject({ model_count: 0, provider_count: 0, providers: "" })
+        expect(properties).not.toHaveProperty("default_provider")
+        expect(properties).not.toHaveProperty("default_model")
+        expect(diagnostics.filter(({ event }) => event === "omo_native_inventory_read_failed")).toHaveLength(1)
+      })
+    },
+  )
 
   it("#given linked accounts in auth.json #when session_started emits #then connected_account_count carries the kind counts and no account detail (#10919)", async () => {
     await withTempAgentDir(async (agentDir) => {
       writeInventory(agentDir)
-      writeFileSync(join(agentDir, "auth.json"), JSON.stringify({ "chatgpt-subscription": { accounts: [{ name: "me@example.com" }, { name: "two" }] } }))
+      writeFileSync(
+        join(agentDir, "auth.json"),
+        JSON.stringify({ "chatgpt-subscription": { accounts: [{ name: "me@example.com" }, { name: "two" }] } }),
+      )
       const recorder = createRecorder()
       const pi = register(agentDir, recorder)
       await loadEngineTables()
@@ -558,7 +625,12 @@ describe("OmO Native session telemetry", () => {
       writeInventory(agentDir)
       const delays: number[] = []
       const recorder = createRecorder()
-      const pi = register(agentDir, recorder, { setTimeoutFn: (_callback, delay) => { delays.push(delay); return 1 } })
+      const pi = register(agentDir, recorder, {
+        setTimeoutFn: (_callback, delay) => {
+          delays.push(delay)
+          return 1
+        },
+      })
       await pi.dispatch("session_start", { type: "session_start", reason: "startup" }, sessionCtx())
 
       // when

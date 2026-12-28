@@ -18,7 +18,7 @@ const DEBUG_FILE = join(tmpdir(), "comment-checker-debug.log")
 
 function debugLog(...args: unknown[]) {
   if (DEBUG) {
-    const msg = `[${new Date().toISOString()}] [comment-checker:cli] ${args.map(a => typeof a === 'object' ? JSON.stringify(a, null, 2) : String(a)).join(' ')}\n`
+    const msg = `[${new Date().toISOString()}] [comment-checker:cli] ${args.map((a) => (typeof a === "object" ? JSON.stringify(a, null, 2) : String(a))).join(" ")}\n`
     fs.appendFileSync(DEBUG_FILE, msg)
   }
 }
@@ -27,7 +27,10 @@ function getBinaryName(): string {
   return process.platform === "win32" ? "comment-checker.exe" : "comment-checker"
 }
 
-export function resolveCommentCheckerPathFromPath(binaryName: string, which: (binary: string) => string | null = bunWhich): string | null {
+export function resolveCommentCheckerPathFromPath(
+  binaryName: string,
+  which: (binary: string) => string | null = bunWhich,
+): string | null {
   try {
     return which(binaryName)
   } catch (error) {
@@ -107,7 +110,7 @@ export async function getCommentCheckerPath(): Promise<string | null> {
  * Synchronously get comment-checker path (no download).
  * Returns cached path or searches known locations.
  */
-export function getCommentCheckerPathSync(): string | null {
+function getCommentCheckerPathSync(): string | null {
   return resolvedCliPath ?? findCommentCheckerPathSync()
 }
 
@@ -118,11 +121,13 @@ export function getCommentCheckerPathSync(): string | null {
 export function startBackgroundInit(): void {
   if (!initPromise) {
     initPromise = getCommentCheckerPath()
-    initPromise.then(path => {
-      debugLog("background init complete:", path || "no binary")
-    }).catch(err => {
-      debugLog("background init error:", err)
-    })
+    initPromise
+      .then((path) => {
+        debugLog("background init complete:", path || "no binary")
+      })
+      .catch((err) => {
+        debugLog("background init error:", err)
+      })
   }
 }
 
@@ -134,7 +139,11 @@ export type { HookInput, CheckResult }
  * @param cliPath Optional explicit path to CLI binary
  * @param customPrompt Optional custom prompt to replace default warning message
  */
-export async function runCommentChecker(input: HookInput, cliPath?: string, customPrompt?: string): Promise<CheckResult> {
+export async function runCommentChecker(
+  input: HookInput,
+  cliPath?: string,
+  customPrompt?: string,
+): Promise<CheckResult> {
   const binaryPath = cliPath ?? resolvedCliPath ?? getCommentCheckerPathSync()
 
   if (!binaryPath) {
@@ -168,20 +177,4 @@ export async function runCommentChecker(input: HookInput, cliPath?: string, cust
     debugLog("failed to run comment-checker:", error)
     return { hasComments: false, message: "" }
   }
-}
-
-/**
- * Check if CLI is available (sync check, no download).
- */
-export function isCliAvailable(): boolean {
-  const path = getCommentCheckerPathSync()
-  return path !== null && existsSync(path)
-}
-
-/**
- * Check if CLI will be available (async, may trigger download).
- */
-export async function ensureCliAvailable(): Promise<boolean> {
-  const path = await getCommentCheckerPath()
-  return path !== null && existsSync(path)
 }

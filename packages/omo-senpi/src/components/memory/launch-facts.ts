@@ -2,30 +2,19 @@ import { AsyncLocalStorage } from "node:async_hooks"
 
 import { resolveMemoryModelRegistry, type ChildModelRegistry } from "./model-registry-resolver"
 import { resolveMemorySessionModel } from "./session-model-resolver"
-import {
-  resolveParentCacheReusable,
-  resolveParentContextTokens,
-  resolveParentSessionFile,
-  resolveSessionAgentDir,
-} from "./session-context-resolver"
+import { resolveSessionAgentDir } from "./session-context-resolver"
 import type { ReflectionSessionModel } from "./worker"
 
 /** What a reflection launch needs from the session that triggered it. */
 export interface LaunchFacts {
   readonly modelRegistry: ChildModelRegistry | undefined
   readonly sessionModel: ReflectionSessionModel | undefined
-  readonly parentContextTokens: number | undefined
-  readonly parentSessionFile: string | undefined
-  readonly parentCacheReusable: boolean
   readonly agentDir: string | undefined
 }
 
 export const NO_LAUNCH_FACTS: LaunchFacts = {
   modelRegistry: undefined,
   sessionModel: undefined,
-  parentContextTokens: undefined,
-  parentSessionFile: undefined,
-  parentCacheReusable: false,
   agentDir: undefined,
 }
 
@@ -33,9 +22,6 @@ export function readLaunchFacts(eventContext: unknown): LaunchFacts {
   return {
     modelRegistry: resolveMemoryModelRegistry(eventContext),
     sessionModel: resolveMemorySessionModel(eventContext),
-    parentContextTokens: resolveParentContextTokens(eventContext),
-    parentSessionFile: resolveParentSessionFile(eventContext),
-    parentCacheReusable: resolveParentCacheReusable(eventContext),
     agentDir: resolveSessionAgentDir(eventContext),
   }
 }
@@ -62,7 +48,13 @@ export interface LaunchScope {
 const launchScope = new AsyncLocalStorage<LaunchScope>()
 
 export function withLaunchScope<T>(scope: LaunchScope, launch: () => T): T {
-  return launchScope.run({ conversationIds: [...scope.conversationIds], ...(scope.snapshot === undefined ? {} : { snapshot: Object.freeze({ ...scope.snapshot }) }) }, launch)
+  return launchScope.run(
+    {
+      conversationIds: [...scope.conversationIds],
+      ...(scope.snapshot === undefined ? {} : { snapshot: Object.freeze({ ...scope.snapshot }) }),
+    },
+    launch,
+  )
 }
 
 export function currentLaunchScope(): LaunchScope | undefined {
@@ -70,7 +62,11 @@ export function currentLaunchScope(): LaunchScope | undefined {
 }
 
 /** Facts for a launch from the current ctx, restricted to what the run's own conversations may see. */
-export function factsForScope(scope: LaunchScope, currentSessionId: string | undefined, live: LaunchFacts): LaunchFacts {
+export function factsForScope(
+  scope: LaunchScope,
+  currentSessionId: string | undefined,
+  live: LaunchFacts,
+): LaunchFacts {
   if (scope.snapshot !== undefined) return scope.snapshot
   if (currentSessionId !== undefined && scope.conversationIds.includes(currentSessionId)) return live
   return { ...NO_LAUNCH_FACTS, modelRegistry: live.modelRegistry }

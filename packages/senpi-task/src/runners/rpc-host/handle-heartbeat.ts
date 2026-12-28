@@ -9,6 +9,13 @@ export type { HostLivenessStatus } from "../../state/host-liveness"
 
 export const HOST_UNRESPONSIVE_DEADLINE_MS = 120_000
 const MAX_BACKOFF_MS = 30_000
+// A host that keeps failing the confirmed close (it may lack close/listing support) would else
+// retry silently forever; after this many consecutive failed confirms the parent gets ONE
+// escalated terminal-pending notice, then the retries continue unchanged (#11347). The reconnect
+// policy that would eventually give up on a permanently failing reattach is a known follow-up
+// (see `reconnect` in unresponsive-close.ts).
+const CLOSE_ESCALATION_FAILURES = 3
+const STOPPED = Symbol("host heartbeat stopped")
 
 export interface HostHeartbeatInput {
   readonly taskId: string
@@ -28,6 +35,9 @@ export function startHostHeartbeat(input: HostHeartbeatInput) {
   let failures = 0
   let probePending = false
   let probeMissed = false
+  let closeFailures = 0
+  let closeEscalated = false
+  let closeInFlight = false
   let timer: ReturnType<typeof setTimeout> | undefined
   let deadline: ReturnType<typeof setTimeout> | undefined
   let closeTimer: ReturnType<typeof setTimeout> | undefined
@@ -37,8 +47,11 @@ export function startHostHeartbeat(input: HostHeartbeatInput) {
     status = next
     input.onStatus(next)
     for (const listener of listeners) {
-      try { listener(next) }
-      catch (error) { log("senpi-task liveness observer failed", { taskId: input.taskId, error: String(error) }) }
+      try {
+        listener(next)
+      } catch (error) {
+        log("senpi-task liveness observer failed", { taskId: input.taskId, error: String(error) })
+      }
     }
   }
   const stop = (): void => {
@@ -83,10 +96,27 @@ export function startHostHeartbeat(input: HostHeartbeatInput) {
     // Old probes cannot undo this stop intent or authorize its completion.
     closeTimer = setTimeout(close, MAX_BACKOFF_MS)
     closeTimer.unref?.()
-    void Promise.resolve().then(input.close).then(() => gone(true), error => {
-      if (!active()) return
-      log("senpi-task unresponsive session close pending", { taskId: input.taskId, error: String(error) })
-    })
+    // A retry tick during an attempt only joins it (unresponsive-close.ts): observing it once per tick
+    // would count one slow failed attempt several times toward escalation (#11347).
+    if (closeInFlight) return
+    closeInFlight = true
+    void Promise.resolve()
+      .then(input.close)
+      .then(
+        () => gone(true),
+        (error) => {
+          if (!active()) return
+          closeFailures += 1
+          log("senpi-task unresponsive session close pending", { taskId: input.taskId, error: String(error) })
+          if (!closeEscalated && closeFailures >= CLOSE_ESCALATION_FAILURES && status.state === "terminal-pending") {
+            closeEscalated = true
+            publish({ ...status, escalated: true })
+          }
+        },
+      )
+      .finally(() => {
+        closeInFlight = false
+      })
   }
   const tick = (): void => {
     if (!active() || status.state === "terminal-pending") return
@@ -98,16 +128,27 @@ export function startHostHeartbeat(input: HostHeartbeatInput) {
     probePending = true
     probeMissed = false
     schedule(HEARTBEAT_DEADLINE_MS)
-    void Promise.resolve().then(input.probe).then(state => {
-      if (!active() || status.state === "terminal-pending") return
-      failures = 0
-      clearTimeout(deadline)
-      if (status.state !== "running") publish({ state: "running" })
-      input.onState(state)
-      schedule(input.intervalMs)
-    }, error => {
-      if (isHostSessionMissing(error) || !probeMissed) failed(error)
-    }).finally(() => { probePending = false })
+    // A stop that settles before this launch (a teardown continuation queued ahead of it) sends no probe (#11673).
+    void Promise.resolve()
+      .then<HostSessionLiveness | typeof STOPPED>(() => (stopped ? STOPPED : input.probe()))
+      .then(
+        (state) => {
+          if (state === STOPPED || !active() || status.state === "terminal-pending") return
+          failures = 0
+          closeFailures = 0
+          closeEscalated = false
+          clearTimeout(deadline)
+          if (status.state !== "running") publish({ state: "running" })
+          input.onState(state)
+          schedule(input.intervalMs)
+        },
+        (error) => {
+          if (isHostSessionMissing(error) || !probeMissed) failed(error)
+        },
+      )
+      .finally(() => {
+        probePending = false
+      })
   }
   schedule(input.intervalMs)
   return {
@@ -125,7 +166,9 @@ export function startHostHeartbeat(input: HostHeartbeatInput) {
     subscribe: (listener: (status: HostLivenessStatus) => void) => {
       listeners.add(listener)
       if (status.state !== "running") listener(status)
-      return () => { listeners.delete(listener) }
+      return () => {
+        listeners.delete(listener)
+      }
     },
   }
 }

@@ -7,7 +7,7 @@ import { existsSync } from "@oh-my-opencode/memory-core/fs"
 import { cp, readdir, rm } from "@oh-my-opencode/memory-core/fs"
 import { join } from "node:path"
 
-import { withRecallTermSavesExcluded } from "@oh-my-opencode/memory-core/recall-store"
+import { RECALL_TEXT_STORE_NAME, withRecallTermSavesExcluded } from "@oh-my-opencode/memory-core/recall-store"
 
 import type { MemoryCommandDeps, MemoryCommandIdentity } from "./types"
 
@@ -23,10 +23,7 @@ function backupRoot(identity: MemoryCommandIdentity): string {
 }
 
 /** Copies the repository to a fresh sibling directory; never clobbers an existing backup. */
-export async function createRepoBackup(
-  deps: MemoryCommandDeps,
-  identity: MemoryCommandIdentity,
-): Promise<string> {
+export async function createRepoBackup(deps: MemoryCommandDeps, identity: MemoryCommandIdentity): Promise<string> {
   const stamp = backupTimestamp((deps.now ?? Date.now)())
   const root = backupRoot(identity)
   let candidate = join(root, `${BACKUP_PREFIX}${stamp}`)
@@ -35,7 +32,9 @@ export async function createRepoBackup(
     candidate = join(root, `${BACKUP_PREFIX}${stamp}-${suffix}`)
     suffix += 1
   }
-  await cp(identity.identityPaths.repo, candidate, { recursive: true })
+  // The recall text store is a cache as large as twice the notes, and sessions replace its files while this runs.
+  const recallTexts = join(identity.identityPaths.repo, ".git", RECALL_TEXT_STORE_NAME)
+  await cp(identity.identityPaths.repo, candidate, { recursive: true, filter: (source) => source !== recallTexts })
   return candidate
 }
 

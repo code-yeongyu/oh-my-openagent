@@ -37,7 +37,7 @@ Generate hierarchical AGENTS.md files: root + complexity-scored subdirectories, 
 
 Measure and compute in ONE eval cell - code, not mental arithmetic:
 
-```js
+```text
 # Measure (tracked files minus vendored/generated: node_modules, .git, dist,
 # build, out, vendor, target, coverage, lockfiles, minified and binary files)
 S        = total source bytes after exclusions
@@ -58,7 +58,7 @@ N_high  = ceil(N_quick / 12)  # one reducer absorbs ~12 reports (~60k tokens) an
 Route:
 
 - **N_quick < 4** -> inline path below; a dag costs more than it saves.
-- **N_quick > `task.dag.max_nodes_per_run` (default 64)** -> raise the knob in omo config, or run one chained dag per top-level directory (multi-run composition, `mass-ulw` skill).
+- **N_quick + N_high + 2 > `task.dag.max_nodes_per_run` (default 64)** -> the cap counts every node in the run (scanners, writers, root-writer and verify), so raise the knob in omo config, or run one chained dag per top-level directory (multi-run composition, `mass-ulw` skill).
 - **Otherwise** -> dag path: emit `CHUNKS = [{id, dirs, bytes}]`, assign each writer a directory SUBTREE (disjoint - no two writers own the same directory), and `mkdir -p .omo/init-deep/reports .omo/init-deep/digests`.
 
 `--create-new`: read every existing AGENTS.md FIRST (still-true facts survive as scanner input), then delete all, then regenerate.
@@ -127,7 +127,7 @@ STOP WHEN: files and digest are written and verified.
 - **root-writer** - `category: "unspecified-high"`, `load_skills: ["init-deep"]`, dependsOn every writer. Reads ONLY `.omo/init-deep/digests/*` plus the existing root AGENTS.md; writes the root file per the template below. Never reads chunk reports.
 - **verify** - `category: "quick"`, dependsOn root-writer. Checks: every digest-declared path exists; root is 50-150 lines; subdirectory files 30-80; no child repeats a parent section block. DELIVERABLE: one `PASS` / `FAIL <path>: <reason>` line per file.
 
-The main session reads the verify node's output and nothing else. Each FAIL line -> `dag send` the owning writer with the named defect (or `retry` it), then re-run verify. Loop until all PASS. Fixing files yourself by reading reports is a defect - repair flows through the dag.
+The main session reads the verify node's output and nothing else. Each FAIL line -> `amend` the settled run with the owning writer's prompt extended by the named defect: amend re-runs that writer plus its dependents (root-writer, verify), so verify re-checks in the same run. `retry` is not the repair here, because every writer has already completed and a completed node refuses retry (`node_not_retryable`). Loop until all PASS. Fixing files yourself by reading reports is a defect - repair flows through the dag.
 
 ---
 
@@ -146,6 +146,8 @@ The main session reads the verify node's output and nothing else. Each FAIL line
 | Export count | 2x | >10 exports | LSP/sg |
 | Reference centrality | 3x | >20 refs | LSP/sg |
 
+**Score** = sum over factors of `weight x level`, where level is 0 (below half the threshold), 1 (at least half), or 2 (above the threshold; for yes/no factors, 2 = yes). Maximum 34.
+
 ### Decision Rules
 
 | Score | Action |
@@ -159,7 +161,7 @@ The main session reads the verify node's output and nothing else. Each FAIL line
 ```
 AGENTS_LOCATIONS = [
   { path: ".", type: "root" },
-  { path: "src/hooks", score: 18, reason: "high complexity" },
+  { path: "src/hooks", score: 16, reason: "high complexity" },
   { path: "src/api", score: 12, reason: "distinct domain" }
 ]
 ```
@@ -175,7 +177,7 @@ NEVER use Write to overwrite an existing file. ALWAYS check existence first via 
 
 ### Root AGENTS.md (Full Treatment)
 
-```markdown
+~~~~markdown
 # PROJECT KNOWLEDGE BASE
 
 **Generated:** {TIMESTAMP}
@@ -218,7 +220,7 @@ NEVER use Write to overwrite an existing file. ALWAYS check existence first via 
 
 ## NOTES
 {Gotchas}
-```
+~~~~
 
 **Quality gates**: 50-150 lines, no generic advice, no obvious info.
 
@@ -237,7 +239,7 @@ Capture the answer as `USER_MODE_CHOICE`. The explicit answer is authoritative:
 - `committed` lands the generated guidance through a reviewed PR, via the committed-mode PR handoff at the end of this phase.
 - If no explicit answer is available, tracked `AGENTS.md` status is the fallback.
 
-Run these commands after the review is complete:
+Run these commands once the verify node reports all PASS (inline path: once every file is written):
 
 ```bash
 # Snapshot — create complete JSON with all fields, milliseconds timestamp
@@ -245,7 +247,7 @@ mkdir -p .omo
 SHA=$(git rev-parse HEAD)
 # Count tracked files (NUL byte counting, chunk-boundary safe)
 FILES=$(git ls-files -z | node -e 'let c=0;process.stdin.on("data",d=>{for(let i=0;i<d.length;i++)if(d[i]===0)c++});process.stdin.on("end",()=>process.stdout.write(String(c)))')
-LOC=$(git ls-files -z -- '*.ts' '*.tsx' '*.js' '*.jsx' '*.py' '*.go' '*.rs' '*.java' '*.kt' '*.swift' '*.rb' '*.php' '*.c' '*.cpp' '*.cs' '*.scala' '*.lua' '*.ex' '*.exs' '*.zig' '*.dart' | xargs -0 wc -l 2>/dev/null | tail -1 | awk '{print $1}')
+LOC=$(git ls-files -z -- '*.ts' '*.tsx' '*.js' '*.jsx' '*.py' '*.go' '*.rs' '*.java' '*.kt' '*.swift' '*.rb' '*.php' '*.c' '*.cpp' '*.cs' '*.scala' '*.lua' '*.ex' '*.exs' '*.zig' '*.dart' | xargs -0 cat 2>/dev/null | wc -l | tr -d ' ')
 NOW=$(node -e 'console.log(Date.now())')
 USER_MODE_CHOICE="${USER_MODE_CHOICE:-}" && if [ "$USER_MODE_CHOICE" = "committed" ]; then MODE=committed; elif [ "$USER_MODE_CHOICE" = "local" ]; then MODE=local; elif git ls-files --error-unmatch AGENTS.md >/dev/null 2>&1; then MODE=committed; else MODE=local; fi
 cat > .omo/init-deep.json <<EOF
@@ -283,9 +285,9 @@ Committed mode is self-contained: it never requires a skill outside the shipped 
 
 - If the current environment provides a `work-with-pr` skill (some repositories define one project-locally), run the handoff through it: it knows that repository's branch, review, and merge conventions.
 - Otherwise run the generic handoff:
-  1. Create a dedicated branch for the guidance change. Follow the repository's branch naming if it defines one; otherwise use `docs/init-deep`. Never commit generated guidance straight to the default branch.
+  1. Create a dedicated branch for the guidance change, cut from the repository's up-to-date default branch (or the integration branch its contribution docs name) so the branch carries only the generated AGENTS.md changes - never cut from the current feature branch. Follow the repository's branch naming if it defines one; otherwise use `docs/init-deep`. Never commit generated guidance straight to the default branch.
   2. Commit only the AGENTS.md files this run generated or updated.
-  3. Push the branch and open a pull request against the repository's default branch (or the integration branch its contribution docs name). The PR body lists every file written, with its score and one-line role, matching the final report below.
+  3. Push the branch and open a pull request against the repository's default branch (or the integration branch its contribution docs name). The PR body lists every file written with its line count, matching the final report's Files list below.
   4. Stop there. Merging follows the repository's own review process: never merge the guidance PR yourself, and never treat a hosting tool's defaults as the repository's conventions.
 - If no PR route exists (no remote, no hosting CLI or credentials, offline checkout), leave the change committed on the local branch and say so in the final report: name the branch, state that the PR could not be opened, and give the exact push and PR-open commands for the user to run. Never fall back to committing on the default branch, and never silently downgrade to local mode.
 
@@ -305,6 +307,7 @@ After the snapshot: `rm -rf .omo/init-deep` - reports and digests are ephemeral 
 Mode: {update | create-new}
 Sizing: S={MB} source -> {N_quick} scanners, {N_high} writers ({dag | inline} path)
 Cleanup: .omo/init-deep removed
+Delivery: {local | committed: <branch> + <PR URL> | committed: <branch>, PR not opened: <exact push and PR-open commands>}
 
 Files:
   [OK] ./AGENTS.md (root, {N} lines)

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "bun:test"
-import { homedir, tmpdir } from "node:os"
+import { tmpdir } from "node:os"
+import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
 import { join, resolve } from "node:path"
 import {
   AGENTS_DIRNAME,
@@ -31,6 +32,7 @@ describe("memory identity layout constants", () => {
       "facts",
       "notices",
       "recall",
+      "child-work",
     ])
   })
 })
@@ -40,7 +42,7 @@ describe("defaultMemoryRoot", () => {
     // given / when
     const root = defaultMemoryRoot()
     // then
-    expect(root).toBe(join(homedir(), ".omo", "memory"))
+    expect(root).toBe(join(userHomeDir(), ".omo", "memory"))
   })
 })
 
@@ -66,7 +68,7 @@ describe("resolveMemoryRoot", () => {
 
   it("#given an empty or whitespace OMO_MEMORY_HOME #when the root is resolved #then the default root is used", () => {
     // given
-    const expected = join(homedir(), ".omo", "memory")
+    const expected = join(userHomeDir(), ".omo", "memory")
     // when / then
     expect(resolveMemoryRoot({ [MEMORY_ROOT_ENV_VAR]: "" }, "/work/proj")).toBe(expected)
     expect(resolveMemoryRoot({ [MEMORY_ROOT_ENV_VAR]: "   " }, "/work/proj")).toBe(expected)
@@ -100,6 +102,7 @@ describe("buildIdentityPaths", () => {
     expect(paths.recall).toBe(join(runtime, "recall"))
     expect(paths.recallLedger).toBe(join(runtime, "recall", "ledger"))
     expect(paths.recallPending).toBe(join(runtime, "recall", "pending"))
+    expect(paths.childWork).toBe(join(runtime, "child-work"))
   })
 
   it("#given the recall runtime tree #when paths are built #then no receipts log is declared", () => {

@@ -45,7 +45,9 @@ export function waitForTestState<T>(
         checking = false
       }
     }
-    unsubscribe = subscribe(() => { void check() })
+    unsubscribe = subscribe(() => {
+      void check()
+    })
     timeout = setTimeout(() => finish(new Error(`waited ${timeoutMs}ms for ${description}`)), timeoutMs)
     void check()
   })
@@ -57,12 +59,20 @@ export function waitForFilesystemState<T>(
   timeoutMs: number,
   description: string,
 ): Promise<T> {
-  return waitForTestState((check) => {
-    const watcher = watch(directory, check)
-    // The macOS watcher can lose an event immediately after registration.
-    const recheck = setInterval(check, 25)
-    return () => { watcher.close(); clearInterval(recheck) }
-  }, probe, timeoutMs, description)
+  return waitForTestState(
+    (check) => {
+      const watcher = watch(directory, check)
+      // The macOS watcher can lose an event immediately after registration.
+      const recheck = setInterval(check, 25)
+      return () => {
+        watcher.close()
+        clearInterval(recheck)
+      }
+    },
+    probe,
+    timeoutMs,
+    description,
+  )
 }
 
 export async function createTestClock(runDir: string, initial: number): Promise<string> {
@@ -75,4 +85,14 @@ export async function createTestClock(runDir: string, initial: number): Promise<
 export async function advanceTestClock(clockDir: string, value: number): Promise<void> {
   const sequence = (await readdir(clockDir)).length.toString().padStart(6, "0")
   await writeFile(join(clockDir, `${sequence}-${value}`), "")
+}
+
+/** Give only the bootstrap a separate clock; neither enforcer nor its real timers are suspended. */
+export function splitSupervisorClocks(bootstrapClock: string) {
+  // BUN_OPTIONS drops backslashes, so a Windows path has to be written with slashes.
+  const preload = require.resolve("./__fixtures__/supervisor-split-clock.cjs").replaceAll("\\", "/")
+  return {
+    BUN_OPTIONS: `--preload ${preload}`,
+    TEST_BOOTSTRAP_CLOCK: bootstrapClock,
+  }
 }

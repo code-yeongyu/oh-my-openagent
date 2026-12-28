@@ -1,12 +1,29 @@
-// Bounded session_shutdown drain (IC-10). senpi awaits session_shutdown handlers before
-// disposing the runtime, so the drain owns a hard budget: an absolute deadline propagated
-// with a shared AbortSignal into every step. Shutdown enqueues the final transcript delta but
-// never launches facts: an in-process extractor cannot outlive this session. Pending work is
-// launched by the next session_start reconcile path.
+// Bounded session_shutdown drain (IC-10). senpi bounds each session_shutdown handler with its own
+// warn threshold, per-handler hard timeout and total quit budget - shipped defaults of 2 s, 10 s and
+// 2 s, all user-tunable and 0-disableable - so the drain owns a hard budget: an absolute deadline
+// propagated with a shared AbortSignal into every step.
+// Shutdown enqueues the final transcript delta but never launches facts: an in-process
+// extractor cannot outlive this session. Pending work is launched by the next session_start
+// reconcile path.
 
 import type { ComponentLogger } from "../../extension/types"
 
-/** Hard drain budget in milliseconds. Pinned by test: senpi blocks shutdown on this handler. */
+// senpi's handler bounds are settings, not fixed facts: `sessionShutdownHandlerWarnMs`,
+// `sessionShutdownHandlerTimeoutMs` and `sessionShutdownQuitBudgetMs` in
+// code-yeongyu/senpi `packages/coding-agent/src/core/settings-manager.ts` (senpi#3711), whose shipped
+// defaults are a 2 s warning and a 10 s hard timeout for one handler plus a 2 s total wait on every
+// handler when the process quits. omo adds no cap of its own; the drain budget below is sized against
+// those defaults and `shutdown-drain.test.ts` reads them from the installed senpi, so a host release
+// that lowers a default under the drain fails there instead of quietly here.
+/**
+ * Hard drain budget in milliseconds. Under senpi's default handler bounds the host waits for this
+ * handler until it settles or its 10 s timeout aborts it, and the whole shutdown pass only gets the
+ * 2 s quit budget, so the drain stays below the warn threshold and the quit budget: the drain plus
+ * the teardown after it in the same handler finish inside the host's bounds and cannot outlive them.
+ * 1500 ms still leaves room for a real journal flush without a hung persist stalling shutdown. An
+ * operator who lowers `sessionShutdownHandlerWarnMs` or `sessionShutdownQuitBudgetMs` below this
+ * value puts the host's bound first, which is their call to make - the drain never blocks on it.
+ */
 export const SESSION_SHUTDOWN_DRAIN_BUDGET_MS = 1500
 
 export type ShutdownReason = "quit" | "reload" | "new" | "resume" | "fork"
@@ -57,6 +74,8 @@ export interface ShutdownDrain {
    */
   raceDetached(input: ShutdownDrainInput, name: string, work: () => Promise<void>): Promise<boolean>
   run(input: ShutdownDrainInput, options?: { readonly journalFlushed?: boolean }): Promise<void>
+  /** Removes the session's detached-step record once the last post-drain settle has been raced (#11696). */
+  releaseDetached(sessionId: string): void
 }
 
 export interface ShutdownDrainOptions {
@@ -77,7 +96,7 @@ export function createShutdownDrain(options: ShutdownDrainOptions): ShutdownDrai
   const execute = async (
     input: ShutdownDrainInput,
     settings: { readonly journalFlushed?: boolean; readonly journalOnly?: boolean } = {},
-  ): Promise<boolean> => {
+  ): Promise<{ readonly journalCompleted: boolean; readonly completedSteps: readonly string[] }> => {
     const now = input.now ?? Date.now
     const controller = new AbortController()
     const signal = controller.signal
@@ -94,7 +113,7 @@ export function createShutdownDrain(options: ShutdownDrainOptions): ShutdownDrai
         reason: input.reason,
         sessionId: input.sessionId,
         remainingMs: Math.max(0, input.deadlineAt - now()),
-        completedSteps,
+        completedSteps: [...(detachedSteps.get(input.sessionId) ?? []), ...completedSteps],
       }
       if (step === "shutdown-evaluator") {
         options.logger?.info("memory shutdown drain deferred optional work", details)
@@ -142,19 +161,21 @@ export function createShutdownDrain(options: ShutdownDrainOptions): ShutdownDrai
     try {
       if (!settings.journalFlushed) {
         journalCompleted = await runStep("journal-flush", () => options.steps.flushJournal(input.sessionId, signal))
-        if (!journalCompleted) return false
+        if (!journalCompleted) return { journalCompleted, completedSteps }
       }
-      if (settings.journalOnly) return journalCompleted
-      if (!(await runStep("facts-enqueue", () => options.steps.enqueueFinalDelta(input.sessionId, signal)))) return journalCompleted
-      if (input.reason !== "quit") return journalCompleted
-      if (!(await runStep("skills-usage-flush", () => options.steps.flushSkillsUsage(input.sessionId, signal)))) return journalCompleted
+      if (settings.journalOnly) return { journalCompleted, completedSteps }
+      if (!(await runStep("facts-enqueue", () => options.steps.enqueueFinalDelta(input.sessionId, signal))))
+        return { journalCompleted, completedSteps }
+      if (input.reason !== "quit") return { journalCompleted, completedSteps }
+      if (!(await runStep("skills-usage-flush", () => options.steps.flushSkillsUsage(input.sessionId, signal))))
+        return { journalCompleted, completedSteps }
       for (const evaluator of evaluators) {
         const proceed = await runStep("shutdown-evaluator", async () => {
           await evaluator(evaluatorInput)
         })
-        if (!proceed) return journalCompleted
+        if (!proceed) return { journalCompleted, completedSteps }
       }
-      return journalCompleted
+      return { journalCompleted, completedSteps }
     } finally {
       // The handler is returning and the component releases the session next: nothing that
       // still holds this signal may start further work, budget spent or not.
@@ -167,7 +188,7 @@ export function createShutdownDrain(options: ShutdownDrainOptions): ShutdownDrai
       evaluators.push(evaluator)
     },
     flushJournal(input: ShutdownDrainInput): Promise<boolean> {
-      return execute(input, { journalOnly: true })
+      return execute(input, { journalOnly: true }).then((outcome) => outcome.journalCompleted)
     },
     async raceDetached(input: ShutdownDrainInput, name: string, work: () => Promise<void>): Promise<boolean> {
       const now = input.now ?? Date.now
@@ -206,8 +227,17 @@ export function createShutdownDrain(options: ShutdownDrainOptions): ShutdownDrai
       return true
     },
     async run(input: ShutdownDrainInput, settings): Promise<void> {
-      await execute(input, settings)
-      detachedSteps.delete(input.sessionId)
+      const { completedSteps } = await execute(input, settings)
+      // The settles the handler races after the drain read this record for their own budget
+      // warnings, so the drain's completed steps join it instead of the record being dropped here
+      // (the old delete left a re-created, never-removed entry and emptied later warnings, #11696);
+      // releaseDetached removes it once the last settle has been raced.
+      const record = detachedSteps.get(input.sessionId) ?? []
+      record.push(...completedSteps)
+      detachedSteps.set(input.sessionId, record)
+    },
+    releaseDetached(sessionId: string): void {
+      detachedSteps.delete(sessionId)
     },
   }
 }

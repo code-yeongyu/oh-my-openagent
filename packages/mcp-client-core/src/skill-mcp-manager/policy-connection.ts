@@ -10,22 +10,27 @@ export class McpEnvironmentPolicyChangedError extends Error {
 }
 
 export async function connectWithPolicySignal(
-  client: McpClient, transport: McpTransport, signal?: AbortSignal,
+  client: McpClient,
+  transport: McpTransport,
+  signal?: AbortSignal,
+  waitForConnection: (connection: Promise<void>) => Promise<void> = (connection) => connection,
 ): Promise<void> {
-  if (!signal) return client.connect(transport)
+  if (!signal) return waitForConnection(client.connect(transport))
   if (signal.aborted) throw new McpEnvironmentPolicyChangedError()
   const aborted = Promise.withResolvers<never>()
   const onAbort = () => {
     aborted.reject(new McpEnvironmentPolicyChangedError())
     for (const close of [() => transport.close(), () => client.close()]) {
       void close().catch((error: unknown) => {
-        log("[skill-mcp-env] invalidated connection cleanup failed", { error: error instanceof Error ? error.name : "unknown" })
+        log("[skill-mcp-env] invalidated connection cleanup failed", {
+          error: error instanceof Error ? error.name : "unknown",
+        })
       })
     }
   }
   signal.addEventListener("abort", onAbort, { once: true })
   try {
-    await Promise.race([client.connect(transport), aborted.promise])
+    await waitForConnection(Promise.race([client.connect(transport), aborted.promise]))
     if (signal.aborted) throw new McpEnvironmentPolicyChangedError()
   } finally {
     signal.removeEventListener("abort", onAbort)

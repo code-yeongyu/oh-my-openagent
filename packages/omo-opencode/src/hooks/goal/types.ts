@@ -1,11 +1,11 @@
 import { z } from "zod"
 
-export const GOAL_STATUS_VALUES = ["active", "paused", "complete"] as const
+const GOAL_STATUS_VALUES = ["active", "paused", "complete"] as const
 
-export const GoalStatusSchema = z.enum(GOAL_STATUS_VALUES)
+const GoalStatusSchema = z.enum(GOAL_STATUS_VALUES)
 export type GoalStatus = z.infer<typeof GoalStatusSchema>
 
-export const GoalSchema = z.object({
+const GoalSchema = z.object({
   id: z.string(),
   sessionID: z.string(),
   objective: z.string(),
@@ -47,7 +47,7 @@ export type GoalUpdate = {
   readonly timeUsedSeconds?: number
 }
 
-export const GoalToolSnapshotSchema = z.object({
+const GoalToolSnapshotSchema = z.object({
   sessionID: z.string(),
   objective: z.string(),
   status: GoalStatusSchema,

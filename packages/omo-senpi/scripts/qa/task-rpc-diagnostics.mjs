@@ -1,4 +1,6 @@
-import { execFile } from "node:child_process"
+import { execFile, spawn } from "node:child_process"
+import { once } from "node:events"
+import { createInterface } from "node:readline"
 
 export const RECONCILE_WATCHDOG_MS = 360_000
 export const RELAUNCH_TIMEOUT_MS = 120_000
@@ -10,14 +12,26 @@ export function captureChild(child, onOutput = () => {}) {
   const stopped = new AbortController()
   child.stdout?.setEncoding("utf8")
   child.stderr?.setEncoding("utf8")
-  child.stdout?.on("data", (chunk) => { stdout = (stdout + chunk).slice(-OUTPUT_TAIL_LIMIT); onOutput() })
-  child.stderr?.on("data", (chunk) => { stderr = (stderr + chunk).slice(-OUTPUT_TAIL_LIMIT); onOutput() })
+  child.stdout?.on("data", (chunk) => {
+    stdout = (stdout + chunk).slice(-OUTPUT_TAIL_LIMIT)
+    onOutput()
+  })
+  child.stderr?.on("data", (chunk) => {
+    stderr = (stderr + chunk).slice(-OUTPUT_TAIL_LIMIT)
+    onOutput()
+  })
   const snapshot = () => ({
-    pid: child.pid, status: child.exitCode, signal: child.signalCode,
-    stdoutTail: stdout, stderrTail: stderr,
+    pid: child.pid,
+    status: child.exitCode,
+    signal: child.signalCode,
+    stdoutTail: stdout,
+    stderrTail: stderr,
   })
   const closed = new Promise((resolve) => {
-    child.once("close", () => { stopped.abort(); resolve(snapshot()) })
+    child.once("close", () => {
+      stopped.abort()
+      resolve(snapshot())
+    })
     child.once("error", (error) => {
       stderr = (stderr + String(error)).slice(-OUTPUT_TAIL_LIMIT)
       stopped.abort()
@@ -27,11 +41,13 @@ export function captureChild(child, onOutput = () => {}) {
   return { closed, snapshot, signal: stopped.signal }
 }
 
-export function stageRecorder(onStage = (entry) => {
-  if (process.env.OMO_RECONCILE_STAGES === "1") {
-    process.stderr.write(`OMO_RECONCILE_STAGE ${JSON.stringify(entry)}\n`)
-  }
-}) {
+export function stageRecorder(
+  onStage = (entry) => {
+    if (process.env.OMO_RECONCILE_STAGES === "1") {
+      process.stderr.write(`OMO_RECONCILE_STAGE ${JSON.stringify(entry)}\n`)
+    }
+  },
+) {
   const started = performance.now()
   const stages = []
   return {
@@ -52,14 +68,17 @@ export async function withinDeadline(promise, ms, beforeTimeout) {
       let expired = false
       timer = setTimeout(() => {
         expired = true
-        Promise.resolve().then(beforeTimeout).then(
-          () => reject(new Error(`deadline exceeded after ${ms}ms`)),
-          reject,
-        )
+        Promise.resolve()
+          .then(beforeTimeout)
+          .then(() => reject(new Error(`deadline exceeded after ${ms}ms`)), reject)
       }, ms)
       promise.then(
-        (value) => { if (!expired) resolve(value) },
-        (error) => { if (!expired) reject(error) },
+        (value) => {
+          if (!expired) resolve(value)
+        },
+        (error) => {
+          if (!expired) reject(error)
+        },
       )
     })
   } finally {
@@ -67,21 +86,40 @@ export async function withinDeadline(promise, ms, beforeTimeout) {
   }
 }
 
-export function captureCommand(file, args) {
+export function captureCommand(file, args, maxBuffer = 1024 * 1024) {
   return new Promise((resolve) => {
-    execFile(file, args, { encoding: "utf8", timeout: 5_000, maxBuffer: 1024 * 1024 }, (error, stdout, stderr) => {
+    execFile(file, args, { encoding: "utf8", timeout: 5_000, maxBuffer }, (error, stdout, stderr) => {
       resolve({ stdout, stderr, error: error?.message ?? null })
     })
   })
 }
 
+const PS_DUMP_COMMAND_LIMIT = 200
+
 export async function runProcesses(rootPids, namespace) {
-  const ps = await captureCommand("ps", ["-axo", "pid=,ppid=,stat=,command="])
-  if (ps.error !== null) throw new Error(`process enumeration failed: ${ps.error}`)
-  const rows = ps.stdout.split("\n").flatMap((line) => {
-    const match = /^\s*(\d+)\s+(\d+)\s+(\S+)\s+(.*)$/.exec(line)
-    return match ? [{ pid: Number(match[1]), ppid: Number(match[2]), state: match[3], command: match[4] }] : []
+  const ps = spawn("ps", ["-ww", "-axo", "pid=,ppid=,stat=,command="], {
+    stdio: ["ignore", "pipe", "pipe"],
+    timeout: 5_000,
   })
+  const closed = once(ps, "close")
+  let stderr = ""
+  ps.stderr.setEncoding("utf8").on("data", (chunk) => {
+    stderr = (stderr + chunk).slice(-OUTPUT_TAIL_LIMIT)
+  })
+  const rows = []
+  const lines = createInterface({ input: ps.stdout, crlfDelay: Infinity })
+  lines.on("line", (line) => {
+    const match = /^\s*(\d+)\s+(\d+)\s+(\S+)\s+(.*)$/.exec(line)
+    if (match) rows.push({ pid: Number(match[1]), ppid: Number(match[2]), state: match[3], command: match[4] })
+  })
+  const [status, signal] = await closed.catch((error) => {
+    throw new Error(`process enumeration failed: ${error.message}`, { cause: error })
+  })
+  if (status !== 0) {
+    const reason = signal ? `ps terminated by ${signal}` : `ps exited with code ${status}`
+    const detail = stderr.trim()
+    throw new Error(`process enumeration failed: ${reason}${detail ? `: ${detail}` : ""}`)
+  }
   const owned = new Set(rootPids.filter(Number.isSafeInteger))
   const ancestors = new Set([process.pid])
   let ancestor = process.ppid
@@ -96,7 +134,10 @@ export async function runProcesses(rootPids, namespace) {
   do {
     added = false
     for (const row of rows) {
-      if (!ancestors.has(row.pid) && !owned.has(row.pid) && owned.has(row.ppid)) { owned.add(row.pid); added = true }
+      if (!ancestors.has(row.pid) && !owned.has(row.pid) && owned.has(row.ppid)) {
+        owned.add(row.pid)
+        added = true
+      }
     }
   } while (added)
   return rows.filter((row) => owned.has(row.pid) && row.pid !== process.pid)
@@ -106,10 +147,16 @@ export async function dumpRunProcesses(rootPids, namespace) {
   if (process.platform === "win32") {
     return { tasklist: await captureCommand("tasklist.exe", ["/FO", "CSV"]), roots: rootPids }
   }
-  const processes = await runProcesses(rootPids, namespace)
-  const sockets = await Promise.all(processes.map(async ({ pid }) => ({
-    pid, ...await captureCommand("lsof", ["-nP", "-p", String(pid)]),
-  })))
+  const processes = (await runProcesses(rootPids, namespace)).map((row) => ({
+    ...row,
+    command: row.command.slice(0, PS_DUMP_COMMAND_LIMIT),
+  }))
+  const sockets = await Promise.all(
+    processes.map(async ({ pid }) => ({
+      pid,
+      ...(await captureCommand("lsof", ["-nP", "-p", String(pid)])),
+    })),
+  )
   return { processes, sockets }
 }
 

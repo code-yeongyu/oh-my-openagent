@@ -1,33 +1,26 @@
 # bin/ - Published Launcher Shim
 
-## OVERVIEW
+Plain Node entry point for every public CLI alias. It picks an installed platform package and spawns that package's generated `bin/oh-my-opencode.js`. The TypeScript CLI itself lives in `packages/omo-opencode/src/cli/`.
 
-Node-side launch surface for every public CLI alias. The root shim resolves a platform package and spawns its generated `bin/oh-my-opencode.js` launcher payload; it is not the TypeScript CLI implementation.
+| File | Role |
+|------|------|
+| `oh-my-opencode.js` | Entry for all aliases |
+| `platform.js`, `platform.d.ts` | OS, arch and libc to an ordered package list, including x64 `-baseline` candidates |
+| `version-mismatch.js` | Detects a platform package whose version differs from the wrapper's; `postinstall.mjs` reports it |
 
-## WHERE TO LOOK
+## Runtime flow
 
-| Task | Location | Notes |
-|------|----------|-------|
-| Main launcher | `oh-my-opencode.js` | Entry for `oh-my-opencode`, `oh-my-openagent`, `omo`, `lazycodex`, and `lazycodex-ai` |
-| Platform selection | `platform.js` | OS/arch/libc package candidates and baseline fallback |
-| Platform types | `platform.d.ts` | Public declarations for the plain-JS selector |
-| Version mismatch output | `version-mismatch.js` | User-facing installed-wrapper/platform-package mismatch diagnostics |
-| Behavior tests | `*.test.ts` | Bun tests for invocation routing, platform selection, and diagnostics |
+1. Derive the invocation name. For `lazycodex` and `lazycodex-ai`, `update` and `uninstall` run the Node installer `packages/omo-codex/scripts/install-local.mjs` directly.
+2. Resolve the ordered platform package candidates (`oh-my-opencode-*`, or `oh-my-openagent-*` for the lazycodex wrappers) and spawn the first installed one. A spawn error or `SIGILL` moves on to the next candidate.
+3. The generated launcher runs root `dist/cli` with Bun. If Bun is missing or dies with `SIGILL`, it runs `dist/cli-node` with Node, so a `SIGILL` is normally handled there and not by switching to a baseline package.
 
-## RUNTIME FLOW
+## Rules
 
-`oh-my-opencode.js` derives the invocation name, optionally routes the LazyCodex Node installer, resolves an ordered list of `oh-my-opencode-*` or `oh-my-openagent-*` platform package candidates, then spawns the first installed package's generated `bin/oh-my-opencode.js` launcher. Each generated Node launcher runs root `dist/cli` with Bun and, when Bun is missing or exits with `SIGILL`, falls back to root `dist/cli-node` with Node. The root shim retains ordered package fallback compatibility, including x64 `-baseline` candidates, but current generated platform payloads are identical Node scripts, so a Bun `SIGILL` is normally handled inside the selected launcher rather than by switching to a baseline package.
+- Keep this directory Node-compatible, and do not import from `packages/omo-opencode/src/`: the shim must work from the published package layout.
+- Keep all five aliases: `oh-my-opencode`, `oh-my-openagent`, `omo-agent-toolkit`, `lazycodex`, `lazycodex-ai`. This package must not claim `omo`, which belongs to `omo-ai`; `script/bin-map.test.ts` enforces both.
+- Do not hard-code one package family. `postinstall.mjs` and the publish-time rewrites share this alias-to-family mapping.
+- Do not remove the baseline fallback without updating the platform tests and the publish-platform coverage.
+- Do not edit the launchers under `packages/oh-my-opencode-*/bin/`; regenerate them with `script/build-binaries.ts`.
+- When no package resolves, the error must name the detected platform and the ordered candidates.
 
-## CONVENTIONS
-
-- Keep this surface Node-compatible; the root shim and generated launcher payloads are plain Node scripts.
-- Preserve all five aliases. Alias-to-platform-family behavior is shared with `postinstall.mjs` and publish-time package rewrites.
-- Keep error output actionable: report the detected platform and the ordered package candidates.
-- Tests run from the root with `bun test bin` or as part of `bun test`.
-
-## ANTI-PATTERNS
-
-- Do not import adapter source from `packages/omo-opencode/src/`; this shim must remain usable from the published package layout.
-- Do not hard-code one npm package family. `oh-my-opencode` and `oh-my-openagent` wrappers share the launcher.
-- Do not edit generated launcher payloads under `packages/oh-my-opencode-*/bin/`; regenerate them through `script/build-binaries.ts`.
-- Do not remove baseline fallback without updating platform tests and publish-platform coverage.
+Test with `bun test bin`.

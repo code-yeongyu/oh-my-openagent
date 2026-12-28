@@ -1,5 +1,13 @@
 import { describe, it, expect } from "bun:test"
-import { AGENT_DISPLAY_NAMES, getAgentConfigKey, getAgentDisplayName, getAgentListDisplayName, normalizeAgentForPrompt, normalizeAgentForPromptKey, stripAgentListSortPrefix } from "./agent-display-names"
+import {
+  AGENT_DISPLAY_NAMES,
+  getAgentConfigKey,
+  getAgentDisplayName,
+  getAgentListDisplayName,
+  normalizeAgentForPrompt,
+  normalizeAgentForPromptKey,
+  stripAgentListSortPrefix,
+} from "./agent-display-names"
 
 describe("getAgentDisplayName", () => {
   it("returns display name for lowercase config key (new format)", () => {
@@ -42,7 +50,6 @@ describe("getAgentDisplayName", () => {
     ["metis", "Metis - Plan Consultant"],
     ["momus", "Momus - Plan Critic"],
     ["oracle", "oracle"],
-    ["librarian", "librarian"],
     ["explore", "explore"],
     ["multimodal-looker", "multimodal-looker"],
   ])("returns display name for %s", (configKey, expected) => {
@@ -191,7 +198,6 @@ describe("AGENT_DISPLAY_NAMES", () => {
       athena: "Athena - Council",
       "athena-junior": "Athena-Junior - Council",
       oracle: "oracle",
-      librarian: "librarian",
       explore: "explore",
       "multimodal-looker": "multimodal-looker",
       "council-member": "council-member",

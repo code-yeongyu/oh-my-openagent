@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { execFileSync } from "node:child_process"
-import { existsSync } from "node:fs"
+import { existsSync, readFileSync } from "node:fs"
 import { mkdtemp, mkdir, readdir, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
@@ -38,7 +38,104 @@ export function isSupportedPackageSpec(packageSpec) {
   return PACKAGE_SPEC_PATTERN.test(packageSpec)
 }
 
-function packPublishedTarball(packageSpec, workingDirectory) {
+const REGISTRY = "https://registry.npmjs.org"
+const PROBE_TIMEOUT_MS = 15_000
+
+/** The registry URL of one version's tarball; a scoped package keeps its scope only in the path prefix. */
+export function registryTarballUrl(name, version) {
+  const bareName = name.startsWith("@") ? name.slice(name.indexOf("/") + 1) : name
+  return `${REGISTRY}/${name}/-/${bareName}-${version}.tgz`
+}
+
+function resolveDistTagVersion(name, tag) {
+  return execFileSync("npm", ["view", `${name}@${tag}`, "version"], {
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "inherit"],
+    shell: process.platform === "win32",
+  }).trim()
+}
+
+// npm moves the `latest` dist-tag before the new version's tarball is committed: right after 5.1.78
+// published, `latest` pointed at it while its tarball answered 404 for about three minutes (#14257), so
+// `npm pack <pkg>@latest` failed on a half-published window. The spec is resolved to latest's version,
+// that exact tarball is waited for (bounded), and the exact version is packed, so the artifact checked
+// is the artifact installed even if `latest` moves again in between.
+export async function resolveCommittedLatestSpec(
+  packageSpec,
+  {
+    deadlineMs,
+    delayMs,
+    viewVersion = resolveDistTagVersion,
+    fetchImpl = fetch,
+    now = Date.now,
+    sleep = (ms) => new Promise((resolveSleep) => setTimeout(resolveSleep, ms)),
+    log = console.log,
+  },
+) {
+  const at = packageSpec.lastIndexOf("@")
+  if (at <= 0 || packageSpec.slice(at + 1) !== "latest") return packageSpec
+  const name = packageSpec.slice(0, at)
+  const version = viewVersion(name, "latest")
+  if (!isSupportedPackageSpec(`${name}@${version}`)) {
+    throw new Error(`npm view ${packageSpec} version returned an unrecognized version: ${JSON.stringify(version)}`)
+  }
+  const url = registryTarballUrl(name, version)
+  const start = now()
+  for (;;) {
+    let reason
+    try {
+      const response = await fetchImpl(url, {
+        method: "HEAD",
+        headers: { "Cache-Control": "no-cache" },
+        cache: "no-store",
+        signal: AbortSignal.timeout(PROBE_TIMEOUT_MS),
+      })
+      if (response.status === 200) {
+        log(`${name}@latest is ${version}; tarball committed after ${Math.round((now() - start) / 1000)} s`)
+        return `${name}@${version}`
+      }
+      reason = String(response.status)
+    } catch (error) {
+      reason = `probe failed (${error instanceof Error ? error.message : String(error)})`
+    }
+    const elapsed = now() - start
+    const remaining = deadlineMs - elapsed
+    if (remaining <= 0) {
+      const waited = elapsed < 60_000 ? `${Math.round(elapsed / 1000)} s` : `${Math.floor(elapsed / 60_000)} min`
+      throw new Error(`registry not committed: ${name}@${version} tarball ${reason} for ${waited}`)
+    }
+    log(`${name}@latest is ${version}; tarball ${reason}, ${Math.round(remaining / 1000)} s left`)
+    await sleep(Math.min(delayMs, remaining))
+  }
+}
+
+// A non-numeric override would make the deadline NaN, which `remaining <= 0` never reaches, so the
+// smoke would poll forever; a bad value fails by name instead of falling back silently.
+export function registryWaitFromEnv(env) {
+  const seconds = (key, fallback) => {
+    const raw = env[key]
+    if (raw === undefined) return fallback
+    const value = raw.trim() === "" ? Number.NaN : Number(raw)
+    if (!Number.isFinite(value) || value <= 0) throw new Error(`invalid ${key}: ${raw}`)
+    return value
+  }
+  return {
+    deadlineMs: seconds("PUBLISHED_SMOKE_REGISTRY_WAIT_SECONDS", 1200) * 1000,
+    delayMs: seconds("PUBLISHED_SMOKE_REGISTRY_POLL_SECONDS", 15) * 1000,
+  }
+}
+
+// oh-my-openagent is a thin wrapper that ships no Codex installer of its own: it pins the oh-my-opencode payload
+// exactly, and that payload is what a wrapper install runs. Null for a package that carries its own payload.
+export function wrappedPayloadSpec(manifest) {
+  const pin = manifest?.dependencies?.["oh-my-opencode"]
+  if (manifest?.name === "oh-my-opencode" || typeof pin !== "string") return null
+  const spec = `oh-my-opencode@${pin}`
+  return /^\d+\.\d+\.\d+(?:-[\w.]+)?$/.test(pin) && isSupportedPackageSpec(spec) ? spec : null
+}
+
+/** Packs `packageSpec` into `workingDirectory` and returns the path of the one tarball it wrote. */
+async function packPublishedTarball(packageSpec, workingDirectory) {
   if (!isSupportedPackageSpec(packageSpec)) {
     throw new Error(`refusing to pack an unrecognized package spec: ${packageSpec}`)
   }
@@ -47,6 +144,10 @@ function packPublishedTarball(packageSpec, workingDirectory) {
     stdio: ["ignore", "inherit", "inherit"],
     shell: process.platform === "win32",
   })
+  const packed = (await readdir(workingDirectory)).filter((entry) => entry.endsWith(".tgz"))
+  if (packed.length !== 1)
+    throw new Error(`npm pack ${packageSpec} produced ${packed.length} tarballs; expected exactly 1`)
+  return join(workingDirectory, packed[0])
 }
 
 async function extractTarball(tarballPath, workingDirectory) {
@@ -74,16 +175,18 @@ async function runSmoke(argv) {
   try {
     let tarballPath = args.tarballPath === null ? null : resolve(args.tarballPath)
     if (tarballPath === null) {
-      packPublishedTarball(args.packageSpec, sandbox)
-      const packed = (await readdir(sandbox)).filter((entry) => entry.endsWith(".tgz"))
-      if (packed.length !== 1) {
-        console.error(`npm pack ${args.packageSpec} produced ${packed.length} tarballs; expected exactly 1`)
-        return 1
-      }
-      tarballPath = join(sandbox, packed[0])
+      const packageSpec = await resolveCommittedLatestSpec(args.packageSpec, registryWaitFromEnv(process.env))
+      tarballPath = await packPublishedTarball(packageSpec, sandbox)
     }
 
-    const packageRoot = await extractTarball(tarballPath, sandbox)
+    let packageRoot = await extractTarball(tarballPath, sandbox)
+    const payloadSpec = wrappedPayloadSpec(JSON.parse(readFileSync(join(packageRoot, "package.json"), "utf8")))
+    if (payloadSpec !== null) {
+      console.log(`[smoke] ${args.packageSpec ?? tarballPath} wraps ${payloadSpec}; smoking that payload`)
+      const payloadDir = join(sandbox, "payload")
+      await mkdir(payloadDir, { recursive: true })
+      packageRoot = await extractTarball(await packPublishedTarball(payloadSpec, payloadDir), payloadDir)
+    }
     const installerPath = join(packageRoot, "packages", "omo-codex", "scripts", "install-dist", "install-local.mjs")
     if (!existsSync(installerPath)) {
       console.error(`published payload has no Codex installer at ${installerPath}`)

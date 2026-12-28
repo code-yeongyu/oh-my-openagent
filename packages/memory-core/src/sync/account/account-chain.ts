@@ -4,13 +4,15 @@
 // reason and nothing after it is verified. A row the device cannot read, or a keyring row whose
 // `/entries` and `/keys` answers disagree, is counted (reason only, never content) and holds the
 // rows after it as pending: each row links to the one before it, so nothing past an unresolved row
-// can be verified, and the next read retries. Epoch keys open only from wraps the verified chain
-// minted.
+// can be verified, and the next read retries. A disagreement is held as `inconsistent` and an unreadable row as
+// `unreadable`, so the status can tell an inconsistent server from a gap. The same disagreement is not read from
+// `/keys` again until a doubling backoff passes; a changed `/entries` answer for the held row is read at once.
+// Epoch keys open only from wraps the verified chain minted.
 
 import type { ChainAnchor } from "../crypto/anchor.ts"
 import { type AcceptedBatch, appendEntries, type ChainRejection, type ChainState, emptyChain } from "../crypto/chain.ts"
 import type { BatchEntry, KeyringEntry, SyncEntry } from "../crypto/entry.ts"
-import type { RejectionCounter } from "../crypto/rejection.ts"
+import { createRejectionCounter, type RejectionCounter } from "../crypto/rejection.ts"
 import type { DeviceKeyring } from "../keyring-port.ts"
 import type { ChainRow } from "../recovery/ports.ts"
 import { ownMaterial } from "../recovery/keyring-append.ts"
@@ -22,8 +24,15 @@ export type ChainPosition =
   | { readonly kind: "keyring" }
   | { readonly kind: "vetoed" }
   | { readonly kind: "refused"; readonly reason: ChainRejection }
-  | { readonly kind: "pending" }
+  /** Held behind a row this device cannot use yet: one it cannot read, or one `/entries` and `/keys` disagree on. */
+  | { readonly kind: "pending"; readonly reason: HeldReason }
   | { readonly kind: "unknown" }
+
+export type HeldReason = "unreadable" | "inconsistent"
+
+/** The first wait before an identical `/entries`-`/keys` disagreement is read again; each identical answer doubles it. */
+export const DISAGREEMENT_BACKOFF_MS = 60_000
+const DISAGREEMENT_BACKOFF_MAX_MS = 30 * 60_000
 
 export interface AccountChain {
   readonly account: string
@@ -35,9 +44,16 @@ export interface AccountChain {
   /** The epoch key this device holds for `epoch`, opened from its own committed wrap. */
   epochKey(epoch: number): Promise<Uint8Array<ArrayBuffer> | null>
   isMember(): boolean
+  /**
+   * Walks this device's own batch, which the service just appended at `entry.seq`, onto the verified chain without
+   * reading it back: the next seal on that base needs its link (#14476). It goes through the same checks as a served
+   * row and is taken only when it extends the verified head and verifies; otherwise the next reach reads as before.
+   */
+  acceptOwn(entry: BatchEntry): Promise<void>
 }
 
-const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value)
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value)
 
 const isServedRow = (value: unknown): value is ChainRow =>
   isRecord(value) && Number.isSafeInteger(value["seq"]) && (value["kind"] === "batch" || value["kind"] === "keyring")
@@ -57,13 +73,23 @@ export async function openAccountChain(input: {
   readonly keyring: DeviceKeyring
   readonly http: AccountHttp
   readonly rejections: RejectionCounter
+  readonly now?: () => number
 }): Promise<AccountChain> {
   const { account, keyring, http, rejections } = input
+  const now = input.now ?? Date.now
   let state = emptyChain(account, input.anchor)
   const positions = new Map<number, ChainPosition>()
   const links = new Map<number, string>()
   let refusedAt: number | null = null
-  let heldFrom: number | null = null
+  let held: { readonly from: number; readonly reason: HeldReason } | null = null
+  // The last keyring row `/entries` and `/keys` disagreed on: both answers as served, and when to read `/keys` again.
+  let disagreement: {
+    readonly seq: number
+    readonly entries: string
+    readonly keys: string
+    readonly delay: number
+    readonly retryAt: number
+  } | null = null
   const keys = new Map<number, Uint8Array<ArrayBuffer>>()
   let keysEpoch = -1
 
@@ -74,6 +100,18 @@ export async function openAccountChain(input: {
     const rows = await http.listEntriesAfter(after)
     if (rows === null) throw new Error("account sync: the entries read did not answer a list")
     if (rows.length === 0) return 0
+    // The held row comes first again with the same `/entries` answer inside its backoff: nothing new to check.
+    const first = rows[0]
+    if (
+      disagreement !== null &&
+      now() < disagreement.retryAt &&
+      isServedRow(first) &&
+      first.seq === disagreement.seq &&
+      JSON.stringify(first) === disagreement.entries
+    ) {
+      held = { from: disagreement.seq, reason: "inconsistent" }
+      return rows.length
+    }
     const keyring = rows.some((row) => isRecord(row) && row["kind"] === "keyring") ? await http.listKeys() : []
     if (keyring === null) throw new Error("account sync: the keyring read did not answer a list")
     const bySeq = new Map(keyring.filter(isRecord).map((entry) => [entry.seq, entry]))
@@ -81,18 +119,39 @@ export async function openAccountChain(input: {
     for (const row of rows) {
       const entry = toEntry(row, bySeq)
       if (entry === null) {
-        rejections.record(isServedRow(row) ? "keyring_mismatch" : "entry_unreadable")
-        heldFrom = after + entries.length + 1
+        if (isServedRow(row)) {
+          rejections.record("keyring_mismatch")
+          held = { from: row.seq, reason: "inconsistent" }
+          disagree(row, bySeq.get(row.seq))
+        } else {
+          rejections.record("entry_unreadable")
+          held = { from: after + entries.length + 1, reason: "unreadable" }
+        }
         break
       }
+      if (entry.seq === disagreement?.seq) disagreement = null
       entries.push(entry)
     }
     if (entries.length > 0) await walk(entries)
     return rows.length
   }
 
-  const walk = async (entries: SyncEntry[]): Promise<void> => {
-    const walked = await appendEntries(state, entries, rejections)
+  // Remembers a disagreement: the same pair of answers doubles the wait before `/keys` is read again, any other starts over.
+  const disagree = (row: ChainRow, full: unknown): void => {
+    const answer = { seq: row.seq, entries: JSON.stringify(row), keys: JSON.stringify(full ?? null) }
+    const same =
+      disagreement !== null &&
+      disagreement.seq === answer.seq &&
+      disagreement.entries === answer.entries &&
+      disagreement.keys === answer.keys
+    const delay =
+      same && disagreement !== null
+        ? Math.min(disagreement.delay * 2, DISAGREEMENT_BACKOFF_MAX_MS)
+        : DISAGREEMENT_BACKOFF_MS
+    disagreement = { ...answer, delay, retryAt: now() + delay }
+  }
+
+  const adopt = (entries: readonly SyncEntry[], walked: Awaited<ReturnType<typeof appendEntries>>): void => {
     for (const step of walked.steps) {
       if (step.kind === "batch") positions.set(step.batch.seq, { kind: "batch", batch: step.batch })
       else positions.set(step.seq, step.kind === "keyring" ? { kind: "keyring" } : { kind: "vetoed" })
@@ -107,15 +166,25 @@ export async function openAccountChain(input: {
     }
   }
 
+  const walk = async (entries: SyncEntry[]): Promise<void> =>
+    adopt(entries, await appendEntries(state, entries, rejections))
+
+  const acceptOwn = async (entry: BatchEntry): Promise<void> => {
+    if (refusedAt !== null || held !== null || (state.head?.seq ?? 0) !== entry.seq - 1) return
+    // A trial walk with its own counter: an own entry that does not verify is left to the served read.
+    const walked = await appendEntries(state, [entry], createRejectionCounter())
+    if (walked.ok) adopt([entry], walked)
+  }
+
   // Pages until `target` is verified, the server has no more rows, or a row stops the walk. The
   // service serves at most one page per read, so a single read can miss rows (and membership).
   const extend = async (target: number): Promise<void> => {
-    heldFrom = null
+    held = null
     for (;;) {
       const before = state.head?.seq ?? 0
       const served = await readPage()
       const head = state.head?.seq ?? 0
-      if (served === 0 || refusedAt !== null || heldFrom !== null || head >= target || head === before) return
+      if (served === 0 || refusedAt !== null || held !== null || head >= target || head === before) return
     }
   }
 
@@ -124,7 +193,7 @@ export async function openAccountChain(input: {
     const known = positions.get(seq)
     if (known !== undefined) return known
     if (refusedAt !== null && seq > refusedAt) return positions.get(refusedAt) ?? { kind: "unknown" }
-    if (heldFrom !== null && seq >= heldFrom) return { kind: "pending" }
+    if (held !== null && seq >= held.from) return { kind: "pending", reason: held.reason }
     return { kind: "unknown" }
   }
 
@@ -133,7 +202,8 @@ export async function openAccountChain(input: {
     if (authority === null) return null
     if (keysEpoch !== authority.epoch) {
       const wrap = committedWrap(state, authority.epoch, `device:${keyring.principal().id}`)
-      const material = wrap === null ? null : await ownMaterial(keyring, account, wrap, expectedHistory(authority, authority.epoch))
+      const material =
+        wrap === null ? null : await ownMaterial(keyring, account, wrap, expectedHistory(authority, authority.epoch))
       if (material === null) return null
       keys.clear()
       keys.set(material.epoch, new Uint8Array(material.current))
@@ -151,5 +221,6 @@ export async function openAccountChain(input: {
     linkAt: (seq) => links.get(seq) ?? null,
     epochKey,
     isMember: () => state.authority?.members.has(keyring.principal().id) === true,
+    acceptOwn,
   }
 }

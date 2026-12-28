@@ -15,7 +15,7 @@ curl -fsSL https://get.omo.dev/install.sh | bash -s -- beta # beta channel, or p
 irm https://get.omo.dev/install.ps1 | iex
 ```
 
-The script picks the asset for your OS, CPU, libc and AVX2 support (Rosetta shells get the Apple Silicon build), verifies it against the release `SHA256SUMS`, and installs it as `~/.local/bin/omo` (`%USERPROFILE%\.local\bin\omo.exe` on Windows). If that directory is not on `PATH` it adds a marked block to your shell profile (or your Windows user `PATH`). It writes a receipt to `~/.omo/install.json` and reports any npm `omo-ai` install it finds without removing it. It refuses to run as root.
+The script picks the asset for your OS, CPU, libc and AVX2 support (Rosetta shells get the Apple Silicon build), verifies it against the release `SHA256SUMS`, and installs it as `~/.local/bin/omo` (`%USERPROFILE%\.local\bin\omo.exe` on Windows). If that directory is not on `PATH` it adds a marked block to your shell profile (or your Windows user `PATH`). It writes a receipt beside the binary (`.omo-install.json`) and to `~/.omo/install.json` ([install contract](../reference/omo-install-contract.md)), and reports any npm `omo-ai` install it finds without removing it. It refuses to run under `sudo`/`doas` from another user (override: `curl -fsSL https://get.omo.dev/install.sh | OMO_INSTALL_ALLOW_SUDO=1 bash`); a root-only shell such as proot-distro or a container installs normally.
 
 Binaries come from the get.omo.dev mirror, a Cloudflare R2 copy of each release behind the CDN. When the mirror does not have a version, or is unreachable, the script downloads the same file from GitHub Releases and verifies it the same way. Settings: `OMO_INSTALL_DIR` (install directory), `OMO_NO_MODIFY_PATH=1` (never edit profiles).
 
@@ -100,9 +100,12 @@ On first run the binary writes its runtime to `~/.omo/binary-runtime/<version>/`
 
 Re-run the one-line installer: it replaces the binary when the channel has a newer version and does nothing otherwise. For a manual install, download the new release's asset the same way and replace the binary; the `update` subcommand prints the exact `curl` command for your platform.
 
+The compiled `omo update` trims `GH_TOKEN` and `GITHUB_TOKEN`, then uses `GH_TOKEN`, falling back to `GITHUB_TOKEN` when the primary variable is unset, empty, or whitespace-only. Without a token it queries anonymously, sharing GitHub's limit of 60 requests per hour per IP. If GitHub rejects a supplied token with HTTP 401, the updater retries once anonymously. If that retry also fails, the error names the token variables so you can replace or unset stale credentials. If the anonymous quota is exhausted, set either variable to a valid GitHub token and run `omo update` again. The public asset download command does not include the token.
+
 ## Notes and limits
 
 - **Windows ARM64 is a true ARM64 binary.** This differs from the npm `oh-my-opencode-windows-arm64` package, which ships an x64 binary under emulation. The release asset runs natively on ARM64 Windows.
+- **From v5.1.190, the Windows binaries carry a [bundled shell](https://github.com/code-yeongyu/senpi/blob/main/packages/coding-agent/docs/windows.md#bundled-shell).** It runs commands when no Git Bash or other Bash is installed; an older version needs one of them. The first run unpacks it to `native\shell` in the runtime folder. If antivirus software removes a shell file, omo puts it back once. When it is removed again, allow the file, delete the folder that omo names and start omo again.
 - **`--inspect` / inspector mode is unsupported** in the compiled binaries; use the npm install for debugging with an inspector.
 - **Beta and stable releases both carry these assets.** The compiled binary is the OmO Native edition; on stable releases it is still built from the beta-channel engine, so treat it as a beta-quality native build attached for convenience.
 - **glibc floor:** the Linux glibc binaries inherit Bun's own glibc floor; older distributions should use the musl (Alpine) variants.

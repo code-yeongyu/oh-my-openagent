@@ -4,7 +4,8 @@ import { tmpdir } from "node:os"
 import { dirname, join, resolve } from "node:path"
 import { spawnSync } from "node:child_process"
 import { fileURLToPath } from "node:url"
-import { latestFromDistTags, runDoctor } from "../bin/lib/doctor.js"
+import { latestFromDistTags } from "../bin/lib/diagnostics-install-checks.js"
+import { runDoctor } from "../bin/lib/doctor.js"
 import { fetchNpmDistTagsSync } from "../bin/lib/npm-dist-tags.js"
 import { packageManifest, updateTarget } from "../bin/lib/package-paths.js"
 
@@ -27,31 +28,38 @@ function writeFile(path: string, content = "fixture\n"): void {
 function createFixture(installLayout: InstallLayout = "npm"): Fixture {
   const root = mkdtempSync(join(tmpdir(), "omo-doctor-edition-"))
   roots.push(root)
-  const packagePath = installLayout === "bun"
-    ? join(root, "custom-bun", "install", "global", "node_modules", "omo-ai")
-    : join(root, "prefix", "lib", "node_modules", "omo-ai")
+  const packagePath =
+    installLayout === "bun"
+      ? join(root, "custom-bun", "install", "global", "node_modules", "omo-ai")
+      : join(root, "prefix", "lib", "node_modules", "omo-ai")
   mkdirSync(packagePath, { recursive: true })
   // realpathSync.native returns the long canonical name on Windows (GetFinalPathNameByHandle); the JS
   // realpath keeps 8.3 aliases such as RUNNER~1, while the child resolves its own import.meta.url to the
   // long form, so the two spellings of one directory would disagree in the Update: line.
   const packageRoot = realpathSync.native(packagePath)
   cpSync(join(SOURCE_ROOT, "bin"), join(packageRoot, "bin"), { recursive: true })
-  writeFile(join(packageRoot, "package.json"), JSON.stringify({
-    name: "omo-ai",
-    version: "5.0.0-0.beta.51",
-    type: "module",
-    dependencies: { "@code-yeongyu/senpi": "2026.8.9" },
-  }))
+  writeFile(
+    join(packageRoot, "package.json"),
+    JSON.stringify({
+      name: "omo-ai",
+      version: "5.0.0-0.beta.51",
+      type: "module",
+      dependencies: { "@code-yeongyu/senpi": "2026.8.9" },
+    }),
+  )
   const senpiRoot = join(packageRoot, "node_modules", "@code-yeongyu", "senpi")
-  writeFile(join(senpiRoot, "package.json"), JSON.stringify({
-    name: "@code-yeongyu/senpi",
-    version: "2026.8.9",
-    type: "module",
-    exports: { ".": "./dist/index.js" },
-  }))
+  writeFile(
+    join(senpiRoot, "package.json"),
+    JSON.stringify({
+      name: "@code-yeongyu/senpi",
+      version: "2026.8.9",
+      type: "module",
+      exports: { ".": "./dist/index.js", "./runtime-manifest.json": "./dist/bundle/runtime-manifest.json" },
+    }),
+  )
   writeFile(join(senpiRoot, "dist", "index.js"), "export const fixture = true\n")
-  writeFile(join(senpiRoot, "dist", "cli.js"), "process.exit(0)\n")
-  writeFile(join(senpiRoot, "dist", "core", "brand.js"), "export {}\n")
+  writeFile(join(senpiRoot, "dist", "bundle", "cli.js"), "process.exit(0)\n")
+  writeFile(join(senpiRoot, "dist", "bundle", "runtime-manifest.json"), "{}\n")
   for (const [, artifact] of artifacts) writeFile(join(packageRoot, artifact))
   const agentDir = join(root, "agent")
   mkdirSync(agentDir, { recursive: true })
@@ -71,14 +79,18 @@ function run(fixture: Fixture, env: NodeJS.ProcessEnv = {}) {
   })
 }
 
-function captureDoctor(options: Record<string, unknown> = {}): { stdout: string; exitCode: number | undefined } {
+async function captureDoctor(
+  options: Record<string, unknown> = {},
+): Promise<{ stdout: string; exitCode: number | undefined }> {
   const output: string[] = []
   const originalLog = console.log
   const originalExitCode = process.exitCode
-  console.log = (value?: unknown) => { output.push(String(value)) }
+  console.log = (value?: unknown) => {
+    output.push(String(value))
+  }
   process.exitCode = undefined
   try {
-    runDoctor({ harnesses: [] }, [], {
+    await runDoctor({ harnesses: [] }, [], {
       list: () => [],
       ...options,
     })
@@ -109,19 +121,21 @@ afterEach(() => {
 describe("omo doctor edition summary", () => {
   describe("#given a complete packaged installation", () => {
     describe("#when diagnostics run", () => {
-      test("#then the summary names Native edition, the installed version with engine, and Latest", () => {
+      test("#then the summary names Native edition, the installed version with engine, and Latest", async () => {
         const distTags = { beta: "5.0.0-0.beta.99", latest: "4.9.0" }
-        const captured = captureDoctor({ fetchDistTags: () => distTags })
+        const captured = await captureDoctor({ fetchDistTags: () => distTags })
         const version = packageManifest().version
         const expectedLatest = latestFromDistTags(distTags, version)
 
         expect(editionLine(captured.stdout)).toMatch(
-          new RegExp(`^INFO omo · Edition: Native · Installed: ${version.replaceAll(".", "\\.")} \\(engine: senpi .+\\) · Latest: ${expectedLatest.replaceAll(".", "\\.")}$`),
+          new RegExp(
+            `^INFO omo · Edition: Native · Installed: ${version.replaceAll(".", "\\.")} \\(engine: senpi .+\\) · Latest: ${expectedLatest.replaceAll(".", "\\.")}$`,
+          ),
         )
       })
 
-      test("#then the update command is the next line and is copyable on its own", () => {
-        const captured = captureDoctor({ fetchDistTags: () => ({ beta: "5.0.0-0.beta.99", latest: "4.9.0" }) })
+      test("#then the update command is the next line and is copyable on its own", async () => {
+        const captured = await captureDoctor({ fetchDistTags: () => ({ beta: "5.0.0-0.beta.99", latest: "4.9.0" }) })
         const summary = editionLine(captured.stdout)
         expect(lineAfter(captured.stdout, summary)).toBe(`INFO Update: ${updateTarget().command}`)
       })
@@ -134,7 +148,9 @@ describe("omo doctor edition summary", () => {
       const result = run(fixture)
       expect(result.status).toBe(0)
       const summary = editionLine(result.stdout)
-      expect(summary).toMatch(/^INFO omo · Edition: Native · Installed: 5\.0\.0-0\.beta\.51 \(engine: senpi 2026\.8\.9\) · Latest: /)
+      expect(summary).toMatch(
+        /^INFO omo · Edition: Native · Installed: 5\.0\.0-0\.beta\.51 \(engine: senpi 2026\.8\.9\) · Latest: /,
+      )
       expect(lineAfter(result.stdout, summary)).toBe("INFO Update: npm i -g omo-ai@beta")
       expect(updateTarget(fixture.packageRoot).command).toBe("npm i -g omo-ai@beta")
     })
@@ -151,7 +167,9 @@ describe("omo doctor edition summary", () => {
 
   describe("#given the installed channel", () => {
     test("#then a beta install reads the beta dist-tag", () => {
-      expect(latestFromDistTags({ beta: "5.0.0-0.beta.99", latest: "4.9.0" }, "5.0.0-0.beta.51")).toBe("5.0.0-0.beta.99")
+      expect(latestFromDistTags({ beta: "5.0.0-0.beta.99", latest: "4.9.0" }, "5.0.0-0.beta.51")).toBe(
+        "5.0.0-0.beta.99",
+      )
     })
 
     test("#then a stable install reads the latest dist-tag", () => {
@@ -160,8 +178,8 @@ describe("omo doctor edition summary", () => {
   })
 
   describe("#given the registry cannot be reached", () => {
-    test("#then Latest is could not check and diagnostics still pass", () => {
-      const captured = captureDoctor({
+    test("#then Latest is could not check and diagnostics still pass", async () => {
+      const captured = await captureDoctor({
         fetchDistTags: () => {
           throw new Error("ECONNREFUSED")
         },

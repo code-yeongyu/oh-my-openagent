@@ -29,7 +29,10 @@ export interface ReattachPortInput<Port extends HostSessionPort> {
  * re-opened, never ensured: if it stays silent the child parks as `own_host_unreachable`.
  */
 export function createReattachPort<Port extends HostSessionPort>(input: ReattachPortInput<Port>): HostSessionReattach {
-  return async (lost: HostSessionFacts, abandoned = () => false): Promise<HostSessionReattached | HostSessionReattachRefused | undefined> => {
+  return async (
+    lost: HostSessionFacts,
+    abandoned = () => false,
+  ): Promise<HostSessionReattached | HostSessionReattachRefused | undefined> => {
     const { endpoint, spec } = input
     for (const delayMs of input.delaysMs) {
       await input.sleep(delayMs)
@@ -37,6 +40,7 @@ export function createReattachPort<Port extends HostSessionPort>(input: Reattach
       if (abandoned()) return undefined
       try {
         await admitChildStore(endpoint)
+        if (abandoned()) return undefined
         const socket = await ensureChildEndpoint(endpoint, { socket: lost.socket, recorded: true, attachOnly: false })
         // The bound may run out while the endpoint is ensured; same reason, same skipped notice.
         if (abandoned()) return undefined
@@ -48,6 +52,7 @@ export function createReattachPort<Port extends HostSessionPort>(input: Reattach
           attached: opened.attached,
         }
       } catch (error) {
+        if (abandoned()) return undefined
         if (isStoreIndexUnavailable(error)) return { refused: "store_index_unavailable" }
         if (isHostIncompatible(error)) {
           endpoint.notice("host_incompatible", lost.socket)

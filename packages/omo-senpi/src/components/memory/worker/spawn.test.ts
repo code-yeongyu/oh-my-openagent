@@ -7,14 +7,18 @@ import { buildIdentityPaths, type ReflectionWorktree, type ReservedRun } from "@
 
 import { loadedMemoryConfig, memorySettings } from "../memory.test-support"
 import { prepareReflectionCandidateSpawn } from "./reflection-spawn-input"
-import { prepareReflectionForkSpawn, prepareReflectionSpawn } from "./spawn"
+import { prepareReflectionSpawn } from "./spawn"
 import { realpathSync } from "node:fs"
 import { rmEfaultTolerant } from "../teardown.test-support"
 
 const roots: string[] = []
 
 afterEach(async () => {
-  await Promise.all(roots.splice(0).map((root) => rmEfaultTolerant(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })))
+  await Promise.all(
+    roots
+      .splice(0)
+      .map((root) => rmEfaultTolerant(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })),
+  )
 })
 
 function chmodFailure(code: string): NodeJS.ErrnoException {
@@ -52,7 +56,9 @@ describe("worker payload mode relaxation", () => {
       memoryUsageSource: join(base, "memory-usage.json"),
       dreamStateSource: join(base, "dream.json"),
       peoplePolicy: { enabled: true, max_entries: 40, max_entry_chars: 200 },
-      chmodFile: async () => { throw chmodFailure("EACCES") },
+      chmodFile: async () => {
+        throw chmodFailure("EACCES")
+      },
     }).catch((error: unknown) => error)
 
     expect((failure as NodeJS.ErrnoException).code).toBe("EACCES")
@@ -64,8 +70,8 @@ describe("dream token budget launch contract", () => {
     const base = await root()
     await mkdir(join(base, "system"), { recursive: true })
     await Promise.all([
-      writeFile(join(base, "system", "large.md"), "L".repeat(41)),
-      writeFile(join(base, "system", "small.md"), "S".repeat(8)),
+      writeFile(join(base, "system", "large.md"), `---\ndescription: Large\n---\n${"L".repeat(41)}`),
+      writeFile(join(base, "system", "small.md"), `---\ndescription: Small\n---\n${"S".repeat(8)}`),
     ])
     const dreamRun: ReservedRun = {
       runId: "dream-pressure-1",
@@ -95,10 +101,10 @@ describe("dream token budget launch contract", () => {
     expect(prepared.env.SYSTEM_TOKEN_BUDGET).toBe("100")
     expect(prepared.env.SYSTEM_TOKEN_TARGET).toBe("80")
     expect(JSON.parse(await readFile(prepared.paths.systemTokens!, "utf8"))).toEqual({
-      totalTokens: 13,
+      totalTokens: 72,
       files: [
-        { path: "system/large.md", bytes: 41, tokens: 11 },
-        { path: "system/small.md", bytes: 8, tokens: 2 },
+        { path: "system/large.md", bytes: 169, tokens: 43 },
+        { path: "system/small.md", bytes: 136, tokens: 34 },
       ],
     })
   })
@@ -106,7 +112,7 @@ describe("dream token budget launch contract", () => {
   test("#given configured compile pressure #when the production candidate assembly prepares a dream #then budget and target reuse the shared soft ratio", async () => {
     const base = await root()
     await mkdir(join(base, "system"), { recursive: true })
-    await writeFile(join(base, "system", "persona.md"), "P".repeat(16))
+    await writeFile(join(base, "system", "persona.md"), `---\ndescription: Persona\n---\n${"P".repeat(16)}`)
     const identityPaths = buildIdentityPaths(base, "agent-test")
     const worktree = {
       dir: base,
@@ -132,7 +138,7 @@ describe("dream token budget launch contract", () => {
 
     expect(prepared.env.SYSTEM_TOKEN_BUDGET).toBe("101")
     expect(prepared.env.SYSTEM_TOKEN_TARGET).toBe("80")
-    expect(JSON.parse(await readFile(prepared.env.SYSTEM_TOKENS_PATH!, "utf8"))).toMatchObject({ totalTokens: 4 })
+    expect(JSON.parse(await readFile(prepared.env.SYSTEM_TOKENS_PATH!, "utf8"))).toMatchObject({ totalTokens: 22 })
   })
 })
 
@@ -201,27 +207,15 @@ describe("worker senpi prefix args", () => {
     expect(prepared.env.SENPI_PACKAGE_DIR).toBe("/opt/omo-runtime")
   })
 
-  test("#given senpiCommand and senpiPrefixArgs #when a reflection fork spawn is prepared #then args start with the prefix before -p/--fork", async () => {
+  test("#given an extension-routed candidate #when the spawn is prepared #then extensions load with omo turned off", async () => {
     const base = await root()
-    const prepared = await prepareReflectionForkSpawn({
-      ...reflectionInput(base),
-      parentSessionFile: join(base, "parent.jsonl"),
-    })
 
-    expect(prepared.args[0]).toBe(PREFIX_MARKER)
-    expect(prepared.args.indexOf("-p")).toBeGreaterThan(0)
-    expect(prepared.args.indexOf("--fork")).toBeGreaterThan(prepared.args.indexOf("-p"))
-  })
+    const prepared = await prepareReflectionSpawn({ ...reflectionInput(base), loadExtensions: true })
 
-  test("#given an extension-routed candidate #when the quick and fork spawns are prepared #then only the quick child turns omo off", async () => {
-    const base = await root()
-    const input = { ...reflectionInput(base), loadExtensions: true }
-
-    const quick = await prepareReflectionSpawn(input)
-    const fork = await prepareReflectionForkSpawn({ ...input, parentSessionFile: join(base, "parent.jsonl") })
-
-    expect({ quickNoExtensions: quick.args.includes("--no-extensions"), quickOmo: quick.env.OMO_SENPI_DISABLED, forkOmo: fork.env.OMO_SENPI_DISABLED })
-      .toEqual({ quickNoExtensions: false, quickOmo: "1", forkOmo: undefined })
+    expect({
+      noExtensions: prepared.args.includes("--no-extensions"),
+      omo: prepared.env.OMO_SENPI_DISABLED,
+    }).toEqual({ noExtensions: false, omo: "1" })
   })
 
   test("#given runner-style senpiPrefixArgs #when prepareReflectionCandidateSpawn builds the spawn #then the prefix is forwarded onto args", async () => {

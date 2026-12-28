@@ -1,4 +1,5 @@
 import type { ReflectionModelPricing } from "./model-cost"
+import { registryModelCapabilities } from "./registry-capabilities"
 
 export type RegistryFallbackCandidate = {
   readonly model: string
@@ -34,11 +35,6 @@ export function selectRegistryFallbackModels(available: unknown): readonly Regis
   }))
 }
 
-export function readModelContextWindow(entry: unknown): number | undefined {
-  if (!isRecord(entry) || typeof entry.contextWindow !== "number") return undefined
-  return entry.contextWindow
-}
-
 export function readModelPricing(entry: unknown): ReflectionModelPricing | undefined {
   if (!isRecord(entry) || !isRecord(entry.cost)) return undefined
   const input = entry.cost.input
@@ -58,7 +54,7 @@ function parseCandidate(entry: unknown, order: number): RegistryCandidate | unde
   if (typeof provider !== "string" || provider.length === 0) return undefined
   if (typeof id !== "string" || id.length === 0) return undefined
   const cost = readModelPricing(entry)
-  const contextWindow = readModelContextWindow(entry)
+  const contextWindow = registryModelCapabilities(provider, id, entry).contextWindow
   return { provider, id, inputCost: cost?.input, cost, contextWindow, order }
 }
 

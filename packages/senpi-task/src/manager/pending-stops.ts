@@ -3,19 +3,19 @@
  * end that run; its settlement is what the outcome tracker waits on before it writes anything.
  */
 export class PendingStops {
-  readonly #pending = new Map<string, PromiseWithResolvers<void>>()
+  readonly #pending = new Map<string, PromiseWithResolvers<string | undefined>>()
 
   request(taskId: string): void {
-    if (!this.#pending.has(taskId)) this.#pending.set(taskId, Promise.withResolvers<void>())
+    if (!this.#pending.has(taskId)) this.#pending.set(taskId, Promise.withResolvers<string | undefined>())
   }
 
-  settlement(taskId: string): Promise<void> | undefined {
+  settlement(taskId: string): Promise<string | undefined> | undefined {
     return this.#pending.get(taskId)?.promise
   }
 
-  settle(taskId: string): void {
+  settle(taskId: string, confirmedOwner: string | undefined): void {
     const pending = this.#pending.get(taskId)
     this.#pending.delete(taskId)
-    pending?.resolve()
+    pending?.resolve(confirmedOwner)
   }
 }

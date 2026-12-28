@@ -1,9 +1,8 @@
 import { getSessionAgent } from "../../features/claude-code-session-state"
 
-export const AGENT_NAMES = [
+const AGENT_NAMES = [
   "sisyphus",
   "oracle",
-  "librarian",
   "explore",
   "prometheus",
   "atlas",
@@ -18,8 +17,7 @@ export const AGENT_NAMES = [
 ]
 
 export const agentPattern = new RegExp(
-  `\\b(${AGENT_NAMES
-    .sort((a, b) => b.length - a.length)
+  `\\b(${AGENT_NAMES.sort((a, b) => b.length - a.length)
     .map((a) => a.replace(/-/g, "\\-"))
     .join("|")})\\b`,
   "i",

@@ -9,8 +9,9 @@ import { probeFakeHost } from "./fake-host-probe"
  */
 
 /** The real `closeHostSession` over the fixture's probe - a fake daemon, omo's own close path. */
-export function fakeCloseChannel(socket: string): HostSessionCloseChannel {
+export function fakeCloseChannel(socket: string, keyRoot: string): HostSessionCloseChannel {
   const client = new HostSessionClient({
+    keyRoot,
     socketPath: socket,
     ports: { probeProtocolInfo: () => probeFakeHost(socket) },
   })
@@ -19,6 +20,7 @@ export function fakeCloseChannel(socket: string): HostSessionCloseChannel {
       client.open({ ...request, kind: "worker", context: {}, retainOnDisconnect: false, autoTitle: false }),
     send: (command) => client.send(command),
     close: () => client.close(),
+    closeConfirmed: () => client.closeConfirmed(),
     detach: () => client.detach(),
   }
 }

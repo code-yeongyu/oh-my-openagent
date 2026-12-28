@@ -55,7 +55,7 @@ export function createTelemetryClient(input: CreateTelemetryClientInput): Teleme
 
   return {
     enabled: true,
-    trackActive: ({ dayUTC, distinctId, reason }) => {
+    trackActive: ({ dayUTC, distinctId, reason, installHash, idScheme }) => {
       try {
         transport.capture({
           distinctId,
@@ -65,6 +65,8 @@ export function createTelemetryClient(input: CreateTelemetryClientInput): Teleme
             $process_person_profile: false,
             day_utc: dayUTC,
             reason,
+            ...(installHash === undefined ? {} : { install_hash: installHash }),
+            ...(idScheme === undefined ? {} : { id_scheme: idScheme }),
           },
         })
       } catch (error) {
@@ -154,7 +156,10 @@ function getSharedProperties(input: CreateTelemetryClientInput): TelemetryCaptur
 // The login shell's path often contains the user's name (/home/<user>/.nix-profile/bin/zsh), so only the program
 // name is sent: the last path segment, without a Windows .exe suffix.
 function getShellName(shellPath: string | undefined): string | undefined {
-  const name = shellPath?.split(/[\\/]/).pop()?.replace(/\.exe$/i, "")
+  const name = shellPath
+    ?.split(/[\\/]/)
+    .pop()
+    ?.replace(/\.exe$/i, "")
   return name ? name : undefined
 }
 

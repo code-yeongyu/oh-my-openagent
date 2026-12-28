@@ -1,37 +1,28 @@
 #!/usr/bin/env bun
 
-import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { existsSync, writeFileSync } from "node:fs"
 import { dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 
 import { runSenpiInstaller } from "../../src/install/install-senpi.ts"
-import { createSandbox } from "./drive.mjs"
-import {
-  findCommand,
-  parseArgs,
-  processAlive,
-  waitForFileEventCommand,
-  waitForState,
-  writeArtifact,
-} from "./task-parent-restart-runtime.mjs"
+import { cleanupSandbox, createSandbox, seedDaemonMockProvider } from "./drive.mjs"
+import { findCommand, parseArgs, processAlive, waitForState, writeArtifact } from "./task-parent-restart-runtime.mjs"
 import {
   childSessionHasAssistant,
   childSessionText,
   findTaskByName,
+  holdUntilFile,
   seedResumeProject,
   startResumeRun,
+  taskEventText,
 } from "./resume-e2e-runtime.mjs"
-import {
-  MIDTURN_CONTINUED_TOKEN,
-  resumeOmoConfig,
-} from "./task-resume-e2e-scenarios.mjs"
+import { MIDTURN_CONTINUED_TOKEN, resumeOmoConfig } from "./task-resume-e2e-scenarios.mjs"
 
 const scriptDir = dirname(fileURLToPath(import.meta.url))
 const repoRoot = resolve(scriptDir, "../../../..")
 const mockProviderEntry = join(scriptDir, "task-resume-e2e-mock-provider.ts")
 const DEFAULT_TIMEOUT_MS = 45_000
 
-const bash = (command) => ({ type: "tool_call", name: "bash", arguments: { command } })
 const text = (value) => ({ type: "text", text: value })
 const spawnBackground = (prompt, name) => ({
   type: "tool_call",
@@ -43,7 +34,7 @@ function crashRunScript(sentinel) {
   return {
     parentSteps: [
       spawnBackground("midturn-child parent restart unit", "restartchild"),
-      bash(waitForFileEventCommand(sentinel)),
+      holdUntilFile(sentinel),
       text("first parent should be killed before this text"),
     ],
   }
@@ -51,10 +42,7 @@ function crashRunScript(sentinel) {
 
 function replacementRunScript(sentinel) {
   return {
-    parentSteps: [
-      bash(waitForFileEventCommand(sentinel)),
-      text("replacement parent settled"),
-    ],
+    parentSteps: [holdUntilFile(sentinel), text("replacement parent settled")],
   }
 }
 
@@ -63,6 +51,9 @@ function recordOutcome(sandbox) {
   if (record === undefined) return undefined
   const sessionText = childSessionText(sandbox, record.task_id)
   if (sessionText.includes(MIDTURN_CONTINUED_TOKEN)) return { kind: "continued", record }
+  if (taskEventText(sandbox, record.task_id).includes('"type":"reconcile_reattached"')) {
+    return { kind: "continued", record }
+  }
   if (record.status === "lost") return { kind: "lost", record }
   return undefined
 }
@@ -89,18 +80,20 @@ async function runScenario(options) {
     seedResumeProject(sandbox, resumeOmoConfig())
     if (options.pluginPath === undefined) {
       await runSenpiInstaller({ agentDir: sandbox.agentDir, homeDir: sandbox.homeDir, repoRoot })
+      seedDaemonMockProvider(sandbox, mockProviderEntry, "omo-qa-task-resume-e2e-mock-provider.ts")
     } else {
-      const settingsPath = join(sandbox.agentDir, "settings.json")
-      const settings = JSON.parse(readFileSync(settingsPath, "utf8"))
-      settings.packages = [options.pluginPath]
-      writeFileSync(settingsPath, `${JSON.stringify(settings, null, 2)}\n`)
+      seedDaemonMockProvider(sandbox, mockProviderEntry, "omo-qa-task-resume-e2e-mock-provider.ts", options.pluginPath)
     }
 
     const senpiBin = findCommand("senpi")
     const initialRecordPromise = waitForState(
       sandbox.root,
       () => findTaskByName(sandbox, "restartchild"),
-      (record) => record !== undefined && record.status === "running" && childSessionHasAssistant(sandbox, record.task_id),
+      (record) =>
+        record !== undefined &&
+        record.status === "running" &&
+        (record.host_session !== undefined || typeof record.pid === "number") &&
+        childSessionHasAssistant(sandbox, record.task_id),
       DEFAULT_TIMEOUT_MS,
       stateAbort.signal,
     )
@@ -168,7 +161,7 @@ async function runScenario(options) {
     for (const run of runs) run.kill()
     await Promise.all(runs.map((run) => run.completion))
     const leakedPids = runs.map((run) => run.pid).filter(processAlive)
-    rmSync(sandbox.root, { recursive: true, force: true })
+    cleanupSandbox(sandbox)
     summary.cleanup = {
       leakedPids,
       sandboxRemoved: !existsSync(sandbox.root),

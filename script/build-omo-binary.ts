@@ -25,25 +25,46 @@ import { dirname, join, relative, resolve, sep } from "node:path"
 import { fileURLToPath } from "node:url"
 import { z } from "zod"
 import { engineSidecarSources, resolvePackageDir, senpiPackageDir, type SidecarSource } from "./engine-sidecar-sources"
+import {
+  bundledShellRelPaths,
+  compressedShellEntry,
+  stageBundledShell,
+  type BundledShellInputs,
+} from "./bundled-shell-sidecar"
 import { CLAUDE_CODE_PIN_REL_PATH, claudeCodePinFor } from "./claude-code-pin"
 import nativeFixture from "./release-binary-native-fixture.json"
-import { senpiWorkerCompileArgs } from "./senpi-worker-compile"
-import { parseBuildInfo, type EngineBuildStamp, type OmoBuildInfo } from "../packages/omo-native/build-info"
+import { RELEASE_COMPILE_ARGS, senpiWorkerCompileArgs } from "./senpi-worker-compile"
+import {
+  parseBuildInfo,
+  resolveEngineBuildStamp,
+  type EngineBuildStamp,
+  type OmoBuildInfo,
+} from "../packages/omo-native/build-info"
 import {
   compileDefinesForOmoBinary,
-  engineBuildDefineArgs,
   omoBinaryEngineStamp,
+  readSenpiPackageJson,
   releaseEngineBuildStamp,
 } from "./engine-build-defines"
+import type { EmbeddedManifestEntry } from "../packages/omo-native/compile-runtime"
 import { keychainHelperPayload, stageKeychainHelper } from "./release-keychain-helper-target"
 import {
   desktopEngineTarget,
   engineTrustHelperTarget,
+  gitJobHelperTarget,
+  memoryFileHelperTarget,
   stageCompiledDesktopEngine,
   stageCompiledEngineTrustHelper,
+  stageCompiledGitJobHelper,
+  stageCompiledMemoryFileHelper,
 } from "./release-desktop-engine-target"
 import { EMBEDDED_PAYLOAD_ROOT, RUNTIME_MANIFEST_REL_PATH } from "./embedded-payload-naming"
+import {
+  RUNTIME_CAPABILITIES_FILE,
+  runtimeCapabilitiesText,
+} from "@oh-my-opencode/account-core/keychain-helper/runtime-capabilities"
 import { reportEmbeddedPayload } from "./embedded-payload-probe"
+import { CODEMODE_BUNDLE_REL_PATH } from "./codemode-entry-bundle"
 
 export { compileDefinesForOmoBinary, reportEmbeddedPayload }
 export type { EmbeddedPayloadReport } from "./embedded-payload-probe"
@@ -57,9 +78,10 @@ export {
 const scriptDir = dirname(fileURLToPath(import.meta.url))
 const repoRoot = resolve(scriptDir, "..")
 const compileEntry = join(repoRoot, "packages", "omo-native", "compile-entry.ts")
+const CODEMODE_PAYLOAD_DIR = "node_modules/@code-yeongyu/senpi-codemode"
 
 /**
- * Hard per-binary size budget (200 MiB). It exists to keep the download and install of one
+ * Hard per-binary size budget (275 MiB). It exists to keep the download and install of one
  * platform binary small: every install, `omo update` and CI smoke fetches the full binary, so
  * growth is a user-facing cost, not just a storage one. A release that crosses it fails loud
  * rather than shipping a quietly larger download. Raised from 150 MiB for 5.1.26, when linux-x64
@@ -72,9 +94,21 @@ const compileEntry = join(repoRoot, "packages", "omo-native", "compile-entry.ts"
  * (an empty `bun build --compile --target=bun-linux-x64`: 90,798,048 bytes on 1.4.3, 109,123,760 on
  * 1.4.4; v5.1.48 rebuilt with 1.4.4 already measures 199,542,960); the compiled JS graph added +409,318
  * and the embedded payload +49,434, which together make up the +18,784,464.
+ * Raised to 210 MiB after the 5.1.67 publish failed: its linux-x64 and linux-x64-baseline binaries measured
+ * 209,889,456 bytes (5.1.66's linux-x64: 209,664,176), +225,280 in one release and 174,256 bytes (0.08%)
+ * over 200 MiB. 210 MiB keeps a hard ceiling with about 5% headroom over that size.
  * `reportBinaryHeadroom` warns well before the next crossing.
+ * Raised to 260 MiB for the bytecode build (#13440; Q 2026-11-14: a modest increase is fine). Full release builds of
+ * one head, plain vs `--bytecode-depth=1`: linux-x64 212,482,224 -> 255,277,232 bytes (+42.8 MB), darwin-arm64
+ * 180,917,090 -> 224,046,434. Full-depth bytecode was 288,950,448 on linux-x64, over this budget, for almost no extra
+ * speed (darwin-arm64 `--version` p50: plain 214 ms, depth 1 33 ms, full 31 ms).
+ * Raised to 275 MiB after the 5.1.134 publish failed: its linux-x64 and linux-x64-baseline binaries measured
+ * 272,828,592 bytes, 198,832 bytes (0.07%) over 260 MiB. 5.1.132's linux-x64 already measured 272,459,952 (0.16 MiB
+ * headroom, warned); the senpi 2026.12.16-3 pin plus that release's code added 368,640. Every other target stayed
+ * under (windows-x64 262,756,864; musl 240,121,256; windows-arm64 246,260,224). 275 MiB keeps a hard ceiling with
+ * about 5.4% headroom over linux-x64, the same margin the 210 MiB raise kept.
  */
-export const MAX_BINARY_BYTES = 200 * 1024 * 1024
+export const MAX_BINARY_BYTES = 275 * 1024 * 1024
 
 /** Below this much headroom under the budget, the build warns so growth is seen a release ahead. */
 export const BINARY_HEADROOM_WARN_BYTES = 5 * 1024 * 1024
@@ -101,10 +135,13 @@ export interface ReleaseBinaryTarget {
   readonly nativePrebuilds: readonly NativePrebuild[]
 }
 
-const nativeFixtureTargets = z.record(z.string(), z.object({
-  available: z.boolean(),
-  prebuildHost: z.string().min(1).nullable(),
-}))
+const nativeFixtureTargets = z.record(
+  z.string(),
+  z.object({
+    available: z.boolean(),
+    prebuildHost: z.string().min(1).nullable(),
+  }),
+)
 const nativeFixtureSchema = z.object({
   $comment: z.string(),
   generatedAt: z.string(),
@@ -126,9 +163,9 @@ const nativeFixtureSchema = z.object({
 function readEnginePin(): string {
   // packages/omo-native is the npm channel that ships the engine, so its pin is
   // authoritative for the binary channel too (both stay lockstep).
-  const nativePackage = JSON.parse(
-    readFileSync(join(repoRoot, "packages", "omo-native", "package.json"), "utf8"),
-  ) as { dependencies?: Record<string, string> }
+  const nativePackage = JSON.parse(readFileSync(join(repoRoot, "packages", "omo-native", "package.json"), "utf8")) as {
+    dependencies?: Record<string, string>
+  }
   const pin = nativePackage.dependencies?.["@code-yeongyu/senpi"]
   if (pin === undefined) {
     throw new Error("packages/omo-native/package.json does not pin @code-yeongyu/senpi")
@@ -156,10 +193,7 @@ const TARGET_DEFINITIONS: readonly (readonly [string, ReleaseBinaryTarget["os"],
 ]
 
 /** Validates the per-package fixture and resolves each available addon's pin. */
-export function loadReleaseBinaryTargets(
-  input: unknown,
-  enginePin = ENGINE_PIN,
-): readonly ReleaseBinaryTarget[] {
+export function loadReleaseBinaryTargets(input: unknown, enginePin = ENGINE_PIN): readonly ReleaseBinaryTarget[] {
   const fixture = nativeFixtureSchema.parse(input)
   return TARGET_DEFINITIONS.map(([target, os, bunTarget]) => {
     const nativePrebuilds: NativePrebuild[] = []
@@ -225,12 +259,7 @@ export function collectStagedFiles(stageDir: string): string[] {
   return collected.sort()
 }
 
-export interface RuntimeManifestEntry {
-  readonly relPath: string
-  readonly sha256: string
-  readonly mode: number
-  readonly size: number
-}
+export type RuntimeManifestEntry = Readonly<EmbeddedManifestEntry>
 
 export interface RuntimeManifest {
   readonly omoAiVersion: string
@@ -267,23 +296,35 @@ export async function buildRuntimeManifest(
         // archives or build hosts that do not expose POSIX permission bits.
         mode: relPath.startsWith("native/prebuilds/") ? 0o755 : stats.mode & 0o777,
         size: stats.size,
+        ...(relPath.endsWith(".zst") ? compressedShellEntry(relPath, readFileSync(absolutePath)) : undefined),
       }
     })
   const releaseEngineBuild =
-    options.engineBuild !== undefined && options.engineBuild.scheme === "epoch"
-      ? options.engineBuild
-      : undefined
-  const digestPayload = options.buildInfo === undefined
-    ? releaseEngineBuild === undefined
-      ? { omoAiVersion: options.omoAiVersion, enginePin: options.enginePin, entries }
-      : { omoAiVersion: options.omoAiVersion, enginePin: options.enginePin, engineBuild: releaseEngineBuild, entries }
-    : { omoAiVersion: options.omoAiVersion, enginePin: options.enginePin, buildInfo: options.buildInfo, entries }
+    options.engineBuild !== undefined && options.engineBuild.scheme === "epoch" ? options.engineBuild : undefined
+  const digestPayload =
+    options.buildInfo === undefined
+      ? releaseEngineBuild === undefined
+        ? { omoAiVersion: options.omoAiVersion, enginePin: options.enginePin, entries }
+        : { omoAiVersion: options.omoAiVersion, enginePin: options.enginePin, engineBuild: releaseEngineBuild, entries }
+      : { omoAiVersion: options.omoAiVersion, enginePin: options.enginePin, buildInfo: options.buildInfo, entries }
   const manifestSha = createHash("sha256").update(JSON.stringify(digestPayload)).digest("hex")
   if (options.buildInfo !== undefined) {
-    return { omoAiVersion: options.omoAiVersion, enginePin: options.enginePin, manifestSha, buildInfo: options.buildInfo, entries }
+    return {
+      omoAiVersion: options.omoAiVersion,
+      enginePin: options.enginePin,
+      manifestSha,
+      buildInfo: options.buildInfo,
+      entries,
+    }
   }
   if (releaseEngineBuild !== undefined) {
-    return { omoAiVersion: options.omoAiVersion, enginePin: options.enginePin, manifestSha, engineBuild: releaseEngineBuild, entries }
+    return {
+      omoAiVersion: options.omoAiVersion,
+      enginePin: options.enginePin,
+      manifestSha,
+      engineBuild: releaseEngineBuild,
+      entries,
+    }
   }
   return { omoAiVersion: options.omoAiVersion, enginePin: options.enginePin, manifestSha, entries }
 }
@@ -332,7 +373,16 @@ export function reportBinaryHeadroom(
 
 // Mirrors PAYLOAD_DIRECTORIES / PAYLOAD_FILES in script/build-omo-native.ts (locked by build-omo-binary.test.ts).
 export const PLUGIN_PAYLOAD_DIRECTORIES = ["extensions", "skills", "skills-conditional", "runtime"] as const
-export const PLUGIN_PAYLOAD_FILES = ["package.json", "CHANGELOG.md", "README.md", "NOTICE", "LICENSE", "daemon-launch-spec.json", "telemetry-schema.json", "telemetry-schema.omo-cloud.json"] as const
+export const PLUGIN_PAYLOAD_FILES = [
+  "package.json",
+  "CHANGELOG.md",
+  "README.md",
+  "NOTICE",
+  "LICENSE",
+  "daemon-launch-spec.json",
+  "telemetry-schema.json",
+  "telemetry-schema.omo-cloud.json",
+] as const
 
 const EXPORT_HTML_KEEP = new Set([
   "template.html",
@@ -394,7 +444,7 @@ function stageSource(source: SidecarSource, stageDir: string, staged: Set<string
  * engine sidecars UNION plugin payload UNION native prebuilds UNION stamped package.json.
  * Native files come from the fixture, even when they must be fetched at staging time.
  */
-export function resolveExpectedSidecarRelPaths(target: ReleaseBinaryTarget): string[] {
+export function resolveExpectedSidecarRelPaths(target: ReleaseBinaryTarget, shell?: BundledShellInputs): string[] {
   const relPaths = new Set<string>(["package.json"])
   const collectFrom = (from: string, to: string): void => {
     if (!existsSync(from)) return
@@ -408,6 +458,7 @@ export function resolveExpectedSidecarRelPaths(target: ReleaseBinaryTarget): str
     }
   }
   for (const source of engineSidecarSources()) collectFrom(source.from, source.to)
+  relPaths.add(`${CODEMODE_PAYLOAD_DIR}/${CODEMODE_BUNDLE_REL_PATH}`)
   // The staged plugin is build-omo-native's payload allowlist, not the whole
   // source plugin dir (mirrors PAYLOAD_* in script/build-omo-native.ts).
   const pluginDir = join(repoRoot, "packages", "omo-senpi", "plugin")
@@ -427,6 +478,11 @@ export function resolveExpectedSidecarRelPaths(target: ReleaseBinaryTarget): str
   if (keychainHelper !== null) relPaths.add(keychainHelper)
   const trustHelper = engineTrustHelperTarget(target.target).payload
   if (trustHelper !== null) relPaths.add(trustHelper)
+  const gitJobHelper = gitJobHelperTarget(target.target).payload
+  if (gitJobHelper !== null) relPaths.add(gitJobHelper)
+  const memoryFileHelper = memoryFileHelperTarget(target.target).payload
+  if (memoryFileHelper !== null) relPaths.add(memoryFileHelper)
+  for (const relPath of bundledShellRelPaths(target.target, shell)) relPaths.add(relPath)
   return [...relPaths].sort()
 }
 
@@ -498,9 +554,9 @@ function resolveNativePackageDir(packageName: string): string | undefined {
   if (packageName === "@code-yeongyu/senpi") return senpiPackageDir
   const packageDir = resolvePackageDir(packageName)
   // The installed engine currently declares senpi-pty through this npm alias.
-  return packageDir ?? (packageName === "@code-yeongyu/senpi-pty"
-    ? resolvePackageDir("@earendil-works/pi-pty")
-    : undefined)
+  return (
+    packageDir ?? (packageName === "@code-yeongyu/senpi-pty" ? resolvePackageDir("@earendil-works/pi-pty") : undefined)
+  )
 }
 
 /** Stages exactly the promised addon, preferring the installed package over npm. */
@@ -540,6 +596,21 @@ export function stageNativePrebuild(
   }
 }
 
+/** Stages the engine's sidecar files, with codemode's entry bundled into one file (omo#17921). */
+export function stageEngineSidecars(stageDir: string, staged: Set<string>): void {
+  for (const source of engineSidecarSources()) {
+    const excluded = process.env.OMO_SIDECAR_EXCLUDE
+    if (
+      excluded &&
+      (source.to.endsWith(`/node_modules/${excluded}`) || source.to.includes(`/node_modules/${excluded}/`))
+    )
+      continue
+    stageSource(source, stageDir, staged)
+  }
+  runCommand("bun", ["run", "script/codemode-entry-bundle.ts", join(stageDir, CODEMODE_PAYLOAD_DIR)], repoRoot)
+  staged.add(`${CODEMODE_PAYLOAD_DIR}/${CODEMODE_BUNDLE_REL_PATH}`)
+}
+
 /**
  * Stages the full sidecar parity set for `target` into `stageDir` and returns
  * the staged payload-relative paths.
@@ -561,19 +632,24 @@ export function stageSidecarPayload(
   if (keychainHelper !== null) staged.add(keychainHelper)
   const trustHelper = stageCompiledEngineTrustHelper(target.target, stageDir, desktopEngineSourceRoot)
   if (trustHelper !== null) staged.add(trustHelper)
+  const gitJobHelper = stageCompiledGitJobHelper(target.target, stageDir, desktopEngineSourceRoot)
+  if (gitJobHelper !== null) staged.add(gitJobHelper)
+  const memoryFileHelper = stageCompiledMemoryFileHelper(target.target, stageDir, desktopEngineSourceRoot)
+  if (memoryFileHelper !== null) staged.add(memoryFileHelper)
+  for (const relPath of stageBundledShell(target.target, stageDir)) staged.add(relPath)
   const releaseEngineBuild = releaseEngineBuildStamp(omoBinaryEngineStamp(buildInfo, senpiPackageDir))
-  writeFileSync(join(stageDir, "package.json"), createStampedPackageJson(omoAiVersion, buildInfo, releaseEngineBuild), "utf8")
+  writeFileSync(
+    join(stageDir, "package.json"),
+    createStampedPackageJson(omoAiVersion, buildInfo, releaseEngineBuild),
+    "utf8",
+  )
   staged.add("package.json")
   const claudeCodePin = claudeCodePinFor(target.target, repoRoot)
   if (claudeCodePin !== undefined) {
     writeFileSync(join(stageDir, CLAUDE_CODE_PIN_REL_PATH), claudeCodePin, "utf8")
     staged.add(CLAUDE_CODE_PIN_REL_PATH)
   }
-  for (const source of engineSidecarSources()) {
-    const excluded = process.env.OMO_SIDECAR_EXCLUDE
-    if (excluded && (source.to.endsWith(`/node_modules/${excluded}`) || source.to.includes(`/node_modules/${excluded}/`))) continue
-    stageSource(source, stageDir, staged)
-  }
+  stageEngineSidecars(stageDir, staged)
   stagePluginPayload(stageDir, staged)
   for (const entry of target.nativePrebuilds) stageNativePrebuild(entry, stageDir, staged)
   return [...staged].sort()
@@ -613,7 +689,9 @@ export async function buildReleaseBinary(
     // spelling. Basename is preserved, so embedded names stay
     // `${EMBEDDED_PAYLOAD_ROOT}/<relPath>`.
     const stageDir = realpathSync(stagedRoot)
-    const stamp = omoBinaryEngineStamp(options.buildInfo, senpiPackageDir)
+    const engine = { buildInfo: options.buildInfo, senpiPackage: readSenpiPackageJson(senpiPackageDir) }
+    const stamp = resolveEngineBuildStamp(engine)
+    const engineDefines = compileDefinesForOmoBinary(engine)
     stageSidecarPayload(target, stageDir, options.omoAiVersion, options.buildInfo)
 
     const manifest = await buildRuntimeManifest(stageDir, {
@@ -622,9 +700,16 @@ export async function buildReleaseBinary(
       buildInfo: options.buildInfo,
       engineBuild: releaseEngineBuildStamp(stamp),
     })
-    writeFileSync(join(stageDir, RUNTIME_MANIFEST_REL_PATH), runtimeManifestFileContent(manifest, target.target), "utf8")
+    writeFileSync(
+      join(stageDir, RUNTIME_MANIFEST_REL_PATH),
+      runtimeManifestFileContent(manifest, target.target),
+      "utf8",
+    )
 
     mkdirSync(outDir, { recursive: true })
+    // RULING-74: every runtime ships its declared capabilities beside it; the desktop bundles this file with the
+    // runtime and its keychain helper, and the CLI hands off only to a runtime that declares the contract.
+    writeFileSync(join(outDir, RUNTIME_CAPABILITIES_FILE), runtimeCapabilitiesText(), "utf8")
     const binaryPath = join(outDir, target.binaryName)
 
     // Probe BEFORE the expensive target compile: a bun that predates the
@@ -641,7 +726,6 @@ export async function buildReleaseBinary(
       )
     }
 
-    // Flags mirror senpi's own scripts.build:binary (node_modules/@code-yeongyu/senpi/package.json).
     // A binary that fails post-compile verification must not survive on disk.
     let compileOutput: string
     try {
@@ -651,14 +735,14 @@ export async function buildReleaseBinary(
           "build",
           "--compile",
           `--target=${target.bunTarget}`,
-          "--minify-whitespace",
+          ...RELEASE_COMPILE_ARGS,
           "--compile-autoload-package-json",
           "--no-compile-autoload-dotenv",
           "--no-compile-autoload-bunfig",
           `--asset=${stageDir}`,
           compileEntry,
           ...senpiWorkerCompileArgs(repoRoot),
-          ...engineBuildDefineArgs(stamp),
+          ...engineDefines,
           "--outfile",
           binaryPath,
         ],

@@ -29,7 +29,7 @@ Examples of a valid toggle proof:
 | Env var overrides library default, and the override is wrong | Unset the env var → bug goes away. Reset it → bug comes back. |
 | Async task is not awaited | Add `await` → bug goes away. Remove `await` → bug comes back. |
 | Third-party SDK uses hardcoded URL | Monkey-patch SDK to use env URL → bug goes away. Unpatch → bug comes back. |
-| Race condition on shared state | Add a mutex → bug goes away under load. Remove mutex → bug comes back under load. |
+| Race condition on shared state | The model without the guard returns the failing order and passes with it; the test that forces that order flips the same way. |
 
 If you can't construct a toggle proof, you haven't confirmed the cause. Run one more round.
 
@@ -99,6 +99,8 @@ Resist all of these. Fix the bug. Note the surrounding issues for follow-up. Mov
 Only cleanup directly related to the fix. Do not re-architect.
 
 If the code around the fix is rough, note it in the journal as a follow-up for the user; do not expand scope here. Refactoring during a bugfix is how one-line fixes turn into hundred-line diffs nobody can review.
+
+**The one carve-out, and it runs before step 2, not after green:** if the fix must add lines to a file that already exceeds the `programming` skill's 250 pure-LOC ceiling (its DEFECT row forbids new lines in that file), first extract the unit you are touching into its own file as a separate, behavior-preserving move (the red test still fails for the same reason, every other test still passes), journal it, then make the minimal fix in the extracted file. The `programming` skill's SIZE_OK and pure-data-table exceptions still apply. That split ships with the fix; any other rough code stays a follow-up.
 
 ### 4. Regression — full suite green
 

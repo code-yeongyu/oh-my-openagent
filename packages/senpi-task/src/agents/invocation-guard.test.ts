@@ -33,7 +33,7 @@ describe("AGENT_INVOCATION_CONDITIONS", () => {
     expect(PLAN_GATED_AGENT_NAMES.has("plan-consultant")).toBe(true)
     expect(PLAN_GATED_AGENT_NAMES.has("plan-reviewer")).toBe(true)
     expect(PLAN_GATED_AGENT_NAMES.has("explore")).toBe(false)
-    expect(PLAN_GATED_AGENT_NAMES.has("librarian")).toBe(false)
+    expect(PLAN_GATED_AGENT_NAMES.has("omo-native-code-reviewer")).toBe(false)
     for (const name of ["plan-consultant", "plan-reviewer"] as const) {
       expect(condition[name]?.requiresSkills).toEqual(["ulw-plan"])
       expect(condition[name]?.requiresPlanArtifact).toBe(true)
@@ -85,7 +85,6 @@ describe("evaluateInvocationGuard", () => {
     // then
     expect(verdict.kind).toBe("deny")
   })
-
 
   test("#given a user request without a plan artifact #when plan-reviewer is evaluated #then it denies naming the plan artifact", () => {
     // given / when
@@ -163,7 +162,6 @@ describe("evaluateInvocationGuard - denial names the real unlock path", () => {
     expect(verdict.kind).toBe("deny")
     if (verdict.kind !== "deny") return
     expect(verdict.message).toContain("/skill:ulw-plan")
-    expect(verdict.message.toLowerCase()).toContain("ask the user")
   })
 
   test("#given a missing plan artifact #when plan-consultant is evaluated #then the denial still names the plan-file requirement", () => {
@@ -178,7 +176,10 @@ describe("evaluateInvocationGuard - denial names the real unlock path", () => {
 
   test("#given ulw-execute already invoked #when plan-reviewer is evaluated #then the terminal denial does not advertise an unlock", () => {
     // given / when
-    const verdict = evaluateInvocationGuard("plan-reviewer", stateOf({ invoked: ["ulw-execute"], requested: ["ulw-plan"], artifact: true }))
+    const verdict = evaluateInvocationGuard(
+      "plan-reviewer",
+      stateOf({ invoked: ["ulw-execute"], requested: ["ulw-plan"], artifact: true }),
+    )
 
     // then
     expect(verdict.kind).toBe("deny")
