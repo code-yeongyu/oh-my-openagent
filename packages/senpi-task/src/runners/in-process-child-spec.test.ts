@@ -243,8 +243,10 @@ describe("InProcessRunner prompt envelope", () => {
     const options: CreateAgentSessionOptions[] = []
     const runner = new InProcessRunner({
       createSession: async (created) => {
+        const child = sessions[options.length]
+        if (!child) throw new Error("Unexpected extra child session")
         options.push(created)
-        return sessions[options.length - 1]!.session
+        return child.session
       },
     })
     const first = await runner.start(
@@ -261,8 +263,7 @@ describe("InProcessRunner prompt envelope", () => {
         toolDenylist: ["bash"],
       }),
     )
-    sessions[0]!.resolvePrompt()
-    sessions[1]!.resolvePrompt()
+    for (const child of sessions) child.resolvePrompt()
     await Promise.all([first.waitForIdle(), second.waitForIdle()])
     expect(options[0]?.tools).toEqual(["read", "bash"])
     expect(options[0]?.excludeTools).toEqual(["grep"])
