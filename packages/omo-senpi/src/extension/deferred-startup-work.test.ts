@@ -1,6 +1,6 @@
 /// <reference types="bun-types" />
 
-import { afterEach, beforeEach, describe, expect, it, mock, spyOn } from "bun:test"
+import { afterEach, beforeEach, describe, expect, it, jest, mock, spyOn } from "bun:test"
 
 import { FakeExtensionAPI } from "../../test-support/fake-extension-api"
 import * as formatterModule from "../components/formatter/formatter"
@@ -56,6 +56,7 @@ function recordingScheduler(scheduled: Scheduled[]): (run: () => void) => () => 
 }
 
 afterEach(() => {
+  jest.useRealTimers()
   mock.restore()
 })
 
@@ -188,7 +189,7 @@ describe("deferred session_start work", () => {
     expect(ran).toBe(0)
   })
 
-  it("#given the production first-paint gate #when session_start fires #then the work waits for the first post-paint edge", async () => {
+  it("#given the production first-request gate #when session_start fires #then the work waits until the first request has left", async () => {
     // given
     const pi = new FakeExtensionAPI()
     let ran = 0
@@ -202,10 +203,10 @@ describe("deferred session_start work", () => {
         })
       },
     }
+    jest.useFakeTimers()
     await composeOmoSenpiExtension([probe], { logger: silentLogger })(pi)
 
-    expect(pi.handlers.find((registration) => registration.event === "before_agent_start")?.options).toEqual({
-      previewSafe: true,
+    expect(pi.handlers.find((registration) => registration.event === "before_provider_request")?.options).toEqual({
       runs: "brain",
     })
 
@@ -215,14 +216,15 @@ describe("deferred session_start work", () => {
     // then
     expect(ran).toBe(0)
 
-    // when
-    await pi.dispatch("before_agent_start", { type: "before_agent_start", preview: true }, { ui: {} })
+    // when a prompt is submitted, the work still waits for that turn's request to leave
+    await pi.dispatch("input", { type: "input", text: "hi" }, { ui: {} })
 
     // then
     expect(ran).toBe(0)
 
-    // when
-    await pi.dispatch("before_agent_start", { type: "before_agent_start" }, { ui: {} })
+    // when the provider request has left
+    await pi.dispatch("before_provider_request", { type: "before_provider_request", payload: {} }, { ui: {} })
+    jest.advanceTimersByTime(1)
 
     // then
     expect(ran).toBe(1)
