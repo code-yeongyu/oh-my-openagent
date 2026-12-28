@@ -118,13 +118,13 @@ test("persistent worker pool reuses at most 2 workers across models and recovers
     [
       'import { appendFileSync } from "node:fs"',
       `appendFileSync(${JSON.stringify(log)}, \`import \${process.pid}\\n\`)`,
-      'export const parseConfig = () => ({ checkDeadlock: false })',
-      'export const formatValue = (v) => JSON.stringify(v)',
+      "export const parseConfig = () => ({ checkDeadlock: false })",
+      "export const formatValue = (v) => JSON.stringify(v)",
       'export const compile = async ({ source }) => ({ mode: source.trim(), config: "CHECK_DEADLOCK FALSE\\n" })',
-      'export const check = async ({ mode }) => {',
+      "export const check = async ({ mode }) => {",
       '  if (mode === "crash") process.exit(3)',
       '  return { status: "success", generatedStates: 3, distinctStates: 2, depth: 1 }',
-      '}',
+      "}",
     ].join("\n"),
   )
 
