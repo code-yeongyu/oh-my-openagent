@@ -98,14 +98,6 @@ export function legacyOmoBins(entries: readonly OmoBinEntry[]): readonly OmoBinE
   return entries.filter((entry) => entry.kind === "legacy")
 }
 
-export function nativeOmoBin(entries: readonly OmoBinEntry[]): OmoBinEntry | null {
-  return entries.find((entry) => entry.kind === "native") ?? null
-}
-
-export function firstOmoBinOnPath(entries: readonly OmoBinEntry[]): OmoBinEntry | null {
-  return entries.find((entry) => entry.onPath) ?? null
-}
-
 function classify(owner: OmoBinOwner | null): OmoBinKind {
   if (owner === null) return "foreign"
   if (owner.name === NATIVE_OMO_PACKAGE) return "native"

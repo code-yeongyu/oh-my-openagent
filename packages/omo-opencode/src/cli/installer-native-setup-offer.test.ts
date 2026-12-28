@@ -40,9 +40,9 @@ function outcome(verified: boolean): NativeInstallOutcome {
     ok: true,
     verified,
     ...(verified ? { omoBinPath: VERIFIED_BIN } : {}),
-    plan: { packageManager: "bun", command: "bun", args: ["add", "-g", "omo-ai@beta"] },
+    plan: { command: "bash", args: [], manualCommand: "curl x | bash" },
     notes: [],
-    warnings: verified ? [] : ['Put omo-ai first: export PATH="/sandbox/.bun/bin:$PATH"'],
+    warnings: verified ? [] : ["/sandbox/omo --version did not answer"],
   }
 }
 

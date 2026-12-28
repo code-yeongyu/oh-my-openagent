@@ -1,6 +1,6 @@
-import { firstOmoBinOnPath, nativeOmoBin, scanOmoBins } from "./legacy-omo-bin"
-import type { OmoBinEntry, OmoBinEnvironment } from "./legacy-omo-bin"
-import { describePackage } from "./repair-legacy-omo-bin"
+import { readFileSync } from "node:fs"
+import { dirname, join } from "node:path"
+import type { OmoBinEnvironment } from "./legacy-omo-bin"
 
 export interface OmoVersionProbeResult {
   readonly exitCode: number
@@ -12,62 +12,47 @@ export type OmoVersionProbe = (command: string, args: readonly string[]) => Prom
 export type OmoCommandVerification =
   | {
       readonly ok: true
-      /** The omo-ai `omo` that was verified. */
+      /** The installed `omo` that was verified. */
       readonly binPath: string
       readonly notes: readonly string[]
-      readonly warnings: readonly string[]
     }
-  | { readonly ok: false; readonly notes: readonly string[]; readonly warnings: readonly string[] }
+  | { readonly ok: false; readonly warnings: readonly string[] }
 
-function pathOrderFix(directory: string, isWindows: boolean): string {
-  return isWindows ? `set PATH=${directory};%PATH%` : `export PATH="${directory}:$PATH"`
+/** Where the install script's latest run put `omo`, from the receipt it writes (docs/reference/omo-install-contract.md). */
+function installedOmo(homeDir: string): string | null {
+  try {
+    const receipt: unknown = JSON.parse(readFileSync(join(homeDir, ".omo", "install.json"), "utf8"))
+    const { schema, binPath } = Object.fromEntries(Object.entries(Object(receipt)))
+    return schema === 1 && typeof binPath === "string" ? binPath : null
+  } catch {
+    // Missing or unreadable: the caller tells the user to check by hand.
+    return null
+  }
 }
 
+/** Asks the omo that was just installed for its version. PATH is not asked: this process still has the old one. */
 export async function verifyOmoCommand(options: {
   readonly environment: OmoBinEnvironment
+  readonly homeDir: string
   readonly probeVersion: OmoVersionProbe
 }): Promise<OmoCommandVerification> {
-  const entries = scanOmoBins(options.environment)
-  const native = nativeOmoBin(entries)
-  const resolved = firstOmoBinOnPath(entries)
-
-  if (native === null) {
+  const binPath = installedOmo(options.homeDir)
+  if (binPath === null) {
     return {
       ok: false,
-      notes: [],
-      warnings: [
-        "Could not find an omo command owned by omo-ai after the install. Run omo --version yourself to check.",
-      ],
+      warnings: ["Could not find the omo that was installed. Open a new terminal and run omo --version to check."],
     }
   }
-
-  if (!native.onPath) {
-    return {
-      ok: false,
-      notes: [],
-      warnings: [
-        `omo-ai installed ${native.binPath}, but ${native.directory} is not on PATH. Add it: ${pathOrderFix(native.directory, options.environment.isWindows)}`,
-      ],
-    }
-  }
-
-  if (resolved !== null && resolved.binPath !== native.binPath) {
-    return { ok: false, notes: [], warnings: [shadowWarning(resolved, native, options.environment.isWindows)] }
-  }
-
-  const probe = await options.probeVersion(native.binPath, ["--version"])
+  const probe = await options.probeVersion(binPath, ["--version"])
   const printed = probe.stdout.trim().split("\n")[0] ?? ""
   if (probe.exitCode !== 0 || !printed.startsWith("omo ")) {
     return {
       ok: false,
-      notes: [],
-      warnings: [`omo --version did not report omo-ai (exit ${probe.exitCode}): ${printed || "no output"}`],
+      warnings: [`${binPath} --version did not answer (exit ${probe.exitCode}): ${printed || "no output"}`],
     }
   }
-
-  return { ok: true, binPath: native.binPath, notes: [`omo --version reports ${printed}`], warnings: [] }
-}
-
-function shadowWarning(resolved: OmoBinEntry, native: OmoBinEntry, isWindows: boolean): string {
-  return `omo on PATH still resolves to ${resolved.binPath} (${describePackage(resolved)}), not to the omo-ai command at ${native.binPath}. Put omo-ai first: ${pathOrderFix(native.directory, isWindows)}`
+  const notes = [`${binPath} is ${printed}`]
+  if (!options.environment.pathDirectories.includes(dirname(binPath)))
+    notes.push("Open a new terminal to use omo there.")
+  return { ok: true, binPath, notes }
 }
