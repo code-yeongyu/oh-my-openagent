@@ -2116,7 +2116,7 @@
   },
   "script/build-omo-binary.test.ts": {
     "omo-testing/no-flake-masking": 4,
-    "typescript/no-non-null-assertion": 11
+    "typescript/no-non-null-assertion": 9
   },
   "script/build-omo-binary.ts": {
     "typescript/no-non-null-assertion": 1

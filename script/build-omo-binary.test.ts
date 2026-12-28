@@ -62,7 +62,7 @@ function stageParityFixture(stageDir: string, relPaths: readonly string[]): void
   }
 }
 
-const GREP_HOSTS: Readonly<Record<string, string | null>> = {
+const PREBUILD_HOSTS: Readonly<Record<string, string | null>> = {
   "darwin-arm64": "darwin-arm64",
   "darwin-x64": "darwin-x64",
   "darwin-x64-baseline": "darwin-x64",
@@ -77,38 +77,23 @@ const GREP_HOSTS: Readonly<Record<string, string | null>> = {
   "windows-arm64": "win32-arm64",
 }
 
-function nativeFixture(grepPublished = false) {
+function nativeFixture(published = false) {
+  const targets = (available: (target: string) => boolean) =>
+    Object.fromEntries(
+      Object.entries(PREBUILD_HOSTS).map(([target, prebuildHost]) => [
+        target,
+        { available: prebuildHost !== null && available(target), prebuildHost },
+      ]),
+    )
   return {
     $comment: "Native prebuild test fixture",
     generatedAt: "2026-09-14",
     prebuilds: {
       senpi_pty: {
         packageName: "@code-yeongyu/senpi-pty",
-        pinSource: "ptyPin",
-        pin: "2026.8.24",
-        targets: Object.fromEntries(
-          Object.keys(GREP_HOSTS).map((target) => [
-            target,
-            {
-              available: target === "darwin-arm64",
-              prebuildHost: target === "darwin-arm64" ? target : null,
-            },
-          ]),
-        ),
+        targets: targets((target) => published || target === "darwin-arm64"),
       },
-      senpi_grep: {
-        packageName: "@code-yeongyu/senpi",
-        pinSource: "enginePin",
-        targets: Object.fromEntries(
-          Object.entries(GREP_HOSTS).map(([target, prebuildHost]) => [
-            target,
-            {
-              available: grepPublished && prebuildHost !== null,
-              prebuildHost,
-            },
-          ]),
-        ),
-      },
+      senpi_grep: { packageName: "@code-yeongyu/senpi", targets: targets(() => published) },
     },
   }
 }
@@ -203,7 +188,7 @@ describe("RELEASE_BINARY_TARGETS", () => {
     expect(posixNames).toEqual(posixTargets.map((entry) => `omo-${entry.target}`))
   })
 
-  test("#given the native fixture on disk #when loaded #then every package covers all targets without changing either pin", () => {
+  test("#given the native fixture on disk #when loaded #then every package covers all targets at the engine pin", () => {
     const fixture = JSON.parse(
       readFileSync(join(scriptDir, "release-binary-native-fixture.json"), "utf8"),
     ) as ReturnType<typeof nativeFixture>
@@ -218,12 +203,12 @@ describe("RELEASE_BINARY_TARGETS", () => {
     }
   })
 
-  test("#given the native fixture #when loaded #then available entries resolve their own pin source", () => {
+  test("#given the native fixture #when loaded #then available entries resolve to the engine pin", () => {
     const fixture = nativeFixture()
     fixture.prebuilds.senpi_grep.targets["darwin-arm64"]!.available = true
     const target = binaryBuilder.loadReleaseBinaryTargets(fixture, "1.2.3-test")[0]!
     expect(target.nativePrebuilds).toEqual([
-      { fileStem: "senpi_pty", packageName: "@code-yeongyu/senpi-pty", pin: "2026.8.24", host: "darwin-arm64" },
+      { fileStem: "senpi_pty", packageName: "@code-yeongyu/senpi-pty", pin: "1.2.3-test", host: "darwin-arm64" },
       { fileStem: "senpi_grep", packageName: "@code-yeongyu/senpi", pin: "1.2.3-test", host: "darwin-arm64" },
     ])
     expect(target.enginePin).toBe("1.2.3-test")
@@ -260,11 +245,9 @@ describe("RELEASE_BINARY_TARGETS", () => {
     const fixture = JSON.parse(
       readFileSync(join(scriptDir, "release-binary-native-fixture.json"), "utf8"),
     ) as ReturnType<typeof nativeFixture>
-    const grepHosts = Object.fromEntries(
-      Object.entries(fixture.prebuilds.senpi_grep.targets).map(([target, entry]) => [target, entry.prebuildHost]),
-    )
-    expect(grepHosts).toEqual(GREP_HOSTS)
     for (const prebuild of Object.values(fixture.prebuilds)) {
+      const hosts = Object.entries(prebuild.targets).map(([target, entry]) => [target, entry.prebuildHost])
+      expect(Object.fromEntries(hosts)).toEqual(PREBUILD_HOSTS)
       for (const [target, entry] of Object.entries(prebuild.targets)) {
         if (target.endsWith("-baseline")) {
           expect(entry.prebuildHost).toBe(prebuild.targets[target.replace(/-baseline$/, "")]!.prebuildHost)
@@ -431,7 +414,7 @@ describe("native prebuild staging", () => {
     const entry = {
       fileStem,
       packageName: fileStem === "senpi_pty" ? "@code-yeongyu/senpi-pty" : "@code-yeongyu/senpi",
-      pin: fileStem === "senpi_pty" ? "2026.8.24" : "1.2.3-test",
+      pin: "1.2.3-test",
       host: "darwin-arm64",
     }
     const relPath = `native/prebuilds/${entry.host}/${entry.fileStem}.${entry.host}.node`
@@ -500,13 +483,29 @@ describe("native prebuild staging", () => {
     })
   }
 
+  test("#given the installed packages #when the native fixture is compared #then it promises every host they ship", () => {
+    const onDisk: unknown = JSON.parse(readFileSync(join(scriptDir, "release-binary-native-fixture.json"), "utf8"))
+    expect(() => binaryBuilder.assertNativeFixtureCoversShippedPrebuilds(onDisk)).not.toThrow()
+    expect(() => binaryBuilder.assertNativeFixtureCoversShippedPrebuilds(nativeFixture())).toThrow(
+      /senpi_pty.*darwin-x64, linux-arm64, linux-x64, win32-arm64, win32-x64/,
+    )
+  })
+
   test("#given an installed PTY alias #when staged #then local resolution avoids the registry", () => {
     const root = makeTempDir("omo-installed-prebuild-")
     try {
-      const entry = RELEASE_BINARY_TARGETS[0]!.nativePrebuilds[0]!
       const staged = new Set<string>()
-      binaryBuilder.stageNativePrebuild(entry, root, staged, { runCommand: unexpectedPack })
-      expect([...staged]).toEqual(["native/prebuilds/darwin-arm64/senpi_pty.darwin-arm64.node"])
+      for (const target of RELEASE_BINARY_TARGETS) {
+        const entry = target.nativePrebuilds.find((prebuild) => prebuild.fileStem === "senpi_pty")
+        if (entry !== undefined) {
+          binaryBuilder.stageNativePrebuild(entry, root, staged, { runCommand: unexpectedPack })
+        }
+      }
+      expect([...staged].sort()).toEqual(
+        ["darwin-arm64", "darwin-x64", "linux-arm64", "linux-x64", "win32-arm64", "win32-x64"].map(
+          (host) => `native/prebuilds/${host}/senpi_pty.${host}.node`,
+        ),
+      )
     } finally {
       rmSync(root, { recursive: true, force: true })
     }
