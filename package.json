@@ -80,6 +80,7 @@
     "packages/lsp-core/src",
     "packages/lsp-tools-mcp/dist",
     "packages/lsp-daemon/package.json",
+    "packages/lsp-daemon/runtime.toml",
     "packages/lsp-daemon/dist",
     "packages/git-bash-mcp/package.json",
     "packages/git-bash-mcp/dist",

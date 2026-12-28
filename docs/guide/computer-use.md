@@ -31,7 +31,7 @@ The tool comes with a `computer-use` skill, the full helper reference. If you al
 
 - **Compiled OmO binary:** the engine is staged inside the extracted runtime on macOS (arm64, x64), Linux (x64 and arm64, glibc) and Windows (x64 and arm64). Musl Linux has no released engine.
 - **npm install (`omo-ai`):** the npm package carries no native binaries. On first use, OmO looks for an engine for its own release version under `~/.omo/cache/senpi-desktop-engine/<version>/<host>/`, and when none is there it downloads the matching asset from the OmO GitHub release and verifies it against the release's checksum file before running it.
-- **Your own build:** set `computer.engine_path` to a binary, or build one in a checkout with `cargo build --release -p senpi-desktop-engine`.
+- **Your own build:** set `computer.engine_path` in `~/.omo/omo.jsonc` to a binary (a project's file cannot set it), or build one in a checkout with `cargo build --release -p senpi-desktop-engine`.
 
 Without `computer.engine_path`, the locator checks the extracted runtime (`OMO_PACKAGE_DIR`), the compiled executable's sidecar at `native/prebuilds/<host>/senpi-desktop-engine`, the `@oh-my-opencode/senpi-desktop-engine` package's native prebuild, and the development build at `target/release/senpi-desktop-engine` (`packages/senpi-desktop-engine/src/locator.ts`). A candidate carrying macOS's `com.apple.quarantine` attribute is skipped and reported, never cleared, with one exception: a sidecar inside the launcher's own installation is accepted when its canonical path stays under that launcher's `native/prebuilds/` and its SHA-256 matches the host entry in `native/prebuilds/senpi-desktop-engine-checksums.txt`. The launcher's build writes this file for the engine bytes as packaged, including any re-signing. A missing or invalid checksum file, a digest mismatch, or a symlink escaping the installation keeps the refusal. This exception does not apply to an explicit `computer.engine_path` or the other locations. Hosts with no released engine (Linux arm64, Windows arm64) keep the tool registered and report `native-unavailable` on first use.
 
@@ -108,7 +108,7 @@ Background delivery depends on the target toolkit and the requested action. Chro
 
 ## Configure it
 
-Put the `computer` block in `~/.omo/omo.jsonc` (or `~/.omo/omo.json`) for your account, or `.omo/omo.jsonc` in a project. The closest project layer wins. You may place it under `"[native]"` or at the shared top level; either way it is effective only in OmO Native. All keys are optional. Most use **snake_case**; the virtual-cursor setting is `showCursor`:
+Put the `computer` block in `~/.omo/omo.jsonc` (or `~/.omo/omo.json`) for your account, or `.omo/omo.jsonc` in a project. The closest project layer wins, except for the settings that [only your own file sets or a project can only turn off](../reference/configuration.md). You may place it under `"[native]"` or at the shared top level; either way it is effective only in OmO Native. All keys are optional. Most use **snake_case**; the virtual-cursor setting is `showCursor`:
 
 ```jsonc
 {
@@ -131,14 +131,14 @@ Put the `computer` block in `~/.omo/omo.jsonc` (or `~/.omo/omo.json`) for your a
 | `max_width` | `3840` | Largest screenshot width in pixels; bigger captures are scaled down |
 | `max_height` | `2400` | Largest screenshot height in pixels |
 | `screenshot_max_bytes` | `5000000` | Largest inline screenshot; a bigger one is returned only as a file path |
-| `stop_hotkey` | `ctrl+alt+cmd+escape` on macOS, `ctrl+alt+shift+escape` elsewhere | The global stop chord |
+| `stop_hotkey` | `ctrl+alt+cmd+escape` on macOS, `ctrl+alt+shift+escape` elsewhere | The global stop chord. Read from `~/.omo/omo.jsonc` only |
 | `allow_host_relay_only_stop` | `false` | Allow input when the global chord cannot be armed, with `/computer stop` as the only stop path |
 | `macos_canary` | `"session"` | The macOS background-delivery check; `"off"` skips the check and its dialog |
-| `audit_log.enabled` | `true` | Write the mutating-action audit log |
+| `audit_log.enabled` | `true` | Write the mutating-action audit log. Read from `~/.omo/omo.jsonc` only |
 | `screenshot_gc.enabled` | `true` | Delete stale screenshot files |
 | `screenshot_gc.stale_ms` | `43200000` (12 hours) | Age after which a screenshot file is deleted |
 | `screenshot_gc.scan_interval_ms` | `1800000` (30 minutes) | How often stale screenshots are swept |
-| `engine_path` | unset | Use this engine binary instead of locating or downloading one |
+| `engine_path` | unset | Use this engine binary instead of locating or downloading one. Read from `~/.omo/omo.jsonc` only; a relative path counts from your home folder |
 | `cua_adapter` | `false` | Also register `computer_actions`, OpenAI computer-use actions over the same permissions, audit and stop path |
 
 The schema is `packages/omo-config-core/src/schema/computer.ts`; the defaults are resolved in `packages/senpi-desktop-tool/src/settings.ts`. An invalid block is reported in the log and the component stays unregistered for that session. Start a new session after changing the file.

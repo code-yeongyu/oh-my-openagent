@@ -210,6 +210,8 @@ async function runSupervisedChild(input: {
   let supervisor: ReturnType<typeof spawn>
   try {
     supervisor = spawn(process.execPath, [input.supervisorPath ?? defaultSupervisorPath(), input.runDir], {
+      // The runtime reads its own configuration from the folder it starts in, so a helper starts in omo's.
+      cwd: input.runDir,
       env: { ...process.env, ...input.env, BUN_BE_BUN: "1" },
       detached: true,
       stdio: ["ignore", "ignore", supervisorStderrFd],
