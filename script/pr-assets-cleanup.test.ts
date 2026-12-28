@@ -14,8 +14,12 @@ interface Step {
 }
 interface Workflow {
   readonly on: { readonly pull_request: { readonly types: readonly string[] } }
-  readonly permissions: Readonly<Record<string, string>>
-  readonly jobs: Readonly<Record<string, { readonly if: string; readonly steps: readonly Step[] }>>
+  readonly jobs: Readonly<
+    Record<
+      string,
+      { readonly if: string; readonly permissions: Readonly<Record<string, string>>; readonly steps: readonly Step[] }
+    >
+  >
 }
 
 const workflow = Bun.YAML.parse(
@@ -27,7 +31,7 @@ const deleteStep = jobs[0]?.steps.find((s) => s.name === "Delete refs/pr-assets/
 describe("PR assets cleanup workflow (#17104)", () => {
   test("runs only for a PR closed without merge, with only contents write and no checkout", () => {
     expect(workflow.on.pull_request.types).toEqual(["closed"])
-    expect(workflow.permissions).toEqual({ contents: "write" })
+    expect(jobs[0]?.permissions).toEqual({ contents: "write" })
     expect(jobs).toHaveLength(1)
     expect(jobs[0]?.if).toContain("github.event.pull_request.merged == false")
     expect(jobs[0]?.if).toContain("github.event.pull_request.head.repo.full_name == github.repository")

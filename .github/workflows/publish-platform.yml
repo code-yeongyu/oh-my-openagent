@@ -65,9 +65,7 @@ on:
         type: boolean
         default: false
 
-permissions:
-  contents: read
-  id-token: write
+permissions: {}
 
 env:
   # A stalled git transfer fails within a minute and the caller's retry runs, instead of holding the job until its
@@ -1804,6 +1802,9 @@ jobs:
     # dry_run input, so publish.yml's call always publishes.
     if: always() && !cancelled() && github.repository == 'code-yeongyu/oh-my-openagent' && !inputs.dry_run
     # Pin until this release/deploy path is proven on Ubuntu 26.04: #9946.
+    permissions:
+      contents: read
+      id-token: write
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
@@ -2008,6 +2009,9 @@ jobs:
     # Runs even when an unrelated build leg failed, so a windows failure cannot block
     # the arm64 publishes; a failed arm64 build still fails here (its artifact is missing).
     if: always() && !cancelled() && github.repository == 'code-yeongyu/oh-my-openagent'
+    permissions:
+      contents: read
+      id-token: write
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 15
     defaults:

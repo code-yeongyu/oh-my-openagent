@@ -20,6 +20,9 @@ on:
       - "script/qa/computer/conformance/vocabulary.ts"
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 concurrency:
   # One group per ref, and only a pull request cancels: a cancelled dev run would hide its macOS/Windows red from
   # auto-revert.yml.

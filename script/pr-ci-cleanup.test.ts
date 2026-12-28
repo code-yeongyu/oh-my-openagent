@@ -13,10 +13,10 @@ const workflowSchema = z.object({
     pull_request: z.object({ types: z.array(z.string()) }),
     schedule: z.array(z.object({ cron: z.string() })),
   }),
-  permissions: z.record(z.string(), z.string()),
   concurrency: z.object({ group: z.string(), "cancel-in-progress": z.boolean() }),
   jobs: z.object({
     cancel: z.object({
+      permissions: z.record(z.string(), z.string()),
       if: z.string(),
       "timeout-minutes": z.number(),
       steps: z.array(
@@ -41,7 +41,7 @@ describe("PR CI cleanup workflow (#17413, #17700)", () => {
   test("#given pr-ci-cleanup.yml #then it sweeps on PR close and on a schedule, with no checkout and no event text in the script", () => {
     expect(workflow.on.pull_request.types).toEqual(["closed"])
     expect(workflow.on.schedule).toHaveLength(1)
-    expect(workflow.permissions).toEqual({ actions: "write", "pull-requests": "read" })
+    expect(job.permissions).toEqual({ actions: "write", "pull-requests": "read" })
     expect(workflow.concurrency["cancel-in-progress"]).toBe(false)
     expect(job["timeout-minutes"]).toBe(10)
     expect(job.steps.some((step) => step.uses !== undefined)).toBe(false)

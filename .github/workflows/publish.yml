@@ -122,10 +122,7 @@ on:
 # Give selectors one pending slot of their own: replacing a waiting release happens BEFORE any job can skip (#16694).
 concurrency: ${{ github.workflow }}-${{ github.event_name == 'workflow_dispatch' && github.ref || 'beta-select' }}
 
-permissions:
-  contents: write
-  id-token: write
-  actions: write
+permissions: {}
 
 env:
   # A stalled git transfer fails within a minute and the caller's retry runs, instead of holding the job until its
@@ -1099,6 +1096,10 @@ jobs:
   release-metadata:
     if: github.event_name == 'workflow_dispatch' && inputs.promote_version == ''
     # Pin until this release/deploy path is proven on Ubuntu 26.04: #9934.
+    permissions:
+      contents: write
+      id-token: write
+      actions: write
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     outputs:
@@ -2201,6 +2202,10 @@ jobs:
 
   publish-main:
     # Pin until this release/deploy path is proven on Ubuntu 26.04: #9937.
+    permissions:
+      contents: write
+      id-token: write
+      actions: write
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     # post-publish-verify runs the published-package probes in a job that cannot block the release, so the
@@ -2527,6 +2532,10 @@ jobs:
 
   publish-wrapper:
     # Pin until this release/deploy path is proven on Ubuntu 26.04: #9937.
+    permissions:
+      contents: write
+      id-token: write
+      actions: write
     runs-on: ubuntu-24.04
     # oh-my-openagent is a thin wrapper that pins oh-my-opencode exactly, so it is uninstallable until npm serves that
     # payload, which took up to ~55 minutes (#15400). The wait runs here, beside the release job, so it never holds
@@ -2628,6 +2637,10 @@ jobs:
 
   verify-release-notes:
     # Pin until this release/deploy path is proven on Ubuntu 26.04: #9938.
+    permissions:
+      contents: write
+      id-token: write
+      actions: write
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     needs: [release-metadata, prepare-release-state]
@@ -2750,6 +2763,10 @@ jobs:
       needs.release-metadata.result == 'success' &&
       needs.prepare-release-state.result == 'success' &&
       needs.tag-prepared-source.result == 'success'
+    permissions:
+      contents: write
+      id-token: write
+      actions: write
     uses: ./.github/workflows/publish-platform.yml
     with:
       version: ${{ needs.release-metadata.outputs.version }}
@@ -2942,6 +2959,10 @@ jobs:
   # platform jobs built, and mirrors master. bun runs only this repository's dependency-free release scripts.
   release:
     # Pin until this release/deploy path is proven on Ubuntu 26.04: #9939.
+    permissions:
+      contents: write
+      id-token: write
+      actions: write
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     needs: [release-metadata, prepare-release-state, publish-main, publish-platform, gate-reuse, release-build]
@@ -3328,6 +3349,10 @@ jobs:
       inputs.lazycodex_only != true &&
       inputs.skip_platform != true &&
       needs.release.result == 'success'
+    permissions:
+      contents: write
+      id-token: write
+      actions: write
     uses: ./.github/workflows/installer-mirror.yml
     with:
       tag: v${{ needs.release-metadata.outputs.version }}
@@ -3353,6 +3378,10 @@ jobs:
       needs.release.result == 'success' &&
       needs.installer-mirror-assets.result == 'success' &&
       needs.post-publish-verify.result == 'success'
+    permissions:
+      contents: write
+      id-token: write
+      actions: write
     uses: ./.github/workflows/installer-mirror.yml
     with:
       tag: v${{ needs.release-metadata.outputs.version }}
@@ -3379,6 +3408,10 @@ jobs:
       needs.installer-mirror-assets.result == 'success' &&
       needs.post-publish-verify.result == 'success' &&
       needs.release-metadata.outputs.omo_ai_dist_tag == 'latest'
+    permissions:
+      contents: write
+      id-token: write
+      actions: write
     uses: ./.github/workflows/installer-mirror.yml
     with:
       tag: v${{ needs.release-metadata.outputs.version }}
@@ -3392,6 +3425,10 @@ jobs:
 
   registry-wait:
     # Pin until this release/deploy path is proven on Ubuntu 26.04: #9940.
+    permissions:
+      contents: write
+      id-token: write
+      actions: write
     runs-on: ubuntu-24.04
     # The wait below gives each package its own 90-minute budget and waits for all of them concurrently, so it
     # ends within 90 minutes plus one 15 s probe; the margin covers checkout and setup.
@@ -3468,6 +3505,10 @@ jobs:
   # post-publish-verify, which installs the published packages, runs after it with no key.
   move-omo-ai-beta:
     # Pin until this release/deploy path is proven on Ubuntu 26.04: #9940.
+    permissions:
+      contents: write
+      id-token: write
+      actions: write
     runs-on: ubuntu-24.04
     # The readiness loop below is 360 x (15 s sleep + two npm views + a curl HEAD); bound the job so a stuck
     # probe can't hold a runner for GitHub's 6 h default (#9492).
@@ -3640,6 +3681,10 @@ jobs:
 
   post-publish-verify:
     # Pin until this release/deploy path is proven on Ubuntu 26.04: #9940.
+    permissions:
+      contents: write
+      id-token: write
+      actions: write
     runs-on: ubuntu-24.04
     # The LazyCodex smoke below polls for lazycodex-ai itself; bound the job so a stuck probe can't hold a runner for
     # GitHub's 6 h default (#9492). It holds no key: move-omo-ai-beta, which it needs, waits for omo-ai and writes beta.
@@ -4176,6 +4221,10 @@ jobs:
   promote-installer:
     needs: [promote]
     if: inputs.promote_version != ''
+    permissions:
+      contents: write
+      id-token: write
+      actions: write
     uses: ./.github/workflows/installer-mirror.yml
     with:
       tag: v${{ inputs.promote_version }}

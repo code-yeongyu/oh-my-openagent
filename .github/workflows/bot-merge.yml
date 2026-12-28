@@ -9,6 +9,8 @@ on:
         description: "PR number to merge (merge commit)"
         required: true
 
+permissions: {}
+
 jobs:
   merge:
     runs-on: ubuntu-latest

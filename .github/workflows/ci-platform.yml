@@ -15,13 +15,14 @@ concurrency:
 # The most any ci.yml job asks for: draft-release writes contents, block-master-pr comments on pull requests, and
 # macos-start-watchdog cancels a run whose InstaBox macOS legs never start (#16806). A called job that asks for more
 # than this fails the whole run at startup (script/ci-platform-permissions.test.ts).
-permissions:
-  actions: write
-  contents: write
-  pull-requests: write
+permissions: {}
 
 jobs:
   platform:
+    permissions:
+      actions: write
+      contents: write
+      pull-requests: write
     uses: ./.github/workflows/ci.yml
     with:
       platform_run: true

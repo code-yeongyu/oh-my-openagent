@@ -18,9 +18,7 @@ on:
     branches: [dev]
     paths: [package.json]
 
-permissions:
-  contents: read
-  pull-requests: write
+permissions: {}
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
@@ -96,6 +94,9 @@ jobs:
     needs: hold
     if: needs.hold.outputs.changed == 'true'
     # The runner of ci.yml senpi-eq (ci-mode's linux_runner), which compares these goldens.
+    permissions:
+      contents: read
+      pull-requests: write
     runs-on: ubuntu-26.04
     timeout-minutes: 40
     outputs:
