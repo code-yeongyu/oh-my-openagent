@@ -19,12 +19,12 @@ export interface LegacyOmoBinRepair {
   readonly warnings: readonly string[]
 }
 
-export function describePackage(entry: OmoBinEntry): string {
+function describePackage(entry: OmoBinEntry): string {
   const name = entry.packageName ?? "an unknown package"
   return entry.packageVersion === null ? name : `${name}@${entry.packageVersion}`
 }
 
-export function removeFileCommand(binPath: string, isWindows: boolean): string {
+function removeFileCommand(binPath: string, isWindows: boolean): string {
   return isWindows ? `del "${binPath}"` : `rm "${binPath}"`
 }
 
