@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [5.1.200] - 2026-12-28
+
+### Internal
+
+- CI checks the formal models with TLA-ts 0.0.25. The largest one finishes well within its two-minute limit again, with the same states and properties checked ([#18083](https://github.com/code-yeongyu/oh-my-openagent/pull/18083), fixes [#18082](https://github.com/code-yeongyu/oh-my-openagent/issues/18082)).
+
+### Fixed
+
+- Windows binary: a first start that is killed while it copies `omo.exe` no longer leaves a partial file that later starts run. Files of the runtime are written completely before they get their name, also when two first starts share a nearly full disk ([#17803](https://github.com/code-yeongyu/oh-my-openagent/issues/17803), [#17738](https://github.com/code-yeongyu/oh-my-openagent/issues/17738)). ([#17910](https://github.com/code-yeongyu/oh-my-openagent/pull/17910))
+- Windows binary: the notice that a file of the bundled shell is missing again is printed once instead of at every start, and leftover temporary files are removed at every start. ([#17910](https://github.com/code-yeongyu/oh-my-openagent/pull/17910))
+
 ## [5.1.199] - 2026-12-27
 
 ### Changed
