@@ -21,8 +21,8 @@ afterEach(() => {
 
 type Published = {
   readonly activeCount: number
-  readonly stalled?: readonly { readonly id: string; readonly reason: string }[]
-  readonly silent?: readonly { readonly id: string; readonly description: string; readonly sinceMs: number }[]
+  readonly stalled: readonly { readonly id: string; readonly reason: string }[]
+  readonly silent: readonly { readonly id: string; readonly description: string; readonly sinceMs: number }[]
 }
 
 function child(overrides: Partial<TaskRecord> = {}): TaskRecord {
@@ -109,14 +109,24 @@ describe("what the task channels tell a waiting parent", () => {
     h.records[0] = child({ awaiting_input: { reason: "resumed_turn_aborted", since: new Date(START).toISOString() } })
     await h.emitter.emitIfChanged()
 
-    expect(h.published.map(({ activeCount, stalled }) => [activeCount, stalled?.map((item) => item.id)])).toEqual([
-      [1, undefined],
+    expect(h.published.map(({ activeCount, stalled }) => [activeCount, stalled.map((item) => item.id)])).toEqual([
+      [1, []],
       [1, ["st_00000001"]],
     ])
     h.records[0] = child()
     await h.emitter.emitIfChanged()
     expect(h.published).toHaveLength(3)
-    expect(h.published.at(-1)).not.toHaveProperty("stalled")
+    expect(h.published.at(-1)).toMatchObject({ stalled: [], silent: [] })
+  })
+
+  it("#given a live child that is neither stalled nor silent #when the session starts #then both lists are present and empty", async () => {
+    const h = harness([child()])
+    await h.emitter.emitSessionStart()
+
+    expect(h.published).toHaveLength(1)
+    expect(h.published[0]).toMatchObject({ activeCount: 1, stalled: [], silent: [] })
+    expect(Object.hasOwn(h.published[0] ?? {}, "stalled")).toBe(true)
+    expect(Object.hasOwn(h.published[0] ?? {}, "silent")).toBe(true)
   })
 
   it("#given a child in a test run of one hour #when nothing is written meanwhile #then nothing is published", async () => {
@@ -149,7 +159,7 @@ describe("what the task channels tell a waiting parent", () => {
     h.speak("st_00000001")
     await h.advance(6 * 60 * MINUTE)
 
-    const named = h.published.flatMap(({ silent }) => silent?.map((item) => item.sinceMs) ?? [])
+    const named = h.published.flatMap(({ silent }) => silent.map((item) => item.sinceMs))
     expect([...new Set(named)]).toEqual([START, START + 180 * MINUTE])
   })
 

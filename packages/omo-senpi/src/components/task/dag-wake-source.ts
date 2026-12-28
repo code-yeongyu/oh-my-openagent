@@ -85,6 +85,9 @@ export function createDagWakeSource(deps: DagWakeSourceDeps): DagWakeSource {
       kind: "children",
       activeCount: channels.length,
       channels,
+      // No stalled/silent lists: this source only knows live run summaries, not whether a node's
+      // child waits for input or is silent. Those children are background task records with
+      // parent_session_id = the run's parent, so the senpi-task source reports them and their lists.
     })
   }
 

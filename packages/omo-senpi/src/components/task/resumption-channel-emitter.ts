@@ -191,8 +191,10 @@ export function createResumptionChannelEmitter(deps: ResumptionChannelEmitterDep
       activeCount: channels.length,
       items: channels,
       channels,
-      ...(stalled.length === 0 ? {} : { stalled }),
-      ...(silent.length === 0 ? {} : { silent }),
+      // Always present, empty included: senpi reads an empty list as "this source watches its
+      // children and none of them is blocked right now". An older senpi ignores the lists.
+      stalled,
+      silent,
     })
   }
 

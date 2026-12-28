@@ -148,11 +148,21 @@ describe("createResumptionChannelEmitter", () => {
               startedAtMs: Date.parse("2026-08-08T01:02:03.000Z"),
             },
           ],
+          stalled: [],
+          silent: [],
         },
       },
       {
         name: "wake_source_state",
-        data: { source: "senpi-task", kind: "children", activeCount: 0, items: [], channels: [] },
+        data: {
+          source: "senpi-task",
+          kind: "children",
+          activeCount: 0,
+          items: [],
+          channels: [],
+          stalled: [],
+          silent: [],
+        },
       },
     ])
   })
@@ -193,6 +203,8 @@ describe("createResumptionChannelEmitter", () => {
               startedAtMs: Date.parse(member.created_at),
             },
           ],
+          stalled: [],
+          silent: [],
         },
       },
     ])
@@ -257,6 +269,8 @@ describe("createResumptionChannelEmitter", () => {
               startedAtMs: Date.parse(member.created_at),
             },
           ],
+          stalled: [],
+          silent: [],
         },
       },
     ])
@@ -341,7 +355,15 @@ describe("createResumptionChannelEmitter", () => {
     expect(harness.emitted).toEqual([
       {
         name: "wake_source_state",
-        data: { source: "senpi-task", kind: "children", activeCount: 0, items: [], channels: [] },
+        data: {
+          source: "senpi-task",
+          kind: "children",
+          activeCount: 0,
+          items: [],
+          channels: [],
+          stalled: [],
+          silent: [],
+        },
       },
     ])
   })
@@ -358,7 +380,15 @@ describe("createResumptionChannelEmitter", () => {
     expect(harness.emitted).toEqual([
       {
         name: "wake_source_state",
-        data: { source: "senpi-task", kind: "children", activeCount: 0, items: [], channels: [] },
+        data: {
+          source: "senpi-task",
+          kind: "children",
+          activeCount: 0,
+          items: [],
+          channels: [],
+          stalled: [],
+          silent: [],
+        },
       },
     ])
   })
