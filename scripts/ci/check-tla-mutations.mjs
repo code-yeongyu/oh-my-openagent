@@ -31,7 +31,7 @@ const faults = {
       '  if (oldFile === "published" && oldHolds === revision) return "old"\n',
       '  if (oldFile !== "absent" && oldHolds === revision) return "old"\n',
       "adoptedFilesAreComplete",
-      "load",
+      "load_1",
     ],
     ['  if (find(revision) !== "heap") return\n', "", "blobWrittenOnce", "publish"],
     ["  if (!covered) return\n", "", "liveTextKept", "removeOld"],
