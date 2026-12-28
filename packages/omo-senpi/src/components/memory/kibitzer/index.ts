@@ -55,10 +55,17 @@ export type KibitzerChildStarterSeams = Pick<
   "createRunner" | "createSession" | "loadPersona" | "loadTaskRuntime"
 >
 
+/** A session with any of these can read a file's content in its workspace; `find`, `ls` and `glob` only name files. */
+const FILE_READING_TOOLS: ReadonlySet<string> = new Set(["read", "grep", "bash", "powershell", "eval"])
+
 export interface KibitzerCompositionOptions {
   readonly env: Readonly<Record<string, string | undefined>>
   /** The primary agent's workspace: the sidecar's `read`/`grep` are scoped to it. */
   readonly cwd: () => string
+  /** The session's active tools: the sidecar reads files only when the session can. */
+  readonly activeTools: () => readonly string[]
+  /** The session's permission preset; `undefined` when no permission system runs for it. */
+  readonly permissionPreset: () => string | undefined
   readonly loadConfig: (options: { readonly cwd?: string }) => SenpiOmoConfigResult
   readonly resolveContext: (sessionId: string) => MemoryIdentityContext | undefined
   /** The synchronous ctx read and the detached lexical collection over its snapshot. */
@@ -190,12 +197,17 @@ export function createKibitzerComposition(options: KibitzerCompositionOptions): 
       ...(logger === undefined ? {} : { logger }),
       ...options.childStarter,
     })
+    // The preset "ask" lets the user decide on every file. Nobody can be asked for a background read, so there is none.
+    const fileAccess = () =>
+      options.permissionPreset() !== "ask" && options.activeTools().some((name) => FILE_READING_TOOLS.has(name))
     const sidecar = createKibitzerSidecar({
       sessionId,
       startChild,
+      fileAccess,
       createTools: (binding) =>
         createKibitzerSidecarTools({
           workspaceRoot: cwd,
+          fileAccess,
           session: { entries: () => captured.readBranch() },
           memory: {
             repo,

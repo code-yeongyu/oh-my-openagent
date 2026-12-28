@@ -92,6 +92,7 @@ export interface HarnessOptions {
   readonly maxItems?: number
   readonly caps?: KibitzerSidecarToolsInput["caps"]
   readonly queryExpansion?: boolean
+  readonly fileAccess?: () => boolean
 }
 
 export function harness(options: HarnessOptions): Harness {
@@ -104,6 +105,7 @@ export function harness(options: HarnessOptions): Harness {
   caches.add(cache)
   const created = createKibitzerSidecarTools({
     workspaceRoot: options.workspaceRoot,
+    fileAccess: options.fileAccess ?? (() => true),
     session,
     memory: {
       repo: options.repo,

@@ -11,7 +11,6 @@ import {
   kibitzerConfigurationFailure,
   resolveKibitzerSidecarModel,
 } from "./sidecar-model"
-import { KIBITZER_SIDECAR_TOOL_NAMES } from "./sidecar-prompt"
 import { createWakeToolBudget } from "./tools/budget"
 import { createKibitzerSidecarNudgeTool } from "./tools/nudge"
 
@@ -243,7 +242,7 @@ describe("resolveKibitzerSidecarModel connected-first ordering (#9216)", () => {
 })
 
 describe("buildKibitzerSidecarSpec", () => {
-  test("#given the sidecar tools #when the spec is built #then exactly the five read-only names are visible, the seed is bare, and completion is per turn", () => {
+  test("#given the sidecar tools #when the spec is built #then exactly these are visible, the seed is bare, and completion is per turn", () => {
     const tools = [nudgeTool()]
 
     const spec = buildKibitzerSidecarSpec({
@@ -261,7 +260,7 @@ describe("buildKibitzerSidecarSpec", () => {
     })
 
     expect(spec.taskId).toBe("kibitzer-parent-1-3")
-    expect(spec.toolAllowlist).toEqual([...KIBITZER_SIDECAR_TOOL_NAMES])
+    expect(spec.toolAllowlist).toEqual(["nudge"])
     expect(spec.memberScopedTools).toBe(tools)
     expect(spec.memberScopedToolNames).toEqual(["nudge"])
     expect(spec).toMatchObject({

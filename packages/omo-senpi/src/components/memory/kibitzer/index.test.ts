@@ -119,6 +119,28 @@ describe("createKibitzerComposition", () => {
     expect(f.warnings).toEqual([])
   })
 
+  test.each([
+    ["with tools of its own and no file access", { activeTools: ["dori_link", "memory"] }],
+    ["whose user is asked for every file", { permissionPreset: "ask" }],
+  ])(
+    "#given a session %s #when its sidecar starts #then it has no file tools, and memory and nudge stay",
+    async (_name, session) => {
+      const f = await harness({}, { categories: { quick: { model: "omo-mock/mock-1" } }, ...session })
+      f.script(SESSION_A, [K8S])
+      const started = f.nextChild()
+      await f.dispatch("before_agent_start", prompt("how do we handle kubernetes rollouts"), SESSION_A, 1)
+      const child = await started
+      child.settle(completed)
+      await f.composition.whenIdle()
+
+      const [spec] = f.specs
+      expect(spec?.toolAllowlist).toEqual(["session_entries", "memory", "nudge"])
+      expect(spec?.memberScopedTools?.map((tool) => tool.name)).toEqual(["session_entries", "memory", "nudge"])
+      expect(child.input.prompt).toContain('<tool name="memory"')
+      expect(child.input.prompt).not.toMatch(/<tool name="(read|grep)"/)
+    },
+  )
+
   test("#given a session whose only provider serves no recall category #when its hooks fire #then its own model judges and one notice says so", async () => {
     const f = await harness({}, { categories: {}, sessionModel: { provider: "omo-mock", id: "mock-1" } })
     f.script(SESSION_A, [K8S])

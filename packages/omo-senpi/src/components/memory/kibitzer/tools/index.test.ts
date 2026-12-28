@@ -31,6 +31,26 @@ describe("createKibitzerSidecarTools registry", () => {
     for (const forbidden of ["bash", "find", "ls", "edit", "write"]) expect(names).not.toContain(forbidden)
   })
 
+  test("#given a session without file access #when the tools are created #then read and grep are missing and the rest stays", async () => {
+    const h = harness({ workspaceRoot: await workspace(), repo: await memoryRepo(), fileAccess: () => false })
+    expect(h.tools.map((tool) => tool.name)).toEqual(["session_entries", "memory", "nudge"])
+  })
+
+  test("#given a session that loses its file access later #when the sidecar reads or searches #then it gets nothing", async () => {
+    let allowed = true
+    const h = harness({ workspaceRoot: await workspace(), repo: await memoryRepo(), fileAccess: () => allowed })
+    expect((await h.call("read", { path: "src/app.ts" })).isError).not.toBe(true)
+    allowed = false
+    for (const [name, params] of [
+      ["read", { path: "src/app.ts" }],
+      ["grep", { pattern: "." }],
+    ] as const) {
+      const result = await h.call(name, params)
+      expect(result.isError).toBe(true)
+      expect(JSON.stringify(result.content)).toContain("This session has no file access.")
+    }
+  })
+
   test("#given the memory tool #when its schema is inspected #then only search and read operations exist", async () => {
     const root = await workspace()
     const repo = await memoryRepo()

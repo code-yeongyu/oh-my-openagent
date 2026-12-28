@@ -88,6 +88,8 @@ export interface KibitzerSidecarEnvelopeInput {
   readonly taskSummary?: string
   /** `memory.recall.tool_budget`: tool calls this wake may spend. */
   readonly toolBudget?: number
+  /** Whether the child has `read` and `grep`; the contract names only the tools it has. */
+  readonly fileAccess?: boolean
   readonly caps?: Partial<KibitzerFieldCaps>
   readonly eventWindow?: number
 }
@@ -126,7 +128,7 @@ function renderEnvelope(tag: "kibitzer-seed" | "kibitzer-wake", input: KibitzerS
             ["cursor-to", Math.max(...cursors)],
           ] as const)),
     ]),
-    renderContract(),
+    renderContract(input.fileAccess),
     ...(input.taskSummary === undefined ? [] : [renderTask(input.taskSummary, caps)]),
     ...(input.digest === undefined ? [] : [renderDigest(input.digest, caps)]),
     renderEvents(kept, ordered.length - kept.length, caps),

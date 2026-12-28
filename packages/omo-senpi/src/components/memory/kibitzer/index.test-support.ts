@@ -61,7 +61,12 @@ interface Harness {
 
 export async function harness(
   overrides: Partial<OmoMemorySettings> = {},
-  setup: { readonly categories: OmoConfig["categories"]; readonly sessionModel?: SenpiModelPort } = {
+  setup: {
+    readonly categories: OmoConfig["categories"]
+    readonly sessionModel?: SenpiModelPort
+    readonly activeTools?: readonly string[]
+    readonly permissionPreset?: string
+  } = {
     categories: { quick: { model: "omo-mock/mock-1" } },
   },
 ): Promise<Harness> {
@@ -91,6 +96,8 @@ export async function harness(
   const composition = createKibitzerComposition({
     env: {},
     cwd: () => root,
+    activeTools: () => setup.activeTools ?? ["read", "eval"],
+    permissionPreset: () => setup.permissionPreset,
     loadConfig: () => ({
       ...loadedMemoryConfig(memory),
       config: { memory, categories: setup.categories },
