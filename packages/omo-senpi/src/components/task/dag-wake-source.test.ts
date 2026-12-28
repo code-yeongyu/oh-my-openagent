@@ -279,4 +279,58 @@ describe("createDagWakeSource", () => {
       },
     ])
   })
+
+  it("#given a run whose node child waits for input or is silent #when the run state is published #then this source carries run liveness only, not stalled or silent lists", () => {
+    // given a run snapshot carrying node state this source does not read
+    const run = runFixture()
+    const snapshot = {
+      runId: run.runId,
+      name: run.name,
+      status: run.status,
+      createdAt: run.createdAt,
+      ...(run.startedAt === undefined ? {} : { startedAt: run.startedAt }),
+      nodes: [
+        {
+          id: "waiting",
+          state: "running",
+          taskId: "st_00000001",
+          awaitingInput: "needs approval",
+          lastActivityAt: "2026-08-08T00:00:00.000Z",
+        },
+      ],
+    }
+    const emitted: Array<{ name: string; data: unknown }> = []
+    const pi = new FakeExtensionAPI()
+    pi.events = {
+      emit: (name, data) => emitted.push({ name, data }),
+      on: () => () => {},
+    }
+    const wakeSource = createDagWakeSource({
+      pi,
+      manager: {
+        list: () => [{ runId: run.runId, status: run.status }],
+        snapshot: (): DagWakeSourceRunSnapshot => snapshot,
+      },
+      sessionId: () => SESSION_ID,
+    })
+
+    // when
+    wakeSource.onRunStart(run.runId)
+
+    // then the node child is a background task record with this parent, so the senpi-task source reports it
+    expect(emitted).toEqual([
+      {
+        name: DAG_WAKE_SOURCE_STATE_EVENT,
+        data: {
+          source: DAG_WAKE_SOURCE,
+          kind: "children",
+          activeCount: 1,
+          channels: [{ id: run.runId, description: run.name, startedAtMs: Date.parse("2026-08-08T01:02:05.000Z") }],
+        },
+      },
+    ])
+    const data = emitted[0]?.data
+    expect(data).not.toHaveProperty("stalled")
+    expect(data).not.toHaveProperty("silent")
+  })
 })

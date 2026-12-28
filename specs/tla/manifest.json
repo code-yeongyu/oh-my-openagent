@@ -739,6 +739,15 @@
         "packages/omo-senpi/src/components/memory/sync-runner.test.ts"
       ],
       "description": "A session that opens while sync is on gets a running engine, also after another process turned sync off and on, and a repository never has two engines"
+    },
+    {
+      "id": "startup-request-gate",
+      "spec": "specs/tla/startup-request-gate.tla.ts",
+      "watch": [
+        "packages/omo-senpi/src/extension/startup-deferral.ts",
+        "packages/omo-senpi/src/extension/startup-deferral.test.ts"
+      ],
+      "description": "Deferred startup work opens once after the first provider request edge, the quiet wait or the hard ceiling; input only restarts the quiet wait, typing never restarts it, answers never open it, and shutdown drops pending work"
     }
   ]
 }
