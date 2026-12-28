@@ -28,6 +28,7 @@ export type GoalHook = {
   readonly resumeGoal: (sessionID: string) => Goal | null
   readonly clearGoal: (sessionID: string) => boolean
   readonly markComplete: (sessionID: string) => Goal | null
+  readonly setGoalStatus: (sessionID: string, status: "active" | "paused", reason?: string) => Goal | null
   readonly event: (input: { event: { type: string; properties?: unknown } }) => Promise<void>
 }
 
@@ -108,7 +109,8 @@ export function createGoalHook(ctx: PluginInput, options: GoalHookOptions): Goal
             parts: [{ type: "text", text: promptText }],
           },
         },
-      })
+      }
+      )
       if (promptResult.status === "failed" && !isInternalPromptDispatchAccepted(promptResult)) {
         // Log only; the dispatch may still have been accepted by another route.
         // eslint-disable-next-line no-console
@@ -140,6 +142,7 @@ export function createGoalHook(ctx: PluginInput, options: GoalHookOptions): Goal
     resumeGoal: controller.resumeGoal,
     clearGoal: controller.clearGoal,
     markComplete: controller.markComplete,
+    setGoalStatus: controller.setGoalStatus,
 
     event: async (input) => {
       const { event } = input

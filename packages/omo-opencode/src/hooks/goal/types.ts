@@ -43,6 +43,7 @@ export type TokenUsageSnapshot = {
 export type GoalUpdate = {
   readonly objective?: string
   readonly status?: GoalStatus
+  readonly reason?: string
   readonly tokensUsed?: number
   readonly timeUsedSeconds?: number
 }
