@@ -57,8 +57,10 @@ async function readsOf(settings: Record<string, unknown>, files: readonly string
         const file = files[turn++]
         if (file === undefined) return streamMessage(assistant("scripted", "stop", "done", undefined, PROVIDER))
         const reply = assistant("scripted", "toolUse", "", undefined, PROVIDER)
-        const call = { type: "toolCall", id: `call-${turn}`, name: "read", arguments: { path: file } }
-        return streamMessage({ ...reply, content: [call] })
+        return streamMessage({
+          ...reply,
+          content: [{ type: "toolCall", id: `call-${turn}`, name: "read", arguments: { path: file } }],
+        })
       },
     },
   ])
