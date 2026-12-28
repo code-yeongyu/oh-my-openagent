@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [5.1.201] - 2026-12-28
+
+**`omo` shows its version and a loading line as soon as it starts.** The standalone binary used to stay blank until its runtime was unpacked and checked, which took about 2.5 seconds on the first start after an install or update. Startup itself takes as long as before. ([#18095](https://github.com/code-yeongyu/oh-my-openagent/pull/18095))
+
+### Changed
+
+- omo loads the thread client sidecar only when a session tool is used: pressing Enter as soon as omo is ready starts the first turn about 50 ms sooner, and a plain session on a fresh install or update no longer loads the client (2.44 MB prepared on about half of fresh starts) ([#18094](https://github.com/code-yeongyu/oh-my-openagent/issues/18094)). ([#18096](https://github.com/code-yeongyu/oh-my-openagent/pull/18096))
+
+### Fixed
+
+- A memory reflection or dream keeps its own commit message when the model writes that message into the memory folder. Before, the commit said only "update memory" and the message was saved as a memory file. A file left by an earlier run is removed with the next one ([#18086](https://github.com/code-yeongyu/oh-my-openagent/pull/18086), fixes [#18085](https://github.com/code-yeongyu/oh-my-openagent/issues/18085)).
+- A large answer from an engine host no longer blocks the session while it arrives: every JSONL reader of a host connection now takes time in proportion to the bytes received, not to their square (#17911). ([#17913](https://github.com/code-yeongyu/oh-my-openagent/pull/17913))
+
 ## [5.1.200] - 2026-12-28
 
 ### Internal
