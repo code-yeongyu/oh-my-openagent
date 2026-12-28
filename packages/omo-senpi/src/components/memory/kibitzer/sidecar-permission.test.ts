@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "bun:test"
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync, symlinkSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
@@ -31,6 +31,7 @@ async function answersTo(settings: Record<string, unknown>, calls: readonly Call
   const cwd = join(root, "work")
   for (const directory of [agentDir, cwd]) mkdirSync(directory)
   for (const file of ["private.txt", "open.txt"]) writeFileSync(join(cwd, file), `content of ${file}`)
+  if (process.platform !== "win32") symlinkSync(join(cwd, "private.txt"), join(cwd, "alias.txt"))
   writeFileSync(join(agentDir, "settings.json"), JSON.stringify(settings))
 
   let turn = 0
@@ -117,6 +118,20 @@ test("#given a read rule in the user's settings #when the sidecar reads #then th
   expect(answered).toContain("content of open.txt")
   expect(free).toContain("content of private.txt")
 })
+
+test.skipIf(process.platform === "win32")(
+  "#given a read rule and a link to that file #when the sidecar reads or searches the link #then the rule holds for where it leads",
+  async () => {
+    const calls = [read("alias.txt"), grep("alias.txt")]
+
+    const refused = await answersTo({ permission: { read: { "private.txt": "deny" } } }, calls)
+    const [free] = await answersTo({}, calls)
+
+    expect(refused).toHaveLength(2)
+    expect(refused.join("\n")).not.toContain("content of private.txt")
+    expect(free).toContain("content of private.txt")
+  },
+)
 
 test("#given a read rule in the user's settings #when the sidecar searches #then that file's lines are left out, as in senpi's own grep", async () => {
   const calls = [grep("."), grep("private.txt")]
