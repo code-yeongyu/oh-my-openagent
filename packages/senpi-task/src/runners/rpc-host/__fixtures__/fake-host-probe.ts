@@ -16,6 +16,7 @@ export const FAKE_HOST_CAPABILITIES = [
   "auto_title_per_session",
   "generation_handoff",
   "retry_fallback_profile",
+  "session_persona",
 ] as const
 
 export interface FakeHostIdentityOptions {

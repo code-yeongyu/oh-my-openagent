@@ -11,7 +11,8 @@ const { fakeHost, runnerOver } = harness
 
 afterEach(harness.release)
 
-const PERSONA_CAPABLE = [...FAKE_HOST_CAPABILITIES, "session_persona"]
+const LEGACY = FAKE_HOST_CAPABILITIES.filter((name) => name !== "session_persona")
+const QUESTIONS = ["request_user_input", "ask_user_question"]
 const DENIED = "synthetic_denied_tool"
 const ALLOWED = "synthetic_allowed_tool"
 const INSTRUCTIONS = "SYNTHETIC-PERSONA: answer only in haiku."
@@ -24,13 +25,15 @@ function openPayloads(commands: readonly FakeHostCommand[]): readonly Record<str
 describe("a daemon-hosted child's persona (#13057)", () => {
   // The wire never confuses "no allowlist" (every tool) with "an empty allowlist" (no tools).
   test.each([
-    ["no allowlist", { toolDenylist: [DENIED] }, { excludeTools: [DENIED] }],
-    ["an empty allowlist", { toolAllowlist: [] }, { tools: [] }],
+    ["no configured policy", {}, { excludeTools: QUESTIONS }],
+    ["no allowlist", { toolDenylist: [DENIED] }, { excludeTools: [DENIED, ...QUESTIONS] }],
+    ["an empty allowlist", { toolAllowlist: [] }, { tools: [], excludeTools: QUESTIONS }],
+    ["an explicit question grant", { toolAllowlist: QUESTIONS }, { tools: QUESTIONS, excludeTools: QUESTIONS }],
   ] as const)(
     "#given %s #when the open request is built #then the persona says exactly that",
     async (_case, spec, wire) => {
       // given
-      const host = await fakeHost({ capabilities: PERSONA_CAPABLE })
+      const host = await fakeHost()
       const runner = runnerOver(host)
 
       // when
@@ -44,7 +47,7 @@ describe("a daemon-hosted child's persona (#13057)", () => {
 
   test("#given a host that holds a session persona #when a child with a tool policy starts #then open_session carries its instructions, allowlist and denylist", async () => {
     // given
-    const host = await fakeHost({ capabilities: PERSONA_CAPABLE })
+    const host = await fakeHost()
     const runner = runnerOver(host)
 
     // when
@@ -54,14 +57,14 @@ describe("a daemon-hosted child's persona (#13057)", () => {
     expect(openPayloads(host.commands)[0]?.["persona"]).toEqual({
       appendSystemPrompt: INSTRUCTIONS,
       tools: [ALLOWED],
-      excludeTools: [DENIED],
+      excludeTools: [DENIED, ...QUESTIONS],
     })
     await handle.terminate()
   })
 
   test("#given a host without session_persona #when a child with a tool policy starts #then it runs as its own process with the policy as flags, and the host opens nothing", async () => {
     // given
-    const host = await fakeHost({ capabilities: [...FAKE_HOST_CAPABILITIES] })
+    const host = await fakeHost({ capabilities: LEGACY })
     const fallback = fakeFallbackRunner()
     const runner = runnerOver(host, { fallback })
 
@@ -79,9 +82,9 @@ describe("a daemon-hosted child's persona (#13057)", () => {
     ])
   })
 
-  test("#given a host without session_persona #when a child without a persona starts #then the host opens it as before", async () => {
+  test("#given a host without session_persona #when a default child starts #then only a process with questions disabled starts", async () => {
     // given
-    const host = await fakeHost({ capabilities: [...FAKE_HOST_CAPABILITIES] })
+    const host = await fakeHost({ capabilities: LEGACY })
     const fallback = fakeFallbackRunner()
     const runner = runnerOver(host, { fallback })
 
@@ -89,15 +92,15 @@ describe("a daemon-hosted child's persona (#13057)", () => {
     const handle = await runner.start(childSpec())
 
     // then
-    expect(fallback.starts).toHaveLength(0)
-    expect(openPayloads(host.commands)).toHaveLength(1)
-    expect(openPayloads(host.commands)[0]).not.toHaveProperty("persona")
+    expect(fallback.starts).toHaveLength(1)
+    expect(openPayloads(host.commands)).toHaveLength(0)
+    expect(buildChildArgs(fallback.starts[0] ?? childSpec())).toContain("--no-ask-user")
     await handle.terminate()
   })
 
   test("#given a resumed child #when it reopens on a capable host #then the reopen carries the same persona", async () => {
     // given
-    const host = await fakeHost({ capabilities: PERSONA_CAPABLE })
+    const host = await fakeHost()
     const runner = runnerOver(host)
     const spec = childSpec(persona)
     const first = await runner.start(spec)
@@ -111,13 +114,13 @@ describe("a daemon-hosted child's persona (#13057)", () => {
     const opens = openPayloads(host.commands).map((payload) => payload["persona"])
     expect(opens).toHaveLength(2)
     expect(opens[1]).toEqual(opens[0])
-    expect(opens[1]).toMatchObject({ excludeTools: [DENIED] })
+    expect(opens[1]).toMatchObject({ excludeTools: [DENIED, ...QUESTIONS] })
     await resumed.terminate()
   })
 
   test("#given a child recorded on a host without session_persona #when it is revived #then it is refused typed and never reopened in its own process", async () => {
     // given
-    const host = await fakeHost({ capabilities: [...FAKE_HOST_CAPABILITIES] })
+    const host = await fakeHost({ capabilities: LEGACY })
     const fallback = fakeFallbackRunner()
     const runner = runnerOver(host, { fallback })
 

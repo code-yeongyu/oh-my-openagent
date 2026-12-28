@@ -118,10 +118,13 @@ export interface HostSessionOpenInput {
   readonly persona?: PersonaPolicy
 }
 
-/** A child's persona as the open request carries it; a child with none opens exactly as before. */
-export function hostPersona(spec: RpcPersona): { readonly persona?: PersonaPolicy } {
+/** Hosted equivalent of --no-ask-user, scoped to the child rather than the shared host. */
+export function hostPersona(spec: RpcPersona): { readonly persona: PersonaPolicy } {
   const persona = personaPolicy(spec, "host")
-  return Object.keys(persona).length === 0 ? {} : { persona }
+  const excludeTools = new Set(persona.excludeTools)
+  excludeTools.add("request_user_input")
+  excludeTools.add("ask_user_question")
+  return { persona: { ...persona, excludeTools: [...excludeTools] } }
 }
 
 export interface HostRpcClientOptions {
@@ -206,8 +209,7 @@ export function assertHostUsable(
       detail: `missing ${missing.join(", ")}${chain}`,
     })
   }
-  // Only a child that carries a persona needs the host to hold it. On a host that cannot, the child runs as
-  // its own process, where the same persona applies as flags: it never opens here without it.
+  // Fresh children can fall back to a dedicated process. Recorded children must stay on their host.
   if (persona !== undefined && !info.capabilities.includes(SESSION_PERSONA_CAPABILITY)) {
     throw new HostUnavailableError("capability", {
       fallbackAllowed: true,

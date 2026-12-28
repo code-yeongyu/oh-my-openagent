@@ -115,7 +115,7 @@ describe("a child's tool policy reaches its runner (#13057)", () => {
     expect(toWireOpen(input).persona).toEqual({
       appendSystemPrompt: INSTRUCTIONS,
       tools: [ALLOWED],
-      excludeTools: [DENIED],
+      excludeTools: [DENIED, "request_user_input", "ask_user_question"],
     })
   })
 })
