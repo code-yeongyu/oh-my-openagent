@@ -69,7 +69,13 @@ export async function harness(
     readonly session?: { readonly grants?: ReadonlySet<string> } | undefined
     /** Starts the sidecar's real child in the engine instead of the recording fake. */
     readonly realChild?: boolean
-    readonly directories?: (root: string) => { readonly cwd?: string; readonly agentDir?: string }
+    /** Leaves the transcripts' folder out of what the engine tells. */
+    readonly hidesSessionDir?: boolean
+    readonly directories?: (root: string) => {
+      readonly cwd?: string
+      readonly agentDir?: string
+      readonly sessionDir?: string
+    }
   } = {
     categories: { quick: { model: "omo-mock/mock-1" } },
   },
@@ -193,6 +199,7 @@ export async function harness(
     const ctx = {
       sessionManager: {
         getSessionId: () => guard(sessionId),
+        ...(setup.hidesSessionDir === true ? {} : { getSessionDir: () => guard(join(root, "sessions")) }),
         getBranch: async () => guard(branch),
         getEntries: async () => guard(branch),
       },

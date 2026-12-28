@@ -17,6 +17,8 @@ interface Options {
   readonly preset?: "full-access" | "workspace" | "auto"
   readonly rules?: Readonly<Record<string, unknown>>
   readonly grants?: readonly string[]
+  /** The session works in the folder that also holds its agent directory and transcripts, as a host's own profile can. */
+  readonly inProfile?: boolean
   /** What the child's scripted model calls; without it the child is the recording fake. */
   readonly calls?: readonly Call[]
 }
@@ -39,13 +41,16 @@ async function realSession(options: Options = {}) {
     },
   )
   // Not the default place, so rules found there prove that the session's own directory counts.
-  const agentDir = await mkdtemp(join(tmpdir(), "omo-kibitzer-agent-"))
+  const agentDir =
+    options.inProfile === true ? join(f.root, "agent") : await mkdtemp(join(tmpdir(), "omo-kibitzer-agent-"))
   onTestFinished(() => rm(agentDir, { recursive: true, force: true }))
   const foreign = "memory/agents/somebody-else/repo/notes/private.md"
   for (const [path, text] of [
     ["open.txt", "PLAIN_TEXT"],
     ["denied.txt", "PLANTED_DENIED"],
     [foreign, "PLANTED_FOREIGN"],
+    ["agent/auth.json", "PLANTED_SIGN_IN"],
+    ["conversations/another.jsonl", "PLANTED_CONVERSATION"],
   ] as const) {
     await mkdir(dirname(join(f.root, path)), { recursive: true })
     await writeFile(join(f.root, path), text)
@@ -117,7 +122,10 @@ async function realSession(options: Options = {}) {
   const model = modelRegistry.find("omo-mock", "mock-1")
   if (model === undefined) throw new Error("the scripted model is missing")
   const settingsManager = senpi.SettingsManager.create(f.root, agentDir, { projectTrusted: false })
-  const sessionManager = senpi.SessionManager.inMemory(f.root)
+  const sessionManager =
+    options.inProfile === true
+      ? senpi.SessionManager.create(f.root, join(f.root, "conversations"))
+      : senpi.SessionManager.inMemory(f.root)
   f.sessions.set(sessionManager.getSessionId(), f.context)
   f.script(sessionManager.getSessionId(), [NOTE])
   const resourceLoader = new senpi.DefaultResourceLoader({
@@ -211,6 +219,25 @@ for (const preset of ["full-access", "workspace", "auto"] as const) {
     expect(out).not.toMatch(/PLANTED_(DENIED|FOREIGN)/)
   })
 }
+
+test("#given a session that works above its own agent directory and transcripts #when the sidecar reads and searches there #then sign-ins, other conversations and memory stay closed without any rule", async () => {
+  const closed = ["agent/auth.json", "conversations/another.jsonl", "memory/agents/somebody-else/repo/notes/private.md"]
+  const calls: readonly Call[] = [
+    ["read", { path: "open.txt" }],
+    ["grep", { pattern: "PL" }],
+    ...closed.flatMap((path): Call[] => [
+      ["read", { path }],
+      ["grep", { pattern: "PL", path }],
+      ["grep", { pattern: "PL", path: dirname(path) }],
+    ]),
+  ]
+  const { answers, out } = await realSession({ inProfile: true, rules: { permission: {} }, calls })
+
+  expect(answers[0]).toContain("PLAIN_TEXT")
+  expect(answers[1]).toContain("PLANTED_DENIED")
+  expect(answers).toHaveLength(calls.length + 1)
+  expect(out).not.toMatch(/PLANTED_(SIGN_IN|CONVERSATION|FOREIGN)/)
+})
 
 test("#given a rule that asks and a preset that means it #when the sidecar reads that file #then nobody is asked and it gets nothing", async () => {
   const rules = { permissionPreset: "workspace", permission: { read: { "*denied.txt": "ask" } } }

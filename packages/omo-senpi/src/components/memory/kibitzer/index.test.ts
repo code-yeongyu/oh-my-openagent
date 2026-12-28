@@ -130,6 +130,7 @@ describe("createKibitzerComposition", () => {
     ["on an engine that tells nothing about it", { session: undefined }],
     ["that names no working directory", { directories: () => ({ agentDir: "/agent" }) }],
     ["that names no agent directory", { directories: (root: string) => ({ cwd: root }) }],
+    ["that does not say where its transcripts are", { hidesSessionDir: true }],
     ["that works in another directory", { directories: () => ({ agentDir: "/agent", cwd: "/elsewhere" }) }],
   ])(
     "#given a session %s #when its sidecar starts #then it has no file tools, and memory and nudge stay",

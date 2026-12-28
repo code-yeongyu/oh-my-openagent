@@ -33,11 +33,6 @@ export interface FilesystemPolicy {
   deniedRoots?: readonly string[]
 }
 
-/** omo's own policy answers at once. */
-export interface SynchronousFilesystemPolicy extends FilesystemPolicy {
-  check(request: Readonly<FilesystemPolicyRequest>): FilesystemPolicyDecision
-}
-
 interface FilesystemPolicyRegistration {
   /** Older hosts answer nothing; a host that prunes walks answers `{ applied: true, entryPruning: true }`. */
   registerFilesystemPolicy(policy: FilesystemPolicy): unknown
@@ -97,10 +92,10 @@ function hostPrunesWalks(answer: unknown): boolean {
  * memoised, so a host that asks repeatedly - per spawned sandbox, say - still pays one enumeration
  * per bound session, exactly as binding used to.
  */
-export function buildMemoryFilesystemPolicy(
+function buildMemoryFilesystemPolicy(
   boundContext: () => MemoryIdentityContext | undefined,
   memoryRoot: string,
-): SynchronousFilesystemPolicy {
+): FilesystemPolicy {
   const unboundAreas = stableRoots([join(memoryRoot, "agents"), join(memoryRoot, TRANSIENT_DIRNAME)])
   // Per bound identity, computed on its first call: a rebind to another identity gets its own roots.
   const layouts = new WeakMap<MemoryIdentityContext, IdentityLayout>()
@@ -201,7 +196,7 @@ function durableForeignIdentityRoots(agentsRoot: string, ownIdentity: string): s
 // Root computation mirrors the P28 soft guard (guard.ts keeps its copy private): lexical roots
 // plus canonicalization from the nearest existing ancestor so symlinked memory roots and not
 // yet created identity dirs still line up with the host-canonicalized request paths.
-function stableRoots(paths: readonly string[]): string[] {
+export function stableRoots(paths: readonly string[]): string[] {
   return uniquePaths(paths.flatMap((path) => [path, canonicalizeFromNearestExisting(path)]))
 }
 
@@ -230,7 +225,7 @@ function uniquePaths(paths: readonly (string | undefined)[]): string[] {
   return [...new Set(paths.filter((path): path is string => path !== undefined).map((path) => resolve(path)))]
 }
 
-function isWithin(root: string, target: string): boolean {
+export function isWithin(root: string, target: string): boolean {
   return isWithinPath(root, target, NODE_PATH)
 }
 
