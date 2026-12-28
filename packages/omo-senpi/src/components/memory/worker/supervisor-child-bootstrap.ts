@@ -59,19 +59,6 @@ export async function runChildBootstrap(runDir: string, entry: string): Promise<
       cancelStartup()
     }
   }
-  const child = spawn(manifest.command, [...manifest.args], {
-    cwd: manifest.cwd,
-    env: manifest.env,
-    detached: false,
-    stdio:
-      platform === "posix" && process.platform !== "win32"
-        ? ["ignore", "inherit", "inherit", 5]
-        : ["ignore", "inherit", "inherit"],
-    // The bootstrap itself runs without a console on win32, so a console-subsystem child would
-    // allocate a fresh visible one for the whole run unless it is created hidden.
-    windowsHide: true,
-  })
-  writeBootstrapStatus({ code: child.pid ?? null, signal: "MODEL_PID" })
   // TerminateProcess on the model alone leaves its descendants alive. Kill the model's whole tree
   // so a terminated reflection cannot keep working after its worktree is reaped.
   let treeKill: Promise<boolean> | undefined
@@ -94,8 +81,23 @@ export async function runChildBootstrap(runDir: string, entry: string): Promise<
     if (platform === "win32" || process.platform === "win32") killModelTree()
     else if (deadline.fired()) armGraceKill()
   }
+  // Before the model starts: a deadline TERM that comes first would end this bootstrap by default, and the guard would
+  // then kill the model without its grace (#18013).
   process.on("SIGTERM", cascadeGraceful)
   process.on("SIGINT", cascadeGraceful)
+  const child = spawn(manifest.command, [...manifest.args], {
+    cwd: manifest.cwd,
+    env: manifest.env,
+    detached: false,
+    stdio:
+      platform === "posix" && process.platform !== "win32"
+        ? ["ignore", "inherit", "inherit", 5]
+        : ["ignore", "inherit", "inherit"],
+    // The bootstrap itself runs without a console on win32, so a console-subsystem child would
+    // allocate a fresh visible one for the whole run unless it is created hidden.
+    windowsHide: true,
+  })
+  writeBootstrapStatus({ code: child.pid ?? null, signal: "MODEL_PID" })
   const cancelTerm = scheduleSupervisorDeadline(manifest.hardDeadlineAt, () => {
     armGraceKill()
     if (platform === "win32") {
