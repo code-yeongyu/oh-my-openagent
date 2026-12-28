@@ -1,8 +1,8 @@
 // #17738. Antivirus software can take bash.exe at any time, also after omo has started and before the first command.
 // Joins provisionBundledShell, which looks once per start, with the engine's locateBundledShell, which looks at every
 // command. One file stands for all shell files. How the launcher writes them, and what two starts do to each other, is
-// in omo-native-bundled-shell. Left out: a file changed without changing its size, which neither side notices, and one
-// that is present but refused by the operating system.
+// in omo-native-bundled-shell. Left out: a file changed without changing its size, which only the engine notices, by
+// its content, and one that is present but refused by the operating system.
 type File = "whole" | "missing" | "changed"
 
 let file: File = "whole"
