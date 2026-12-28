@@ -299,7 +299,7 @@ async function readPromptSession(eventCtx: unknown): Promise<MemoryPromptSession
   const getBranch = manager.getBranch
   if (typeof getSessionId !== "function" || typeof getBranch !== "function") return undefined
   const id = Reflect.apply(getSessionId, manager, [])
-  const branch: unknown = await Reflect.apply(getBranch, manager, [])
+  const branch: unknown = await Reflect.apply(getBranch, manager, [undefined, { withoutImages: true }])
   if (typeof id !== "string" || id.length === 0 || !Array.isArray(branch)) return undefined
   return { id, compactedMessageCount: countCompactedMessages(branch), branch }
 }
