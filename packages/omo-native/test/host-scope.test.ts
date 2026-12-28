@@ -5,6 +5,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 
 import {
+  cgroupPath,
   liveHostScopeProbes,
   memoryMaxBytes,
   moveIntoHostScope,
@@ -37,6 +38,9 @@ function recordingProbes(overrides: Partial<HostScopeProbes> = {}): { probes: Ho
       calls.push("memory")
       return 1_000
     },
+    cgroup: () => "/user.slice/user-1000.slice/session-3.scope",
+    memoryMaxOf: () => "max\n",
+    lingers: () => true,
     ...overrides,
   }
   return { probes, calls }
@@ -99,6 +103,35 @@ describe("host scope decision", () => {
     expect(calls).toEqual(probed)
   })
 
+  const LANE = "/user.slice/user-1000.slice/user@1000.service/app.slice/app-lane.slice/lane.service"
+
+  test("keeps the caller's slice and the smallest memory limit above it", () => {
+    // given a supervisor started inside a unit capped at 600 bytes, below a slice capped at 800
+    const limits: Record<string, string> = { [LANE]: "600\n", [LANE.replace("/lane.service", "")]: "800\n" }
+    const { probes } = recordingProbes({ cgroup: () => LANE, memoryMaxOf: (path) => limits[path] ?? "max\n" })
+
+    // when
+    const plan = planHostScope(probes, 4242, "abcdef012345")
+
+    // then the scope cannot use more than the unit it leaves, and stays below the same slice
+    expect(plan?.argv).toEqual(startTransientScopeArgs("omo-host-4242-abcdef012345.scope", 4242, 600, "app-lane.slice"))
+    expect(plan?.argv.slice(-4)).toEqual(["Slice", "s", "app-lane.slice", "0"])
+  })
+
+  test("leaves a host of a login session where it is when the user does not linger", () => {
+    // a scope of the user manager would end with the last login session, which the session's own scope survives
+    expect(planHostScope(recordingProbes({ lingers: () => false }).probes, 4242, "abcdef012345")).toBeUndefined()
+    // a unit of the user manager ends then anyway, so it keeps its own scope and OOMPolicy
+    expect(
+      planHostScope(recordingProbes({ lingers: () => false, cgroup: () => LANE }).probes, 4242, "abcdef012345"),
+    ).toBeDefined()
+  })
+
+  test("reads the cgroup v2 path and ignores v1 lines", () => {
+    expect(cgroupPath("12:memory:/legacy\n0::/user.slice/a.scope\n")).toBe("/user.slice/a.scope")
+    expect(cgroupPath("12:memory:/legacy\n")).toBeUndefined()
+  })
+
   test("caps the scope at 90% of MemTotal in bytes", () => {
     expect(memoryMaxBytes("MemTotal:       94535368 kB\nMemFree: 1 kB\n")).toBe(Math.floor(94535368 * 1024 * 0.9))
     expect(memoryMaxBytes("MemFree: 1 kB\n")).toBeUndefined()
@@ -128,7 +161,10 @@ describe("host scope against the user manager", () => {
       const shown = execFileSync("systemctl", ["--user", "show", plan.unit, "-p", "OOMPolicy,MemoryMax", "--value"], {
         encoding: "utf8",
       })
-      expect(shown.trim().split("\n")).toEqual(["continue", String(live.memTotalBytes())])
+      const [policy, memoryMax] = shown.trim().split("\n")
+      expect(policy).toBe("continue")
+      expect(Number(memoryMax)).toBeLessThanOrEqual(live.memTotalBytes() ?? 0)
+      expect(memoryMax).toBe(plan.argv[plan.argv.indexOf("MemoryMax") + 2])
     } finally {
       dummy.kill("SIGKILL")
     }

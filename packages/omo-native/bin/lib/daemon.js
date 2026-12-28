@@ -16,6 +16,7 @@ import {
 import { runRollbackPrepare } from "./daemon-rollback.js"
 import { runAdoptCommand } from "./daemon-adopt.js"
 import { loadThreadSdk } from "./thread.js"
+import { bootedWithSystemd, userLingers } from "./linger.js"
 import { blockingPause, DAEMON_EXIT, readTimeoutSeconds } from "./daemon-args.js"
 import { readDaemonConfig } from "./daemon-config.js"
 import { daemonSubcommands as SUBCOMMANDS, daemonUsage as USAGE, hostHelp } from "./host-help.js"
@@ -118,6 +119,8 @@ async function adopt(args, options) {
       )
   }
 }
+
+const outlivesLogout = () => !bootedWithSystemd() || userLingers()
 
 /**
  * @param args argv after `omo daemon`
@@ -278,6 +281,10 @@ export function runDaemonCommand(args, options) {
       stdout.write(`${summarize(subcommand, parsed, answer.exitCode)}${profile}\n`)
     }
     if (subcommand !== "run" || answer.exitCode !== DAEMON_EXIT.ok) return answer.exitCode
+    if (args.includes("--pinned") && platform === "linux" && !(options.outlivesLogout ?? outlivesLogout)())
+      stderr.write(
+        "omo daemon: this user does not linger, so systemd can end the pinned host and its sessions when you log out; keep them with: loginctl enable-linger\n",
+      )
     const stale = handOverStaleHost({ engine, ensured: parsed, pluginRoot, policy, agentDir, env: commandEnv })
     if (stale !== undefined) reportStaleHandover(stale, args.includes("--json") ? stderr : stdout, stderr)
     return warmAfterRun(options)

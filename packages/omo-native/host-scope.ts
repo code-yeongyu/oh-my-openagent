@@ -6,12 +6,17 @@
 // failure (no manager, a refused unit, an old systemd, a slow bus) only leaves it where it was. busctl reaches the
 // manager through the user message bus, so a host with a user manager but no user bus (no dbus-user-session or
 // dbus-broker) keeps the direct placement.
+// A scope of the user manager ends with the user's last login session unless the user lingers, while a process left in
+// the login session's own scope outlives it (KillUserProcesses=no). Without linger such a host stays where it was; a
+// session scope has OOMPolicy=continue already. The scope also keeps what bounded its caller: the caller's slice, and
+// the smallest memory.max above it.
 
 import { spawn } from "node:child_process"
 import { randomBytes } from "node:crypto"
 import { accessSync, constants, readFileSync, statSync } from "node:fs"
 import { join } from "node:path"
 
+import { userLingers } from "./bin/lib/linger.js"
 import { isInternalSupervisorLaunch } from "./supervisor-fast-path"
 
 /** The supervisor waits at most this long for its scope; the engine's bootstrap phase budget is 30 s. */
@@ -26,6 +31,10 @@ export interface HostScopeProbes {
   readonly ownsUserManager: () => boolean
   readonly findBusctl: () => string | undefined
   readonly memTotalBytes: () => number | undefined
+  /** This process's cgroup v2 path, as `/proc/self/cgroup` names it. */
+  readonly cgroup: () => string | undefined
+  readonly memoryMaxOf: (cgroup: string) => string | undefined
+  readonly lingers: () => boolean
 }
 
 export interface HostScopePlan {
@@ -44,8 +53,32 @@ export function memoryMaxBytes(meminfo: string): number | undefined {
   return kib === undefined ? undefined : Math.floor(Number(kib) * 1024 * MEMORY_MAX_SHARE)
 }
 
+export function cgroupPath(procCgroup: string): string | undefined {
+  return /^0::(\/.*)$/m.exec(procCgroup)?.[1]
+}
+
+/** The slice of the user manager's tree that holds `cgroup`, or undefined for a login session or a system unit. */
+function callerSlice(cgroup: string): string | undefined {
+  const inManager = /\/user@\d+\.service\/(.*)$/.exec(cgroup)?.[1]
+  return inManager?.split("/").findLast((name) => name.endsWith(".slice"))
+}
+
+function smallestLimit(cgroup: string, own: number, memoryMaxOf: (cgroup: string) => string | undefined): number {
+  let limit = own
+  for (let path = cgroup; path !== "" && path !== "/"; path = path.slice(0, path.lastIndexOf("/"))) {
+    const max = Number(memoryMaxOf(path)?.trim() || Number.NaN)
+    if (max < limit) limit = max
+  }
+  return limit
+}
+
 /** busctl's StartTransientUnit equivalent of `systemd-run --scope --collect`, for an already running pid. */
-export function startTransientScopeArgs(unit: string, pid: number, memoryMax: number): readonly string[] {
+export function startTransientScopeArgs(
+  unit: string,
+  pid: number,
+  memoryMax: number,
+  slice?: string,
+): readonly string[] {
   return [
     "--user",
     "call",
@@ -56,7 +89,7 @@ export function startTransientScopeArgs(unit: string, pid: number, memoryMax: nu
     "ssa(sv)a(sa(sv))",
     unit,
     "fail",
-    "4",
+    slice === undefined ? "4" : "5",
     "PIDs",
     "au",
     "1",
@@ -70,6 +103,7 @@ export function startTransientScopeArgs(unit: string, pid: number, memoryMax: nu
     "CollectMode",
     "s",
     "inactive-or-failed",
+    ...(slice === undefined ? [] : ["Slice", "s", slice]),
     "0",
   ]
 }
@@ -78,12 +112,16 @@ export function startTransientScopeArgs(unit: string, pid: number, memoryMax: nu
 export function planHostScope(probes: HostScopeProbes, pid: number, nonce: string): HostScopePlan | undefined {
   if (probes.platform !== "linux" || !isInternalSupervisorLaunch(probes.args)) return undefined
   if (!probes.hasUserBus() || !probes.ownsUserManager()) return undefined
+  const cgroup = probes.cgroup() ?? ""
+  const slice = callerSlice(cgroup)
+  if (slice === undefined && !probes.lingers()) return undefined
   const busctl = probes.findBusctl()
   if (busctl === undefined) return undefined
-  const memoryMax = probes.memTotalBytes()
-  if (memoryMax === undefined) return undefined
+  const memTotal = probes.memTotalBytes()
+  if (memTotal === undefined) return undefined
+  const memoryMax = smallestLimit(cgroup, memTotal, probes.memoryMaxOf)
   const unit = hostScopeUnitName(pid, nonce)
-  return { busctl, unit, pid, argv: startTransientScopeArgs(unit, pid, memoryMax) }
+  return { busctl, unit, pid, argv: startTransientScopeArgs(unit, pid, memoryMax, slice) }
 }
 
 function onPath(name: string, env: NodeJS.ProcessEnv): string | undefined {
@@ -149,6 +187,9 @@ export function liveHostScopeProbes(args: readonly string[], env: NodeJS.Process
     ownsUserManager: () => ownsUserManager(env),
     findBusctl: () => onPath("busctl", env),
     memTotalBytes: () => memoryMaxBytes(readText("/proc/meminfo") ?? ""),
+    cgroup: () => cgroupPath(readText("/proc/self/cgroup") ?? ""),
+    memoryMaxOf: (cgroup) => readText(join("/sys/fs/cgroup", cgroup, "memory.max")),
+    lingers: () => userLingers(),
   }
 }
 
