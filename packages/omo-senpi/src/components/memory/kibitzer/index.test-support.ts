@@ -67,6 +67,7 @@ export async function harness(
     readonly activeTools?: readonly string[]
     readonly permissionPreset?: string | undefined
     readonly session?: { readonly grants?: ReadonlySet<string> } | undefined
+    readonly directories?: { readonly cwd?: string; readonly agentDir?: string }
   } = {
     categories: { quick: { model: "omo-mock/mock-1" } },
   },
@@ -197,6 +198,7 @@ export async function harness(
         return guard(setup.sessionModel)
       },
       session: "session" in setup ? setup.session : { grants: undefined },
+      ...(setup.directories ?? { cwd: root, agentDir: join(root, "agent") }),
       hasPendingMessages: () => guard(false),
       isIdle: () => guard(false),
       ...(ctxOptions?.projectTrusted === undefined ? {} : { isProjectTrusted: () => guard(ctxOptions.projectTrusted) }),

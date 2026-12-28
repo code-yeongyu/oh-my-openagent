@@ -128,6 +128,8 @@ describe("createKibitzerComposition", () => {
     ["without a permission system", { permissionPreset: undefined }],
     ["with a policy of its own", { session: { grants: new Set(["skills"]) } }],
     ["on an engine that tells nothing about it", { session: undefined }],
+    ["that names no working directory", { directories: { agentDir: "/agent" } }],
+    ["that works in another directory", { directories: { agentDir: "/agent", cwd: "/elsewhere" } }],
   ])(
     "#given a session %s #when its sidecar starts #then it has no file tools, and memory and nudge stay",
     async (_name, session) => {

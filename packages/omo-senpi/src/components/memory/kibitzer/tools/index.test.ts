@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test"
-import { mkdir, writeFile } from "node:fs/promises"
+import { mkdir, realpath, rm, symlink, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 
+import { createNodeGitExec } from "@oh-my-opencode/memory-core"
 import type { ChildSpec } from "@oh-my-opencode/senpi-task"
 
 import { KIBITZER_SIDECAR_TOOL_NAMES, MemoryToolOperations } from "./index"
@@ -34,6 +35,37 @@ describe("createKibitzerSidecarTools registry", () => {
   test("#given a session without file access #when the tools are created #then read and grep are missing and the rest stays", async () => {
     const h = harness({ workspaceRoot: await workspace(), repo: await memoryRepo(), fileAccess: () => false })
     expect(h.tools.map((tool) => tool.name)).toEqual(["session_entries", "memory", "nudge"])
+  })
+
+  test("#given tracked folders that are links by now #when the sidecar searches #then nothing comes from outside or from where the rules refuse", async () => {
+    const root = await workspace()
+    const outside = await tempRoot("omo-kibitzer-outside-")
+    const git = createNodeGitExec()
+    for (const [folder, target] of [
+      ["one", join(outside, "one")],
+      ["two", join(root, "refused")],
+    ] as const) {
+      await mkdir(join(root, folder), { recursive: true })
+      await writeFile(join(root, folder, "a.txt"), "tracked")
+      await mkdir(target, { recursive: true })
+      await writeFile(join(target, "a.txt"), "PLANTED")
+    }
+    for (const args of [["init", "-q"], ["add", "one", "two"]])
+      expect((await git.run(args, { cwd: root, timeoutMs: 30_000 })).code).toBe(0)
+    for (const [folder, target] of [
+      ["one", join(outside, "one")],
+      ["two", join(root, "refused")],
+    ] as const) {
+      await rm(join(root, folder), { recursive: true })
+      await symlink(target, join(root, folder), "junction")
+    }
+    const refused = join(await realpath(root), "refused")
+    const h = harness({ workspaceRoot: root, repo: await memoryRepo(), mayRead: (path) => !path.startsWith(refused) })
+
+    const found = JSON.stringify((await h.call("grep", { pattern: "PLANTED" })).content)
+
+    expect(found).toContain("matches")
+    expect(found).not.toContain("PLANTED")
   })
 
   test("#given a file the session's own rules refuse #when the sidecar reads or searches #then it gets nothing of it", async () => {

@@ -146,11 +146,13 @@ export function createKibitzerGrepTool(input: KibitzerGrepToolInput): KibitzerSi
             stopped ??= "time"
             break
           }
-          if (!input.mayRead(file)) continue
+          // git also lists what lies below a tracked folder that is a link by now, so each file counts by where it really is.
+          const real = await resolveWorkspacePath(root, file)
+          if (!real.ok || !input.mayRead(real.path)) continue
           const before = matches.length
-          const outcome = await grepFile(file, relative(root, file), pattern, matches, input.caps)
+          const outcome = await grepFile(file, real.path, relative(root, file), pattern, matches, input.caps)
           bytes += outcome.bytes
-          if ((matches.length > before || outcome.capped) && !(await input.allowedToRead(file, ctx))) {
+          if ((matches.length > before || outcome.capped) && !(await input.allowedToRead(real.path, ctx))) {
             matches.length = before
             continue
           }
@@ -254,6 +256,7 @@ function bounded(files: string[], limit: number): Candidates {
 
 async function grepFile(
   file: string,
+  realFile: string,
   displayPath: string,
   pattern: RegExp,
   matches: KibitzerGrepMatch[],
@@ -270,7 +273,7 @@ async function grepFile(
   if (!info.isFile() || info.size > MAX_FILE_BYTES) return SKIPPED_FILE
   let buffer: Buffer
   try {
-    buffer = await readFile(file)
+    buffer = await readFile(realFile)
   } catch {
     return SKIPPED_FILE
   }
