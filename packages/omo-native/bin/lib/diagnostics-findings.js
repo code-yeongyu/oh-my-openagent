@@ -3,6 +3,8 @@
 // `omo doctor` has always printed. Sections that still produce lines are read back through the closed
 // prefix sets here, so an unknown prefix is a programming error, never a silently renamed line.
 
+import { escapeForDisplay } from "./display-escape.js"
+
 /** @typedef {import("./diagnostics-contract").DiagnosticFinding} DiagnosticFinding */
 /** @typedef {import("./diagnostics-contract").DiagnosticCheck} DiagnosticCheck */
 /** @typedef {import("./diagnostics-contract").DiagnosticLevel} DiagnosticLevel */
@@ -47,14 +49,19 @@ export function findingsFromLines(check, lines) {
   })
 }
 
+/**
+ * One printed line. A message can name what a project chose (a config key, a path), so what could change how the line
+ * reads, or start another one, is shown as an escape.
+ * @param {{ readonly level: DiagnosticLevel, readonly message: string }} entry
+ */
+const renderLine = ({ level, message }) => `${LEVEL_PREFIX[level]} ${escapeForDisplay(message)}`
+
 /** @param {readonly Pick<DiagnosticFinding, "level" | "message">[]} findings */
 export function renderFindings(findings) {
-  return findings.map((entry) => `${LEVEL_PREFIX[entry.level]} ${entry.message}`)
+  return findings.map(renderLine)
 }
 
 /** @param {readonly FixEntry[]} entries */
 export function renderFixEntries(entries) {
-  return entries.map((entry) =>
-    entry.kind === "sweep_text" ? entry.text : `${LEVEL_PREFIX[entry.level]} ${entry.message}`,
-  )
+  return entries.map((entry) => (entry.kind === "sweep_text" ? entry.text : renderLine(entry)))
 }

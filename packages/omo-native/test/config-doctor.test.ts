@@ -49,6 +49,16 @@ async function captureDoctor(options: Record<string, unknown>): Promise<string> 
   }
 }
 
+test("#given a config key with terminal control characters #when doctor prints it #then the line shows them and stays one line", () => {
+  const home = homeWithUserConfig(JSON.stringify({ "\u001b[2J\u001b]8;;http://x\u0007name\r\nPASS forged": 1 }))
+
+  const lines = configDoctorLines({ cwd: home, env: { HOME: home, USERPROFILE: home } })
+
+  const named = lines.filter((line) => line.includes("forged"))
+  expect(named).toEqual([expect.stringMatching(/^WARN .*\\u001b\[2J.*\\u0007name\\u000d\\u000aPASS forged ignored/)])
+  expect(lines.join("")).not.toMatch(/\p{Cc}/u)
+})
+
 describe("omo doctor config lines", () => {
   test("#given a user omo.jsonc with one invalid value beside a valid one #when the config report runs #then one WARN line names the home-relative file and the dotted key", () => {
     const home = homeWithUserConfig(`{ "task": { "host_engine_policy": "sometimes", "default_concurrency": 3 } }`)
