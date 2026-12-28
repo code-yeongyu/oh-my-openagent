@@ -84,7 +84,7 @@ If `omo --version` prints something unexpected, another `omo` may come first on 
 
 ## Pick a channel or version
 
-The installer follows the `latest` channel, the same release as `omo-ai@latest` on npm. Pass `beta` for the beta channel, or an exact version:
+The installer follows the `latest` channel. Pass `beta` for the beta channel, or an exact version:
 
 ```bash
 curl -fsSL https://get.omo.dev/install.sh | bash -s -- beta
@@ -143,7 +143,7 @@ The binary is self-contained. On first run it unpacks its runtime into `~/.omo/b
 
 ## Install with npm or Bun instead
 
-The same OmO is published to npm as `omo-ai`:
+npm has an older OmO as `omo-ai`, still at 5.1.164. Use the installer above to get the current version. To install the older one:
 
 ```bash
 bun add -g --trust omo-ai
@@ -151,7 +151,7 @@ bun add -g --trust omo-ai
 npm i -g omo-ai
 ```
 
-A package-manager install updates with `omo update` and uninstalls with `bun remove -g omo-ai` (or `npm uninstall -g omo-ai`). The unrelated `omo` package on npm belongs to someone else.
+`omo update` brings nothing newer there until `omo-ai` is published again. Once you have the current version, remove the package with `bun remove -g omo-ai` (or `npm uninstall -g omo-ai`). The unrelated `omo` package on npm belongs to someone else.
 
 ## Arch Linux: community AUR package
 

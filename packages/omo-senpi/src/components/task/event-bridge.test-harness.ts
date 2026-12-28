@@ -187,6 +187,7 @@ export function wireHarness(sessionId?: string, options: HarnessOptions = {}) {
 
   const recordedTransitions = {
     onBeforeSwitch: () => {},
+    onSwitchFailed: () => {},
     onBeforeCompact: () => {},
     onCompact: () => {},
     onShutdown: () => {

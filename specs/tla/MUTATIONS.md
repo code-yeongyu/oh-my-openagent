@@ -4,7 +4,7 @@ Run from the repository root with Node 24 and the checker pinned in `.github/wor
 
 ```sh
 tool=$(mktemp -d)
-npm --prefix "$tool" install --ignore-scripts --no-save tla@0.0.25
+npm --prefix "$tool" install --ignore-scripts --no-save tla@0.0.26
 export TLA_PACKAGE_PATH="$tool/node_modules/tla/dist/index.js"
 node scripts/ci/review-evidence.mjs --all
 node scripts/ci/check-tla-mutations.mjs
@@ -39,6 +39,7 @@ These checks show which faults the finite graphs detect. They do not prove sourc
 | `omo-native-rollback` | Two present stores, one or two distinct sockets, stable records, returning calls. | Ignore a missing index, write before all plans or checks, accept unknown or live ownership, repeat a shared check, write during preview or strand a store. |
 | `thread-handover` | Two requests contend for one child. | Treat a transferred child as still available. |
 | `task-auto-mode` | One spawn, at most one admitted host pre-warm, boolean store admission and returning probes. | Race two probes, discard a warm answer, repeat or bypass admission, misroute refusal, keep a warm failure, lose fallback, disagree with the session or stall after a failed warm. |
+| `session-transition-overlap` | Compaction, two announced switches, shutdown, replacement/same-session starts and one planted lost-closing-event case; does not cover fork, tree, reload, extension throws or liveness. | Release a held completion on a switch refusal while a compaction runs, or clear the lost switch on compaction end and release early. |
 | `task-steering-combined` | One send and one later FIFO arrival. | Erase earlier admitted work. |
 | `task-isolation-combined` | One isolated child and two possible apply callers. | Keep capacity after completion. |
 | `session-window` | Branch of up to two entries over append, streaming growth, branch switch, compaction, hook read and an overtaken read. | Drop the compaction restart, skip the newest-leaf re-read or the previous tail refresh, accept a branch switch at the same count, or commit a read the session overtook. |
@@ -76,3 +77,5 @@ These checks show which faults the finite graphs detect. They do not prove sourc
 | `computer-x11-background-click` | Two calls on one window with a stop, an early end and a change of owner between any two events, and one cursor around screen reads. | Send the press before its release, send after a stop, skip the second ownership check, finish an abandoned press in the next call, read the screen with the cursor up or bring back a cleared cursor. |
 | `sync-resume` | One repository, up to two sessions, a switch another process turns off and on twice, one engine whose close takes time. Excludes failed or hanging starts, their retries and the bound on waiting for a close. | Leave an idle repository idle when a session opens, forget a session that came in while a start was told "off", open an engine before the previous one has closed (on a new session or on turning sync on here), or keep the repository after its last session. |
 | `computer-wayland-stop-chord` | Three armings while the desktop portal ends and starts again up to twice between any two steps, news of it that arrives late, a portal that starts or answers after the engine gave up, and a second engine of the same user. | Meet the portal only once, forget which portal was met, go by the first portal's connection for good, stay armed when the portal is gone, let a second engine take the chord, leave an introduction waiting for a portal that is not up, or forget one that went unanswered or was taken. |
+| `startup-request-gate` | One session start with queued work, typing, submitted input, the request-left edge, an answer, elapsed time (quiet wait and hard ceiling) and shutdown, in any order. | Open on input, open on answer, let request-left do nothing, run work on the quiet backstop without opening, skip the hard ceiling, open twice, leave queued work after shutdown, or let typing restart the quiet wait. |
+| `memory-journal-lock` | Two new contenders with the journal directory kernel guard, a creator between open and write, a confirmed stale snapshot, crash at every new step, and an old contender ignoring the guard. | Let a second contender take the held directory guard, disable the claim guard (old ownerless reclaim), or disable the reclaim guard (old read-recheck-unlink removes a fresh live lock). |
