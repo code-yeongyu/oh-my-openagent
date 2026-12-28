@@ -33,12 +33,15 @@ const [state, head] = await Promise.all([git(R, "status", "--short", "--branch")
 
 ## Commits
 
-1. Message style comes from the log: language, casing, prefix. Conventional Commits only where the log uses them.
+1. A convention the repo declares wins over one read from history: `git config commit.template`, a commitlint config, a commit-msg hook or `CONTRIBUTING.md`. With none declared, style comes from the log: language, casing, prefix. Conventional Commits only where the repo declares or uses them.
 2. One commit per behavior that could be reverted alone, with its tests. Generated files travel with the source that produced them.
 3. **Stage the paths you name.** `git add -A`, `git add .` and `commit -a` are for a worktree you created in which every change is yours; anywhere else they sweep in someone else's work.
 4. Hooks run. `--no-verify` needs the user's word.
 5. Commit under the repository's configured identity. If none is configured, report it; never invent one with `-c user.name=`.
-6. Report hashes, subjects and what is still uncommitted.
+6. A message says what changed and why. Take the reason from the request, branch, diff or issue and never invent one; when none is known, describe the change alone and say so in the report. Name a ticket only when the branch or the request names it.
+7. After committing, read the stored message back in full with `git log -1 --format='%h%n%B'`: a subject line alone hides a body or trailer that shell quoting damaged.
+8. When the user asked for bisectable history or for each commit to build, check each commit in its own tree (`git worktree add --detach <tmp> <hash>`, run the check there, `git worktree remove --force <tmp>`), because the main worktree still holds the later commits' edits. Otherwise say per-commit validity was not checked.
+9. Report hashes, subjects and what is still uncommitted. A verification counts only with its command and exit status or output; without them report it as unverified.
 
 ## Worktrees
 
@@ -53,10 +56,11 @@ const [state, head] = await Promise.all([git(R, "status", "--short", "--branch")
 - A merge that stops on a conflict exits 1, so `git()` throws: catch that error alone, list the paths with `git diff --name-only --diff-filter=U`, and resolve each by reading both sides. A generated file, bundle or lockfile is regenerated from the resolved sources, never picked with `--ours` or `--theirs`.
 - **Never push while a merge or rebase is in progress.** Before every push, `git status` shows no operation in progress and no unmerged paths, and the checks that passed ran on this exact HEAD.
 - Never rewrite `main`, `master`, `dev` or a release branch. On your own pushed branch use `--force-with-lease`, never `--force`.
+- Before a rewrite, establish what is already pushed: `git log --oneline @{upstream}..HEAD` lists the commits that are not, as of the last fetch. A commit in the range that is missing from that list is pushed; with no upstream the status is unknown. In either case ask before force-pushing, unless the user already asked for this rewrite.
 - Fixups: `git commit --fixup=<hash>`, then `GIT_SEQUENCE_EDITOR=: git rebase -i --autosquash <base>`. A rebase gone wrong: `git rebase --abort` first, reflog after.
 - `reset --hard` and `clean` destroy uncommitted work: run them only in a tree whose `status` you just read.
 - After a push, read the head back and hand it on in the same cell: `const sha = (await git(R, "ls-remote", "origin", `refs/heads/${branch}`)).slice(0, 40)`, then the `github` skill's `pr.wait({ repo, number, headSha: sha })` and `pr.merge({ matchHeadSha: sha })`. Never poll with `sleep`.
 
 ## History questions
 
-`log -S` (a string's count changed), `log -G` (a diff line matches), `blame -L a,b -- file`, `log --follow -- file`, `bisect` with a deterministic test and known good and bad commits, `reflog` for local movement. Answer with the commit hash, subject and path that prove it, and say what stays unproven.
+`log -S` (a string's count changed), `log -G` (a diff line matches), `blame -L a,b -- file`, `log --follow -- file`, `bisect` with a deterministic test and known good and bad commits, `reflog` for local movement. Answer with the command you ran and the commit hash, subject and path that prove it, and say what stays unproven.
