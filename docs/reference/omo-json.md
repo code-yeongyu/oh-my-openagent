@@ -526,6 +526,7 @@ A record of agent name to definition (`schema/agent.ts`).
 | `models_distribution` | `sequential \| round_robin` | Starting model policy for new tasks; defaults to `sequential`. Also supported on categories. |
 | `reasoning` | `off \| minimal \| low \| medium \| high \| xhigh \| max \| auto` \| string | Canonical reasoning field. |
 | `tools` | record<string, boolean> | |
+| `rules` | boolean | Native only: `false` disables Senpi's built-in rule injection for this named agent's task children. |
 | `execution_mode` | `in-process \| process` | overrides `task.default_execution_mode`; curated builtin agents remain in-process |
 | `background` | boolean | |
 | `max_depth` | int >= 0 | |
@@ -534,6 +535,22 @@ A record of agent name to definition (`schema/agent.ts`).
 | `max_turns` | int >= 0 | |
 | `temperature` | number 0..2 | |
 | `disable` | boolean | |
+
+#### Opting a named agent out of rule injection (Native harness)
+
+Set `agents.<name>.rules` to `false` in `omo.json`/`omo.jsonc`, or `rules: false`
+in the agent's Markdown frontmatter. An omitted value or `true` leaves the
+normal rule behavior in place; `true` does not force-enable rules. This setting
+does not change the parent, sibling tasks, category-routed tasks, tool grants,
+or explicit agent instructions.
+
+In-process task children already skip native context-file discovery. With
+`rules: false`, they also lose any `AGENTS.md` that was supplied solely by
+Senpi's built-in rules fallback. Dedicated RPC children keep their native
+context-file loading, including `AGENTS.md`. Because the shared task host
+cannot apply this setting per session, a new opted-out process child starts in
+a dedicated RPC process instead. A child already bound to a recorded host is
+refused rather than silently moved. The opted-out policy survives respawn.
 
 #### Distributing task models
 

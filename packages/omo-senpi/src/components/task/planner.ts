@@ -285,6 +285,7 @@ function toAgentPlan(
     ...(variant !== undefined ? { variant } : {}),
     agentType: resolution.agentType,
     ...(resolution.instructions !== undefined ? { instructions: resolution.instructions } : {}),
+    ...(resolution.rules === false ? { rules: false } : {}),
     ...(resolution.toolAllowlist !== undefined ? { toolAllowlist: resolution.toolAllowlist } : {}),
     // The denylist must travel too: it becomes the record's tool_deny -> ChildSpec.toolDenylist ->
     // senpi excludeTools, and a deny-only agent is otherwise invisible to every policy check.

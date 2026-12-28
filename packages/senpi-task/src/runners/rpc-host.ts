@@ -209,6 +209,15 @@ export class RpcHostRunner {
     )
     await this.modelAdmission(spec)
     const endpoint = resolveChildEndpoint(this.endpoint, spec)
+    if (spec.rules === false) {
+      // The pinned host cannot apply this per-session flag, even with session_persona.
+      const error = new HostUnavailableError("capability", {
+        fallbackAllowed: true,
+        detail: "task host cannot enforce per-agent rules: false",
+      })
+      if (endpoint.recorded) throw recordedEndpointFailure(this.endpoint.notice, error, endpoint.socket)
+      return await this.delegate(error, spec, false)
+    }
     const keyed =
       endpoint.shardKey === undefined ? spec : { ...spec, treeKey: endpoint.shardKey, shardKey: endpoint.shardKey }
     const sessionPath =

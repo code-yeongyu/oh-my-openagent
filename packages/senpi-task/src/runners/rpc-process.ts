@@ -106,6 +106,13 @@ export class RpcProcessRunner {
   }
 
   async start(specInput: RpcRunnerSpec): Promise<RpcChildHandle> {
+    if (specInput.rules === false && specInput.hostSocket !== undefined) {
+      throw new RunnerError({
+        kind: "host_unavailable",
+        reason: "host_incompatible",
+        message: "an opted-out child bound to a recorded task host cannot start as a dedicated process",
+      })
+    }
     const spec = withProbeRequestExtension(
       specInput.extensions === undefined && this.inheritedExtensions.length > 0
         ? { ...specInput, extensions: this.inheritedExtensions }

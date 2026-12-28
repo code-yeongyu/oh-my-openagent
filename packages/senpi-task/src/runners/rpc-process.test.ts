@@ -5,6 +5,7 @@ import { join } from "node:path"
 import type { AgentSessionEvent } from "@code-yeongyu/senpi"
 import { afterEach, describe, expect, test } from "bun:test"
 
+import { RunnerError } from "./in-process/runner-error"
 import type { RpcSpawnDescriptor } from "./rpc/spawn"
 import { mapExitOutcomeToError } from "./rpc/exit-mapping"
 import { stopFakeChild } from "./rpc/__fixtures__/stop-fake-child"
@@ -65,6 +66,65 @@ afterEach(async () => {
 })
 
 describe("RpcProcessRunner", () => {
+  test("#given an opted-out process child and a default sibling #when they launch #then only its argv disables builtin rules", async () => {
+    const persona = { toolAllowlist: ["read"], toolDenylist: ["write"], instructions: "synthetic-agent-instructions" }
+    const optedOut = makeRunner()
+    const sibling = makeRunner()
+    const policy = { rules: false } as const
+    await Promise.all([
+      optedOut.runner.start(makeSpec({ ...persona, ...policy, prompt: "finish:done" })),
+      sibling.runner.start(makeSpec({ ...persona, prompt: "finish:done" })),
+    ])
+
+    const disabled = optedOut.captured()
+    const control = sibling.captured()
+    expect(disabled?.args.filter((arg) => arg === "--pi-rules-disabled")).toHaveLength(1)
+    expect(disabled?.args.filter((arg) => arg !== "--pi-rules-disabled")).toEqual(control?.args.slice())
+    expect(control?.args).not.toContain("--pi-rules-disabled")
+    expect(control?.args).not.toContain("--no-context-files")
+    expect(control?.args).toEqual(
+      expect.arrayContaining([
+        "--append-system-prompt",
+        persona.instructions,
+        "--tools",
+        "read",
+        "--exclude-tools",
+        "write",
+      ]),
+    )
+    const { SENPI_CODING_AGENT_SESSION_DIR: _disabledDir, ...disabledEnv } = disabled?.env ?? {}
+    const { SENPI_CODING_AGENT_SESSION_DIR: _controlDir, ...controlEnv } = control?.env ?? {}
+    expect(disabledEnv).toEqual(controlEnv)
+  })
+
+  test.each([
+    ["with a transcript", true],
+    ["without a transcript", false],
+  ] as const)(
+    "#given an opted-out child bound to a recorded host #when a dedicated runner starts it %s #then it refuses without launching",
+    async (_scenario, withTranscript) => {
+      // given
+      let launches = 0
+      const runner = new RpcProcessRunner({
+        spawnChild: () => {
+          launches += 1
+          throw new Error("attempted to launch on a different endpoint")
+        },
+      })
+      const spec = makeSpec({ rules: false, hostSocket: join(tmpdir(), "recorded.sock") })
+
+      // when
+      const error = await runner
+        .start(withTranscript ? { ...spec, resumeSessionPath: join(spec.state_dir, "recorded.jsonl") } : spec)
+        .catch((error: unknown) => error)
+
+      // then
+      expect(launches).toBe(0)
+      expect(RunnerError.is(error)).toBe(true)
+      expect(error).toMatchObject({ failure: { kind: "host_unavailable", reason: "host_incompatible" } })
+    },
+  )
+
   test("#given the default RPC child spawner #when started #then Windows hides the child console", async () => {
     let capturedOptions: SpawnOptions | undefined
     const runner = new RpcProcessRunner({

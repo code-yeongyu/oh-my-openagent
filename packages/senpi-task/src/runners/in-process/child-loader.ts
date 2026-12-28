@@ -20,6 +20,7 @@ export type ChildResourceLoaderOptions = {
   readonly agentDir?: string
   readonly settingsManager: SettingsManager
   readonly systemPrompt?: string
+  readonly rules?: false
   // Tools an engine-owned worker may run without asking (its own task tools); the preset itself is left to the
   // permission system's resolver.
   readonly allowTools?: readonly string[]
@@ -72,6 +73,7 @@ export function createChildResourceLoader(options: ChildResourceLoaderOptions): 
       // Process children are launched with --no-ask-user. Set the same builtin flag before the
       // AgentSession consumes the loaded extension set so ask_user remains parent-only.
       loaded.runtime.flagValues.set("no-ask-user", true)
+      if (options.rules === false) loaded.runtime.flagValues.set("pi-rules-disabled", true)
       if (options.allowTools !== undefined && options.allowTools.length > 0) {
         loaded.runtime.flagValues.set("permission", options.allowTools.map((tool) => `${tool}=allow`).join(","))
       }

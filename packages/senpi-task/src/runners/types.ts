@@ -26,6 +26,7 @@ export type RpcSpawnSpec = {
 // `open_session.persona` for a daemon-hosted session (rpc-host/session-transport.ts).
 export type RpcPersona = {
   readonly instructions?: string
+  readonly rules?: false
   readonly toolAllowlist?: readonly string[]
   readonly toolDenylist?: readonly string[]
   readonly memberScopedToolNames?: readonly string[]

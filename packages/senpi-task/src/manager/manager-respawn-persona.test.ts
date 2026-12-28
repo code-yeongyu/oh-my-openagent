@@ -10,9 +10,14 @@ import { createTaskManager } from "./manager"
 
 afterEach(cleanupProjects)
 
-function harness(spawnSpec: TaskRecord["spawn_spec"], start: (spec: RpcRunnerSpec) => Promise<RpcChildHandle>) {
+function harness(
+  spawnSpec: TaskRecord["spawn_spec"],
+  start: (spec: RpcRunnerSpec) => Promise<RpcChildHandle>,
+  hostSession?: TaskRecord["host_session"],
+) {
   const project = tempProject()
-  const store = createTaskRecordStore({ project_dir: project })
+  const storeConfig = { project_dir: project }
+  const store = createTaskRecordStore(storeConfig)
   const record: TaskRecord = {
     ...createTaskRecord(
       {
@@ -26,13 +31,14 @@ function harness(spawnSpec: TaskRecord["spawn_spec"], start: (spec: RpcRunnerSpe
       Date.parse("2026-11-10T00:00:00.000Z"),
     ),
     spawn_spec: spawnSpec,
+    ...(hostSession === undefined ? {} : { runner_kind: "host-session", host_session: hostSession }),
     tool_deny: ["write", "edit"],
   }
   store.save(record)
   const handle = makeHandle(record.task_id).handle
   const starts: RpcRunnerSpec[] = []
   const manager = createTaskManager({
-    store,
+    store: createTaskRecordStore(storeConfig),
     runners: { "in-process": { start: async () => handle }, process: { start: async () => handle } },
     rpcRespawnRunner: {
       start: (spec) => {
@@ -45,12 +51,44 @@ function harness(spawnSpec: TaskRecord["spawn_spec"], start: (spec: RpcRunnerSpe
     cwd: project,
     now: () => Date.parse("2026-11-10T01:00:00.000Z"),
   })
-  return { manager, record, starts, project }
+  const persisted = store.load(record.task_id)
+  if (persisted === null) throw new Error("expected persisted record")
+  return { manager, record: persisted, starts, project }
 }
 
 const refuse = (error: Error) => () => Promise.reject(error)
 
 describe("process respawn keeps the persona or fails closed", () => {
+  test.each([
+    ["resume a dedicated child", "/tmp/persona-resume.jsonl", undefined],
+    ["respawn a dedicated child", undefined, undefined],
+    [
+      "respawn with a recorded host",
+      undefined,
+      {
+        socket: "/tmp/recorded.sock",
+        routing_id: "routing",
+        session_path: "/tmp/recorded.jsonl",
+        instance_id: "recorded",
+      },
+    ],
+  ] as const)(
+    "#given persisted rules: false #when a new manager must %s #then the same launch policy applies",
+    async (_kind, sessionPath, hostSession) => {
+      const fixture = harness(
+        { version: 1, cwd: "/tmp", prompt: "review", rules: false },
+        refuse(new Error("stop after the launch spec is captured")),
+        hostSession,
+      )
+
+      await fixture.manager.respawn(fixture.record, sessionPath)
+
+      expect(fixture.starts).toHaveLength(1)
+      expect(fixture.starts[0]).toHaveProperty("rules", false)
+      expect(fixture.starts[0]?.hostSocket).toBe(hostSession?.socket)
+    },
+  )
+
   test("#given a resumable pre-v1 process record with a denylist #when it resumes #then the child is started with the record's denylist", async () => {
     // given
     const fixture = harness(

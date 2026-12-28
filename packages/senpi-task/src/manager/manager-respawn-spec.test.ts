@@ -39,6 +39,7 @@ const PLAN: ResolvedChildPlan = {
   variant: "high",
   promptAppend: "PLANNER APPEND",
   instructions: "planner instructions",
+  rules: false,
   toolAllowlist: ["read", "bash"],
   toolDenylist: ["write", "edit"],
 }
@@ -76,6 +77,7 @@ describe("spawn_spec v1 persistence", () => {
     expect(persisted.prompt).not.toBe("RAW PROMPT")
     expect(persisted.cwd).toBe(project)
     expect(persisted.instructions).toBe("be careful")
+    expect(persisted).toHaveProperty("rules", false)
     expect(persisted.member_scoped_tool_names).toEqual(["alpha_read", "alpha_write"])
   })
 
@@ -192,6 +194,7 @@ describe("buildRespawnManagedSpec", () => {
       variant: "high",
       agentType: "explore",
       instructions: "planner instructions",
+      rules: false,
       toolAllowlist: ["read", "bash"],
       toolDenylist: ["write", "edit"],
       includeTaskTools: true,

@@ -238,7 +238,7 @@ describe("InProcessRunner prompt envelope", () => {
     expect(lines[1]).toContain(omitted.spec.taskId)
   })
 
-  test("#given siblings with different tool policies #when they start #then each retains its own grants", async () => {
+  test("#given siblings with different policies #when they start #then rules and grants stay scoped to each child", async () => {
     const sessions = [createFakeSession(), createFakeSession()]
     const options: CreateAgentSessionOptions[] = []
     const runner = new InProcessRunner({
@@ -252,6 +252,7 @@ describe("InProcessRunner prompt envelope", () => {
     const first = await runner.start(
       baseSpec({
         taskId: "policy-first",
+        rules: false,
         toolAllowlist: ["read", "bash"],
         toolDenylist: ["grep"],
       }),
@@ -259,6 +260,7 @@ describe("InProcessRunner prompt envelope", () => {
     const second = await runner.start(
       baseSpec({
         taskId: "policy-second",
+        promptEnvelope: "bare",
         toolAllowlist: ["read", "grep"],
         toolDenylist: ["bash"],
       }),
@@ -269,6 +271,11 @@ describe("InProcessRunner prompt envelope", () => {
     expect(options[0]?.excludeTools).toEqual(["grep"])
     expect(options[1]?.tools).toEqual(["read", "grep"])
     expect(options[1]?.excludeTools).toEqual(["bash"])
+    await Promise.all(options.map((created) => created.resourceLoader?.reload()))
+    expect(
+      options.map((created) => created.resourceLoader?.getExtensions().runtime.flagValues.get("pi-rules-disabled")),
+    ).toEqual([true, false])
+    expect(sessions[1]?.promptTexts).toEqual(["do the work"])
   })
 
   test("#given a bare envelope #when the child starts #then the spec prompt is delivered verbatim with no ancestry wrapper", async () => {

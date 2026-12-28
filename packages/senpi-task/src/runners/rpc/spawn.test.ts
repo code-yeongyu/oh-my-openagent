@@ -606,7 +606,7 @@ describe("buildRpcSpawn spawn strategy", () => {
   test("#given a resolvable senpi executable #when building #then it spawns the EXECUTABLE in rpc mode (not the loader-hijacked rpc-entry)", () => {
     // when
     const descriptor = buildRpcSpawn(
-      { ...baseSpec, model: "omo-mock/mock-1", extensions: ["/tmp/mock.ts"] },
+      { ...baseSpec, model: "omo-mock/mock-1", extensions: ["/tmp/mock.ts"], rules: false },
       {
         isBunBinary: false,
         execPath: "/usr/bin/node",
@@ -623,6 +623,7 @@ describe("buildRpcSpawn spawn strategy", () => {
     expect(descriptor.args).toContain("omo-mock/mock-1")
     expect(descriptor.args).toContain("--extension")
     expect(descriptor.args).toContain("/tmp/mock.ts")
+    expect(descriptor.args).toContain("--pi-rules-disabled")
     expect(descriptor.args).toContain("--no-ask-user")
     expect(descriptor.args.indexOf("--no-ask-user")).toBe(descriptor.args.indexOf("--no-extensions") + 1)
     expect(descriptor.args.some((a) => a.includes("rpc-entry"))).toBe(false)
@@ -649,7 +650,7 @@ describe("buildRpcSpawn spawn strategy", () => {
   test("#given NO resolvable executable #when building #then it falls back to execPath + rpc-entry, still threading child args", () => {
     // when
     const descriptor = buildRpcSpawn(
-      { ...baseSpec, model: "omo-mock/mock-1", extensions: ["/tmp/mock.ts"] },
+      { ...baseSpec, model: "omo-mock/mock-1", extensions: ["/tmp/mock.ts"], rules: false },
       {
         isBunBinary: false,
         execPath: "/usr/bin/node",
@@ -669,6 +670,7 @@ describe("buildRpcSpawn spawn strategy", () => {
       "/tmp/mock.ts",
       "--model",
       "omo-mock/mock-1",
+      "--pi-rules-disabled",
     ])
   })
 

@@ -46,6 +46,7 @@ function toAgentDefinition(name: string, def: OmoAgentDef): AgentDefinition {
       : { reasoningEffort: def.reasoning ?? def.reasoningEffort }),
     ...(def.temperature === undefined ? {} : { temperature: def.temperature }),
     ...(tools === undefined ? {} : { tools }),
+    ...(def.rules === undefined ? {} : { rules: def.rules }),
     ...(def.disable === undefined ? {} : { disable: def.disable }),
     ...(def.background === undefined ? {} : { background: def.background }),
     ...(def.execution_mode === undefined ? {} : { executionMode: def.execution_mode }),

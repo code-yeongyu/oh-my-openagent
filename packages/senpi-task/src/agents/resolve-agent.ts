@@ -24,6 +24,7 @@ export type ResolveAgentOptions = {
 export type AgentPersona = {
   readonly agentType: string
   readonly instructions?: string
+  readonly rules?: false
   readonly toolAllowlist?: readonly string[]
   // The definition's disallowedTools, carried so the record's tool_deny -> ChildSpec.toolDenylist
   // -> senpi excludeTools chain can actually deny (previously dropped here, leaking denied tools).

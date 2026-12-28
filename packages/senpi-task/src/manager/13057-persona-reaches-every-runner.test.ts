@@ -24,6 +24,7 @@ function managedSpec(): ManagedStartSpec {
     rootSessionId: "parent-1",
     model: "anthropic/claude",
     agentType: "synthetic-agent",
+    rules: false,
     instructions: INSTRUCTIONS,
     toolAllowlist: [ALLOWED],
     toolDenylist: [DENIED],
@@ -76,6 +77,7 @@ describe("a child's tool policy reaches its runner (#13057)", () => {
     await managed.start(managedSpec())
 
     expect(captured?.toolDenylist).toEqual([DENIED])
+    expect(captured).toHaveProperty("rules", false)
     expect(captured?.toolAllowlist).toEqual([ALLOWED])
     expect(captured?.instructions).toBe(INSTRUCTIONS)
   })
@@ -93,6 +95,7 @@ describe("a child's tool policy reaches its runner (#13057)", () => {
     await managed.start(managedSpec())
 
     const handed = JSON.stringify(captured)
+    expect(captured).toHaveProperty("rules", false)
     expect({
       denyList: handed.includes(DENIED),
       allowList: handed.includes(ALLOWED),

@@ -169,6 +169,7 @@ export function buildChildSessionOptions(input: BuildChildSessionOptionsInput): 
       ...(input.stopCompaction === undefined ? {} : { stopCompaction: input.stopCompaction }),
       cwd: spec.cwd,
       settingsManager,
+      ...(spec.rules === false ? { rules: false } : {}),
       ...(spec.agentDir === undefined ? {} : { agentDir: spec.agentDir }),
       ...(spec.systemPrompt === undefined ? {} : { systemPrompt: spec.systemPrompt }),
       ...(spec.ownApprovalMode === undefined ? {} : { allowTools: spec.ownApprovalMode.allowTools }),

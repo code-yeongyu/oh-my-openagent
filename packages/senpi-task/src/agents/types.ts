@@ -25,6 +25,7 @@ export type AgentDefinition = {
   readonly reasoningEffort?: string
   readonly temperature?: number
   readonly tools?: readonly AgentToolRule[]
+  readonly rules?: boolean
   readonly disable?: boolean
   readonly background?: boolean
   readonly executionMode?: string

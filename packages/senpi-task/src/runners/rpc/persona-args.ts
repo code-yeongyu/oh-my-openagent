@@ -51,6 +51,7 @@ export function personaPolicy(persona: RpcPersona, carrier: PersonaCarrier): Per
 export function personaArgs(persona: RpcPersona, platform: NodeJS.Platform = process.platform): readonly string[] {
   const policy = personaPolicy(persona, platform)
   const args: string[] = []
+  if (persona.rules === false) args.push("--pi-rules-disabled")
   if (policy.appendSystemPrompt !== undefined) args.push("--append-system-prompt", policy.appendSystemPrompt)
   if (policy.tools !== undefined) {
     if (policy.tools.length === 0) args.push("--no-tools")

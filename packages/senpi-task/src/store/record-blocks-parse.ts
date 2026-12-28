@@ -145,12 +145,13 @@ export function parseOptionalSpawnSpec(record: Record<string, unknown>): TaskSpa
   if (value === undefined) return undefined
   if (!isRecord(value)) throw new Error("spawn_spec is not an object")
 
-  // v1 spec: requires version === 1 and prompt; carries cwd, instructions, member_scoped_tool_names.
+  // v1 spec: requires version === 1 and prompt; whitelists plain launch data.
   // Legacy spec: {cwd} with optional extensions/member_env that are DISCARDED as untrusted inputs.
   if (value["version"] === 1) {
     const cwd = readString(value, "cwd")
     const prompt = readString(value, "prompt")
     const instructions = readOptionalString(value, "instructions")
+    const rules = readOptionalBoolean(value, "rules")
     const memberScopedToolNames = readOptionalStringArray(value, "member_scoped_tool_names")
     const isolation: TaskIsolationSpec | undefined =
       value["isolation"] === undefined ? undefined : parseIsolationSpec(value["isolation"])
@@ -160,6 +161,7 @@ export function parseOptionalSpawnSpec(record: Record<string, unknown>): TaskSpa
       cwd,
       prompt,
       ...(instructions === undefined ? {} : { instructions }),
+      ...(rules === undefined ? {} : { rules }),
       ...(memberScopedToolNames === undefined ? {} : { member_scoped_tool_names: memberScopedToolNames }),
     }
   }
