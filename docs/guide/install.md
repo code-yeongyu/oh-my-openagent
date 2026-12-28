@@ -151,7 +151,7 @@ bun add -g --trust omo-ai
 npm i -g omo-ai
 ```
 
-`omo update` brings nothing newer there until `omo-ai` is published again. Once you have the current version, remove the package with `bun remove -g omo-ai` (or `npm uninstall -g omo-ai`). The unrelated `omo` package on npm belongs to someone else.
+`omo update` brings nothing newer there until `omo-ai` is published again. Once you have the current version, remove the package with `bun remove -g omo-ai` (or `npm uninstall -g omo-ai`), then delete `~/.bun/bin/omo` if it is still there. The unrelated `omo` package on npm belongs to someone else.
 
 ## Arch Linux: community AUR package
 

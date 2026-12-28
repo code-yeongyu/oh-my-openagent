@@ -53,7 +53,7 @@ The script installs `omo` into `~/.local/bin`. Open a new terminal and check it:
 omo --version
 ```
 
-If that prints an older version, such as `4.19.4` or `5.1.164`, another `omo` comes first on your `PATH`. [Installing OmO](./install.md) shows how to find it. An `omo` from the npm package `omo-ai` goes away with `bun remove -g omo-ai` (or `npm uninstall -g omo-ai`).
+If that prints an older version, such as `4.19.4` or `5.1.164`, another `omo` comes first on your `PATH`. [Installing OmO](./install.md) shows how to find it. An `omo` from the npm package `omo-ai` goes away with `bun remove -g omo-ai` (or `npm uninstall -g omo-ai`); then delete `~/.bun/bin/omo` if it is still there.
 
 Then run `omo setup`.
 

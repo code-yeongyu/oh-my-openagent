@@ -81,6 +81,21 @@ describe("runNativeInstall", () => {
     expect(outcome.notes.join("\n")).toContain("oh-my-openagent@4.19.4")
   })
 
+  test("#given another omo that stays first on PATH #then the warning names it and setup names the new one", async () => {
+    const npm = writeGlobalPackageBin({ root: root("native-npm"), packageName: "omo-ai", version: "5.1.164" })
+    const { binPath, run } = setup({ result: { exitCode: 0 }, pathDirectories: [npm.binDir] })
+
+    const outcome = await run()
+
+    expect(existsSync(npm.binPath)).toBe(true)
+    expect(outcome.warnings).toHaveLength(1)
+    expect(outcome.warnings[0]).toStartWith(
+      `Typing omo still starts ${npm.binPath} (omo-ai@5.1.164), not the new ${binPath}.`,
+    )
+    expect(outcome.warnings[0]).toContain("bun remove -g omo-ai")
+    expect(nativeInstallSuccessLine(outcome)).toContain(`Run ${binPath} setup`)
+  })
+
   test("#given a legacy global omo #when the install fails or the new omo does not answer #then the old command stays", async () => {
     const legacy = legacyOmo()
     const pathDirectories = [legacy.binDir]
@@ -109,8 +124,9 @@ describe("runNativeInstall", () => {
 
 describe("native install messages", () => {
   test("#given each outcome #then the lines name the next command", () => {
-    expect(nativeInstallSuccessLine(true)).toContain(NATIVE_SETUP_COMMAND)
-    expect(nativeInstallSuccessLine(false)).toContain("did not answer")
+    const setupCommand = NATIVE_SETUP_COMMAND
+    expect(nativeInstallSuccessLine({ verified: true, setupCommand })).toContain(`Run ${setupCommand}`)
+    expect(nativeInstallSuccessLine({ verified: false, setupCommand })).toContain("did not answer")
     const lines = nativeInstallFailureLines({ reason: "no network", manualCommand: "curl x | bash" }).join("\n")
     expect(lines).toContain("no network")
     expect(lines).toContain("curl x | bash")

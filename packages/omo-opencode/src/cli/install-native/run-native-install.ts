@@ -1,7 +1,7 @@
 import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
 import { spawnWithWindowsHide } from "../../shared/spawn-with-windows-hide"
 import { legacyOmoBins, resolveOmoBinEnvironment, scanOmoBins } from "./legacy-omo-bin"
-import type { OmoBinEnvironment } from "./legacy-omo-bin"
+import type { OmoBinEntry, OmoBinEnvironment } from "./legacy-omo-bin"
 import { repairLegacyOmoBins } from "./repair-legacy-omo-bin"
 import { verifyOmoCommand } from "./verify-omo-command"
 import type { OmoVersionProbe } from "./verify-omo-command"
@@ -33,6 +33,8 @@ export interface NativeInstallOutcome {
   readonly verified: boolean
   /** That `omo`; set only when `verified`, so onboarding never runs a bare `omo` lookup. */
   readonly omoBinPath?: string
+  /** What finishes onboarding: the full path while another `omo` comes first on PATH. */
+  readonly setupCommand: string
   readonly plan: NativeInstallPlan
   readonly notes: readonly string[]
   readonly warnings: readonly string[]
@@ -53,6 +55,7 @@ export async function runNativeInstall(
   const failed = (reason: string): NativeInstallOutcome => ({
     ok: false,
     verified: false,
+    setupCommand: NATIVE_SETUP_COMMAND,
     plan,
     notes: [],
     warnings: [],
@@ -67,22 +70,41 @@ export async function runNativeInstall(
   }
 
   const verification = await verifyOmoCommand(dependencies)
-  if (!verification.ok) return { ok: true, verified: false, plan, notes: [], warnings: verification.warnings }
+  if (!verification.ok) {
+    const { warnings } = verification
+    return { ok: true, verified: false, setupCommand: NATIVE_SETUP_COMMAND, plan, notes: [], warnings }
+  }
+  const { binPath } = verification
   // A pre-rename release owns a global `omo` that can come first on PATH. It goes only now that another omo works.
   const repair = repairLegacyOmoBins(legacyOmoBins(scanOmoBins(environment)), { isWindows: environment.isWindows })
+  const first = scanOmoBins(environment).find((entry) => entry.onPath)
+  const inFront = first === undefined || first.binPath === binPath ? undefined : first
   return {
     ok: true,
     verified: true,
-    omoBinPath: verification.binPath,
+    omoBinPath: binPath,
+    setupCommand: inFront === undefined ? NATIVE_SETUP_COMMAND : `${binPath} setup`,
     plan,
     notes: [...verification.notes, ...repair.notes],
-    warnings: repair.warnings,
+    warnings: inFront === undefined ? repair.warnings : [...repair.warnings, inFrontWarning(inFront, binPath)],
   }
 }
 
-export function nativeInstallSuccessLine(verified: boolean): string {
-  if (!verified) return `OmO Native installed, but its omo did not answer. See above, then run ${NATIVE_SETUP_COMMAND}.`
-  return `OmO Native installed. Run ${NATIVE_SETUP_COMMAND} to finish onboarding.`
+/** Another `omo` is not this installer's to remove, so it says which one runs and what takes it away. */
+function inFrontWarning(entry: OmoBinEntry, binPath: string): string {
+  const owner =
+    entry.packageName === null ? "" : ` (${[entry.packageName, entry.packageVersion].filter(Boolean).join("@")})`
+  const cure =
+    entry.packageName === "omo-ai"
+      ? "Remove that package with bun remove -g omo-ai (or npm uninstall -g omo-ai), then delete the file if it is still there"
+      : "Remove it, or put the new one first on PATH"
+  return `Typing omo still starts ${entry.binPath}${owner}, not the new ${binPath}. ${cure}.`
+}
+
+export function nativeInstallSuccessLine(outcome: Pick<NativeInstallOutcome, "verified" | "setupCommand">): string {
+  if (!outcome.verified)
+    return `OmO Native installed, but its omo did not answer. See above, then run ${outcome.setupCommand}.`
+  return `OmO Native installed. Run ${outcome.setupCommand} to finish onboarding.`
 }
 
 export function nativeInstallFailureLines(failure: NativeInstallFailure): readonly string[] {

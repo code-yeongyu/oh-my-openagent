@@ -39,6 +39,7 @@ function outcome(verified: boolean): NativeInstallOutcome {
   return {
     ok: true,
     verified,
+    setupCommand: "omo setup",
     ...(verified ? { omoBinPath: VERIFIED_BIN } : {}),
     plan: { command: "bash", args: [], manualCommand: "curl x | bash" },
     notes: [],
@@ -176,6 +177,6 @@ describe("runCliInstaller keeps the printed next step", () => {
     expect(result).toBe(0)
     expect(spawnSpy).not.toHaveBeenCalled()
     const printed = mockConsoleLog.mock.calls.map((call: unknown[]) => call.join(" ")).join("\n")
-    expect(printed).toContain(installNative.nativeInstallSuccessLine(true))
+    expect(printed).toContain(installNative.nativeInstallSuccessLine(outcome(true)))
   })
 })

@@ -1,5 +1,4 @@
 import { spawnWithWindowsHide } from "../../shared/spawn-with-windows-hide"
-import { NATIVE_SETUP_COMMAND } from "./plan"
 import type { NativeInstallOutcome } from "./run-native-install"
 
 export const NATIVE_SETUP_OFFER_QUESTION =
@@ -48,10 +47,10 @@ function nativeSetupStartLine(binPath: string): string {
 /** The line to print after the offer, or null when the offer already finished onboarding. */
 export function nativeSetupFollowUpLine(result: NativeSetupOfferResult): string | null {
   if (result.kind === "failed") {
-    return `Could not start ${result.binPath} setup (${result.reason}). Run ${NATIVE_SETUP_COMMAND} to finish onboarding.`
+    return `Could not start ${result.binPath} setup (${result.reason}). Run it yourself to finish onboarding.`
   }
   if (result.kind !== "ran" || result.exitCode === 0) return null
-  return `omo setup exited with code ${result.exitCode}. Run ${NATIVE_SETUP_COMMAND} again to finish onboarding.`
+  return `omo setup exited with code ${result.exitCode}. Run ${result.binPath} setup again to finish onboarding.`
 }
 
 async function runSetupInheritingTerminal(binPath: string, args: readonly string[]): Promise<number> {
