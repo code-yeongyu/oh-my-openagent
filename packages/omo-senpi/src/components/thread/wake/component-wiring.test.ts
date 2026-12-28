@@ -19,6 +19,7 @@ import { processIntakeAdmission, type ThreadWakeLatch, type ThreadWakeOptions } 
 import { startFakeEngineHost, type FakeEngineHost, type FakeEngineOptions } from "./testing/fake-engine-host"
 import { writeSessionFile } from "./testing/fake-wake-host"
 import { shortTempDir } from "../../../../test-support/short-tmp"
+import { awaitWithinTestBudget } from "../../../../../../test-support/test-deadline"
 
 // #13037 wired into production: the thread component an engine process registers starts ONE carrier for its agent
 // directory, gives the local transport the same-device wake, and (on an engine that drops a released session's retained
@@ -118,16 +119,13 @@ async function wire(
   const scheduled: number[] = []
   const outcomes: CarrierWakeOutcome[] = []
   let waiting: ((outcome: CarrierWakeOutcome) => void) | undefined
-  const woken = (): Promise<CarrierWakeOutcome> =>
-    new Promise((resolve, reject) => {
-      const early = outcomes.shift()
-      if (early !== undefined) return resolve(early)
-      const timer = setTimeout(() => reject(new Error(`waited 5s for the carrier to wake ${TARGET}`)), 5_000)
-      waiting = (outcome) => {
-        clearTimeout(timer)
-        resolve(outcome)
-      }
-    })
+  const woken = (): Promise<CarrierWakeOutcome> => {
+    const { promise, resolve } = Promise.withResolvers<CarrierWakeOutcome>()
+    const early = outcomes.shift()
+    if (early === undefined) waiting = resolve
+    else resolve(early)
+    return awaitWithinTestBudget(promise, `the carrier to wake ${TARGET}`)
+  }
   const options: ThreadWakeOptions = {
     env: {},
     latch,
@@ -196,16 +194,11 @@ async function drainWoken(
     wakeGated: () => store.woken.gated({ durable_id: TARGET }),
     ...(admitIntake === undefined ? {} : { admitIntake }),
   })
-  const emitted = new Promise<void>((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error("waited 5s for the woken session to admit its delivery")), 5_000)
-    runtime.onEmitted(() => {
-      clearTimeout(timer)
-      resolve()
-    })
-  })
+  const { promise: emitted, resolve } = Promise.withResolvers<void>()
+  runtime.onEmitted(() => resolve())
   try {
     await drain.drain({ reason: "inbox" })
-    await emitted
+    await awaitWithinTestBudget(emitted, "the woken session to admit its delivery")
     await drain.drain({ reason: "emitted" })
     runtime.endTurn()
     await drain.drain({ reason: "idle" })

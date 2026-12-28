@@ -4,22 +4,24 @@
 // on both paths (BUG-24).
 import { describe, expect, test } from "bun:test";
 import { createClient } from "../sdk.ts";
-import { fakeDeps, json, on, type Route, type Seen } from "./fake.ts";
+import { fakeDeps, json, on, openGuard, type Route, type Seen } from "./fake.ts";
 
 const SHA = "a".repeat(40);
 const pull = on("GET", /\/pulls\/5$/, () =>
   json({
     node_id: "PR_5",
-    head: { ref: "feat", repo: { full_name: "acme/widgets" } },
+    head: { ref: "feat", sha: "b".repeat(40), repo: { full_name: "acme/widgets" } },
   }),
 );
 const settings = (allowed: Record<string, boolean>) =>
-  on("GET", /^\/repos\/acme\/widgets$/, () => json(allowed));
+  on("GET", /^\/repos\/acme\/widgets$/, () =>
+    json({ default_branch: "main", ...allowed }),
+  );
 const merged = on("PUT", /\/pulls\/5\/merge$/, () =>
   json({ merged: true, sha: "c".repeat(40) }),
 );
 const client = (routes: readonly Route[]) => {
-  const fake = fakeDeps(routes);
+  const fake = fakeDeps([...routes, ...openGuard]);
   return { gh: createClient(fake.deps), seen: fake.seen };
 };
 const failure = (p: Promise<unknown>) =>

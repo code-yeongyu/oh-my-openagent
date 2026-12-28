@@ -1,42 +1,50 @@
 # skills
 
-Native Senpi skills authored directly against the Senpi tool surface (not ported from Codex or the shared pool). `plugin/scripts/sync-skills.mjs` ships the native registry verbatim; shared-pool skills (ulw-execute, git, ...) get senpi overlays at sync time. Earned by score: 11 skill dirs with their own authoring contract.
+Native Senpi skills, written directly against the Senpi tool surface. `plugin/scripts/sync-skills.mjs` ships them as written; shared-pool skills live in `packages/shared-skills/` and get Senpi overlays at sync time. A new skill must be registered in `plugin/scripts/native-skill-sources.mjs`. The credential-gated `x-search` skill is not here; its source is `src/components/x-search/skill/SKILL.md`.
 
-## WHERE TO LOOK
+## Skills
 
 | Skill | Role |
 |-------|------|
-| `mass-ulw/` | Dag orchestration at repo scale (a graph sized to the request, one run per phase, file handoff between nodes, size formula, node categories). `references/planning.md` is read before the first dag: sizing, node prompt contract, verification, failure playbook. `references/library.md` covers saved graphs: store a definition once and re-run it by name through `plugin/runtime/dag/library.js`. |
-| `ultrawork/` | Senpi-native ultrawork directive sources, embedded into `src/components/ultrawork/generated-directive.ts` by `plugin/scripts/embed-directive.mjs` (build fails on non-senpi harness tokens). `SKILL.md` is the default directive, and its body is what `/skill:ultrawork` expands; `references/gpt.md` is the directive GPT models receive. Each is a complete prompt of its own: a change to one never reaches the other, and neither file carries markers or fragments of the other (#14441). The ultrawork component selects by receiving model (`src/components/ultrawork/directive-variants.ts`). |
-| `ulw-plan/` | Read-only planning lifecycle: draft -> plan with explicit approval; `scripts/scaffold-plan.mjs` scaffolds guarded `.omo` artifacts. |
-| `ulw-loop/` | Goal/QA lifecycle loop; component-owned native source, shipped verbatim. |
-| `ulw-research/` | Claim-graph research orchestration: claims enter `claim-graph.md` as `verified-claims`; unsupported claims stay unresolved/refuted. |
-| `hyperplan/` | Adversarial cross-critique planning; debate rounds and planner handoff must not be skipped. |
-| `init-deep/` | Hierarchical AGENTS.md generation via a size-formula dag map-reduce (quick scanners -> high writers, ALWAYS-REDUCE); senpi-local override shadowing the shared-pool copy. |
-| `onboarding/` | First-run onboarding; `qa-validator.sh` pins the skill contract (front matter `name: onboarding`), `qa-savings-fixture.sh` expects `qa-savings-fixture: OK`. |
-| `visualize/` | Builds a self-contained HTML page to show inline in a thread (`show_html_page`, previewed with the OmO desktop's `desktop_html_preview`): a short router to `data-scientist` (figures, traceable query) and `frontend` (design), plus the inline-page constraints (no network, host theme tokens, scripts-off render, render-and-look in both themes at 390 px and the reply width). |
-| `omo-relay/` | Work on the account's other devices from a js eval cell: typed helpers in `scripts/sdk/` (strict TypeScript, ports over the shipped fleet client and the thread tools) run one operation on every machine, chosen machines or several threads and answer one outcome per target; `references/` hold the observed machine calls, the parallel shapes and the error codes. |
-| `give-me-tips/` | Explains any senpi tip in depth (`Tip:` lines incl. the Fable-5-refusal fallback tip and the kibitzer `Aha moment!` recall notice); queries the product's tip list first (`omo --list-tips` on OmO Native, `senpi --list-tips` on a plain senpi install), checks what THIS user can see, verifies feature code before explaining. |
+| `give-me-tips/` | Explains a Senpi or OmO tip after checking it against the product's own tip list. |
+| `hyperplan/` | Adversarial cross-critique planning. |
+| `init-deep/` | Generates the AGENTS.md hierarchy with a workflow of `quick` scanners and `unspecified-high` writers. Overrides the shared-pool skill. |
+| `mass-ulw/` | Workflow orchestration. `references/planning.md` covers sizing and node prompts, `references/library.md` saved graphs. |
+| `omo-relay/` | Work on the account's other devices. `scripts/sdk/` is strict TypeScript with its own `tsconfig.json`. |
+| `onboarding/` | First-run onboarding. |
+| `ultrawork/` | The two ultrawork directives. |
+| `ulw-loop/` | Goal and QA loop. |
+| `ulw-plan/` | Read-only planning with explicit approval. Overrides the shared-pool skill. |
+| `ulw-research/` | Claim-graph research. Its shared assets are copied in from `packages/shared-skills/` at sync time; do not add native copies. |
+| `visualize/` | Self-contained HTML pages shown in a thread. |
 
-## CONVENTIONS
+## Contracts
 
-- Every skill is a directory with a mandatory `SKILL.md` (YAML front matter, `name:` pinned by the onboarding validator). Supporting material splits into `references/` (loaded selectively by the parent skill) and `scripts/`.
-- Orchestration contracts are prose plus exact templates: standalone node prompts with TASK/SCOPE/VERIFY/STOP WHEN, `category` routing, disjoint write scopes, bounded fan-in, a real check on the deliverable (a verification node only when the check needs one). `dependsOn` is ordering only; data flows through files or eval-generated prompts.
-- Markdown headings, serialized field names, and documented paths are contracts: `PLAN_SECTION_HEADERS`, `.omo/drafts/<slug>.md`, `.omo/plans/<slug>.md`, `claim-graph.md`, `verified-claims`, `team_run_id`.
-- `scaffold-plan.mjs` targets Node and Bun, `node:*` built-ins only, deterministic output, refuses unsafe paths, symlinks, non-`.md` targets, and invalid slugs; preserves edited artifacts unless `--reset [--force]`.
+- Every skill is a directory with a `SKILL.md` that has YAML front matter. Put material that is not always needed in `references/` and tell the reader when to load it.
+- `ultrawork/SKILL.md` is the default directive and what `/skill:ultrawork` expands to; `ultrawork/references/gpt.md` is the directive for GPT models. Each is a complete prompt. Do not share fragments or markers between them (#14441). After a change, run `embed-directive.mjs`; it fails on tokens of other harnesses.
+- Headings, field names and paths that scripts or components parse are contracts: `PLAN_SECTION_HEADERS`, `.omo/drafts/<slug>.md`, `.omo/plans/<slug>.md`, `claim-graph.md`, `verified-claims`, `team_run_id`.
+- A question that gates an action uses a header from `PINNED_GATE_HEADERS` (`src/components/question-gates/gate-rule.ts`), so the host refuses to act without an answer.
+- Name an eval-only tool in its eval form, `tool.<name>(...)`, and name only slash commands that exist. Tests check both.
+- `ulw-plan/scripts/scaffold-plan.mjs` uses only `node:*` builtins and runs on Node and Bun. It writes only `.md` files under `.omo/`, refuses symlinks and unsafe slugs, and keeps edited files unless both `--reset` and `--force` are given.
 
-## ANTI-PATTERNS
+## Behavior to preserve
 
-- init-deep: the main session NEVER reads raw chunk reports or node outputs (ALWAYS-REDUCE); scanners never write AGENTS.md; existing files are read before overwrite; generated managed blocks are never hand-edited.
-- mass-ulw: no dag before reading `references/planning.md`; no dependency edge for a fact the orchestrator already knows (paste it into the prompt); no done report before the deliverable passes a real check; no fan-out wider than the request asks for.
-- ulw-plan: no self-activation; no implementer dispatch (read-only lane); waits for explicit approval; never begins execution.
-- ulw-loop: no sleep/timed polling for async state. ultrawork: no `tmux capture-pane` as visual evidence; paired cleanup required.
-- Workers never edit outside the assigned scope and never commit.
+- `init-deep`: the main session never reads raw chunk reports or node outputs. Scanners never write AGENTS.md, and existing files are read before they are overwritten. The managed block it writes to the git exclude file is never edited by hand.
+- `mass-ulw`: no graph before `references/planning.md` is read, no dependency edge for a fact the orchestrator already knows, no fan-out wider than the request, and no done report before the deliverable passes a real check. `dependsOn` is ordering only; data moves through files or prompts.
+- `ulw-plan`: never activates itself, never dispatches implementers, waits for explicit approval and never starts execution.
+- `hyperplan`: the debate rounds and the planner handoff must not be skipped.
+- `ulw-research`: unsupported claims stay unresolved or refuted.
+- `ulw-loop`: no sleep or timed polling for asynchronous state.
+- `ultrawork`: `tmux capture-pane` is never visual evidence, and every resource a run creates is cleaned up.
+- Workers never edit outside their assigned scope and never commit.
 
-## COMMANDS
+## Commands
+
+From the repository root; the onboarding checks read repository-relative paths:
 
 ```bash
-bash skills/onboarding/qa-validator.sh
-bash skills/onboarding/qa-savings-fixture.sh
-node skills/ulw-plan/scripts/scaffold-plan.mjs <slug> [--clear|--unclear] [--draft-only] [--review-required] [--reset [--force]]
+bash packages/omo-senpi/skills/onboarding/qa-validator.sh
+bash packages/omo-senpi/skills/onboarding/qa-savings-fixture.sh
+node packages/omo-senpi/plugin/scripts/embed-directive.mjs --check
+bun check --no-script --all -p packages/omo-senpi/skills/omo-relay/scripts/sdk/tsconfig.json
 ```

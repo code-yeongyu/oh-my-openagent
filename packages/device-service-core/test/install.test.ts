@@ -3,7 +3,8 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } 
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { deviceServiceAssetName } from "../src/release/acquire.ts"
-import { installDeviceService, type RunCommand } from "../src/install.ts"
+import { installDeviceService } from "../src/install.ts"
+import type { RunCommand } from "../src/run-command.ts"
 import {
   buildRelease,
   ENGINE_VERSION,

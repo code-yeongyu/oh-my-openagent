@@ -333,6 +333,6 @@ describe("automated beta omo-ai skip guard (#17457)", () => {
     const guard =
       job("release-metadata").steps.find((candidate) => candidate.name === "Refuse unsafe omo-ai skip modes")?.run ?? ""
     expect(guard).toContain('[ "${CHANNEL:-stable}" = "beta" ]')
-    expect(guard).toContain("must not publish latest or move get.omo.dev")
+    expect(guard).toContain("skip_omo_ai=true is allowed only for channel=beta")
   })
 })

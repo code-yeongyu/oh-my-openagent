@@ -98,25 +98,68 @@ test("quiet DAG ticks do not recreate ResizeObserver or re-arm the camera tween"
   await page.clock.install()
   await page.goto("/")
   const dag = page.getByTestId("hero-dag")
+  const canvas = dag.locator("[data-dag-canvas]")
   await dag.scrollIntoViewIfNeeded()
   await expect(dag.locator('[data-dag-node="plan-interview"]')).toHaveAttribute(
     "data-node-state",
     "running",
   )
   await page.waitForFunction(() => window.__omo17507.snapshot().resizeObserversCreated > 0)
+  // Step past the 340ms initial fit tween (which also pauses the fake clock) and wait for the
+  // observable settled class before resetting counters, so pre-existing tween work never lands
+  // inside the measured window.
   await page.clock.runFor(400)
+  await expect(canvas).not.toHaveClass(/transition-transform/)
   await page.evaluate(() => {
     let mutations = 0
-    const canvas = document.querySelector("[data-dag-canvas]")
-    if (canvas === null) throw new Error("DAG canvas missing")
+    const target = document.querySelector('[data-testid="hero-dag"] [data-dag-canvas]')
+    if (target === null) throw new Error("DAG canvas missing")
     const observer = new MutationObserver(() => {
       mutations += 1
     })
-    observer.observe(canvas, { attributes: true, attributeFilter: ["class"] })
+    observer.observe(target, { attributes: true, attributeFilter: ["class"] })
     window.__omo17507.classMutations = () => mutations
   })
   await page.evaluate(() => window.__omo17507.reset())
   await page.clock.runFor(300)
+
+  const snapshot = await page.evaluate(() => window.__omo17507.snapshot())
+  expect(snapshot.resizeObserversCreated).toBe(0)
+  expect(snapshot.resizeObserversDisconnected).toBe(0)
+  expect(await page.evaluate(() => window.__omo17507.classMutations())).toBe(0)
+})
+
+test("same-wave DAG activity updates do not recreate ResizeObserver or re-arm the camera tween", async ({
+  page,
+}) => {
+  await page.clock.install()
+  await page.goto("/")
+  const dag = page.getByTestId("hero-dag")
+  const canvas = dag.locator("[data-dag-canvas]")
+  const planNode = dag.locator('[data-dag-node="plan-interview"]')
+  await dag.scrollIntoViewIfNeeded()
+  await expect(planNode).toHaveAttribute("data-node-state", "running")
+  await page.waitForFunction(() => window.__omo17507.snapshot().resizeObserversCreated > 0)
+  await page.clock.runFor(400)
+  await expect(canvas).not.toHaveClass(/transition-transform/)
+  await page.evaluate(() => {
+    let mutations = 0
+    const target = document.querySelector('[data-testid="hero-dag"] [data-dag-canvas]')
+    if (target === null) throw new Error("DAG canvas missing")
+    const observer = new MutationObserver(() => {
+      mutations += 1
+    })
+    observer.observe(target, { attributes: true, attributeFilter: ["class"] })
+    window.__omo17507.classMutations = () => mutations
+  })
+  await page.evaluate(() => window.__omo17507.reset())
+  // Advance in 200ms steps until the atMs=2000 same-wave activity update renders on wave 0.
+  for (let step = 0; step < 8; step += 1) {
+    const text = (await planNode.textContent()) ?? ""
+    if (text.includes("interviewing:")) break
+    await page.clock.runFor(200)
+  }
+  await expect(planNode).toContainText("interviewing:")
 
   const snapshot = await page.evaluate(() => window.__omo17507.snapshot())
   expect(snapshot.resizeObserversCreated).toBe(0)

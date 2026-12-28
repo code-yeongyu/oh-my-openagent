@@ -1,96 +1,43 @@
-# src/tools/ — 12–38 Native Tools Across 14 Tool Directories (+ shared utilities)
+# src/tools/ - native OpenCode tools
 
-**Generated:** 2026-05-15
+Each directory exports a `createXXXTool`-style factory, except `interactive-bash/`, which exports a `ToolDefinition`. `src/plugin/tool-registry.ts` assembles them. LSP tools come from the built-in `lsp` MCP server, and structural search comes from the `ast-grep` skill, so neither belongs here.
 
-## OVERVIEW
+## Always registered
 
-Tools registered via [`createToolRegistry()`](../plugin/tool-registry.ts) in `src/plugin/`. Native tools are factory-based (`createXXXTool`) except `interactive_bash` (`ToolDefinition`). LSP tools are served by the Tier-1 built-in MCP `lsp`; structural search and rewrite is handled by the `ast-grep` skill.
+| Tools | Directory |
+|-------|-----------|
+| `grep`, `glob` | `grep/`, `glob/` |
+| `session_list`, `session_read`, `session_search`, `session_info` | `session-manager/` |
+| `background_output`, `background_cancel` | `background-task/` (engine: `src/features/background-agent/`) |
+| `task` | `delegate-task/` |
+| `call_omo_agent` | `call-omo-agent/` (only the `explore` agent) |
+| `skill`, `skill_mcp` | `skill/`, `skill-mcp/` |
 
-## TOOL CATALOG
+## Registered conditionally
 
-### Always On (12 native tools)
-
-| Group | Tools |
-|-------|-------|
-| **Search** (2) | `grep`, `glob` |
-| **Sessions** (4) | `session_list`, `session_read`, `session_search`, `session_info` |
-| **Background tasks** (2) | `background_output`, `background_cancel` |
-| **Delegation** (2) | `task` (delegate, full skill+category support), `call_omo_agent` (explore only) |
-| **Skills/MCP** (2) | `skill` (load skill or invoke command), `skill_mcp` (call skill-embedded MCP tool/resource/prompt) |
-
-> LSP tools are provided by the built-in `lsp` MCP (Tier-1 stdio), backed by `packages/lsp-tools-mcp/`. AST-aware code search and rewrite is available through the `ast-grep` skill using `sg`.
-
-### Conditional (up to +26 native tools)
-
-| Tool(s) | Gate | Source |
-|---------|------|--------|
-| `look_at` | not in `disabled_agents` for `multimodal-looker` | `look-at/` |
-| `interactive_bash` | `isInteractiveBashEnabled(config)` (tmux config) | `interactive-bash/` |
+| Tools | Condition | Source |
+|-------|-----------|--------|
+| `look_at` | `multimodal-looker` is not in `disabled_agents` | `look-at/` |
+| `interactive_bash` | `tmux` is on `PATH`; no config key controls it | `interactive-bash/` |
 | `task_create`, `task_get`, `task_list`, `task_update` | `experimental.task_system` | `task/` |
-| `monitor_start`, `monitor_stop`, `monitor_list`, `monitor_output` | `monitor.enabled` | `monitor/` (watcher engine: `../features/monitor/`) |
-| `edit` (hashline-edit) | `hashline_edit: true` | `hashline-edit/` |
-| `create_goal`, `update_goal`, `get_goal` | `goal.enabled` | [`../hooks/goal/tools.ts`](../hooks/goal/tools.ts) (registered in `tool-registry-core-tools.ts`) |
-| 12 `team_*` tools | `team_mode.enabled: true` | `../features/team-mode/tools/` |
+| `monitor_*` | `monitor.enabled` | `monitor/` (engine: `src/features/monitor/`) |
+| `edit` | `hashline_edit` | `hashline-edit/`; replaces OpenCode's own `edit` |
+| `create_goal`, `update_goal`, `get_goal` | `goal.enabled` | `src/hooks/goal/tools.ts` |
+| `team_*` | `team_mode.enabled` | `src/features/team-mode/tools/` |
 
-### 12 team_* Tools (when team_mode enabled)
+`task` delegates work to an agent. The `task_*` tools are a separate todo-like task list. `slashcommand/` is not a tool; it discovers the commands that `skill` can run.
 
-| Tool | Purpose |
-|------|---------|
-| `team_create` | Spawn team + member sessions from a TeamSpec (named or inline) |
-| `team_delete` | Tear down — removes mailbox, tasklist, worktrees, optional tmux layout |
-| `team_shutdown_request` | Member or lead requests its own shutdown |
-| `team_approve_shutdown` | Lead acks a pending shutdown |
-| `team_reject_shutdown` | Lead rejects a shutdown with reason |
-| `team_send_message` | Async message to specific member or `*` broadcast |
-| `team_task_create` | Create task on shared list |
-| `team_task_list` | List tasks (filter by status, owner) |
-| `team_task_update` | Claim/complete/delete (atomic file lock) |
-| `team_task_get` | Fetch single task |
-| `team_status` | Full team run status (members, tasks, mailbox) |
-| `team_list` | List declared + active teams |
+## Delegation categories
 
-## DELEGATION CATEGORIES (built-in 9)
+- The built-in categories are `visual-engineering`, `deep`, `quick`, `unspecified-low` and `unspecified-high`. They are defined in `delegate-task/google-categories.ts` and `delegate-task/openai-categories.ts` and combined in `delegate-task/builtin-categories.ts`. The file names do not indicate the provider.
+- Fallback chains are in `packages/model-core/src/category-model-requirements.ts`.
+- For the newest model of a family, use `LATEST_MODEL_BY_FAMILY` from `packages/model-core/src/latest-models.ts`. `script/latest-model-ids-audit.test.ts` rejects literal copies.
 
-`task` (delegate) selects model by category. Default category models live in provider-specific files under `src/tools/delegate-task/` and aggregate via `BUILTIN_CATEGORIES` in `builtin-categories.ts`. Authoritative fallback chains live in [`packages/model-core/src/category-model-requirements.ts`](../../../model-core/src/category-model-requirements.ts) `CATEGORY_MODEL_REQUIREMENTS`.
+## Adding a tool
 
-| Category | Default Model | Source File | Domain |
-|----------|---------------|-------------|--------|
-| `visual-engineering` | anthropic/claude-fable-5-2 (variant: max) | google-categories.ts | Visual design, UI/UX, frontend |
-| `deep` | openai/gpt-6.2-astra (variant: medium) | openai-categories.ts | One autonomous goal whose mechanism must be traced before it changes; single exact rung, gated on the latest Astra. `deep-low` / `deep-high` are legacy names that load as `deep` |
-| `quick` | openai/gpt-6-luna-fast (variant: low) | openai-categories.ts | Trivial single-file changes |
-| `unspecified-low` | anthropic/claude-sonnet-5-5 (variant: medium) | openai-categories.ts | Moderate effort fallback |
-| `unspecified-high` | anthropic/claude-opus-5-5 (variant: medium) | openai-categories.ts | High effort fallback; keeps the GPT-6 Astra-specific prompt append for a user override onto a GPT-6 model |
+1. Create `src/tools/{name}/` with the factory and export it from `src/tools/index.ts`.
+2. Add the factory to `src/plugin/tool-registry-factories.ts`, which is also how tests replace it.
+3. Register it in `src/plugin/tool-registry-core-tools.ts` if it is always on, or in `src/plugin/tool-registry-gated-tools.ts` if it is conditional.
+4. Decide its place in `LOW_PRIORITY_TOOL_ORDER` in `src/plugin/tool-registry-trimming.ts`. `experimental.max_tools` removes tools from the start of that list first, and unlisted tools last.
 
-User-defined categories declared in `categories: { ... }` config override and extend this set.
-
-## TOOL DIR LAYOUT
-
-```
-tools/
-├── background-task/      # background_output, background_cancel (LLM interface; engine in features/background-agent)
-├── call-omo-agent/       # call_omo_agent (explore only)
-├── delegate-task/        # task — full delegation with categories + skills
-├── glob/                 # glob (60s timeout, 100 file limit)
-├── grep/                 # grep (60s timeout, 10MB limit)
-├── hashline-edit/        # edit — hash-anchored line edits with LINE#ID validation
-├── interactive-bash/     # interactive_bash — tmux session control
-├── look-at/              # look_at — image/PDF analysis
-├── monitor/              # monitor_start, monitor_stop, monitor_list, monitor_output (engine in features/monitor)
-├── session-manager/      # 4 session_* tools
-├── skill/                # skill — load skill or run command
-├── skill-mcp/            # skill_mcp — call skill-embedded MCP servers
-├── slashcommand/         # discoverCommandsSync — feeds skill tool with /-command list
-├── task/                 # 4 task_* tools (Sisyphus task system)
-└── index.ts              # barrel exports
-```
-
-## ADDING A NEW TOOL
-
-1. Create `src/tools/{name}/index.ts` with factory `createXXXTool`
-2. Add `types.ts` for parameter Zod schemas
-3. Add `tools.ts` (or single index.ts) for implementation
-4. Export factory from `src/tools/index.ts`
-5. Register in `src/plugin/tool-registry.ts`:
-   - Always-on: spread into `allTools` directly
-   - Conditional: build a `Record<string, ToolDefinition>` and gate-spread
-6. If the tool needs disabling, ensure it appears in `filterDisabledTools` allow-list (its name will be matched against `disabled_tools`)
+`disabled_tools` matches any registered tool name and needs no extra registration.

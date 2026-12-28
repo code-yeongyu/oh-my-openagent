@@ -56,6 +56,10 @@ describe("publish.yml release keys (#16569)", () => {
     }
   })
 
+  test("#given promote moves dist-tags #when its permissions are read #then it can request a trusted-publishing token", () => {
+    expect(workflow.jobs.promote?.permissions).toEqual({ contents: "read", "id-token": "write" })
+  })
+
   test("#given a keyless half that reads a key #when checked #then the check reports it", () => {
     expect(secretsOf({ steps: [{ env: { TOKEN: "${{ secrets.NODE_AUTH_TOKEN }}" } }] })).toEqual(["NODE_AUTH_TOKEN"])
   })

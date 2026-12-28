@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "bun:test"
-import { readdirSync, statSync } from "node:fs"
+import { linkSync, readdirSync, statSync } from "node:fs"
 import { join } from "node:path"
 
 import { WAKE_LEASE_MS } from "../gateway/constants"
@@ -92,7 +92,10 @@ test("#given a live terminal #when an expired opener meets its owner #then a fre
   const [name] = readdirSync(inbox)
   if (name === undefined) throw new Error("expected an inbox marker")
   const marker = join(inbox, name)
-  const before = statSync(marker).ino
+  // Windows file numbers exceed 2^53, so they are compared as bigint, and a second link keeps the old number taken (#17955).
+  linkSync(marker, join(h.agentDir, "old-marker"))
+  const fileNumber = () => statSync(marker, { bigint: true }).ino
+  const before = fileNumber()
   await carrier.sweep()
   await drain.drain({ reason: "inbox" })
   expect(runtime.enqueueCalls).toEqual([])
@@ -101,7 +104,7 @@ test("#given a live terminal #when an expired opener meets its owner #then a fre
   await carrier.sweep()
 
   expect(await store.woken.list()).toEqual([])
-  expect(statSync(marker).ino).not.toBe(before)
+  expect(fileNumber()).not.toBe(before)
   await drain.drain({ reason: "inbox" })
   h.clock.now += WAKE_LEASE_MS
   await carrier.sweep()

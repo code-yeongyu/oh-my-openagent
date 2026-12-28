@@ -69,21 +69,28 @@ export function useDagCamera(
     }, 340)
   }, [])
 
+  const { width: layoutWidth, height: layoutHeight } = layout
+  const followWaveIndex = followWave?.index ?? null
+  const followWaveMinY =
+    followWave !== null && followWave.rows.length > 0 ? Math.min(...followWave.rows) : null
+  const followWaveMaxY =
+    followWave !== null && followWave.rows.length > 0 ? Math.max(...followWave.rows) : null
+
   const applyFit = useCallback(() => {
     const viewport = viewportRef.current
-    if (viewport === null || layout.width <= 0 || viewport.clientWidth <= 0) return
+    if (viewport === null || layoutWidth <= 0 || viewport.clientWidth <= 0) return
     const scale = Math.min(
       MAX_SCALE,
       Math.max(
         MIN_SCALE,
         Math.min(
-          (viewport.clientWidth - FIT_PADDING * 2) / layout.width,
-          (viewport.clientHeight - FIT_PADDING * 2) / layout.height,
+          (viewport.clientWidth - FIT_PADDING * 2) / layoutWidth,
+          (viewport.clientHeight - FIT_PADDING * 2) / layoutHeight,
         ),
       ),
     )
-    const scaledWidth = layout.width * scale
-    const scaledHeight = layout.height * scale
+    const scaledWidth = layoutWidth * scale
+    const scaledHeight = layoutHeight * scale
     setOverflowing(scaledWidth > viewport.clientWidth)
     setCamera({
       scale,
@@ -95,7 +102,7 @@ export function useDagCamera(
           : (viewport.clientHeight - scaledHeight) / 2,
     })
     armTween()
-  }, [viewportRef, layout, armTween])
+  }, [viewportRef, layoutWidth, layoutHeight, armTween])
 
   useEffect(() => {
     const autoFit = () => {
@@ -117,9 +124,16 @@ export function useDagCamera(
   )
 
   useEffect(() => {
-    if (!overflowing || followWave === null) return
-    const centerX = followWave.index * (NODE_WIDTH + COLUMN_GAP) + NODE_WIDTH / 2
-    const centerY = (Math.min(...followWave.rows) + Math.max(...followWave.rows) + NODE_HEIGHT) / 2
+    if (
+      !overflowing ||
+      followWaveIndex === null ||
+      followWaveMinY === null ||
+      followWaveMaxY === null
+    ) {
+      return
+    }
+    const centerX = followWaveIndex * (NODE_WIDTH + COLUMN_GAP) + NODE_WIDTH / 2
+    const centerY = (followWaveMinY + followWaveMaxY + NODE_HEIGHT) / 2
     takenRef.current = true
     setCamera((previous) => ({
       scale: previous.scale,
@@ -127,7 +141,7 @@ export function useDagCamera(
       y: (viewportRef.current?.clientHeight ?? 0) / 2 - centerY * previous.scale,
     }))
     armTween()
-  }, [overflowing, followWave, viewportRef, armTween])
+  }, [overflowing, followWaveIndex, followWaveMinY, followWaveMaxY, viewportRef, armTween])
 
   const fit = useCallback(() => {
     takenRef.current = false

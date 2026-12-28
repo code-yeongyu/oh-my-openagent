@@ -50,6 +50,7 @@ pub struct Session {
     pub(crate) opened: Option<Opened>,
     pub(crate) funnel: Funnel,
     pub(crate) refs: crate::refs::RefRegistry,
+    pub(crate) handles: crate::apps::Handles,
     pub(crate) frames: crate::frames::FrameStore,
     pub(crate) trace: crate::trace::Trace,
     /// The session-scoped display-awake hold (design row C22).
@@ -97,10 +98,12 @@ impl Session {
             self.close_control();
         }
         self.opened = None;
+        self.handles = crate::apps::Handles::default();
         self.eval_click_high_water = 0;
         self.reset_cell();
+        self.funnel.set_telemetry(request.telemetry);
         self.guard.open(policy, HostAdditions::default())?;
-        self.opened = Some(Opened {
+        let opened = Opened {
             toolkit_routes: request
                 .config
                 .as_ref()
@@ -115,7 +118,7 @@ impl Session {
             report_mode: request.report_mode,
             tag: random_u64(),
             settings: crate::intervention::OpenSettings::read(&request),
-        });
+        };
         let resume_token = format!("{:016x}{:016x}", random_u64(), random_u64());
         // Row 21 (A-IS-62, R70ai): the open request's stop_hotkey is compared with the consent file's.
         let stop_hotkey = request
@@ -123,6 +126,18 @@ impl Session {
             .as_ref()
             .and_then(|config| config.stop.stop_hotkey.as_deref());
         self.open_control(&resume_token[..16], stop_hotkey)?;
+        // A refused open leaves the session closed: exec verbs read this state first.
+        self.opened = Some(opened);
+        // The host's consent grants the hold; a session can only decline it.
+        self.funnel.control.guard_policy = omo_computer_core::backend::input_guard::GuardPolicy {
+            engine_tag: self.opened.as_ref().map(|opened| opened.tag),
+            hold: self.consent().view().foreground_input_lock
+                && request
+                    .config
+                    .as_ref()
+                    .and_then(|config| config.consent.foreground_input_lock)
+                    != Some(false),
+        };
         self.register_cursor();
         self.funnel.sweep(SweepTrigger::Open);
         self.open_trace(request.trace, &resume_token[..16]);
@@ -187,6 +202,7 @@ impl Session {
     }
 
     pub fn close(&mut self) {
+        self.handles = crate::apps::Handles::default();
         self.eval_click_high_water = 0;
         self.reset_cell();
         self.close_control();

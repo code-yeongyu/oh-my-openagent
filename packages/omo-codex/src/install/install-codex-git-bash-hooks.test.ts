@@ -45,8 +45,7 @@ describe("install-codex Git Bash hooks", () => {
 
       // then
       const configContent = await readFile(join(codexHome, "config.toml"), "utf8")
-      expect(configContent).toContain('[plugins."omo@sisyphuslabs".mcp_servers.git_bash]')
-      expect(configContent).toContain("enabled = true")
+      expect(configContent).toContain('[plugins."omo@sisyphuslabs".mcp_servers.git_bash]\nenabled = true')
       expect(configContent).toContain(GIT_BASH_PRE_TOOL_USE_HOOK.slice(2))
       expect(configContent).toContain(GIT_BASH_POST_COMPACT_HOOK.slice(2))
       expect(result.gitBashPath).toBe("C:\\Program Files\\Git\\bin\\bash.exe")

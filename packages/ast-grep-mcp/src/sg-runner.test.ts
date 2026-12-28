@@ -3,6 +3,7 @@ import { existsSync, mkdtempSync, readFileSync, watch, writeFileSync } from "nod
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { removeTree } from "../../../test-support/remove-tree"
+import { awaitWithinTestBudget, remainingTestTime } from "../../../test-support/test-deadline"
 import {
   MAX_JSON_RECORD_BYTES,
   MAX_MCP_PAYLOAD_BYTES,
@@ -11,6 +12,11 @@ import {
   type SgRunnerInput,
   type SgRunnerResult,
 } from "./sg-runner"
+import {
+  fixtureWritePidSnippet,
+  isRecordedChildAlive,
+  readRecordedChild,
+} from "./sg-runner-child-liveness.test-support"
 
 const directories: string[] = []
 const runners: { readonly controller: AbortController; readonly settled: Promise<void> }[] = []
@@ -41,6 +47,7 @@ function fixtureRunner(): { directory: string; executable: string; fixture: stri
 const mode = process.argv[2];
 const rec = (n) => JSON.stringify({ text: "m" + n, file: "/repo/f" + n + ".ts", range: { byteOffset: { start: n, end: n + 1 }, start: { line: 0, column: n }, end: { line: 0, column: n + 1 } }, metaVariables: { single: {}, multi: {} } });
 const appendReady = (marker) => fs.appendFileSync(marker + ".ready", "ready\\n");
+${fixtureWritePidSnippet()}
 const startReadyHeartbeat = (marker) => {
   appendReady(marker);
   return setInterval(() => appendReady(marker), 50);
@@ -74,7 +81,7 @@ if (mode === "exit-2") { process.stderr.write("invalid language"); process.exitC
 if (mode === "many") { for (let i = 0; i < 20; i++) process.stdout.write(rec(i) + "\\n"); setInterval(() => {}, 1000); }
 if (mode === "payload-cap") {
   const marker = process.argv[3];
-  fs.writeFileSync(marker + ".pid", String(process.pid));
+  writePidAtomically(marker);
   appendReady(marker);
   let index = 0;
   setInterval(() => {
@@ -87,7 +94,7 @@ if (mode === "payload-cap") {
 }
 if (mode === "hang") {
   const marker = process.argv[3];
-  fs.writeFileSync(marker + ".pid", String(process.pid));
+  writePidAtomically(marker);
   process.on("SIGTERM", () => fs.writeFileSync(marker + ".term", "SIGTERM"));
   startReadyHeartbeat(marker);
 }
@@ -96,23 +103,7 @@ if (mode === "hang") {
   return { directory, executable: process.execPath, fixture }
 }
 
-function withTimeout<T>(promise: Promise<T>, label: string, timeoutMs = 4_000): Promise<T> {
-  return new Promise((resolve, reject) => {
-    const timeout = setTimeout(() => reject(new Error(`Timed out waiting for ${label}`)), timeoutMs)
-    promise.then(
-      (value) => {
-        clearTimeout(timeout)
-        resolve(value)
-      },
-      (error: unknown) => {
-        clearTimeout(timeout)
-        reject(error)
-      },
-    )
-  })
-}
-
-function waitForFile(directory: string, filename: string, timeoutMs = 2_000): Promise<void> {
+function waitForFile(directory: string, filename: string): Promise<void> {
   return new Promise((resolve, reject) => {
     const path = join(directory, filename)
     const watcher = watch(directory, () => {
@@ -123,8 +114,8 @@ function waitForFile(directory: string, filename: string, timeoutMs = 2_000): Pr
     })
     const timeout = setTimeout(() => {
       watcher.close()
-      reject(new Error(`Timed out waiting for ${filename}`))
-    }, timeoutMs)
+      reject(new Error(`waited out the test budget for ${filename}`))
+    }, remainingTestTime())
   })
 }
 
@@ -140,7 +131,7 @@ async function runControlledExitOne(
     (value) => ({ status: "resolved" as const, value }),
     (error: unknown) => ({ status: "rejected" as const, error }),
   )
-  return await withTimeout(outcome, name)
+  return await awaitWithinTestBudget(outcome, name)
 }
 
 // The runner settles on the child's close, after the process exits; only then is its directory removed.
@@ -149,6 +140,12 @@ async function releaseFixtures(): Promise<void> {
   for (const runner of live) runner.controller.abort()
   await Promise.all(live.map((runner) => runner.settled))
   await Promise.all(directories.splice(0).map((directory) => removeTree(directory)))
+}
+
+function expectRecordedChildDead(marker: string): void {
+  const recorded = readRecordedChild(marker)
+  expect(recorded.kind).toBe("recorded")
+  if (recorded.kind === "recorded") expect(isRecordedChildAlive(recorded.child)).toBe(false)
 }
 
 afterEach(releaseFixtures)
@@ -229,7 +226,7 @@ describe("bounded sg NDJSON runner", () => {
         durationMs: expect.any(Number),
       },
     })
-  }, 4_000)
+  })
 
   it("#given an ERROR line after the retained stderr cap #when sg exits 1 #then the call rejects as SG_FAILED", async () => {
     const { directory, executable, fixture } = fixtureRunner()
@@ -242,7 +239,7 @@ describe("bounded sg NDJSON runner", () => {
     )
 
     expect(outcome).toMatchObject({ status: "rejected", error: { code: "SG_FAILED", durationMs: expect.any(Number) } })
-  }, 4_000)
+  })
 
   it("#given an ERROR prefix split across stderr writes after the cap #when sg exits 1 #then the call rejects as SG_FAILED", async () => {
     const { directory, executable, fixture } = fixtureRunner()
@@ -255,7 +252,7 @@ describe("bounded sg NDJSON runner", () => {
     )
 
     expect(outcome).toMatchObject({ status: "rejected", error: { code: "SG_FAILED" } })
-  }, 4_000)
+  })
 
   it("#given sg run exit 1 with a warning only #when stdout is empty #then it remains a valid no-match", async () => {
     const { directory, executable, fixture } = fixtureRunner()
@@ -289,7 +286,7 @@ describe("bounded sg NDJSON runner", () => {
     })
     await ready
 
-    const result = await withTimeout(running, "payload-capped child exit")
+    const result = await awaitWithinTestBudget(running, "payload-capped child exit")
 
     expect(result).toMatchObject({
       truncated: true,
@@ -298,9 +295,8 @@ describe("bounded sg NDJSON runner", () => {
       maxPayloadBytes: MAX_MCP_PAYLOAD_BYTES,
     })
     expect(Buffer.byteLength(JSON.stringify(result.records), "utf8")).toBeLessThanOrEqual(MAX_MCP_PAYLOAD_BYTES)
-    const pid = Number(readFileSync(`${marker}.pid`, "utf8"))
-    expect(() => process.kill(pid, 0)).toThrow()
-  }, 4_000)
+    expectRecordedChildDead(marker)
+  })
 
   it("#given excessive stderr #when sg exits #then stderr is capped by UTF-8 bytes", async () => {
     const { directory, executable, fixture } = fixtureRunner()
@@ -341,15 +337,13 @@ describe("bounded sg NDJSON runner", () => {
       controller.abort()
 
       await terminated
-      expect(await withTimeout(outcome, "aborted child exit")).toMatchObject({
+      expect(await awaitWithinTestBudget(outcome, "aborted child exit")).toMatchObject({
         status: "rejected",
         error: { code: "ABORTED" },
       })
       expect(readFileSync(`${marker}.term`, "utf8")).toBe("SIGTERM")
-      const pid = Number(readFileSync(`${marker}.pid`, "utf8"))
-      expect(() => process.kill(pid, 0)).toThrow()
+      expectRecordedChildDead(marker)
     },
-    4_000,
   )
 
   it.skipIf(process.platform !== "win32")(
@@ -373,15 +367,13 @@ describe("bounded sg NDJSON runner", () => {
       await ready
       controller.abort()
 
-      expect(await withTimeout(outcome, "Windows aborted child exit")).toMatchObject({
+      expect(await awaitWithinTestBudget(outcome, "Windows aborted child exit")).toMatchObject({
         status: "rejected",
         error: { code: "ABORTED" },
       })
       expect(existsSync(`${marker}.term`)).toBe(false)
-      const pid = Number(readFileSync(`${marker}.pid`, "utf8"))
-      expect(() => process.kill(pid, 0)).toThrow()
+      expectRecordedChildDead(marker)
     },
-    4_000,
   )
 
   it("#given a hung child still running #when the fixtures are released #then the child ends before its directory is removed", async () => {
@@ -399,13 +391,14 @@ describe("bounded sg NDJSON runner", () => {
       (error: unknown) => error,
     )
     await ready
-    const pid = Number(readFileSync(`${marker}.pid`, "utf8"))
+    const recorded = readRecordedChild(marker)
+    expect(recorded.kind).toBe("recorded")
 
     await releaseFixtures()
 
     expect(existsSync(directory)).toBe(false)
-    expect(() => process.kill(pid, 0)).toThrow()
-    await withTimeout(settled, "released child settlement")
+    if (recorded.kind === "recorded") expect(isRecordedChildAlive(recorded.child)).toBe(false)
+    await awaitWithinTestBudget(settled, "released child settlement")
   })
 
   it.skipIf(process.platform === "win32")(
@@ -428,14 +421,12 @@ describe("bounded sg NDJSON runner", () => {
       await ready
 
       await terminated
-      expect(await withTimeout(outcome, "timed-out child exit")).toMatchObject({
+      expect(await awaitWithinTestBudget(outcome, "timed-out child exit")).toMatchObject({
         status: "rejected",
         error: { code: "TIMEOUT" },
       })
-      const pid = Number(readFileSync(`${marker}.pid`, "utf8"))
-      expect(() => process.kill(pid, 0)).toThrow()
+      expectRecordedChildDead(marker)
     },
-    4_000,
   )
 
   it.skipIf(process.platform !== "win32")(
@@ -455,14 +446,24 @@ describe("bounded sg NDJSON runner", () => {
       )
       // The budget runs from spawn, so on a loaded runner it can end the child before the child writes any
       // marker; the outcome is awaited directly instead of waiting for a ready marker that may never come.
-      expect(await withTimeout(outcome, "Windows timed-out child exit")).toMatchObject({
+      expect(await awaitWithinTestBudget(outcome, "Windows timed-out child exit")).toMatchObject({
         status: "rejected",
         error: { code: "TIMEOUT" },
       })
       expect(existsSync(`${marker}.term`)).toBe(false)
-      const pids = existsSync(`${marker}.pid`) ? [Number(readFileSync(`${marker}.pid`, "utf8"))] : []
-      for (const pid of pids) expect(() => process.kill(pid, 0)).toThrow()
+      const recorded = readRecordedChild(marker)
+      switch (recorded.kind) {
+        case "recorded":
+          expect(isRecordedChildAlive(recorded.child)).toBe(false)
+          break
+        case "not_started":
+          // Budget ended the child before it published a complete pid marker; verify it never reached ready
+          // and its workdir removes immediately (a live Windows child holds its cwd open with EBUSY).
+          expect(existsSync(`${marker}.ready`)).toBe(false)
+          await releaseFixtures()
+          expect(existsSync(directory)).toBe(false)
+          break
+      }
     },
-    4_000,
   )
 })

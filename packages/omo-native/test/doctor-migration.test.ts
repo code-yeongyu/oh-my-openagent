@@ -716,7 +716,7 @@ describe("omo doctor migration checks", () => {
 
   describe("#given a legacy omo reachable only through a relative PATH entry", () => {
     // A relative entry pointing at the temp dir only exists when the checkout and the temp dir share
-    // a root; Windows runners keep them on different drives, where relative() returns an absolute path.
+    // a root; on Windows they can be on different drives, where relative() returns an absolute path.
     test.skipIf(parse(process.cwd()).root.toLowerCase() !== parse(tmpdir()).root.toLowerCase())(
       "#then that entry is not scanned",
       () => {

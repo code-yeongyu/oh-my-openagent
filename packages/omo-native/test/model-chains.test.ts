@@ -66,7 +66,7 @@ describe("omo doctor --models", () => {
       excludedBy: "claude-fable-*",
     })
     expect(report.modelProfile.selection).toBe("default")
-    expect(report.modelProfile.applied).toBe("anthropic/claude-opus-5-5")
+    expect(report.modelProfile.applied).toBe("anthropic/claude-opus-5-6")
   })
 
   test("#given the same config #when the text report is asked #then the excluded rung and its entry are printed", async () => {

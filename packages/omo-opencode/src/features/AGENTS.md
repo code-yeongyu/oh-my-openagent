@@ -1,78 +1,29 @@
-# src/features/ — 24 Feature Modules
+# src/features/ - Feature Modules
 
-**Generated:** 2026-08-07
+Each directory is one feature that `src/plugin/` or `src/create-managers.ts` wires in. Several are only re-export paths for a Core package. Keep a re-export path while production code imports it. When only tests import it, delete it and import the Core package in those tests.
 
-## OVERVIEW
+## Module map
 
-Standalone feature modules wired into `plugin/` layer. Each is self-contained with own types, implementation, and co-located tests. Several directories now provide OpenCode adapter shims over extracted Core packages; keep the shim paths that production code imports stable unless the plugin wiring is moved at the same time. A shim whose only importers are tests is deleted, not kept alive by an identity test; tests import the Core package directly.
+| Module | Purpose | Implementation |
+|--------|---------|----------------|
+| [`background-agent`](background-agent/AGENTS.md) | Background task lifecycle, concurrency, parent wakes | Here |
+| [`btw-side`](btw-side/AGENTS.md) | Short-lived side conversations in the TUI | Here |
+| [`builtin-commands`](builtin-commands/AGENTS.md) | Built-in slash commands | Here |
+| [`claude-tasks`](claude-tasks/AGENTS.md) | Task files behind the `task_*` tools | Here |
+| [`monitor`](monitor/AGENTS.md) | Watcher processes behind the `monitor_*` tools, off by default | Here |
+| [`team-mode`](team-mode/AGENTS.md) | Multi-agent teams, off by default | Runtime and tools here, domain logic in `packages/team-core` |
+| [`tmux-subagent`](tmux-subagent/AGENTS.md) | Panes for subagent sessions | Here, on top of `packages/tmux-core` |
+| [`tui-sidebar`](tui-sidebar/AGENTS.md) | Sidebar state shared between the plugin and TUI processes | Here |
+| `context-injector` | Queues context and injects it through the messages transform | Here |
+| `hook-message-injector` | Finds and injects stored messages for hooks | Here |
+| `run-continuation-state` | Markers that keep `run` from exiting while work continues | Here |
+| `tool-metadata-store` | Tool metadata that survives between tool execution and `tool.execute.after` | Here |
+| `task-toast-manager`, `claude-code-session-state` | Task toasts; main and subagent session tracking | Here |
+| `native-edition-nudge` | TUI command that suggests OmO Native; its hook is in `src/hooks/native-edition-nudge/` | Here |
+| `opengateway-provider` | Adds the OpenGateway provider only when a credential exists, and only fills keys the user left unset | Here; the catalog JSON comes from [`scripts/`](../../scripts/AGENTS.md) |
+| [`boulder-state`](boulder-state/AGENTS.md) | Active work plan | `packages/boulder-state` |
+| [`claude-code-agent-loader`](claude-code-agent-loader/AGENTS.md), [`claude-code-mcp-loader`](claude-code-mcp-loader/AGENTS.md), `claude-code-command-loader` | Claude Code agents, `.mcp.json` servers and commands | `packages/claude-code-compat-core` |
+| [`mcp-oauth`](mcp-oauth/AGENTS.md), [`skill-mcp-manager`](skill-mcp-manager/AGENTS.md) | OAuth and skill-embedded MCP clients | `packages/mcp-client-core` |
+| [`opencode-skill-loader`](opencode-skill-loader/AGENTS.md), `opencode-runtime-skills` | Skill discovery and the runtime skill source | `packages/skills-loader-core` |
 
-## MODULE MAP
-
-| Module | Complexity | Has sub-AGENTS.md | Purpose |
-|--------|------------|-------------------|---------|
-| **team-mode** | HIGH | yes | Parallel multi-agent coordination — 12 `team_*` tools; domain primitives live in `packages/team-core/` with OpenCode runtime/session wiring here |
-| **background-agent** | HIGH | yes | Task lifecycle, concurrency (5/key), 3s polling, spawner pattern, circuit breaker. Newer files include `parent-wake-notifier.ts`, `loop-detector`, `error-classifier`, `fallback-retry-handler`, `process-cleanup`, `subagent-spawn-limits`, `session-status-classifier`, and `compaction-aware-message-resolver`. |
-| **btw-side** | HIGH | no | Codex-aligned ephemeral side conversations: TUI commands and controls, bounded parent-context injection, session metadata, lifecycle cleanup, and isolation guards |
-| **tmux-subagent** | HIGH | yes | Tmux pane management, grid planning, session orchestration via `runTmuxCommand`; reusable tmux primitives live in `packages/tmux-core/` |
-| **opencode-skill-loader** | HIGH | yes | OpenCode adapter for YAML frontmatter skill discovery; reusable loader primitives live in `packages/skills-loader-core/` |
-| **skill-mcp-manager** | HIGH | yes | OpenCode adapter for tier-3 MCP client lifecycle; reusable client/OAuth primitives live in `packages/mcp-client-core/` |
-| **builtin-commands** | LOW | yes | Command templates: refactor, init-deep, handoff, ulw-loop, etc. |
-| **mcp-oauth** | HIGH | yes | OAuth 2.0 + PKCE + DCR (RFC 7591) + step-up auth for MCP servers |
-| **claude-code-agent-loader** | LOW | yes | OpenCode adapter for agents from `.opencode/agents/` and Claude Code plugins; shared loader lives in `packages/claude-code-compat-core/` |
-| **claude-code-mcp-loader** | MEDIUM | yes | OpenCode adapter for tier-2 MCP loader; `.mcp.json` parse + `${VAR}` env expansion live in `packages/claude-code-compat-core/` |
-| **tool-metadata-store** | LOW–MED | no | Tool execution metadata cache; publish/recover lifecycle + task metadata contract |
-| **boulder-state** | LOW | yes | Persistent state for boulder (active work plan tracking across sessions/worktrees) |
-| **context-injector** | LOW | no | AGENTS.md/README.md injection into session context |
-| **hook-message-injector** | LOW | no | System message injection helper used by hooks |
-| **run-continuation-state** | LOW | no | Persistent state for `oh-my-opencode run` continuation across invocations |
-| **opencode-runtime-skills** | LOW–MED | no | Runtime security-skill source — `selectRuntimeSecuritySkills()` + `createRuntimeSkillSourceServer()` serve security skills to sessions at runtime |
-| **claude-code-command-loader** | LOW | no | Load `/commands` from `.opencode/commands/` and Claude Code plugins |
-| **claude-tasks** | MEDIUM | yes | Sisyphus task schema + atomic file storage + OpenCode todo API sync |
-| **task-toast-manager** | MEDIUM | no | Task progress notifications |
-| **claude-code-session-state** | LOW | no | Subagent session state tracking |
-| **monitor** | MEDIUM | no | `monitor_*` tools backend: managed watcher processes, line filtering, ring buffer, batched output injection (gated on `monitor.enabled`) |
-| **tui-sidebar** | MEDIUM | no | TUI sidebar snapshot builder + mirror manager (roster/state derivers rendered into the OpenCode TUI; gated on `tui.sidebar.enabled`) |
-| **opengateway-provider** | LOW | no | Injects the `opengateway` provider into opencode's live config when a credential exists (`OPENGATEWAY_API_KEY` env or `opengateway` auth.json entry); fills only missing keys, ships bundled `opengateway-models.json` catalog |
-
-## KEY MODULES
-
-### background-agent
-
-Core orchestration engine. `BackgroundManager` manages task lifecycle:
-- States: `pending → running → completed | error | cancelled | interrupt`
-- Concurrency: `ConcurrencyManager` groups by model, configured provider or agent; see `background-agent/concurrency.ts`.
-- Completion: either an idle event or the 3-second status poll can reach `tryCompleteTask` in `background-agent/manager.ts`.
-- Circuit breaker: see `background-agent/loop-detector.ts` and `background-agent/manager-circuit-breaker.test.ts`.
-- `background-agent/spawner.ts` defines `SpawnerContext` for standalone helpers. `BackgroundManager` has its own `startTask`.
-- `background-agent/parent-wake-notifier.ts` manages parent wake preparation and delivery.
-
-### team-mode (~13k LOC)
-
-Parallel multi-agent coordination, OFF by default. Harness-neutral domain primitives are extracted to `packages/team-core/`; this directory owns OpenCode-specific spawning, tool registration, and hook integration. Subdirs:
-- `team-registry/` — load/validate `~/.omo/teams/{name}/config.json`
-- `team-state-store/` — durable runtime state with atomic locks
-- `team-runtime/` — `team_create`, status, shutdown lifecycle
-- `team-mailbox/` — async messaging (send/poll/ack)
-- `team-tasklist/` — shared tasks with atomic claiming
-- `team-worktree/` — git worktree per member
-- `team-layout-tmux/` — optional tmux pane visualization
-- `tools/` — 12 `team_*` tool implementations
-
-Eligible members: sisyphus, atlas, sisyphus-junior, hephaestus only. See [`team-mode/AGENTS.md`](team-mode/AGENTS.md).
-
-### opencode-skill-loader (~2.8k LOC)
-
-4-scope skill discovery (project > opencode > user > global):
-- YAML frontmatter parsing from SKILL.md files
-- Skill merger with priority deduplication
-- Provider gating for model-specific skills
-
-### tmux-subagent (~3.6k LOC)
-
-State-first tmux integration. Shared tmux primitives are extracted to `packages/tmux-core/`, while this feature owns OpenCode session tracking and pane decisions. Centralized tmux command execution goes through the shared runner. Direct `Bun.spawn(["tmux", ...])` is FORBIDDEN — would drift from retry/timeout discipline.
-
-### builtin-skills (extracted)
-
-The built-in skill catalog now lives entirely in `packages/skills-loader-core/src/features/builtin-skills/` — see [its AGENTS.md](../../../skills-loader-core/src/features/builtin-skills/AGENTS.md) for the skill table and browser-variant selection rules. Import through `@oh-my-opencode/skills-loader-core/builtin-skills`.
-
-`browser_automation_engine` selects one of `playwright`, `dev-browser`, or `playwright-cli`; the provider enum lives in `config/schema/browser-automation.ts`. Removed providers fail schema validation and the `browser-provider` doctor check reports migration guidance. Browser QA guidance in the shipped skills comes from omowright (the `browser` skill's owned and attached engines); the OpenCode provider enum is independent of it.
+The built-in skill catalog is not here. It is in [`packages/skills-loader-core/src/features/builtin-skills/`](../../../skills-loader-core/src/features/builtin-skills/AGENTS.md); import it from `@oh-my-opencode/skills-loader-core/builtin-skills`.

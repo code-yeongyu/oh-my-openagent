@@ -1,132 +1,47 @@
----
-name: agents-directory
-description: Developer reference for Oh My OpenAgent agent definitions, factory patterns, tool restrictions, and model routing.
----
-
 # src/agents/ - Agent Definitions
 
-**Prompt ownership updated:** shared Native builders (PR #9856).
+The built-in agent names are in [`BuiltinAgentNameSchema`](../config/schema/agent-names.ts). `builtin-agents.ts` registers all of them through `agentSources` except Prometheus, which [`prometheus-agent-config-builder.ts`](../plugin-handlers/prometheus-agent-config-builder.ts) builds during agent config loading.
 
-Model-specific system cores come from `@code-yeongyu/senpi/prompt-presets` through
-`native-model-prompt.ts`. Existing OpenCode role builders and artifacts retain
-their instructions and runtime context. `native-prompt-frame.ts` lets system-transform rebuild
-the generated core for the actual request model without replacing user appends.
-Do not add copies of Native model bodies. Existing role variants are separate
-from Native model calibration. Explore and multimodal-looker keep
-their original prompts without a Native core.
+## Where to look
 
-## OVERVIEW
+| Task | Location |
+|------|----------|
+| Default model and fallback chain of an agent | `packages/model-core/src/agent-model-requirements.ts`; family names resolve through `latest-models.ts` beside it |
+| Register, skip or override an agent | [`builtin-agents/`](builtin-agents/AGENTS.md) |
+| Model-specific system core and refusal rule | `native-model-prompt.ts`, `native-prompt-frame.ts`, `refusal-rule.ts` |
+| Role prompt sections (delegation, tools, skills) | `dynamic-agent-prompt-builder.ts` and the `dynamic-agent-*` files |
+| Sisyphus role, config and per-request rebuild | `sisyphus/default.ts`, `sisyphus-agent-factory.ts`, `sisyphus-agent-config.ts`, `sisyphus-runtime-prompt-reconciler.ts` |
+| Atlas and Prometheus role markdown | `packages/prompts-core/prompts/` |
 
-10 built-in agents. Type enum: [`src/config/schema/agent-names.ts`](../config/schema/agent-names.ts) `BuiltinAgentNameSchema`. Nine register via the [`builtin-agents.ts`](builtin-agents.ts) `agentSources` record. [`prometheus-agent-config-builder.ts`](../plugin-handlers/prometheus-agent-config-builder.ts) constructs Prometheus directly during `agent-config-handler` Phase 3.
+## Prompts
 
-All factories follow `createXXXAgent(model) → AgentConfig`. Each carries a static `mode` property (`AgentFactory` type in [`src/agents/types.ts`](types.ts)). Composed via `buildAgent()`.
+- The model-specific core comes from `@code-yeongyu/senpi/prompt-presets` through `native-model-prompt.ts`. Do not add copies of Native model bodies here. `per-agent-prompt-parity.test.ts` compares the rendered prompts with Native.
+- A prompt is a framed Native core followed by the OpenCode role. On every request `plugin/system-transform.ts` rebuilds the frame for the model actually selected and leaves the role and user appends in place. Sisyphus has a model-specific role, so its whole prompt is rebuilt.
+- Explore and multimodal-looker keep their own prompts without a Native core.
+- `createBuiltinAgents` runs inside the config handler. Do not call OpenCode client APIs from it: that deadlocks startup (#1301).
 
-## AGENT INVENTORY
+## Modes and temperature
 
-Modes verified from each agent file's `const MODE: AgentMode = ...` and (for Prometheus) [`prometheus-agent-config-builder.ts:100`](../plugin-handlers/prometheus-agent-config-builder.ts#L100). Chains verified from [`src/shared/model-requirements.ts`](../shared/model-requirements.ts).
+- Sisyphus, hephaestus, atlas and prometheus are `primary`; the rest are `subagent`. `all` exists only for OpenCode compatibility.
+- Sisyphus, atlas and prometheus take the model selected in the UI unless the user configured one. Hephaestus and the subagents resolve from their own fallback chains.
+- Each factory carries a static `mode`, because registration reads it before creating the agent.
+- Temperature is opt-in. Leave it unset for sisyphus, hephaestus and prometheus so that the selected model's default applies.
+- Use `buildClaudeThinkingConfig` for Claude thinking. Opus 4.7 and later, Fable and Mythos reject `thinking.type: "enabled"`, so it returns nothing for them (#4614).
 
-| Agent | Default Model | Temp | Mode | Fallback (after default) | Purpose |
-|-------|---------------|------|------|--------------------------|---------|
-| **Sisyphus** | claude-opus-5-5 max | (model default) | primary | kimi-k3 → gpt-5.6-sol medium → glm-5.2 → big-pickle | Main orchestrator, plans + delegates; `thinking: { type: "enabled", budgetTokens: 32000 }` |
-| **Hephaestus** | gpt-5.6-sol medium | (model default) | primary | GPT-5.6 Sol only (`requiresProvider`: openai \| chatgpt-subscription \| github-copilot \| opencode) | Autonomous deep worker |
-| **Oracle** | gpt-5.6-sol xhigh (high on Copilot) | 0.1 | subagent | gemini-4-argon high → gemini-3.1-pro high → claude-opus-5-5 max → glm-5.2 | Read-only consultation |
-| **Explore** | gpt-6-luna-fast | 0.1 | subagent | claude-haiku-5-5 medium → qwen3.7-plus → minimax-m3 → minimax-m2.7 → gpt-5.4-nano | Local code and cited external research |
-| **Multimodal-Looker** | gpt-5.6-sol low | 0.1 | subagent | kimi-k3 → glm-4.6v → gpt-6-luna | PDF/image analysis |
-| **Metis** | claude-fable-5-2 max | **0.3** | subagent | claude-fable-5-1 max → claude-opus-5-5 max → kimi-k3 max | Pre-planning consultant |
-| **Momus** | gpt-5.6-terra high | 0.1 | subagent | gpt-5.6-sol xhigh (high on Copilot) → claude-opus-5-5 max → gemini-4-argon high → gemini-3.1-pro high → glm-5.2 | Plan reviewer |
-| **Atlas** | claude-sonnet-5 | 0.1 | primary | kimi-k3 → gpt-5.6-sol medium → minimax-m3 → MiniMax-M3 → minimax-m2.7 | Todo-list orchestrator |
-| **Prometheus** | claude-fable-5-2 xhigh | (override-only) | primary | claude-fable-5-1 xhigh → claude-opus-5-5 max → kimi-k3.1-pro max → kimi-k3 max | Strategic planner (interview); built via `buildPrometheusAgentConfig` (not in `agentSources`) |
-| **Sisyphus-Junior** | claude-sonnet-5 | 0.1 (`SISYPHUS_JUNIOR_DEFAULTS`) | subagent | kimi-k3 → gpt-5.6-sol medium → minimax-m3 → MiniMax-M3 → minimax-m2.7 → big-pickle | Category-spawned executor |
+## Tool permissions
 
-## TOOL RESTRICTIONS
+Permissions come from three places, and a change usually has to agree with all of them:
 
-Defined in [`src/shared/agent-tool-restrictions.ts`](../shared/agent-tool-restrictions.ts).
+1. The agent factory, through `createAgentToolRestrictions` or `createAgentToolAllowlist`.
+2. [`tool-config-handler.ts`](../plugin-handlers/tool-config-handler.ts), which sets per-agent `task`, `teammate`, `question` and `call_omo_agent` permissions at config time.
+3. [`agent-tool-restrictions.ts`](../shared/agent-tool-restrictions.ts), which supplies the `tools` map for `session.prompt` calls and denies `team_*` tools to delegated subagents.
 
-| Agent | Denied Tools |
-|-------|-------------|
-| Oracle | write, edit, task, call_omo_agent |
-| Explore | write, edit, apply_patch, task, call_omo_agent |
-| Multimodal-Looker | ALL except read |
-| Atlas | task, call_omo_agent |
-| Momus | write, edit, task |
-| Prometheus | enforces `.md`-only writes via `prometheus-md-only` hook (path-based, not tool-based) |
+- Oracle, explore, metis and momus cannot write, edit or apply patches. Multimodal-looker can only `read`.
+- Prometheus can write only `.md` files inside `.omo/`. The `prometheus-md-only` hook enforces this by path, and `bash` is denied.
+- Sisyphus-junior cannot call `task`, but it can call `call_omo_agent` for research.
 
-## TEAM-MODE ELIGIBILITY
+Team membership is a separate registry: see [`team-mode/AGENTS.md`](../features/team-mode/AGENTS.md).
 
-Authoritative registry: [`AGENT_ELIGIBILITY_REGISTRY`](../features/team-mode/types.ts) in `team-mode/types.ts`. Three verdict tiers:
+## Order
 
-| Verdict | Agents |
-|---------|--------|
-| `eligible` | sisyphus, atlas, sisyphus-junior |
-| `conditional` | hephaestus (lacks `teammate: "allow"` permission by default — see D-36 / `tool-config-handler.ts`; use `subagent_type: "sisyphus"` instead) |
-| `hard-reject` | oracle, explore, multimodal-looker, metis, momus, prometheus (each with a specific rejection message) |
-
-Read-only agents are rejected at TeamSpec parse time. For those, the lead delegates via `task` (delegate-task) instead. See [`team-mode/AGENTS.md`](../features/team-mode/AGENTS.md).
-
-## STRUCTURE
-
-```
-agents/
-├── sisyphus.ts                                # Main orchestrator router
-├── hephaestus.ts                              # Routes to model variant
-├── oracle.ts                                  # Read-only consultant
-├── explore.ts                                 # Local and external research
-├── multimodal-looker.ts                       # Vision/PDF
-├── metis.ts                                   # Pre-planning
-├── momus.ts                                   # Plan review
-├── atlas/agent.ts                             # Todo orchestrator
-├── prometheus/                                # Strategic planner prompt router; prompt content in packages/prompts-core/prompts/prometheus/
-├── types.ts                                   # BuiltinAgentName, AgentMode, AgentConfig
-├── builtin-agents.ts                          # agentSources registry
-├── builtin-agents/                            # maybeCreateXXXConfig conditional factories + general-agents.ts + available-skills.ts
-├── agent-builder.ts                           # buildAgent() composition
-├── utils.ts                                   # agent utilities
-├── env-context.ts                             # environment context for prompts
-├── dynamic-agent-prompt-builder.ts            # dynamic prompt builder
-├── dynamic-agent-core-sections.ts             # core prompt sections
-├── dynamic-agent-policy-sections.ts           # policy sections
-├── dynamic-agent-tool-categorization.ts       # tool categorization for prompt
-└── dynamic-agent-category-skills-guide.ts     # category-skill guidance
-```
-
-## FACTORY PATTERN
-
-```typescript
-const createXXXAgent: AgentFactory = (model: string) => ({
-  instructions: "...",
-  model,
-  // Set temperature only when this agent pins a role-specific default.
-  // ...config
-})
-createXXXAgent.mode = "subagent" // or "primary" or "all"
-```
-
-Temperature is opt-in per agent. Most consultant and helper agents pin
-`0.1`, Metis pins `0.3`, and coordinator / role agents intentionally
-leave temperature unset when they should use the selected model's
-default. Sisyphus, Hephaestus, and Prometheus leave temperature unset
-unless an override or category config supplies one.
-
-Model resolution: 4-step pipeline → override → category-default → provider-fallback → system-default. Defined in [`shared/model-resolution-pipeline.ts`](../shared/model-resolution-pipeline.ts).
-
-## MODES
-
-Definition (from [`src/agents/types.ts`](types.ts)):
-
-- **`primary`** — respects user's UI-selected model. Used by: sisyphus, hephaestus, atlas, prometheus.
-- **`subagent`** uses its own fallback chain, ignoring UI selection. Used by: oracle, explore, multimodal-looker, metis, momus, sisyphus-junior.
-- **`all`** — declared in the type for OpenCode compatibility but no built-in agent currently uses it.
-
-## CANONICAL ORDER
-
-`Sisyphus → Hephaestus → Prometheus → Atlas` (primary core agents) then alphabetical for the rest. Enforced by [`installAgentSortShim()`](../shared/agent-sort-shim.ts) — patches `Array.prototype.{toSorted,sort}` narrowly when ≥2 canonical core agents are in the array. See [`src/plugin-handlers/AGENTS.md`](../plugin-handlers/AGENTS.md) for the full history.
-
-## DYNAMIC PROMPT BUILDER
-
-`dynamic-agent-prompt-builder.ts` supplies reusable OpenCode role-context sections:
-- Core sections (identity, mode, restrictions)
-- Policy sections (citation, verification, anti-patterns)
-- Tool categorization (per-domain tool guidance)
-- Category-skills guide (which skills load with which categories)
-
-This is what the Sisyphus prompt's "AGENTS / CATEGORY + SKILLS" tables come from.
+The default order is sisyphus, hephaestus, prometheus, atlas, then the rest alphabetically. Read [`plugin-handlers/AGENTS.md`](../plugin-handlers/AGENTS.md) before changing anything that affects agent order or agent names.

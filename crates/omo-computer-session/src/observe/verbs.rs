@@ -17,7 +17,7 @@ use crate::session::{Session, NOT_OPEN};
 const NO_READER: Refusal = Refusal::new(EngineCode::AxUnsupported, Reason::SnapshotUnsupported);
 
 /// A null-mode `observe` is the v1 capture, which this session does not serve yet.
-const NO_CAPTURE: Refusal =
+pub(crate) const NO_CAPTURE: Refusal =
     Refusal::new(EngineCode::CaptureUnavailable, Reason::CaptureUnsupported);
 
 fn ax_node(token: String, read: &NodeRead) -> AxNode {
@@ -61,11 +61,16 @@ impl Session {
         if !self.object_mode()? {
             return Err(NO_CAPTURE.into());
         }
-        let request = Request::read(params);
+        self.observe_request(&Request::read(params))
+    }
+
+    pub(crate) fn observe_request(&mut self, request: &Request) -> Result<Observation, Unresolved> {
         let settled = self.settle_before_read(&request.target, request.settle, None);
         let reader = self.backend.ax_reader().ok_or(NO_READER)?;
-        let mut packet = observe(&mut self.refs, reader, &request)?;
+        let mut packet = observe(&mut self.refs, reader, request)?;
         packet.settle = settled.as_ref().map(crate::settle::Settled::wire);
+        self.recheck_bound_handle()
+            .map_err(|refused| refused.refusal)?;
         self.observed_target(&request.target);
         Ok(packet)
     }

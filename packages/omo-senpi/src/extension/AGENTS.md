@@ -1,36 +1,70 @@
 # extension
 
-Senpi ExtensionAPI composition layer: validates the host surface, registers components in a fixed order, and owns the shared cross-component seams. Component prose and registration-order rationale live in `../../AGENTS.md`; this file covers what exists only here.
+Composition layer over Senpi's ExtensionAPI: it validates the host surface, registers components in a fixed order, and owns the seams they share.
 
-## Anatomy
+## Files
 
 | Path | Purpose |
 |------|---------|
-| `types.ts` | Structural host ports: `SenpiExtensionAPI`, `ComponentContext`, `ComponentLogger`, `OmoSenpiComponent`. The sanctioned description of the host surface; components import these, never concrete senpi types. Optional members (`rpc`, `events`, `cwd`, `appendEntry`, `registerMcpServer`, ...) stay optional so older hosts still load. |
-| `compose.ts` | `composeOmoSenpiExtension` sets Python cache defaults and publishes `OMO_DAG_SDK_ROOT`, `OMO_AGENT_TOOLKIT_SDK_ROOT`, `OMO_BUNSHIN_TS_SDK_ROOT` and `OMO_SDK_ROOT` for existing directories before checking host capabilities. A missing required capability logs a warning and disables the extension. Register `omo-senpi-disabled` and `omo-senpi-<name>-disabled` flags before checking them. Install tool capture and the idle coordinator, then warm `pi-tui` before registering enabled components. Catch each registration failure separately. Retire the coordinator and deferred startup work on `session_shutdown` before the old runner becomes stale. |
-| `python-bytecode-cache.ts` | Shell children inherit `process.env`. Direct bytecode to `omo-senpi/pycache` in the user cache (`%LOCALAPPDATA%` on Windows, `$XDG_CACHE_HOME` or `~/.cache` elsewhere) to keep `__pycache__` out of the signed app (#11373). Respect `PYTHONDONTWRITEBYTECODE` and `PYTHONPYCACHEPREFIX` even when empty. Only when OmO chose the prefix, defer a bounded prune of files untouched for 30 days until after first paint (#11389). |
-| `senpi-seams.ts` | `SENPI_SEAMS`: every senpi `pi.*` seam a guard in this package feature-detects (#12861). `senpi-seams.test.ts` fails when a guard site names a seam the list lacks (or the list keeps a seam no guard uses) and checks the list against the pinned `@code-yeongyu/senpi`'s real ExtensionAPI (built by senpi's own `loadExtensionFromFactory`). Compose writes ONE warning naming the absent seams at startup (none when all are present) and, while the remote-wake seam `registerRpcRemoteSource` is absent, refuses a `monitor` rpc open on a `<device>/<session>` target with `remote_wake_unavailable` instead of letting senpi start a watch that never wakes. |
-| [`component-list.ts`](component-list.ts) | `createOmoSenpiComponents(taskComponent)` defines registration order. `index.ts` injects the eager task component and `bundled-index.ts` injects the lazy one. |
-| `index.ts` | Source/dev entry: composes with the eager `createTaskComponent()` and default-exports the extension. |
-| `bundled-index.ts` | Built-artifact entry: swaps in a lazy task shim that `await import("#omo-task-runtime")`; the alias is created by `plugin/scripts/build-extension.mjs`. |
-| `idle-injection-coordinator.ts` | Shared idle-edge arbiter: components enqueue key-deduped, source-tagged injections; one flush per idle tick emits a single hidden `omo-senpi:wake` message wrapping all pending custom payloads. Production defers via a 200 ms `setTimeout` batch window (injectable `scheduleFlush` for tests) so notifications becoming ready together collapse into ONE steer injection. Passive entries (`passive: true`, used by kibitzer nudges) ride a flush that carries at least one non-passive entry and never cause a flush by themselves: a queue holding only passive entries flushes 0. Receipts are a contract: an ACCEPTED injection (`enqueue` returned true) always gets exactly one of `onFlushed` / `onDeliveryFailed`, a REFUSED one (returned false, coordinator retired) gets none and stays the caller's problem. `retire()` (compose calls it on `session_shutdown`) cancels the armed batch-window timer, hands every still-queued entry to `onDeliveryFailed` (`IdleInjectionRetiredError`) and clears the queue, and refuses every later `enqueue` - that emptied-and-unrefillable queue is the SINGLE mechanism making post-reload flushes harmless, so the flush path itself carries no retirement guard. Nothing is dropped in silence: task completions route the receipt to `CompletionNotifier.recordDeliveryFailure` (redelivered by the next `session_start` reconcile), team liveness retries, the lead poller releases its delivery reservation, and derived continuations (ulw, kibitzer) log and are re-derived. |
-| `tool-capture-registry.ts` | Wraps `pi.registerTool` to capture full ToolDefinitions WITH live execute closures (`pi.getAllTools()` returns metadata without closures - plan-reviewer fix). Must wrap before any component registers; lsp registers earlier than task. |
-| `tool-hook-status.ts` | `reportToolHookStatus(eventContext, message)` - shared "(OmO) Checking ..." tool-hook status reporting; silently no-ops without the host method. |
-| `sdk-root-provisioning.ts` / `dag-sdk-root-provisioning.ts` | Publish existing SDK directories only. The DAG compatibility wrapper preserves its packaged/source-tree resolution and `DAG_SDK_ROOT_ENV` export; compose also publishes the agent toolkit, bunshin-ts and omo SDK roots (`OMO_SDK_ROOT`). |
-| `agent-toolkit-sdk.ts` | Self-contained eval SDK entry built to `plugin/runtime/agent-toolkit-sdk/sdk.js`, also mapped by `#omo-agent-toolkit-sdk` for host status reads. Exports the per-call session-bound singleton, explicit-context factory, env binder, manifest, operations, version and source-only types. |
-| `../components/remote/bunshin-ts/bunshin-ts-sdk.ts` (moved into the remote module, #13414) | Fleet eval SDK entry built to `plugin/runtime/bunshin-ts/sdk.js` (`#bunshin-ts`): re-exports the `@sisyphuslabs/bunshin-ts` client, the `@sisyphuslabs/bunshin-ts-relay` transport, `pickTransport` (`bunshin-ts-pick-transport.ts`: `BUNSHIN_TS_TRANSPORT` = `auto` / `relay` / `hub`; this build bundles no hub transport, so `hub` throws `hub_not_bundled`) and the lazy `bunshin` client (`bunshin-ts-default-client.ts`). Every failure that client raises, the connect's and each device operation's (through the machines it hands out, fanout included: `bunshin-ts-typed-machine.ts`), is a `BunshinSessionError` carrying the thread tools' `{ code, message, next_action }` shape (`bunshin-ts-errors.ts`): the message names the operation and the device, the code separates a caller error (`invalid_arguments`), an offline device (`device_offline`), a policy refusal (`scope_denied`) and transport loss (`transport_closed`), and the relay's own op-result codes (`undelivered`, `transport_expired`, `unconfirmed`, `timeout`, `host_error`, `host_not_answering`) pass through unchanged with `uncertain` set where the relay sets it. Both packages are not on npm: their built publishable output is vendored under `../../vendor/` (pinned per file in `vendor/PIN.json`, re-synced by `scripts/sync-bunshin-ts.ts`) and bundled into the file with their one npm dependency, `@sinclair/typebox`. |
-| `omo-sdk.ts` | Account, device, device-service and configuration eval SDK entry built to `plugin/runtime/omo-sdk/sdk.js` (`OMO_SDK_ROOT`): re-exports `createOmoSdk` from `components/omo-sdk/` (one directory per sub-API: `account/`, `devices/`, `device-service/`, `config/`). Every call answers `{ kind: "ok", value }` or `{ kind: "error", error: { code, message, next_action, details? } }`; the CLI sign-in session comes from `memory/device-session/cli-session.ts`, the same one the thread alias registry uses, and a desktop launch is refused. `account.signIn` runs `$OMO_BIN account sign-in` (JSON lines; the launcher owns the credential write and the device-service setup) and hands the user code only to the caller's `onUserCode`. Two device views: `account.devices` is the account service's own listing (revoked devices left out, the only view carrying `createdAt`, `machineBound` and `syncing`); `devices.list` is the device service's roster through the remote module's barrel (`ListedDevice`, without those three fields, after the same account precondition: closed, desktop launch, signed out, credential store). `devices.rename` reads the account listing back. No token or key leaves the entry. |
-| `omo-task.ts` | Re-export shim for `createTaskComponent` (build-graph entry). |
+| `types.ts` | Structural host ports. Keep newer members optional so that older hosts still load. |
+| `compose.ts` | `composeOmoSenpiExtension`; see [Composition order](#composition-order). |
+| `component-list.ts` | Registration order. `index.ts` injects the eager task component, `bundled-index.ts` a lazy one. |
+| `idle-injection-coordinator.ts`, `idle-injection-items.ts`, `deliver-items.ts` | One queue for every notification to the parent session; see [Idle injections](#idle-injections). |
+| `startup-deferral.ts` | `ctx.deferStartupWork`: work that must happen, but not before first paint. |
+| `settle-observers.ts` | Runs settle handlers per session. A newer settle supersedes the running one, so handlers must be idempotent against durable state. |
+| `tool-capture-registry.ts` | Captures omo tool definitions with their `execute` closures, which `pi.getAllTools()` does not return. |
+| `senpi-seams.ts` | The list of optional `pi.*` members omo probes. `senpi-seams.test.ts` fails when a guard names an unlisted seam. |
+| `sdk-root-provisioning.ts`, `dag-sdk-root-provisioning.ts` | Publish `OMO_DAG_SDK_ROOT`, `OMO_AGENT_TOOLKIT_SDK_ROOT`, `OMO_BUNSHIN_TS_SDK_ROOT` and `OMO_SDK_ROOT`, for existing directories only. |
+| `agent-toolkit-sdk.ts`, `omo-sdk.ts`, `thread-sdk.ts` | Entries built to `plugin/runtime/*/sdk.js`. |
+| `python-bytecode-cache.ts` | Sends Python bytecode to the user cache, so a skill never writes `__pycache__` into the signed app (#11373). It respects `PYTHONDONTWRITEBYTECODE` and `PYTHONPYCACHEPREFIX` even when empty, and prunes only a prefix omo chose. |
+| `disable-env.ts` | `OMO_SENPI_DISABLED=1` acts like `--omo-senpi-disabled`. |
+| `herdr-agent-hint.ts` | Removes the launcher's `HERDR_AGENT` hint so child processes do not inherit it. |
+| `tool-hook-status.ts` | `reportToolHookStatus` for "(OmO) Checking ..." lines. |
 
-## Conventions
+## Composition order
 
-- Components reach the shared seams only through the injected `ComponentContext` (`logger`, `config.getFlag`, `getCapturedTools`, `idleCoordinator`, `deferStartupWork`) - never module singletons.
-- New cross-component seams are added here, not duplicated inside components.
-- [Component tests](component-list.test.ts) check placement and duplicates. [Startup tests](session-start-ordering.test.ts) keep the native badge, onboarding and advisor in order.
-- [SDK provisioning tests](sdk-root-provisioning.test.ts) check that all four roots are available during registration and missing directories are not published. [DAG SDK tests](dag-sdk.test.ts) cover the compatibility wrapper.
+Keep this order in `compose.ts`; later steps rely on earlier ones.
 
-## Anti-patterns
+1. Set the Python cache default and publish the SDK roots, even when the host turns out to be incompatible.
+2. Check the required capabilities. A missing one logs a warning and disables the extension.
+3. Register the global flag and every component flag, then read them.
+4. Install tool capture, the idle coordinator and the startup deferral, and warm `pi-tui`. Several components render synchronously, so the warm-up must not depend on any one of them.
+5. Register the components. Each failure is caught separately and leaves the others running.
+6. Stop tool capture. Senpi loads its builtins afterwards, and capturing those would inject them raw into in-process children.
 
-- Don't import `@code-yeongyu/senpi` runtime values from components; type-only through `types.ts` ports (bundle purity depends on it).
-- Don't add an eager task-engine import to `bundled-index.ts`; the built artifact lazy-loads `#omo-task-runtime` deliberately.
-- Don't register components outside `component-list.ts`, and don't reorder it without checking inter-component dependencies.
+The coordinator and the startup deferral retire on `session_shutdown`, before Senpi invalidates the old runner.
+
+## Registration order
+
+`component-list.test.ts` checks placement and `session-start-ordering.test.ts` checks startup order. The constraints:
+
+- `config-startup` comes first, so that configuration diagnostics print before other notices.
+- `skill-commands` comes before every other component with an `input` handler.
+- `native-badge`, `onboarding` and `init-deep-advisor` stay adjacent and in that order.
+- `ulw-execute-continuation` comes before `ulw-loop`.
+- `task` comes before `thread` and `memory`; `config-watch` comes last.
+- Before moving any other component, check what it reads from the ones registered before it.
+
+## Idle injections
+
+- Everything that becomes ready within the 200 ms window is delivered as one steer. Do not send a separate message for a notification.
+- A later enqueue under the same key replaces the content, and the replaced one gets the receipt of the entry that survives.
+- An accepted injection always gets exactly one of `onFlushed` or `onDeliveryFailed`. A refused one (`enqueue` returned false) gets neither and stays the producer's responsibility: record the failure durably, because a silent success loses a task completion.
+- `retire()` hands every queued entry to `onDeliveryFailed` and refuses later ones. That is the only mechanism protecting a reloaded session from a late flush (#7932).
+- A passive entry (Kibitzer nudges) rides with others and never causes a flush.
+
+## Eval SDK entries
+
+- `omo-sdk.ts` re-exports `src/components/omo-sdk/`. Every call answers `{ kind: "ok", value }` or `{ kind: "error", error }`. A desktop launch is refused. No token or key may leave the entry, and `account.signIn` gives the user code only to the caller's `onUserCode`.
+- `account.devices` is the account service's listing and the only one with `createdAt`, `machineBound` and `syncing`. `devices.list` is the device service's roster.
+- The fleet SDK entry is `src/components/remote/bunshin-ts/bunshin-ts-sdk.ts`. Its failures are `BunshinSessionError`s with the thread tools' `{ code, message, next_action }` shape, and relay result codes pass through unchanged. This build bundles no hub transport, so `BUNSHIN_TS_TRANSPORT=hub` fails with `hub_not_bundled`.
+
+## Rules
+
+- Components reach the shared seams only through the injected `ComponentContext`, never through module singletons. Add a new cross-component seam here instead of duplicating it.
+- Do not add a static value import of `@code-yeongyu/senpi` to a component. Use the ports in `types.ts`, or a dynamic import where the engine itself is needed. The small `@code-yeongyu/senpi/session-worker-data` subpath is the one existing exception.
+- Do not import the task engine eagerly in `bundled-index.ts`; it loads `#omo-task-runtime` on purpose.
+- Do not register a component outside `component-list.ts`.
+- Never await a dialog such as `ctx.ui.confirm()` inside a `session_start` handler. Session binding waits for that handler, so a client that cannot answer the dialog yet deadlocks. Start the dialog detached.
+- While the host lacks `registerRpcRemoteSource`, a `monitor` rpc watch on a `<device>/<session>` target must be refused with `remote_wake_unavailable`, because Senpi would start a watch that never wakes. The refusal must not catch a local path.
+- `info` logs are silent unless `OMO_DEBUG` is set, and nothing may log to stdout: a child's stdout is its deliverable (#8564).

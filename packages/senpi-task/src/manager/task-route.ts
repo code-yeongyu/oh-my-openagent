@@ -1,4 +1,5 @@
 import type { ResolvedModelRecord } from "../state"
+import { readResolvedReasoning } from "../state/resolved-reasoning"
 
 /**
  * The route a started task child runs on (omo#10378), shown when the task starts rather than only in its result: the
@@ -20,7 +21,7 @@ export function taskRoute(
   resolveGateway: ResolveRouteGateway | undefined,
 ): TaskRoute | undefined {
   if (resolved === undefined) return undefined
-  const effort = resolved.reasoning ?? resolved.reasoning_effort ?? resolved.variant
+  const effort = readResolvedReasoning(resolved)
   const gateway = resolveGateway?.(resolved.provider, resolved.model_id)
   return {
     provider: resolved.provider,

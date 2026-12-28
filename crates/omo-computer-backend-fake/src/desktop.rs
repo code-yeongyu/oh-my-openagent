@@ -15,6 +15,7 @@ mod capture;
 mod foreground;
 mod geometry;
 mod input;
+mod launcher;
 mod listing;
 mod session;
 
@@ -93,6 +94,10 @@ impl Backend for FakeBackend {
     fn foreground(
         &mut self,
     ) -> Option<&mut dyn omo_computer_core::backend::foreground::Foreground> {
+        Some(self)
+    }
+
+    fn launcher(&mut self) -> Option<&mut dyn omo_computer_core::backend::launcher::AppLauncher> {
         Some(self)
     }
 

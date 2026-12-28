@@ -4,7 +4,7 @@ import { renderReleaseLogs } from "./stamp-release-changelog.ts"
 
 export type Notes = ReadonlyMap<string, string>
 export type Cut = { tag: string; source: Notes; published: Notes }
-export type Transition = { after: Notes; cut?: Cut }
+export type Transition = { after: Notes; cut?: Cut; revertedFragments?: ReadonlyMap<string, string> }
 const prefix = FRAGMENT_DIR + "/"
 const numericFragment = /^changes\/unreleased\/\d+\.md$/
 
@@ -43,6 +43,7 @@ export function projectNotes(
     return text
   }
   const consumed = new Map<string, { id: string; tag: string }>()
+  const reverted = new Map<string, string>()
   function replay(cut: Cut, current: Notes) {
     const { version, date } = releaseHeading(read(cut.published, "CHANGELOG.md") ?? "")
     if (`v${version}` !== cut.tag) throw new Error(`wrong CHANGELOG.md section for ${cut.tag}`)
@@ -73,14 +74,15 @@ export function projectNotes(
     requireNotes(render(cut.source, paths).expected, cut.published)
     const remaining = paths.filter((path) => {
       const id = current.get(path)
-      if ((id ?? consumed.get(path)?.id) !== cut.source.get(path)) throw new Error(`unproven fragment: ${path}`)
+      const provenId = id ?? consumed.get(path)?.id ?? reverted.get(path)
+      if (provenId !== cut.source.get(path)) throw new Error(`unproven fragment: ${path}`)
       return id !== undefined
     })
     return render(current, remaining)
   }
 
   let before = start
-  for (const { after, cut } of history) {
+  for (const { after, cut, revertedFragments } of history) {
     const expected = new Map(before)
     if (cut) {
       const release = replay(cut, before)
@@ -93,11 +95,18 @@ export function projectNotes(
       for (const [path, text] of release.writes) expected.set(path, blob(text))
     }
     // A normal dev commit can add a fragment, and edit or delete (revert) one no cut has claimed. Consumed
-    // fragments and the target cut's own fragments stay fixed, and assembled logs are never touched here.
+    // fragments and the target cut's own fragments stay fixed, except a proven git revert of a pre-pin fragment.
     for (const path of new Set([...before.keys(), ...after.keys()])) {
       if (!numericFragment.test(path) || consumed.has(path)) continue
-      if (before.has(path) && target.source.has(path)) continue
+      const beforeId = before.get(path)
       const id = after.get(path)
+      if (beforeId !== undefined && target.source.has(path)) {
+        if (id === undefined && revertedFragments?.get(path) === beforeId) {
+          reverted.set(path, beforeId)
+          expected.delete(path)
+        }
+        continue
+      }
       if (id) expected.set(path, id)
       else expected.delete(path)
     }
@@ -105,5 +114,11 @@ export function projectNotes(
     before = after
   }
   const coverage = [...consumed].filter(([path]) => target.source.has(path))
-  return { ...replay(target, before), coverage, intervening: history.flatMap(({ cut }) => (cut ? [cut.tag] : [])) }
+  const revertedTarget = [...reverted].filter(([path]) => target.source.has(path))
+  return {
+    ...replay(target, before),
+    coverage,
+    reverted: revertedTarget,
+    intervening: history.flatMap(({ cut }) => (cut ? [cut.tag] : [])),
+  }
 }

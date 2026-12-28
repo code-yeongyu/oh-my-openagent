@@ -38,6 +38,11 @@ describe("CATEGORY_FALLBACK_CHAINS", () => {
         },
         {
           providers: ["anthropic-subscription", "anthropic", "anthropic-api", "github-copilot", "opencode"],
+          model: "claude-opus-5-6",
+          variant: "max",
+        },
+        {
+          providers: ["anthropic-subscription", "anthropic", "anthropic-api", "github-copilot", "opencode"],
           model: "claude-opus-5-5",
           variant: "max",
         },
@@ -109,6 +114,11 @@ describe("CATEGORY_FALLBACK_CHAINS", () => {
         { providers: ["xiaomi", "opencode-go"], model: "mimo-v2.5-pro", variant: "high" },
       ],
       "unspecified-high": [
+        {
+          providers: ["anthropic-subscription", "anthropic", "anthropic-api", "github-copilot", "opencode"],
+          model: "claude-opus-5-6",
+          variant: "medium",
+        },
         {
           providers: ["anthropic-subscription", "anthropic", "anthropic-api", "github-copilot", "opencode"],
           model: "claude-opus-5-5",

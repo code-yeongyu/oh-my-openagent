@@ -1,4 +1,4 @@
-import { execFileSync } from "node:child_process"
+import { execFileSync, spawn } from "node:child_process"
 import { dirname, join } from "node:path"
 import { setTimeout as sleep } from "node:timers/promises"
 import { fileURLToPath, pathToFileURL } from "node:url"
@@ -39,15 +39,41 @@ function describePinnedSubmodules() {
   return upstreamPaths.map((path) => `${path}@${pins.get(path) ?? "unknown (pinned SHA unavailable)"}`).join(", ")
 }
 
+// The three downloads take under a minute in CI. git can also hang without an error, and then nothing would be retried
+// before the job's own limit ends the job.
+const CI_ATTEMPT_LIMIT_MS = 120_000
+
+async function updateSubmodules(attempt) {
+  // git clones all three before it fills the first folder. If an attempt ends in between, the next one finds the right
+  // commit already there and leaves that folder empty, unless it is forced. Outside of CI a folder may hold changes.
+  const force = process.env.CI && attempt > 1 ? ["--force"] : []
+  const args = ["submodule", "update", "--init", "--recursive", ...force, ...upstreamPaths]
+  // Only in CI: a process group of its own would not get a person's Ctrl+C. Windows has no such group.
+  if (!process.env.CI || process.platform === "win32") {
+    execFileSync("git", args, { cwd: repoRoot, stdio: "inherit", windowsHide: true })
+    return
+  }
+  const git = spawn("git", args, { cwd: repoRoot, stdio: "inherit", windowsHide: true, detached: true })
+  const ended = new Promise((resolve, reject) => {
+    git.once("error", reject)
+    git.once("exit", (code, signal) => resolve(code ?? signal))
+  })
+  const limit = sleep(CI_ATTEMPT_LIMIT_MS, undefined, { ref: false }).then(() => "limit")
+  const result = await Promise.race([ended, limit])
+  if (result === "limit") {
+    // The whole group: git alone would leave its download running and a half-made folder that fails the next attempt.
+    process.kill(-git.pid, "SIGTERM")
+    await ended
+    throw new Error(`git submodule update did not end within ${CI_ATTEMPT_LIMIT_MS / 1000} s`)
+  }
+  if (result !== 0) throw new Error(`git submodule update ended with ${result}`)
+}
+
 async function initSubmodules({ strict }) {
   const maxAttempts = 3
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     try {
-      execFileSync("git", ["submodule", "update", "--init", "--recursive", ...upstreamPaths], {
-        cwd: repoRoot,
-        stdio: "inherit",
-        windowsHide: true,
-      })
+      await updateSubmodules(attempt)
       return true
     } catch (error) {
       if (attempt < maxAttempts) {

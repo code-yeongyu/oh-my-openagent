@@ -104,7 +104,7 @@ async function acquireAsync(lockPath: string, options: StateLockOptions): Promis
 	const clock = options.clock ?? systemClock;
 	const deadline = clock.now() + (options.timeoutMs ?? DEFAULT_TIMEOUT_MS);
 	mkdirSync(dirname(lockPath), { recursive: true });
-	for (let attempt = 0; ; ) {
+	for (let attempt = 0; ;) {
 		const outcome = attemptOnce(lockPath, options, clock.now(), options.leaseMs ?? DEFAULT_LEASE_MS);
 		if (outcome.kind === "acquired") return outcome.holder;
 		if (outcome.kind === "retry") continue;
@@ -116,7 +116,7 @@ async function acquireAsync(lockPath: string, options: StateLockOptions): Promis
 function acquireSync(lockPath: string, options: StateLockOptions): Holder {
 	const deadline = Date.now() + (options.timeoutMs ?? DEFAULT_TIMEOUT_MS);
 	mkdirSync(dirname(lockPath), { recursive: true });
-	for (let attempt = 0; ; ) {
+	for (let attempt = 0; ;) {
 		const outcome = attemptOnce(lockPath, options, Date.now());
 		if (outcome.kind === "acquired") return outcome.holder;
 		if (outcome.kind === "retry") continue;

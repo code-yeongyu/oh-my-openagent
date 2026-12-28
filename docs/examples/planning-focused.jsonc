@@ -11,7 +11,7 @@
 
     // Pre-planning consultant: heavily used, maximum depth
     "plan-consultant": {
-      "model": "anthropic/claude-opus-5-5",
+      "model": "anthropic/claude-opus-5-6",
       "reasoning": "max",
       "prompt": "Critically evaluate the request. Identify gaps, hidden intentions, risks, and ambiguities. Be thorough.",
     },
@@ -30,7 +30,7 @@
     "unspecified-low": { "model": "anthropic/claude-sonnet-5-5", "reasoning": "medium" },
 
     // High-effort planning tasks: maximum reasoning
-    "unspecified-high": { "model": "anthropic/claude-opus-5-5", "reasoning": "medium" },
+    "unspecified-high": { "model": "anthropic/claude-opus-5-6", "reasoning": "medium" },
 
     // Documentation from plans
 

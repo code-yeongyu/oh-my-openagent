@@ -1,100 +1,42 @@
-# docs/ — User-Facing Documentation
+# docs/ - User-Facing Documentation
 
-**Generated:** 2026-08-24 / f3642fcda
+Guides, reference pages, sample configs and legal texts. The website in `packages/web/` renders some of them, so a change here also runs `web-ci.yml` and, on `dev`, deploys the site through `web-deploy.yml`.
 
-## OVERVIEW
+## Pages the site renders
 
-30 tracked Markdown files across 6 subdirectories (guide 7, reference 18, examples 3 JSONC, legal 2, templates 1, troubleshooting 1) + root files. Categorized by audience: user-facing guides + reference, troubleshooting, legal. The web site at [packages/web/](../packages/web) consumes some of these (via `web-deploy.yml` triggers).
+`packages/web/lib/docs-sections-data.mjs` maps files to routes. Renaming or moving a listed file breaks the site build, and OmO Desktop links to the standalone routes.
 
-## WHERE TO LOOK
+- Sections of `/docs`: `guide/overview.md`, `guide/installation.md`, `guide/orchestration.md`, `guide/agent-model-matching.md`, `guide/team-mode.md`, `guide/computer-use.md`, `reference/computer.md`, `reference/cli.md`, `reference/configuration.md`, `reference/features.md`, `manifesto.md`.
+- Standalone pages: `/docs/install`, `/docs/workflows`, `/docs/agents`, `/docs/keywords`, `/docs/telemetry`, `/docs/desktop-updates`, each from the `guide/` file of the same name.
 
-| Audience / Task | Location |
-|------|----------|
-| New users — what is this? | [docs/guide/overview.md](guide/overview.md) |
-| Installing OmO with the one-line installer (omo.dev/docs/install) | [docs/guide/install.md](guide/install.md) |
-| Installing the plugin | [docs/guide/installation.md](guide/installation.md) |
-| Installing the compiled binary | [docs/guide/binary-install.md](guide/binary-install.md) |
-| How agents collaborate | [docs/guide/orchestration.md](guide/orchestration.md) |
-| Picking the right model per agent | [docs/guide/agent-model-matching.md](guide/agent-model-matching.md) |
-| Team Mode (opt-in multi-agent) | [docs/guide/team-mode.md](guide/team-mode.md) |
-| Senpi task delegation and teams | [docs/guide/senpi-task.md](guide/senpi-task.md) |
-| Desktop computer use setup and safety | [docs/guide/computer-use.md](guide/computer-use.md) |
-| Temporary BTW side conversations | [docs/guide/btw.md](guide/btw.md) |
-| Workflows (mass ulw) for users, omo.dev/docs/workflows | [docs/guide/workflows.md](guide/workflows.md) |
-| Delegated agents and the Desktop Agents panel, omo.dev/docs/agents | [docs/guide/agents.md](guide/agents.md) |
-| Reserved keywords (ulw, ulw loop, ulw plan, ulw research, mass ulw), omo.dev/docs/keywords | [docs/guide/keywords.md](guide/keywords.md) |
-| Telemetry in plain words and how to opt out, omo.dev/docs/telemetry | [docs/guide/telemetry.md](guide/telemetry.md) |
-| OmO Desktop updates, release notes and tracks, omo.dev/docs/desktop-updates | [docs/guide/desktop-updates.md](guide/desktop-updates.md) |
-| Configuration field reference | [docs/reference/configuration.md](reference/configuration.md) |
-| Harness-neutral `omo.json` config reference | [docs/reference/omo-json.md](reference/omo-json.md) |
-| Native `computer` tool contract | [docs/reference/computer.md](reference/computer.md) |
-| `computer.run` QuickJS sandbox threat model and compatibility matrix | [docs/reference/computer-run-sandbox-threat-model.md](reference/computer-run-sandbox-threat-model.md) |
-| Computer-use eval (7 tasks, 3 arms) and latency bench baselines | [docs/reference/computer-use-eval.md](reference/computer-use-eval.md) |
-| Feature-by-feature reference | [docs/reference/features.md](reference/features.md) |
-| CLI command reference | [docs/reference/cli.md](reference/cli.md) |
-| Install contract for programs that ship omo: the receipt, installer inputs, `omo update` outcomes | [docs/reference/omo-install-contract.md](reference/omo-install-contract.md) |
-| The omo home: `OMO_HOME` / `--omo-home` relocate everything under `~/.omo` (apps that bundle omo) | [docs/reference/omo-home.md](reference/omo-home.md) |
-| Engine hosts per session, `omo daemon`, migration and rollback | [docs/reference/omo-daemon.md](reference/omo-daemon.md) |
-| `omo thread` CLI and thread SDK for scripts and connectors (JSON shapes, exit codes) | [docs/reference/omo-thread.md](reference/omo-thread.md) |
-| `omo remote`: sessions on your other devices (verbs, states, command outcomes, device service install) | [docs/reference/remote-sessions.md](reference/remote-sessions.md) |
-| `omo-ai/remote`: the importable remote SDK for scripts (members, typed errors, two-device check) | [docs/reference/omo-remote-sdk.md](reference/omo-remote-sdk.md) |
-| Design: the omo SDK as the first-party surface (one core per domain, CLI and tools as adapters, the CLI/SDK/tool parity table, slices) | [docs/reference/omo-sdk-first-party-design.md](reference/omo-sdk-first-party-design.md) |
-| Engine trust under a user namespace (bwrap sandbox, inode attestation) | [docs/reference/engine-trust-user-namespaces.md](reference/engine-trust-user-namespaces.md) |
-| Desktop engine attach and `--serve` multi-connection threat model | [docs/reference/desktop-attach-threat-model.md](reference/desktop-attach-threat-model.md) |
-| macOS keychain helper custody threat model (where the helper runs, what the item's ACL trusts) | [docs/reference/keychain-helper-custody-threat-model.md](reference/keychain-helper-custody-threat-model.md) |
-| omo SDK authority and credential custody: principals by capability, custody, revocation, audit (security design) | [docs/reference/omo-sdk-authority-and-custody.md](reference/omo-sdk-authority-and-custody.md) |
-| Known issues & workarounds | [docs/reference/known-issues.md](reference/known-issues.md) |
-| `prompt_async_gate` deep-dive | [docs/reference/prompt-async-gate-rfc.md](reference/prompt-async-gate-rfc.md) |
-| Shared core multi-PR extraction QA | [docs/reference/shared-core-multi-pr.md](reference/shared-core-multi-pr.md) |
-| Re-export shim inventory | [docs/reference/re-export-shim-inventory.md](reference/re-export-shim-inventory.md) |
-| Release process | [docs/reference/release-process.md](reference/release-process.md) |
-| Emergency chain senpi -> omo -> desktop (`bun script/emergency.ts`, steps, read-backs, resume) | [docs/reference/emergency-chain.md](reference/emergency-chain.md) |
-| Operator-built darwin release artifacts (replacing the hosted macOS legs, verification, provenance) | [docs/reference/operator-built-darwin-release.md](reference/operator-built-darwin-release.md) |
-| Changelog fragments (per-PR `changes/unreleased/<n>.md`, migration, batches) | [docs/reference/changelog-fragments.md](reference/changelog-fragments.md) |
-| GitHub PR evidence attachments | [docs/reference/github-attachment-upload.md](reference/github-attachment-upload.md) |
-| Claiming the lazycodex npm name | [docs/reference/lazycodex-npm-reservation.md](reference/lazycodex-npm-reservation.md) |
-| Rules-injector cross-module comparison | [docs/reference/rules-injection-cross-module-comparison.md](reference/rules-injection-cross-module-comparison.md) |
-| Codex telemetry internals | [docs/reference/codex-telemetry.md](reference/codex-telemetry.md) |
-| Senpi telemetry internals | [docs/reference/senpi-telemetry.md](reference/senpi-telemetry.md) |
-| `omo-ai` npm publishing playbook | [docs/reference/omo-ai-publishing.md](reference/omo-ai-publishing.md) |
-| mass-ULW dag protocol (events, catch-up, overflow) | [docs/reference/mass-ulw-protocol.md](reference/mass-ulw-protocol.md) |
-| Monitor tool reference | [docs/reference/monitor.md](reference/monitor.md) |
-| Web-terminal visual QA helper | [docs/reference/web-terminal-visual-qa.md](reference/web-terminal-visual-qa.md) |
-| Sample configs | [docs/examples/](examples) (default, coding-focused, planning-focused) |
-| Privacy & ToS | [docs/legal/](legal) |
-| Manifesto | [docs/manifesto.md](manifesto.md) |
-| Refreshing the model-capabilities cache | [docs/model-capabilities-maintenance.md](model-capabilities-maintenance.md) |
-| Ollama troubleshooting | [docs/troubleshooting/ollama.md](troubleshooting/ollama.md) |
-| Copyable project rules template | [docs/templates/AGENTS.md.example](templates/AGENTS.md.example) |
+## Where to look
 
-## STRUCTURE
+| Topic | File |
+|-------|------|
+| Installing | `guide/install.md` (one-line installer), `guide/binary-install.md`, `guide/installation.md` (the editions, plugins included), `guide/migrating-from-opencode.md` |
+| Using OmO | `guide/overview.md`, `guide/orchestration.md`, `guide/agents.md`, `guide/keywords.md`, `guide/workflows.md`, `guide/team-mode.md`, `guide/senpi-task.md`, `guide/btw.md`, `guide/computer-use.md` |
+| Models | `guide/agent-model-matching.md`, `model-capabilities-maintenance.md` |
+| Config | `reference/configuration.md`, `reference/omo-json.md`, `reference/opencode-config.md` (keys only the OpenCode edition reads), `examples/` |
+| CLI, daemon, threads | `reference/cli.md`, `reference/omo-daemon.md`, `reference/omo-thread.md`, `reference/omo-home.md`, `reference/omo-install-contract.md` |
+| Remote sessions and SDK | `reference/remote-sessions.md`, `reference/omo-remote-sdk.md`, `reference/omo-sdk-first-party-design.md`, `reference/omo-sdk-authority-and-custody.md`, `reference/rpc-relay-parity.md` (generated), `design/memory-sync-desktop-recover.md` |
+| Computer use | `reference/computer.md`, `reference/computer-run-sandbox-threat-model.md`, `reference/computer-stop-authority.md`, `reference/computer-use-eval.md`, `reference/desktop-attach-threat-model.md` |
+| Trust and custody | `reference/engine-trust-user-namespaces.md`, `reference/keychain-helper-custody-threat-model.md` |
+| Workflow engine and monitors | `reference/mass-ulw-protocol.md`, `reference/monitor.md` |
+| Telemetry | `guide/telemetry.md`, `reference/codex-telemetry.md`, `reference/senpi-telemetry.md` |
+| Releasing | `reference/release-process.md`, `reference/changelog-fragments.md`, `reference/emergency-chain.md`, `reference/operator-built-darwin-release.md`, `reference/omo-ai-publishing.md`, `reference/lazycodex-npm-reservation.md`, `guide/desktop-updates.md` |
+| Contributor internals | `reference/features.md`, `reference/opencode-prompt-composition.md`, `reference/prompt-async-gate-rfc.md`, `reference/shared-core-multi-pr.md`, `reference/re-export-shim-inventory.md`, `reference/rules-injection-cross-module-comparison.md`, `reference/omob-dev-binary.md`, `performance/` |
+| QA and evidence | `reference/web-terminal-visual-qa.md`, `reference/github-attachment-upload.md` |
+| Problems | `reference/known-issues.md`, `troubleshooting/ollama.md` |
+| Other | `legal/`, `templates/AGENTS.md.example`, `i18n-glossary.md` (translation terms; edit it before the catalogs) |
 
-```
-docs/
-├── manifesto.md                              # The "why" — referenced from README
-├── model-capabilities-maintenance.md         # How model-capabilities cache is refreshed
-├── guide/                                    # User-facing tutorial-style guides (7 files)
-├── reference/                                # API / config / CLI reference (18 files)
-├── examples/                                 # Sample JSONC configs (3 files)
-├── legal/                                    # privacy-policy.md + terms-of-service.md
-├── templates/
-│   └── AGENTS.md.example                     # Copyable OMO project rules template
-└── troubleshooting/
-    └── ollama.md
-```
+## Rules
 
-## CONVENTIONS
-
-- **CI matrix:** pull requests run the Linux checks only, unless they touch platform-sensitive code (#16456); every push to `dev` runs macOS and Windows too, and a red `dev` run is reverted automatically (`auto-revert.yml`).
-- **User-facing language only in `guide/` and `reference/`.** No `OmO` internal jargon without explanation.
-- **Path links** use the `file://` scheme so OpenCode renders them in TUI. Use absolute paths.
-- **No HTML.** Markdown only. No `<details>` / `<summary>` (causes rendering issues in some terminals).
-- **Code blocks** use language fences. Use `jsonc` for config snippets to preserve comments.
-- **Visual QA evidence** must come from the real-pty + xterm.js flow ([`script/qa/web-terminal-visual-qa.mjs`](../script/qa/web-terminal-visual-qa.mjs)). NEVER use `tmux capture-pane` for color/visual/CJK evidence; tmux is boot-smoke only.
-- **Docs touching `packages/web/` re-trigger the web CI** via [`web-ci.yml`](../.github/workflows/web-ci.yml).
-
-## ANTI-PATTERNS
-
-- Never add a doc to `guide/` or `reference/` without a `WHERE TO LOOK` entry above.
-- Never paste agent-facing system prompts here. Those live in [`packages/omo-opencode/src/agents/`](../packages/omo-opencode/src/agents/) or [`packages/skills-loader-core/src/features/builtin-skills/`](../packages/skills-loader-core/src/features/builtin-skills/).
-- Never document changing config keys without also updating [`packages/omo-opencode/src/config/schema/`](../packages/omo-opencode/src/config/schema/) and checking the generated schema with `bun run build:schema` (it writes `dist/`; never commit `assets/*.schema.json`, only the release writes them, #13256).
+- Never add a file to `guide/` or `reference/` without adding it to the table above.
+- In `guide/` and `reference/`, explain OmO-specific terms the first time they appear.
+- Link with relative paths. `packages/omo-opencode/src/shared/markdown-link-audit.test.ts` fails on machine-local absolute paths and on links that do not resolve.
+- Write Markdown only, without HTML such as `<details>`; some terminals render it badly. The one exception is the generated-file comment.
+- Use `jsonc` fences for config snippets so comments survive.
+- Never paste agent-facing system prompts here. They live in `packages/omo-opencode/src/agents/` and `packages/skills-loader-core/src/features/builtin-skills/`.
+- Never document changed config keys without updating `packages/omo-opencode/src/config/schema/` and checking `bun run build:schema`. It writes `dist/`; never commit `assets/*.schema.json`, which only the release writes (#13256).
+- Terminal screenshots must come from `script/qa/web-terminal-visual-qa.mjs`. Never use `tmux capture-pane` as evidence of color, layout or CJK text; tmux is for boot smoke only.
+- `reference/rpc-relay-parity.md` is written by `bun script/rpc-relay-parity.ts`; edit `script/rpc-relay-parity.rows.json` instead.

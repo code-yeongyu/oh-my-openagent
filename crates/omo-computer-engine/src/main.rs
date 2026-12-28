@@ -1,6 +1,7 @@
 //! The omo-computer-engine binary: router, entry modes, exposure bridge, MCP shim, daemon and launcher.
 
 mod cli;
+mod hello;
 mod route;
 mod rpc;
 mod schema;

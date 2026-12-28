@@ -1,6 +1,8 @@
 import { accessSync, constants } from "node:fs"
 import { basename, delimiter, isAbsolute, join } from "node:path"
 
+import { OMO_HOME_ENV } from "@oh-my-opencode/utils/home-directory"
+
 import { DEVICE_SERVICE_STATE_DIR_ENV } from "../state-dir.ts"
 
 /** The account service a device service instance and its session host serve. */
@@ -65,6 +67,8 @@ export class SessionHostLaunch {
     /** A non-default device service instance's state dir and account service (omo#16914); the default's unit names neither. */
     readonly stateDir?: string | undefined
     readonly serviceApiUrl?: string | undefined
+    /** The omo home, when it is not the default one: the host's sign-in and account files are that home's (#12978). */
+    readonly omoHome?: string | undefined
     readonly preferredRuntime?: string | undefined
     readonly findRuntime?: (name: "bun" | "node") => string | null
   }): SessionHostLaunch {
@@ -77,6 +81,7 @@ export class SessionHostLaunch {
       env.push([DEVICE_SERVICE_STATE_DIR_ENV, checked("device service state dir", options.stateDir, true)])
     if (options.serviceApiUrl !== undefined && options.serviceApiUrl !== "")
       env.push([SERVICE_API_URL_ENV, checked("account service URL", options.serviceApiUrl, false)])
+    if (options.omoHome !== undefined) env.push([OMO_HOME_ENV, checked("omo home", options.omoHome, true)])
     return new SessionHostLaunch(omo, env)
   }
 }
