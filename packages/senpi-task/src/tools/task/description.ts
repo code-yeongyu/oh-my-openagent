@@ -9,6 +9,7 @@ export const TASK_PROMPT_SNIPPET = "Spawn one child or fan out a batch; use task
 
 export const TASK_PROMPT_GUIDELINES: readonly string[] = [
   "Spawn children with run_in_background=true.",
+  "As a child, finish independent work, then report missing input and unfinished work to your parent instead of asking the user. As a parent, resolve child blockers and continue with task_send when possible. Only the root asks the user.",
   "task_output: one midpoint status or transcript peek. task_cancel ends a child.",
   "Every spawn: task_summary, one line <=80 chars, says WHAT was delegated (the user's UI shows it instead of the prompt).",
 ]
