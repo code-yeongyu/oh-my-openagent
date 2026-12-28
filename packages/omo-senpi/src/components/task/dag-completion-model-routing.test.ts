@@ -15,6 +15,7 @@ import {
 } from "@oh-my-opencode/senpi-task"
 import type { DagNodeId, DagRunId } from "@oh-my-opencode/senpi-task/dag"
 
+import { deepFreeze } from "../../../test-support/deep-freeze"
 import { FakeExtensionAPI } from "../../../test-support/fake-extension-api"
 import { deliverItems } from "../../extension/deliver-items"
 import { IdleInjectionCoordinator, type IdleInjectionMessage } from "../../extension/idle-injection-coordinator"
@@ -23,7 +24,7 @@ import { wireDagVerificationContext } from "./dag-verification-context"
 import { createParentNotifier } from "./parent-notifier"
 import { TaskRuntimeContext } from "./runtime-context"
 import { createSessionArming, createUltraworkComponent } from "../ultrawork"
-import { SENPI_ASTRA_ULTRAWORK_DIRECTIVE, SENPI_ULTRAWORK_DIRECTIVE } from "../ultrawork/generated-directive"
+import { SENPI_GPT_ULTRAWORK_DIRECTIVE, SENPI_ULTRAWORK_DIRECTIVE } from "../ultrawork/generated-directive"
 
 const ASTRA = "chatgpt-subscription/gpt-6-astra"
 const SOL = "openai/gpt-6.1-sol"
@@ -129,7 +130,7 @@ describe("DAG receiving-model routing", () => {
     }
     const contents = [
       buildCompletionMessage(
-        [{ ...node, final_response: SENPI_ASTRA_ULTRAWORK_DIRECTIVE }],
+        [{ ...node, final_response: SENPI_GPT_ULTRAWORK_DIRECTIVE }],
         ASTRA_DAG_VERIFICATION_DIRECTIVE,
       ).content,
       `DAG "release" completed: 1 completed, 0 failed, 0 cancelled, 0 skipped (1 total)\n\n${ASTRA_DAG_RUN_VERIFICATION_DIRECTIVE}`,
@@ -288,7 +289,7 @@ describe("DAG receiving-model routing", () => {
       completeRun(target)
       target.flush()
       const original = target.delivered[0]
-      const message = { ...original, role: "custom" }
+      const message = deepFreeze({ ...original, role: "custom" })
       // when
       const results = await target.pi.dispatch(
         "context",
@@ -419,7 +420,7 @@ describe("DAG receiving-model routing", () => {
     }
     // then
     const expectedNode = buildCompletionMessage(
-      [{ ...node, final_response: SENPI_ASTRA_ULTRAWORK_DIRECTIVE }],
+      [{ ...node, final_response: SENPI_GPT_ULTRAWORK_DIRECTIVE }],
       ASTRA_DAG_VERIFICATION_DIRECTIVE,
     ).content
     const expected =

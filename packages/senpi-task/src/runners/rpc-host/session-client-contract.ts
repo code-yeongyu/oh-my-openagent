@@ -1,3 +1,4 @@
+import type { ChildScopedModel } from "../../child-model-scope"
 import type { EffectiveModel } from "../pinned-model-equivalence"
 import type { ChildParentLink } from "../parent-link"
 import type { HostRpcClientFactory, HostProtocolProbe } from "./session-transport"
@@ -28,6 +29,8 @@ export type HostSessionCommand =
   | { readonly type: "abort" }
   // Patch the context the attached session publishes (`set_session_context`); `null` deletes a key.
   | { readonly type: "set_session_context"; readonly patch: Readonly<Record<string, string | number | boolean | null>> }
+  // The session's model scope under task.allowedProviders (`set_scoped_models`).
+  | { readonly type: "set_scoped_models"; readonly models: readonly ChildScopedModel[] }
 
 /** Why a child parked itself instead of reattaching. */
 export type HostParkReason =
@@ -72,6 +75,8 @@ export interface HostSessionClientPorts {
 
 export interface HostSessionClientOptions {
   readonly socketPath: string
+  /** The agent dir the host was launched in, where it wrote its launch key record (senpi#7568). */
+  readonly keyRoot: string
   readonly ports?: HostSessionClientPorts
   // The parent session this child answers dialogs on and follows the approval mode of (#6189 F2d/F2e).
   readonly parent?: ChildParentLink

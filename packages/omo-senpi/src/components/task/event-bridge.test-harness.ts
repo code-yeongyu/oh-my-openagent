@@ -35,6 +35,10 @@ type HarnessOptions = {
   readonly stateDir?: string
   // The run-pause bridge the event bridge drives (absent: run-pause wiring is off).
   readonly runPause?: Parameters<typeof wireEventBridge>[5]["runPause"]
+  // The real transition bridge, for a test that follows a buffered completion through the session's events.
+  readonly transitions?: SessionTransitionBridge
+  // Runs after the recorded capture, so a test can read the event ctx the way the real runtime does.
+  readonly captureFrom?: (ctx: unknown) => void
 }
 
 export function wireHarness(sessionId?: string, options: HarnessOptions = {}) {
@@ -67,8 +71,9 @@ export function wireHarness(sessionId?: string, options: HarnessOptions = {}) {
 
   const engine = {
     runtime: {
-      captureFrom: () => {
+      captureFrom: (ctx: unknown) => {
         order.push("capture")
+        options.captureFrom?.(ctx)
       },
       sessionId: () => sessionId,
       clearUi: () => {
@@ -77,6 +82,9 @@ export function wireHarness(sessionId?: string, options: HarnessOptions = {}) {
       parentState: () => ({ kind: "idle" as const }),
     },
     lifecycle: {
+      stopRecovery: () => {
+        order.push("stopRecovery")
+      },
       suspendOnSessionShutdown: async (input: SuspendInput) => {
         calls.push(input)
         order.push("suspend")
@@ -97,6 +105,9 @@ export function wireHarness(sessionId?: string, options: HarnessOptions = {}) {
       },
     } satisfies Partial<TaskLifecycle> as unknown as TaskLifecycle,
     manager: {
+      settleLaunchesForShutdown: async () => {
+        order.push("settleLaunchesForShutdown")
+      },
       get: (taskId: string) => records[taskId],
       residentTaskIds: () => [...(options.resident ?? [])],
       list: (scope: { scope: "all" } | { scope: "parent-session"; session_id: string }) =>
@@ -122,12 +133,7 @@ export function wireHarness(sessionId?: string, options: HarnessOptions = {}) {
           record.parent_session_id !== input.callerSessionId &&
           input.allScope !== true
         ) {
-          return {
-            kind: "scope_denied" as const,
-            task_id: record.task_id,
-            owning_session_id: record.parent_session_id,
-            reason: `Task ${record.task_id} belongs to session ${record.parent_session_id}; pass all_scope to send across sessions.`,
-          }
+          return { kind: "not_found" as const, reason: `No task found for "${input.idOrName}".`, suggestion: "" }
         }
         return {
           kind: "steered" as const,
@@ -179,7 +185,7 @@ export function wireHarness(sessionId?: string, options: HarnessOptions = {}) {
     },
   } as unknown as TaskStatusUi
 
-  const transitions = {
+  const recordedTransitions = {
     onBeforeSwitch: () => {},
     onBeforeCompact: () => {},
     onCompact: () => {},
@@ -190,6 +196,7 @@ export function wireHarness(sessionId?: string, options: HarnessOptions = {}) {
       order.push("onSessionStart")
     },
   } as unknown as SessionTransitionBridge
+  const transitions = options.transitions ?? recordedTransitions
 
   const forgottenTaskOutputSessions: string[] = []
   const state = {

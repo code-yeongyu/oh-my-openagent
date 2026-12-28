@@ -9,8 +9,8 @@ import { syncJournalDirectory, syncJournalFile } from "../../journal/fsync"
  * its join can land, and only a rotation that a fresh reload shows stored releases it, so a crash, a
  * throw or a withheld rotation all leave the device unable to write with the recovered epoch's key.
  * It sits next to the trust pin and outlives the process. A hold file that does not parse still
- * holds: the state fails closed. No sync engine reads it yet (the engine must check it before any
- * write, and should derive the same fact from the chain); that is tracked as a follow-up.
+ * holds: the state fails closed. The account session hands it to the sync engine, which sends
+ * nothing while it holds (#15423); recovery re-run on the held device finishes the rotation.
  */
 export type WriteHold = { readonly held: false } | { readonly held: true; readonly credentialId: string | null }
 

@@ -21,6 +21,13 @@ type ConfigSource = "project" | "user"
 
 export interface ServerWithSource extends ResolvedServer {
   source: "project" | "user" | "builtin"
+  /**
+   * True when no config file named `command`, so it is the builtin default. A configured command
+   * stays false even when it is textually equal to the default.
+   */
+  inheritsBuiltinCommand: boolean
+  /** The `initialization` a config file supplied, without the builtin option set merged in. */
+  configuredInitialization?: Record<string, unknown>
 }
 
 export function getConfigPaths(): { project: string; user: string } {
@@ -48,7 +55,7 @@ function loadJsonFile(path: string): ConfigJson | null {
   }
 }
 
-export function loadAllConfigs(): Map<ConfigSource, ConfigJson> {
+function loadAllConfigs(): Map<ConfigSource, ConfigJson> {
   const configs = new Map<ConfigSource, ConfigJson>()
 
   const project = loadFirstJsonFile(getProjectConfigPaths())
@@ -106,6 +113,7 @@ export function getMergedServers(): ServerWithSource[] {
       extensions: config.extensions,
       priority: -100,
       source: "builtin",
+      inheritsBuiltinCommand: true,
       ...(config.initialization === undefined ? {} : { initialization: config.initialization }),
     })
   }
@@ -133,7 +141,9 @@ function createServerFromEntry(id: string, entry: LspEntry, source: ConfigSource
       extensions: entry.extensions ?? builtin.extensions,
       priority: entry.priority ?? 0,
       source,
+      inheritsBuiltinCommand: true,
     })
+    if (entry.initialization !== undefined) server.configuredInitialization = entry.initialization
     const initialization = mergeInitialization(builtin.initialization, entry.initialization)
     if (initialization !== undefined) {
       server.initialization = initialization
@@ -148,6 +158,7 @@ function createServerFromEntry(id: string, entry: LspEntry, source: ConfigSource
       extensions: entry.extensions,
       priority: entry.priority ?? 0,
       source,
+      inheritsBuiltinCommand: false,
     })
     applyOptionalServerFields(server, entry)
     return server
@@ -160,6 +171,7 @@ function createServerFromEntry(id: string, entry: LspEntry, source: ConfigSource
     extensions: entry.extensions ?? builtin.extensions,
     priority: entry.priority ?? 0,
     source,
+    inheritsBuiltinCommand: entry.command === undefined,
   })
   applyOptionalServerFields(server, entry)
   const builtinInitialization = entry.command === undefined ? builtin.initialization : undefined
@@ -176,7 +188,22 @@ function mergeInitialization(
 ): Record<string, unknown> | undefined {
   if (builtin === undefined) return entry
   if (entry === undefined) return builtin
-  return { ...builtin, ...entry }
+  return mergeOptions(builtin, entry)
+}
+
+/**
+ * The entry's keys win. Where both sides hold an option object, the two are merged in turn, so an
+ * entry that sets `tsserver.path` keeps the builtin `tsserver.useSyntaxServer` (#11762). An array,
+ * null or scalar replaces the builtin value whole. Keys are read and written as own entries only, so
+ * a `__proto__` key in a config file stays data.
+ */
+function mergeOptions(builtin: Record<string, unknown>, entry: Record<string, unknown>): Record<string, unknown> {
+  const merged = new Map(Object.entries(builtin))
+  for (const [key, value] of Object.entries(entry)) {
+    const inherited = merged.get(key)
+    merged.set(key, isRecord(inherited) && isRecord(value) ? mergeOptions(inherited, value) : value)
+  }
+  return Object.fromEntries(merged)
 }
 
 function createServer(input: {
@@ -185,6 +212,7 @@ function createServer(input: {
   readonly extensions: string[]
   readonly priority: number
   readonly source: ConfigSource
+  readonly inheritsBuiltinCommand: boolean
   readonly env?: Record<string, string>
   readonly initialization?: Record<string, unknown>
 }): ServerWithSource {
@@ -194,6 +222,7 @@ function createServer(input: {
     extensions: input.extensions,
     priority: input.priority,
     source: input.source,
+    inheritsBuiltinCommand: input.inheritsBuiltinCommand,
   }
   if (input.env !== undefined) {
     server.env = input.env
@@ -210,6 +239,7 @@ function applyOptionalServerFields(server: ServerWithSource, entry: LspEntry): v
   }
   if (entry.initialization !== undefined) {
     server.initialization = entry.initialization
+    server.configuredInitialization = entry.initialization
   }
 }
 

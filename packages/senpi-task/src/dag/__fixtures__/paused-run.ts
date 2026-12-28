@@ -4,6 +4,8 @@ import type { DagRunRecordV1 } from "../manager"
 import { createDagFileStore } from "../store"
 import type { DagNodeId, DagRunId } from "../types"
 import type { DagSchedulerOptions } from "../scheduler"
+import { createDagRunReservations } from "../run-reservations"
+import { ownedTaskState } from "../../store/__fixtures__/owned-task-state"
 
 export async function pausedRun() {
   const h = makeManager()
@@ -23,7 +25,7 @@ export async function pausedRun() {
   const compiled = compileDag(definition, { at })
   if (!compiled.ok) throw new Error("invalid fixture definition")
   const runId = "paused-controls" as DagRunId
-  const store = createDagFileStore({ project_dir: h.project })
+  const store = createDagFileStore(ownedTaskState(h.project))
   const record: DagRunRecordV1 = {
     schemaVersion: 1,
     checkpointSeq: 0,
@@ -53,7 +55,13 @@ export async function pausedRun() {
     diagnostics: compiled.diagnostics,
   }
   store.writeCheckpoint(runId, record)
-  const options: DagSchedulerOptions = { store, taskManager: h.manager, initialRecord: record, now: () => 0 }
+  const options: DagSchedulerOptions = {
+    reservations: createDagRunReservations(),
+    store,
+    taskManager: h.manager,
+    initialRecord: record,
+    now: () => 0,
+  }
   const read = () => {
     const current = store.readCheckpoint<DagRunRecordV1>(runId)
     if (current === null) throw new Error("fixture checkpoint disappeared")

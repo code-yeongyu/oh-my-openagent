@@ -79,7 +79,7 @@ function eventContext(entries: readonly unknown[]): unknown {
   return {
     sessionManager: {
       getSessionId: () => SESSION_ID,
-      getBranch: () => entries,
+      getBranch: async () => entries,
     },
   }
 }

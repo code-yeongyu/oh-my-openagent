@@ -5,7 +5,7 @@ import { join } from "node:path"
 import { log } from "../../shared/logger"
 import { HOOK_NAME } from "./ulw-execute-hook"
 
-export const NOTEPAD_FILES = ["learnings.md", "decisions.md", "issues.md", "problems.md"] as const
+const NOTEPAD_FILES = ["learnings.md", "decisions.md", "issues.md", "problems.md"] as const
 
 export type NotepadFileName = (typeof NOTEPAD_FILES)[number]
 

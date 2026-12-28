@@ -14,6 +14,9 @@
 //   FAKE_RETRY_FALLBACK=refuse|hang|exit answer set_retry_fallback with an error, never answer it, or exit on it
 //   FAKE_PROTOCOL_INFO=after-prompt hold the get_protocol_info answer until a prompt arrives (a probe answered late)
 //   FAKE_PROTOCOL_INFO=no-data answer get_protocol_info with success and no data (an engine that names no capabilities)
+//   FAKE_BOOT_BUSY_MS=<ms> burn CPU for this long before reading any command (a slow cold engine start)
+//   FAKE_SCOPED_MODELS=refuse|drop answer set_scoped_models with an error, or accept it and keep no scope (an engine
+//                        whose client drops the refusal); otherwise get_state reports the scope it was sent
 //   FAKE_PROMPT_REFUSAL=<json> refuse every prompt with this payload merged into the failed response
 //                        (e.g. {"error":"...","errorCode":"provider_credentials_missing","errorData":{...}})
 import { appendFileSync } from "node:fs"
@@ -22,6 +25,7 @@ import { kill } from "node:process"
 
 let promptSeen = false
 let heldProtocolInfo
+let scopedModels = []
 
 function emit(payload) {
   process.stdout.write(`${JSON.stringify(payload)}\n`)
@@ -180,10 +184,16 @@ function handleCommand(cmd) {
       if (process.env.FAKE_RETRY_FALLBACK === "refuse")
         return reject("set_retry_fallback", cmd.id, "set_retry_fallback is refused once a turn has started")
       return respond("set_retry_fallback", cmd.id)
+    case "set_scoped_models":
+      if (process.env.FAKE_SCOPED_MODELS === "refuse")
+        return reject("set_scoped_models", cmd.id, "set_scoped_models is not granted on this connection")
+      if (process.env.FAKE_SCOPED_MODELS !== "drop") scopedModels = cmd.models
+      return respond("set_scoped_models", cmd.id)
     case "get_state":
       return respond("get_state", cmd.id, {
         data: {
           sessionId: "fake-session",
+          scopedModels,
           thinkingLevel: "medium",
           isStreaming: false,
           isCompacting: false,
@@ -252,4 +262,6 @@ if (process.env.FAKE_EMIT_UI === "1") {
   }, 5)
 }
 
+const bootUntil = Date.now() + Number(process.env.FAKE_BOOT_BUSY_MS ?? 0)
+while (Date.now() < bootUntil) {}
 createInterface({ input: process.stdin }).on("line", handleLine)

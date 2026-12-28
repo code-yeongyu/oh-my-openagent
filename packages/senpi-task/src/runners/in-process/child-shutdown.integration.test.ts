@@ -5,6 +5,7 @@ import type { ExtensionAPI, ExtensionError } from "@code-yeongyu/senpi"
 
 import { loadSenpiBarrel } from "../../lazy/senpi-barrel"
 import { InProcessRunner } from "../in-process"
+import { runFixtureScript, type BoundedRun } from "./__fixtures__/bounded-run"
 import {
   acceptsConnections,
   createBuiltinChildMachine,
@@ -15,6 +16,7 @@ import {
   type ServerWatch,
 } from "./__fixtures__/builtin-child"
 import { createRestoredChildHandle, type ChildSession } from "./child-handle"
+import { TIMELINE_PREFIX } from "./__fixtures__/bridge-timeline"
 
 // #9413: an in-process child loads senpi's builtin extensions, and codemode closes its per-session
 // bridge server only on session_shutdown. A bridge port that still accepts connections after
@@ -47,8 +49,6 @@ async function stillOpen(ports: readonly number[]): Promise<number[]> {
   return open.flat()
 }
 
-type PrintRun = { readonly exit: number | "still running"; readonly stdout: string; readonly stderr: string }
-
 type BridgeRun = {
   readonly bridges: number
   readonly stillListening: number
@@ -56,40 +56,45 @@ type BridgeRun = {
   readonly startError?: string
 }
 
+function bridgeTimeline(stderr: string): string {
+  return stderr
+    .split("\n")
+    .filter((line) => line.startsWith(TIMELINE_PREFIX))
+    .join("\n")
+}
+
 // AC1/AC3 run in a fresh process: a shared test process can already hold module state from other
 // files (an earlier codemode load), which hides the bridge from a listen hook armed later.
-async function bridgeRun(scenario: "ac1" | "ac3"): Promise<BridgeRun> {
-  const run = await spawnBounded(BRIDGE_RUN, scenario)
+async function bridgeRun(scenario: "ac1" | "ac3" | "kernel-exit" | "probe-exit") {
+  const run = await runFixtureScript(BRIDGE_RUN, scenario, PRINT_RUN_BOUND_MS)
   if (run.exit !== 0) throw new Error(`bridge run ${scenario} did not exit cleanly (${run.exit}): ${run.stderr}`)
-  return JSON.parse(run.stdout) as BridgeRun
+  const result = JSON.parse(run.stdout) as BridgeRun
+  const expectedBridges = scenario === "probe-exit" ? 0 : 1
+  if (result.bridges !== expectedBridges || result.stillListening !== 0 || result.stillOpen !== 0)
+    console.error(`#16604 bridge timeline for ${scenario}:\n${bridgeTimeline(run.stderr)}`)
+  return { result, stderr: run.stderr }
 }
 
-async function printRun(turn: "succeeds" | "fails"): Promise<PrintRun> {
-  return spawnBounded(PRINT_RUN, turn)
-}
-
-async function spawnBounded(script: string, arg: string): Promise<PrintRun> {
-  const child = Bun.spawn([process.execPath, script, arg], { stdout: "pipe", stderr: "pipe" })
-  let watchdog: ReturnType<typeof setTimeout> | undefined
-  const bound = new Promise<"still running">((resolve) => {
-    watchdog = setTimeout(() => resolve("still running"), PRINT_RUN_BOUND_MS)
-  })
-  const exit = await Promise.race([child.exited, bound])
-  clearTimeout(watchdog)
-  if (exit === "still running") child.kill("SIGKILL")
-  const [stdout, stderr] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text()])
-  return { exit, stdout, stderr }
+function printRun(turn: "succeeds" | "fails"): Promise<BoundedRun> {
+  return runFixtureScript(PRINT_RUN, turn, PRINT_RUN_BOUND_MS)
 }
 
 describe("in-process child teardown shuts down its extensions (#9413)", () => {
-  test(
-    "#9413 AC1: disposing an in-process child that loaded the builtin extensions runs its session_shutdown handlers and closes its codemode bridge, leaving no listening socket",
-    async () => {
+  test.each([
+    [
+      "#9413 AC1: disposing an in-process child that loaded the builtin extensions runs its session_shutdown handlers and closes its codemode bridge, leaving no listening socket",
+      "ac1",
+    ],
+    ["#16604: the session keeps its bridge until disposal after abrupt Python kernel exit", "kernel-exit"],
+  ] as const)(
+    "%s",
+    async (_name, scenario) => {
       // when: a real child with the builtin extensions settles its turn and is disposed
-      const run = await bridgeRun("ac1")
+      const { result, stderr } = await bridgeRun(scenario)
 
-      // then: it had opened exactly one codemode bridge, and after teardown nothing listens or accepts
-      expect(run).toEqual({ bridges: 1, stillListening: 0, stillOpen: 0 })
+      // then: the bridge survived until idle, and after teardown nothing listens or accepts
+      if (scenario === "kernel-exit") expect(stderr).toContain("kernel exited")
+      expect(result).toEqual({ bridges: 1, stillListening: 0, stillOpen: 0 })
     },
     PRINT_RUN_BOUND_MS + 30_000,
   )
@@ -107,14 +112,36 @@ describe("in-process child teardown shuts down its extensions (#9413)", () => {
     PRINT_RUN_BOUND_MS + 30_000,
   )
 
-  test(
-    "#9413 AC3: discardUnstartedChildSession gives a child whose handle never started the same shutdown, closing its codemode bridge",
-    async () => {
-      // when: a real builtin session opens, but its handle construction fails, so the runner discards it unstarted
-      const run = await bridgeRun("ac3")
+  test.each([
+    [
+      "#9413 AC3: discardUnstartedChildSession gives a child whose handle never started the same shutdown, closing its codemode bridge",
+      "ac3",
+    ],
+    ["#16604: a failed Python probe fails bridge setup and shuts down the unadmitted session", "probe-exit"],
+  ] as const)(
+    "%s",
+    async (_name, scenario) => {
+      // when: setup fails either before the bridge opens or during handle construction
+      const { result, stderr } = await bridgeRun(scenario)
 
-      // then: the start failed, and the bridge that session opened was shut down before being disposed
-      expect(run).toEqual({ bridges: 1, stillListening: 0, stillOpen: 0, startError: "handle construction failed" })
+      // then: the start error survives shutdown, and any bridge that opened was closed
+      if (scenario === "probe-exit") {
+        expect(stderr).toContain("extension emit session_shutdown reason=quit")
+        expect(stderr).not.toContain("waitForIdle start")
+        expect(result).toEqual({
+          bridges: 0,
+          stillListening: 0,
+          stillOpen: 0,
+          startError: expect.stringContaining("No py interpreter is available"),
+        })
+      } else {
+        expect(result).toEqual({
+          bridges: 1,
+          stillListening: 0,
+          stillOpen: 0,
+          startError: "handle construction failed",
+        })
+      }
     },
     PRINT_RUN_BOUND_MS + 30_000,
   )
@@ -165,7 +192,7 @@ describe("in-process child teardown shuts down its extensions (#9413)", () => {
       disposed = true
       dispose()
     }
-    const handle = createRestoredChildHandle({ taskId: "hung-child", session })
+    const handle = createRestoredChildHandle({ workEvidence: "none-pending", taskId: "hung-child", session })
     const shutdownErrors: ExtensionError[] = []
     const stopWatchingErrors = session.extensionRunner.onError((error) => {
       if (error.event === "session_shutdown") shutdownErrors.push(error)

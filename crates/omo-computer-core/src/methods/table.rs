@@ -9,10 +9,10 @@ use crate::hello::Hello;
 use crate::listing::{AppInfo, ElementInfo, Surface};
 use crate::observation::{Frame, Observation};
 use crate::params::{
-    AdvanceClockParams, AppsOpenParams, AppsQuitParams, AxPerformParams, AxRefParams,
+    AdvanceClockParams, AppsGetParams, AppsOpenParams, AppsQuitParams, AppsReleaseParams, AxPerformParams, AxRefParams,
     AxSetValueParams, AxTargetParams, AxTypeTextParams, CancelParams, CaptureParams, ClickParams,
     ClipboardWriteParams, ControlGrantParams, DragParams, DrillParams, ElementAtParams,
-    EmptyParams, HoldKeysParams, HoldMouseParams, KeyChordParams, KeyDownParams, KeyUpParams,
+    CursorTraceParams, EmptyParams, HoldKeysParams, HoldMouseParams, KeyChordParams, KeyDownParams, KeyUpParams,
     MenuItemsParams, MenuSelectParams, MouseDownParams, MouseUpParams, MoveParams, ObserveParams,
     OpenSystemSurfaceParams, PasteParams, PressParams, RaiseWindowParams, ScrollParams,
     SelectTextParams, SessionOpenParams, StopPathResumeParams, StopPathStartParams,
@@ -20,8 +20,8 @@ use crate::params::{
     WindowFrameParams, WindowParams, WindowsParams, ZoomParams,
 };
 use crate::results::{
-    AxNode, AxSnapshotText, AxTypeTextReply, CapabilitiesReply, CaptureReply, ClipboardContent,
-    ControlState, Diagnosis, DisplayInfo, ExecReply, MenuItems, ObserveReply, PointerPosition,
+    AppHandle, AxNode, AxSnapshotText, AxTypeTextReply, CapabilitiesReply, CaptureReply, ClipboardContent,
+    ControlState, CursorTrace, Diagnosis, DisplayInfo, ExecReply, MenuItems, ObserveReply, PointerPosition,
     SessionOpened, StopPathStatus, WaitResult, WindowsReply,
 };
 
@@ -118,6 +118,8 @@ method_table! {
     MenuSelect = "menu.select", Exec, PUBLIC, MenuSelectParams => ExecReply;
     AppsOpen = "apps.open", Exec, PUBLIC, AppsOpenParams => ExecReply;
     AppsQuit = "apps.quit", Exec, PUBLIC, AppsQuitParams => ExecReply;
+    AppsGet = "apps.get", Exec, PUBLIC, AppsGetParams => AppHandle;
+    AppsRelease = "apps.release", Read, SESSION, AppsReleaseParams => ();
     WindowRaise = "window.raise", Exec, PUBLIC, WindowParams => ExecReply;
     WindowActivate = "window.activate", Exec, PUBLIC, WindowParams => ExecReply;
     WindowSetFrame = "window.setFrame", Exec, PUBLIC, WindowFrameParams => ExecReply;
@@ -132,6 +134,7 @@ method_table! {
     DisplayRelease = "display.release", Exec, SESSION, EmptyParams => ();
     DisplayResume = "display.resume", Exec, SESSION, EmptyParams => ();
     PreviewSubscribe = "preview.subscribe", Read, SESSION, EmptyParams => ();
+    PresenceCursorTrace = "presence.cursorTrace", Read, SESSION, CursorTraceParams => CursorTrace;
     StopPathStart = "stopPath.start", Exec, AUTHORITY, StopPathStartParams => StopPathStatus;
     StopPathStatus = "stopPath.status", Read, PUBLIC, EmptyParams => StopPathStatus;
     StopPathHeartbeat = "stopPath.heartbeat", Read, SESSION, EmptyParams => ();

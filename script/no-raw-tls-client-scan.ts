@@ -2,7 +2,8 @@ import { existsSync, readFileSync, readdirSync, statSync } from "node:fs"
 import { execFileSync } from "node:child_process"
 import path from "node:path"
 import { findRawTlsClients, normalizeCallText } from "./no-raw-tls-client"
-import type { AllowlistEntry, ScanItem, ScanVerdict } from "./no-raw-tls-client"
+import type { AllowlistEntry, RawTlsHit, ScanItem, ScanVerdict } from "./no-raw-tls-client"
+import { evaluateBundlePins } from "./no-raw-tls-client-bundle-pins"
 
 export { findRawTlsClients, normalizeCallText } from "./no-raw-tls-client"
 export type { AllowlistEntry, RawTlsHit, ScanItem, ScanVerdict } from "./no-raw-tls-client"
@@ -24,22 +25,35 @@ function repoRootFrom(start: string): string {
 export const WORKSPACE_ROOT = repoRootFrom(import.meta.dir)
 
 export function evaluateShippedSource(scan: ScanItem[], allowlist: AllowlistEntry[]): ScanVerdict {
-  const offenders: string[] = []
+  const offenders: string[] = [],
+    stale: string[] = []
   const matched = new Map<AllowlistEntry, number>(allowlist.map((entry) => [entry, 0] as const))
   const calls = new Map(allowlist.map((entry) => [entry, normalizeCallText(entry.call)] as const))
   const scannedPaths = new Set(scan.map((item) => item.path))
-  for (const item of scan) {
+  const bundles = new Set(allowlist.flatMap((entry) => entry.bundles ?? []))
+  const kinds = new Map<AllowlistEntry, string>()
+  const pinnedBundleHits: [string, RawTlsHit[]][] = []
+  for (const item of [...scan].sort((a, b) => Number(bundles.has(a.path)) - Number(bundles.has(b.path)))) {
+    const unpinned: RawTlsHit[] = []
     for (const hit of findRawTlsClients(item.content, item.path)) {
       const entry = allowlist.find((candidate) => candidate.file === item.path && calls.get(candidate) === hit.text)
       if (entry) {
         matched.set(entry, (matched.get(entry) ?? 0) + 1)
-        continue
-      }
-      offenders.push(item.path + ":" + hit.line + "  " + hit.text)
+        kinds.set(entry, hit.id)
+      } else unpinned.push(hit)
     }
+    if (bundles.has(item.path)) pinnedBundleHits.push([item.path, unpinned])
+    else offenders.push(...unpinned.map((hit) => item.path + ":" + hit.line + "  " + hit.text))
   }
-  const stale: string[] = []
+  for (const [bundle, hits] of pinnedBundleHits) {
+    const verdict = evaluateBundlePins(bundle, hits, allowlist, kinds)
+    offenders.push(...verdict.offenders)
+    stale.push(...verdict.stale)
+  }
   for (const entry of allowlist) {
+    for (const bundle of entry.bundles ?? [])
+      if (!scannedPaths.has(bundle))
+        stale.push(bundle + ": listed by the entry for " + entry.file + " but no longer scanned")
     const seen = matched.get(entry) ?? 0
     if (!scannedPaths.has(entry.file)) {
       stale.push(entry.file + ": stale allowlist entry (no longer scanned)")
@@ -114,12 +128,19 @@ export const KNOWN_BUILT_RUNTIMES = [
   "packages/omo-codex/plugin/skills/browser/runtime/omowright/page-bundle.js",
   "packages/omo-senpi/plugin/skills/browser/runtime/omowright/index.js",
   "packages/omo-senpi/plugin/skills/browser/runtime/omowright/page-bundle.js",
+  "packages/omo-native/plugin/skills/browser/runtime/omowright/index.js",
+  "packages/omo-native/plugin/skills/browser/runtime/omowright/page-bundle.js",
 ]
 
 // Truly third-party npm-dependency bundles would be named here, one
 // comment per bundle. None are tracked today: git ls-files already keeps
 // untracked node_modules out of the scan (review O1).
 export const THIRD_PARTY_EXCLUDED_BUNDLES: string[] = []
+
+// A plugin tree that only one build produces: nothing under it is tracked, so it exists exactly where that build ran.
+// packages/omo-native/plugin is build:omo-native output, which only the omo-ai-payload-check job runs (#12242). Its
+// runtimes are required in CI only when the tree exists; once it does, every one of them must be there.
+const BUILD_GATED_PLUGIN_ROOTS: readonly string[] = ["packages/omo-native/plugin"]
 
 export function isKnownBuiltRuntime(relativePath: string): boolean {
   return KNOWN_BUILT_RUNTIMES.includes(relativePath)
@@ -131,11 +152,13 @@ export type BuiltRuntimeProbeVerdict = { scanned: string[]; failures: string[] }
 // absent runtime just means no build ran, but CI always builds before
 // running tests, so an absent KNOWN_BUILT_RUNTIMES file means the staging
 // path drifted and the guard silently lost coverage. When CI is set,
-// every known runtime must exist, and every scannable file discovered
+// every known runtime must exist (one under BUILD_GATED_PLUGIN_ROOTS only
+// when its tree does), and every scannable file discovered
 // under a plugin skills runtime/omowright/ directory must be listed.
 export function evaluateBuiltRuntimeProbe(input: {
   known: readonly string[]
   present: (relativePath: string) => boolean
+  treeExists: (relativePath: string) => boolean
   discovered: readonly string[]
   ci: string | undefined
 }): BuiltRuntimeProbeVerdict {
@@ -146,6 +169,8 @@ export function evaluateBuiltRuntimeProbe(input: {
       scanned.push(runtime)
       continue
     }
+    const gate = BUILD_GATED_PLUGIN_ROOTS.find((root) => runtime.startsWith(`${root}/`))
+    if (gate !== undefined && !input.treeExists(gate)) continue
     if (input.ci !== undefined) {
       failures.push(
         "CI: expected built runtime to exist: " +
@@ -248,15 +273,25 @@ function isUnderRoots(relativePath: string, roots: string[]): boolean {
 // deliberate exception: they are probed and scanned when present, and in
 // CI the probe also fails when a known runtime is missing or a staged
 // runtime file is unlisted (review B4).
-export function collectShippedSourceFiles(): string[] {
+// `builtRoots` scopes the built runtimes to the plugin trees one job built: a job that builds only omo-native
+// (omo-ai-payload-check, #12242) requires and scans only that tree's runtimes; the tracked-file scan is unchanged.
+export function collectShippedSourceFiles(builtRoots?: readonly string[]): string[] {
   const roots = shippedRootEntries()
   const files = listTrackedFiles().filter(
     (file) => isScannedSourceFile(file) && !THIRD_PARTY_EXCLUDED_BUNDLES.includes(file) && isUnderRoots(file, roots),
   )
+  const known =
+    builtRoots === undefined
+      ? KNOWN_BUILT_RUNTIMES
+      : KNOWN_BUILT_RUNTIMES.filter((runtime) => isUnderRoots(runtime, [...builtRoots]))
   const probe = evaluateBuiltRuntimeProbe({
-    known: KNOWN_BUILT_RUNTIMES,
+    known,
     present: (runtime) => readSourceFile(path.join(WORKSPACE_ROOT, runtime)) !== null,
-    discovered: discoverPluginBuiltRuntimes(),
+    treeExists: (root) => existsSync(path.join(WORKSPACE_ROOT, root)),
+    discovered:
+      builtRoots === undefined
+        ? discoverPluginBuiltRuntimes()
+        : discoverPluginBuiltRuntimes().filter((runtime) => isUnderRoots(runtime, [...builtRoots])),
     ci: process.env.CI,
   })
   if (probe.failures.length > 0) {

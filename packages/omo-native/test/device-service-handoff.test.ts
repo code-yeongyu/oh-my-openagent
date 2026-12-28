@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from "bun:test"
+import { afterEach, describe, expect, onTestFinished, spyOn, test } from "bun:test"
 import { generateKeyPairSync } from "node:crypto"
 import { chmodSync, existsSync, linkSync, mkdirSync, mkdtempSync, renameSync, rmSync } from "node:fs"
 import { createServer } from "node:net"
@@ -12,12 +12,15 @@ import {
 } from "../../device-service-core/src/index.ts"
 import { startFakeOwner, type FakeOwner } from "../../device-service-core/test/local-api/conformance/fake-owner.ts"
 import { defaultWorld } from "../../device-service-core/test/local-api/conformance/world.ts"
-import { credentialId, type CredentialStore } from "../../omo-opencode/src/cli/service-auth/keystore"
-import type { Credentials } from "../../omo-opencode/src/cli/service-auth/protocol"
-import { createSession, type DeviceServiceHandoff } from "../../omo-opencode/src/cli/service-auth/session"
-import { signedOutMarkerPath, writeSignedOutMarker } from "../../omo-opencode/src/cli/service-auth/signed-out-marker"
+import { createCredentialStore, credentialId, type CredentialStore } from "../../account-core/src/keystore"
+import type { Credentials } from "../../account-core/src/protocol"
+import { createSession, type DeviceServiceHandoff } from "../../account-core/src/session"
+import { signedOutMarkerPath, writeSignedOutMarker } from "../../account-core/src/signed-out-marker"
+import { fakeApi, grant, memorySecrets, minted, noOwnDevice, refusal } from "../../account-core/src/test-support"
+import { accountStateNotice, classifyAccountShow } from "../../device-service-core/src/account-state"
+import { readAccountInProcess } from "../account-show"
 import { ACCOUNT_EXIT, runAccountVerb } from "../account-cli"
-import { cliDeviceServiceHandoff } from "../device-service-handoff"
+import { cliDeviceServiceHandoff, linkStoredSignIn } from "../device-service-handoff"
 
 // Design D r9 sections 4-5, the omo CLI side: `omo login` and `omo account adopt` hand the keys they hold to the
 // device service after the signed-out marker is gone; `omo account forget` (both forms) tells it to forget.
@@ -158,6 +161,78 @@ describe("the omo CLI device service hand-off", () => {
     expect(await none.machineDevice?.()).toEqual({ kind: "absent" })
   })
 
+  test.each(["missing", "unreadable"])(
+    "#given a parked socket owner and a %s CLI credential state #then sign-in refuses before enrollment or consent",
+    async (condition) => {
+      const s = await runningService()
+      s.owner.state.status = { ...s.owner.state.status, state: "sign_in_required" }
+      const requests: string[] = []
+      const api = fakeApi((request) => {
+        const path = new URL(request.url).pathname
+        requests.push(path)
+        if (path === "/v1/health") return Response.json({ ok: true })
+        return Response.json(path === "/v1/device/code" ? minted : grant)
+      })
+      const deviceService = cliDeviceServiceHandoff({ api, stateDir: s.stateDir, connect: s.connect, log: () => {} })
+      const secrets = memorySecrets()
+      const store = secrets.store(api)
+      if (condition === "unreadable") {
+        await store.write(signedIn("account"))
+        for (const key of secrets.values.keys()) secrets.values.set(key, "not JSON")
+      }
+      const original = new Map(secrets.values)
+      const home = temp()
+      const lines: string[] = []
+      const run = (args: string[], stdin = "") =>
+        runAccountVerb(
+          {
+            api,
+            store,
+            home,
+            deviceService,
+            pinDir: () => join(home, "pins"),
+            readStdin: async () => stdin,
+            output: (line) => lines.push(line),
+            error: () => {},
+            sleep: async () => {},
+          },
+          args,
+        )
+      for (const input of [{ deviceCode: minted }, { replace: true }, {}]) {
+        lines.length = 0
+        const code = await run(["sign-in", "--stdin"], JSON.stringify(input))
+        expect({ requests, code, events: lines.map((line) => JSON.parse(line)) }).toMatchObject({
+          requests: [],
+          code: ACCOUNT_EXIT.conflict,
+          events: [{ event: "refused", code: "held_by_device_service" }],
+        })
+        expect(lines).toHaveLength(1)
+        const action = JSON.parse(lines[0] ?? "{}").next_action
+        expect(action).toContain("omo account forget")
+        expect(action).toContain("new device")
+        expect(action).not.toContain("omo login")
+      }
+      expect(secrets.values).toEqual(original)
+      expect(s.owner.state.adoptRequests).toHaveLength(0)
+      expect(s.owner.state.status.device?.id).toBe("dev-self")
+      lines.length = 0
+      expect(await run(["show"])).toBe(ACCOUNT_EXIT.ok)
+      const device = { id: "dev-self", name: "This Mac" }
+      expect(JSON.parse(lines.join(""))).toMatchObject({ signedIn: false, heldDevice: device })
+      const remote = classifyAccountShow(
+        await readAccountInProcess(
+          () => {},
+          () => store,
+          deviceService.machineDevice,
+        ),
+      )
+      expect(remote).toEqual({ kind: "held_by_device_service", device })
+      expect(accountStateNotice(remote)).toContain("omo account forget")
+      expect(accountStateNotice(remote)).not.toContain("repair the same device")
+      expect(requests).toEqual([])
+    },
+  )
+
   test("#given an endpoint file nothing answers #when machineDevice reads it #then it is not-responding, not absent", async () => {
     const stateDir = join(temp(), "ds")
     mkdirSync(stateDir, { recursive: true, mode: 0o700 })
@@ -179,6 +254,63 @@ describe("the omo CLI device service hand-off", () => {
     // ("treated as not running") just before it.
     expect(state && state.kind === "unknown" ? state.endpoint : "").toBe(deviceServiceEndpointPath(stateDir))
     expect(lines.filter((line) => line.includes("treated as not running"))).toEqual([])
+  })
+
+  test("#given a service that left its endpoint and does not answer #when a sign-in hands its keys over #then the line names the cause and the step that clears it", async () => {
+    const stateDir = join(temp(), "ds")
+    mkdirSync(stateDir, { recursive: true, mode: 0o700 })
+    await Bun.write(deviceServiceEndpointPath(stateDir), "")
+    const lines: string[] = []
+    const handoff = cliDeviceServiceHandoff({
+      api: "http://127.0.0.1:9",
+      stateDir,
+      fetch: me,
+      log: (line) => lines.push(line),
+      connect: async () => {
+        throw Object.assign(new Error("connect ECONNREFUSED 127.0.0.1:1"), { code: "ECONNREFUSED" })
+      },
+    })
+    await handoff.adopt(signedIn("acct_42"))
+    const line =
+      "OmO device service: this sign-in did not reach it, so remote sessions stay signed out on this device: the device service is not running (dead_endpoint: connect ECONNREFUSED 127.0.0.1:1). Run `omo remote enable`, then start omo once to hand the sign-in over."
+    expect(lines).toEqual([line])
+    // `omo login` reads this to fail instead of reporting success (omo#14471).
+    expect(handoff.notHanded?.()).toBe(line)
+  })
+
+  test("#given the account read fails #when a sign-in hands its keys over #then the hand-off reports it as not handed, with the step that clears it", async () => {
+    const stateDir = join(temp(), "ds")
+    mkdirSync(stateDir, { recursive: true, mode: 0o700 })
+    await Bun.write(deviceServiceEndpointPath(stateDir), "")
+    const lines: string[] = []
+    const handoff = cliDeviceServiceHandoff({
+      api: "http://127.0.0.1:9",
+      stateDir,
+      fetch: Object.assign(async () => new Response("", { status: 500 }), { preconnect: fetch.preconnect }),
+      log: (line) => lines.push(line),
+      connect: async () => {
+        throw new Error("never reached: the account read fails first")
+      },
+    })
+    await handoff.adopt(signedIn())
+    expect(lines).toEqual([
+      "OmO device service: this sign-in did not reach it, so remote sessions stay signed out on this device: the account read failed (500). Run `omo remote enable`, then start omo once to hand the sign-in over.",
+    ])
+    expect(handoff.notHanded?.()).toBe(lines[0])
+  })
+
+  test("#given a running service #when a sign-in hands its keys over #then nothing is reported as not handed", async () => {
+    const s = await runningService()
+    const handoff = cliDeviceServiceHandoff({
+      api: "http://127.0.0.1:9",
+      stateDir: s.stateDir,
+      connect: s.connect,
+      fetch: me,
+      log: () => {},
+    })
+    await handoff.adopt(signedIn("acct_42"))
+    expect(s.owner.state.adoptRequests).toHaveLength(1)
+    expect(handoff.notHanded?.()).toBeUndefined()
   })
 
   test("a failure is reported on the log and never fails the sign-in or sign-out", async () => {
@@ -264,6 +396,123 @@ describe.skipIf(process.platform === "win32")("a relayd that died and left its e
 })
 
 describe("omo account verbs and the device service", () => {
+  const EXPIRED = "2000-01-01T00:00:00.000Z"
+  /** An account service that renews or refuses, and answers /v1/me only to the renewed token. */
+  const accountService = (refresh: () => Response) =>
+    fakeApi((request) => {
+      const { pathname } = new URL(request.url)
+      if (pathname === "/v1/session/refresh") return refresh()
+      if (pathname === "/v1/me")
+        return request.headers.get("authorization") === "Bearer renewed"
+          ? Response.json({ account: { id: "acct_renewed" } })
+          : refusal("unauthorized", undefined, 401)
+      return noOwnDevice(request) ?? new Response("{}", { status: 404 })
+    })
+  const renewed = () =>
+    Response.json({
+      accessToken: "renewed",
+      accessTokenExpiresAt: "2099-01-01T00:00:00.000Z",
+      refreshToken: "refresh-2",
+    })
+
+  test.each([
+    ["is renewed", renewed, ACCOUNT_EXIT.ok, "adopted", ["acct_renewed"], 0],
+    ["has ended", () => refusal("invalid_grant", undefined, 401), ACCOUNT_EXIT.ended, "ended", [], 1],
+    ["cannot be renewed now", () => refusal("rate_limited", undefined, 429), ACCOUNT_EXIT.ok, "adopted", [], 1],
+  ])(
+    "#given an adopted sign-in without an account whose token expired #when it %s #then the reply and the service agree (#16675)",
+    async (_name, refresh, exit, key, accounts, notHanded) => {
+      const s = await runningService()
+      const api = accountService(refresh)
+      const lines: string[] = []
+      const replies: Record<string, unknown>[] = []
+      const home = temp()
+      const code = await runAccountVerb(
+        {
+          api,
+          store: memorySecrets().store(api),
+          home,
+          deviceService: cliDeviceServiceHandoff({
+            api,
+            stateDir: s.stateDir,
+            connect: s.connect,
+            log: (line) => lines.push(line),
+          }),
+          pinDir: () => join(home, "pins"),
+          readStdin: async () => JSON.stringify({ ...signedIn(), accessTokenExpiresAt: EXPIRED }),
+          output: (line) => replies.push(JSON.parse(line)),
+          error: () => {},
+        },
+        ["adopt"],
+      )
+      expect([code, replies.map((reply) => key in reply)]).toEqual([exit, [true]])
+      expect(s.owner.state.adoptRequests.map((request) => request["account"])).toEqual(accounts)
+      expect(lines.filter((line) => line.includes("did not reach it"))).toHaveLength(notHanded)
+      expect(lines.join()).not.toContain("(401)")
+    },
+  )
+
+  test.each([
+    ["is renewed", renewed, "linked", ["acct_renewed"]],
+    ["has ended", () => refusal("invalid_grant", undefined, 401), "signed_out", []],
+  ] as const)(
+    "#given a stored sign-in whose token expired #when omo remote enable links it and it %s #then the answer says so (#16675)",
+    async (_name, refresh, answer, accounts) => {
+      const s = await runningService()
+      const api = accountService(refresh)
+      const store = {
+        secrets: memorySecrets().api,
+        platform: "win32",
+        lockProbe: async () => "unlocked" as const,
+        notice: () => {},
+      } as const
+      await createCredentialStore(api, store).write({ ...signedIn(), accessTokenExpiresAt: EXPIRED })
+      const handoff = cliDeviceServiceHandoff({ api, stateDir: s.stateDir, connect: s.connect, log: () => {} })
+      expect(await linkStoredSignIn(api, handoff, store)).toBe(answer)
+      expect(s.owner.state.adoptRequests.map((request) => request["account"])).toEqual([...accounts])
+    },
+  )
+
+  test("#given an account read that never answers #when its limit passes #then the hand-off ends and says so", async () => {
+    const s = await runningService()
+    const limit = spyOn(AbortSignal, "timeout").mockImplementation(() =>
+      AbortSignal.abort(new DOMException("The operation timed out.", "TimeoutError")),
+    )
+    onTestFinished(() => limit.mockRestore())
+    const stalled = async (_url: unknown, init?: RequestInit) => {
+      init?.signal?.throwIfAborted()
+      return new Promise<Response>(() => undefined)
+    }
+    const handoff = cliDeviceServiceHandoff({
+      api: "http://127.0.0.1:9",
+      stateDir: s.stateDir,
+      connect: s.connect,
+      fetch: Object.assign(stalled, { preconnect: fetch.preconnect }),
+      log: () => {},
+    })
+    await handoff.adopt(signedIn())
+    expect(handoff.notHanded?.()).toContain("timed out")
+  })
+
+  test.each([
+    ["names its account", "acct_42", true],
+    ["finds no device service", undefined, false],
+  ])("#given a sign-in that %s #then nothing is renewed (#16675)", async (_name, account, running) => {
+    const s = running ? await runningService() : { stateDir: join(temp(), "ds"), connect: undefined }
+    let asked = 0
+    await cliDeviceServiceHandoff({
+      api: "http://127.0.0.1:9",
+      stateDir: s.stateDir,
+      ...(s.connect === undefined ? {} : { connect: s.connect }),
+      fetch: me,
+      log: () => {},
+    }).adopt(signedIn(account), async () => {
+      asked += 1
+      return null
+    })
+    expect(asked).toBe(0)
+  })
+
   function machine(initial: Credentials | null) {
     const home = temp()
     const api = "http://127.0.0.1:9"

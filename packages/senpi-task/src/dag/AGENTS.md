@@ -1,70 +1,102 @@
-# dag - Dependency-Frontier Task DAG Engine
+# dag: dependency-frontier workflow engine
 
-Compile a node definition into an execution graph, admit each node the moment every node it dependsOn has completed (plus a free resident slot), journal every boundary transition to a filesystem WAL, and recover runs after crashes. Largest subsystem in senpi-task (35 files, ~13.9k LOC; added after the 2026-07 package snapshot). Public surface: `index.ts` barrel + package subpath `./dag`; consumer is the omo-senpi task component (`dag-runtime.ts`, `dag-tool.ts`, `dag-rpc-bridge.ts`).
+The engine compiles node definitions into a graph, starts each node once every node it depends on has completed and a resident slot is free, journals every boundary transition to a filesystem WAL, and recovers runs after a crash. The public surface is `index.ts` (package subpath `./dag`). The consumer is the omo-senpi task component (`dag-runtime.ts`, `dag-tool.ts`, `dag-rpc-bridge.ts`).
 
-## Anatomy
+## Where to look
 
 | Path | Purpose |
 |------|---------|
-| `types.ts` | Domain vocabulary: branded `DagRunId`/`DagNodeId`, 6 run statuses, 9 node states (`paused` holds a user-stopped node's child), route union (category XOR agent, no model-only route), `DAG_RUN_EVENT_TYPES` (26 boundary types: the 17 lifecycle events plus the 9 paused-run controls in `paused-events.ts`), settings defaults (`max_runs_per_session: 16`, `retention_days: 7`), flat event envelope, unsequenced activity types. |
-| `graph.ts` | `compileDag`: deterministic ordering, invalid-dep/cycle detection, wave groupings (informational metadata for event grouping + rendering), critical path, bottlenecks. |
-| `fingerprint.ts` | `dagFingerprint` (canonicalize -> sha256), `dagDefinitionFingerprint`, `nodeFingerprintInput`. |
-| `events.ts` | Pure builders for the 17 lifecycle boundary events. No seq/lane metadata here. |
-| `paused-events.ts` | The 9 paused-run control events (`dag.guidance.*`, `dag.node.cancel_requested`, `dag.node.retry-staged`, `dag.node.pause-recovered`, `dag.node.pause-lost`) and their projection onto the run record. |
-| `journal.ts` | `createDagJournal` / `subscribeDagJournal`: sequenced append + checkpoint projection seam. |
-| `store.ts` | `createDagFileStore`: WAL append/read with torn-tail recovery, checkpoint/result/key persistence, run/key/task-owner locks, per-session cap on active (non-terminal) runs, retention pruning. Layout `<stateDir>/dag/{runs,events,results,keys,locks}`; key ids `dagKeyHash = sha256(parentSessionId + "\0" + runKey)`. Atomic temp+rename writes, fsync on by default. |
-| `manager.ts` | `createDagManager`: start/amend/replay, `DagRunRecordV1` projection, fingerprint-keyed run reuse; amendment guards `invalid_amendment`, `amend_running_node`, `run_still_active`. |
-| `scheduler.ts` | `createDagScheduler`, `applyDagSchedulerEvent`, `observeDagSchedulers`: dependency-frontier execution (node admitted when every dependsOn node completed + a free slot), residency-denied retry queue, task attach/outcome folding, dependent skip cascade (runs at frontier quiescence), cancellation, event replay. |
-| `node-control-context.ts` + `node-retry.ts` + `node-send.ts` | Node-scoped recovery: retry failed/cancelled/skipped nodes (un-skips cascaded dependents), steer a running node's child or revive a finished one. Codes `node_not_found` / `node_not_retryable` / `node_not_continuable`. |
-| `recovery.ts` | `createDagRecovery`: durable-owner reconciliation, journal replay, result reuse, scheduler re-entry, lost-task handling. `installPausedRuns` claims and installs like `resumePausedRuns` but resolves once each claimed run's scheduler is installed (`dag.run.resumed` journaled), handing every `InstalledDagRun` to the caller's `adopt`; `resumePausedRuns` still awaits each run's `settled`. Reconciliation NEVER awaits a still-running reattached child; it hands the child to the scheduler through `preAttachedTasks`. A `live_lease` skip reports the `holderPid` it saw alive so the caller can retry once that host is gone. A holder pid equal to the host's own pid is judged by the injected `isRunHeldInProcess(runId)` (default: not held), never by signal-0, so a same-process session reopen claims the run while a same-runtime pause + re-attach still skips it. |
-| `recovery-lease-watch.ts` | `createDagLeaseWatch`: polls a paused run's still-alive previous holder pid (signal-0, unref'd timers, injectable) and fires once when it exits; the adapter re-runs recovery on that signal. |
-| `results.ts` | `persistDagNodeResult` / `readDagNodeResult`: terminal node final response + run_stats sidecar into the result store; paths relative to the state dir. |
-| `handle.ts` | `createDagWaitSurface`: resolves terminal `DagRunResult`s. |
-| `owner.ts` | `DagTaskOwner` identity (runId + nodeId + fingerprint over definition/node/execAttempt) for task-owner locks and ownership checks. |
-| `execution-mode.ts` | Per-node execution-mode resolution. |
-| `skills.ts` | `createDagSkillMaterializer` / `readDagSkillManifest`: creation-time effective-prompt snapshot. |
-| `scheduler-frontier` `.test.ts` | Regression matrix for frontier admission (dag_530ad299): dependent admitted behind an unrelated running sibling, dependency gate preserved, residency FIFO, informational wave grouping. |
-| `e2e-happy` / `e2e-failure` / `scheduler-spill` `.test.ts` | Integrated runner-path coverage (happy path, failure/recovery, spill). |
+| `types.ts`, `event-types.ts` | Run and node states, route union, settings defaults, the boundary event list. |
+| `graph.ts`, `fingerprint.ts` | `compileDag` (ordering, cycle detection, waves) and definition fingerprints. |
+| `events.ts`, `paused-events.ts` | Pure builders for lifecycle events and for the controls of a user-stopped run. |
+| `journal.ts`, `store.ts` | Sequenced append plus checkpoint projection; WAL files, locks, retention under `<stateDir>/dag/`. |
+| `manager.ts` | Start, amend, replay and fingerprint-keyed run reuse. |
+| `scheduler.ts`, `scheduler-*.ts` | Admission, attachment, folding, skip cascade, cancellation. |
+| `run-acquisition.ts`, `run-reservations.ts`, `run-lease.ts` | How this host takes a run, and who holds one. |
+| `node-retry.ts`, `node-send.ts`, `node-send-revive.ts` | Node-scoped retry, steer and revive. |
+| `recovery.ts`, `recovery-*.ts`, `child-backing.ts` | Claiming and reconciling runs left by a dead or draining host. |
+| `child-gate.ts`, `owned-attempt.ts`, `owner-resume-fence.ts`, `run-children-stop.ts`, `outstanding-stop.ts` | Which children may run, and how they are stopped. |
+| `infrastructure-retry.ts` | Automatic retry of typed infrastructure failures only. |
+| `skills.ts`, `results.ts` | Creation-time prompt snapshot; persisted node results. |
 
-## Admission semantics
+Most of these files open with a comment that states their full rule. Read it before changing the file.
 
-- A node starts once EVERY node it dependsOn holds `completed` and a resident slot is free (dependency-frontier admission). Compiled waves NEVER gate execution; `dag.wave.started` groups the nodes one admission pass scheduled (one wave index can appear in several started events when its nodes become ready at different times) and `dag.wave.completed` fires once per index when the wave's FULL membership is terminal (skipped and failed nodes included in the listing).
-- The dependent skip cascade runs at frontier quiescence (nothing attached): a failed node stays revivable via `send` while siblings are mid-flight, so an eager cascade would strand revived-completable dependents as skipped. A pass whose every admission failed at start (nothing attached, dependents still pending) re-enters the loop so the cascade settles the run instead of throwing (#8396).
-- The resident-child cap is SESSION-wide (`lifecycle/residency.ts` counts every resident record of the parent session), so a residency denial parks the node (`scheduled`, journaled once as `residency_queued` with `residents` / `heldByOtherOwners`) and the scheduler waits on `Promise.race([own settlements, taskManager.residencyChanged(parentSessionId), foreign journal commit, cancellation])` - never on its own `attachedTasks` alone, which is empty for a run that arrives second (#8396). Only a denial naming NO resident (`cause: "residents"`, empty list) terminal-fails the node; a `cause: "lease"` denial re-probes at once because lease acquisition is itself a bounded wait.
+## Definitions and events
 
-## Recovery launch boundary
+- Reuse keys on the submitted definition, canonicalized. Never fold skill content, skill digests or effective prompts into a definition fingerprint, or reuse breaks whenever a skill changes.
+- A node targets a category or an agent, never both. `model` is allowed only with a custom agent.
+- Compiled waves are labels for events and rendering. They never gate execution.
+- Never put activity events, or the journal's sequence and lane metadata, into boundary builders. The journal assigns sequence numbers, and live telemetry uses the separate unsequenced `omo.dag.activity` channel.
+- An older build's replay throws on an unknown event type. `held-trigger.ts` shows how to carry new data on the existing `dag.diagnostic.added` event instead.
+- A missing skill never fails a run; it becomes a `missing_skill` diagnostic. A resumed run reads the skills captured at creation, never the current `SKILL.md`.
+- Wait surfaces resolve for failed and cancelled runs. Callers inspect `DagRunResult`.
 
-Recovery resolves the newest owned task before consulting the checkpoint's `taskId`: `dag.node.retried` retains the prior ID until the replacement's admission batch attaches it. That prior record must not override the replacement's launch evidence or terminal outcome. A recovery retry event names the selected task in `priorTaskId`, not the checkpoint's retained ID.
+## Admission
 
-`TaskRecord.started_at` is durable before normal start or lifecycle respawn invokes a runner. Respawn preserves an existing stamp without changing status or epoch; non-terminal reattachment stamps any absent value when writing `running`. A DAG node may remain `scheduled` after its child starts, so only a scheduled, lost task without this stamp is eligible for automatic readmission. Recovery uses `dag.node.retried` with `execAttempt + 1`, capped at three. Stamped lost work folds `task_lost`; legacy unstamped scheduled records remain eligible. A crash after stamping but before invocation conservatively folds `task_lost`. Reconciliation loss reduces the current stored record under its record lock, including when respawn fails after invoking the runner; it must preserve the launch stamp and other facts persisted during respawn.
+- The resident cap is session-wide, so another run, team or task can hold every slot. A denied node parks as `scheduled` and waits for any slot in the session to free, not only this run's own children (#8396).
+- Only a denial that names no resident fails the node. A lease denial is probed again at once.
+- One batch stays open while any start is in flight. Handle each start as it returns, and keep denials in admission order (#10057).
+- After the batch's first processing error, launch and handle nothing more, drain the starts still in flight, then reject the run with that error.
+- Skip dependents of a failed node only when nothing is attached. The failed node can still be revived by `send` while siblings run, and an eager skip would strand its dependents.
 
-## Conventions
+## Taking and holding a run (#15125)
 
-- Policy is fixed inside the definition fingerprint: `dependency-frontier` wave admission (was `strict-barrier` before 2026-08-25), `continue-independent` failure handling, filesystem-only dependency data.
-- Run reuse keys on the SUBMITTED definition (canonicalized). Amendments preserve eligible node state and invalidate affected dependents.
-- Boundary events are sequenced by the journal writer; live telemetry rides the unsequenced `omo.dag.activity` channel as a separate union.
-- Node target rules mirror the task tool: category XOR `subagent_type`, model only with an agent route, error codes `both_targets` / `no_target` / `category_with_model`.
+- Every entry that schedules or mutates a run goes through `acquireDagRun`, with exactly one predicate from `dagRunEligibility`. It decides on the fresh checkpoint under the run lock and returns the exact record acquired. Write from that record; an earlier read is only ever a fast refusal.
+- `runHolder` is the one answer to who holds a run: the lease, else the previous holder, else the live foreign owner of a node's current child. A child's owner is matched by process start as well as pid (#12077), so a reused pid holds nothing.
+- The lease leaves the record only in the write that ends this host's holding (`leaseAfterEvent`). A scheduler that is merely retired keeps it.
+- An amendment of a paused run is refused while another live process holds it. Keep liveness probes out of the reducers, so replay stays deterministic.
+- An acquisition releases only a reservation it created itself, never one its caller passed in.
+- Every write to a run the user stopped goes through `appendWhileStopped` (`paused-controls.ts`), which re-checks at the write that the same Stop still applies and no other process holds the run. Automatic recovery never claims a user-stopped run, and a user Resume claims only the exact Stop it names (`pauseSeq`).
+- A send is decided once, on one fresh record. A send to a user-stopped run is stored as guidance and reaches no child. If a send took the lease and then did not revive, it gives back exactly that lease. Once the task manager has answered `revived`, the revive watcher owns the end of the lease.
+- Arm the revive watcher before any write that can fail. Its fold must wait for the run's reservation, so it cannot land in the middle of another send.
 
-## Anti-patterns
+## Recovery
 
-- NEVER fold skill content, skill digests, or effective prompts into definition fingerprints; reuse must survive skill materialization changes.
-- NEVER key recovery by display attempt; read the persisted `execAttempt` (reattach bumps the display attempt).
-- NEVER resume a prior scheduler instance; cancellation deferreds and admission latches are single-shot. Use re-entry / retry / send controls. A re-entry drops `preAttachedTasks`: those ids describe children that were live for the PREVIOUS instance, and re-attaching a settled task folds its outcome onto the node twice.
-- NEVER treat a `live_lease` skip as final for an own-session run. The predecessor host that paused the run for its shutdown is usually still draining when the successor resumes the session (omo-desktop RPC restart), so a one-shot claim at `session_start` leaves the run paused forever; watch the reported `holderPid` and claim again when it is gone.
-- NEVER probe our own pid for lease liveness. A signal-0 check on `process.pid` is always true, so a saved session reopened in the same multi-session host (fresh runtime, same `parentSessionId`, same pid) would wait for its own host to exit (#8006). For `holderPid === hostPid` the only holder that can matter is a scheduler still registered in this process; ask `isRunHeldInProcess`, and never arm a lease watch on our own pid.
-- NEVER block recovery's reconcile loop on a live child. A restart must emit reuse events and `dag.run.resumed` immediately and let the still-running child fold through the normal settle loop, or the run sits in `paused` for as long as the slowest child runs and every operator lever (amend, retry) refuses on `run_still_active`.
-- NEVER put activity events or journal seq/lane metadata into boundary builders.
-- Missing skills never fail a run; they become `missing_skill` diagnostics. Resumed runs read creation-time materialization, never current `SKILL.md`.
-- Wait surfaces resolve (not reject) failed/cancelled runs; callers inspect `DagRunResult`.
-- A vanished `<stateDir>/dag/*` directory (worktree cleanup, `rm -rf .omo`) reads as empty through `readDagDirectory` and is recreated by the next checkpoint/event/lock write; it must never surface as an ENOENT from `list`, retention, or recovery. The omo-senpi rpc bridge additionally treats any store read fault on its timer paths as "nothing to publish" (one warning per distinct fault), because a throw there is an `uncaughtException` that ends the session.
+- Recovery never awaits a child that is still running. It hands the child to the scheduler and journals `dag.run.resumed` at once. Otherwise the run stays paused, and every retry or amend is refused, for as long as the slowest child runs.
+- The order is fixed: stop stale children across the run, then resolve each node's task, then decide what backs a non-terminal one. `childBacking` answers `live`, `revival_pending` (#15150) or `orphaned` (#8657).
+- A node waiting for its child's revival ends only when the lifecycle ends that obligation. It has no timer or deadline of its own. After its first decision, a waiter must await an event before it decides again.
+- Key recovery on the persisted `execAttempt`, never on the display attempt, which reattaching bumps. After `dag.node.retried` the checkpoint still names the previous attempt's task, and that task must not be folded or attached.
+- `TaskRecord.started_at` is written before a runner is invoked. Only a `scheduled` node whose lost task lacks that stamp is started again, up to `MAX_RECOVERY_READMISSIONS`. Stamped lost work folds as `task_lost`, because it may have run. A respawn keeps an existing stamp. Mark a task lost from the current stored record under its lock, never from a copy read before the respawn; the copy can lack the stamp.
+- A `live_lease` skip is not final for the session's own run. The host that paused it is usually still draining, so watch the reported holder with `createDagLeaseWatch` and claim again when it is gone.
+- Never probe our own pid for lease liveness; that answer is always true. For `holderPid === hostPid` ask `isRunHeldInProcess`, and never arm a watch on our own pid (#8006).
+- Never leave a run `running` with no scheduler. A scheduler that finds active nodes whose children it does not hold parks the run as paused. Never build a fresh scheduler over a `running` run this host does not hold; only recovery claims it.
+- Never resume an old scheduler instance, because its latches are single-shot. A re-entry also drops `preAttachedTasks`, since attaching a settled task again would fold its outcome twice.
+
+## Children: one gate and one stop (#11381)
+
+`child-gate.ts` answers whether a child may start, revive, attach or fold, with three rules:
+
+1. No child of the run is live outside a current claim.
+2. A settled run owes no stop.
+3. The task in hand belongs to its node's current attempt.
+
+- Every entry point calls the gate instead of re-deriving part of it, and asks it on the record it decided ownership from.
+- Keep the two liveness questions apart. `runHolder` says which process holds the run. `isLiveOwnedTask` says which tasks are live, and it counts a refused turn whose stop is not confirmed.
+- The fence stops only superseded claims. It must never stop a node's current child, including one still waiting for its revival.
+- A node never starts beside a stale child that survived its stop. It fails with the retryable `stale_attempt_alive`.
+- Run cancel stops every live child through `stopRunChildren` until none is left, and fails with `DagRunChildrenLiveError` while one stays live. Stop the children before journaling the run as cancelled. Parking after repeated scheduler failure and cancelling a settled run use the same drain. A node whose child did not stop stays active; it is not marked failed.
+- A cancel never waits for a revive to fold, because that fold waits for the cancel's reservation.
+- A settled run that still owns a live child reports `outstandingStop`. Send, retry and re-entry refuse it with `run_still_active`; amend validates first, then drains.
+
+## Children that wake on their own
+
+- `selfResumeVerdict` (`owner-resume-fence.ts`) is the single decision about a settled child that starts a turn by itself. The manager's fence and the scheduler both ask it, so no allowed turn goes unfollowed and no refused turn reopens a node.
+- `retire` ends the child: its claim is superseded or removed, or the run is cancelled or cancelling. An explicit send to it is refused as `not_continuable` before the child is touched, even while that child is still live.
+- `hold` stops only the unsolicited turn, for a current claim of a completed, failed or user-stopped run. The child stays resident and can still be revived by `send`.
+- Never announce a turn that an explicit send started as self-started. The send's own watcher already follows it.
+- A run paused for a shutdown allows the turn, and the next holder follows it.
+- A refused turn counts as live until the runner confirms the stop (`manager/refused-stops.ts`). That marker is in memory, so a new process does not re-fence a host-session turn that outlived the old one.
+
+## Files that disappear
+
+- A deleted `<stateDir>/dag/*` directory reads as empty through `readDagDirectory` and is recreated by the next write. It must never surface as ENOENT from list, retention or recovery.
+- In the omo-senpi RPC bridge, a store read fault on a timer path means "nothing to publish". A throw there is an `uncaughtException` that ends the session.
 
 ## QA
 
 ```sh
 bun test packages/senpi-task/src/dag
-bun test packages/senpi-task/src/dag/scheduler.test.ts   # focused
+bun test packages/senpi-task/src/dag/scheduler.test.ts
 ```
 
-`scheduler-spill.test.ts` sets its own `setDefaultTimeout` floor (20s, 60s on Windows): Bun honours a preload's `setDefaultTimeout` only for the FIRST test file of a run.
-
-Parent: [`../../AGENTS.md`](../../AGENTS.md).
+A slow test file needs its own `setDefaultTimeout`. Bun honors the preload's value only for the first test file of a run.

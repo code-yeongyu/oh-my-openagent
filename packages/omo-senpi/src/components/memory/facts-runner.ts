@@ -24,6 +24,7 @@ import { readFactsPeoplePayload } from "./facts-people-payload"
 import { readFactsAgreementsPayload, resolveFactsAgreements } from "./facts-agreements"
 import { launchFactsInProcess } from "./facts-in-process-launch"
 import { resolveFactsModel } from "./facts-model"
+import { resolveMemoryModelAfterRefresh } from "./model-resolution-recheck"
 import { readRunJson } from "./worker/run-artifacts"
 
 export type { FactsExtractorRunnerOptions, FactsLaunchResult } from "./facts-runner-types"
@@ -44,6 +45,7 @@ export class FactsExtractorRunner {
   private readonly maintenance: ReturnType<typeof createFactsRunMaintenance>
   private activeLaunch: Promise<FactsLaunchResult> | undefined
   private activeCancel: (() => void) | undefined
+  private activeAbort: AbortController | undefined
   private readonly activeReconciles = new Map<Promise<FactsLaunchResult>, AbortController>()
 
   constructor(private readonly options: FactsExtractorRunnerOptions) {
@@ -73,14 +75,21 @@ export class FactsExtractorRunner {
       registry: this.options.resolveModelRegistry(),
       sessionModel: this.options.resolveSessionModel?.(),
     }
-    const operation = drainFactsLaunches(() => this.launchPendingOnce(captured, signal), signal)
+    // The drain owns its own abort so cancelActive() stops the loop between attempts too: without it a
+    // cancel landing after one batch finished (or before the next child published its cancel) let the
+    // drain launch, finalize and write into a runtime tree its owner had already released (#13319).
+    const abort = new AbortController()
+    const owned = signal === undefined ? abort.signal : AbortSignal.any([signal, abort.signal])
+    const operation = drainFactsLaunches(() => this.launchPendingOnce(captured, owned), owned)
     this.activeLaunch = operation
+    this.activeAbort = abort
     try {
       return await operation
     } finally {
       if (this.activeLaunch === operation) {
         this.activeLaunch = undefined
         this.activeCancel = undefined
+        this.activeAbort = undefined
       }
     }
   }
@@ -93,6 +102,7 @@ export class FactsExtractorRunner {
    */
   async cancelActive(): Promise<void> {
     for (const abort of this.activeReconciles.values()) abort.abort()
+    this.activeAbort?.abort()
     this.activeCancel?.()
     await Promise.allSettled([...this.activeReconciles.keys(), this.activeLaunch])
   }
@@ -140,12 +150,13 @@ export class FactsExtractorRunner {
     const loaded = this.options.loadConfig()
     const deadlineMs = this.options.deadlineMs ?? FACTS_DEADLINE_MS
     const modelRegistry = modelSelection.registry
-    const resolution = resolveFactsModel(
-      loaded.config,
-      modelRegistry,
-      modelSelection.sessionModel,
-      this.options.identity.id,
-    )
+    const resolution = await resolveMemoryModelAfterRefresh({
+      resolve: () =>
+        resolveFactsModel(loaded.config, modelRegistry, modelSelection.sessionModel, this.options.identity.id),
+      registry: modelRegistry,
+      ...(this.options.env === undefined ? {} : { env: this.options.env }),
+      warn: (message, details) => this.options.logger?.warn(message, details),
+    })
     const childModelRegistry = isChildModelRegistry(modelRegistry) ? modelRegistry : undefined
     if (
       childModelRegistry === undefined ||
@@ -250,6 +261,7 @@ export class FactsExtractorRunner {
       const cancelled = await launchFactsInProcess({
         runId,
         runDir,
+        childWorkDir: this.options.identity.paths.childWork,
         payload,
         oversized: capped.selected.length === 0,
         resolution,
@@ -263,10 +275,16 @@ export class FactsExtractorRunner {
         deadlineMs,
         onState: (state) => {
           this.activeCancel = state.cancel
+          // A cancel that arrived before this child published its handle must still reach it.
+          if (isAborted()) state.cancel?.()
         },
       })
       if (cancelled) {
-        return await this.abandonCancelledRun(runDir, runId)
+        try {
+          return await this.abandonCancelledRun(runDir, runId)
+        } finally {
+          await this.queue.releaseClaim(batch, claimId)
+        }
       }
     } catch (error) {
       const reason: FactsFailureReason = "child_exit"

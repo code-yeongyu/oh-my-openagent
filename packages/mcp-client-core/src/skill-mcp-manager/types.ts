@@ -92,7 +92,7 @@ export interface SkillMcpManagerState {
   clients: Map<string, ManagedClient>
   pendingConnections: Map<string, Promise<McpClient>>
   disconnectedSessions: Map<string, number>
-  authProviders: Map<string, McpOAuthProvider>
+  authProviders: Map<string, OAuthProviderLike>
   cleanupRegistered: boolean
   cleanupInterval: ReturnType<typeof setInterval> | null
   cleanupHandlers: ProcessCleanupHandler[]

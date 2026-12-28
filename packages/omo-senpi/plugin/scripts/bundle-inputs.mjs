@@ -6,7 +6,8 @@
 // `--check` (CI) re-traces and fails when the committed map differs. A `directories` entry is recursive: any file
 // added anywhere below it is an input. Run only explicitly: `bun run bundle-inputs` (write) and `bun run bundle-inputs:check`
 // (CI). Never part of build:senpi-plugin:stage, `build`, `prepare` or a test chain: `bun install` runs `prepare`, and the trace
-// there hung every Windows install for the whole job timeout. Under an install lifecycle it refuses before any recipe step.
+// there hung every Windows install for the whole job timeout. Under an install lifecycle, and on Windows, where the recipe
+// stalls (#11100), it refuses before any recipe step; a step past RECIPE_STEP_TIMEOUT_MS fails the trace naming itself.
 import { spawnSync } from "node:child_process"
 import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
@@ -160,7 +161,11 @@ export function renderBundleInputs(map) {
   )}\n`
 }
 
-export function traceBundleInputs() {
+// A backstop, not a budget: one step of the recipe takes seconds to a few minutes. A step past this fails the trace
+// naming itself instead of holding the caller for a CI job's whole timeout (#11100).
+const RECIPE_STEP_TIMEOUT_MS = 15 * 60_000
+
+export function traceBundleInputs({ recipe = RECIPE, stepTimeoutMs = RECIPE_STEP_TIMEOUT_MS } = {}) {
   const scratch = mkdtempSync(join(tmpdir(), "omo-bundle-inputs-"))
   const env = recipeEnv(scratch)
   const trace = env.OMO_BUNDLE_INPUTS_TRACE
@@ -174,8 +179,16 @@ export function traceBundleInputs() {
   try {
     const rows = []
     let seen = 0
-    for (const step of RECIPE) {
-      const result = spawnSync(step.command, step.args, { cwd: repoRoot, env, stdio: ["ignore", "ignore", "inherit"] })
+    for (const step of recipe) {
+      const result = spawnSync(step.command, step.args, {
+        cwd: repoRoot,
+        env,
+        stdio: ["ignore", "ignore", "inherit"],
+        timeout: stepTimeoutMs,
+        killSignal: "SIGKILL",
+      })
+      if (result.error?.code === "ETIMEDOUT")
+        throw new Error(`bundle-inputs: recipe step '${step.name}' did not finish within ${stepTimeoutMs}ms`)
       if (result.error !== undefined) throw result.error
       if (result.status !== 0) throw new Error(`bundle-inputs: recipe step '${step.name}' exited ${result.status}`)
       // Steps run one at a time, so the rows appended since the last read are this step's.
@@ -192,12 +205,23 @@ export function traceBundleInputs() {
 // Bun and npm set npm_lifecycle_event for lifecycle scripts; a fail-closed backstop should an install chain reach this script.
 export const INSTALL_LIFECYCLES = ["prepare", "postinstall", "install"]
 
+/**
+ * Why this run must not trace, or undefined when it may. Install lifecycles never trace. Windows does not either: the
+ * recipe ran silent for the whole job timeout on every windows-latest leg that reached it (#11100), and the map is
+ * portable, so it is regenerated and checked on Linux or macOS.
+ */
+export function traceRefusal({ lifecycle, platform }) {
+  if (lifecycle !== undefined && INSTALL_LIFECYCLES.includes(lifecycle))
+    return `bundle-inputs: refusing to trace during '${lifecycle}': the trace never runs during install; run bun run bundle-inputs`
+  if (platform === "win32")
+    return "bundle-inputs: refusing to trace on Windows, where the recipe stalls (#11100); the map is portable, so run bun run bundle-inputs on Linux or macOS"
+  return undefined
+}
+
 if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const lifecycle = process.env.npm_lifecycle_event
-  if (lifecycle !== undefined && INSTALL_LIFECYCLES.includes(lifecycle)) {
-    console.error(
-      `bundle-inputs: refusing to trace during '${lifecycle}': the trace never runs during install; run bun run bundle-inputs`,
-    )
+  const refusal = traceRefusal({ lifecycle: process.env.npm_lifecycle_event, platform: process.platform })
+  if (refusal !== undefined) {
+    console.error(refusal)
     process.exit(1)
   }
   const output = join(repoRoot, BUNDLE_INPUTS_PATH)

@@ -15,6 +15,7 @@ import { describe, expect, test } from "bun:test"
 
 import {
   buildChildArgs,
+  buildModelCatalogArgs,
   buildRpcSpawn,
   detectBunBinary,
   detectCompiledEngine,
@@ -37,6 +38,15 @@ const baseSpec = {
 const noExecutable = { resolveSenpiExecutable: () => null }
 // A runtime that always resolves a fixed executable, isolating the executable-preferred path.
 const withExecutable = (path: string) => ({ resolveSenpiExecutable: () => path })
+
+function extensionArgs(args: readonly string[]): readonly string[] {
+  const extensions: string[] = []
+  for (let index = 0; index < args.length - 1; index += 1) {
+    const value = args[index + 1]
+    if (args[index] === "--extension" && value !== undefined) extensions.push(value)
+  }
+  return extensions
+}
 
 describe("detectBunBinary", () => {
   test("#given a bun virtual-fs url #when detecting #then it reports a bun binary", () => {
@@ -338,7 +348,9 @@ describe("readRunningEngineVersion", () => {
 describe("buildChildArgs", () => {
   test("#given a spec with model and extensions #when building child args #then no-extensions then no-ask-user lead, each -e follows, then --model", () => {
     // when
-    const args = buildChildArgs({ ...baseSpec, model: "omo-mock/mock-1", extensions: ["/tmp/a.ts", "/tmp/b.ts"] })
+    const spec = { ...baseSpec, model: "omo-mock/mock-1", extensions: ["/tmp/a.ts", "/tmp/b.ts"] }
+    const args = buildChildArgs(spec)
+    const catalogArgs = buildModelCatalogArgs(spec)
     // then
     expect(args).toEqual([
       "--no-extensions",
@@ -350,6 +362,7 @@ describe("buildChildArgs", () => {
       "--model",
       "omo-mock/mock-1",
     ])
+    expect(extensionArgs(catalogArgs)).toEqual(extensionArgs(args))
   })
 
   test("#given a spec with neither model nor extensions #when building child args #then no-extensions then no-ask-user are present", () => {
@@ -386,6 +399,34 @@ describe("buildChildArgs", () => {
     // then
     expect(args).toEqual(["--no-extensions", "--no-ask-user", "--model", "omo-mock/mock-1"])
   })
+
+  test("#given a DAG-owned spec with a launcher and provider #when building child and catalog args #then both use the same provider-only extensions", () => {
+    // given
+    const root = mkdtempSync(join(tmpdir(), "senpi-dag-extension-parity-"))
+    const taskId = "st_dag_extension_parity"
+    const launcherExtension = join(root, "omo-launcher.js")
+    const providerExtension = join(root, "provider.js")
+    mkdirSync(join(root, "tasks"), { recursive: true })
+    writeFileSync(join(root, "tasks", `${taskId}.json`), JSON.stringify({ owner: { kind: "dag" } }))
+    const spec = {
+      ...baseSpec,
+      task_id: taskId,
+      state_dir: join(root, "children", taskId),
+      extensions: [launcherExtension, providerExtension],
+    }
+
+    try {
+      // when
+      const childExtensions = extensionArgs(buildChildArgs(spec))
+      const catalogExtensions = extensionArgs(buildModelCatalogArgs(spec))
+
+      // then
+      expect(childExtensions).toEqual([providerExtension])
+      expect(catalogExtensions).toEqual(childExtensions)
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
 })
 
 describe("buildRpcSpawn spawn strategy", () => {
@@ -393,8 +434,13 @@ describe("buildRpcSpawn spawn strategy", () => {
     // given
     const npmDir = mkdtempSync(join(tmpdir(), "senpi-npm-rpc-"))
     const shim = join(npmDir, "senpi.cmd")
-    const cli = join(npmDir, "node_modules", "@code-yeongyu", "senpi", "dist", "cli.js")
+    const pkg = join(npmDir, "node_modules", "@code-yeongyu", "senpi")
+    const cli = join(pkg, "dist", "bundle", "cli.js")
     mkdirSync(dirname(cli), { recursive: true })
+    writeFileSync(
+      join(pkg, "package.json"),
+      JSON.stringify({ name: "@code-yeongyu/senpi", bin: { senpi: "dist/bundle/cli.js" } }),
+    )
     writeFileSync(shim, "@echo off\n")
     writeFileSync(cli, "")
 
@@ -431,9 +477,14 @@ describe("buildRpcSpawn spawn strategy", () => {
     const root = mkdtempSync(join(tmpdir(), "senpi-local-bin-rpc-"))
     const shimDir = join(root, "node_modules", ".bin")
     const shim = join(shimDir, "senpi.cmd")
-    const cli = join(root, "node_modules", "@code-yeongyu", "senpi", "dist", "cli.js")
+    const pkg = join(root, "node_modules", "@code-yeongyu", "senpi")
+    const cli = join(pkg, "dist", "bundle", "cli.js")
     mkdirSync(dirname(cli), { recursive: true })
     mkdirSync(shimDir, { recursive: true })
+    writeFileSync(
+      join(pkg, "package.json"),
+      JSON.stringify({ name: "@code-yeongyu/senpi", bin: { senpi: "dist/bundle/cli.js" } }),
+    )
     writeFileSync(shim, "@echo off\n")
     writeFileSync(cli, "")
     try {
@@ -453,6 +504,38 @@ describe("buildRpcSpawn spawn strategy", () => {
       expect(descriptor.args).not.toContain("/fallback/rpc-entry.js")
     } finally {
       rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  test("#given a Windows npm shim whose senpi package declares a CLI it does not ship #when building an RPC child #then the spawn fails naming the missing entry", () => {
+    // given: the package the shim belongs to is found, so falling through to another launch route
+    // would start some other engine than the one the shim names.
+    // The resolver reports the package by its real path, and Windows' tmpdir() can be an 8.3 short
+    // name (RUNNER~1) for the same directory, so the expectation uses the real path too (#15532).
+    const npmDir = realpathSync.native(mkdtempSync(join(tmpdir(), "senpi-npm-missing-cli-")))
+    const pkg = join(npmDir, "node_modules", "@code-yeongyu", "senpi")
+    mkdirSync(pkg, { recursive: true })
+    writeFileSync(
+      join(pkg, "package.json"),
+      JSON.stringify({ name: "@code-yeongyu/senpi", bin: { senpi: "dist/bundle/cli.js" } }),
+    )
+    writeFileSync(join(npmDir, "senpi.cmd"), "@echo off\n")
+    try {
+      // when / then
+      expect(() =>
+        buildRpcSpawn(
+          { ...baseSpec, model: "omo-mock/mock-1" },
+          {
+            isBunBinary: false,
+            execPath: "C:\\Program Files\\nodejs\\node.exe",
+            platform: "win32",
+            parentEnv: { PATH: npmDir },
+            resolveRpcEntry: () => "/fallback/rpc-entry.js",
+          },
+        ),
+      ).toThrow(join(pkg, "dist", "bundle", "cli.js"))
+    } finally {
+      rmSync(npmDir, { recursive: true, force: true })
     }
   })
 

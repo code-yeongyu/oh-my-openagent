@@ -20,7 +20,7 @@ export function escapedAt(text, index) {
 }
 
 /** The end (exclusive) of an inline link target `dest "title")` that starts right after its "(", or -1. */
-export function inlineTargetEnd(text, from) {
+function inlineTargetEnd(text, from) {
   let i = from
   const space = () => {
     while (text[i] === " " || text[i] === "\t") i++

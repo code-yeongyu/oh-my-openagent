@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test"
-import { registerSyncRpc } from "./sync-rpc-registration"
+import { registerSyncRpcForTest } from "./sync-rpc-test-support"
 import type { SyncRpcContext, SyncRpcOptions, SyncRpcRegistration } from "./sync-rpc-ports"
 
-const verbs = ["enable", "pending", "approve", "status", "devices"] as const
+const verbs = ["enable", "pending", "approve", "status", "devices", "disable"] as const
 type Handler = Parameters<SyncRpcRegistration["handle"]>[1]
 
 function fixture() {
@@ -24,6 +24,9 @@ function fixture() {
       approveDevice: async () => {
         throw new Error("unexpected approval")
       },
+      disableSync: async () => {
+        throw new Error("unexpected disable")
+      },
     },
     claims: {
       acquire: async () => {
@@ -38,7 +41,7 @@ function fixture() {
       return undefined
     },
   }
-  const coordinator = registerSyncRpc(
+  const coordinator = registerSyncRpcForTest(
     {
       handle: (name, handler) => {
         handlers.set(name, handler)

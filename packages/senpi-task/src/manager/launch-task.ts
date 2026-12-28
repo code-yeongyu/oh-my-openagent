@@ -5,6 +5,9 @@ import type { ManagedChildHandle } from "./child-handle"
 import type { describeStartFailure } from "./start-failure"
 import { isAdmissionHeld, type HeldStart } from "./start-admission"
 import type { ManagedRunner, ManagedStartSpec, StartResult } from "./types"
+import { recordSpawnFailure, spawnFailureMessage } from "./spawn-failure"
+import { isTerminalRecord } from "./manager-helpers"
+import { ParentSessionRetiredError } from "../runners/parent-link"
 
 export type LaunchContext = {
   readonly record: TaskRecord
@@ -44,8 +47,9 @@ export type LaunchPorts = {
   readonly now: () => number
   readonly creation?: ChildCreationPort
   isShuttingDown(): boolean
+  parkRetiredLaunch(context: LaunchContext): boolean
   release(context: LaunchContext): void
-  settleWaiters(taskId: string): void
+  settleWaiters(taskId: string, terminal?: TaskRecord): void
   dropPending(taskId: string): void
   advance(context: LaunchContext, error: unknown): LaunchAdvance | undefined
   failure(record: TaskRecord, error: unknown): ReturnType<typeof describeStartFailure>
@@ -78,10 +82,22 @@ async function launchAdmitted(initial: LaunchContext, ports: LaunchPorts): Promi
     ports.release(initial)
     return { ok: false, error: "the session is shutting down" }
   }
-  const start = ports.store.transition(initial.record.task_id, {
-    type: "start",
-    timestamp: new Date(ports.now()).toISOString(),
-  })
+  const timestamp = new Date(ports.now()).toISOString()
+  let start: ReturnType<TaskRecordStore["transition"]>
+  try {
+    start = ports.store.transition(initial.record.task_id, {
+      type: "start",
+      timestamp,
+    })
+  } catch (cause) {
+    // The runner has not been called. A sidecar commits the failure even while the Windows
+    // target refuses both replacement and deletion.
+    const failed = recordSpawnFailure(ports.store, initial.record, cause)
+    ports.release(initial)
+    const error = spawnFailureMessage(cause)
+    if (failed !== null && isTerminalRecord(failed)) ports.settleWaiters(initial.record.task_id, failed)
+    return { ok: false, error }
+  }
   if (!start.applied) {
     ports.release(initial)
     if (start.record.status === "cancelled") ports.dropPending(initial.record.task_id)
@@ -104,6 +120,10 @@ async function launchAdmitted(initial: LaunchContext, ports: LaunchPorts): Promi
       break
     } catch (error) {
       if (isAdmissionHeld(error)) throw error
+      if (ParentSessionRetiredError.from(error) !== undefined && ports.parkRetiredLaunch(context)) {
+        ports.release(context)
+        return { ok: true }
+      }
       const advanced = ports.advance(context, error)
       if (advanced?.kind === "queued")
         return {

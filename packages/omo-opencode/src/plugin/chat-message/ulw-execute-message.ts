@@ -10,7 +10,7 @@ import type {
 
 const ULW_EXECUTE_TEMPLATE_MARKER = "You are starting an Atlas work session."
 
-export function isUlwExecuteHookOutput(value: unknown): value is UlwExecuteHookOutput {
+function isUlwExecuteHookOutput(value: unknown): value is UlwExecuteHookOutput {
   if (typeof value !== "object" || value === null) return false
   const record = value as Record<string, unknown>
   const partsValue = record.parts
@@ -22,11 +22,11 @@ export function isUlwExecuteHookOutput(value: unknown): value is UlwExecuteHookO
   })
 }
 
-export function isUlwExecuteFallbackTemplate(promptText: string): boolean {
+function isUlwExecuteFallbackTemplate(promptText: string): boolean {
   return promptText.includes("<session-context>") && promptText.includes(ULW_EXECUTE_TEMPLATE_MARKER)
 }
 
-export function clearStoppedContinuationBeforeUlwExecute(
+function clearStoppedContinuationBeforeUlwExecute(
   hooks: ChatMessageHooks,
   sessionID: string,
   command: WorkStartingCommand,

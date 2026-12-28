@@ -7,18 +7,21 @@
 
 import { createHash } from "node:crypto"
 
-import { MAX_BATCH_BYTES, planBatches } from "./batches"
+import { type BatchBudget, planBatches } from "./batches"
 import type { EngineDeps } from "./engine-deps"
-import { describeOversizedItems, type SyncFailure } from "./failure"
-import type { HeldItems, OwedRender, SyncJournal } from "./journal"
+import type { HeldShown } from "./engine-types"
+import { describeOversizedItems } from "./failure"
+import type { EngineState, HeldItems, OwedRender, SyncJournal } from "./journal"
+import type { CaptureHolds } from "./local-capture"
 
-export const batchBound = (deps: EngineDeps): number => deps.batchBytes ?? MAX_BATCH_BYTES
+/** The batch budget the sealer states: its receivers' bound (or the deps' override) and its record cost (#13676). */
+export const batchBudget = (deps: EngineDeps): BatchBudget => ({
+  limit: deps.batchBytes ?? deps.sealer.limitBytes,
+  cost: (item) => deps.sealer.recordBytes(item.key, item.bytes),
+})
 
-/** The held items as the failure a UI shows, with the cycle the hold began and how many cycles it has lasted. */
-export const heldShown = (
-  held: HeldItems,
-  limitBytes: number,
-): { readonly failure: SyncFailure; readonly since: number; readonly attempts: number } => ({
+/** The held items as a UI shows them, with the cycle the hold began and how many cycles it has lasted. */
+export const heldShown = (held: HeldItems, limitBytes: number): HeldShown => ({
   failure: describeOversizedItems(held.keys, limitBytes, held.stuck ?? []),
   since: held.since,
   attempts: held.cycles,
@@ -30,19 +33,37 @@ export const heldPrint = (text: string | null, version: string): string =>
     .update(text === null ? "\u0000absent" : `t:${text}`)
     .digest("hex")}@${version}`
 
+/** Whether two holds name the same items the same way: the cycle count alone is no change (#12393). */
+const sameHold = (a: HeldItems | null, b: HeldItems | null): boolean =>
+  a === null || b === null
+    ? a === b
+    : JSON.stringify([a.keys, a.stuck ?? [], Object.entries(a.prints ?? {}).sort()]) ===
+      JSON.stringify([b.keys, b.stuck ?? [], Object.entries(b.prints ?? {}).sort()])
+
+/** How a cycle ends: what it captured, what it writes to the state anyway, and whether it already wrote the state. */
+export interface CycleEnd {
+  readonly holds: Pick<CaptureHolds, "held" | "withheld">
+  /** The state the cycle writes at its end (its sync time, when it saw no refusal); the hold rides on that write. */
+  readonly settled: Partial<EngineState>
+  /** The cycle already wrote the state elsewhere (a refusal while paused): a hold then counts this cycle too. */
+  readonly wroteState: boolean
+}
+
 /**
- * Records this cycle's held keys and returns them: `captured` by fingerprint, plus the stuck ones (pending
- * ops no batch can carry and this device could not wind back, and the `withheld` keys it must not send).
+ * Records this cycle's held keys with the cycle's `settled` state and returns them: the captured ones by
+ * fingerprint, plus the stuck ones (pending ops no batch can carry and this device could not wind back, and the
+ * `withheld` keys it must not send). Only a cycle that writes nothing else and leaves the hold unchanged (no hold
+ * before or after included) skips the write, so a stable hold on an idle device costs no state write (#12393).
  */
 export async function recordHeld(
   deps: EngineDeps,
   journal: SyncJournal,
-  captured: ReadonlyMap<string, string>,
-  withheld: ReadonlySet<string>,
+  { holds, settled, wroteState }: CycleEnd,
 ): Promise<readonly string[]> {
+  const { held: captured, withheld } = holds
   const stuck = [
     ...new Set([
-      ...planBatches((await journal.pending()).items, batchBound(deps), withheld).held.map((item) => item.key),
+      ...planBatches((await journal.pending()).items, batchBudget(deps), withheld).held.map((item) => item.key),
       ...withheld,
     ]),
   ].sort()
@@ -58,7 +79,8 @@ export async function recordHeld(
           cycles: (previous?.cycles ?? 0) + 1,
           prints: Object.fromEntries(captured),
         }
-  await journal.updateState({ held })
+  if (Object.keys(settled).length > 0 || (wroteState && held !== null) || !sameHold(previous, held))
+    await journal.updateState({ ...settled, held })
   return keys
 }
 

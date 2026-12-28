@@ -2,7 +2,9 @@
 
 import assert from "node:assert/strict"
 import { spawnSync } from "node:child_process"
-import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises"
+import fs from "node:fs"
+import { chmod, lstat, mkdir, mkdtemp, readdir, readFile, rm, stat, symlink, writeFile } from "node:fs/promises"
+import { syncBuiltinESMExports } from "node:module"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import test from "node:test"
@@ -48,7 +50,7 @@ test("#given stale root reasoning config #when ensuring config #then replaces st
   assert.equal(result.match(/^model_context_window\s*=/gm)?.length, 1)
   assert.equal(result.match(/^model_reasoning_effort\s*=/gm)?.length, 1)
   assert.equal(result.match(/^plan_mode_reasoning_effort\s*=/gm)?.length, 1)
-  assert.match(result, /model = "gpt-6-astra"/)
+  assert.match(result, /model = "gpt-6.3-astra"/)
   assert.match(result, /model_context_window = 600000/)
   assert.match(result, /model_reasoning_effort = "high"/)
   assert.match(result, /plan_mode_reasoning_effort = "xhigh"/)
@@ -73,7 +75,7 @@ test("#given section settings reuse managed root keys #when ensuring config #the
     ].join("\n"),
   )
 
-  assert.match(result, /^model = "gpt-6-astra"$/m)
+  assert.match(result, /^model = "gpt-6.3-astra"$/m)
   assert.match(result, /^model_context_window = 600000$/m)
   assert.match(result, /\[model_providers\.openai\]\nmodel = "provider-scoped-value"\nmodel_context_window = 123456/)
   assert.match(result, /\[profiles\.review\]\nmodel_reasoning_effort = "medium"\nplan_mode_reasoning_effort = "medium"/)
@@ -155,7 +157,7 @@ test("#given global and project-local stale Codex configs #when migrating #then 
   })
 
   assert.deepEqual(result.changed.sort(), [join(codexHome, "config.toml"), projectConfig].sort())
-  assert.match(await readFile(join(codexHome, "config.toml"), "utf8"), /model = "gpt-6-astra"/)
+  assert.match(await readFile(join(codexHome, "config.toml"), "utf8"), /model = "gpt-6.3-astra"/)
   assert.match(await readFile(projectConfig, "utf8"), /model_context_window = 600000/)
 })
 
@@ -177,7 +179,7 @@ test("#given model catalog is unavailable and stale 272k config #when migrating 
 
   const content = await readFile(join(codexHome, "config.toml"), "utf8")
   assert.deepEqual(result.changed, [join(codexHome, "config.toml")])
-  assert.match(content, /model = "gpt-6-astra"/)
+  assert.match(content, /model = "gpt-6.3-astra"/)
   assert.match(content, /model_context_window = 600000/)
 })
 
@@ -200,9 +202,48 @@ test("#given model catalog is malformed and stale config #when migrating #then f
 
   const content = await readFile(join(codexHome, "config.toml"), "utf8")
   assert.deepEqual(result.changed, [join(codexHome, "config.toml")])
-  assert.match(content, /model = "gpt-6-astra"/)
+  assert.match(content, /model = "gpt-6.3-astra"/)
   assert.match(content, /model_context_window = 600000/)
 })
+
+for (const catalogSource of ["shipped", "fallback"]) {
+  for (const [installedModel, window, expectedModel] of [
+    ["gpt-6-astra", 600000, "gpt-6.3-astra"],
+    ["gpt-6-astra", 400000, "gpt-6-astra"],
+    ["gpt-6.2-astra", 600000, "gpt-6.3-astra"],
+    ["gpt-6.2-astra", 400000, "gpt-6.2-astra"],
+  ]) {
+    test(`#given ${installedModel} at ${window} without managed state and the ${catalogSource} catalog #when migrating #then root model is ${expectedModel}`, async () => {
+      const root = await mkdtemp(join(tmpdir(), "lazycodex-config-astra-provenance-"))
+      const codexHome = join(root, "codex-home")
+      await mkdir(codexHome, { recursive: true })
+      const configPath = join(codexHome, "config.toml")
+      await writeFile(
+        configPath,
+        [
+          `model = "${installedModel}"`,
+          `model_context_window = ${window}`,
+          'model_reasoning_effort = "high"',
+          'plan_mode_reasoning_effort = "xhigh"',
+          "",
+        ].join("\n"),
+      )
+
+      await migrateCodexConfig({
+        env: {
+          CODEX_HOME: codexHome,
+          LAZYCODEX_MODEL_CATALOG_STATE_PATH: join(root, "model-state.json"),
+          ...(catalogSource === "fallback" ? { LAZYCODEX_MODEL_CATALOG_PATH: join(root, "missing.json") } : {}),
+        },
+        cwd: root,
+      })
+
+      const parsed = parseTomlWithPython(await readFile(configPath, "utf8"))
+      assert.equal(parsed.model, expectedModel)
+      assert.equal(parsed.model_context_window, window)
+    })
+  }
+}
 
 test("#given user-customized Codex model config #when migrating #then user values are preserved without root multi-agent mode", async () => {
   const root = await mkdtemp(join(tmpdir(), "lazycodex-config-custom-"))
@@ -627,7 +668,7 @@ test("#given global config starts with inline-comment features table #when full 
   const content = await readFile(configPath, "utf8")
   const parsed = parseTomlWithPython(content)
   assert.equal("multi_agent_mode" in parsed, false)
-  assert.equal(parsed.model, "gpt-6-astra")
+  assert.equal(parsed.model, "gpt-6.3-astra")
   assert.equal(parsed.model_context_window, 600000)
   assert.equal(parsed.model_reasoning_effort, "high")
   assert.equal(parsed.plan_mode_reasoning_effort, "xhigh")
@@ -635,7 +676,7 @@ test("#given global config starts with inline-comment features table #when full 
   assert.equal("multi_agent_mode" in parsed.features, false)
   assert.equal("model" in parsed.features, false)
   assert.equal("model_context_window" in parsed.features, false)
-  assert.match(content, /^model = "gpt-6-astra"\nmodel_context_window = 600000/m)
+  assert.match(content, /^model = "gpt-6.3-astra"\nmodel_context_window = 600000/m)
   assert.doesNotMatch(content, /^\s*multi_agent_mode\s*=/m)
   assert.match(content, /\[features\] # keep comment\nplugins = true/)
 })
@@ -1225,4 +1266,200 @@ test("#given model_catalog_json declares a model as v2 #when full migration runs
 
   const content = await readFile(configPath, "utf8")
   assert.doesNotMatch(content, /^\s*enabled\s*=\s*false/m, "explicit v2 catalog must clear the disable")
+})
+
+const POSIX_MODES = { skip: process.platform === "win32" ? "Windows has no owner, group and other mode bits" : false }
+
+async function migrateHome({ content, mode, project = false }) {
+  const root = await mkdtemp(join(tmpdir(), "omo-codex-config-mode-"))
+  const codexHome = join(root, "codex-home")
+  const configPath = join(project ? join(root, ".codex") : codexHome, "config.toml")
+  await mkdir(dirname(configPath), { recursive: true })
+  if (content !== undefined) {
+    await writeFile(configPath, content)
+    await chmod(configPath, mode)
+  }
+  const migrate = () =>
+    migrateCodexConfig({
+      env: { CODEX_HOME: codexHome, LAZYCODEX_MODEL_CATALOG_STATE_PATH: join(root, "model-state.json") },
+      cwd: root,
+    })
+  await migrate()
+  return { root, configPath, migrate, mode: async () => (await stat(configPath)).mode & 0o777 }
+}
+
+test("#given no config in the Codex home #when migrating #then the new file is owner-only", POSIX_MODES, async () => {
+  const home = await migrateHome({})
+  try {
+    assert.equal(await home.mode(), 0o600)
+  } finally {
+    await rm(home.root, { recursive: true, force: true })
+  }
+})
+
+test(
+  "#given an up-to-date config open to others #when migrating #then it is owner-only again and not rewritten",
+  POSIX_MODES,
+  async () => {
+    const home = await migrateHome({ content: 'model = "gpt-5.5"\n', mode: 0o600 })
+    try {
+      await chmod(home.configPath, 0o644)
+      const before = await stat(home.configPath)
+
+      await home.migrate()
+
+      const after = await stat(home.configPath)
+      assert.equal(await home.mode(), 0o600)
+      assert.deepEqual([after.ino, after.mtimeMs], [before.ino, before.mtimeMs])
+    } finally {
+      await rm(home.root, { recursive: true, force: true })
+    }
+  },
+)
+
+test(
+  "#given a config that needs a change #when migrating #then a complete new file replaces it, with the old mode and no leftovers",
+  POSIX_MODES,
+  async () => {
+    const home = await migrateHome({ content: 'model = "gpt-5.5"\n', mode: 0o600 })
+    try {
+      await writeFile(home.configPath, 'model = "gpt-5.5"\n\n[features.multi_agent_v2]\nenabled = true\n')
+      const before = await stat(home.configPath)
+
+      const { changed } = await home.migrate()
+
+      assert.deepEqual(changed, [home.configPath])
+      assert.notEqual((await stat(home.configPath)).ino, before.ino)
+      assert.equal(await home.mode(), 0o600)
+      assert.deepEqual(await readdir(dirname(home.configPath)), ["config.toml"])
+    } finally {
+      await rm(home.root, { recursive: true, force: true })
+    }
+  },
+)
+
+// Named imports of a built-in follow a mocked method only after a sync.
+function mockFs(t, method, implementation) {
+  t.mock.method(fs, method, implementation)
+  syncBuiltinESMExports()
+  t.after(() => {
+    t.mock.restoreAll()
+    syncBuiltinESMExports()
+  })
+}
+
+const NEEDS_CHANGE = 'model = "gpt-5.5"\n\n[features.multi_agent_v2]\nenabled = true\n'
+
+test(
+  "#given a config that needs a change #when migrating #then the temporary file is owner-only from the start",
+  POSIX_MODES,
+  async (t) => {
+    const home = await migrateHome({ content: 'model = "gpt-5.5"\n', mode: 0o600 })
+    t.after(() => rm(home.root, { recursive: true, force: true }))
+    await writeFile(home.configPath, NEEDS_CHANGE)
+    const created = []
+    const original = fs.writeFileSync
+    mockFs(t, "writeFileSync", (path, ...rest) => {
+      original(path, ...rest)
+      if (String(path).includes(".tmp-config.toml")) created.push(fs.statSync(path).mode & 0o777)
+    })
+
+    await home.migrate()
+
+    assert.deepEqual(created, [0o600])
+  },
+)
+
+test(
+  "#given a backup that another program replaces meanwhile #when migrating #then no other file's mode changes",
+  POSIX_MODES,
+  async (t) => {
+    const home = await migrateHome({ content: 'model = "gpt-5.5"\n', mode: 0o600 })
+    t.after(() => rm(home.root, { recursive: true, force: true }))
+    const backup = join(dirname(home.configPath), "config.toml.backup-2026-12-01T10-11-12-345Z")
+    const outside = join(home.root, "elsewhere.toml")
+    for (const path of [backup, outside]) {
+      await writeFile(path, NEEDS_CHANGE)
+      await chmod(path, 0o644)
+    }
+    const original = fs.lstatSync
+    let swapped = false
+    mockFs(t, "lstatSync", (path, ...rest) => {
+      const stats = original(path, ...rest)
+      if (path === backup && !swapped) {
+        swapped = true
+        fs.rmSync(backup)
+        fs.symlinkSync(outside, backup)
+      }
+      return stats
+    })
+
+    await home.migrate()
+
+    assert.equal(swapped, true)
+    assert.equal((await stat(outside)).mode & 0o777, 0o644)
+  },
+)
+
+test("#given a config that cannot be replaced #when migrating #then it is written in place", async (t) => {
+  const home = await migrateHome({ content: 'model = "gpt-5.5"\n', mode: 0o600 })
+  t.after(() => rm(home.root, { recursive: true, force: true }))
+  await writeFile(home.configPath, NEEDS_CHANGE)
+  mockFs(t, "renameSync", () => {
+    throw Object.assign(new Error("EBUSY"), { code: "EBUSY" })
+  })
+
+  await home.migrate()
+
+  assert.doesNotMatch(await readFile(home.configPath, "utf8"), /^enabled = true$/m)
+  assert.deepEqual(await readdir(dirname(home.configPath)), ["config.toml"])
+})
+
+test(
+  "#given a link whose target does not exist yet #when migrating #then the target is created and the link stays",
+  POSIX_MODES,
+  async (t) => {
+    const root = await mkdtemp(join(tmpdir(), "omo-codex-config-link-"))
+    t.after(() => rm(root, { recursive: true, force: true }))
+    const codexHome = join(root, "codex-home")
+    const target = join(root, "dotfiles.toml")
+    await mkdir(codexHome)
+    await symlink(target, join(codexHome, "config.toml"))
+
+    await migrateCodexConfig({
+      env: { CODEX_HOME: codexHome, LAZYCODEX_MODEL_CATALOG_STATE_PATH: join(root, "model-state.json") },
+      cwd: root,
+    })
+
+    assert.equal((await lstat(join(codexHome, "config.toml"))).isSymbolicLink(), true)
+    assert.equal((await stat(target)).mode & 0o777, 0o600)
+  },
+)
+
+test("#given a backup of an earlier clean-up #when migrating #then only its mode changes", POSIX_MODES, async (t) => {
+  const home = await migrateHome({ content: 'model = "gpt-5.5"\n', mode: 0o600 })
+  t.after(() => rm(home.root, { recursive: true, force: true }))
+  const backup = join(dirname(home.configPath), "config.toml.backup-2026-12-01T10-11-12-345Z")
+  const other = join(dirname(home.configPath), "config.toml.backup-mine")
+  for (const path of [backup, other]) {
+    await writeFile(path, 'model = "gpt-5"\n')
+    await chmod(path, 0o644)
+  }
+  const before = await stat(backup)
+
+  await home.migrate()
+
+  const after = await stat(backup)
+  assert.equal(after.mode & 0o777, 0o600)
+  assert.deepEqual([after.ino, after.mtimeMs], [before.ino, before.mtimeMs])
+  assert.equal((await stat(other)).mode & 0o777, 0o644)
+})
+
+test("#given a project's own config #when migrating #then its mode is kept", POSIX_MODES, async () => {
+  const home = await migrateHome({ content: 'model = "gpt-5.5"\n', mode: 0o644, project: true })
+  try {
+    assert.equal(await home.mode(), 0o644)
+  } finally {
+    await rm(home.root, { recursive: true, force: true })
+  }
 })

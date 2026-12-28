@@ -237,9 +237,11 @@ export function runMigrations(options: RunMigrationsOptions): MigrationBatchRunR
   const clock = options.clock ?? DEFAULT_MIGRATION_CLOCK
   const home = globalThis.process.env["HOME"]
   const userProfile = globalThis.process.env["USERPROFILE"]
+  const omoHome = globalThis.process.env["OMO_HOME"]
   const env = options.env ?? {
     ...(home === undefined ? {} : { HOME: home }),
     ...(userProfile === undefined ? {} : { USERPROFILE: userProfile }),
+    ...(omoHome === undefined ? {} : { OMO_HOME: omoHome }),
   }
   const fileSystem = options.fileSystem ?? DEFAULT_MIGRATION_FILE_SYSTEM
   const process: MigrationProcess = {

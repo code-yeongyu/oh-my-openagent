@@ -4,6 +4,7 @@ import { dirname, join } from "node:path"
 import { describe, expect, test } from "bun:test"
 
 import {
+  type AgentSession,
   createAgentSession,
   createReadToolDefinition,
   DefaultResourceLoader,
@@ -13,7 +14,9 @@ import {
 } from "@code-yeongyu/senpi"
 
 import { InProcessRunner } from "../in-process"
-import type { ChildSession } from "../in-process"
+import { useOwnedAgentDir } from "../../store/__fixtures__/owned-agent-dir"
+
+useOwnedAgentDir()
 
 const sampleParameters = createReadToolDefinition(process.cwd()).parameters
 
@@ -58,7 +61,7 @@ describe("in-process child extension suppression", () => {
 
       let parentToolRan = false
       let capturedOptions: CreateAgentSessionOptions | undefined
-      let bootedSession: ChildSession | undefined
+      let bootedSession: AgentSession | undefined
       const runner = new InProcessRunner({
         sharedParentTools: [
           makeParentTool("marker_parent_tool", () => {
@@ -98,7 +101,9 @@ describe("in-process child extension suppression", () => {
         expect(parentToolRan).toBe(true)
         expect(handle.task_id).toBe("task-marker")
       } finally {
+        // The fallback logger's cleanup settles only after dispose(); the agent dir goes once it has (#13122).
         bootedSession?.dispose()
+        await bootedSession?.whenToolChildClosed()
         rmSync(rootDir, { recursive: true, force: true })
       }
     },

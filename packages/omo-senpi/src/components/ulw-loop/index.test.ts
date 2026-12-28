@@ -3,7 +3,6 @@ import { execFileSync } from "node:child_process"
 import { join } from "node:path"
 
 import { dispatchRunEnd, FakeExtensionAPI } from "../../../test-support/fake-extension-api"
-import { ULW_LOOP_FOOTER_FRAMES } from "./footer-status"
 import { createUlwLoopComponent } from "./index"
 import {
   activeStatus,
@@ -279,19 +278,18 @@ describe("omo-senpi ulw-loop continuation", () => {
       const outputs = [completeStatus(), activeStatus()]
       const calls: Array<{ cwd: string; sessionId: string }> = []
       const footerCalls: Array<{ key: string; text: string | undefined }> = []
+      const footerStatus = {
+        isGoalActive: () => true,
+        now: () => 0,
+        timers: { set: () => 1, clear: () => undefined },
+      }
       await createUlwLoopComponent({
         readStatus: async (cwd, sessionId) => {
           calls.push({ cwd, sessionId })
           return { code: 0, stdout: outputs.shift() ?? activeStatus() }
         },
         planExists: () => true,
-        footerStatus: {
-          isGoalActive: () => true,
-          timers: {
-            set: () => 1,
-            clear: () => undefined,
-          },
-        },
+        footerStatus,
       }).register(pi, { logger: createLogger(), config: { getFlag: () => false } })
       const eventCtx = sessionEventCtx("/repo", {
         ui: {
@@ -309,7 +307,89 @@ describe("omo-senpi ulw-loop continuation", () => {
         { cwd: "/repo", sessionId: TEST_SESSION_ID },
         { cwd: "/repo", sessionId: TEST_SESSION_ID },
       ])
-      expect(footerCalls).toEqual([{ key: "ulw-loop", text: ULW_LOOP_FOOTER_FRAMES[0] }])
+      expect(footerCalls).toEqual([{ key: "ulw-loop", text: "⚡ ⠋ ultraworking" }])
     }
+  })
+
+  it("#given agent_end is reading status #when user input arrives #then stale continuation is discarded for every input mode", async () => {
+    const modes: Array<"followUp" | "steer" | undefined> = ["followUp", "steer", undefined]
+
+    for (const streamingBehavior of modes) {
+      let releaseStatus: ((result: { code: number; stdout: string }) => void) | undefined
+      let markStatusRead: (() => void) | undefined
+      const statusRead = new Promise<{ code: number; stdout: string }>((resolve) => {
+        releaseStatus = resolve
+      })
+      const statusReadEntered = new Promise<void>((resolve) => {
+        markStatusRead = resolve
+      })
+      let statusReads = 0
+      const pi = new FakeExtensionAPI()
+      await createUlwLoopComponent({
+        readStatus: async () => {
+          statusReads += 1
+          if (statusReads === 1) {
+            markStatusRead?.()
+            return statusRead
+          }
+          return { code: 0, stdout: activeStatus("RACE") }
+        },
+        planExists: () => true,
+      }).register(pi, { logger: createLogger(), config: { getFlag: () => false } })
+
+      const agentEnd = pi.dispatch(
+        "agent_end",
+        { type: "agent_end", messages: [{ role: "assistant", stopReason: "stop" }] },
+        sessionEventCtx("/repo"),
+      )
+      await statusReadEntered
+      await pi.dispatch(
+        "input",
+        {
+          type: "input",
+          text: "user input",
+          source: "interactive",
+          ...(streamingBehavior === undefined ? {} : { streamingBehavior }),
+        },
+        sessionEventCtx("/repo"),
+      )
+      releaseStatus?.({ code: 0, stdout: activeStatus("RACE") })
+      await agentEnd
+      await pi.dispatch("agent_settled", { type: "agent_settled" }, sessionEventCtx("/repo"))
+
+      expect(pi.messages).toHaveLength(0)
+      expect(statusReads).toBe(streamingBehavior === undefined ? 1 : 2)
+    }
+  })
+
+  it("#given agent_end has no interleaving input #when status resolves #then the continuation remains eligible", async () => {
+    let releaseStatus: ((result: { code: number; stdout: string }) => void) | undefined
+    let markStatusRead: (() => void) | undefined
+    const statusRead = new Promise<{ code: number; stdout: string }>((resolve) => {
+      releaseStatus = resolve
+    })
+    const statusReadEntered = new Promise<void>((resolve) => {
+      markStatusRead = resolve
+    })
+    const pi = new FakeExtensionAPI()
+    await createUlwLoopComponent({
+      readStatus: async () => {
+        markStatusRead?.()
+        return statusRead
+      },
+      planExists: () => true,
+    }).register(pi, { logger: createLogger(), config: { getFlag: () => false } })
+
+    const agentEnd = pi.dispatch(
+      "agent_end",
+      { type: "agent_end", messages: [{ role: "assistant", stopReason: "stop" }] },
+      sessionEventCtx("/repo"),
+    )
+    await statusReadEntered
+    releaseStatus?.({ code: 0, stdout: activeStatus("CONTROL") })
+    await agentEnd
+    await pi.dispatch("agent_settled", { type: "agent_settled" }, sessionEventCtx("/repo"))
+
+    expect(pi.messages).toHaveLength(1)
   })
 })

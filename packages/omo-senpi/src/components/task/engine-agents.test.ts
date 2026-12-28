@@ -4,9 +4,10 @@ import { join } from "node:path"
 import { afterEach, describe, expect, test } from "bun:test"
 
 import { loadOmoConfig } from "@oh-my-opencode/omo-config-core"
-import { BUILTIN_AGENTS, buildTaskToolDescription } from "@oh-my-opencode/senpi-task"
+import { BUILTIN_AGENTS, buildTaskToolDescription, resolveAgent } from "@oh-my-opencode/senpi-task"
 
 import { FakeExtensionAPI } from "../../../test-support/fake-extension-api"
+import { loadSenpiOmoConfig, resolveSenpiAgentPromptAppends } from "../config-resolution"
 import { composeTaskEngine, type TaskEngine } from "./engine"
 
 const tempRoots: string[] = []
@@ -58,6 +59,11 @@ function advertisedPlanGatedAgentNames(engine: TaskEngine): string {
   return (end < 0 ? rest : rest.slice(0, end)).trim()
 }
 
+function resolvedInstructions(result: ReturnType<typeof resolveAgent>): string | undefined {
+  if (result.kind !== "resolved") throw new Error(`expected a resolved agent, got ${result.kind}`)
+  return result.instructions
+}
+
 describe("task engine builtin agent overlay", () => {
   test("#given no omo.json agents #when the engine resolves agents #then the builtin curated agents are present", () => {
     // given / when
@@ -66,7 +72,6 @@ describe("task engine builtin agent overlay", () => {
     // then
     expect(Object.keys(engine.agents).sort()).toEqual([
       "explore",
-      "librarian",
       "omo-native-code-reviewer",
       "omo-native-gate-reviewer",
       "omo-native-qa-executor",
@@ -90,7 +95,53 @@ describe("task engine builtin agent overlay", () => {
     expect(explore?.model).toBe("acme/custom-1")
     expect(explore?.prompt).toBe(BUILTIN_AGENTS["explore"]?.prompt)
     expect(explore?.tools?.length).toBe(BUILTIN_AGENTS["explore"]?.tools?.length)
-    expect(explore?.tools).toContainEqual({ pattern: "x_search", allow: false })
+    expect(explore?.tools).toContainEqual({ pattern: "x_search", allow: true })
+  })
+
+  test("#given an omo.json prompt_append for a builtin agent #when resolved #then the append lands after the builtin prompt", () => {
+    // given
+    const cwd = tempProject()
+    writeOmoJson(cwd, { agents: { explore: { prompt_append: "Prefer the smallest correct change." } } })
+
+    // when
+    const result = resolveAgent("explore", composeIn(cwd).agents, undefined, { modelOverride: "acme/any-1" })
+
+    // then
+    expect(resolvedInstructions(result)).toBe(
+      `${BUILTIN_AGENTS["explore"]?.prompt}\nPrefer the smallest correct change.`,
+    )
+  })
+
+  test("#given an omo.json prompt_append file reference inside the project #when resolved #then the file content lands after the builtin prompt", () => {
+    // given
+    const cwd = tempProject()
+    writeFileSync(join(cwd, "append.md"), "Read the diff first.")
+    writeOmoJson(cwd, { agents: { explore: { prompt_append: "file://./append.md" } } })
+    const loaded = loadSenpiOmoConfig({ cwd, env: { HOME: cwd } })
+    const engine = composeTaskEngine({
+      pi: new FakeExtensionAPI(),
+      omoConfig: loaded.config,
+      agentPromptAppends: resolveSenpiAgentPromptAppends(loaded, { cwd, env: { HOME: cwd } }).appends,
+      cwd,
+      sharedParentTools: () => [],
+    })
+
+    // when
+    const result = resolveAgent("explore", engine.agents, undefined, { modelOverride: "acme/any-1" })
+
+    // then
+    expect(resolvedInstructions(result)).toBe(`${BUILTIN_AGENTS["explore"]?.prompt}\nRead the diff first.`)
+  })
+
+  test("#given no prompt_append for a builtin agent #when resolved #then the persona is the builtin prompt byte for byte", () => {
+    // given
+    const cwd = tempProject()
+
+    // when
+    const result = resolveAgent("explore", composeIn(cwd).agents, undefined, { modelOverride: "acme/any-1" })
+
+    // then
+    expect(resolvedInstructions(result)).toBe(BUILTIN_AGENTS["explore"]?.prompt)
   })
 
   test("#given an omo.json-only agent #when the engine resolves agents #then it is appended alongside the builtins", () => {
@@ -104,7 +155,6 @@ describe("task engine builtin agent overlay", () => {
     // then
     expect(Object.keys(engine.agents).sort()).toEqual([
       "explore",
-      "librarian",
       "omo-native-code-reviewer",
       "omo-native-gate-reviewer",
       "omo-native-qa-executor",
@@ -136,7 +186,7 @@ describe("task engine builtin agent overlay", () => {
     const engine = composeIn(cwd)
 
     // then
-    for (const name of ["explore", "librarian", "plan-consultant", "plan-reviewer"]) {
+    for (const name of ["explore", "plan-consultant", "plan-reviewer"]) {
       expect(engine.agents[name]?.executionMode).toBe("in-process")
     }
   })
@@ -175,7 +225,7 @@ describe("task engine builtin agent overlay", () => {
 
     // when / then
     expect(advertisedAgentNames(engine)).toBe(
-      "explore, librarian, omo-native-code-reviewer, omo-native-gate-reviewer, omo-native-qa-executor",
+      "explore (code, library docs, GitHub), omo-native-code-reviewer, omo-native-gate-reviewer, omo-native-qa-executor",
     )
     expect(advertisedPlanGatedAgentNames(engine)).toBe("plan-consultant, plan-reviewer")
   })
@@ -191,7 +241,7 @@ describe("task engine builtin agent overlay", () => {
     // then
     expect(engine.agents["plan-reviewer"]?.disable).toBe(true)
     expect(advertisedAgentNames(engine)).toBe(
-      "explore, librarian, omo-native-code-reviewer, omo-native-gate-reviewer, omo-native-qa-executor",
+      "explore (code, library docs, GitHub), omo-native-code-reviewer, omo-native-gate-reviewer, omo-native-qa-executor",
     )
     expect(advertisedPlanGatedAgentNames(engine)).toBe("plan-consultant")
   })

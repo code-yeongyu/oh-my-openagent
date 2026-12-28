@@ -46,6 +46,7 @@ describe("supervisor spawn environment", () => {
             transcript: join(payloadDir, "transcript.jsonl"),
             persona: join(payloadDir, "persona.md"),
             prompt: join(payloadDir, "prompt.md"),
+            commitMessage: join(payloadDir, "commit-message.txt"),
           },
           mergePolicy: "auto",
           worktree: {

@@ -1,6 +1,28 @@
 import { packageName as protocolPackageName } from "@oh-my-opencode/omo-computer-protocol"
 
-/** Typed facade, transports, fleet controller, run cell and error mapper of computer-use v3. */
+export type { AppState } from "./apps.ts"
+export { type ChildEngine, type LaunchOptions, launchEngine } from "./engine.ts"
+export {
+  cancelled,
+  EngineRefusal,
+  type EngineTransportCode,
+  EngineTransportError,
+  NOT_SENT,
+  type StaleRefError,
+} from "./errors.ts"
+export {
+  type Accept,
+  ComputerCellStopped,
+  createComputerSdk,
+  type ActionReply,
+  type CellStop,
+  type ComputerEngine,
+  // The name the tool package still imports for any engine it is given.
+  type ComputerEngine as FakeEngine,
+  type ReturnedObservation,
+} from "./session.ts"
+export { type ComputerStep, type EngineStep, invalidArguments } from "./steps.ts"
+
 export const packageName = "@oh-my-opencode/omo-computer-sdk" as const
 
 /** The packages this one depends on, exactly the edges of the architecture table. */

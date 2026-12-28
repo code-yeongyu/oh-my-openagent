@@ -43,7 +43,10 @@ export function createWorkpoolEngine(
   const awaitingAck = new Set<string>()
   const emit = (event: WorkpoolEvent): void => {
     for (const listener of listeners) listener(event)
-    if (event.kind === "item_result" || event.kind === "worker_idle" || event.kind === "cancelled")
+    // A rejected item has no worker to signal idle. Uncertain delivery still awaits reconciliation.
+    const rejected =
+      event.kind === "admission_failed" && event.item_id !== undefined && event.error?.code !== "delivery_uncertain"
+    if (event.kind === "item_result" || event.kind === "worker_idle" || event.kind === "cancelled" || rejected)
       flushAggregate(event.pool_id)
   }
   function persistAggregate(
@@ -71,6 +74,24 @@ export function createWorkpoolEngine(
     if (pool.aggregate?.delivered === true && pool.aggregate.generation === pool.generation) return
     if (awaitingAck.has(key) || (pool.aggregate?.accepted === true && pool.aggregate.generation === pool.generation))
       return
+    // A lost acknowledgment can still be replaced by the worker's durable yield when its turn ends.
+    if (pool.status === "closing") {
+      for (const { binding, error, yield_sha256 } of pool.items) {
+        if (
+          error?.code !== "delivery_uncertain" ||
+          yield_sha256 !== undefined ||
+          binding?.generation !== pool.generation
+        )
+          continue
+        const worker = pool.workers.find((worker) => worker.task_id === binding.task_id)
+        if (
+          worker?.status === "busy" &&
+          worker.run_epoch === binding.run_epoch &&
+          admission.get(binding.task_id)?.notification.run_epoch === binding.run_epoch
+        )
+          return
+      }
+    }
     awaitingAck.add(key)
     const started = deliverAggregate(
       pool,
@@ -88,7 +109,7 @@ export function createWorkpoolEngine(
     )
     if (!started) awaitingAck.delete(key)
   }
-  let checkPolicy = (agent: WorkpoolAgent, _parent: string): void => {
+  let checkPolicy = (agent: WorkpoolAgent, _parent: string, _cwd: string): void => {
     if (agent.subagent_type === undefined) return
     const verdict = evaluateInvocationGuard(agent.subagent_type, EMPTY_SKILL_INVOCATIONS)
     if (verdict.kind === "deny") throw new WorkpoolError("policy_denied", verdict.message)
@@ -97,7 +118,7 @@ export function createWorkpoolEngine(
     store,
     admission,
     emit,
-    authorize: (pool) => checkPolicy(pool.agent, pool.parent_session_id),
+    authorize: (pool) => checkPolicy(pool.agent, pool.parent_session_id, pool.worker_spec.start.cwd),
   })
   function assertParent(caller: Pick<WorkpoolCaller, "sessionId">): void {
     if (caller.sessionId.trim().length === 0)
@@ -146,7 +167,7 @@ export function createWorkpoolEngine(
         "Parent-defined worker tools need a live JavaScript kernel capability.",
       )
     }
-    checkPolicy(input.agent, caller.sessionId)
+    checkPolicy(input.agent, caller.sessionId, caller.cwd)
     const pool = store.create(
       caller,
       { ...input, mode: input.mode ?? WORKPOOL_DEFAULT_MODE, tools: names },
@@ -257,7 +278,7 @@ export function createWorkpoolEngine(
     yieldResults,
     waitForEvent,
     ...createPoolRunPause({ store, admission, stop: dispatcher.cancel, attach: dispatcher.attach }),
-    setSpawnPolicy: (policy: (agent: WorkpoolAgent, parent: string) => void) => {
+    setSpawnPolicy: (policy: (agent: WorkpoolAgent, parent: string, cwd: string) => void) => {
       checkPolicy = policy
     },
     ownsTask: (taskId: string) =>

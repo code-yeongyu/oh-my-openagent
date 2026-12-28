@@ -19,10 +19,13 @@ describe("omo-ai release channel", () => {
 
   test("#given a bun global install #then the bun command follows the same channel", () => {
     const root = "/home/u/.bun/install/global/node_modules/omo-ai"
-    expect(updateTarget(root, "linux", "5.0.0")).toMatchObject({ manager: "bun", argv: ["bun", "add", "-g", "omo-ai"] })
+    expect(updateTarget(root, "linux", "5.0.0")).toMatchObject({
+      manager: "bun",
+      argv: ["bun", "add", "-g", "--trust", "omo-ai"],
+    })
     expect(updateTarget(root, "linux", "5.0.1-beta.1")).toMatchObject({
       manager: "bun",
-      argv: ["bun", "add", "-g", "omo-ai@beta"],
+      argv: ["bun", "add", "-g", "--trust", "omo-ai@beta"],
     })
   })
 })

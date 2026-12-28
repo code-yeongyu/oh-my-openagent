@@ -11,6 +11,7 @@ test("port-based session verifies and uses supplied transports without CLI authe
     const transport = createHttpTransport(f.options)
     const outcome = await openAccountSession({
       account: ACCOUNT,
+      serviceDeviceId: "service-device",
       keyring: f.keyring,
       pinDir: f.input.pinDir,
       spaceId: new Uint8Array(16),

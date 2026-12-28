@@ -1,7 +1,8 @@
 #!/usr/bin/env bun
 import { createOmoJsonSchema } from "./build-omo-schema-document"
 
-const SCHEMA_OUTPUT_PATH = "assets/omo.schema.json"
+// Under dist/ (ignored): the committed assets/omo.schema.json is written only by the release stamp (#13256).
+const SCHEMA_OUTPUT_PATH = "dist/omo.schema.json"
 
 async function main() {
   console.log("Generating omo JSON Schema...")

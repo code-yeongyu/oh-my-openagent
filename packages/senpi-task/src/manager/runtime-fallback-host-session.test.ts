@@ -9,6 +9,7 @@ import { createTaskRecordStore } from "../store"
 import { baseSpec, cleanupProjects, FakeRunner, makeManager, settings, tempProject } from "./__fixtures__/manager-fakes"
 import { createTaskManager } from "./manager"
 import { NO_HOST_ENDPOINT } from "../lifecycle/host-session"
+import { ownedTaskState } from "../store/__fixtures__/owned-task-state"
 
 afterEach(cleanupProjects)
 
@@ -112,13 +113,18 @@ describe("runtime fallback of a daemon-session child", () => {
     const parentPid = recorded.host_pid
     const daemonSide = hostLifecycleDeps({ store, hostPid: parentPid + 1, isAlive: (pid) => pid === parentPid })
     // The holder's session is still running on the daemon; only the fallback task's rung was closed.
+    const holding = store.load(holder.task_id)?.host_session
+    const handle = runner.handles.get(holder.task_id)?.handle
+    if (!holding || !handle) throw new Error("expected the live holder's host session")
     daemonSide.daemon.hold(sessionFor(holder.task_id, NEXT).sessionPath)
+    Object.assign(handle, daemonSide.daemon.attachedStop(holding))
     const sweep = await createTaskLifecycle(daemonSide.deps).reconcileOnSessionStart("next-rung-child-session")
     expect(sweep.outcomes).toContainEqual({ task_id: task.task_id, kind: "deferred", reason: "foreign_live_owner" })
     expect(daemonSide.respawned.filter((entry) => entry.task_id === task.task_id)).toEqual([])
     expect(store.load(task.task_id)?.notification.run_epoch).toBe(between?.notification.run_epoch)
 
     expect((await manager.cancelTask(holder.task_id)).kind).toBe("cancelled")
+    expect(daemonSide.daemon.closed).toEqual([holding.session_path])
     await runner.nextRungStarted.promise
     expect(store.load(task.task_id)?.host_session?.session_path).toBe(sessionFor(task.task_id, NEXT).sessionPath)
     expect(store.load(task.task_id)?.fallback_handoff_epoch).toBeUndefined()
@@ -127,7 +133,7 @@ describe("runtime fallback of a daemon-session child", () => {
   test("#given the failed rung's session is still closing #when a daemon-side session reconciles #then the live parent keeps its task and only the next rung's result lands", async () => {
     // given
     const runner = new SlowCloseRunner()
-    const store = createTaskRecordStore({ project_dir: tempProject() })
+    const store = createTaskRecordStore(ownedTaskState(tempProject()))
     const config = settings({ default_execution_mode: "process" })
     const owner = createTaskManager({
       store,

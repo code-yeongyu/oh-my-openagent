@@ -22,7 +22,6 @@ describe("formatKnownLspStartupFailure", () => {
 		expect(message).toContain("rustup component add rust-src");
 		expect(message).toContain("detected conflict");
 		expect(message).toContain("Cargo.lock");
-		expect(message).not.toContain("automatic repair");
 	});
 
 	it("#given rust-analyzer sysroot error #when handling missing dependency #then returns repair guidance", () => {

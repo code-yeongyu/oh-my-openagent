@@ -1,11 +1,11 @@
 import { readFileSync, writeFileSync } from "node:fs"
-import { homedir } from "node:os"
+import { userHomeDir } from "./agent-dir.js"
 import { join, resolve } from "node:path"
 import { packageRoot } from "./package-paths.js"
 
 export function migrateLegacyBunGlobalManifest(
   root = packageRoot,
-  home = process.env.HOME || process.env.USERPROFILE || homedir(),
+  home = process.env.HOME || process.env.USERPROFILE || userHomeDir(),
 ) {
   if (resolve(root) !== resolve(home, "node_modules", "omo-ai")) return false
 

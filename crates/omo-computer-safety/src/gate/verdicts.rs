@@ -33,13 +33,16 @@ verdicts! {
 
 verdicts! {
     /// Gate 6: consent and per-app scope.
-    ConsentRefusal [6] {
+    ConsentRefusal [8] {
         AppScope => ControlRequired(AppScope),
         DeniedApp => ControlRequired(DeniedApp),
         DeniedThisTurn => ControlRequired(DeniedThisTurn),
         UserStopped => ControlRequired(UserStopped),
         IdentityChanged => ControlRequired(IdentityChanged),
         ConsentOff => ControlRequired(ConsentOff),
+        // Row 21: the consent file differs from the host's last write; no stored exec tier.
+        Tampered => ControlRequired(Tampered),
+        TierMissing => ControlRequired,
     }
 }
 
@@ -59,8 +62,11 @@ verdicts! {
 }
 
 verdicts! {
-    /// Gate 8: the foreground grant, the presence surface, the locks and reservations.
-    LeaseRefusal [12] {
+    /// Gate 8: the input guard, the presence surface, the foreground grant, the locks and
+    /// reservations.
+    LeaseRefusal [13] {
+        /// Nothing on this host withholds the user's own input from a lease.
+        NoInputGuard => StopPathUnavailable(NoListener),
         Grant => ControlRequired,
         HeadlessHost => ControlRequired(HeadlessHost),
         LeaseMissing => ControlRequired(LeaseMissing),

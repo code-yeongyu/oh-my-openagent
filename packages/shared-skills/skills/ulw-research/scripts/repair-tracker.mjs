@@ -80,13 +80,13 @@ export function isArtifactOk({ bytes, renders }) {
   return Number.isFinite(bytes) && bytes >= MIN_ARTIFACT_BYTES && Number.isFinite(renders) && renders >= MIN_RENDERS
 }
 
-export function measureOf(defects) {
+function measureOf(defects) {
   const measure = [0, 0, 0]
   for (const defect of defects) measure[SEVERITY_INDEX[DEFECT_CODES[defect.code].severity]] += 1
   return measure
 }
 
-export function signatureOf(defects) {
+function signatureOf(defects) {
   return [...new Set(defects.map((defect) => defect.code))].sort().join("|")
 }
 

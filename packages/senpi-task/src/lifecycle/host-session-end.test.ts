@@ -53,21 +53,41 @@ describe("endHostSessionChild confirms an end once and the cancel reuses it", ()
     expect(harness.view.presentCalls).toBe(0)
   })
 
-  test("#given a cancel already pending #when task_cancel runs again #then it joins with the generic reason and starts nothing new", async () => {
+  test("#given a cancel already pending #when task_cancel runs again #then it joins without losing the known reason or starting another pass (#11793)", async () => {
     // given
-    const harness = cancelHarness({ taskId: "st_0c000003" })
-    const first = await harness.engine.cancelTask("st_0c000003")
+    // Hold a real retry in flight. An empty schedule is already exhausted by the repeat (#11793).
+    const backoff = Promise.withResolvers<void>()
+    const harness = cancelHarness({
+      taskId: "st_0c000003",
+      deps: {
+        hostRetry: {
+          maxDrainAttempts: 1,
+          defaultRetryAfterMs: 0,
+          daemonLossBackoffMs: [],
+          deferredRetryBackoffMs: [10],
+          wait: () => backoff.promise,
+        },
+      },
+    })
+    const firstPass = harness.engine.cancelTask("st_0c000003")
+    const duringPass = await harness.engine.cancelTask("st_0c000003")
+    const first = await firstPass
     const probesAfterFirst = harness.view.presentCalls
 
     // when
     const second = await harness.engine.cancelTask("st_0c000003")
 
     // then
+    expect(duringPass).toMatchObject({ kind: "cancel_pending", reason: "cancel requested, child unreachable" })
     expect(first).toMatchObject({ kind: "cancel_pending", reason: "generation_cannot_cancel" })
-    expect(second).toMatchObject({ kind: "cancel_pending", reason: "cancel requested, child unreachable" })
+    expect(second).toMatchObject({ kind: "cancel_pending", reason: "generation_cannot_cancel" })
     expect(eventsOf(harness, "cancel_requested")).toHaveLength(1)
     expect(harness.stopRequests).toEqual(["st_0c000003"])
     expect(harness.view.presentCalls).toBe(probesAfterFirst)
+    const settled = harness.nextSettlement()
+    backoff.resolve()
+    await settled
+    expect(harness.stopSettlements).toEqual(["st_0c000003"])
   })
 
   test("#given a steering port without the cancel member #when task_cancel runs #then the cancel stays pending and no stop is requested", async () => {

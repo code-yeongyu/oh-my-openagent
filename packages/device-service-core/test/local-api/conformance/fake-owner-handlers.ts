@@ -1,17 +1,22 @@
 import { writeFileSync } from "node:fs"
 import { join } from "node:path"
 import type { DeviceRef, LocalRequest, Status } from "../../../src/local-api/protocol.ts"
-import { assertNever } from "../../../src/local-api/validate-fields.ts"
+import { compareVersions } from "../../../src/release/version.ts"
 import { deliveryHandler } from "./fake-owner-deliveries.ts"
+import { machineHandler } from "./fake-owner-machine.ts"
 import { sessionHandler } from "./fake-owner-sessions.ts"
 import { type Conn, eventOf, ok, type Outcome, type OwnerState, refuse } from "./fake-owner-state.ts"
 
 // The requests the vendored client added that no omo test drives: this owner refuses them unsupported.
 export const UNSERVED_REQUEST_TYPES: readonly string[] = [
+  "control.hand_link.approvals.get",
+  "control.hand_link.approvals.set",
+  "control.hand_link.get",
+  "control.hand_link.set",
   "control.remote_commands.get",
   "control.remote_commands.set",
-  "endpoints.list",
-  "machine.batch",
+  "hosted.attachment",
+  "hosted.sessions",
   "machine.batch_part",
   "machine.cancel",
   "machine.credit",
@@ -22,6 +27,7 @@ export const UNSERVED_REQUEST_TYPES: readonly string[] = [
   "owner.update_committed",
   "session.presenter_open",
   "session.presenter_send",
+  "session.read_stored",
   "sessions.events.subscribe",
 ]
 
@@ -76,7 +82,15 @@ export const dispatch = (state: OwnerState, conn: Conn, request: LocalRequest): 
       if (!("agent_dir" in request)) return refuse("unsupported", "this test owner registers agent dirs only")
       state.endpoints.delete(request.agent_dir)
       return ok()
+    // docs/local-api.md: relay daemon 0.1.35 (#1266) added the list; an older service does not know the request type.
+    case "endpoints.list":
+      if (compareVersions(state.world.service_version, "0.1.35") < 0)
+        return refuse("unknown_type", "this version defines no such request")
+      return ok({ agent_dirs: [...state.endpoints].toSorted() })
     case "devices.list":
+      // The account precondition the real owner applies (#14881): a device with no sign-in is refused the
+      // vocabulary's signed-out answer, driven by the same world state the status handler reports.
+      if (state.status.device === null) return refuse("signed_out", "this device is not signed in")
       return ok({ devices: state.world.devices })
     case "enforcement.report": {
       if (role !== "desktop") return refuse("forbidden", "only a desktop client reports enforcement")
@@ -118,9 +132,10 @@ export const dispatch = (state: OwnerState, conn: Conn, request: LocalRequest): 
       return sessionHandler(state, conn, request)
     case "session.endpoints": {
       const endpoints = state.world.endpoints?.[request.device]
+      const primary = request.primary === true ? state.world.primary?.[request.device] : undefined
       return endpoints === undefined
         ? refuse("unsupported", "that device names no engine endpoints")
-        : ok({ endpoints: [...endpoints] })
+        : ok({ endpoints: [...endpoints], ...(primary === undefined ? {} : { primary }) })
     }
     case "session.locate": {
       const located = state.world.located?.[request.device]
@@ -137,6 +152,8 @@ export const dispatch = (state: OwnerState, conn: Conn, request: LocalRequest): 
     case "delivery.drained":
     case "peer.admitted":
       return deliveryHandler(state, conn, request)
+    case "machine.batch":
+      return machineHandler(state, conn, request)
     default:
       return refuse("unsupported", `this test owner does not serve ${request.type}`)
   }

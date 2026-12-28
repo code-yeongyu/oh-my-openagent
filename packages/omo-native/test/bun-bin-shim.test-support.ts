@@ -1,4 +1,11 @@
+import { readFileSync } from "node:fs"
 import { join } from "node:path"
+
+// The shipped first two lines of bin/omo.js: the Windows-shim shebang and the sh launcher line.
+const shipped = readFileSync(new URL("../bin/omo.js", import.meta.url), "utf8")
+export const SHIPPED_HEAD = shipped.slice(0, shipped.indexOf("\n", shipped.indexOf("\n") + 1) + 1)
+/** The uid every recorded file is owned by, and the uid the unit surface runs as. */
+const OWNER_UID = 501
 
 export const POSIX_HOME = "/home/dev"
 
@@ -9,7 +16,7 @@ export const POSIX_HOME = "/home/dev"
 // returns `skipped-platform` on Windows, so there is no Windows behaviour here left to cover.
 export const NON_POSIX_HOST = process.platform === "win32"
 
-export type ShimStats = { isSymbolicLink(): boolean; isFile(): boolean }
+export type ShimStats = { isSymbolicLink(): boolean; isFile(): boolean; uid?: number; mode?: number }
 
 export type Options = {
   scriptPath?: string
@@ -27,6 +34,7 @@ export type Options = {
   symlink?: (target: string, path: string) => void
   remove?: (path: string, options: { force: boolean }) => void
   pid?: number
+  uid?: number
   warn?: (message: string) => void
 }
 
@@ -53,7 +61,7 @@ export function stockLinkTarget(): string {
 
 /** Drives the unit surface with recorded filesystem operations, so no assertion touches the host. */
 export function recorder(inputFiles: Record<string, string> = {}) {
-  const files = { [bunTreePackage(join(POSIX_HOME, ".bun"))]: "#!/usr/bin/env node\nexport {}\n", ...inputFiles }
+  const files = { [bunTreePackage(join(POSIX_HOME, ".bun"))]: `${SHIPPED_HEAD}export {}\n`, ...inputFiles }
   const written: Array<{ path: string; content: string; mode: number }> = []
   const renamed: Array<{ from: string; to: string }> = []
   const chmodded: Array<{ path: string; mode: number }> = []
@@ -72,6 +80,8 @@ export function recorder(inputFiles: Record<string, string> = {}) {
       return {
         isSymbolicLink: () => links.has(path),
         isFile: () => !links.has(path) && path in files,
+        uid: OWNER_UID,
+        mode: 0o100755,
       }
     },
     readFile: (path: string): string => {
@@ -126,6 +136,7 @@ export function baseInput(scriptPath: string, overrides: Partial<Options> = {}) 
     exists: existsOnly(bunPath),
     realpath: identityRealpath,
     pid: 4242,
+    uid: OWNER_UID,
     ...overrides,
   }
   return { options, bunRootDir, bunPath }

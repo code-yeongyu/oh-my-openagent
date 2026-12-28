@@ -7,7 +7,7 @@ use std::sync::Arc;
 use parking_lot::Mutex;
 use senpi_desktop_core::backend::ScreenProbe;
 use senpi_desktop_core::error::DesktopError;
-use senpi_desktop_core::types::{DisplaySelector, ScreenState, Target};
+use senpi_desktop_core::types::{DisplaySelector, ScreenLockState, ScreenState, Target};
 
 use crate::request::Op;
 
@@ -17,6 +17,11 @@ use crate::request::Op;
 pub(crate) struct ScreenNotes(Arc<Mutex<Option<Arc<dyn ScreenProbe>>>>);
 
 impl ScreenNotes {
+    pub(crate) fn picture_state(&self) -> senpi_desktop_core::protocol_results::PictureState {
+        let probe = self.0.lock().clone();
+        probe.map_or(senpi_desktop_core::protocol_results::PictureState::Unknown, |p| p.picture_state())
+    }
+
     pub(crate) fn install(&self, probe: Option<Arc<dyn ScreenProbe>>) {
         *self.0.lock() = probe;
     }
@@ -25,6 +30,11 @@ impl ScreenNotes {
     pub(crate) fn live(&self, display: Option<&DisplaySelector>) -> Option<ScreenState> {
         let probe = self.0.lock().clone();
         probe.map(|probe| probe.screen_state(display))
+    }
+
+    pub(crate) fn display_status(&self) -> Option<(Option<ScreenLockState>, bool)> {
+        let probe = self.0.lock().clone();
+        probe.map(|probe| probe.display_status())
     }
 
     /// Names the lock or display sleep in a failure they may have caused.

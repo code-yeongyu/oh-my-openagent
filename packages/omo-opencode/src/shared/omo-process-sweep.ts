@@ -26,7 +26,7 @@ const defaultSweeps: OmoFamilySweeps = {
   sweepStaleLspDaemons: sweepStaleLspDaemonVersions,
 }
 
-export async function sweepOrphanedLspDaemonProxiesBestEffort(
+async function sweepOrphanedLspDaemonProxiesBestEffort(
   options: OmoFamilySweepOptions,
   sweep: typeof sweepOrphanedLspDaemonProxies = sweepOrphanedLspDaemonProxies,
 ): Promise<void> {
@@ -41,7 +41,7 @@ export async function sweepOrphanedLspDaemonProxiesBestEffort(
   }
 }
 
-export async function sweepStaleLspDaemonVersionsBestEffort(
+async function sweepStaleLspDaemonVersionsBestEffort(
   options: OmoFamilySweepOptions,
   sweep: typeof sweepStaleLspDaemonVersions = sweepStaleLspDaemonVersions,
 ): Promise<void> {

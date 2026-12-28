@@ -1,10 +1,9 @@
-import { existsSync } from "node:fs"
 import { join } from "node:path"
 
 import { isEngineCommand } from "./bin/lib/engine-commands.js"
-import { LAUNCH_SPEC_FILENAME } from "./bin/lib/launch-spec-mode.js"
+import { withProductLaunchSpec } from "./bin/lib/host-launch.js"
 import { isSelfUpdate, updateUsageAnswer } from "./bin/lib/update-args.js"
-import { serviceAccountsOpen } from "../omo-opencode/src/cli/service-auth/accounts-gate"
+import { serviceAccountsOpen } from "../account-core/src/accounts-gate"
 import {
   parsesAsBareClosedLogin,
   parsesAsClosedDeviceLogin,
@@ -28,6 +27,8 @@ export function trustLaunchKind(
   args: readonly string[],
 ): "static" | "long-lived" | "short-host-cli" | "one-shot-network" | "local-only" {
   if (args.length === 1 && ["--version", "-v", "--help"].includes(args[0] ?? "")) return "static"
+  // `omo telemetry` only reads and writes the user's omo.jsonc.
+  if (args[0] === "telemetry") return "static"
   if (isSelfUpdate(args) && updateUsageAnswer(args) !== undefined) return "static"
   // While accounts are closed, a login argv that is neither the device form nor the bare form (#13265) refuses from
   // the build switch alone and opens no connection: a static answer, the way update usage is static beside the network
@@ -75,28 +76,9 @@ function carriesLaunchProfile(options: readonly string[]): boolean {
   )
 }
 
-function startsHost(options: readonly string[]): boolean {
-  if (options[0] !== "host") return false
-  return options[1] === "ensure" || options[1] === "handoff" || (options[1] === "session" && options[2] === "open")
-}
-
-/**
- * A host this runtime starts loads its plugin through this runtime's own launch spec, as `omo daemon` already passes
- * it. Without one the engine predicts a host with no extensions while the host child, re-entering this wrapper,
- * would load the plugin, so the two runtime ids could never agree.
- */
-function withOwnLaunchSpec(args: string[], execDir: string): string[] {
-  const options = launchOptions(args)
-  if (!startsHost(options)) return args
-  if (options.some((arg) => arg === "--launch-spec" || arg.startsWith("--launch-spec="))) return args
-  const spec = join(execDir, "plugin", LAUNCH_SPEC_FILENAME)
-  if (!existsSync(spec)) return args
-  return [...options, "--launch-spec", spec, ...args.slice(options.length)]
-}
-
 export function buildSenpiArgs(args: string[], execDir: string): string[] {
   const options = launchOptions(args)
-  if (isEngineCommand(args)) return withOwnLaunchSpec(args, execDir)
+  if (isEngineCommand(args)) return withProductLaunchSpec(args, join(execDir, "plugin"))
   // `--no-extensions` is the caller owning the extension list: a memory child lists none and an
   // RPC task child lists this plugin itself, so injecting it here would load the plugin into a
   // bare child or load it twice.

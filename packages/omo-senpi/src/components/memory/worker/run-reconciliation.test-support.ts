@@ -55,7 +55,12 @@ export async function reconciliationFixture(trigger: "step-count" | "dream" = "s
     getJournal: async () => journal,
     createRunId: () => "run-orphan",
     now: () => new Date("2026-08-10T00:00:00.000Z"),
-    launcherIdentity: async () => ({ pid: 111, hostname: "fixture-host", processStart: "launcher-start" }),
+    launcherIdentity: async () => ({
+      pid: 111,
+      hostname: "fixture-host",
+      machineId: null,
+      processStart: "launcher-start",
+    }),
   })
   const snapshot = await journal.captureReflectionSnapshot()
   if (snapshot === null) throw new Error("expected snapshot")

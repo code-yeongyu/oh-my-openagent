@@ -7,10 +7,11 @@ import {
   HostSessionUnresponsiveError,
   SessionHeldElsewhereError,
 } from "../runners/rpc-host/session-wire"
-import type { SendDelivery, SendOutcome, SteeringPort } from "./types"
+import { sendNotFound } from "./engine-policy"
+import { runMoved, staleSend } from "./stale-run"
+import type { SendDelivery, SendInput, SendOutcome, SteeringPort } from "./types"
 
 const TASK_OUTPUT_SUGGESTION = "Use task_output to read the final result."
-const NOT_FOUND_SUGGESTION = "Use /tasks to see available tasks, or task_output to read a known task."
 // A drain re-reads the queue after each delivered batch, so a child whose deliveries keep queueing
 // more messages could drain forever. Each pass yields to the event loop (timers and teardown still
 // run), and a drain stops after this many passes. Nothing is stranded (#9861): a drain requested
@@ -24,11 +25,24 @@ const nextTurn = (): Promise<void> => new Promise((resolve) => setImmediate(reso
 export function createPendingSteering(port: SteeringPort, tryLoad: (taskId: string) => TaskRecord | undefined) {
   const draining = new Map<string, Promise<void>>()
   const requestedAgain = new Set<string>()
-  const nowIso = () => new Date(port.now()).toISOString()
 
-  function enqueuePending(record: TaskRecord, message: string, deliverAs: SendDelivery): SendOutcome {
+  function enqueuePending(
+    record: TaskRecord,
+    input: SendInput,
+    deliverAs: SendDelivery,
+    detachReason?: "host_draining" | "daemon_unavailable",
+  ): SendOutcome {
     let position = 0
+    let stale: SendOutcome | undefined
     const updated = port.store.mutate(record.task_id, (fresh) => {
+      // A send may survive reattachment within a run, but only the refusing epoch can be parked.
+      if (
+        runMoved(fresh, input.expectedRunEpoch) ||
+        (detachReason !== undefined && fresh.notification.run_epoch !== record.notification.run_epoch)
+      ) {
+        stale = staleSend(fresh)
+        return fresh
+      }
       if (
         (fresh.status !== "pending" && fresh.status !== "running") ||
         fresh.killed === true ||
@@ -39,16 +53,17 @@ export function createPendingSteering(port: SteeringPort, tryLoad: (taskId: stri
         // Unique per entry: a clock-plus-length id repeats after a partial drain, and clearing a
         // delivered id would then also drop the later entry that reused it.
         id: `ps-${port.now()}-${randomUUID()}`,
-        message,
+        message: input.message,
         deliver_as: deliverAs,
       }
       const queue = [...(fresh.pending_steering ?? []), entry]
       position = queue.length
-      return { ...fresh, pending_steering: queue }
+      return detachReason === undefined
+        ? { ...fresh, pending_steering: queue }
+        : { ...fresh, pending_steering: queue, residency_state: "rpc_detached", suspension_reason: detachReason }
     })
-    if (updated === null) {
-      return { kind: "not_found", reason: `No task found for "${record.task_id}".`, suggestion: NOT_FOUND_SUGGESTION }
-    }
+    if (stale !== undefined) return stale
+    if (updated === null) return sendNotFound(record.task_id)
     if (position === 0) {
       return {
         kind: "not_continuable",
@@ -108,6 +123,10 @@ export function createPendingSteering(port: SteeringPort, tryLoad: (taskId: stri
       requestedAgain.add(taskId)
       return existing
     }
+    // Nothing persisted to deliver: register no drain. A drain over an empty queue would still read as
+    // "draining" for a few ticks, and a send to the live child in that window queued behind nothing
+    // instead of steering (#10399). A message enqueued later starts its own drain from enqueuePending.
+    if (!hasDeliverableEntries(tryLoad(taskId))) return Promise.resolve()
     const work = Promise.resolve()
       .then(async () => {
         // Re-read after each delivered batch: sends accepted during delivery retain their order.
@@ -124,6 +143,10 @@ export function createPendingSteering(port: SteeringPort, tryLoad: (taskId: stri
       })
     draining.set(taskId, work)
     return work
+  }
+
+  function hasDeliverableEntries(record: TaskRecord | undefined): boolean {
+    return record?.pending_steering?.some((entry) => entry.workpool === undefined) === true
   }
 
   async function drainPending(taskId: string): Promise<boolean> {

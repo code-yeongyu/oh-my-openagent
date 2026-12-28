@@ -6,7 +6,7 @@
 // and the claim-kind checks (data-claim-kind, unsupported_verification) are fidelity-claims.mjs.
 // No model, no network.
 
-import { existsSync, readFileSync } from "node:fs"
+import { existsSync } from "node:fs"
 import { resolve, sep } from "node:path"
 
 import { sameValue, unitKey } from "./fidelity-binding.mjs"
@@ -22,7 +22,7 @@ import {
   staleRender,
   textAfter,
 } from "./fidelity-originals.mjs"
-import { snapshotCause, unreadableSnapshots } from "./fidelity-snapshot-readability.mjs"
+import { unreadableSnapshots } from "./fidelity-snapshot-readability.mjs"
 import { STRUCTURAL, clip, traceChecks } from "./fidelity-trace.mjs"
 import { fillEntriesByNode, valueUnitProblem } from "./fidelity-value-unit.mjs"
 import { parseHtml, proseText } from "./html-lite.mjs"
@@ -40,7 +40,7 @@ const bare = (text) =>
     .trim()
 
 /** The text fill renders for a quote selection: full, lead=<n>, or from=<a>;to=<b> (placeholder form accepted). */
-export function selectQuote(quote, selector) {
+function selectQuote(quote, selector) {
   const text = String(quote ?? "").trim()
   if (selector === "full") return text
   const lead = /^lead=(\d+)$/.exec(selector)

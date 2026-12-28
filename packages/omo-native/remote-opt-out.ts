@@ -15,7 +15,7 @@ import {
 } from "node:fs"
 import { basename, dirname, join } from "node:path"
 
-import { runtimeHome } from "./bin/lib/agent-dir.js"
+import { omoHomeDir, runtimeHome } from "./bin/lib/agent-dir.js"
 
 // omo#13602 (Q: remote sessions on by default, turned off with disable): `omo remote disable` records that this user
 // turned remote sessions off, so the bootstrap every omo start runs never sets them up again, even when the device
@@ -29,7 +29,8 @@ export type RemoteOptOut = {
   readonly clear: () => void
 }
 
-const remoteOptOutPath = (home: string = runtimeHome()): string => join(home, ".omo", "remote-sessions.json")
+const remoteOptOutPath = (home: string = runtimeHome()): string =>
+  join(omoHomeDir(process.env, home), "remote-sessions.json")
 
 const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
   typeof value === "object" && value !== null && !Array.isArray(value)

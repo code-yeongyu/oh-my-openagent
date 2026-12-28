@@ -1,6 +1,15 @@
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs"
+import {
+  appendFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs"
 import { tmpdir } from "node:os"
-import { join } from "node:path"
+import { dirname, join, relative } from "node:path"
 
 import { BACKEND_FILE } from "@oh-my-opencode/isolation-core"
 
@@ -13,6 +22,7 @@ import type { ManagedChildHandle } from "../child-handle"
 import { createTaskManager } from "../manager"
 import type { ChildPlanner, ManagedRunner, ManagedStartSpec, ManagerStartSpec } from "../types"
 import { categoryPlanner, makeHandle, type FakeHandle } from "./manager-fakes"
+import { ownedTaskState } from "../../store/__fixtures__/owned-task-state"
 
 const roots: string[] = []
 
@@ -82,6 +92,25 @@ export function tempGitRepo(): IsolationFixture {
   return { root, repoRoot, homeDir, projectDir }
 }
 
+/** What `git submodule add` leaves behind, without that shell script, which starts many more processes. */
+export function addSubmodule(fixture: IsolationFixture, path: string): void {
+  const { repoRoot } = fixture
+  const checkout = join(repoRoot, path)
+  const gitDir = join(repoRoot, ".git", "modules", path)
+  const source = tempGitRepo().repoRoot
+  const slashes = (value: string) => value.replaceAll("\\", "/")
+  mkdirSync(dirname(gitDir), { recursive: true })
+  // A submodule does not take over the setting tempGitRepo gives the repository around it.
+  run(repoRoot, ["git", "clone", "-c", "core.autocrlf=false", "--separate-git-dir", gitDir, source, checkout])
+  run(gitDir, ["git", "config", "--file", "config", "core.worktree", slashes(relative(gitDir, checkout))])
+  writeFileSync(join(checkout, ".git"), `gitdir: ${slashes(relative(checkout, gitDir))}\n`)
+  const [name, url] = [`[submodule "${path}"]\n`, `\turl = ${slashes(source)}\n`]
+  writeFileSync(join(repoRoot, ".gitmodules"), `${name}\tpath = ${path}\n${url}`)
+  appendFileSync(join(repoRoot, ".git", "config"), `${name}${url}\tactive = true\n`)
+  run(repoRoot, ["git", "add", ".gitmodules", path])
+  run(repoRoot, ["git", "commit", "-m", "submodule"])
+}
+
 export type ChildEdit = { readonly path: string; readonly content: string }
 
 /** A runner whose child actually writes into the cwd it was launched with, which is the only way a
@@ -122,7 +151,7 @@ export function makeIsolationManager(options: {
   readonly store?: TaskRecordStore
 }) {
   const { fixture } = options
-  const store = options.store ?? createTaskRecordStore({ project_dir: fixture.projectDir })
+  const store = options.store ?? createTaskRecordStore(ownedTaskState(fixture.projectDir))
   const isolation = options.isolation ?? createIsolationRuntime({ homeDir: fixture.homeDir })
   const manager = createTaskManager({
     store,

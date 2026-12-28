@@ -8,7 +8,7 @@ const childFixture = join(import.meta.dir, "__fixtures__", "supervisor-child.ts"
 export async function makeSupervisorRun(
   roots: string[],
   options: {
-    readonly mode: "inspect" | "graceful" | "stubborn" | "model-not-found"
+    readonly mode: "inspect" | "graceful" | "held-exit" | "stubborn" | "model-not-found"
     readonly hardDeadlineAt?: number
     readonly terminationGraceMs?: number
     readonly nextAttempt?: { readonly attempt: number; readonly model: string; readonly thinking?: string }

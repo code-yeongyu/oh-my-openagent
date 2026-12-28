@@ -1,3 +1,4 @@
+import { dispatchCall, preparesMutation } from "../../call-budget/call-deadline"
 import { normalizeThreadName } from "../addressing"
 import type { AliasError, AliasHolder, AliasRegistry, AliasResult } from "./ports"
 
@@ -21,7 +22,10 @@ const ROUTES = {
   release: "/v1/session-aliases/release",
   resolve: "/v1/session-aliases/resolve",
   of: "/v1/session-aliases/of",
+  transfer: "/v1/session-aliases/transfer",
 } as const
+// Transfers arrived in contract 1.47.0; every other route keeps the version it was written against.
+const TRANSFER_CONTRACT_VERSION = "1.47.0"
 
 // The service's alias rules, checked before anything is sent: an alias it would refuse never leaves this device.
 const SESSION_ID_SHAPE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
@@ -80,18 +84,18 @@ export function createServiceAliasRegistry(access: ServiceAccess): AliasRegistry
     }
     let response: Response
     try {
-      response = await (access.fetch ?? fetch)(
-        new Request(new URL(ROUTES[route], access.origin).href, {
-          method: "POST",
-          headers: {
-            authorization: `Bearer ${token}`,
-            "content-type": "application/json",
-            "omo-contract-version": CONTRACT_VERSION,
-          },
-          body: JSON.stringify({ scheme: SCHEME, ...body }),
-          signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-        }),
-      )
+      const request = new Request(new URL(ROUTES[route], access.origin).href, {
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${token}`,
+          "content-type": "application/json",
+          "omo-contract-version": route === "transfer" ? TRANSFER_CONTRACT_VERSION : CONTRACT_VERSION,
+        },
+        body: JSON.stringify({ scheme: SCHEME, ...body }),
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      })
+      const post = () => (access.fetch ?? fetch)(request)
+      response = await (route === "of" || route === "resolve" ? post() : dispatchCall(post))
     } catch (error) {
       return unavailable(error instanceof Error && error.name === "TimeoutError" ? "timeout" : "network")
     }
@@ -115,7 +119,7 @@ export function createServiceAliasRegistry(access: ServiceAccess): AliasRegistry
       : { kind: "ok", value: { alias, holder } }
   }
   return {
-    claim: async ({ alias, holder, idempotency_key }) => {
+    claim: preparesMutation(async ({ alias, holder, idempotency_key }) => {
       const key = normalizeThreadName(alias)
       const rule = brokenRule(key)
       if (rule !== undefined) return failed("alias_invalid", "That alias breaks an alias rule.", { reason: rule })
@@ -129,8 +133,8 @@ export function createServiceAliasRegistry(access: ServiceAccess): AliasRegistry
           idempotency_key,
         }),
       )
-    },
-    rename: async ({ session_id, from, to, idempotency_key }) => {
+    }),
+    rename: preparesMutation(async ({ session_id, from, to, idempotency_key }) => {
       const toKey = normalizeThreadName(to)
       const rule = brokenRule(toKey)
       if (rule !== undefined) return failed("alias_invalid", "That alias breaks an alias rule.", { reason: rule })
@@ -145,7 +149,26 @@ export function createServiceAliasRegistry(access: ServiceAccess): AliasRegistry
           idempotency_key,
         }),
       )
-    },
+    }),
+    transfer: preparesMutation(async ({ alias, to, expected_from, idempotency_key }) => {
+      const key = normalizeThreadName(alias)
+      const rule = brokenRule(key)
+      if (rule !== undefined) return failed("alias_invalid", "That alias breaks an alias rule.", { reason: rule })
+      const result = await send("transfer", {
+        alias_key: key,
+        to_session_key: to.session_id,
+        to_session_value: to.session_id,
+        to_device: to.device,
+        ...(expected_from === undefined ? {} : { expected_from_session_key: expected_from }),
+        idempotency_key,
+      })
+      if (result.kind === "error") return result
+      const holder = isRecord(result.value) ? holderOf(result.value["holder"]) : undefined
+      const moved = isRecord(result.value) ? text(result.value["alias_value"]) : undefined
+      return holder === undefined || moved === undefined
+        ? unavailable("unreadable_response")
+        : { kind: "ok", value: { alias: moved, holder } }
+    }),
     release: async ({ session_id, alias }) => {
       const key = normalizeThreadName(alias)
       if (brokenRule(key) !== undefined) return { kind: "ok", value: { released: false } }

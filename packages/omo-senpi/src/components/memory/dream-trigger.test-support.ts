@@ -83,9 +83,10 @@ export async function fixture(
     readonly settings?: Partial<DreamTriggerSettings>
     readonly lastDreamAt?: string
     readonly conversationText?: string | null
-    readonly reservationStore?: DreamTriggerSession["store"]
+    readonly reservationStore?: Pick<DreamTriggerSession["store"], "tryReserve" | "readState">
     readonly now?: () => number
     readonly work?: InFlightReads
+    readonly env?: NodeJS.ProcessEnv
   } = {},
 ): Promise<Fixture> {
   const root = await mkdtemp(join(tmpdir(), "omo-dream-trigger-"))
@@ -122,7 +123,10 @@ export async function fixture(
     identityPaths: identity.paths,
     getJournal: async (conversationId) =>
       new TranscriptJournal({ journalDir: join(identity.paths.transcripts, conversationId) }),
-    store: options.reservationStore ?? store,
+    store:
+      options.reservationStore === undefined
+        ? store
+        : { ...options.reservationStore, complete: store.complete.bind(store) },
     launch: (run) => launches.push(run),
   }
   const idleState = { isIdle: true, hasPending: false }
@@ -134,6 +138,7 @@ export async function fixture(
   const scheduler = new FakeScheduler()
   const warnings: { readonly message: string; readonly details: unknown }[] = []
   const wiring = createDreamTriggerWiring({
+    env: options.env ?? {},
     // Mirrors production: the session is resolved by probing the event ctx, so a retired ctx throws here too.
     resolveSession: (eventCtx) => (sessionIdOf(eventCtx) === CONVERSATION ? session : undefined),
     resolveActiveSession: () => session,

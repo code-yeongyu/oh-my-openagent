@@ -1,29 +1,34 @@
-import type { DeviceService, RemoteAttach } from "@oh-my-opencode/device-service-core/device-service"
+import type { DeviceService, RemoteAttach } from "../../remote/index"
 import type { JsonObject } from "./ports"
 
-// The one read a session's attach holds: its model catalog (`get_available_models`). The catalog does not change with
-// what the session does, so it is held until the attach shows a new snapshot (the host re-established it) or ends, and
-// is bounded in age; it only decides an exact provider/id that set_model then confirms (remote-controls.ts). Status and
-// transcript reads (`get_state`, `get_messages`) are never held: the engine's in-memory state changes with no record on
-// the attach (a live run held isStreaming false for 17 s of a running turn), so they always go to the device.
-export const CATALOG_RECORD = "get_available_models"
+// The reads a session's attach holds: its model catalog (`get_available_models`) and its engine's protocol info
+// (`get_protocol_info`: the capabilities a close checks, omo#14234). Neither changes with what the session does, so each
+// is held until the attach shows a new snapshot (the host re-established it, possibly as another engine) or ends, and is
+// bounded in age; the catalog only decides an exact provider/id that set_model then confirms (remote-controls.ts), and a
+// capability is only ever read as "may refuse instead of drop". Status and transcript reads (`get_state`,
+// `get_messages`) are never held: the engine's in-memory state changes with no record on the attach (a live run held
+// isStreaming false for 17 s of a running turn), so they always go to the device.
+const CATALOG_RECORD = "get_available_models"
+export const HELD_RECORDS: ReadonlySet<string> = new Set([CATALOG_RECORD, "get_protocol_info"])
 const CATALOG_MAX_AGE_MS = 600_000
 
-/** One remote session's held catalog; a catalog read that a new snapshot raced is not kept. */
-function createCatalogHold(attached: RemoteAttach) {
-  let held: { readonly key: string; readonly response: JsonObject; readonly at: number } | undefined
+/** One remote session's held reads, one per record; a read that a new snapshot raced is not kept. `now` is the age clock. */
+function createCatalogHold(attached: RemoteAttach, now: () => number) {
+  const held = new Map<string, { readonly response: JsonObject; readonly at: number }>()
   let snapshots = 0
   attached.onEvent((event) => {
     if (event.kind !== "snapshot") return
     snapshots += 1
-    held = undefined
+    held.clear()
   })
   return {
     snapshots: () => snapshots,
-    get: (key: string): JsonObject | undefined =>
-      held !== undefined && held.key === key && Date.now() - held.at <= CATALOG_MAX_AGE_MS ? held.response : undefined,
+    get: (key: string): JsonObject | undefined => {
+      const kept = held.get(key)
+      return kept !== undefined && now() - kept.at <= CATALOG_MAX_AGE_MS ? kept.response : undefined
+    },
     keep: (key: string, response: JsonObject, sentAt: number): void => {
-      if (sentAt === snapshots) held = { key, response, at: Date.now() }
+      if (sentAt === snapshots) held.set(key, { response, at: now() })
     },
   }
 }
@@ -41,13 +46,23 @@ export type AttachAddressed = (
   sessionId: string,
 ) => Promise<{ readonly attached: RemoteAttach; readonly key: string }>
 
-export type HeldAttach = { readonly session: PooledSession; readonly release: () => void }
+export type HeldAttach = {
+  readonly session: PooledSession
+  readonly release: () => void
+  readonly invalidate: () => void
+}
 
 // How long an attach nobody holds is kept: a send, then a read of the same session, reuse it (one round trip each, and
 // the held catalog), while a watch that stopped long ago no longer pins a remote stream. The catalog's own bound.
 const ATTACH_IDLE_MS = CATALOG_MAX_AGE_MS
 
-type Entry = { readonly opened: Promise<PooledSession>; holders: number; idle?: ReturnType<typeof setTimeout> }
+type Entry = {
+  readonly opened: Promise<PooledSession>
+  session?: PooledSession
+  holders: number
+  idle?: ReturnType<typeof setTimeout>
+  detach?: true
+}
 
 /**
  * One attach per remote session on the port's connection, counted by its holders (ops in flight and watches). When the
@@ -58,32 +73,44 @@ export function createAttachPool(
   svc: () => Promise<DeviceService>,
   attach: AttachAddressed,
   idleMs: number = ATTACH_IDLE_MS,
+  now: () => number = Date.now,
 ) {
   const entries = new Map<string, Entry>()
   const hold = async (device: string, sessionId: string): Promise<HeldAttach> => {
     const key = `${device}\u0000${sessionId}`
     let entry = entries.get(key)
     if (entry === undefined) {
+      let created: Entry
       const opened = svc()
         .then((connected) => attach(connected, device, sessionId))
         .then(
           ({ attached, key: attachedOn }) => {
             void attached.detached.then(() => {
-              if (entries.get(key)?.opened === opened) entries.delete(key)
+              const current = entries.get(key)
+              if (current?.opened === opened) {
+                clearTimeout(current.idle)
+                current.idle = undefined
+                entries.delete(key)
+              }
             })
-            return { attached, key: attachedOn, catalog: createCatalogHold(attached) }
+            const session: PooledSession = { attached, key: attachedOn, catalog: createCatalogHold(attached, now) }
+            created.session = session
+            if (created.detach && created.holders === 0) void attached.detach().catch(() => {})
+            return session
           },
           (error: unknown) => {
             if (entries.get(key)?.opened === opened) entries.delete(key)
             throw error
           },
         )
-      entry = { opened, holders: 0 }
+      created = { opened, holders: 0 }
+      entry = created
       entries.set(key, entry)
     }
     const held = entry
     held.holders += 1
     clearTimeout(held.idle)
+    held.idle = undefined
     let session: PooledSession
     try {
       session = await held.opened
@@ -94,12 +121,21 @@ export function createAttachPool(
     let released = false
     return {
       session,
+      // A late refusal from another holder of this generation must not retire its replacement.
+      invalidate: () => {
+        if (released || entries.get(key) !== held) return
+        entries.delete(key)
+        held.detach = true
+      },
       release: () => {
         if (released) return
         released = true
         held.holders -= 1
-        if (held.holders > 0 || entries.get(key) !== held) return
+        if (held.holders > 0) return
+        if (held.detach) return void session.attached.detach().catch(() => {})
+        if (entries.get(key) !== held) return
         held.idle = setTimeout(() => {
+          held.idle = undefined
           if (held.holders > 0 || entries.get(key) !== held) return
           entries.delete(key)
           void session.attached.detach().catch(() => {})
@@ -110,9 +146,21 @@ export function createAttachPool(
   }
   return {
     hold,
-    clear: () => {
-      for (const entry of entries.values()) clearTimeout(entry.idle)
+    clear: (detach = false) => {
+      const dropped = [...entries.values()]
       entries.clear()
+      const detachAll = () => {
+        for (const e of dropped) {
+          e.detach = true
+          if (e.holders === 0) void e.session?.attached.detach().catch(() => {})
+        }
+      }
+      for (const e of dropped) {
+        clearTimeout(e.idle)
+        e.idle = undefined
+      }
+      if (detach) detachAll()
+      return { detach: detachAll }
     },
   }
 }

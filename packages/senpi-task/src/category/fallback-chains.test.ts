@@ -12,25 +12,20 @@ import { CATEGORY_FALLBACK_CHAINS } from "./fallback-chains"
 const CATEGORY_NAMES = [
   "visual-engineering",
   "architect",
-  "ultrabrain",
-  "deep-low",
-  "deep-high",
-  "artistry",
+  "deep",
   "quick",
   "unspecified-low",
   "unspecified-high",
-  "writing",
 ] as const
 
 describe("CATEGORY_FALLBACK_CHAINS", () => {
-  test("#given the builtin chains #when listing keys #then exactly the 10 category names are present", () => {
+  test("#given the builtin chains #when listing keys #then exactly the 6 category names are present", () => {
     expect(Object.keys(CATEGORY_FALLBACK_CHAINS).sort()).toEqual([...CATEGORY_NAMES].sort())
   })
 
   test("#given the mirrored fallback table #when compared with the independent transcription #then every provider model variant and order is pinned", () => {
     expect(CATEGORY_FALLBACK_CHAINS).toEqual({
       "visual-engineering": [
-        { providers: ["google", "google-vertex", "opencode"], model: "gemini-4-argon", variant: "low" },
         {
           providers: ["anthropic-subscription", "anthropic", "anthropic-api", "github-copilot", "opencode"],
           model: "claude-fable-5-2",
@@ -39,6 +34,11 @@ describe("CATEGORY_FALLBACK_CHAINS", () => {
         {
           providers: ["anthropic-subscription", "anthropic", "anthropic-api", "github-copilot", "opencode"],
           model: "claude-fable-5-1",
+          variant: "max",
+        },
+        {
+          providers: ["anthropic-subscription", "anthropic", "anthropic-api", "github-copilot", "opencode"],
+          model: "claude-opus-5-6",
           variant: "max",
         },
         {
@@ -64,52 +64,9 @@ describe("CATEGORY_FALLBACK_CHAINS", () => {
           variant: "xhigh",
         },
       ],
-      ultrabrain: [
-        { providers: ["chatgpt-subscription", "openai"], model: "gpt-6-astra", variant: "max" },
-        { providers: ["github-copilot"], model: "gpt-6-astra", variant: "max" },
-        { providers: ["chatgpt-subscription", "openai", "opencode"], model: "gpt-6-astra", variant: "max" },
-        { providers: ["chatgpt-subscription", "openai"], model: "gpt-5.6-sol", variant: "max" },
-        { providers: ["github-copilot"], model: "gpt-5.6-sol", variant: "max" },
-        { providers: ["chatgpt-subscription", "openai", "opencode"], model: "gpt-5.6-sol", variant: "max" },
-      ],
-      "deep-low": [
-        { providers: ["chatgpt-subscription", "openai"], model: "gpt-6.1-sol", variant: "medium" },
-        { providers: ["chatgpt-subscription", "openai"], model: "gpt-6.1-sol-fast", variant: "medium" },
-        {
-          providers: ["chatgpt-subscription", "openai", "github-copilot", "opencode"],
-          model: "gpt-5.6-sol",
-          variant: "medium",
-        },
-        { providers: ["chatgpt-subscription", "openai"], model: "gpt-5.6-sol-fast", variant: "medium" },
-      ],
-      "deep-high": [
-        {
-          providers: ["chatgpt-subscription", "openai", "github-copilot", "opencode"],
-          model: "gpt-6-astra",
-          variant: "high",
-        },
-      ],
-      artistry: [
-        {
-          providers: ["anthropic-subscription", "anthropic", "anthropic-api", "github-copilot", "opencode"],
-          model: "claude-fable-5-2",
-          variant: "max",
-        },
-        {
-          providers: ["anthropic-subscription", "anthropic", "anthropic-api", "github-copilot", "opencode"],
-          model: "claude-fable-5-1",
-          variant: "max",
-        },
-        {
-          providers: ["anthropic-subscription", "anthropic", "anthropic-api", "github-copilot", "opencode"],
-          model: "claude-opus-5-5",
-          variant: "max",
-        },
-        {
-          providers: ["kimi-coding", "kimi-for-coding", "moonshotai", "opencode-go"],
-          model: "kimi-k3.1-pro",
-          variant: "max",
-        },
+      deep: [
+        { providers: ["chatgpt-subscription", "openai", "opencode"], model: "gpt-6.3-astra", variant: "medium" },
+        { providers: ["chatgpt-subscription", "openai", "opencode"], model: "gpt-6.2-astra", variant: "medium" },
       ],
       quick: [
         { providers: ["chatgpt-subscription", "openai"], model: "gpt-6-luna-fast", variant: "low" },
@@ -139,6 +96,7 @@ describe("CATEGORY_FALLBACK_CHAINS", () => {
         { providers: ["xiaomi", "opencode-go"], model: "mimo-v2.6-pro", variant: "high" },
         { providers: ["xai", "github-copilot", "opencode-go"], model: "grok-4.7", variant: "xhigh" },
         { providers: ["zai", "zai-coding-cn", "opencode-go"], model: "glm-5.3", variant: "high" },
+        { providers: ["chatgpt-subscription", "openai"], model: "gpt-6.2-sol", variant: "medium" },
         { providers: ["chatgpt-subscription", "openai"], model: "gpt-6.1-sol", variant: "medium" },
         {
           providers: ["chatgpt-subscription", "openai", "github-copilot", "opencode"],
@@ -150,15 +108,17 @@ describe("CATEGORY_FALLBACK_CHAINS", () => {
           model: "claude-sonnet-5",
           variant: "low",
         },
-        {
-          providers: ["qwen-token-plan", "alibaba-token-plan", "qwen-token-plan-cn", "alibaba-token-plan-cn"],
-          model: "qwen3.8-max-preview",
-          variant: "high",
-        },
+        { providers: ["qwen-token-plan", "qwen-token-plan-cn"], model: "qwen3.8-max", variant: "xhigh" },
+        { providers: ["alibaba-token-plan", "alibaba-token-plan-cn"], model: "qwen3.8-max", variant: "high" },
         { providers: ["deepseek", "opencode-go"], model: "deepseek-v4-pro", variant: "max" },
         { providers: ["xiaomi", "opencode-go"], model: "mimo-v2.5-pro", variant: "high" },
       ],
       "unspecified-high": [
+        {
+          providers: ["anthropic-subscription", "anthropic", "anthropic-api", "github-copilot", "opencode"],
+          model: "claude-opus-5-6",
+          variant: "medium",
+        },
         {
           providers: ["anthropic-subscription", "anthropic", "anthropic-api", "github-copilot", "opencode"],
           model: "claude-opus-5-5",
@@ -168,19 +128,6 @@ describe("CATEGORY_FALLBACK_CHAINS", () => {
         {
           providers: ["kimi-coding", "kimi-for-coding", "moonshotai", "opencode-go"],
           model: "kimi-k3.1-pro",
-          variant: "max",
-        },
-      ],
-      writing: [
-        { providers: ["google", "google-vertex", "opencode"], model: "gemini-4-argon", variant: "low" },
-        {
-          providers: ["anthropic-subscription", "anthropic", "anthropic-api", "github-copilot", "opencode"],
-          model: "claude-opus-5-5",
-          variant: "low",
-        },
-        {
-          providers: ["anthropic-subscription", "anthropic", "anthropic-api", "github-copilot", "opencode"],
-          model: "claude-opus-4-6",
           variant: "max",
         },
       ],

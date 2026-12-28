@@ -1,4 +1,5 @@
 import type { HubPolicy, BridgeRoute as RoutePreference } from "../../protocol/src/index.ts";
+import type { MachineEditResult, MachineWriteResult } from "../../protocol/src/composed-tools.ts";
 import type { MachineFindQuery } from "../../protocol/src/machine-lookup.ts";
 import type { MachineToolDefinition } from "../../protocol/src/manifest-tools.ts";
 import type { OperationMetadata } from "../../protocol/src/op-id.ts";
@@ -203,17 +204,9 @@ export interface StandaloneMachine extends MachineDirectoryFields {
     readBytes(path: string, options?: {
         readonly limitBytes?: number;
     }, callOptions?: MachineCallOptions): Promise<Uint8Array>;
-    pushTree(localDir: string, remotePath: string, options?: {
-        readonly ignore?: readonly string[];
-        readonly clean?: boolean;
-    }, callOptions?: MachineCallOptions): Promise<unknown>;
-    pullTree(remotePath: string, localDir: string, options?: {
-        readonly ignore?: readonly string[];
-        readonly include?: readonly string[];
-    }, callOptions?: MachineCallOptions): Promise<unknown>;
     write(path: string, content: string | Uint8Array | ReadHandle, options?: {
         readonly createParentDirs?: boolean;
-    }, callOptions?: MachineCallOptions): Promise<unknown>;
+    }, callOptions?: MachineCallOptions): Promise<MachineWriteResult>;
     glob(pattern: string, options?: {
         readonly limit?: number;
     }, callOptions?: MachineCallOptions): Promise<unknown>;
@@ -223,7 +216,7 @@ export interface StandaloneMachine extends MachineDirectoryFields {
     edit(path: string, spec: {
         readonly exact: string;
         readonly replacement: string;
-    }, callOptions?: MachineCallOptions): Promise<unknown>;
+    }, callOptions?: MachineCallOptions): Promise<MachineEditResult>;
     processInfo(args?: {
         readonly pid?: number;
         readonly handleId?: string;

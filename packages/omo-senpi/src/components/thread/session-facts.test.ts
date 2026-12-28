@@ -4,7 +4,12 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 
 import { assembleAddressBook, type DiskSession } from "./address-book"
-import { readSessionFacts, SESSION_FACTS_LAST_LINE_MAX_BYTES, SESSION_FACTS_WINDOW_BYTES } from "./session-facts"
+import {
+  readSessionFacts,
+  readSessionFactsAsync,
+  SESSION_FACTS_LAST_LINE_MAX_BYTES,
+  SESSION_FACTS_WINDOW_BYTES,
+} from "./session-facts"
 import { summary } from "./tools/internals"
 
 const directories: string[] = []
@@ -158,6 +163,44 @@ describe("readSessionFacts newest timestamp", () => {
   })
 })
 
+describe("readSessionFactsAsync (a dead endpoint's listing, #13579)", () => {
+  function written(content: string): string {
+    const path = sessionPath()
+    writeFileSync(path, content)
+    return path
+  }
+
+  test("#given sessions the synchronous reader handles #when the async reader reads them #then it applies the same window rules", async () => {
+    // given: a header-only file, a small session, a final entry past one window, a truncated final line, and no header
+    const paths = [
+      written(`${line(HEADER)}\n`),
+      written(`${[HEADER, OLD, { ...OLD, id: "new", timestamp: NEW_TIMESTAMP }].map(line).join("\n")}\n`),
+      written(
+        `${[HEADER, OLD, { ...OLD, id: "big", timestamp: NEW_TIMESTAMP, message: { role: "assistant", content: "x".repeat(160 * 1024) } }].map(line).join("\n")}\n`,
+      ),
+      written(
+        `${[HEADER, OLD].map(line).join("\n")}\n{"type":"message","timestamp":"${NEW_TIMESTAMP}","message":{"role":"assistant","content":"partial`,
+      ),
+      written(`${line(OLD)}\n`),
+      join(tmpdir(), "omo-session-facts-missing", "session.jsonl"),
+    ]
+
+    // when
+    const facts = await Promise.all(paths.map((path) => readSessionFactsAsync(path)))
+
+    // then
+    expect(facts).toEqual(paths.map((path) => readSessionFacts(path)))
+    expect(facts.map((entry) => (entry === null ? "no facts" : entry.updated_at))).toEqual([
+      HEADER.timestamp,
+      NEW_TIMESTAMP,
+      NEW_TIMESTAMP,
+      null,
+      "no facts",
+      "no facts",
+    ])
+  })
+})
+
 test("#given one thread has unknown activity #when the address book is assembled #then known timestamps sort first and unknown activity sorts last", () => {
   const sessions: DiskSession[] = [
     {
@@ -204,4 +247,127 @@ test("#given the bounded reader cannot prove the newest timestamp #when thread l
   const session = { sessionId: "route-1", durableSessionId: "unknown", cwd: "/unknown", status: "open" as const }
 
   expect(summary(session, entry).updated_at).toBeNull()
+})
+
+describe("readSessionFacts window reuse and buffer pre-filter", () => {
+  test("#given a small session <= one facts window #when facts are read #then only one read covers both facts and final timestamp", () => {
+    const path = sessionPath()
+    const content = `${[HEADER, OLD, { ...OLD, id: "new", timestamp: NEW_TIMESTAMP }].map(line).join("\n")}\n`
+    writeFileSync(path, content)
+    let calls = 0
+    let requestedBytes = 0
+    const countedRead = (fd: number, buffer: Buffer, offset: number, length: number, position: number): number => {
+      calls += 1
+      requestedBytes += length
+      return readSync(fd, buffer, offset, length, position)
+    }
+
+    const facts = Reflect.apply(readSessionFacts, undefined, [path, countedRead])
+
+    expect(calls).toBe(1)
+    expect(requestedBytes).toBe(Buffer.byteLength(content))
+    expect(facts?.updated_at).toBe(NEW_TIMESTAMP)
+    expect(facts?.first_user_text).toBe("old")
+  })
+
+  test("#given a large session with a normal final line #when facts are read #then only head and tail reads run with zero redundant tail re-reads", () => {
+    const path = sessionPath()
+    const filler = {
+      type: "message",
+      id: "filler",
+      parentId: "old",
+      timestamp: "2026-09-30T01:10:00.000Z",
+      message: { role: "assistant", content: [{ type: "text", text: "a".repeat(160 * 1024) }] },
+    }
+    const rename = { type: "session_info", name: "tail-name", timestamp: "2026-09-30T01:40:00.000Z" }
+    const archived = {
+      type: "custom",
+      customType: "session_archived",
+      data: { archived: true },
+      timestamp: "2026-09-30T01:50:00.000Z",
+    }
+    const finalEntry = {
+      type: "message",
+      id: "final",
+      parentId: "filler",
+      timestamp: NEW_TIMESTAMP,
+      message: { role: "assistant", content: [{ type: "text", text: "done" }] },
+    }
+    writeFileSync(path, `${[HEADER, OLD, filler, rename, archived, finalEntry].map(line).join("\n")}\n`)
+    let calls = 0
+    let requestedBytes = 0
+    const countedRead = (fd: number, buffer: Buffer, offset: number, length: number, position: number): number => {
+      calls += 1
+      requestedBytes += length
+      return readSync(fd, buffer, offset, length, position)
+    }
+
+    const facts = Reflect.apply(readSessionFacts, undefined, [path, countedRead])
+
+    expect(calls).toBe(2)
+    expect(requestedBytes).toBe(SESSION_FACTS_WINDOW_BYTES + (SESSION_FACTS_WINDOW_BYTES + 1))
+    expect(facts).toEqual({
+      durable_id: HEADER.id,
+      cwd: HEADER.cwd,
+      created_at: HEADER.timestamp,
+      updated_at: NEW_TIMESTAMP,
+      name: "tail-name",
+      first_user_text: "old",
+      archived: true,
+    })
+  })
+
+  test("#given unicode-escaped keywords in session_info, session_archived, and user role #when facts are read #then pre-filtering still extracts every field accurately", async () => {
+    const path = sessionPath()
+    const escapedUser = `{"type":"message","id":"u1","timestamp":"2026-09-30T01:01:00.000Z","message":{"role":"\\u0075ser","content":"escaped hello"}}`
+    const escapedInfo = `{"type":"\\u0073ession_info","name":"escaped-name","timestamp":"2026-09-30T01:02:00.000Z"}`
+    const escapedArch = `{"type":"custom","customType":"\\u0073ession_archived","data":{"archived":true},"timestamp":"${NEW_TIMESTAMP}"}`
+    writeFileSync(path, `${line(HEADER)}\n${escapedUser}\n${escapedInfo}\n${escapedArch}\n`)
+
+    const syncFacts = readSessionFacts(path)
+    const asyncFacts = await readSessionFactsAsync(path)
+
+    expect(syncFacts).toEqual({
+      durable_id: HEADER.id,
+      cwd: HEADER.cwd,
+      created_at: HEADER.timestamp,
+      updated_at: NEW_TIMESTAMP,
+      name: "escaped-name",
+      first_user_text: "escaped hello",
+      archived: true,
+    })
+    expect(asyncFacts).toEqual(syncFacts)
+  })
+
+  test("#given a re-entrant custom read callback calling readSessionFacts on another file #when the outer read completes #then the shared sync scratch buffer is never corrupted", () => {
+    const outerPath = sessionPath()
+    const innerPath = sessionPath()
+    const innerHeader = { ...HEADER, id: "inner-id", cwd: "/inner" }
+    writeFileSync(
+      outerPath,
+      `${[HEADER, OLD, { type: "session_info", name: "outer-name", timestamp: NEW_TIMESTAMP }].map(line).join("\n")}\n`,
+    )
+    writeFileSync(
+      innerPath,
+      `${[innerHeader, { ...OLD, message: { role: "user", content: "inner prompt" } }, { type: "session_info", name: "inner-name", timestamp: "2026-09-30T03:00:00.000Z" }].map(line).join("\n")}\n`,
+    )
+    const innerResults: Array<ReturnType<typeof readSessionFacts>> = []
+    let nested = false
+    const reentrantRead = (fd: number, buffer: Buffer, offset: number, length: number, position: number): number => {
+      const bytesRead = readSync(fd, buffer, offset, length, position)
+      if (!nested) {
+        nested = true
+        innerResults.push(readSessionFacts(innerPath))
+      }
+      return bytesRead
+    }
+
+    const outerResult = Reflect.apply(readSessionFacts, undefined, [outerPath, reentrantRead])
+
+    expect(innerResults[0]?.durable_id).toBe("inner-id")
+    expect(innerResults[0]?.name).toBe("inner-name")
+    expect(outerResult?.durable_id).toBe(HEADER.id)
+    expect(outerResult?.name).toBe("outer-name")
+    expect(outerResult?.updated_at).toBe(NEW_TIMESTAMP)
+  })
 })

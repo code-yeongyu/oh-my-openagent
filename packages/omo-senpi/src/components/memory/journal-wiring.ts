@@ -19,18 +19,22 @@ import {
 } from "@oh-my-opencode/memory-core"
 
 import type { ComponentLogger, SenpiExtensionAPI } from "../../extension/types"
+import { createJournalResidency } from "./journal-residency"
 import { MEMORY_NOTICE_CUSTOM_TYPE } from "./prompt"
 import { RECALL_CUSTOM_TYPE } from "./recall-wiring"
 
 export interface MemoryJournalWiringOptions {
   readonly identityPaths: MemoryIdentityPaths
   readonly createJournal?: (journalDir: string) => TranscriptJournal
+  readonly now?: () => number
   readonly logger?: ComponentLogger
 }
 
 export interface MemoryJournalWiring {
   register(pi: SenpiExtensionAPI): void
   journalFor(sessionId: string): TranscriptJournal
+  /** Drops the session's cached transcript once the session ends; its journal on disk is kept. */
+  release(sessionId: string): void
   reconcileSession(eventCtx: unknown, signal?: AbortSignal): Promise<AppendResult>
 }
 
@@ -58,18 +62,14 @@ export function createMemoryJournalWiring(options: MemoryJournalWiringOptions): 
         journalDir,
         warn: (message, fields) => options.logger?.warn(message, { ...fields }),
       }))
-  const journals = new Map<string, TranscriptJournal>()
-
-  function journalFor(sessionId: string): TranscriptJournal {
-    const cached = journals.get(sessionId)
-    if (cached !== undefined) return cached
-    const journal = createJournal(join(options.identityPaths.transcripts, sessionId))
-    journals.set(sessionId, journal)
-    return journal
-  }
+  const residency = createJournalResidency(
+    (sessionId) => createJournal(join(options.identityPaths.transcripts, sessionId)),
+    options.now ?? Date.now,
+  )
+  const journalFor = residency.journalFor
 
   async function reconcileSession(eventCtx: unknown, signal?: AbortSignal): Promise<AppendResult> {
-    const surface = readBranchSurface(eventCtx)
+    const surface = await readBranchSurface(eventCtx)
     if (surface === undefined) return NOOP_APPEND
     try {
       return await journalFor(surface.sessionId).reconcile(projectSessionEntries(surface.entries), signal)
@@ -90,6 +90,7 @@ export function createMemoryJournalWiring(options: MemoryJournalWiringOptions): 
 
   return {
     journalFor,
+    release: residency.release,
     reconcileSession,
     register(pi) {
       pi.on("session_start", (_payload, eventCtx) => reconcileSession(eventCtx))
@@ -103,15 +104,15 @@ interface BranchSurface {
   readonly entries: readonly unknown[]
 }
 
-export function readBranchSurface(eventCtx: unknown): BranchSurface | undefined {
+export async function readBranchSurface(eventCtx: unknown): Promise<BranchSurface | undefined> {
   if (!isRecord(eventCtx)) return undefined
   const manager = eventCtx.sessionManager
   if (!isRecord(manager)) return undefined
   const getBranch = manager.getBranch
   const getSessionId = manager.getSessionId
   if (typeof getBranch !== "function" || typeof getSessionId !== "function") return undefined
-  const entries: unknown = Reflect.apply(getBranch, manager, [])
   const sessionId: unknown = Reflect.apply(getSessionId, manager, [])
+  const entries: unknown = await Reflect.apply(getBranch, manager, [])
   if (!Array.isArray(entries) || typeof sessionId !== "string" || sessionId.length === 0) {
     return undefined
   }

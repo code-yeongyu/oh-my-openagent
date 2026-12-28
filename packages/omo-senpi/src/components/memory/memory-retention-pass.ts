@@ -6,14 +6,14 @@
 import {
   DEFAULT_RUNTIME_MAX_BYTES,
   DEFAULT_RUNTIME_RETENTION,
-  RETENTION_STAMP_CONFIG_KEY,
+  createRepoMaintenanceHostSweepStep,
   createRetentionHostSweepStep,
   retentionResumePending,
   runRuntimeRetention,
   summarizeRuntimeRetention,
   sweepHostIdentities,
+  writeMaintenanceStamp,
   type ForeignMemoryRuntimeSettings,
-  type GitMemoryRepo,
   type MemoryIdentityPaths,
   type RuntimeRetentionPolicy,
 } from "@oh-my-opencode/memory-core"
@@ -28,7 +28,6 @@ type Log = (message: string, data?: Record<string, unknown>) => void
 export interface MaintenanceRetentionInput {
   readonly identity: string
   readonly paths: MemoryIdentityPaths
-  readonly repo: GitMemoryRepo
   readonly signal: AbortSignal
   readonly now: () => number
   readonly policy?: RuntimeRetentionPolicy
@@ -70,7 +69,7 @@ export async function runMaintenanceRetention(input: MaintenanceRetentionInput):
   // is kept for the next due pass, which comes at the interval (#12538 review r5 L1).
   const capStalled = report.cap?.skipped.includes("measure-over-budget") === true
   if (report.cursor === undefined || capStalled)
-    await input.repo.configSet(RETENTION_STAMP_CONFIG_KEY, String(input.now()))
+    await writeMaintenanceStamp(input.paths.runtime, "retentionAt", input.now())
   if (report.cap !== undefined && report.cap.exceededBytes > 0) {
     // "Nothing evictable" only when the cap walked every tier: a budget stop (cursor), a measurement
     // past the budget and skipped journal tiers all leave evictable data for the next pass.
@@ -96,6 +95,8 @@ export interface MaintenanceHostSweepInput {
   readonly memoryRoot: string
   readonly settings?: ForeignMemoryRuntimeSettings
   readonly isHostedIdentity: (name: string) => boolean
+  /** The bound pass's repo maintenance bounds, applied to every foreign identity's repo (#15419). */
+  readonly repoMaintenance: { readonly minLooseObjects: number; readonly timeoutMs: number }
   readonly signal: AbortSignal
   readonly now: () => number
   readonly info?: Log
@@ -112,6 +113,11 @@ export async function runMaintenanceHostSweep(input: MaintenanceHostSweepInput):
         now: input.now,
         signal: input.signal,
         deadline,
+      }),
+      createRepoMaintenanceHostSweepStep({
+        isHostedIdentity: input.isHostedIdentity,
+        ...input.repoMaintenance,
+        signal: input.signal,
       }),
     ],
     maxIdentities: HOST_SWEEP_IDENTITIES_PER_PASS,

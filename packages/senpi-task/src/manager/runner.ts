@@ -4,8 +4,9 @@ import type { ChildHandle as InProcessChildHandle } from "../runners/in-process/
 import { RunnerError, type ChildSpec } from "../runners/in-process"
 import { resolveChildSessionDir } from "../runners/rpc/spawn"
 import { modelSelector } from "../runners/in-process/runtime-fallback-settings"
+import { personaPolicy } from "../runners/rpc/persona-args"
 import { dirname } from "node:path"
-import type { RpcChildHandle, RpcRunnerSpec } from "../runners/types"
+import type { RpcChildHandle, RpcPersona, RpcRunnerSpec } from "../runners/types"
 import { adaptInProcessHandle, adaptRpcHandle, type ManagedChildHandle } from "./child-handle"
 import type { ManagedRunner, ManagedStartSpec } from "./types"
 
@@ -87,6 +88,7 @@ export function createRpcManagedRunner(runner: RpcRunnerLike): ManagedRunner {
     settleTeardowns: () => runner.settleTeardowns?.() ?? Promise.resolve(),
     async start(spec: ManagedStartSpec): Promise<ManagedChildHandle> {
       const rpcSpec: RpcRunnerSpec = {
+        ...(spec.probeProviderRequest === true ? { probeProviderRequest: true } : {}),
         task_id: spec.taskId,
         cwd: spec.cwd,
         state_dir: spec.stateDir,
@@ -95,6 +97,7 @@ export function createRpcManagedRunner(runner: RpcRunnerLike): ManagedRunner {
         // A detached rpc child cannot share the parent's in-memory model registry; thread the resolved
         // provider/modelId so the child resolves the requested model on its own command line.
         ...(spec.model !== undefined ? { model: spec.model } : {}),
+        ...(spec.reasoning !== undefined ? { reasoning: spec.reasoning } : {}),
         ...(spec.variant !== undefined ? { variant: spec.variant } : {}),
         ...(spec.fallbackModels !== undefined ? { fallbackModels: spec.fallbackModels.map(modelSelector) } : {}),
         ...(spec.extensions !== undefined ? { extensions: spec.extensions } : {}),
@@ -103,14 +106,31 @@ export function createRpcManagedRunner(runner: RpcRunnerLike): ManagedRunner {
         parent_session_id: spec.parentSessionId,
         root_session_id: spec.rootSessionId,
         ...(spec.traceparent !== undefined ? { traceparent: spec.traceparent } : {}),
+        ...rpcPersona(spec),
       }
       return adaptRpcHandle(await runner.start(rpcSpec))
     },
   }
 }
 
+/**
+ * The persona fields of a managed spec, for every out-of-process launch path (start and respawn). Instructions
+ * no carrier on this platform can hold refuse the launch here (`PersonaTooLargeError`), before any runner I/O.
+ */
+export function rpcPersona(spec: Pick<ManagedStartSpec, keyof RpcPersona>): RpcPersona {
+  const persona = {
+    ...(spec.instructions !== undefined ? { instructions: spec.instructions } : {}),
+    ...(spec.toolAllowlist !== undefined ? { toolAllowlist: spec.toolAllowlist } : {}),
+    ...(spec.toolDenylist !== undefined ? { toolDenylist: spec.toolDenylist } : {}),
+    ...(spec.memberScopedToolNames !== undefined ? { memberScopedToolNames: spec.memberScopedToolNames } : {}),
+  }
+  personaPolicy(persona, process.platform)
+  return persona
+}
+
 function toChildSpec(spec: ManagedStartSpec, context: InProcessSessionContext): ChildSpec {
   return {
+    ...(spec.onProviderRequest === undefined ? {} : { onProviderRequest: spec.onProviderRequest }),
     taskId: spec.taskId,
     cwd: spec.cwd,
     // ManagedStartSpec.stateDir is already join(stateDir, "children", taskId); the session dir

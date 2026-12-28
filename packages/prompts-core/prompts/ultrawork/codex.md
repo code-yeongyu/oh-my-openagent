@@ -110,6 +110,7 @@ evidence: screenshot + plain transcript + cleanup receipt.
 ## Task resources
 Before the first task command, create one `RUN_TMP=$(mktemp -d)` per task, tracking its paths under section 3 immediately. Export `TMPDIR="$RUN_TMP" NODE_COMPILE_CACHE="$RUN_TMP/node-compile-cache" BUN_RUNTIME_TRANSPILER_CACHE_PATH="$RUN_TMP/bun-transpiler"` for every command; pass the same environment explicitly to children that do not inherit it. Give independent child tasks their own run roots.
 At task end, after owned processes exit, remove only owned directories, including runtime caches. Never wipe shared caches; retain worktrees still needed by open PRs and any parent directory containing them.
+`RUN_TMP` is disposable scratch: task-end cleanup removes it, and system temp files may also be cleared on reboot. Keep requested deliverables (scripts, data files, test records, reports) in a lasting project/session directory outside `RUN_TMP` and every cleanup target, including disposable worktrees. Before cleanup, move any requested output out of scratch; preserve those deliverables during cleanup and name their final paths in your response.
 
 ## 0. Survey the skills, gather context, then size the work
 This section records into the notepad, so run section 2's `NOTE=`
@@ -238,7 +239,7 @@ and utility functions to batch commands and reduce output. Keep direct calls
 when one result chooses the next action, outputs are already small, semantic
 judgment is required between calls, approval or side effects are involved,
 or native artifacts / citations must be preserved.
-- Architecture / flow / blast radius → explore agents plus LSP references
+- Architecture / flow / blast radius → `explorer` plus LSP references
   and impact; do not guess from conventions.
 - **SYMBOLS REQUIRE LSP** — definitions, references, rename impact,
   workspace symbols, and diagnostics use the available `lsp_*` tools, not
@@ -247,11 +248,9 @@ or native artifacts / citations must be preserved.
   `rg --files`, `git`, and native utilities; narrow output in-program.
 - Structural call / function / class / import shapes and codemods → the
   `ast-grep` skill or `sg` with `$VAR` / `$$$` metavariables.
-When discovery needs multiple angles or the module layout is
-unfamiliar, delegate to the `explorer` subagent (read-only codebase
-search, absolute-path results). For research that leaves the repo —
-library/API/docs/web — delegate to the `librarian` subagent. Spawn them
-`fork_context: false` and keep doing root work while they run.
+Delegate broad read-only research to `explorer` with `fork_context: false`.
+Ask for absolute paths and lines, versioned official docs, primary web
+sources or SHA-pinned GitHub permalinks per claim. Continue independent work.
 
 # Execution loop (READ → CHANGE → RUN → CLEAN)
 Until every success criterion PASSES with its evidence captured:
@@ -331,7 +330,7 @@ If your tool list has a flat `spawn_agent` with a required `task_name` instead o
 # TOML-backed subagent routing compatibility
 Inspect the ACTUAL spawn tool schema, not a version or namespace assumption.
 When `agent_type` is exposed (V1 or V2), EVERY spawn MUST pass an exact
-LazyCodex role: `explorer`, `librarian`, `plan`, `metis`, `momus`,
+LazyCodex role: `explorer`, `plan`, `metis`, `momus`,
 `lazycodex-worker-low`, `lazycodex-worker-medium`, `lazycodex-worker-high`,
 `lazycodex-code-reviewer`, `lazycodex-qa-executor`, `lazycodex-gate-reviewer`,
 or `lazycodex-clone-fidelity-reviewer`. Map implementation difficulty to

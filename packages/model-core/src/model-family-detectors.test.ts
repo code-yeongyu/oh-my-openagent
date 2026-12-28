@@ -39,6 +39,8 @@ describe("model family detectors", () => {
       " GPT-6-Astra ",
       "gpt-6-astra:high",
       "gpt-6-astra-fast:max",
+      "gpt-6.2-astra-ultrafast",
+      "chatgpt-subscription/gpt-6.2-astra-ultrafast:xhigh",
       "chatgpt-subscription/gpt-6-astra (high)",
       "openai/gpt-6-astra-fast xhigh",
       "vercel/openai/gpt-6-astra: auto",
@@ -134,6 +136,12 @@ describe("model family detectors", () => {
     expect(isKimiK3Model("kimi-for-coding/k3p1")).toBe(true)
     expect(isKimiK3Model("kimi-coding/k3.1-pro")).toBe(true)
     expect(isKimiK3Model("opencode/k3")).toBe(true)
+    expect(isKimiK3Model("kimi-for-coding/k3-256k")).toBe(true)
+    expect(isKimiK3Model("k3-256k")).toBe(true)
+    expect(isKimiK3Model("KIMI-FOR-CODING/K3-256K")).toBe(true)
+    for (const model of ["not-k3-256k", "somek3-256k", "k3-256kb", "k3-context-256k", "gpt-k3-256k", "k2-256k"]) {
+      expect(isKimiK3Model(model)).toBe(false)
+    }
     expect(isKimiK3Model("opencode-go/kimi-k2.7")).toBe(false)
     expect(isKimiK3Model("kimi-for-coding/k2p7")).toBe(false)
     expect(isKimiK3Model("kimi-for-coding/k2p5")).toBe(false)

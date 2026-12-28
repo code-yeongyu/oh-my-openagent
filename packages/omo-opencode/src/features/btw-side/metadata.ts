@@ -1,7 +1,7 @@
 import { isRecord } from "@oh-my-opencode/utils"
 
 export const BTW_SIDE_METADATA_KEY = "omo_btw_side"
-export const BTW_SIDE_METADATA_VERSION = 1
+const BTW_SIDE_METADATA_VERSION = 1
 
 export type BtwSideMetadata = {
   version: typeof BTW_SIDE_METADATA_VERSION
@@ -17,7 +17,7 @@ export function createBtwSideMetadata(args: { parentSessionID: string; boundaryM
   }
 }
 
-export function parseBtwSideMetadata(value: unknown): BtwSideMetadata | undefined {
+function parseBtwSideMetadata(value: unknown): BtwSideMetadata | undefined {
   if (!isRecord(value)) return undefined
   if (value.version !== BTW_SIDE_METADATA_VERSION) return undefined
   if (typeof value.parent_session_id !== "string" || value.parent_session_id.length === 0) {

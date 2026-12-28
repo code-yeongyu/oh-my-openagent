@@ -52,6 +52,7 @@ async function setup() {
       baseUrl: server.url,
       token: () => token,
       account: world.account,
+      serviceDeviceId: "service-device",
       keyring: device.keyring,
       pinDir,
       spaceId,
@@ -84,6 +85,7 @@ describe("account sync session", () => {
     const session = ready(
       await openAccountSession({
         account: world.account,
+        serviceDeviceId: "service-device",
         keyring: world.owner.keyring,
         pinDir: await pinnedDir(world),
         spaceId: SPACE,

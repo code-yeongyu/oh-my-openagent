@@ -42,6 +42,22 @@ test(
   GIT_TEST_TIMEOUT,
 )
 
+test("#given a peer edit while sync is stopped #when the same engine restarts #then its first cycle applies the edit", async () => {
+  const { a, b } = await started()
+  const startup = b.engine.nextCycle()
+  b.engine.start()
+  await awaitWithinTestBudget(startup, "initial sync")
+  await b.engine.stop()
+
+  await a.write("peer.md", "from a\n")
+  await a.engine.runCycle()
+  const restarted = b.engine.nextCycle()
+  b.engine.start()
+  await awaitWithinTestBudget(restarted, "sync after restart")
+
+  expect(await b.read("peer.md")).toBe("from a\n")
+})
+
 test(
   "an advertised head is a trigger only: it never moves the applied cursor",
   async () => {
@@ -80,17 +96,17 @@ test(
 )
 
 test(
-  "a local commit starts a cycle after a 2 s debounce, once for a burst",
+  "a local commit starts a cycle after the debounce, once for a burst",
   async () => {
     const { a, b } = await started()
     a.engine.start()
     await a.engine.nextCycle()
     await a.write("x.md", "x\n")
     a.engine.notifyLocalCommit()
-    a.clock.advance(1_000)
+    a.clock.advance(LOCAL_DEBOUNCE_MS / 2)
     await a.write("y.md", "y\n")
     a.engine.notifyLocalCommit()
-    a.clock.advance(1_999)
+    a.clock.advance(LOCAL_DEBOUNCE_MS - 1)
     expect(a.engine.cyclesRun).toBe(1)
     const pushed = a.engine.nextCycle()
     a.clock.advance(1)

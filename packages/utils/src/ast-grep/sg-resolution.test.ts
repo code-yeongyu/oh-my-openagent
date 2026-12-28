@@ -347,40 +347,33 @@ describe("resolveSgBinarySync probe-all behaviour", () => {
     rmSync(root, { force: true, recursive: true })
   })
 
-  it(
-    "#given a stub that hangs #when probing #then the 5s timeout bounds it and resolution reports not found",
-    () => {
-      // given
-      const root = tempDir("probe-hang")
-      const hanging = writeStubBinary(join(root, "bin", "sg"), "#!/bin/sh\nsleep 60\n")
-      const startedAt = Date.now()
+  it("#given a stub whose probe times out #when probing #then resolution reports not found", () => {
+    // given: the real 5s bound on a hanging PATH binary is owned by sg-probe-contract.test.ts
+    // ("#given a PATH ast-grep that hangs ..."); this row owns only what a timed-out probe resolves to.
+    const root = tempDir("probe-hang")
+    const hanging = writeStubBinary(join(root, "bin", "sg"), "#!/bin/sh\nsleep 60\n")
+    const probed: string[] = []
 
-      // when
-      const result = resolveSgBinarySync(
-        isolatedOptions({
-          platform: "linux",
-          runVersionProbeSync:
-            process.platform === "win32"
-              ? () => {
-                  const error = new Error("probe timed out") as Error & { code: string }
-                  error.code = "ETIMEDOUT"
-                  throw error
-                }
-              : undefined,
-          which: (commandName) => (commandName === "sg" ? hanging : null),
-        }),
-      )
-      const elapsedMs = Date.now() - startedAt
+    // when
+    const result = resolveSgBinarySync(
+      isolatedOptions({
+        platform: "linux",
+        runVersionProbeSync: (binaryPath) => {
+          probed.push(binaryPath)
+          const error = new Error("probe timed out") as Error & { code: string }
+          error.code = "ETIMEDOUT"
+          throw error
+        },
+        which: (commandName) => (commandName === "sg" ? hanging : null),
+      }),
+    )
 
-      // then
-      expect(result.found).toBe(false)
-      expect(elapsedMs).toBeLessThan(20_000)
-      if (process.platform !== "win32") expect(elapsedMs).toBeGreaterThanOrEqual(4_000)
+    // then
+    expect(probed).toContain(hanging)
+    expect(result.found).toBe(false)
 
-      rmSync(root, { force: true, recursive: true })
-    },
-    { timeout: 30_000 },
-  )
+    rmSync(root, { force: true, recursive: true })
+  })
 })
 
 describe("resolveSgBinarySync cache", () => {

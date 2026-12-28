@@ -10,6 +10,7 @@ import {
   NON_POSIX_HOST,
   POSIX_HOME,
   recorder,
+  SHIPPED_HEAD,
   stockLinkTarget,
 } from "./bun-bin-shim.test-support"
 
@@ -68,7 +69,7 @@ describe.skipIf(NON_POSIX_HOST)("Bun owns its global bin links", () => {
         const bunRoot = join(home, customRoot ? "bun" : ".bun")
         const entry = bunTreePackage(bunRoot)
         mkdirSync(dirname(entry), { recursive: true })
-        writeFileSync(entry, "#!/usr/bin/env node\nexport {}\n")
+        writeFileSync(entry, `${SHIPPED_HEAD}export {}\n`)
         const scriptPath = realpathSync(entry)
         const bun = join(bunRoot, "bin", "bun")
         mkdirSync(dirname(bun), { recursive: true })
@@ -170,7 +171,7 @@ describe.skipIf(NON_POSIX_HOST)("Bun owns its global bin links", () => {
 describe("Bun entrypoint preparation boundaries", () => {
   for (const [context, expected] of [
     [{ platform: "win32" }, "skipped-platform"],
-    [{ scriptPath: "/usr/local/lib/node_modules/omo-ai/bin/omo.js" }, "skipped-install"],
+    [{ scriptPath: "/home/dev/src/omo/packages/omo-native/bin/omo.js" }, "skipped-install"],
     [{ exists: () => false }, "skipped-no-bun"],
   ] as const) {
     test(`#given ${expected} #then files remain untouched`, () => {

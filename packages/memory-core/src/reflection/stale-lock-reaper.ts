@@ -4,10 +4,9 @@
 // minimal writers here. Anything not proven gone is kept and reported. `omo doctor` runs a generated
 // bundle of this file, so every rule carries a `rule:` tag with a scenario the parity test replays.
 
-import { hostname as readHostname } from "node:os"
 import { basename, join } from "node:path"
 
-import { mkdir, readdir, readFile, stat, unlink } from "../fs/resilient"
+import { mkdir, readdir, readFile, stat } from "../fs/resilient"
 import { removeTree } from "../fs/remove-tree"
 import { LockContentionError, withLock } from "../locks/acquire"
 import { sweepDeadOwnerLocks } from "../locks/dead-owner-sweep"
@@ -15,14 +14,15 @@ import { reflectionSchedulerLockPath, runFinalizationLockPath } from "../locks/d
 import { createLockRecord } from "../locks/lock-record"
 import { appendMemoryReceiptOnce, type MemoryReceiptInput } from "../receipts/receipts"
 import { writeAbandoned, type AbandonedReason } from "./abandoned"
+import { launcherHostOwnership } from "./launcher-host"
 import type { ReservedRun } from "./machine"
 import { REFLECTION_ORPHAN_GRACE_MS } from "./orphan-sweep"
 import { RESERVATION_EVIDENCE_FILENAME, writeQuarantine, type QuarantineReason } from "./quarantine"
 import { claimRunTerminal, readRunTerminalPublication, runTerminalClaimMatches } from "./terminal-claim"
 import { releaseReservationWithoutPromotion } from "./release-without-promotion"
-import { isReservedRun, moveTornReservationAside } from "./reservation-files"
+import { isReservedRun, moveReservationFileAside } from "./reservation-files"
 import { recordReflectionRunIdMark, scanReflectionRunHighWater } from "./run-id-high-water"
-import { parseReservationRunLedger } from "./run-ledger"
+import { parseReservationRunLedger, type ReservationRunLedger } from "./run-ledger"
 import { classifyRecordedProcess, classifyRecordedProcessLenient, type RecordedProcessClassifier } from "./run-process"
 import {
   classifyReflectionLockHolder,
@@ -35,7 +35,13 @@ export const REFLECTION_LAUNCH_WINDOW_MS = 60_000
 export const STRANDED_RUN_GRACE_MS = REFLECTION_LAUNCH_WINDOW_MS + REFLECTION_ORPHAN_GRACE_MS
 
 export type StaleLockReapAction =
-  "launch-interrupted" | "processes-dead" | "ledger-unreadable" | "lock-torn" | "terminal-recorded" | "release-settled"
+  | "launch-interrupted"
+  | "processes-dead"
+  | "ledger-unreadable"
+  | "lock-torn"
+  | "terminal-recorded"
+  | "release-settled"
+  | "release-shadowed"
 
 export type StaleLockDecision =
   | { readonly kind: "none" }
@@ -156,12 +162,12 @@ async function settledSentinel(
 }
 
 /**
- * The session's first reconcile check (DESIGN.r3 13b c.14): the active reservation's launcher is dead on
- * this host and its run already has a sentinel for this generation, so only the release is missing.
+ * The session rechecks this under the finalize lock. Neither an already settled reservation nor a
+ * dead attempt shadowed by historical evidence should publish a second terminal artifact.
  */
 export async function isSettledUnderDeadLauncher(reflectionDir: string, probe: StaleLockProbe = {}): Promise<boolean> {
   const { decision } = await decideStaleReflectionLock(reflectionDir, probe)
-  return decision.kind === "reap" && decision.action === "release-settled"
+  return decision.kind === "reap" && (decision.action === "release-settled" || decision.action === "release-shadowed")
 }
 
 type RecordedProcesses = { readonly live: false } | { readonly live: true; readonly reason: string }
@@ -202,7 +208,7 @@ function stillLaunching(
 
 const STILL_LAUNCHING = "its supervisor is still launching and its hard deadline has not passed"
 
-function validLedger(value: unknown, runId: string): boolean {
+function validLedger(value: unknown, runId: string): value is ReservationRunLedger {
   try {
     return parseReservationRunLedger(value).runId === runId
   } catch {
@@ -229,6 +235,7 @@ export const TORN_LOCK_MIN_AGE_MS = 60 * 60_000
 
 const TORN_LAUNCHER_PID = /"launcherPid"\s*:\s*(\d+)/
 const TORN_LAUNCHER_HOST = /"launcherHostname"\s*:\s*"([^"]*)"/
+const TORN_LAUNCHER_MACHINE = /"launcherMachineId"\s*:\s*"([^"]*)"/
 const TORN_LAUNCHER_START = /"launcherProcessStart"\s*:\s*"([^"]*)"/
 
 // The fail-closed conditions under which a torn active.lock may be moved aside (DESIGN.r2 4.4, M4);
@@ -242,7 +249,13 @@ async function tornLockBlocker(
   const lockAt = await modifiedAt(join(reflectionDir, "active.lock"), probe)
   if (lockAt === undefined || now - lockAt <= TORN_LOCK_MIN_AGE_MS) return "it is recent" // rule:torn-recent
   const host = TORN_LAUNCHER_HOST.exec(bytes)?.[1]
-  if (host !== undefined && host !== (probe.hostname ?? readHostname)()) return `its launcher is on host ${host}` // rule:torn-other-host
+  // The reservation writes the machine id before the hostname, so a complete hostname means any machine id is complete too.
+  const owner =
+    host === undefined
+      ? undefined
+      : await launcherHostOwnership({ hostname: host, machineId: TORN_LAUNCHER_MACHINE.exec(bytes)?.[1] }, probe)
+  if (owner === "other-host") return `its launcher is on host ${host}` // rule:torn-other-host
+  if (owner === "machine-unknown") return "its launcher machine cannot be identified here" // rule:torn-machine-unknown
   const pid = TORN_LAUNCHER_PID.exec(bytes)?.[1]
   // The reservation writes the pid before the hostname, so a pid with no complete host may be another host's.
   if (pid !== undefined && host === undefined) return "its launcher host is unknown" // rule:torn-host-unknown
@@ -296,7 +309,11 @@ async function decideStuck(
       return tornLock(reflectionDir, lock.text, "active.lock is not a reservation", probe)
     return { kind: "stuck", runId: verdict.runId, reason: "its launcher identity is missing; a session reconciles it" } // rule:legacy-lock
   }
-  if (launcherHostname !== (probe.hostname ?? readHostname)()) return passThrough
+  if (
+    (await launcherHostOwnership({ hostname: launcherHostname, machineId: fields.launcherMachineId }, probe)) !==
+    "local"
+  )
+    return passThrough
   if ((await reflectionLauncherLiveness(launcherPid, fields.launcherProcessStart, probe)) !== "dead") return passThrough
   const runId = verdict.runId
   const runDir = join(reflectionDir, "runs", runId)
@@ -357,13 +374,69 @@ async function decideStuck(
   } // rule:ledger-unreadable
 }
 
+async function evidenceFields(path: string, probe: StaleLockProbe): Promise<Record<string, unknown>> {
+  const read = await readText(path, probe)
+  if (read.kind !== "text") return {}
+  const parsed = parseJson(read.text)
+  return parsed.ok ? fieldsOf(parsed.value) : {}
+}
+
+// Legacy run ids could recur across reservations, including another attempt 1. An earlier final of
+// any outcome (failed, timed_out, merged, ...) can therefore hide an unfinished ledger from the session
+// scan, which skips every run dir holding a terminal record. Never adopt that final as the new
+// attempt's result. Only release after the holder, publisher, supervisor and child are all gone.
+async function shadowedByEarlierFinal(reflectionDir: string, runId: string, probe: StaleLockProbe): Promise<boolean> {
+  const dir = join(reflectionDir, "runs", runId)
+  const final = await evidenceFields(join(dir, "final.json"), probe)
+  if (final.runId !== runId || typeof final.outcome !== "string" || typeof final.finishedAt !== "string") return false
+  const active = await evidenceFields(join(reflectionDir, "active.lock"), probe)
+  if (!isReservedRun(active) || active.runId !== runId || typeof active.reservedAt !== "string") return false
+  const current = await evidenceFields(join(dir, "ledger.json"), probe)
+  if (!validLedger(current, runId)) return false
+  const reserved = Date.parse(active.reservedAt)
+  const started = Date.parse(current.startedAt)
+  const finished = Date.parse(final.finishedAt)
+  if (!(reserved <= started && finished < started)) return false
+  if (current.queued || current.finalizePhase || current.finalizedAt || current.finalizeOutcome) return false
+  if ((probe.now ?? Date.now)() <= Math.max(reserved + REFLECTION_LAUNCH_WINDOW_MS, current.deadlineAt)) return false
+  if (
+    final.generation !== undefined &&
+    !(typeof final.generation === "string" && Date.parse(final.generation) < started)
+  )
+    return false
+
+  const outcome = await evidenceFields(join(dir, "outcome.json"), probe)
+  if (outcome.runId !== runId || typeof outcome.finishedAt !== "string") return false
+  const exited = Date.parse(outcome.finishedAt)
+  if (!(exited <= finished)) return false
+  // Within a single reservation the attempt number, not just the timestamps, must prove a retry.
+  if (finished >= reserved) {
+    if (typeof outcome.attempt !== "number" || current.attempt === undefined || outcome.attempt >= current.attempt)
+      return false
+  }
+  return !(await recordedProcesses(current, probe, classifyRecordedProcess)).live
+}
+
 export async function decideStaleReflectionLock(
   reflectionDir: string,
   probe: StaleLockProbe = {},
 ): Promise<{ readonly verdict: ReflectionLockVerdict; readonly decision: StaleLockDecision }> {
   const verdict = await classifyReflectionLockHolder(reflectionDir, probe)
   if (verdict.state === "none" || verdict.state === "live") return { verdict, decision: { kind: "none" } }
-  if (verdict.state === "dead") return { verdict, decision: { kind: "finalize", runId: verdict.runId } } // rule:finalize
+  if (verdict.state === "dead") {
+    if (await shadowedByEarlierFinal(reflectionDir, verdict.runId, probe)) {
+      return {
+        verdict,
+        decision: {
+          kind: "reap",
+          action: "release-shadowed",
+          runId: verdict.runId,
+          reason: "an earlier run's final record shadows an expired attempt with no live processes",
+        }, // rule:shadowed-failure
+      }
+    }
+    return { verdict, decision: { kind: "finalize", runId: verdict.runId } } // rule:finalize
+  }
   return { verdict, decision: await decideStuck(reflectionDir, verdict, probe) }
 }
 
@@ -637,7 +710,11 @@ async function settleActiveMinimally(
       }
       // An earlier settle wrote the sentinel and stopped before releasing (REVIEW-2 N2): only release,
       // inside this finalize lock and after the re-decide above (DESIGN.r4 c.20).
-      if (decision.action === "terminal-recorded" || decision.action === "release-settled") {
+      if (
+        decision.action === "terminal-recorded" ||
+        decision.action === "release-settled" ||
+        decision.action === "release-shadowed"
+      ) {
         const released = await releaseReservation(context, runId)
         return released.released
           ? {
@@ -700,7 +777,7 @@ async function reapTornLock(
     const highWater = Math.max(scanned, ...named)
     if (highWater > 0) await recordReflectionRunIdMark(context.reflectionDir, highWater)
     const at = new Date(context.now())
-    const name = await moveTornReservationAside(context.reflectionDir, bytes, at)
+    const name = await moveReservationFileAside(context.reflectionDir, "active.lock", "torn", bytes, at)
     if (name === undefined) return false
     const tornRun = named.length === 0 ? "unknown" : `reflection-run-${Math.max(...named)}`
     await emitReceipt(context, {

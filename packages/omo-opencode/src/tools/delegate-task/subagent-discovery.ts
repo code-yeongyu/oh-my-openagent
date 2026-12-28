@@ -62,7 +62,7 @@ function matchesRequestedAgent(agent: AgentInfo, requestedAgentName: string): bo
   return comparableNames.has(listedAgentName) || comparableNames.has(listedAgentConfigKey)
 }
 
-export function isTaskCallableAgentMode(mode: AgentMode): boolean {
+function isTaskCallableAgentMode(mode: AgentMode): boolean {
   return mode === "all" || mode === "subagent"
 }
 

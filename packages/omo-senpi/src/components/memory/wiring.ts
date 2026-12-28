@@ -1,6 +1,11 @@
-import { homedir } from "node:os"
+import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
 
-import { InFlightReads, MemoryBlockCache } from "@oh-my-opencode/memory-core"
+import {
+  InFlightReads,
+  MemoryBlockCache,
+  migrateMemoryHooks,
+  useMemoryHookMigration,
+} from "@oh-my-opencode/memory-core"
 
 import type { ComponentContext, SenpiExtensionAPI } from "../../extension/types"
 import { buildDreamTriggerWiring } from "./dream-runtime-wiring"
@@ -10,7 +15,6 @@ import { resolveAgentReflectionSettings } from "./reflection-settings"
 import { encodeKibitzerSessionId } from "./kibitzer/observe-paths"
 import { createMemoryNudgeWiring } from "./nudge-wiring"
 import type { PalacePeopleOptions } from "./palace/people"
-import { registerMemoryFilesystemPolicy } from "./policy-guard"
 import { createShutdownDrain, type ShutdownDrainInput, type ShutdownEvaluator } from "./shutdown-drain"
 import { type SkillsUsageTracker } from "./skills-usage"
 import { type MemoryUsageTracker } from "./memory-usage"
@@ -18,6 +22,7 @@ import { createMemoryNoticeWiring } from "./memory-notice-wiring"
 import { createConfiguredFactsApplier, publishSessionFactsApplier } from "./facts-apply-rpc"
 import { createKibitzerComposition, type KibitzerComposition } from "./kibitzer"
 import { createPressureDreamAdmission } from "./pressure-dream-admission"
+import { systemPressureReached } from "./status"
 import { createMemoryRecallWiring, createSharedRecallCorpusCache } from "./recall-wiring"
 import { loadRecallStoreRuntime } from "./recall-store-runtime-loader"
 import { memoryBlockBuild } from "./memory-block-build"
@@ -33,6 +38,7 @@ import { reconcileThroughStaleLockReaper, recoverStaleReflectionHolder } from ".
 import { runMemorySessionShutdown } from "./wiring-shutdown"
 import type { MemoryCommandSettings } from "./commands/types"
 import type { MemoryWiring, MemoryWiringOptions } from "./wiring-types"
+import { availableMemoryHookChecker } from "./worker/spawn-supervisor-support"
 
 export type { MemorySessionStateLike, MemoryWiring, MemoryWiringOptions } from "./wiring-types"
 
@@ -44,6 +50,22 @@ function boundedTurnSignal(signal: AbortSignal | undefined): AbortSignal {
 }
 
 export function createMemoryWiring(options: MemoryWiringOptions): MemoryWiring {
+  // This process writes memory, so every repository it opens moves stale omo hooks forward before a commit (#12221),
+  // with this engine's own checker, so a checker a hand-edited hook names cannot survive an upgrade.
+  const fallbackLogged = new Set<string>()
+  useMemoryHookMigration((repoDir) => {
+    const checker = availableMemoryHookChecker()
+    if (checker === undefined && !fallbackLogged.has(repoDir)) {
+      fallbackLogged.add(repoDir)
+      options.logger?.warn(
+        "omo-senpi memory hooks keep the checker the installed hook names; the engine checker is missing",
+        {
+          repoDir,
+        },
+      )
+    }
+    migrateMemoryHooks(repoDir, checker === undefined ? {} : { checker })
+  })
   // Persisted compiled blocks: a relaunch reads the block of a commit an earlier process compiled (the store ships
   // in the lazily loaded recall-store sidecar). Keyed by the build, so an upgrade never reads an older build's bytes.
   const blockBuild = memoryBlockBuild()
@@ -124,6 +146,59 @@ export function createMemoryWiring(options: MemoryWiringOptions): MemoryWiring {
   })
   const { resolveContext, journalWiringFor, factsWiringFor, runtimeFor } = runtimeWiring
 
+  // The identity-wide recovery pass walks every run directory the identity kept, so it can outlast the settle
+  // budget. Awaited on the turn end it cost every turn that budget and was cancelled before it could record
+  // success, so the next turn started it again (#12355). It runs beside the turn instead: once per session,
+  // cancelled only when the session is rebound or shut down, and the shutdown drain awaits the retired pass so a
+  // durable transition it already admitted finishes. It is incremental: it returns at once while no run directory
+  // or reservation file changed since a pass that left nothing to reconcile.
+  // Off the turn's budget it waits for the reflection-scheduler lock rather than deferring: the settle's own status
+  // reads hold that lock as it starts, and a deferred pass would still count as the session's one reconcile.
+  const sessionReconciles = new Map<string, { readonly controller: AbortController; readonly done: Promise<void> }>()
+  const startSessionReconcile = (sessionId: string, identity: MemoryIdentityContext): void => {
+    if (sessionReconciles.has(sessionId)) return
+    const controller = new AbortController()
+    const { signal } = controller
+    const done = userActivity
+      .reconcileOnce(sessionId, async () => {
+        try {
+          // The reaper moves a torn active.lock aside first (reconciliation cannot read past it), then reconciles.
+          await reconcileThroughStaleLockReaper({
+            runtimeDir: identity.identityPaths.runtime,
+            reconcile: () => runtimeFor(identity).reconcile(signal, { skipUnchanged: true, onContention: "wait" }),
+            onLoadFailure: (error) => {
+              if (options.logger !== undefined) logBindReconcileFailure(options.logger, error)
+            },
+            ...(options.reflectionHolderSeams === undefined ? {} : { probe: options.reflectionHolderSeams }),
+          })
+          signal.throwIfAborted()
+        } catch (error) {
+          signal.throwIfAborted()
+          if (options.logger !== undefined) logBindReconcileFailure(options.logger, error)
+        }
+      })
+      .catch((error: unknown) => {
+        // A retired session's pass is not a failure: the next bind or turn retries from durable state.
+        if (signal.aborted) return
+        options.logger?.warn("omo-senpi memory reflection reconciliation failed after a turn", {
+          error: describe(error),
+        })
+      })
+      .finally(() => {
+        if (sessionReconciles.get(sessionId)?.controller === controller) sessionReconciles.delete(sessionId)
+      })
+    sessionReconciles.set(sessionId, { controller, done })
+    // Off the hook's promise, so the hook tracker no longer sees it; the drain's final work settle still must (#11135).
+    void work.track(() => done)
+  }
+  const retireSessionReconcile = (sessionId: string): Promise<void> | undefined => {
+    const flight = sessionReconciles.get(sessionId)
+    if (flight === undefined) return undefined
+    sessionReconciles.delete(sessionId)
+    flight.controller.abort(new DOMException("Memory session retired", "AbortError"))
+    return flight.done
+  }
+
   const nudgeWiring = createMemoryNudgeWiring({
     resolveContext,
     resolveSettings: (identity) => {
@@ -182,7 +257,7 @@ export function createMemoryWiring(options: MemoryWiringOptions): MemoryWiring {
     hostSweep: () =>
       process.env.CI !== undefined || process.env.OMO_SENPI_TASK_RPC_CHILD === "1"
         ? undefined
-        : { settings: resolveMemorySettings(options.loadConfig({ cwd: homedir() }).config.memory) },
+        : { settings: resolveMemorySettings(options.loadConfig({ cwd: userHomeDir() }).config.memory) },
     ...(options.logger === undefined ? {} : { logger: options.logger }),
   })
 
@@ -218,8 +293,15 @@ export function createMemoryWiring(options: MemoryWiringOptions): MemoryWiring {
   })
 
   const dreamTriggerWiring = buildDreamTriggerWiring(options, runtimeWiring, activeSession, userActivity.has, work)
+  const pressureEstimates = new Map<string, number>()
   const pressureDreamAdmission = createPressureDreamAdmission({
     request: (sessionId) => dreamTriggerWiring.requestPressureDream(sessionId),
+    reached: async (sessionId) => {
+      const identity = resolveContext(sessionId)
+      if (identity === undefined) return false
+      const settings = resolveMemorySettings(options.loadConfig({ cwd: options.cwd() }).config.memory)
+      return systemPressureReached(identity, settings.compile_warn_tokens, pressureEstimates)
+    },
     work,
     ...(options.logger === undefined ? {} : { logger: options.logger }),
   })
@@ -297,27 +379,22 @@ export function createMemoryWiring(options: MemoryWiringOptions): MemoryWiring {
         onSettled: async (sessionId, eventCtx, observer) => {
           const identity = resolveContext(sessionId)
           if (identity !== undefined) {
-            observer?.phase("onSettled.reflection.staleHolder")
-            await recoverStaleHolderAfterTurn(sessionId, identity, eventCtx, observer?.signal)
-            observer?.phase("onSettled.reflection.reconcile")
-            await userActivity.reconcileOnce(sessionId, async () => {
-              try {
-                await reconcileThroughStaleLockReaper({
-                  runtimeDir: identity.identityPaths.runtime,
-                  reconcile: () => runtimeFor(identity).reconcile(observer?.signal),
-                  onLoadFailure: (error) => {
-                    if (options.logger !== undefined) logBindReconcileFailure(options.logger, error)
-                  },
-                  ...(options.reflectionHolderSeams === undefined ? {} : { probe: options.reflectionHolderSeams }),
-                })
-                observer?.signal.throwIfAborted()
-              } catch (error) {
-                observer?.signal.throwIfAborted()
-                if (options.logger !== undefined) logBindReconcileFailure(options.logger, error)
+            const reflectionSettle = async (): Promise<void> => {
+              observer?.phase("onSettled.reflection.staleHolder")
+              await recoverStaleHolderAfterTurn(sessionId, identity, eventCtx, observer?.signal)
+            }
+            // The pressure check never depends on the stale-holder check's outcome (#15915): one that fails, is
+            // aborted or stalls past the settle budget (the observer logs that stall with this phase) still lets the
+            // check run. The wait ends at the budget even when the check ignores the abort. The recovery pass is
+            // started here but never awaited (#12355).
+            try {
+              await untilAborted(reflectionSettle(), observer?.signal)
+            } finally {
+              if (resolveContext(sessionId) === identity && userActivity.has(sessionId)) {
+                pressureDreamAdmission.checkAfterSettle(sessionId)
+                startSessionReconcile(sessionId, identity)
               }
-              if (resolveContext(sessionId) !== identity) return
-              pressureDreamAdmission.requestDeferred(sessionId)
-            })
+            }
           }
           observer?.phase("onSettled.status.sync")
           if (resolveContext(sessionId) !== identity) return
@@ -337,18 +414,17 @@ export function createMemoryWiring(options: MemoryWiringOptions): MemoryWiring {
           })
         })
       activeSession.current = sessionId
+      void retireSessionReconcile(sessionId)
       userActivity.reset(sessionId)
-      pressureDreamAdmission.reset(sessionId)
       lastEventCtx.current = eventCtx
       reflectionLive.attach(sessionId)
-      registerMemoryFilesystemPolicy(pi, identity)
       maintenance.schedule(identity)
       if (branchEntryCount(eventCtx) > 0) {
         await journalWiringFor(identity).reconcileSession(eventCtx)
       }
       factsWiringFor(identity).reconcileExtractor(sessionId)
       await reflectionLive.bind(pi, sessionId, identity, eventCtx, () => {
-        pressureDreamAdmission.deferOrRequest(sessionId, userActivity.has(sessionId))
+        pressureDreamAdmission.requestIfAdmitted(sessionId, userActivity.has(sessionId))
       })
     },
 
@@ -356,10 +432,16 @@ export function createMemoryWiring(options: MemoryWiringOptions): MemoryWiring {
       await flushSkillsUsageTrackers()
     },
 
-    onSessionShutdown(input: ShutdownDrainInput): Promise<void> {
+    onSessionShutdown(input: ShutdownDrainInput & { readonly eventCtx?: unknown }): Promise<void> {
+      // Cancel the detached recovery pass first; the drain's reconcile settle lets an admitted transition finish.
+      const reconciling = retireSessionReconcile(input.sessionId)
+      if (reflectionLive.retire(input.sessionId) && input.eventCtx !== undefined) {
+        lastEventCtx.current = input.eventCtx
+      }
       const resetSession = (sessionId: string): void => {
-        pressureDreamAdmission.reset(sessionId)
         userActivity.reset(sessionId)
+        const identity = resolveContext(sessionId)
+        if (identity !== undefined) journalWiringFor(identity).release(sessionId)
       }
       const parts = {
         shutdownDrain,
@@ -372,7 +454,14 @@ export function createMemoryWiring(options: MemoryWiringOptions): MemoryWiring {
         factsWiringFor,
       }
       return runMemorySessionShutdown(
-        { ...parts, sessions: options.sessions, launches: runtimeWiring, work, resetSession },
+        {
+          ...parts,
+          sessions: options.sessions,
+          launches: runtimeWiring,
+          work,
+          resetSession,
+          reconciling,
+        },
         input,
       )
     },
@@ -392,4 +481,15 @@ export function createMemoryWiring(options: MemoryWiringOptions): MemoryWiring {
 
 function describe(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
+}
+
+/** Settles with `work`, or rejects with the signal's reason once it aborts, whichever comes first. */
+function untilAborted(work: Promise<void>, signal: AbortSignal | undefined): Promise<void> {
+  if (signal === undefined) return work
+  return new Promise<void>((resolve, reject) => {
+    const onAbort = (): void => reject(signal.reason)
+    signal.addEventListener("abort", onAbort, { once: true })
+    work.then(resolve, reject).finally(() => signal.removeEventListener("abort", onAbort))
+    if (signal.aborted) onAbort()
+  })
 }

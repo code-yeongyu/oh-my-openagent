@@ -13,7 +13,7 @@ import { createGoalTools } from "../hooks/goal/tools"
 import * as openclawRuntimeDispatch from "../openclaw/runtime-dispatch"
 import { log } from "../shared"
 import { getSisyphusJuniorModelOverride } from "./tool-registry-team-tools"
-import { createNativeSkills, getPluginInputNativeSkills } from "./native-skills"
+import { applySkillsEnableToNativeSkills, createNativeSkills, getPluginInputNativeSkills } from "./native-skills"
 import { createSkillContext } from "./skill-context"
 import { createRuntimeSkillsResolver, readRuntimeHostSkills } from "./runtime-skill-resolver"
 
@@ -37,16 +37,19 @@ export function createCoreTools(args: {
     pluginConfig.agents,
     pluginConfig.categories,
     managers.modelFallbackControllerAccessor,
+    () => loadPluginConfig(ctx.directory, process.env).task?.allowedProviders,
   )
   const isMultimodalLookerEnabled = !(pluginConfig.disabled_agents ?? []).some(
     (agent) => agent.toLowerCase() === "multimodal-looker",
   )
-  const nativeSkills =
+  const nativeSkills = applySkillsEnableToNativeSkills(
     getPluginInputNativeSkills(ctx) ??
-    createNativeSkills({
-      client: ctx.client,
-      directory: ctx.directory,
-    })
+      createNativeSkills({
+        client: ctx.client,
+        directory: ctx.directory,
+      }),
+    pluginConfig.skills,
+  )
   const getSessionIDForMcp = (): string | undefined => getMainSessionID()
   const getLoadedSkills = createRuntimeSkillsResolver({
     baseSkills: skillContext.mergedSkills,
@@ -62,8 +65,11 @@ export function createCoreTools(args: {
     agentOverrides: pluginConfig.agents,
     loadCurrentModelConfig: () => {
       const current = loadPluginConfig(ctx.directory, process.env)
-      return { agents: current.agents, categories: current.categories }
+      return { agents: current.agents, categories: current.categories, task: current.task }
     },
+    ...(pluginConfig.task?.allowedProviders === undefined
+      ? {}
+      : { allowedProviders: pluginConfig.task.allowedProviders }),
     gitMasterConfig: pluginConfig.git_master,
     sisyphusJuniorModel: getSisyphusJuniorModelOverride(pluginConfig.agents?.["sisyphus-junior"]),
     browserProvider: skillContext.browserProvider,

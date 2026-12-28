@@ -23,8 +23,9 @@ test("#given a warmed projection and cold recall #when recall is ready on the ne
   const event = {
     sessionManager: {
       getSessionId: () => "session-1",
-      getBranch: () => branch,
-      getEntries: () => branch,
+      getBranch: async () => branch,
+      getEntryCount: () => branch.length,
+      getEntries: async () => branch,
     },
   }
   await pi.dispatch("session_start", { type: "session_start" }, event)

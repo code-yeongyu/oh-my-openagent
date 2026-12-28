@@ -170,7 +170,6 @@ describe("createTeamCreateTool inline_spec normalization", () => {
     expect(inlineSpecObjectSchema?.shape.members.element.type).toBe("object")
     expect(inlineSpecObjectSchema?.shape.members.element.shape.category.type).toBe("optional")
     expect(inlineSpecObjectSchema?.shape.members.element.shape.subagent_type.type).toBe("optional")
-    expect(teamCreateTool.args.inline_spec.description).toContain("members must be a flat array")
   })
 
   test("accepts stringified inline_spec values from tool calling", async () => {

@@ -6,6 +6,7 @@
 
 mod binding;
 mod call;
+mod cell;
 mod diagnostics;
 mod funnel;
 mod memory_markers;
@@ -13,20 +14,25 @@ mod poison;
 mod record;
 mod recovery;
 mod report;
+mod route;
 
 #[cfg(test)]
 mod tests;
 
 pub use binding::{Binding, SecureInputProbe, SecureProbe};
 pub use call::Mutation;
+pub(crate) use funnel::gate_refused;
 pub use memory_markers::MemoryMarkers;
+pub(crate) use route::{key_event, route_for};
 
 use std::path::{Path, PathBuf};
 
-use omo_computer_core::backend::Refusal;
+use omo_computer_core::backend::{Delivered, Refusal};
 use omo_computer_core::error::{EngineCode, Reason};
+use omo_computer_core::intervention::{Pause, TargetLiveness};
 use omo_computer_core::paths::Roots;
 use omo_computer_core::report::Disposition;
+use omo_computer_core::session_state::SessionState;
 use serde_json::Value;
 
 use crate::audit::gc::{ArtifactStore, GcLimits};
@@ -38,15 +44,11 @@ use crate::Session;
 use poison::Poisoned;
 
 /// A marker that cannot be persisted: the input is not sent.
-pub const MARKER_UNAVAILABLE: Refusal = Refusal::new(
-    EngineCode::TransactionFailed,
-    Reason::MarkerUnavailable,
-);
+pub const MARKER_UNAVAILABLE: Refusal =
+    Refusal::new(EngineCode::TransactionFailed, Reason::MarkerUnavailable);
 /// A marker of this `(issuer, scope)` is outstanding: completion of that call is unknown.
-pub const RECOVERY_REQUIRED: Refusal = Refusal::new(
-    EngineCode::TransactionFailed,
-    Reason::RecoveryRequired,
-);
+pub const RECOVERY_REQUIRED: Refusal =
+    Refusal::new(EngineCode::TransactionFailed, Reason::RecoveryRequired);
 /// The `callId` already completed: its stored receipt answers, nothing is sent.
 pub const REPLAYED: Refusal = Refusal::new(EngineCode::TransactionFailed, Reason::Replayed);
 /// The interaction lock could not be taken.
@@ -56,15 +58,36 @@ pub const TRANSACTION_FAILED: Refusal = Refusal::bare(EngineCode::TransactionFai
 pub const LOCAL_HAND: &str = "local";
 
 /// A refusal and what the funnel adds to it on the wire: the `callId` it concerns, the
-/// stored receipt of a replay, and the disposition of an interrupted earlier send.
+/// stored receipt of a replay, the disposition of an interrupted earlier send, and the busy
+/// wait of an `InputBusy{target_busy}` refusal.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Refused {
     pub refusal: Refusal,
     pub call_id: Option<String>,
     pub receipt: Option<Box<Value>>,
     pub interrupted: Option<Disposition>,
+    /// The members a consent or lease refusal carries on the wire (`app`, `identity`,
+    /// `window`, `holder`, `retryAfterMs`).
+    pub detail: Option<Box<Value>>,
+    /// What row 22 stamps on a refusal, boxed so the error type stays small.
+    pub stamps: Box<Stamps>,
+    /// Boxed so the error type stays small (R70cg).
+    pub busy: Option<Box<crate::settle::BusyDetail>>,
     /// `write_failed` when the refusal's own audit line could not be written.
     pub warning: Option<String>,
+}
+
+/// The members a refusal carries beside its code.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Stamps {
+    /// Object mode: the units sent before an interrupted send stopped.
+    pub delivered: Option<Delivered>,
+    /// What the admission waited for before it refused or the send stopped.
+    pub paused: Vec<Pause>,
+    /// Object mode: the session state sampled for the call.
+    pub session: Option<SessionState>,
+    /// The target that exited or stopped answering.
+    pub target: Option<TargetLiveness>,
 }
 
 impl From<Refusal> for Refused {
@@ -74,8 +97,19 @@ impl From<Refusal> for Refused {
             call_id: None,
             receipt: None,
             interrupted: None,
+            stamps: Box::default(),
+            detail: None,
+            busy: None,
             warning: None,
         }
+    }
+}
+
+impl Refused {
+    #[must_use]
+    pub fn with_paused(mut self, paused: Vec<Pause>) -> Self {
+        self.stamps.paused = paused;
+        self
     }
 }
 
@@ -87,6 +121,7 @@ enum AuditSpec {
 /// The funnel's state in one session.
 pub(crate) struct Funnel {
     binding: Binding,
+    cell: cell::Cell,
     generation: u64,
     session_id: String,
     markers: Box<dyn MarkerStore>,
@@ -97,6 +132,9 @@ pub(crate) struct Funnel {
     permits: Permits,
     artifacts: Option<ArtifactStore>,
     secure: Box<dyn SecureProbe>,
+    pub(crate) telemetry: crate::telemetry::Telemetry,
+    telemetry_file: Option<PathBuf>,
+    pub(crate) control: crate::grant::Control,
     #[cfg(test)]
     warned: Vec<String>,
 }
@@ -115,7 +153,7 @@ impl Funnel {
     /// STATE root.
     pub(crate) fn for_roots(roots: &Roots) -> Self {
         let artifacts = ArtifactStore::new(roots.state.join("artifacts"), GcLimits::default());
-        Self::with(
+        let mut funnel = Self::with(
             (
                 Box::new(MarkerDir::under(&roots.runtime)),
                 Poisoned::under(&roots.runtime),
@@ -123,7 +161,10 @@ impl Funnel {
             AuditSpec::Dir(roots.state.join("audit")),
             Some(InteractionLock::under(&roots.runtime)),
             Some(artifacts),
-        )
+        );
+        funnel.control.runtime = Some(roots.runtime.clone());
+        funnel.telemetry_file = Some(roots.state.join(crate::telemetry::TELEMETRY_FILE));
+        funnel
     }
 
     fn with(
@@ -134,6 +175,7 @@ impl Funnel {
     ) -> Self {
         Self {
             binding: Binding::default(),
+            cell: cell::Cell::default(),
             generation: 1,
             session_id: String::new(),
             markers,
@@ -144,18 +186,36 @@ impl Funnel {
             permits: Permits::default(),
             artifacts,
             secure: Box::new(SecureInputProbe),
+            telemetry: crate::telemetry::Telemetry::memory(),
+            telemetry_file: None,
+            control: crate::grant::Control::default(),
             #[cfg(test)]
             warned: Vec::new(),
         }
     }
 
     /// The audit sink, opened at first use; a file that cannot be opened refuses every exec.
-    fn audit(&mut self) -> &mut dyn AuditSink {
+    pub(crate) fn audit(&mut self) -> &mut dyn AuditSink {
         let sink = match self.audit.take() {
             Some(sink) => sink,
             None => self.open_audit(),
         };
         self.audit.insert(sink).as_mut()
+    }
+
+    /// The user's telemetry setting, as the opened session carries it: only `true` writes the file,
+    /// and `false` also removes what earlier sessions wrote. A client that says nothing does neither.
+    pub(crate) fn set_telemetry(&mut self, enabled: Option<bool>) {
+        let Some(file) = &self.telemetry_file else {
+            return;
+        };
+        self.telemetry
+            .write_to((enabled == Some(true)).then(|| file.clone()));
+        if enabled == Some(false) {
+            if let Err(error) = crate::telemetry::remove_files(file) {
+                self.warn(format!("telemetry file not removed: {error}"));
+            }
+        }
     }
 
     /// The per-hand audit writer; one that cannot be opened is logged and refuses every exec.
@@ -212,8 +272,15 @@ impl Session {
 
     #[must_use]
     pub fn with_binding(mut self, binding: Binding) -> Self {
+        if self.funnel.binding != binding {
+            self.funnel.cell = cell::Cell::default();
+        }
         self.funnel.binding = binding;
         self
+    }
+
+    pub(crate) fn funnel_issuer(&self) -> String {
+        self.funnel.binding.issuer.clone()
     }
 
     /// The per-hand audit file, once the first exec opened it.

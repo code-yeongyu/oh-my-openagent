@@ -1,0 +1,44 @@
+{
+  "count": 1,
+  "results": [
+    {
+      "session": {
+        "platform": "claude",
+        "id": "abc",
+        "path": "<ROOT>/home/.claude/projects/-tmp-work/main-sid/subagents/agent-abc.jsonl",
+        "cwd": "/tmp/work",
+        "created_at": "2026-06-10T06:56:30.048Z",
+        "updated_at": "2026-05-28T20:26:40+00:00",
+        "provider": null,
+        "model": null,
+        "first_user_message": "Security sweep\naudit repos",
+        "last_user_message": "audit repos",
+        "usage": {},
+        "parent_id": "main-sid",
+        "agent": "general-purpose",
+        "subagent_count": 0,
+        "detail_hint": "python3 -B scripts/find-agent-sessions.py read abc --platform claude"
+      },
+      "prompts": {
+        "first_user_message": "Security sweep\naudit repos",
+        "last_user_message": "audit repos"
+      },
+      "events": [
+        {
+          "sessionId": "main-sid",
+          "type": "user",
+          "timestamp": "2026-06-10T06:56:30.048Z",
+          "cwd": "/tmp/work",
+          "message": {
+            "role": "user",
+            "content": "audit repos"
+          },
+          "agentId": "abc",
+          "isSidechain": true
+        }
+      ],
+      "subagents": [],
+      "detail_hint": "python3 -B scripts/find-agent-sessions.py read abc --platform claude"
+    }
+  ]
+}

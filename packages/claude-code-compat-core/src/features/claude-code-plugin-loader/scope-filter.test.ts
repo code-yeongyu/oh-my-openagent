@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, mock } from "bun:test"
+import { afterEach, beforeEach, describe, expect, it } from "bun:test"
 import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -14,8 +14,6 @@ function createTemporaryDirectory(prefix: string): string {
 
 describe("shouldLoadPluginForCwd", () => {
   afterEach(() => {
-    mock.restore()
-
     for (const directory of temporaryDirectories.splice(0)) {
       rmSync(directory, { recursive: true, force: true })
     }
@@ -175,22 +173,27 @@ describe("shouldLoadPluginForCwd", () => {
 
   describe("#given a project-scoped plugin with a tilde-prefixed projectPath", () => {
     let fakeHome: string
+    let previousHome: string | undefined
+    let previousUserProfile: string | undefined
 
+    // The tilde expands to the call-time home (HOME, USERPROFILE on Windows), so the fake home is set there.
     beforeEach(() => {
       fakeHome = createTemporaryDirectory("omo-home-")
-      mock.module("node:os", () => ({
-        homedir: () => fakeHome,
-        tmpdir,
-      }))
-      mock.module("os", () => ({
-        homedir: () => fakeHome,
-        tmpdir,
-      }))
+      previousHome = process.env.HOME
+      previousUserProfile = process.env.USERPROFILE
+      process.env.HOME = fakeHome
+      process.env.USERPROFILE = fakeHome
     })
 
-    it("#when the expanded home matches cwd #then it loads", async () => {
+    afterEach(() => {
+      if (previousHome === undefined) delete process.env.HOME
+      else process.env.HOME = previousHome
+      if (previousUserProfile === undefined) delete process.env.USERPROFILE
+      else process.env.USERPROFILE = previousUserProfile
+    })
+
+    it("#when the expanded home matches cwd #then it loads", () => {
       //#given
-      const { shouldLoadPluginForCwd: freshShouldLoad } = await import(`./scope-filter?t=${Date.now()}-tilde-match`)
       const installation = {
         scope: "project" as const,
         projectPath: "~/workspace/proj-a",
@@ -198,15 +201,14 @@ describe("shouldLoadPluginForCwd", () => {
       const cwd = join(fakeHome, "workspace", "proj-a")
 
       //#when
-      const result = freshShouldLoad(installation, cwd)
+      const result = shouldLoadPluginForCwd(installation, cwd)
 
       //#then
       expect(result).toBe(true)
     })
 
-    it("#when the expanded home does not match cwd #then it is skipped", async () => {
+    it("#when the expanded home does not match cwd #then it is skipped", () => {
       //#given
-      const { shouldLoadPluginForCwd: freshShouldLoad } = await import(`./scope-filter?t=${Date.now()}-tilde-mismatch`)
       const installation = {
         scope: "project" as const,
         projectPath: "~/workspace/proj-a",
@@ -214,22 +216,21 @@ describe("shouldLoadPluginForCwd", () => {
       const cwd = join(fakeHome, "workspace", "proj-b")
 
       //#when
-      const result = freshShouldLoad(installation, cwd)
+      const result = shouldLoadPluginForCwd(installation, cwd)
 
       //#then
       expect(result).toBe(false)
     })
 
-    it("#when projectPath is exactly ~ and cwd equals fake home #then it loads", async () => {
+    it("#when projectPath is exactly ~ and cwd equals fake home #then it loads", () => {
       //#given
-      const { shouldLoadPluginForCwd: freshShouldLoad } = await import(`./scope-filter?t=${Date.now()}-tilde-root`)
       const installation = {
         scope: "project" as const,
         projectPath: "~",
       }
 
       //#when
-      const result = freshShouldLoad(installation, fakeHome)
+      const result = shouldLoadPluginForCwd(installation, fakeHome)
 
       //#then
       expect(result).toBe(true)

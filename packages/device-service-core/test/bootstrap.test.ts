@@ -1,10 +1,15 @@
 import { afterEach, describe, expect, test } from "bun:test"
 import { generateKeyPairSync } from "node:crypto"
-import { chmodSync, mkdirSync, mkdtempSync, rmSync } from "node:fs"
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
-import { join } from "node:path"
+import { basename, join } from "node:path"
 import { bootstrapDeviceService, type BootstrapDependencies, forgetDeviceService } from "../src/bootstrap.ts"
-import { connectDeviceService, type DeviceCredential, type DeviceService } from "../src/index.ts"
+import {
+  connectDeviceService,
+  deviceServiceEndpointPath,
+  type DeviceCredential,
+  type DeviceService,
+} from "../src/index.ts"
 import type { AccountShowResult } from "../src/account-state.ts"
 import { writeToken } from "../src/local-api/access.ts"
 import { LocalApiError } from "../src/local-api/errors.ts"
@@ -89,6 +94,7 @@ const harness = (stateDir: string, overrides: Partial<BootstrapDependencies> = {
     },
     refresher: REFRESHER,
     agentDir: AGENT_DIR,
+    absenceRecheckMs: [0, 0, 0],
     ...overrides,
   }
   return { deps, calls, credentialReads: () => reads }
@@ -203,6 +209,26 @@ describe("device service bootstrap", () => {
     expect(calls.connect).toBe(0)
   })
 
+  // omo#13114: the typed refusal of an install that found a newer verified release reaches the caller as its own state.
+  test("an install that finds a newer release installed stops as newer_installed and never connects", async () => {
+    const { deps, calls } = harness(home(), {
+      install: async () => ({
+        ok: false,
+        state: "newer_installed",
+        action: "OmO device service 1.5.0 is installed.",
+        reason: "newer_installed",
+      }),
+    })
+    expect(await bootstrapDeviceService(deps)).toEqual({
+      kind: "stopped",
+      state: "newer_installed",
+      notice: "OmO device service 1.5.0 is installed.",
+      exitCode: 3,
+      reason: "newer_installed",
+    })
+    expect(calls.connect).toBe(0)
+  })
+
   test.skipIf(process.platform === "win32")(
     "a running service that only times out its handshake is never reinstalled",
     async () => {
@@ -244,6 +270,72 @@ describe("device service bootstrap", () => {
     },
   )
 
+  // omo#15963: on Windows a handshake timeout is a stopped service only when relayd's own process no longer holds the
+  // state dir (a stale endpoint.json port taken by another program). A running service is never installed over: the
+  // install could not stop it and could not replace its locked program (copy_failed, then upgrade_shutdown_timeout).
+  for (const [ownerRuns, installs] of [
+    [true, 0],
+    [false, 1],
+  ] as const)
+    test(`on Windows, a handshake timeout while relayd ${ownerRuns ? "holds" : "does not hold"} the state dir installs ${installs ? "over the stale endpoint" : "nothing"}`, async () => {
+      const stateDir = home()
+      await ownerAt(stateDir, PIN)
+      let ownerChecks = 0
+      const { deps, calls } = harness(stateDir, {
+        platform: "win32",
+        ownerRuns: () => {
+          ownerChecks += 1
+          return ownerRuns
+        },
+        connect: async () => {
+          calls.connect += 1
+          throw new LocalApiError("handshake_timeout", "the owner did not complete the handshake")
+        },
+      })
+      expect(await bootstrapDeviceService(deps)).toMatchObject({ kind: "stopped", state: "service_degraded" })
+      expect(calls.install).toBe(installs)
+      expect(ownerChecks).toBe(1)
+    })
+
+  // omo#16092: one reset or refused connection is not proof that the service is gone. It is asked again across the
+  // absence window, and an endpoint that stays down is installed over only when relayd's own process no longer holds
+  // the state dir; installing over a running service fails on Windows on its locked program.
+  const refusing = (code: string, failures: number, calls: Harness["calls"], stateDir: string) => async () => {
+    calls.connect += 1
+    if (calls.connect <= failures) throw Object.assign(new Error(code), { code })
+    const service = await connectDeviceService({ version: REFRESHER.version, stateDir })
+    services.push(service)
+    return service
+  }
+  for (const platform of ["win32", "linux"] as const)
+    for (const code of ["ECONNRESET", "ECONNREFUSED"])
+      test(`on ${platform}, ${code} that persists while relayd holds the state dir installs nothing`, async () => {
+        const stateDir = home()
+        await ownerAt(stateDir, PIN)
+        const { deps, calls } = harness(stateDir, { platform, ownerRuns: () => true })
+        const overridden = { ...deps, connect: refusing(code, Number.POSITIVE_INFINITY, calls, stateDir) }
+        expect(await bootstrapDeviceService(overridden)).toMatchObject({ kind: "stopped", state: "service_degraded" })
+        expect(calls).toEqual({ install: 0, connect: 4 })
+      })
+
+  test("one reset the endpoint recovers from within the window connects and installs nothing", async () => {
+    const stateDir = home()
+    await ownerAt(stateDir, PIN)
+    const { deps, calls } = harness(stateDir, { ownerRuns: () => false })
+    const overridden = { ...deps, connect: refusing("ECONNRESET", 1, calls, stateDir) }
+    expect((await bootstrapDeviceService(overridden)).kind).toBe("connected")
+    expect(calls).toEqual({ install: 0, connect: 2 })
+  })
+
+  test("with no owner and the endpoint refused across the window, the install runs", async () => {
+    const stateDir = home()
+    await ownerAt(stateDir, PIN)
+    const { deps, calls } = harness(stateDir, { ownerRuns: () => false })
+    const overridden = { ...deps, connect: refusing("ECONNREFUSED", 4, calls, stateDir) }
+    expect((await bootstrapDeviceService(overridden)).kind).toBe("connected")
+    expect(calls).toEqual({ install: 1, connect: 5 })
+  })
+
   test("a bad server_proof drops the connection with zero adopts and installs nothing", async () => {
     const stateDir = home()
     const owner = await ownerAt(stateDir, PIN)
@@ -270,9 +362,71 @@ describe("omo logout and the device service", () => {
     expect(owner.state.status.device).toBeNull()
   })
 
-  test("with no service on this device logout connects to nothing", async () => {
-    const { deps, calls } = harness(home())
-    expect(await forgetDeviceService({ stateDir: deps.stateDir, connect: deps.connect })).toBe("not_running")
-    expect(calls.connect).toBe(0)
+  /** A state dir a sign-in left behind, with the installed program recorded instead of run. */
+  const stopped = (files: readonly string[], versions: readonly string[] = [PIN]) => {
+    const stateDir = home()
+    mkdirSync(stateDir, { recursive: true, mode: 0o700 })
+    for (const file of files) writeFileSync(join(stateDir, file), "{}")
+    for (const version of versions) {
+      mkdirSync(join(stateDir, "bin", version), { recursive: true })
+      writeFileSync(join(stateDir, "bin", version, "omo-device-service"), "")
+    }
+    const { deps, calls } = harness(stateDir)
+    const lines: string[] = []
+    const runs: (readonly string[])[] = []
+    const logout = (answer = { exitCode: 0, output: "forgotten\n" }) =>
+      forgetDeviceService({
+        stateDir,
+        connect: deps.connect,
+        log: (line) => lines.push(line),
+        run: async (argv) => {
+          runs.push(argv)
+          return answer
+        },
+      })
+    return {
+      stateDir,
+      calls,
+      lines,
+      runs,
+      logout,
+      program: (v: string) => join(stateDir, "bin", v, "omo-device-service"),
+    }
+  }
+
+  test("a stopped service that holds no device is left alone, silently", async () => {
+    const s = stopped([])
+    expect(await s.logout()).toBe("not_running")
+    expect([s.calls.connect, s.runs, s.lines]).toEqual([0, [], []])
+  })
+
+  for (const file of ["device-identity.json", "device-identity.pending"])
+    test(`a stopped service with ${file} forgets through its newest program, silently (omo#17814)`, async () => {
+      const s = stopped([file], ["0.1.9", "0.1.57", "staging"])
+      expect(await s.logout()).toBe("forgotten")
+      expect(s.runs).toEqual([[s.program("0.1.57"), "forget", "--state-dir", s.stateDir]])
+      expect([s.calls.connect, s.lines]).toEqual([0, []])
+    })
+
+  test("a dead service that left its endpoint file forgets through its program, too", async () => {
+    const s = stopped(["device-identity.json", basename(deviceServiceEndpointPath(""))])
+    expect(await s.logout()).toBe("forgotten")
+    expect([s.calls.connect, s.runs.length]).toEqual([1, 1])
+  })
+
+  test("a program that refuses gives one line with its reason and the command to run", async () => {
+    const s = stopped(["device-identity.json"])
+    expect(await s.logout({ exitCode: 1, output: "forget_failed {service_unreachable}\n" })).toBe("not_running")
+    expect(s.lines).toHaveLength(1)
+    expect(s.lines[0]).toContain("forget_failed {service_unreachable}")
+    expect(s.lines[0]).toContain(`"${s.program(PIN)}" forget --state-dir "${s.stateDir}"`)
+  })
+
+  test("with no program installed the line names the file to delete", async () => {
+    const s = stopped(["device-identity.json"], [])
+    expect(await s.logout()).toBe("not_running")
+    expect(s.runs).toEqual([])
+    expect(s.lines).toHaveLength(1)
+    expect(s.lines[0]).toContain(JSON.stringify(join(s.stateDir, "device-identity.json")))
   })
 })

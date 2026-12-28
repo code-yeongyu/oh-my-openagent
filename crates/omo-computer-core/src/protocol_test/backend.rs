@@ -61,7 +61,7 @@ fn backend_defaults_refuse() {
         Reason::CaptureUnsupported,
     );
     assert_refused(
-        bare.post_input(&input, Route::BackgroundPid),
+        bare.post_input(&input, Route::BackgroundPid { pid: 4242 }),
         EngineCode::Internal,
         "COMPUTER_UNAVAILABLE",
         Reason::InputUnsupported,
@@ -77,6 +77,16 @@ fn backend_defaults_refuse() {
         EngineCode::Internal,
         "COMPUTER_UNAVAILABLE",
         Reason::EpochSourceUnsupported,
+    );
+    assert!(
+        bare.launcher().is_none(),
+        "no way to open an app by default"
+    );
+    assert_eq!(
+        crate::backend::launcher::LAUNCH_NEEDS_USER
+            .computer_code()
+            .map(ComputerCode::wire),
+        Ok("COMPUTER_UNAVAILABLE")
     );
     assert!(bare.presence().is_none(), "no presence surface by default");
     assert_eq!(

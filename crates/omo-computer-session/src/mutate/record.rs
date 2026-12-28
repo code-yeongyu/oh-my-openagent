@@ -24,26 +24,32 @@ pub(super) fn target_name(target: &TargetRef<'_>) -> String {
     match target {
         TargetRef::Desktop => "desktop".to_owned(),
         TargetRef::Window(id) => format!("window:{id}"),
+        TargetRef::App(app) => format!("app:{}", app.key),
     }
 }
 
 pub(super) fn target_id<'a>(target: &TargetRef<'a>) -> Option<&'a str> {
     match target {
-        TargetRef::Desktop => None,
+        TargetRef::Desktop | TargetRef::App(_) => None,
         TargetRef::Window(id) => Some(id),
     }
 }
 
-const fn route_name(route: Route) -> &'static str {
+fn delivery_kind(route: Option<&Route>) -> DeliveryKind {
     match route {
-        Route::Ax => "ax",
-        Route::BackgroundWindow => "background_window",
-        Route::BackgroundPid => "background_pid",
-        Route::ForegroundHid => "foreground_hid",
+        Some(Route::ForegroundHid) => DeliveryKind::Foreground,
+        Some(Route::Ax | Route::BackgroundWindow { .. } | Route::BackgroundPid { .. }) | None => {
+            DeliveryKind::Background
+        }
     }
 }
 
 impl Record {
+    pub(super) fn resolved_route(&mut self, route: &Route) {
+        self.event.delivery = delivery_kind(Some(route));
+        self.event.route = Some(route.wire().to_owned());
+    }
+
     pub(super) fn new(
         funnel: &Funnel,
         mutation: &Mutation<'_>,
@@ -72,13 +78,8 @@ impl Record {
             scope: funnel.binding.scope.clone(),
             action: action.clone(),
             target: target.clone(),
-            delivery: match mutation.route {
-                Route::ForegroundHid => DeliveryKind::Foreground,
-                Route::Ax | Route::BackgroundWindow | Route::BackgroundPid => {
-                    DeliveryKind::Background
-                }
-            },
-            route: Some(route_name(mutation.route).to_owned()),
+            delivery: delivery_kind(mutation.route.as_ref().ok()),
+            route: None,
             tier: Tier::Exec,
             frame_id: mutation.frame_id.clone(),
             text: text.clone(),

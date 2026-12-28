@@ -1,5 +1,5 @@
 import type { PluginInput } from "@opencode-ai/plugin"
-import { promptSyncWithModelSuggestionRetry, promptWithModelSuggestionRetry } from "./model-suggestion-retry"
+import { promptWithModelSuggestionRetry } from "./model-suggestion-retry"
 import { dispatchInternalPrompt, isInternalPromptDispatchAccepted } from "./prompt-async-gate"
 import { isAmbiguousPostDispatchPromptFailure } from "./prompt-failure-classifier"
 
@@ -9,10 +9,8 @@ type PromptAsyncArgs = Parameters<OpencodeClient["session"]["promptAsync"]>[0]
 type SessionMessagesArgs = Parameters<OpencodeClient["session"]["messages"]>[0]
 type PromptRetryClient = Parameters<typeof promptWithModelSuggestionRetry>[0]
 type PromptRetryArgs = Parameters<typeof promptWithModelSuggestionRetry>[1]
-type PromptSyncRetryClient = Parameters<typeof promptSyncWithModelSuggestionRetry>[0]
-type PromptSyncRetryArgs = Parameters<typeof promptSyncWithModelSuggestionRetry>[1]
 
-export function routeSessionPrompt(args: PromptAsyncArgs, directory: string): PromptAsyncArgs {
+function routeSessionPrompt(args: PromptAsyncArgs, directory: string): PromptAsyncArgs {
   return {
     ...args,
     query: { directory },
@@ -26,14 +24,7 @@ export function routePromptRetry(args: PromptRetryArgs, directory: string): Prom
   }
 }
 
-export function routePromptSyncRetry(args: PromptSyncRetryArgs, directory: string): PromptSyncRetryArgs {
-  return {
-    ...args,
-    query: { directory },
-  }
-}
-
-export function routeSessionMessages(args: SessionMessagesArgs, directory: string): SessionMessagesArgs {
+function routeSessionMessages(args: SessionMessagesArgs, directory: string): SessionMessagesArgs {
   return {
     ...args,
     query: { directory },
@@ -79,14 +70,6 @@ export function promptWithRetryInDirectory(
   directory: string,
 ): Promise<void> {
   return promptWithModelSuggestionRetry(client, routePromptRetry(args, directory), { queueBehavior: "defer" })
-}
-
-export function promptSyncWithRetryInDirectory(
-  client: PromptSyncRetryClient,
-  args: PromptSyncRetryArgs,
-  directory: string,
-): Promise<void> {
-  return promptSyncWithModelSuggestionRetry(client, routePromptSyncRetry(args, directory), { queueBehavior: "defer" })
 }
 
 export function messagesInDirectory(

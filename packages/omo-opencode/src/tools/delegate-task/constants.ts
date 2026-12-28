@@ -2,8 +2,8 @@ import type { AvailableCategory, AvailableSkill } from "../../agents/dynamic-age
 import { getAgentConfigKey } from "../../shared/agent-display-names"
 import { truncateDescription } from "../../shared/truncate-description"
 export {
-  BUILTIN_CATEGORY_REQUIRES_MODEL,
   builtinCategoryGateModels,
+  categoryGateServedModels,
   CATEGORY_DESCRIPTIONS,
   CATEGORY_PROMPT_APPENDS,
   CATEGORY_PROMPT_APPEND_RESOLVERS,
@@ -12,17 +12,17 @@ export {
 
 /**
  * System prompt prepended to plan agent invocations.
- * Instructs the plan agent to first gather context via explore/librarian agents,
+ * Instructs the plan agent to first gather context via explore agents,
  * then summarize user requirements and clarify uncertainties before proceeding.
  * Also MANDATES dependency graphs, parallel execution analysis, and category+skill recommendations.
  */
-export const PLAN_AGENT_SYSTEM_PREPEND_STATIC_BEFORE_SKILLS = `<system>
+const PLAN_AGENT_SYSTEM_PREPEND_STATIC_BEFORE_SKILLS = `<system>
 BEFORE you begin planning, you MUST first understand the user's request deeply.
 
 MANDATORY CONTEXT GATHERING PROTOCOL:
 1. Launch background agents to gather context:
    - call_omo_agent(description="Explore codebase patterns", subagent_type="explore", run_in_background=true, prompt="<search for relevant patterns, files, and implementations in the codebase related to user's request>")
-   - call_omo_agent(description="Research documentation", subagent_type="librarian", run_in_background=true, prompt="<search for external documentation, examples, and best practices related to user's request>")
+   - call_omo_agent(description="Research documentation", subagent_type="explore", run_in_background=true, prompt="<find official docs and examples relevant to the request>")
 
 2. After gathering context, ALWAYS present:
    - **User Request Summary**: Concise restatement of what the user is asking for
@@ -124,7 +124,7 @@ FOR EVERY TASK, YOU MUST RECOMMEND:
 2. Which SKILLS to load for the delegated agent
 `
 
-export const PLAN_AGENT_SYSTEM_PREPEND_STATIC_AFTER_SKILLS = `### REQUIRED OUTPUT FORMAT
+const PLAN_AGENT_SYSTEM_PREPEND_STATIC_AFTER_SKILLS = `### REQUIRED OUTPUT FORMAT
 
 For EACH task, include a recommendation block:
 
@@ -304,10 +304,7 @@ function renderPlanAgentSkillRows(skills: AvailableSkill[]): string[] {
   })
 }
 
-export function buildPlanAgentSkillsSection(
-  categories: AvailableCategory[] = [],
-  skills: AvailableSkill[] = [],
-): string {
+function buildPlanAgentSkillsSection(categories: AvailableCategory[] = [], skills: AvailableSkill[] = []): string {
   const categoryRows = renderPlanAgentCategoryRows(categories)
   const skillRows = renderPlanAgentSkillRows(skills)
 
@@ -358,7 +355,7 @@ export function isPlanAgent(agentName: string | undefined): boolean {
  * Injected into the plan system prompt and read back by fetchSyncResult so the
  * deliverable turn is selected explicitly rather than by recency.
  */
-export const PLAN_DELIVERABLE_TAG = "plan"
+const PLAN_DELIVERABLE_TAG = "plan"
 
 /**
  * Resolve the deliverable envelope tag an agent is expected to emit, or undefined

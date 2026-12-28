@@ -1,10 +1,10 @@
 import { describe, expect, test } from "bun:test"
-import { failureReceipt, runRecoveryCases } from "./__fixtures__/recovery"
+import { captureAggregates, failureReceipt, runRecoveryCases } from "./__fixtures__/recovery"
 import { deliveryFixture } from "./__fixtures__/delivery"
 import { createWorkpoolStore } from "./store"
 
 describe("uncertain delivery never redispatches", () => {
-  test("#given ack loss and reload #when uncertain delivery never redispatches #then every affected key retains identity and uncertainty", async () => {
+  test("#given ack loss and reload #when a settled worker cannot be reused #then the parent gets the refusal without replay", async () => {
     // given
     const f = deliveryFixture()
     const first = await f.start()
@@ -34,6 +34,19 @@ describe("uncertain delivery never redispatches", () => {
     expect(duplicate.item_ids[0]?.item_id).toBe(persisted.items[1]?.item_id)
     expect(f.resumes).toHaveLength(1)
     expect(f.inspect().items).toEqual(persisted.items)
+
+    await f.settle(first.taskId)
+    const messages = captureAggregates(f)
+    const refused = f.event("admission_failed")
+    f.push("c", 4)
+    f.manager.workpools.close(f.caller, f.pool.pool_id)
+    await refused
+    expect(messages.map((message) => message.results.at(-1))).toMatchObject([
+      { key: "c", error: { code: "worker_not_continuable" } },
+    ])
+    const worker = f.store.load(first.taskId)
+    expect(worker?.revive_delivery_uncertain?.run_epoch).toBe(1)
+    expect(worker?.pending_steering?.map((entry) => entry.workpool?.key)).toEqual(["a", "b"])
     failureReceipt("ack-loss", {
       persisted,
       duplicate,

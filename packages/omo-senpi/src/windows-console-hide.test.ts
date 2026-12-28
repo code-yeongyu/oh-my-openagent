@@ -120,7 +120,7 @@ describe("omo-senpi win32 console suppression", () => {
           "components/memory/worker/spawn-supervisor.ts",
           "components/memory/worker/memory-run-supervisor.ts",
           "components/memory/worker/supervisor-process-identity.ts",
-          "components/thread/addressing.ts",
+          "components/thread/workspace-root.ts",
           "components/formatter/formatter.ts",
         ]) {
           expect(audited).toContain(required)

@@ -1,3 +1,5 @@
+import { LATEST_MODEL_BY_FAMILY } from "@oh-my-opencode/model-core/latest-models"
+
 import { resolveCategory } from "../src/category"
 import type { SenpiModelRegistryPort } from "../src/category"
 
@@ -43,17 +45,27 @@ function requireCondition(condition: boolean, message: string): void {
   }
 }
 
-const happy = resolveCategory("ultrabrain", {}, registry([model("openai", "gpt-5.6-sol")]))
+const happy = resolveCategory("deep", {}, registry([model("openai", "gpt-6.2-astra")]))
 requireCondition(happy.kind === "resolved", "happy scenario did not resolve")
 if (happy.kind !== "resolved") {
   throw new Error("happy scenario did not resolve")
 }
 requireCondition(happy.spec.provider === "openai", "happy provider mismatch")
-requireCondition(happy.spec.modelId === "gpt-5.6-sol", "happy model mismatch")
-requireCondition(happy.spec.variant === "max", "happy variant mismatch")
-requireCondition(happy.spec.prompt_append?.includes("DEEP LOGICAL REASONING") === true, "happy prompt missing")
+requireCondition(happy.spec.modelId === "gpt-6.2-astra", "happy model mismatch")
+requireCondition(happy.spec.variant === "medium", "happy variant mismatch")
+requireCondition(
+  happy.spec.prompt_append?.startsWith('<Category_Context name="deep">') === true,
+  "happy Astra prompt append missing",
+)
 
-const visualPrimary = resolveCategory("visual-engineering", {}, registry([model("anthropic", "claude-fable-5-2")]))
+const deepOlderOnly = resolveCategory("deep", {}, registry([model("openai", "gpt-6-astra")]))
+requireCondition(deepOlderOnly.kind === "model_unavailable", "deep resolved on older GPT-6 Astra")
+
+const visualPrimary = resolveCategory(
+  "visual-engineering",
+  {},
+  registry([model("anthropic-subscription", "claude-fable-5-2")]),
+)
 requireCondition(visualPrimary.kind === "resolved", "visual-engineering primary did not resolve")
 if (visualPrimary.kind !== "resolved") {
   throw new Error("visual-engineering primary did not resolve")
@@ -78,29 +90,12 @@ if (visualKimiFallback.kind !== "resolved") {
 requireCondition(visualKimiFallback.spec.modelId === "k3.1-pro", "visual-engineering kimi fallback model mismatch")
 requireCondition(visualKimiFallback.spec.variant === "max", "visual-engineering kimi fallback variant is not max")
 
-const artistryPrimary = resolveCategory("artistry", {}, registry([model("anthropic", "claude-fable-5-2")]))
-requireCondition(artistryPrimary.kind === "resolved", "artistry primary did not resolve")
-if (artistryPrimary.kind !== "resolved") {
-  throw new Error("artistry primary did not resolve")
+const visualOpusFallback = resolveCategory("visual-engineering", {}, registry([model("anthropic", "claude-opus-5-6")]))
+if (visualOpusFallback.kind !== "resolved") {
+  throw new Error("visual-engineering opus fallback did not resolve")
 }
-requireCondition(artistryPrimary.spec.modelId === "claude-fable-5-2", "artistry primary model mismatch")
-requireCondition(artistryPrimary.spec.variant === "max", "artistry primary variant is not max")
-
-const artistryKimiFallback = resolveCategory("artistry", {}, registry([model("kimi-coding", "k3.1-pro")]))
-requireCondition(artistryKimiFallback.kind === "resolved", "artistry kimi fallback did not resolve")
-if (artistryKimiFallback.kind !== "resolved") {
-  throw new Error("artistry kimi fallback did not resolve")
-}
-requireCondition(artistryKimiFallback.spec.modelId === "k3.1-pro", "artistry kimi fallback model mismatch")
-requireCondition(artistryKimiFallback.spec.variant === "max", "artistry kimi fallback variant is not max")
-
-const artistryOpusFallback = resolveCategory("artistry", {}, registry([model("anthropic", "claude-opus-5-5")]))
-requireCondition(artistryOpusFallback.kind === "resolved", "artistry opus fallback did not resolve")
-if (artistryOpusFallback.kind !== "resolved") {
-  throw new Error("artistry opus fallback did not resolve")
-}
-requireCondition(artistryOpusFallback.spec.modelId === "claude-opus-5-5", "artistry opus fallback model mismatch")
-requireCondition(artistryOpusFallback.spec.variant === "max", "artistry opus fallback variant is not max")
+requireCondition(visualOpusFallback.spec.modelId === "claude-opus-5-6", "visual opus fallback model mismatch")
+requireCondition(visualOpusFallback.spec.variant === "max", "visual opus fallback variant is not max")
 
 const unspecifiedHighPrimary = resolveCategory("unspecified-high", {}, registry([model("kimi-coding", "k3.1-pro")]))
 requireCondition(unspecifiedHighPrimary.kind === "resolved", "unspecified-high primary did not resolve")
@@ -111,26 +106,36 @@ requireCondition(unspecifiedHighPrimary.spec.provider === "kimi-coding", "unspec
 requireCondition(unspecifiedHighPrimary.spec.modelId === "k3.1-pro", "unspecified-high primary model mismatch")
 requireCondition(unspecifiedHighPrimary.spec.variant === "max", "unspecified-high primary variant is not max")
 
-const deepSolRegistry = resolveCategory("deep", {}, registry([model("openai", "gpt-5.6-sol")]))
-requireCondition(deepSolRegistry.kind === "resolved", "deep did not resolve on a gpt-5.6-sol registry")
-if (deepSolRegistry.kind !== "resolved") {
-  throw new Error("deep did not resolve on a gpt-5.6-sol registry")
+const deepAstra = LATEST_MODEL_BY_FAMILY.gptAstra
+const deepAstraRegistry = resolveCategory("deep", {}, registry([model("openai", deepAstra)]))
+requireCondition(deepAstraRegistry.kind === "resolved", "deep did not resolve on a latest-Astra registry")
+if (deepAstraRegistry.kind !== "resolved") {
+  throw new Error("deep did not resolve on a latest-Astra registry")
 }
-requireCondition(deepSolRegistry.spec.modelId === "gpt-5.6-sol", "deep model mismatch")
-requireCondition(deepSolRegistry.spec.variant === "medium", "deep variant is not medium")
+requireCondition(deepAstraRegistry.spec.modelId === deepAstra, "deep model mismatch")
+requireCondition(deepAstraRegistry.spec.variant === "medium", "deep variant is not medium")
 
-const noSolRegistry = registry([model("kimi-coding", "k3.1-pro"), model("anthropic", "claude-opus-5-5")])
-const deepGated = resolveCategory("deep", {}, noSolRegistry)
-requireCondition(deepGated.kind === "model_unavailable", "deep did not gate on a registry without gpt-5.6-sol")
+const noAstraRegistry = registry([
+  model("kimi-coding", "k3.1-pro"),
+  model("anthropic", "claude-opus-5-6"),
+  model("chatgpt-subscription", "gpt-6.2-sol"),
+  model("openai", "gpt-5.6-sol"),
+])
+const deepGated = resolveCategory("deep", {}, noAstraRegistry)
+requireCondition(deepGated.kind === "model_unavailable", "deep did not gate on a registry without the latest Astra")
 if (deepGated.kind !== "model_unavailable") {
-  throw new Error("deep did not gate on a registry without gpt-5.6-sol")
+  throw new Error("deep did not gate on a registry without the latest Astra")
 }
-requireCondition(deepGated.attemptedModel === "chatgpt-subscription/gpt-6.1-sol", "deep gate attempted model mismatch")
-requireCondition(!deepGated.availableCategories.includes("deep-low"), "deep stayed listed without gpt-5.6-sol")
+requireCondition(deepGated.attemptedModel === `chatgpt-subscription/${deepAstra}`, "deep gate attempted model mismatch")
+requireCondition(!deepGated.availableCategories.includes("deep"), "deep stayed listed without the latest Astra")
+requireCondition(
+  resolveCategory("deep-low", {}, registry([model("openai", deepAstra)])).kind === "resolved",
+  "legacy deep-low did not load as deep",
+)
 
 const disabled = resolveCategory(
-  "ultrabrain",
-  { categories: { ultrabrain: { disable: true } } },
+  "deep",
+  { categories: { deep: { disable: true } } },
   registry([model("openai", "gpt-5.6-sol")]),
 )
 requireCondition(disabled.kind === "disabled", "disabled scenario did not return disabled")
@@ -161,7 +166,7 @@ requireCondition(hardcodedFallback.spec.variant === "low", "hardcoded fallback v
 requireCondition(hardcodedFallback.modelSelection.matchedFallback, "hardcoded fallback was not marked as fallback")
 
 const headerModel = {
-  provider: "openai-codex",
+  provider: "chatgpt-subscription",
   id: "gpt-6-luna-fast",
   name: "header model",
   headers: { "User-Agent": "test" },
@@ -321,11 +326,9 @@ console.log(
       quickPrimary,
       visualPrimary,
       visualKimiFallback,
-      artistryPrimary,
-      artistryKimiFallback,
-      artistryOpusFallback,
+      visualOpusFallback,
       unspecifiedHighPrimary,
-      deepSolRegistry,
+      deepAstraRegistry,
       deepGated,
       disabled,
       unavailable,

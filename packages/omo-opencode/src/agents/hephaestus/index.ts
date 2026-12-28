@@ -2,7 +2,6 @@ export {
   createHephaestusAgent,
   getHephaestusPrompt,
   getHephaestusPromptSource,
-  hephaestusPromptMetadata,
   isHephaestusSupportedModel,
   UnsupportedHephaestusModelError,
 } from "./agent"

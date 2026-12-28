@@ -105,6 +105,22 @@ function printableAtWarn(value: unknown): string {
   return `${errorClassOf(value)}: git ${subcommand ?? "command"}${exit}`
 }
 
+/** One error as the warning names it, without any message: its class, code, and a git error's subcommand and exit code. */
+function identityAtWarn(value: unknown): string {
+  const code = value instanceof Error ? ownCode(value) : undefined
+  const named = value instanceof GitError ? printableAtWarn(value) : errorClassOf(value)
+  return code === undefined ? named : `${named} (${code})`
+}
+
+/**
+ * What a warning about `error` says, as a comparable key (#13689, #13694): the stage and every error down the
+ * same cause walk the warning prints, named without messages, so a changed cause warns again and the same
+ * cause failing with other text does not.
+ */
+export function warningKey(error: unknown, stage: SyncStage): string {
+  return `${stage}\n${errorForLog(error, identityAtWarn)}`
+}
+
 /** The error down its cause chain, each one printed by `print`. */
 function errorForLog(error: unknown, print: (value: unknown) => string): string {
   const parts: string[] = []

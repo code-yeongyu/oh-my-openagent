@@ -1,3 +1,8 @@
+export {
+  composeHostTaskLifecycle,
+  type HostTaskLifecycleComposition,
+  type HostTaskLifecycleCompositionInput,
+} from "./compose-host-task-lifecycle"
 export { createTaskLifecycle } from "./create"
 export { selectRevivalBatch } from "./revival-selection"
 export type { RevivalSelection } from "./revival-selection"
@@ -18,6 +23,7 @@ export type {
   HostSessionRetryPolicy,
 } from "./host-session"
 export type { HostSessionParkOptions, HostSessionParkOutcome } from "./host-session-revive"
+export type { PendingRevivals } from "./revival-pending"
 export {
   getLifecycleDetachedRevivalRollback,
   getLifecycleReattachPorts,

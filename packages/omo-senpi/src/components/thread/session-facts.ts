@@ -1,4 +1,5 @@
 import { closeSync, fstatSync, openSync, readSync } from "node:fs"
+import { open, type FileHandle } from "node:fs/promises"
 
 /** How many bytes each end of a session file is read for its facts: listing never reads a whole transcript. */
 export const SESSION_FACTS_WINDOW_BYTES = 64 * 1024
@@ -17,7 +18,12 @@ export type SessionFacts = {
   /** The last `session_info` name (`/name`, `set_session_name`), or `null` when none was set or it was cleared. */
   readonly name: string | null
   readonly first_user_text: string | null
+  /** The newest `session_archived` entry (senpi `set_session_archived`) archived the thread. */
+  readonly archived?: true
 }
+
+/** senpi's `custom` entry type that carries a session's archived flag. */
+const SESSION_ARCHIVED_CUSTOM_TYPE = "session_archived"
 
 export type JsonRecord = Record<string, unknown>
 
@@ -68,30 +74,43 @@ export type SessionEntrySummary = {
   readonly first_user_text: string | null
   /** The newest entry timestamp, `""` when no entry carries one. */
   readonly newest_timestamp: string
+  /** The last `session_archived` entry's flag; false when none was written. */
+  readonly archived: boolean
+}
+
+type EntryFacts = {
+  name: string | null
+  first_user_text: string | null
+  archived: boolean
+}
+
+function applyEntryFacts(entry: JsonRecord, state: EntryFacts): void {
+  if (entry.type === "custom" && entry.customType === SESSION_ARCHIVED_CUSTOM_TYPE)
+    state.archived = isRecord(entry.data) && entry.data.archived === true
+  if (entry.type === "session_info")
+    state.name = typeof entry.name === "string" && entry.name.trim().length > 0 ? entry.name.trim() : null
+  if (
+    state.first_user_text === null &&
+    entry.type === "message" &&
+    isRecord(entry.message) &&
+    entry.message.role === "user"
+  ) {
+    const text = messageText(entry.message.content).trim()
+    if (text.length > 0) state.first_user_text = text
+  }
 }
 
 /** One pass over session entries in file order: the rules every reader of a session file shares. */
 export function summarizeSessionEntries(entries: readonly JsonRecord[]): SessionEntrySummary {
   let header: JsonRecord | null = null
-  let name: string | null = null
-  let firstUserText: string | null = null
   let newest = ""
+  const state: EntryFacts = { name: null, first_user_text: null, archived: false }
   for (const entry of entries) {
+    applyEntryFacts(entry, state)
     if (header === null && entry.type === "session" && typeof entry.id === "string") header = entry
-    if (entry.type === "session_info")
-      name = typeof entry.name === "string" && entry.name.trim().length > 0 ? entry.name.trim() : null
-    if (
-      firstUserText === null &&
-      entry.type === "message" &&
-      isRecord(entry.message) &&
-      entry.message.role === "user"
-    ) {
-      const text = messageText(entry.message.content).trim()
-      if (text.length > 0) firstUserText = text
-    }
     if (typeof entry.timestamp === "string" && entry.timestamp > newest) newest = entry.timestamp
   }
-  return { header, name, first_user_text: firstUserText, newest_timestamp: newest }
+  return { header, ...state, newest_timestamp: newest }
 }
 
 function finalEntryTimestamp(line: Buffer | null): string | null {
@@ -104,25 +123,153 @@ function finalEntryTimestamp(line: Buffer | null): string | null {
   }
 }
 
-function finalCompleteLine(fd: number, size: number, read: SessionRead): Buffer | null {
-  if (size === 0) return null
-  const finalByte = Buffer.allocUnsafe(1)
-  if (read(fd, finalByte, 0, 1, size - 1) !== 1 || finalByte[0] !== 0x0a) return null
-  let remaining = size - 1
-  let scanned = 0
-  const chunks: Buffer[] = []
+/** One read the window rules need: `length` bytes at `position`. */
+type WindowRequest = { readonly position: number; readonly length: number }
+
+/** What a driver read for a WindowRequest: a buffer of the requested length and how much of it was read. */
+type WindowBytes = { readonly buffer: Buffer; readonly bytesRead: number }
+
+const N_INFO = Buffer.from("session_info")
+const N_ARCH = Buffer.from("session_archived")
+const N_USER = Buffer.from("user")
+const N_UNI = Buffer.from([0x5c, 0x75, 0x30, 0x30])
+
+/** Reusable scratch buffer for synchronous `readSessionFacts`; guarded against re-entrant custom `read` callbacks. */
+const SYNC_SCRATCH = Buffer.allocUnsafe(SESSION_FACTS_WINDOW_BYTES + 1)
+let syncScratchInUse = false
+
+/** Session facts before the activity check, plus the parsed final complete entry timestamp. */
+type WindowFacts = Omit<SessionFacts, "updated_at"> & { readonly finalTimestamp: string | null }
+
+const mayHoldFact = (buf: Buffer, needUser: boolean): boolean =>
+  buf.includes(N_INFO) || buf.includes(N_ARCH) || (needUser && buf.includes(N_USER)) || buf.includes(N_UNI)
+
+function* finalCompleteLine(
+  size: number,
+  win: Buffer,
+  read: number,
+  len: number,
+  winStart: number,
+): Generator<WindowRequest, Buffer | null, WindowBytes> {
+  if (size === 0 || read !== len || win[len - 1] !== 0x0a) return null
+  const end = len - 1
+  const nl = end > 0 ? win.lastIndexOf(0x0a, end - 1) : -1
+  if (nl !== -1) return win.subarray(nl + 1, end)
+  if (winStart === 0) return win.subarray(0, end)
+  const chunks: Buffer[] = [Buffer.from(win.subarray(0, end))]
+  let remaining = winStart
+  let scanned = end
   while (remaining > 0 && scanned < SESSION_FACTS_LAST_LINE_MAX_BYTES) {
     const length = Math.min(SESSION_FACTS_WINDOW_BYTES, remaining, SESSION_FACTS_LAST_LINE_MAX_BYTES - scanned)
     const start = remaining - length
-    const chunk = Buffer.allocUnsafe(length)
-    if (read(fd, chunk, 0, length, start) !== length) return null
-    const newline = chunk.lastIndexOf(0x0a)
-    chunks.unshift(newline === -1 ? chunk : chunk.subarray(newline + 1))
-    if (newline !== -1 || start === 0) return Buffer.concat(chunks)
+    const { buffer: chunk, bytesRead } = yield { position: start, length }
+    if (bytesRead !== length) return null
+    const found = chunk.lastIndexOf(0x0a)
+    chunks.unshift(Buffer.from(found === -1 ? chunk : chunk.subarray(found + 1)))
+    if (found !== -1 || start === 0) return Buffer.concat(chunks)
     scanned += length
     remaining = start
   }
   return null
+}
+
+type FactsScanState = EntryFacts & { header: JsonRecord | null; checked: boolean }
+
+function scanWindowBuffer(buf: Buffer, dropFirst: boolean, dropLast: boolean, state: FactsScanState): void {
+  let pos = 0
+  if (dropFirst) {
+    const nl = buf.indexOf(0x0a)
+    if (nl === -1) return
+    pos = nl + 1
+  }
+  let limit = buf.length
+  if (dropLast) {
+    const nl = buf.lastIndexOf(0x0a)
+    if (nl === -1) return
+    limit = nl
+  }
+  if (pos >= limit || (state.checked && !mayHoldFact(buf.subarray(pos, limit), state.first_user_text === null))) return
+
+  while (pos < limit) {
+    let nl = buf.indexOf(0x0a, pos)
+    if (nl === -1 || nl > limit) nl = limit
+    const line = buf.subarray(pos, nl)
+    pos = nl + 1
+    if (line.length === 0) continue
+    if (state.checked && !mayHoldFact(line, state.first_user_text === null)) continue
+    let entry: unknown
+    try {
+      entry = JSON.parse(line.toString("utf8"))
+    } catch {
+      continue
+    }
+    if (!isRecord(entry)) continue
+    if (!state.checked) {
+      state.checked = true
+      if (
+        entry.type !== "session" ||
+        typeof entry.id !== "string" ||
+        typeof entry.cwd !== "string" ||
+        typeof entry.timestamp !== "string"
+      )
+        return
+      state.header = entry
+    } else {
+      applyEntryFacts(entry, state)
+    }
+    if (pos < limit && !mayHoldFact(buf.subarray(pos, limit), state.first_user_text === null)) return
+  }
+}
+
+/**
+ * The bounded reads of one session file and the rules over them, as steps: each yield names the bytes it needs
+ * and receives them, so the synchronous reader and the async one (a dead endpoint's listing) share every rule.
+ */
+function* sessionFactsSteps(size: number): Generator<WindowRequest, WindowFacts | null, WindowBytes> {
+  const headLen = Math.min(size, SESSION_FACTS_WINDOW_BYTES)
+  const { buffer: head, bytesRead: headRead } = yield { position: 0, length: headLen }
+  const whole = size <= SESSION_FACTS_WINDOW_BYTES
+  const state: FactsScanState = { header: null, checked: false, name: null, first_user_text: null, archived: false }
+  scanWindowBuffer(head.subarray(0, headRead), false, !whole, state)
+  const first = state.header
+  if (first === null) return null
+  let win = head
+  let read = headRead
+  let len = headLen
+  let winStart = 0
+  if (!whole) {
+    const tailStart = Math.max(headLen, size - SESSION_FACTS_WINDOW_BYTES)
+    len = size - tailStart + 1
+    // One byte before the window says whether it starts on a whole line: only a line the window
+    // cut (the byte before is not a newline) is dropped.
+    const { buffer: tail, bytesRead: tailRead } = yield { position: tailStart - 1, length: len }
+    if (tailRead > 1) scanWindowBuffer(tail.subarray(1, tailRead), tail[0] !== 0x0a, false, state)
+    win = tail
+    read = tailRead
+    winStart = tailStart - 1
+  }
+  const finalTimestamp = finalEntryTimestamp(yield* finalCompleteLine(size, win, read, len, winStart))
+  return {
+    durable_id: first.id as string,
+    cwd: first.cwd as string,
+    created_at: first.timestamp as string,
+    name: state.name,
+    first_user_text: state.first_user_text,
+    ...(state.archived ? { archived: true as const } : {}),
+    finalTimestamp,
+  }
+}
+
+type FileSnapshot = { readonly size: number; readonly mtimeMs: number }
+
+/** `updated_at` only when the file did not change while it was read: an older timestamp is never reported as newest. */
+function withActivity(
+  { finalTimestamp, ...facts }: WindowFacts,
+  before: FileSnapshot,
+  after: FileSnapshot,
+): SessionFacts {
+  const unchanged = after.size === before.size && after.mtimeMs === before.mtimeMs
+  return { ...facts, updated_at: unchanged ? finalTimestamp : null }
 }
 
 /**
@@ -140,48 +287,49 @@ export function readSessionFacts(path: string, read: SessionRead = readSync): Se
   } catch {
     return null
   }
+  const ownScratch = !syncScratchInUse
+  if (ownScratch) syncScratchInUse = true
   try {
     const before = fstatSync(fd)
-    const size = before.size
-    const headLength = Math.min(size, SESSION_FACTS_WINDOW_BYTES)
-    const head = Buffer.alloc(headLength)
-    read(fd, head, 0, headLength, 0)
-    const whole = size <= SESSION_FACTS_WINDOW_BYTES
-    const headEntries = parseSessionLines(head.toString("utf8"), false, !whole)
-    const first = headEntries[0]
-    if (
-      first === undefined ||
-      first.type !== "session" ||
-      typeof first.id !== "string" ||
-      typeof first.cwd !== "string" ||
-      typeof first.timestamp !== "string"
-    )
-      return null
-    let tailEntries: JsonRecord[] = []
-    if (!whole) {
-      const tailStart = Math.max(headLength, size - SESSION_FACTS_WINDOW_BYTES)
-      // One byte before the window says whether it starts on a whole line: only a line the window
-      // cut (the byte before is not a newline) is dropped.
-      const tail = Buffer.alloc(size - tailStart + 1)
-      read(fd, tail, 0, tail.length, tailStart - 1)
-      tailEntries = parseSessionLines(tail.subarray(1).toString("utf8"), tail[0] !== 0x0a, false)
+    const steps = sessionFactsSteps(before.size)
+    let step = steps.next()
+    while (!step.done) {
+      const buffer =
+        ownScratch && step.value.length <= SYNC_SCRATCH.length
+          ? SYNC_SCRATCH.subarray(0, step.value.length)
+          : Buffer.allocUnsafe(step.value.length)
+      step = steps.next({ buffer, bytesRead: read(fd, buffer, 0, buffer.length, step.value.position) })
     }
-    const summary = summarizeSessionEntries([...headEntries, ...tailEntries])
-    const finalLine = finalCompleteLine(fd, size, read)
-    const after = fstatSync(fd)
-    const updatedAt =
-      after.size === before.size && after.mtimeMs === before.mtimeMs ? finalEntryTimestamp(finalLine) : null
-    return {
-      durable_id: first.id,
-      cwd: first.cwd,
-      created_at: first.timestamp,
-      updated_at: updatedAt,
-      name: summary.name,
-      first_user_text: summary.first_user_text,
-    }
+    return step.value === null ? null : withActivity(step.value, before, fstatSync(fd))
   } catch {
     return null
   } finally {
+    if (ownScratch) syncScratchInUse = false
     closeSync(fd)
+  }
+}
+
+/** `readSessionFacts` without blocking the event loop: the same bounded reads through a file handle. */
+export async function readSessionFactsAsync(path: string): Promise<SessionFacts | null> {
+  let handle: FileHandle
+  try {
+    handle = await open(path, "r")
+  } catch {
+    return null
+  }
+  try {
+    const before = await handle.stat()
+    const steps = sessionFactsSteps(before.size)
+    let step = steps.next()
+    while (!step.done) {
+      const buffer = Buffer.allocUnsafe(step.value.length)
+      const { bytesRead } = await handle.read(buffer, 0, buffer.length, step.value.position)
+      step = steps.next({ buffer, bytesRead })
+    }
+    return step.value === null ? null : withActivity(step.value, before, await handle.stat())
+  } catch {
+    return null
+  } finally {
+    await handle.close()
   }
 }

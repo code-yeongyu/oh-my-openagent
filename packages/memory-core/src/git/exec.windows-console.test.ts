@@ -79,27 +79,31 @@ describe("memory git exec win32 console suppression", () => {
         const captured = captureSpawns(() => closingChild())
         const { createNodeGitExec } = await import("./exec")
 
-        const result = await createNodeGitExec().run(["commit", "-m", "memory"], {
-          cwd: tmpdir(),
-          timeoutMs: 5_000,
-        })
+        const pathGit = "C:\\Git\\cmd\\git.exe"
+        const result = await createNodeGitExec({ platform: "win32", isFile: (path) => path === pathGit }).run(
+          ["commit", "-m", "memory"],
+          { cwd: tmpdir(), timeoutMs: 5_000, env: { PATH: "C:\\Git\\cmd" } as NodeJS.ProcessEnv },
+        )
 
         expect(result.code).toBe(0)
         expect(captured).toHaveLength(1)
-        expect(captured[0]?.executable).toBe("git")
+        // #12146: the absolute PATH git, never a bare name Windows would look up in the memory repository first.
+        expect(captured[0]?.executable).toBe(pathGit)
         expect(captured[0]?.options.windowsHide).toBe(true)
       })
     })
 
     describe("#when git is absent from PATH and the windows install fallbacks are tried", () => {
       test("#then every fallback executable is spawned with windowsHide: true", async () => {
-        const captured = captureSpawns((executable) => (executable === "git" ? missingBinaryChild() : closingChild()))
+        const captured = captureSpawns((executable) =>
+          executable.startsWith("C:\\") ? missingBinaryChild() : closingChild(),
+        )
         const { createNodeGitExec } = await import("./exec")
 
         await createNodeGitExec({ platform: "win32" }).run(["status", "--porcelain"], {
           cwd: tmpdir(),
           timeoutMs: 5_000,
-          env: { ProgramFiles: "C:\\Program Files" } as NodeJS.ProcessEnv,
+          env: { ProgramFiles: "C:\\Program Files", ProgramW6432: "D:\\Program Files" } as NodeJS.ProcessEnv,
         })
 
         expect(captured.length).toBeGreaterThan(1)

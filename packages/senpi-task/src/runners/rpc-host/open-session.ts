@@ -1,18 +1,25 @@
 import { log } from "@oh-my-opencode/utils"
 
+import { applyChildModelScope, type ChildScopedModel } from "../../child-model-scope"
 import { asSenpiThinkingLevel } from "../../senpi/thinking-level"
 import { splitModelDecorators } from "../../senpi/explicit-pin"
 import type { HostSessionLiveness } from "./handle-port"
 import { SESSION_START_FAILURE_REASONS, isTaskStartFailureReason, type TaskStartFailureReason } from "../../state"
 import { RunnerError } from "../in-process/runner-error"
 import { rpcChildAncestry } from "../child-ancestry"
-import { differsOnlyByPriorityAlias, reportedEffectiveModel, startedOnPinnedModel } from "../pinned-model-equivalence"
+import {
+  differsOnlyByPriorityAlias,
+  findCatalogModel,
+  reportedEffectiveModel,
+  startedOnPinnedModel,
+} from "../pinned-model-equivalence"
 import type { RpcRunnerSpec } from "../types"
 import { HostUnavailableError } from "./daemon"
 import { HostSessionOpenError, SessionHeldElsewhereError, type OpenedHostSession } from "./session-client"
+import type { HostSessionCommand } from "./session-client-contract"
 import { buildChildContext } from "./session-context"
 import { childRetryFallbackProfile } from "../retry-fallback-profile"
-import type { HostRetryFallbackProfile, HostSessionOpenInput } from "./session-transport"
+import { hostPersona, type HostRetryFallbackProfile, type HostSessionOpenInput } from "./session-transport"
 
 const SESSION_FAILURE_REASONS = new Set<TaskStartFailureReason>(SESSION_START_FAILURE_REASONS)
 
@@ -21,6 +28,7 @@ export async function openTaskHostSession(input: {
     open(request: HostSessionOpenInput): Promise<OpenedHostSession>
     getState?(): Promise<HostSessionLiveness>
     getAvailableModels?(): Promise<readonly unknown[]>
+    send?(command: HostSessionCommand): Promise<void>
     close?(): Promise<unknown>
   }
   readonly spec: RpcRunnerSpec
@@ -36,15 +44,36 @@ export async function openTaskHostSession(input: {
       sessionPath: input.sessionPath,
       cwd: input.spec.cwd,
       ...(spawnedBy === undefined ? {} : { spawnedBy }),
+      ...(input.spec.requireAncestry === true ? { requireSpawnedBy: true as const } : {}),
       ...(model === undefined ? {} : { provider: model.provider, modelId: model.modelId }),
       ...(thinkingLevel === undefined ? {} : { thinkingLevel }),
       ...buildChildContext(input.spec),
       retainOnDisconnect: true,
       autoTitle: false,
       ...childRetryFallback(input.spec),
+      ...hostPersona(input.spec),
     })
   } catch (error) {
     if (error instanceof HostUnavailableError) throw error
+    // A refusal of the requested model is the one open failure another chain model can remedy.
+    if (error instanceof HostSessionOpenError && error.modelRefusal !== undefined) {
+      const refusal = error.modelRefusal
+      throw new RunnerError({
+        kind: "model_unavailable",
+        message: error.message,
+        ...(refusal.kind === "context_too_small"
+          ? {
+              reason: "model_context_too_small" as const,
+              model_budget: {
+                context_window: refusal.contextWindow,
+                start_minimum: refusal.requiredTokens,
+                shortfall: refusal.shortfallTokens,
+              },
+            }
+          : {}),
+        cause: error,
+      })
+    }
     const reason = sessionFailureReason(error)
     throw new RunnerError({
       kind: "session_unavailable",
@@ -53,6 +82,7 @@ export async function openTaskHostSession(input: {
       cause: error,
     })
   }
+  if (input.spec.scopedModels !== undefined) await holdHostModelScope(input.client, input.spec, input.spec.scopedModels)
   // Post-start check (#9722): a FRESH open (attached !== true) must have opened on the requested
   // base id. The host answers get_state with its effective model; a mismatch, an unreadable
   // state, or a state carrying NO model all fail typed - a check that silently skips on error is
@@ -86,20 +116,16 @@ export async function openTaskHostSession(input: {
       })
     }
     const pinned = { provider: model.provider, id: model.modelId }
-    let pinnedEntry: unknown = pinned
+    let honoured = startedOnPinnedModel(effective, pinned, pinned)
     if (differsOnlyByPriorityAlias(effective, pinned)) {
       try {
         if (input.client.getAvailableModels === undefined) throw new Error("get_available_models is unavailable")
         const catalog = await input.client.getAvailableModels()
-        pinnedEntry = catalog.find(
-          (entry) =>
-            typeof entry === "object" &&
-            entry !== null &&
-            "provider" in entry &&
-            entry.provider === pinned.provider &&
-            "id" in entry &&
-            entry.id === pinned.id,
-        )
+        const startedEntry = findCatalogModel(catalog, effective)
+        honoured =
+          startedEntry !== undefined &&
+          (effective.api === undefined || effective.api === startedEntry.api) &&
+          startedOnPinnedModel(startedEntry, pinned, findCatalogModel(catalog, pinned))
       } catch (error) {
         await input.client.close?.().catch(() => undefined)
         throw new RunnerError({
@@ -109,7 +135,7 @@ export async function openTaskHostSession(input: {
         })
       }
     }
-    if (pinnedEntry === undefined || !startedOnPinnedModel(effective, pinned, pinnedEntry)) {
+    if (!honoured) {
       await input.client.close?.().catch(() => undefined)
       throw new RunnerError({
         kind: "model_unavailable",
@@ -135,6 +161,33 @@ export async function openTaskHostSession(input: {
     return { ...opened, ...reported, ...withDurableId(state?.sessionId) }
   }
   return opened
+}
+
+/**
+ * Every open, a reattach included, sets the child's task.allowedProviders scope on its host session and reads it back
+ * before the child's first input; a session that does not hold it is closed and the start fails closed.
+ */
+async function holdHostModelScope(
+  client: Parameters<typeof openTaskHostSession>[0]["client"],
+  spec: RpcRunnerSpec,
+  scope: readonly ChildScopedModel[],
+): Promise<void> {
+  try {
+    await applyChildModelScope(spec.task_id, scope, {
+      set: async (models) => {
+        if (client.send === undefined) throw new Error("this host client cannot set a model scope")
+        await client.send({ type: "set_scoped_models", models })
+      },
+      read: async () => (await client.getState?.())?.scopedModels,
+    })
+  } catch (error) {
+    await client.close?.().catch(() => undefined)
+    throw new RunnerError({
+      kind: "model_unavailable",
+      message: error instanceof Error ? error.message : String(error),
+      cause: error,
+    })
+  }
 }
 
 function withDurableId(sessionId: unknown): { readonly durableSessionId?: string } {

@@ -1,6 +1,9 @@
-// Vendored from sisyphuslabs/omo-relay-daemon@edd2ee496fc5b4166f23c4d1cbfb4ed5b9099bb6 packages/local-api/src/vocabulary.ts
+// Vendored from sisyphuslabs/omo-relay-daemon@dbc3ff7841c93b901476842f242d4bc9fb711604 packages/local-api/src/vocabulary.ts
 // The value lists of the local API v1 vocabulary. Every name and value here is generic: none contains a
 // transport-internal word (docs/local-api.md "Wording"); LA18 scans this file, protocol.ts and the docs.
+export * from "./approval-families.ts";
+export * from "./vocabulary-listing.ts";
+
 export const LOCAL_API_VERSION = 1;
 
 export const STATUS_STATES = [
@@ -24,17 +27,16 @@ export type StatusState = (typeof STATUS_STATES)[number];
 // #829 P2: the update record's phase a candidate reports in status.get update (trial until the installer commits it).
 export const STATUS_UPDATE_PHASES = ["trial", "committed"] as const;
 export type StatusUpdatePhase = (typeof STATUS_UPDATE_PHASES)[number];
-export const POLICY_STATES = ["off", "pending", "active"] as const;
-export type PolicyState = (typeof POLICY_STATES)[number];
-export const THIS_DEVICE_STATES = [
-  "unclassified",
-  "desktop_unregistered",
-  "indeterminate",
-  "desktop",
-  "cli_only",
-  "acked",
-] as const;
-export type ThisDeviceState = (typeof THIS_DEVICE_STATES)[number];
+export {
+  POLICY_STATES,
+  POLICY_WAIT_REASONS,
+  POLICY_WAITING_STATES,
+  THIS_DEVICE_STATES,
+  type PolicyState,
+  type PolicyWaitReason,
+  type PolicyWaitingState,
+  type ThisDeviceState,
+} from "./policy.ts";
 
 // "sdk": a program built on the machine SDK (design 8.4); like "omo", it carries no data_home.
 export const CLIENT_NAMES = ["desktop", "omo", "installer", "sdk"] as const;
@@ -59,23 +61,6 @@ export const ROUND_DEVICE_STATES = [
   "skipped",
 ] as const;
 export type RoundDeviceState = (typeof ROUND_DEVICE_STATES)[number];
-export const LISTING_SOURCES = ["live", "cache"] as const;
-export type ListingSource = (typeof LISTING_SOURCES)[number];
-// The session states a listing row carries, and the filter keys sessions.list accepts (both equal the shared
-// session-list contract's lists; a drift test pins them).
-export const SESSION_ROW_STATES = ["running", "idle", "ended"] as const;
-export type SessionRowState = (typeof SESSION_ROW_STATES)[number];
-export const FILTER_KEYS = ["device", "project", "state"] as const;
-// Rows 5: what settled a listed session (the shared session-list contract's settled_by kinds; a drift test pins them).
-// A row naming a kind outside this list keeps `settled` and drops the reason.
-export const LISTING_SETTLED_BY_KINDS = [
-  "user",
-  "agent",
-  "pr-merged",
-  "pr-closed",
-  "inactivity",
-] as const;
-
 export const BLOB_OF = ["state", "record", "entry"] as const;
 export type BlobOf = (typeof BLOB_OF)[number];
 export const BLOB_ABORT_REASONS = [
@@ -176,6 +161,8 @@ export const COMMAND_REFUSAL_REASONS = [
   "route_unlisted",
   // R3 C1 (spec#297): an empty hand_link poll over its sender's rate; only a hosted brain's hand_link meets it.
   "rate_limited",
+  // Decision 0029 (spec#303): a hand_link outside its sender's signed hosted binding; only a hosted brain meets it.
+  "unbound",
   // #1120, local only: a host reason this list lacks; the host's own reason travels as receipt.raw_reason. Gated by
   // client version (event-gate.ts): an older client gets engine_capability_missing.
   "unknown_reason",
@@ -229,6 +216,9 @@ export const ERROR_CODES = [
   "unsupported",
   // omo#13037 A5.1: a delivery.answer whose (sender_device, command_id) pair no waiting hand-off has; nothing is applied.
   "unknown_delivery",
+  // #941 (omo-relay-spec decision 0027 D3): a session command toward a device the relay reports offline; nothing was
+  // bound or queued. Version-gated for old clients; see error-gate.ts.
+  "device_offline",
 ] as const;
 export type ErrorCode = (typeof ERROR_CODES)[number];
 // #393 part B: why a device's listing could not settle an alias (an incomplete entry on session_not_found).
@@ -251,6 +241,7 @@ export const CLIENT_ERROR_CODES = [
   "read_failed",
   "handshake_timeout",
   "request_timeout",
+  "aborted",
 ] as const;
 export type ClientErrorCode = (typeof CLIENT_ERROR_CODES)[number];
 // Why the refresher path rule refused a refresher.register; travels as path_refusal on a forbidden answer only.

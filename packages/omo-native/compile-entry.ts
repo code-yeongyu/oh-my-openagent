@@ -1,18 +1,28 @@
+// First, before anything reads or rewrites argv or the environment: senpi's OSC 7577 hand-off re-execs this same image
+// (same pid) with the token moved off the environment, and everything evaluated before it would run twice, the second
+// time on argv buildSenpiArgs already rewrote (senpi#7493, senpi#7537).
+import "@code-yeongyu/senpi/program-resume-startup"
 import { existsSync } from "node:fs"
-import { homedir } from "node:os"
+import { omoHomeDir } from "../utils/src/home-directory"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 import {
   embeddedText,
-  materializeProvisionedExecutable,
-  provisionEmbeddedRuntime,
   runningExecutablePath,
   selectRuntimeManifest,
   type EmbeddedFile,
   type EmbeddedManifest,
 } from "./compile-runtime"
-import { handOffToProvisionedRuntime, planProvisionedLaunch, type ProvisionedLaunch } from "./provisioned-handoff"
-import { pruneProvisionedRuntimes, removeReplacedLauncher, type RuntimePruneResult } from "./runtime-prune"
+import {
+  handOffToProvisionedRuntime,
+  planProvisionedLaunch,
+  PROVISIONED_HANDOFF_ENV,
+  PROVISIONED_LAUNCHER_ENV,
+  replaceWithServiceProgram,
+  type ProvisionedLaunch,
+} from "./provisioned-handoff"
+import { installFixedProgram, overtakenProgram, serviceProgram } from "./fixed-program"
+import { provisionLauncher } from "./launcher-provision"
 import { parseBuildInfo, parseEngineBuildStamp, versionLines } from "./build-info"
 import {
   compiledUpdate,
@@ -22,54 +32,49 @@ import {
   RELEASES_URL,
 } from "./compiled-update"
 import { startCompiledAutoUpdate } from "./compiled-auto-update"
+import { fetchStableVersion } from "./compiled-update-channel"
+import { releaseVersionOf } from "./compiled-update-install"
+import { installUpdateChannel } from "./install-receipt"
 import { migrateLegacyBunGlobalManifest } from "./bin/lib/legacy-bun-global-migration.js"
-import { removeLegacyServiceCredentials } from "./bin/lib/legacy-service-credentials.js"
-import { adoptLegacyFlatState, canonicalAgentDir } from "./bin/lib/agent-dir.js"
+import { cleanupLegacyServiceCredentials } from "./bin/lib/legacy-service-credentials.js"
+import { adoptLegacyFlatState, applyOmoHomeFlag, canonicalAgentDir, OmoHomeFlagError } from "./bin/lib/agent-dir.js"
 import { readJson, releaseBanner } from "./bin/lib/package-paths.js"
 import { remapSenpiEnvironment } from "./compiled-environment"
-import { SERVICE_ACCOUNTS_OPEN } from "../omo-opencode/src/cli/service-auth/commands"
-import { runServiceAuthCommand } from "./service-auth-command"
-import { runDaemonCommand } from "./bin/lib/daemon.js"
-import { runThreadCommand } from "./bin/lib/thread.js"
+import { SERVICE_ACCOUNTS_OPEN } from "../account-core/src/accounts-gate"
+import { operatorHostLaunch, RAW_HOST_LAUNCH_ENV, takeRawHostLaunch } from "./bin/lib/host-launch.js"
+import { adoptedTrustLaunchEnvironment, launchOperatorHost, observeCompiledHost } from "./operator-host-launch"
 import { isHostStatusAll, runHostStatusAll, sessionActivityReader } from "./bin/lib/host-status.js"
-import { runDoctor } from "./bin/lib/doctor.js"
+import { reportFatal, reportSetupFatal } from "./bin/lib/fatal.js"
+import { version } from "./bin/lib/install-calls.js"
 import { isSelfUpdate, updateUsageAnswer } from "./bin/lib/update-args.js"
-import { detectHarnesses } from "./bin/lib/setup-detect.js"
-import { runSetup } from "./bin/lib/setup-import.js"
-import { runCompiledDoctor, type CompiledDoctorOptions } from "./compiled-doctor"
-import {
-  compiledDiagnosticRuntimeLoader,
-  loadCompiledCoverageEngine,
-  loadCompiledModelCatalog,
-} from "./compiled-diagnostic-runtime"
+import { runTelemetryCommand } from "./bin/lib/telemetry-command.js"
+import type { CompiledDoctorOptions } from "./compiled-doctor"
 import { isInternalSupervisorLaunch, runInternalSupervisor } from "./supervisor-fast-path"
+import { enterOwnHostScope } from "./host-scope"
+import { hostProcessRole, recordHostExits } from "./host-exit-record"
 import { registerEngineRuntimeModules } from "./engine-runtime-modules"
 import { applyCachedClaudeCode } from "../omo-senpi/src/components/claude-code/index"
 import { buildSenpiArgs, shouldPrintCompiledBanner, trustLaunchKind } from "./compile-args"
-import { runLoroSmoke } from "./loro-smoke"
-import { runAccountCommand } from "./account-cli"
-import { registerHelperCandidates } from "../omo-opencode/src/cli/service-auth/keychain-helper/darwin-backend"
-import { runRemoteAttachCommand, runRemoteCommand } from "./remote-entry"
-import { runSyncCommand } from "./sync-cli"
+import { registerHelperCandidates } from "../account-core/src/keychain-helper/darwin-backend"
 import { spawnSync } from "node:child_process"
-import { compiledRollbackMigration } from "./compiled-rollback"
 import { refuseRetiredCommand } from "./bin/lib/retired-command.js"
 import { ExtraCaCertificatesError, parseExtraCaCertificates } from "./compiled-ca-trust"
 import { adoptedEngineTrust, buildTrustLaunchEnvironment } from "@code-yeongyu/senpi/engine-trust"
 import { runTrustStage } from "./trust-stage"
+import { showStartupBanner, takeStartupBannerShown } from "./startup-banner"
 import { resolveEngineTrustHelperPath } from "./engine-trust-helper-path"
 import { claimMemorySyncAtBoot } from "./memory-sync-boot"
+import { hostHelp } from "./bin/lib/host-help.js"
 
-// The engine is imported via a RELATIVE string LITERAL, inlined at both import
-// sites, and both properties are load-bearing:
-//  - `@code-yeongyu/senpi/dist/cli.js` is not in senpi's exports map (only ".",
-//    "./bun-runtime", "./rpc-entry", "./client"), so the bare subpath fails
-//    exports enforcement at build time.
-//  - bun's bundler only traces import() whose argument is a literal: a
-//    module-level const or a runtime-resolved URL (import.meta.resolve +
-//    pathToFileURL) drops the entire engine graph from the binary (1 module
-//    bundled instead of ≈4000) and the latter also fails to resolve inside
-//    $bunfs. Do NOT refactor these two literals into an indirection.
+// The engine is imported through senpi's exported subpaths (`@code-yeongyu/senpi/cli`,
+// `/host-probe`, `/kill-guard-command`), each written as a string LITERAL at its import site.
+// The literal is load-bearing: bun's bundler only traces import() whose argument is a literal,
+// and a module-level const or a runtime-resolved URL (import.meta.resolve + pathToFileURL)
+// drops the entire engine graph from the binary (1 module bundled instead of ≈4000); the latter
+// also fails to resolve inside $bunfs. Do NOT refactor these literals into an indirection.
+// The commands a terminal start never runs are imported by their branch for the same reason the engine is: a static
+// import would evaluate their graphs in both processes of every start.
+// Exported subpaths, never files under senpi's dist/: senpi stops shipping its per-file tree.
 // Probe receipts: .omo/evidence/20260825-bun-compile-release-binaries/
 
 export { buildSenpiArgs, shouldPrintCompiledBanner } from "./compile-args"
@@ -85,6 +90,30 @@ export function versionLine(
     return `omo ${packageJson.version} (engine: senpi ${enginePin}+${stamp.epoch}.${stamp.sha7}; scheme epoch)`
   }
   return `omo ${packageJson.version} (engine: senpi ${enginePin}; scheme nodef)`
+}
+
+/** `omo --version` in the compiled edition: install.version's answer, with the stamps it carries, as `versionLine` renders it. */
+function compiledVersionText(
+  stamped: { version: string; omoBuild?: unknown; engineBuild?: unknown },
+  enginePin: string,
+): string {
+  const omoBuild = parseBuildInfo(stamped.omoBuild)
+  const engineBuild = parseEngineBuildStamp(stamped.engineBuild)
+  const { value } = version(
+    {},
+    {
+      read: () => ({
+        version: stamped.version,
+        engine: enginePin,
+        ...(omoBuild === undefined ? {} : { omo_build: omoBuild }),
+        ...(engineBuild === undefined ? {} : { engine_build: engineBuild }),
+      }),
+    },
+  )
+  return versionLine(
+    { version: value.version, omoBuild: value.omo_build, engineBuild: value.engine_build },
+    value.engine,
+  )
 }
 
 /**
@@ -128,12 +157,8 @@ export function answerCompiledFastPath(
 ): boolean {
   if ((args[0] === "--version" || args[0] === "-v") && args.length === 1) {
     console.log(
-      versionLine(
-        {
-          version: manifest.omoAiVersion,
-          omoBuild: manifest.buildInfo,
-          engineBuild: manifest.engineBuild,
-        },
+      compiledVersionText(
+        { version: manifest.omoAiVersion, omoBuild: manifest.buildInfo, engineBuild: manifest.engineBuild },
         manifest.enginePin,
       ),
     )
@@ -141,6 +166,11 @@ export function answerCompiledFastPath(
   }
   if (isSelfUpdate(args)) {
     answerUpdateHint(args, manifest.buildInfo)
+    return true
+  }
+  // `omo telemetry` is a static launch: without this the compiled binary hands it to the service-auth program.
+  if (args[0] === "telemetry") {
+    process.exitCode = runTelemetryCommand(args.slice(1))
     return true
   }
   return false
@@ -176,30 +206,50 @@ export async function runCompiledLauncher(
 ): Promise<boolean> {
   registerHelperCandidates([compiledKeychainHelper(execDir)])
   if (args[0] === "loro-smoke") {
+    const { runLoroSmoke } = await import("./loro-smoke")
     process.exitCode = await runLoroSmoke()
     return true
   }
   if (["login", "logout", "whoami"].includes(args[0] ?? "")) {
+    const { runServiceAuthCommand } = await import("./service-auth-command")
     await runServiceAuthCommand(args)
     return true
   }
   if (args[0] === "sync") {
+    const { runSyncCommand } = await import("./sync-cli")
     await runSyncCommand(args)
     return true
   }
+  if (args[0] === "telemetry") {
+    process.exitCode = runTelemetryCommand(args.slice(1))
+    return true
+  }
   if (args[0] === "account") {
+    const { runAccountCommand } = await import("./account-cli")
     await runAccountCommand(args)
     return true
   }
   if (args[0] === "remote" && args[1] === "attach") {
     // The compiled binary is the engine: the attach TUI runs in this process, beside the endpoint it attaches to.
-    const engineArgs = await runRemoteAttachCommand(args)
+    const { runRemoteAttachCommand } = await import("./remote-entry")
+    const engineArgs = await runRemoteAttachCommand(args, compiledPackageRoot ?? execDir)
     if (engineArgs === undefined) return true
     process.argv.splice(2, process.argv.length - 2, ...engineArgs)
     return false
   }
+  if (args[0] === "__device-service-bootstrap") {
+    const { runDeviceServiceBootstrapCommand } = await import("./device-service-bootstrap-entry")
+    await runDeviceServiceBootstrapCommand()
+    return true
+  }
+  if (args[0] === "remote" && args[1] === "topic") {
+    const { runRemoteTopicCommand } = await import("./remote-topic")
+    await runRemoteTopicCommand(args)
+    return true
+  }
   if (args[0] === "remote") {
     // The staged plugin (and the gateway store's worker sidecar a remote send needs) lives in the provisioned runtime dir.
+    const { runRemoteCommand } = await import("./remote-entry")
     await runRemoteCommand(args, compiledPackageRoot ?? execDir)
     return true
   }
@@ -217,21 +267,29 @@ export async function runCompiledLauncher(
     return true
   }
   if (refuseRetiredCommand(args)) return true
+  if (operatorHostLaunch(args, canonicalAgentDir())) {
+    if (takeRawHostLaunch(process.env, process.ppid)) return false
+    const answer = await launchOperatorHost(args, execDir)
+    process.stdout.write(answer.stdout)
+    process.exitCode = answer.exitCode
+    return true
+  }
   // The compiled binary IS the engine's process, so the host CLI is reached by re-running this
   // executable with `host ...` - an early command that goes to the engine untouched. Spawning a
   // node path here would re-enter omo itself and leave a phantom session behind.
   const engine = {
     run(engineArgs: string[], options: { env: Record<string, string | undefined> }) {
-      const marker = adoptedEngineTrust()
-      const env =
-        marker === undefined
-          ? options.env
-          : buildTrustLaunchEnvironment(options.env, { marker, hop: false, platform: process.platform })
+      const trusted = adoptedTrustLaunchEnvironment(options.env)
+      // The caller (omo daemon) observes the host itself, as on npm, so its engine call goes straight to the engine.
+      const env = operatorHostLaunch(engineArgs, canonicalAgentDir(), trusted)
+        ? { ...trusted, [RAW_HOST_LAUNCH_ENV]: String(process.pid) }
+        : trusted
       const result = spawnSync(process.execPath, engineArgs, { encoding: "utf8", env, windowsHide: true })
       return { exitCode: result.status ?? 1, stdout: result.stdout ?? "", stderr: result.stderr ?? "" }
     },
   }
   if (command === "thread") {
+    const { runThreadCommand } = await import("./bin/lib/thread.js")
     process.exitCode = await runThreadCommand(args.slice(1), {
       engine,
       reinstall: `Download this omo release again from ${RELEASES_URL}, then retry.`,
@@ -257,11 +315,14 @@ export async function runCompiledLauncher(
     return true
   }
   if (command === "daemon") {
+    const { runDaemonCommand } = await import("./bin/lib/daemon.js")
+    const { compiledRollbackMigration } = await import("./compiled-rollback")
     const outcome = await runDaemonCommand(args.slice(1), {
       engine,
       migration: compiledRollbackMigration(),
       pluginRoot: join(execDir, "plugin"),
       agentDir: canonicalAgentDir(),
+      observe: observeCompiledHost,
       env: process.env,
       stdout: process.stdout,
       stderr: process.stderr,
@@ -278,6 +339,7 @@ export async function runCompiledLauncher(
     return true
   }
   if (command === "doctor") {
+    const { detectHarnesses } = await import("./bin/lib/setup-detect.js")
     const inventory = await detectHarnesses()
     if (compiledPackageRoot) {
       const stamped = readJson(join(compiledPackageRoot, "package.json")) as {
@@ -285,6 +347,7 @@ export async function runCompiledLauncher(
         omoBuild?: unknown
         engineBuild?: unknown
       }
+      const { runCompiledDoctor } = await import("./compiled-doctor")
       await runCompiledDoctor({
         inventory,
         execDir: compiledPackageRoot,
@@ -295,21 +358,31 @@ export async function runCompiledLauncher(
         args: args.slice(1),
         options: migration,
       })
-    } else runDoctor(inventory, [], { daemonEngine: engine })
+    } else {
+      const { runDoctor } = await import("./bin/lib/doctor.js")
+      await runDoctor(inventory, [], { daemonEngine: engine })
+    }
     return true
   }
   // The same consent-gated import as `bin/omo.js`, with its coverage row answered by this binary.
   if (command === "setup") {
-    await (migration.runSetup ?? runSetup)(args.slice(1), {
-      loadCoverageRuntime: compiledDiagnosticRuntimeLoader(compiledPackageRoot ?? execDir),
-      loadCoverageEngine: loadCompiledCoverageEngine,
-      loadModelCatalog: loadCompiledModelCatalog,
-      pluginRoot: join(compiledPackageRoot ?? execDir, "plugin"),
-    })
+    try {
+      const { compiledDiagnosticRuntimeLoader, loadCompiledCoverageEngine, loadCompiledModelCatalog } =
+        await import("./compiled-diagnostic-runtime")
+      const runSetup = migration.runSetup ?? (await import("./bin/lib/setup-import.js")).runSetup
+      await runSetup(args.slice(1), {
+        loadCoverageRuntime: compiledDiagnosticRuntimeLoader(compiledPackageRoot ?? execDir),
+        loadCoverageEngine: loadCompiledCoverageEngine,
+        loadModelCatalog: loadCompiledModelCatalog,
+        pluginRoot: join(compiledPackageRoot ?? execDir, "plugin"),
+      })
+    } catch (error) {
+      process.exitCode = reportSetupFatal(error)
+    }
     return true
   }
   if ((command === "--version" || command === "-v") && args.length === 1) {
-    console.log(versionLine(packageJson, enginePin ?? "unknown"))
+    console.log(compiledVersionText(packageJson, enginePin ?? "unknown"))
     return true
   }
   if (isSelfUpdate(args)) {
@@ -334,13 +407,6 @@ export function launchPrunesRuntimes(
   return trustLaunchKind(args) !== "static" && !isSelfUpdate([...args])
 }
 
-// Pruning old runtimes never blocks a launch, but a runtime that could not be removed is reported.
-function reportRuntimePrune(result: RuntimePruneResult): void {
-  for (const { version, reason } of result.failed) {
-    process.stderr.write(`omo: could not remove the old runtime ${version}: ${reason}\n`)
-  }
-}
-
 /** A refusal is 78 (5.2) and a malformed `trust` argv the launcher's usage status 2; an exec keeps the status it propagated. */
 function setTrustExitCode(action: "static" | "import-exec" | "ensure" | "usage" | "refuse"): void {
   if (action === "refuse") process.exitCode = 78
@@ -350,7 +416,7 @@ function setTrustExitCode(action: "static" | "import-exec" | "ensure" | "usage" 
 const STATIC_HELP = `Usage: omo [options] [message...]
        omo <command> [args]
 
-Commands: setup, doctor, update, daemon, thread, remote, login, logout, whoami, sync, account
+Commands: setup, doctor, update, daemon, thread, remote, login, logout, whoami, sync, account, telemetry
 Options: --version, -v, --help, -p, --print, --mode <json|rpc>, --session <file>`
 
 const HELP_WITHOUT_ENGINE = `Usage: omo [options] [message...]
@@ -391,18 +457,31 @@ async function answerUnderRefusedTrust(args: string[]): Promise<boolean> {
 }
 
 async function main(): Promise<void> {
+  // #17049: first, so every step below - provisioning included - resolves the omo home the caller chose.
+  try {
+    applyOmoHomeFlag()
+  } catch (error) {
+    if (!(error instanceof OmoHomeFlagError)) throw error
+    process.stderr.write(`omo: ${error.message}\n`)
+    process.exitCode = 2
+    return
+  }
   // #13449: in a compiled binary the kill guard's shims ask THIS executable `__kill-guard check ...` before every kill,
   // so this branch hands it to the engine's judge before any boot step: on this route there is no handoff, no
   // migration and no agent-dir write. It is the one exception to the #10697 line below; every other start still runs
-  // it. The literal path is load-bearing for the same reason as the engine import (see the note above).
+  // it. The literal specifier is load-bearing for the same reason as the engine import (see the note above).
   if (process.argv[2] === "__kill-guard") {
-    const { dispatchKillGuardCommand } =
-      await import("../../node_modules/@code-yeongyu/senpi/dist/cli/kill-guard-command.js")
+    const { dispatchKillGuardCommand } = await import("@code-yeongyu/senpi/kill-guard-command")
     await dispatchKillGuardCommand(process.argv.slice(2))
     return
   }
   // The #10697 plaintext file goes before ANY command, including the answers below that return early.
-  removeLegacyServiceCredentials()
+  cleanupLegacyServiceCredentials(process.argv.slice(2))
+  const help = hostHelp(process.argv.slice(2))
+  if (help !== undefined) {
+    console.log(help)
+    return
+  }
   // Before anything opens TLS, and on every start: `host ensure`, the host daemon and the
   // provisioned handoff all re-enter here (#10215). A bad value refuses to start (exit 78). Only the
   // exact argv `--version` or `--help` is answered, from static local data, before anything else runs
@@ -444,7 +523,7 @@ async function main(): Promise<void> {
     Object.assign(process.env, remapSenpiEnvironment(process.env, execDir))
     await claimMemorySyncAtBoot(process.argv.slice(2))
     await registerEngineRuntimeModules()
-    await import("../../node_modules/@code-yeongyu/senpi/dist/cli.js") // literal: see import note above
+    await import("@code-yeongyu/senpi/cli") // literal: see import note above
     return
   }
   const manifestFile = await selectRuntimeManifest(embedded)
@@ -452,22 +531,52 @@ async function main(): Promise<void> {
   const manifest = JSON.parse(await embeddedText(manifestFile)) as EmbeddedManifest
   const runningExecutable = runningExecutablePath()
   const expected = join(
-    homedir(),
-    ".omo",
+    omoHomeDir(),
     "binary-runtime",
     manifest.omoAiVersion,
     process.platform === "win32" ? "omo.exe" : "omo",
   )
-  const launch = planProvisionedLaunch(runningExecutable, expected)
-  // Materialize the provisioned runtime BEFORE answering the informational fast-path.
-  // First-run provisioning must happen even for `--version`/`-v`: the release smoke test
-  // asserts the provisioned binary exists after `--version`, and provisioning used to be a
-  // side effect of the (now-skipped) re-exec. Only the re-exec (relocate) is deferred here,
-  // so an already-provisioned install keeps the fast-path's no-re-exec speed.
-  if (launch.provision) {
-    await provisionEmbeddedRuntime(manifest, embedded, dirname(expected))
-    materializeProvisionedExecutable(runningExecutable, expected)
+  const meant = process.env[PROVISIONED_HANDOFF_ENV]
+  const overtaken = overtakenProgram({ running: runningExecutable, expected, omoHome: omoHomeDir(), meant })
+  if (overtaken !== undefined) {
+    // The hand-off, not a bare execve: a start can carry private descriptors that only a child process keeps.
+    await handOffToProvisionedRuntime(overtaken, { launcher: process.env[PROVISIONED_LAUNCHER_ENV] })
+    return
   }
+  showStartupBanner({
+    args: process.argv.slice(2),
+    lines: compiledBannerLines(manifest),
+    terminal: {
+      stdin: process.stdin.isTTY === true,
+      stdout: process.stdout.isTTY === true,
+      stderr: process.stderr.isTTY === true,
+    },
+    env: process.env,
+    // Not console.error: Bun renders that red, and the banner is not an error (#8442).
+    write: (text) => process.stderr.write(text),
+  })
+  const handedOff = meant === expected
+  const launch = planProvisionedLaunch(runningExecutable, expected)
+  const service =
+    handedOff || launch.handOff
+      ? undefined
+      : serviceProgram({ version: manifest.omoAiVersion, omoHome: omoHomeDir(), env: process.env })
+  if (service !== undefined) replaceWithServiceProgram(service, expected)
+  // Provision BEFORE answering the informational fast-path (launcher-provision.ts says why). Provisioning used to
+  // be a side effect of the (now-skipped) re-exec; only the re-exec (relocate) is deferred here, so an
+  // already-provisioned install keeps the fast-path's no-re-exec speed.
+  if (launch.provision) {
+    await provisionLauncher({
+      manifest,
+      embedded,
+      launcher: runningExecutable,
+      runtime: expected,
+      omoHome: omoHomeDir(),
+    })
+  }
+  // Started from the fixed path (fixed-program.ts), which the next update replaces: everything this process starts
+  // from its own executable must stay on its own version.
+  if (!launch.handOff && process.platform === "darwin") process.execPath = expected
   const args = process.argv.slice(2)
   if (args.length === 1 && args[0] === "--help") {
     console.log(STATIC_HELP)
@@ -475,9 +584,15 @@ async function main(): Promise<void> {
   }
   // Design 5.2 step 3: a static answer never reaches the trust stage; the rest is a closed account command.
   if (trustLaunchKind(args) === "static") {
-    if (!answerCompiledFastPath(args, manifest)) await runServiceAuthCommand(args)
+    if (!answerCompiledFastPath(args, manifest)) {
+      const { runServiceAuthCommand } = await import("./service-auth-command")
+      await runServiceAuthCommand(args)
+    }
     return
   }
+  const program = launch.handOff
+    ? installFixedProgram({ runtime: expected, version: manifest.omoAiVersion, omoHome: omoHomeDir() })
+    : undefined
   const helperPath = resolveEngineTrustHelperPath({ OMO_PACKAGE_DIR: dirname(expected) })
   const helperEntry =
     helperPath === null
@@ -491,7 +606,7 @@ async function main(): Promise<void> {
     ...(launch.handOff
       ? {
           exec: (file: string, argv: string[], env: NodeJS.ProcessEnv) =>
-            handOffToProvisionedRuntime(file, { argv, env, launcher: launch.launcher }),
+            handOffToProvisionedRuntime(file, { argv, env, launcher: launch.launcher, program }),
         }
       : {}),
   })
@@ -500,15 +615,22 @@ async function main(): Promise<void> {
     return
   }
   if (isSelfUpdate(process.argv.slice(2)) && parseBuildInfo(manifest.buildInfo) === undefined) {
+    // The handed-off runtime copy answers here; the binary to replace is the one the user launched.
+    const destination = launch.launcher ?? runningExecutable
     const result = await compiledUpdate({
       omoAiVersion: manifest.omoAiVersion,
       releaseTarget: manifest.releaseTarget,
-      // The handed-off runtime copy answers here; the binary to replace is the one the user launched.
-      destination: launch.launcher ?? runningExecutable,
+      destination,
       provisioned: expected,
       platform: process.platform,
       arch: process.arch,
+      channel: installUpdateChannel({
+        launcher: destination,
+        omoHome: omoHomeDir(),
+        version: releaseVersionOf(manifest.omoAiVersion),
+      }),
       fetchReleases: fetchGitHubReleases,
+      fetchStableVersion,
       args: process.argv.slice(2),
       probeOwner: probePackageOwner,
     })
@@ -518,8 +640,12 @@ async function main(): Promise<void> {
   }
   if (answerCompiledFastPath(process.argv.slice(2), manifest)) return
   if (launchPrunesRuntimes(process.argv.slice(2), launch) && launch.launcher !== undefined) {
-    reportRuntimePrune(pruneProvisionedRuntimes({ root: dirname(dirname(expected)), current: manifest.omoAiVersion }))
-    removeReplacedLauncher(launch.launcher)
+    const { pruneRuntimesAtLaunch } = await import("./launch-prune")
+    await pruneRuntimesAtLaunch({
+      root: dirname(dirname(expected)),
+      version: manifest.omoAiVersion,
+      launcher: launch.launcher,
+    })
   }
   if (launch.handOff) {
     const marker = adoptedEngineTrust()
@@ -527,9 +653,11 @@ async function main(): Promise<void> {
     await handOffToProvisionedRuntime(expected, {
       env: buildTrustLaunchEnvironment(process.env, { marker, hop: false, platform: process.platform }),
       launcher: launch.launcher,
+      program,
     })
     return
   }
+  const bannerShown = takeStartupBannerShown(process.env)
   const execDir = launch.execDir
   // Inspector and custom execArgv isolation is unsupported in compiled binaries; the provisioned
   // executable delegates to the engine in-process as required by the native startup contract.
@@ -541,17 +669,30 @@ async function main(): Promise<void> {
     launcher: launch.launcher,
     env: process.env,
   })
-  if (shouldPrintCompiledBanner(process.argv.slice(2), process.stderr.isTTY === true)) {
-    // Not console.error: Bun renders that red, and the banner is not an error (#8442).
+  if (!bannerShown && shouldPrintCompiledBanner(process.argv.slice(2), process.stderr.isTTY === true)) {
     for (const line of compiledBannerLines(manifest)) process.stderr.write(`${line}\n`)
   }
   process.argv.splice(2, process.argv.length - 2, ...buildSenpiArgs(process.argv.slice(2), execDir))
-  Object.assign(process.env, remapSenpiEnvironment(process.env, execDir))
+  Object.assign(process.env, remapSenpiEnvironment(process.env, execDir, launch.launcher))
   applyCachedClaudeCode(process.env, execDir)
-  if (isInternalSupervisorLaunch(process.argv.slice(2)) && (await runInternalSupervisor(process.argv.slice(2)))) return
+  const hostRole = hostProcessRole(process.argv.slice(2))
+  const agentDir = process.env.OMO_CODING_AGENT_DIR
+  if (hostRole !== undefined && agentDir !== undefined)
+    recordHostExits({ role: hostRole, args: process.argv.slice(2), agentDir, version: manifest.omoAiVersion })
+  if (isInternalSupervisorLaunch(process.argv.slice(2))) {
+    // #14341: before the supervisor spawns its host, so the host and its tool children are born in the scope.
+    await enterOwnHostScope(process.argv.slice(2))
+    if (await runInternalSupervisor(process.argv.slice(2))) return
+  }
   await claimMemorySyncAtBoot(process.argv.slice(2))
   await registerEngineRuntimeModules()
-  await import("../../node_modules/@code-yeongyu/senpi/dist/cli.js") // literal: see import note above
+  await import("@code-yeongyu/senpi/cli") // literal: see import note above
 }
 
-if (import.meta.main) await main()
+if (import.meta.main) {
+  try {
+    await main()
+  } catch (error) {
+    process.exitCode = reportFatal(error)
+  }
+}

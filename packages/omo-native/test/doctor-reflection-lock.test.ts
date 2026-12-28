@@ -16,11 +16,18 @@ import { createHash } from "node:crypto"
 
 import {
   decideReflectionLock,
-  formatReflectionLockLines,
+  reflectionLockFindings,
   reflectionLockFix,
-  reflectionLockReport,
+  reflectionLockReport as reflectionLockFindingsReport,
 } from "../bin/lib/doctor-reflection-lock.js"
 import { runDoctor } from "../bin/lib/doctor.js"
+import { renderFindings } from "../bin/lib/diagnostics-findings.js"
+
+// The section as `omo doctor` prints it.
+const reflectionLockReport = async (options: Parameters<typeof reflectionLockFindingsReport>[0]) =>
+  renderFindings(await reflectionLockFindingsReport(options))
+const formatReflectionLockLines = (...args: Parameters<typeof reflectionLockFindings>) =>
+  renderFindings(reflectionLockFindings(...args))
 
 const roots: string[] = []
 
@@ -265,6 +272,17 @@ describe("omo doctor --fix reflection locks (#11976)", () => {
 // The rules themselves are pinned by the shared decision's tests (memory-core stale-holder.test.ts)
 // and the session/CLI parity test; these cover the report surface.
 describe("omo doctor reflection lock report (#10377)", () => {
+  test("a prior failure shadowing a dead attempt offers the available doctor repair", () => {
+    const runId = "reflection-run-64"
+    const lines = formatReflectionLockLines("agent-a", { state: "dead", runId }, "/x", {
+      kind: "reap",
+      action: "release-shadowed",
+      runId,
+      reason: "an earlier run's final record shadows an expired attempt with no live processes",
+    })
+    expect(lines[0]).toContain("Next step: omo doctor --fix")
+  })
+
   test("#given a dead holder on disk #when the report runs #then it names the run and the next step", async () => {
     const root = memoryHome()
     deadHolder(identity(root, "agent-a"))
@@ -318,7 +336,7 @@ describe("omo doctor reflection lock report (#10377)", () => {
     expect(lines).toHaveLength(1)
     expect(lines[0]?.length).toBeGreaterThan(0)
   })
-  test("#given precomputed report lines #when omo doctor runs #then it prints them", () => {
+  test("#given precomputed report lines #when omo doctor runs #then it prints them", async () => {
     const logged: string[] = []
     const original = console.log
     const originalExitCode = process.exitCode
@@ -326,7 +344,7 @@ describe("omo doctor reflection lock report (#10377)", () => {
       logged.push(args.join(" "))
     }
     try {
-      runDoctor({ harnesses: [] }, [], {
+      await runDoctor({ harnesses: [] }, [], {
         list: () => [],
         fetchDistTags: () => null,
         daemonReport: () => [],

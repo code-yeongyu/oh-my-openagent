@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use omo_computer_core::listing::Rect;
+use omo_computer_core::listing::{Placement, Rect};
 use serde::Deserialize;
 
 use omo_computer_core::error::{EngineCode, Reason};
@@ -40,6 +40,8 @@ pub struct FakeWindow {
     pub height: f64,
     pub focused: bool,
     pub elevated: Option<bool>,
+    #[serde(default)]
+    pub placement: Placement,
 }
 
 impl FakeWindow {

@@ -51,3 +51,9 @@ test("fragment text the release stamp cannot assemble is refused at PR time", ()
 test("a fragment without blocks (the plain CHANGELOG paragraph) passes untouched", () => {
   expect(checkPackageLogs(input({ fragment: "**Only the CHANGELOG paragraph**" })).pass).toBe(true)
 })
+
+test("PR gate fails closed when a fragment link escapes the repository during shared release rendering", () => {
+  const result = checkPackageLogs(input({ fragment: `### Fixed\n\n- [bad](../../../outside.md)` }))
+  expect(result.pass).toBe(false)
+  expect(result.reason).toContain("escapes repository")
+})

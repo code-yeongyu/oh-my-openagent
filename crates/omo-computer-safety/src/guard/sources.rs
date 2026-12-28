@@ -34,8 +34,12 @@ impl Clock for MonotonicClock {
 }
 
 /// Where the self set's processes come from: a per-OS reader, or (until it exists) the engine
-/// process alone plus the brain lock files under the RUNTIME root.
+/// process alone plus the brain lock files under the RUNTIME root; over a backend that numbers
+/// its own processes (the fake), that backend's [`ScriptedChain`].
 pub trait ProcessSource: Send {
+    /// The engine's pid in the world this source reads; `None` when the engine is not one of
+    /// its processes.
+    fn own_pid(&self) -> Option<u32>;
     fn snapshot(&self) -> ProcessSnapshot;
     fn brain_locks(&self) -> Vec<BrainLock>;
 }
@@ -47,6 +51,10 @@ pub struct OwnProcess {
 }
 
 impl ProcessSource for OwnProcess {
+    fn own_pid(&self) -> Option<u32> {
+        Some(std::process::id())
+    }
+
     fn snapshot(&self) -> ProcessSnapshot {
         ProcessSnapshot {
             processes: vec![ProcessInfo {
@@ -67,5 +75,46 @@ impl ProcessSource for OwnProcess {
             .as_deref()
             .map(read_brain_locks)
             .unwrap_or_default()
+    }
+}
+
+/// The engine's chain as a backend's own world numbers it (`Backend::self_chain`), root first
+/// and the engine last: each pid the parent of the next. Its world has no other process, so no
+/// real pid and no real lock file is ever one of its members.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ScriptedChain {
+    pub chain: Vec<u32>,
+}
+
+impl ProcessSource for ScriptedChain {
+    fn own_pid(&self) -> Option<u32> {
+        self.chain.last().copied()
+    }
+
+    fn snapshot(&self) -> ProcessSnapshot {
+        let parents = std::iter::once(0).chain(self.chain.iter().copied());
+        let processes = self
+            .chain
+            .iter()
+            .zip(parents)
+            .zip(0..)
+            .map(|((&pid, ppid), start)| ProcessInfo {
+                pid,
+                ppid,
+                start,
+                name: String::new(),
+                tty: None,
+                host_pid: None,
+                session_leader: ppid == 0,
+            })
+            .collect();
+        ProcessSnapshot {
+            processes,
+            tty_owners: Vec::new(),
+        }
+    }
+
+    fn brain_locks(&self) -> Vec<BrainLock> {
+        Vec::new()
     }
 }

@@ -8,6 +8,7 @@ import { createTaskRecordStore } from "../store"
 import { bounded, fixture, fixtureHandle, poolInput } from "./__fixtures__/admission"
 import type { WorkpoolAggregateMessage, WorkpoolAggregatePort } from "./aggregate"
 import { NO_HOST_ENDPOINT } from "../lifecycle/host-session"
+import { ownedTaskState } from "../store/__fixtures__/owned-task-state"
 
 function acking(messages: WorkpoolAggregateMessage[]): WorkpoolAggregatePort {
   return {
@@ -30,7 +31,7 @@ function reopen(root: string) {
     global_concurrency: 1,
     residency_max_children: 4,
   })
-  const store = createTaskRecordStore({ project_dir: root })
+  const store = createTaskRecordStore(ownedTaskState(root))
   const concurrency = new TaskConcurrency(config)
   const runner = { start: async (spec: { taskId: string }) => fixtureHandle(spec.taskId).handle }
   const registry: ResidencyRegistry = {
@@ -98,6 +99,21 @@ test("#given keyed yields then close #when results are terminal #then one input-
     results: [{ key: "b", data: 2 }],
   })
   expect(messages).toHaveLength(1)
+})
+
+test("#given a closing pool #when admission rejects its last item #then the parent receives the keyed error once", async () => {
+  const f = fixture({ admit: async () => ({ kind: "rejected", message: "No free slot" }) })
+  const messages: WorkpoolAggregateMessage[] = []
+  const pools = f.manager.workpools
+  pools.bindAggregate(acking(messages))
+  const { pool_id, generation } = pools.create(f.caller, poolInput)
+  const failed = pools.waitForEvent(pool_id, "admission_failed", AbortSignal.timeout(5000))
+  pools.push(f.caller, pool_id, [{ key: "a", input: 1 }])
+  pools.close(f.caller, pool_id)
+  await failed
+  expect(messages).toEqual([
+    { pool_id, generation, results: [{ key: "a", error: { code: "admission_refused", message: "No free slot" } }] },
+  ])
 })
 
 test("#given notifier throw #when close is empty #then aggregate stays pending, emits, and recovers", () => {

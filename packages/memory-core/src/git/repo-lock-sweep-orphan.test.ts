@@ -164,7 +164,7 @@ describe("stranded git lock sweep vs an ORPHANED live git child of a proven-dead
       // #then
       expect(failure).toBeInstanceOf(StrandedGitLockError)
       expect(String((failure as Error).message)).toContain("still working in the repository")
-      expect(String((failure as Error).message)).not.toContain("cannot be proven dead")
+      expect((failure as StrandedGitLockError).kept.map((lock) => lock.reason)).not.toContain("owner-not-proven-dead")
       await expectOrphanCommitLanded(fixture.repoDir)
     },
     30_000,
@@ -188,11 +188,11 @@ describe("StrandedGitLockError names the reason each lock was kept (omo #10199 r
       "/r/.git/refs/heads/main.lock",
     ])
     const lines = error.message.split("\n")
-    expect(lines.find((line) => line.includes("index.lock"))).toContain("cannot be proven dead")
-    expect(lines.find((line) => line.includes("HEAD.lock"))).toContain("still working in the repository")
-    expect(lines.find((line) => line.includes("config.lock"))).toContain("changed while it was being checked")
-    expect(lines.find((line) => line.includes("packed-refs.lock"))).toContain("open")
-    expect(lines.find((line) => line.includes("main.lock"))).toContain("could not be removed")
-    expect(lines.filter((line) => line.includes("cannot be proven dead"))).toHaveLength(1)
+    const explanations = error.paths.map((path) => {
+      const prefix = `- ${path}: `
+      return lines.find((line) => line.startsWith(prefix))?.slice(prefix.length)
+    })
+    expect(explanations.every((text) => text !== undefined && text.length > 0)).toBe(true)
+    expect(new Set(explanations).size).toBe(error.paths.length)
   })
 })

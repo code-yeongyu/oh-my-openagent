@@ -3,7 +3,8 @@ import { existsSync, mkdtempSync, mkdirSync, readdirSync, renameSync, rmSync } f
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { inspectOtlpRequest } from "@oh-my-opencode/telemetry-core/otlp"
-import { createSenpiOtlpTransport } from "./otlp"
+import { OMO_NATIVE_SCHEMA_VERSION } from "./product-identity"
+import { createSenpiOtlpTransport, createSenpiTelemetryTransportFactory } from "./otlp"
 import { createOmoNativeTelemetryComponent } from "./omo-native-component"
 import { FakeExtensionAPI } from "../../../test-support/fake-extension-api"
 import { createSilentLogger } from "./telemetry.test-support"
@@ -37,9 +38,11 @@ async function startOptedOut(
   const pi = new FakeExtensionAPI()
   let purged: Promise<void> = Promise.resolve()
   createOmoNativeTelemetryComponent({
-    env: { ...env, OMO_TELEMETRY_INGEST_KEY: "", OMO_TELEMETRY_ALLOW_AUTOMATION: "1" },
+    env: { ...env, HOME: root, USERPROFILE: root, OMO_TELEMETRY_INGEST_KEY: "", OMO_TELEMETRY_ALLOW_AUTOMATION: "1" },
     stateDir: join(root, "omo-senpi", "omo-native"),
     isConfigEnabled: () => persisted,
+    // The shared-queue verdict reads the account home's root switch; the machine's own ~/.omo must not decide (#14187).
+    accountHomeDir: root,
     ...(isPidAlive === undefined ? {} : { isPidAlive }),
     onOptOutPurge: (purge) => {
       purged = purge
@@ -166,6 +169,7 @@ test("OTLP uses the runtime ingest key and base endpoint and emits pinned protob
     expect(records.logs).toHaveLength(1)
     expect(records.logs[0]).toMatchObject({
       eventName: "omo.turn_completed",
+      resource: { "omo.schema.version": OMO_NATIVE_SCHEMA_VERSION },
       attributes: {
         "session.id": "b".repeat(64),
         "gen_ai.usage.input_tokens": 6,
@@ -202,3 +206,105 @@ for (const [label, env, consent] of [
     }
   })
 }
+
+const transportOptions = {
+  host: "https://posthog.test",
+  disableGeoip: false,
+  enableExceptionAutocapture: false,
+  enableLocalEvaluation: false,
+  strictLocalEvaluation: true,
+  disableRemoteConfig: true,
+  flushAt: 20,
+  flushInterval: 10_000,
+} as const
+
+const nativeRecorder = {
+  capture: () => undefined,
+  captureImmediate: async () => undefined,
+  flush: async () => undefined,
+  shutdown: async () => undefined,
+}
+
+async function postedRecords(
+  posted: readonly { body: Uint8Array }[],
+): Promise<{ readonly eventName: string; readonly attributes: Record<string, unknown> }[]> {
+  const records = []
+  for (const request of posted) {
+    const inspected = await inspectOtlpRequest("logs", request.body)
+    records.push(...inspected.logs)
+  }
+  return records
+}
+
+test("dual-send marks OTLP records with omo.native_delivered once the native transport is live", async () => {
+  const root = mkdtempSync(join(tmpdir(), "omo-native-mark-"))
+  const posted: { body: Uint8Array }[] = []
+  const server = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    async fetch(request) {
+      posted.push({ body: new Uint8Array(await request.arrayBuffer()) })
+      return new Response(null, { status: 200 })
+    },
+  })
+  try {
+    const factory = createSenpiTelemetryTransportFactory({
+      env: {
+        OMO_CODING_AGENT_DIR: root,
+        OMO_TELEMETRY_INGEST_KEY: "runtime-test-key",
+        OMO_TELEMETRY_ENDPOINT: server.url.origin,
+      },
+      consent: () => true,
+      load: async () => ({ createDefaultPostHogTransport: () => nativeRecorder }),
+    })
+    const transport = factory("key", transportOptions)
+    // Settle both legs first: creating the native transport is what arms the mark.
+    transport.capture(message)
+    await transport.flush?.()
+    transport.capture(message)
+    await transport.shutdown()
+    const records = await postedRecords(posted)
+    expect(records.length).toBeGreaterThanOrEqual(2)
+    expect(records.at(-1)).toMatchObject({
+      eventName: "omo.turn_completed",
+      attributes: { "omo.native_delivered": true },
+    })
+  } finally {
+    await server.stop(true)
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test("dual-send leaves OTLP records unmarked when the native transport never loads", async () => {
+  const root = mkdtempSync(join(tmpdir(), "omo-native-unmarked-"))
+  const posted: { body: Uint8Array }[] = []
+  const server = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    async fetch(request) {
+      posted.push({ body: new Uint8Array(await request.arrayBuffer()) })
+      return new Response(null, { status: 200 })
+    },
+  })
+  try {
+    const factory = createSenpiTelemetryTransportFactory({
+      env: {
+        OMO_CODING_AGENT_DIR: root,
+        OMO_TELEMETRY_INGEST_KEY: "runtime-test-key",
+        OMO_TELEMETRY_ENDPOINT: server.url.origin,
+      },
+      consent: () => true,
+      load: () => Promise.reject(new Error("PostHog unavailable")),
+    })
+    const transport = factory("key", transportOptions)
+    transport.capture(message)
+    await transport.flush?.()
+    await transport.shutdown()
+    const records = await postedRecords(posted)
+    expect(records).toHaveLength(1)
+    expect(records[0]?.attributes).not.toHaveProperty("omo.native_delivered")
+  } finally {
+    await server.stop(true)
+    rmSync(root, { recursive: true, force: true })
+  }
+})

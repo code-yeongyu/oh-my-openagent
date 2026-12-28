@@ -15,7 +15,7 @@ export function initConfigContext(binary: OpenCodeBinaryType, version: string | 
   configContext = { binary, version, paths }
 }
 
-export function getConfigContext(): ConfigContext {
+function getConfigContext(): ConfigContext {
   if (!configContext) {
     const paths = getOpenCodeConfigPaths({ binary: "opencode", version: null })
     configContext = { binary: "opencode", version: null, paths }

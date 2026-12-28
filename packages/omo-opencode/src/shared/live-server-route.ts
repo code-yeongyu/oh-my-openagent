@@ -56,10 +56,6 @@ export function setLiveParentWakeRoutingDisabled(disabled: boolean): void {
   liveParentWakeRoutingDisabled = disabled
 }
 
-export function isLiveParentWakeRoutingDisabled(): boolean {
-  return liveParentWakeRoutingDisabled
-}
-
 export function initLiveServerRoute(opts: {
   serverUrl: URL | undefined
   directory: string

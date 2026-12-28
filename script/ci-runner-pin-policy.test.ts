@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import { readdirSync, readFileSync } from "node:fs"
 import { join } from "node:path"
+import { releaseRunner } from "./ci-trusted-runner"
 
 // GitHub moves ubuntu-latest to Ubuntu 26.04 between October 19 and November 19, 2026 (#9928).
 // A job may resolve to ubuntu-latest only if the #9928 inventory reviewed it; every other job runs
@@ -9,14 +10,7 @@ import { join } from "node:path"
 const REVIEWED_UBUNTU_LATEST_JOBS: readonly string[] = [
   "bot-merge.yml/merge",
   "cla.yml/cla",
-  "package-labels.yml/ensure-labels",
-  "package-labels.yml/label-issue",
   "pr-automation-signal.yml/signal",
-  "refresh-model-capabilities.yml/refresh",
-  "review-claims.yml/gate",
-  "review-claims.yml/stale-sweep",
-  "sisyphus-agent.yml/agent",
-  "stats.yml/stats",
 ]
 
 const WORKFLOWS_DIR = join(import.meta.dir, "..", ".github", "workflows")
@@ -32,8 +26,10 @@ interface Job {
 
 // A matrix expression can yield any quoted JSON it holds: each list of a `fromJSON(cond && '[...]' || '[...]')`
 // (#13802), and each object-list argument of a `fromJSON(format('[{0}{1}]', cond && '{...},' || '', '{...}'))`
-// (#13928), whose template is not JSON itself. A literal that does not parse leaves the matrix unresolved.
-const FORMAT_TEMPLATE = /format\(\s*'[^']*'/g
+// (#13928), whose template is not JSON itself. A literal that does not parse leaves the matrix unresolved, and so does a
+// template holding anything beyond `{N}` placeholders, brackets and commas: a `{{ }}`-escaped leg in it is unreadable here.
+const FORMAT_TEMPLATE = /format\(\s*'([^']*)'/g
+const PLACEHOLDER_TEMPLATE = /^(?:\{\d+\}|[[\],\s])*$/
 const JSON_LITERAL = /'([[{][^']*)'/g
 
 function parseLiteral(literal: string): readonly unknown[] | undefined {
@@ -47,6 +43,8 @@ function parseLiteral(literal: string): readonly unknown[] | undefined {
 
 function literalLists(value: unknown): readonly unknown[] | undefined {
   if (typeof value !== "string") return Array.isArray(value) ? value : undefined
+  const templates = [...value.matchAll(FORMAT_TEMPLATE)].map((match) => match[1] ?? "")
+  if (templates.some((template) => !PLACEHOLDER_TEMPLATE.test(template))) return undefined
   const lists = [...value.replace(FORMAT_TEMPLATE, "format(").matchAll(JSON_LITERAL)].map((match) =>
     parseLiteral(match[1] ?? ""),
   )
@@ -94,12 +92,12 @@ function floatingJobs(): string[] {
 }
 
 describe("Ubuntu runner pin policy (#9928)", () => {
-  test("#given macOS status matrices #when required contexts are preserved #then their physical runner stays pinned to Ubuntu", () => {
+  test("#given macOS status matrices #when required contexts are preserved #then their physical runner stays Linux (InstaBox or pinned Ubuntu)", () => {
     const workflow = Bun.YAML.parse(readFileSync(join(WORKFLOWS_DIR, "ci.yml"), "utf8")) as {
       jobs: Record<string, Job>
     }
     for (const id of ["macos-test-1-status", "macos-test-2-status", "macos-codex-status", "macos-senpi-status"]) {
-      expect(workflow.jobs[id]?.["runs-on"]).toBe("ubuntu-26.04")
+      expect(workflow.jobs[id]?.["runs-on"]).toBe(releaseRunner("small"))
     }
   })
 
@@ -127,13 +125,13 @@ describe("Ubuntu runner pin policy (#9928)", () => {
 
   test("#given a format() matrix include #when its runners are read #then every object-list argument is a leg and the template is not", () => {
     const runner = (include: string): Job => ({ "runs-on": "${{ matrix.runner }}", strategy: { matrix: { include } } })
-    // publish-platform.yml desktop-engine include, verbatim (#13928): the darwin legs must resolve to their pinned image.
-    const publishPlatform = runner(
-      '${{ fromJSON(format(\'[{0}{1}]\', inputs.operator_darwin_artifacts == \'\' && \'{"host":"darwin-arm64","runner":"macos-15","rust_target":"aarch64-apple-darwin","clang_arch":"arm64","binary":"senpi-desktop-engine"},{"host":"darwin-x64","runner":"macos-15","rust_target":"x86_64-apple-darwin","clang_arch":"x86_64","binary":"senpi-desktop-engine"},\' || \'\', \'{"host":"linux-x64","runner":"ubuntu-22.04","rust_target":"x86_64-unknown-linux-gnu","binary":"senpi-desktop-engine"},{"host":"linux-arm64","runner":"ubuntu-22.04-arm","rust_target":"aarch64-unknown-linux-gnu","binary":"senpi-desktop-engine"},{"host":"win32-x64","runner":"windows-latest","rust_target":"x86_64-pc-windows-msvc","binary":"senpi-desktop-engine.exe"},{"host":"win32-arm64","runner":"windows-11-arm","rust_target":"aarch64-pc-windows-msvc","binary":"senpi-desktop-engine.exe"}\')) }}',
-    )
+    // publish-platform.yml desktop-engine include (#13928), read from the workflow: every leg resolves to a pinned image
+    // (a static list since the darwin engines moved to the darwin chain, #16569).
+    const publishPlatform = (
+      Bun.YAML.parse(readFileSync(join(WORKFLOWS_DIR, "publish-platform.yml"), "utf8")) as { jobs: Record<string, Job> }
+    ).jobs["desktop-engine"]
+    if (publishPlatform === undefined) throw new Error("publish-platform.yml has no desktop-engine job")
     expect(matrixValues(publishPlatform, "runner")).toEqual([
-      "macos-15",
-      "macos-15",
       "ubuntu-22.04",
       "ubuntu-22.04-arm",
       "windows-latest",
@@ -149,5 +147,11 @@ describe("Ubuntu runner pin policy (#9928)", () => {
     )
     expect(matrixValues(unparseableArg, "runner")).toBe("unresolved")
     expect(floats(unparseableArg)).toBe(true)
+    // A leg written into the template through the `{{ }}` escape is a runner the inventory cannot read (#13981 review).
+    const templateLeg = runner(
+      '${{ fromJSON(format(\'[{{"runner":"ubuntu-latest"}},{0}]\', \'{"runner":"macos-15"}\')) }}',
+    )
+    expect(matrixValues(templateLeg, "runner")).toBe("unresolved")
+    expect(floats(templateLeg)).toBe(true)
   })
 })

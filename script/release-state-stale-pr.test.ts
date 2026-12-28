@@ -1,0 +1,76 @@
+/// <reference types="bun-types" />
+
+import { describe, expect, test } from "bun:test"
+import { releaseRepo } from "./fixtures/release-reconciler"
+import { POSIX_WORKFLOW_ONLY } from "./fixtures/workflow-shell"
+
+describe.skipIf(POSIX_WORKFLOW_ONLY)("historical release-state PRs (#17319)", () => {
+  test("#given an old PR pointing at a workflow edit after the stamp #then leave it untouched and reconcile the mirror", () => {
+    const f = releaseRepo()
+    f.add(1)
+    const stamp = f.cut("1.0.1")
+    f.g("switch", "-q", "--detach", stamp)
+    f.put(".github/workflows/publish.yml", "name: legacy workflow change\n")
+    const legacy = f.commit("post-stamp workflow edit")
+    f.g("tag", "-f", "v1.0.1", legacy)
+    f.g("switch", "-q", "dev")
+    f.g("push", "-q", "origin", `${legacy}:refs/heads/release/v1.0.1-source-state`)
+    const old = f.open("v1.0.1", 13849)
+    const mirror = f.cut("1.0.2")
+    f.land(f.cut("1.0.3"))
+    const base = f.sync(mirror)
+    const tags = ["v1.0.1", "v1.0.2", "v1.0.3"]
+    const run = f.wake(tags, [old])
+    expect(run.step("generate")).toContain("::warning::Leaving #13849")
+    const calls = run.finish()
+    expect(calls).not.toMatch(/pr (merge|close) 13849 /)
+    expect(calls).toContain("pr create --base dev --head release/v1.0.2-source-state")
+    expect(f.open("v1.0.1").head.sha).toBe(legacy)
+    const head = f.open("v1.0.2").head.sha
+    expect(f.g("show", "-s", "--format=%P", head)).toBe(`${base} ${mirror}`)
+    expect(f.g("diff", "--name-only", base, head)).toBe("")
+    f.land(head)
+    f.admit(f.sync(mirror))
+    const replay = f.wake(tags, [old])
+    expect(replay.step("generate")).toContain("No outstanding release state")
+    expect(replay.flags()).toBe("")
+    expect(replay.calls()).toBe("")
+  })
+
+  test.each(["mirror", "pending"])("#given a malformed older %s cut #then still refuse the write", (kind) => {
+    const f = releaseRepo("1.0.3")
+    f.add(1)
+    const stamp = f.cut("1.0.1")
+    f.g("switch", "-q", "--detach", stamp)
+    f.put(".github/workflows/publish.yml", "name: unexpected change\n")
+    f.g("add", "-A")
+    f.g("commit", "--amend", "-q", "--no-edit")
+    const changed = f.g("rev-parse", "HEAD")
+    f.g("tag", "-f", "v1.0.1", changed)
+    f.g("switch", "-q", "dev")
+    f.g("push", "-q", "origin", `${changed}:refs/heads/release/v1.0.1-source-state`)
+    if (kind === "mirror") f.land(f.cut("1.0.4"))
+    f.sync(kind === "mirror" ? changed : f.start)
+    const run = f.wake(["v1.0.1"], [f.open("v1.0.1")])
+    expect(() => run.step("generate")).toThrow(".github/workflows/publish.yml: outside RELEASE_STATE_PATHS")
+    expect(run.flags()).toBe("")
+    expect(run.calls()).toBe("")
+  })
+
+  test("#given a real older stamp but an unrelated PR head #then do not retire it on filename evidence alone", () => {
+    const f = releaseRepo()
+    const pin = f.add(1)
+    f.cut("1.0.1")
+    const mirror = f.cut("1.0.2")
+    f.land(f.cut("1.0.3"))
+    f.g("push", "-q", "origin", `${pin}:refs/heads/release/v1.0.1-source-state`)
+    f.sync(mirror)
+    const old = f.open("v1.0.1", 17)
+    const run = f.wake(["v1.0.1", "v1.0.2", "v1.0.3"], [old])
+    expect(run.step("generate")).toContain("::warning::Leaving #17 ")
+    const calls = run.finish()
+    expect(calls).not.toMatch(/pr (merge|close) 17 /)
+    expect(calls).toContain("pr create --base dev --head release/v1.0.2-source-state")
+    expect(f.open("v1.0.1").head.sha).toBe(pin)
+  })
+})

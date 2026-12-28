@@ -1,7 +1,7 @@
 // Local config every memory repository carries. Line endings are pinned because a memory note is
 // stored and checked out byte for byte: Git for Windows defaults to core.autocrlf=true, which turned
 // LF into CRLF on checkout and CRLF into LF on commit (#11109).
-import { readFile, rename, rm, stat, writeFile } from "../fs/resilient"
+import { chmod, lstat, readdir, readFile, rename, rm, stat, writeFile } from "../fs/resilient"
 import { join } from "node:path"
 
 import type { GitExecResult } from "./exec"
@@ -22,7 +22,7 @@ export async function ensureRepoConfigDefaults(
   run: RepoGitRunner,
   authorName: string,
 ): Promise<void> {
-  // Every open runs this, so the six keys come from one `git config --list` instead of one git process
+  // Every open runs this, so the eight keys come from one `git config --list` instead of one git process
   // per key: each process costs tens of ms on an idle host and hundreds on a loaded one (#12103).
   const local = await readLocalConfig(run)
   const configGet = (key: string): Promise<string | null> =>
@@ -32,6 +32,9 @@ export async function ensureRepoConfigDefaults(
   if (!(await configGet("user.name"))) await port.configSet("user.name", authorName)
   if ((await configGet("commit.gpgsign")) === null) await port.configSet("commit.gpgsign", "false")
   if ((await configGet("gc.auto")) === null) await port.configSet("gc.auto", "0")
+  // Git does not flush new loose objects by default, so a crash can leave a note's objects empty (#17983). Git before
+  // 2.36 ignores the key.
+  if ((await configGet("core.fsync")) === null) await port.configSet("core.fsync", "committed")
   // Forced, not defaulted: a memory repository is machine-owned and must keep note bytes exactly.
   // The repair never fails init(); an incomplete repair leaves the key unset so the next open retries.
   // The single guard for the whole repair: a rejected git call (spawn error, timeout, abort) counts as incomplete.
@@ -41,6 +44,22 @@ export async function ensureRepoConfigDefaults(
   ) {
     await port.configSet("core.autocrlf", "false")
   }
+  // #15472: a repository created before the store was owner-only may hold files and directories that
+  // others can read (git objects, hooks, notes). One walk drops those bits; an incomplete walk leaves the key
+  // unset so the next open retries. New writes are owner-only already (fs/resilient, git under umask 077).
+  if ((await configGet("omo.ownerOnly")) !== "1" && (await restrictToOwner(port.dir).catch(() => false))) {
+    await port.configSet("omo.ownerOnly", "1")
+  }
+}
+
+async function restrictToOwner(path: string): Promise<boolean> {
+  if (process.platform === "win32") return true
+  const info = await lstat(path)
+  if (info.isSymbolicLink()) return true
+  if ((info.mode & 0o077) !== 0) await chmod(path, info.mode & 0o700)
+  if (!info.isDirectory()) return true
+  for (const name of await readdir(path)) await restrictToOwner(join(path, name))
+  return true
 }
 
 // The values `git config --local --get <key>` would return, keyed by lower-cased name: the last value

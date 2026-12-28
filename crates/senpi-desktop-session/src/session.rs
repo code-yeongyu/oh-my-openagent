@@ -9,7 +9,7 @@ use parking_lot::Mutex;
 use senpi_desktop_core::error::{CoreResult, DesktopError};
 use senpi_desktop_core::protocol_results::EpochChanged;
 use senpi_desktop_core::report::ReportMode;
-use senpi_desktop_core::types::{DesktopCapabilities, DesktopSessionOptions};
+use senpi_desktop_core::types::{DesktopCapabilities, DesktopSessionOptions, ScreenLockState};
 use tokio::time::Instant;
 
 use crate::display_awake::DisplayAwake;
@@ -137,13 +137,23 @@ impl Session {
         self.epochs.take_announcements()
     }
 
+    /// A fresh viewer decision, independent of cached backend capabilities.
+    #[must_use]
+    pub fn picture_state(&self) -> senpi_desktop_core::protocol_results::PictureState {
+        self.notes.picture_state()
+    }
+
     /// The latest capabilities the session thread observed, with the display
-    /// sleep read live; never waits on a busy backend.
+    /// sleep and lock state read live; never waits on a busy backend.
     #[must_use]
     pub fn capabilities(&self) -> DesktopCapabilities {
         let mut capabilities = self.capabilities.lock().clone();
-        if let Some(state) = self.notes.live(None) {
-            capabilities.display_asleep = state.display_asleep;
+        if let Some((lock, asleep)) = self.notes.display_status() {
+            capabilities.display_asleep = asleep;
+            if let Some(state) = lock {
+                capabilities.screen_lock_state = Some(state);
+                capabilities.screen_locked = state == ScreenLockState::Locked;
+            }
         }
         capabilities
     }

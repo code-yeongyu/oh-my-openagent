@@ -45,7 +45,6 @@ describe("the background enable omo login starts", () => {
       stateDir,
       SIGNED_IN,
       installWithDisableMeanwhile(stateDir, record),
-      undefined,
       { optOut },
     )
     expect([code, out.map((line) => JSON.parse(line)), coldWake]).toEqual([
@@ -64,7 +63,6 @@ describe("the background enable omo login starts", () => {
       stateDir,
       SIGNED_IN,
       installWithDisableMeanwhile(stateDir, record),
-      undefined,
       { optOut },
     )
     expect([code, coldWake, owners[0]?.state.status.enabled, record.off]).toEqual([
@@ -100,6 +98,7 @@ test("login with an older device service running: hands off to the background en
       install: async () => ({ kind: "installed" as const, serviceRestarted: false }),
       uninstall: async () => ({ kind: "removed" as const, serviceRestarted: false }),
       status: async () => undefined,
+      retireLegacyAgent: async () => ({ kind: "absent" as const }),
     },
     linkDevice: async () => "linked" as const,
     optOut: optOutRecord().optOut,

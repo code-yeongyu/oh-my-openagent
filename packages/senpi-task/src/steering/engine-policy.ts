@@ -4,7 +4,17 @@ import { interactionPolicyForAgent } from "../agents"
 import { type DeferralOutlook, deferralOutlookFor } from "../lifecycle/deferred-revival-reasons"
 import { isHostSessionRecord } from "../lifecycle/host-session"
 import { nextRunEpoch, type TaskRecord } from "../state"
-import type { SendInput, SendOutcome } from "./types"
+import type { RedispatchOutcome, SendOutcome } from "./types"
+
+const NOT_FOUND_SUGGESTION = "Use /tasks to see available tasks, or task_output to read a known task."
+
+export function sendNotFound(idOrName: string): SendOutcome {
+  return { kind: "not_found", reason: `No task found for "${idOrName}".`, suggestion: NOT_FOUND_SUGGESTION }
+}
+
+export function redispatchNotFound(idOrName: string): RedispatchOutcome {
+  return { kind: "not_found", reason: `No task named ${idOrName}.` }
+}
 
 export function oneShotPolicyDenial(record: TaskRecord): SendOutcome | undefined {
   const agentType = record.agent_type
@@ -12,18 +22,6 @@ export function oneShotPolicyDenial(record: TaskRecord): SendOutcome | undefined
   const policy = interactionPolicyForAgent(agentType)
   if (policy?.oneShot !== true) return undefined
   return { kind: "one_shot_agent", task_id: record.task_id, agent: agentType, message: policy.sendDenialReminder }
-}
-
-export function scopeDenied(record: TaskRecord, input: SendInput): SendOutcome | undefined {
-  if (input.callerSessionId === undefined || input.allScope === true) return undefined
-  const caller = input.callerSessionId
-  if (caller === record.parent_session_id || caller === record.root_session_id) return undefined
-  return {
-    kind: "scope_denied",
-    task_id: record.task_id,
-    owning_session_id: record.parent_session_id,
-    reason: `Task ${record.task_id} belongs to session ${record.parent_session_id}; pass all_scope to send across sessions.`,
-  }
 }
 
 const DEFERRAL_OUTLOOK_TEXT: Readonly<Record<DeferralOutlook, string>> = {
@@ -118,6 +116,21 @@ export function buildRevived(record: TaskRecord, timestamp: string): TaskRecord 
     notification: { ...record.notification, run_epoch: nextRunEpoch(record) },
     // A revive is a new user-visible run: handles minted before it no longer name the current run.
     run_start_epoch: nextRunEpoch(record),
+  }
+}
+
+/**
+ * An isolated child's checkout is captured, merged and removed when its run ends. A child that worked on after that
+ * would write where nobody looks, under a record that says its changes were applied (#17825).
+ */
+export function closedIsolationDenial(record: TaskRecord, settling: boolean): SendOutcome | undefined {
+  if (record.isolation === undefined) return undefined
+  const open = record.status === "pending" || record.status === "running" || record.status === "paused"
+  if (open && !settling && record.isolation.merge_result === undefined) return undefined
+  return {
+    kind: "admission_refused",
+    task_id: record.task_id,
+    reason: `isolated_not_revivable: Task ${record.task_id} worked in a separate checkout that was closed when the task ended, so nothing was sent. Read its result with task_output and start a new task for further work.`,
   }
 }
 

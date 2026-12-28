@@ -1,3 +1,216 @@
+## 2026-12-27 - A refused follow-up does not settle a running turn (#18034)
+
+`createInputDelivery` remembers that the child accepted a turn, or was found at one after a restart. Until that turn
+settles, a refused follow-up is the sender's error alone; a refused first prompt or wake-up still fails the run (#18001).
+
+## 2026-12-27 - A held message is rejected when its task is aborted (#18024)
+
+The promise of a message that an input handler still holds is rejected on abort and dispose (AbortError), not only when the handler returns.
+
+## 2026-12-25 - Refusals and fallback events keep a model's tag (#17920)
+
+`model-refusals.ts` and `runtime-fallback-event.ts` read a selector with `splitModelDecorators`, like the rest of the package. Their own cut at the last colon took a tag for a level (#17742).
+
+## 2026-12-26 - Let the child's session decide whether a message joins a run or starts one (#18006)
+
+Both RPC runners send a steer with `whenIdle: "start"` and keep a settled outcome until the new run's `agent_start`, so the finished record reopens. The in-process handle sends a message to a child that may be running through `prompt()` with `streamingBehavior`, because `steer()` and `followUp()` leave it on an idle session when the run ends first. A turn's outcome is read once the messages sent during it have settled; an abort does not wait for them. A message that starts with `/` goes out as a prompt with the options of `runners/message-text.ts`, so it is read as text.
+
+## 2026-12-24 - One place decides a child's reasoning level (#17844)
+
+First start, rebuild and fallback hop take the level from `state/resolved-reasoning.ts`: `reasoning`, else
+`reasoning_effort`, else `variant`. `ManagedStartSpec` has `reasoning`, and `variant` counts only without it (#17843).
+A hop to a model without a level keeps the running one, as before and as the engine does; `inheritReasoning` now puts it
+on the record, too. The engine reports its own hop without a level, so the record takes the one from `model_changed` just before, else from the
+chain.
+
+## 2026-12-24 - An isolated task takes no message once it ends (#17835)
+
+`sendToTask` answers `admission_refused` with `isolated_not_revivable` for an isolated task that has ended, or whose
+changes are being captured and merged. A resident task was revived there in a checkout that was gone (#17825). A run such a
+child starts by itself is refused like one of a settled DAG child.
+
+## 2026-12-24 - A clone goes only when its work is saved (#17821)
+
+Settling marks a clone before it is removed, and the startup sweep passes the clones its own records prove saved.
+A record that names the only copy of a task's work does not expire (#17820, #16592), also when another omo died while
+expiring it. The work of a stopped task is captured only once its child has ended.
+
+## 2026-12-24 - Submodule edits of an isolated child are named and kept (#17810)
+
+The merge result has `omittedSubmodules` and `retainedDir` (`omitted_submodules` and `retained_dir` in the
+tool details), and the notification line names both. The child's checkout is kept whenever a submodule
+changed, also after a cancel or a host crash (#17808).
+
+## 2026-12-20 - Verify the current rollback endpoint (#17454)
+
+Recheck the source socket under the task record lock. Record the previous socket from that read and skip unchanged tasks.
+
+## 2026-12-20 - Keep the reset clock for a single model (#17374)
+
+Match the failed turn to the final assistant message before adding the clock to the model's refusal. Keep account and credit instructions unchanged.
+
+## 2026-12-20 - Check the names exported by the task adapter (#17348)
+
+Check the exported agent names against the built-in roster, not a count that still included Librarian. The independent roster test pins the six names.
+
+## 2026-12-20 - One read-only research agent (#17345)
+
+Explore can use available web, Context7 and social search tools alongside local search and the restricted GitHub and HTTPS broker. A retired override cannot create an unrestricted agent.
+
+## 2026-12-19 - Fence host-session cancellation and retry stalled closes (#17202, #11793)
+
+A stopped host-session child remains `cancel_pending` while its host is unreachable instead of being recorded cancelled without proof. Individual and parent cancellation share a bounded retry driver, preserve each backoff step, and re-drive after exhaustion. End proofs are scoped to the exact run, route, instance and residency owner; a late close cannot publish success for a successor or release its lane. Reattach and recovery paths use the same ownership fence.
+
+## 2026-12-19 - Keep isolated task completion consistent with the checkout (#17249)
+
+Recheck the owning run after delta capture and let late cancellations join terminal publication. Preserve the applied result if workspace cleanup fails.
+
+## 2026-12-19 - Bind refused steering to the current run (#17235)
+
+Check the run at the durable queue write. A detached host can park only its own epoch, and only the refusing handle can be destroyed. Reattachment within the same run keeps a valid run handle usable.
+
+## 2026-12-18 - Wait for workpool result reconciliation after a lost acknowledgment (#17187)
+
+A closing pool could send the parent an uncertainty error while a live worker's accepted yield still awaited reconciliation. The engine now waits for that worker turn to finish before delivering the aggregate. It also checks for an unresolved acknowledgment before assigning new work to that worker. If the previous batch is still held, the new key receives a definite refusal. The previous batch stays intact.
+
+## 2026-12-18 - Deliver the final workpool admission error (#17185)
+
+A refusal can finish a closing pool without starting a worker. The engine now checks for aggregate delivery after recording the item error, so the parent receives the keyed result without closing the pool again.
+
+## 2026-11-02 - model_not_found walks the designated chain per model (#11355)
+
+`credential-failure.ts` gains `isModelNotFound` (the senpi#4283 shapes). It outranks the credential and usage-limit classes, so `runtimeFallbackCandidates` keeps the whole remaining `fallback_models` (scoped to one model, like a model-scoped limit, never provider-wide even on a 401), and `terminalFailureMessage` adds no re-authentication hint. `ModelRefusalReason` gains `model_not_found` (label "model not found"), so each `model_refusals` entry and the `model_chain_exhausted` list name it.
+
+## 2026-12-15 - Avoid task-store enumeration for exact task_output lookups (#16850)
+
+Successful exact-ID `task_output` reads now resolve through a direct record lookup with the same parent/root session checks and live metadata projection as the enumerated path. Name fallback, misses and foreign IDs still enumerate and keep the previous not-found response.
+
+## 2026-11-23 - Keep the remaining visual-engineering defaults in order
+
+Remove the first rung from the shared default and the Senpi mirror. Writing retains its own primary; explicit category configuration still wins over built-in defaults.
+
+## 2026-12-13 - Task hosts run without extension discovery (#16682, fixes #8975)
+
+`runners/rpc-host/daemon.ts`: `ensureTaskDaemon` launches the task host from `taskHostLaunchSpec(spec)` (`launch-spec.ts`), the shipped spec with `core.no_extensions: true`, and passes `requiresNoExtensions: true` to the engine's `decideHostAction`. `launch-options.ts` turns the field into `--no-extensions` and adds `no_extensions` to `daemonLaunchProfileId`'s canonical JSON only when set, so the operator and thread hosts, which keep the shipped spec, hash exactly as before. A running task host that discovers extensions is refused `profile_isolation_unmet` (omo: `engine_refused`, no fallback) instead of attached to (senpi#8586). `runners/rpc-host/task-host-isolation.real-host.test.ts` proves it against two real hosts and the engine's own decision; it fails on the base (the discovering host is attached to, and the launch lacks `--no-extensions`). The QA driver `omo-senpi/scripts/qa/task-e2e.mjs` pins `task.default_execution_mode: "process"`: under `auto` its mock category resolved in-process, so `extension_suppression` never reached the task host and passed on the base as well.
+
+## 2026-10-04 - `agents.<name>.prompt_append` now applies on the Native edition (#9560)
+
+`omo.json` `agents.<name>.prompt_append` was accepted by the strict schema but dropped on the way to a child spawn: the omo-senpi bridge mapped `prompt`, `model`, `tools` and the other fields onto the agent definition but never `prompt_append`, so the agent's instructions always stayed the base persona. It now follows the OpenCode edition's `mergeAgentConfig`: the value is composed onto the agent's prompt (only when a prompt exists, joined with a newline), and a `file://` value is expanded at config load - `~` expansion, paths relative to the project directory, allowed roots being the project directory, `~/.omo`, and `~/.senpi`.
+
+Anyone carrying an existing `agents.<name>.prompt_append` in `omo.json` will start seeing that text in the agent's instructions after upgrading, which is the intended parity behaviour. An unresolvable `file://` value (malformed URI, rejected path, missing file, unreadable file) is reported as a config diagnostic naming the agent, the value, and the reason, and the append is dropped so the agent spawns with its unmodified base persona; one broken agent never stops the others from loading.
+
+## 2026-12-11 - The DAG scheduler waits on one settlement mailbox (#16583, refs #16582)
+
+`dag/scheduler-settlements.ts` adds `SettlementMailbox`, the run's one waiting primitive, shared by `settleOne`, the admission batch loop and the pending-revival waiter. A child's settlement is subscribed once at attach and queued; cancellation, settlement changes (edge-triggered), returned starts and the pass's residency wake are recorded once each, and every wait parks on a fresh deferred of its own. Previously each wake re-raced the run-lifetime cancellation deferred, every running child's settlement and the open starts, leaving a reaction per wake that pinned the winning `TaskRecord` for the rest of the run. An own settlement is still taken before a same-tick wake; every other signal stays recorded until a wait that listens for it takes it, so a foreign completion that lands together with a returned start still wakes the admission batch. Suspension or cancellation closes the mailbox, and what the run's children settle afterwards is dropped. `dag/scheduler-settle-retention.test.ts` proves each site with a forced collection (40 of 40 settlements kept and +4001 promises over 2000 revival passes on the base).
+
+## 2026-12-09 - The record lock creates its directories 0700 whatever the umask (#12194)
+
+`store/record-lock.ts` creates the lock's directory through `ensurePrivateDirectory` (`store/private-directory.ts`) instead of a plain `mkdirSync(..., { recursive: true })`. The task store index lock (`<agentDir>/rpc/task-stores.json.lock`, taken by `admitChildStore` before any host is ensured) was the first writer of `<agentDir>/rpc` on a fresh agent dir, so under umask 0002 it left `rpc/` 0775 and senpi's RPC host refused it as part of its key root (`unsafe_key_record`); the task daemon never started and every child ran in process (`host_unavailable:ensure_failed`). The helper creates each missing directory non-recursively with mode 0700 and `chmod`s only the ones it created; an existing directory, or one another process created first, keeps its mode, so a loose `rpc/` is still refused by the key check with its `chmod go-w` hint. The missing parents come from an `lstat` walk that ends at the filesystem root, never from matching the path a recursive `mkdir` reports (senpi#7787 reverted a helper that looped forever on Windows that way). `runners/rpc-host/store-index.test.ts` covers the first admission under umask 0002 (fails without the fix: `rpc/` 0775) and the untouched pre-existing 0775 `rpc/`.
+
+## 2026-10-25 - Bound Windows record retries and persist failed spawns (#11274)
+
+Record replacement, mutation and status writes share a 1,270 ms Windows-only exponential backoff for EPERM, EBUSY and EACCES. The record mutex permits that bounded operation to finish. A fenced terminal sidecar prevents permanent prelaunch write failures from remaining pending, including when target deletion is also refused.
+
+Terminal sidecars retain the error code, errno and sanitized file path; live records rejected by the sidecar fence retain their name and waiters. Temporary cleanup retries without masking the original write error. Cached reads validate the selected sidecar directly, and transition audits follow the successful record write.
+
+## 2026-11-30 - Move the unspecified-low Qwen rung to qwen3.8-max (#15919)
+
+senpi 2026.11.30-2 retired `qwen3.8-max-preview` for the GA `qwen3.8-max`, so the rung stopped resolving. The Qwen token plan accepts only low, medium and xhigh for the GA model, so the rung is split per lane: `qwen-token-plan|qwen-token-plan-cn` at `xhigh`, then `alibaba-token-plan|alibaba-token-plan-cn` at `high`. model-core keeps the preview id that models.dev still lists.
+
+## 2026-11-22 - Engine lifecycle rows do not hide an interrupted turn
+
+`packages/senpi-task/src/manager/interrupted-turn.ts` treats the engine's lifecycle ledger rows (`session-lifecycle`, `work-custody`, `child-lifecycle`) as bookkeeping. A graceful quit appends them after the aborted turn, so the continuation check stopped at them and the revived child never received its continuation prompt.
+
+## 2026-10-25 - Walk the model chain when the host refuses the requested model (#11343)
+
+`toOpenFailure` reads the model cause out of an `open_failed` refusal: senpi's start-minimum wording
+(`cannot start: context window N tokens is S tokens short of the R-token minimum`) or
+`errorData.reason: "model_unavailable"`. `openTaskHostSession` maps it to `model_unavailable`, the one
+start failure `#advanceStartFallback` walks the chain on; a start-minimum refusal carries the new closed
+reason `model_context_too_small` plus `context_window`, `start_minimum` and `shortfall`, which the start
+failure and the `task_model_fallback` event report. Every other `open_failed` refusal stays
+`session_unavailable` with reason `open_failed`.
+
+## 2026-11-22 - A message sent right after a slow launch steers the live child instead of queueing behind nothing (#10399)
+
+- `steering/pending-steering.ts`: `notifyStarted` registers no drain when the persisted queue has nothing to deliver. Every launch calls it; an empty drain still read as "draining" for a few ticks, and a `task_send` landing in that window was queued behind nothing by the #9861 ordering guard and reached the host only on a later background drain. A message enqueued afterwards still starts its own drain from `enqueuePending`.
+- `steering/pending-steering-empty-drain.test.ts`: after `notifyStarted` on an empty queue the task is not draining (fails without the fix). The slow-launch rows in `runners/rpc-host-input-identity.test.ts` use the existing `holdReply` fixture.
+
+## 2026-11-28 - A DAG cancel aborts an in-process child's active turn (#15363)
+
+The DAG drain's stop of an attached child (`abort: "skip"`) no longer defers an in-process child's teardown to its outcome: `cancelTask` always awaits `destroyResidentTask(taskId, "cancel")`, and the lifecycle's `teardownHandle` aborts every in-process handle (bounded, best effort) before disposing it. The deferral (`destroyAfterSettlement`), the `cancel_without_abort` destroy cause and the manager's lane-slot exception for it are removed. The deferral guarded against an engine that floated a retry rejection when an active session was aborted or disposed; the pinned engine does not (abort then dispose of an active stream, of a turn in its retry backoff and of a running tool all end the turn `cancelled` with nothing unhandled), while a dispose alone leaves an active turn running. The skipped abort keeps its other meanings: steering sends no abort of its own, a finished resident is neither released nor counted for undelivered messages, and a recovering connection is cancelled at once. `runners/in-process/cancel-active-turn.integration.test.ts` drives the real engine in a fresh process per case and fails if an engine floats a rejection again.
+
+## 2026-11-27 - task_send resolves in the caller's scope (#15330)
+
+`sendToTask` and `redispatchTask` resolve their target through `resolveSendTarget` (`steering/scope-resolver.ts`): with a caller session, only that session's tasks (parent or root) unless `allScope`, which tries the caller's own first and then any session; without a caller, an id, else the first record carrying the name. What does not resolve gets the existing not-found answer (`sendNotFound` / `redispatchNotFound` in `steering/engine-policy.ts`), so the `scope_denied` kind is removed from `SendOutcome` and `RedispatchOutcome` and from every switch over them. The `task_send` tool passes the calling session and `all_scope` as one scope; a call without a caller session reaches a task only with `all_scope`. The manager's checks before an explicit send (`manager/explicit-send.ts`) resolve through the same function, so an outside task is answered before the owner's decision or a refused stop's wait is asked. A workflow node send names the run's own session with `allScope`; an eval handle names its owning session.
+
+## 2026-11-27 - One acquisition decides who takes a DAG run (#15125)
+
+A host that dies without writing the shutdown pause leaves its DAG run `running`; recovery now claims such a run, like a paused one, once its holder is gone. Every entry that schedules or mutates a run takes it through `acquireDagRun` (`run-acquisition.ts`): under the run lock, on the fresh checkpoint, it checks the entry's eligibility (one named predicate per entry in `dagRunEligibility`: `freshStart`, `reentry`, `automaticRecovery`, `forkSourceAdoption`, `userResume`, `unheldCancel`, `shutdownPause`, `userStop`, `send`, `stoppedWrite`), asks the one holder rule (`runHolder` / `liveForeignHolder`: lease, then previous holder, then the live owner of an active child), takes this process's per-run reservation (`createDagRunReservations`; a reservation it created is released if its own lease write fails) and writes the lease, and returns the exact record acquired. The entry decides and writes from that record: `acquireReentryLease` returns it, and retry and re-entry validate their targets, status and capacity on it. `decideDagRun` is the same decision without taking anything; the user Stop and the user-stopped-run controls evaluate their rule inside their journal's locked append (`controlJournal`'s `skip`). The lease leaves the record only in the write that ends this host's holding (`leaseAfterEvent`: terminal, park, user Stop, the fold of the last revived node of a settled run; the shutdown pause hands it over as `previousLeaseHolderPid`). Changed behaviour: a send is decided once under one run lock into guidance, steer, revive or a typed refusal (`classifySend`, `leaseWhen`); a revive of a child of a `failed` run takes the run (lease) before it touches the child, and the run stays held until the fold of the last revive, counting revive-sends still in flight (the fold waits for the run's reservation). Every write to a user-stopped run is decided at the write by the same Stop and the holder rule (`appendWhileStopped`), and an amendment of a paused run (a user-stopped one included) is decided at its write by the same holder rule, passed in by the caller (`DagAmendParams.holder`; the lease-only `liveLeaseHolder` check is gone). The reservation registry moved to `run-reservations.ts`. A reserved run refuses verbs with the retryable `run_busy`. A scheduler that finds active nodes whose children it does not hold parks the run (`DAG_UNATTACHED_NODES_PAUSE_REASON`) and stops listening for commits.
+
+## 2026-11-27 - DAG cancel stops every owned child; a superseded attempt is never adopted (#11381)
+
+One child gate (`child-gate.ts`), with three rules each a single function, answers whether a child of a run may start, be revived, attached or folded:
+1. no child of the run is live outside a current claim;
+2. a settled run owes no stop;
+3. the task in hand is its node's current attempt.
+
+Admission, the re-entry sweep, recovery, explicit send, retry and amend, the self-resume fence and the read surfaces all call it.
+
+The self-resume fence decides inside the record mutation from the run's checkpoint (same-process ordering; cross-process exclusion is the run lease's), and either retires the child or holds it. A refused turn counts as live until the runner confirms its stop (`TaskManager.selfResumeStopPending`; `task_self_resume_stop_confirmed` / `task_self_resume_stop_unconfirmed`).
+
+Run cancel drains the run's live children to a fixed point and fails with `DagRunChildrenLiveError` while one stays live. A settled run owing a stop carries `outstandingStop` in snapshot, wait, attach and list (read once per batch) and refuses re-entry with `run_still_active`; amend validates before it drains. The record store keeps `owner.execAttempt`. Port of #11385.
+
+Stacked on #15130 (#15125): every cancel road ends the run's children through that one drain, including the unheld cancel of a parked, user-stopped or crashed run and the cancel of a settled run (a failed run with a revived node: the child is stopped, the record keeps its status, the revive fold records the outcome and drops the lease). Send's revive, retry and re-entry, and the recovery of an interrupted run ask the child gate on the record their acquisition decided, after the ownership decision. A live child that is the current task of a node still running (a revive in flight) is not an owed stop. A cancel or send of a task with no refused turn keeps its synchronous start. The self-resume fence holds a current claim's turn while the user has stopped its run and records it on the node (`heldTrigger`, carried by a `node_flag` diagnostic so older builds replay it).
+
+## 2026-11-27 - DAG nodes attach and fold during an admission batch (#10057)
+
+The scheduler attaches each started child and folds settled ones while an admission batch is still in flight, instead of only between batches, so a long batch no longer starves folding. Port of #10054. Stacked on #15135, whose owner-wide cancel stops a child whose start returns after a batch error and a cancel.
+
+## 2026-11-27 - A DAG node re-watches a child that resumes on its own (#12134)
+
+The scheduler subscribes to a completed node's task through the optional `TaskManager.subscribeSelfResumed` and re-attaches it when the child reopens its turn, so the resumed outcome folds onto the node. The decision is the one `selfResumeVerdict` that #15135's self-resume fence also asks (the node's current claim of a run neither settled, being cancelled, nor stopped by the user): the scheduler re-opens a node only when that verdict allows and it holds the running run, so a turn started during cancellation is refused and never followed, a turn held while the user stopped the run re-opens nothing, and a turn allowed while the run is paused for a shutdown is followed by the scheduler that next holds it. A turn an explicit send starts is the send's, followed as revived, never as self-started. Stacked on #15134 and #15135, it has no cancellation drain of its own: #15135's run-wide stop covers a resumed child, asking a child again when it is live after an answer that found it stopped. Recovery re-opens, through the attach/fold gate every recovered node passes, a completed node whose task's latest run is self-resumed (`resumed_run_epoch === run_epoch`) and ended non-completed, or completed with an outcome other than what the node persisted (output and run_stats sidecar, both derived by the same `dagNodeResultContents` the fold writes with), and hands the task to the scheduler to fold; when a stale claim of the node cannot be stopped, the node fails closed (`stale_attempt_alive`) and the dependents that consumed its earlier output are flagged by the same `flagConsumedDependents` a folded resumed failure uses. No new persisted field. A persist without `run_stats` now removes an earlier fold's stats sidecar. A scheduler watches every completed node's task when it starts running (recovery, re-entry) and follows one already live under a self-resumed epoch. Each admission pass revalidates residency-denied nodes against their dependencies; one whose dependency is no longer completed returns to `pending` (reason `resumed`, the shape recovery uses for an unadmitted scheduled node), and a scheduled node without an attached task never counts as having consumed a dependency's output. A host that does not implement the subscription keeps the previous behaviour. Port of #11387.
+
+## 2026-11-27 - Usage-limit turns settle in bounded time (#9711)
+
+An announced provider retry is held for its stated delay and then settled, a terminal limit end is no longer dropped while a monitor is live, a spent provider is not called again for each child (also after a limit that ended a turn which had already run a tool), a task routed around a spent model waits for capacity on the model it actually runs, and an ambiguous limit's scope is probed once inside the turn that hit it, with that probe belonging only to its own run. Port of #11388.
+
+## 2026-11-27 - A completed turn is held while the child's own async work is pending (#10487)
+
+Every runner asks the child for its pending async work before settling a turn as completed and holds the turn while any is live; the held progress note is never the result: the turn the work wakes supersedes it, and work that drains with no new turn, or makes no progress within the bound, ends it as `async_work_pending`. A reopened or respawned session reads the same fact from the engine's `session-lifecycle` records in the session file, and a host park persists that outcome before it parks the record. A cancel ends an in-process child's held turn as `cancelled` in the same call (the handle's `markStopping`), so the session is destroyed at once and its work wakes no turn after the cancel; a wake turn already running ends `cancelled` and is never held again. Port of #12133.
+
+## 2026-11-27 - Stranded children: refused warm revival, reused owner pid, paused orphans (#12077, #12080)
+
+A refused warm revival restores the finished record instead of leaving it `running` with no outcome tracker; it keeps the current steering queue and burns the epoch the refused revival issued (as the cold rollback does), and neither it nor the cold rollback takes back a run whose stop was accepted (`cancel_requested`). Host claims carry a start-identity stamp so a reused pid is told from the live claimant; records written before this keep the signal-0 check. The workflow holder rule judges a node child's owner by the same function (`recordOwnerAlive`, start view injected through the holder probe's `ownerProcesses`), so a lease-less run is not left to a reused pid, and its lease watch waits for that stamped owner rather than the pid; a run's lease and previous holder stay bare pids. A child paused by its own run defers as `run_paused`, and both the scoped and the legacy reconcile sweep park a paused orphan for its run. The deferred scoped retry, the legacy owner retry and live-parent recovery recheck for a stopped session after observing the owner process, and the scoped pass those retries start sees the same stop before it admits anything. Port of #12078 and #12086.
+
+## 2026-11-27 - A child whose revival is pending is neither orphaned nor held (#15150)
+
+`TaskLifecycle.pendingRevivals` (`lifecycle/revival-pending.ts`) answers live-parent recovery's own revival obligation for a child (`obligation(taskId)`: `owed` while an attempt or expiry for it is in flight or it is still eligible - the final attempt past `recovery_deadline_at` included -, ownership first - `none` for a child this engine's current session does not own and once the lifecycle has no obligation, `stopped` once the lifecycle is disposed or the owned child's session stops its retries); `changed()` settles after every live-parent pass, at the end of every expiry, on dispose and when retries stop. `expiryInFlight` (`lifecycle/suspended-expiry.ts`) marks an expiry for its whole run. DAG recovery judges a non-terminal child with `childBacking` (`dag/child-backing.ts`): live, revival pending, or orphaned (#8657); never-launched children keep #12107 re-admission. A pending node keeps its state and goes to its scheduler as `awaitingRevival` (`dag/scheduler-pending-revival.ts`): it sits in the settle loop so its dependents wait and the run never parks, follows the child once it has a handle, folds a terminal record (a child the lifecycle gave up on folds there too when recovery finds it already ended, so the run's infrastructure retry applies either way), fails `resume_task_orphaned` once the lifecycle has no obligation, and is released without a journal write (the run parks) when the lifecycle stops; it keeps no clock of its own.
+
+## 2026-11-27 - task_cancel applies the caller's scope (#15195)
+
+The `task_cancel` tool always passes the calling session to the engine as `CancelOptions.caller`. With a caller, one resolver (`steering/scope-resolver.ts`) resolves an id or a name only among the tasks that session owns as parent or root, and a caller without a session id resolves nothing; whatever does not resolve gets the existing not-found answer. `interruptTask` accepts the same option. Callers inside the engine pass no caller and keep the store-wide lookup: workflow cancel and recovery, workpools, the team runtime, a spawn's own abort, run pause, `/tasks kill` and eval handles. `task_send` resolves a name among the caller's own tasks first and is otherwise unchanged.
+
+## 2026-11-26 - A detach during an in-flight open ends that open's connection (#15069)
+
+`HostSessionClient.detach()` could not reach a client the open had not bound yet, so the open went on, bound a live host connection and opened the session on a client its owner had already released. The open now checks for a detach before binding; if one happened it stops the new client and rejects with `HostSessionDetachedError`.
+
+## 2026-11-20 - a typed socket probe shared with omo sync status (#14437)
+
+`runners/rpc-host/busy-host.ts` gains `probeSocket` (`accepts` / `refused` / `unknown` with a reason): ECONNREFUSED and ENOENT are `refused`, a permission error or no answer within the timeout is `unknown`. `socketAcceptsConnection` is now `probeSocket(...).kind === "accepts"`, so the liveness path is unchanged, and `omo sync status` uses the same probe instead of a copy.
+
+## 2026-11-20 - Keep the exact-category predicate internal (#14447)
+
+`src/category/builtins.ts` no longer exports the unused `isExactModelCategory` helper. Its callers in that module and its category matching behavior are unchanged.
+
+## 2026-11-20 - Exact GPT models for deep categories (#14427)
+
+The three built-in GPT deep categories use only their named GPT-6.2 model and effort. A provider that offers only Fast or older models no longer makes the category available.
+
+## 2026-11-17 - resolvers report who chose the model (#14025)
+
+`resolveCategory` now sets `modelSelection.source` and `resolveAgent` sets `modelSource` (`"user" | "builtin"`); an agent's own-model source is read from the definition being resolved (a builtin still on its builtin model is `builtin`), and `firstCategoryDefaultModel` and the find-only selection share one walk that returns the model with its source: `user` when the selected model came from omo.json (`model`, `models`, `fallback_models`, an agent's own model or a user category it runs through, or a call-site pin), `builtin` for a builtin default, chain rung or system default. Selection itself is unchanged.
+
 ## 2026-11-15 - architect category defaults to Fable 5.2 at xhigh (#13543)
 
 `task(category: "architect")` with no user configuration now resolves `anthropic/claude-fable-5-2` at `xhigh` (was `max`). The Fable 5.1 rung stays the fallback, at the same effort. Pinning tests and docs updated; the catalog accepts `xhigh` for both Fable generations on every provider lane the chain lists.
@@ -714,8 +927,10 @@ rung at once: sonnet-5-5 wins, then mimo-v2.6-pro once it is removed, then grok-
   or cannot warm (`state: "unsupported"`) gets the previous warm-up session (`warm_up_session`). A known refusal or no
   answer rejects with `HostWarmRefusedError`. The temp directory is removed on every path. `warmHostSession` is no
   longer exported.
-- `runners/rpc-host/host-request.ts` (new): `askHost(socket, request, timeoutMs)`, the one-connection request
-  `liveness.ts` used privately, now returning refusals too; `liveSessionPaths` keeps its answers.
+- `runners/rpc-host/host-request.ts` (new): `askHost(socket, request, timeoutMs, options)`, the one-connection request
+  `liveness.ts` used privately, now returning refusals too; `liveSessionPaths` keeps its answers. `options` carries an
+  optional `keyRoot` and `agentDir`. It resolves `undefined` when the host cannot be reached or does not answer within
+  `timeoutMs`, and throws `RpcIdentityError` when the host cannot prove its identity (`auth_required` included).
 - Barrel: `registerStoreIndex`, `StoreIndexUnavailableError`, `warmTaskHost`, `HostWarmRefusedError`, `TaskHostWarmth`.
 - `__fixtures__/fake-host*.ts`: a `warm` answer option and a fixed `socketPath` option.
 

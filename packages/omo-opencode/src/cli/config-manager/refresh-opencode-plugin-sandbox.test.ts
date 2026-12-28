@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "bun:test"
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
@@ -136,6 +136,32 @@ describe("refreshOpenCodePluginSandboxes", () => {
     expect(result.removed).toEqual([])
     expect(result.deferred).toEqual([sandbox])
     expect(existsSync(join(sandbox, "node_modules", "oh-my-openagent"))).toBe(true)
+  })
+
+  it("#given OpenCode is running from a symlinked versioned sandbox #when the installer refreshes #then the symlink is removed immediately while the running generation stays intact", () => {
+    // given
+    const { configDir, cacheDir } = tempRoot()
+    writeOpenCodeConfig(configDir, ["oh-my-openagent"])
+    const packagesDir = join(cacheDir, "packages")
+    const generationDir = join(packagesDir, ".oh-my-openagent@latest.gen-5.1.120-100-1")
+    mkdirSync(join(generationDir, "node_modules", "oh-my-openagent"), { recursive: true })
+    writeFileSync(join(generationDir, "package.json"), JSON.stringify({ dependencies: {} }))
+    acquirePluginSandboxLease(generationDir, process.ppid)
+    const sandboxLink = join(packagesDir, "oh-my-openagent@latest")
+    symlinkSync(
+      process.platform === "win32" ? generationDir : ".oh-my-openagent@latest.gen-5.1.120-100-1",
+      sandboxLink,
+      process.platform === "win32" ? "junction" : "dir",
+    )
+
+    // when
+    const result = refreshOpenCodePluginSandboxes({ configDir, cacheDir })
+
+    // then
+    expect(result.removed).toEqual([sandboxLink])
+    expect(result.deferred).toEqual([])
+    expect(existsSync(sandboxLink)).toBe(false)
+    expect(existsSync(join(generationDir, "node_modules", "oh-my-openagent"))).toBe(true)
   })
 
   it.skipIf(process.platform === "win32" || process.getuid?.() === 0)(

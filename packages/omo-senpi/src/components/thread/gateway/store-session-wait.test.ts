@@ -1,7 +1,9 @@
 import { afterEach, describe, expect, test } from "bun:test"
+import { randomUUID } from "node:crypto"
 
+import { processStartTime } from "./process-identity"
 import { createGatewayHarness, type GatewayHarness } from "./testing/harness"
-import type { IntakeRequest } from "./types"
+import type { IntakeRequest, ProcessIdentity } from "./types"
 
 // Storage the carrier and the consumer read (#13037 A2.6, A3.2.8, A3.5.3, and the delivery.pending / delivery.drained
 // shapes): a session's wait state, its count of consecutive wakes, its open work, and the intake marks per sender.
@@ -105,4 +107,34 @@ describe("intake marks (delivery.pending / delivery.drained)", () => {
       { durable_id: "t2", devices: ["dev-a"], local: false },
     ])
   })
+
+  // #15674: a host that took a same-device row and then exited; the sweep at the next host's start is what wakes it.
+  test("#given same-device rows claimed by an exited host and by a running one #when the open sessions are listed #then only the exited host's session is listed, as local", async () => {
+    const h = (harness = createGatewayHarness())
+    const store = h.store()
+    const sender = h.session("sender")
+    const claimFor = async (target: string, self: ProcessIdentity): Promise<void> => {
+      h.phantom(target)
+      const sent = await sender.engine.deliver({
+        sender: { kind: "session", durable_id: "sender" },
+        target,
+        text: target,
+      })
+      if (sent.kind !== "ok") throw new Error(`the send to ${target} answered ${sent.kind}`)
+      const claimed = await store.claim({ now: store.now(), delivery_id: sent.delivery_id, self, lane: "start" })
+      if (claimed.kind !== "claimed") throw new Error(`the claim for ${target} answered ${claimed.kind}`)
+    }
+    const child = Bun.spawn(["cat"], { stdin: "pipe", stdout: "ignore", stderr: "ignore" })
+    const exited = await identityOf(child.pid)
+    child.stdin.end()
+    await child.exited
+    await claimFor("t-exited", exited)
+    await claimFor("t-running", await identityOf(process.pid))
+
+    expect(await store.intakeMarks.openSessions()).toEqual([{ durable_id: "t-exited", devices: [], local: true }])
+  })
 })
+
+async function identityOf(pid: number): Promise<ProcessIdentity> {
+  return { pid, process_start_time: await processStartTime(pid), instance_id: randomUUID(), runtime_instance: null }
+}

@@ -2,7 +2,7 @@
 // Do not edit by hand; run `bun run --cwd packages/omo-computer-protocol generate`.
 
 /** sha256 of the schema file this module was generated from; the schema-drift test compares it. */
-export const SCHEMA_SHA256 = "b3b3d676b5c6bc93259885c279007402715c4a6eb57e68de457e1f9034c24f81" as const
+export const SCHEMA_SHA256 = "ac667dcb1ffca57c0a24599bd4b7553afdb3218cbebb39899fd3755bf55449a6" as const
 
 /** The wire protocol version `engine.hello` reports. */
 export const PROTOCOL_VERSION = "1" as const
@@ -58,6 +58,8 @@ export const METHODS = [
 	{ name: "menu.select", effect: "exec", exposure: "public" },
 	{ name: "apps.open", effect: "exec", exposure: "public" },
 	{ name: "apps.quit", effect: "exec", exposure: "public" },
+	{ name: "apps.get", effect: "exec", exposure: "public" },
+	{ name: "apps.release", effect: "read", exposure: "hostOnly(session)" },
 	{ name: "window.raise", effect: "exec", exposure: "public" },
 	{ name: "window.activate", effect: "exec", exposure: "public" },
 	{ name: "window.setFrame", effect: "exec", exposure: "public" },
@@ -72,6 +74,7 @@ export const METHODS = [
 	{ name: "display.release", effect: "exec", exposure: "hostOnly(session)" },
 	{ name: "display.resume", effect: "exec", exposure: "hostOnly(session)" },
 	{ name: "preview.subscribe", effect: "read", exposure: "hostOnly(session)" },
+	{ name: "presence.cursorTrace", effect: "read", exposure: "hostOnly(session)" },
 	{ name: "stopPath.start", effect: "exec", exposure: "hostOnly(authority)" },
 	{ name: "stopPath.status", effect: "read", exposure: "public" },
 	{ name: "stopPath.heartbeat", effect: "read", exposure: "hostOnly(session)" },
@@ -390,20 +393,34 @@ export type ActionReport = {
 	delivered?: Delivered | null
 	effect: Effect
 	route: Route
+	escalation?: Escalation | null
 	hit?: Hit | null
 	focusRestoration?: FocusRestoration | null
+	spaceRestoration?: FocusRestoration | null
 	openedSurfaces?: Surface[]
 	nextCall?: string | null
 	note?: string | null
 	warning?: string | null
 	auditIds?: string[]
 	timings?: Timings | null
+	settle?: ObservationSettle | null
 	evidence: Evidence[]
 	observation: UntrustedText
+	paused?: Pause[]
+	session?: SessionState | null
+	target?: TargetLiveness | null
 }
 
 export type AdvanceClockParams = {
 	ms: number
+}
+
+export type AppHandle = {
+	id: string
+	window: WindowInfo
+	reused: boolean
+	launch?: ActionReport | null
+	observation: Observation
 }
 
 export type AppInfo = {
@@ -427,6 +444,13 @@ export type AppScopeMode = "list" | "off"
 
 export type AppSource = "running" | "xdg_entry" | "app_paths" | "start_menu" | "apps_folder" | "launch_services"
 
+export type AppsGetParams = {
+	name: string
+	window?: string | null
+	callId?: string | null
+	runGeneration?: number | null
+}
+
 export type AppsOpenParams = {
 	target: string
 	activate?: boolean | null
@@ -443,6 +467,10 @@ export type AppsQuitParams = {
 	callId?: string | null
 	runGeneration?: number | null
 	observeAfter?: ObserveOptions | null
+}
+
+export type AppsReleaseParams = {
+	callId: string
 }
 
 export type AttachVia = "direct" | "launcher_proxy"
@@ -604,7 +632,7 @@ export type CapturePolicyRow = {
 
 export type CaptureReply = LegacyFrame | Frame
 
-export type CaptureRoute = "composite" | "root_crop" | "screencast" | "screencast_crop" | "screenshot_portal"
+export type CaptureRoute = "skylight" | "sck_window" | "sck_display" | "wgc" | "print_window" | "composite" | "root_crop" | "screencast" | "screencast_crop" | "screenshot_portal"
 
 export type ChainLink = {
 	role: ChainRole
@@ -686,6 +714,26 @@ export type CuaAdapter = CuaAdapterMode | boolean
 export type CuaAdapterMode = "auto" | "on" | "off"
 
 export type CursorMode = "os" | "engine" | "none"
+
+export type CursorTrace = {
+	frames: CursorTraceFrame[]
+	dropped: number
+}
+
+export type CursorTraceAction = "idle" | "navigate" | "click" | "drag" | "scroll" | "text" | "key"
+
+export type CursorTraceFrame = {
+	t_ms: number
+	x: number
+	y: number
+	display: string
+	action: CursorTraceAction
+}
+
+export type CursorTraceParams = {
+	session: string
+	since?: number | null
+}
 
 export type Cut = {
 	ref: string
@@ -818,6 +866,11 @@ export type EpochChanged = {
 	reason: string
 }
 
+export type Escalation = {
+	from: Route
+	reason: string
+}
+
 export type EventKind = "focus" | "structure" | "property" | "window_opened" | "window_closed"
 
 export type EventPredicate = {
@@ -861,6 +914,8 @@ export type Frame = {
 	cursor: CursorMode
 	path?: string | null
 	artifact?: FrameArtifact | null
+	occludersVisible?: boolean | null
+	nextCall?: string | null
 	session: SessionState
 	observation: UntrustedText
 }
@@ -1098,9 +1153,18 @@ export type MoveParams = {
 	x: number
 	y: number
 	frameId?: string | null
+	delivery?: Delivery | null
 	callId?: string | null
 	runGeneration?: number | null
 	observeAfter?: ObserveOptions | null
+}
+
+export type NotificationMatch = {
+	app: string
+	title: string
+	bodyHash: string
+	arrivedAt: number
+	observation: UntrustedText
 }
 
 export type NotificationPredicate = {
@@ -1132,6 +1196,7 @@ export type ObservationSettle = {
 	indicator?: BusyIndicator | null
 	quietMs: number
 	waitedMs: number
+	regime?: SettleRegime | null
 }
 
 export type ObserveAx = boolean | {
@@ -1202,6 +1267,13 @@ export type PasteParams = {
 	observeAfter?: ObserveOptions | null
 }
 
+export type Pause = {
+	reason: PauseReason
+	ms: number
+}
+
+export type PauseReason = "screen_locked" | "user_active" | "system_suspended"
+
 export type PermissionReport = {
 	state: PermissionState
 	settingsUrl?: string | null
@@ -1209,6 +1281,8 @@ export type PermissionReport = {
 }
 
 export type PermissionState = "Granted" | "Denied" | "Unknown"
+
+export type Placement = "current" | "other" | "unknown"
 
 export type Point = {
 	x: number
@@ -1326,6 +1400,7 @@ export type SessionOpenParams = {
 	trace?: Trace | null
 	showCursor?: boolean | null
 	allowHostRelayOnlyStop?: boolean | null
+	telemetry?: boolean | null
 	settings?: Settings | null
 }
 
@@ -1422,6 +1497,8 @@ export type SettleOptions = {
 
 export type SettleOutcome = "settled" | "pending" | "unsupported" | "timeout"
 
+export type SettleRegime = "changed" | "unchanged" | "navigation"
+
 export type SpawnPath = "open_a" | "disclaim"
 
 export type SshHost = {
@@ -1486,6 +1563,15 @@ export type SurfacePredicate = {
 
 export type SurfaceState = "appeared" | "gone"
 
+export type TargetLiveness = {
+	state: TargetState
+	pid: number
+	exitCode?: number | null
+	signal?: number | null
+}
+
+export type TargetState = "exited" | "unresponsive"
+
 export type TextRange = {
 	start: number
 	end: number
@@ -1502,6 +1588,7 @@ export type Timings = {
 	dispatch?: number | null
 	verify?: number | null
 	restore?: number | null
+	settleMs?: number | null
 }
 
 export type ToolkitClass = "canvas_gl" | "chromium_electron" | "pointer_hw" | "qt_xcb"
@@ -1576,6 +1663,7 @@ export type WaitPredicate = {
 export type WaitResult = {
 	outcome: WaitOutcome
 	observation: Observation
+	notification?: NotificationMatch | null
 }
 
 export type WindowFrameParams = {
@@ -1608,6 +1696,8 @@ export type WindowInfo = {
 	focused: boolean
 	isOnScreen: boolean
 	space?: string | null
+	placement: Placement
+	inUse: boolean
 	minimized: boolean
 	elevated: boolean
 	z: number
@@ -1690,6 +1780,8 @@ export type MethodParams = {
 	"menu.select": MenuSelectParams
 	"apps.open": AppsOpenParams
 	"apps.quit": AppsQuitParams
+	"apps.get": AppsGetParams
+	"apps.release": AppsReleaseParams
 	"window.raise": WindowParams
 	"window.activate": WindowParams
 	"window.setFrame": WindowFrameParams
@@ -1704,6 +1796,7 @@ export type MethodParams = {
 	"display.release": EmptyParams
 	"display.resume": EmptyParams
 	"preview.subscribe": EmptyParams
+	"presence.cursorTrace": CursorTraceParams
 	"stopPath.start": StopPathStartParams
 	"stopPath.status": EmptyParams
 	"stopPath.heartbeat": EmptyParams
@@ -1762,6 +1855,8 @@ export type MethodResults = {
 	"menu.select": ExecReply
 	"apps.open": ExecReply
 	"apps.quit": ExecReply
+	"apps.get": AppHandle
+	"apps.release": null
 	"window.raise": ExecReply
 	"window.activate": ExecReply
 	"window.setFrame": ExecReply
@@ -1776,6 +1871,7 @@ export type MethodResults = {
 	"display.release": null
 	"display.resume": null
 	"preview.subscribe": null
+	"presence.cursorTrace": CursorTrace
 	"stopPath.start": StopPathStatus
 	"stopPath.status": StopPathStatus
 	"stopPath.heartbeat": null

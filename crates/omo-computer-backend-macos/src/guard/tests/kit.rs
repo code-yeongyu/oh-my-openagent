@@ -1,0 +1,152 @@
+//! A fake window server: the installed tap judges every input, and what passes reaches an app that
+//! remembers which keys it believes are down.
+
+use std::collections::BTreeSet;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use omo_computer_core::backend::input_guard::{GuardPolicy, InputGuard};
+
+use crate::guard::event::RawEvent;
+use crate::guard::seam::{Tap, TapServer};
+use crate::guard::watch::{Fate, Watch};
+use crate::guard::MacInputGuard;
+
+pub const TAG: u64 = 0xD00D_FEED_0000_0001;
+pub const KEY_DOWN: u32 = 10;
+pub const KEY_UP: u32 = 11;
+pub const FLAGS_CHANGED: u32 = 12;
+pub const A: i64 = 0;
+pub const ESCAPE: i64 = 53;
+pub const SHIFT: i64 = 56;
+pub const SHIFT_DOWN: u64 = 0x2_0002;
+
+#[derive(Default)]
+struct Screen {
+    watch: Option<Watch>,
+    down: BTreeSet<i64>,
+}
+
+#[derive(Clone)]
+pub struct Desk {
+    screen: Arc<Mutex<Screen>>,
+    start: Instant,
+    pub untrusted: Arc<AtomicBool>,
+    pub refuses: Arc<AtomicBool>,
+    pub secure: Arc<AtomicBool>,
+    pub stalled: Arc<AtomicBool>,
+}
+
+pub struct FakeTap(Desk);
+
+impl Drop for FakeTap {
+    fn drop(&mut self) {
+        self.0.screen.lock().expect("screen").watch = None;
+    }
+}
+
+impl Tap for FakeTap {
+    fn is_live(&self) -> bool {
+        !self.0.stalled.load(Ordering::SeqCst)
+    }
+}
+
+impl TapServer for Desk {
+    type Tap = FakeTap;
+
+    fn is_trusted(&self) -> bool {
+        !self.untrusted.load(Ordering::SeqCst)
+    }
+
+    fn hides_keys(&self) -> bool {
+        self.secure.load(Ordering::SeqCst)
+    }
+
+    fn install(&mut self, watch: Watch) -> Option<FakeTap> {
+        assert!(self.is_trusted(), "macOS would prompt");
+        if self.refuses.load(Ordering::SeqCst) {
+            return None;
+        }
+        self.screen.lock().expect("screen").watch = Some(watch);
+        Some(FakeTap(self.clone()))
+    }
+}
+
+impl Desk {
+    pub fn new() -> Self {
+        Self {
+            screen: Arc::default(),
+            start: Instant::now(),
+            untrusted: Arc::default(),
+            refuses: Arc::default(),
+            secure: Arc::default(),
+            stalled: Arc::default(),
+        }
+    }
+
+    pub fn guard(&self) -> MacInputGuard<Self> {
+        MacInputGuard::new(self.clone())
+    }
+
+    /// A guard armed for the engine's [`TAG`].
+    pub fn armed(&self, hold: bool) -> MacInputGuard<Self> {
+        let mut guard = self.guard();
+        guard.arm(policy(hold)).expect("armed");
+        guard
+    }
+
+    /// Sends `raw` at `ms` on the desk's clock; whether an app got it.
+    pub fn send(&self, ms: u64, raw: RawEvent) -> bool {
+        let mut screen = self.screen.lock().expect("screen");
+        let now = self.start + Duration::from_millis(ms);
+        let passes = screen
+            .watch
+            .as_mut()
+            .is_none_or(|watch| watch.on_event(raw, now) == Fate::Pass);
+        if passes {
+            let is_down = raw.kind == KEY_DOWN || raw.kind == FLAGS_CHANGED && raw.flags != 0;
+            if is_down {
+                screen.down.insert(raw.keycode);
+            } else {
+                screen.down.remove(&raw.keycode);
+            }
+        }
+        passes
+    }
+
+    /// The keys the apps believe are down.
+    pub fn down(&self) -> Vec<i64> {
+        let screen = self.screen.lock().expect("screen");
+        screen.down.iter().copied().collect()
+    }
+}
+
+pub const fn policy(hold: bool) -> GuardPolicy {
+    GuardPolicy {
+        engine_tag: Some(TAG),
+        hold,
+    }
+}
+
+pub fn key(kind: u32, keycode: i64) -> RawEvent {
+    RawEvent {
+        kind,
+        keycode,
+        ..RawEvent::default()
+    }
+}
+
+pub fn repeat(keycode: i64) -> RawEvent {
+    RawEvent {
+        repeats: true,
+        ..key(KEY_DOWN, keycode)
+    }
+}
+
+pub fn by_engine(raw: RawEvent) -> RawEvent {
+    RawEvent {
+        user_data: TAG.cast_signed(),
+        ..raw
+    }
+}

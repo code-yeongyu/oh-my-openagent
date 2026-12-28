@@ -3,13 +3,19 @@ import { join } from "node:path"
 import { afterEach, describe, expect, test } from "bun:test"
 import { writeToken, type SecureFile } from "../../src/local-api/access.ts"
 import {
+  applyExactDacl,
   currentUserSid,
   DESCRIBE_DACL_SCRIPT,
   describeDacl,
   type PowerShellRunner,
   runPowerShell,
 } from "../../src/local-api/dacl.ts"
-import { applyExactDacl, userSidToken, verifyExactDacl, windowsSecureFile } from "../../src/release/windows-dacl.ts"
+import {
+  userSidToken,
+  verifyExactDacl,
+  windowsOwnerOnlyPass,
+  windowsSecureFile,
+} from "../../src/release/windows-dacl.ts"
 import { LocalApiError } from "../../src/local-api/errors.ts"
 import { rejectionOf } from "./conformance/rejection.ts"
 import { cleanup, freshStateDir } from "./support.ts"
@@ -110,6 +116,35 @@ describe("LA17 exact protected DACL on Windows (second local user omoqa2)", () =
       })
       expect(describes).toBeGreaterThan(0)
       expect(existsSync(join(secondDir, "token"))).toBe(false)
+    },
+    SLOW_MS,
+  )
+})
+
+// #15784: the custody log and the pending invite keys use the single verified pass (one PowerShell process for every
+// entry). Run against real Windows PowerShell: a directory and a file that both carry a foreign grant come back with
+// exactly one ACE for the user, read back by the same check every other owner-only path uses.
+describe("LA17c the single verified owner-only pass on Windows", () => {
+  windowsOnly(
+    "one pass over a directory and a file leaves each with exactly one ACE for the user and names that user",
+    async () => {
+      const sid = await currentUserSid()
+      const dir = join(freshStateDir(), "account-state")
+      mkdirSync(dir)
+      const file = join(dir, "custody.jsonl")
+      writeFileSync(file, "")
+      await icacls(dir, "/grant", `${EVERYONE}:(OI)(CI)(R)`)
+      await icacls(file, "/grant", `${EVERYONE}:(R)`)
+      expect(await verifyExactDacl(dir, sid, "dir")).toBe(false)
+
+      const verified = await windowsOwnerOnlyPass([
+        { path: dir, kind: "dir" },
+        { path: file, kind: "file" },
+      ])
+
+      expect(verified.sid).toBe(sid)
+      expect(await verifyExactDacl(dir, sid, "dir")).toBe(true)
+      expect(await verifyExactDacl(file, sid, "file")).toBe(true)
     },
     SLOW_MS,
   )

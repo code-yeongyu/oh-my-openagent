@@ -25,9 +25,6 @@ export declare const TRANSFER_PROBE_TIMEOUT_MS = 500;
 export declare const TRANSFER_MAX_STREAM_MS = 900000;
 export declare const TRANSFER_IDLE_TIMEOUT_MS = 30000;
 export declare const TRANSFER_REDEEM_TIMEOUT_MS = 5000;
-export declare const TREE_TRANSFER_BUDGET_MS = 600000;
-export declare const TREE_ARCHIVE_MAX_BYTES = 268435456;
-export declare const TREE_ARCHIVE_FORMATS: readonly ["tar+gzip"];
 export declare const PROTOCOL_FEATURES: readonly ["durable-invoke-v1", "artifact-write", "transfer-ticket", "network-report", "transfer-probe", "protocol-rev-2", "error_frames:v2", "durable-result-envelope-v1", "terminal-lifecycle:v1", "machine-key-refresh:v1", "agent-health:v1", "fleet-events:v1", "ssh-bridge:v1"];
 export declare const DurableResultEnvelopeSchema: import("@sinclair/typebox").TObject<{
     bodyArtifact: import("@sinclair/typebox").TObject<{
@@ -75,19 +72,6 @@ declare const terminalResult: import("@sinclair/typebox").TObject<{
     exitCode: import("@sinclair/typebox").TOptional<import("@sinclair/typebox").TInteger>;
     startedAtMs: import("@sinclair/typebox").TOptional<import("@sinclair/typebox").TInteger>;
     elapsedMs: import("@sinclair/typebox").TOptional<import("@sinclair/typebox").TInteger>;
-}>;
-export declare const TreeApplyRequestSchema: import("@sinclair/typebox").TObject<{
-    path: import("@sinclair/typebox").TString;
-    artifact: import("@sinclair/typebox").TObject<{
-        kind: import("@sinclair/typebox").TLiteral<"artifact">;
-        sha256: import("@sinclair/typebox").TString;
-        size: import("@sinclair/typebox").TInteger;
-        url: import("@sinclair/typebox").TString;
-    }>;
-    format: import("@sinclair/typebox").TUnion<import("@sinclair/typebox").TLiteral<"tar+gzip">[]>;
-    clean: import("@sinclair/typebox").TOptional<import("@sinclair/typebox").TBoolean>;
-    sourceMachineId: import("@sinclair/typebox").TOptional<import("@sinclair/typebox").TString>;
-    ticket: import("@sinclair/typebox").TOptional<import("@sinclair/typebox").TString>;
 }>;
 /** Terminal hub op-ledger refusal: the effect completed, but its result body is no longer stored. */
 export declare const OP_ALREADY_COMPLETED_ERROR_CODE = "op_already_completed";
@@ -344,42 +328,6 @@ export declare const meshOperationContracts: {
     }>]>, import("@sinclair/typebox").TObject<{
         path: import("@sinclair/typebox").TString;
         bytesWritten: import("@sinclair/typebox").TInteger;
-    }>];
-    readonly fsTreePack: readonly [import("@sinclair/typebox").TObject<{
-        path: import("@sinclair/typebox").TString;
-        include: import("@sinclair/typebox").TOptional<import("@sinclair/typebox").TArray<import("@sinclair/typebox").TString>>;
-        ignore: import("@sinclair/typebox").TOptional<import("@sinclair/typebox").TArray<import("@sinclair/typebox").TString>>;
-        format: import("@sinclair/typebox").TUnion<import("@sinclair/typebox").TLiteral<"tar+gzip">[]>;
-        maxBytes: import("@sinclair/typebox").TOptional<import("@sinclair/typebox").TInteger>;
-    }>, import("@sinclair/typebox").TObject<{
-        artifact: import("@sinclair/typebox").TObject<{
-            kind: import("@sinclair/typebox").TLiteral<"artifact">;
-            sha256: import("@sinclair/typebox").TString;
-            size: import("@sinclair/typebox").TInteger;
-            url: import("@sinclair/typebox").TString;
-        }>;
-        fileCount: import("@sinclair/typebox").TInteger;
-        dirCount: import("@sinclair/typebox").TInteger;
-        symlinkCount: import("@sinclair/typebox").TInteger;
-        totalBytes: import("@sinclair/typebox").TInteger;
-        archiveBytes: import("@sinclair/typebox").TInteger;
-    }>];
-    readonly fsTreeApply: readonly [import("@sinclair/typebox").TObject<{
-        path: import("@sinclair/typebox").TString;
-        artifact: import("@sinclair/typebox").TObject<{
-            kind: import("@sinclair/typebox").TLiteral<"artifact">;
-            sha256: import("@sinclair/typebox").TString;
-            size: import("@sinclair/typebox").TInteger;
-            url: import("@sinclair/typebox").TString;
-        }>;
-        format: import("@sinclair/typebox").TUnion<import("@sinclair/typebox").TLiteral<"tar+gzip">[]>;
-        clean: import("@sinclair/typebox").TOptional<import("@sinclair/typebox").TBoolean>;
-        sourceMachineId: import("@sinclair/typebox").TOptional<import("@sinclair/typebox").TString>;
-        ticket: import("@sinclair/typebox").TOptional<import("@sinclair/typebox").TString>;
-    }>, import("@sinclair/typebox").TObject<{
-        path: import("@sinclair/typebox").TString;
-        fileCount: import("@sinclair/typebox").TInteger;
-        writtenBytes: import("@sinclair/typebox").TInteger;
     }>];
     readonly fsStat: readonly [import("@sinclair/typebox").TObject<{
         path: import("@sinclair/typebox").TString;

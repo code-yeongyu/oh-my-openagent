@@ -143,7 +143,12 @@ export async function finalizeReflectionWorktree(
 
   // Cleanup is bookkeeping, not integration: demoting a landed reflection to "failed" here would
   // re-reflect content that is already in the parent. The leftovers are reclaimed by the orphan
-  // sweep instead, so the receipt only annotates the outcome it observed.
+  // sweep instead, so the receipt only annotates the outcome it observed. A dirty parent is
+  // environmental: the validated branch is kept so finalizing it again once the parent is clean
+  // repeats only the integration, never the model run (#15414).
+  if (status === "parent_dirty") {
+    return { status, ...(detail ? { detail } : {}), cleanup: { worktreeRemoved: false, branchRemoved: false } }
+  }
   const cleanup = await cleanupReflectionWorktree(worktree)
   if (!cleanup.worktreeRemoved || !cleanup.branchRemoved) {
     detail = [detail, "Reflection cleanup did not fully complete"].filter(Boolean).join("; ")

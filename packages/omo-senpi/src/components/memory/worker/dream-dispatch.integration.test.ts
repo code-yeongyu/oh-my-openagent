@@ -114,6 +114,7 @@ async function launchDream(
     identity,
     reservation: {
       readState: async () => ({}),
+      releaseFailedLaunch: async () => {},
       complete: async (_runId, outcome) => ({ outcome }),
     },
     resolveModelRegistry: () => ({

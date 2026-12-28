@@ -4,9 +4,10 @@ import type { Static } from "typebox"
 
 import type { TaskStatus } from "../../state"
 import { withDroppedSteeringNotice } from "../../state/queued-steering"
+import { defaultResolveCallerSessionId } from "./caller-session"
 import { renderTaskCancelCall, renderTaskCancelResult } from "./renderers"
 import { toolResult } from "./tool-result"
-import type { CancelManager, CancelResultDetails, CancelToolResult } from "./types"
+import type { CallerSessionResolver, CancelManager, CancelResultDetails, CancelToolResult } from "./types"
 
 export const TaskCancelParams = Type.Object({
   task_id: Type.Optional(
@@ -29,9 +30,14 @@ const DESCRIPTION = [
 
 export type TaskCancelDeps = {
   readonly manager: CancelManager
+  readonly resolveCallerSessionId?: CallerSessionResolver
 }
 
-export async function runTaskCancel(manager: CancelManager, params: TaskCancelInput): Promise<CancelToolResult> {
+export async function runTaskCancel(
+  manager: CancelManager,
+  params: TaskCancelInput,
+  callerSessionId: string | undefined,
+): Promise<CancelToolResult> {
   const idOrName = params.task_id ?? params.name
   if (idOrName === undefined) {
     return toolResult("Provide task_id or name to identify the child task.", {
@@ -40,7 +46,7 @@ export async function runTaskCancel(manager: CancelManager, params: TaskCancelIn
     })
   }
 
-  const outcome = await manager.cancelTask(idOrName, params.reason)
+  const outcome = await manager.cancelTask(idOrName, params.reason, { caller: { sessionId: callerSessionId } })
   switch (outcome.kind) {
     case "cancelled": {
       const status = manager.get(outcome.task_id)?.status ?? ("cancelled" satisfies TaskStatus)
@@ -61,7 +67,7 @@ export async function runTaskCancel(manager: CancelManager, params: TaskCancelIn
     case "cancel_pending":
       return toolResult(
         withDroppedSteeringNotice(
-          `Cancel requested for ${outcome.task_id}, but the child is unreachable: its connection to the task host dropped. It is stopped on its host before it runs anything else once reachable, or ends when the connection does not come back; its lane is released then. task_output shows the pending cancel.`,
+          `Cancel requested for ${outcome.task_id}, but the task host has not confirmed that the child stopped. The child may still be running. Check task_output for the pending cancel or retry task_cancel.`,
           outcome.undelivered_messages ?? 0,
         ),
         {
@@ -108,6 +114,7 @@ export async function runTaskCancel(manager: CancelManager, params: TaskCancelIn
 export function createTaskCancelTool(
   deps: TaskCancelDeps,
 ): ToolDefinition<typeof TaskCancelParams, CancelResultDetails> {
+  const resolveCaller = deps.resolveCallerSessionId ?? defaultResolveCallerSessionId
   return {
     name: "task_cancel",
     label: "Task Cancel",
@@ -117,7 +124,7 @@ export function createTaskCancelTool(
     allowLazyActivation: true,
     searchKeywords: ["cancel child", "stop task", "abort subagent"],
     parameters: TaskCancelParams,
-    execute: (_toolCallId, params) => runTaskCancel(deps.manager, params),
+    execute: (_toolCallId, params, _signal, _onUpdate, ctx) => runTaskCancel(deps.manager, params, resolveCaller(ctx)),
     renderCall: (args, theme) => renderTaskCancelCall(args, theme),
     renderResult: (result, options, theme) => renderTaskCancelResult(result, options, theme),
   }

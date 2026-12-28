@@ -40,6 +40,7 @@ export function sessionClientHarness(): SessionClientHarness {
     },
     hostClient: (host) => {
       const client = new HostSessionClient({
+        keyRoot: host.keyRoot,
         socketPath: host.socketPath,
         ports: { probeProtocolInfo: () => host.probeProtocolInfo() },
       })

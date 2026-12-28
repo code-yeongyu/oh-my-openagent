@@ -14,8 +14,7 @@ or changing files.
 
 ## Agent Selection Rules
 
-- Use `explore` for fast codebase search, policy lookup, and path discovery.
-- Use `librarian` for docs, external references, and examples from other repos.
+- Use `explore` for read-only research. Cite local paths and lines, official docs, primary web sources, or commit-pinned GitHub links.
 - Use `task(category: "architect")` for architecture review, risk checks, and debugging analysis.
 - Use a category task for execution work that needs file edits.
 - Use `/ulw-plan` for plans that need user approval before implementation.

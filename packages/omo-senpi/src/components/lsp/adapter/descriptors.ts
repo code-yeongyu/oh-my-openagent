@@ -1,3 +1,4 @@
+import type { LspDiagnosticsDetails as CoreDiagnosticsDetails } from "@oh-my-opencode/lsp-core/tools"
 import type {
   Diagnostic,
   DocumentSymbol,
@@ -28,7 +29,7 @@ import {
 import { renderSymbolsCall, renderSymbolsResult } from "./renderers-symbols.js"
 import { defineTool, Type } from "./schema.js"
 
-export interface LspDiagnosticsDetails {
+export interface LspDiagnosticsDetails extends Pick<CoreDiagnosticsDetails, "unconfirmed" | "unconfirmedFiles"> {
   readonly filePath: string
   readonly severity: SeverityFilter
   readonly mode: "file" | "directory"

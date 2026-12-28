@@ -1,7 +1,11 @@
-import { GitMemoryRepo } from "@oh-my-opencode/memory-core"
-
 import type { MemoryIdentityContext } from "./context"
-import { formatMemoryStatusLine, formatRelativeAge, readMemoryStatusSegments, type GitRepoForStatus } from "./status"
+import {
+  createGitRepo,
+  formatMemoryStatusLine,
+  formatRelativeAge,
+  readMemoryStatusSegments,
+  type GitRepoForStatus,
+} from "./status"
 import { createMemoryFooterLive, type MemoryFooterTimers, type MemoryFooterUi } from "./status-live"
 import type { SyncStatusReader } from "./sync-status-surface"
 
@@ -36,7 +40,7 @@ export interface MemoryFooterStatusLive {
  */
 export function createMemoryFooterStatusLive(options: MemoryFooterStatusLiveOptions): MemoryFooterStatusLive {
   const now = options.now ?? Date.now
-  const createRepo = options.createGitRepo ?? defaultGitRepo
+  const createRepo = options.createGitRepo ?? createGitRepo
   const repos = new Map<string, GitRepoForStatus>()
   let currentSessionId: string | undefined
 
@@ -49,6 +53,7 @@ export function createMemoryFooterStatusLive(options: MemoryFooterStatusLiveOpti
   }
 
   const live = createMemoryFooterLive({
+    now,
     ...(options.timers === undefined ? {} : { timers: options.timers }),
     fingerprint: async (identity) => {
       const sessionId = currentSessionId
@@ -114,16 +119,5 @@ export function createMemoryFooterStatusLive(options: MemoryFooterStatusLiveOpti
     settled() {
       return live.settled()
     },
-  }
-}
-
-function defaultGitRepo(repoPath: string): GitRepoForStatus {
-  const repo = new GitMemoryRepo({ dir: repoPath, agentId: "omo-status" })
-  return {
-    head: () => repo.head(),
-    headCommitTimestamp: () => repo.headCommitTimestamp(),
-    lsTree: (revision, path) => repo.lsTree(revision, path),
-    show: (revision, path) => repo.show(revision, path),
-    status: (paths) => repo.status(paths ?? []),
   }
 }

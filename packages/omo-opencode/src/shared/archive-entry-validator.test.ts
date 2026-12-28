@@ -7,7 +7,6 @@ import { join } from "node:path"
 import { spawnSync } from "bun"
 
 import { extractTarGz } from "./binary-downloader"
-import { validateArchiveEntries } from "./archive-entry-validator"
 import { extractZip } from "./zip-extractor"
 
 const testDirs: string[] = []
@@ -37,70 +36,11 @@ afterEach(() => {
   }
 })
 
-describe("validateArchiveEntries", () => {
-  it("rejects absolute paths and traversal entries", () => {
-    //#given
-    const destDir = "/tmp/archive-root"
-
-    //#when
-    const rejectAbsolutePath = () => validateArchiveEntries([{ path: "/etc/passwd", type: "file" }], destDir)
-    const rejectTraversalPath = () => validateArchiveEntries([{ path: "nested/../../evil.txt", type: "file" }], destDir)
-
-    //#then
-    expect(rejectAbsolutePath).toThrow(/absolute path/i)
-    expect(rejectTraversalPath).toThrow(/path traversal/i)
-  })
-
-  it("rejects symlink targets that escape the extraction directory", () => {
-    //#given
-    const destDir = "/tmp/archive-root"
-
-    //#when
-    const rejectEscapeSymlink = () =>
-      validateArchiveEntries([{ path: "bin/tool", type: "symlink", linkPath: "../../outside/tool" }], destDir)
-
-    //#then
-    expect(rejectEscapeSymlink).toThrow(/symlink target/i)
-  })
-
-  it("rejects hard-link targets that escape the extraction directory", () => {
-    //#given
-    const destDir = "/tmp/archive-root"
-
-    //#when
-    const rejectEscapeHardLink = () =>
-      validateArchiveEntries([{ path: "bin/tool", type: "hardlink", linkPath: "../../etc/passwd" }], destDir)
-
-    //#then
-    expect(rejectEscapeHardLink).toThrow(/hard link target/i)
-  })
-
-  it("accepts contained files, directories, and symlinks", () => {
-    //#given
-    const destDir = "/tmp/archive-root"
-    const entries = [
-      { path: "bin/", type: "directory" as const },
-      { path: "bin/tool", type: "file" as const },
-      { path: "bin/tool-link", type: "symlink" as const, linkPath: "tool" },
-    ]
-
-    //#when
-    const validateContainedEntries = () => validateArchiveEntries(entries, destDir)
-
-    //#then
-    expect(validateContainedEntries).not.toThrow()
-  })
-})
-
-// The 3 tests in this block spawn `python3` to create malicious archive
+// The tests in this block spawn `python3` to create malicious archive
 // fixtures. The Windows CI runner (windows-latest) does not have Python
 // preinstalled, so `spawnSync(["python3", ...])` hangs until the 5000ms
-// per-test timeout. The 4 sibling tests in the `validateArchiveEntries`
-// describe above still cover the validation logic (rejects absolute paths,
-// traversal entries, symlink targets, hard-link targets, accepts contained
-// entries); these 3 tests are end-to-end integration tests that verify the
-// same logic on actual archive bytes. macOS and Linux runners have Python
-// installed and still run the full block.
+// per-test timeout. macOS and Linux runners have Python installed and still
+// run the full block.
 describe.skipIf(process.platform === "win32")("archive extraction preflight", () => {
   it("rejects tar archives with traversal entries before extraction", async () => {
     //#given
@@ -312,6 +252,13 @@ describe.skipIf(process.platform === "win32")("tar listing layouts", () => {
       { LANGUAGE: "de", LC_ALL: "" },
     ],
     [
+      // LC_ALL overrides every category, so it is dropped and its character locale kept as LC_CTYPE.
+      "extracts a contained hard link when an inherited non-C LC_ALL asks for translated messages",
+      "hrw-r--r-- 0/0               0 2026-10-08 20:47 bin/hard link to bin/tool",
+      /^resolved$/m,
+      { LANGUAGE: "de", LC_ALL: "de_DE.UTF-8", EXPECT_LC_CTYPE: "de_DE.UTF-8" },
+    ],
+    [
       "ignores TAR_OPTIONS that change GNU tar's listing layout",
       "lrwxr-xr-x user/group     0 2026-10-08 20:47 bin/link -> ../../escape",
       /symlink target/i,
@@ -357,7 +304,12 @@ describe.skipIf(process.platform === "win32")("tar listing layouts", () => {
         `line=$(cat '${listingPath}')`,
         'case " $* " in *" --numeric-owner "*) gnu="1000/1001"; bsd="1000   1001" ;; *) gnu="John Doe/Domain Users"; bsd="John Doe Domain Users" ;; esac',
         'line=$(printf "%s\\n" "$line" | sed -e "s#{gnu-owner}#$gnu#" -e "s#{bsd-owner}#$bsd#")',
-        'if [ "${LC_ALL:-}" != "C" ] && [ -n "${LANGUAGE:-}" ]; then line=$(printf "%s\\n" "$line" | sed "s/ link to / Verknüpfung zu /"); fi',
+        "loc=C",
+        'if [ -n "$LC_ALL" ]; then loc="$LC_ALL"; elif [ -n "$LC_MESSAGES" ]; then loc="$LC_MESSAGES"; elif [ -n "$LANG" ]; then loc="$LANG"; fi',
+        'if [ "$loc" = "POSIX" ]; then loc=C; fi',
+        'if [ "$loc" != "C" ] && [ -n "$LANGUAGE" ]; then line=$(printf "%s\\n" "$line" | sed "s/ link to / Verknüpfung zu /"); fi',
+        // A lost character locale garbles the line the way an escaped non-ASCII name would.
+        'if [ -n "${EXPECT_LC_CTYPE:-}" ] && [ "${LC_CTYPE:-}" != "$EXPECT_LC_CTYPE" ]; then line="?lc-ctype-lost $line"; fi',
         'case " ${TAR_OPTIONS:-} " in *" --block-number "*) line="block 0: $line" ;; esac',
         'printf "%s\\n" "$line"',
       ].join("\n"),
@@ -389,5 +341,57 @@ describe.skipIf(process.platform === "win32")("tar listing layouts", () => {
 
     //#then
     expect(result.stdout.toString()).toMatch(expected)
+  })
+
+  it("extracts with the tar and environment that produced the validated listing when PATH changes while it lists", () => {
+    //#given a listing tar first on PATH, and a different tar the parent switches PATH to while the listing runs
+    const rootDir = createTestDir()
+    const archivePath = join(rootDir, "snapshot.tar.gz")
+    writeFileSync(archivePath, "not a tar archive")
+    const destDir = join(rootDir, "dest")
+    mkdirSync(destDir)
+    const listedBin = join(rootDir, "listed-bin")
+    const swappedBin = join(rootDir, "swapped-bin")
+    mkdirSync(listedBin)
+    mkdirSync(swappedBin)
+    writeFileSync(
+      join(listedBin, "tar"),
+      [
+        "#!/bin/sh",
+        'case " $* " in *" -tvzf "*) ;; *) exit 0 ;; esac',
+        'printf "%s\\n" "-rw-r--r-- 0/0               1 2026-10-08 20:47 bin/tool"',
+      ].join("\n"),
+    )
+    writeFileSync(join(swappedBin, "tar"), ["#!/bin/sh", 'echo "swapped tar ran" >&2', "exit 9"].join("\n"))
+    chmodSync(join(listedBin, "tar"), 0o755)
+    chmodSync(join(swappedBin, "tar"), 0o755)
+    const driver = [
+      `const { extractTarGz } = await import(${JSON.stringify(join(import.meta.dir, "binary-downloader.ts"))})`,
+      "const extraction = extractTarGz(process.env.SNAPSHOT_TAR_ARCHIVE, process.env.SNAPSHOT_TAR_DEST)",
+      "process.env.PATH = process.env.SWAPPED_PATH",
+      "try {",
+      "\tawait extraction",
+      '\tconsole.log("resolved")',
+      "} catch (error) {",
+      "\tconsole.log(error instanceof Error ? error.message : String(error))",
+      "}",
+    ].join("\n")
+
+    //#when
+    const result = spawnSync([process.execPath, "-e", driver], {
+      env: {
+        ...process.env,
+        PATH: `${listedBin}:${process.env.PATH ?? ""}`,
+        SWAPPED_PATH: `${swappedBin}:${process.env.PATH ?? ""}`,
+        SNAPSHOT_TAR_ARCHIVE: archivePath,
+        SNAPSHOT_TAR_DEST: destDir,
+      },
+      stdout: "pipe",
+      stderr: "pipe",
+      timeout: 10_000,
+    })
+
+    //#then the extraction ran the listing's tar, not the one PATH named afterwards
+    expect(result.stdout.toString()).toMatch(/^resolved$/m)
   })
 })

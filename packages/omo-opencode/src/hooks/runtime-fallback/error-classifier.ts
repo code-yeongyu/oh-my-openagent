@@ -3,7 +3,6 @@ import {
   extractRuntimeFallbackAutoRetrySignal,
   getRuntimeFallbackErrorMessage,
   getRuntimeFallbackErrorName,
-  getRuntimeFallbackRetryableSignal,
   getRuntimeFallbackStatusCode,
   isRuntimeFallbackRetryableError,
 } from "@oh-my-opencode/model-core"
@@ -14,7 +13,6 @@ export const extractAutoRetrySignal = extractRuntimeFallbackAutoRetrySignal
 export const getErrorMessage = getRuntimeFallbackErrorMessage
 export const extractStatusCode = getRuntimeFallbackStatusCode
 export const extractErrorName = getRuntimeFallbackErrorName
-export const extractRetryableSignal = getRuntimeFallbackRetryableSignal
 
 export const classifyErrorType = classifyRuntimeFallbackError
 

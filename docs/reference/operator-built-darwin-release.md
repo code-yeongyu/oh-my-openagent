@@ -42,8 +42,7 @@ It writes `<artifact>.sha256` files and `operator-darwin-manifest.json`, then up
 Dispatch `publish.yml` with these inputs:
 - `prepared_release_sha`;
 - `operator_darwin_artifacts=operator-darwin-<sha12>`;
-- `operator_darwin_manifest_sha256=<sha256 of the staged operator-darwin-manifest.json>`. The run trusts the draft's files only through that manifest, so editing the draft after dispatch cannot swap an artifact;
-- if hosted CI is also waived, the `ci_basis_receipt` inputs.
+- `operator_darwin_manifest_sha256=<sha256 of the staged operator-darwin-manifest.json>`. The run trusts the draft's files only through that manifest, so editing the draft after dispatch cannot swap an artifact.
 
 `gate-reuse` refuses the input in any of these cases:
 - `prepared_release_sha` is not a 40-hex SHA;
@@ -57,7 +56,7 @@ A preparation run (one with an empty `prepared_release_sha`) that sets the input
 The `operator-darwin` job runs `.github/workflows/operator-darwin-verify.ts` on the downloaded draft release. It refuses unless every one of these checks passes:
 
 1. The dispatcher and triggering actor are re-checked as admin or maintain. The manifest's sha256 equals the pinned `operator_darwin_manifest_sha256`. The asset set is exactly the 8 artifacts, their `.sha256` files and the manifest, and each sha256 matches its `.sha256` file and the manifest.
-2. The manifest `source_sha` is `prepared_release_sha`, or an ancestor of it whose diff touches only `.github/workflows/`, the same rule as the `ci_basis_receipt` waiver. The tag names that source.
+2. The manifest `source_sha` is `prepared_release_sha`, or an ancestor of it whose diff touches only `.github/workflows/`. The tag names that source.
 3. Per Mach-O slice, the verifier checks the signature itself. It uses no external tool and trusts nothing the operator supplies (`operator-darwin-macho.ts`, `operator-darwin-cms.ts`):
    - every code page and every requirements/entitlements blob matches the CodeDirectory, and the CodeDirectory covers every byte before the signature;
    - the CMS has exactly one signer. The certificate it names (by issuer and serial) is the one whose RSA signature over the signed attributes verifies, and the signed message digest is the sha256 of that CodeDirectory;

@@ -18,6 +18,7 @@ import {
   turnEnd,
   writeInventory,
 } from "./optout-purge.test-support"
+import { hasProcessStartTime, withLivePid } from "./session-summary-pid-reuse.test-support"
 import { createTransportRecorder, withTempAgentDir } from "./telemetry.test-support"
 
 describe("omo-native session_summary opt-out purge", () => {
@@ -107,25 +108,54 @@ describe("omo-native session_summary opt-out purge", () => {
   }
 
   // A killed owner never removes its registry entry; once an unrelated process holds its pid, a pid probe alone
-  // reads the killed owner as alive and its queue would stay on disk. PID 1 is always held by another process.
-  test("#given a killed owner whose pid now belongs to an unrelated live process #when an opted-out process starts #then the owner's queue is gone", async () => {
+  // reads the killed owner as alive and its queue would stay on disk.
+  test("#given a killed owner whose pid now belongs to an unrelated live process #when an opted-out process starts #then its queue is gone once the old owner is known dead", async () => {
     await withTempAgentDir(async (agentDir) => {
       writeInventory(agentDir)
       const stateDir = join(agentDir, "omo-senpi", "omo-native")
-      const recorder = createTransportRecorder()
-      seedDeadOwnerQueue(stateDir, {
-        sessionHash: "hashed:reused",
-        scope: { cwd: "/repo" },
-        claimed: true,
-        ownerPid: 1,
+      // Run registration in a cold process, not the writer that already bound libproc.
+      const registerColdOptOut = async () => {
+        const code = `
+          import { registerProcess } from "./optout-purge.test-support"
+          import { createTransportRecorder } from "./telemetry.test-support"
+          await registerProcess({
+            agentDir: process.argv.at(-1),
+            recorder: createTransportRecorder(),
+            cwd: "/repo",
+            options: { isConfigEnabled: () => false },
+          })
+        `
+        const reader = Bun.spawn([process.execPath, "-e", code, "--", agentDir], {
+          cwd: import.meta.dir,
+          env: process.env,
+          stdin: "ignore",
+          stderr: "inherit",
+        })
+        expect(await reader.exited).toBe(0)
+      }
+
+      await withLivePid(async (pid, writerStartTime, stop) => {
+        seedDeadOwnerQueue(stateDir, {
+          sessionHash: "hashed:reused",
+          scope: { cwd: "/repo" },
+          claimed: true,
+          ownerPid: pid,
+        })
+        expect(contentFiles(stateDir).length).toBeGreaterThan(0)
+        expect(readSummaryFile(stateDir, `owners/${pid}.json`)).toMatchObject({ pid, startTime: writerStartTime })
+
+        // when
+        await registerColdOptOut()
+
+        if (!hasProcessStartTime) {
+          expect(summaryFiles(stateDir)).toEqual([`hashed_reused.json.claimed-${pid}-killed`, `owners/${pid}.json`])
+          await stop()
+          await registerColdOptOut()
+        }
+
+        // then
+        expect(summaryFiles(stateDir)).toEqual([])
       })
-      expect(contentFiles(stateDir).length).toBeGreaterThan(0)
-
-      // when
-      await registerProcess({ agentDir, recorder, cwd: "/repo", options: { isConfigEnabled: () => false } })
-
-      // then
-      expect(summaryFiles(stateDir)).toEqual([])
     })
   })
 

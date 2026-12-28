@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from "fs"
 import { join } from "path"
-import { homedir } from "os"
+import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
 import { getClaudeConfigDir } from "../../shared"
 import type { ClaudeCodeMcpConfig, LoadedMcpServer, McpLoadResult, McpScope } from "./types"
 import { transformMcpServer } from "./transformer"
@@ -50,7 +50,7 @@ function getMcpConfigPaths(context: ResolvedMcpLoaderContext): McpConfigPath[] {
 }
 
 function getHomeDir(): string {
-  return process.env.HOME || process.env.USERPROFILE || homedir()
+  return process.env.HOME || process.env.USERPROFILE || userHomeDir()
 }
 
 async function loadMcpConfigFile(filePath: string): Promise<ClaudeCodeMcpConfig | null> {
@@ -166,10 +166,4 @@ export async function loadMcpConfigs(
   }
 
   return { servers, loadedServers }
-}
-
-export function formatLoadedServersForToast(loadedServers: LoadedMcpServer[]): string {
-  if (loadedServers.length === 0) return ""
-
-  return loadedServers.map((server) => `${server.name} (${server.scope})`).join(", ")
 }

@@ -48,10 +48,10 @@ describe("createSisyphusAgent", () => {
     })
   })
 
-  describe("#given GPT-family Sisyphus models", () => {
+  describe("#given Sisyphus models using medium reasoning effort", () => {
     test("#when creating agents #then preserves reasoning and leaves apply_patch available", () => {
       // given
-      const models = ["openai/gpt-5.5", "openai/gpt-5.4"]
+      const models = ["openai/gpt-5.5", "openai/gpt-5.4", "opencode-go/kimi-k3", "kimi-for-coding/k3-256k"]
 
       for (const model of models) {
         // when
@@ -117,9 +117,24 @@ describe("createSisyphusAgent", () => {
       }
     })
 
+    test("#when creating agents for Grok 4.7 #then uses the Grok-native prompt with high effort and no thinking", () => {
+      // given - #10171: reported ids fell through to the Claude branch (thinking block, no effort)
+      // because the factory compared the preset name with dashes while the engine preset is "grok-4.7".
+      const models = ["xai/grok-4.7", "cursor/grok-4.7"]
+
+      for (const model of models) {
+        // when
+        const agent = createSisyphusAgent(model)
+
+        expect(agent.prompt).toContain('"preset":"grok-4.7"')
+        expect(agent.reasoningEffort).toBe("high")
+        expect(agent.thinking).toBeUndefined()
+      }
+    })
+
     test("#when creating agents for other grok ids #then keeps the fallback family", () => {
       // given
-      const models = ["x-ai/grok-4.20", "xai/grok-4-1-fast-reasoning", "x-ai/grok-code-fast-1"]
+      const models = ["x-ai/grok-4.20", "xai/grok-4-1-fast-reasoning", "x-ai/grok-code-fast-1", "xai/grok-4.70"]
       const grokPrompt = createSisyphusAgent("xai/grok-4.6").prompt
 
       for (const model of models) {

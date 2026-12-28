@@ -95,36 +95,6 @@ describe("buildPrometheusAgentConfig", () => {
           }),
         )
       })
-
-      test("accepts gpt-5.4 from fallback chain", async () => {
-        const result = await buildPrometheusAgentConfig({
-          configAgentPlan: undefined,
-          pluginPrometheusOverride: undefined,
-          userCategories: undefined,
-          currentModel: "openai/gpt-5.4",
-        })
-        expect(result).toBeDefined()
-      })
-
-      test("accepts glm-5.1 from fallback chain", async () => {
-        const result = await buildPrometheusAgentConfig({
-          configAgentPlan: undefined,
-          pluginPrometheusOverride: undefined,
-          userCategories: undefined,
-          currentModel: "opencode-go/glm-5.1",
-        })
-        expect(result).toBeDefined()
-      })
-
-      test("accepts gemini-3.1-pro from fallback chain", async () => {
-        const result = await buildPrometheusAgentConfig({
-          configAgentPlan: undefined,
-          pluginPrometheusOverride: undefined,
-          userCategories: undefined,
-          currentModel: "google/gemini-3.1-pro",
-        })
-        expect(result).toBeDefined()
-      })
     })
   })
 

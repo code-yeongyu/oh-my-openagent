@@ -8,14 +8,13 @@
  */
 
 import { mkdirSync, renameSync, writeFileSync } from "node:fs"
-import { homedir } from "node:os"
 import { dirname, join } from "node:path"
-import { canonicalAgentDir } from "./agent-dir.js"
+import { canonicalAgentDir, userHomeDir } from "./agent-dir.js"
 import { CACHE_FILENAME, CACHE_VERSION, setupDetectInputStats } from "./setup-detect-cache.js"
 import { detectHarnesses, needsSetupSuggestion } from "./setup-detect.js"
 
 try {
-  const home = homedir()
+  const home = userHomeDir()
   const env = process.env
   const inventory = await detectHarnesses({ home, env })
   const path = join(canonicalAgentDir(env, home), CACHE_FILENAME)

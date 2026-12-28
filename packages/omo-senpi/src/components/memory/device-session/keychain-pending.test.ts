@@ -4,7 +4,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 
 import { buildIdentityPaths } from "@oh-my-opencode/memory-core"
-import { createCredentialStore, quietNotice } from "@oh-my-opencode/omo-opencode/service-auth"
+import { createCredentialStore, quietNotice } from "@oh-my-opencode/account-core"
 
 import { readMemoryStatusSegments } from "../status"
 import { createSyncRunner } from "../sync-runner"
@@ -192,8 +192,8 @@ describe("memory sync while the keychain waits for approval", () => {
     const repo = {
       head: async () => "",
       headCommitTimestamp: async () => 0,
-      lsTree: async () => [],
-      show: async () => "",
+      lsTreeBlobs: async () => [],
+      readBlobs: async () => new Map<string, string>(),
       status: async () => "",
     }
     const context = { identityPaths: paths } as Parameters<typeof readMemoryStatusSegments>[1]

@@ -2,6 +2,9 @@ import { access, mkdir, readFile, unlink, writeFile } from "../fs/resilient"
 import { dirname, join, relative } from "node:path"
 
 import { NoEffectiveChangesError, MemorySecretError, type GitCommitAuthor, type GitMemoryRepo } from "../git"
+import { StrandedGitLockError } from "../git/repo-lock-sweep"
+import { undoBehindKeptLock } from "./rollback-behind-lock"
+import { undoFailedCommit } from "./rollback-failed-commit"
 import { SOUL_EDIT_RESULT_LINE, touchesSoulPath } from "../soul"
 import { claimReceiptTrailers, type ClaimReceipt } from "../provenance"
 import { hasLegacyUserHeader, provenanceStrippedTrailers, restampContent } from "./claim-frontmatter"
@@ -12,6 +15,8 @@ import { describeDescriptionViolation } from "../memfs/frontmatter-validation"
 import { MemoryPathError, validateMemoryPath } from "../memfs/paths"
 import type { LockDomain } from "../locks"
 import { refuseAgreementsViolation } from "./agreements-write-guard"
+import { checkPatchVersions, type MemoryObservedVersions } from "./observed-versions"
+import { MemoryStaleReadError } from "./tool-errors"
 import {
   applyMemoryPatchHunk,
   MemoryPatchHunkError,
@@ -39,6 +44,7 @@ export interface MemoryApplyPatchLock {
 }
 
 export interface RunMemoryApplyPatchOptions {
+  readonly expectedVersions?: MemoryObservedVersions
   readonly repo: GitMemoryRepo
   readonly lock: MemoryApplyPatchLock
   readonly params: MemoryApplyPatchParams
@@ -65,7 +71,9 @@ export async function runMemoryApplyPatch(options: RunMemoryApplyPatchOptions): 
 
     return await lock("memory-write", async () => {
       await repo.cleanCheck()
-      const applied = await applyOperations(repo.dir, parseMemoryPatch(params.input), params.provenance?.claim)
+      const operations = parseMemoryPatch(params.input)
+      await checkPatchVersions(repo.dir, operations, options.expectedVersions)
+      const applied = await applyOperations(repo.dir, operations, params.provenance?.claim)
       const paths = applied.affectedPaths
       const violation = await refuseAgreementsViolation(repo, paths)
       if (violation !== undefined) throw new MemoryApplyPatchError(violation)
@@ -88,7 +96,8 @@ export async function runMemoryApplyPatch(options: RunMemoryApplyPatchOptions): 
           await repo.restorePaths(paths)
           throw new MemoryApplyPatchError(error.message, { cause: error })
         }
-        throw error
+        if (error instanceof StrandedGitLockError) return undoBehindKeptLock(repo, paths, error)
+        return undoFailedCommit(repo, paths, error)
       }
 
       const shortSha = result.sha.slice(0, 7)
@@ -108,6 +117,7 @@ export async function runMemoryApplyPatch(options: RunMemoryApplyPatchOptions): 
   } catch (error) {
     if (
       error instanceof MemoryApplyPatchError ||
+      error instanceof MemoryStaleReadError ||
       error instanceof MemoryPatchParseError ||
       error instanceof MemoryPatchHunkError
     )

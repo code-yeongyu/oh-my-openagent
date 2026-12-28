@@ -6,11 +6,12 @@ export {
   NOTEPAD_DIR,
   PROMETHEUS_PLANS_DIR,
 } from "./constants"
-export { getPlanChecklist, isStructuredTaskRow, parsePlanChecklist } from "./plan-checklist"
+export { getPlanChecklist, isStructuredTaskRow } from "./plan-checklist"
 export { readCurrentTopLevelTask } from "./top-level-task"
 export {
   addBoulderWork,
   appendSessionId,
+  type BoulderWriteResult,
   appendSessionIdForWork,
   clearBoulderState,
   completeBoulder,
@@ -34,6 +35,7 @@ export {
   hashPlanContent,
   isContainedPlanPath,
   isWorkStale,
+  markCompletionNudged,
   normalizeSessionId,
   readBoulderState,
   reconcileStaleWorks,

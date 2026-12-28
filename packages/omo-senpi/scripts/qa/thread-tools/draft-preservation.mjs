@@ -40,7 +40,7 @@ await runScenario("draft-preservation", async ({ report, evidence, scratch, inst
   const deliveryId = sent.json?.delivery_id
   report.assert(
     "send-held-behind-draft",
-    sent.json?.kind === "ok" && sent.json.delivery?.kind === "queued",
+    sent.json?.kind === "ok" && sent.json.delivery?.kind === "follow_up",
     sent.stdout.trim().slice(0, 300),
   )
   const flat = (text) => text.replace(/\s+/g, "")

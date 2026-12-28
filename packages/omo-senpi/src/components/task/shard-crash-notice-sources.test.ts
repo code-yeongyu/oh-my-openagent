@@ -102,9 +102,10 @@ describe("host runner feeding the crash notice", () => {
 
   test("#given spawned and revived children on one generation #when it recovers #then one diagnostic episode counts both silently", async () => {
     // given - the spawn runner and the respawn runner exactly as the engine builds them for one session
-    const host = await fakeHost()
     const agentDir = mkdtempSync(join(tmpdir(), "dh-t10-wiring-"))
     wiringDirs.push(agentDir)
+    // The host runs in the session's agent dir, which is where the engine looks for its launch key.
+    const host = await fakeHost({ keyRoot: agentDir })
     const closed = Promise.withResolvers<void>()
     const { ui, notified } = uiRecorder()
     const logs: Array<{ event: string; facts: Record<string, unknown> }> = []

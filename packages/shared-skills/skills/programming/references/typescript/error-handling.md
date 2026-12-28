@@ -150,15 +150,33 @@ app.onError((error, c) => {
 
 ```typescript
 // Promise.allSettled — when partial failure is OK
-const results = await Promise.allSettled(urls.map(fetch))
+const results = await Promise.allSettled(urls.map((url) => ky.get(url)))
 const successes = results
   .filter((r): r is PromiseFulfilledResult<Response> => r.status === "fulfilled")
   .map((r) => r.value)
 
 // AbortSignal — cancellation
 async function fetchWithTimeout(url: string, ms: number): Promise<Response> {
-  return fetch(url, { signal: AbortSignal.timeout(ms) })
+  return ky.get(url, { timeout: ms })
 }
+```
+
+---
+
+## Resource release — `using`
+
+A `using` / `await using` binding is disposed when its block exits, on a throw too, in reverse order. Collect resources without a dispose method on a stack; `try/finally` stays for one-off values.
+
+```typescript
+await using stack = new AsyncDisposableStack()
+const dir = stack.use(await fs.promises.mkdtempDisposable(join(tmpdir(), "job-")))
+const server = Bun.serve({ port: 0, fetch: handle })
+stack.defer(() => server.stop(true))
+const child = stack.use(Bun.spawn(["worker", dir.path]))
+await run(server.port, child)
+// child, server, dir are closed here, in that order
+
+const kept = stack.move() // hand the open resources to a longer-lived owner instead
 ```
 
 ---

@@ -1,6 +1,6 @@
 import { MEMORY_AUTHORITY_RULE } from "@oh-my-opencode/memory-core"
 import { describe, expect, test } from "bun:test"
-import { writeFile } from "node:fs/promises"
+import { appendFile, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 
 import type { BeforeAgentStartEventResult } from "@code-yeongyu/senpi"
@@ -90,9 +90,6 @@ describe("createMemoryPromptHandler", () => {
     expect(result?.message?.content).toContain(
       "- 3 earlier messages were compacted out of the live context; what still matters from them arrives on its own as <recalled-memory> blocks",
     )
-    // The no-recall-tool fact is standing, not session-volatile: it belongs to the compiled reminder.
-    expect(result?.message?.content).not.toContain("recall tool")
-    expect(result?.systemPrompt).toContain("there is no recall tool to call")
   }, 30_000)
 
   test("#given a branch that never compacted and no other notice line #when before_agent_start dispatches #then no compacted-out line and no message at all are injected", async () => {
@@ -230,6 +227,7 @@ describe("createMemoryPromptHandler", () => {
         "",
         "<memory_metadata>",
         `- AGENT_ID: ${IDENTITY}`,
+        `- MEMORY_DIR: ${repo.dir} (not set in the shell; use this path)`,
         "</memory_metadata>",
         `<!-- senpi-memory:${IDENTITY}:end -->`,
       ].join("\n"),
@@ -275,8 +273,8 @@ describe("createMemoryPromptHandler", () => {
     const boundary = Math.floor(MEMORY_PRESSURE_SOFT_RATIO * advisory)
     const { repo, context } = await fixtureAtSystemTokens(boundary)
     // 3 invalid bytes -> 9 decoded bytes, a 6-byte gap the stored size cannot see.
-    await writeFile(join(repo.dir, "system", "raw.md"), Buffer.from([0xff, 0xfe, 0x80]))
-    await repo.commitWrite(["system/raw.md"], "add raw", { agentId: IDENTITY, authorName: "Prompt Agent" })
+    await appendFile(join(repo.dir, "system", "persona.md"), Buffer.from([0xff, 0xfe, 0x80]))
+    await repo.commitWrite(["system/persona.md"], "add raw", { agentId: IDENTITY, authorName: "Prompt Agent" })
     const pi = new FakeExtensionAPI()
     pi.on(
       "before_agent_start",
@@ -290,31 +288,23 @@ describe("createMemoryPromptHandler", () => {
     // when
     const result = await dispatchEvent(pi, beforeAgentStart("BASE PROMPT"), eventContext("session-1", liveBranch(0)))
 
-    // then - decoded is 9 bytes over the boundary's byte budget, stored is 3, and the estimate
-    // divides by 4: 24002 decoded against 24000 stored.
+    // The formerly trailing newline now precedes the three replacement characters.
     const pressureLines =
       result?.systemPrompt?.split("\n").filter((line) => line.includes(MEMORY_PRESSURE_METADATA_TOKEN)) ?? []
     expect(pressureLines).toHaveLength(1)
     expect(pressureLines[0]).toContain("24002/30000")
   }, 30_000)
 
-  test("#given the estimate's own read fails #when the pressure line is compiled #then the failure surfaces instead of passing for no pressure", async () => {
-    // given - the block compiles from the first listing; only the estimate's own read fails, so this
+  test("#given the estimate's own read fails #when the pressure line is compiled #then memory is omitted rather than reported as under budget", async () => {
+    // given - the block compiles from its own listing; only the estimate's read fails, so this
     // isolates the estimator from the compile path. Answering 0 here would report "no pressure" for a
     // repository whose size is simply unknown, which silences the advisory exactly when it cannot be
     // trusted, and an error is not the same answer as a genuine zero.
     const advisory = 30_000
     const { repo, context } = await fixtureAtSystemTokens(Math.floor(MEMORY_PRESSURE_SOFT_RATIO * advisory))
-    let listings = 0
     const failingAfterCompile = new Proxy(repo, {
       get(target, property) {
-        if (property === "lsTree") {
-          return (...args: [string?, string?]) => {
-            listings += 1
-            if (listings > 1) return Promise.reject(new Error("tree unreadable"))
-            return target.lsTree(...args)
-          }
-        }
+        if (property === "lsTreeBlobs") return () => Promise.reject(new Error("tree unreadable"))
         const value = Reflect.get(target, property)
         return typeof value === "function" ? value.bind(target) : value
       },
@@ -330,9 +320,8 @@ describe("createMemoryPromptHandler", () => {
     )
 
     // when / then
-    await expect(
-      dispatchEvent(pi, beforeAgentStart("BASE PROMPT"), eventContext("session-1", liveBranch(0))),
-    ).rejects.toThrow("tree unreadable")
+    const result = await dispatchEvent(pi, beforeAgentStart("BASE PROMPT"), eventContext("session-1", liveBranch(0)))
+    expect(result).toEqual({ systemPrompt: "BASE PROMPT" })
   }, 30_000)
 
   test("#given nudge state at the threshold #when before_agent_start compiles #then the late message carries the behavioral nudge token", async () => {
@@ -550,8 +539,7 @@ describe("createMemoryPromptHandler", () => {
   test("#given pressure advisory enabled and an unchanged HEAD #when the handler runs twice #then the tree is listed and the system blobs are read once, not once per prompt", async () => {
     // given — the production configuration: resolveCompileWarnTokens is wired (wiring-static.ts:85), so the
     // pressure estimate runs on every prompt. The compiled block is HEAD-cached; the estimate must be too,
-    // or a 2.7k-commit identity pays lsTree + one show per system file on every Enter (measured: 45 git
-    // spawns between Enter and the provider request).
+    // or every Enter pays for the tree listing and the system blobs again.
     const { repo, context } = await fixture()
     const pi = new FakeExtensionAPI()
     pi.on(
@@ -565,15 +553,14 @@ describe("createMemoryPromptHandler", () => {
 
     // when
     const first = await dispatchEvent(pi, beforeAgentStart("BASE PROMPT"), eventContext("session-1", liveBranch(1)))
-    const afterFirst = { lsTree: repo.lsTreeCalls, show: repo.showCalls }
+    const afterFirst = { lsTree: repo.lsTreeCalls, show: repo.showCalls, batch: repo.batchCalls }
+    // one listing and one read of every system blob
+    expect(afterFirst.batch).toBe(2)
     const second = await dispatchEvent(pi, beforeAgentStart("BASE PROMPT"), eventContext("session-1", liveBranch(1)))
 
     // then — same bytes, and the second prompt added no tree listing and no blob reads
     expect(second?.systemPrompt).toBe(first?.systemPrompt)
-    expect({ lsTree: repo.lsTreeCalls - afterFirst.lsTree, show: repo.showCalls - afterFirst.show }).toEqual({
-      lsTree: 0,
-      show: 0,
-    })
+    expect({ lsTree: repo.lsTreeCalls, show: repo.showCalls, batch: repo.batchCalls }).toEqual(afterFirst)
   }, 30_000)
 
   test("#given a configured per-directory limit #when before_agent_start compiles #then the projection shows that many names and counts the rest", async () => {

@@ -15,8 +15,6 @@
     }
   },
   "preExistingExports": {
-    // pre-existing at origin dev 4686e425b5: unused export(s) CODEX_ULTRAWORK_PROMPT, loadPrompt, PromptFileNotFoundError, PromptPathTraversalError
-    "packages/prompts-core/src/index.ts": ["CODEX_ULTRAWORK_PROMPT", "loadPrompt", "PromptFileNotFoundError", "PromptPathTraversalError"],
     // pre-existing at origin dev 4686e425b5: unused export(s) CODEX_ULTRAWORK_PROMPT
     "packages/prompts-core/src/ultrawork-prompts.ts": ["CODEX_ULTRAWORK_PROMPT"]
   }

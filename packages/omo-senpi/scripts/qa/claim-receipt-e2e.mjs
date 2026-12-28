@@ -86,7 +86,7 @@ try {
   const command = {
     file: process.execPath,
     prefix: [
-      join(repo, "node_modules/@code-yeongyu/senpi/dist/cli.js"),
+      fileURLToPath(import.meta.resolve("@code-yeongyu/senpi/cli")),
       "--multi-session",
       "--session-runtime",
       "in-process",

@@ -1,5 +1,3 @@
-import type { BindingRecord } from "./bindings"
-import type { GatewayRelay } from "./relay"
 import type { SqlRow, SqlValue } from "./sql"
 
 /**
@@ -29,6 +27,11 @@ export type ToolSessionOp = SessionOpCore & {
   readonly await?: { readonly statusOp: string; readonly expireOp: string; readonly timeoutMs: number }
   /** A file in `wakeDir` touched (temp + rename) after a committed successful call. */
   readonly wake?: string
+  /**
+   * The op delivers outside the account (a chat or channel send) and answers `{ delivery_id, destination }` on success:
+   * the calling session's openers are told of it (#15221 row 25). An op that reports its own sends leaves it unset.
+   */
+  readonly outbound?: true
 }
 
 /**
@@ -83,20 +86,24 @@ export type StoreExtensionTransaction = {
   ) => readonly SqlRow[]
   readonly one: (columns: readonly string[], sql: string, params?: readonly SqlValue[]) => SqlRow | undefined
   readonly exec: (sql: string, params?: readonly SqlValue[]) => number
-  readonly enqueue: GatewayRelay["inbound"]
-  readonly outboxAck: GatewayRelay["ack"]
-  readonly bind: GatewayRelay["bind"]
-  readonly unbind: GatewayRelay["unbind"]
-  readonly rebind: GatewayRelay["rebind"]
-  readonly bindingFor: (request: {
-    readonly platform: string
-    readonly account_id: string
-    readonly chat_id: string
-    readonly thread_id: string
-  }) => Promise<BindingRecord | null>
-  /** The session's active bindings (not expired at the transaction's now), ordered by binding_id; a read in the op's own transaction. */
-  readonly bindingsForSession: (sessionDurableId: string) => Promise<readonly BindingRecord[]>
-  readonly outboxPending: GatewayRelay["outbox"]
+  /**
+   * Read-only, for importing routes an extension kept on the removed core bindings: the thread's active, unexpired
+   * binding in the `bindings` table the store still keeps (schema.ts; dropping it is #14859), or null.
+   */
+  readonly bindingFor: (where: LegacyBindingWhere) => Promise<LegacyBinding | null>
+}
+
+export type LegacyBindingWhere = {
+  readonly platform: string
+  readonly account_id: string
+  readonly chat_id: string
+  readonly thread_id: string
+}
+
+export type LegacyBinding = {
+  readonly binding_id: string
+  readonly policy_id: string
+  readonly session_durable_id: string
 }
 
 /** Export each operation by name from the compiled module. Arguments/results must be structured-cloneable. */
@@ -120,17 +127,22 @@ export type DeclaredSessionOp = ToolSessionOp & {
 export type SessionCaller = { readonly callerDurableId: string }
 
 /**
- * The session channel: reachable only from the session's own extension tools (never the SDK), so
- * the caller a session-callable op sees is always the one the engine resolved.
+ * The session channel: reachable from the session's own extension tools and from an SDK root built for that session
+ * principal (`threads.extensions.sessionOps` / `sessionCall`, #14953), never the public channel, so the caller a
+ * session-callable op sees is always the one the engine resolved.
  */
 export type StoreExtensionSessionApi = {
   /** Every session op declared in the store that the model calls as a tool (internal ops are not listed); a read that imports no module. */
   readonly sessionCallableOps: () => Promise<readonly DeclaredSessionOp[]>
-  /** Runs a declared op as `caller`, then its declared `await` when the result carries `await_request_id`; otherwise the op's own result. */
+  /**
+   * Runs a declared op as `caller`, then its declared `await` when the result carries `await_request_id`; otherwise the
+   * op's own result. A `signal` that aborts during the await ends it as `await_unresolved` without expiring the request.
+   */
   readonly extensionSessionAwait: <T = unknown>(
     name: string,
     op: string,
     args: unknown,
     caller: SessionCaller,
+    options?: { readonly signal?: AbortSignal },
   ) => Promise<StoreExtensionResult<T>>
 }

@@ -1,0 +1,9 @@
+question	leg	runner	verdict	evidence	rerun	host	measured_at
+can a lease take the foreground for another process's window and put the origin back	foreground-acquire	windows-latest	UNMEASURED	no facts for this leg	computer-live-windows-lease.yml	hosted windows-latest (image unknown)	-
+do low-level keyboard and mouse hooks see and drop untagged second-process input	ll-hooks	windows-latest	UNMEASURED	no facts for this leg	computer-live-windows-lease.yml	hosted windows-latest (image unknown)	-
+does WDA_EXCLUDEFROMCAPTURE keep an overlay window out of monitor frames	capture-exclusion	windows-latest	UNMEASURED	no facts for this leg	computer-live-windows-lease.yml	hosted windows-latest (image unknown)	-
+does activating a window on another virtual desktop visit it and can the origin be restored	virtual-desktop	windows-latest	UNMEASURED	no facts for this leg	computer-live-windows-lease.yml	hosted windows-latest (image unknown)	-
+can a lease take the foreground for another process's window and put the origin back	foreground-acquire	windows-11-arm	UNMEASURED	no facts for this leg	computer-live-windows-lease.yml	hosted windows-11-arm (image unknown)	-
+do low-level keyboard and mouse hooks see and drop untagged second-process input	ll-hooks	windows-11-arm	UNMEASURED	no facts for this leg	computer-live-windows-lease.yml	hosted windows-11-arm (image unknown)	-
+does WDA_EXCLUDEFROMCAPTURE keep an overlay window out of monitor frames	capture-exclusion	windows-11-arm	UNMEASURED	no facts for this leg	computer-live-windows-lease.yml	hosted windows-11-arm (image unknown)	-
+does activating a window on another virtual desktop visit it and can the origin be restored	virtual-desktop	windows-11-arm	UNMEASURED	no facts for this leg	computer-live-windows-lease.yml	hosted windows-11-arm (image unknown)	-

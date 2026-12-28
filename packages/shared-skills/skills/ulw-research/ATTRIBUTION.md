@@ -7,22 +7,29 @@ is adapted into this skill's prompt contract.
 
 ---
 
-## 1. insane-research (fivetaku) — inspiration for the claim-graph verification gate
+## 1. insane-research (fivetaku) — inspiration for verification gates, injection defense, and batch sizing
 
 The non-code claim-graph verification gate (Phase 3b: a data-flow-lock where the
 synthesis may assert a high-risk non-code claim only after it clears `>= 2 independent
 source domains + 1 counter-search + a primary source`, otherwise it is abstained to an
-unresolved/refuted annex) is inspired by the data-flow-lock verification design in
-**insane-research** by fivetaku.
+unresolved/refuted annex) and subsequent verification/collection refinements are
+inspired by **insane-research** by fivetaku (reviewed through `v2.14.0`).
 
-- Source: https://github.com/fivetaku/insane-research
+- Source: https://github.com/fivetaku/insane-research (reviewed through `v2.14.0`)
 - License: MIT (declared in the project's `README.md`).
-- **What is adapted:** the IDEA only — a verification gate whose output is the sole
-  allowlist the synthesis draws from, so skipping verification leaves nothing to
-  synthesize. No insane-research code is copied or redistributed. The upstream gate is
-  a Python checker (`validate_ledger.py`); this skill translates the concept into a
-  runtime-agnostic prompt + message-text contract, because the Codex Light edition has
-  no guaranteed Python.
+- **What is adapted:** IDEAS only — no insane-research code is copied or redistributed.
+  - Data-flow-lock claim-graph verification gate (sole allowlist for high-risk non-code
+    synthesis claims).
+  - Verbatim quote matching for high-risk claims (`v2.10.0`) and Evidence ID (`EV-###`)
+    line-range citation verification with verified-evidence-ratio grade ceiling (`v2.14.0`).
+  - Untrusted-content provenance preservation (`untrusted_content: true`, masked
+    `content_origin`) and suspected prompt-injection reporting to `injection_report.json`
+    (`v2.14.0`).
+  - Concurrent wave batch width guidance (`8-10` concurrent workers, `12` max per wave)
+    with automatic backoff when HTTP 429 rate rises (`v2.11.1`).
+  The upstream gates are Python checkers (`validate_ledger.py`, `verify_citations.py`);
+  this skill translates the concepts into a runtime-agnostic prompt + message-text
+  contract alongside its existing zero-dependency Node fidelity tooling.
 
 ```
 MIT License

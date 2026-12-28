@@ -1,3 +1,5 @@
+import { linkSync } from "node:fs"
+import { randomUUID } from "node:crypto"
 import { DEFAULT_WRITE_FILE_SYSTEM, type OmoConfigEdit, type OmoConfigWriteFileSystem } from "../writer"
 
 export type MigrationEnvironment = {
@@ -7,6 +9,7 @@ export type MigrationEnvironment = {
 
 export type MigrationClock = {
   readonly now: () => number
+  readonly sleep?: (milliseconds: number) => void
 }
 
 export type MigrationProcess = {
@@ -84,7 +87,10 @@ export type RunMigrationOptions = {
 }
 
 export type MigrationPreview = {
-  readonly backupMoves: readonly { readonly from: string; readonly to: string }[]
+  readonly backupMoves: readonly {
+    readonly from: string
+    readonly to: string
+  }[]
   readonly targetPath: string
   readonly transform: Readonly<Record<string, unknown>>
 }
@@ -151,18 +157,68 @@ export const DEFAULT_MIGRATION_PROCESS: MigrationProcess = {
   pid: process.pid,
 }
 
-export const DEFAULT_MIGRATION_FILE_SYSTEM: MigrationFileSystem = {
-  ...DEFAULT_WRITE_FILE_SYSTEM,
-  removeIfContentsMatchSync: (path: string, expected: string): boolean => {
-    if (!DEFAULT_WRITE_FILE_SYSTEM.existsSync(path)) return false
-    if (DEFAULT_WRITE_FILE_SYSTEM.readFileSync(path, "utf-8") !== expected) return false
-    DEFAULT_WRITE_FILE_SYSTEM.unlinkSync(path)
-    return true
-  },
-  replaceIfContentsMatchSync: (path: string, expected: string, content: string): boolean => {
-    if (!DEFAULT_WRITE_FILE_SYSTEM.existsSync(path)) return false
-    if (DEFAULT_WRITE_FILE_SYSTEM.readFileSync(path, "utf-8") !== expected) return false
-    DEFAULT_WRITE_FILE_SYSTEM.writeFileSync(path, content, "utf-8")
-    return true
-  },
+export type MigrationFileSystemHooks = {
+  readonly beforeRestore?: (path: string, operation: "remove-mismatch" | "replace-mismatch" | "replace-publish") => void
 }
+
+export function createMigrationFileSystem(hooks?: MigrationFileSystemHooks): MigrationFileSystem {
+  return {
+    ...DEFAULT_WRITE_FILE_SYSTEM,
+    removeIfContentsMatchSync: (path: string, expected: string): boolean => {
+      const tombstone = `${path}.removing-${randomUUID()}`
+      try {
+        DEFAULT_WRITE_FILE_SYSTEM.renameSync(path, tombstone)
+      } catch (error) {
+        if (error instanceof Error && Reflect.get(error, "code") === "ENOENT") return false
+        throw error
+      }
+      if (DEFAULT_WRITE_FILE_SYSTEM.readFileSync(tombstone, "utf-8") === expected) {
+        DEFAULT_WRITE_FILE_SYSTEM.unlinkSync(tombstone)
+        return true
+      }
+      hooks?.beforeRestore?.(path, "remove-mismatch")
+      try {
+        linkSync(tombstone, path)
+      } catch (error) {
+        if (!(error instanceof Error) || Reflect.get(error, "code") !== "EEXIST") throw error
+      } finally {
+        DEFAULT_WRITE_FILE_SYSTEM.unlinkSync(tombstone)
+      }
+      return false
+    },
+    replaceIfContentsMatchSync: (path: string, expected: string, content: string): boolean => {
+      const tombstone = `${path}.replacing-${randomUUID()}`
+      try {
+        DEFAULT_WRITE_FILE_SYSTEM.renameSync(path, tombstone)
+      } catch (error) {
+        if (error instanceof Error && Reflect.get(error, "code") === "ENOENT") return false
+        throw error
+      }
+      if (DEFAULT_WRITE_FILE_SYSTEM.readFileSync(tombstone, "utf-8") !== expected) {
+        hooks?.beforeRestore?.(path, "replace-mismatch")
+        try {
+          linkSync(tombstone, path)
+        } catch (error) {
+          if (!(error instanceof Error) || Reflect.get(error, "code") !== "EEXIST") throw error
+        } finally {
+          DEFAULT_WRITE_FILE_SYSTEM.unlinkSync(tombstone)
+        }
+        return false
+      }
+      DEFAULT_WRITE_FILE_SYSTEM.writeFileSync(tombstone, content, "utf-8")
+      hooks?.beforeRestore?.(path, "replace-publish")
+      let published = false
+      try {
+        linkSync(tombstone, path)
+        published = true
+      } catch (error) {
+        if (!(error instanceof Error) || Reflect.get(error, "code") !== "EEXIST") throw error
+      } finally {
+        DEFAULT_WRITE_FILE_SYSTEM.unlinkSync(tombstone)
+      }
+      return published
+    },
+  }
+}
+
+export const DEFAULT_MIGRATION_FILE_SYSTEM: MigrationFileSystem = createMigrationFileSystem()

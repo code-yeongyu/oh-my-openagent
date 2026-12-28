@@ -1,5 +1,5 @@
 import { existsSync, statSync } from "node:fs"
-import { homedir } from "node:os"
+import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
 import { dirname, isAbsolute, join, relative, resolve } from "node:path"
 import {
   GLOBAL_DISTANCE,
@@ -8,6 +8,7 @@ import {
   PROJECT_RULE_SUBDIRS,
   USER_RULE_DIR,
 } from "./constants"
+import { userHomeRuleDirectory } from "./engine/finder-paths"
 import { sortCandidates } from "./ordering"
 import { findRuleFilesRecursive, safeRealpathSync } from "./scanner"
 import type { DirectoryScanEntry, FindRuleFilesOptions, RuleFileCandidate, RuleScanCache, RuleSource } from "./types"
@@ -43,7 +44,7 @@ export function findRuleFiles(
   const seenRealPaths = new Set<string>()
   addProjectRuleCandidates(effectiveProjectRoot, startDir, candidates, seenRealPaths, cache)
   addProjectSingleFileCandidates(effectiveProjectRoot, candidates, seenRealPaths)
-  addUserRuleCandidates(homeDir || homedir(), skipClaudeUserRules, candidates, seenRealPaths, cache)
+  addUserRuleCandidates(homeDir || userHomeDir(), skipClaudeUserRules, candidates, seenRealPaths, cache)
   const sorted = sortCandidates(candidates)
   cache?.set(cacheKey, sorted)
   return sorted
@@ -127,7 +128,7 @@ function addUserRuleCandidates(
   cache: RuleScanCache | undefined,
 ): void {
   const userRuleDirs: Array<readonly [string, RuleSource]> = OPENCODE_USER_RULE_DIRS.map((dir) => [
-    join(homeDir, dir),
+    userHomeRuleDirectory(homeDir, dir),
     `~/${dir}` as RuleSource,
   ])
   if (!skipClaudeUserRules) userRuleDirs.push([join(homeDir, USER_RULE_DIR), "~/.claude/rules"])

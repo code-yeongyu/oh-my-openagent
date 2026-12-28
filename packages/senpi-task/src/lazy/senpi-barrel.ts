@@ -74,6 +74,11 @@ function senpiBarrelLoadFailure(error: unknown): unknown {
   return code === REDACTION_SLOT_REFUSAL ? new SenpiEngineRestartRequiredError(error) : error
 }
 
+/** The senpi barrel when some entry point already loaded it, else undefined; never loads and never throws. */
+export function loadedSenpiBarrel(): SenpiBarrelModule | undefined {
+  return sharedState().module
+}
+
 /**
  * Synchronous access to the loaded senpi barrel namespace. Only valid after an async entry point
  * on the same code path awaited loadSenpiBarrel(); the throw below marks a missed warm-up, which
@@ -128,6 +133,8 @@ export interface HostDecisionClient {
   readonly requiredCapabilities: readonly string[]
   readonly identity: EngineBuildIdentity
   readonly launchProfileId?: string
+  // The client's host runs `--no-extensions`: a running host that discovers is refused (senpi#8586).
+  readonly requiresNoExtensions?: boolean
   readonly startedByUs: boolean
 }
 
@@ -142,6 +149,8 @@ export interface HostDecision {
 export interface EnsureHostInput {
   readonly socket: string
   readonly agentDir?: string
+  // Where the engine's own ensure proves the host it reaches (senpi#7568); omo names the agent dir it launches the host in.
+  readonly keyRoot?: string
   // senpi #3044: the host stops shortly after this caller exits once no peer or turn remains, instead of
   // waiting out the idle window. Engine pins before 2026.10.10-12 ignore it.
   readonly owner?: "caller"
@@ -166,7 +175,10 @@ export interface EnsuredSenpiHost {
   readonly release?: () => void
 }
 
-export type ProbeHostFn = (input: { readonly socket: string }) => Promise<SenpiHostProtocolInfo | undefined>
+export type ProbeHostFn = (input: {
+  readonly socket: string
+  readonly keyRoot?: string
+}) => Promise<SenpiHostProtocolInfo | undefined>
 export type EnsureHostFn = (input: EnsureHostInput) => Promise<EnsuredSenpiHost>
 export type StopHostFn = (input: {
   readonly socket: string

@@ -35,8 +35,9 @@ const PLANTING_TEST = `import { test } from "bun:test"
 import { spawn } from "node:child_process"
 import { appendFileSync } from "node:fs"
 
-// Each planted process holds a connection to the parent test, which sees it exit as that connection's close event.
-const ANNOUNCE = 'const s = require("node:net").connect(Number(process.env.PLANTED_PORT), "127.0.0.1", () => s.write(process.pid + "\\\\n")); s.on("error", () => {});'
+// Each planted process holds a connection to the parent test, which sees it exit as that connection's close event and
+// stops it by writing on that connection: the connection names the process itself, a pid number can be reused (#11709).
+const ANNOUNCE = 'const s = require("node:net").connect(Number(process.env.PLANTED_PORT), "127.0.0.1", () => s.write(process.pid + "\\\\n")); s.on("error", () => {}); s.on("data", () => process.exit(0));'
 
 function plant(script: string, name: string): number {
   // Their cwd is outside every directory the test removes: on Windows a live process's cwd cannot be deleted.
@@ -75,6 +76,8 @@ describe("hermetic-home teardown signals only the task hosts this run started (#
   let server: Server | undefined
   // pid -> the close of the connection that planted process holds, i.e. its exit.
   const exits = new Map<number, Promise<void>>()
+  // pid -> the connection that planted process holds; writing on it is the only way the teardown stops it.
+  const connections = new Map<number, Socket>()
   const announced = new Map<number, () => void>()
   const announcedPromise = (pid: number): Promise<void> =>
     exits.has(pid) ? Promise.resolve() : new Promise<void>((resolve) => announced.set(pid, resolve))
@@ -91,6 +94,7 @@ describe("hermetic-home teardown signals only the task hosts this run started (#
         if (!text.includes("\n")) return
         const pid = Number.parseInt(text, 10)
         exits.set(pid, closed)
+        connections.set(pid, socket)
         announced.get(pid)?.()
       })
     })
@@ -132,17 +136,19 @@ describe("hermetic-home teardown signals only the task hosts this run started (#
   afterAll(async () => {
     // Read again here: if the child run failed after planting, beforeAll never got this far.
     const pids = dir === "" ? [] : readPlanted(join(dir, "planted.pids"))
-    for (const pid of pids) {
-      if (alive(pid)) process.kill(pid, "SIGKILL")
-    }
-    // On Windows the kill is asynchronous: wait for each exit before removing anything it might hold open.
-    const exited = await settledWithin(
-      Promise.all(pids.map((pid) => exits.get(pid) ?? Promise.resolve())),
-      EXIT_WAIT_MS,
-    )
+    // Never a signal by pid: a pid whose process already died can name another process by now (#11709).
+    for (const socket of connections.values()) if (!socket.destroyed) socket.write("exit\n")
+    const unannounced = pids.filter((pid) => !connections.has(pid))
+    // Wait for each exit before removing anything a planted process might hold open (its cwd, on Windows).
+    const exited = await settledWithin(Promise.all([...exits.values()]), EXIT_WAIT_MS)
     server?.close()
     if (dir !== "") rmSync(dir, { recursive: true, force: true })
-    if (!exited) throw new Error(`planted processes ${pids.join(", ")} had not exited ${EXIT_WAIT_MS}ms after SIGKILL`)
+    if (!exited)
+      throw new Error(`planted processes ${pids.join(", ")} had not exited ${EXIT_WAIT_MS}ms after exit was sent`)
+    if (unannounced.length > 0)
+      throw new Error(
+        `planted processes ${unannounced.join(", ")} never connected, so the teardown could not stop them`,
+      )
   })
 
   test("#given a process that names the run's home but is no task host of the run #when the run ends #then it is not signalled", () => {

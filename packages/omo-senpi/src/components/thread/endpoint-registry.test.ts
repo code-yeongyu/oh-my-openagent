@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSyn
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
-import { endpointKindOf, listRegistryEndpoints } from "./endpoint-registry"
+import { claimedSessionPaths, endpointKindOf, listRegistryEndpoints } from "./endpoint-registry"
 
 const scratch: string[] = []
 afterEach(() => {
@@ -38,6 +38,32 @@ function layout(root: string): void {
 }
 
 describe("endpoint registry reader (endpoint.json, layout 2)", () => {
+  test.skipIf(process.platform === "win32")(
+    "only missing TUI sockets with a dead registered process leave the probe set",
+    async () => {
+      const root = agentDir()
+      layout(root)
+      const plant = (n: number, pid: number, kind = "tui") => {
+        const socket = join(root, `t-${n.toString(16).padStart(16, "0")}.sock`)
+        writeEndpoint(root, dirName(socket), {
+          "endpoint.json": { socket, endpoint_kind: kind },
+          "host.pid": { instance_id: "terminal" },
+          "generations/terminal/host.pid": { pid, instance_id: "terminal", socket },
+        })
+        return socket
+      }
+      const dead = 2_147_483_647
+      for (let i = 0; i < 31; i++) plant(i, dead)
+      const alive = plant(31, process.pid)
+      const present = plant(32, dead)
+      writeFileSync(present, "")
+      const unknown = plant(33, -1)
+      const host = plant(34, dead, "rpc_host")
+      const listed = await listRegistryEndpoints(root)
+      expect(listed.map((entry) => entry.socket).sort()).toEqual([alive, present, unknown, host].sort())
+    },
+  )
+
   test("#given a tui record, a legacy record without registry_version, a settings-only host and a foreign record #when listed #then kinds, identities and versions follow the on-disk format", async () => {
     // given
     const root = agentDir()
@@ -123,5 +149,32 @@ describe("endpoint registry reader (endpoint.json, layout 2)", () => {
     expect(endpointKindOf(recorded, registry)).toBe("tui")
     expect(endpointKindOf(join(root, "rpc", "rpc.sock"), registry)).toBe("rpc_host")
     expect(endpointKindOf("/anywhere/p-0123456789abcdef.sock", registry)).toBe("rpc_host")
+  })
+})
+
+// #13452 review L2: a dead endpoint's claims are the record of its threads; a claim that names no session file is skipped,
+// never an error and never an empty path that a reader would then try to open.
+describe("claimed session paths of an endpoint directory", () => {
+  test("#given readable, blank, unreadable and non-claim files under reservations #when read #then only the named session files come back, in claim-file order", async () => {
+    // given
+    const dir = writeEndpoint(agentDir(), "0123456789abcdef", {
+      "reservations/b0000000000000000.json": { sessionPath: "/s/b.jsonl" },
+      "reservations/a0000000000000000.json": { sessionPath: "/s/a.jsonl" },
+      "reservations/c0000000000000000.json": { sessionPath: "" },
+      "reservations/d0000000000000000.json": { sessionPath: 7 },
+      "reservations/e0000000000000000.json": {},
+      "reservations/notes.txt": { sessionPath: "/s/not-a-claim.jsonl" },
+    })
+    writeFileSync(join(dir, "reservations", "f0000000000000000.json"), "{ not json")
+
+    // when
+    const paths = await claimedSessionPaths(dir)
+
+    // then
+    expect(paths).toEqual(["/s/a.jsonl", "/s/b.jsonl"])
+  })
+
+  test("#given an endpoint directory with no reservations #when read #then nothing is claimed", async () => {
+    expect(await claimedSessionPaths(writeEndpoint(agentDir(), "fedcba9876543210", {}))).toEqual([])
   })
 })

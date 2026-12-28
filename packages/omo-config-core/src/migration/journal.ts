@@ -1,8 +1,14 @@
 import { join } from "node:path"
 import { isPlainObject } from "../internal/plain-object"
 import { toPosixPath } from "../internal/posix-path"
-import { resolveHomeDir } from "../loader"
-import type { MigrationClock, MigrationEnvironment, MigrationFileSystem, MigrationProcess } from "./types"
+import { resolveOmoHomeDir } from "../loader"
+import {
+  MigrationTransactionError,
+  type MigrationClock,
+  type MigrationEnvironment,
+  type MigrationFileSystem,
+  type MigrationProcess,
+} from "./types"
 
 export type MigrationBackupMove = {
   readonly from: string
@@ -26,7 +32,7 @@ export type MigrationJournal = {
 }
 
 export function migrationJournalPath(env: MigrationEnvironment): string {
-  return toPosixPath(join(resolveHomeDir(env), ".omo", ".migration-journal.json"))
+  return toPosixPath(join(resolveOmoHomeDir(env), ".migration-journal.json"))
 }
 
 function isFileExistsError(error: unknown): boolean {
@@ -99,7 +105,15 @@ export function readMigrationJournal(
 ): MigrationJournal | null {
   const path = migrationJournalPath(env)
   if (!fileSystem.existsSync(path)) return null
-  return parseJournal(JSON.parse(fileSystem.readFileSync(path, "utf-8")))
+  let value: unknown
+  try {
+    value = JSON.parse(fileSystem.readFileSync(path, "utf-8"))
+  } catch (error) {
+    if (!(error instanceof SyntaxError)) throw error
+    // The parser quotes the offending token, and the journal holds full config values (#10975).
+    throw new MigrationTransactionError(`Migration journal at ${path} is not valid JSON`)
+  }
+  return parseJournal(value)
 }
 
 export function writeMigrationJournal(

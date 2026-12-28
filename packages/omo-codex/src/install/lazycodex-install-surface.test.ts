@@ -1,9 +1,8 @@
 /// <reference path="../../../../bun-test.d.ts" />
 /// <reference types="bun-types" />
 
-import { describe, expect, test } from "bun:test"
-import { mkdir, mkdtemp, readdir, readFile, readlink, rm, stat, writeFile } from "node:fs/promises"
-import { tmpdir } from "node:os"
+import { afterEach, describe, expect, test } from "bun:test"
+import { mkdir, readdir, readFile, readlink, rm, stat, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import { runCodexInstaller } from "./install-codex"
 import {
@@ -11,6 +10,7 @@ import {
   EXPECTED_OMO_COMPONENT_BINS,
   expectedBinName,
 } from "./install-codex-test-fixtures"
+import { createCodexInstallSandbox, disposeCodexInstallSandboxes } from "../../scripts/codex-install-sandbox"
 
 const STALE_CODEX_COMPONENT_BINS = [
   "codex-comment-checker",
@@ -34,23 +34,25 @@ const INSTALL_CODEX_INTEGRATION_TEST_TIMEOUT_MS = process.platform === "win32" ?
 
 const skipAstGrepInstall = async () => ({ kind: "skipped" as const, reason: "test" })
 
+afterEach(disposeCodexInstallSandboxes)
+
 describe("lazycodex install surface", () => {
   test(
     "#given codex installer #when installing omo #then exposes durable LazyCodex agent roles",
     async () => {
       // given
-      const codexHome = await mkdtemp(join(tmpdir(), "omo-codex-home-lazycodex-agents-"))
-      const binDir = await mkdtemp(join(tmpdir(), "omo-codex-bin-lazycodex-agents-"))
+      const sandbox = createCodexInstallSandbox("install-surface")
+      const codexHome = sandbox.codexHome
       const repoRoot = await createRepoWithBuiltComponentBins({ agentNames: LAZYCODEX_AGENT_ROLE_NAMES })
 
       // when
-      await runCodexInstaller({
-        codexHome,
-        binDir,
-        repoRoot,
-        astGrepInstaller: skipAstGrepInstall,
-        runCommand: async () => undefined,
-      })
+      await runCodexInstaller(
+        sandbox.options({
+          repoRoot,
+          astGrepInstaller: skipAstGrepInstall,
+          runCommand: async () => undefined,
+        }),
+      )
 
       // then
       const configContent = await readFile(join(codexHome, "config.toml"), "utf8")
@@ -69,18 +71,18 @@ describe("lazycodex install surface", () => {
     "#given codex installer #when installing omo #then links documented component binaries to cached runtimes",
     async () => {
       // given
-      const codexHome = await mkdtemp(join(tmpdir(), "omo-codex-home-bins-"))
-      const binDir = await mkdtemp(join(tmpdir(), "omo-codex-bin-bins-"))
+      const sandbox = createCodexInstallSandbox("install-surface")
+      const binDir = sandbox.binDir
       const repoRoot = await createRepoWithBuiltComponentBins()
 
       // when
-      const result = await runCodexInstaller({
-        codexHome,
-        binDir,
-        repoRoot,
-        astGrepInstaller: skipAstGrepInstall,
-        runCommand: async () => undefined,
-      })
+      const result = await runCodexInstaller(
+        sandbox.options({
+          repoRoot,
+          astGrepInstaller: skipAstGrepInstall,
+          runCommand: async () => undefined,
+        }),
+      )
 
       // then
       const pluginPath = result.installed[0]?.path ?? ""
@@ -116,36 +118,12 @@ describe("lazycodex install surface", () => {
     { timeout: INSTALL_CODEX_INTEGRATION_TEST_TIMEOUT_MS },
   )
 
-  test("#given installation guide #when component binaries and LazyCodex roles are documented #then docs match install surface", async () => {
-    // given
-    const installationGuide = await readFile(join(process.cwd(), "docs", "guide", "installation.md"), "utf8")
-
-    // when
-    const componentBinNames = EXPECTED_OMO_COMPONENT_BINS.filter(
-      (entry) => !("kind" in entry && entry.kind === "runtime-wrapper"),
-    ).map((entry) => entry.name)
-
-    // then
-    for (const name of componentBinNames) {
-      expect(installationGuide).toContain(name)
-    }
-    for (const staleName of STALE_CODEX_COMPONENT_BINS) {
-      expect(installationGuide).not.toContain(`~/.local/bin/${staleName}`)
-      expect(installationGuide).not.toContain(`command not found: ${staleName}`)
-    }
-    expect(installationGuide).toContain("~/.codex/agents/{")
-    expect(installationGuide).toContain("}.toml")
-    for (const agentName of LAZYCODEX_AGENT_ROLE_NAMES) {
-      expect(installationGuide).toContain(agentName)
-    }
-  })
-
   test(
     "#given Codex prunes an old plugin cache version #when LazyCodex roles were installed #then roles still resolve from Codex home",
     async () => {
       // given
-      const codexHome = await mkdtemp(join(tmpdir(), "omo-codex-home-autoupdate-"))
-      const binDir = await mkdtemp(join(tmpdir(), "omo-codex-bin-autoupdate-"))
+      const sandbox = createCodexInstallSandbox("install-surface")
+      const codexHome = sandbox.codexHome
       const marketplaceRoot = join(codexHome, ".tmp", "marketplaces", "sisyphuslabs")
       await mkdir(join(marketplaceRoot, ".git"), { recursive: true })
       await writeFile(join(marketplaceRoot, ".git", "config"), '[remote "origin"]\n')
@@ -153,13 +131,13 @@ describe("lazycodex install surface", () => {
       const repoRoot = await createRepoWithBuiltComponentBins({ agentNames: LAZYCODEX_AGENT_ROLE_NAMES })
 
       // when
-      const result = await runCodexInstaller({
-        codexHome,
-        binDir,
-        repoRoot,
-        astGrepInstaller: skipAstGrepInstall,
-        runCommand: async () => undefined,
-      })
+      const result = await runCodexInstaller(
+        sandbox.options({
+          repoRoot,
+          astGrepInstaller: skipAstGrepInstall,
+          runCommand: async () => undefined,
+        }),
+      )
       const pluginPath = result.installed[0]?.path
       if (pluginPath === undefined) {
         throw new Error("Codex installer did not report an installed plugin path")
@@ -193,18 +171,18 @@ describe("lazycodex install surface", () => {
     "#given Codex temporary marketplace snapshot is removed #when LazyCodex roles were installed #then roles still resolve from Codex home",
     async () => {
       // given
-      const codexHome = await mkdtemp(join(tmpdir(), "omo-codex-home-clean-snapshot-"))
-      const binDir = await mkdtemp(join(tmpdir(), "omo-codex-bin-clean-snapshot-"))
+      const sandbox = createCodexInstallSandbox("install-surface")
+      const codexHome = sandbox.codexHome
       const repoRoot = await createRepoWithBuiltComponentBins({ agentNames: LAZYCODEX_AGENT_ROLE_NAMES })
 
       // when
-      await runCodexInstaller({
-        codexHome,
-        binDir,
-        repoRoot,
-        astGrepInstaller: skipAstGrepInstall,
-        runCommand: async () => undefined,
-      })
+      await runCodexInstaller(
+        sandbox.options({
+          repoRoot,
+          astGrepInstaller: skipAstGrepInstall,
+          runCommand: async () => undefined,
+        }),
+      )
       await rm(join(codexHome, ".tmp", "marketplaces", "sisyphuslabs"), { recursive: true, force: true })
       await rm(join(codexHome, "plugins", "cache", "sisyphuslabs"), { recursive: true, force: true })
 

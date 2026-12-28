@@ -101,6 +101,7 @@ test(
         const opened = await openAccountSession({
           ...http,
           account: ACCOUNT,
+          serviceDeviceId: "service-device",
           keyring,
           pinDir,
           spaceId: new Uint8Array(16).fill(3),

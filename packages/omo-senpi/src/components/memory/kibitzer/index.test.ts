@@ -119,6 +119,23 @@ describe("createKibitzerComposition", () => {
     expect(f.warnings).toEqual([])
   })
 
+  test("#given a session whose only provider serves no recall category #when its hooks fire #then its own model judges and one notice says so", async () => {
+    const f = await harness({}, { categories: {}, sessionModel: { provider: "omo-mock", id: "mock-1" } })
+    f.script(SESSION_A, [K8S])
+    const started = f.nextChild()
+    await f.dispatch("before_agent_start", prompt("how do we handle kubernetes rollouts"), SESSION_A, 1)
+    const child = await started
+    child.settle(completed)
+    await f.composition.whenIdle()
+
+    expect(f.specs.map((spec) => spec.selectedModel)).toEqual(["omo-mock/mock-1"])
+    expect(f.pi.entries.filter((entry) => entry.customType === "omo-kibitzer:unavailable")).toEqual([
+      expect.objectContaining({
+        data: expect.objectContaining({ category: "quick", cause: "session_model", model: "omo-mock/mock-1" }),
+      }),
+    ])
+  })
+
   test("#given recall disabled or an unbound session #when hooks fire #then no sidecar is created and nothing is collected", async () => {
     const f = await harness({ recall: { ...memorySettings().recall, enabled: false } })
     f.script(SESSION_A, [K8S])
@@ -216,6 +233,7 @@ describe("createKibitzerComposition", () => {
     // turn after its answer: delivery holds the nudge and the next tool_result steers it.
     expect(f.pi.messages).toHaveLength(0)
     await f.dispatch("tool_result", { toolName: "read", content: [{ type: "text", text: "ok" }] }, SESSION_A, 2)
+    await f.composition.whenIdle()
     expect(f.pi.messages).toHaveLength(1)
     expect(f.pi.messages[0]?.options).toEqual({ deliverAs: "steer" })
     expect(f.pi.messages[0]?.message).toMatchObject({ customType: RECALL_CUSTOM_TYPE, display: false })
@@ -300,4 +318,32 @@ describe("createKibitzerComposition", () => {
     expect(f.composition.activeSessions()).toEqual([])
     expect(f.warnings).toEqual([])
   })
+
+  test.each([true, false, undefined] as const)(
+    "#given event ctx project trust %s #when a sidecar child starts #then the ChildSpec carries that trust decision or omits it when absent",
+    async (projectTrusted) => {
+      const f = await harness()
+      f.script(SESSION_A, [K8S])
+
+      const started = f.nextChild()
+      await f.dispatch(
+        "before_agent_start",
+        prompt("how do we handle kubernetes rollouts"),
+        SESSION_A,
+        1,
+        projectTrusted === undefined ? undefined : { projectTrusted },
+      )
+      const child = await started
+      child.settle(completed)
+      await f.composition.whenIdle()
+
+      expect(f.specs).toHaveLength(1)
+      if (projectTrusted === undefined) {
+        expect("projectTrusted" in (f.specs[0] ?? {})).toBe(false)
+      } else {
+        expect(f.specs[0]?.projectTrusted).toBe(projectTrusted)
+      }
+      expect(f.warnings).toEqual([])
+    },
+  )
 })

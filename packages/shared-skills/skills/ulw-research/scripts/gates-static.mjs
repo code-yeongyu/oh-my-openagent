@@ -24,12 +24,11 @@ const ANCHOR_TEXT = /^\[(?:\uCD9C\uCC98|Source\s*\d+|S\d+)\]$/i
  * heading that is exactly "Closing" (or the Korean word for it) also counts; a heading that only
  * starts with it ("Closing the gap") does not.
  */
-export const CLOSING_HEADING =
+const CLOSING_HEADING =
   /\b(?:method(?:ology)?|how)\b|\uB4B7\uBA74|\uBC29\uBC95|\uC5B4\uB5BB\uAC8C|\uB9CC\uB4E4\uC5B4|^\s*(?:closing|\uB9C8\uBB34\uB9AC)\s*$/i
-export const SOURCES_HEADING =
-  /references|sources|bibliography|\uCD9C\uCC98|\uCC38\uACE0\s*(?:\uBB38\uD5CC|\uC790\uB8CC)/i
+const SOURCES_HEADING = /references|sources|bibliography|\uCD9C\uCC98|\uCC38\uACE0\s*(?:\uBB38\uD5CC|\uC790\uB8CC)/i
 /** Section kinds after sources and closing, in match order; HTML and Markdown share this table. */
-export const OTHER_KINDS = Object.freeze([
+const OTHER_KINDS = Object.freeze([
   ["toc", /\b(?:contents|toc)\b|\uBAA9\uCC28/i],
   ["appendix", /appendix|\uBD80\uB85D/i],
   ["glossary", /glossary|\uC6A9\uC5B4/i],

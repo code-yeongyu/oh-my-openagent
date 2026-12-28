@@ -1,13 +1,16 @@
 import { existsSync, lstatSync, readdirSync, type Stats } from "node:fs"
 import { join, resolve } from "node:path"
 import { contextCwd } from "../request-context.js"
-import { findWorkspaceRoot, formatServerLookupError } from "./client-wrapper.js"
+import type { LspDiagnosticsResult } from "./client.js"
+import { formatServerLookupError } from "./client-wrapper.js"
 import { DEFAULT_MAX_DIAGNOSTICS, DEFAULT_MAX_DIRECTORY_FILES } from "./constants.js"
+import { scanServedGroups } from "./directory-group-scan.js"
+import { groupFilesByClient } from "./directory-server-groups.js"
 import { effectiveExtension } from "./effective-extension.js"
 import { LspInvalidPathError, LspServerLookupError } from "./errors.js"
 import { filterDiagnosticsBySeverity, formatDiagnostic } from "./formatters.js"
 import { getLspManager, type LspManager } from "./manager.js"
-import { findServerForExtension } from "./server-resolution.js"
+import type { TimerProvider } from "./timer-provider.js"
 import type { Diagnostic, ResolvedServer, SeverityFilter } from "./types.js"
 
 const SKIP_DIRECTORIES = new Set(["node_modules", ".git", "dist", "build", ".next", "out"])
@@ -23,7 +26,10 @@ export interface DirectoryDiagnosticsFileFailure {
   readonly error: string
 }
 
+type UnconfirmedFile = { readonly file: string } & NonNullable<LspDiagnosticsResult["unconfirmed"]>
+
 export interface DirectoryDiagnosticsResult {
+  readonly unconfirmedFiles: readonly UnconfirmedFile[]
   readonly output: string
   readonly totalDiagnostics: number
   readonly fileFailures: readonly DirectoryDiagnosticsFileFailure[]
@@ -36,6 +42,7 @@ export interface DirectoryDiagnosticsOptions {
   readonly workspaceRoot?: string
   readonly server?: ResolvedServer
   readonly signal?: AbortSignal
+  readonly timers?: TimerProvider
 }
 
 export function collectFilesWithExtension(dir: string, extension: string, maxFiles: number): string[] {
@@ -97,15 +104,6 @@ export async function aggregateDiagnosticsForDirectory(
     throw new LspInvalidPathError(`Directory does not exist: ${absDir}`)
   }
 
-  const serverResult =
-    options.server === undefined
-      ? findServerForExtension(extension)
-      : { status: "found" as const, server: options.server }
-  if (serverResult.status !== "found") {
-    throw new LspServerLookupError(formatServerLookupError(serverResult))
-  }
-
-  const server = serverResult.server
   const allFiles = (options.listFiles ?? collectFilesWithExtension)(absDir, extension, maxFiles + 1)
   const wasCapped = allFiles.length > maxFiles
   const filesToProcess = allFiles.slice(0, maxFiles)
@@ -117,46 +115,51 @@ export async function aggregateDiagnosticsForDirectory(
       "Files scanned: 0",
       `No files found with extension "${extension}".`,
     ].join("\n")
-    return { output, totalDiagnostics: 0, fileFailures: [] }
+    return { output, totalDiagnostics: 0, fileFailures: [], unconfirmedFiles: [] }
   }
 
-  const root = options.workspaceRoot ?? findWorkspaceRoot(absDir)
+  // Each file goes to the client a single-file request for it would use; one scan at a repository root
+  // can span packages served by different servers. File cap and concurrency stay per request.
+  const groups = groupFilesByClient(filesToProcess, extension, {
+    ...(options.server === undefined ? {} : { server: options.server }),
+    ...(options.workspaceRoot === undefined ? {} : { workspaceRoot: options.workspaceRoot }),
+  })
+  const firstUnserved = groups.unserved[0]
+  if (groups.served.length === 0 && firstUnserved !== undefined) {
+    throw new LspServerLookupError(formatServerLookupError(firstUnserved.lookup))
+  }
+
   const manager = options.manager ?? getLspManager()
   const allDiagnostics: FileDiagnostic[] = []
+  const unconfirmedFiles: UnconfirmedFile[] = []
   const fileErrors: DirectoryDiagnosticsFileFailure[] = []
   const maxConcurrency = Math.max(1, options.maxConcurrency ?? DIRECTORY_DIAGNOSTICS_MAX_CONCURRENCY)
+  for (const group of groups.unserved) {
+    const error = formatServerLookupError(group.lookup).split("\n")[0] ?? "No LSP server"
+    fileErrors.push(...group.files.map((file) => ({ file, error })))
+  }
 
   options.signal?.throwIfAborted()
-  const client = await manager.getClient(root, server, options.signal)
-  try {
-    let nextIndex = 0
-    const workers = Array.from({ length: Math.min(maxConcurrency, filesToProcess.length) }, async () => {
-      for (;;) {
-        if (options.signal?.aborted) return
-        const file = filesToProcess[nextIndex]
-        nextIndex += 1
-        if (file === undefined) return
-        try {
-          const result = await client.diagnostics(file, options.signal)
-          const filtered = filterDiagnosticsBySeverity(result.items, severity)
-          allDiagnostics.push(
-            ...filtered.map((diagnostic) => ({
-              filePath: file,
-              diagnostic,
-            })),
-          )
-        } catch (e) {
-          fileErrors.push({
-            file,
-            error: e instanceof Error ? e.message : String(e),
-          })
-        }
+  await scanServedGroups({
+    manager,
+    groups: groups.served,
+    maxConcurrency,
+    ...(options.signal === undefined ? {} : { signal: options.signal }),
+    ...(options.timers === undefined ? {} : { timers: options.timers }),
+    onGroupUnavailable: (group, error) => {
+      fileErrors.push(...group.files.map((file) => ({ file, error })))
+    },
+    checkFile: async (client, file) => {
+      try {
+        const result = await client.diagnostics(file, options.signal)
+        if (result.unconfirmed) unconfirmedFiles.push({ file, ...result.unconfirmed })
+        const filtered = filterDiagnosticsBySeverity(result.items, severity)
+        allDiagnostics.push(...filtered.map((diagnostic) => ({ filePath: file, diagnostic })))
+      } catch (e) {
+        fileErrors.push({ file, error: e instanceof Error ? e.message : String(e) })
       }
-    })
-    await Promise.all(workers)
-  } finally {
-    manager.releaseClient(root, server.id)
-  }
+    },
+  })
 
   const displayDiagnostics = allDiagnostics.slice(0, DEFAULT_MAX_DIAGNOSTICS)
   const wasDiagCapped = allDiagnostics.length > DEFAULT_MAX_DIAGNOSTICS
@@ -168,6 +171,11 @@ export async function aggregateDiagnosticsForDirectory(
     `Files with errors: ${fileErrors.length}`,
     `Total diagnostics: ${allDiagnostics.length}`,
   ]
+
+  if (unconfirmedFiles.length > 0) {
+    lines.push("", "Unconfirmed diagnostics:")
+    for (const { message } of unconfirmedFiles) lines.push(`  ${message}`)
+  }
 
   if (fileErrors.length > 0) {
     lines.push("", "File processing errors:")
@@ -186,5 +194,10 @@ export async function aggregateDiagnosticsForDirectory(
     }
   }
 
-  return { output: lines.join("\n"), totalDiagnostics: allDiagnostics.length, fileFailures: fileErrors }
+  return {
+    output: lines.join("\n"),
+    totalDiagnostics: allDiagnostics.length,
+    fileFailures: fileErrors,
+    unconfirmedFiles,
+  }
 }

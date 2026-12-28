@@ -11,8 +11,8 @@ export const KNOWN_PROFILES = "daily-heavy, daily-normal, geeky-heavy, geeky-nor
 
 // The refresh token the fixture OAuth lane in model-profile-e2e-mock-provider.ts refuses to
 // exchange (kept literal on both sides: the mock runs inside the senpi process, this file in node).
-export const REJECTED_REFRESH_TOKEN = "rejected-refresh"
-export const FLAKY_REFRESH_TOKEN = "flaky-refresh"
+const REJECTED_REFRESH_TOKEN = "rejected-refresh"
+const FLAKY_REFRESH_TOKEN = "flaky-refresh"
 
 export const SCENARIOS = {
   "geeky-normal-api-sol": {
@@ -29,16 +29,22 @@ export const SCENARIOS = {
   },
   "geeky-heavy-subscription-first": {
     omoConfig: { model_profile: "geeky-heavy" },
-    mockModels: ["mock-1", "gpt-6-astra"],
+    mockModels: ["mock-1", "gpt-6.2-astra"],
     registerProviders: ["openai", "chatgpt-subscription"],
-    expect: { model: "gpt-6-astra", provider: "chatgpt-subscription", notice: APPLIED_TYPE, thinking: "high" },
+    expect: { model: "gpt-6.2-astra", provider: "chatgpt-subscription", notice: APPLIED_TYPE, thinking: "high" },
   },
   "daily-normal-opus": {
     omoConfig: { model_profile: "daily-normal" },
-    mockModels: ["mock-1", "claude-opus-5-5"],
+    mockModels: ["mock-1", "claude-opus-5-6"],
     cliModel: undefined,
     registerProviders: ["anthropic"],
-    expect: { model: "claude-opus-5-5", provider: "anthropic", notice: APPLIED_TYPE, thinking: "medium" },
+    expect: { model: "claude-opus-5-6", provider: "anthropic", notice: APPLIED_TYPE, thinking: "medium" },
+  },
+  "daily-heavy-opus": {
+    omoConfig: { model_profile: "daily-heavy" },
+    mockModels: ["mock-1", "claude-opus-5-6", "claude-fable-5-2"],
+    registerProviders: ["anthropic"],
+    expect: { model: "claude-opus-5-6", provider: "anthropic", notice: APPLIED_TYPE, thinking: "xhigh" },
   },
   "daily-heavy-fable": {
     omoConfig: { model_profile: "daily-heavy" },
@@ -73,12 +79,20 @@ export const SCENARIOS = {
     registerProviders: ["chatgpt-subscription"],
     expect: { model: "gpt-6.1-sol-fast", provider: "chatgpt-subscription", notice: APPLIED_TYPE, thinking: "medium" },
   },
+  // A registry without GPT-6.3 Astra lands on the literal GPT-6.2 Astra rung right behind it.
   "geeky-heavy-astra": {
     omoConfig: { model_profile: "geeky-heavy" },
-    mockModels: ["mock-1", "gpt-6-astra"],
+    mockModels: ["mock-1", "gpt-6.2-astra"],
     cliModel: undefined,
     registerProviders: ["chatgpt-subscription"],
-    expect: { model: "gpt-6-astra", provider: "chatgpt-subscription", notice: APPLIED_TYPE, thinking: "high" },
+    expect: { model: "gpt-6.2-astra", provider: "chatgpt-subscription", notice: APPLIED_TYPE, thinking: "high" },
+  },
+  "geeky-heavy-astra-63": {
+    omoConfig: { model_profile: "geeky-heavy" },
+    mockModels: ["mock-1", "gpt-6.2-astra", "gpt-6.3-astra"],
+    cliModel: undefined,
+    registerProviders: ["chatgpt-subscription"],
+    expect: { model: "gpt-6.3-astra", provider: "chatgpt-subscription", notice: APPLIED_TYPE, thinking: "high" },
   },
   "daily-normal-kimi": {
     omoConfig: { model_profile: "daily-normal" },
@@ -97,10 +111,17 @@ export const SCENARIOS = {
 
   "geeky-normal-astra": {
     omoConfig: { model_profile: "geeky-normal" },
-    mockModels: ["mock-1", "gpt-5.6-sol", "gpt-6.1-sol", "gpt-6.1-sol-fast", "gpt-6-astra"],
+    mockModels: ["mock-1", "gpt-5.6-sol", "gpt-6.1-sol", "gpt-6.1-sol-fast", "gpt-6.2-astra"],
     cliModel: undefined,
     registerProviders: ["chatgpt-subscription"],
-    expect: { model: "gpt-6-astra", provider: "chatgpt-subscription", notice: APPLIED_TYPE, thinking: "medium" },
+    expect: { model: "gpt-6.2-astra", provider: "chatgpt-subscription", notice: APPLIED_TYPE, thinking: "medium" },
+  },
+  "geeky-normal-astra-63": {
+    omoConfig: { model_profile: "geeky-normal" },
+    mockModels: ["mock-1", "gpt-6.1-sol", "gpt-6.2-astra", "gpt-6.3-astra"],
+    cliModel: undefined,
+    registerProviders: ["chatgpt-subscription"],
+    expect: { model: "gpt-6.3-astra", provider: "chatgpt-subscription", notice: APPLIED_TYPE, thinking: "medium" },
   },
   "geeky-normal-gpt6-only-unavailable": {
     omoConfig: { model_profile: "geeky-normal" },
@@ -117,7 +138,7 @@ export const SCENARIOS = {
   },
   "unset-skips-gateway": {
     omoConfig: {},
-    mockModels: ["mock-1", "anthropic/claude-opus-5-5", "kimi-k3.1-pro"],
+    mockModels: ["mock-1", "anthropic/claude-opus-5-6", "kimi-k3.1-pro"],
     cliModel: undefined,
     registerProviders: ["opengateway", "kimi-coding"],
     expect: { model: "kimi-k3.1-pro", provider: "kimi-coding", notice: APPLIED_TYPE, thinking: "max" },
@@ -231,7 +252,7 @@ export const SCENARIOS = {
   },
   "resume-keeps-session-model": {
     omoConfig: { model_profile: "daily-normal" },
-    mockModels: ["mock-1", "claude-opus-5-5"],
+    mockModels: ["mock-1", "claude-opus-5-6"],
     cliModel: "mock-1",
     resumeRun: true,
     expect: { model: "mock-1", notice: null },
@@ -254,7 +275,7 @@ export const SCENARIOS = {
         },
       },
     },
-    mockModels: ["mock-1", "claude-opus-5-5", "kimi-k3"],
+    mockModels: ["mock-1", "claude-opus-5-6", "kimi-k3"],
     registerProviders: ["anthropic-subscription", "kimi-coding"],
     expect: {
       model: "kimi-k3",
@@ -266,14 +287,14 @@ export const SCENARIOS = {
   },
   "cli-model-wins": {
     omoConfig: { model_profile: "daily-normal" },
-    mockModels: ["mock-1", "claude-opus-5-5"],
+    mockModels: ["mock-1", "claude-opus-5-6"],
     cliModel: "mock-1",
     cliThinking: "low",
     expect: { model: "mock-1", notice: null, thinking: "low" },
   },
   // senpi's recommended-models builtin switches only away from an implicit start that is off its
   // ladder, so no listed provider may serve its engine provider default (anthropic's is
-  // claude-opus-5-5): the session starts first-available on mock-1, the builtin switches to its
+  // claude-opus-5-6): the session starts first-available on mock-1, the builtin switches to its
   // claude-fable-5-2 xhigh rung, and Daily · Normal then wins with claude-fable-5-2 medium (#9238, #13547).
   "lane-beats-recommended-models": {
     omoConfig: { model_profile: "daily-normal" },
@@ -297,7 +318,7 @@ export const SCENARIOS = {
   // sandbox's stored credential, expired so the engine has to refresh it.
   "unset-rejected-login-falls-back": {
     omoConfig: {},
-    mockModels: ["mock-1", "claude-opus-5-5", "kimi-k3.1-pro"],
+    mockModels: ["mock-1", "claude-opus-5-6", "kimi-k3.1-pro"],
     registerProviders: ["anthropic", "kimi-coding"],
     oauthProviders: ["anthropic"],
     authJson: { anthropic: { type: "oauth", access: "stale-access", refresh: REJECTED_REFRESH_TOKEN, expires: 0 } },
@@ -306,23 +327,23 @@ export const SCENARIOS = {
       provider: "kimi-coding",
       notice: APPLIED_TYPE,
       thinking: "max",
-      authFailed: [{ provider: "anthropic", model: "claude-opus-5-5", reason: "refresh" }],
+      authFailed: [{ provider: "anthropic", model: "claude-opus-5-6", reason: "refresh" }],
     },
   },
   // A ChatGPT subscription login whose refresh fails transiently at session start (the fixture
   // answers ECONNREFUSED to every exchange until the first turn starts) beside an OpenAI API lane serving the same model (#11432): the
   // subscription keeps the rung, and the first turn's own refresh succeeds on it. Before the fix the
-  // session moved to openai/gpt-6-astra for its lifetime.
+  // session moved to openai/gpt-6.2-astra for its lifetime.
   "geeky-normal-transient-refresh-keeps-subscription": {
     omoConfig: { model_profile: "geeky-normal" },
-    mockModels: ["mock-1", "gpt-6-astra"],
+    mockModels: ["mock-1", "gpt-6.2-astra"],
     registerProviders: ["chatgpt-subscription", "openai"],
     oauthProviders: ["chatgpt-subscription"],
     authJson: {
       "chatgpt-subscription": { type: "oauth", access: "stale-access", refresh: FLAKY_REFRESH_TOKEN, expires: 0 },
     },
     expect: {
-      model: "gpt-6-astra",
+      model: "gpt-6.2-astra",
       provider: "chatgpt-subscription",
       notice: APPLIED_TYPE,
       thinking: "medium",
@@ -334,7 +355,7 @@ export const SCENARIOS = {
   // rejection reads as a credential-scoped failure to senpi's pool classifier, like a revoked key).
   "unset-pooled-login-sibling-account": {
     omoConfig: {},
-    mockModels: ["mock-1", "claude-opus-5-5", "kimi-k3.1-pro"],
+    mockModels: ["mock-1", "claude-opus-5-6", "kimi-k3.1-pro"],
     registerProviders: ["anthropic", "kimi-coding"],
     oauthProviders: ["anthropic"],
     authJson: {
@@ -350,7 +371,7 @@ export const SCENARIOS = {
       },
     },
     expect: {
-      model: "claude-opus-5-5",
+      model: "claude-opus-5-6",
       provider: "anthropic",
       notice: APPLIED_TYPE,
       thinking: "medium",

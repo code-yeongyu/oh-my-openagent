@@ -1,9 +1,10 @@
 import { existsSync } from "@oh-my-opencode/memory-core/fs"
-import { readdir } from "@oh-my-opencode/memory-core/fs"
+import { readdir, rm, stat } from "@oh-my-opencode/memory-core/fs"
 import { hostname as readHostname } from "node:os"
 import { join } from "node:path"
 
 import {
+  currentLauncherMachineId,
   decideStrandedRun,
   quarantineStrandedRun,
   LockContentionError,
@@ -13,22 +14,16 @@ import {
   type ReservedRun,
 } from "@oh-my-opencode/memory-core"
 
-import { readRunJson, runOutcomeMatchesLedger, type RunOutcome } from "./run-artifacts"
-import {
-  abandonReservationRun,
-  failReservationRun,
-  finalizeRecordedOutcome,
-  type ReservationRunResult,
-  type ReservationStatePort,
-} from "./run-finalization"
-import { backfillRunReceipt } from "./run-receipt-backfill"
-import { classifyRunProcess, signalRecordedProcessGroup, waitUntil as waitForTime } from "./run-liveness"
-import { quarantineRun, reconcilePrelaunch } from "./run-reconciliation-prelaunch"
-import { RunTerminalClaimUnrecoverableError } from "./run-terminal-claim"
+import { readRunJson, writeRunJsonAtomic } from "./run-artifacts"
+import type { ReservationRunResult, ReservationStatePort } from "./run-finalization"
+import { backfillRunReceipt, runReceiptStamp } from "./run-receipt-backfill"
+import { reconcileRunOrQuarantine } from "./run-reconciliation-ledger"
+import { reconcilePrelaunch } from "./run-reconciliation-prelaunch"
+import { setAsideStaleQueue } from "./run-reconciliation-stale-queue"
 import { parseReservationRunLedger, type ReservationRunLedger } from "./reservation-run-ledger"
 import { emitMemoryReceipt, type MemoryReceiptsPort, type ReceiptWarn } from "../receipts-port"
 import { sweepReflectionRunOrphans, type ReflectionSweepLogger } from "./run-reconciliation-sweep"
-import { waitForRunSentinel, type SentinelWaitResult } from "./run-sentinel"
+import type { SentinelWaitResult } from "./run-sentinel"
 import { sweepStrandedRunTemporaries } from "./run-temporaries"
 
 export type ReflectionRunReconcileResult = Pick<ReservationRunResult, "runId" | "outcome">
@@ -41,6 +36,7 @@ export interface ReflectionRunReconciliationOptions {
   readonly launch?: (run: ReservedRun) => void
   readonly now?: () => number
   readonly hostname?: () => string
+  readonly machineId?: () => Promise<string | null>
   readonly getPidLiveness?: (pid: number) => ProcessLiveness
   readonly getProcessStartIdentity?: (pid: number) => Promise<string | null>
   readonly waitForOutcome?: (path: string, deadlineAt: number, signal?: AbortSignal) => Promise<SentinelWaitResult>
@@ -57,9 +53,30 @@ export interface ReflectionRunReconciliationOptions {
   readonly waitPolicy?: "deadline" | "none"
   readonly receipts?: MemoryReceiptsPort
   readonly warn?: ReceiptWarn
+  /** Called when a pass completes, with how many run directories it could not mark reconciled. */
+  /**
+   * Called once per finished pass: `unsettledRuns` run directories still need a pass, and `keptCompletionTemporaries`
+   * completion temporaries were too fresh (or their owner too alive) to remove yet.
+   */
+  readonly onPassComplete?: (state: {
+    readonly unsettledRuns: number
+    readonly keptCompletionTemporaries: number
+  }) => void
 }
 
-export type ReconcileContext = Required<Pick<ReflectionRunReconciliationOptions, "now" | "hostname">> &
+/**
+ * Marks a terminal run directory whose receipt is backfilled and which holds no temporary, so later
+ * passes skip it. A terminal run never changes again; re-reading every one of them on every pass made
+ * a pass grow with every run the identity ever kept (#12355). The marker records each state file's
+ * publication fingerprint and is honoured only while every one is unchanged. Modification times alone
+ * cannot order a publication: an atomic rewrite renames a temporary that keeps the mtime it was written
+ * with, so a generation written before the marker and renamed after it still looks older. The rename
+ * publishes a new inode and moves its change time, which the fingerprint sees.
+ */
+const RUN_RECONCILED_MARKER = "reconciled.json"
+const RUN_STATE_FILES = ["ledger.json", "final.json", "abandoned.json", "quarantined.json"] as const
+
+export type ReconcileContext = Required<Pick<ReflectionRunReconciliationOptions, "now" | "hostname" | "machineId">> &
   ReflectionRunReconciliationOptions
 
 export async function reconcileReflectionRuns(
@@ -69,19 +86,23 @@ export async function reconcileReflectionRuns(
     ...options,
     now: options.now ?? Date.now,
     hostname: options.hostname ?? readHostname,
+    machineId: options.machineId ?? currentLauncherMachineId,
   }
   try {
     context.signal?.throwIfAborted()
     const results: ReflectionRunReconcileResult[] = []
+    await setAsideStaleQueue(context)
+    context.signal?.throwIfAborted()
     const prelaunch = await reconcilePrelaunch(context)
     context.signal?.throwIfAborted()
     if (prelaunch.result !== undefined) results.push(prelaunch.result)
-    await sweepStrandedRunTemporaries(
+    const keptCompletionTemporaries = await sweepStrandedRunTemporaries(
       join(options.identity.paths.reflection, "completions"),
       context.now(),
       context.getPidLiveness,
     )
     const runsDir = join(options.identity.paths.reflection, "runs")
+    let unsettledRuns = 0
     let reservation: ReservationState | undefined
     const reserved = async (): Promise<ReservationState> => {
       reservation ??= await context.reservation.readState(
@@ -93,14 +114,27 @@ export async function reconcileReflectionRuns(
       context.signal?.throwIfAborted()
       // A retired-generation dir shares the active reservation's id; settling it through the
       // normal path would complete the live reservation, so it waits for a later pass.
-      if (name === prelaunch.retiredRunId) continue
-      const runDir = join(runsDir, name)
-      await sweepStrandedRunTemporaries(runDir, context.now(), context.getPidLiveness)
-      context.signal?.throwIfAborted()
-      if (["final.json", "abandoned.json", "quarantined.json"].some((file) => existsSync(join(runDir, file)))) {
-        await backfillRunReceipt(options.identity.paths.runtime, runDir, options.receipts, options.warn)
+      if (name === prelaunch.retiredRunId) {
+        unsettledRuns += 1
         continue
       }
+      const runDir = join(runsDir, name)
+      if (await isReconciledRun(runDir)) continue
+      const keptTemporaries = await sweepStrandedRunTemporaries(runDir, context.now(), context.getPidLiveness)
+      context.signal?.throwIfAborted()
+      if (["final.json", "abandoned.json", "quarantined.json"].some((file) => existsSync(join(runDir, file)))) {
+        const backfilled = await backfillRunReceipt(
+          options.identity.paths.runtime,
+          runDir,
+          options.receipts,
+          options.warn,
+        )
+        const marked =
+          backfilled.written && keptTemporaries === 0 && (await markReconciled(runDir, name, backfilled.stamp))
+        if (!marked) unsettledRuns += 1
+        continue
+      }
+      unsettledRuns += 1
       const ledger = existsSync(join(runDir, "ledger.json")) ? await readLedgerOrUndefined(runDir) : undefined
       context.signal?.throwIfAborted()
       if (ledger === undefined) {
@@ -117,34 +151,11 @@ export async function reconcileReflectionRuns(
     }
     context.signal?.throwIfAborted()
     await sweepReflectionRunOrphans(context)
+    options.onPassComplete?.({ unsettledRuns, keptCompletionTemporaries })
     return results
   } catch (error) {
     if (context.deferOnSchedulerContention && error instanceof LockContentionError) return []
     throw error
-  }
-}
-
-async function reconcileRunOrQuarantine(
-  context: ReconcileContext,
-  runDir: string,
-  ledger: ReservationRunLedger,
-): Promise<ReflectionRunReconcileResult | undefined> {
-  try {
-    return await reconcileRun(context, runDir, ledger)
-  } catch (error) {
-    if (!(error instanceof RunTerminalClaimUnrecoverableError)) throw error
-    const active = (
-      await context.reservation.readState(context.deferOnSchedulerContention ? { waitTimeoutMs: 0 } : undefined)
-    ).active
-    context.signal?.throwIfAborted()
-    return quarantineRun(
-      context,
-      runDir,
-      ledger.runId,
-      "terminal_claim_unrecoverable",
-      ledger,
-      active?.runId === ledger.runId ? active : undefined,
-    )
   }
 }
 
@@ -168,6 +179,28 @@ async function settleStrandedRun(
   return settled ? { runId, outcome: "failed" } : undefined
 }
 
+/**
+ * Publishes the reconciled marker for the generation the pass appended (`appended`), and only while the run still holds
+ * that generation: the state files are fingerprinted before the stamp is read, and the marker is removed when the stamp
+ * or a fingerprint moved by the time it is written. A publication after that changes a fingerprint, so a later pass
+ * rereads the run.
+ */
+async function markReconciled(runDir: string, runId: string, appended: string | undefined): Promise<boolean> {
+  const state = await stateFingerprints(runDir)
+  if ((await runReceiptStamp(runDir)) !== appended) return false
+  const marker = join(runDir, RUN_RECONCILED_MARKER)
+  await writeRunJsonAtomic(marker, {
+    version: 2,
+    runId,
+    ...(appended === undefined ? {} : { receipt: appended }),
+    state,
+  })
+  if ((await runReceiptStamp(runDir)) === appended && sameFingerprints(state, await stateFingerprints(runDir)))
+    return true
+  await rm(marker, { force: true })
+  return false
+}
+
 async function readLedgerOrUndefined(runDir: string): Promise<ReservationRunLedger | undefined> {
   try {
     return parseReservationRunLedger(await readRunJson<unknown>(join(runDir, "ledger.json")))
@@ -176,110 +209,40 @@ async function readLedgerOrUndefined(runDir: string): Promise<ReservationRunLedg
   }
 }
 
-async function reconcileRun(
-  context: ReconcileContext,
-  runDir: string,
-  ledger: ReservationRunLedger,
-): Promise<ReflectionRunReconcileResult | undefined> {
-  const outcomePath = join(runDir, "outcome.json")
-  const matching = await hasMatchingOutcome(outcomePath, ledger)
-  context.signal?.throwIfAborted()
-  if (matching) {
-    return await finalizeRecordedOutcome(context, runDir, ledger, { recovered: true })
+async function isReconciledRun(runDir: string): Promise<boolean> {
+  const markerPath = join(runDir, RUN_RECONCILED_MARKER)
+  if (!existsSync(markerPath)) return false
+  let recorded: { readonly state?: unknown }
+  try {
+    recorded = await readRunJson(markerPath)
+  } catch {
+    return false
   }
-  if (ledger.launching === true && context.now() <= ledger.hardDeadlineAt) return undefined
-  const supervisor = await classifyRunProcess(ledger.pid, ledger.processStart, context)
-  context.signal?.throwIfAborted()
-  if (ledger.queued === true && (supervisor === "alive" || supervisor === "unknown")) return undefined
-  if (supervisor === "alive" || supervisor === "unknown") {
-    if (context.waitPolicy === "none") return undefined
-    const wait =
-      context.waitForOutcome ??
-      ((path, deadlineAt, signal) => waitForRunSentinel(path, deadlineAt, context.now, signal))
-    await wait(outcomePath, ledger.deadlineAt, context.signal)
-    // The sentinel's abort result is also "timeout". It is NOT evidence the run timed out:
-    // leave its artifacts and reservation intact for the next observer before any terminal claim.
-    context.signal?.throwIfAborted()
-    const refreshed = parseReservationRunLedger(await readRunJson<unknown>(join(runDir, "ledger.json")))
-    const matching = await hasMatchingOutcome(outcomePath, refreshed)
-    context.signal?.throwIfAborted()
-    if (matching) {
-      return await finalizeRecordedOutcome(context, runDir, refreshed, { recovered: true })
-    }
-    if (refreshed.launching === true && context.now() <= refreshed.hardDeadlineAt) return undefined
-    const freshSupervisor = await classifyRunProcess(refreshed.pid, refreshed.processStart, context)
-    context.signal?.throwIfAborted()
-    if (refreshed.queued === true && (freshSupervisor === "alive" || freshSupervisor === "unknown")) return undefined
-    if (freshSupervisor === "unknown" || freshSupervisor === "absent") {
-      return await abandonReservationRun(context, runDir, refreshed)
-    }
-    return freshSupervisor === "alive" ? undefined : await reconcileDeadSupervisor(context, runDir, refreshed)
-  }
-  return await reconcileDeadSupervisor(context, runDir, ledger)
+  // A marker without fingerprints (version 1) is reread once and replaced by the pass that settles the run.
+  if (typeof recorded.state !== "object" || recorded.state === null) return false
+  return sameFingerprints(recorded.state as StateFingerprints, await stateFingerprints(runDir))
 }
 
-async function hasMatchingOutcome(outcomePath: string, ledger: ReservationRunLedger): Promise<boolean> {
-  if (!existsSync(outcomePath)) return false
-  const outcome = await readRunJson<RunOutcome>(outcomePath)
-  return runOutcomeMatchesLedger(ledger, outcome)
+type StateFingerprints = Readonly<Record<string, string | null>>
+
+// inode, size, and nanosecond modification and change times of each state file, or null when it is absent.
+async function stateFingerprints(runDir: string): Promise<StateFingerprints> {
+  const entries = await Promise.all(
+    RUN_STATE_FILES.map(async (file): Promise<readonly [string, string | null]> => {
+      try {
+        const info = await stat(join(runDir, file), { bigint: true })
+        return [file, `${info.ino}:${info.size}:${info.mtimeNs}:${info.ctimeNs}`]
+      } catch (error) {
+        if (error instanceof Error && "code" in error && error.code === "ENOENT") return [file, null]
+        throw error
+      }
+    }),
+  )
+  return Object.fromEntries(entries)
 }
 
-// The child exited on its own after the supervisor died, so a tip it committed may be complete.
-const RECOVER_TIP = { recoverWorktreeTip: true } as const
-const SUPERVISOR_DIED_DETAIL = "reflection supervisor died before publishing an outcome"
-const CHILD_KILLED_AFTER_DEADLINE_DETAIL =
-  "reflection child outlived its deadline after the supervisor died and was killed"
-
-async function reconcileDeadSupervisor(
-  context: ReconcileContext,
-  runDir: string,
-  ledger: ReservationRunLedger,
-): Promise<ReflectionRunReconcileResult | undefined> {
-  let child = await classifyRunProcess(ledger.childPid, ledger.childProcessStart, context)
-  context.signal?.throwIfAborted()
-  if (child === "unknown") return await abandonReservationRun(context, runDir, ledger)
-  if (child === "dead" || child === "absent") {
-    return await failReservationRun(context, runDir, ledger, "failed", deadRunDetail(ledger, child), RECOVER_TIP)
-  }
-  if (context.waitPolicy === "none") return undefined
-  const wait = context.waitUntil ?? ((deadlineAt, signal) => waitForTime(deadlineAt, context.now, signal))
-  await wait(ledger.hardDeadlineAt, context.signal)
-  context.signal?.throwIfAborted()
-  child = await classifyRunProcess(ledger.childPid, ledger.childProcessStart, context)
-  context.signal?.throwIfAborted()
-  if (child === "dead")
-    return await failReservationRun(context, runDir, ledger, "failed", deadRunDetail(ledger, child), RECOVER_TIP)
-  if (child === "unknown") return await abandonReservationRun(context, runDir, ledger)
-  const signal = context.signalProcessGroup ?? signalRecordedProcessGroup
-  if (ledger.childPid !== undefined) signal(ledger.childPid, "SIGTERM")
-  await wait(ledger.deadlineAt, context.signal)
-  context.signal?.throwIfAborted()
-  child = await classifyRunProcess(ledger.childPid, ledger.childProcessStart, context)
-  context.signal?.throwIfAborted()
-  if (child === "unknown") return await abandonReservationRun(context, runDir, ledger)
-  if (child === "alive" && ledger.childPid !== undefined) {
-    signal(ledger.childPid, "SIGKILL")
-    child = await classifyRunProcess(ledger.childPid, ledger.childProcessStart, context)
-    context.signal?.throwIfAborted()
-  }
-  return child === "dead"
-    ? await failReservationRun(
-        context,
-        runDir,
-        ledger,
-        "timed_out",
-        `${CHILD_KILLED_AFTER_DEADLINE_DETAIL}\n${deadProcesses(ledger)}`,
-      )
-    : undefined
-}
-
-function deadRunDetail(ledger: ReservationRunLedger, child: "dead" | "absent"): string {
-  const childState = child === "absent" ? "no child was recorded" : "the child is dead too"
-  return `${SUPERVISOR_DIED_DETAIL}; ${childState}\n${deadProcesses(ledger)}`
-}
-
-function deadProcesses(ledger: ReservationRunLedger): string {
-  return `supervisor pid ${ledger.pid ?? "unknown"}, child pid ${ledger.childPid ?? "unknown"}`
+function sameFingerprints(recorded: StateFingerprints, current: StateFingerprints): boolean {
+  return RUN_STATE_FILES.every((file) => (recorded[file] ?? null) === current[file])
 }
 
 async function directoryNames(path: string): Promise<readonly string[]> {

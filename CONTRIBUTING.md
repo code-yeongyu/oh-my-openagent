@@ -24,6 +24,7 @@ First off, thanks for taking the time to contribute! This document provides guid
 - [Security](#security)
 - [QA Discipline](#qa-discipline)
 - [Pull Request Process](#pull-request-process)
+  - [Contributor license agreement](#contributor-license-agreement)
   - [PR Checklist](#pr-checklist)
 - [Publishing](#publishing)
 - [Getting Help](#getting-help)
@@ -61,7 +62,7 @@ If English isn't your first language, don't worry! We value your contributions r
 
 ### Prerequisites
 
-- **Bun** 1.4.4 (CI-pinned) - The only package manager for the workspace itself
+- **Bun** 1.5.0 (CI-pinned) - The only package manager for the workspace itself
 - **Node** 24 - Required for vendored packages (lsp-tools-mcp, lsp-daemon, git-bash-mcp) and the Codex plugin build via npm
 - **git** - Version control
 - **tmux** (optional) - Enables the `interactive_bash` tool and Team Mode visualization
@@ -133,7 +134,7 @@ All harnesses delegate to these scripts:
 
 | Harness | Wiring |
 | ------- | ------ |
-| GitHub Codespaces / VS Code Dev Containers | `.devcontainer/devcontainer.json` runs `postCreateCommand: script/agent/setup.sh` on `.devcontainer/Dockerfile` (Node 24 + Bun 1.4.4 + tmux) |
+| GitHub Codespaces / VS Code Dev Containers | `.devcontainer/devcontainer.json` runs `postCreateCommand: script/agent/setup.sh` on `.devcontainer/Dockerfile` (Node 24 + Bun 1.5.0 + tmux) |
 | Plain Docker | `script/agent/docker-dev.sh` builds the Dockerfile and opens a shell |
 | Cursor cloud agents | `.cursor/environment.json` `install` runs setup on environment creation |
 | Claude Code | `.claude/settings.json` `SessionStart` hook runs setup; `SessionEnd` hook launches cleanup |
@@ -229,7 +230,8 @@ bun run clean
 # Rebuild from scratch
 bun run clean && bun run build
 
-# Build schema only (after modifying packages/omo-opencode/src/config/schema/)
+# Build the config schemas into dist/ (after modifying a config schema). Never commit assets/*.schema.json:
+# only the release writes them (#13256).
 bun run build:schema
 
 # Run the root Bun test suite
@@ -271,7 +273,7 @@ Tests are co-located as `*.test.ts` files and follow a given/when/then style.
 3. Set the static `.mode` property on the factory to `"primary"`, `"subagent"`, or `"all"`
 4. Add the factory to the `agentSources` record in `packages/omo-opencode/src/agents/builtin-agents.ts`
 5. Add the new name to the `BuiltinAgentName` union in `packages/omo-opencode/src/agents/types.ts` AND to `BuiltinAgentNameSchema` (plus `OverridableAgentNameSchema` if it should be user-overridable) in `packages/omo-opencode/src/config/schema/agent-names.ts`. The schema enum is what `build:schema` emits, so updating only `types.ts` will not change the published JSON schema.
-6. Run `bun run build:schema` to regenerate the JSON schema
+6. Run `bun run build:schema` to check the generated JSON schema in `dist/`; do not commit `assets/*.schema.json`, the next release regenerates it (#13256)
 7. Special agents (Sisyphus, Hephaestus, Atlas, Prometheus) have dedicated wiring under `packages/omo-opencode/src/agents/builtin-agents/`; a plain subagent only needs the `agentSources` entry from step 4
 
 ```typescript
@@ -354,6 +356,12 @@ Any change to `packages/omo-opencode` (the OpenCode side) must be QA'd with the 
 6. **Push** to your fork and create a Pull Request
 7. **Describe** your changes clearly in the PR description
 
+### Contributor license agreement
+
+The `cla` check matches [CLA](CLA.md) signatures to linked GitHub commit authors. When the CLA Assistant posts its instructions, review the agreement and use the exact signing comment it provides from the GitHub account linked to your commits.
+
+If you posted the signing comment before the assistant's instructions arrived, comment `recheck` on the same pull request after those instructions appear. The assistant checks the existing signing comment. Look for the `cla` check to pass.
+
 ### PR Checklist
 
 - [ ] Code follows project conventions
@@ -366,15 +374,9 @@ Any change to `packages/omo-opencode` (the OpenCode side) must be QA'd with the 
 - [ ] Updated documentation if needed (README, AGENTS.md)
 - [ ] No version changes in `package.json`
 
-### CI on pull requests: Linux only, macOS/Windows on request
+### CI: Linux on pull requests, every OS after merge
 
-Pull request CI runs on Linux. macOS and Windows run after merge, on the push to `dev`, and in the release workflows. To run them on a pull request, add the `ci:full-matrix` label. The label is honored only when the diff touches a platform-specific path (native crates, launchers, platform packages, OS-named files) or the PR body contains this line:
-
-```
-Platform-reason: <why this change needs macOS/Windows on the pull request>
-```
-
-Without either, the label's gate fails within seconds and CI stays on Linux. Add the line and re-apply the label, or remove the label.
+Pull request CI runs the light Linux checks: lint ratchet, typecheck, build, the Linux test parts and the Linux Codex/Senpi compatibility suites. A pull request merges once they are green. A pull request also runs the macOS legs, the Windows legs or both when its change can behave differently there (#16456, #16737): platform paths and tokens, process spawning, divergent fs calls, a platform branch in the changed lines, and every global input (`package.json`, lockfiles, bunfig, tsconfig, CI files, the test preload). A path the rules do not map runs both. The rules live in `script/ci-platform-rules.mjs`, and `ci-mode`'s job summary names the path and rule that decided each OS. Pull requests hold at most three of the account's hosted macOS runners at once (one queued concurrency group per slot), so a release never queues behind them; a red full run on `dev` names every pull request in its range that skipped the failing OS (`script/ci-scope-canary.ts`). Every push to `dev` runs the full matrix (Linux, macOS, Windows). If that run goes red, the `Auto-revert` workflow opens a pull request that reverts the merge that turned `dev` red, comments on the original pull request, and merges the revert once its own CI is green. Land the change again in a new pull request that carries the fix.
 
 ## Publishing
 

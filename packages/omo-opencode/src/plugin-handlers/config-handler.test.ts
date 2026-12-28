@@ -808,30 +808,6 @@ describe("default_agent behavior with Sisyphus orchestration", () => {
     expect(config.default_agent).toBe(getAgentDisplayName("sisyphus"))
   })
 
-  test("uses canonical default_agent display name so OpenCode lookups match emitted agent keys", async () => {
-    // given
-    const pluginConfig = createPluginConfig({})
-    const config: Record<string, unknown> = {
-      model: "anthropic/claude-opus-4-7",
-      default_agent: "hephaestus",
-      agent: {},
-    }
-    const handler = createConfigHandler({
-      ctx: { directory: "/tmp" },
-      pluginConfig,
-      modelCacheState: {
-        anthropicContext1MEnabled: false,
-        modelContextLimitsCache: new Map(),
-      },
-    })
-
-    // when
-    await handler(config)
-
-    // then
-    expect(config.default_agent).toBe(getAgentDisplayName("hephaestus"))
-  })
-
   test("sets default_agent to sisyphus when configured default_agent is empty after trim", async () => {
     // given
     const pluginConfig = createPluginConfig({})
@@ -910,17 +886,17 @@ describe("default_agent behavior with Sisyphus orchestration", () => {
 })
 
 describe("Prometheus category config resolution", () => {
-  test("resolves ultrabrain category config", () => {
+  test("resolves deep category config", () => {
     // given
-    const categoryName = "ultrabrain"
+    const categoryName = "deep"
 
     // when
     const config = resolveCategoryConfig(categoryName)
 
     // then
     expect(config).toBeDefined()
-    expect(config?.model).toBe("openai/gpt-6-astra")
-    expect(config?.variant).toBe("max")
+    expect(config?.model).toBe("openai/gpt-6.3-astra")
+    expect(config?.variant).toBe("medium")
   })
 
   test("resolves visual-engineering category config", () => {
@@ -932,14 +908,15 @@ describe("Prometheus category config resolution", () => {
 
     // then
     expect(config).toBeDefined()
-    expect(config?.model).toBe("google/gemini-4-argon")
+    expect(config?.model).toBe("anthropic/claude-fable-5-2")
+    expect(config?.variant).toBe("max")
   })
 
   test("user categories override default categories", () => {
     // given
-    const categoryName = "ultrabrain"
+    const categoryName = "deep"
     const userCategories: Record<string, CategoryConfig> = {
-      ultrabrain: {
+      deep: {
         model: "google/antigravity-claude-opus-4-5-thinking",
         temperature: 0.1,
       },
@@ -967,7 +944,7 @@ describe("Prometheus category config resolution", () => {
 
   test("falls back to default when user category has no entry", () => {
     // given
-    const categoryName = "ultrabrain"
+    const categoryName = "deep"
     const userCategories: Record<string, CategoryConfig> = {
       "visual-engineering": {
         model: "custom/visual-model",
@@ -979,8 +956,8 @@ describe("Prometheus category config resolution", () => {
 
     // then - falls back to DEFAULT_CATEGORIES
     expect(config).toBeDefined()
-    expect(config?.model).toBe("openai/gpt-6-astra")
-    expect(config?.variant).toBe("max")
+    expect(config?.model).toBe("openai/gpt-6.3-astra")
+    expect(config?.variant).toBe("medium")
   })
 
   test("preserves all category properties (temperature, top_p, tools, etc.)", () => {

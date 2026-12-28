@@ -114,7 +114,7 @@ export function reconcileStaleWorks(
       projectWorkToMirror(nextState, mirrorWork)
     }
 
-    return writeBoulderState(directory, nextState) ? { demoted, written: true } : NO_CHANGES
+    return writeBoulderState(directory, nextState).ok ? { demoted, written: true } : NO_CHANGES
   } catch {
     return NO_CHANGES
   }
@@ -154,7 +154,7 @@ function resolveLastActivityMs(input: {
  * layouts, flat at the root). Only session directories that look like one of `sessionCwds` are
  * read: an agent home accumulates thousands of them and reading them all costs seconds.
  */
-export function findNewestSessionTranscriptMs(input: {
+function findNewestSessionTranscriptMs(input: {
   sessionsDirectory: string
   sessionIds: readonly string[]
   sessionCwds: readonly (string | undefined)[]

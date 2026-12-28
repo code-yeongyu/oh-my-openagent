@@ -1,5 +1,6 @@
 import type { ThreadDataError } from "../contracts"
-import { threadToolFailure, type ThreadErrorCode } from "../errors"
+import { threadToolFailure } from "../errors"
+import type { ThreadOperationErrorCode as OperationCode } from "../operation-errors"
 
 /**
  * Every way placing a new thread's folder can fail (cwd checks and worktree creation, on either device). Each reason
@@ -22,12 +23,12 @@ export type FolderFailureReason =
   | "git_failed"
   | "worktree_left_behind"
 
-const TABLE: Readonly<Record<FolderFailureReason, { readonly code: ThreadErrorCode; readonly next: string }>> = {
+const TABLE: Readonly<Record<FolderFailureReason, { readonly code: OperationCode; readonly next: string }>> = {
   folder_missing: { code: "invalid_arguments", next: "Pass an existing folder as cwd; nothing was created." },
   not_a_directory: { code: "invalid_arguments", next: "Pass a folder, not a file, as cwd; nothing was created." },
   relative_path: {
     code: "invalid_arguments",
-    next: "Pass an absolute folder; on another device use a path of that device (thread_list with all_scope shows its folders).",
+    next: "Pass an absolute folder; on another device use a path of that device (thread_list with all_scope, tool.thread_list({ all_scope: true }) in an eval cell, shows its folders).",
   },
   not_a_git_repo: {
     code: "invalid_arguments",
@@ -51,7 +52,7 @@ const TABLE: Readonly<Record<FolderFailureReason, { readonly code: ThreadErrorCo
     next: "A folder already exists where the worktree would go; pass another worktree.branch.",
   },
   no_space: {
-    code: "host_unavailable",
+    code: "device_unavailable",
     next: "Free disk space on that device, then retry; nothing was created.",
   },
   permission_denied: {
@@ -59,7 +60,10 @@ const TABLE: Readonly<Record<FolderFailureReason, { readonly code: ThreadErrorCo
     next: "The device user cannot write there; fix the folder's permissions or pick another cwd, then retry.",
   },
   git_unavailable: { code: "unsupported", next: "Install git on that device, or drop worktree." },
-  git_timeout: { code: "host_unavailable", next: "git did not answer in time on that device; retry once it is idle." },
+  git_timeout: {
+    code: "device_unavailable",
+    next: "git did not answer in time on that device; retry once it is idle.",
+  },
   git_failed: { code: "invalid_arguments", next: "Read details.stderr, fix the repository state, then retry." },
   worktree_left_behind: {
     code: "partial_commit",

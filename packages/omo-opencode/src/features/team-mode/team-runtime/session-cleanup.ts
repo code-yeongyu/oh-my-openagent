@@ -9,7 +9,6 @@ export {
   clearSessionTeamRunCleanupRegistry,
   getSessionCreatedTeamRunIds,
   registerTeamRunForSessionCleanup,
-  unregisterTeamRunForSessionCleanup,
 } from "./session-team-run-registry"
 
 export type SessionTeamCleanupReport = {

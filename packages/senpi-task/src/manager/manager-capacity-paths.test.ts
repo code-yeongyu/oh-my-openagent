@@ -13,6 +13,7 @@ import {
   settings,
   tempProject,
 } from "./__fixtures__/manager-fakes"
+import { ownedTaskState } from "../store/__fixtures__/owned-task-state"
 
 const primary = "vendor-a/primary"
 const next = "vendor-b/next"
@@ -163,7 +164,7 @@ describe("TaskManager capacity paths", () => {
   })
 
   test("#given persistence fails after acquire #when spawning #then the lease is released and no child starts", async () => {
-    const inner = createTaskRecordStore({ project_dir: tempProject() })
+    const inner = createTaskRecordStore(ownedTaskState(tempProject()))
     let failReplace = true
     const store: TaskRecordStore = {
       ...inner,
@@ -181,7 +182,9 @@ describe("TaskManager capacity paths", () => {
     const failed = await manager.start(baseSpec({ name: "failed" }))
     const nextTask = await manager.start(baseSpec({ name: "next" }))
 
-    expect(failed).toMatchObject({ kind: "start_failed", error_message: "spawn bookkeeping failed" })
+    expect(failed.kind).toBe("start_failed")
+    if (failed.kind !== "start_failed") throw new Error("expected failure")
+    expect(failed.error_message).toContain("injected persistence failure")
     expect(nextTask).toMatchObject({ kind: "started", status: "running" })
     expect(runner.startedSpecs).toHaveLength(1)
   })

@@ -11,7 +11,7 @@
 // Lookups run on the tool-result path, so every filesystem answer comes from the asynchronous,
 // per-session memo in `project-scope-fs.ts`; no call here touches the filesystem synchronously.
 
-import { homedir } from "node:os"
+import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path"
 
 import { resolveMemoryRoot, MEMORY_ROOT_ENV_VAR } from "./layout"
@@ -141,7 +141,7 @@ export function createProjectIdentityResolver(options: ProjectIdentityResolverOp
   async function prepareOnce(): Promise<ScopeRoots> {
     const scope = await settle(() => ({
       session: realPathOrResolved(sessionCwd),
-      home: realPathOrResolved(homedir()),
+      home: realPathOrResolved(userHomeDir()),
       memory: realPathOrResolved(options.memoryRoot ?? resolveMemoryRoot(env, sessionCwd)),
     }))
     await scanSessionTree(scope)

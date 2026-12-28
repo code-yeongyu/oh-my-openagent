@@ -1,8 +1,5 @@
-import { readFileSync } from "node:fs"
-import { join } from "node:path"
 import { describe, expect, test } from "bun:test"
-
-const SCHEMA_PATH = join(import.meta.dir, "..", "assets", "omo.schema.json")
+import { createOmoJsonSchema } from "../script/build-omo-schema-document"
 
 type JsonRecord = Record<string, unknown>
 
@@ -25,10 +22,11 @@ function child(node: unknown, key: string): unknown {
   return node[key]
 }
 
+// The generator's output, not the committed assets/omo.schema.json: that file describes the last release (#13256).
 describe("omo.schema.json identifiers (#6444)", () => {
-  test("#given the committed omo schema #when every $id is collected #then no $id names more than one schema", () => {
+  test("#given the generated omo schema #when every $id is collected #then no $id names more than one schema", () => {
     // given
-    const schema: unknown = JSON.parse(readFileSync(SCHEMA_PATH, "utf-8"))
+    const schema: unknown = createOmoJsonSchema()
     const found = new Map<string, string[]>()
 
     // when
@@ -41,7 +39,7 @@ describe("omo.schema.json identifiers (#6444)", () => {
 
   test("#given the top-level and per-profile [opencode] blocks #when read #then both point at the one embedded definition with a local reference", () => {
     // given
-    const schema: unknown = JSON.parse(readFileSync(SCHEMA_PATH, "utf-8"))
+    const schema: unknown = createOmoJsonSchema()
     const properties = child(schema, "properties")
     const profile = child(child(properties, "profiles"), "additionalProperties")
 

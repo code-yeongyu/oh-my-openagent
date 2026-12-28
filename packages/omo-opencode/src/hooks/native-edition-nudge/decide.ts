@@ -71,16 +71,3 @@ export function decideNativeEditionNudge(input: NudgeDecisionInput): NudgeDecisi
 
   return { show: true, reason: "eligible", nextState: shownState(current, input.now, input.version) }
 }
-
-export function snoozedState(previous: NudgeState, now: number, version: string, snoozeMs: number): NudgeState {
-  return { ...previous, nextEligibleAt: now + snoozeMs, decision: "snoozed", decidedAt: now, writtenBy: version }
-}
-
-export function decidedState(
-  previous: NudgeState,
-  now: number,
-  version: string,
-  decision: "never" | "migrated",
-): NudgeState {
-  return { ...previous, decision, decidedAt: now, writtenBy: version }
-}

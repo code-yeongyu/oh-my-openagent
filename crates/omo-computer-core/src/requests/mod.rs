@@ -4,6 +4,7 @@
 //! its reader names it; `protocol_test::readers` parses these files and fails on any field a
 //! reader binds but never uses, and on any schema member no reader binds.
 
+mod apps;
 mod exec;
 mod host;
 mod legacy;
@@ -13,6 +14,7 @@ mod session;
 mod settings;
 mod wait;
 
+pub use apps::{read_apps_get, read_apps_release, AppRequest};
 pub use exec::{
     read_apps_open, read_apps_quit, read_click, read_clipboard_write, read_drag, read_key_down,
     read_key_up, read_menu_select, read_mouse_down, read_mouse_up, read_move, read_paste,
@@ -20,7 +22,7 @@ pub use exec::{
     read_window_frame, CallAuthority, ExecRequest, SendPolicy, Verb, WindowVerb,
 };
 pub use host::{
-    read_advance_clock, read_cancel, read_control_grant, read_stop_path_resume,
+    read_advance_clock, read_cancel, read_control_grant, read_cursor_trace, read_stop_path_resume,
     read_stop_path_start, read_stop_path_stop, HostRequest,
 };
 pub use legacy::{

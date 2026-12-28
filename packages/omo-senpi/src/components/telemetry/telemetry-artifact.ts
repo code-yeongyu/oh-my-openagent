@@ -102,6 +102,16 @@ const EVENT_SCOPED_KEYS: Readonly<Record<string, ReadonlySet<string>>> = {
   "omo.usage.total_tokens": new Set(["turn_completed"]),
 }
 
+/** PostHog properties the relay joins back from integer wire attributes (#15976: the wave-size histogram). */
+const JOINED_PROPERTIES: TelemetryArtifact["joined_properties"] = {
+  "omo.parallelism_summary": {
+    non_eval_wave_size_histogram: {
+      from: Array.from({ length: 8 }, (_, index) => `omo.non_eval_wave_size_b${index + 1}`),
+      separator: ":",
+    },
+  },
+}
+
 /** PostHog properties that are derived from a wire attribute rather than sent (D-P: cost_usd). */
 const DERIVED_PROPERTIES: Readonly<
   Record<string, { readonly from: string; readonly divide_by: number; readonly events: ReadonlySet<string> }>
@@ -113,6 +123,7 @@ export type ArtifactAttribute = {
   readonly type: "boolean" | "number" | "string"
   readonly values?: readonly string[]
   readonly pattern?: string
+  readonly list?: { readonly counted: boolean; readonly max_items: number }
   readonly integer?: boolean
   readonly min?: number
   readonly max?: number
@@ -138,6 +149,10 @@ export type TelemetryArtifact = {
   readonly values: Readonly<Record<string, ValueTable>>
   readonly resource_projections: Record<string, Record<string, string>>
   readonly derived_properties: Record<string, Record<string, { readonly from: string; readonly divide_by: number }>>
+  readonly joined_properties: Record<
+    string,
+    Record<string, { readonly from: readonly string[]; readonly separator: ":" }>
+  >
   readonly sha256: string
 }
 
@@ -184,7 +199,8 @@ function attribute(
       `${owner}.${property}: string property without values or pattern; declare it in event-schema-constraints.ts`,
     )
   }
-  return { type: schema.type, ...constraint, required, posthog_name: OTEL_NAME_OVERRIDES[property] ?? property }
+  // The wire key may be renamed for the collector's field-name rule; the PostHog name stays the client's own (#15976).
+  return { type: schema.type, ...constraint, required, posthog_name: property }
 }
 
 function sortedObject<T>(entries: Iterable<readonly [string, T]>): Record<string, T> {
@@ -200,6 +216,11 @@ function eventAttributes(
 } {
   const attributes: [string, ArtifactAttribute][] = [
     ["log.record.uid", { type: "string", pattern: UUID_PATTERN, required: true, posthog_name: "event_id" }],
+    // Wire-only (the dual-send dedupe, #15811): the client sets it on a record whose native PostHog
+    // twin it already delivered, and the collector's relay then skips mirroring that record into
+    // PostHog. Absent means the native sink was not live, and the relayed copy stays that session's
+    // only PostHog row. Never a PostHog property: marked records are not relayed at all.
+    ["omo.native_delivered", { type: "boolean", required: false, posthog_name: "native_delivered" }],
   ]
   const projection: Record<string, string> = {}
   for (const [property, schema] of Object.entries(properties)) {
@@ -209,7 +230,14 @@ function eventAttributes(
       // The OTel wire carries the cost as an integer (rule.from); the relay derives the PostHog value (derived_properties).
       attributes.push([
         derived.from,
-        { type: "number", integer: true, min: 0, max: 1e10, required: isPropertyRequired(event, property) },
+        {
+          type: "number",
+          integer: true,
+          min: 0,
+          max: 1e10,
+          required: isPropertyRequired(event, property),
+          posthog_name: "cost_1e4",
+        },
       ])
       continue
     }
@@ -245,6 +273,27 @@ function turnGenAiAttributes(): [string, ArtifactAttribute][] {
       { type: "string", values: MODEL_VALUES, required: false, posthog_name: "response_model_id" },
     ],
   ]
+}
+
+/**
+ * The OTLP sender's own spool-loss report (telemetry-core otlp-sender-core.ts): one record per cause with a count,
+ * emitted by the transport rather than captured, so it has no entry in OMO_NATIVE_EVENT_SCHEMAS. The causes are
+ * telemetry-core's DropReason; the key is `cause` because the collector forbids the `reason` suffix.
+ */
+const CLIENT_DROPPED_CAUSES = ["evicted", "expired", "rejected", "corrupt", "write_failed"] as const
+
+function clientDroppedAttributes(): AttributeMap {
+  return sortedObject<ArtifactAttribute>([
+    ["log.record.uid", { type: "string", pattern: UUID_PATTERN, required: true, posthog_name: "event_id" }],
+    [
+      "omo.dropped.cause",
+      { type: "string", values: CLIENT_DROPPED_CAUSES, required: true, posthog_name: "dropped_cause" },
+    ],
+    [
+      "omo.dropped.count",
+      { type: "number", integer: true, min: 0, max: 1e9, required: true, posthog_name: "dropped_count" },
+    ],
+  ])
 }
 
 function turnSpanAttributes(): AttributeMap {
@@ -354,6 +403,7 @@ export function buildTelemetryArtifacts(
       }
     }
   }
+  events["omo.client_dropped"] = clientDroppedAttributes()
   return PRODUCTS.map((spec) => {
     const body = {
       artifact_format: 1 as const,
@@ -370,6 +420,7 @@ export function buildTelemetryArtifacts(
       values: SEMCONV_MAP.values,
       resource_projections: sortedObject(Object.entries(projections)),
       derived_properties: sortedObject(Object.entries(derived)),
+      joined_properties: JOINED_PROPERTIES,
     }
     return { ...body, sha256: artifactSha256(body) }
   })

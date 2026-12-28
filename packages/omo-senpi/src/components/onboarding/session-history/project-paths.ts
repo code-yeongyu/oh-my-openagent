@@ -1,4 +1,5 @@
-import { homedir, tmpdir } from "node:os"
+import { tmpdir } from "node:os"
+import { omoHomeDir, userHomeDir } from "@oh-my-opencode/utils/home-directory"
 import { isAbsolute, join, resolve } from "node:path"
 
 import { realPathOr, statOrNull, type SessionHistoryFileStats, type SessionHistoryFs } from "./session-history-fs"
@@ -59,7 +60,7 @@ export interface ProjectPathRules {
  * the configured ones and the conventional `.omo-app/worktrees` / legacy `.t3/worktrees` layouts).
  */
 export function createProjectPathRules(input: ProjectPathRulesInput): ProjectPathRules {
-  const homeDir = resolve(input.homeDir ?? homedir())
+  const homeDir = resolve(input.homeDir ?? userHomeDir())
   const caseFold = (input.platform ?? process.platform) === "win32"
   // `/private/tmp` is what macOS reports for sessions started in `/tmp`.
   const excludedRoots = new Set(
@@ -70,7 +71,9 @@ export function createProjectPathRules(input: ProjectPathRulesInput): ProjectPat
   const excludedAncestors = [
     join(homeDir, "Downloads"),
     join(homeDir, "Documents", "Codex"),
-    ...(input.excludedDirectories ?? [join(homeDir, ".omo")]).map((directory) => resolve(directory)),
+    ...(input.excludedDirectories ?? [omoHomeDir(process.env, homeDir), omoHomeDir({}, homeDir)]).map((directory) =>
+      resolve(directory),
+    ),
     ...(input.managedWorktreeDirectories ?? []).map((directory) => resolve(directory)),
   ].map((directory) => normalizeForPrefixMatch(directory, caseFold))
 

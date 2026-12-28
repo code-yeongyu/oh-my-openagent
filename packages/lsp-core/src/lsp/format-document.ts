@@ -4,7 +4,7 @@ import type { LspClient } from "./client.js"
 import type { FormattingOptions, TextEdit } from "./types.js"
 import { normalizeTextEdits } from "./workspace-edit-text.js"
 
-export const DEFAULT_FORMATTING_OPTIONS: FormattingOptions = {
+const DEFAULT_FORMATTING_OPTIONS: FormattingOptions = {
   tabSize: 4,
   insertSpaces: false,
   trimTrailingWhitespace: true,

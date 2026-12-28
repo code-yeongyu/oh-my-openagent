@@ -1,4 +1,4 @@
-// Vendored from sisyphuslabs/omo-relay-daemon@edd2ee496fc5b4166f23c4d1cbfb4ed5b9099bb6 packages/local-api/src/validate-shapes.ts
+// Vendored from sisyphuslabs/omo-relay-daemon@dbc3ff7841c93b901476842f242d4bc9fb711604 packages/local-api/src/validate-shapes.ts
 import { SESSION_DEVICE_MAX_CHARS, SESSION_ID_MAX_CHARS } from "./spec-proto.ts";
 import type {
   DeviceRef,
@@ -6,11 +6,13 @@ import type {
   ErrorBody,
   PathRefusal,
   Policy,
+  PolicyBlocker,
   ReadEntry,
   SnapshotBody,
   Status,
 } from "./protocol.ts";
 import { SNAPSHOT_OPTIONAL_FIELDS, snapshotFromOf } from "./validate-snapshot-from.ts";
+import { engineHealthRowsOf } from "./validate-engine-health.ts";
 import {
   absolutePath,
   bool,
@@ -34,10 +36,13 @@ import {
   ERROR_CODES,
   PATH_REFUSAL_PROBLEMS,
   POLICY_STATES,
+  POLICY_WAIT_REASONS,
+  POLICY_WAITING_STATES,
   STATUS_STATES,
   THIS_DEVICE_STATES,
 } from "./vocabulary.ts";
 import { SIGN_IN_REASONS, type StatusDetail } from "./protocol-status.ts";
+import { DEVICE_PRESENCES } from "./protocol.ts";
 import { aliasErrorFields } from "./validate-session-answer.ts";
 import { statusUpdateOf } from "./validate-update.ts";
 
@@ -66,15 +71,27 @@ export const deviceRef = (v: unknown, what = "device", fields: FieldCheck = exac
   };
 };
 
+const blockerOf = (v: unknown): PolicyBlocker => {
+  const m = known(v, ["device", "label", "reason", "action"], [], "policy.blocker");
+  return {
+    device: deviceId(m["device"]),
+    label: text(m["label"], LABEL_MAX_CHARS, "policy.blocker.label", 0),
+    reason: oneOf(POLICY_WAIT_REASONS, m["reason"], "policy.blocker.reason"),
+    // The action names the device by its label (up to LABEL_MAX_CHARS), so it takes the reason bound.
+    action: nullable(m["action"], (a) => text(a, REASON_MAX_CHARS, "policy.blocker.action")),
+  };
+};
+
 const policyOf = (v: unknown): Policy => {
   const m = known(
     v,
     ["state", "generation", "this_device", "homes_pending", "unacked"],
-    [],
+    ["waiting", "blocker"],
     "policy",
   );
   const unacked = m["unacked"];
   if (!Array.isArray(unacked)) return fail("policy.unacked");
+  const { waiting, blocker } = m;
   return {
     state: oneOf(POLICY_STATES, m["state"], "policy.state"),
     generation: millis(m["generation"], "policy.generation"),
@@ -87,6 +104,10 @@ const policyOf = (v: unknown): Policy => {
         label: text(entry["label"], LABEL_MAX_CHARS, "label", 0),
       };
     }),
+    ...(waiting === undefined
+      ? {}
+      : { waiting: oneOf(POLICY_WAITING_STATES, waiting, "policy.waiting") }),
+    ...(blocker === undefined ? {} : { blocker: blockerOf(blocker) }),
   };
 };
 
@@ -94,10 +115,10 @@ export const statusOf = (v: unknown): Status => {
   const m = known(
     v,
     ["state", "since_ms", "device", "origin_configured", "enabled"],
-    ["detail", "policy", "update", "exe"],
+    ["detail", "policy", "update", "exe", "engines"],
     "status",
   );
-  const { detail, policy, update, exe } = m;
+  const { detail, policy, update, exe, engines } = m;
   return {
     state: oneOf(STATUS_STATES, m["state"], "status.state"),
     since_ms: millis(m["since_ms"], "status.since_ms"),
@@ -108,6 +129,7 @@ export const statusOf = (v: unknown): Status => {
     ...(policy === undefined ? {} : { policy: policyOf(policy) }),
     ...(update === undefined ? {} : { update: statusUpdateOf(update) }),
     ...(exe === undefined ? {} : { exe: absolutePath(exe, "status.exe") }),
+    ...(engines === undefined ? {} : { engines: engineHealthRowsOf(engines) }),
   };
 };
 
@@ -127,10 +149,10 @@ export const deviceRowOf = (v: unknown): DeviceRow => {
   const m = known(
     v,
     ["device", "label", "kind", "platform", "last_seen_ms", "online"],
-    ["managed"],
+    ["managed", "presence", "current"],
     "device row",
   );
-  const managed = m["managed"];
+  const { managed, presence, current } = m;
   return {
     device: deviceId(m["device"]),
     label: text(m["label"], LABEL_MAX_CHARS, "label", 0),
@@ -139,6 +161,8 @@ export const deviceRowOf = (v: unknown): DeviceRow => {
     last_seen_ms: nullable(m["last_seen_ms"], (t) => millis(t, "last_seen_ms")),
     online: bool(m["online"], "online"),
     ...(managed === undefined ? {} : { managed: bool(managed, "managed") }),
+    ...(presence === undefined ? {} : { presence: oneOf(DEVICE_PRESENCES, presence, "presence") }),
+    ...(current === undefined ? {} : { current: bool(current, "current") }),
   };
 };
 

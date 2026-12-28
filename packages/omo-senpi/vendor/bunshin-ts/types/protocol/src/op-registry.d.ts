@@ -23,7 +23,7 @@ export type OpRegistryEntry = {
     readonly resultSchema: TSchema;
     readonly errors: readonly RegistryError[];
 };
-export declare const OP_REGISTRY: readonly [OpRegistryEntry, OpRegistryEntry, OpRegistryEntry, OpRegistryEntry, OpRegistryEntry, OpRegistryEntry, OpRegistryEntry, OpRegistryEntry, OpRegistryEntry, OpRegistryEntry, OpRegistryEntry, OpRegistryEntry, OpRegistryEntry, OpRegistryEntry, OpRegistryEntry, OpRegistryEntry, OpRegistryEntry, OpRegistryEntry, OpRegistryEntry, OpRegistryEntry, OpRegistryEntry, OpRegistryEntry, OpRegistryEntry, OpRegistryEntry, OpRegistryEntry, OpRegistryEntry, OpRegistryEntry, OpRegistryEntry, OpRegistryEntry];
+export declare const OP_REGISTRY: readonly [OpRegistryEntry, OpRegistryEntry, OpRegistryEntry, OpRegistryEntry, OpRegistryEntry, OpRegistryEntry, OpRegistryEntry, OpRegistryEntry, OpRegistryEntry, OpRegistryEntry, OpRegistryEntry, OpRegistryEntry, OpRegistryEntry, OpRegistryEntry, OpRegistryEntry, OpRegistryEntry, OpRegistryEntry, OpRegistryEntry, OpRegistryEntry, OpRegistryEntry, OpRegistryEntry, OpRegistryEntry, OpRegistryEntry, OpRegistryEntry, OpRegistryEntry, OpRegistryEntry, OpRegistryEntry];
 export declare const OP_EFFECTS: Readonly<Record<string, OpEffect>>;
 export declare const OP_EXPOSURE: Readonly<Record<string, OpExposure>>;
 export declare const CAPABILITY_GROUPS: Readonly<Record<string, readonly string[]>>;
@@ -67,8 +67,5 @@ export declare const protocolOpRegistry: {
         readonly TRANSFER_MAX_STREAM_MS: 900000;
         readonly TRANSFER_IDLE_TIMEOUT_MS: 30000;
         readonly TRANSFER_REDEEM_TIMEOUT_MS: 5000;
-        readonly TREE_TRANSFER_BUDGET_MS: 600000;
-        readonly TREE_ARCHIVE_MAX_BYTES: 268435456;
-        readonly TREE_ARCHIVE_FORMATS: readonly ["tar+gzip"];
     };
 };

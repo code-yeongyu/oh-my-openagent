@@ -1,8 +1,8 @@
-import { expect, jest, test } from "bun:test"
+import { expect, jest, spyOn, test } from "bun:test"
 import { createServer, connect, Socket } from "node:net"
 import { once } from "node:events"
 import { accountSourceFromSelection } from "../device-session/selected-account-source"
-import { attachDesktopSyncChannel } from "./channel"
+import { attachDesktopSyncChannel, LISTENER_FAILED } from "./channel"
 
 async function pair() {
   const server = createServer()
@@ -255,6 +255,44 @@ test("delivers its own child's events and stops at 64 requests in flight", async
     channel.close()
     await Promise.all(inFlight)
   } finally {
+    engine.destroy()
+    peer.destroy()
+  }
+})
+
+test("a throwing event listener is reported and isolated: the channel and the other listeners keep going (#11797)", async () => {
+  const { channel, engine, peer } = await connected(() => {})
+  const warn = spyOn(process, "emitWarning").mockImplementation(() => undefined)
+  try {
+    // given one listener that throws a message carrying memory text, and one that records
+    const events: unknown[] = []
+    let next = Promise.withResolvers<void>()
+    channel.onEvent(() => {
+      throw new TypeError("memory text canary")
+    })
+    channel.onEvent((event) => {
+      events.push(event)
+      next.resolve()
+    })
+
+    // when two events arrive
+    const event = { event: "connected", child: "test-child", handle: "h", connected: true }
+    peer.write(`${JSON.stringify(event)}\n`)
+    await next.promise
+    next = Promise.withResolvers<void>()
+    peer.write(`${JSON.stringify({ ...event, connected: false })}\n`)
+    await next.promise
+
+    // then both reached the healthy listener, the channel is still open, and each failure was reported by class only
+    expect(events).toEqual([event, { ...event, connected: false }])
+    expect(channel.signal.aborted).toBe(false)
+    expect(warn.mock.calls).toEqual([
+      ["a memory sync desktop event listener threw (TypeError)", { code: LISTENER_FAILED }],
+      ["a memory sync desktop event listener threw (TypeError)", { code: LISTENER_FAILED }],
+    ])
+  } finally {
+    warn.mockRestore()
+    channel.close()
     engine.destroy()
     peer.destroy()
   }

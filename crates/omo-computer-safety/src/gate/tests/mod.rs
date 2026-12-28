@@ -58,7 +58,7 @@ pub(super) fn terminal() -> Vec<PointTarget> {
 /// A self set holding the terminal (the host's addition).
 pub(super) fn self_set() -> SelfSet {
     SelfSet::compute(&SelfSetInputs {
-        own_pid: 100,
+        own_pid: Some(100),
         snapshot: &ProcessSnapshot::default(),
         brain_locks: &[],
         brain_names: &[],

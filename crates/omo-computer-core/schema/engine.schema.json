@@ -493,6 +493,26 @@
         "$ref": "#/$defs/ExecReply"
       }
     },
+    "apps.get": {
+      "effect": "exec",
+      "exposure": "public",
+      "params": {
+        "$ref": "#/$defs/AppsGetParams"
+      },
+      "result": {
+        "$ref": "#/$defs/AppHandle"
+      }
+    },
+    "apps.release": {
+      "effect": "read",
+      "exposure": "hostOnly(session)",
+      "params": {
+        "$ref": "#/$defs/AppsReleaseParams"
+      },
+      "result": {
+        "type": "null"
+      }
+    },
     "window.raise": {
       "effect": "exec",
       "exposure": "public",
@@ -631,6 +651,16 @@
       },
       "result": {
         "type": "null"
+      }
+    },
+    "presence.cursorTrace": {
+      "effect": "read",
+      "exposure": "hostOnly(session)",
+      "params": {
+        "$ref": "#/$defs/CursorTraceParams"
+      },
+      "result": {
+        "$ref": "#/$defs/CursorTrace"
       }
     },
     "stopPath.start": {
@@ -1120,6 +1150,17 @@
         "route": {
           "$ref": "#/$defs/Route"
         },
+        "escalation": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Escalation"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "hit": {
           "anyOf": [
             {
@@ -1132,6 +1173,17 @@
           "default": null
         },
         "focusRestoration": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FocusRestoration"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "spaceRestoration": {
           "anyOf": [
             {
               "$ref": "#/$defs/FocusRestoration"
@@ -1188,6 +1240,18 @@
           ],
           "default": null
         },
+        "settle": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ObservationSettle"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The post-send settle: the regime picked and its outcome.",
+          "default": null
+        },
         "evidence": {
           "type": "array",
           "items": {
@@ -1197,6 +1261,38 @@
         "observation": {
           "$ref": "#/$defs/UntrustedText",
           "description": "Required on the wire: a report without `{untrustedText: true}` does not parse."
+        },
+        "paused": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Pause"
+          },
+          "description": "What the admission waited for before the send.",
+          "default": []
+        },
+        "session": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SessionState"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The session state sampled for this call (object mode).",
+          "default": null
+        },
+        "target": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TargetLiveness"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Present only when the target exited or stopped answering during the call.",
+          "default": null
         }
       },
       "required": [
@@ -1221,6 +1317,44 @@
       "required": [
         "ms"
       ]
+    },
+    "AppHandle": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "A target for every method that takes a window. It is checked again on each use and refuses\nfor good once the app, the window or the permissions changed."
+        },
+        "window": {
+          "$ref": "#/$defs/WindowInfo"
+        },
+        "reused": {
+          "type": "boolean",
+          "description": "The turn already held this handle."
+        },
+        "launch": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ActionReport"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The report of opening the app or its window, when it had none."
+        },
+        "observation": {
+          "$ref": "#/$defs/Observation"
+        }
+      },
+      "required": [
+        "id",
+        "window",
+        "reused",
+        "observation"
+      ],
+      "description": "One app window the session may address, and its first state."
     },
     "AppInfo": {
       "type": "object",
@@ -1319,6 +1453,41 @@
         "launch_services"
       ],
       "description": "Where an `apps.list()` entry came from on this OS."
+    },
+    "AppsGetParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "window": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The window to use when several fit: the `id` of a candidate."
+        },
+        "callId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "runGeneration": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0,
+          "description": "The turn the handle belongs to. A call from another turn ends every earlier handle."
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "description": "`apps.get`: an app by its exact name or app key."
     },
     "AppsOpenParams": {
       "type": "object",
@@ -1419,6 +1588,19 @@
       "required": [
         "target"
       ]
+    },
+    "AppsReleaseParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "callId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "callId"
+      ],
+      "description": "`apps.release`: gives back what the `apps.get` call `callId` took. Its caller never got the reply."
     },
     "AttachVia": {
       "type": "string",
@@ -2138,6 +2320,11 @@
     "CaptureRoute": {
       "type": "string",
       "enum": [
+        "skylight",
+        "sck_window",
+        "sck_display",
+        "wgc",
+        "print_window",
         "composite",
         "root_crop",
         "screencast",
@@ -2557,6 +2744,93 @@
         "none"
       ],
       "description": "Whose pointer the pixels carry: the OS one, one the engine composited, or none."
+    },
+    "CursorTrace": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "frames": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/CursorTraceFrame"
+          },
+          "description": "Drawn frames in chronological order, newest last.",
+          "maxItems": 2000
+        },
+        "dropped": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "frames",
+        "dropped"
+      ]
+    },
+    "CursorTraceAction": {
+      "type": "string",
+      "enum": [
+        "idle",
+        "navigate",
+        "click",
+        "drag",
+        "scroll",
+        "text",
+        "key"
+      ]
+    },
+    "CursorTraceFrame": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "t_ms": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "x": {
+          "type": "number",
+          "format": "double"
+        },
+        "y": {
+          "type": "number",
+          "format": "double"
+        },
+        "display": {
+          "type": "string"
+        },
+        "action": {
+          "$ref": "#/$defs/CursorTraceAction"
+        }
+      },
+      "required": [
+        "t_ms",
+        "x",
+        "y",
+        "display",
+        "action"
+      ]
+    },
+    "CursorTraceParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "session": {
+          "type": "string"
+        },
+        "since": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "session"
+      ]
     },
     "Cut": {
       "type": "object",
@@ -3243,6 +3517,23 @@
       ],
       "description": "`epoch.changed`: the frames and refs of an older epoch are stale."
     },
+    "Escalation": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "from": {
+          "$ref": "#/$defs/Route"
+        },
+        "reason": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "from",
+        "reason"
+      ],
+      "description": "A background refusal resolved before the first input was sent."
+    },
     "EventKind": {
       "type": "string",
       "enum": [
@@ -3482,6 +3773,20 @@
               "type": "null"
             }
           ]
+        },
+        "occludersVisible": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "description": "`true` when windows covering the target may show in the pixels (an X11 root crop);\nomitted otherwise."
+        },
+        "nextCall": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The call that gets a clean frame when `occludersVisible` is set."
         },
         "session": {
           "$ref": "#/$defs/SessionState"
@@ -4582,6 +4887,16 @@
             "null"
           ]
         },
+        "delivery": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Delivery"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "callId": {
           "type": [
             "string",
@@ -4612,6 +4927,37 @@
         "x",
         "y"
       ]
+    },
+    "NotificationMatch": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "app": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "bodyHash": {
+          "type": "string"
+        },
+        "arrivedAt": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "observation": {
+          "$ref": "#/$defs/UntrustedText"
+        }
+      },
+      "required": [
+        "app",
+        "title",
+        "bodyHash",
+        "arrivedAt",
+        "observation"
+      ],
+      "description": "The notification a `waitFor({notification})` matched: its fingerprint only, never the body."
     },
     "NotificationPredicate": {
       "type": "object",
@@ -4780,6 +5126,17 @@
           "type": "integer",
           "format": "uint64",
           "minimum": 0
+        },
+        "regime": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SettleRegime"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The regime of `settle_profile` the engine picked."
         }
       },
       "required": [
@@ -5144,6 +5501,47 @@
         "text"
       ]
     },
+    "Pause": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "reason": {
+          "$ref": "#/$defs/PauseReason"
+        },
+        "ms": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0,
+          "description": "Milliseconds on the hand's clock the admission waited for this reason."
+        }
+      },
+      "required": [
+        "reason",
+        "ms"
+      ],
+      "description": "One pause: `ActionReport.paused[]` per call, `RunResult.pauses[]` per run."
+    },
+    "PauseReason": {
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "screen_locked"
+          ]
+        },
+        {
+          "type": "string",
+          "const": "user_active",
+          "description": "The user worked in the frontmost target within [`TAKEOVER_WINDOW_MS`]."
+        },
+        {
+          "type": "string",
+          "const": "system_suspended",
+          "description": "A local hand's system went to sleep."
+        }
+      ],
+      "description": "Why a call (or a run) waited before it was admitted."
+    },
     "PermissionReport": {
       "type": "object",
       "additionalProperties": false,
@@ -5175,6 +5573,15 @@
         "Denied",
         "Unknown"
       ]
+    },
+    "Placement": {
+      "type": "string",
+      "enum": [
+        "current",
+        "other",
+        "unknown"
+      ],
+      "description": "A window's Space or virtual desktop relative to the current one."
     },
     "Point": {
       "type": "object",
@@ -5752,6 +6159,13 @@
             "null"
           ]
         },
+        "telemetry": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "description": "The user's omo telemetry setting. Only `true` writes `telemetry.jsonl` to the state\ndirectory; `false` also removes it."
+        },
         "settings": {
           "anyOf": [
             {
@@ -6300,7 +6714,8 @@
             "null"
           ],
           "format": "uint64",
-          "minimum": 0
+          "minimum": 0,
+          "maximum": 120000
         },
         "timeoutMs": {
           "type": [
@@ -6308,7 +6723,8 @@
             "null"
           ],
           "format": "uint64",
-          "minimum": 0
+          "minimum": 0,
+          "maximum": 120000
         }
       }
     },
@@ -6320,6 +6736,26 @@
         "unsupported",
         "timeout"
       ]
+    },
+    "SettleRegime": {
+      "oneOf": [
+        {
+          "type": "string",
+          "const": "changed",
+          "description": "After an input whose settle saw a change."
+        },
+        {
+          "type": "string",
+          "const": "unchanged",
+          "description": "After an input with no detected change."
+        },
+        {
+          "type": "string",
+          "const": "navigation",
+          "description": "After a navigation: a new window, app, Space or desktop, web-area URL or document."
+        }
+      ],
+      "description": "Which settle numbers an input's settle picked, from what it saw."
     },
     "SpawnPath": {
       "type": "string",
@@ -6589,6 +7025,55 @@
         "gone"
       ]
     },
+    "TargetLiveness": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "state": {
+          "$ref": "#/$defs/TargetState"
+        },
+        "pid": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "exitCode": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int32"
+        },
+        "signal": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int32"
+        }
+      },
+      "required": [
+        "state",
+        "pid"
+      ],
+      "description": "`ActionReport.target`: present only when the target exited or stopped answering."
+    },
+    "TargetState": {
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "exited"
+          ]
+        },
+        {
+          "type": "string",
+          "const": "unresponsive",
+          "description": "The process stopped answering (AX / bus / message timeout)."
+        }
+      ],
+      "description": "The state of a target whose process stopped serving the call. A healthy target has no\n`target` member at all: `running` is never emitted."
+    },
     "TextRange": {
       "anyOf": [
         {
@@ -6642,7 +7127,8 @@
             "null"
           ],
           "format": "uint64",
-          "minimum": 0
+          "minimum": 0,
+          "description": "Microseconds the element reference took to resolve."
         },
         "capture": {
           "type": [
@@ -6650,7 +7136,8 @@
             "null"
           ],
           "format": "uint64",
-          "minimum": 0
+          "minimum": 0,
+          "description": "Microseconds the capture took."
         },
         "prime": {
           "type": [
@@ -6658,7 +7145,8 @@
             "null"
           ],
           "format": "uint64",
-          "minimum": 0
+          "minimum": 0,
+          "description": "Microseconds the target took to prime."
         },
         "dispatch": {
           "type": [
@@ -6666,7 +7154,8 @@
             "null"
           ],
           "format": "uint64",
-          "minimum": 0
+          "minimum": 0,
+          "description": "Microseconds the dispatch of the input took."
         },
         "verify": {
           "type": [
@@ -6674,7 +7163,8 @@
             "null"
           ],
           "format": "uint64",
-          "minimum": 0
+          "minimum": 0,
+          "description": "Microseconds the verification read took."
         },
         "restore": {
           "type": [
@@ -6682,10 +7172,20 @@
             "null"
           ],
           "format": "uint64",
-          "minimum": 0
+          "minimum": 0,
+          "description": "Microseconds the focus restore took."
+        },
+        "settleMs": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0,
+          "description": "Milliseconds the post-send settle waited (its `settle.waitedMs`)."
         }
       },
-      "description": "Stage timings in microseconds; a stage that did not run is absent."
+      "description": "How long each stage took; a stage that did not run is absent. Each field names its unit."
     },
     "ToolkitClass": {
       "type": "string",
@@ -7016,6 +7516,16 @@
         },
         "observation": {
           "$ref": "#/$defs/Observation"
+        },
+        "notification": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/NotificationMatch"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "required": [
@@ -7171,6 +7681,13 @@
             "null"
           ]
         },
+        "placement": {
+          "$ref": "#/$defs/Placement"
+        },
+        "inUse": {
+          "type": "boolean",
+          "description": "Another live session holds a reservation on this window."
+        },
         "minimized": {
           "type": "boolean"
         },
@@ -7197,6 +7714,8 @@
         "display",
         "focused",
         "isOnScreen",
+        "placement",
+        "inUse",
         "minimized",
         "elevated",
         "z",

@@ -11,12 +11,13 @@ import { createWorld, removeWorldStateDirs } from "../../memory-core/src/sync/re
 import {
   createCredentialStore,
   type CredentialStore,
+  DedicatedStoreError,
   KeychainLockedError,
   type SecretApi,
-} from "../../omo-opencode/src/cli/service-auth/keystore"
-import type { Credentials } from "../../omo-opencode/src/cli/service-auth/protocol"
-import type { BeforeKeysDiscarded } from "../../omo-opencode/src/cli/service-auth/session"
-import { retireSyncPinOnDiscard } from "../../omo-opencode/src/cli/service-auth/sync-pin-retire"
+} from "../../account-core/src/keystore"
+import type { Credentials } from "../../account-core/src/protocol"
+import type { BeforeKeysDiscarded } from "../../account-core/src/session"
+import { retireSyncPinOnDiscard } from "../../account-core/src/sync-pin-retire"
 import { ACCOUNT_EXIT, runAccountVerb } from "../account-cli"
 
 const homes: string[] = []
@@ -52,9 +53,15 @@ function memoryStore(initial: Credentials | null) {
 function run(
   store: CredentialStore,
   args: string[],
-  options: { stdin?: string; api?: string; pinDir?: string; beforeKeysDiscarded?: BeforeKeysDiscarded } = {},
+  options: {
+    stdin?: string
+    api?: string
+    home?: string
+    pinDir?: string
+    beforeKeysDiscarded?: BeforeKeysDiscarded
+  } = {},
 ) {
-  const home = mkdtempSync(join(tmpdir(), "omo-account-cli-"))
+  const home = options.home ?? mkdtempSync(join(tmpdir(), "omo-account-cli-"))
   homes.push(home)
   const pinDir = options.pinDir ?? join(home, "sync-device")
   const out: string[] = []
@@ -89,8 +96,29 @@ function fakeService(answer: (body: Record<string, unknown>) => Response) {
 }
 
 describe("omo account", () => {
+  // #13647 review L2: the sessions `omo account` opens report on stderr what a sign-in refresh left undone (here the
+  // device list the post-refresh fix-up reads is not served), instead of dropping it.
+  test("#given a token refresh whose device fix-up cannot read the device list #when token runs #then the gap is reported on stderr", async () => {
+    const service = fakeService(() =>
+      Response.json({
+        accessToken: "at-fresh",
+        accessTokenExpiresAt: new Date(Date.now() + 3_600_000).toISOString(),
+        refreshToken: "rt-next",
+      }),
+    )
+    try {
+      const { store } = memoryStore(credential("dev_a", 1_000, "rt-first"))
+      const result = await run(store, ["token"], { api: service.api })
+      expect(result.code).toBe(ACCOUNT_EXIT.ok)
+      expect(result.err.length).toBeGreaterThan(0)
+    } finally {
+      service.stop()
+    }
+  })
+
   test.each(["{", JSON.stringify({ accessToken: "synthetic-invalid" })])(
-    "#given corrupt stored data %s #when forgotten #then deletion needs no credential read",
+    // #12308: forget reads the item once to name the pin it retires; an item that does not parse is still deleted.
+    "#given corrupt stored data %s #when forgotten #then one read, then the delete",
     async (initial) => {
       let value: string | null = initial
       const calls: string[] = []
@@ -116,7 +144,7 @@ describe("omo account", () => {
       expect({ code: result.code, out: result.out, calls }).toEqual({
         code: ACCOUNT_EXIT.ok,
         out: [{ forgotten: true }],
-        calls: ["delete"],
+        calls: ["get", "delete"],
       })
       expect(value).toBeNull()
     },
@@ -182,6 +210,21 @@ describe("omo account", () => {
       calls: ["get"],
     })
   })
+
+  test.each(["show", "token"])(
+    "#given OmO's own keychain refuses the read #when %s runs #then exit 9 names OmO's keychain, never signed out (#17315)",
+    async (verb) => {
+      const refused = async (): Promise<never> => {
+        throw new DedicatedStoreError("OmO's own keychain cannot be read.")
+      }
+      const store: CredentialStore = { read: refused, readAuthoritative: refused, write: refused, clear: refused }
+      const result = await run(store, [verb])
+      expect({ code: result.code, out: result.out }).toEqual({
+        code: ACCOUNT_EXIT.storeUnavailable,
+        out: [{ error: "store-unavailable", store: "omo" }],
+      })
+    },
+  )
 
   test.each(["dev_a", "dev_b"])(
     "#given readable %s #when forgetting dev_a #then compare and delete targets only that device",
@@ -414,6 +457,27 @@ describe("omo account on a locked OS credential store (desktop#3509)", () => {
     }
   })
 
+  // #13642 review: a forget the lock refuses discards nothing, so no line may claim the keys were discarded.
+  test("#given a locked keychain #when forget fails on it #then only the locked outcome is reported, never a discarded-keys line", async () => {
+    const locked = () =>
+      Promise.reject(
+        Object.assign(new Error("SecKeychain write failed (-25308)"), { code: "ERR_SECRETS_PLATFORM_ERROR" }),
+      )
+    const store = createCredentialStore("http://127.0.0.1:1", {
+      secrets: { get: locked, set: locked, delete: locked },
+      platform: "darwin",
+    })
+    const pinLog: string[] = []
+    const result = await run(store, ["forget"], {
+      beforeKeysDiscarded: retireSyncPinOnDiscard({ pinDir: () => "unused", log: (line) => pinLog.push(line) }),
+    })
+    expect({ code: result.code, out: result.out, pinLog }).toEqual({
+      code: ACCOUNT_EXIT.keychainLocked,
+      out: [{ keychain: "locked" }],
+      pinLog: [],
+    })
+  })
+
   test("an immediate native store failure returns store-unavailable", async () => {
     const broken = () => Promise.reject(new Error("boom"))
     const store = createCredentialStore("http://127.0.0.1:1", {
@@ -427,7 +491,7 @@ describe("omo account on a locked OS credential store (desktop#3509)", () => {
 })
 
 describe("omo account storage failures do not trigger another store call", () => {
-  test("#given a native delete failure #when forgetting #then it reports the store failure without a read", async () => {
+  test("#given a native delete failure #when forgetting #then it reports the store failure with no read after it", async () => {
     const calls: string[] = []
     const store = createCredentialStore("http://127.0.0.1:1", {
       platform: "darwin",
@@ -449,9 +513,35 @@ describe("omo account storage failures do not trigger another store call", () =>
     expect({ code: result.code, out: result.out, calls }).toEqual({
       code: ACCOUNT_EXIT.storeUnavailable,
       out: [{ error: "store-unavailable" }],
-      calls: ["delete"],
+      calls: ["get", "delete"],
     })
   })
+
+  test.each([{ args: ["forget"] }, { args: ["forget", "--device", "dev_a"] }])(
+    "#given an unlocked keychain that refuses the delete #when running %j #then it exits keychainDeleteRefused with the OSStatus, never store-unavailable",
+    async ({ args }) => {
+      const stored = JSON.stringify(credential("dev_a", 60_000))
+      const store = createCredentialStore("http://127.0.0.1:1", {
+        platform: "darwin",
+        secrets: {
+          get: async () => stored,
+          set: async () => {},
+          delete: async () => {
+            throw Object.assign(new Error("The user name or passphrase you entered is not correct. (code: -25293)"), {
+              code: "ERR_SECRETS_AUTH_FAILED",
+            })
+          },
+        },
+      })
+      const result = await run(store, [...args])
+      expect({ code: result.code, out: result.out }).toEqual({
+        code: ACCOUNT_EXIT.keychainDeleteRefused,
+        out: [{ keychain: "delete-refused", osStatus: -25293 }],
+      })
+      expect(result.err.join("\n")).toContain("-25293")
+      expect(result.err.join("\n")).not.toContain("Unlock or enable")
+    },
+  )
 
   test.each(["show", "adopt", "token", "export"])(
     "%s awaits a native get failure and reports it after exactly one store call",
@@ -574,6 +664,11 @@ describe("omo account storage failures do not trigger another store call", () =>
 
 describe("omo account on Linux, where a locked Secret Service read looks empty (desktop#3509)", () => {
   const empty = { get: async () => null, set: async () => {}, delete: async () => true }
+  const storeHome = () => {
+    const home = mkdtempSync(join(tmpdir(), "omo-account-store-"))
+    homes.push(home)
+    return home
+  }
   const linuxStore = (
     lock: "locked" | "unlocked" | "absent" | "unknown",
     secrets: SecretApi = empty,
@@ -583,6 +678,7 @@ describe("omo account on Linux, where a locked Secret Service read looks empty (
       secrets,
       platform: "linux",
       lockProbe: async () => lock,
+      home: storeHome(),
       notice: (message) => {
         notices.push(message)
       },
@@ -646,18 +742,39 @@ describe("omo account on Linux, where a locked Secret Service read looks empty (
   })
 
   // #10658 review: only a LOCKED answer may stop the store. A probe that cannot answer (no gdbus on a minimal
-  // install, no Secret Service name, a slow bus) falls back to libsecret as before, with one notice.
+  // install, a slow bus) falls back to libsecret as before, with one notice; #7185b: no Secret Service at all keeps the
+  // sign-in in the private state file, and show says which one holds it.
   // The notice itself is once per process; account-cli-entry.test.ts counts it through the real `omo account`.
-  test("a probe that cannot answer never blocks login, show or logout: libsecret is used", async () => {
-    for (const lock of ["absent", "unknown"] as const) {
-      expect(await loginShowLogout(linuxStore(lock, memorySecretApi()))).toEqual([
-        ACCOUNT_EXIT.ok,
-        { signedIn: true, device: { id: "dev_f", name: "device dev_f" }, refreshState: "ok" },
-        ACCOUNT_EXIT.ok,
-        { signedIn: false },
-      ])
-    }
+  const signedInThenOut = (storage: "file" | "keyring") => [
+    ACCOUNT_EXIT.ok,
+    { signedIn: true, device: { id: "dev_f", name: "device dev_f" }, refreshState: "ok", storage },
+    ACCOUNT_EXIT.ok,
+    { signedIn: false, storage },
+  ]
+  // The state file is real: it proves it is private with the host's POSIX owner uid and mode bits, which a Windows
+  // host does not have (its own suite, state-file-store.test.ts, is gated the same way).
+  const stateFileTest = test.skipIf(process.platform === "win32")
+
+  test("a probe that cannot answer never blocks login, show or logout", async () => {
+    expect(await loginShowLogout(linuxStore("unknown", memorySecretApi()))).toEqual(signedInThenOut("keyring"))
   })
+
+  stateFileTest("no Secret Service never blocks login, show or logout: the state file holds the sign-in", async () => {
+    expect(await loginShowLogout(linuxStore("absent", memorySecretApi()))).toEqual(signedInThenOut("file"))
+  })
+
+  stateFileTest(
+    "adopt with no Secret Service answers ok and says the sign-in is kept in the file (#7185b)",
+    async () => {
+      const result = await run(linuxStore("absent", memorySecretApi()), ["adopt"], {
+        stdin: JSON.stringify(credential("dev_s", 60_000)),
+      })
+      expect({ code: result.code, out: result.out }).toEqual({
+        code: ACCOUNT_EXIT.ok,
+        out: [{ adopted: true, device: { id: "dev_s", name: "device dev_s" }, storage: "file" }],
+      })
+    },
+  )
 
   test("login and logout on Linux with no gdbus on PATH still succeed through the real probe", async () => {
     const path = process.env.PATH
@@ -668,13 +785,14 @@ describe("omo account on Linux, where a locked Secret Service read looks empty (
       const store = createCredentialStore("http://127.0.0.1:1", {
         secrets: memorySecretApi(),
         platform: "linux",
+        home: storeHome(),
         notice: () => {},
       })
       expect(await loginShowLogout(store)).toEqual([
         ACCOUNT_EXIT.ok,
-        { signedIn: true, device: { id: "dev_f", name: "device dev_f" }, refreshState: "ok" },
+        { signedIn: true, device: { id: "dev_f", name: "device dev_f" }, refreshState: "ok", storage: "keyring" },
         ACCOUNT_EXIT.ok,
-        { signedIn: false },
+        { signedIn: false, storage: "keyring" },
       ])
     } finally {
       process.env.PATH = path
@@ -726,7 +844,10 @@ describe("omo account on Linux, where a locked Secret Service read looks empty (
 
   test("an unlocked collection with no item is still signed out", async () => {
     const result = await run(linuxStore("unlocked"), ["show"])
-    expect({ code: result.code, out: result.out }).toEqual({ code: ACCOUNT_EXIT.ok, out: [{ signedIn: false }] })
+    expect({ code: result.code, out: result.out }).toEqual({
+      code: ACCOUNT_EXIT.ok,
+      out: [{ signedIn: false, storage: "keyring" }],
+    })
   })
 
   test("libsecret's own locked-collection write error (measured on a real keyring) is keychain_locked", async () => {
@@ -777,6 +898,8 @@ describe("discarding keys retires the account's sync pin (#12280)", () => {
 
   for (const [name, args, stdin] of [
     ["forget --device", ["forget", "--device", "dev-1"], undefined],
+    // #12308: the desktop signs a CLI-item session out with plain forget.
+    ["plain forget", ["forget"], undefined],
     ["adopt --replace with another device", ["adopt", "--replace"], JSON.stringify(credential("dev-2", 3_600_000))],
   ] as const) {
     test(`#given a joined device #when ${name} discards its keys #then its account's pin is retired, another account's is kept, and show reports not_joined`, async () => {
@@ -797,6 +920,19 @@ describe("discarding keys retires the account's sync pin (#12280)", () => {
       expect(await shown(s.store, pinDir, "acct-other")).toBe("joined")
     })
   }
+
+  // #12384: after a sign-out without --device, status agrees with the sign-out instead of still answering joined.
+  test("#given a joined device #when it signs out without --device #then show --account reports it signed out and not joined", async () => {
+    const home = mkdtempSync(join(tmpdir(), "omo-account-retire-"))
+    homes.push(home)
+    const pinDir = join(home, "sync-device")
+    await writePin(pinDir, "acct-1")
+    const s = memoryStore(withAccount("dev-1", "acct-1"))
+    expect((await run(s.store, ["forget"], { pinDir, ...retiring(pinDir) })).out).toEqual([{ forgotten: true }])
+    expect((await run(s.store, ["show", "--account", "acct-1"], { pinDir })).out).toEqual([
+      { signedIn: false, sync: "not_joined" },
+    ])
+  })
 
   test("#given a desktop-owned session's account #when retire-sync runs #then that pin is retired, idempotently", async () => {
     const home = mkdtempSync(join(tmpdir(), "omo-account-retire-"))

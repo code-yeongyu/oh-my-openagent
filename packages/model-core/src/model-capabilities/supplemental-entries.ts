@@ -1,6 +1,8 @@
+import { GPT_6_2_MODEL_CAPABILITIES } from "./gpt-6-2-entries"
 import type { ModelCapabilitiesSnapshotEntry } from "./types"
 
 export const SUPPLEMENTAL_MODEL_CAPABILITIES: Record<string, ModelCapabilitiesSnapshotEntry> = {
+  ...GPT_6_2_MODEL_CAPABILITIES,
   "kimi-k3": {
     id: "kimi-k3",
     family: "kimi",
@@ -66,6 +68,22 @@ export const SUPPLEMENTAL_MODEL_CAPABILITIES: Record<string, ModelCapabilitiesSn
   "claude-fable-5-1": {
     id: "claude-fable-5-1",
     family: "claude-fable",
+    reasoning: true,
+    temperature: false,
+    toolCall: true,
+    modalities: {
+      input: ["text", "image", "pdf"],
+      output: ["text"],
+    },
+    limit: {
+      context: 1000000,
+      output: 128000,
+    },
+  },
+  // Claude Opus 5.6 (models.dev `anthropic` row, 2026-12-21): same limits and modalities as 5.5.
+  "claude-opus-5-6": {
+    id: "claude-opus-5-6",
+    family: "claude-opus",
     reasoning: true,
     temperature: false,
     toolCall: true,

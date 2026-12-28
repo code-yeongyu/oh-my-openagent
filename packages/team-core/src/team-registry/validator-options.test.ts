@@ -25,7 +25,7 @@ describe("deferred member validation", () => {
     },
   )
 
-  test.each(["oracle", "librarian", "explore", "metis", "momus", "prometheus", "multimodal-looker"])(
+  test.each(["oracle", "explore", "metis", "momus", "prometheus", "multimodal-looker"])(
     "still rejects protected built-in %s with runtime validation enabled",
     (name) => {
       // given / when / then

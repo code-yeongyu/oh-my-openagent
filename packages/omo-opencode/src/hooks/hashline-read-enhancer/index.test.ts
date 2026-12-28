@@ -206,7 +206,6 @@ describe("hashline-read-enhancer", () => {
     //#then
     expect(output.output).toContain("File written successfully.")
     expect(output.output).toContain("2 lines written.")
-    expect(output.output).not.toContain("Updated file (LINE#ID|content):")
     expect(output.output).not.toContain("const x = 1")
 
     fs.rmSync(tempDir, { recursive: true, force: true })

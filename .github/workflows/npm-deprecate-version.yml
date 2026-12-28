@@ -2,14 +2,15 @@ name: npm-deprecate-version
 run-name: "deprecate platform packages @ ${{ inputs.version }}${{ inputs.dry_run && ' (dry run)' || '' }}"
 
 # Deprecates one exact version of the omo PLATFORM packages (oh-my-opencode-<target>,
-# oh-my-openagent-<target>), for a release that published some platform packages but
-# never its main packages (5.1.25: the linux-x64 size budget stopped publish-platform).
+# oh-my-openagent-<target>), and optionally (when include_main=true) the main packages
+# (omo-ai, lazycodex-ai, oh-my-opencode, oh-my-openagent), e.g. for a superseded or
+# partial release (5.1.25, 5.1.156).
 # Guards:
 # - workflow_dispatch only; the npm credential is used only inside the deprecate step.
-# - Only the 24 platform package names; the main packages (omo-ai, lazycodex-ai,
-#   oh-my-opencode, oh-my-openagent) are never touched.
-# - The version must be exact semver, and must not be the current `latest` of any main
-#   package, so a live release can never be deprecated.
+# - By default only the 24 platform package names; main packages are touched only when
+#   include_main=true.
+# - The version must be exact semver, and must not be the current `latest` (or `beta`
+#   when include_main=true) of any main package, so a live release can never be deprecated.
 # - dry_run lists exactly what would change and changes nothing.
 # - Every deprecated package is read back; a missing deprecation fails the job.
 
@@ -17,7 +18,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Exact version to deprecate on the platform packages (e.g., 5.1.25)"
+        description: "Exact version to deprecate (e.g., 5.1.25 or 5.1.156)"
         required: true
         type: string
       message:
@@ -25,6 +26,11 @@ on:
         required: true
         type: string
         default: "unreleased: superseded by a later release"
+      include_main:
+        description: "Also deprecate published main packages (omo-ai, lazycodex-ai, oh-my-opencode, oh-my-openagent) at this version; still refuses current latest and beta"
+        required: false
+        type: boolean
+        default: false
       dry_run:
         description: "List what would be deprecated without changing anything"
         required: true
@@ -55,6 +61,7 @@ jobs:
         env:
           VERSION: ${{ inputs.version }}
           MESSAGE: ${{ inputs.message }}
+          INCLUDE_MAIN: ${{ inputs.include_main }}
         run: |
           set -euo pipefail
           [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::version must be exact X.Y.Z: $VERSION"; exit 1; }
@@ -65,10 +72,27 @@ jobs:
               echo "::error::$VERSION is the current latest of $main; refusing to deprecate a live release"
               exit 1
             fi
+            if [ "$INCLUDE_MAIN" = "true" ]; then
+              beta="$(npm view "$main" dist-tags.beta --prefer-online 2>/dev/null || true)"
+              if [ "$beta" = "$VERSION" ]; then
+                echo "::error::$VERSION is the current beta of $main; refusing to deprecate the active beta"
+                exit 1
+              fi
+            fi
             echo "$main latest is $latest"
           done
           PLATFORMS=(darwin-arm64 darwin-x64 darwin-x64-baseline linux-x64 linux-x64-baseline linux-arm64 linux-x64-musl linux-x64-musl-baseline linux-arm64-musl windows-x64 windows-x64-baseline windows-arm64)
           : > targets.txt
+          if [ "$INCLUDE_MAIN" = "true" ]; then
+            for main in omo-ai lazycodex-ai oh-my-opencode oh-my-openagent; do
+              if [ "$(npm view "$main@$VERSION" version --prefer-online 2>/dev/null || true)" = "$VERSION" ]; then
+                echo "$main" >> targets.txt
+                echo "would deprecate $main@$VERSION"
+              else
+                echo "skip $main: $VERSION is not published"
+              fi
+            done
+          fi
           for prefix in oh-my-opencode oh-my-openagent; do
             for plat in "${PLATFORMS[@]}"; do
               pkg="$prefix-$plat"
@@ -127,12 +151,13 @@ jobs:
         if: always()
         run: |
           {
-            echo "## npm deprecate platform packages"
+            echo "## npm deprecate packages"
             echo
             echo "| Field | Value |"
             echo "| --- | --- |"
             echo "| Result | \`${{ job.status }}\` |"
             echo "| Version | \`${{ inputs.version }}\` |"
+            echo "| Include main | \`${{ inputs.include_main }}\` |"
             echo "| Dry run | \`${{ inputs.dry_run }}\` |"
             echo "| Packages | ${{ steps.plan.outputs.count }} |"
           } >> "$GITHUB_STEP_SUMMARY"

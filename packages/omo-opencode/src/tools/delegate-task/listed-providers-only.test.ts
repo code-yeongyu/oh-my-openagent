@@ -1,6 +1,6 @@
-declare const require: (name: string) => any
-const { describe, test, expect, beforeEach, afterEach, spyOn, mock } = require("bun:test")
+import { describe, test, expect, beforeEach, afterEach, spyOn, mock } from "bun:test"
 import { resolveCategoryExecution } from "./category-resolver"
+import { DEFAULT_CATEGORIES } from "./builtin-categories"
 import type { ExecutorContext } from "./executor-types"
 import * as connectedProvidersCache from "../../shared/connected-providers-cache"
 import { unsafeTestValue } from "../../../../../test-support/unsafe-test-value"
@@ -8,29 +8,18 @@ import { unsafeTestValue } from "../../../../../test-support/unsafe-test-value"
 // #9146: the OpenCode edition delegates through the same delegate-core resolver, so a machine whose
 // only provider is OpenRouter must not have builtin categories routed onto OpenRouter's copies.
 const OPENROUTER_MODELS = [
-  "anthropic/claude-fable-5.1",
+  "anthropic/claude-fable-5.2",
   "anthropic/claude-opus-5.5",
-  "anthropic/claude-sonnet-5",
+  "anthropic/claude-sonnet-5.5",
   "anthropic/claude-haiku-4.5",
-  "openai/gpt-6-astra",
+  "openai/gpt-6.3-astra",
+  "openai/gpt-6-luna-fast",
   "openai/gpt-5.6-sol",
   "openai/gpt-5.6-terra",
   "moonshotai/kimi-k3",
   "z-ai/glm-5.3",
   "~deepseek/deepseek-flash-latest",
   "xiaomi/mimo-v2.6-pro",
-]
-
-const BUILTIN_CATEGORIES = [
-  "visual-engineering",
-  "artistry",
-  "unspecified-high",
-  "writing",
-  "ultrabrain",
-  "deep-high",
-  "deep-low",
-  "quick",
-  "unspecified-low",
 ]
 
 describe("OpenCode delegate-task on an OpenRouter-only machine (#9146)", () => {
@@ -72,7 +61,7 @@ describe("OpenCode delegate-task on an OpenRouter-only machine (#9146)", () => {
     enableSkillTools: false,
   })
 
-  for (const category of BUILTIN_CATEGORIES) {
+  for (const category of Object.keys(DEFAULT_CATEGORIES)) {
     test(`#when ${category} is delegated with no session default #then no OpenRouter model is selected`, async () => {
       const result = await resolveCategoryExecution(args(category), executorContext(), undefined, undefined)
 
@@ -82,8 +71,8 @@ describe("OpenCode delegate-task on an OpenRouter-only machine (#9146)", () => {
 
   test("#when the user pins an OpenRouter model for the category #then that pin is honored", async () => {
     const result = await resolveCategoryExecution(
-      args("writing"),
-      executorContext({ writing: { model: "openrouter/anthropic/claude-opus-5.5" } }),
+      args("unspecified-high"),
+      executorContext({ "unspecified-high": { model: "openrouter/anthropic/claude-opus-5.5" } }),
       undefined,
       undefined,
     )

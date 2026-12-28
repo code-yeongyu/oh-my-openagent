@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Creates or refreshes the canonical package labels. Used by pr-automation.yml (PRs) and package-labels.yml (issues).
+# Creates or refreshes the canonical package labels. Used by pr-automation.yml.
 set -euo pipefail
 
 ensure_label() {

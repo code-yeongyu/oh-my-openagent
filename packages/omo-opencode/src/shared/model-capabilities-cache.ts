@@ -1,13 +1,9 @@
 import * as dataPath from "./data-path"
 import { createJsonFileCacheStore } from "./json-file-cache-store"
-import {
-  MODELS_DEV_SOURCE_URL,
-  buildModelCapabilitiesSnapshotFromModelsDev,
-  fetchModelCapabilitiesSnapshot,
-} from "@oh-my-opencode/model-core"
+import { MODELS_DEV_SOURCE_URL, fetchModelCapabilitiesSnapshot } from "@oh-my-opencode/model-core"
 import type { ModelCapabilitiesSnapshot } from "./model-capabilities"
 
-export { MODELS_DEV_SOURCE_URL, buildModelCapabilitiesSnapshotFromModelsDev, fetchModelCapabilitiesSnapshot }
+export { MODELS_DEV_SOURCE_URL, fetchModelCapabilitiesSnapshot }
 
 const MODEL_CAPABILITIES_CACHE_FILE = "model-capabilities.json"
 

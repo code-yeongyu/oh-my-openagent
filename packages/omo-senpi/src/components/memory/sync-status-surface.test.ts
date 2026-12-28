@@ -161,12 +161,15 @@ test("#given a change for the active repo #when it is delivered #then the footer
 
 test.each([
   [
-    "files held for being too large (#12284)",
+    "files held for being too large (#12284, #12392)",
     {
-      kind: "failing",
-      since: 0,
-      attempts: 1,
-      failure: { kind: "oversized_item", keys: ["big.md"], stuck: [], limitBytes: 8388608, reason: "r", action: "a" },
+      kind: "held",
+      at: 1,
+      held: {
+        since: 0,
+        attempts: 1,
+        failure: { kind: "oversized_item", keys: ["big.md"], stuck: [], limitBytes: 8388608, reason: "r", action: "a" },
+      },
     } as const,
     SYNC_HELD_NOTICE_PREFIX,
   ],
@@ -226,3 +229,87 @@ test.each([
     for (const value of Object.values(cause)) expect(notices[0]).toContain(String(value))
   },
 )
+
+test("#given an announced failure #when the engine stops because sync was turned off on this device #then nothing says sync is working again, and a later failure is announced afresh (#14093)", async () => {
+  let status: EngineStatus | null = failing("offline", "Cannot reach the service.", "Check your connection.")
+  const notices: Array<{ message: string; level: string }> = []
+  const ui = { notify: (message: string, level: "info" | "warning" | "error") => notices.push({ message, level }) }
+  const notifier = createSyncStatusNotifier(async () => status)
+  await notifier.changed("/repo", ui)
+
+  // A repo with no engine has no status at all: it did not recover.
+  status = null
+  await notifier.changed("/repo", ui)
+  expect(notices.map((notice) => notice.message)).not.toContain(SYNC_RECOVERED_NOTICE)
+
+  status = failing("offline", "Cannot reach the service.", "Check your connection.")
+  await notifier.changed("/repo", ui)
+  expect(notices).toEqual([
+    { message: "Memory sync is blocked. Cannot reach the service. Check your connection.", level: "warning" },
+    { message: "Memory sync is blocked. Cannot reach the service. Check your connection.", level: "warning" },
+  ])
+})
+
+test("#given two concurrent changes reading the same failing status #when both settle #then the person is told once", async () => {
+  const firstRead = Promise.withResolvers<EngineStatus | null>()
+  const secondRead = Promise.withResolvers<EngineStatus | null>()
+  let reads = 0
+  const status: EngineStatus = {
+    kind: "failing",
+    since: 0,
+    attempts: 1,
+    failure: {
+      kind: "unknown",
+      reason: "r",
+      action: "a",
+      cause: { errorClass: "Error", code: "EMFILE", stage: "capture" },
+    },
+  }
+  const notices: string[] = []
+  const notifier = createSyncStatusNotifier(() => {
+    reads += 1
+    return reads === 1 ? firstRead.promise : secondRead.promise
+  })
+  const ui = { notify: (message: string) => notices.push(message) }
+  const first = notifier.changed("/repo", ui)
+  const second = notifier.changed("/repo", ui)
+  secondRead.resolve(status)
+  firstRead.resolve(status)
+  await Promise.all([first, second])
+  expect(notices).toHaveLength(1)
+})
+
+test("#given the newer status read resolves first #when the older change finishes after it #then the newer failure stays announced and is not repeated", async () => {
+  const firstRead = Promise.withResolvers<EngineStatus | null>()
+  const secondRead = Promise.withResolvers<EngineStatus | null>()
+  let reads = 0
+  const failureWithCause = (reason: string, action: string): EngineStatus => ({
+    kind: "failing",
+    since: 0,
+    attempts: 1,
+    failure: {
+      kind: "unknown",
+      reason,
+      action,
+      cause: { errorClass: "Error", code: "EMFILE", stage: "capture" },
+    },
+  })
+  const older = failureWithCause("older reason", "older action")
+  const newer = failureWithCause("newer reason", "newer action")
+  const notices: string[] = []
+  const notifier = createSyncStatusNotifier(() => {
+    reads += 1
+    if (reads === 1) return firstRead.promise
+    if (reads === 2) return secondRead.promise
+    return Promise.resolve(newer)
+  })
+  const ui = { notify: (message: string) => notices.push(message) }
+  const first = notifier.changed("/repo", ui)
+  const second = notifier.changed("/repo", ui)
+  secondRead.resolve(newer)
+  firstRead.resolve(older)
+  await Promise.all([first, second])
+  // A later repeat of the newer state must not announce it again: it is still the announced failure.
+  await notifier.changed("/repo", ui)
+  expect(notices).toEqual([expect.stringContaining("older reason"), expect.stringContaining("newer reason")])
+})

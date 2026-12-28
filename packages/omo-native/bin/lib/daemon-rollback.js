@@ -2,7 +2,7 @@ import { createHash } from "node:crypto"
 import { existsSync, readdirSync, readFileSync } from "node:fs"
 import { basename, join, resolve } from "node:path"
 
-import { parseEngineLine, readAllEndpoints } from "./daemon-operations.js"
+import { readAllEndpoints, readEndpointOwnership } from "./daemon-operations.js"
 
 function readJson(path) {
   try {
@@ -60,17 +60,6 @@ function collectStores(agentDir, explicitStores) {
   }
 }
 
-function statusForSocket(engine, socket, agentDir, env) {
-  const result = engine.run(["host", "status", "--json", "--socket", socket, "--include-workers"], {
-    env: { ...env, OMO_AGENT_DIR: agentDir },
-  })
-  const parsed = parseEngineLine(result.stdout ?? "")
-  if (parsed === undefined || !Array.isArray(parsed.generations) || typeof parsed.claims_live !== "number") {
-    return { readable: false }
-  }
-  return { readable: true, report: parsed }
-}
-
 export function runRollbackPrepare({
   engine,
   migration,
@@ -111,14 +100,13 @@ export function runRollbackPrepare({
   const sockets = [...new Set(plans.flatMap((plan) => plan.sockets))].toSorted()
   const deadEndpoints = []
   for (const socket of sockets) {
-    const statusResult = statusForSocket(engine, socket, agentDir, env)
-    if (!statusResult.readable) {
+    const status = readEndpointOwnership(engine, socket, agentDir, env)
+    if (!status) {
       stderr.write(`rollback refused: endpoint status unreadable ${socket}\n`)
       return 3
     }
-    const status = statusResult.report
-    const alive = (status?.generations ?? []).some((generation) => generation.alive)
-    if (alive || (status?.claims_live ?? 0) > 0) {
+    const alive = status.generations.some((generation) => generation.alive)
+    if (alive || status.claims_live > 0) {
       stderr.write(`rollback refused: endpoint still live ${socket}\n`)
       return 3
     }

@@ -8,7 +8,10 @@ use std::borrow::Cow;
 use schemars::{JsonSchema, Schema, SchemaGenerator};
 use serde::{Deserialize, Serialize};
 
+use crate::intervention::{Pause, TargetLiveness};
 use crate::listing::Surface;
+use crate::observation::ObservationSettle;
+use crate::session_state::SessionState;
 use crate::untrusted::UntrustedText;
 
 use super::disposition::Disposition;
@@ -17,6 +20,14 @@ use super::evidence::Evidence;
 use super::rejection::ReportRejection;
 use super::shape::{check, Shape};
 use super::verb::ReportContext;
+
+/// A background refusal resolved before the first input was sent.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Escalation {
+    pub from: Route,
+    pub reason: String,
+}
 
 /// Everything a report says, before validation.
 #[derive(Debug, Clone, PartialEq, Deserialize, JsonSchema)]
@@ -28,9 +39,13 @@ pub struct ReportParts {
     pub effect: Effect,
     pub route: Route,
     #[serde(default)]
+    pub escalation: Option<Escalation>,
+    #[serde(default)]
     pub hit: Option<Hit>,
     #[serde(default)]
     pub focus_restoration: Option<FocusRestoration>,
+    #[serde(default)]
+    pub space_restoration: Option<FocusRestoration>,
     #[serde(default)]
     pub opened_surfaces: Vec<Surface>,
     #[serde(default)]
@@ -43,9 +58,40 @@ pub struct ReportParts {
     pub audit_ids: Vec<String>,
     #[serde(default)]
     pub timings: Option<Timings>,
+    /// The post-send settle: the regime picked and its outcome.
+    #[serde(default)]
+    pub settle: Option<ObservationSettle>,
     pub evidence: Vec<Evidence>,
     /// Required on the wire: a report without `{untrustedText: true}` does not parse.
     pub observation: UntrustedText,
+    /// What the admission waited for before the send.
+    #[serde(default)]
+    pub paused: Vec<Pause>,
+    /// The session state sampled for this call (object mode).
+    #[serde(default)]
+    pub session: Option<SessionState>,
+    /// Present only when the target exited or stopped answering during the call.
+    #[serde(default)]
+    pub target: Option<TargetLiveness>,
+}
+
+impl ReportParts {
+    fn check_escalation(&self) -> Result<(), ReportRejection> {
+        if let Some(step) = &self.escalation {
+            use crate::error::{EngineCode, Reason};
+            let reason =
+                Reason::from_wire(&step.reason).ok_or(ReportRejection::InvalidEscalation)?;
+            if self.route != Route::ForegroundHid
+                || step.from != Route::BackgroundWindow
+                || crate::backend::Refusal::new(EngineCode::BackgroundUnavailable, reason)
+                    .row()
+                    .is_err()
+            {
+                return Err(ReportRejection::InvalidEscalation);
+            }
+        }
+        Ok(())
+    }
 }
 
 /// A validated `ActionReport`.
@@ -58,9 +104,13 @@ pub struct ActionReport {
     effect: Effect,
     route: Route,
     #[serde(skip_serializing_if = "Option::is_none")]
+    escalation: Option<Escalation>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     hit: Option<Hit>,
     #[serde(skip_serializing_if = "Option::is_none")]
     focus_restoration: Option<FocusRestoration>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    space_restoration: Option<FocusRestoration>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     opened_surfaces: Vec<Surface>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -72,8 +122,16 @@ pub struct ActionReport {
     audit_ids: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     timings: Option<Timings>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    settle: Option<ObservationSettle>,
     evidence: Vec<Evidence>,
     observation: UntrustedText,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    paused: Vec<Pause>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    session: Option<SessionState>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    target: Option<TargetLiveness>,
 }
 
 impl ActionReport {
@@ -82,6 +140,7 @@ impl ActionReport {
     /// # Errors
     /// The typed rejection of the first rule the shape breaks.
     pub fn new(context: ReportContext, parts: ReportParts) -> Result<Self, ReportRejection> {
+        parts.check_escalation()?;
         check(&shape_of(&parts), Some(context))?;
         Ok(Self::from_checked(parts))
     }
@@ -128,6 +187,11 @@ impl ActionReport {
     }
 
     #[must_use]
+    pub const fn space_restoration(&self) -> Option<FocusRestoration> {
+        self.space_restoration
+    }
+
+    #[must_use]
     pub fn evidence(&self) -> &[Evidence] {
         &self.evidence
     }
@@ -137,22 +201,48 @@ impl ActionReport {
         &self.audit_ids
     }
 
+    #[must_use]
+    pub fn paused(&self) -> &[Pause] {
+        &self.paused
+    }
+
+    #[must_use]
+    pub const fn session(&self) -> Option<&SessionState> {
+        self.session.as_ref()
+    }
+
+    #[must_use]
+    pub const fn target(&self) -> Option<TargetLiveness> {
+        self.target
+    }
+
+    #[must_use]
+    pub const fn settle(&self) -> Option<&ObservationSettle> {
+        self.settle.as_ref()
+    }
+
     fn from_checked(parts: ReportParts) -> Self {
         Self {
             disposition: parts.disposition,
             delivered: parts.delivered,
             effect: parts.effect,
             route: parts.route,
+            escalation: parts.escalation,
             hit: parts.hit,
             focus_restoration: parts.focus_restoration,
+            space_restoration: parts.space_restoration,
             opened_surfaces: parts.opened_surfaces,
             next_call: parts.next_call,
             note: parts.note,
             warning: parts.warning,
             audit_ids: parts.audit_ids,
             timings: parts.timings,
+            settle: parts.settle,
             evidence: parts.evidence,
             observation: parts.observation,
+            paused: parts.paused,
+            session: parts.session,
+            target: parts.target,
         }
     }
 }
@@ -170,6 +260,7 @@ impl TryFrom<ReportParts> for ActionReport {
     type Error = ReportRejection;
 
     fn try_from(parts: ReportParts) -> Result<Self, Self::Error> {
+        parts.check_escalation()?;
         check(&shape_of(&parts), None)?;
         Ok(Self::from_checked(parts))
     }

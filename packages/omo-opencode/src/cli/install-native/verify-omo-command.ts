@@ -19,7 +19,7 @@ export type OmoCommandVerification =
     }
   | { readonly ok: false; readonly notes: readonly string[]; readonly warnings: readonly string[] }
 
-export function pathOrderFix(directory: string, isWindows: boolean): string {
+function pathOrderFix(directory: string, isWindows: boolean): string {
   return isWindows ? `set PATH=${directory};%PATH%` : `export PATH="${directory}:$PATH"`
 }
 

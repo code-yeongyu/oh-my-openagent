@@ -9,7 +9,7 @@ import {
   type LegacyHarnessRename,
   type OmoConfig,
 } from "../schema"
-import { collectExcludedModels } from "./disabled-skills"
+import { collectAllowedProviders, collectExcludedModels } from "./disabled-skills"
 import { invalidValueDiagnostics, validateConfigLayer, validationDiagnostic } from "./layer-validation"
 import { mergeOmoConfigRecords } from "./merge"
 import { resolveOmoConfigPaths } from "./paths"
@@ -47,11 +47,17 @@ function parseJsoncSafe<T>(content: string): JsoncParseResult<T> {
   }
 }
 
-const DEFAULT_RAW_CONFIG: Record<string, unknown> = {
-  agents: {},
-  categories: {},
-  task: resolveOmoTaskSettings({}),
-  teams: {},
+let cachedDefaultRawConfig: Record<string, unknown> | undefined
+function getDefaultRawConfig(): Record<string, unknown> {
+  if (cachedDefaultRawConfig === undefined) {
+    cachedDefaultRawConfig = {
+      agents: {},
+      categories: {},
+      task: resolveOmoTaskSettings({}),
+      teams: {},
+    }
+  }
+  return cachedDefaultRawConfig
 }
 
 function stripResolutionControlKeys(config: OmoConfig): OmoConfig {
@@ -185,7 +191,7 @@ export function loadOmoConfig(options: LoadOmoConfigOptions = {}): LoadOmoConfig
     ...(options.harness === undefined ? {} : { harness: options.harness }),
     ...(requestedProfile === undefined ? {} : { profile: requestedProfile }),
   })
-  const finalInput = mergeOmoConfigRecords(DEFAULT_RAW_CONFIG, resolved.config)
+  const finalInput = mergeOmoConfigRecords(getDefaultRawConfig(), resolved.config)
   const finalConfig = OmoConfigSchema.safeParse(finalInput)
   // The generic merge lets a later array replace an earlier one; the model denylist is a union.
   const excludeModels = collectExcludedModels({
@@ -193,8 +199,21 @@ export function loadOmoConfig(options: LoadOmoConfigOptions = {}): LoadOmoConfig
     ...(options.harness === undefined ? {} : { harness: options.harness }),
     ...(resolved.profile === undefined ? {} : { profile: resolved.profile }),
   })
-  const withExcludedModels = (config: OmoConfig): OmoConfig =>
-    excludeModels.length === 0 ? config : { ...config, exclude_models: [...excludeModels] }
+  // task.allowedProviders (omo#10378) only narrows across layers, and a malformed one allows nothing (fail closed).
+  const allowedProviders = collectAllowedProviders({
+    layers,
+    ...(options.harness === undefined ? {} : { harness: options.harness }),
+    ...(resolved.profile === undefined ? {} : { profile: resolved.profile }),
+  })
+  const withExcludedModels = (config: OmoConfig): OmoConfig => {
+    const excluded = excludeModels.length === 0 ? config : { ...config, exclude_models: [...excludeModels] }
+    return allowedProviders === undefined
+      ? excluded
+      : {
+          ...excluded,
+          task: { ...(excluded.task ?? resolveOmoTaskSettings({})), allowedProviders: [...allowedProviders] },
+        }
+  }
   if (finalConfig.success) {
     return {
       config: withExcludedModels(stripResolutionControlKeys(finalConfig.data)),
@@ -226,7 +245,9 @@ export function loadOmoConfig(options: LoadOmoConfigOptions = {}): LoadOmoConfig
   }
 
   return {
-    config: stripResolutionControlKeys(OmoConfigSchema.parse(DEFAULT_RAW_CONFIG)) satisfies OmoConfig,
+    config: withExcludedModels(
+      stripResolutionControlKeys(OmoConfigSchema.parse(getDefaultRawConfig())) satisfies OmoConfig,
+    ),
     diagnostics: [
       ...diagnostics,
       ...resolved.diagnostics,

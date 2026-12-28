@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "bun:test"
 import { existsSync, realpathSync } from "node:fs"
-import { mkdtemp, writeFile } from "node:fs/promises"
+import { mkdtemp, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { GitMemoryRepo, createNodeGitExec, type GitExec } from "../git"
@@ -169,7 +169,7 @@ describe("reflection worktree finalization", () => {
     await assertCleaned(worktree, parentDir)
   })
 
-  it("#given a dirty parent #when auto-finalized #then it refuses before merge and cleans up", async () => {
+  it("#given a dirty parent #when auto-finalized #then it refuses before merge and keeps the validated reflection", async () => {
     // #given
     const { repo, parentDir, worktreesDir } = await fixture()
     const worktree = await createReflectionWorktree(repo, "parent-dirty", worktreesDir)
@@ -185,7 +185,39 @@ describe("reflection worktree finalization", () => {
 
     // #then
     expect(result.status).toBe("parent_dirty")
+    expect(result.detail).toContain("?? local.md")
+    expect(result.detail).not.toContain("Reflection cleanup did not fully complete")
+    expect(result.cleanup).toEqual({ worktreeRemoved: false, branchRemoved: false })
     expect(await repo.status()).toContain("?? local.md")
+    expect(existsSync(worktree.dir)).toBe(true)
+    const branch = await exec.run(["rev-parse", "--verify", `refs/heads/${worktree.branch}`], {
+      cwd: parentDir,
+      timeoutMs: 30_000,
+    })
+    expect(branch.code).toBe(0)
+  })
+
+  it("#given a reflection kept by a dirty parent #when the parent is clean and it finalizes again #then only the integration runs and it merges", async () => {
+    // #given
+    const { repo, parentDir, worktreesDir } = await fixture()
+    const worktree = await createReflectionWorktree(repo, "parent-dirty-retry", worktreesDir)
+    await commit(worktree, "learned.md", "learned\n")
+    await writeFile(join(parentDir, "local.md"), "uncommitted\n")
+    const options = {
+      mode: "auto",
+      summary: "retried",
+      withWriterLock: async <T>(op: () => Promise<T>) => op(),
+    } as const
+    expect((await finalizeReflectionWorktree(worktree, options)).status).toBe("parent_dirty")
+    await rm(join(parentDir, "local.md"))
+
+    // #when
+    const result = await finalizeReflectionWorktree(worktree, options)
+
+    // #then
+    expect(result.status).toBe("merged")
+    expect(result.cleanup).toEqual({ worktreeRemoved: true, branchRemoved: true })
+    expect(await repo.show("HEAD", "learned.md")).toBe("learned\n")
     await assertCleaned(worktree, parentDir)
   })
 

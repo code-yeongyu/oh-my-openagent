@@ -143,13 +143,15 @@ for (const code of ["EPERM", "EACCES", "EBUSY"]) {
   })
 }
 
-function loseLockOnDemand(): { lose: () => void } {
+// A real compromise is reported after the lock is already gone, so `lose` removes it first: an unawaited removal
+// raced the test's directory check and failed it under load (dev c18e142277).
+function loseLockOnDemand(): { lose: () => Promise<void> } {
   const realLock = lockfile.lock
-  const handle = { lose: () => {} }
+  const handle = { lose: async () => {} }
   const lock = spyOn(lockfile, "lock").mockImplementation(async (file, options) => {
     const release = await realLock(file, options)
-    handle.lose = () => {
-      void release()
+    handle.lose = async () => {
+      await release()
       options?.onCompromised?.(Object.assign(new Error("synthetic lost lock"), { code: "ECOMPROMISED" }))
     }
     return release
@@ -179,6 +181,121 @@ test("a grant is not saved after its lock was lost", async () => {
   expect(fs.readdirSync(root)).toEqual(["mcp-env-grants.json"])
 })
 
+// senpi#6431: the lock library removes a lock by path on release. A writer that stalled past the stale bound and was
+// taken over must leave the next writer's lock in place, or a third writer could take it mid-write (the #6428 race).
+test("leaves the next writer's lock in place when it was taken over before its release", async () => {
+  // given: the commit rename stands in for the stall; by the time it runs, the next writer has taken the lock over
+  const path = resolveGrantsStorePath(root)
+  const lockDir = `${path}.lock`
+  const realRename = fsPromises.rename
+  const rename = spyOn(fsPromises, "rename").mockImplementationOnce(async (from, to) => {
+    fs.rmSync(`${lockDir}.owner`, { force: true })
+    fs.rmdirSync(lockDir)
+    fs.mkdirSync(lockDir)
+    fs.writeFileSync(`${lockDir}.owner`, "next-writer")
+    return realRename(from, to)
+  })
+  restorers.push(() => rename.mockRestore())
+  // when
+  await addGrant(path, identity, label, ["ODD_DSN"])
+  // then: the next writer's lock and its owner token are untouched
+  expect(fs.statSync(lockDir).isDirectory()).toBe(true)
+  expect(fs.readFileSync(`${lockDir}.owner`, "utf8")).toBe("next-writer")
+})
+
+test("a writer's own lock and owner token are both gone after a normal write", async () => {
+  const path = resolveGrantsStorePath(root)
+  await addGrant(path, identity, label, ["TOKEN"])
+  expect(fs.readdirSync(root)).toEqual(["mcp-env-grants.json"])
+})
+
+// A failed owner-token read other than ENOENT proves nothing about who holds the lock, so neither removal path may go
+// ahead on it: release keeps the lock and surfaces the error, and the exit-time removal keeps it too.
+const unreadable = () => Object.assign(new Error("synthetic owner read failure"), { code: "EIO" })
+
+function failOwnerReads(error: () => NodeJS.ErrnoException | undefined) {
+  const realReadFile = fs.readFile
+  const realReadFileSync = fs.readFileSync
+  const readFile = spyOn(fs, "readFile").mockImplementation(((file: fs.PathOrFileDescriptor, ...rest: unknown[]) => {
+    const failure = error()
+    if (failure === undefined || !String(file).endsWith(".lock.owner"))
+      return (realReadFile as (...args: unknown[]) => void)(file, ...rest)
+    const callback = rest.at(-1) as (error: NodeJS.ErrnoException) => void
+    queueMicrotask(() => callback(failure))
+  }) as typeof fs.readFile)
+  const readFileSync = spyOn(fs, "readFileSync").mockImplementation(((
+    file: fs.PathOrFileDescriptor,
+    ...rest: unknown[]
+  ) => {
+    const failure = error()
+    if (failure !== undefined && String(file).endsWith(".lock.owner")) throw failure
+    return (realReadFileSync as (...args: unknown[]) => unknown)(file, ...rest)
+  }) as typeof fs.readFileSync)
+  restorers.push(
+    () => readFile.mockRestore(),
+    () => readFileSync.mockRestore(),
+  )
+}
+
+test("keeps the lock and surfaces the error when the owner token cannot be read at release", async () => {
+  // given: the owner-token read starts failing with EIO while the writer holds the lock
+  const path = resolveGrantsStorePath(root)
+  const lockDir = `${path}.lock`
+  const error = unreadable()
+  let failure: NodeJS.ErrnoException | undefined
+  failOwnerReads(() => failure)
+  const realRename = fsPromises.rename
+  const rename = spyOn(fsPromises, "rename").mockImplementationOnce(async (from, to) => {
+    failure = error
+    return realRename(from, to)
+  })
+  restorers.push(() => rename.mockRestore())
+  // when / then
+  await expect(addGrant(path, identity, label, ["ODD_DSN"])).rejects.toBe(error)
+  expect(fs.statSync(lockDir).isDirectory()).toBe(true)
+  expect(fs.existsSync(`${lockDir}.owner`)).toBe(true)
+})
+
+test("keeps the lock when the owner token cannot be read at exit-time removal", async () => {
+  // given: the library's exit handler (rmdirSync on every held lock) runs while the owner-token read fails with EIO
+  const path = resolveGrantsStorePath(root)
+  const lockDir = `${path}.lock`
+  const error = unreadable()
+  let failure: NodeJS.ErrnoException | undefined
+  failOwnerReads(() => failure)
+  const realLock = lockfile.lock
+  let lockFs: typeof fs | undefined
+  const lock = spyOn(lockfile, "lock").mockImplementation(async (file, options) => {
+    lockFs = unsafeTestValue<{ fs?: typeof fs } | undefined>(options)?.fs
+    return realLock(file, options)
+  })
+  let exitRemoval: unknown
+  let keptDuringExit = false
+  const realRename = fsPromises.rename
+  const rename = spyOn(fsPromises, "rename").mockImplementationOnce(async (from, to) => {
+    failure = error
+    try {
+      lockFs?.rmdirSync(lockDir)
+    } catch (thrown) {
+      exitRemoval = thrown
+    }
+    keptDuringExit = fs.statSync(lockDir).isDirectory() && fs.existsSync(`${lockDir}.owner`)
+    failure = undefined
+    return realRename(from, to)
+  })
+  restorers.push(
+    () => lock.mockRestore(),
+    () => rename.mockRestore(),
+  )
+  // when
+  await addGrant(path, identity, label, ["ODD_DSN"])
+  // then
+  expect(lockFs).toBeDefined()
+  expect(exitRemoval).toBe(error)
+  expect(keptDuringExit).toBe(true)
+  expect(fs.readdirSync(root)).toEqual(["mcp-env-grants.json"])
+})
+
 // The lock is checked before EVERY replace attempt: a loss during a Windows backoff refuses the next attempt.
 test("refuses the next Windows replace attempt once the lock is lost during a backoff", async () => {
   // given
@@ -191,7 +308,7 @@ test("refuses the next Windows replace attempt once the lock is lost during a ba
     Object.assign(new Error("synthetic open handle"), { code: "EPERM" }),
   )
   const delay = spyOn(timers, "setTimeout").mockImplementation((async () => {
-    lock.lose()
+    await lock.lose()
   }) as unknown as typeof timers.setTimeout)
   restorers.push(
     () => rename.mockRestore(),
@@ -254,17 +371,51 @@ for (const [os, code] of [
 
 test("watches creation and atomic replacements from before the store exists", async () => {
   const path = resolveGrantsStorePath(join(root, "not-created-yet"))
+  // #11653: the case once timed out waiting for real fs.watch delivery under load. Both wall-clock
+  // delivery paths stay neutralized (the watcher never fires on its own, the fallback interval is
+  // inert); the store's watcher callback is captured and driven by hand after each mutation, so the
+  // case observes exactly the changes it makes, deterministically.
+  const changeListeners: Array<() => void> = []
+  const watchMock = spyOn(fs, "watch").mockImplementation(
+    unsafeTestValue<typeof fs.watch>((...args: unknown[]) => {
+      const listener = args.at(-1)
+      if (typeof listener === "function") changeListeners.push(listener as () => void)
+      return unsafeTestValue<fs.FSWatcher>({
+        close() {},
+        on() {
+          return this
+        },
+      })
+    }),
+  )
+  const interval = spyOn(globalThis, "setInterval").mockImplementation(
+    unsafeTestValue<typeof setInterval>(() => unsafeTestValue<ReturnType<typeof setInterval>>({ unref() {} })),
+  )
+  const clear = spyOn(globalThis, "clearInterval").mockImplementation(() => {})
+  restorers.push(
+    () => watchMock.mockRestore(),
+    () => interval.mockRestore(),
+    () => clear.mockRestore(),
+  )
+  // Fire every registered watcher callback without draining the pool: a real watcher re-fires
+  // for every later change, and the re-armed watcher stays the delivery path for the rest of the case.
+  const deliverChanges = () => {
+    for (const listener of changeListeners) listener()
+  }
   const stream = observationStream()
   stop = await observe(path, stream.listener)
   const created = stream.next((event) => event.snapshot.generation === 1)
   await addGrant(path, identity, label, ["ODD_DSN"])
+  deliverChanges()
   expect((await created).snapshot.grants[identity]?.names).toEqual(["ODD_DSN"])
   const revoked = stream.next((event) => event.snapshot.generation === 2)
   await revoke(path, identity)
+  deliverChanges()
   expect((await revoked).snapshot.grants[identity]).toBeUndefined()
   const latest = stream.next((event) => event.snapshot.generation >= 4)
   await addGrant(path, identity, label, ["ODD_DSN"])
   await revoke(path, identity)
+  deliverChanges()
   expect((await latest).snapshot.grants[identity]).toBeUndefined()
 }, 15_000)
 

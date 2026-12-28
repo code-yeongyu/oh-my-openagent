@@ -1,0 +1,504 @@
+{
+  "count": 6,
+  "queries": [
+    {
+      "query": "needle-middle-only",
+      "count": 5,
+      "results": [
+        {
+          "platform": "aside",
+          "id": "main1",
+          "path": "<ROOT>/home/.aside/u/0/sessions/2026-07-29_main1/messages.jsonl",
+          "cwd": "/tmp/aside-main",
+          "created_at": "2026-07-29T03:26:38+00:00",
+          "updated_at": "2026-07-30T02:04:06+00:00",
+          "provider": "synthetic-provider",
+          "model": "aside-synthetic",
+          "first_user_message": "find the benefits alpha-edge",
+          "last_user_message": "now summarize it omega-edge",
+          "usage": {
+            "totalTokens": 28425,
+            "input": 28019,
+            "output": 406,
+            "cost_total": 0.090147
+          },
+          "parent_id": null,
+          "agent": null,
+          "subagent_count": 1,
+          "detail_hint": "python3 -B scripts/find-agent-sessions.py read main1 --platform aside",
+          "match_reasons": [
+            {
+              "query": "needle-middle-only",
+              "platform": "aside",
+              "field": "user_message",
+              "snippet": "needle-middle-only"
+            }
+          ]
+        },
+        {
+          "platform": "kimi",
+          "id": "kimi-1",
+          "path": "<ROOT>/home/.kimi/sessions/proj/kimi-1/wire.jsonl",
+          "cwd": null,
+          "created_at": "2026-06-12T21:33:20+00:00",
+          "updated_at": "2026-06-12T21:33:22+00:00",
+          "provider": "moonshot",
+          "model": null,
+          "first_user_message": "alpha-edge",
+          "last_user_message": "omega-edge",
+          "usage": {},
+          "parent_id": null,
+          "agent": null,
+          "subagent_count": 0,
+          "detail_hint": "python3 -B scripts/find-agent-sessions.py read kimi-1 --platform kimi",
+          "match_reasons": [
+            {
+              "query": "needle-middle-only",
+              "platform": "kimi",
+              "field": "user_message",
+              "snippet": "needle-middle-only"
+            }
+          ]
+        },
+        {
+          "platform": "droid",
+          "id": "droid-1",
+          "path": "<ROOT>/home/.factory/sessions/-tmp-droid/droid-1.jsonl",
+          "cwd": "/tmp/droid",
+          "created_at": "2026-06-12T00:00:00Z",
+          "updated_at": "2026-06-12T00:00:03Z",
+          "provider": null,
+          "model": "droid-synthetic",
+          "first_user_message": "droid real prompt alpha-edge",
+          "last_user_message": "omega-edge",
+          "usage": {
+            "inputTokens": 11,
+            "outputTokens": 7
+          },
+          "parent_id": null,
+          "agent": null,
+          "subagent_count": 0,
+          "detail_hint": "python3 -B scripts/find-agent-sessions.py read droid-1 --platform droid",
+          "match_reasons": [
+            {
+              "query": "needle-middle-only",
+              "platform": "droid",
+              "field": "user_message",
+              "snippet": "needle-middle-only"
+            }
+          ]
+        },
+        {
+          "platform": "claude",
+          "id": "main-sid",
+          "path": "<ROOT>/home/.claude/projects/-tmp-work/main-sid.jsonl",
+          "cwd": "/tmp/work",
+          "created_at": "2026-06-10T06:56:20.048Z",
+          "updated_at": "2026-06-10T06:56:23.048Z",
+          "provider": null,
+          "model": "claude-synthetic-1",
+          "first_user_message": "build the feature alpha-edge",
+          "last_user_message": "ship it omega-edge",
+          "usage": {
+            "input": 10,
+            "output": 5,
+            "cacheRead": 3
+          },
+          "parent_id": null,
+          "agent": null,
+          "subagent_count": 2,
+          "detail_hint": "python3 -B scripts/find-agent-sessions.py read main-sid --platform claude",
+          "match_reasons": [
+            {
+              "query": "needle-middle-only",
+              "platform": "claude",
+              "field": "user_message",
+              "snippet": "needle-middle-only"
+            }
+          ]
+        },
+        {
+          "platform": "codex",
+          "id": "thread-7",
+          "path": "<ROOT>/home/.codex/sessions/2026/06/02/rollout-2026-06-02T00-00-00-thread-7.jsonl",
+          "cwd": "/tmp/codex",
+          "created_at": "2026-06-02T11:33:20+00:00",
+          "updated_at": "2026-06-02T11:36:40+00:00",
+          "provider": "openai",
+          "model": "gpt-synthetic",
+          "first_user_message": "alpha-edge",
+          "last_user_message": "alpha-edge",
+          "usage": {
+            "total_tokens": 9
+          },
+          "parent_id": null,
+          "agent": null,
+          "subagent_count": 0,
+          "detail_hint": "python3 -B scripts/find-agent-sessions.py read thread-7 --platform codex",
+          "match_reasons": [
+            {
+              "query": "needle-middle-only",
+              "platform": "codex",
+              "field": "user_message",
+              "snippet": "needle-middle-only"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "query": "Security sweep",
+      "count": 1,
+      "results": [
+        {
+          "platform": "claude",
+          "id": "abc",
+          "path": "<ROOT>/home/.claude/projects/-tmp-work/main-sid/subagents/agent-abc.jsonl",
+          "cwd": "/tmp/work",
+          "created_at": "2026-06-10T06:56:30.048Z",
+          "updated_at": "2026-05-28T20:26:40+00:00",
+          "provider": null,
+          "model": null,
+          "first_user_message": "Security sweep\naudit repos",
+          "last_user_message": "Security sweep\naudit repos",
+          "usage": {},
+          "parent_id": "main-sid",
+          "agent": "general-purpose",
+          "subagent_count": 0,
+          "detail_hint": "python3 -B scripts/find-agent-sessions.py read abc --platform claude",
+          "match_reasons": [
+            {
+              "query": "Security sweep",
+              "platform": "claude",
+              "field": "first_user_message",
+              "snippet": "Security sweep\naudit repos"
+            },
+            {
+              "query": "Security sweep",
+              "platform": "claude",
+              "field": "last_user_message",
+              "snippet": "Security sweep\naudit repos"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "query": "omega-edge",
+      "count": 5,
+      "results": [
+        {
+          "platform": "aside",
+          "id": "main1",
+          "path": "<ROOT>/home/.aside/u/0/sessions/2026-07-29_main1/messages.jsonl",
+          "cwd": "/tmp/aside-main",
+          "created_at": "2026-07-29T03:26:38+00:00",
+          "updated_at": "2026-07-30T02:04:06+00:00",
+          "provider": "synthetic-provider",
+          "model": "aside-synthetic",
+          "first_user_message": "find the benefits alpha-edge",
+          "last_user_message": "now summarize it omega-edge",
+          "usage": {
+            "totalTokens": 28425,
+            "input": 28019,
+            "output": 406,
+            "cost_total": 0.090147
+          },
+          "parent_id": null,
+          "agent": null,
+          "subagent_count": 1,
+          "detail_hint": "python3 -B scripts/find-agent-sessions.py read main1 --platform aside",
+          "match_reasons": [
+            {
+              "query": "omega-edge",
+              "platform": "aside",
+              "field": "last_user_message",
+              "snippet": "now summarize it omega-edge"
+            }
+          ]
+        },
+        {
+          "platform": "kimi",
+          "id": "kimi-1",
+          "path": "<ROOT>/home/.kimi/sessions/proj/kimi-1/wire.jsonl",
+          "cwd": null,
+          "created_at": "2026-06-12T21:33:20+00:00",
+          "updated_at": "2026-06-12T21:33:22+00:00",
+          "provider": "moonshot",
+          "model": null,
+          "first_user_message": "alpha-edge",
+          "last_user_message": "omega-edge",
+          "usage": {},
+          "parent_id": null,
+          "agent": null,
+          "subagent_count": 0,
+          "detail_hint": "python3 -B scripts/find-agent-sessions.py read kimi-1 --platform kimi",
+          "match_reasons": [
+            {
+              "query": "omega-edge",
+              "platform": "kimi",
+              "field": "last_user_message",
+              "snippet": "omega-edge"
+            }
+          ]
+        },
+        {
+          "platform": "droid",
+          "id": "droid-1",
+          "path": "<ROOT>/home/.factory/sessions/-tmp-droid/droid-1.jsonl",
+          "cwd": "/tmp/droid",
+          "created_at": "2026-06-12T00:00:00Z",
+          "updated_at": "2026-06-12T00:00:03Z",
+          "provider": null,
+          "model": "droid-synthetic",
+          "first_user_message": "droid real prompt alpha-edge",
+          "last_user_message": "omega-edge",
+          "usage": {
+            "inputTokens": 11,
+            "outputTokens": 7
+          },
+          "parent_id": null,
+          "agent": null,
+          "subagent_count": 0,
+          "detail_hint": "python3 -B scripts/find-agent-sessions.py read droid-1 --platform droid",
+          "match_reasons": [
+            {
+              "query": "omega-edge",
+              "platform": "droid",
+              "field": "last_user_message",
+              "snippet": "omega-edge"
+            }
+          ]
+        },
+        {
+          "platform": "claude",
+          "id": "main-sid",
+          "path": "<ROOT>/home/.claude/projects/-tmp-work/main-sid.jsonl",
+          "cwd": "/tmp/work",
+          "created_at": "2026-06-10T06:56:20.048Z",
+          "updated_at": "2026-06-10T06:56:23.048Z",
+          "provider": null,
+          "model": "claude-synthetic-1",
+          "first_user_message": "build the feature alpha-edge",
+          "last_user_message": "ship it omega-edge",
+          "usage": {
+            "input": 10,
+            "output": 5,
+            "cacheRead": 3
+          },
+          "parent_id": null,
+          "agent": null,
+          "subagent_count": 2,
+          "detail_hint": "python3 -B scripts/find-agent-sessions.py read main-sid --platform claude",
+          "match_reasons": [
+            {
+              "query": "omega-edge",
+              "platform": "claude",
+              "field": "last_user_message",
+              "snippet": "ship it omega-edge"
+            }
+          ]
+        },
+        {
+          "platform": "codex",
+          "id": "thread-7",
+          "path": "<ROOT>/home/.codex/sessions/2026/06/02/rollout-2026-06-02T00-00-00-thread-7.jsonl",
+          "cwd": "/tmp/codex",
+          "created_at": "2026-06-02T11:33:20+00:00",
+          "updated_at": "2026-06-02T11:36:40+00:00",
+          "provider": "openai",
+          "model": "gpt-synthetic",
+          "first_user_message": "alpha-edge",
+          "last_user_message": "alpha-edge",
+          "usage": {
+            "total_tokens": 9
+          },
+          "parent_id": null,
+          "agent": null,
+          "subagent_count": 0,
+          "detail_hint": "python3 -B scripts/find-agent-sessions.py read thread-7 --platform codex",
+          "match_reasons": [
+            {
+              "query": "omega-edge",
+              "platform": "codex",
+              "field": "user_message",
+              "snippet": "omega-edge"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "results": [
+    {
+      "platform": "aside",
+      "id": "main1",
+      "path": "<ROOT>/home/.aside/u/0/sessions/2026-07-29_main1/messages.jsonl",
+      "cwd": "/tmp/aside-main",
+      "created_at": "2026-07-29T03:26:38+00:00",
+      "updated_at": "2026-07-30T02:04:06+00:00",
+      "provider": "synthetic-provider",
+      "model": "aside-synthetic",
+      "first_user_message": "find the benefits alpha-edge",
+      "last_user_message": "now summarize it omega-edge",
+      "usage": {
+        "totalTokens": 28425,
+        "input": 28019,
+        "output": 406,
+        "cost_total": 0.090147
+      },
+      "parent_id": null,
+      "agent": null,
+      "subagent_count": 1,
+      "detail_hint": "python3 -B scripts/find-agent-sessions.py read main1 --platform aside",
+      "match_reasons": [
+        {
+          "query": "needle-middle-only",
+          "platform": "aside",
+          "field": "user_message",
+          "snippet": "needle-middle-only"
+        }
+      ]
+    },
+    {
+      "platform": "kimi",
+      "id": "kimi-1",
+      "path": "<ROOT>/home/.kimi/sessions/proj/kimi-1/wire.jsonl",
+      "cwd": null,
+      "created_at": "2026-06-12T21:33:20+00:00",
+      "updated_at": "2026-06-12T21:33:22+00:00",
+      "provider": "moonshot",
+      "model": null,
+      "first_user_message": "alpha-edge",
+      "last_user_message": "omega-edge",
+      "usage": {},
+      "parent_id": null,
+      "agent": null,
+      "subagent_count": 0,
+      "detail_hint": "python3 -B scripts/find-agent-sessions.py read kimi-1 --platform kimi",
+      "match_reasons": [
+        {
+          "query": "needle-middle-only",
+          "platform": "kimi",
+          "field": "user_message",
+          "snippet": "needle-middle-only"
+        }
+      ]
+    },
+    {
+      "platform": "droid",
+      "id": "droid-1",
+      "path": "<ROOT>/home/.factory/sessions/-tmp-droid/droid-1.jsonl",
+      "cwd": "/tmp/droid",
+      "created_at": "2026-06-12T00:00:00Z",
+      "updated_at": "2026-06-12T00:00:03Z",
+      "provider": null,
+      "model": "droid-synthetic",
+      "first_user_message": "droid real prompt alpha-edge",
+      "last_user_message": "omega-edge",
+      "usage": {
+        "inputTokens": 11,
+        "outputTokens": 7
+      },
+      "parent_id": null,
+      "agent": null,
+      "subagent_count": 0,
+      "detail_hint": "python3 -B scripts/find-agent-sessions.py read droid-1 --platform droid",
+      "match_reasons": [
+        {
+          "query": "needle-middle-only",
+          "platform": "droid",
+          "field": "user_message",
+          "snippet": "needle-middle-only"
+        }
+      ]
+    },
+    {
+      "platform": "claude",
+      "id": "main-sid",
+      "path": "<ROOT>/home/.claude/projects/-tmp-work/main-sid.jsonl",
+      "cwd": "/tmp/work",
+      "created_at": "2026-06-10T06:56:20.048Z",
+      "updated_at": "2026-06-10T06:56:23.048Z",
+      "provider": null,
+      "model": "claude-synthetic-1",
+      "first_user_message": "build the feature alpha-edge",
+      "last_user_message": "ship it omega-edge",
+      "usage": {
+        "input": 10,
+        "output": 5,
+        "cacheRead": 3
+      },
+      "parent_id": null,
+      "agent": null,
+      "subagent_count": 2,
+      "detail_hint": "python3 -B scripts/find-agent-sessions.py read main-sid --platform claude",
+      "match_reasons": [
+        {
+          "query": "needle-middle-only",
+          "platform": "claude",
+          "field": "user_message",
+          "snippet": "needle-middle-only"
+        }
+      ]
+    },
+    {
+      "platform": "codex",
+      "id": "thread-7",
+      "path": "<ROOT>/home/.codex/sessions/2026/06/02/rollout-2026-06-02T00-00-00-thread-7.jsonl",
+      "cwd": "/tmp/codex",
+      "created_at": "2026-06-02T11:33:20+00:00",
+      "updated_at": "2026-06-02T11:36:40+00:00",
+      "provider": "openai",
+      "model": "gpt-synthetic",
+      "first_user_message": "alpha-edge",
+      "last_user_message": "alpha-edge",
+      "usage": {
+        "total_tokens": 9
+      },
+      "parent_id": null,
+      "agent": null,
+      "subagent_count": 0,
+      "detail_hint": "python3 -B scripts/find-agent-sessions.py read thread-7 --platform codex",
+      "match_reasons": [
+        {
+          "query": "needle-middle-only",
+          "platform": "codex",
+          "field": "user_message",
+          "snippet": "needle-middle-only"
+        }
+      ]
+    },
+    {
+      "platform": "claude",
+      "id": "abc",
+      "path": "<ROOT>/home/.claude/projects/-tmp-work/main-sid/subagents/agent-abc.jsonl",
+      "cwd": "/tmp/work",
+      "created_at": "2026-06-10T06:56:30.048Z",
+      "updated_at": "2026-05-28T20:26:40+00:00",
+      "provider": null,
+      "model": null,
+      "first_user_message": "Security sweep\naudit repos",
+      "last_user_message": "Security sweep\naudit repos",
+      "usage": {},
+      "parent_id": "main-sid",
+      "agent": "general-purpose",
+      "subagent_count": 0,
+      "detail_hint": "python3 -B scripts/find-agent-sessions.py read abc --platform claude",
+      "match_reasons": [
+        {
+          "query": "Security sweep",
+          "platform": "claude",
+          "field": "first_user_message",
+          "snippet": "Security sweep\naudit repos"
+        },
+        {
+          "query": "Security sweep",
+          "platform": "claude",
+          "field": "last_user_message",
+          "snippet": "Security sweep\naudit repos"
+        }
+      ]
+    }
+  ]
+}

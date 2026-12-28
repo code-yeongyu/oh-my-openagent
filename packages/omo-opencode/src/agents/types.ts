@@ -2,7 +2,6 @@ import type { AgentConfig } from "@opencode-ai/sdk"
 
 import {
   isClaudeFableOrMythosModel,
-  isClaudeOpus46Model,
   isClaudeOpus47OrLaterModel,
   isGeminiModel,
   isGlmModel,
@@ -11,15 +10,11 @@ import {
   isGrok46Model,
   isKimiK2CodeModel,
   isKimiK2Model,
-  isKimiK27Model,
-  isKimiK28Model,
   isKimiK3Model,
   isMiniMaxModel,
 } from "@oh-my-opencode/model-core"
 
 export {
-  isClaudeFableOrMythosModel,
-  isClaudeOpus46Model,
   isClaudeOpus47OrLaterModel,
   isGeminiModel,
   isGlmModel,
@@ -28,8 +23,6 @@ export {
   isGrok46Model,
   isKimiK2CodeModel,
   isKimiK2Model,
-  isKimiK27Model,
-  isKimiK28Model,
   isKimiK3Model,
   isMiniMaxModel,
 }
@@ -114,7 +107,7 @@ export interface AgentPromptMetadata {
   /** Nickname/alias used in prompt (e.g., "Oracle" instead of "oracle") */
   promptAlias?: string
 
-  /** Key triggers that should appear in Phase 0 (e.g., "External library mentioned → fire librarian") */
+  /** Key triggers that should appear in Phase 0 */
   keyTrigger?: string
 }
 
@@ -150,7 +143,6 @@ export type BuiltinAgentName =
   | "sisyphus"
   | "hephaestus"
   | "oracle"
-  | "librarian"
   | "explore"
   | "multimodal-looker"
   | "metis"

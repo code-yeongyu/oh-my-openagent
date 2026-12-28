@@ -16,7 +16,7 @@ import { WorkpoolError, type WorkpoolAgent, type WorkpoolCaller, type WorkpoolSp
 import type { WorkpoolAdmission, WorkpoolRequest } from "../workpool/ports"
 import { resolveWorkerKernelTools } from "../workpool/worker-kernel-tools"
 import type { KernelToolBindingRegistry } from "../kernel-tools/bindings"
-import { TaskConcurrency } from "./concurrency"
+import type { TaskConcurrency } from "./concurrency"
 import { decideDepthPolicy } from "./depth-policy"
 import { resolveExecutionMode } from "./execution-mode"
 import { prepareWorkpoolLaunch, type WorkpoolLaunch } from "./workpool-start"
@@ -122,6 +122,7 @@ export function createWorkpoolAdmission(ports: PoolManagerPorts): WorkpoolAdmiss
             record === undefined ||
             record.parent_session_id !== pool.parent_session_id ||
             record.notification.run_epoch !== worker.run_epoch ||
+            record.revive_delivery_uncertain !== undefined ||
             nextRunEpoch(record) !== epoch ||
             (!isColdRevivalCandidate(record) &&
               messageability(record.status, record.residency_state, record.execution_mode, record.killed) !==
@@ -278,7 +279,6 @@ function refusal(outcome: Exclude<SendOutcome, { kind: "revived" }>): WorkpoolEr
     case "admission_refused":
     case "cwd_unavailable":
     case "config_generation_mismatch":
-    case "scope_denied":
       return new WorkpoolError(outcome.kind, outcome.reason)
     case "unresponsive":
     case "capacity_deferred":

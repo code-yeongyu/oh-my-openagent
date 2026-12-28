@@ -1,12 +1,19 @@
 import { describe, expect, test } from "bun:test"
-import { EventEmitter } from "node:events"
+import { spawn } from "node:child_process"
+import { EventEmitter, once } from "node:events"
 import { mkdtemp, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { isAbsolute, join, relative } from "node:path"
 import { PassThrough } from "node:stream"
 
 import { windowsTreeKillArgs } from "../../../memory-core/src/concurrency/windows-process-tree.mjs"
+import { remainingTestTime } from "../../../../test-support/test-deadline"
 import { npmPackStage, resolveNpm, runBoundedStage } from "./bounded-stage.test-support.mjs"
+
+// The first start of the interpreter pays its cold start, which on a loaded runner took the whole 20 s budget of the
+// first test of a shard. Pay it once while this file loads, outside every test and hook budget (a beforeAll shares
+// the test timeout), so each stage below is timed alone.
+await once(spawn(process.execPath, ["-e", ""], { stdio: "ignore" }), "exit")
 
 // Stand-in for a packaging stage that stalls, with a child of its own like a shell-launched tool (#10911).
 const STALLED_WITH_CHILD = [
@@ -27,7 +34,14 @@ function alive(pid) {
 
 describe("runBoundedStage (#10911)", () => {
   test("#given a stage that finishes #when it runs #then its status and output are returned", async () => {
-    const result = await runBoundedStage("echo", process.execPath, ["-e", "console.log('done')"], {}, 20_000)
+    // Capped inside the test budget, so a stage that is still slow fails naming itself instead of as a bare timeout.
+    const result = await runBoundedStage(
+      "echo",
+      process.execPath,
+      ["-e", "console.log('done')"],
+      {},
+      remainingTestTime(),
+    )
     expect(result.status).toBe(0)
     expect(result.stdout.trim()).toBe("done")
   })

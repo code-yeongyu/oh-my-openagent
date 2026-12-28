@@ -18,7 +18,7 @@ import type { SenpiOmoConfigResult } from "../../config-resolution"
 import type { ResolveAndPreflightMemoryLaunch } from "./memory-launch-preflight"
 import type { ReflectionCompletionApi } from "./completion"
 import { SenpiSubprocessRunner } from "./runner"
-import type { ReflectionSpawnArgs } from "./spawn"
+import type { ReflectionSandbox, ReflectionSpawnArgs } from "./spawn"
 
 export class CapturedCompletionApi implements ReflectionCompletionApi {
   readonly entries: Array<{ customType: string; data: unknown }> = []
@@ -105,6 +105,7 @@ export async function createRunnerHarness(options: {
     | "commit-fail"
     | "commit-hang"
     | "commit-late-ok"
+    | "edit"
   /** Builds the identity under this directory instead of a fresh temp dir. */
   readonly root?: string
   /** Reserves a dream run (origin `idle`) instead of a step-count reflection. */
@@ -117,11 +118,11 @@ export async function createRunnerHarness(options: {
   readonly terminationGraceMs?: number
   readonly now?: () => Date
   readonly resolveAndPreflightLaunch?: ResolveAndPreflightMemoryLaunch
+  readonly sandbox?: ReflectionSandbox
   readonly resolveSessionModel?: () =>
     { readonly provider: string; readonly id: string; readonly thinking?: string } | undefined
-  readonly resolveParentContextTokens?: () => number | undefined
-  readonly resolveParentSessionFile?: () => string | undefined
-  readonly resolveParentCacheReusable?: () => boolean
+  /** The engine environment the runner hands to its child; defaults to `process.env`. */
+  readonly env?: NodeJS.ProcessEnv
 }): Promise<RunnerHarness> {
   const root = options.root ?? (await mkdtemp(join(tmpdir(), "memory-reflection-worker-")))
   const identity: MemoryIdentity = {
@@ -224,16 +225,8 @@ export async function createRunnerHarness(options: {
     senpiCommand: process.execPath,
     senpiPrefixArgs: [senpiLauncher],
     resolveAndPreflightLaunch: options.resolveAndPreflightLaunch,
+    ...(options.env === undefined ? {} : { env: options.env }),
     ...(options.resolveSessionModel === undefined ? {} : { resolveSessionModel: options.resolveSessionModel }),
-    ...(options.resolveParentContextTokens === undefined
-      ? {}
-      : { resolveParentContextTokens: options.resolveParentContextTokens }),
-    ...(options.resolveParentSessionFile === undefined
-      ? {}
-      : { resolveParentSessionFile: options.resolveParentSessionFile }),
-    ...(options.resolveParentCacheReusable === undefined
-      ? {}
-      : { resolveParentCacheReusable: options.resolveParentCacheReusable }),
     getTranscriptState: (conversationId) => {
       if (conversationId !== "conversation-a") throw new Error(`unknown conversation: ${conversationId}`)
       return journal.getState()
@@ -265,11 +258,12 @@ export async function createRunnerHarness(options: {
                 : options.childMode === "extension-provider-unreachable"
                   ? "model-not-found"
                   : options.childMode
-      return {
+      const prepared = {
         ...spawnArgs,
         command: process.execPath,
         args: [childFixture, mode],
       }
+      return options.sandbox?.(prepared) ?? prepared
     },
   })
 

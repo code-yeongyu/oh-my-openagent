@@ -1,6 +1,7 @@
 /// <reference types="bun-types" />
 
 import { describe, expect, test } from "bun:test"
+import { heapStats } from "bun:jsc"
 import type { EventTelemetryProperties } from "@oh-my-opencode/telemetry-core"
 
 import { FakeExtensionAPI } from "../../../test-support/fake-extension-api"
@@ -9,7 +10,8 @@ import { createOmoNativePromptComponent } from "./omo-native-prompt"
 import { OMO_NATIVE_PROPERTY_ALLOWLISTS } from "./product-identity"
 import { createSilentLogger } from "./telemetry.test-support"
 import { createSessionArming, createUltraworkComponent, type SessionArming } from "../ultrawork/index"
-import { SENPI_ASTRA_ULTRAWORK_DIRECTIVE, SENPI_ULTRAWORK_DIRECTIVE } from "../ultrawork/generated-directive"
+import { ULTRAWORK_DIRECTIVES } from "../ultrawork/directive-variants"
+import { SENPI_ULTRAWORK_DIRECTIVE } from "../ultrawork/generated-directive"
 
 type CapturedPrompt = { readonly name: string; readonly properties: EventTelemetryProperties }
 type Source = "interactive" | "rpc" | "extension"
@@ -28,11 +30,7 @@ function sessionCtx(sessionId: string): { sessionManager: { getSessionId(): stri
 function seedArming(arming: SessionArming): () => void {
   const registry = globalThis as unknown as Record<symbol, unknown>
   const previous = registry[ARMING_LEDGER_KEY]
-  registry[ARMING_LEDGER_KEY] = {
-    directive: SENPI_ULTRAWORK_DIRECTIVE,
-    astraDirective: SENPI_ASTRA_ULTRAWORK_DIRECTIVE,
-    arming,
-  }
+  registry[ARMING_LEDGER_KEY] = { directives: Object.values(ULTRAWORK_DIRECTIVES), arming }
   return () => {
     if (previous === undefined) delete registry[ARMING_LEDGER_KEY]
     else registry[ARMING_LEDGER_KEY] = previous
@@ -79,6 +77,11 @@ async function disposition(
   value: "queued" | "started" | "handled" | "rejected",
 ): Promise<void> {
   await pi.dispatch("input_disposition", { type: "input_disposition", inputId, disposition: value })
+}
+
+function liveStringCount(): number {
+  Bun.gc(true)
+  return heapStats().objectTypeCounts["string"] ?? 0
 }
 
 describe("OmO Native prompt telemetry", () => {
@@ -251,6 +254,31 @@ describe("OmO Native prompt telemetry", () => {
     } finally {
       testHarness.restore()
     }
+  })
+
+  test("#given a long session #when a thousand inputs each reach their disposition #then the component keeps none of their input ids", async () => {
+    const pi = new FakeExtensionAPI()
+    let emitted = 0
+    await createOmoNativePromptComponent({
+      client: {
+        captureEvent: () => {
+          emitted += 1
+        },
+      },
+      hashSessionId: () => "hash:session-long",
+    }).register(pi, context)
+    const submit = async (inputId: string): Promise<void> => {
+      await input(pi, inputId, "continue", "session-long")
+      await disposition(pi, inputId, "started")
+    }
+    await submit("warm-up")
+    const baseline = liveStringCount()
+
+    // UUID ids: ids built from a counter leave VM-cached number strings behind, which would blur the count.
+    for (let index = 0; index < 1_000; index++) await submit(crypto.randomUUID())
+
+    expect(emitted).toBe(1_001)
+    expect(liveStringCount() - baseline).toBeLessThan(100)
   })
 
   test("#given malformed and adversarial inputs #when dispatched #then valid text emits without retaining text and missing ids are ignored", async () => {

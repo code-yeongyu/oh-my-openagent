@@ -136,6 +136,29 @@ describe("reflection completion secret screening", () => {
     expect(await repo.head()).toBe(base)
   })
 
+  for (const assignment of [
+    'password="hunter2Abrx9"',
+    "api_key: 'Qx9realSecretVal'",
+    '{"password": "hunter2Abrx9"}',
+    "'api_key': 'Qx9realSecretVal'",
+  ]) {
+    it(`#given a changed file carrying ${assignment} #when validated #then its content is refused`, async () => {
+      // given
+      const { repo, worktree } = await fixture()
+      const base = await repo.head()
+      await writeAt(worktree.dir, "reference/q.md", `---\ndescription: Q\n---\n\n${assignment}\n`)
+      const sha = await rawCommit(worktree.dir, ["reference/q.md"], "add q")
+
+      // when
+      const result = await validateCompletion(worktree, worktree.baseSha, worktree.exec)
+
+      // then
+      const detail = await failureDetail(result)
+      expect(detail).toBe(`secret_like_content: reference/q.md (credential_assignment) @${sha.slice(0, 7)}`)
+      expect(await repo.head()).toBe(base)
+    })
+  }
+
   it("#given a two-commit branch whose tip is clean but whose first commit carried a credential #when validated #then the branch is rewritten without the secret", async () => {
     // given
     const { repo, worktree } = await fixture()

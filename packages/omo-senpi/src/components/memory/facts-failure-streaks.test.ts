@@ -5,10 +5,9 @@ import { join } from "node:path"
 
 import { FactsFailureStore, factsQueuePaths } from "@oh-my-opencode/memory-core"
 
-import { FactsExtractorRunner } from "./facts-runner"
 import { pruneTerminalFactsRuns } from "./facts-run-prune"
 import { seedTerminalRun } from "./facts-run-prune.test-support"
-import { fixture, onlyRunDir, runnerOptions } from "./facts-runner.test-support"
+import { fixture, onlyRunDir, runnerOptions, FactsExtractorRunner } from "./facts-runner.test-support"
 import type { FactsFailurePort } from "./facts-failure-recording"
 import { writeRunJsonAtomic } from "./worker/run-artifacts"
 
@@ -220,6 +219,7 @@ describe("facts terminal failure recording", () => {
     const state = await new FactsFailureStore({ identityPaths: identity.paths }).readFailures()
     expect(state.entries).toHaveLength(1)
     expect(state.entries[0]).toMatchObject({ streak: 1, lastReason: "parent_dirty", state: "backoff" })
+    expect(state.entries[0]?.lastDetail).toContain("foreign.md")
   }, 30_000)
 
   test("#given a recorded failure #when a later run commits #then the endpoint's record is cleared after consumption", async () => {

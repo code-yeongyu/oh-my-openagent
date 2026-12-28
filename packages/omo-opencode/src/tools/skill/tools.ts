@@ -7,6 +7,7 @@ import type { CoreListedSkill, SkillArgs, SkillLoadOptions } from "./types"
 import type { LoadedSkill } from "../../features/opencode-skill-loader"
 import { clearSkillCache, getAllSkills } from "../../features/opencode-skill-loader/skill-content"
 import { injectGitMasterConfig } from "../../features/opencode-skill-loader/skill-content"
+import { isGitSkillName } from "@oh-my-opencode/skills-loader-core/builtin-skills/skills/git-skill-metadata"
 import * as commandDiscovery from "../slashcommand/command-discovery"
 import type { CommandInfo } from "../slashcommand/types"
 import { formatLoadedCommand } from "../slashcommand/command-output-formatter"
@@ -14,6 +15,7 @@ import { formatCombinedDescription } from "./description-formatter"
 import { formatMcpCapabilities } from "./mcp-capability-formatter"
 import { findPartialMatches, matchCommandByName, matchSkillByName } from "./skill-matcher"
 import { extractSkillBody } from "./skill-body"
+import { log } from "../../shared/logger"
 import { isPromiseLike, loadedSkillToInfo, mergeNativeSkillInfos, mergeNativeSkills } from "./native-skills"
 import { reportSkillBlocked, SkillLinkBlockedError } from "@oh-my-opencode/skills-loader-core/opencode-skill-loader"
 
@@ -169,14 +171,25 @@ export function createSkillTool(options: SkillLoadOptions): ToolDefinition {
       })
 
       if (matchedSkill) {
-        await ctx?.ask({
-          permission: "skill",
-          patterns: [matchedSkill.name],
-          always: [matchedSkill.name],
-          metadata: {
+        // The OpenCode v2 host projects this V1 tool through ctx.tool.transform, and a v2 tool
+        // context has no ask(). Optional chaining guards ctx, not a missing method, so only
+        // call ask when the host provides it. A rejection from a real ask still propagates.
+        const ask = ctx?.ask
+        if (typeof ask === "function") {
+          await ask.call(ctx, {
+            permission: "skill",
+            patterns: [matchedSkill.name],
+            always: [matchedSkill.name],
+            metadata: {
+              skill: matchedSkill.name,
+            },
+          })
+        } else if (ctx) {
+          log("[skill] tool context has no ask(); skill permission prompt skipped", {
             skill: matchedSkill.name,
-          },
-        })
+            sessionID: ctx.sessionID,
+          })
+        }
 
         if (matchedSkill.definition.agent && (!ctx?.agent || matchedSkill.definition.agent !== ctx.agent)) {
           throw new Error(`Skill "${matchedSkill.name}" is restricted to agent "${matchedSkill.definition.agent}"`)
@@ -184,7 +197,7 @@ export function createSkillTool(options: SkillLoadOptions): ToolDefinition {
 
         let body = await extractSkillBody(matchedSkill)
 
-        if (matchedSkill.name === "git-master") {
+        if (isGitSkillName(matchedSkill.name)) {
           body = injectGitMasterConfig(body, options.gitMasterConfig)
         }
 

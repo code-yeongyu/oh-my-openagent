@@ -13,13 +13,15 @@ import {
   type SteeringPort,
 } from "./types"
 import {
+  closedIsolationDenial,
   evictionRefusal,
   uncertainDeliveryDenial,
   notContinuableReason,
   oneShotPolicyDenial,
-  scopeDenied,
+  sendNotFound,
 } from "./engine-policy"
 import { reviveDetachedTerminalOnSend, reviveTerminal } from "./revive"
+import { resolveSendTarget, resolveTask, type TaskLookup } from "./scope-resolver"
 import { reviveRunningOnSend } from "./revive-running"
 import { createSteeringControls } from "./controls"
 import { createPendingSteering } from "./pending-steering"
@@ -32,7 +34,6 @@ import {
 import { InputUncertainError, InputConflictError } from "../runners/input-effects"
 
 const TASK_OUTPUT_SUGGESTION = "Use task_output to read the final result."
-const NOT_FOUND_SUGGESTION = "Use /tasks to see available tasks, or task_output to read a known task."
 
 export function createSteeringEngine(port: SteeringPort): SteeringEngine {
   const pendingSends = new Map<string, number>()
@@ -44,11 +45,7 @@ export function createSteeringEngine(port: SteeringPort): SteeringEngine {
   // session shutdown that suspends the pending child) and drains, in persisted order, when the
   // child eventually launches. The record is the single source of truth - no in-memory shadow.
 
-  function resolve(idOrName: string): TaskRecord | undefined {
-    const byId = tryLoad(idOrName)
-    if (byId !== undefined) return byId
-    return port.store.list().records.find((record) => record.name === idOrName)
-  }
+  const lookup: TaskLookup = { load: tryLoad, list: () => port.store.list().records }
 
   function tryLoad(taskId: string): TaskRecord | undefined {
     try {
@@ -63,18 +60,14 @@ export function createSteeringEngine(port: SteeringPort): SteeringEngine {
   }
 
   async function sendToTask(input: SendInput, reservation?: ReviveReservation): Promise<SendOutcome> {
-    const record = resolve(input.idOrName)
-    if (record === undefined) {
-      return { kind: "not_found", reason: `No task found for "${input.idOrName}".`, suggestion: NOT_FOUND_SUGGESTION }
-    }
-    const denied = scopeDenied(record, input)
-    if (denied !== undefined) return denied
+    const record = resolveSendTarget(lookup, input.idOrName, input)
+    if (record === undefined) return sendNotFound(input.idOrName)
     // A fenced send acts on exactly this record's run: every revive below re-checks that run_epoch
     // inside its own record mutation, so a run that moves after this check is never revived twice.
     if (runMoved(record, input.expectedRunEpoch)) return staleSend(record)
     // One-shot policy runs after ownership is established but BEFORE the pending enqueue and
     // messageability: a one-shot agent refuses task_send in every state (running, pending,
-    // terminal, cross-session alike), and an unauthorized caller learns only the scope denial.
+    // terminal, cross-session alike), and a caller outside the task's scope learns only not found.
     const oneShot = oneShotPolicyDenial(record)
     if (oneShot !== undefined) return oneShot
     if (record.failure_kind === "suspended_unresumable" && record.status === "error") {
@@ -85,11 +78,17 @@ export function createSteeringEngine(port: SteeringPort): SteeringEngine {
         suggestion: TASK_OUTPUT_SUGGESTION,
       }
     }
+    const closed = closedIsolationDenial(record, port.isSettlingIsolation?.(record.task_id) === true)
+    if (closed !== undefined) {
+      if (reservation?.ok) reservation.release()
+      return closed
+    }
     const held = port.sendWhileRunHeld?.(record, input.message)
     if (held !== undefined) return held
 
     const deliverAs = input.deliverAs ?? DEFAULT_SEND_DELIVERY
-    if (record.status === "pending") return enqueuePending(record, input.message, deliverAs)
+    const queue = () => enqueuePending(record, input, deliverAs)
+    if (record.status === "pending") return queue()
     // A first launch the host has not admitted yet (#10042): no session has ever existed for this
     // task, so there is nothing to revive. Queue the message; the launch drains it once the child starts.
     if (
@@ -99,7 +98,7 @@ export function createSteeringEngine(port: SteeringPort): SteeringEngine {
       port.isLaunching?.(record.task_id) === true &&
       port.liveHandle(record.task_id) === undefined
     ) {
-      return enqueuePending(record, input.message, deliverAs)
+      return queue()
     }
     if (port.isEvicting?.(record.task_id) === true) return evictionRefusal(record.task_id)
     // An accepted cancel is final: nothing may revive or steer the child it is stopping (omo#9403).
@@ -121,11 +120,9 @@ export function createSteeringEngine(port: SteeringPort): SteeringEngine {
         record.host_session !== undefined &&
         record.residency_state === "rpc_detached"
       ) {
-        return reviveRunningOnSend(port, record, input.message, beginSend, endSend, () =>
-          enqueuePending(record, input.message, deliverAs),
-        )
+        return reviveRunningOnSend(port, record, input.message, beginSend, endSend, queue)
       }
-      return enqueuePending(record, input.message, deliverAs)
+      return queue()
     }
 
     if (coldRevivals.has(record.task_id))
@@ -190,36 +187,40 @@ export function createSteeringEngine(port: SteeringPort): SteeringEngine {
 
     const liveness = handle.liveness?.()
     if (liveness !== undefined && liveness.state !== "running") {
-      if (record.status === "running") return enqueuePending(record, input.message, deliverAs)
+      if (record.status === "running") return queue()
+      // Terminal-pending never returns to running: it ends killed and a later send revives it cold (#11347).
       return {
         kind: "unresponsive",
         task_id: record.task_id,
         retryable: true,
-        reason: `Task ${record.task_id}'s session is unresponsive; nothing was sent. Retry when its host status returns to running.`,
+        reason:
+          liveness.state === "terminal-pending"
+            ? `Task ${record.task_id}'s host session is closing after it went unresponsive; nothing was sent. It never returns to running: it ends killed, and a later send revives it cold.`
+            : `Task ${record.task_id}'s session is unresponsive; nothing was sent. Retry when its host status returns to running.`,
       }
     }
 
     // While anything is queued or draining for this child, a new message goes behind it, so a later
     // send never overtakes an earlier one (#9861).
     if (mode === "steer" && ((record.pending_steering?.length ?? 0) > 0 || isDraining(record.task_id))) {
-      return enqueuePending(record, input.message, deliverAs)
+      return queue()
     }
-    if (mode === "steer") return steerRunning(record, handle, input.message, deliverAs)
+    if (mode === "steer") return steerRunning(record, handle, input, deliverAs)
     return reviveTerminal(port, record, handle, input.message, nowIso, beginSend, endSend, reservation)
   }
 
   async function steerRunning(
     record: TaskRecord,
     handle: ManagedChildHandle,
-    message: string,
+    input: SendInput,
     deliverAs: SendDelivery,
   ): Promise<SendOutcome> {
     if (!beginSend(record.task_id)) return evictionRefusal(record.task_id)
     try {
-      if (deliverAs === "steer") await handle.steer(message)
-      else await handle.followUp(message)
+      if (deliverAs === "steer") await handle.steer(input.message)
+      else await handle.followUp(input.message)
     } catch (error) {
-      if (error instanceof HostSessionUnresponsiveError) return enqueuePending(record, message, deliverAs)
+      if (error instanceof HostSessionUnresponsiveError) return enqueuePending(record, input, deliverAs)
       if (error instanceof InputUncertainError)
         return { kind: "uncertain", task_id: record.task_id, effect_id: error.effectId, reason: error.message }
       if (error instanceof InputConflictError)
@@ -242,18 +243,11 @@ export function createSteeringEngine(port: SteeringPort): SteeringEngine {
           suggestion: TASK_OUTPUT_SUGGESTION,
         }
       }
-      if (fresh.notification.run_epoch !== record.notification.run_epoch) return staleSend(fresh)
-      port.store.mutate(record.task_id, (current) =>
-        current.status === "running" && current.killed !== true
-          ? {
-              ...current,
-              residency_state: "rpc_detached",
-              suspension_reason: error instanceof SessionHeldElsewhereError ? "host_draining" : "daemon_unavailable",
-            }
-          : current,
-      )
-      const queued = enqueuePending(fresh, message, deliverAs)
-      await port.destruction.destroyResidentTask(record.task_id, "recovery_detach")
+      const reason = error instanceof SessionHeldElsewhereError ? "host_draining" : "daemon_unavailable"
+      const queued = enqueuePending(record, input, deliverAs, reason)
+      if (queued.kind === "queued" && port.liveHandle(record.task_id) === handle) {
+        await port.destruction.destroyResidentTask(record.task_id, "recovery_detach")
+      }
       return queued
     } finally {
       endSend(record.task_id)
@@ -294,10 +288,16 @@ export function createSteeringEngine(port: SteeringPort): SteeringEngine {
   }
 
   return {
+    resolveCancelTarget: (idOrName, caller) => resolveTask(lookup, idOrName, caller),
+    resolveSendTarget: (idOrName, scope) => resolveSendTarget(lookup, idOrName, scope),
     sendToTask,
-    ...createSteeringControls(port, resolve, (taskId) => {
-      clearPersistedQueue(taskId, undefined, "cancelled")
-    }),
+    ...createSteeringControls(
+      port,
+      (idOrName, caller) => resolveTask(lookup, idOrName, caller),
+      (taskId) => {
+        clearPersistedQueue(taskId, undefined, "cancelled")
+      },
+    ),
     notifyStarted,
     hasPendingSends,
     hasInFlightSends,

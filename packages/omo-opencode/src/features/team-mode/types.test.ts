@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test"
+import { validateMemberEligibility } from "./team-registry/validator"
 import { AGENT_ELIGIBILITY_REGISTRY, CategoryMemberSchema, MemberSchema, parseMember, TeamSpecSchema } from "./types"
 
 describe("team-mode types", () => {
@@ -85,19 +86,19 @@ describe("team-mode types", () => {
     )
   })
 
-  test("parseMember emits exact unknown subagent error", () => {
+  test.each(["foobar", "librarian"])("member eligibility rejects unknown subagent %s", (subagent_type) => {
     // given
-    const member = { name: "m1", kind: "subagent_type", subagent_type: "foobar" }
+    const member = parseMember({ name: "m1", kind: "subagent_type", subagent_type })
 
     // when
-    try {
-      parseMember(member)
-    } catch (error) {
-      // then
-      expect(error instanceof Error ? error.message : String(error)).toBe(
-        "Unknown subagent_type 'foobar'. Available ELIGIBLE agents: sisyphus, atlas, sisyphus-junior, hephaestus (if D-36 applied). Use delegate-task for read-only agents like oracle, librarian, explore, metis, momus, multimodal-looker.",
-      )
-    }
+    const validate = () => validateMemberEligibility(member)
+
+    // then
+    expect(validate).toThrow(
+      new Error(
+        `Unknown subagent_type '${subagent_type}'. Available ELIGIBLE agents: sisyphus, atlas, sisyphus-junior, hephaestus (if D-36 applied). Use delegate-task for read-only agents like oracle, explore, metis, momus, multimodal-looker.`,
+      ),
+    )
   })
 
   test("parseMember rejects hard-reject subagent types with exact messages", () => {
@@ -108,12 +109,8 @@ describe("team-mode types", () => {
         "Agent 'oracle' is read-only (cannot write files). Team members must write to mailbox inbox files. Use delegate-task with subagent_type: 'oracle' for read-only analysis instead.",
       ],
       [
-        "librarian",
-        "Agent 'librarian' is read-only (write/edit denied). Cannot write to mailbox as team member. Use delegate-task for research queries instead.",
-      ],
-      [
         "explore",
-        "Agent 'explore' is read-only (write/edit denied). Cannot write to mailbox as team member. Use delegate-task for codebase exploration instead.",
+        "Agent 'explore' is read-only (write/edit denied). Cannot write to mailbox as team member. Use delegate-task for codebase and external research instead.",
       ],
       [
         "multimodal-looker",
@@ -263,8 +260,8 @@ describe("team-mode types", () => {
     )
 
     // then
-    expect(entries).toHaveLength(11)
-    expect(verdictCounts).toEqual({ eligible: 3, conditional: 1, "hard-reject": 7 })
+    expect(entries).toHaveLength(10)
+    expect(verdictCounts).toEqual({ eligible: 3, conditional: 1, "hard-reject": 6 })
     expect(AGENT_ELIGIBILITY_REGISTRY.hephaestus.rejectionMessage).toBe(
       'Agent \'hephaestus\' lacks teammate permission. Either apply D-36 (add teammate: "allow" in tool-config-handler.ts) or use subagent_type: "sisyphus" instead.',
     )

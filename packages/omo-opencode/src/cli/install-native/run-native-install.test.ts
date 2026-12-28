@@ -68,7 +68,7 @@ describe("runNativeInstall", () => {
     })
 
     // then
-    expect(calls).toEqual([{ command: "bun", args: ["add", "-g", SPEC] }])
+    expect(calls).toEqual([{ command: "bun", args: ["add", "-g", "--trust", SPEC] }])
     expect(outcome.ok).toBe(true)
     expect(outcome.notes).toEqual([])
   })
@@ -105,7 +105,7 @@ describe("runNativeInstall", () => {
 
     // then
     expect(outcome.ok).toBe(false)
-    expect(outcome.failure?.manualCommand).toBe(`bun add -g ${SPEC}`)
+    expect(outcome.failure?.manualCommand).toBe(`bun add -g --trust ${SPEC}`)
     expect(outcome.failure?.reason).toContain("exited with code 7")
     expect(outcome.failure?.reason).toContain("EACCES: permission denied")
   })

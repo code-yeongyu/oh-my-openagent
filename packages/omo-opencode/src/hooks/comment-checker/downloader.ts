@@ -1,6 +1,7 @@
 import { existsSync, appendFileSync } from "fs"
 import { join } from "path"
-import { homedir, tmpdir } from "os"
+import { tmpdir } from "os"
+import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
 import {
   commentCheckerBinaryName,
   commentCheckerCacheDir,
@@ -39,7 +40,7 @@ export function getCacheDir(): string {
   return commentCheckerCacheDir({
     platform: process.platform,
     env: process.env,
-    homedir: homedir(),
+    homedir: userHomeDir(),
     cacheDirName: CACHE_DIR_NAME,
   })
 }

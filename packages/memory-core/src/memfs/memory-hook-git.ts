@@ -1,7 +1,7 @@
-import { spawnSync } from "node:child_process"
 import { join } from "node:path"
 
 import { readFileSync } from "../fs/resilient"
+import { spawnGitSync } from "../git/git-sync-spawn"
 
 export interface StagedEntry {
   readonly status: string
@@ -15,13 +15,11 @@ export interface StagedEntry {
 const ZERO = /^0+$/
 
 export function git(cwd: string, args: readonly string[]): string | undefined {
-  const result = spawnSync("git", ["--literal-pathspecs", ...args], {
+  const result = spawnGitSync(["--literal-pathspecs", ...args], {
     cwd,
     // Git rejects literal pathspecs combined with inherited glob or case-folding modes.
     env: { ...process.env, GIT_GLOB_PATHSPECS: "0", GIT_ICASE_PATHSPECS: "0" },
-    encoding: "utf8",
     maxBuffer: 64 * 1024 * 1024,
-    windowsHide: true,
   })
   return result.status === 0 ? result.stdout : undefined
 }

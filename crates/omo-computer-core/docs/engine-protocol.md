@@ -59,6 +59,8 @@ The one-shot `desktop.stop` calls `stopPath.stop`.
 | `menu.select` | exec | public | `MenuSelectParams` | `ExecReply` |
 | `apps.open` | exec | public | `AppsOpenParams` | `ExecReply` |
 | `apps.quit` | exec | public | `AppsQuitParams` | `ExecReply` |
+| `apps.get` | exec | public | `AppsGetParams` | `AppHandle` |
+| `apps.release` | read | hostOnly(session) | `AppsReleaseParams` | `()` |
 | `window.raise` | exec | public | `WindowParams` | `ExecReply` |
 | `window.activate` | exec | public | `WindowParams` | `ExecReply` |
 | `window.setFrame` | exec | public | `WindowFrameParams` | `ExecReply` |
@@ -73,6 +75,7 @@ The one-shot `desktop.stop` calls `stopPath.stop`.
 | `display.release` | exec | hostOnly(session) | `EmptyParams` | `()` |
 | `display.resume` | exec | hostOnly(session) | `EmptyParams` | `()` |
 | `preview.subscribe` | read | hostOnly(session) | `EmptyParams` | `()` |
+| `presence.cursorTrace` | read | hostOnly(session) | `CursorTraceParams` | `CursorTrace` |
 | `stopPath.start` | exec | hostOnly(authority) | `StopPathStartParams` | `StopPathStatus` |
 | `stopPath.status` | read | public | `EmptyParams` | `StopPathStatus` |
 | `stopPath.heartbeat` | read | hostOnly(session) | `EmptyParams` | `()` |

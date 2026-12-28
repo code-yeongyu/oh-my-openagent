@@ -1,9 +1,8 @@
 import { spawn } from "node:child_process"
 import { readFileSync, statSync } from "node:fs"
-import { homedir } from "node:os"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
-import { canonicalAgentDir } from "./agent-dir.js"
+import { canonicalAgentDir, userHomeDir } from "./agent-dir.js"
 import { detectedFilePaths } from "./setup-detect.js"
 
 /**
@@ -32,7 +31,7 @@ const REFRESH_SCRIPT = fileURLToPath(new URL("./setup-detect-refresh.js", import
  * spelling of this array is the cache key: two launches that serialize the same array read the
  * same detection answer.
  */
-export function setupDetectInputStats(env = process.env, home = homedir()) {
+export function setupDetectInputStats(env = process.env, home = userHomeDir()) {
   return detectedFilePaths(home, env).map((path) => {
     try {
       const stats = statSync(path)
@@ -51,7 +50,7 @@ export function setupDetectInputStats(env = process.env, home = homedir()) {
  *   treat as no-siblings.
  * Every failure is a miss - a cache must never break, or delay, a launch.
  */
-export function readSetupSuggestionCache(env = process.env, home = homedir(), now = Date.now()) {
+export function readSetupSuggestionCache(env = process.env, home = userHomeDir(), now = Date.now()) {
   const missed = { suggestion: undefined, fresh: false }
   try {
     const path = join(canonicalAgentDir(env, home), CACHE_FILENAME)

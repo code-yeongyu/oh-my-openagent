@@ -144,6 +144,7 @@ describe("host-session handle reattach", () => {
     // when: the host restarts (sessions gone, socket back) and the handle reattaches - the reattach
     // can re-prompt before restart() resolves, so the wait is registered before the trigger
     const continued = host.waitForCommand("prompt")
+    host.crash()
     await host.restart()
     const continuation = await continued
 
@@ -171,6 +172,7 @@ describe("host-session handle reattach", () => {
     await handle.startInitialPrompt("do the work")
 
     // when
+    host.crash()
     await host.restart()
     const continuation = await host.waitForCommand("prompt")
 
@@ -236,6 +238,7 @@ describe("host-session handle reattach", () => {
     host.completeTurn(first.routingId, "done")
     expect((await handle.waitForOutcome()).status).toBe("completed")
     // when: the host restarts and the next command waits for the reattach instead of failing
+    host.crash()
     await host.restart()
     await handle.steer("one more thing")
 

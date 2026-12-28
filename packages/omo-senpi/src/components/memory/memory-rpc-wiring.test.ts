@@ -5,7 +5,13 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { rmSyncEfaultTolerant } from "./teardown.test-support"
 
-import { buildIdentityPaths, GitMemoryRepo, LockContentionError, type ReservedRun } from "@oh-my-opencode/memory-core"
+import {
+  buildIdentityPaths,
+  GitMemoryRepo,
+  InFlightReads,
+  LockContentionError,
+  type ReservedRun,
+} from "@oh-my-opencode/memory-core"
 
 import type { SenpiExtensionAPI } from "../../extension/types"
 import { createMemoryIdentityContext, type MemoryIdentityContext } from "./context"
@@ -100,8 +106,9 @@ function sessionContext(
 ): unknown {
   return {
     sessionManager: {
-      getBranch: () => entries,
-      getEntries: () => entries,
+      getBranch: async () => entries,
+      getEntryCount: () => entries.length,
+      getEntries: async () => entries,
       getSessionId: () => sessionId,
     },
     ui: {
@@ -153,7 +160,10 @@ describe("memory rpc wiring", () => {
         },
         launch: () => {},
       } as unknown as MemoryIdentityRuntime
+      // The post-turn reconcile runs detached from the settle (#12355); work.settled() is its completion.
+      const work = new InFlightReads()
       const wiring = createMemoryWiring({
+        work,
         sessions: new Map([[fixture.sessionId, { context: fixture.context }]]),
         loadConfig: () => loadedMemoryConfig(memorySettings({ facts: { enabled: false, debounce_settles: 4 } })),
         cwd: () => fixture.cwd,
@@ -168,6 +178,7 @@ describe("memory rpc wiring", () => {
       await pi.dispatch("input", { source: "rpc", inputId: "env-input", text: "Continue." }, eventCtx)
       await pi.dispatch("input_disposition", { inputId: "env-input", disposition: "started" }, eventCtx)
       await pi.dispatch("agent_settled", {}, eventCtx)
+      await work.settled()
 
       expect(reconciles).toBe(expectedReconciles)
       await wiring.onSessionShutdown({ reason: "reload", sessionId: fixture.sessionId, deadlineAt: Date.now() + 5_000 })
@@ -186,7 +197,9 @@ describe("memory rpc wiring", () => {
       },
       launch: () => {},
     } as unknown as MemoryIdentityRuntime
+    const work = new InFlightReads()
     const wiring = createMemoryWiring({
+      work,
       sessions: new Map([[fixture.sessionId, { context: fixture.context }]]),
       loadConfig: () => loadedMemoryConfig(memorySettings({ facts: { enabled: false, debounce_settles: 4 } })),
       cwd: () => fixture.cwd,
@@ -202,7 +215,10 @@ describe("memory rpc wiring", () => {
     await pi.dispatch("input_disposition", { inputId: "lock-input", disposition: "started" }, eventCtx)
 
     await pi.dispatch("agent_settled", {}, eventCtx)
+    // The pass runs detached from the turn: the next settle must find it finished, not still in flight.
+    await work.settled()
     await pi.dispatch("agent_settled", {}, eventCtx)
+    await work.settled()
 
     expect(reconciles).toBe(1)
     expect(ctx.logs.filter((entry) => entry.message === "memory bind-time reconcile skipped")).toMatchObject([

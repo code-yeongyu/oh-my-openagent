@@ -1,14 +1,17 @@
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::time::Instant;
 
 use senpi_desktop_core::error::{DesktopError, ErrorCode};
 
-use super::{linux_base, InteractionLock, UserRuntimeDir, WAIT_BUDGET};
+#[cfg(unix)]
+use super::linux_base;
+use super::{InteractionLock, UserRuntimeDir, WAIT_BUDGET};
 
 fn never() -> Option<DesktopError> {
     None
 }
 
+#[cfg(unix)]
 #[test]
 fn linux_uses_an_absolute_xdg_runtime_dir() {
     // When
@@ -17,14 +20,16 @@ fn linux_uses_an_absolute_xdg_runtime_dir() {
     assert_eq!(base.expect("resolves"), PathBuf::from("/run/user/1000"));
 }
 
+#[cfg(unix)]
 #[test]
 fn linux_ignores_a_relative_xdg_runtime_dir_and_takes_run_user() {
     // When
-    let base = linux_base(Some("relative/dir".into()), 1234, |dir| dir == Path::new("/run/user/1234"));
+    let base = linux_base(Some("relative/dir".into()), 1234, |dir| dir == std::path::Path::new("/run/user/1234"));
     // Then
     assert_eq!(base.expect("resolves"), PathBuf::from("/run/user/1234"));
 }
 
+#[cfg(unix)]
 #[test]
 fn linux_without_a_runtime_dir_is_an_error_never_the_temp_dir() {
     // When

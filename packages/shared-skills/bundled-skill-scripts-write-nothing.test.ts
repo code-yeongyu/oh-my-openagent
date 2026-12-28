@@ -18,7 +18,20 @@ import { createSkillSourceCopyFilter } from "./skill-source-filter.mjs"
 // import (an old interpreter, a crash) would otherwise pass without proving anything.
 
 const skillsRoot = join(import.meta.dir, "skills")
-const python = process.platform === "win32" ? "python" : "python3"
+// The bundled scripts need Python 3.11+. A stock macOS python3 is older (Xcode ships 3.9), so the suite runs on the first
+// 3.11+ interpreter on PATH and fails only when there is none, naming what it tried (#11389).
+const pythonCandidates =
+  process.platform === "win32"
+    ? ["python", "python3"]
+    : ["python3", "python3.14", "python3.13", "python3.12", "python3.11", "python"]
+const python311 = pythonCandidates.find(
+  (candidate) =>
+    Bun.which(candidate) !== null &&
+    Bun.spawnSync([candidate, "-c", "import sys; print(sys.version_info >= (3, 11))"], { stderr: "ignore" })
+      .stdout.toString()
+      .trim() === "True",
+)
+const python = python311 ?? pythonCandidates[0] ?? "python3"
 const workRoot = mkdtempSync(join(tmpdir(), "omo-skill-writes-"))
 const shippedRoot = join(workRoot, "skills")
 const pythonEnv: Record<string, string | undefined> = { ...process.env }
@@ -83,12 +96,24 @@ function loadsSiblingCode(
   relativePath: typeof relative,
 ): boolean {
   const dir = relativePath(root, dirname(path)).replaceAll("\\", "/")
-  const source = readFileSync(path, "utf8")
-  for (const match of source.matchAll(/^\s*(?:from|import)\s+(\w+)|run_module\(\s*["'](\w+)/gm)) {
-    const name = match[1] ?? match[2] ?? ""
-    if (tree.has(`${dir}/${name}.py`) || tree.has(`${dir}/${name}/__init__.py`)) return true
+  return importedNames(readFileSync(path, "utf8")).some(
+    (name) => tree.has(`${dir}/${name}.py`) || tree.has(`${dir}/${name}/__init__.py`),
+  )
+}
+
+// Top-level module names a script loads: every name of `import a, b.c as d`, the module of `from a.b import c`, and
+// the string passed to `importlib.import_module` or `runpy.run_module`.
+function importedNames(source: string): string[] {
+  const names: string[] = []
+  for (const [, from, imported] of source.matchAll(/^\s*(?:from\s+(\w+)\S*\s+import\b|import\s+([^\n#;]+))/gm)) {
+    if (from !== undefined) names.push(from)
+    for (const clause of imported?.split(",") ?? []) {
+      const name = /^\s*(\w+)/.exec(clause)?.[1]
+      if (name !== undefined) names.push(name)
+    }
   }
-  return false
+  for (const [, name] of source.matchAll(/(?:import_module|run_module)\(\s*["'](\w+)/g)) if (name) names.push(name)
+  return names
 }
 
 function pythonEntries(root: string, relativePath = relative): PythonEntry[] {
@@ -118,6 +143,12 @@ describe("bundled skill scripts", () => {
     mkdirSync(pkg, { recursive: true })
     writeFileSync(join(scripts, "helper.py"), "")
     writeFileSync(join(scripts, "entry.py"), 'import helper\nif __name__ == "__main__": pass\n')
+    writeFileSync(join(scripts, "multi.py"), 'import os, helper as h\nif __name__ == "__main__": pass\n')
+    writeFileSync(
+      join(scripts, "dynamic.py"),
+      'import importlib\nhelper = importlib.import_module("helper")\nif __name__ == "__main__": pass\n',
+    )
+    writeFileSync(join(scripts, "alone.py"), 'import os, sys\nif __name__ == "__main__": pass\n')
     writeFileSync(join(scripts, "entry.sh"), "")
     writeFileSync(join(scripts, "entry.mjs"), "")
     writeFileSync(join(pkg, "__init__.py"), "")
@@ -134,30 +165,31 @@ describe("bundled skill scripts", () => {
       "fixture/pkg/__init__.py",
       "fixture/pkg/__main__.py",
       "fixture/scripts/",
+      "fixture/scripts/alone.py",
+      "fixture/scripts/dynamic.py",
       "fixture/scripts/entry.mjs",
       "fixture/scripts/entry.py",
       "fixture/scripts/entry.sh",
       "fixture/scripts/helper.py",
+      "fixture/scripts/multi.py",
     ])
     expect(entries.sort((left, right) => left.argv.join(" ").localeCompare(right.argv.join(" ")))).toEqual([
       { cwd: join(root, "fixture"), argv: ["-B", "-m", "pkg", "--help"] },
+      { cwd: join(root, "fixture"), argv: ["scripts/dynamic.py", "--help"] },
       { cwd: join(root, "fixture"), argv: ["scripts/entry.py", "--help"] },
+      { cwd: join(root, "fixture"), argv: ["scripts/multi.py", "--help"] },
     ])
   })
 
-  test("#given the test interpreter #when checked #then it meets the bundled scripts' Python 3.11 floor", async () => {
-    const child = Bun.spawn([python, "-c", "import sys; print(sys.version_info >= (3, 11))"], {
-      stdout: "pipe",
-      stderr: "ignore",
-    })
-    expect((await new Response(child.stdout).text()).trim()).toBe("True")
+  test("#given the interpreters on PATH #when one is picked #then it meets the bundled scripts' Python 3.11 floor", () => {
+    expect(python311, `no Python 3.11+ interpreter on PATH (tried ${pythonCandidates.join(", ")})`).toBeDefined()
   })
 
   test("#given the shipped skills tree #when every bundled Python entry runs #then the tree stays byte-identical", async () => {
     // given
     const before = listTree(shippedRoot)
     const entries = pythonEntries(shippedRoot)
-    expect(entries.map((entry) => entry.argv.join(" "))).toContain("scripts/find-agent-sessions.py --help")
+    expect(entries.map((entry) => entry.argv.join(" "))).toContain("-B -m engine --help")
 
     // when
     const exits = await Promise.all(
@@ -179,7 +211,7 @@ describe("bundled skill scripts", () => {
     expect(changedSince(before)).toEqual([])
   }, 120_000)
 
-  test("#given a synthetic session store #when find-agent-sessions really searches it #then it finds the session and the tree stays byte-identical", async () => {
+  test("#given a synthetic session store #when the coding-agent-sessions CLI really searches it #then it finds the session and the tree stays byte-identical", async () => {
     // given
     const home = join(workRoot, "home")
     mkdirSync(join(home, ".claude", "transcripts"), { recursive: true })
@@ -192,7 +224,7 @@ describe("bundled skill scripts", () => {
     }
     writeFileSync(join(home, ".claude", "transcripts", "fixture-11373.jsonl"), `${JSON.stringify(row)}\n`)
     const env = {
-      ...pythonEnv,
+      ...process.env,
       HOME: home,
       USERPROFILE: home,
       XDG_CACHE_HOME: join(home, ".cache"),
@@ -203,7 +235,18 @@ describe("bundled skill scripts", () => {
 
     // when
     const child = Bun.spawn(
-      [python, "scripts/find-agent-sessions.py", "find", "needle-11373", "--platform", "claude", "--limit", "5"],
+      [
+        process.execPath,
+        "scripts/cli.ts",
+        "sessions",
+        "search",
+        "--query",
+        "needle-11373",
+        "--source",
+        "claude",
+        "--limit",
+        "5",
+      ],
       {
         cwd: join(shippedRoot, "coding-agent-sessions"),
         env,

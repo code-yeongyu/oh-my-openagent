@@ -1,5 +1,7 @@
 import { randomUUID } from "node:crypto"
-import { endpointKindOf } from "../endpoint-registry"
+import { tuiTurnPublisher } from "../tui-turn"
+import { endpointKindOf, isTuiControlSocket } from "../endpoint-registry"
+import { errorReason } from "../error-reason"
 import {
   toSessionControlDrainResult,
   type AdmitExternalMessageInput,
@@ -14,7 +16,6 @@ import {
 } from "./adapter"
 import { createInboxDrain, type InboxDrain, type InboxDrainOptions } from "./drain"
 import { gatewayInboxDirectory } from "./paths"
-import { createExtensionResolver } from "./extension-resolver"
 import { createGatewayStore, type GatewayStore } from "./store"
 
 /**
@@ -34,6 +35,9 @@ export type SessionControlActionsPort = {
   }
   readonly listAdmittedDeliveries: () => { readonly pending: readonly string[]; readonly emitted: readonly string[] }
   readonly persistHeaderNow: () => Promise<void>
+  /** senpi with reserved turns (#15871) only; an older engine leaves both out and follow-ups keep their old path. */
+  readonly reserveTurnsThrough?: (epoch: number) => void
+  readonly restoreTurnEpoch?: (epoch: number) => void
 }
 
 const CONTROL_METHODS = [
@@ -51,7 +55,17 @@ export function sessionControlOf(pi: unknown): SessionControlActionsPort | undef
   if (typeof session !== "object" || session === null) return undefined
   const surface = session as Record<string, unknown>
   if (!CONTROL_METHODS.every((method) => typeof surface[method] === "function")) return undefined
+  const reserve = surface.reserveTurnsThrough
+  const restore = surface.restoreTurnEpoch
+  const reservedTurns =
+    typeof reserve === "function" && typeof restore === "function"
+      ? {
+          reserveTurnsThrough: (epoch: number) => (reserve as (epoch: number) => void).call(session, epoch),
+          restoreTurnEpoch: (epoch: number) => (restore as (epoch: number) => void).call(session, epoch),
+        }
+      : {}
   return {
+    ...reservedTurns,
     registerControlEndpoint: (options) =>
       (surface.registerControlEndpoint as SessionControlActionsPort["registerControlEndpoint"]).call(session, options),
     admissionGate: () => (surface.admissionGate as SessionControlActionsPort["admissionGate"]).call(session),
@@ -64,6 +78,7 @@ export function sessionControlOf(pi: unknown): SessionControlActionsPort | undef
 }
 
 export type ControlSession = {
+  readonly cwd?: string
   readonly durableId: string
   readonly sessionPath: () => string | null
   readonly isIdle: () => boolean
@@ -71,9 +86,19 @@ export type ControlSession = {
   readonly notify?: (text: string) => void
 }
 
-export function controlSessionOf(eventCtx: unknown): ControlSession | undefined {
+export function controlSessionOf(eventCtx: unknown, hostSocket: string | undefined): ControlSession | undefined {
   if (typeof eventCtx !== "object" || eventCtx === null) return undefined
-  const context = eventCtx as { readonly sessionManager?: unknown; readonly isIdle?: unknown; readonly ui?: unknown }
+  const context = eventCtx as {
+    readonly mode?: unknown
+    readonly sessionManager?: unknown
+    readonly isIdle?: unknown
+    readonly ui?: unknown
+    readonly cwd?: unknown
+  }
+  // Senpi installs no endpoint in print/JSON mode. Its RPC registrar needs the host's public socket.
+  // Deciding here keeps their unused sessions in memory without delaying a reachable session's first wake.
+  if (context.mode === "print" || context.mode === "json" || (context.mode === "rpc" && hostSocket === undefined))
+    return undefined
   const manager = context.sessionManager as
     { readonly getSessionId?: unknown; readonly getSessionFile?: unknown } | undefined
   if (typeof manager?.getSessionId !== "function") return undefined
@@ -85,6 +110,7 @@ export function controlSessionOf(eventCtx: unknown): ControlSession | undefined 
   const notify = typeof ui?.notify === "function" ? (ui.notify as (message: string, type?: string) => void) : undefined
   return {
     ...(notify === undefined ? {} : { notify: (text: string) => notify.call(ui, text, "info") }),
+    ...(typeof context.cwd === "string" ? { cwd: context.cwd } : {}),
     durableId,
     sessionPath: () => {
       if (typeof getFile !== "function") return null
@@ -126,12 +152,6 @@ export type ControlEndpointRegistrantOptions = {
   readonly runtimeInstance?: string
   /** The component's store, shared with the thread tools; the registrant then neither opens nor disposes one. */
   readonly store?: GatewayStore
-  /**
-   * Awaited before the drain pass of a wake another process asked for (a `wake` command): the edge
-   * on which the session learns of work written outside it, such as a completion armed from the CLI.
-   * Ordinary edges (idle, submission, the inbox watcher) never call it.
-   */
-  readonly onCommandWake?: (durableId: string) => Promise<void>
   /** Whether a row's sending device is admitted now (#13037 5.6); absent, every row from another device waits. */
   readonly admitIntake?: InboxDrainOptions["admitIntake"]
   readonly log?: (line: string) => void
@@ -147,6 +167,13 @@ export type ControlEndpointRegistrant = {
   readonly noteCompaction: (active: boolean) => void
   /** A question the session waits on for its answer opened (`waiting` true) or ended; the session's phase is `waiting_question` while any is open. */
   readonly noteQuestion: (id: string, waiting: boolean) => void
+  /**
+   * A run began: one pass records the session's turn id in the store at once (#15871), so a follow-up a sender queues
+   * during this run is promised an id above it, and the engine learns every id already promised.
+   */
+  readonly noteTurnStarted: () => void
+  readonly noteTurnStarting: () => void
+  readonly noteTurnSettled: () => void
   /** Disposes the registration first - senpi's clean exit asks `isSessionReferenced` then - and the store last. */
   readonly stop: () => Promise<void>
   readonly currentDrain: () => InboxDrain | undefined
@@ -168,6 +195,7 @@ function drainEvent(event: SenpiWakeEvent): DrainWakeEvent {
 }
 
 type Active = {
+  readonly turn?: ReturnType<typeof tuiTurnPublisher>
   readonly durableId: string
   readonly incarnation: string
   readonly drain: InboxDrain
@@ -188,6 +216,7 @@ export function createControlEndpointRegistrant(options: ControlEndpointRegistra
   const shared = options.store ?? options._test?.store
   let store: GatewayStore | undefined = shared
   let active: Active | undefined
+  let turnPhase: "idle" | "starting" | "running" = "idle"
   let compacting = false
   const openQuestions = new Set<string>()
   let queue: Promise<unknown> = Promise.resolve()
@@ -202,6 +231,8 @@ export function createControlEndpointRegistrant(options: ControlEndpointRegistra
     const current = active
     active = undefined
     if (current === undefined) return
+    current.turn?.stop()
+    turnPhase = "idle"
     try {
       await current.dispose()
     } finally {
@@ -217,7 +248,7 @@ export function createControlEndpointRegistrant(options: ControlEndpointRegistra
     try {
       await control.persistHeaderNow()
     } catch (error) {
-      const reason = error instanceof Error ? error.message : String(error)
+      const reason = errorReason(error)
       log(`thread gateway: the session header could not be persisted, so the session is not registered: ${reason}`)
       return { status: "failed", reason }
     }
@@ -225,7 +256,6 @@ export function createControlEndpointRegistrant(options: ControlEndpointRegistra
     // Creating the store opens nothing; its file is opened by its first operation, below.
     store ??= createGatewayStore({
       agentDir,
-      resolveTarget: createExtensionResolver(agentDir),
       ...(options.runtimeInstance === undefined ? {} : { runtimeInstance: options.runtimeInstance }),
     })
     const runtime: SessionRuntimePort = {
@@ -240,12 +270,17 @@ export function createControlEndpointRegistrant(options: ControlEndpointRegistra
       admissionGate: () => control.admissionGate(),
       admitExternalMessage: (input) => control.admitExternalMessage(input),
       listAdmittedDeliveries: () => control.listAdmittedDeliveries(),
+      ...(control.reserveTurnsThrough === undefined || control.restoreTurnEpoch === undefined
+        ? {}
+        : { reserveTurnsThrough: control.reserveTurnsThrough, restoreTurnEpoch: control.restoreTurnEpoch }),
     }
     const gate = store
+    const incarnation = randomUUID()
     const drain = createInboxDrain({
       store,
       runtime,
       durableId: session.durableId,
+      incarnation,
       sessionPath: session.sessionPath,
       log,
       // A3.1.5: while a carrier is opening this session under a live lease, the session's own drain admits nothing.
@@ -273,8 +308,6 @@ export function createControlEndpointRegistrant(options: ControlEndpointRegistra
       inboxDir: gatewayInboxDirectory(agentDir, session.durableId),
       drain: async (event) => {
         if (retired || !(await holder) || retired) return { admitted: [] }
-        if (event.reason === "command" || event.reasons.includes("command"))
-          await options.onCommandWake?.(session.durableId)
         return await drainOnce(event)
       },
       isSessionReferenced: () => drain.isSessionReferenced(),
@@ -286,7 +319,6 @@ export function createControlEndpointRegistrant(options: ControlEndpointRegistra
         log(`thread gateway: the control endpoint for ${session.durableId} failed to register: ${reply.reason}`)
       return reply
     }
-    const incarnation = randomUUID()
     try {
       await store.registerIncarnation({
         durable_id: session.durableId,
@@ -296,7 +328,7 @@ export function createControlEndpointRegistrant(options: ControlEndpointRegistra
     } catch (error) {
       retire()
       recorded(false)
-      const reason = error instanceof Error ? error.message : String(error)
+      const reason = errorReason(error)
       log(
         `thread gateway: the session incarnation for ${session.durableId} could not be recorded, so the session is not registered: ${reason}`,
       )
@@ -304,13 +336,17 @@ export function createControlEndpointRegistrant(options: ControlEndpointRegistra
         .dispose()
         .catch((disposal: unknown) =>
           log(
-            `thread gateway: the control endpoint for ${session.durableId} was not disposed: ${disposal instanceof Error ? disposal.message : String(disposal)}`,
+            `thread gateway: the control endpoint for ${session.durableId} was not disposed: ${errorReason(disposal)}`,
           ),
         )
       return { status: "failed", reason }
     }
     recorded(true)
-    active = { durableId: session.durableId, incarnation, drain, retire, dispose: reply.dispose }
+    const turn = isTuiControlSocket(reply.socket) ? tuiTurnPublisher(reply.socket, session, log) : undefined
+    // session_start does not await registration. A first prompt may already be running.
+    if (turnPhase === "running") turn?.start()
+    else if (turnPhase === "starting") turn?.publish()
+    active = { turn, durableId: session.durableId, incarnation, drain, retire, dispose: reply.dispose }
     return { status: "registered", socket: reply.socket }
   }
 
@@ -322,6 +358,25 @@ export function createControlEndpointRegistrant(options: ControlEndpointRegistra
     noteQuestion: (id, waiting) => {
       if (waiting) openQuestions.add(id)
       else openQuestions.delete(id)
+    },
+    // The engine can dispatch agent_start after the provider has entered its synchronous work.
+    // Publish once before that call. Only an actual agent_start arms recurring renewals.
+    noteTurnStarting: () => {
+      if (turnPhase === "idle") turnPhase = "starting"
+      active?.turn?.publish()
+    },
+    noteTurnSettled: () => {
+      turnPhase = "idle"
+      active?.turn?.stop()
+    },
+    noteTurnStarted: () => {
+      turnPhase = "running"
+      active?.turn?.start()
+      void active?.drain
+        .drain({ reason: "inbox" })
+        .catch((error: unknown) =>
+          log(`thread gateway: recording the turn of ${active?.durableId ?? "a session"} failed: ${String(error)}`),
+        )
     },
     stop: () =>
       serialized(async () => {

@@ -2,6 +2,8 @@
 // the verifier refuses what a real one would - an object naming another batch, another account,
 // or any seq the test marks as failing a receiver check.
 
+import { framedRecordBytes } from "../crypto/build.ts"
+import { PLAINTEXT_LIMIT } from "../crypto/vendor/sync-format/stream.ts"
 import type {
   BatchPayload,
   PulledEntry,
@@ -45,6 +47,10 @@ export function encodePayload(
 }
 
 export class FakeSealer implements Sealer {
+  // The real wire framing, so engine tests size batches exactly as a receiver measures them.
+  readonly limitBytes = PLAINTEXT_LIMIT.ops
+  recordBytes = framedRecordBytes
+
   constructor(
     private readonly account: string,
     private readonly space: string = FAKE_SPACE,

@@ -1,0 +1,114 @@
+import { describe, expect, test } from "bun:test"
+import type {
+  TelemetryCaptureMessage,
+  TelemetryDiagnosticInput,
+  TelemetryTransport,
+} from "@oh-my-opencode/telemetry-core"
+import { withOtlpTransport } from "./otlp-leg"
+
+const event = (ordinal: number, name = "feature_used"): TelemetryCaptureMessage => ({
+  distinctId: "synthetic",
+  event: name,
+  properties: { ordinal },
+})
+
+function recorder(overrides: Partial<TelemetryTransport> = {}) {
+  const captured: TelemetryCaptureMessage[] = []
+  const acked: TelemetryCaptureMessage[] = []
+  const transport: TelemetryTransport = {
+    capture: (message) => {
+      captured.push(message)
+    },
+    captureImmediate: async (message) => {
+      acked.push(message)
+    },
+    shutdown: async () => undefined,
+    ...overrides,
+  }
+  return { transport, captured, acked }
+}
+
+function gate<T>() {
+  let open: (value: T) => void = () => {
+    throw new Error("gate opened before it was armed")
+  }
+  const opened = new Promise<T>((resolve) => {
+    open = resolve
+  })
+  return { opened, open }
+}
+
+describe("the collector leg", () => {
+  test("#given a start slower than the flush bound #when it finally lands #then every event captured meanwhile reaches the collector in order", async () => {
+    const posthog = recorder()
+    const collector = recorder()
+    const loaded = gate<TelemetryTransport>()
+    const leg = withOtlpTransport(posthog.transport, { loadOtlp: () => loaded.opened, timeoutMs: 1 })
+
+    leg.capture(event(0))
+    leg.capture(event(1))
+    await leg.flush?.()
+    leg.capture(event(2))
+    loaded.open(collector.transport)
+    await leg.flush?.()
+
+    expect(collector.captured).toEqual([event(0), event(1), event(2)])
+    expect(posthog.captured).toEqual([event(0), event(1), event(2)])
+    await leg.shutdown()
+  })
+
+  test("#given a live leg #when session_summary is acknowledged #then the collector's answer is the ack and PostHog still gets its copy", async () => {
+    const posthog = recorder()
+    const collector = recorder()
+    const leg = withOtlpTransport(posthog.transport, { loadOtlp: async () => collector.transport })
+    const summary = event(0, "session_summary")
+
+    await leg.captureImmediate?.(summary)
+
+    expect(collector.acked).toEqual([summary])
+    expect(posthog.acked).toEqual([])
+    expect(posthog.captured).toEqual([summary])
+    await leg.shutdown()
+  })
+
+  test("#given the collector rejects the acknowledged send #when session_summary is acknowledged #then the rejection reaches the caller", async () => {
+    const posthog = recorder()
+    const refused = new Error("collector unavailable")
+    const collector = recorder({ captureImmediate: () => Promise.reject(refused) })
+    const leg = withOtlpTransport(posthog.transport, { loadOtlp: async () => collector.transport })
+
+    await expect(leg.captureImmediate?.(event(0, "session_summary"))).rejects.toBe(refused)
+    await leg.shutdown()
+  })
+
+  test("#given the loader refuses the leg (null) #when session_summary is acknowledged #then PostHog's answer is the ack", async () => {
+    const posthog = recorder()
+    const leg = withOtlpTransport(posthog.transport, { loadOtlp: async () => null })
+    const summary = event(0, "session_summary")
+
+    await leg.captureImmediate?.(summary)
+
+    expect(posthog.acked).toEqual([summary])
+    await leg.shutdown()
+  })
+
+  test("#given more than 256 events while the leg starts #when it lands #then the newest 256 are delivered and the overflow is reported once", async () => {
+    const diagnostics: TelemetryDiagnosticInput[] = []
+    const collector = recorder()
+    const loaded = gate<TelemetryTransport>()
+    const leg = withOtlpTransport(recorder().transport, {
+      loadOtlp: () => loaded.opened,
+      diagnostics: (value) => {
+        diagnostics.push(value)
+      },
+    })
+
+    for (let ordinal = 0; ordinal < 260; ordinal++) leg.capture(event(ordinal))
+    loaded.open(collector.transport)
+    await leg.flush?.()
+
+    expect(collector.captured).toEqual(Array.from({ length: 256 }, (_, i) => event(i + 4)))
+    expect(diagnostics.filter((d) => d.event === "telemetry_buffer_overflow").map((d) => d.count)).toEqual([4])
+    await leg.shutdown()
+  })
+})

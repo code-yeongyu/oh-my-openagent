@@ -1,8 +1,9 @@
 //! The argument and return types of the backend traits. They are in-process types, never
 //! on the wire.
 
+use crate::capabilities::CaptureRoute;
 use crate::listing::{ElementInfo, Rect, WindowInfo};
-use crate::observation::ImageMime;
+use crate::observation::{CursorMode, ImageMime};
 use crate::params::{Button, ObserveOptions, Point};
 use crate::results::PermissionState;
 
@@ -45,6 +46,39 @@ pub struct FrameBytes {
     pub height: u32,
     pub mime: ImageMime,
     pub bytes: Vec<u8>,
+    /// How the pixels were produced, when the backend reports it.
+    pub route: Option<CaptureRoute>,
+    /// `Some(true)` when windows covering the target may show (a root-crop tier).
+    pub occluders_visible: Option<bool>,
+    /// Whose pointer the pixels carry, when the backend reports it.
+    pub cursor: Option<CursorMode>,
+}
+
+#[cfg(test)]
+mod frame_bytes_tests {
+    use super::*;
+
+    #[test]
+    fn frame_bytes_carry_root_crop_and_cursor_annotations() {
+        let annotated = FrameBytes {
+            width: 1,
+            height: 1,
+            mime: ImageMime::Png,
+            bytes: Vec::new(),
+            route: Some(CaptureRoute::RootCrop),
+            occluders_visible: Some(true),
+            cursor: Some(CursorMode::Engine),
+        };
+        let bare = FrameBytes {
+            route: None,
+            occluders_visible: None,
+            cursor: None,
+            ..annotated.clone()
+        };
+        assert_eq!(annotated.route, Some(CaptureRoute::RootCrop));
+        assert_eq!(annotated.occluders_visible, Some(true));
+        assert_ne!(annotated, bare);
+    }
 }
 
 /// One OS-level input event.
@@ -64,13 +98,28 @@ pub struct TaggedInput {
     pub tag: u64,
 }
 
-/// The delivery route of an input.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// The delivery route of an input. A background route names what it is aimed at, so an
+/// unaddressed background input cannot be built (row 21a, IS-2); the foreground route goes to
+/// whatever holds focus, which the foreground lease guards.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Route {
     Ax,
-    BackgroundWindow,
-    BackgroundPid,
+    BackgroundWindow { window: String },
+    BackgroundPid { pid: u32 },
     ForegroundHid,
+}
+
+impl Route {
+    /// The route's wire name (audit records, reports).
+    #[must_use]
+    pub const fn wire(&self) -> &'static str {
+        match self {
+            Self::Ax => "ax",
+            Self::BackgroundWindow { .. } => "background_window",
+            Self::BackgroundPid { .. } => "background_pid",
+            Self::ForegroundHid => "foreground_hid",
+        }
+    }
 }
 
 /// How many units of an input went out.

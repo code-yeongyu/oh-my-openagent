@@ -4,7 +4,7 @@ import { inflateSync } from "node:zlib"
 import { PNG_SIGNATURE } from "./png-crc"
 import type { DecodedImage } from "./types"
 
-export class PngDecodeError extends Error {
+class PngDecodeError extends Error {
   readonly name = "PngDecodeError"
 }
 

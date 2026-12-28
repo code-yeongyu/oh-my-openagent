@@ -1,4 +1,4 @@
-import { homedir } from "node:os"
+import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
 import { basename, join } from "node:path"
 
 import { stat } from "@oh-my-opencode/memory-core/fs"
@@ -30,6 +30,6 @@ export async function locateReflectionChildLog(
   return { path, present }
 }
 
-export function homeRelativePath(path: string, home: string = homedir()): string {
+export function homeRelativePath(path: string, home: string = userHomeDir()): string {
   return home !== "" && path.startsWith(`${home}/`) ? `~${path.slice(home.length)}` : path
 }

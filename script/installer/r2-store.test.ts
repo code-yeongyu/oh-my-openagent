@@ -1,8 +1,81 @@
 import { describe, expect, spyOn, test } from "bun:test"
 import { createHash } from "node:crypto"
+import { mirrorChannel } from "./mirror-channel"
 import { createR2Store } from "./r2-store"
 
 describe("R2 text object writes", () => {
+  // #11341 meets the bounded write: the channel retry re-reads the live pointer before its attempt, and that attempt's
+  // deadline ends the write with an error the retry loop does not repeat, so a hung PUT is never sent twice.
+  test("a channel pointer attempt that hits its deadline was re-checked first and is not retried", async () => {
+    const clock = new AbortController()
+    const timer = spyOn(AbortSignal, "timeout").mockReturnValue(clock.signal)
+    const request = async (...[, options]: Parameters<typeof fetch>) => {
+      clock.abort()
+      options?.signal?.throwIfAborted()
+      return new Response(null)
+    }
+    const transport = spyOn(globalThis, "fetch").mockImplementation(
+      Object.assign(request, { preconnect: fetch.preconnect }),
+    )
+    try {
+      const r2 = createR2Store(
+        { accountId: "dummy", accessKeyId: "test-key", secretAccessKey: "test-secret", bucket: "test" },
+        "",
+      )
+      let reads = 0
+      const store = {
+        async readText() {
+          reads++
+          return "5.1.47\n"
+        },
+        write: r2.write,
+        writeOnce: r2.writeOnce,
+      }
+      const sleeps: number[] = []
+      const result = mirrorChannel(
+        store,
+        store,
+        "channels/latest",
+        "5.1.48",
+        false,
+        false,
+        () => {},
+        async (ms) => sleeps.push(ms),
+      )
+      await expect(result).rejects.toThrow("Timed out writing channels/latest")
+      expect(reads).toBe(2)
+      expect(transport).toHaveBeenCalledTimes(1)
+      expect(sleeps).toEqual([])
+    } finally {
+      transport.mockRestore()
+      timer.mockRestore()
+    }
+  })
+  test.each(["releases/v5.1.48/.complete", "channels/latest"])(
+    "stops the signed write to %s at its deadline",
+    async (key) => {
+      const clock = new AbortController()
+      const timer = spyOn(AbortSignal, "timeout").mockReturnValue(clock.signal)
+      const request = async (...[, options]: Parameters<typeof fetch>) => {
+        clock.abort()
+        options?.signal?.throwIfAborted()
+        return new Response(null)
+      }
+      const replacement = Object.assign(request, { preconnect: fetch.preconnect })
+      const transport = spyOn(globalThis, "fetch").mockImplementation(replacement)
+      try {
+        const store = createR2Store(
+          { accountId: "dummy", accessKeyId: "test-key", secretAccessKey: "test-secret", bucket: "test" },
+          "",
+        )
+        await expect(store.write(key, "fixture", "text/plain")).rejects.toThrow(key)
+        expect(transport).toHaveBeenCalledTimes(1)
+      } finally {
+        transport.mockRestore()
+        timer.mockRestore()
+      }
+    },
+  )
   test.each([
     { key: "releases/v5.1.48/.complete", type: "application/json" },
     { key: "channels/latest", type: "text/plain" },

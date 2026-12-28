@@ -31,9 +31,10 @@ afterEach(async () => {
 function sessionEventContext(turn: number): unknown {
   return {
     sessionManager: {
-      getEntries: () => [],
+      getEntryCount: () => [].length,
+      getEntries: async () => [],
       getSessionId: () => SESSION_ID,
-      getBranch: () => Array.from({ length: turn }, (_, index) => ({ id: `message-${index + 1}` })),
+      getBranch: async () => Array.from({ length: turn }, (_, index) => ({ id: `message-${index + 1}` })),
     },
     ui: { notify: () => {} },
   }
@@ -44,6 +45,8 @@ function runnerKnowing(names: Readonly<Record<string, string>>): SyncRunner {
   return {
     acquire: async () => {},
     release: async () => {},
+    idleTurnedOff: async () => {},
+    resumeIdle: async () => {},
     status: async () => null,
     deviceName: (principal) => names[principal],
   }

@@ -57,9 +57,13 @@ export function normalizeWindowsNodeCandidate(candidate: string): string {
   return /\.[^\\/]+$/.test(nativePath) ? nativePath : `${nativePath}.exe`
 }
 
+// A legacy daemon's unix socket lives under codexHome: outside Windows, /tmp keeps that path under the socket limit.
+export function legacyDaemonTempRoot(): string {
+  return platform() === "win32" ? tmpdir() : "/tmp"
+}
+
 export function createLegacyCodexHome(prefix: string): string {
-  const root = platform() === "win32" ? tmpdir() : "/tmp"
-  return mkdtempSync(join(root, prefix))
+  return mkdtempSync(join(legacyDaemonTempRoot(), prefix))
 }
 
 export function versionDirFor(codexHome: string, version: string): string {

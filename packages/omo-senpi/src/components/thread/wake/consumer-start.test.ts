@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test"
-import { mkdtempSync, rmSync } from "node:fs"
+import { rmSync } from "node:fs"
 import { join } from "node:path"
 
 import { createFakeDeliveryService } from "../consumer/testing/fake-delivery-service"
@@ -10,6 +10,8 @@ import type { IntakeRequest } from "../gateway/types"
 import type { GatewayStore } from "../gateway/store"
 import { startDeliveryConsumer } from "./consumer-start"
 import { writeSessionFile } from "./testing/fake-wake-host"
+import { shortTempDir } from "../../../../test-support/short-tmp"
+import { awaitWithinTestBudget } from "../../../../../../test-support/test-deadline"
 
 // The consumer start's contracts: it is acknowledged as serving before its startup pending sweep (that sweep reads
 // `session_wake.same_device` for each swept session's OWN cwd, #13455's LOW with #13456's LOW 3), a start that fails
@@ -52,12 +54,57 @@ function input(h: GatewayHarness, deliveries: () => Promise<DeliveryServicePort 
     engineVersion: "2026.12.1",
     minimumEngine: "2026.12.1",
     wake: async () => undefined,
+    chainCountLimit: async () => undefined,
     sameDevice: () => false,
     log: () => undefined,
   }
 }
 
 describe("startDeliveryConsumer", () => {
+  // #15241 review L1: a settlement pass that fails on the deadline timer's path is reported, never retried in silence.
+  test("#given a serving consumer whose deadline settlement fails #when its timer fires #then the failure reaches the log", async () => {
+    const h = (harness = createGatewayHarness())
+    const service = createFakeDeliveryService({ admitted: true })
+    const timers: (() => void)[] = []
+    let failNow = false
+    let reported: (line: string) => void = () => undefined
+    const logged = new Promise<string>((resolve) => {
+      reported = resolve
+    })
+    const base = input(h, async () => service.port)
+    const failing: GatewayStore = {
+      ...base.store,
+      intakeMarks: {
+        ...base.store.intakeMarks,
+        openSessions: async () => {
+          if (failNow) throw new Error("store worker gone")
+          return await base.store.intakeMarks.openSessions()
+        },
+      },
+    }
+    const serving = await startDeliveryConsumer({
+      ...base,
+      store: failing,
+      schedule: (run) => {
+        timers.push(run)
+        return () => undefined
+      },
+      log: (line) => {
+        if (line.includes("store worker gone")) reported(line)
+      },
+    })
+    expect(serving).toBeDefined()
+    await failing.intake(request(h, "d-expiring"))
+    await serving?.consumer.reportDrained()
+    expect(timers.length).toBeGreaterThan(0)
+
+    failNow = true
+    timers.at(-1)?.()
+    const line = await awaitWithinTestBudget(logged, "the settlement failure in the log")
+    expect(line).toContain("store worker gone")
+    serving?.close()
+  })
+
   test("#given a declaration the service refuses with an error #when the consumer starts #then the port is closed, the death is reported, and nothing serves", async () => {
     const h = (harness = createGatewayHarness())
     const died: string[] = []
@@ -152,8 +199,8 @@ describe("startDeliveryConsumer", () => {
 
   test("#given two local sessions whose projects disagree about same_device #when the consumer starts and sweeps their rows #then only the session whose own project allows it is woken", async () => {
     const h = (harness = createGatewayHarness())
-    const dirOn = mkdtempSync("/tmp/omo-wake-sweep-on-")
-    const dirOff = mkdtempSync("/tmp/omo-wake-sweep-off-")
+    const dirOn = shortTempDir("omo-wake-sweep-on-")
+    const dirOff = shortTempDir("omo-wake-sweep-off-")
     tempDirs.push(dirOn, dirOff)
     writeSessionFile(join(h.agentDir, "sessions"), "t-on", { cwd: dirOn })
     writeSessionFile(join(h.agentDir, "sessions"), "t-off", { cwd: dirOff })

@@ -63,6 +63,30 @@ function drainFor(
 }
 
 describe("admission at run", () => {
+  test("a hold acquired during the device check stops the claim, even at the same editor revision", async () => {
+    const h = (harness = createGatewayHarness())
+    const store = h.store()
+    await store.intake(intake(h, "d-held", "dev-a"))
+    const { runtime, drain, asked } = drainFor(h, store, {
+      admit: async () => {
+        if (asked.length === 1) runtime.editorHold = "draft"
+        return "admitted"
+      },
+    })
+    const rows = () => store.list({ target_durable_id: "t" })
+    await drain.drain({ reason: "command" })
+    await drain.drain({ reason: "submission" })
+    expect(await rows()).toMatchObject([{ state: "queued", attempt: 0, claimed_at: null }])
+    expect(runtime.enqueueCalls).toEqual([])
+    expect(asked).toEqual(["dev-a"])
+
+    runtime.editorHold = undefined
+    await drain.drain({ reason: "inbox" })
+    await drain.drain({ reason: "emitted" })
+    expect(asked).toEqual(["dev-a", "dev-a"])
+    expect(await rows()).toMatchObject([{ state: "applied", attempt: 1 }])
+  })
+
   test("#given intake rows of an admitted and a refused device #when the drain runs #then the admitted row is admitted and the refused one settles refused sender_not_admitted", async () => {
     const h = (harness = createGatewayHarness())
     const store = h.store()

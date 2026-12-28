@@ -74,9 +74,11 @@ function createHarness(
     readonly records?: TaskRecord[]
     readonly ownedTaskIds?: ReadonlySet<string>
     readonly withEvents?: boolean
+    readonly resolveOwned?: (record: TaskRecord) => Promise<boolean>
   } = {},
 ) {
   const records = options.records ?? []
+  let lists = 0
   const emitted: Array<{ name: string; data: unknown }> = []
   const pi = new FakeExtensionAPI()
   if (options.withEvents !== false) {
@@ -86,7 +88,10 @@ function createHarness(
     }
   }
   const manager = {
-    list: (_scope: ListScope): readonly ListedTask[] => records.map((record) => ({ record })),
+    list: (_scope: ListScope): readonly ListedTask[] => {
+      lists += 1
+      return records.map((record) => ({ record }))
+    },
     wasBackground: (taskId: string) => records.find((record) => record.task_id === taskId)?.notify_on_terminal === true,
   }
   const emitter = createResumptionChannelEmitter({
@@ -95,9 +100,12 @@ function createHarness(
     sessionId: () => SESSION_ID,
     stateDir: { project_dir: "/tmp/omo-resumption-channel-test" },
     settings: {} as OmoTaskSettings,
-    isOwnedTeamMember: async (record) => options.ownedTaskIds?.has(record.task_id) === true,
+    isOwnedTeamMember:
+      options.resolveOwned === undefined
+        ? async (record) => options.ownedTaskIds?.has(record.task_id) === true
+        : async (record) => options.resolveOwned?.(record) ?? false,
   })
-  return { emitted, emitter, records }
+  return { emitted, emitter, records, listCalls: () => lists }
 }
 
 describe("createResumptionChannelEmitter", () => {
@@ -278,6 +286,76 @@ describe("createResumptionChannelEmitter", () => {
     // then
     expect(result).toEqual([undefined, undefined, undefined])
     expect(harness.emitted).toEqual([])
+  })
+
+  it("#given a burst of store mutations #when emitIfChanged is called repeatedly before any refresh runs #then exactly one snapshot is built", async () => {
+    const child = taskRecord()
+    const harness = createHarness({ records: [child] })
+    await harness.emitter.emitSessionStart()
+    harness.emitted.length = 0
+    const listsBefore = harness.listCalls()
+
+    harness.records[0] = { ...child, updated_at: "2026-08-08T01:02:05.000Z" }
+    await Promise.all(Array.from({ length: 32 }, () => harness.emitter.emitIfChanged()))
+
+    expect(harness.listCalls() - listsBefore).toBe(1)
+    expect(harness.emitted).toEqual([])
+  })
+
+  it("#given a mutation during an in-flight refresh #when the resolver is released #then one trailing snapshot observes the new state", async () => {
+    const member = taskRecord({ task_id: "st_00000002", notify_on_terminal: false })
+    let armed = false
+    let releaseResolver: ((owned: boolean) => void) | undefined
+    let signalResolverStarted: (() => void) | undefined
+    const resolverStarted = new Promise<void>((resolve) => {
+      signalResolverStarted = resolve
+    })
+    const harness = createHarness({
+      records: [member],
+      resolveOwned: () => {
+        if (!armed) return Promise.resolve(true)
+        signalResolverStarted?.()
+        return new Promise<boolean>((resolve) => {
+          releaseResolver = resolve
+        })
+      },
+    })
+    await harness.emitter.emitSessionStart()
+    harness.emitted.length = 0
+    const listsBefore = harness.listCalls()
+
+    armed = true
+    const first = harness.emitter.emitIfChanged()
+    await resolverStarted
+    harness.records[0] = { ...member, status: "completed" }
+    const trailing = harness.emitter.emitIfChanged()
+    releaseResolver?.(true)
+    await Promise.all([first, trailing])
+
+    expect(harness.listCalls() - listsBefore).toBe(2)
+    expect(harness.emitted).toEqual([
+      {
+        name: "wake_source_state",
+        data: { source: "senpi-task", kind: "children", activeCount: 0, items: [], channels: [] },
+      },
+    ])
+  })
+
+  it("#given a queued refresh #when shutdown is emitted #then the queued refresh publishes nothing and only the empty shutdown state lands", async () => {
+    const harness = createHarness({ records: [taskRecord()] })
+    await harness.emitter.emitSessionStart()
+    harness.emitted.length = 0
+
+    const refresh = harness.emitter.emitIfChanged()
+    const shutdown = harness.emitter.emitShutdown()
+    await Promise.all([refresh, shutdown])
+
+    expect(harness.emitted).toEqual([
+      {
+        name: "wake_source_state",
+        data: { source: "senpi-task", kind: "children", activeCount: 0, items: [], channels: [] },
+      },
+    ])
   })
 
   it("#given the local event contract #when the literal is inspected #then it exactly matches the harness event name", () => {

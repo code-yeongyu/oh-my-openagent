@@ -22,8 +22,11 @@ import { tmpdir } from "node:os"
 import { basename, dirname, join } from "node:path"
 
 const AGENT_DIR = join(import.meta.dir, "agent")
-// The hook reports the PHYSICAL fallback directory, which is /private/tmp on macOS.
-const FALLBACK_LOG_FILE = join(realpathSync("/tmp"), "oh-my-openagent-cleanup.log")
+// The hook reports the PHYSICAL fallback directory, which is /private/tmp on macOS. Resolved only inside the
+// POSIX-only tests that use it: Windows has no /tmp, so resolving it at module load fails the whole file there.
+function fallbackLogFile(): string {
+  return join(realpathSync("/tmp"), "oh-my-openagent-cleanup.log")
+}
 const cleanup = join(AGENT_DIR, "cleanup.sh")
 const cleanupHook = join(AGENT_DIR, "cleanup-hook.sh")
 const posixBashTest = test.skipIf(process.platform === "win32")
@@ -153,7 +156,7 @@ printf 'worker-log\\n'
       } as HookEnv
       try {
         const logFile = resolveLogFile(fixture.agentDir, env)
-        expect(logFile).toBe(join(realpathSync(fixture.logDir), "oh-my-openagent-cleanup.log"))
+        expect(logFile).toBe(join(fixture.logDir, "oh-my-openagent-cleanup.log"))
         const result = Bun.spawnSync({
           cmd: ["bash", "./cleanup-hook.sh"],
           cwd: fixture.agentDir,
@@ -249,7 +252,7 @@ printf 'finished\\n' >&3
     } as HookEnv
     try {
       const logFile = resolveLogFile(fixture.agentDir, env)
-      expect(logFile).toBe(join(realpathSync(fixture.logDir), "oh-my-openagent-cleanup.log"))
+      expect(logFile).toBe(join(fixture.logDir, "oh-my-openagent-cleanup.log"))
       const result = Bun.spawnSync({
         cmd: ["bash", "./cleanup-hook.sh"],
         cwd: fixture.agentDir,
@@ -280,7 +283,7 @@ printf 'finished\\n' >&3
           env: { ...process.env, CLAUDE_PROJECT_DIR: fixture.repo, TMPDIR: insideProject } as HookEnv,
         })
         expect(result.exitCode).toBe(0)
-        expect(result.stdout.toString().trim()).toBe(FALLBACK_LOG_FILE)
+        expect(result.stdout.toString().trim()).toBe(fallbackLogFile())
         expect(result.stderr.toString()).toContain("[cleanup-hook] TMPDIR is inside the project directory")
         // Comparing path strings was bypassable; the cases below cover each bypass of that class.
       } finally {
@@ -358,7 +361,7 @@ printf 'finished\\n' >&3
             env: { ...process.env, CLAUDE_PROJECT_DIR: projectDir, TMPDIR: hostileTmpdir } as HookEnv,
           })
           expect(result.exitCode).toBe(0)
-          expect(result.stdout.toString().trim()).toBe(FALLBACK_LOG_FILE)
+          expect(result.stdout.toString().trim()).toBe(fallbackLogFile())
           expect(result.stderr.toString()).toContain("[cleanup-hook] TMPDIR is inside the project directory")
         } finally {
           removeFixture(fixture)
@@ -584,9 +587,38 @@ printf 'finished\\n' >&3
           env: { ...process.env, CLAUDE_PROJECT_DIR: fixture.repo, TMPDIR: sibling } as HookEnv,
         })
         expect(result.exitCode).toBe(0)
-        expect(result.stdout.toString().trim()).toBe(join(realpathSync(sibling), "oh-my-openagent-cleanup.log"))
+        // The caller's own spelling, not the resolved physical path (#11647): containment is
+        // still decided on identities, the display mirrors what the caller passed.
+        expect(result.stdout.toString().trim()).toBe(join(sibling, "oh-my-openagent-cleanup.log"))
         expect(result.stderr.toString()).toBe("")
       } finally {
+        rmSync(sibling, { recursive: true, force: true })
+        removeFixture(fixture)
+      }
+    },
+  )
+
+  posixBashTest(
+    "#given a symlinked temp directory beside the project #when the launcher resolves its log #then it reports the symlink spelling",
+    () => {
+      const fixture = createFixture("#!/usr/bin/env bash\nprintf 'safe-log\\n'\n")
+      const sibling = `${fixture.repo}-sibling`
+      const link = `${fixture.repo}-link`
+      mkdirSync(sibling, { recursive: true })
+      symlinkSync(sibling, link)
+      try {
+        const result = Bun.spawnSync({
+          cmd: ["bash", "./cleanup-hook.sh", "--print-log-file"],
+          cwd: fixture.agentDir,
+          stdout: "pipe",
+          stderr: "pipe",
+          env: { ...process.env, CLAUDE_PROJECT_DIR: fixture.repo, TMPDIR: link } as HookEnv,
+        })
+        expect(result.exitCode).toBe(0)
+        expect(result.stdout.toString().trim()).toBe(join(link, "oh-my-openagent-cleanup.log"))
+        expect(result.stderr.toString()).toBe("")
+      } finally {
+        rmSync(link, { force: true })
         rmSync(sibling, { recursive: true, force: true })
         removeFixture(fixture)
       }

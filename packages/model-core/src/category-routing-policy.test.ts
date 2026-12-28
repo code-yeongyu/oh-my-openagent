@@ -3,7 +3,7 @@ import { describe, expect, test } from "bun:test"
 import { CATEGORY_MODEL_REQUIREMENTS } from "./model-requirements"
 
 describe("category routing policy", () => {
-  test("visual-engineering prioritizes Argon low, Fable 5.1 max, Opus max, then Kimi K3.1 Pro max and Kimi K3 max", () => {
+  test("visual-engineering tries Fable 5.2 and 5.1, Opus, Kimi K3.1 Pro and Kimi K3, all at max", () => {
     // given
     const visual = CATEGORY_MODEL_REQUIREMENTS["visual-engineering"]
 
@@ -13,11 +13,6 @@ describe("category routing policy", () => {
     // then
     expect(leadingChain).toEqual([
       {
-        providers: ["google", "google-vertex", "opencode"],
-        model: "gemini-4-argon",
-        variant: "low",
-      },
-      {
         providers: ["anthropic", "anthropic-api", "github-copilot", "opencode"],
         model: "claude-fable-5-2",
         variant: "max",
@@ -25,6 +20,11 @@ describe("category routing policy", () => {
       {
         providers: ["anthropic", "anthropic-api", "github-copilot", "opencode"],
         model: "claude-fable-5-1",
+        variant: "max",
+      },
+      {
+        providers: ["anthropic", "anthropic-api", "github-copilot", "opencode"],
+        model: "claude-opus-5-6",
         variant: "max",
       },
       {
@@ -42,31 +42,6 @@ describe("category routing policy", () => {
         model: "kimi-k3",
         variant: "max",
       },
-    ])
-  })
-
-  test("deep-high is a single Astra rung and deep-low a Sol ladder, so the lanes never substitute each other", () => {
-    // given
-    const low = CATEGORY_MODEL_REQUIREMENTS["deep-low"]
-    const high = CATEGORY_MODEL_REQUIREMENTS["deep-high"]
-
-    // then
-    expect(high.fallbackChain).toEqual([
-      {
-        providers: ["openai", "chatgpt-subscription", "github-copilot", "opencode"],
-        model: "gpt-6-astra",
-        variant: "high",
-      },
-    ])
-    expect(low.fallbackChain).toEqual([
-      { providers: ["openai", "chatgpt-subscription"], model: "gpt-6.1-sol", variant: "medium" },
-      { providers: ["openai", "chatgpt-subscription"], model: "gpt-6.1-sol-fast", variant: "medium" },
-      {
-        providers: ["openai", "chatgpt-subscription", "github-copilot", "opencode"],
-        model: "gpt-5.6-sol",
-        variant: "medium",
-      },
-      { providers: ["openai", "chatgpt-subscription"], model: "gpt-5.6-sol-fast", variant: "medium" },
     ])
   })
 
@@ -150,6 +125,11 @@ describe("category routing policy", () => {
       },
       {
         providers: ["openai", "chatgpt-subscription"],
+        model: "gpt-6.2-sol",
+        variant: "medium",
+      },
+      {
+        providers: ["openai", "chatgpt-subscription"],
         model: "gpt-6.1-sol",
         variant: "medium",
       },
@@ -181,19 +161,20 @@ describe("category routing policy", () => {
     ])
   })
 
-  test("unspecified-high, artistry, and writing follow the approved kimi-for-coding chains", () => {
+  test("unspecified-high tries Opus and GLM before Kimi K3.1 Pro and K3", () => {
     // given
     const unspecifiedHigh = CATEGORY_MODEL_REQUIREMENTS["unspecified-high"]
-    const artistry = CATEGORY_MODEL_REQUIREMENTS["artistry"]
-    const writing = CATEGORY_MODEL_REQUIREMENTS["writing"]
 
     // when
     const highChain = unspecifiedHigh.fallbackChain
-    const artistryChain = artistry.fallbackChain
-    const writingChain = writing.fallbackChain
 
     // then
     expect(highChain).toEqual([
+      {
+        providers: ["anthropic", "anthropic-api", "github-copilot", "opencode"],
+        model: "claude-opus-5-6",
+        variant: "medium",
+      },
       {
         providers: ["anthropic", "anthropic-api", "github-copilot", "opencode"],
         model: "claude-opus-5-5",
@@ -212,50 +193,6 @@ describe("category routing policy", () => {
       {
         providers: ["opencode"],
         model: "kimi-k3",
-        variant: "max",
-      },
-    ])
-    expect(artistryChain).toEqual([
-      {
-        providers: ["anthropic", "anthropic-api", "github-copilot", "opencode"],
-        model: "claude-fable-5-2",
-        variant: "max",
-      },
-      {
-        providers: ["anthropic", "anthropic-api", "github-copilot", "opencode"],
-        model: "claude-fable-5-1",
-        variant: "max",
-      },
-      {
-        providers: ["anthropic", "anthropic-api", "github-copilot", "opencode"],
-        model: "claude-opus-5-5",
-        variant: "max",
-      },
-      {
-        providers: ["kimi-for-coding", "moonshotai", "opencode-go"],
-        model: "kimi-k3.1-pro",
-        variant: "max",
-      },
-      {
-        providers: ["opencode"],
-        model: "kimi-k3",
-        variant: "max",
-      },
-    ])
-    expect(writingChain).toEqual([
-      {
-        providers: ["google", "google-vertex", "opencode"],
-        model: "gemini-4-argon",
-        variant: "low",
-      },
-      {
-        providers: ["anthropic", "anthropic-api", "github-copilot", "opencode"],
-        model: "claude-opus-5-5",
-        variant: "low",
-      },
-      {
-        providers: ["anthropic", "anthropic-api", "github-copilot", "opencode"],
-        model: "claude-opus-4-6",
         variant: "max",
       },
     ])

@@ -15,15 +15,15 @@ function contextOf(command: { readonly payload: Readonly<Record<string, unknown>
 
 describe("the pre-warm loads the child session services on the host it warmed", () => {
   posixWarmTest(
-    "#given the default settings #when the first prompt warms the host #then one child-shaped warm command reaches the session's own shard, in its cwd, and no session opens there",
+    "#given the default settings #when the first delegation intent warms the host #then one child-shaped warm command reaches the session's own shard, in its cwd, and no session opens there",
     async () => {
       // given
       const w = world({ prewarm: "default" })
       await w.sessionStart("root-1")
 
       // when
-      await w.prompt("root-1")
-      await w.prompt("root-1")
+      await w.toolCallStart("root-1", "task")
+      await w.toolCallStart("root-1", "task")
       await w.settled("root-1")
 
       // then

@@ -30,6 +30,7 @@ import {
   UNRELATED_SESSION_SCRIPT,
   happyRun1Script,
   happyRun2Script,
+  IN_PROCESS_CHILDREN,
   resumeOmoConfig,
 } from "./task-resume-e2e-scenarios.mjs"
 import { runTaskResumeFailureScenarios } from "./task-resume-failure-e2e.mjs"
@@ -87,7 +88,7 @@ export function witnessRevived(sandbox, name) {
 async function runHappyLane(ctx) {
   const sandbox = createSandbox()
   ctx.sandboxes.push(sandbox)
-  seedResumeProject(sandbox, resumeOmoConfig())
+  seedResumeProject(sandbox, resumeOmoConfig(IN_PROCESS_CHILDREN))
   const sentinel1 = join(sandbox.root, "happy-release-1")
   const run1 = startRun(ctx, sandbox, happyRun1Script(sentinel1))
   const seeded = await pollUntil(

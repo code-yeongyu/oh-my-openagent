@@ -108,7 +108,9 @@ export async function finalizationFixture(integrate = true, dream?: TargetedDrea
     childExit: { code: 0, signal: null },
     timedOut: false,
   })
-  const validation = await validateCompletion(worktree, worktree.baseSha, worktree.exec)
+  const validation = await validateCompletion(worktree, worktree.baseSha, worktree.exec, {
+    kind: dream === undefined ? "reflection" : "dream",
+  })
   if (validation.status !== "valid") throw new Error(`expected valid worktree: ${validation.status}`)
   if (integrate) {
     const integrated = await integrateValidatedReflection(worktree, {
@@ -121,6 +123,21 @@ export async function finalizationFixture(integrate = true, dream?: TargetedDrea
     if (integrated.outcome !== "merged") throw new Error(`expected a landed merge: ${integrated.outcome}`)
   }
   return { root, identity, repo, journal, store, worktree, runDir, ledger, validation }
+}
+
+/** A real run starts after its reservation; reconciliation skips an older ledger as a retired generation. */
+export async function startLedgerAfterReservation(item: Awaited<ReturnType<typeof finalizationFixture>>) {
+  const ledger: ReservationRunLedger = { ...item.ledger, startedAt: new Date().toISOString() }
+  await writeRunJsonAtomic(join(item.runDir, "ledger.json"), ledger)
+  return { ...item, ledger }
+}
+
+export async function branchExists(repoDir: string, branch: string): Promise<boolean> {
+  const ref = await createNodeGitExec().run(["show-ref", "--verify", `refs/heads/${branch}`], {
+    cwd: repoDir,
+    timeoutMs: 30_000,
+  })
+  return ref.code === 0
 }
 
 export async function runReceiptCount(repoDir: string): Promise<number> {

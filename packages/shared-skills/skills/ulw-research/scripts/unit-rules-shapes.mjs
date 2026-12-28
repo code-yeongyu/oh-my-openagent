@@ -22,7 +22,7 @@ export const COMMON = [
   "noncanonical operand",
 ]
 export const shapes = (...own) => Object.freeze([...COMMON, ...own])
-export const needsContext = (row) =>
+const needsContext = (row) =>
   object(row.context) ? null : `${row.operation} rows carry a context object, got ${show(row.context)}`
 export const noContext = (row) =>
   row.context === null ? null : `${row.operation} rows carry no context, got ${show(row.context)}`

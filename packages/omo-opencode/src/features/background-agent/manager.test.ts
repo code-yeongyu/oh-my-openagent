@@ -5039,34 +5039,6 @@ describe("BackgroundManager - Non-blocking Queue Integration", () => {
       expect(age).toBeGreaterThanOrEqual(0)
     })
 
-    test("should use startedAt for running task TTL", async () => {
-      // given
-      const config = { defaultConcurrency: 5 }
-      manager.shutdown()
-      manager = new BackgroundManager({ pluginContext: createPluginInput(mockClient), config: config })
-
-      const input = {
-        description: "Test task",
-        prompt: "Do something",
-        agent: "test-agent",
-        parentSessionId: "parent-session",
-        parentMessageId: "parent-message",
-      }
-
-      // when
-      const task = await manager.launch(input)
-      await waitUntil(() => manager.getTask(task.id)?.status === "running", 600)
-
-      // then
-      const runningTask = manager.getTask(task.id)
-      expect(runningTask?.status).toBe("running")
-      expect(runningTask?.startedAt).toBeInstanceOf(Date)
-
-      const now = Date.now()
-      const age = now - runningTask!.startedAt!.getTime()
-      expect(age).toBeGreaterThanOrEqual(0)
-    })
-
     test("should have different timestamps for queuedAt and startedAt", async () => {
       // given
       const config = { defaultConcurrency: 1 }
@@ -7317,6 +7289,44 @@ describe("BackgroundManager.pruneStaleTasksAndNotifications - removes pruned tas
 
     //#then
     expect(getQueuesByKey(manager).get(key)).toBeUndefined()
+
+    manager.shutdown()
+  })
+
+  test("ends the running attempt of a pruned stale task with the task's error", () => {
+    //#given
+    const manager = createBackgroundManager()
+    const startedAt = new Date(Date.now() - 31 * 60 * 1000)
+    const staleTask = createMockTask({
+      id: "task-stale-attempt",
+      sessionId: "session-stale-attempt",
+      parentSessionId: "parent-session",
+      status: "running",
+      startedAt,
+      currentAttemptID: "att_stale",
+      attempts: [
+        {
+          attemptId: "att_stale",
+          attemptNumber: 1,
+          sessionId: "session-stale-attempt",
+          status: "running",
+          startedAt,
+        },
+      ],
+    })
+    getTaskMap(manager).set(staleTask.id, staleTask)
+
+    //#when
+    pruneStaleTasksAndNotificationsForTest(manager)
+
+    //#then
+    const attempt = staleTask.attempts?.[0]
+    expect(attempt?.status).toBe("error")
+    expect(attempt?.completedAt).toBeInstanceOf(Date)
+    expect(attempt?.error).toContain("timed out")
+    expect(staleTask.status).toBe("error")
+    expect(staleTask.error).toBe(attempt?.error)
+    expect(staleTask.completedAt).toBe(attempt?.completedAt)
 
     manager.shutdown()
   })

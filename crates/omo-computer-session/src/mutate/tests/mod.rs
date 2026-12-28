@@ -1,6 +1,11 @@
 //! The funnel's tests: a fake backend over a temp RUNTIME/STATE root, as the engine runs it.
 
+mod addressed;
 mod batch;
+mod cell;
+mod cell_recovery;
+mod cursor_presence;
+mod landing;
 mod lockless;
 mod logged;
 mod marker;
@@ -20,8 +25,8 @@ use omo_computer_backend_fake::{
     FakeBackend, FakeClock, FakeScenario, Persona, RecordingSink, StopPathScript,
 };
 use omo_computer_core::backend::{
-    Backend, BackendResult, CaptureOptions, Delivered, EpochSource, FrameBytes, PermissionProbe,
-    Presence, Route, StopListener, TaggedInput, Target, WindowFilter, WindowList,
+    Backend, BackendClock, BackendResult, CaptureOptions, Delivered, EpochSource, FrameBytes,
+    PermissionProbe, Presence, Route, StopListener, TaggedInput, Target, WindowFilter, WindowList,
 };
 use omo_computer_core::capabilities::Capabilities;
 use omo_computer_core::paths::Roots;
@@ -42,7 +47,10 @@ pub(super) fn click(call_id: &str) -> omo_computer_core::params::ClickParams {
 }
 
 pub(super) fn wire(refused: &Refused) -> (&'static str, Option<&'static str>) {
-    (refused.refusal.code.wire(), refused.refusal.reason.map(Reason::wire))
+    (
+        refused.refusal.code.wire(),
+        refused.refusal.reason.map(Reason::wire),
+    )
 }
 
 /// One engine's roots in a temp dir, and the sink every backend of the test records into.
@@ -101,7 +109,8 @@ impl Run {
     }
 
     /// Every byte the engine wrote under its roots (audit, markers, artifacts). An entry or
-    /// file that cannot be read fails the walk: a skipped file would read as clean.
+    /// file that cannot be read fails the walk (a skipped file would read as clean), except a
+    /// `.lock` file a live session holds on Windows, which carries no payload.
     pub(super) fn everything_written(&self) -> String {
         let mut text = String::new();
         let mut stack = vec![self.dir.path().to_owned()];
@@ -111,8 +120,19 @@ impl Run {
                 if path.is_dir() {
                     stack.push(path);
                 } else {
-                    let bytes = fs::read(&path)
-                        .unwrap_or_else(|error| panic!("{}: {error}", path.display()));
+                    let bytes = match fs::read(&path) {
+                        Ok(bytes) => bytes,
+                        // A `.lock` file a live session holds is byte-range locked on Windows
+                        // (os error 33); lock files carry no payload, so it holds nothing to
+                        // leak. Any other unreadable file still fails the walk.
+                        Err(error)
+                            if error.raw_os_error() == Some(33)
+                                && path.extension().is_some_and(|ext| ext == "lock") =>
+                        {
+                            continue;
+                        }
+                        Err(error) => panic!("{}: {error}", path.display()),
+                    };
                     text.push_str(&String::from_utf8_lossy(&bytes));
                 }
             }
@@ -121,9 +141,13 @@ impl Run {
     }
 }
 
+/// Opened, the stop path armed, and a frame of window 101 to click through.
 pub(super) fn open(mut session: Session) -> Session {
     session.open(params(json!({}))).expect("open");
     session.stop_path_start(params(json!({})));
+    session
+        .capture_frame("101", true, None)
+        .expect("a frame of window 101");
     session
 }
 
@@ -133,6 +157,7 @@ type OnInput =
 /// A fake backend whose `post_input` runs `on_input` and whose captures are counted.
 pub(super) struct Probe {
     pub(super) inner: FakeBackend,
+    clock: Option<Box<dyn BackendClock + Send>>,
     on_input: OnInput,
     pub(super) captures: Arc<AtomicU32>,
 }
@@ -141,6 +166,7 @@ impl Probe {
     pub(super) fn new(inner: FakeBackend, on_input: OnInput) -> Self {
         Self {
             inner,
+            clock: None,
             on_input,
             captures: Arc::default(),
         }
@@ -148,6 +174,36 @@ impl Probe {
 }
 
 impl Backend for Probe {
+    fn clock(&self) -> Option<&dyn BackendClock> {
+        self.clock
+            .as_deref()
+            .map(|clock| clock as &dyn BackendClock)
+    }
+
+    fn reduced_motion(&self) -> bool {
+        self.inner.reduced_motion()
+    }
+
+    fn intervention(&self) -> Option<&dyn omo_computer_core::intervention::InterventionSource> {
+        self.inner.intervention()
+    }
+
+    // Row 21 (R70bc): forward the consent view, platform and stop chord to the wrapped fake.
+    fn host_consent(&self) -> Option<serde_json::Value> {
+        self.inner.host_consent()
+    }
+
+    fn platform(&self) -> Option<omo_computer_core::report::Platform> {
+        self.inner.platform()
+    }
+
+    fn set_stop_chord(
+        &mut self,
+        chord: Option<&str>,
+    ) -> omo_computer_core::backend::BackendResult<()> {
+        self.inner.set_stop_chord(chord)
+    }
+
     fn capabilities(&self) -> Capabilities {
         self.inner.capabilities()
     }
@@ -171,6 +227,12 @@ impl Backend for Probe {
 
     fn stop_listener(&mut self) -> BackendResult<Box<dyn StopListener>> {
         self.inner.stop_listener()
+    }
+
+    fn foreground(
+        &mut self,
+    ) -> Option<&mut dyn omo_computer_core::backend::foreground::Foreground> {
+        self.inner.foreground()
     }
 
     fn probe_permissions(&self) -> PermissionProbe {

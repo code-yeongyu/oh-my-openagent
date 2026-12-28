@@ -11,11 +11,13 @@ import {
   createTaskRecordStore,
   readSessionAncestry,
   readSettingsDefaultRoute,
+  refreshableModelCatalog,
   resolveMemberExtensionEntryPath,
   TASK_CHILD_EXTENSION_EVENT,
   type AgentDefinition,
   type ChildPlanner,
   type CompletionNotifier,
+  type OwnerResumeFence,
   type PersistedTaskEvent,
   type ResolveAncestry,
   type SessionAncestry,
@@ -25,9 +27,11 @@ import {
   type TaskManager,
   type TaskRecord,
   type TaskToolDeps,
+  endpointHost,
 } from "@oh-my-opencode/senpi-task"
 
 import type { IdleInjectionCoordinator } from "../../extension/idle-injection-coordinator"
+import { createRefusedBatches } from "../../extension/refused-batches"
 import type { SenpiExtensionAPI } from "../../extension/types"
 import { resolveAgentHome } from "../agent-home/resolve-agent-home"
 import type { EngineHostRuntime } from "./host-execution-mode"
@@ -37,6 +41,7 @@ import {
   type CategoryConfigGenerations,
 } from "./category-config-generation"
 import { createCategoryUnavailableWarningPlanner } from "./category-unavailable-warning"
+import { createCmuxCompletionNotice } from "./cmux-notify"
 import { createTaskStoreChain } from "./engine-store-chain"
 import type { StoreMutation } from "./store-mutation-observer"
 import { createEngineKernelTools } from "./engine-kernel-tools"
@@ -102,6 +107,8 @@ export interface TaskEngine {
   // Subscribe to every store mutation (spawn/transition/replace/remove). The UI status sync attaches
   // here so the footer/widget refresh on background task activity. Returns an unsubscribe.
   onStoreMutation(listener: (change: StoreMutation) => void): () => void
+  /** The DAG runtime registers its self-resume fence here once it is built over this manager (#11381). */
+  registerOwnerResumeFence(fence: OwnerResumeFence): () => void
 }
 
 export interface ComposeTaskEngineDeps {
@@ -110,9 +117,15 @@ export interface ComposeTaskEngineDeps {
   readonly childCreationPort?: ChildCreationPort
   readonly pi: SenpiExtensionAPI
   readonly omoConfig: OmoConfig
+  // Resolved `agents.<name>.prompt_append` `file://` contents by agent (resolveSenpiAgentPromptAppends); the config
+  // view keeps the reference.
+  readonly agentPromptAppends?: Readonly<Record<string, string>>
   // Live user-config source for the planner seam. Defaults to the composition-time snapshot;
   // the task component passes a re-loader so mid-session omo.json(c) edits apply to new plans.
   readonly getOmoConfig?: () => OmoConfig
+  // task.allowedProviders as each child provider request reads it (omo#10378). Defaults to getOmoConfig; the task
+  // component passes an uncached read so the planner's cache never holds a narrowed list back.
+  readonly allowedProviders?: () => readonly string[] | undefined
   readonly cwd: string
   readonly sharedParentTools: () => readonly ToolDefinition[]
   readonly coordinator?: IdleInjectionCoordinator
@@ -159,18 +172,20 @@ export function composeTaskEngine(deps: ComposeTaskEngineDeps): TaskEngine {
     stateDir,
     settings,
   })
-  const agents = resolveTaskAgents(deps.omoConfig)
+  const agents = resolveTaskAgents(deps.omoConfig, deps.agentPromptAppends)
 
   // The coordinator's async receipt closes the loop on batched delivery: a completion the coordinator
   // accepted but never delivered (failed flush, or a batch window dropped when /reload retires it)
   // rolls notified_epoch back and stamps the failure, so the post-reload session_start reconcile
   // redelivers it instead of skipping the record forever.
+  if (deps.coordinator !== undefined) deps.coordinator.refusedBatches = createRefusedBatches(deps.pi)
   const parentNotifier = createParentNotifier(
     deps.pi,
     deps.coordinator,
     () => runtime.parentState().kind === "streaming",
     (taskIds, error) => notifier.recordDeliveryFailure({ taskIds, error }),
     () => runtime.parentModel(),
+    createCmuxCompletionNotice(),
   )
   const notifier = createCompletionNotifier({
     notifier: parentNotifier,
@@ -219,9 +234,10 @@ export function composeTaskEngine(deps: ComposeTaskEngineDeps): TaskEngine {
   // Without it every `isolated: true` spawn is refused as `isolation_unavailable`.
   const isolation = createIsolationRuntime()
   const getOmoConfig = deps.getOmoConfig ?? (() => deps.omoConfig)
-  const { host, lifecycle, resolveInheritedExtensions, runnerContext } = composeEngineHostWiring({
+  const { host, lifecycle, destruction, resolveInheritedExtensions, runnerContext } = composeEngineHostWiring({
     pi: deps.pi,
     getOmoConfig,
+    allowedProviders: deps.allowedProviders ?? (() => getOmoConfig().task?.allowedProviders),
     settings,
     runtime,
     sharedParentTools: deps.sharedParentTools,
@@ -267,7 +283,9 @@ export function composeTaskEngine(deps: ComposeTaskEngineDeps): TaskEngine {
     getOmoConfig,
     settings,
   })
+  let ownerResumeFence: OwnerResumeFence | undefined
   const manager = createTaskManager({
+    ownerResumeFence: (record) => ownerResumeFence?.(record) ?? { kind: "allow" },
     onChildLiveness: (record, status) => {
       if (record.parent_session_id === runtime.sessionId())
         notifyHostLiveness(deps.pi, deps.coordinator, record, status, () => runtime.parentState().kind === "streaming")
@@ -284,10 +302,12 @@ export function composeTaskEngine(deps: ComposeTaskEngineDeps): TaskEngine {
         event,
       }),
     store: storeChain.store,
+    modelCatalog: () => refreshableModelCatalog(runtime.modelRegistry()),
     isolation,
     runners: { "in-process": factories.inProcess(runnerContext), process: factories.process(runnerContext) },
     kernelToolBindings,
     resolveChildToolNames: kernelTools.childToolNames,
+    resolveRouteGateway: (provider, modelId) => endpointHost(runtime.modelRegistry()?.find(provider, modelId)),
     planner,
     config: settings,
     resolveInheritedExtensions,
@@ -296,11 +316,7 @@ export function composeTaskEngine(deps: ComposeTaskEngineDeps): TaskEngine {
     // A process child continues the trace of the parent turn that delegated it (telemetry todo 41).
     traceparentFor: readTurnTraceparent,
     cwd: deps.cwd,
-    destruction: {
-      destroyResidentTask: (taskId, cause) => lifecycle.destroyResidentTask(taskId, cause),
-      parkTerminalResident: (taskId) => lifecycle.parkTerminalResident(taskId),
-      ...(lifecycle.hostSessionCancel === undefined ? {} : { hostSessionCancel: lifecycle.hostSessionCancel }),
-    },
+    destruction,
     admit: (parentSessionId) => admitAdapter(lifecycle, parentSessionId),
     trustedRespawnLaunch: createTeamMemberRespawnLaunchResolver({
       stateDir,
@@ -361,5 +377,11 @@ export function composeTaskEngine(deps: ComposeTaskEngineDeps): TaskEngine {
     }),
     appendTaskEvent,
     onStoreMutation: storeChain.onMutation,
+    registerOwnerResumeFence: (fence) => {
+      ownerResumeFence = fence
+      return () => {
+        if (ownerResumeFence === fence) ownerResumeFence = undefined
+      }
+    },
   }
 }

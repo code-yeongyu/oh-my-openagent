@@ -13,6 +13,42 @@
       "types": "./src/atomic-write.ts",
       "import": "./src/atomic-write.ts"
     },
+    "./escape-for-display": {
+      "types": "./src/escape-for-display.ts",
+      "import": "./src/escape-for-display.ts"
+    },
+    "./loading-spinner": {
+      "types": "./src/loading-spinner.ts",
+      "import": "./src/loading-spinner.ts"
+    },
+    "./testing/display-unsafe": {
+      "types": "./src/testing/display-unsafe.ts",
+      "import": "./src/testing/display-unsafe.ts"
+    },
+    "./home-directory": {
+      "types": "./src/home-directory.ts",
+      "import": "./src/home-directory.ts"
+    },
+    "./frontmatter": {
+      "types": "./src/frontmatter.ts",
+      "import": "./src/frontmatter.ts"
+    },
+    "./deep-merge": {
+      "types": "./src/deep-merge.ts",
+      "import": "./src/deep-merge.ts"
+    },
+    "./contains-path": {
+      "types": "./src/contains-path.ts",
+      "import": "./src/contains-path.ts"
+    },
+    "./jsonc-parser": {
+      "types": "./src/jsonc-parser.ts",
+      "import": "./src/jsonc-parser.ts"
+    },
+    "./shell-command-escape": {
+      "types": "./src/shell-command-escape.ts",
+      "import": "./src/shell-command-escape.ts"
+    },
     "./path-containment": {
       "types": "./src/path-containment.ts",
       "import": "./src/path-containment.ts"
@@ -21,6 +57,10 @@
       "types": "./runtime.d.ts",
       "import": "./src/runtime/index.ts"
     },
+    "./bun-ffi": {
+      "types": "./src/bun-ffi.ts",
+      "import": "./src/bun-ffi.ts"
+    },
     "./xdg-data-dir": {
       "types": "./src/xdg-data-dir.ts",
       "import": "./src/xdg-data-dir.ts"
@@ -28,6 +68,10 @@
     "./logger": {
       "types": "./src/logger.ts",
       "import": "./src/logger.ts"
+    },
+    "./logging/product-identity": {
+      "types": "./src/logging/product-identity.ts",
+      "import": "./src/logging/product-identity.ts"
     },
     "./record-type-guard": {
       "types": "./src/record-type-guard.ts",
@@ -116,13 +160,13 @@
   },
   "types": "./index.d.ts",
   "scripts": {
-    "typecheck": "tsgo --noEmit -p tsconfig.json",
+    "typecheck": "bun check --no-script --all -p tsconfig.json",
     "test": "bun test src/*.test.ts src/**/*.test.ts"
   },
   "dependencies": {
     "@oh-my-opencode/model-core": "workspace:*",
     "@oh-my-opencode/omo-config-core": "workspace:*",
-    "js-yaml": "^5.4.2",
+    "js-yaml": "^5.6.1",
     "jsonc-parser": "^3.3.1"
   },
   "sideEffects": [

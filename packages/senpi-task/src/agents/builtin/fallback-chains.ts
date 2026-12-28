@@ -26,18 +26,6 @@ export const AGENT_FALLBACK_CHAINS: Readonly<Record<string, readonly DelegateFal
     { providers: ["opencode-go", "bailian-coding-plan"], model: "qwen3.7-plus" },
     { providers: ["opencode-go"], model: "minimax-m2.7" },
   ],
-  librarian: [
-    { providers: ["kimi-coding", "kimi-for-coding"], model: "kimi-for-coding-highspeed", variant: "off" },
-    { providers: ["chatgpt-subscription", "openai"], model: LATEST_MODEL_BY_FAMILY.gptLunaFast, variant: "low" },
-    {
-      providers: ["anthropic-subscription", "anthropic", "github-copilot"],
-      model: LATEST_MODEL_BY_FAMILY.claudeHaiku,
-      variant: "medium",
-    },
-    { providers: ["deepseek"], model: "deepseek-flash", variant: "max" },
-    { providers: ["opencode-go", "bailian-coding-plan"], model: "qwen3.7-plus" },
-    { providers: ["opencode-go"], model: "minimax-m2.7" },
-  ],
   "plan-consultant": [
     {
       providers: ["anthropic-subscription", "anthropic", "github-copilot", "opencode"],
@@ -55,6 +43,11 @@ export const AGENT_FALLBACK_CHAINS: Readonly<Record<string, readonly DelegateFal
       variant: "max",
     },
     {
+      providers: ["anthropic-subscription", "anthropic", "github-copilot", "opencode"],
+      model: "claude-opus-5-5",
+      variant: "max",
+    },
+    {
       providers: ["opencode-go", "kimi-for-coding", "moonshotai"],
       model: LATEST_MODEL_BY_FAMILY.kimi,
       variant: "max",
@@ -63,7 +56,6 @@ export const AGENT_FALLBACK_CHAINS: Readonly<Record<string, readonly DelegateFal
   ],
   "plan-reviewer": [
     { providers: ["chatgpt-subscription", "openai"], model: LATEST_MODEL_BY_FAMILY.gptAstra, variant: "xhigh" },
-    { providers: ["github-copilot"], model: LATEST_MODEL_BY_FAMILY.gptAstra, variant: "high" },
     {
       providers: ["chatgpt-subscription", "openai", "opencode"],
       model: LATEST_MODEL_BY_FAMILY.gptAstra,
@@ -72,6 +64,11 @@ export const AGENT_FALLBACK_CHAINS: Readonly<Record<string, readonly DelegateFal
     {
       providers: ["anthropic-subscription", "anthropic", "github-copilot", "opencode"],
       model: LATEST_MODEL_BY_FAMILY.claudeOpus,
+      variant: "max",
+    },
+    {
+      providers: ["anthropic-subscription", "anthropic", "github-copilot", "opencode"],
+      model: "claude-opus-5-5",
       variant: "max",
     },
     {

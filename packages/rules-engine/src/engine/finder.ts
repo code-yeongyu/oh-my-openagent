@@ -1,4 +1,4 @@
-import { homedir } from "node:os"
+import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
 import { join, resolve } from "node:path"
 
 import {
@@ -10,7 +10,7 @@ import {
   USER_HOME_SINGLE_FILES,
 } from "./constants.js"
 import { type RuleDiscoveryCache, scanRuleFilesCached, singleFileInfoCached } from "./finder-cache.js"
-import { getWalkDirectories, toRelativePath } from "./finder-paths.js"
+import { getWalkDirectories, toRelativePath, userHomeRuleDirectory } from "./finder-paths.js"
 import {
   toProjectRuleSource,
   toProjectSingleFileSource,
@@ -62,7 +62,7 @@ export function findRuleCandidates(options: FinderOptions): RuleCandidate[] {
   const skipUserHome = options.skipUserHome ?? false
   const disabledSources = options.disabledSources ?? new Set<string>()
   const candidates: RuleCandidate[] = []
-  const homeDirectory = resolve(options.homeDir ?? homedir())
+  const homeDirectory = resolve(options.homeDir ?? userHomeDir())
 
   if (options.projectRoot !== null) {
     candidates.push(...findProjectCandidates(options.projectRoot, options.targetFile, disabledSources, options.cache))
@@ -203,7 +203,7 @@ function findUserHomeCandidates(
       continue
     }
 
-    const ruleDirectory = join(homeDirectory, ruleSubdir)
+    const ruleDirectory = userHomeRuleDirectory(homeDirectory, ruleSubdir)
     for (const scannedFile of scanRuleFilesCached(ruleDirectory, cache)) {
       candidates.push({
         path: scannedFile.path,

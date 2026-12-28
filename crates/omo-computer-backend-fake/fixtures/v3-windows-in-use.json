@@ -1,0 +1,6 @@
+{
+  "windows": [
+    {"id":"1","title":"Draft","app":"Notes","pid":4242,"x":0,"y":0,"width":800,"height":600,"focused":true},
+    {"id":"2","title":"Inbox","app":"Mail","pid":4343,"x":800,"y":0,"width":800,"height":600,"focused":false}
+  ]
+}

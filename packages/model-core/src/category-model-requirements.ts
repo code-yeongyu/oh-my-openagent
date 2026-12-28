@@ -4,10 +4,6 @@ import { LATEST_MODEL_BY_FAMILY } from "./latest-models"
 export const CATEGORY_MODEL_REQUIREMENTS: Record<string, ModelRequirement> = {
   "visual-engineering": {
     fallbackChain: [
-      // Argon at its lowest accepted thinking level leads (#10187): off/minimal map to null for
-      // this model, so `low` is the floor; Copilot joins once code-yeongyu/senpi#3379 verifies its
-      // thinking control. The rung is unresolvable until the engine catalog carries the model.
-      { providers: ["google", "google-vertex", "opencode"], model: LATEST_MODEL_BY_FAMILY.geminiPro, variant: "low" },
       {
         providers: ["anthropic", "anthropic-api", "github-copilot", "opencode"],
         model: LATEST_MODEL_BY_FAMILY.claudeFable,
@@ -24,6 +20,11 @@ export const CATEGORY_MODEL_REQUIREMENTS: Record<string, ModelRequirement> = {
         variant: "max",
       },
       {
+        providers: ["anthropic", "anthropic-api", "github-copilot", "opencode"],
+        model: "claude-opus-5-5",
+        variant: "max",
+      },
+      {
         providers: ["kimi-for-coding", "moonshotai", "opencode-go"],
         model: LATEST_MODEL_BY_FAMILY.kimi,
         variant: "max",
@@ -31,67 +32,14 @@ export const CATEGORY_MODEL_REQUIREMENTS: Record<string, ModelRequirement> = {
       { providers: ["opencode"], model: LATEST_MODEL_BY_FAMILY.kimiK3, variant: "max" },
     ],
   },
-  ultrabrain: {
+  deep: {
+    requiresAnyModel: true,
     fallbackChain: [
-      { providers: ["openai", "chatgpt-subscription"], model: LATEST_MODEL_BY_FAMILY.gptAstra, variant: "max" },
-      { providers: ["github-copilot"], model: LATEST_MODEL_BY_FAMILY.gptAstra, variant: "max" },
       {
         providers: ["openai", "chatgpt-subscription", "opencode"],
         model: LATEST_MODEL_BY_FAMILY.gptAstra,
-        variant: "max",
-      },
-      { providers: ["openai", "chatgpt-subscription"], model: "gpt-5.6-sol", variant: "max" },
-      { providers: ["github-copilot"], model: "gpt-5.6-sol", variant: "max" },
-      { providers: ["openai", "chatgpt-subscription", "opencode"], model: "gpt-5.6-sol", variant: "max" },
-    ],
-  },
-  "deep-low": {
-    fallbackChain: [
-      // GPT-6.1 Sol leads at the same medium effort: it matches GPT-6 Sol's price with near-Astra
-      // quality, but only the OpenAI lanes serve it (plain, then the Fast tier). GPT-5.6 Sol stays
-      // behind it so Copilot, OpenCode Zen and a registry without 6.1 still resolve the lane.
-      { providers: ["openai", "chatgpt-subscription"], model: LATEST_MODEL_BY_FAMILY.gptSol, variant: "medium" },
-      { providers: ["openai", "chatgpt-subscription"], model: LATEST_MODEL_BY_FAMILY.gptSolFast, variant: "medium" },
-      {
-        providers: ["openai", "chatgpt-subscription", "github-copilot", "opencode"],
-        model: "gpt-5.6-sol",
         variant: "medium",
       },
-      { providers: ["openai", "chatgpt-subscription"], model: "gpt-5.6-sol-fast", variant: "medium" },
-    ],
-  },
-  "deep-high": {
-    fallbackChain: [
-      {
-        providers: ["openai", "chatgpt-subscription", "github-copilot", "opencode"],
-        model: LATEST_MODEL_BY_FAMILY.gptAstra,
-        variant: "high",
-      },
-    ],
-  },
-  artistry: {
-    fallbackChain: [
-      {
-        providers: ["anthropic", "anthropic-api", "github-copilot", "opencode"],
-        model: LATEST_MODEL_BY_FAMILY.claudeFable,
-        variant: "max",
-      },
-      {
-        providers: ["anthropic", "anthropic-api", "github-copilot", "opencode"],
-        model: "claude-fable-5-1",
-        variant: "max",
-      },
-      {
-        providers: ["anthropic", "anthropic-api", "github-copilot", "opencode"],
-        model: LATEST_MODEL_BY_FAMILY.claudeOpus,
-        variant: "max",
-      },
-      {
-        providers: ["kimi-for-coding", "moonshotai", "opencode-go"],
-        model: LATEST_MODEL_BY_FAMILY.kimi,
-        variant: "max",
-      },
-      { providers: ["opencode"], model: LATEST_MODEL_BY_FAMILY.kimiK3, variant: "max" },
     ],
   },
   quick: {
@@ -127,9 +75,10 @@ export const CATEGORY_MODEL_REQUIREMENTS: Record<string, ModelRequirement> = {
       { providers: ["xai", "github-copilot", "opencode-go"], model: "grok-4.7", variant: "xhigh" },
       // GLM 5.3 sits ahead of the GPT rungs so a Claude + Z.ai user does not fall from Sonnet to GPT (#10306).
       { providers: ["zai-coding-plan", "opencode-go"], model: LATEST_MODEL_BY_FAMILY.glm, variant: "high" },
-      // GPT-6.1 Sol is the current GPT default, served only by the OpenAI lanes; GPT-5.6 Sol stays
-      // behind it so Copilot, OpenCode Zen and a registry without 6.1 still resolve the lane (#9844).
+      // GPT-6.2 Sol is the current GPT default, served only by the OpenAI lanes; GPT-6.1 Sol and then
+      // GPT-5.6 Sol stay behind it so Copilot, OpenCode Zen and an older registry still resolve the lane (#9844).
       { providers: ["openai", "chatgpt-subscription"], model: LATEST_MODEL_BY_FAMILY.gptSol, variant: "medium" },
+      { providers: ["openai", "chatgpt-subscription"], model: "gpt-6.1-sol", variant: "medium" },
       {
         providers: ["openai", "chatgpt-subscription", "github-copilot", "opencode"],
         model: "gpt-5.6-sol",
@@ -156,6 +105,11 @@ export const CATEGORY_MODEL_REQUIREMENTS: Record<string, ModelRequirement> = {
         model: LATEST_MODEL_BY_FAMILY.claudeOpus,
         variant: "medium",
       },
+      {
+        providers: ["anthropic", "anthropic-api", "github-copilot", "opencode"],
+        model: "claude-opus-5-5",
+        variant: "medium",
+      },
       { providers: ["zai-coding-plan", "opencode-go"], model: LATEST_MODEL_BY_FAMILY.glm, variant: "max" },
       {
         providers: ["kimi-for-coding", "moonshotai", "opencode-go"],
@@ -163,27 +117,6 @@ export const CATEGORY_MODEL_REQUIREMENTS: Record<string, ModelRequirement> = {
         variant: "max",
       },
       { providers: ["opencode"], model: LATEST_MODEL_BY_FAMILY.kimiK3, variant: "max" },
-    ],
-  },
-  writing: {
-    // Writing runs on its own rungs only: with none of these models reachable the lane is unavailable
-    // instead of borrowing another family through the session or system default.
-    requiresAnyModel: true,
-    fallbackChain: [
-      // Argon at its lowest accepted thinking level leads (#10187): off/minimal map to null for
-      // this model, so `low` is the floor; Copilot joins once code-yeongyu/senpi#3379 verifies its
-      // thinking control. The rung is unresolvable until the engine catalog carries the model.
-      { providers: ["google", "google-vertex", "opencode"], model: LATEST_MODEL_BY_FAMILY.geminiPro, variant: "low" },
-      {
-        providers: ["anthropic", "anthropic-api", "github-copilot", "opencode"],
-        model: LATEST_MODEL_BY_FAMILY.claudeOpus,
-        variant: "low",
-      },
-      {
-        providers: ["anthropic", "anthropic-api", "github-copilot", "opencode"],
-        model: "claude-opus-4-6",
-        variant: "max",
-      },
     ],
   },
 }

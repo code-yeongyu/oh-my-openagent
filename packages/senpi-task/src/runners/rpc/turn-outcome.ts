@@ -1,7 +1,9 @@
 import type { AgentSessionEvent } from "@code-yeongyu/senpi"
 
+import { usageLimitScope } from "../../manager/credential-failure"
 import type { RunnerOutcome } from "../in-process/child-handle"
 import type { ChildExitOutcome } from "../types"
+import { finishedTurnOutcome, type PendingWorkEvidence } from "../pending-async-work"
 import { mapExitOutcomeToError } from "./exit-mapping"
 
 export function promptFailureOutcome(error: unknown): RunnerOutcome {
@@ -9,11 +11,43 @@ export function promptFailureOutcome(error: unknown): RunnerOutcome {
   return { status: "error", failure: { kind: "child-prompt-failed", message, cause: error } }
 }
 
+export type TurnLimitReset = {
+  readonly provider: string
+  readonly model: string
+  readonly timestamp: number
+  readonly clock: string
+}
+
+// Senpi can narrow a gateway limit to one model at agent_end. Its safe explanation then omits
+// the provider's clock (#17374). Keep only a clock from turn_end, never the diagnostic around it.
+export function turnLimitReset(message: unknown): TurnLimitReset | undefined {
+  if (!isAssistantRecord(message) || message.stopReason !== "error") return undefined
+  const { provider, model, timestamp, errorMessage } = message
+  if (typeof provider !== "string" || !provider || typeof model !== "string" || !model) return undefined
+  if (typeof timestamp !== "number" || !Number.isFinite(timestamp)) return undefined
+  if (typeof errorMessage !== "string" || usageLimitScope(errorMessage) === undefined) return undefined
+  const clock =
+    /\bresets? +(?:at +)?((?:0?[1-9]|1[0-2])(?::[0-5]\d)? ?[ap]m|(?:[01]?\d|2[0-3]):[0-5]\d)(?= *[.;,")}]| *$)/i.exec(
+      errorMessage,
+    )?.[1]
+  return clock === undefined ? undefined : { provider, model, timestamp, clock }
+}
+
+function modelLimitMessage(assistant: Record<string, unknown>, reset: TurnLimitReset): string | undefined {
+  const { errorCause, errorMessage, provider, model, timestamp } = assistant
+  if (provider !== reset.provider || model !== reset.model || timestamp !== reset.timestamp) return undefined
+  if (!isRecord(errorCause) || errorCause.type !== "usage_limit" || errorCause.scope !== "model") return undefined
+  // Leave existing resets, account advice and out-of-credit instructions exactly as projected.
+  if (errorMessage !== `${provider}/${model} hit its usage limit`) return undefined
+  return `${errorMessage} (resets ${reset.clock})`
+}
+
 export function agentEndOutcome(
   event: Extract<AgentSessionEvent, { readonly type: "agent_end" }>,
   baseline: string | undefined,
   observedText: string | undefined,
   abortedByUser = false,
+  reset?: TurnLimitReset,
 ): RunnerOutcome {
   const messages: readonly unknown[] = Array.isArray(event.messages) ? event.messages : []
   let assistant: Record<string, unknown> | undefined
@@ -47,11 +81,13 @@ export function agentEndOutcome(
         ...(abortedBy !== undefined ? { abortedBy } : {}),
       }
     }
+    const withReset =
+      !aborted && stopReason === "error" && assistant && reset ? modelLimitMessage(assistant, reset) : undefined
     return {
       status: "error",
       failure: {
         kind: "child-turn-failed",
-        message: errorMessage ?? `RPC child turn ended with stopReason "${stopReason ?? "aborted"}"`,
+        message: withReset ?? errorMessage ?? `RPC child turn ended with stopReason "${stopReason ?? "aborted"}"`,
       },
     }
   }
@@ -79,13 +115,19 @@ function replacementCause(event: unknown): RunnerOutcome | undefined {
   }
 }
 
-export function exitTurnOutcome(exit: ChildExitOutcome, finalText: string | undefined): RunnerOutcome {
+// `evidence`: the child's own async work as the engine last reported it. Text streamed while that work
+// was pending is a held note whose work ends with the session, never the result (omo#10487).
+export function exitTurnOutcome(
+  exit: ChildExitOutcome,
+  finalText: string | undefined,
+  evidence: PendingWorkEvidence,
+): RunnerOutcome {
   const processExit =
     exit.facts.pid !== undefined && exit.kind !== "spawn_error"
       ? { exit: { kind: exit.kind, code: exit.facts.code, signal: exit.facts.signal } }
       : {}
   if (exit.kind === "clean" && finalText !== undefined && finalText.length > 0) {
-    return { status: "completed", finalResponse: finalText }
+    return finishedTurnOutcome(finalText, evidence)
   }
   if (exit.kind === "clean") {
     return {

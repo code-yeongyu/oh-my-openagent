@@ -17,11 +17,11 @@ export type TelemetryResourceAttribution = {
 const OS_TYPES: Readonly<Record<string, string>> = { darwin: "darwin", linux: "linux", win32: "windows" }
 const HOST_ARCHES: Readonly<Record<string, string>> = { x64: "amd64", arm64: "arm64", ia32: "x86", arm: "arm32" }
 
-export function otelOsType(platform: string): string | undefined {
+function otelOsType(platform: string): string | undefined {
   return OS_TYPES[platform]
 }
 
-export function otelHostArch(arch: string): string {
+function otelHostArch(arch: string): string {
   return HOST_ARCHES[arch] ?? "other"
 }
 

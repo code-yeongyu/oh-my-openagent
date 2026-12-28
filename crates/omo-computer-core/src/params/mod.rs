@@ -35,12 +35,16 @@ macro_rules! exec_params {
     };
 }
 
+mod apps;
 mod common;
 mod reads;
 mod v1;
 mod verbs;
 mod wait;
 
+params!(CursorTraceParams { session: String; since: u64 });
+
+pub use apps::{AppsGetParams, AppsReleaseParams};
 pub use common::{
     Button, CaptureCaps, Delivery, EmptyParams, ObserveOptions, ObserveRequest, OcrMode, Point,
     RequestId, SettleOptions,

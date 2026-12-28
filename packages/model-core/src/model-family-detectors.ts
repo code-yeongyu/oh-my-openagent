@@ -10,11 +10,20 @@ export function isGptModel(model: string): boolean {
   return modelName.includes("gpt")
 }
 
+/**
+ * DeepSeek V4.1 Flash under every published id shape (deepseek-flash, v4.1 / v4p1 / v4-1, with a
+ * provider prefix or a tier, snapshot or mode suffix). V4 Flash, its 0731 snapshot and V4 Pro are
+ * other weights and do not match.
+ */
+export function isDeepseekV41FlashModel(model: string): boolean {
+  return /^deepseek-(?:v4(?:[.-]1|p1)-)?flash(?:$|[-:@])/.test(extractModelName(model).toLowerCase())
+}
+
 export function isGpt6AstraModel(model: string | undefined): boolean {
   if (!model) return false
   const { modelID, variant } = parseVariantFromModelID(model.toLowerCase(), { allowMaxSuffix: true })
   if (variant !== undefined && !isReasoningLevelOrAuto(variant)) return false
-  return /^(?:gpt-6-astra|gpt-6-astra-fast)$/.test(extractModelName(modelID))
+  return /^gpt-6(?:\.2)?-astra(?:-(?:fast|ultrafast))?$/.test(extractModelName(modelID))
 }
 
 export function isClaudeOpus46Model(model: string): boolean {
@@ -128,6 +137,7 @@ export function isKimiK31Model(model: string): boolean {
 
 export function isKimiK3Model(model: string): boolean {
   const modelName = extractModelName(model).toLowerCase()
+  if (modelName === "k3-256k") return true
   if (isKimiK31Model(model)) return true
   if (/kimi-k3/.test(modelName)) return true
   if (/k3[-.]?p?\d*$/.test(modelName)) return true

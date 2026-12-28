@@ -1,10 +1,15 @@
 // Frame tests for the memory tool row: which Box owns the pending line, the settled notice, and the
 // gate-off plain message. Notice wording lives in memory-notice-spec.test.ts. Expectations are
 // LITERAL strings so a corrupted helper cannot keep them green.
+//
+// No assertion here compares a component against a pi-tui class this file imports. An engine loaded in the same
+// process makes every later import of `@earendil-works/pi-tui` resolve to the engine's own copy, so this file and
+// the renderer can hold different copies of `Box` and `Text` depending on which was loaded first. A component is
+// compared with what the renderer itself produced, as Senpi does when it hands back `lastComponent`.
 import { describe, expect, test } from "bun:test"
 
 import type { Theme, ThemeColor, ToolDefinition } from "@code-yeongyu/senpi"
-import { Box, Container, Text } from "@earendil-works/pi-tui"
+import { type Box, Container } from "@earendil-works/pi-tui"
 
 import { createMemoryWriteRenderResult, renderMemoryWriteNotice } from "./memory-write-render"
 import {
@@ -125,8 +130,8 @@ describe("memory tool row framing", () => {
     const { renderCall } = framedTool()
     const context = callContext()
     const component = renderCall(CALL_ARGS, FRAME_THEME, context)
-    expect(component).toBeInstanceOf(Box)
     expect(context.state.callComponent === component).toBe(true)
+    expect((component as Box).children).toHaveLength(1)
     const lines = component.render(WIDE)
     assertBackground(lines, "toolPendingBg")
     expect(lines).toHaveLength(3)
@@ -159,6 +164,7 @@ describe("memory tool row framing", () => {
       const renderResult = createMemoryWriteRenderResult({ enabled: () => true, now: () => NOW })
       const context = callContext()
       const call = renderCall(CALL_ARGS, FRAME_THEME, context)
+      const pendingLine = (call as Box).children[0]
       context.hasResult = true
       const payload = notice()
       const component = renderResult(frameResult(payload), { expanded, isPartial: false }, FRAME_THEME, context)
@@ -166,7 +172,9 @@ describe("memory tool row framing", () => {
       const lines = component.render(WIDE)
       assertBackground(lines, "customMessageBg")
       expect(lines).toEqual(renderMemoryWriteNotice(payload, { expanded }, FRAME_THEME, NOW).render(WIDE))
-      expect((component as Box).children.every((child) => child instanceof Text)).toBe(true)
+      // Every row of the settled notice is a plain text line, the kind the pending line is: no nested frame.
+      expect(pendingLine).toBeDefined()
+      expect((component as Box).children.every((child) => child.constructor === pendingLine?.constructor)).toBe(true)
     },
   )
 
@@ -219,8 +227,10 @@ describe("memory tool row framing", () => {
   test("#when redrawn with a previous Box #then it is reused without leaking between calls", () => {
     const { renderCall } = framedTool()
     const context = callContext()
-    const prior = new Box(1, 1)
-    prior.addChild(new Text("stale", 0, 0))
+    // What an earlier draw returned, carrying a child that draw no longer owns.
+    const prior = renderCall(CALL_ARGS, FRAME_THEME, callContext()) as Box
+    prior.addChild(renderCall(CALL_ARGS, FRAME_THEME, callContext()))
+    expect(prior.children).toHaveLength(2)
     context.lastComponent = prior
     expect(renderCall(CALL_ARGS, FRAME_THEME, context)).toBe(prior)
     expect(context.state.callComponent).toBe(prior)

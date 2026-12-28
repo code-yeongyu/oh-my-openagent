@@ -70,3 +70,40 @@ describe("the start-up notice of a stopped bootstrap", () => {
     expect(notices).toEqual([[notice, "warning"]])
   })
 })
+
+describe("the stored sign-in at start", () => {
+  const start = async (options: {
+    readonly env?: Record<string, string>
+    readonly enabled?: boolean
+    readonly fail?: boolean
+  }) => {
+    const { startAtSession } = await loadInstance("tidy")
+    const tidied: string[] = []
+    const warned = Promise.withResolvers<readonly unknown[]>()
+    const logger = { info() {}, warn: (...args: unknown[]) => warned.resolve(args), error() {} }
+    await startAtSession({ mode: "print", cwd: "/work/project" }, logger, {
+      env: options.env ?? {},
+      loadConfig: () => ({ config: { device_service: { enabled: options.enabled ?? true } } }),
+      tidySignIn: async (api) => {
+        tidied.push(api)
+        if (options.fail === true) throw new Error("store refused")
+      },
+    })
+    return { tidied, warned: warned.promise }
+  }
+
+  test("#given the device service is switched off #when a session starts #then the stored sign-in is tidied up all the same", async () => {
+    expect((await start({ enabled: false })).tidied).toEqual(["https://api.omo.dev"])
+  })
+
+  test("#given another account service #when a session starts #then its sign-in is the one tidied up", async () => {
+    expect((await start({ env: { OMO_SERVICE_API_URL: "https://accounts.example.test" } })).tidied).toEqual([
+      "https://accounts.example.test",
+    ])
+  })
+
+  test("#given the credential store refuses #when a session starts #then the start goes on and the log says so", async () => {
+    const { warned } = await start({ fail: true })
+    expect(await warned).toEqual(["the stored sign-in could not be tidied up", { error: "store refused" }])
+  })
+})

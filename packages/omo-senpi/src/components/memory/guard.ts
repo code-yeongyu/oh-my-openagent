@@ -1,13 +1,15 @@
 import { lstatSync, readdirSync, realpathSync } from "@oh-my-opencode/memory-core/fs"
-import { isDarwinAutomountTriggerPath } from "@oh-my-opencode/utils/path-containment"
-import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path"
+import { isDarwinAutomountTriggerPath, resolveSegmentwise } from "@oh-my-opencode/utils/path-containment"
+import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path"
 
 import type { ToolCallEventResult, ToolResultEventResult } from "@code-yeongyu/senpi"
 
 import type { ComponentContext, SenpiExtensionAPI } from "../../extension/types"
 import type { MemoryIdentityContext } from "./context"
 import { unverifiedReceiptNotice } from "./receipt-read-guard"
+import { createMemoryReadVersionCapture } from "./read-versions"
 import { isGrantedProjectMemoryRead } from "./project-memory-grants"
+import { deepestCanonicalPrefix, withoutNoopSegments } from "./raw-path-segments"
 import { isWithin as isWithinPath, scanForeignRoots, type AreaEntry, type ForeignRootScan } from "./guard-foreign-roots"
 import { TRANSIENT_DIRNAME } from "./transient-identity"
 
@@ -23,6 +25,11 @@ const BASH_ADVISORY =
 export interface MemoryGuardOptions {
   readonly getContext: (eventContext: unknown) => MemoryIdentityContext | undefined
   readonly resolveCwd?: () => string
+  /**
+   * The host prunes other identities out of its own find, ls, grep and glob walks through the memory filesystem
+   * policy (senpi#7576), so an ancestor walk by one of those tools needs neither the scan nor the result re-check.
+   */
+  readonly hostPrunesWalks?: boolean
 }
 
 type ToolCall = {
@@ -42,6 +49,8 @@ type AncestorCheck = {
 type PendingAncestorCheck = AncestorCheck & {
   readonly toolName: string
   readonly rawPath: string
+  /** Set when the end of the execution was reported first and found something: the deny awaiting the result. */
+  readonly endVerdict?: Exclude<ForeignRootScan, { readonly kind: "clear" }>
 }
 
 type TargetVerdict = { readonly kind: "inside" } | ({ readonly kind: "ancestor" } & AncestorCheck)
@@ -68,8 +77,9 @@ export function registerMemoryGuard(
   const warnedBashSessions = new Set<string>()
   // Per session, the ancestor enumerations allowed at tool_call whose results are still outstanding.
   const pendingAncestorChecks = new Map<string, Map<string, PendingAncestorCheck>>()
+  const readVersions = createMemoryReadVersionCapture()
 
-  pi.on("tool_call", (payload, eventContext): ToolCallEventResult | undefined => {
+  pi.on("tool_call", (payload, eventContext): ToolCallEventResult | Promise<void> | undefined => {
     const context = options.getContext(eventContext)
     if (context === undefined) return undefined
 
@@ -90,9 +100,15 @@ export function registerMemoryGuard(
     for (const rawPath of extractTargetPaths(event.input, operation === "patch")) {
       const cwd = resolveCwd()
       // Built-ins open path.resolve()d targets; suffix-classified external tools may open raw strings.
+      // Assumption (#11354): a tool is held to open cwd-resolved targets only when its normalized name
+      // equals the operation exactly (or is apply_patch). An extension that registers a bare `read`
+      // yet opens raw strings some other way is still judged on the resolved path - which can only
+      // under-block such an extension, never deny a built-in's legitimate read.
       const name = normalizeToolName(event.toolName)
       const target =
-        name === operation || name === "apply_patch"
+        name === operation ||
+        name === "apply_patch" ||
+        (process.platform === "win32" && /^[A-Za-z]:(?![\\/])/.test(rawPath))
           ? resolve(cwd, rawPath)
           : isAbsolute(rawPath)
             ? rawPath
@@ -106,15 +122,22 @@ export function registerMemoryGuard(
           reason: `cross-identity memory access denied: ${event.toolName} to ${rawPath} belongs to another memory identity`,
         }
       }
+      // Pruned at the source, whenever a foreign identity appears (#12466): the user can still search ~ or ~/.omo.
+      if (options.hostPrunesWalks === true && name === operation) continue
       const scan = listForeignRoots(verdict)
       if (scan.kind !== "clear") return { block: true, reason: ancestorDenyReason(event.toolName, rawPath, scan) }
       ancestor = { areas: verdict.areas, ownRoots: verdict.ownRoots, toolName: event.toolName, rawPath }
     }
-    if (ancestor === undefined) return undefined
+    if (ancestor === undefined) {
+      if (event.toolName !== "read" || event.toolCallId === undefined) return undefined
+      const cwd = isRecord(eventContext) && typeof eventContext.cwd === "string" ? eventContext.cwd : pi.cwd
+      return readVersions.start(context, event.toolCallId, event.input, cwd)
+    }
     // The result is re-checked on tool_result; a call that cannot be matched to its result is not allowed.
     const sessionId = readSessionId(eventContext)
     const pending = pendingAncestorChecks.get(sessionId) ?? new Map<string, PendingAncestorCheck>()
-    if (event.toolCallId === undefined || pending.size >= MAX_PENDING_ANCESTOR_CHECKS) {
+    const atCap = pending.size >= MAX_PENDING_ANCESTOR_CHECKS && !pending.has(event.toolCallId ?? "")
+    if (event.toolCallId === undefined || atCap) {
       return {
         block: true,
         reason: ancestorDenyReason(ancestor.toolName, ancestor.rawPath, {
@@ -131,10 +154,13 @@ export function registerMemoryGuard(
   // ONE tool_result registration for the whole guard: senpi runs a PostToolUse hook (one hookRunId index) per
   // handler on every tool call, and the EQ goldens pin that count. The ancestor re-check (enumeration tools) and
   // the receipt notice (read tools) never apply to the same call; a replaced result is final.
-  pi.on(
-    "tool_result",
-    (payload, eventContext) => recheckAncestorResult(payload, eventContext) ?? unverifiedReceiptNotice(payload),
-  )
+  pi.on("tool_result", (payload, eventContext) => {
+    const result = recheckAncestorResult(payload, eventContext) ?? unverifiedReceiptNotice(payload)
+    if (!isRecord(payload) || payload.toolName !== "read" || typeof payload.toolCallId !== "string") return result
+    const context = options.getContext(eventContext)
+    const recorded = context === undefined ? undefined : readVersions.finish(context, payload.toolCallId, payload)
+    return recorded === undefined ? result : recorded.then(() => result)
+  })
 
   // The host checks only the enumeration root, so an identity created while the walk ran would be read.
   // Re-list the areas once the result exists and, if anything foreign appeared, replace the whole result.
@@ -147,7 +173,7 @@ export function registerMemoryGuard(
     pending.delete(payload.toolCallId)
     if (pending.size === 0) pendingAncestorChecks.delete(sessionId)
 
-    const scan = listForeignRoots(check)
+    const scan = check.endVerdict ?? listForeignRoots(check)
     if (scan.kind === "clear") return undefined
     // An empty object, not null or undefined: every host merge takes `override.details ?? result.details`,
     // so only a non-nullish value drops the tool's own details (grep's matches and file paths). `{}` is what
@@ -159,16 +185,32 @@ export function registerMemoryGuard(
     }
   }
 
-  // A call blocked by a later handler, or aborted before it ran, ends without a tool_result. On the agent loop
-  // an executed call reaches tool_result before tool_execution_end; the Cursor exec bridge emits
-  // tool_execution_end first, so its result skips the re-check, but that path discards a tool_result override
-  // anyway. Pending checks are never released on agent_end: a nested walk from a background cell can outlive a run.
+  // The re-check must not depend on which of tool_result and tool_execution_end the host reports first (#12466).
+  // Senpi's agent loop and Cursor exec bridge both run tool_result first; then this finds nothing pending. If the
+  // end comes first, the walk is over and its output fixed, so the check runs here: clear releases the slot (this is
+  // also how a call blocked by a later handler, or aborted, which never gets a tool_result, frees it), anything else
+  // is kept as the verdict for the result that follows. Such a kept verdict outlives a result that never comes (the
+  // call was blocked by a later handler, or aborted) only for a call in flight when a foreign identity appeared; it
+  // then stays until session_shutdown, counts toward the 256-per-session cap (a retry of a pending id only overwrites
+  // its own entry, so it is never refused by the cap), and errs toward withholding output.
+  // Pending checks are never released on agent_end: a nested walk from a background cell can outlive a run.
   pi.on("tool_execution_end", (payload, eventContext) => {
     if (!isRecord(payload) || typeof payload.toolCallId !== "string") return
+    if (payload.toolName === "read") {
+      const context = options.getContext(eventContext)
+      if (context !== undefined) readVersions.forget(context, payload.toolCallId)
+    }
     const sessionId = readSessionId(eventContext)
     const pending = pendingAncestorChecks.get(sessionId)
-    pending?.delete(payload.toolCallId)
-    if (pending?.size === 0) pendingAncestorChecks.delete(sessionId)
+    const check = pending?.get(payload.toolCallId)
+    if (pending === undefined || check === undefined || check.endVerdict !== undefined) return
+    const scan = listForeignRoots(check)
+    if (scan.kind !== "clear") {
+      pending.set(payload.toolCallId, { ...check, endVerdict: scan })
+      return
+    }
+    pending.delete(payload.toolCallId)
+    if (pending.size === 0) pendingAncestorChecks.delete(sessionId)
   })
   pi.on("session_shutdown", (_payload, eventContext) => {
     pendingAncestorChecks.delete(readSessionId(eventContext))
@@ -303,9 +345,33 @@ function classifyTarget(
 ): TargetVerdict | undefined {
   if (rawPath.includes("\0")) return undefined
   const lexical = resolve(cwd, rawPath)
-  const candidates = uniquePaths([lexical, canonicalizeFromNearestExisting(rawPath)])
-  const deniedRoots = uniquePaths(roots.deniedRoots.flatMap((root) => [root, canonicalizeFromNearestExisting(root)]))
-  const ownRoots = uniquePaths([roots.ownRoot, canonicalizeFromNearestExisting(roots.ownRoot)])
+  // The raw sequence is what the opener walks; `resolve` has already collapsed any `..` after a link.
+  const rawAbsolute = isAbsolute(rawPath) ? rawPath : `${cwd}${sep}${rawPath}`
+  const canonical = canonicalizeThroughLinks(process.platform === "win32" ? lexical : withoutNoopSegments(rawAbsolute))
+  // Ordinary Windows openers normalize before lookup. A missing leaf beneath a verified
+  // directory already has a canonical destination; any remaining lookup error is not an allow.
+  if (process.platform === "win32" && canonical === undefined) return { kind: "inside" }
+  // An unresolved traversal within a memory area is not provably ours.
+  if (
+    canonical === undefined &&
+    rawAbsolute.split(sep).includes("..") &&
+    roots.deniedRoots.some((root) => isWithin(root, lexical))
+  )
+    return { kind: "inside" }
+  const candidates = uniquePaths([lexical, canonical])
+  const deniedRoots = uniquePaths(roots.deniedRoots.flatMap((root) => [root, canonicalizeThroughLinks(root)]))
+  const ownRoots = uniquePaths([roots.ownRoot, canonicalizeThroughLinks(roots.ownRoot)])
+  // Nor is one whose existing prefix already resolves into another identity's memory (an outside link, then a missing
+  // segment and `..`): the lexical form can lie outside every area while the opener lands inside one.
+  if (canonical === undefined) {
+    const prefix = deepestCanonicalPrefix(rawAbsolute, canonicalizeThroughLinks)
+    if (
+      prefix !== undefined &&
+      !ownRoots.some((root) => isWithin(root, prefix)) &&
+      deniedRoots.some((root) => isWithin(root, prefix))
+    )
+      return { kind: "inside" }
+  }
 
   let ancestor = false
   for (const candidate of candidates) {
@@ -324,10 +390,7 @@ function classifyTarget(
  * area (a case-variant own directory under a symlinked home lists as `<canonical>/agents/Global`).
  */
 function ancestorScanInputs(roots: GuardRoots, ownRoots: readonly string[]): AncestorCheck {
-  const areas = roots.deniedRoots.map((root) => ({
-    lexical: root,
-    canonical: canonicalizeFromNearestExisting(root) ?? root,
-  }))
+  const areas = roots.deniedRoots.map((root) => ({ lexical: root, canonical: canonicalizeThroughLinks(root) ?? root }))
   const rerooted = areas
     .filter((area) => isWithin(area.lexical, roots.ownRoot))
     .map((area) => resolve(area.canonical, relative(area.lexical, roots.ownRoot)))
@@ -337,22 +400,13 @@ function ancestorScanInputs(roots: GuardRoots, ownRoots: readonly string[]): Anc
   }
 }
 
-function canonicalizeFromNearestExisting(target: string): string | undefined {
+function canonicalizeThroughLinks(target: string): string | undefined {
   // A macOS automount trigger stays lexical: lstat/realpath under it can park the host loop (#11545).
   if (isDarwinAutomountTriggerPath(target)) return undefined
-  let candidate = target
-  const missingSegments: string[] = []
-  while (true) {
-    try {
-      lstatSync(candidate)
-      return resolve(realpathSync.native(candidate), ...missingSegments.reverse())
-    } catch (error) {
-      if (!isMissingPathError(error)) return undefined
-      const parent = dirname(candidate)
-      if (parent === candidate) return undefined
-      missingSegments.push(basename(candidate))
-      candidate = parent
-    }
+  try {
+    return resolveSegmentwise(target, { realpath: realpathSync.native, lstat: lstatSync })
+  } catch {
+    return undefined
   }
 }
 
@@ -391,11 +445,6 @@ function readSessionId(value: unknown): string {
   if (typeof getSessionId !== "function") return "unknown-session"
   const sessionId = Reflect.apply(getSessionId, manager, [])
   return typeof sessionId === "string" && sessionId.length > 0 ? sessionId : "unknown-session"
-}
-
-function isMissingPathError(error: unknown): boolean {
-  if (!(error instanceof Error) || !("code" in error)) return false
-  return error.code === "ENOENT" || error.code === "ENOTDIR"
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

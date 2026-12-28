@@ -53,6 +53,8 @@ export type HostUnavailableReason =
   | "ensure_failed"
   | "host_busy"
   | "launch_spec_insecure"
+  // senpi#8586 / omo#8975: the host a nested child would attach to discovers extensions; the child runs isolated instead.
+  | "profile_isolation_unmet"
 
 export class HostUnavailableError extends Error {
   override readonly name = "HostUnavailableError"
@@ -61,15 +63,24 @@ export class HostUnavailableError extends Error {
   // The refused spec's path, computed by omo itself (never child output), so the public start
   // failure can name the file and its fix.
   readonly launchSpecPath?: string
+  // The host lacks `session_persona` and the child carries instructions or a tool policy (#13057): a recorded
+  // child is refused with its own reason, so its parent can tell it apart from any other incompatible host.
+  readonly personaUnsupported?: true
 
   constructor(
     reason: HostUnavailableReason,
-    options: { readonly fallbackAllowed: boolean; readonly detail?: string; readonly launchSpecPath?: string },
+    options: {
+      readonly fallbackAllowed: boolean
+      readonly detail?: string
+      readonly launchSpecPath?: string
+      readonly personaUnsupported?: true
+    },
   ) {
     super(`task daemon unavailable (${reason})${options.detail === undefined ? "" : `: ${options.detail}`}`)
     this.reason = reason
     this.fallbackAllowed = options.fallbackAllowed
     if (options.launchSpecPath !== undefined) this.launchSpecPath = options.launchSpecPath
+    if (options.personaUnsupported === true) this.personaUnsupported = true
   }
 }
 
@@ -92,6 +103,7 @@ export interface TaskDaemonPorts {
   readonly platform?: NodeJS.Platform
   readonly bunRuntimeAvailable?: boolean
   readonly now?: () => number
+  readonly scheduleCacheExpiry?: (callback: () => void, delay: number) => () => void
 }
 
 export interface EnsureTaskDaemonInput {

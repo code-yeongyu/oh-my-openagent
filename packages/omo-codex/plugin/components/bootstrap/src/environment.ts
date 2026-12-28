@@ -1,6 +1,6 @@
 import { stat } from "node:fs/promises"
 import { readFile } from "node:fs/promises"
-import { homedir } from "node:os"
+import { userHomeDir } from "../../../../../utils/src/home-directory.ts"
 import { dirname, join, resolve } from "node:path"
 
 import {
@@ -147,7 +147,7 @@ export async function resolveCodexHome(options: ResolveCodexHomeOptions): Promis
       }
     }
   }
-  return { path: join(homedir(), ".codex"), source: "default" }
+  return { path: join(userHomeDir(), ".codex"), source: "default" }
 }
 
 export interface BootstrapLocksOptions {

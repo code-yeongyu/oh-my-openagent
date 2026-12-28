@@ -14,7 +14,7 @@ import { NUDGE_SNOOZE_MS, NUDGE_STATE_VERSION } from "../../hooks/native-edition
 
 export type NativeEditionNudgeAction = "install" | "guide" | "later" | "never"
 
-export const NATIVE_NUDGE_DIALOG_TITLE = "OmO Native"
+const NATIVE_NUDGE_DIALOG_TITLE = "OmO Native"
 
 export const NATIVE_NUDGE_OPTIONS: readonly { readonly value: NativeEditionNudgeAction; readonly title: string }[] = [
   { value: "install", title: "Install OmO Native" },

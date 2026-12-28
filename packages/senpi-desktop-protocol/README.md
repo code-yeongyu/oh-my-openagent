@@ -1,6 +1,6 @@
 # @oh-my-opencode/senpi-desktop-protocol
 
-Defines the engine JSON-RPC types, the session snapshot, the error codes, and the computer-call approval tiers. `src/engine-schema.generated.ts` is generated from the engine method table with `bun run generate`. Never edit it by hand.
+Defines the engine JSON-RPC types, the session snapshot, the error codes, and the computer-call approval tiers. `src/engine-schema.generated.ts` is generated from the engine method table with `bun run generate`. Never edit it by hand: `test/schema-drift.test.ts` regenerates it from `crates/senpi-desktop-core/schema/engine.schema.json` and fails when the committed module differs by a byte.
 
 ## Settings
 
