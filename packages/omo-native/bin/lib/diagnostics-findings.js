@@ -63,5 +63,5 @@ export function renderFindings(findings) {
 
 /** @param {readonly FixEntry[]} entries */
 export function renderFixEntries(entries) {
-  return entries.map((entry) => (entry.kind === "sweep_text" ? entry.text : renderLine(entry)))
+  return entries.map((entry) => (entry.kind === "sweep_text" ? escapeForDisplay(entry.text) : renderLine(entry)))
 }
