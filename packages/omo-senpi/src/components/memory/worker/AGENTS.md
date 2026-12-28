@@ -21,7 +21,7 @@ Runs reflection and dream children as detached `senpi -p` processes and owns the
 
 - The child gets `read,grep,find,ls,edit,write,revert_file,delete_file` only: no shell, and never a `--fork` of the parent session.
 - Its environment loses repository credentials: the names in `child-credential-env.ts` and every `GIT_*`. Model provider keys stay.
-- The child never runs git. The parent stages and commits its edits, gives an emptied note its text back, takes the message from `commit-message.txt` in the run directory, and adds `Agent-ID`.
+- The child never runs git. The parent stages and commits its edits, gives an emptied note its text back, takes the message from `commit-message.txt` in the run directory, or from the worktree root when the child put it there (that file is never committed; a run with a target document leaves one that an earlier run committed as it was), and adds `Agent-ID`.
 - The parent runs no git command against a worktree whose git administration files the child changed.
 - Writes stay inside the child's own worktree, outside its `.git`, plus the commit message file. `write-confinement.mjs` enforces this and is loaded with an explicit `--extension`, so it holds under `--no-extensions`, with the sandbox off, and on Windows.
 - That extension fails closed for `edit` and `write` on a senpi without the filesystem policy API, and it guards `apply_patch` separately because that tool bypasses the policy.
