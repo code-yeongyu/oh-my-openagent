@@ -23,14 +23,16 @@ use image::{imageops, RgbaImage};
 use omo_computer_core::backend::{CaptureOptions, Refusal, Target};
 use omo_computer_core::capabilities::CaptureRoute;
 use omo_computer_core::error::EngineCode;
-use omo_computer_core::frame::{composite, DisplaySelector};
+use omo_computer_core::frame::{
+    composite, crop_pixels, draw_crosshair, round_px, round_size, DisplaySelector,
+};
 use omo_computer_core::listing::Rect;
 use omo_computer_core::observation::CursorMode;
 use omo_computer_core::results::DisplayInfo;
 
 pub use self::connection::X11Connection;
 pub use self::pixels::png;
-use self::pixels::{blend_cursor, crosshair, decode};
+use self::pixels::{blend_cursor, decode};
 use self::server::{XError, XServer};
 pub(crate) use self::window::parse_xid;
 pub use self::windows::list_windows;
@@ -58,16 +60,6 @@ pub struct X11Capture<S = X11Connection> {
 pub(crate) fn failed(error: &XError) -> Refusal {
     let _ = writeln!(std::io::stderr(), "omo-computer-backend-x11: {error}");
     Refusal::bare(EngineCode::CaptureFailed)
-}
-
-fn round_px(value: f64) -> i64 {
-    #[allow(clippy::cast_possible_truncation)]
-    let rounded = value.round() as i64;
-    rounded
-}
-
-fn round_size(value: f64) -> u32 {
-    u32::try_from(round_px(value)).unwrap_or(0)
 }
 
 impl<S: XServer> X11Capture<S> {
@@ -106,7 +98,9 @@ impl<S: XServer> X11Capture<S> {
             Target::Window(id) => self.capture_window(id, options)?,
         };
         if let Some(at) = options.crosshair {
-            crosshair(&mut frame.image, at.x, at.y);
+            draw_crosshair(at, frame.image.dimensions(), |x, y, pixel| {
+                frame.image.put_pixel(x, y, image::Rgba(pixel))
+            });
         }
         if let Some(region) = options.region {
             frame.image = crop(&frame.image, &region, &origin, scale)?;
@@ -200,21 +194,7 @@ impl<S: XServer> X11Capture<S> {
 /// Crops the frame to `region` (desktop logical coordinates) given the frame's logical
 /// origin and scale.
 fn crop(image: &RgbaImage, region: &Rect, origin: &Rect, scale: f64) -> Result<RgbaImage, Refusal> {
-    let x = round_px((region.x - origin.x) * scale);
-    let y = round_px((region.y - origin.y) * scale);
-    let (width, height) = (
-        round_size(region.width * scale),
-        round_size(region.height * scale),
-    );
-    let (Ok(x), Ok(y)) = (u32::try_from(x), u32::try_from(y)) else {
-        return Err(Refusal::bare(EngineCode::CaptureFailed));
-    };
-    let fits = width > 0
-        && height > 0
-        && u64::from(x) + u64::from(width) <= u64::from(image.width())
-        && u64::from(y) + u64::from(height) <= u64::from(image.height());
-    if !fits {
-        return Err(Refusal::bare(EngineCode::CaptureFailed));
-    }
+    let (x, y, width, height) = crop_pixels(image.dimensions(), region, origin, scale)
+        .ok_or(Refusal::bare(EngineCode::CaptureFailed))?;
     Ok(imageops::crop_imm(image, x, y, width, height).to_image())
 }

@@ -7,6 +7,7 @@ mod budget;
 mod composite;
 mod epoch;
 mod geometry;
+mod pixels;
 mod refusal;
 
 #[cfg(test)]
@@ -18,4 +19,5 @@ pub use composite::{
 };
 pub use epoch::EpochReason;
 pub use geometry::{FrameGeometry, FrameKind, FrameRegion};
+pub use pixels::{crop_pixels, draw_crosshair, round_px, round_size, CROSSHAIR_GRAY};
 pub use refusal::FrameRefusal;
