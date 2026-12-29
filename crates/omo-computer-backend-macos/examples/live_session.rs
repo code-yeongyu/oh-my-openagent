@@ -13,13 +13,15 @@
 //! before and after. `turn-end` types nothing.
 
 #[cfg(target_os = "macos")]
+#[path = "live_session/open.rs"]
+mod live;
+
+#[cfg(target_os = "macos")]
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     use std::time::{Duration, Instant};
 
     use omo_computer_backend_macos::backend::open;
     use omo_computer_core::backend::{Backend, InputEvent, Route, TaggedInput};
-    use omo_computer_core::paths::Roots;
-    use omo_computer_session::Session;
     use serde_json::{from_value, json};
 
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -28,8 +30,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             "usage: live_session observe|cost|type|lease|end <window> <times|text|end>".into(),
         );
     };
-    let (mut backend, guard) = open();
     if what == "cost" {
+        let (mut backend, _guard) = open();
         let route = Route::BackgroundWindow {
             window: window.clone(),
         };
@@ -61,21 +63,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         return Ok(());
     }
-    let view = guard.view();
-    let home = tempfile::tempdir()?;
-    let roots = Roots {
-        state: home.path().join("state"),
-        runtime: home.path().join("runtime"),
-    };
-    let backend = backend.with_host_consent(json!({ "stopHotkey": null }));
-    let mut session = Session::for_roots(Box::new(backend), &roots);
-    session.set_input_guard(Box::new(guard));
-    let settings = json!({ "allowHostRelayOnlyStop": true, "reportMode": "object" });
-    session
-        .open(from_value(settings)?)
-        .map_err(|refusal| format!("{refusal:?}"))?;
-    session.stop_path_start(from_value(json!({}))?);
-    session.stop_path_heartbeat();
+    let (_home, mut session, view) = live::session()?;
     let text = rest.replace("\\n", "\n");
     match what.as_str() {
         "observe" => {

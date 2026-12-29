@@ -48,18 +48,8 @@ pub fn end_by(keycode: u16, hold: bool) -> Result<Ended, String> {
         .map_err(|refused| format!("{refused:?}"))?;
 
     let poster = std::thread::spawn(move || post::key(keycode, 0));
-    // The engine's loop waits on an inbox; no request comes in, so only the lease's own wake ends
-    // a wait.
-    let (_requests, inbox) = channel::<()>();
-    let give_up = Instant::now() + GIVES_UP;
-    while let Some(wait) = session.expire_idle_lease() {
-        if Instant::now() >= give_up {
-            return Err("the lease outlived the key".into());
-        }
-        match inbox.recv_timeout(wait) {
-            Err(RecvTimeoutError::Timeout) => {}
-            Ok(()) | Err(RecvTimeoutError::Disconnected) => return Err("no request".into()),
-        }
+    if !wait_for_end(&mut session, Instant::now() + GIVES_UP)? {
+        return Err("the lease outlived the key".into());
     }
     let ended = now_ns();
     let posted = poster.join().map_err(|_| "the poster panicked")??;
@@ -76,6 +66,23 @@ pub fn end_by(keycode: u16, hold: bool) -> Result<Ended, String> {
         after_ms: ms(posted, ended),
         may_retake,
     })
+}
+
+/// False if the caller must release a lease that is still running.
+pub fn wait_for_end(session: &mut Session, give_up: Instant) -> Result<bool, String> {
+    // The engine's loop waits on an inbox; no request comes in, so only the lease's own wake ends
+    // a wait.
+    let (_requests, inbox) = channel::<()>();
+    while let Some(wait) = session.expire_idle_lease() {
+        let Some(left) = give_up.checked_duration_since(Instant::now()) else {
+            return Ok(false);
+        };
+        match inbox.recv_timeout(wait.min(left)) {
+            Err(RecvTimeoutError::Timeout) => {}
+            Ok(()) | Err(RecvTimeoutError::Disconnected) => return Err("no request".into()),
+        }
+    }
+    Ok(true)
 }
 
 pub fn ms(from: u64, to: u64) -> f64 {
