@@ -1,4 +1,11 @@
-import { type ConsoleFacts, ConsoleLostError, isConsoleFacts, OffConsoleError, offConsoleCause } from "../console.ts"
+import {
+  type ConsoleFacts,
+  type ConsoleLoss,
+  ConsoleLostError,
+  isConsoleFacts,
+  OffConsoleError,
+  offConsoleCause,
+} from "../console.ts"
 import type { DesktopSnapshot } from "../observation.ts"
 import { isFailedFinalRead, LANDING_MS, parseEvents, type SentinelEvent } from "../summary.ts"
 import { type ControlLine, Helper } from "./helper.ts"
@@ -73,15 +80,20 @@ export class MacSession {
     return Promise.race([this.consoleLoss.promise, work])
   }
 
+  /** The first loss ends the session: a helper that still could post is sent no further command. */
+  private lose(loss: ConsoleLoss): ConsoleLostError {
+    this.lost ??= new ConsoleLostError(loss)
+    for (const helper of this.helpers) helper.refuse(this.lost)
+    this.consoleLoss.reject(this.lost)
+    return this.lost
+  }
+
   private record = (line: string): void => {
     const parsed = parseEvents(line)
     this.protocolFaults.push(...parsed.faults)
     for (const event of parsed.events) {
       this.events.push(event)
-      if (event.kind === "console_lost" && this.lost === undefined) {
-        this.lost = new ConsoleLostError(event)
-        this.consoleLoss.reject(this.lost)
-      }
+      if (event.kind === "console_lost") this.lose(event)
       for (const waiter of [...this.eventWaiters]) waiter(event)
     }
   }
@@ -135,9 +147,7 @@ export class MacSession {
     const facts = await this.consoleFacts()
     if (offConsoleCause(facts) === undefined) return
     const unread = { readable: false, onConsole: false, loginDone: false, screenLocked: false }
-    this.lost ??= new ConsoleLostError({ input, console: facts ?? unread })
-    this.consoleLoss.reject(this.lost)
-    throw this.lost
+    throw this.lose({ input, console: facts ?? unread })
   }
 
   nextEvent(match: (event: SentinelEvent) => boolean, timeoutMs: number, what: string): Promise<SentinelEvent> {
@@ -189,6 +199,7 @@ export class MacSession {
     const started = this.nextEvent((event) => event.kind === "start", MARKER_MS, "recorder start marker")
     recorder.send("start")
     const start = await started
+    if (this.lost !== undefined) throw this.lost
     await act()
     await Bun.sleep(windowMs)
 
