@@ -124,11 +124,13 @@ mod tests {
             "rect":{"x":0,"y":0,"width":1280,"height":720},
             "nodes":[{"id":2,"name":"__i3","type":"workspace","focused":false,
               "rect":{"x":0,"y":0,"width":1280,"height":720},
-              "nodes":[{"id":3,"name":"hidden","type":"con","app_id":"notes","focused":false,
+              "nodes":[{"id":3,"name":"hidden","type":"con","shell":"xdg_shell","app_id":"notes","focused":false,
                 "visible":false,"rect":{"x":0,"y":0,"width":400,"height":300},
                 "nodes":[],"floating_nodes":[]}],
               "floating_nodes":[]}],"floating_nodes":[]}"#;
-        let ipc = FakeSwayIpc(Some(tree.as_bytes().to_vec()));
+        let mut tree: serde_json::Value = serde_json::from_str(tree).unwrap();
+        tree["nodes"][0]["nodes"][0]["pid"] = std::process::id().into();
+        let ipc = FakeSwayIpc(Some(serde_json::to_vec(&tree).unwrap()));
         let list = windows(&ipc, &WindowFilter::default()).expect("windows");
         assert_eq!(
             list.windows.len(),

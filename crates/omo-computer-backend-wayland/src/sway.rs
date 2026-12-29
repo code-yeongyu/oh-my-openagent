@@ -57,16 +57,14 @@ pub(crate) struct SwayNode {
     pub(crate) name: Option<String>,
     #[serde(default)]
     pub(crate) app_id: Option<String>,
-    #[serde(default)]
+    pub(crate) shell: Option<String>,
     pub(crate) focused: bool,
     #[serde(default)]
     pub(crate) visible: Option<bool>,
     #[serde(default)]
     pub(crate) pid: Option<i64>,
     pub(crate) rect: Rect,
-    #[serde(default)]
     pub(crate) nodes: Vec<SwayNode>,
-    #[serde(default)]
     pub(crate) floating_nodes: Vec<SwayNode>,
     /// The X11 window id when the leaf is an XWayland client.
     #[serde(default)]
@@ -97,14 +95,21 @@ impl SwayNode {
         self.nodes.iter().chain(self.floating_nodes.iter())
     }
 
-    /// A leaf container that owns a window: a `con` or a floating `floating_con` with no child
-    /// containers, and either an `app_id` (a Wayland client) or an X11 `window` id (an
-    /// XWayland client).
+    /// An xdg toplevel can be mapped without ever setting its app ID. A shell and
+    /// owner distinguish it from an empty container, even on a hidden workspace.
     fn is_window(&self) -> bool {
+        let native = self.shell.as_deref() == Some("xdg_shell")
+            && self
+                .pid
+                .is_some_and(|pid| (1..=i64::from(i32::MAX)).contains(&pid));
         matches!(self.node_type.as_str(), "con" | "floating_con")
             && self.nodes.is_empty()
             && self.floating_nodes.is_empty()
-            && (self.app_id.is_some() || self.window.is_some())
+            && (native || self.xid().is_some())
+    }
+
+    fn xid(&self) -> Option<u32> {
+        u32::try_from(self.window?).ok().filter(|&id| id != 0)
     }
 
     fn collect(
@@ -119,10 +124,8 @@ impl SwayNode {
             _ => (output, workspace),
         };
         if self.is_window() {
-            let class = self
-                .window_properties
-                .as_ref()
-                .and_then(|props| props.class.clone());
+            let xid = self.xid();
+            let class = xid.and_then(|_| self.window_properties.as_ref()?.class.clone());
             windows.push(SwayWindow {
                 id: self.id.to_string(),
                 title: self.name.clone().unwrap_or_default(),
@@ -133,7 +136,7 @@ impl SwayNode {
                 visible: self.visible,
                 output: own.map(str::to_owned),
                 workspace: own_workspace.map(str::to_owned),
-                xid: self.window.and_then(|window| u32::try_from(window).ok()),
+                xid,
             });
         }
         for child in self.children() {
@@ -196,7 +199,7 @@ mod tests {
 
     #[test]
     fn find_locates_a_window_leaf_anywhere_in_the_tree() {
-        let tree: SwayNode = serde_json::from_str(TREE_JSON).expect("tree");
+        let tree = tree(&crate::peers::sway::FakeSwayIpc::default()).expect("tree");
         assert_eq!(
             tree.find("12").map(|node| node.app_id.as_deref()),
             Some(Some("notes"))
@@ -208,5 +211,22 @@ mod tests {
         );
         assert!(tree.find("1").is_none(), "nor is the root");
         assert!(tree.find("99").is_none());
+    }
+
+    #[test]
+    fn incomplete_tree_is_not_a_successful_listing_without_focus() {
+        use crate::peers::sway::FakeSwayIpc;
+        for key in ["focused", "nodes", "floating_nodes"] {
+            let mut reply: serde_json::Value = serde_json::from_str(TREE_JSON).unwrap();
+            reply["nodes"][0]["nodes"][0]["nodes"][0]
+                .as_object_mut()
+                .unwrap()
+                .remove(key);
+            let ipc = FakeSwayIpc(Some(serde_json::to_vec(&reply).unwrap()));
+            assert!(
+                matches!(tree(&ipc), Err(error) if error.code == EngineCode::CaptureFailed),
+                "{key}"
+            );
+        }
     }
 }

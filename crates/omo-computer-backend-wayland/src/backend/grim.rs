@@ -306,7 +306,7 @@ mod tests {
                 .collect::<Vec<_>>()]
         );
         let (mut runner, _ipc) = desktop(vec![grim(2, 2, RED)]);
-        probe(&mut runner, &display("DP-1", 0., 640., 360., 1.))
+        probe(&mut runner, &display("DP-1", 0., 640., 360., 2.))
             .expect("a scale-2 output answers the same request with 2x2");
     }
 
@@ -547,5 +547,37 @@ mod tests {
             result.unwrap_err(),
             Refusal::new(EngineCode::CaptureFailed, Reason::GeometryChanged)
         );
+    }
+
+    #[test]
+    fn native_leaf_without_app_id_is_listed_and_captured() {
+        let mut tree: serde_json::Value =
+            serde_json::from_slice(&FakeSwayIpc::default().get_tree().unwrap()).unwrap();
+        let nodes = &mut tree["nodes"][0]["nodes"][0]["nodes"];
+        nodes[0]["app_id"] = serde_json::Value::Null;
+        let mut unmapped = nodes[0].clone();
+        unmapped["id"] = 13_001.into();
+        unmapped["pid"] = serde_json::Value::Null;
+        unmapped["app_id"] = "stale".into();
+        let mut container = nodes[0].clone();
+        container["id"] = 13_002.into();
+        container["nodes"] = serde_json::json!([unmapped]);
+        nodes.as_array_mut().unwrap().push(container);
+        let ipc = FakeSwayIpc(Some(serde_json::to_vec(&tree).unwrap()));
+        let rows = crate::sway::listing::list(&ipc).unwrap();
+        assert_eq!(
+            rows.iter().map(|w| w.id.as_str()).collect::<Vec<_>>(),
+            ["12", "15"]
+        );
+        assert!(rows[0].focused && rows[0].app.is_empty() && rows[0].app_key.is_empty());
+        let mut runner = FakeRunner::new(vec![grim(4, 4, RED)]);
+        for id in ["11", "13001", "13002"] {
+            assert_eq!(
+                capture(&mut runner, &ipc, &Target::Window(id.into()), &options()).unwrap_err(),
+                Refusal::bare(EngineCode::WindowNotFound)
+            );
+        }
+        let shot = capture(&mut runner, &ipc, &Target::Window("12".into()), &options()).unwrap();
+        assert_eq!(shot.image.get_pixel(0, 0).0, RED);
     }
 }
