@@ -38,6 +38,7 @@ pub struct FakeState {
     pub cursor: Option<Point>,
     pub held: BTreeSet<String>,
     pub clipboard: Option<String>,
+    pub clipboard_concealed: bool,
     pub focus_read_pos: BTreeMap<String, usize>,
     pub focus_record_pos: BTreeMap<FocusRecordKind, usize>,
     /// Snapshot generation -> the window it walked.
@@ -85,6 +86,10 @@ impl FakeState {
             .iter()
             .map(|(id, script)| (id.clone(), script.process_start))
             .collect();
+        let clipboard_concealed = scenario
+            .clipboard
+            .as_ref()
+            .is_some_and(|clip| clip.concealed);
         Self {
             start_ms,
             windows: scenario.windows.clone(),
@@ -100,6 +105,7 @@ impl FakeState {
             cursor: scenario.cursor,
             held: BTreeSet::new(),
             clipboard: scenario.clipboard.as_ref().and_then(|c| c.text.clone()),
+            clipboard_concealed,
             focus_read_pos: BTreeMap::new(),
             focus_record_pos: BTreeMap::new(),
             snapshots: BTreeMap::new(),

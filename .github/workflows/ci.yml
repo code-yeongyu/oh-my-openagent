@@ -105,6 +105,11 @@ jobs:
       web_only: ${{ steps.classify.outputs.web_only }}
       run_heavy: ${{ steps.classify.outputs.run_heavy }}
       full_matrix: ${{ steps.classify.outputs.full_matrix }}
+      # The selected flags include related tests. The matrix flags start the complete suites.
+      macos_selected: ${{ steps.classify.outputs.macos_selected }}
+      windows_selected: ${{ steps.classify.outputs.windows_selected }}
+      macos_tests: ${{ steps.classify.outputs.macos_tests }}
+      windows_tests: ${{ steps.classify.outputs.windows_tests }}
       # The OS legs separately (#16737): a pull request runs macOS only for a change that can behave differently there,
       # and Windows only for one that can behave differently there (script/ci-platform-rules.mjs). Every push and
       # dispatch that runs the full matrix sets both.
@@ -164,6 +169,7 @@ jobs:
 
           MERGE_PARENTS="$(git show -s --format=%P "$GITHUB_SHA" | wc -w)"
           MODE_JSON="$(node script/ci-fast-path.mjs \
+            --related-tests true \
             --event "$GITHUB_EVENT_NAME" \
             --ref "$GITHUB_REF" \
             --platform-run "$PLATFORM_RUN" \
@@ -176,8 +182,12 @@ jobs:
           jq -r '"web_only=\(.webOnly)"' <<< "$MODE_JSON" >> "$GITHUB_OUTPUT"
           jq -r '"run_heavy=\(.runHeavy)"' <<< "$MODE_JSON" >> "$GITHUB_OUTPUT"
           jq -r '"full_matrix=\(.fullMatrix)"' <<< "$MODE_JSON" >> "$GITHUB_OUTPUT"
-          jq -r '"macos_matrix=\(.macosMatrix)"' <<< "$MODE_JSON" >> "$GITHUB_OUTPUT"
-          jq -r '"windows_matrix=\(.windowsMatrix)"' <<< "$MODE_JSON" >> "$GITHUB_OUTPUT"
+          jq -r '"macos_selected=\(.macosMatrix)"' <<< "$MODE_JSON" >> "$GITHUB_OUTPUT"
+          jq -r '"macos_matrix=\(.macosMatrix and (.platformTests.macos == null))"' <<< "$MODE_JSON" >> "$GITHUB_OUTPUT"
+          jq -r '"macos_tests=\(.platformTests.macos|tojson)"' <<< "$MODE_JSON" >> "$GITHUB_OUTPUT"
+          jq -r '"windows_selected=\(.windowsMatrix)"' <<< "$MODE_JSON" >> "$GITHUB_OUTPUT"
+          jq -r '"windows_matrix=\(.windowsMatrix and (.platformTests.windows == null))"' <<< "$MODE_JSON" >> "$GITHUB_OUTPUT"
+          jq -r '"windows_tests=\(.platformTests.windows|tojson)"' <<< "$MODE_JSON" >> "$GITHUB_OUTPUT"
           jq -r '"run_tests=\(.runTests)"' <<< "$MODE_JSON" >> "$GITHUB_OUTPUT"
           jq -r '"runtime_touching=\(.runtimeTouching)"' <<< "$MODE_JSON" >> "$GITHUB_OUTPUT"
           jq -r '"web_doc_tests=\(.webDocTests)"' <<< "$MODE_JSON" >> "$GITHUB_OUTPUT"
@@ -243,7 +253,7 @@ jobs:
             - Runtime-touching change: `${{ steps.classify.outputs.runtime_touching || 'unknown' }}`.
             - Schedule `test-linux`: `${{ steps.classify.outputs.run_tests || 'unknown' }}`. The Linux test contexts report the actual result and shard coverage.
             - Any non-Linux legs: `${{ steps.classify.outputs.full_matrix || 'unknown' }}` (master pushes, dispatches, ci-platform.yml and platform-sensitive pull requests).
-            - macOS legs: `${{ steps.classify.outputs.macos_matrix || 'unknown' }}`; Windows legs: `${{ steps.classify.outputs.windows_matrix || 'unknown' }}` (a pull request runs each only for a change that can behave differently on that OS, #16737).
+            - macOS legs: `${{ steps.classify.outputs.macos_selected || 'unknown' }}`; Windows legs: `${{ steps.classify.outputs.windows_selected || 'unknown' }}` (a pull request runs each only for a change that can behave differently on that OS, #16737).
           JOB_SUMMARY_NEXT: If classification fails, inspect the changed-path diff and event metadata.
         run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
 
@@ -2413,10 +2423,11 @@ jobs:
   # Both legs start the binary copied alone into an empty download folder (#7485). macOS compares it
   # with the npm launcher; Windows has no npm leg here and runs the binary twice (first run provisions,
   # second reuses the runtime), requiring its eval and pty steps to succeed.
-  # Both legs run when either OS leg does (full_matrix): the release proof models only a static include matrix, so a leg
-  # cannot be dropped per OS here. On a pull request the darwin leg uses PR macOS slot 3, serialized after
-  # macos-combined-3 (#17413) so two jobs from the same run never enter slot 3 simultaneously; it still runs when
-  # macos-combined-3 fails or is skipped (Windows-only PRs) and skips only on cancellation.
+  # Release proof requires a static matrix. Like codex-compatibility, a row for an unselected
+  # platform just reports its status on Linux. Only an actual macOS job takes slot 3, after
+  # macos-combined-3 (#17413). Cancellation stops both rows.
+  # A scoped PR reuses its selected row for related tests. Global inputs, unavailable
+  # coverage and non-PR runs retain the full suites and the standalone binary checks.
   native-binary-parity:
     needs: [ci-mode, macos-combined-3]
     if: >-
@@ -2424,10 +2435,10 @@ jobs:
       needs.ci-mode.outputs.run_heavy == 'true' &&
       needs.ci-mode.outputs.full_matrix == 'true' &&
       needs.macos-combined-3.result != 'cancelled' }}
-    runs-on: ${{ matrix.os == 'macos-15' && needs.ci-mode.outputs.macos_15_runner || matrix.os == 'windows-latest' && needs.ci-mode.outputs.windows_runner || matrix.os }}
+    runs-on: ${{ (matrix.os == 'macos-15' && needs.ci-mode.outputs.macos_selected == 'false' || matrix.os == 'windows-latest' && needs.ci-mode.outputs.windows_selected == 'false') && fromJSON(needs.ci-mode.outputs.linux_runner) || matrix.os == 'macos-15' && needs.ci-mode.outputs.macos_15_runner || matrix.os == 'windows-latest' && needs.ci-mode.outputs.windows_runner || matrix.os }}
     timeout-minutes: 60
     concurrency:
-      group: ${{ github.event_name == 'pull_request' && matrix.target == 'darwin-arm64' && needs.ci-mode.outputs.macos_15_runner == 'macos-15' && 'ci-pr-macos-slot-3' || format('ci-{0}-{1}-native-binary-parity-{2}', github.run_id, github.run_attempt, matrix.target) }}
+      group: ${{ github.event_name == 'pull_request' && matrix.target == 'darwin-arm64' && needs.ci-mode.outputs.macos_selected != 'false' && needs.ci-mode.outputs.macos_15_runner == 'macos-15' && 'ci-pr-macos-slot-3' || format('ci-{0}-{1}-native-binary-parity-{2}', github.run_id, github.run_attempt, matrix.target) }}
       queue: max
     strategy:
       fail-fast: false
@@ -2443,6 +2454,9 @@ jobs:
             rust-target: x86_64-pc-windows-msvc
             binary: omo-windows-x64.exe
             compare-npm: false
+    env:
+      PLATFORM_TESTS: ${{ needs.ci-mode.outputs[matrix.os == 'macos-15' && 'macos_tests' || 'windows_tests'] }}
+      FULL_SUITE: ${{ matrix.os == 'macos-15' && needs.ci-mode.outputs.macos_matrix == 'true' || matrix.os == 'windows-latest' && needs.ci-mode.outputs.windows_matrix == 'true' }}
     defaults:
       run:
         shell: bash
@@ -2450,27 +2464,45 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        if: needs.ci-mode.outputs.run_heavy == 'true'
+        if: runner.os != 'Linux'
         with:
           node-version: "24"
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
-        if: needs.ci-mode.outputs.run_heavy == 'true'
+        if: runner.os != 'Linux'
         with:
           bun-version: "1.5.0"
 
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        if: needs.ci-mode.outputs.run_heavy == 'true'
+        if: runner.os != 'Linux'
         with:
           path: ~/.bun/install/cache
           key: ${{ runner.os }}-bun-1.5.0-${{ hashFiles('bun.lock') }}
 
       - name: Install dependencies
-        if: needs.ci-mode.outputs.run_heavy == 'true'
-        run: bun install --frozen-lockfile
+        if: runner.os != 'Linux'
+        run: |
+          if [[ "$FULL_SUITE" == true ]]; then
+            bun install --frozen-lockfile
+          else
+            [[ "$GITHUB_EVENT_NAME" == pull_request && -n "$PLATFORM_TESTS" && "$PLATFORM_TESTS" != null ]]
+            bun install --frozen-lockfile --ignore-scripts
+            bun run script/remove-stale-self-package-tests.ts
+          fi
+
+      - name: Check platform scope and run related PR tests
+        run: |
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            [[ "$GITHUB_EVENT_NAME" == pull_request && "$FULL_SUITE" == false && "$PLATFORM_TESTS" == null ]]
+          elif [[ "$FULL_SUITE" == true ]]; then
+            [[ "$PLATFORM_TESTS" == null ]]
+          else
+            [[ "$GITHUB_EVENT_NAME" == pull_request && "$FULL_SUITE" == false ]]
+            node script/ci-fast-path.mjs run-related
+          fi
 
       - name: Build the desktop engine the binary embeds
-        if: needs.ci-mode.outputs.run_heavy == 'true'
+        if: env.FULL_SUITE == 'true'
         env:
           MACOSX_DEPLOYMENT_TARGET: "11.0"
         run: |
@@ -2492,18 +2524,18 @@ jobs:
       # build-omo-binary embeds the keychain helper into darwin binaries (#11262); the release lane
       # signs it, this parity leg embeds an unsigned build.
       - name: Build the keychain helper the binary embeds
-        if: needs.ci-mode.outputs.run_heavy == 'true' && startsWith(matrix.target, 'darwin-')
+        if: env.FULL_SUITE == 'true' && startsWith(matrix.target, 'darwin-')
         run: bun packages/omo-native/keychain-helper/build.ts --out packages/omo-native/bin/darwin/omo-keychain
 
       - name: Build the standalone binary and the npm launcher payload
-        if: needs.ci-mode.outputs.run_heavy == 'true'
+        if: env.FULL_SUITE == 'true'
         run: |
           version=$(jq -r .version packages/omo-native/package.json)
           bun script/build-omo-binary.ts --target ${{ matrix.target }} --omo-version "$version" --omo-ai-version "$version" --out-dir .omo/parity-binary
           if [ "${{ matrix.compare-npm }}" = "true" ]; then bun run build:omo-native; fi
 
       - name: Compare the binary with the npm launcher
-        if: needs.ci-mode.outputs.run_heavy == 'true' && matrix.compare-npm
+        if: env.FULL_SUITE == 'true' && matrix.compare-npm
         run: |
           bun script/qa/omo-native-parity-smoke.mjs \
             --binary .omo/parity-binary/${{ matrix.binary }} \
@@ -2511,14 +2543,14 @@ jobs:
             --evidence-dir .omo/parity-evidence
 
       - name: Run the binary from an empty download folder twice
-        if: needs.ci-mode.outputs.run_heavy == 'true' && !matrix.compare-npm
+        if: env.FULL_SUITE == 'true' && !matrix.compare-npm
         run: |
           bun script/qa/omo-native-parity-smoke.mjs \
             --binary .omo/parity-binary/${{ matrix.binary }} \
             --evidence-dir .omo/parity-evidence
 
       - name: Upload parity runs
-        if: failure() && needs.ci-mode.outputs.run_heavy == 'true'
+        if: failure() && env.FULL_SUITE == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: native-binary-parity-runs-${{ matrix.target }}
@@ -2537,7 +2569,16 @@ jobs:
             - macOS: drives it and the omo-ai launcher through the same scripted session (eval JS/Python, grep, pty, tool search, webfetch, read, LSP, apply_patch, memory, task), omo doctor and omo setup --dry-run, and fails on any difference that is not a documented distribution line.
             - Windows: runs that session twice (the first run provisions the runtime, the second reuses it) and fails unless the eval and pty steps succeed with no extension load failure.
           JOB_SUMMARY_NEXT: Read the listed differences or failures; the uploaded parity-runs.json or binary-runs.json holds the runs.
-        run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
+        run: |
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            JOB_SUMMARY_DETAILS="Platform not selected for this pull request."
+            JOB_SUMMARY_NEXT="See the ci-mode summary for the selected platforms."
+          elif [[ "$FULL_SUITE" != true ]]; then
+            JOB_SUMMARY_TITLE="Related tests ($RUNNER_OS)"
+            JOB_SUMMARY_DETAILS="Selected test files: $PLATFORM_TESTS"
+            JOB_SUMMARY_NEXT="See the test output for the selected files and any failures."
+          fi
+          GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
 
   draft-release:
     # Pin until this release/deploy path is proven on Ubuntu 26.04: #9948.

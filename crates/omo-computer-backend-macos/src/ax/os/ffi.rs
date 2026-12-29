@@ -93,5 +93,6 @@ unsafe extern "C" {
     pub fn CFDataGetLength(data: CfRef) -> isize;
     pub fn CFRunLoopGetCurrent() -> CfRef;
     pub fn CFRunLoopAddSource(run_loop: CfRef, source: CfRef, mode: CfRef);
+    pub fn CFRunLoopRemoveSource(run_loop: CfRef, source: CfRef, mode: CfRef);
     pub fn CFRunLoopRunInMode(mode: CfRef, seconds: f64, return_after_source: bool) -> i32;
 }

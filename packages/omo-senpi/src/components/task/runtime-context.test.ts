@@ -1,4 +1,7 @@
-import { describe, expect, test } from "bun:test"
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { describe, expect, onTestFinished, test } from "bun:test"
 
 import { TaskRuntimeContext } from "./runtime-context"
 
@@ -79,5 +82,33 @@ describe("TaskRuntimeContext session facts", () => {
     // then
     expect(untouched).toBeUndefined()
     expect(runtime.parentServiceTier()).toBeUndefined()
+  })
+})
+
+describe("TaskRuntimeContext trust for a child's folder", () => {
+  test("#given a session in a trusted folder #when a child works somewhere #then the session's yes goes to the same real folder only and what is saved decides the rest", () => {
+    const root = mkdtempSync(join(tmpdir(), "child-folder-trust-"))
+    onTestFinished(() => rmSync(root, { recursive: true, force: true }))
+    const [project, below, sibling] = [join(root, "project"), join(root, "project", "below"), join(root, "project-2")]
+    for (const folder of [below, sibling]) mkdirSync(folder, { recursive: true })
+    const [linkToProject, linkOut] = [join(root, "link"), join(project, "out")]
+    symlinkSync(project, linkToProject, "junction")
+    symlinkSync(sibling, linkOut, "junction")
+    const runtime = new TaskRuntimeContext(linkToProject)
+    runtime.captureFrom({ isProjectTrusted: () => true })
+
+    const same = [project, linkToProject, join(below, "..")]
+    const other = [below, sibling, linkOut, root, join(root, "gone")]
+    expect(same.map((folder) => runtime.projectTrustFor(folder))).toEqual([true, true, true])
+    expect(other.map((folder) => runtime.projectTrustFor(folder))).toEqual(other.map(() => "saved"))
+  })
+
+  test("#given a session that is not trusted, or whose decision is not known #when a child works in any folder #then exactly that goes along", () => {
+    const runtime = new TaskRuntimeContext("/project")
+    expect(["/project", "/other"].map((folder) => runtime.projectTrustFor(folder))).toEqual([undefined, undefined])
+
+    runtime.captureFrom({ isProjectTrusted: () => false })
+
+    expect(["/project", "/other"].map((folder) => runtime.projectTrustFor(folder))).toEqual([false, false])
   })
 })
