@@ -92,3 +92,24 @@ export function hunkLines(diff) {
   }
   return lines.join("\n")
 }
+
+// Preserve the side and line number for the summary. A line starting with ++ or -- inside a hunk
+// is code, even though its diff representation looks like a file header.
+export function* changedLines(diff) {
+  let oldLine
+  let newLine
+  for (const line of diff.split("\n")) {
+    const header = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(line)
+    if (header) {
+      oldLine = Number(header[1])
+      newLine = Number(header[2])
+    } else if (oldLine !== undefined) {
+      if (line.startsWith("-")) yield { text: line.slice(1), location: `-${oldLine++}` }
+      else if (line.startsWith("+")) yield { text: line.slice(1), location: `+${newLine++}` }
+      else if (line.startsWith(" ")) {
+        oldLine++
+        newLine++
+      }
+    }
+  }
+}
