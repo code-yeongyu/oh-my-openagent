@@ -19,7 +19,11 @@ test("#given a process the launcher started with runtime options #when it starts
   const [config, tsconfig, omo, probe] = ["own.toml", "own.json", "omo.js", "probe.ts"].map((name) => join(root, name))
   writeFileSync(config ?? "", "")
   writeFileSync(tsconfig ?? "", "{}")
-  writeFileSync(omo ?? "", "console.log(JSON.stringify({ state: 'seen', notice: process.execArgv.join(' ') }))\n")
+  // It reads its input to the end, as the real omo does: a caller still writing would otherwise get EPIPE.
+  writeFileSync(
+    omo ?? "",
+    "await Bun.stdin.text()\nconsole.log(JSON.stringify({ state: 'seen', notice: process.execArgv.join(' ') }))\n",
+  )
   writeFileSync(
     probe ?? "",
     `
