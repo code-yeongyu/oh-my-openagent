@@ -12,6 +12,8 @@ export type OmoConfigDiagnostic = {
   readonly path: string
   readonly message: string
   readonly issuePaths?: readonly string[]
+  /** Why the keys were ignored, when it is not their value. */
+  readonly reason?: string
 }
 
 export type OmoConfigSource = {

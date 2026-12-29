@@ -35,6 +35,7 @@ import {
   memoryCommandsEntryPath,
   sessionHistoryEntryPath,
   recallStoreEntryPath,
+  builtinMcpsRuntimeEntryPath,
   deviceServiceEntryPath,
   claudeCodeEntryPath,
   telemetryPosthogEntryPath,
@@ -49,6 +50,8 @@ import {
   claimReceiptEntryPath,
   rollbackRuntimeEntryPath,
   extensionBuildPaths,
+  MCP_SEED_CATALOGS_FILE_NAME,
+  mcpSeedCatalogsSourcePath,
 } from "./build-extension-locations.mjs"
 import { resolveOutputs } from "./build-extension-outputs.mjs"
 import { buildSdkRuntimeFiles } from "./build-extension-sdk.mjs"
@@ -71,6 +74,7 @@ export {
 } from "./build-extension-asset-sources.mjs"
 export {
   GATEWAY_STORE_WORKER_NAME,
+  MCP_SEED_CATALOGS_FILE_NAME,
   THREAD_SDK_RELATIVE_PATH,
   extensionBuildPaths,
 } from "./build-extension-locations.mjs"
@@ -135,6 +139,7 @@ export async function buildExtension(options = {}) {
     memoryCommandsOutput,
     sessionHistoryOutput,
     recallStoreOutput,
+    builtinMcpsRuntimeOutput,
     deviceServiceOutput,
     claudeCodeOutput,
     telemetryPosthogOutput,
@@ -177,6 +182,7 @@ export async function buildExtension(options = {}) {
       memoryCommandsInputs,
       sessionHistoryInputs,
       recallStoreInputs,
+      builtinMcpsRuntimeInputs,
       deviceServiceInputs,
       claudeCodeInputs,
       telemetryPosthogInputs,
@@ -214,6 +220,7 @@ export async function buildExtension(options = {}) {
         () => buildEntry(memoryCommandsEntryPath, memoryCommandsOutput, buildDefines, undefined, entryOpts()),
         () => buildEntry(sessionHistoryEntryPath, sessionHistoryOutput, buildDefines, undefined, entryOpts()),
         () => buildEntry(recallStoreEntryPath, recallStoreOutput, buildDefines, undefined, entryOpts()),
+        () => buildEntry(builtinMcpsRuntimeEntryPath, builtinMcpsRuntimeOutput, buildDefines, undefined, entryOpts()),
         () => buildEntry(deviceServiceEntryPath, deviceServiceOutput, buildDefines, undefined, entryOpts()),
         () => buildEntry(claudeCodeEntryPath, claudeCodeOutput, buildDefines, undefined, entryOpts()),
         () => buildEntry(telemetryPosthogEntryPath, telemetryPosthogOutput, buildDefines, undefined, entryOpts()),
@@ -280,12 +287,13 @@ export async function buildExtension(options = {}) {
     await mkdir(dirname(computerUseOutput), { recursive: true })
     await mkdir(dirname(companionOutputs[COMPUTER_SKILL_ASSET_NAME]), { recursive: true })
     // Bundling inlines assets.ts but its markdown is read from disk at runtime next to the bundle,
-    // so the persona and the computer-use prelude are staged into the directory the loader runs from.
+    // so the persona, the computer-use prelude and the MCP seed catalogs are staged into the directory the loaders run from.
     await Promise.all([
       copyFile(computerRunWasmSourcePath(), companionOutputs[COMPUTER_RUN_WASM_NAME]),
       stageRuntimePersonas(repoRoot, dirname(output)),
       writeFile(companionOutputs[COMPUTER_PRELUDE_ASSET_NAME], await readFile(computerPreludeAssetSource, "utf8")),
       copyFile(computerSkillAssetSource, companionOutputs[COMPUTER_SKILL_ASSET_NAME]),
+      copyFile(mcpSeedCatalogsSourcePath, companionOutputs[MCP_SEED_CATALOGS_FILE_NAME]),
     ])
     return {
       mainInputs,
@@ -308,6 +316,7 @@ export async function buildExtension(options = {}) {
       memoryCommandsInputs,
       sessionHistoryInputs,
       recallStoreInputs,
+      builtinMcpsRuntimeInputs,
       deviceServiceInputs,
       claudeCodeInputs,
       telemetryPosthogInputs,

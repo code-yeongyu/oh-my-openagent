@@ -39,7 +39,7 @@ jobs:
     steps:
       # The bot token pushes the revert branch and opens the PR, so the revert PR's own CI runs (a GITHUB_TOKEN push
       # starts no workflow). The checkout is the trusted base branch; no PR code runs here.
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: dev
           fetch-depth: 0

@@ -313,10 +313,17 @@ function createTrackedChildHandle(
       ...slashTextOptions(text),
     })
     run.then(accepted.resolve, accepted.reject)
-    // An abort leaves the input behind: an input handler that hangs must not hold the end of the turn.
+    // An abort leaves the input behind: an input handler that hangs must hold neither the end of the turn nor the sender.
     const { signal } = stopJoining
     const left = Promise.withResolvers<void>()
-    signal.addEventListener("abort", () => left.resolve(), { once: true })
+    signal.addEventListener(
+      "abort",
+      () => {
+        accepted.reject(new DOMException("The task was stopped before it read this message.", "AbortError"))
+        left.resolve()
+      },
+      { once: true },
+    )
     const settled = Promise.race([run, left.promise])
     joining.add(settled)
     settled.catch(() => undefined).finally(() => joining.delete(settled))

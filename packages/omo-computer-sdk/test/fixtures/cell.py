@@ -209,6 +209,13 @@ def source():
     return printed.getvalue()
 
 
+def waited():
+    window = computer.window("101")
+    window.type("search")
+    value = window.observe(settle={"quietMs": 300, "timeoutMs": 5000})["value"]
+    return [value["settle"], value["generation"]]
+
+
 def cancelledInput():
     return failed(lambda: computer.window("101").batch([typed("first"), typed("second")]))
 

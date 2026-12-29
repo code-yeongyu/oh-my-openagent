@@ -1,3 +1,4 @@
+import { splitModelDecorators } from "../senpi/model-decorators"
 import type { EffectiveModelRecord, EffectiveModelSource, ResolvedModelRecord, TaskRecord } from "../state"
 import { inheritReasoning } from "../state/resolved-reasoning"
 import { type ManagedChildEvent } from "./child-handle"
@@ -148,17 +149,15 @@ function readModelRef(event: ManagedChildEvent): { readonly provider: string; re
 }
 
 function parseModelSelector(selector: string, source: ResolvedModelRecord["source"]): ResolvedModelRecord | undefined {
-  const slash = selector.indexOf("/")
-  if (slash <= 0 || slash === selector.length - 1) return undefined
-  const colon = selector.lastIndexOf(":")
-  const hasThinking = colon > slash
-  const display = hasThinking ? selector.slice(0, colon) : selector
+  const { base: display, thinkingLevel } = splitModelDecorators(selector)
+  const slash = display.indexOf("/")
+  if (slash <= 0 || slash === display.length - 1) return undefined
   return {
     source,
     provider: display.slice(0, slash),
     model_id: display.slice(slash + 1),
     display,
-    ...(hasThinking ? { reasoning: selector.slice(colon + 1), reasoning_effort: selector.slice(colon + 1) } : {}),
+    ...(thinkingLevel === undefined ? {} : { reasoning: thinkingLevel, reasoning_effort: thinkingLevel }),
   }
 }
 

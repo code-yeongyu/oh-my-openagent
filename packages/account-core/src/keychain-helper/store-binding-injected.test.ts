@@ -27,6 +27,7 @@ const bindDarwinSignIn = (secrets: SecretApi) =>
     namespace: "omo-cli",
     secrets,
     key: { service: "omo-cli", name: "a".repeat(64) },
+    ownHome: false,
     background: false,
     notice: () => {},
     pending: (message) => new Error(message),

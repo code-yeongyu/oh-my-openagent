@@ -58,6 +58,7 @@ describe("a failed helper resolution is retried, never kept for the process (#11
           namespace: "omo-cli",
           secrets: Bun.secrets,
           key: { service: "omo-cli", name: "f".repeat(64) },
+          ownHome: false,
           background: false,
           origin: "https://api.example.test",
           notice: () => {},

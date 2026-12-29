@@ -25,9 +25,30 @@ export type AncestorCliCandidate = {
   readonly runtimeAvailable: boolean
 }
 
-export function resolveJavaScriptRuntime(resolveExecutable: RuntimeExecutableResolver): RuntimeExecutable {
+/** A runtime and the options its script is started with. */
+export type ScriptRuntime = RuntimeExecutable & { readonly args: readonly string[] }
+
+/**
+ * Bun reads bunfig.toml, .env and tsconfig.json from the folder it starts in, which is the user's. The options point it
+ * at the package's own files instead. Node reads none of them.
+ */
+function resolveBunRuntime(resolveExecutable: RuntimeExecutableResolver, packageRoot: string): ScriptRuntime {
+  return {
+    ...resolveExecutable("bun"),
+    args: [
+      `--config=${resolve(packageRoot, "runtime.toml")}`,
+      "--no-env-file",
+      `--tsconfig-override=${resolve(packageRoot, "package.json")}`,
+    ],
+  }
+}
+
+export function resolveJavaScriptRuntime(
+  resolveExecutable: RuntimeExecutableResolver,
+  packageRoot: string,
+): ScriptRuntime {
   const node = resolveExecutable("node")
-  return node.available ? node : resolveExecutable("bun")
+  return node.available ? { ...node, args: [] } : resolveBunRuntime(resolveExecutable, packageRoot)
 }
 
 export function createAncestorCliCandidates(options: AncestorCliResolverOptions): AncestorCliCandidate[] {
@@ -36,12 +57,13 @@ export function createAncestorCliCandidates(options: AncestorCliResolverOptions)
   let currentDirectory = resolve(options.startDirectory)
 
   while (true) {
+    const packageRoot = resolve(currentDirectory, options.packageRel)
     const distCliPath = resolve(currentDirectory, options.packageRel, options.distCliRel)
     if (!seenPaths.has(distCliPath)) {
-      const runtime = resolveJavaScriptRuntime(options.resolveExecutable)
+      const runtime = resolveJavaScriptRuntime(options.resolveExecutable, packageRoot)
       seenPaths.add(distCliPath)
       candidates.push({
-        command: [runtime.command, distCliPath, "mcp"],
+        command: [runtime.command, ...runtime.args, distCliPath, "mcp"],
         root: currentDirectory,
         path: distCliPath,
         exists: runtime.available && options.pathExists(distCliPath),
@@ -51,7 +73,7 @@ export function createAncestorCliCandidates(options: AncestorCliResolverOptions)
 
     const sourceCliPath = resolve(currentDirectory, options.packageRel, options.sourceCliRel)
     if (!seenPaths.has(sourceCliPath)) {
-      const runtime = options.resolveExecutable("bun")
+      const runtime = resolveBunRuntime(options.resolveExecutable, packageRoot)
       const sourceCandidateAvailable =
         options.isSourceCandidateAvailable?.({
           root: currentDirectory,
@@ -60,7 +82,7 @@ export function createAncestorCliCandidates(options: AncestorCliResolverOptions)
         }) ?? true
       seenPaths.add(sourceCliPath)
       candidates.push({
-        command: [runtime.command, sourceCliPath, "mcp"],
+        command: [runtime.command, ...runtime.args, sourceCliPath, "mcp"],
         root: currentDirectory,
         path: sourceCliPath,
         exists: runtime.available && options.pathExists(sourceCliPath) && sourceCandidateAvailable,

@@ -262,7 +262,8 @@ fn a_second_process_click_passes_with_the_engines_tag_and_is_withheld_without_it
 }
 
 /// A second process's key is withheld, then `lose` takes the guard away: how long until the
-/// next key gets through.
+/// next key's press gets through. Its release is posted before this returns, and with a suspended
+/// process Windows waits for the hook once more for that.
 fn back_after(app: &App, person: &mut Helper, lose: impl FnOnce()) -> Duration {
     person.tap(P);
     person.tap_tagged(R, engine_tag());
@@ -270,10 +271,9 @@ fn back_after(app: &App, person: &mut Helper, lose: impl FnOnce()) -> Duration {
     lose();
     let lost = Instant::now();
     person.tap(Q);
-    let seen = app.pressed_up_to(Q);
-    let back = lost.elapsed();
-    assert_eq!(seen, [Q]);
-    back
+    let (seen, at) = app.next_press();
+    assert_eq!(seen, Q);
+    at.duration_since(lost)
 }
 
 #[test]

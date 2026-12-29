@@ -1,8 +1,9 @@
 import { afterAll, beforeAll, expect, test } from "bun:test"
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join, relative, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
+import { removeTree } from "../test-support/remove-tree"
 import { stageEngineSidecars } from "./build-omo-binary"
 
 // omo#17921: a start loads codemode as one bundled file, and its kernels still start from the source tree beside it.
@@ -20,7 +21,7 @@ beforeAll(() => {
   packageDir = join(stageDir, "node_modules", "@code-yeongyu", "senpi-codemode")
 })
 
-afterAll(() => rmSync(root, { recursive: true, force: true }))
+afterAll(() => removeTree(root))
 
 test("#given the staged payload #when codemode is read #then the package points at the one bundled entry", () => {
   const manifest = JSON.parse(readFileSync(join(packageDir, "package.json"), "utf8"))

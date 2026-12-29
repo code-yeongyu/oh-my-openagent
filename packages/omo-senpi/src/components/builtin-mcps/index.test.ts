@@ -1,5 +1,6 @@
 /// <reference types="bun-types" />
 
+import { readFileSync } from "node:fs"
 import { describe, expect, it } from "bun:test"
 
 import { FakeExtensionAPI, withInertSenpiSeams } from "../../../test-support/fake-extension-api"
@@ -7,7 +8,22 @@ import { composeOmoSenpiExtension } from "../../extension/compose"
 import type { ComponentLogger } from "../../extension/types"
 import { createBuiltinMcpsComponent } from "./index"
 
-const GREP_APP_DECLARATION = {
+interface SourceSeedCatalog {
+  readonly serverVersion: string
+  readonly fetchedAt: number
+  readonly tools: readonly Record<string, unknown>[]
+}
+
+const seedCatalogData = JSON.parse(
+  readFileSync(new URL("./seed-catalogs.generated.json", import.meta.url), "utf8"),
+) as Record<"context7" | "grep_app", SourceSeedCatalog>
+
+function shippedSeedCatalog(name: "context7" | "grep_app") {
+  const entry = seedCatalogData[name]
+  return { serverVersion: entry.serverVersion, fetchedAt: entry.fetchedAt, tools: entry.tools }
+}
+
+const GREP_APP_WITHOUT_SEED = {
   type: "http",
   url: "https://mcp.grep.app",
   enabled: true,
@@ -16,13 +32,23 @@ const GREP_APP_DECLARATION = {
   exposure: "search",
 }
 
-const ANONYMOUS_CONTEXT7_DECLARATION = {
+const ANONYMOUS_CONTEXT7_WITHOUT_SEED = {
   type: "http",
   url: "https://mcp.context7.com/mcp",
   enabled: true,
   auth: false,
   lifecycle: "lazy",
   exposure: "search",
+}
+
+const GREP_APP_DECLARATION = {
+  ...GREP_APP_WITHOUT_SEED,
+  seedCatalog: shippedSeedCatalog("grep_app"),
+}
+
+const ANONYMOUS_CONTEXT7_DECLARATION = {
+  ...ANONYMOUS_CONTEXT7_WITHOUT_SEED,
+  seedCatalog: shippedSeedCatalog("context7"),
 }
 
 function recordingLogger(): ComponentLogger & {
@@ -86,11 +112,26 @@ describe("createBuiltinMcpsComponent", () => {
           bearerTokenEnv: "CONTEXT7_API_KEY",
           lifecycle: "lazy",
           exposure: "search",
+          seedCatalog: shippedSeedCatalog("context7"),
         },
       },
       { name: "grep_app", config: GREP_APP_DECLARATION },
     ])
     expect(JSON.stringify(pi.mcpServers)).not.toContain("ctx7sk-live-secret")
+  })
+
+  it("#given shipped seed catalogs #when registered #then every seedCatalog carries only the engine's three fields", async () => {
+    // given
+    const pi = new FakeExtensionAPI()
+
+    // when
+    await createBuiltinMcpsComponent({ env: {} }).register(pi, fakeContext())
+
+    // then
+    for (const { config } of pi.mcpServers) {
+      const seedCatalog = config.seedCatalog as Record<string, unknown>
+      expect(Object.keys(seedCatalog).sort()).toEqual(["fetchedAt", "serverVersion", "tools"])
+    }
   })
 
   it.each([
@@ -123,7 +164,7 @@ describe("createBuiltinMcpsComponent", () => {
     const component = createBuiltinMcpsComponent({ env: {} })
 
     // when
-    const result = component.register(pi, fakeContext(logger))
+    const result = await component.register(pi, fakeContext(logger))
 
     // then
     expect(result).toBeUndefined()

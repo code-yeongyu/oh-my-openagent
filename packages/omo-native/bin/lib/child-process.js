@@ -196,7 +196,8 @@ export function runChild(command, args, options = {}) {
   })
 }
 
-export async function spawnNode(scriptPath, args, options = {}) {
-  const result = await runChild(process.execPath, [scriptPath, ...args], options)
+/** `runtimeArgs` are options for the runtime itself; they come before the script. */
+export async function spawnNode(scriptPath, args, { runtimeArgs = [], ...options } = {}) {
+  const result = await runChild(process.execPath, [...runtimeArgs, scriptPath, ...args], options)
   propagateResult(result)
 }

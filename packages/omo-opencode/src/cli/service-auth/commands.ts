@@ -19,11 +19,11 @@ import { resolveMemoryRoot, syncPinDir } from "@oh-my-opencode/memory-core/sync-
 import { createSession, type DeviceServiceHandoff } from "@oh-my-opencode/account-core/session"
 import { retireSyncPinOnDiscard } from "@oh-my-opencode/account-core/sync-pin-retire"
 import { terminalText } from "@oh-my-opencode/account-core/terminal-text"
-import { dedicatedStoreState } from "@oh-my-opencode/account-core/keychain-helper/dedicated-store"
+import { signInKeychainState } from "@oh-my-opencode/account-core/keychain-helper/dedicated-store"
 
 // #13116 design 7: a sign-in kept in OmO's own keychain says so; the login keychain default adds no line.
 function noteDedicatedStore(): void {
-  if (process.platform === "darwin" && dedicatedStoreState() === "active")
+  if (process.platform === "darwin" && signInKeychainState() === "active")
     console.log("The sign-in is kept in OmO's own keychain on this Mac (omo account store status).")
 }
 

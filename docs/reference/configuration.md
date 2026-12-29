@@ -49,6 +49,14 @@ One unified file configures every omo harness: the OpenCode plugin, Senpi (task,
 1. User layer (lowest precedence): `~/.omo/omo.jsonc` on every platform (`omo.json` is accepted as a fallback basename).
 2. Project layers: `.omo/omo.jsonc` (then `.omo/omo.json`) in every directory from the working directory up to `$HOME`. Farther ancestors merge first, so the nearest project file wins and beats the user layer. `$HOME` itself is skipped by the walk because `~/.omo` is already the user layer. If the working directory is outside `$HOME`, the walk continues to the filesystem root.
 
+A project's file cannot lift limits you set in the user layer:
+
+- Only the user layer sets `computer.engine_path`, `computer.stop_hotkey`, `computer.audit_log`, `openclaw.gateways`, `openclaw.hooks`, `openclaw.replyListener`, `git_master.git_env_prefix`, `monitor.allowed_commands` and `model_capabilities.source_url`.
+- A project's file can turn these off, never on: `computer.enabled`, `computer.allow_host_relay_only_stop`, `openclaw.enabled`, `monitor.enabled`, `device_service.enabled`, `memory.sync.enabled` and the `claude_code` switches. It can set `computer.macos_canary` to `session` and `computer.intervention` to `pause`.
+- What the user layer forbids an agent or a category (`disallowed_tools`, `allowed_subagents`, `tools`, `permission`) stays forbidden. A project's file can add limits.
+
+A value that says more is ignored. For the first two groups, one notice names the file and the key.
+
 #### Resolution Order
 
 Within the merged document each harness resolves its own view VSCode-style, later layers winning:
@@ -745,6 +753,11 @@ and its unconnected providers - run `/login <provider>` to connect one, or pin
 `categories.<name>.model` (or `recall.category`) in `omo.json` to a connected model - and judging
 resumes by itself once a chain provider connects.
 
+The default category `quick` has one more step. If no provider serves it and you set no model for it,
+as with only OpenRouter or a custom endpoint connected, the sidecar runs on the model of your session, at
+low effort. This adds requests to that model, so the session says it once and names the model. To use a
+cheaper one, set `categories.quick.model`; to turn recall off, set `recall.enabled` to `false`.
+
 When it does fire, you see a recollection in the transcript identified as Kibitzer advice: a
 single fixed `Kibitzer` title, then `recalled memory: <hint>`,
 with the memory path beneath it. It's a transcript entry, not a
@@ -756,7 +769,7 @@ relying on it, and expanding the entry shows that caveat.
 | ------------------- | ------- | --------------------------------------------------------------- |
 | `recall.enabled`    | `true`  | Run the Kibitzer sidecar and surface recollections; `false` is the only off switch |
 | `recall.max_items`  | `2`     | Most memories one wake may surface (1-5)                        |
-| `recall.category` | `quick` | Model category the sidecar runs on (it never leaves that category's chain) |
+| `recall.category` | `quick` | Model category the sidecar runs on. It never leaves that category's chain, except for the session's own model when `quick` has none |
 | `recall.event_caps` | `tool_args: 400`, `result_head: 600`, `assistant: 1500`, `prompt: 4000` | Per-event character caps, applied after secret redaction |
 | `recall.sidecar_max_tokens` | `48000` | Sidecar context budget; the sidecar reseeds itself at 60% of it |
 | `recall.max_concurrent_wakes` | `2` | Machine-wide cap on wakes running at once |
@@ -1100,6 +1113,25 @@ unified config migration strips it when importing a legacy file.
 To configure custom language servers, create `.opencode/lsp.json`, `.omo/lsp.json`, or `.omo/lsp-client.json` at the project root. The MCP server launches with `LSP_TOOLS_MCP_PROJECT_CONFIG` set to a platform-delimiter-separated search list of those three paths and reads the first applicable server maps. The schema lives in the
 `packages/lsp-tools-mcp` vendored package (upstream:
 [code-yeongyu/lsp-tools-mcp](https://github.com/code-yeongyu/lsp-tools-mcp)).
+
+An entry for a builtin server id keeps that server's builtin `initialization` options. The entry's
+own keys win, and option objects are merged key by key, so
+`{ "initialization": { "tsserver": { "path": "/path/to/tsserver.js" } } }` still starts the
+TypeScript server with the builtin `tsserver.useSyntaxServer: "never"`. An array, `null` or a plain
+value replaces the builtin value whole. In a user-level config file, an entry that sets its own
+`command` gets no builtin options. A project file cannot change a server's command, so its entries
+always keep them.
+
+The builtin options of `typescript-language-server` are `tsserver.useSyntaxServer: "never"` (no
+second, syntax-only `tsserver`) and `disableAutomaticTypingAcquisition: true` (no typings
+installer). A TypeScript 7 project is served by its own `tsc --lsp` instead, which gets only the
+options the entry sets. The second builtin option has a cost: in a plain JavaScript project that
+uses packages without bundled types or installed `@types/*`, hover and go-to-definition know less.
+To turn acquisition back on:
+
+```jsonc
+{ "lsp": { "typescript": { "initialization": { "disableAutomaticTypingAcquisition": false } } } }
+```
 
 To disable the LSP MCP entirely:
 

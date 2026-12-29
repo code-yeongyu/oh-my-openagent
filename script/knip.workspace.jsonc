@@ -28,6 +28,7 @@
         "script/check-cargo-pinned-deps.mjs",
         "script/check-codex-plugin-lock.ts",
         "script/check-copy.ts",
+        "script/check-mcp-seed-catalogs.ts",
         "script/check-pr-changelog.ts",
         "script/check-temp-leak-report-only.mjs",
         "script/ci-fast-path.mjs",

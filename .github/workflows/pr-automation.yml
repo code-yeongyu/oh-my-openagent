@@ -48,7 +48,7 @@ jobs:
     timeout-minutes: 15
     steps:
       - name: Check out trusted automation helpers
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: ${{ github.repository }}
           ref: ${{ github.workflow_sha }}
@@ -61,7 +61,7 @@ jobs:
 
       - name: Resolve current PR from GitHub run metadata
         id: pr
-        uses: actions/github-script@v9
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         with:
           script: |
             const { pathToFileURL } = await import('node:url');
@@ -76,7 +76,7 @@ jobs:
         id: cla_state
         if: steps.pr.outputs.pr_number != ''
         continue-on-error: true
-        uses: actions/github-script@v9
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         with:
           script: |
             const { readFile } = await import('node:fs/promises');
@@ -127,7 +127,7 @@ jobs:
 
       - name: Report CLA result on the current PR head
         if: always() && steps.pr.outputs.pr_number != ''
-        uses: actions/github-script@v9
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
           PR_NUMBER: ${{ steps.pr.outputs.pr_number }}
           EXPECTED_SHA: ${{ steps.pr.outputs.head_sha }}
@@ -265,7 +265,7 @@ jobs:
       pull-requests: read
     steps:
       - name: Report a skipped signal with no newer run for this head
-        uses: actions/github-script@v9
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         with:
           script: |
             const head = context.payload.workflow_run.head_sha;
