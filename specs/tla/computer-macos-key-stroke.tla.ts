@@ -23,6 +23,8 @@ let justClicked = false
 // The user's application has a focused element; an Electron one loses it to the focus record.
 let ownFocus = true
 let held = false
+// A key is down in the target window after its release was withheld or not posted.
+let owed = false
 let presses = 0
 let tries = 0
 
@@ -35,6 +37,8 @@ let tookFromUser = false
 let overwroteUser = false
 let keptForNobody = false
 let calledBack = false
+let pressedOnOwed = false
+let stopStuck = false
 let report: Report = "none"
 
 // The checker has one initial state, so the other start is a step before the stroke: the target window is on top
@@ -114,7 +118,7 @@ export function confirm() {
   else phase = tries < 2 ? "recorded" : "ending"
 }
 
-export function press() {
+export function press(works: boolean) {
   if (phase !== "stroke" || held || presses === 2) return
   const busy = front === "app" && userActive
   const elsewhere = key !== "target"
@@ -123,17 +127,25 @@ export function press() {
     phase = "ending"
     return
   }
+  // What the window is owed goes first. A release that does not go out refuses the press.
+  if (owed) owed = !works
+  if (owed) {
+    phase = "ending"
+    return
+  }
   strayKey = strayKey || key !== "target"
   tookFromUser = tookFromUser || (front === "app" && userActive)
+  pressedOnOwed = pressedOnOwed || owed
   presses = presses + 1
   held = true
 }
 
-// A release whose window lost the keyboard is withheld.
+// A release whose window lost the keyboard is withheld. The stroke goes on: another key of the chord is still down.
 export function release() {
   if (phase !== "stroke" || !held) return
   const posts = key === "target"
   strayKey = strayKey || (posts && key !== "target")
+  owed = owed || !posts
   held = false
 }
 
@@ -142,8 +154,20 @@ export function finish() {
   if (phase !== "stroke") return
   const posts = held && key === "target"
   strayKey = strayKey || (posts && key !== "target")
+  owed = owed || (held && !posts)
   held = false
   phase = "ending"
+}
+
+// A stop, which a dropped route is too. Its release goes wherever the focus is, as a real keyboard's does: only a
+// post that fails leaves the key down.
+export function stop(works: boolean) {
+  if (phase !== "stroke" && phase !== "done") return
+  const posts = works
+  owed = (held || owed) && !posts
+  held = false
+  stopStuck = stopStuck || (works && owed)
+  if (phase === "stroke") phase = "ending"
 }
 
 /** @fair */
@@ -177,5 +201,7 @@ export const aClickElsewhereGivesTheWindowBack = () => !keptForNobody
 export const aUserWhoLeftIsNotCalledBack = () => !calledBack
 export const primedOnce = () => primings <= 1
 export const everyPrimingIsHandedBackOnce = () => phase !== "done" || handBacks === primings
+export const noPressMeetsAnOwedRelease = () => !pressedOnOwed
+export const aStopThatPostsLeavesNothingDown = () => !stopStuck
 export const nothingStaysHeld = () => phase !== "done" || !held
 export const restoredIsTrue = () => report !== "restored" || (key === "sibling" && ownFocus)

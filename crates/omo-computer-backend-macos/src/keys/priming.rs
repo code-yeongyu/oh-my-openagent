@@ -69,15 +69,25 @@ pub(super) struct Borrowed {
     pub front: Option<FrontFocus>,
 }
 
+/// Whether `target` is still there.
+///
+/// # Errors
+/// `WindowNotFound` when it is gone.
+pub(super) fn exists(desk: &mut impl KeyDesk, target: KeyTarget) -> BackendResult<()> {
+    if desk.window_exists(target) {
+        Ok(())
+    } else {
+        Err(GONE)
+    }
+}
+
 /// Whether `target` is its application's key window and holds its focused element, read now.
 ///
 /// # Errors
 /// `WindowNotFound` when the window is gone, `BackgroundUnavailable{key_route_unproven}` when
 /// another window has the focus or the application does not say.
 pub(super) fn prove(desk: &mut impl KeyDesk, target: KeyTarget) -> BackendResult<()> {
-    if !desk.window_exists(target) {
-        return Err(GONE);
-    }
+    exists(desk, target)?;
     match desk.focus(target.pid) {
         FocusRead::Focus(focus) if names(focus, target.window) => Ok(()),
         FocusRead::Focus(_) | FocusRead::Unreadable => Err(UNPROVEN),

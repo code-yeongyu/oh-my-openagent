@@ -15,6 +15,20 @@ export const computerDesktopMutations = {
       "handBack",
     ],
     [" || raised || picked", " || raised", "theWindowTheUserPickedStays", "handBack"],
+    ['const posts = held && key === "target"', "const posts = held", "keysReachOnlyTheTarget", "finish"],
+    [
+      '  if (owed) owed = !works\n  if (owed) {\n    phase = "ending"\n    return\n  }\n',
+      "",
+      "noPressMeetsAnOwedRelease",
+      "press",
+    ],
+    [
+      '  if (owed) {\n    phase = "ending"\n    return\n  }\n',
+      "",
+      "noPressMeetsAnOwedRelease",
+      "press",
+    ],
+    ["const posts = works", 'const posts = works && key === "target"', "aStopThatPostsLeavesNothingDown", "stop"],
     [
       'const picked = clicked && front === "app"',
       "const picked = clicked",

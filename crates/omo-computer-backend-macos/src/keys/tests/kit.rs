@@ -80,6 +80,7 @@ pub struct FakeServer {
     /// Happens at this time, and ends a wait for a focus change.
     pub at: Option<(u64, Happens)>,
     pub refuse_post: bool,
+    pub refuse_releases: bool,
     pub moves: Vec<Move>,
     /// Every key event and the window that got it.
     pub received: Vec<(Option<u32>, KeyEvent)>,
@@ -108,6 +109,7 @@ impl FakeServer {
             after_moves: None,
             at: None,
             refuse_post: false,
+            refuse_releases: false,
             moves: Vec::new(),
             received: Vec::new(),
         }
@@ -276,7 +278,8 @@ impl KeyDesk for &mut FakeServer {
     }
 
     fn post(&mut self, pid: u32, events: &[KeyEvent]) -> bool {
-        if self.refuse_post {
+        let releases = events.iter().all(|event| !event.down);
+        if self.refuse_post || (self.refuse_releases && releases) {
             return false;
         }
         for event in events {
