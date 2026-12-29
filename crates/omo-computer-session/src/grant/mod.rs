@@ -45,6 +45,8 @@ mod presence_surface_tests;
 #[cfg(test)]
 mod presence_tests;
 #[cfg(test)]
+mod second_look_tests;
+#[cfg(test)]
 mod session_tests;
 mod state;
 #[cfg(test)]

@@ -10,7 +10,7 @@ use omo_computer_core::report::Disposition;
 
 use super::pressed::Pressed;
 use super::{Down, MidSend};
-use crate::grant::{CANCELLED, WITHDRAWN};
+use crate::grant::CANCELLED;
 use crate::liveness::{exited, WINDOW_NOT_FOUND};
 use crate::Session;
 
@@ -116,39 +116,6 @@ impl Ended {
 }
 
 impl Session {
-    /// A stop is never held (R53): the listener is polled between units, and a set latch ends
-    /// the stroke there with the latch's own `Suspended{reason}`. A lease that the input guard or a
-    /// withdrawn consent wants ended ends the stroke too: the rest would land in the restored desktop.
-    /// That lease itself ends in [`Self::stopped`], once the stroke has let go.
-    /// A stop path that is known to hear nobody any more ends the stroke last, so whatever the user or
-    /// the host said before that is the answer.
-    pub(crate) fn latched(&mut self, foreground: bool) -> Option<Stop> {
-        let backend = &mut self.backend;
-        let mut holds = backend.holds();
-        self.guard
-            .observe(&mut || backend.stop_listener(), holds.as_mut());
-        if let Some(reason) = self.guard.latch() {
-            return Some(Stop::Refused(reason.refusal()));
-        }
-        let control = &mut self.funnel.control;
-        if control.is_consent_withdrawn(&mut self.guard, self.backend.as_mut()) {
-            return Some(Stop::Refused(WITHDRAWN));
-        }
-        control.observe_guard();
-        let Some(refusal) = control.guard_refusal(foreground) else {
-            if self.follow_consent() {
-                return Some(Stop::Refused(WITHDRAWN));
-            }
-            self.funnel.control.poll_guard(self.backend.as_mut());
-            return self.guard.running_refusal().map(Stop::Refused);
-        };
-        Some(match refusal.code {
-            EngineCode::UserIntervened => Stop::Intervened,
-            EngineCode::Cancelled => Stop::Cancelled,
-            _ => Stop::Refused(refusal),
-        })
-    }
-
     pub(crate) fn send_watched(
         &mut self,
         events: Vec<InputEvent>,
