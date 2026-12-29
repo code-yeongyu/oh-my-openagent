@@ -88,6 +88,20 @@ export const computerDesktopMutations = {
       "cancel",
     ],
     ["  if (cancelled && hasEndedLease) granted = false\n", "", "aCancelUnderALeaseSpendsTheApproval", "callReturns"],
+    // Route a foreground stroke through the poll that can end the lease.
+    ['  else if (isForeground) send = "posting"\n', "", "noPressAfterTheGiveBack", "post"],
+    [
+      '  send = cancelled || interrupted ? "stopping" : "posting"',
+      '  send = "posting"',
+      "noUnitAfterAnEndThatStopsIt",
+      "post",
+    ],
+    [
+      '  if (phase !== "held" || seen === "none" || isSending()) return\n',
+      '  if (phase !== "held" || seen === "none" || (isSending() && send !== "stopping")) return\n',
+      "noReleaseIsDroppedOnTheRestoredDesktop",
+      "stopSend",
+    ],
   ],
   "computer-cancel-restore": [
     [
@@ -254,6 +268,7 @@ export const computerDesktopMutations = {
     ["  if (aimVersion !== windowVersion) return\n", "", "neverPressesAChangedWindow", "press"],
     ["  if (!onSpace) return // press\n", "", "onlyAReleaseIsSentOffSpace", "press"],
     ["  if (!onSpace) return // drag\n", "", "onlyAReleaseIsSentOffSpace", "drag"],
+    ["  if (aimVersion !== windowVersion) return // drag\n", "", "neverDragsAChangedWindow", "drag"],
     ["  if (held && refusing) return\n  if (held) {", "  if (held && !refusing) {", "aStopLeavesNothingDown", "stop"],
     [
       "  if (refusing) return\n  held = false\n  releases = releases + 1",
@@ -271,9 +286,25 @@ export const computerDesktopMutations = {
       "keyWindowRecords",
     ],
     [
-      'const taken = (front === "app" && !appWasFront) || raised',
+      'const taken = (front === "app" && !appWasFront) || raised || picked',
       "const taken = false",
       "theWindowTheUserPickedStays",
+      "handBack",
+    ],
+    [" || raised || picked", " || raised", "theWindowTheUserPickedStays", "handBack"],
+    ['const posts = held && key === "target"', "const posts = held", "keysReachOnlyTheTarget", "finish"],
+    [
+      '  if (owed) owed = !works\n  if (owed) {\n    phase = "ending"\n    return\n  }\n',
+      "",
+      "noPressMeetsAnOwedRelease",
+      "press",
+    ],
+    ['  if (owed) {\n    phase = "ending"\n    return\n  }\n', "", "noPressMeetsAnOwedRelease", "press"],
+    ["const posts = works", 'const posts = works && key === "target"', "aStopThatPostsLeavesNothingDown", "stop"],
+    [
+      'const picked = clicked && front === "app"',
+      "const picked = clicked",
+      "aClickElsewhereGivesTheWindowBack",
       "handBack",
     ],
   ],

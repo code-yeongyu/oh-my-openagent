@@ -19,7 +19,7 @@ afterEach(() => {
 
 /** What answers a call: the binding's runtime, or the one behind the computer tool. */
 const answers = {
-  createComputerEvalRuntime: () => ({ dispatch: async () => "binding" }),
+  createComputerEvalRuntime: () => ({ dispatch: async () => "binding", close: async () => {} }),
   createComputerUseRuntime: () => ({
     computerTool: { execute: async () => "tool" },
     handle: { onActivationChange: () => {} },

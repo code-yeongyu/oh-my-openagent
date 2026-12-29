@@ -1,5 +1,5 @@
 // One background pointer (crates/omo-computer-backend-macos/src/pointer/route.rs) and one window.
-// A hover aims it, a press needs a live aim on an unchanged window, and a press owes one release
+// A hover aims it, a press and a drag need a live aim on an unchanged window, and a press owes one release
 // that a stop pays too, on any Space. The window can change once and the user can switch Spaces
 // at any time, between any two inputs.
 let aimed = false
@@ -9,6 +9,7 @@ let held = false
 let presses = 0
 let releases = 0
 let pressedStale = false
+let draggedStale = false
 let onSpace = true
 let sentOffSpace = false
 let stopped = false
@@ -55,6 +56,8 @@ export function press() {
 export function drag() {
   if (stopped || !held || refusing || !aimed) return
   if (!onSpace) return // drag
+  if (aimVersion !== windowVersion) return // drag
+  draggedStale = draggedStale || aimVersion !== windowVersion
   sentOffSpace = sentOffSpace || !onSpace
   aimed = false
 }
@@ -79,6 +82,7 @@ export function stop() {
 }
 
 export const neverPressesAChangedWindow = () => !pressedStale
+export const neverDragsAChangedWindow = () => !draggedStale
 export const onlyAReleaseIsSentOffSpace = () => !sentOffSpace
 export const everyPressOwesOneRelease = () => presses === releases + (held ? 1 : 0)
 export const aStopLeavesNothingDown = () => !stopped || (!held && presses === releases)

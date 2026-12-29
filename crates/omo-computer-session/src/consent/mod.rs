@@ -8,6 +8,7 @@ mod denied;
 mod file;
 mod identity;
 mod memory;
+mod reading;
 mod scope;
 mod seal;
 mod tier;
@@ -233,19 +234,20 @@ impl Consent {
         self.admit_app(app)
     }
 
-    /// Consent for a window-targeted read: the denied-app table and the scope refuse it exactly
-    /// as an exec (a desktop or display read is not app-scoped).
-    ///
-    /// # Errors
-    /// `app_scope`, `denied_app` or `user_stopped`, with nothing returned.
-    pub fn admit_read(&self, app: Option<&AppTarget>) -> Result<Admission, Denial> {
-        self.admit_app(app)
-    }
-
     fn admit_app(&self, app: Option<&AppTarget>) -> Result<Admission, Denial> {
         let Some(app) = app else {
             return Ok(Admission { binding: None });
         };
+        self.refuse_denied(app)?;
+        if self.memory.is_stopped(app) {
+            return Err(Denial::on(ConsentRefusal::UserStopped, app));
+        }
+        let binding = self.check_identity(app)?;
+        self.refuse_outside_scope(app)?;
+        Ok(Admission { binding })
+    }
+
+    fn refuse_denied(&self, app: &AppTarget) -> Result<(), Denial> {
         if is_denied_app(self.os, &app.app_key) && self.view.approved(&app.app_key).is_none() {
             return Err(Denial::on(ConsentRefusal::DeniedApp, app));
         }
@@ -258,10 +260,10 @@ impl Consent {
         {
             return Err(Denial::on(ConsentRefusal::DeniedApp, app));
         }
-        if self.memory.is_stopped(app) {
-            return Err(Denial::on(ConsentRefusal::UserStopped, app));
-        }
-        let binding = self.check_identity(app)?;
+        Ok(())
+    }
+
+    fn refuse_outside_scope(&self, app: &AppTarget) -> Result<(), Denial> {
         if let Some(scope) = &self.view.scope {
             if !scope
                 .iter()
@@ -278,7 +280,7 @@ impl Consent {
                 ));
             }
         }
-        Ok(Admission { binding })
+        Ok(())
     }
 
     fn check_identity(&self, app: &AppTarget) -> Result<Option<Binding>, Denial> {

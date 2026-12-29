@@ -55,6 +55,11 @@ impl GuardView {
         armed.is_some()
     }
 
+    #[must_use]
+    pub fn has_ended(&self) -> bool {
+        self.ended_at().is_some()
+    }
+
     /// Whether the user's last click, made at `click`, reached the apps, as far as it is known at `now`.
     /// What the guard did with it holds, whatever became of the guard since. A click it has not judged
     /// is still on its way to it, unless nothing withholds input any more: a tap that was lost or is
@@ -69,10 +74,5 @@ impl GuardView {
             Some(fate) => fate == Fate::Pass,
             None => report.is_lost() || report.is_input_back(now) || !tap.is_live(),
         }
-    }
-
-    #[must_use]
-    pub fn has_ended(&self) -> bool {
-        self.ended_at().is_some()
     }
 }

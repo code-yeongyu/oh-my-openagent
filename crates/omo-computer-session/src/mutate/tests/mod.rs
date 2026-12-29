@@ -167,6 +167,8 @@ pub(super) struct Probe {
     cursor: Option<Box<dyn CursorSurface + Send>>,
     on_input: OnInput,
     pub(super) captures: Arc<AtomicU32>,
+    /// `false` for a backend that leaves every release to the session, as the X11 one does.
+    pub(super) keeps_holds: bool,
 }
 
 impl Probe {
@@ -177,6 +179,7 @@ impl Probe {
             cursor: None,
             on_input,
             captures: Arc::default(),
+            keeps_holds: true,
         }
     }
 }
@@ -237,6 +240,14 @@ impl Backend for Probe {
 
     fn post_input(&mut self, input: &TaggedInput, route: Route) -> BackendResult<Delivered> {
         (self.on_input)(&mut self.inner, input, route)
+    }
+
+    fn holds(&mut self) -> Box<dyn omo_computer_core::backend::Holds> {
+        if self.keeps_holds {
+            self.inner.holds()
+        } else {
+            Box::new(omo_computer_core::backend::NoHolds)
+        }
     }
 
     fn stop_listener(&mut self) -> BackendResult<Box<dyn StopListener>> {

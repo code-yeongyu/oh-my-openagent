@@ -592,3 +592,32 @@ describe("#given ci.yml's runner routing for a release's own CI run", () => {
     expect(runners).toEqual([])
   })
 })
+
+describe("single-platform PR parity rows", () => {
+  test.each(["macos-15", "windows-latest"])("#given only %s #then the other row only reports on Linux", (selected) => {
+    const parity = job("ci.yml", "native-binary-parity")
+    const outputs = {
+      macos_matrix: String(selected === "macos-15"),
+      windows_matrix: String(selected === "windows-latest"),
+      macos_15_runner: "macos-15",
+      windows_runner: "windows-latest",
+      linux_runner: '"ubuntu-26.04"',
+    }
+    const needs = { "ci-mode": { outputs } }
+    for (const matrix of matrixLegs(parity, { github: pullRequest(), needs })) {
+      const label = evaluate(parity["runs-on"], { github: pullRequest(), needs, matrix })
+      expect(label).toBe(matrix["os"] === selected ? selected : "ubuntu-26.04")
+      const runner = { os: label === "ubuntu-26.04" ? "Linux" : selected === "macos-15" ? "macOS" : "Windows" }
+      const steps = parity["steps"]
+      if (!Array.isArray(steps)) throw new Error("missing parity steps")
+      const build = steps.filter(isRecord).find((step) => step["name"] === "Build the desktop engine the binary embeds")
+      expect(
+        evaluate(String(build?.["if"]).replace("runner.os", "'" + runner.os + "'"), {
+          github: pullRequest(),
+          needs,
+          matrix,
+        }),
+      ).toBe(matrix["os"] === selected)
+    }
+  })
+})

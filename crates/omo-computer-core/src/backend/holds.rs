@@ -7,6 +7,11 @@ pub trait Holds {
     /// Releases every hold and sends on `done` once all are up; dropping `done` unsent
     /// means a hold could not be released.
     fn release(&mut self, done: mpsc::Sender<()>);
+
+    /// Whether [`Self::release`] knows what is down. Where it does not, whoever pressed has to release.
+    fn are_kept(&self) -> bool {
+        true
+    }
 }
 
 /// No hold is outstanding.
@@ -16,6 +21,10 @@ pub struct NoHolds;
 impl Holds for NoHolds {
     fn release(&mut self, done: mpsc::Sender<()>) {
         let _ = done.send(());
+    }
+
+    fn are_kept(&self) -> bool {
+        false
     }
 }
 

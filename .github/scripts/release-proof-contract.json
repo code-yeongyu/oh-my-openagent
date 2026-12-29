@@ -1,5 +1,5 @@
 {
-  "workflowSha256": "7f6f8a198ee0c87cbab2fd3ec1c574d83f3405dd0c8a693889576bad50373cc3",
+  "workflowSha256": "e891ae682e596726efc35e047113e5e0967c88d77e4fb33ce41c47220f7fb409",
   "jobs": {
     "Lint ratchet": [
       "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
@@ -181,6 +181,7 @@
       "Run vendored lsp-daemon tests",
       "Run root test shard 1 memory-core sync",
       "Run root test shard 2 light",
+      "Ensure PowerShell",
       "Run Codex platform smoke",
       "Upload macOS JUnit reports",
       "Write job summary"

@@ -91,7 +91,8 @@ export async function realEngine(
     effects,
     /** Resolves once the desktop saw this line. */
     async seen(line: string): Promise<void> {
-      const changes = watch(root)
+      // The file itself: macOS starts to watch a directory a moment late, and a line written until then is missed.
+      const changes = watch(join(root, sinkName))
       try {
         const written = () => once(changes, "change")
         for (let next = written(); !(await effects()).includes(line); next = written()) await next

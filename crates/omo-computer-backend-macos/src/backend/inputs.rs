@@ -79,18 +79,18 @@ impl Click {
     }
 }
 
-struct Routes<P, K: KeyDesk, H> {
+struct Routes<P: PointerOs, K: KeyDesk, H> {
     pointer: Option<BackgroundPointer<P>>,
     keys: Option<KeyRoute<K>>,
     front: Option<ForegroundInput<H>>,
     click: Click,
 }
 
-pub(super) struct Inputs<P, K: KeyDesk, H> {
+pub(super) struct Inputs<P: PointerOs, K: KeyDesk, H> {
     routes: Arc<Mutex<Routes<P, K, H>>>,
 }
 
-impl<P, K: KeyDesk, H> Clone for Inputs<P, K, H> {
+impl<P: PointerOs, K: KeyDesk, H> Clone for Inputs<P, K, H> {
     fn clone(&self) -> Self {
         Self {
             routes: Arc::clone(&self.routes),

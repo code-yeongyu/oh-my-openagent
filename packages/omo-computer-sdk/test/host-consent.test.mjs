@@ -52,6 +52,8 @@ async function session(rules, extra = {}) {
     async ({ command: _command, ...options }) => {
       desktop = await realEngine(binary, {
         ...options,
+        // On a Mac the host names the Mac's own desktop. Here the scripted one takes its place.
+        env: { ...options.env, OMO_COMPUTER_BACKEND: "fake" },
         scenario: "v3-space-visit-restored.json",
         extra: { ax: { 1: { role: "window", title: "t" } }, ...extra },
       })

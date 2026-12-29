@@ -2,6 +2,8 @@
 //! so an event handed over twice is received twice, as the shared entry point does on macOS
 //! (`probes/macos-spi.tsv:post-to-pid-distinct`).
 
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Arc;
 use std::time::Duration;
 
 use omo_computer_core::backend::{BackendResult, InputEvent, Refusal, TaggedInput};
@@ -28,6 +30,11 @@ pub struct FakeServer {
     pub delivered: Vec<StampedEvent>,
     pub waited: Vec<Duration>,
     pub refuse: Option<Refusal>,
+    /// What happens on the desktop during the next pause of the recipe.
+    pub during_wait: Option<fn(&mut Self)>,
+    paused: Duration,
+    /// Releases posted, primer taps included; it outlives the server.
+    pub ups: Arc<AtomicUsize>,
 }
 
 pub fn window(number: u32, pid: u32) -> CgWindow {
@@ -62,6 +69,9 @@ impl Default for FakeServer {
             delivered: Vec::new(),
             waited: Vec::new(),
             refuse: None,
+            during_wait: None,
+            paused: Duration::ZERO,
+            ups: Arc::default(),
         }
     }
 }
@@ -87,12 +97,23 @@ impl PointerOs for FakeServer {
         77
     }
 
+    fn wait(&mut self, pause: Duration) {
+        self.paused += pause;
+        if let Some(happen) = self.during_wait.take() {
+            happen(self);
+        }
+    }
+
     fn post(&mut self, steps: &[Step]) -> BackendResult<()> {
         if let Some(refusal) = self.refuse.clone() {
             return Err(refusal);
         }
         for step in steps {
-            self.waited.push(step.wait);
+            self.waited
+                .push(step.wait + std::mem::take(&mut self.paused));
+            if matches!(step.event.kind, Kind::Up(_)) {
+                self.ups.fetch_add(1, Ordering::Relaxed);
+            }
             self.delivered.push(step.event.clone());
         }
         Ok(())

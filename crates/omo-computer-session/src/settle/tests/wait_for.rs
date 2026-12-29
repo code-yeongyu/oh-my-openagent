@@ -1,4 +1,5 @@
-//! `waitFor({window})` resolves from the observer event, never from a listing.
+//! `waitFor({window})` resolves from the observer event, never from a listing. Whose the target is, is
+//! looked up once before the wait and once before it is read.
 
 use omo_computer_core::observation::SettleOutcome;
 use omo_computer_core::results::WaitOutcome;
@@ -7,7 +8,7 @@ use serde_json::json;
 use super::{params, Rig};
 
 #[test]
-fn wait_for_window_appeared_uses_zero_listing_calls() {
+fn wait_for_window_appeared_lists_nothing_while_it_waits() {
     let call = json!({
         "target": "101",
         "predicate": {"window": {"state": "appeared", "title": "Save"}},
@@ -18,11 +19,11 @@ fn wait_for_window_appeared_uses_zero_listing_calls() {
     }));
     let result = rig.session.wait_for(params(call.clone())).expect("waitFor");
     assert_eq!(result.outcome, WaitOutcome::Matched);
-    assert_eq!(rig.listings(), 0, "no windows() listing in the wait");
+    assert_eq!(rig.listings(), 2, "no windows() listing in the wait");
     let mut withheld = Rig::new(json!({}));
     let result = withheld.session.wait_for(params(call)).expect("waitFor");
     assert_eq!(result.outcome, WaitOutcome::Timeout);
-    assert!(withheld.clock.now_ms() >= 1_000 && withheld.listings() == 0);
+    assert!(withheld.clock.now_ms() >= 1_000 && withheld.listings() == 2);
 }
 
 /// Review M1 (#13370): the call's `timeout` bounds a `waitFor({settle})`, and the busy wait and

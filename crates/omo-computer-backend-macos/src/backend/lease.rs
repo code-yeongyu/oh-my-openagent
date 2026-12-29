@@ -11,7 +11,7 @@ use crate::hid::HidOs;
 use crate::keys::seam::KeyDesk;
 use crate::pointer::seam::PointerOs;
 
-pub(super) struct Lease<D, P, K: KeyDesk, H> {
+pub(super) struct Lease<D, P: PointerOs, K: KeyDesk, H> {
     pub desktop: MacForeground<D>,
     pub inputs: Inputs<P, K, H>,
 }

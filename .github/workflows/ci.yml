@@ -923,6 +923,11 @@ jobs:
         env:
           CI_JUNIT_DIR: ${{ runner.temp }}/junit
         run: bash .github/scripts/ci-root-shard-2.sh light
+      # The Codex smoke runs bootstrap.ps1; release CI's dedicated Macs have no PowerShell.
+      - name: Ensure PowerShell
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        timeout-minutes: 3
+        run: bash .github/scripts/ensure-pwsh.sh
       - name: Run Codex platform smoke
         id: codex-platform-tests
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
@@ -2408,10 +2413,9 @@ jobs:
   # Both legs start the binary copied alone into an empty download folder (#7485). macOS compares it
   # with the npm launcher; Windows has no npm leg here and runs the binary twice (first run provisions,
   # second reuses the runtime), requiring its eval and pty steps to succeed.
-  # Both legs run when either OS leg does (full_matrix): the release proof models only a static include matrix, so a leg
-  # cannot be dropped per OS here. On a pull request the darwin leg uses PR macOS slot 3, serialized after
-  # macos-combined-3 (#17413) so two jobs from the same run never enter slot 3 simultaneously; it still runs when
-  # macos-combined-3 fails or is skipped (Windows-only PRs) and skips only on cancellation.
+  # Release proof requires a static matrix. Like codex-compatibility, a row for an unselected
+  # platform just reports its status on Linux. Only an actual macOS job takes slot 3, after
+  # macos-combined-3 (#17413). Cancellation stops both rows.
   native-binary-parity:
     needs: [ci-mode, macos-combined-3]
     if: >-
@@ -2419,10 +2423,10 @@ jobs:
       needs.ci-mode.outputs.run_heavy == 'true' &&
       needs.ci-mode.outputs.full_matrix == 'true' &&
       needs.macos-combined-3.result != 'cancelled' }}
-    runs-on: ${{ matrix.os == 'macos-15' && needs.ci-mode.outputs.macos_15_runner || matrix.os == 'windows-latest' && needs.ci-mode.outputs.windows_runner || matrix.os }}
+    runs-on: ${{ (matrix.os == 'macos-15' && needs.ci-mode.outputs.macos_matrix == 'false' || matrix.os == 'windows-latest' && needs.ci-mode.outputs.windows_matrix == 'false') && fromJSON(needs.ci-mode.outputs.linux_runner) || matrix.os == 'macos-15' && needs.ci-mode.outputs.macos_15_runner || matrix.os == 'windows-latest' && needs.ci-mode.outputs.windows_runner || matrix.os }}
     timeout-minutes: 60
     concurrency:
-      group: ${{ github.event_name == 'pull_request' && matrix.target == 'darwin-arm64' && needs.ci-mode.outputs.macos_15_runner == 'macos-15' && 'ci-pr-macos-slot-3' || format('ci-{0}-{1}-native-binary-parity-{2}', github.run_id, github.run_attempt, matrix.target) }}
+      group: ${{ github.event_name == 'pull_request' && matrix.target == 'darwin-arm64' && needs.ci-mode.outputs.macos_matrix != 'false' && needs.ci-mode.outputs.macos_15_runner == 'macos-15' && 'ci-pr-macos-slot-3' || format('ci-{0}-{1}-native-binary-parity-{2}', github.run_id, github.run_attempt, matrix.target) }}
       queue: max
     strategy:
       fail-fast: false
@@ -2445,27 +2449,27 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        if: needs.ci-mode.outputs.run_heavy == 'true'
+        if: runner.os != 'Linux'
         with:
           node-version: "24"
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
-        if: needs.ci-mode.outputs.run_heavy == 'true'
+        if: runner.os != 'Linux'
         with:
           bun-version: "1.5.0"
 
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        if: needs.ci-mode.outputs.run_heavy == 'true'
+        if: runner.os != 'Linux'
         with:
           path: ~/.bun/install/cache
           key: ${{ runner.os }}-bun-1.5.0-${{ hashFiles('bun.lock') }}
 
       - name: Install dependencies
-        if: needs.ci-mode.outputs.run_heavy == 'true'
+        if: runner.os != 'Linux'
         run: bun install --frozen-lockfile
 
       - name: Build the desktop engine the binary embeds
-        if: needs.ci-mode.outputs.run_heavy == 'true'
+        if: runner.os != 'Linux'
         env:
           MACOSX_DEPLOYMENT_TARGET: "11.0"
         run: |
@@ -2491,18 +2495,18 @@ jobs:
       # build-omo-binary embeds the keychain helper into darwin binaries (#11262); the release lane
       # signs it, this parity leg embeds an unsigned build.
       - name: Build the keychain helper the binary embeds
-        if: needs.ci-mode.outputs.run_heavy == 'true' && startsWith(matrix.target, 'darwin-')
+        if: runner.os != 'Linux' && startsWith(matrix.target, 'darwin-')
         run: bun packages/omo-native/keychain-helper/build.ts --out packages/omo-native/bin/darwin/omo-keychain
 
       - name: Build the standalone binary and the npm launcher payload
-        if: needs.ci-mode.outputs.run_heavy == 'true'
+        if: runner.os != 'Linux'
         run: |
           version=$(jq -r .version packages/omo-native/package.json)
           bun script/build-omo-binary.ts --target ${{ matrix.target }} --omo-version "$version" --omo-ai-version "$version" --out-dir .omo/parity-binary
           if [ "${{ matrix.compare-npm }}" = "true" ]; then bun run build:omo-native; fi
 
       - name: Compare the binary with the npm launcher
-        if: needs.ci-mode.outputs.run_heavy == 'true' && matrix.compare-npm
+        if: runner.os != 'Linux' && matrix.compare-npm
         run: |
           bun script/qa/omo-native-parity-smoke.mjs \
             --binary .omo/parity-binary/${{ matrix.binary }} \
@@ -2510,14 +2514,14 @@ jobs:
             --evidence-dir .omo/parity-evidence
 
       - name: Run the binary from an empty download folder twice
-        if: needs.ci-mode.outputs.run_heavy == 'true' && !matrix.compare-npm
+        if: runner.os != 'Linux' && !matrix.compare-npm
         run: |
           bun script/qa/omo-native-parity-smoke.mjs \
             --binary .omo/parity-binary/${{ matrix.binary }} \
             --evidence-dir .omo/parity-evidence
 
       - name: Upload parity runs
-        if: failure() && needs.ci-mode.outputs.run_heavy == 'true'
+        if: failure() && runner.os != 'Linux'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: native-binary-parity-runs-${{ matrix.target }}
@@ -2536,7 +2540,12 @@ jobs:
             - macOS: drives it and the omo-ai launcher through the same scripted session (eval JS/Python, grep, pty, tool search, webfetch, read, LSP, apply_patch, memory, task), omo doctor and omo setup --dry-run, and fails on any difference that is not a documented distribution line.
             - Windows: runs that session twice (the first run provisions the runtime, the second reuses it) and fails unless the eval and pty steps succeed with no extension load failure.
           JOB_SUMMARY_NEXT: Read the listed differences or failures; the uploaded parity-runs.json or binary-runs.json holds the runs.
-        run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
+        run: |
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            JOB_SUMMARY_DETAILS="Platform not selected for this pull request."
+            JOB_SUMMARY_NEXT=""
+          fi
+          GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
 
   draft-release:
     # Pin until this release/deploy path is proven on Ubuntu 26.04: #9948.
