@@ -1,3 +1,7 @@
+## 2026-12-28 - Keep shared instructions ahead of per-task metadata (#18111)
+
+The in-process runner now places nonblank instructions directly after the agent identity. Task ID, parent and root sessions, depth and the request follow. Bare prompts and resume behavior are unchanged.
+
 ## 2026-12-27 - A refused follow-up does not settle a running turn (#18034)
 
 `createInputDelivery` remembers that the child accepted a turn, or was found at one after a restart. Until that turn
