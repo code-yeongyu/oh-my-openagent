@@ -24,6 +24,8 @@ function isSnapshot(value: unknown): value is PageSnapshot {
 export function createWebViewRenderer(options: { readonly backend?: "webkit" | "chrome" } = {}): Renderer {
   const scratch = mkdtempSync(join(tmpdir(), "frontend-detect-"))
   let counter = 0
+  const backend: Bun.WebView.Backend | undefined =
+    options.backend === "chrome" ? { type: "chrome", url: false } : options.backend
   const chrome = options.backend === "chrome" || (options.backend === undefined && process.platform !== "darwin")
   const writePage = (html: string, baseHref?: string): string => {
     const file = join(scratch, `page-${counter++}.html`)
@@ -49,7 +51,7 @@ export function createWebViewRenderer(options: { readonly backend?: "webkit" | "
       const view = new Bun.WebView({
         width: request.viewport.width,
         height: request.viewport.height,
-        ...(options.backend ? { backend: options.backend } : {}),
+        ...(backend ? { backend } : {}),
       })
       try {
         await open(view, request.target)
