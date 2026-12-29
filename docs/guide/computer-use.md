@@ -98,6 +98,18 @@ OmO picks the backend from the session: `WAYLAND_DISPLAY` wins over `DISPLAY` (a
   `gnome-extensions disable senpi-desktop-window-rects@omo.dev` turns it off again. OmO checks for the extension once per computer-use session, so enabling or disabling it takes effect in the next session: a new session then reports `gnome_extension_missing` in `windowInput` and refuses window pointer input as before.
 - **Stop chord on Wayland:** the global stop chord needs a compositor with the GlobalShortcuts portal. Without it, input is refused with `StopPathUnavailable` unless you opt into `allow_host_relay_only_stop`.
 
+#### Sway in the experimental `omo-computer-engine`
+
+This is a separate engine, not the `senpi-desktop-engine` used by the Native tool above. Run `OMO_COMPUTER_BACKEND=wayland omo-computer-engine --stdio` inside sway. The engine uses sway when `SWAYSOCK` and `WAYLAND_DISPLAY` connect to the same compositor and it answers a window-tree request. Otherwise it uses the existing portal backend. A relative display name needs `XDG_RUNTIME_DIR`.
+
+The `displays` and `windows` calls list outputs and tiled and floating windows without a session bus. Install `grim` for `capture`: it reads the desktop, a named output or a window's rectangle without a portal. A window capture includes whatever covers that rectangle. Neither RemoteDesktop nor GlobalShortcuts is required.
+
+**The current stdio session is read-only.** It has no host consent record to arm the stop chord (`stopPath.start` reports `deaf`) and no guard to withhold competing user input. Installing `wtype` does not enable typing or clicks. The backend's `sway-binding` listener hears only bindings that sway executes. For a host that supplies the configured chord, the corresponding default sway configuration is:
+
+```text
+bindsym Ctrl+Alt+Shift+Escape exec true
+```
+
 ### Windows
 
 Capture uses the native display and window APIs with per-monitor DPI awareness, and accessibility uses UI Automation. Windows' UIPI refuses input from a normal process to an application running elevated (as administrator); run OmO at the same integrity level as the application you want it to drive. Accessibility fallback does not bypass that check.
