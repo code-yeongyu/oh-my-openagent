@@ -41,7 +41,7 @@ fn the_tag_the_guard_is_armed_with_is_the_leases_before_its_first_entry() {
     lease.release_held();
     assert_eq!(script.take_log(), [tag.as_str(), "restore", "release"]);
     assert_eq!(guard.poll(), Ok(Some(GuardSignal::Escape)));
-    guard.disarm();
+    assert_eq!(guard.disarm(), None);
     assert_eq!(script.take_log(), ["disarm"]);
 }
 
@@ -70,7 +70,7 @@ fn the_lease_hears_every_input_of_the_user_while_its_guard_is_in() {
         let _ = thread.sees(act);
     }
     assert_eq!(user_input.count(), Some(5));
-    guard.disarm();
+    assert_eq!(guard.disarm(), Some(GuardSignal::Human));
     assert_eq!(user_input.count(), None, "the lease ended");
     guard.arm(POLICY).expect("arms again");
     let mut thread = started.recv().expect("hooks");
