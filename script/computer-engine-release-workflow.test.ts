@@ -76,6 +76,7 @@ function unsignedAssets(): string {
     for (const [dir, files] of [
       [`computer-engine-${host}`, computerEngineFiles(host)],
       [`engine-trust-helper-${host}`, ["omo-engine-trust-helper"]],
+      [`memory-file-helper-${host}`, ["omo-memory-file-helper"]],
       [".", [`senpi-desktop-engine-${host}`]],
     ] as const) {
       mkdirSync(join(assets, dir), { recursive: true })
