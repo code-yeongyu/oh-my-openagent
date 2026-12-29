@@ -1,5 +1,6 @@
+import { buildConsoleProbe } from "../../computer/sentinel/macos/build.ts"
 import { AgentSession, type Json, type ToolOutcome } from "./agent"
-import { type KeySink, settle } from "./fixtures"
+import { type KeySink, settle, workDir } from "./fixtures"
 import { postKeystroke } from "./observer"
 
 export const SCENARIOS = [
@@ -73,9 +74,12 @@ export const clickCode = (title: string, delivery: string): Json =>
 
 export const toolError = (result: ToolOutcome): string | null => (result.isError ? result.text : null)
 
+let consoleProbe: Promise<string> | undefined
+
 export async function keyLands(sink: KeySink): Promise<{ readonly token: string; readonly landed: boolean }> {
+  consoleProbe ??= buildConsoleProbe(workDir)
   const token = String(Date.now()).slice(-6)
-  await postKeystroke(token)
+  await postKeystroke(token, await consoleProbe)
   const landed = await settle(
     "keystroke in key sink",
     async () => sink.read(),
