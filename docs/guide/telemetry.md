@@ -31,7 +31,7 @@ OmO creates random, pseudonymous install ids on your computer and stores them th
 
 ## You are asked first
 
-The first time you start OmO Native in a terminal, it asks whether it may send telemetry, and remembers your answer on your computer. Until you say yes it sends nothing, and runs that cannot ask (scripts, `-p` print runs, programs that drive OmO, CI) send nothing either. OmO Desktop asks in its own notice when it first starts; the two answers are separate. The OpenCode plugin and the Codex adapter do not ask: they send their once-a-day activity event unless you turn it off below.
+The first time you start OmO Native in a terminal, it asks whether it may send telemetry, and remembers your answer on your computer. Until you say yes it sends nothing, and runs that cannot ask (scripts, `-p` print runs, programs that drive OmO, CI) send nothing either. OmO Desktop asks in its own notice when it first starts; the two answers are separate. The question is skipped, and nothing is recorded, when your `omo.jsonc` already has `"telemetry": { "enabled": false }` at the top level or when you start OmO with `--no-ask-user`. The OpenCode plugin and the Codex adapter do not ask: they send their once-a-day activity event unless you turn it off below.
 
 ## Turn it off
 
@@ -53,7 +53,7 @@ While it is `false`, nothing turns telemetry back on: not a project's own `.omo/
 
 Narrower switches still work: in OmO Desktop, choose **Turn telemetry off** in the telemetry notice or switch it off in General settings; for the OpenCode plugin alone, add `"[opencode]": { "telemetry": false }` to the same file.
 
-To change your answer to the command line's question later, use the setting above, or delete `~/.omo/agent/omo-senpi/omo-native/consent-answer` to be asked again.
+To change your answer to the command line's question later, use the setting above, or delete `~/.omo/agent/omo-senpi/omo-native/consent-answer` to be asked again (not while the setting above is `false`).
 
 Setting `DO_NOT_TRACK=1`, `OMO_DISABLE_TELEMETRY=1`, `OMO_DISABLE_POSTHOG=1` or `OMO_SEND_ANONYMOUS_TELEMETRY=0` in your environment turns it off in every product, for the programs that inherit that environment (an app opened from your desktop may not). OmO Native is also off automatically in CI and test runs. Turning telemetry off stops all of it, including crash reports, and changes nothing else about how OmO behaves. To have events that were already sent deleted, see "Your rights" in the [privacy policy](../legal/privacy-policy.md).
 
