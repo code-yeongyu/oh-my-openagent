@@ -17,9 +17,9 @@ import { createTaskRecordStore, type TaskRecordStore } from "../../../store"
 import { ownedTaskState } from "../../../store/__fixtures__/owned-task-state"
 import { buildTaskExecute } from "../../../tools/task/execute"
 import { makeDeps } from "../../../tools/task/__fixtures__/task-tool-fakes"
-import { RpcHostRunner } from "../../rpc-host"
 import type { HostShardEvents } from "../handle-reattach"
 import { HostSessionClient } from "../session-client"
+import { ClosingHostRunner } from "./closing-host-runner"
 import { startHoldingProxy, type HoldingProxy } from "./holding-proxy"
 
 const HELD_MODEL = "deepseek/deepseek-flash"
@@ -84,7 +84,7 @@ export async function startRealHostRecoveryWorld(
   const { agentDir, host } = await realHost(root, providers)
   const proxy = await startHoldingProxy(host.socket)
   const clients: HostSessionClient[] = []
-  const runner = new RpcHostRunner({
+  const runner = new ClosingHostRunner({
     createClient: (socketPath, _taskId, keyRoot) => {
       const client = new HostSessionClient({ socketPath, keyRoot })
       clients.push(client)
@@ -204,6 +204,7 @@ export async function startRealHostRecoveryWorld(
       providers.release()
       try {
         manager.workpools.dispose()
+        await runner.closeHandles()
         await runner.settleTeardowns()
         for (const client of clients.splice(0)) await client.detach().catch(() => undefined)
         await proxy.stop()
