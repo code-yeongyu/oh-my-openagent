@@ -1,5 +1,7 @@
 import { existsSync, readFileSync } from "node:fs"
 
+import { ConsoleLostError, consoleLossIn } from "../sentinel/console.ts"
+
 export type Ran = { readonly code: number; readonly stdout: string; readonly stderr: string }
 
 export function run(command: string, args: readonly string[], timeoutMs = 60_000): Ran {
@@ -25,8 +27,11 @@ function parseObject(text: string): Json | null {
 
 export function helper(binary: string, args: readonly string[], timeoutMs = 60_000): Json {
   const ran = run(binary, args, timeoutMs)
+  const report = parseObject(ran.stdout)
+  const loss = consoleLossIn(report)
+  if (loss !== undefined) throw new ConsoleLostError(loss)
   return (
-    parseObject(ran.stdout) ?? {
+    report ?? {
       helperError: `exit ${ran.code}: ${ran.stderr || ran.stdout || "no output"}`.slice(0, 300),
     }
   )

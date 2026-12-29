@@ -2,10 +2,13 @@ import { realpathSync, writeFile } from "@oh-my-opencode/memory-core/fs"
 import { basename, dirname, join } from "node:path"
 
 export const CHILD_WRITE_CONFINEMENT_FILENAME = "write-confinement.mjs"
+/** The guard leaves this file in the run directory once it is in force; senpi only warns when an extension fails to load. */
+export const CHILD_CONFINEMENT_LOADED_FILENAME = "confinement-loaded"
 
 /**
  * The reflection or dream child may write only inside its own worktree (MEMORY_DIR), outside its `.git`, plus the
- * commit message file the harness reads (#17576). The child sees absolute paths of the parent memory repository in
+ * commit message file the harness reads (#17576). It may read only there and the files prepared for the run.
+ * The child sees absolute paths of the parent memory repository in
  * its transcript; an edit there lands outside the run, which then ends `no_changes` and leaves the parent dirty, so
  * every later memory write is refused. The OS sandbox grants only the active run's worktree and session dir, but it
  * does not run under `sandbox: "off"`, an unavailable sandbox under `"auto"`, or on Windows; this extension holds
@@ -27,6 +30,8 @@ export function writeChildWriteConfinement(
   path: string,
   input: {
     readonly memoryDir: string
+    /** The run's own files the child is told to read. */
+    readonly inputs: readonly string[]
     readonly commitMessage: string
     readonly baseSha: string
     readonly kind: "reflection" | "dream"
@@ -35,6 +40,10 @@ export function writeChildWriteConfinement(
   const roots = {
     memoryDir: input.memoryDir,
     root: realpathSync.native(input.memoryDir),
+    loaded: join(realpathSync.native(dirname(input.commitMessage)), CHILD_CONFINEMENT_LOADED_FILENAME),
+    inputs: [...input.inputs, input.commitMessage].map((path) =>
+      join(realpathSync.native(dirname(path)), basename(path)),
+    ),
     commitMessage: join(realpathSync.native(dirname(input.commitMessage)), basename(input.commitMessage)),
     baseSha: input.baseSha,
     dream: input.kind === "dream",
@@ -54,6 +63,27 @@ function insideTree(root, target) {
 
 function allowed(target) {
   return target === ROOTS.commitMessage || insideTree(ROOTS.root, target)
+}
+
+function readable(target) {
+  return target === ROOTS.root || insideTree(ROOTS.root, target) || ROOTS.inputs.includes(target)
+}
+
+const READING_TOOLS = ["read", "grep", "find", "ls"]
+
+/** Whether senpi itself brings this tool. Another extension's tool of the same name asks no policy. */
+function isBuiltin(pi, name) {
+  const tools = typeof pi.getAllTools === "function" ? pi.getAllTools() : []
+  return tools.some((tool) => tool.name === name && tool.sourceInfo?.source === "builtin" && tool.sourceInfo.path === "builtin:" + name)
+}
+
+/** An entry that cannot be resolved is left out. */
+function excluded(canonicalPath) {
+  try {
+    return !readable(realTarget(resolve(canonicalPath)))
+  } catch {
+    return true
+  }
 }
 
 const FACTS = "notes/facts/"
@@ -301,21 +331,36 @@ function refusalMessage(target) {
   )
 }
 
-export default function confineReflectionChildWrites(pi) {
+function readRefusalMessage(target) {
+  return (
+    "Reads outside this run's memory worktree and its input files are refused: " +
+    target +
+    " is not under MEMORY_DIR=" +
+    ROOTS.memoryDir +
+    ". For a memory file, read the same repository-relative path under MEMORY_DIR."
+  )
+}
+
+export default function confineReflectionChild(pi) {
   const registered =
     typeof pi.registerFilesystemPolicy === "function"
       ? pi.registerFilesystemPolicy({
           check({ operation, canonicalPath, toolName }) {
-            if (operation !== "write") return { allow: true }
-            const target = resolve(canonicalPath)
+            const target = realTarget(resolve(canonicalPath))
+            if (operation !== "write") {
+              return readable(target) ? { allow: true } : { allow: false, reason: readRefusalMessage(canonicalPath) }
+            }
             const reason = allowed(target)
               ? protection(toolName === "write" ? "create" : "change", target)
               : refusalMessage(canonicalPath)
             return reason === undefined ? { allow: true } : { allow: false, reason }
           },
+          // A link inside the worktree can lead out of it; a walk leaves such entries out.
+          excludesEntry: excluded,
         })
       : undefined
   const policyApplied = registered !== undefined && registered?.applied !== false
+  const walksFiltered = registered?.entryPruning === true
 
   pi.registerTool(
     fileTool(
@@ -327,6 +372,13 @@ export default function confineReflectionChildWrites(pi) {
   pi.registerTool(fileTool("delete_file", "Delete one memory file.", deleteFile))
 
   pi.on("tool_call", (event, ctx) => {
+    // Asked at the call: another extension can register a tool of the same name later.
+    if (READING_TOOLS.includes(event.toolName) && !isBuiltin(pi, event.toolName)) {
+      return { block: true, reason: "Only senpi's own " + event.toolName + " reads the memory files; this one belongs to another extension." }
+    }
+    if (!walksFiltered && ["grep", "find", "ls"].includes(event.toolName)) {
+      return { block: true, reason: "This senpi cannot keep a walk inside MEMORY_DIR, so the reflection child may only read single files." }
+    }
     if (event.toolName === "apply_patch") {
       const parsed = parseApplyPatchOps(event.input)
       if (!parsed.ok) {
@@ -360,10 +412,12 @@ export default function confineReflectionChildWrites(pi) {
         }
       }
     }
-    if (!policyApplied && (event.toolName === "edit" || event.toolName === "write")) {
-      return { block: true, reason: "This senpi cannot confine writes to MEMORY_DIR, so the reflection child may not write." }
+    if (!policyApplied && [...READING_TOOLS, "edit", "write"].includes(event.toolName)) {
+      return { block: true, reason: "This senpi cannot confine file access to MEMORY_DIR, so the reflection child has none." }
     }
     return undefined
   })
+  // Last: the parent keeps this run's edits only when the guard is in force.
+  if (policyApplied) writeFileSync(ROOTS.loaded, "", { mode: 0o600 })
 }
 `

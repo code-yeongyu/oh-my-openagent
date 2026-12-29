@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test"
 import { spawn, type ChildProcess } from "node:child_process"
 import { existsSync, realpathSync } from "node:fs"
-import { mkdir, mkdtemp, readFile, rm } from "node:fs/promises"
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
 import { hostname, tmpdir } from "node:os"
 import { join } from "node:path"
 
@@ -13,6 +13,7 @@ import {
   type ReservedRun,
 } from "@oh-my-opencode/memory-core"
 
+import { CHILD_CONFINEMENT_LOADED_FILENAME } from "./child-write-confinement"
 import { abandonReservationRun } from "./run-finalization"
 import { reconcileReflectionRuns } from "./run-reconciliation"
 import { writeRunJsonAtomic } from "./run-artifacts"
@@ -37,6 +38,7 @@ async function fixture() {
   const worktree = await createReflectionWorktree(repo, "run-1", identity.paths.worktrees)
   const runDir = join(identity.paths.reflection, "runs", "run-1")
   await mkdir(runDir, { recursive: true, mode: 0o700 })
+  await writeFile(join(runDir, CHILD_CONFINEMENT_LOADED_FILENAME), "")
   const deadline = Date.now() + 30_000
   const ledger = {
     version: 1 as const,
