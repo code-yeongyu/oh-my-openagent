@@ -33,7 +33,14 @@ export async function snapshotCheckout(
 ): Promise<void> {
   // The checkout is there already, so nothing but the free space limits its copy by default.
   const consume = await copyBudget(ctx.baseDir, ctx.maxCopyBytes ?? Number.POSITIVE_INFINITY)
-  await snapshot({ io, baseDir: ctx.baseDir, consume }, source, target)
+  try {
+    await snapshot({ io, baseDir: ctx.baseDir, consume }, source, target)
+  } catch (error) {
+    // What the file system refuses here, another backend may not need.
+    if (error instanceof Error && "code" in error && /^E[A-Z]+$/.test(String(error.code)))
+      throw new IsolationUnavailableError(`the checkout could not be copied: ${error.message}`)
+    throw error
+  }
 }
 
 async function snapshot(copying: Copying, source: string, target: string): Promise<void> {
@@ -74,7 +81,8 @@ async function snapshot(copying: Copying, source: string, target: string): Promi
   if (await exists(join(source, ".git"))) {
     // Without one of its objects the repository would be broken, so none may be passed over.
     await cp(io, ["-al"], source, target, [".git"], GONE)
-    await copy(copying, source, target, await gitRecords(source, ".git"))
+    const folder = (await lstat(join(source, ".git"))).isDirectory()
+    await copy(copying, source, target, folder ? await gitRecords(source, ".git") : [".git"])
   }
 
   // A nested repository is compared by git as well, wherever it lies.
@@ -97,7 +105,6 @@ async function snapshot(copying: Copying, source: string, target: string): Promi
 
 /** The files of a git directory that git rewrites: all but its objects, those of submodules and of git-lfs included. */
 async function gitRecords(source: string, path: string): Promise<string[]> {
-  if (!(await lstat(join(source, path))).isDirectory()) return [path]
   const records: string[] = []
   for (const entry of await entries(join(source, path))) {
     const child = `${path}/${entry.name}`

@@ -148,6 +148,11 @@ test("an ignored file that cannot be linked is passed over, but nothing of git's
     await take("ignored", refused)
     expect(warnings).toHaveBeenCalledTimes(1)
     await expect(take(".git", refused)).rejects.toBeInstanceOf(IsolationUnavailableError)
+    const taken = { id: "taken", baseDir, crossDevice: false }
+    await writeFile(join(baseDir, "file"), "")
+    await expect(snapshotCheckout(runtime, source, join(baseDir, "file"), taken)).rejects.toBeInstanceOf(
+      IsolationUnavailableError,
+    )
     await expect(take("ignored", "cp: error writing 'x': No space left on device\n")).rejects.toBeInstanceOf(
       IsolationUnavailableError,
     )
