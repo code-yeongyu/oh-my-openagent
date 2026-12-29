@@ -240,7 +240,7 @@ function processGroupExists(pid: number): boolean {
     process.kill(-pid, 0)
     return true
   } catch (error) {
-    return !isNoSuchProcess(error)
+    return !isGroupEnded(error)
   }
 }
 
@@ -248,10 +248,19 @@ function signalProcessGroup(pid: number, signal: NodeJS.Signals): void {
   try {
     process.kill(-pid, signal)
   } catch (error) {
-    if (!isNoSuchProcess(error)) {
+    if (!isGroupEnded(error)) {
       throw error
     }
   }
+}
+
+// macOS answers EPERM, not success as Linux does, for a group in which only ended processes are left that
+// their parent has not collected yet: no member can take a signal any more.
+function isGroupEnded(error: unknown): boolean {
+  return (
+    isNoSuchProcess(error) ||
+    (process.platform === "darwin" && error instanceof Error && "code" in error && error.code === "EPERM")
+  )
 }
 
 function isNoSuchProcess(error: unknown): boolean {

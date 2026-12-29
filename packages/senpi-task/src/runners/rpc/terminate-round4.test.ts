@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test"
-import { spawn, type ChildProcess } from "node:child_process"
+import { spawn, spawnSync, type ChildProcess } from "node:child_process"
+import { once } from "node:events"
 
 import { readProcessStartIdentity } from "../../platform/native-process"
 import { rememberRpcChildRootStart, terminateRpcChild } from "./terminate"
@@ -20,6 +21,11 @@ function alive(pid: number): boolean {
   } catch {
     return false
   }
+}
+function isZombie(pid: number): boolean {
+  return spawnSync("ps", ["-o", "stat=", "-p", String(pid)], { encoding: "utf8" })
+    .stdout.trim()
+    .startsWith("Z")
 }
 async function waitUntil(predicate: () => boolean, timeoutMs = 3000): Promise<void> {
   const deadline = Date.now() + timeoutMs
@@ -99,6 +105,30 @@ describe("terminate child identity round 4", () => {
     await waitUntil(() => !alive(grandchild))
     expect(alive(grandchild)).toBe(false)
   })
+
+  test.skipIf(process.platform !== "darwin")(
+    "on macOS a group with only an ended, uncollected member counts as ended",
+    async () => {
+      // The shell gives the job a group of its own and then becomes a program that never collects it.
+      const keeper = spawn("sh", ["-c", "set -m; true & echo $!; exec sleep 30"], {
+        stdio: ["ignore", "pipe", "ignore"],
+      })
+      const root = spawn("true", { stdio: "ignore" })
+      const rootExit = once(root, "exit")
+      try {
+        const [line] = await once(keeper.stdout, "data")
+        const group = Number(String(line).trim())
+        expect(group).toBeGreaterThan(0)
+        await rootExit
+        await waitUntil(() => isZombie(group))
+        Object.defineProperty(root, "pid", { value: group })
+        await terminateRpcChild(root, { sigkillDelayMs: 10 })
+        expect(isZombie(group)).toBe(true)
+      } finally {
+        keeper.kill("SIGKILL")
+      }
+    },
+  )
 
   test.skipIf(process.platform === "win32")(
     "a captured start that does not match a live foreign root sends no signal",
