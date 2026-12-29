@@ -11,6 +11,7 @@ import type {
   SuspensionReason,
   TaskAwaitingInput,
   TaskIsolationSpec,
+  ChildContextOrigin,
   TaskStatus,
 } from "./types"
 import type { TaskRunStats } from "./run-stats-types"
@@ -72,6 +73,7 @@ export type SpawnSpecV1 = {
   readonly prompt: string
   readonly instructions?: string
   readonly member_scoped_tool_names?: readonly string[]
+  readonly context_origin?: ChildContextOrigin
 }
 
 export type TaskSpawnSpec = LegacyProcessSpawnSpec | SpawnSpecV1

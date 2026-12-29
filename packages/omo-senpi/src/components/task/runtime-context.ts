@@ -31,6 +31,7 @@ export interface LiveTaskContext extends EngineRunHoldContext {
   }
   isIdle?(): boolean
   isProjectTrusted?(): boolean
+  readonly session?: { readonly grants: ReadonlySet<string> | undefined }
 }
 
 // The slice of senpi's ExtensionUIContext the task component drives (setStatus/setWidget power the
@@ -85,6 +86,7 @@ export class TaskRuntimeContext {
   #hasSessionUi = false
   #hasSessionMode = false
   #projectTrusted: boolean | undefined
+  #readsContextFiles = true
 
   constructor(cwd: string) {
     this.#cwd = cwd
@@ -118,6 +120,7 @@ export class TaskRuntimeContext {
     }
     if (typeof ctx.isIdle === "function") this.#idle = ctx.isIdle()
     if (typeof ctx.isProjectTrusted === "function") this.#projectTrusted = ctx.isProjectTrusted()
+    if (ctx.session !== undefined) this.#readsContextFiles = ctx.session.grants?.has("context.files") ?? true
   }
 
   clearUi(): void {
@@ -201,6 +204,11 @@ export class TaskRuntimeContext {
 
   mode(): string | undefined {
     return this.#mode
+  }
+
+  // Whether the parent session's grants let it read instruction files; its children never read more than it may.
+  readsContextFiles(): boolean {
+    return this.#readsContextFiles
   }
 
   // The parent session's project-trust decision at the last captured event; undefined until seen.

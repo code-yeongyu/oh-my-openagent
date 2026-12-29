@@ -6,6 +6,8 @@ import {
   refuseUnlistedProviderRequest,
   type EngineRefusalProbe,
 } from "../../provider-request-gate"
+import type { ChildSpec } from "../in-process"
+import { readChildContextFiles } from "./child-context-files"
 
 export type ChildResourceLoaderOptions = {
   readonly onProviderRequest?: () => void
@@ -23,6 +25,8 @@ export type ChildResourceLoaderOptions = {
   // Tools an engine-owned worker may run without asking (its own task tools); the preset itself is left to the
   // permission system's resolver.
   readonly allowTools?: readonly string[]
+  // Absent, the child reads no instruction files natively.
+  readonly contextFiles?: ChildSpec["contextFiles"]
 }
 
 // Use senpi's own loader as the single source of truth for builtin extensions, but suppress every
@@ -30,15 +34,25 @@ export type ChildResourceLoaderOptions = {
 // re-running the parent's agentDir/project extensions (including omo-senpi itself) in-process.
 export function createChildResourceLoader(options: ChildResourceLoaderOptions): ResourceLoader {
   const senpi = senpiBarrel()
+  const { cwd, contextFiles, settingsManager } = options
+  const agentDir = options.agentDir ?? senpi.getAgentDir()
   return new senpi.DefaultResourceLoader({
-    cwd: options.cwd,
-    agentDir: options.agentDir ?? senpi.getAgentDir(),
-    settingsManager: options.settingsManager,
+    cwd,
+    agentDir,
+    settingsManager,
     noExtensions: true,
     noSkills: true,
     noPromptTemplates: true,
     noThemes: true,
+    // The loader's own walk starts at the child's cwd, which for an isolated child is a clone without its parents.
     noContextFiles: true,
+    ...(contextFiles === undefined
+      ? {}
+      : {
+          agentsFilesOverride: () => ({
+            agentsFiles: readChildContextFiles({ cwd, agentDir, settingsManager, ...contextFiles }),
+          }),
+        }),
     ...(options.onProviderRequest === undefined && options.allowedProviders === undefined
       ? {}
       : {

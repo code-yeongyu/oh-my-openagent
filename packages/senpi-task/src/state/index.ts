@@ -19,6 +19,7 @@ export type {
   IsolationMergeResult,
   IsolationRecord,
   TaskIsolationSpec,
+  ChildContextOrigin,
   AwaitingInputReason,
   BackgroundMode,
   CostReportStatus,

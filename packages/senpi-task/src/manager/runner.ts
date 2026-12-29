@@ -46,8 +46,16 @@ export type RpcRunnerLike = {
 export function createInProcessManagedRunner(
   runner: InProcessRunnerLike,
   context: InProcessSessionContextProvider = () => ({}),
+  // Whether the parent session itself may read instruction files; its children read none when it may not.
+  readsContextFiles: () => boolean = () => true,
 ): ManagedRunner {
   const startStaged = runner.startStaged?.bind(runner)
+  const toChildSpec = (spec: ManagedStartSpec, session: InProcessSessionContext): ChildSpec => ({
+    ...toBaseChildSpec(spec, session),
+    ...(readsContextFiles()
+      ? { contextFiles: spec.contextOrigin === undefined ? {} : { origin: spec.contextOrigin } }
+      : {}),
+  })
   return {
     async start(spec: ManagedStartSpec): Promise<ManagedChildHandle> {
       const childSpec = toChildSpec(spec, context(spec))
@@ -128,7 +136,7 @@ export function rpcPersona(spec: Pick<ManagedStartSpec, keyof RpcPersona>): RpcP
   return persona
 }
 
-function toChildSpec(spec: ManagedStartSpec, context: InProcessSessionContext): ChildSpec {
+function toBaseChildSpec(spec: ManagedStartSpec, context: InProcessSessionContext): ChildSpec {
   return {
     ...(spec.onProviderRequest === undefined ? {} : { onProviderRequest: spec.onProviderRequest }),
     taskId: spec.taskId,
