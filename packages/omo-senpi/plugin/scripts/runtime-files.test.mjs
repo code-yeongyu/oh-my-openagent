@@ -61,11 +61,10 @@ describe("the SDK runtime file table", () => {
   })
 })
 
-// The installer is bundled self-contained, so it carries its own copy of this table (its required list); the committed
-// copy is the one a fresh build writes, which holds the two tables byte-equal (the design lane's ruling on security
-// review 6077124491: at 21a6cf8a43 the committed copy still said the root's old ceiling).
-describe("the committed installer's copy of the table", () => {
-  test("#given the committed plugin/scripts/install.mjs #then it is the fresh build of its sources", async () => {
+// The self-contained installer embeds the required list. Compare the built installer with a fresh
+// reproduction so the embedded list stays current.
+describe("the built installer's copy of the table", () => {
+  test("#given the built plugin/scripts/install.mjs #then it is the fresh build of its sources", async () => {
     expect(await checkInstallCliCurrent()).toEqual({ current: true })
   })
 })
