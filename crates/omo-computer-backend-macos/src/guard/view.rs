@@ -75,9 +75,4 @@ impl GuardView {
             None => report.is_lost() || report.is_input_back(now) || !tap.is_live(),
         }
     }
-
-    #[must_use]
-    pub fn has_ended(&self) -> bool {
-        self.ended_at().is_some()
-    }
 }
