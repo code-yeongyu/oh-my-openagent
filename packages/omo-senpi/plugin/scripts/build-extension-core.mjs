@@ -67,7 +67,6 @@ export {
   MEMORY_SYNC_WASM_NAME,
   MEMORY_SYNC_ASSET_NAMES,
   loroWasmSourcePath,
-  COMPUTER_PRELUDE_ASSET_NAME,
 } from "./build-extension-asset-sources.mjs"
 export {
   GATEWAY_STORE_WORKER_NAME,

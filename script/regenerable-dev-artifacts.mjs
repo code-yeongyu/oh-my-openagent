@@ -4,7 +4,7 @@ import { join } from "node:path"
 import { pathToFileURL } from "node:url"
 import { isRegenerableDevArtifact, REGENERABLE_DEV_ARTIFACTS } from "./release-state-paths.mjs"
 
-export { isRegenerableDevArtifact, REGENERABLE_DEV_ARTIFACTS }
+export { isRegenerableDevArtifact }
 
 export function listBuiltDevArtifacts(root) {
   const files = []
