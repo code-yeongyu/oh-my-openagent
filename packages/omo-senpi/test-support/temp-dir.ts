@@ -3,6 +3,8 @@ import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
+import { removeTree } from "../../../test-support/remove-tree"
+
 /** A temp dir removed when the calling test finishes; call it from a test or a beforeEach (#9766). */
 export function testTempDir(prefix: string): string {
   const dir = mkdtempSync(join(tmpdir(), prefix))
@@ -19,10 +21,10 @@ export function testTempCwd(prefix: string): string {
   const previous = process.cwd()
   const dir = mkdtempSync(join(tmpdir(), prefix))
   process.chdir(dir)
-  onTestFinished(() => {
+  onTestFinished(async () => {
     // Leave it first: Windows refuses to remove the working directory.
     process.chdir(previous)
-    rmSync(dir, { recursive: true, force: true })
+    await removeTree(dir)
   })
   return dir
 }

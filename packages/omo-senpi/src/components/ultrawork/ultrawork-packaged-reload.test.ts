@@ -22,9 +22,9 @@ describe("omo-senpi ultrawork packaged reload", () => {
   it("#given the packaged extension reloaded uncached #when the same session triggers on the second load #then injects the reminder not the full directive", async () => {
     // The full plugin also warms a real task host once the session starts a delegating call (#15558). Own its short
     // socket/temp root, observe each warmup's directory removal, and retain its spawn handle (#9766).
-    testTempCwd("omo-ulw-reload-cwd-")
     const root = mkdtempSync(join(reloadRootParent(), "omo-ulw-reload-"))
     const hosts: ReloadHost[] = []
+    const otherChildren: Promise<void>[] = []
     const sessions: FakeExtensionAPI[] = []
     const pinned = {
       TMPDIR: root,
@@ -54,6 +54,20 @@ describe("omo-senpi ultrawork packaged reload", () => {
         }),
       { timeout: RELOAD_CLEANUP_HOOK_TIMEOUT_MS },
     )
+    // Children started without a cwd inherit the temp one, and Windows refuses to remove a live process's working
+    // directory: the extension lists processes at startup and does not wait for it (PowerShell on Windows). So these run
+    // in order after the cleanup above has stopped the hosts: every other child exits, then the directory goes. It is
+    // created before the TMPDIR pin, outside root.
+    onTestFinished(() => Promise.all(otherChildren).then(() => undefined), { timeout: RELOAD_CLEANUP_HOOK_TIMEOUT_MS })
+    testTempCwd("omo-ulw-reload-cwd-")
+    const trackChild = (child: childProcess.ChildProcess): void => {
+      otherChildren.push(
+        new Promise((resolve) => {
+          child.once("exit", () => resolve())
+          child.once("error", () => resolve())
+        }),
+      )
+    }
     Object.assign(process.env, pinned)
     // The warmups below are observed by their directory, which warmTaskHost creates under os.tmpdir(). If an earlier
     // file detached process.env, the pin never reaches os.tmpdir() and the wait would hang until the body timeout (#10846).
@@ -68,7 +82,19 @@ describe("omo-senpi ultrawork packaged reload", () => {
           if (ownsHostSocket(args[1], root)) {
             const exited = new Promise<void>((resolve) => child.once("exit", () => resolve()))
             hosts.push({ child, exited })
-          }
+          } else trackChild(child)
+          return child
+        },
+      }),
+    )
+    const execFile = childProcess.execFile
+    const execFileSpy = spyOn(childProcess, "execFile")
+    restores.push(() => execFileSpy.mockRestore())
+    execFileSpy.mockImplementation(
+      new Proxy(execFile, {
+        apply(target, thisArg, args) {
+          const child: childProcess.ChildProcess = Reflect.apply(target, thisArg, args)
+          trackChild(child)
           return child
         },
       }),
