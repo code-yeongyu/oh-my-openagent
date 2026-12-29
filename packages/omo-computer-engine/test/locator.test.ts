@@ -94,7 +94,8 @@ test.each([
   })
 })
 
-test("a helper that may not be executed is refused by name", () => {
+// Windows has no execute permission to take away, and no release of the engine for it reads one.
+test.skipIf(process.platform === "win32")("a helper that may not be executed is refused by name", () => {
   const packageDir = installed("package", "darwin-arm64")
   chmodSync(join(dirOf(packageDir), "omo-computer-presence-helper"), 0o644)
 
