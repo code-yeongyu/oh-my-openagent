@@ -7,6 +7,7 @@ Stdio MCP server `ast_grep` (bin `omo-ast-grep`) with the tools `search`, `rewri
 | Task | Location |
 |------|----------|
 | Add/modify a tool schema | `src/mcp.ts` (tool defs) + `src/tools/*.ts` |
+| Finding `sg`, and downloading it on the first call | `src/sg-path.ts` |
 | sg process invocation, timeouts | `src/sg-runner.ts` |
 | Pattern validation hints; `force` bypasses the hard rejections | `src/pattern-hints.ts` |
 | Match and diagnostic normalization | `src/normalize.ts` |

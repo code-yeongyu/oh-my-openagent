@@ -1,5 +1,5 @@
 import { existsSync, statSync } from "node:fs"
-import { dirname } from "node:path"
+import { dirname, isAbsolute } from "node:path"
 import { fileURLToPath } from "node:url"
 
 import type { ComponentContext, OmoSenpiComponent, SenpiExtensionAPI } from "../../extension/types"
@@ -17,6 +17,21 @@ const PROJECT_CWD_ENV = "OMO_AST_GREP_PROJECT_CWD"
 // Lets a bun-compiled host binary (process.execPath) execute the staged script;
 // inert for node and for the bun interpreter itself.
 const BUN_BE_BUN_ENV = "BUN_BE_BUN"
+// senpi starts an MCP server with HOME, PATH and a few more names. These decide whether and how the server may download
+// sg.
+const FORWARDED_ENV = [
+  "OMO_OFFLINE",
+  "SENPI_OFFLINE",
+  "PI_OFFLINE",
+  "HTTPS_PROXY",
+  "https_proxy",
+  "NO_PROXY",
+  "no_proxy",
+  "NODE_EXTRA_CA_CERTS",
+] as const
+// These decide which program runs. A relative path would name a file of whatever project is open, so only an absolute one
+// is passed on.
+const FORWARDED_LOCATIONS = ["OMO_HOME", "OMO_AST_GREP_SG_PATH"] as const
 
 export function createAstGrepComponent(options: AstGrepComponentOptions = {}): OmoSenpiComponent {
   const env = options.env ?? process.env
@@ -50,7 +65,11 @@ export function createAstGrepComponent(options: AstGrepComponentOptions = {}): O
         args: [entry, "mcp"],
         // The runtime reads its own configuration from the folder it starts in; the project comes in the environment.
         cwd: dirname(entry),
-        env: { [PROJECT_CWD_ENV]: env[PROJECT_CWD_ENV] ?? resolveCwd(), [BUN_BE_BUN_ENV]: "1" },
+        env: {
+          ...forwardedEnv(env),
+          [PROJECT_CWD_ENV]: env[PROJECT_CWD_ENV] ?? resolveCwd(),
+          [BUN_BE_BUN_ENV]: "1",
+        },
         enabled: true,
         lifecycle: "lazy",
         // The three tools cost ~2K prompt tokens per request and ~1.6% of sessions call them. Search
@@ -60,6 +79,21 @@ export function createAstGrepComponent(options: AstGrepComponentOptions = {}): O
       })
     },
   }
+}
+
+function forwardedEnv(env: Record<string, string | undefined>): Record<string, string> {
+  const forwarded: Record<string, string> = {}
+  for (const name of FORWARDED_ENV) {
+    const value = env[name]
+    if (value !== undefined) forwarded[name] = value
+  }
+  for (const name of FORWARDED_LOCATIONS) {
+    const path = env[name]?.trim()
+    if (path && isAbsolute(path)) forwarded[name] = path
+  }
+  // Node's fetch ignores the proxy variables unless this is set; Bun always reads them.
+  if (env["HTTPS_PROXY"] || env["https_proxy"]) forwarded["NODE_USE_ENV_PROXY"] = "1"
+  return forwarded
 }
 
 function resolvePackagedAstGrepEntry(importerUrl: string = import.meta.url): string {

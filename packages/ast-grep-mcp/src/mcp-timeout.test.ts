@@ -1,6 +1,58 @@
 import { describe, expect, it, jest } from "bun:test"
 import { PassThrough, Writable } from "node:stream"
-import { runMcpStdioServer } from "./mcp"
+import { handleAstGrepMcpRequest, runMcpStdioServer } from "./mcp"
+
+describe("ast_grep MCP call limit", () => {
+  const rewrite = (timeoutMs: number) => ({
+    jsonrpc: "2.0",
+    id: "first",
+    method: "tools/call",
+    params: { name: "rewrite", arguments: { pattern: "a", rewrite: "b", timeoutMs } },
+  })
+
+  it("#given a first call whose install outlasts timeoutMs #when it ends #then the call times out and the rewrite never runs", async () => {
+    let rewrites = 0
+
+    const response = await handleAstGrepMcpRequest(rewrite(1_000), {
+      resolveSgPath: (signal) =>
+        new Promise((resolve) => signal?.addEventListener("abort", () => resolve("/stub/sg"), { once: true })),
+      executors: {
+        rewrite: async () => {
+          rewrites += 1
+          return { ok: true } as never
+        },
+      },
+    })
+
+    expect(JSON.stringify(response?.result)).toContain("TIMEOUT")
+    expect(rewrites).toBe(0)
+  })
+
+  it("#given an install that used part of timeoutMs #when the tool runs #then it gets only the rest", async () => {
+    let given = 0
+    const { now } = performance
+    let clock = 0
+    performance.now = () => clock
+    try {
+      await handleAstGrepMcpRequest(rewrite(60_000), {
+        resolveSgPath: () => {
+          clock += 20_000
+          return "/stub/sg"
+        },
+        executors: {
+          rewrite: async (input: { timeoutMs: number }) => {
+            given = input.timeoutMs
+            return { ok: true } as never
+          },
+        },
+      })
+    } finally {
+      performance.now = now
+    }
+
+    expect(given).toBe(40_000)
+  })
+})
 
 describe("ast_grep MCP hung-call abort", () => {
   it("#given a hung tool call #when the parent process disappears #then the active sg call is aborted", async () => {
