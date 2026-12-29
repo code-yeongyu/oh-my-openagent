@@ -11,6 +11,10 @@ import { MacSession } from "./session.ts"
 const FAKE = `
 const role = process.argv[2]
 const emit = (value) => process.stdout.write(JSON.stringify(value) + "\\n")
+if (process.argv.includes("--console")) {
+  emit({ ctl: "console", console: { readable: true, onConsole: true, loginDone: true, screenLocked: false } })
+  process.exit(0)
+}
 let index = 0
 let stopping = false
 let finalPending = false
@@ -18,12 +22,14 @@ const key = () => emit({ t: Date.now(), kind: "typed", index: index++, char: "a"
 emit(role === "typist" ? { ctl: "hello", pid: process.pid, window: 1, frontmost: true } : { ctl: "ready", role })
 for await (const line of console) {
   const [command] = line.trim().split(" ")
-  if (command === "quit") process.exit(0)
   if (command === "reset") emit({ ctl: "reset" })
   if (command === "type" || command === "key") key()
   if (command === "start") emit({ t: Date.now(), kind: "start" })
   if (command === "stop") stopping = true
-  if (command === "final" && stopping) {
+  if (command === "final" && stopping && process.argv.includes("7")) {
+    emit({ t: Date.now(), kind: "stop", pendingReads: 0, pendingRegistrations: 0 })
+    emit({ t: Date.now() + 1, kind: "fault", signal: "typing", detail: "final field read timed out" })
+  } else if (command === "final" && stopping) {
     finalPending = true
     emit({ ctl: "draining" })
   }
@@ -41,7 +47,7 @@ const fake = (role: string): string => {
   const script = join(dir, "fake.mjs")
   writeFileSync(script, FAKE)
   const path = join(dir, role)
-  writeFileSync(path, `#!/bin/sh\nexec '${process.execPath}' '${script}' ${role}\n`)
+  writeFileSync(path, `#!/bin/sh\nexec '${process.execPath}' '${script}' ${role} "$@"\n`)
   chmodSync(path, 0o755)
   return path
 }
@@ -89,6 +95,34 @@ describe("a recording segment's stop", () => {
       } finally {
         jest.useRealTimers()
         observeWait.mockRestore()
+        await session.close()
+      }
+    },
+  )
+
+  // Target pid 7 makes the fake recorder fail its final read, as the real one does when the user's app is too busy.
+  test.skipIf(process.platform === "win32")(
+    "a final field read that failed ends the segment and names it",
+    async () => {
+      const helpers = {
+        recorder: fake("recorder"),
+        typist: fake("typist"),
+        planter: "",
+        typistApp: "",
+        idle: "",
+        idleApp: "",
+      }
+      const session = await MacSession.open({ helpers, targetPids: [7], withPlanter: false })
+      try {
+        const nextEvent = session.nextEvent.bind(session)
+        const afterWindow = spyOn(session, "nextEvent").mockImplementation((match, timeoutMs, what) => {
+          const event = nextEvent(match, timeoutMs, what)
+          if (what === "a keystroke after the window") session.typist?.send("key")
+          return event
+        })
+        const events = await session.segment(async () => {}, 0).finally(() => afterWindow.mockRestore())
+        expect(summarize(events).faults).toContain("typing: final field read timed out")
+      } finally {
         await session.close()
       }
     },

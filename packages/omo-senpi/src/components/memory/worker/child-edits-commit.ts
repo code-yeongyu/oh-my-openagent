@@ -3,6 +3,8 @@ import { join } from "node:path"
 
 import { quoteUnsafeDescription, type ReflectionWorktree } from "@oh-my-opencode/memory-core"
 
+import { CHILD_CONFINEMENT_LOADED_FILENAME } from "./child-write-confinement"
+
 const GIT_TIMEOUT_MS = 30_000
 const MAX_MESSAGE_CHARS = 16 * 1024
 
@@ -33,6 +35,9 @@ export async function commitReflectionChildEdits(
   },
 ): Promise<ChildEditsCommit> {
   if (await gitAdministrationChanged(worktree)) return { status: "untouched" }
+  if ((await readOptional(join(input.runDir, CHILD_CONFINEMENT_LOADED_FILENAME))) === null) {
+    return failed("the child's guard", "it was not in force, so none of this run's edits are kept")
+  }
   const status = await git(worktree, ["status", "--porcelain=v1", "-z", "--untracked-files=all"])
   if (status.code !== 0) return failed("git status", status.stderr)
   const paths = porcelainPaths(status.stdout)

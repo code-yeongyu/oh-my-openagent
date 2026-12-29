@@ -118,6 +118,19 @@ jobs:
           cargo test -p omo-computer-backend-win32 --locked
           cargo test -p omo-computer-engine --locked
 
+      # Every order of the input guard's threads. The --cfg builds its own dependencies, so the caches stay apart.
+      # cargo test also succeeds when no test matches, so the count is checked.
+      - name: Input guard under every interleaving (Loom)
+        if: matrix.os == 'ubuntu-22.04'
+        shell: bash
+        env:
+          RUSTFLAGS: --cfg loom
+          CARGO_TARGET_DIR: target/loom
+        run: |
+          set -euo pipefail
+          cargo test --release --locked -p omo-computer-backend-macos --lib interleavings | tee "$RUNNER_TEMP/loom.log"
+          grep -E '^test result: ok\. [1-9][0-9]* passed' "$RUNNER_TEMP/loom.log"
+
       - name: Install JavaScript dependencies
         run: bun install --frozen-lockfile --ignore-scripts
 

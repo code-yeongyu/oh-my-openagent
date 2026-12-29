@@ -2,9 +2,11 @@ import { afterEach, expect, test } from "bun:test"
 import { existsSync, realpathSync, symlinkSync } from "node:fs"
 import { mkdtemp, mkdir, readFile, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
-import { join } from "node:path"
+import { basename, dirname, join } from "node:path"
 import { GitMemoryRepo, createReflectionWorktree, discardReflectionWorktree } from "@oh-my-opencode/memory-core"
+import { CHILD_CONFINEMENT_LOADED_FILENAME } from "./child-write-confinement"
 import { prepareReflectionSpawn } from "./spawn-payload"
+import type { PrepareReflectionSpawnInput } from "./spawn-types"
 import { rmEfaultTolerant } from "../teardown.test-support"
 
 const roots: string[] = []
@@ -26,7 +28,7 @@ async function payload(dream: boolean, options: { readonly loadExtensions?: true
     "---\ndescription: Legacy target\n---\n[[notes/token=abc123456.md]]\n",
   )
   try {
-    const prepared = await prepareReflectionSpawn({
+    const input: PrepareReflectionSpawnInput = {
       run: {
         runId: dream ? "dream-audit" : "reflection-audit",
         request: dream
@@ -46,8 +48,9 @@ async function payload(dream: boolean, options: { readonly loadExtensions?: true
       systemTokenBudget: 30000,
       systemTokenTarget: 24000,
       ...(options.loadExtensions === true ? { loadExtensions: true } : {}),
-    })
-    return { prepared, parentRepo: repo.dir }
+    }
+    const prepared = await prepareReflectionSpawn(input)
+    return { prepared, parentRepo: repo.dir, prepareAgain: () => prepareReflectionSpawn(input) }
   } finally {
     if (options.keepWorktree !== true) {
       await discardReflectionWorktree(repo, worktree.dir, worktree.branch)
@@ -103,6 +106,74 @@ test("#given a reflection run #when it starts #then it carries the system token 
   expect(prepared).toMatchObject({ kind: "reflection", systemTokenBudget: 30000, systemTokenTarget: 24000 })
 })
 
+test("#given a reflection or dream run #when it starts #then its task text names every input, and the child may read each one", async () => {
+  for (const dream of [false, true]) {
+    const { prepared } = await payload(dream)
+    const task = await readFile(prepared.paths.prompt, "utf8")
+    const inputs = Object.entries(prepared.env).filter(([name]) =>
+      /^(TRANSCRIPT|COMMIT_MESSAGE|SYSTEM_TOKENS|SKILLS_USAGE|MEMORY_USAGE|DREAM_STATE|DREAM_POLICY|AUDIT)_PATH$/.test(
+        name,
+      ),
+    )
+    expect(inputs).toHaveLength(dream ? 8 : 3)
+    for (const [name, path] of inputs) expect(task).toContain(`\n${name}=${path}\n`)
+    expect(task).toContain(`\nSYSTEM_TOKEN_TARGET=${prepared.env.SYSTEM_TOKEN_TARGET}\n`)
+
+    const reads = inputs.map(([, path]) => ({
+      operation: "read",
+      canonicalPath: realpathOf(path ?? ""),
+      toolName: "read",
+    }))
+    const { answers } = await probeConfinement(prepared, "policy", reads)
+    expect(answers).toEqual(reads.map(() => ({ allow: true })))
+  }
+})
+
+test.skipIf(process.platform === "win32")(
+  "#given a second path to the run's folder #when the child reads an input by it #then it is the same file and allowed",
+  async () => {
+    const { prepared } = await payload(false)
+    const alias = `${prepared.paths.sessionDir}-alias`
+    symlinkSync(prepared.paths.sessionDir, alias)
+
+    const { answers } = await probeConfinement(prepared, "policy", [
+      { operation: "read", canonicalPath: join(alias, basename(prepared.paths.transcript)), toolName: "read" },
+      { operation: "read", canonicalPath: join(alias, basename(prepared.paths.persona)), toolName: "read" },
+    ])
+
+    expect(answers.map((answer) => (answer as { allow: boolean }).allow)).toEqual([true, false])
+  },
+)
+
+test("#given a run directory an earlier attempt used #when the next attempt is prepared #then the proof of the earlier guard is gone", async () => {
+  const { prepared, prepareAgain } = await payload(false, { keepWorktree: true })
+  const proof = join(prepared.paths.sessionDir, CHILD_CONFINEMENT_LOADED_FILENAME)
+  await writeFile(proof, "")
+
+  await prepareAgain()
+
+  expect(existsSync(proof)).toBe(false)
+})
+
+const realpathOf = (path: string) => join(realpathSync.native(dirname(path)), basename(path))
+
+test("#given a senpi whose walks ask no policy per entry #when the child uses its tools #then single files are readable and walks are refused", async () => {
+  const { prepared } = await payload(false)
+
+  const { answers } = await probeConfinement(
+    prepared,
+    "unfiltered",
+    ["read", "grep", "find", "ls"].map((toolName) => ({ mode: "tool_call", toolName, input: { path: "." } })),
+  )
+
+  expect(answers.map((answer) => (answer as { block?: boolean } | null)?.block ?? false)).toEqual([
+    false,
+    true,
+    true,
+    true,
+  ])
+})
+
 const PROBE_BOUND_MS = 15_000
 const PROBE_SCRIPT = `
 const [extensionPath, host, requestsJson] = process.argv.slice(1)
@@ -114,12 +185,14 @@ const pi = {
   on(event, handler) {
     if (event === "tool_call") handlers.push(handler)
   },
-  ...(host === "policy"
+  ...(host !== "legacy"
     ? {
         registerFilesystemPolicy(policy) {
           policies.push(policy)
-          return { applied: true, entryPruning: true }
+          return host === "unfiltered" ? { applied: true } : { applied: true, entryPruning: true }
         },
+        getAllTools: () =>
+          ["read", "grep", "find", "ls"].map((name) => ({ name, sourceInfo: { source: "builtin", path: "builtin:" + name } })),
       }
     : {}),
 }
@@ -140,7 +213,7 @@ process.stdout.write(JSON.stringify({ policies: policies.length, handlers: handl
 
 async function probeConfinement(
   prepared: Awaited<ReturnType<typeof payload>>["prepared"],
-  host: "policy" | "legacy",
+  host: "policy" | "legacy" | "unfiltered",
   requests: readonly Record<string, unknown>[],
 ) {
   const extension = prepared.args[prepared.args.indexOf("--extension") + 1]
@@ -169,7 +242,7 @@ async function probeConfinement(
   }
 }
 
-test("#given a reflection or dream child #when it writes by absolute path #then only its own worktree and commit message are writable, never the parent repository (#17576)", async () => {
+test("#given a reflection or dream child #when it writes by absolute path #then only its own worktree and commit message are writable, and the parent repository is out of reach (#17576)", async () => {
   for (const dream of [false, true]) {
     // given
     const { prepared, parentRepo } = await payload(dream)
@@ -204,13 +277,13 @@ test("#given a reflection or dream child #when it writes by absolute path #then 
       false,
       false,
       false,
-      true,
+      false,
     ])
     expect((result.answers[3] as { reason: string }).reason).toContain(`MEMORY_DIR=${worktree}`)
   }
 })
 
-test("#given a senpi without the filesystem policy API #when the reflection child edits or writes #then every write is blocked and reads pass", async () => {
+test("#given a senpi without the filesystem policy API #when the reflection child edits or writes #then every file access is blocked", async () => {
   // given
   const { prepared } = await payload(false)
   const worktree = prepared.env.MEMORY_DIR ?? ""
@@ -227,7 +300,7 @@ test("#given a senpi without the filesystem policy API #when the reflection chil
   expect(result.answers.map((answer) => (answer as { block?: boolean } | null)?.block ?? false)).toEqual([
     true,
     true,
-    false,
+    true,
   ])
 })
 

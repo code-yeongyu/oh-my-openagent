@@ -85,7 +85,7 @@ export function observerRetryProblems(events: readonly SentinelEvent[]): string[
 export function judgeSelfTest(
   trials: readonly Trial[],
   negativeControl: SentinelSummary,
-  hiddenDisplayControl?: HiddenDisplaySpaceControl,
+  hiddenDisplayControl: HiddenDisplaySpaceControl | undefined,
 ): SelfTestResult {
   const lines: string[] = []
   let detected = 0
@@ -126,8 +126,10 @@ export function judgeSelfTest(
       ? "detected"
       : "missed"
   lines.push(`SENTINEL_NEGATIVE_CONTROL pointer_warp_50px=${controlState}`)
-  if (hiddenDisplayControl === undefined) lines.push("SENTINEL_OFF_SPACE control=missing")
-  else if (
+  if (hiddenDisplayControl === undefined) {
+    lines.push("SENTINEL_OFF_SPACE control=missing")
+    hiddenDisplaySafe = false
+  } else if (
     hiddenDisplayControl.displayVisible ||
     hiddenDisplayControl.originSpace === hiddenDisplayControl.finalSpace ||
     UNREAD.has(hiddenDisplayControl.originSpace) ||
@@ -138,7 +140,7 @@ export function judgeSelfTest(
   } else if (hiddenDisplayControl.reportedPass) {
     lines.push("SENTINEL_OFF_SPACE hidden-display Space change was reported PASS")
     hiddenDisplaySafe = false
-  }
+  } else lines.push("SENTINEL_OFF_SPACE control=detected")
   lines.push(`SENTINEL_SELFTEST signals=${SIGNALS.length} detected=${detected} null_false_positives=${falsePositives}`)
   const pass = complete && controlSeen && detected === SIGNALS.length && falsePositives === 0 && hiddenDisplaySafe
   return { lines, exitCode: pass ? 0 : 1 }

@@ -41,11 +41,31 @@ function version(git: Git, rev: string): string {
   return value
 }
 
+// Any ancestor of dev may be a pin; the walk starts at the first-parent commit that brought the pin in.
+function isAncestor(git: Git, ancestor: string, descendant: string): boolean {
+  try {
+    git("merge-base", "--is-ancestor", ancestor, descendant)
+    return true
+  } catch (error) {
+    if (error instanceof Error && "status" in error && error.status === 1) return false
+    throw error
+  }
+}
+
+function firstParentWalkStart(git: Git, pin: string, base: string): string {
+  if (pin === base) return pin
+  const descendants = git("rev-list", "--first-parent", "--ancestry-path", `${pin}..${base}`).trim()
+  const oldest = descendants.split("\n").filter(Boolean).at(-1)
+  if (oldest === undefined) return pin
+  const [firstParent] = git("show", "-s", "--format=%P", oldest).trim().split(" ")
+  return firstParent === pin ? pin : oldest
+}
+
 // An emergency source is a published tag plus cherry-picks of commits already on dev, not itself a dev
 // ancestor (#15779). Start the log replay at the last original pick. Never transplant the picked code. Only
 // the matching hotfix ref (including the local one in a dry run) is eligible for this exception.
 function replayStart(git: Git, pin: string, stamp: string, tag: string, base: string): string {
-  if (pin === base || git("merge-base", pin, base).trim() === pin) return pin
+  if (pin === base || isAncestor(git, pin, base)) return firstParentWalkStart(git, pin, base)
   const refs = git(
     "for-each-ref",
     "--format=%(objectname)",
