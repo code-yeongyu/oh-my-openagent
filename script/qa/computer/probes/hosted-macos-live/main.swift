@@ -86,7 +86,7 @@ case "post-key":
       fail("post-key: CGEvent creation failed")
     }
     if tag != 0 { event.setIntegerValueField(.eventSourceUserData, value: tag) }
-    event.post(tap: .cghidEventTap)
+    ConsoleInput.post(event, "key")
   }
   emit(["posted": true, "tag": tag, "postEventPreflight": CGPreflightPostEventAccess()])
 case "dialogs":

@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { tmpdir } from "node:os"
+import { CONSOLE_SWIFT } from "../sentinel/console.ts"
 import { startFixture } from "./hosted-macos-live-apps.ts"
 import { run, until } from "./hosted-macos-live-host.ts"
 import { type Cell, decidePidRow, echoed } from "./hosted-macos-live-pid-route-rule.ts"
@@ -95,6 +96,41 @@ async function matrix(rig: Rig, firstTag: number): Promise<Cell[]> {
   return cells
 }
 
+/** Compiles and ad-hoc signs the Swift fixture and helper; returns the binary's path. */
+function buildFixture(scratch: string): string {
+  const binary = join(scratch, "omo-p2-fixture")
+  const sourceDir = join(import.meta.dir, "hosted-macos-live")
+  const sources = [
+    "main.swift",
+    "output.swift",
+    "accessibility.swift",
+    "pidroute.swift",
+    "spaces.swift",
+    "fixture.swift",
+    "events.swift",
+    "capture.swift",
+    "symbols.swift",
+  ].map((name) => join(sourceDir, name))
+  const built = run("/usr/bin/xcrun", [
+    "swiftc",
+    "-O",
+    "-o",
+    binary,
+    ...sources,
+    CONSOLE_SWIFT,
+    "-framework",
+    "AppKit",
+    "-framework",
+    "ApplicationServices",
+    "-framework",
+    "ScreenCaptureKit",
+  ])
+  if (built.code !== 0) throw new Error("fixture helper build failed")
+  const signed = run("/usr/bin/codesign", ["-f", "-s", "-", "-i", "dev.omo.computer.p2.fixture", binary])
+  if (signed.code !== 0) throw new Error("fixture helper signing failed")
+  return binary
+}
+
 async function main(): Promise<number> {
   const image = process.env.PROBE_IMAGE
   if (
@@ -114,35 +150,7 @@ async function main(): Promise<number> {
   let stopOff: (() => void) | undefined
   try {
     scratch = realpathSync(mkdtempSync(join(process.env.RUNNER_TEMP ?? tmpdir(), "omo-p2-pid-route-")))
-    const binary = join(scratch, "omo-p2-fixture")
-    const sourceDir = join(import.meta.dir, "hosted-macos-live")
-    const sources = [
-      "main.swift",
-      "output.swift",
-      "accessibility.swift",
-      "pidroute.swift",
-      "spaces.swift",
-      "fixture.swift",
-      "events.swift",
-      "capture.swift",
-      "symbols.swift",
-    ].map((name) => join(sourceDir, name))
-    const built = run("/usr/bin/xcrun", [
-      "swiftc",
-      "-O",
-      "-o",
-      binary,
-      ...sources,
-      "-framework",
-      "AppKit",
-      "-framework",
-      "ApplicationServices",
-      "-framework",
-      "ScreenCaptureKit",
-    ])
-    if (built.code !== 0) throw new Error("fixture helper build failed")
-    const signed = run("/usr/bin/codesign", ["-f", "-s", "-", "-i", "dev.omo.computer.p2.fixture", binary])
-    if (signed.code !== 0) throw new Error("fixture helper signing failed")
+    const binary = buildFixture(scratch)
     started = await startFixture(binary, scratch, ["240"], "echo")
     const rig: Rig = { invoke: directInvoke(binary), fixture: started.fixture, frame: started.frame }
     safeFixture(rig.fixture, rig.frame)
