@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 
 pub struct Native {
     pub ipc: Arc<SwaySocket>,
-    pub runner: ProcessRunner,
+    pub display: PathBuf,
     pub grim: bool,
 }
 pub enum Service {
@@ -35,14 +35,17 @@ impl Seat {
         sway::tree(&ipc).ok()?;
         let link = Arc::new(Link::new().ok()?);
         let screens = Screens::connect(socket, &link)?;
-        let mut runner = ProcessRunner(display);
+        let mut runner = ProcessRunner {
+            display: &display,
+            ipc: &ipc,
+        };
         let grim = screens
             .displays()
             .first()
             .is_some_and(|output| grim::probe(&mut runner, output).is_ok());
         let native = Native {
             ipc: Arc::new(ipc),
-            runner,
+            display,
             grim,
         };
         Some(Self {

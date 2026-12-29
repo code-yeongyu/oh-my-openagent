@@ -1,5 +1,5 @@
 //! Native sway exposes reads only, even to a caller using the Backend directly.
-use super::super::{command::ProcessRunner, seat::Native};
+use super::super::seat::Native;
 use super::*;
 use crate::screens::Screens;
 use crate::sway::SwaySocket;
@@ -14,7 +14,7 @@ fn native(path: &Path) -> (WaylandBackend, Compositor) {
     let screens = Arc::new(Screens::connect(ours, &link).unwrap());
     let service = Service::Sway(Native {
         ipc,
-        runner: ProcessRunner("unused".into()),
+        display: "unused".into(),
         grim: false,
     });
     let backend = WaylandBackend::with(

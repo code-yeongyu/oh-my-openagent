@@ -25,16 +25,22 @@ impl SwaySocket {
             peer: socket_peercred(display)?,
         })
     }
+
+    /// Both IPC and screencopy must reach the compositor that owns the screen connection.
+    pub fn connect(&self, path: &Path, deadline: Deadline) -> io::Result<UnixStream> {
+        let stream = deadline.connect(path)?;
+        let peer = socket_peercred(&stream)?;
+        if peer.pid != self.peer.pid || peer.uid != self.peer.uid {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+        Ok(stream)
+    }
 }
 
 impl SwayIpc for SwaySocket {
     fn get_tree(&self) -> io::Result<Vec<u8>> {
         let deadline = Deadline::start();
-        let mut stream = deadline.connect(&self.path)?;
-        let peer = socket_peercred(&stream)?;
-        if peer.pid != self.peer.pid || peer.uid != self.peer.uid {
-            return Err(io::ErrorKind::PermissionDenied.into());
-        }
+        let mut stream = self.connect(&self.path, deadline)?;
         let mut request = &REQUEST[..];
         while !request.is_empty() {
             deadline.wait(&stream, PollFlags::OUT)?;

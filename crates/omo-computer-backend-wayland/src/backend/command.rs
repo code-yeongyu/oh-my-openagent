@@ -1,24 +1,35 @@
 //! Bound both stdout and exit: a stopped grim may keep its pipe open or close it first.
 use crate::deadline::Deadline;
+use crate::sway::SwaySocket;
 use rustix::event::PollFlags;
 use rustix::fs::{fcntl_getfl, fcntl_setfl, OFlags};
 use rustix::process::{pidfd_open, Pid, PidfdFlags};
 use std::io::{self, Read};
+use std::os::fd::OwnedFd;
+use std::path::Path;
 use std::process::{Child, Command, Stdio};
 
 pub trait CommandRunner {
     fn run(&mut self, program: &str, args: &[String]) -> io::Result<Vec<u8>>;
 }
 
-pub struct ProcessRunner(pub std::path::PathBuf);
-impl CommandRunner for ProcessRunner {
+pub struct ProcessRunner<'a> {
+    pub display: &'a Path,
+    pub ipc: &'a SwaySocket,
+}
+
+impl CommandRunner for ProcessRunner<'_> {
     fn run(&mut self, program: &str, args: &[String]) -> io::Result<Vec<u8>> {
         let deadline = Deadline::start();
+        let display = self.ipc.connect(self.display, deadline)?;
+        deadline.remaining()?;
+        // grim reads no stdin. Let Command map the verified CLOEXEC socket to fd 0
+        // in this child only. libwayland consumes it instead of reopening a path.
         let mut child = Command::new(program)
             .args(args)
-            .env_remove("WAYLAND_SOCKET")
-            .env("WAYLAND_DISPLAY", &self.0)
-            .stdin(Stdio::null())
+            .env_remove("WAYLAND_DISPLAY")
+            .env("WAYLAND_SOCKET", "0")
+            .stdin(Stdio::from(OwnedFd::from(display)))
             .stderr(Stdio::null())
             .stdout(Stdio::piped())
             .spawn()?;
@@ -65,7 +76,14 @@ fn collect(child: &mut Child, deadline: Deadline) -> io::Result<Vec<u8>> {
 
 #[cfg(test)]
 mod tests {
+    mod handoff;
     use super::*;
+    use std::os::unix::net::{UnixListener, UnixStream};
+
+    fn selected() -> SwaySocket {
+        let (display, _peer) = UnixStream::pair().unwrap();
+        SwaySocket::new(Path::new("unused"), &display).unwrap()
+    }
     #[test]
     fn stalled_child_is_killed_and_reaped() {
         for redirect in ["", "exec 1>&-;"] {
@@ -87,8 +105,16 @@ mod tests {
             fifo.display().to_string(),
         ];
         let (tx, rx) = std::sync::mpsc::channel();
+        let display = dir.path().join("display");
+        let _listener = UnixListener::bind(&display).unwrap();
         let worker = std::thread::spawn(move || {
-            let _ = tx.send(ProcessRunner("unused".into()).run("sh", &args));
+            let _ = tx.send(
+                ProcessRunner {
+                    display: &display,
+                    ipc: &selected(),
+                }
+                .run("sh", &args),
+            );
         });
         let outcome = rx.recv_timeout(std::time::Duration::from_secs(4));
         if outcome.is_err() {

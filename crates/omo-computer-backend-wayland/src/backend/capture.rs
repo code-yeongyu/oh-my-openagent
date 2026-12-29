@@ -32,7 +32,10 @@ pub fn capture(
             }
             let displays = screens.displays();
             let frame = grim::capture(
-                &mut native.runner,
+                &mut super::command::ProcessRunner {
+                    display: &native.display,
+                    ipc: &native.ipc,
+                },
                 native.ipc.as_ref(),
                 &displays,
                 target,
