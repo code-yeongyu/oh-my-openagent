@@ -10,12 +10,17 @@ import { FactsMutationTransaction, FactsOwnershipLostError } from "./recovery-mu
 import { captureOwnedFactsState, sameFactsOwnedState } from "./recovery-ownership"
 import { upgradeAgreementRecovery, type AgreementRecoveryInput } from "./agreement-recovery"
 
+const BATCH_TRAILER = "Omo-Facts-Batch"
+
 export type FactsRecoveryResult =
   | { readonly outcome: "committed"; readonly sha: string; readonly affectedPaths: readonly string[] }
   | { readonly outcome: "parent_dirty"; readonly detail?: string }
 
 export async function findFactsBatchReceipt(repo: GitMemoryRepo, batchId: string): Promise<MemoryCommit | undefined> {
-  return (await repo.log()).find((commit) => commit.trailers["Omo-Facts-Batch"] === batchId)
+  // git drops the commits that cannot match, so the whole history is not parsed here. Name and value are separate
+  // patterns because a trailer matches whatever the spacing after its colon.
+  const candidates = await repo.log({ grep: [BATCH_TRAILER, batchId] })
+  return candidates.find((commit) => commit.trailers[BATCH_TRAILER] === batchId)
 }
 
 export async function applyFactsRecovery(
@@ -92,7 +97,7 @@ function commitMessage(
     "",
     "Generated-By: facts-extractor",
     "Omo-Writer: facts-extractor",
-    `Omo-Facts-Batch: ${batchId}`,
+    `${BATCH_TRAILER}: ${batchId}`,
     ...stripped.map((path) => `${PROVENANCE_STRIPPED_TRAILER}: ${path}`),
     ...evicted.map((id) => `Omo-Agreement-Evicted: ${id}`),
   ].join("\n")

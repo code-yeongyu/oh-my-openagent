@@ -56,6 +56,12 @@ async function createRepo(): Promise<{ dir: string; repo: GitMemoryRepo; runs: R
   return { dir, repo, runs }
 }
 
+/** Objects of a new commit are read without git; packing them makes git answer, which is the path these budgets count. */
+async function packObjects(dir: string): Promise<void> {
+  const result = await createNodeGitExec().run(["gc", "-q", "--prune=now"], { cwd: dir, timeoutMs: 30_000 })
+  expect(result.code).toBe(0)
+}
+
 afterEach(async () => {
   await Promise.all(tempDirs.splice(0).map((dir) => removeTree(dir, { maxRetries: 10, retryDelay: 200 })))
 })
@@ -92,6 +98,7 @@ describe("recall corpus git process budget", () => {
       await writeFile(join(dir, "reference/note-02.md"), "---\ndescription: Edited note\n---\nnew body\n")
       await rm(join(dir, "reference/note-03.md"))
       await repo.commitWrite(["reference/note-02.md", "reference/note-03.md"], "edit and delete", AUTHOR)
+      await packObjects(dir)
       const editedOid = (await repo.lsTreeBlobs("HEAD")).find((entry) => entry.path === "reference/note-02.md")?.oid
       runs.length = 0
 
@@ -121,6 +128,7 @@ describe("recall corpus git process budget", () => {
       const first = await cache.load(repo)
       await writeFile(join(dir, "system/persona.md"), "---\ndescription: persona\n---\nedited system body\n")
       await repo.commitWrite(["system/persona.md"], "edit system block", AUTHOR)
+      await packObjects(dir)
       runs.length = 0
 
       // when

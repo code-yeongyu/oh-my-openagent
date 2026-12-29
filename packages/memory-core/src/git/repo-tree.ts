@@ -1,6 +1,6 @@
 // Parsers for `git ls-tree` and `git cat-file --batch` output.
 
-import type { GitTreeBlobEntry, GitTreeSizedEntry } from "./repo-types"
+import type { GitTreeSizedEntry } from "./repo-types"
 
 export function parseLsTreeSized(stdout: string): GitTreeSizedEntry[] {
   const entries: GitTreeSizedEntry[] = []
@@ -20,17 +20,18 @@ export function parseLsTreeSized(stdout: string): GitTreeSizedEntry[] {
   return entries
 }
 
-export function parseLsTreeBlobs(stdout: string): GitTreeBlobEntry[] {
-  const entries: GitTreeBlobEntry[] = []
-  for (const record of stdout.split("\0")) {
+export interface TreeListingEntry {
+  readonly path: string
+  /** Absent for a submodule: git lists its path, but it has no content here. */
+  readonly oid: string | undefined
+}
+
+export function parseLsTree(stdout: string): TreeListingEntry[] {
+  return stdout.split("\0").flatMap((record) => {
     const tab = record.indexOf("\t")
-    if (tab === -1) continue
-    const [, type, oid] = record.slice(0, tab).trim().split(/\s+/)
-    const path = record.slice(tab + 1)
-    if (type !== "blob" || oid === undefined || path.length === 0) continue
-    entries.push({ path, oid })
-  }
-  return entries
+    const [, type, oid] = record.slice(0, tab).split(" ")
+    return tab === -1 ? [] : [{ path: record.slice(tab + 1), oid: type === "blob" ? oid : undefined }]
+  })
 }
 
 /** `<oid> <type> <size>\n<content>\n` records; `<oid> missing` records carry no content. */
