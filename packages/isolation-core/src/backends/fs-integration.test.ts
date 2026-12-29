@@ -85,7 +85,7 @@ test.skipIf(!btrfsRoot || !overlay)("fs-integration overlayfs publication and te
 test.skipIf(!ext4Root || !overlay)(
   "fs-integration overlayfs teardown while a process still works in the clone",
   async () => {
-    const base = await mkdtemp(join(ext4Root!, "overlay-busy-")),
+    const base = await mkdtemp(join(ext4Root ?? "", "overlay-busy-")),
       lower = join(base, "repo"),
       homeDir = join(base, "home")
     await mkdir(lower)
