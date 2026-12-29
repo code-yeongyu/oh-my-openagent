@@ -47,10 +47,18 @@ fn login_session() -> Option<LoginSession> {
 
 /// Posts `inputs`, asking the system first every time.
 pub fn post(inputs: &[INPUT]) -> Result<(), String> {
-    if std::env::var("RUNNER_ENVIRONMENT").as_deref() != Ok("github-hosted") {
-        return Err("not a disposable hosted desktop".to_owned());
+    let is = |name: &str, value: &str| std::env::var(name).as_deref() == Ok(value);
+    let is_qa_session = is("OMO_COMPUTER_QA_SESSION", "1");
+    if !is("RUNNER_ENVIRONMENT", "github-hosted") && !is_qa_session {
+        return Err("not a disposable desktop".to_owned());
     }
-    may_post(login_session())?;
+    let mut session = login_session();
+    if let (true, Some(session)) = (is_qa_session, session.as_mut()) {
+        // A remote desktop session is never at the console. `SendInput` stays in its own session all the
+        // same, and this one was made for the run; it still has to be active and unlocked.
+        session.at_console = Some(session.own);
+    }
+    may_post(session)?;
     let size = i32::try_from(size_of::<INPUT>()).map_err(|error| error.to_string())?;
     // SAFETY: a live slice of whole records of the stated size.
     let taken = unsafe { SendInput(inputs, size) };

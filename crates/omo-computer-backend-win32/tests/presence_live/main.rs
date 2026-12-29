@@ -228,9 +228,9 @@ fn wgc_row(leg: &str) -> Option<Frame> {
 #[test]
 #[ignore = "moves the pointer and clicks; only the disposable hosted Windows job opts in"]
 fn the_lease_border_is_left_out_of_monitor_frames_and_lets_clicks_through() {
-    assert_eq!(
-        std::env::var("RUNNER_ENVIRONMENT").as_deref(),
-        Ok("github-hosted"),
+    let is = |name: &str, value: &str| std::env::var(name).as_deref() == Ok(value);
+    assert!(
+        is("RUNNER_ENVIRONMENT", "github-hosted") || is("OMO_COMPUTER_QA_SESSION", "1"),
         "only a disposable hosted runner may be clicked on"
     );
     // SAFETY: changes only this thread's DPI context, so frames and clicks are physical pixels.

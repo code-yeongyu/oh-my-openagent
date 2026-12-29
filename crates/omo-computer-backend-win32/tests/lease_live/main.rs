@@ -52,10 +52,9 @@ fn unguarded_lease() -> Win32Foreground {
 }
 
 fn on_a_disposable_desktop() {
-    let environment = std::env::var("RUNNER_ENVIRONMENT");
-    assert_eq!(
-        environment.as_deref(),
-        Ok("github-hosted"),
+    let is = |name: &str, value: &str| std::env::var(name).as_deref() == Ok(value);
+    assert!(
+        is("RUNNER_ENVIRONMENT", "github-hosted") || is("OMO_COMPUTER_QA_SESSION", "1"),
         "UNMEASURED: these probes inject input and need a disposable desktop"
     );
     // SAFETY: changes how this thread's own calls read coordinates.
