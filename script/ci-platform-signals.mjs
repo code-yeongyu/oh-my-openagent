@@ -3,7 +3,7 @@
 export const GLOBAL_PATHS = [
   /^\.github\/workflows\/ci(?:-platform)?\.yml$/,
   /^\.github\/scripts\/(?:ci-codex-platform-(?:build|node)|write-job-summary)\.sh$/,
-  /^script\/ci-(?:fast-path|platform-(?:bundles|lock|rules|signals)|leg-tests-guard)\.mjs$/,
+  /^script\/ci-(?:fast-path|platform-(?:bundles|lock|reach|related|rules|signals|tests)|leg-tests-guard)\.mjs$/,
   /^script\/(?:remove-stale-self-package-tests|build-(?:omo-binary|codex-install|omo-native))\.ts$/,
   /^packages\/omo-senpi\/plugin\/scripts\/(?:stage-(?:lsp-daemon-runtime|ast-grep-mcp-runtime|x-search-skill)|build-(?:extension|stamp|daemon-launch-spec|install)|sync-skills|embed-directive)\.mjs$/,
   /^script\/qa\/omo-native-parity-smoke\.mjs$/,
