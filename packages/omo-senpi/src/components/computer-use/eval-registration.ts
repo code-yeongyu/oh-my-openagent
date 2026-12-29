@@ -81,6 +81,14 @@ function endingWork(admit: ComputerEvalAdmissionProvider, endWork: () => void): 
 }
 
 /**
+ * One stop for the whole process: a stop ends every session's engine in it, a resume lifts it for all, and a
+ * session opened while stopped is stopped. Only the user's resume clears it.
+ */
+let stopped = false
+/** Ends every live session's engine in this process; a session that closes leaves. */
+const sessionEngines = new Set<() => Promise<void>>()
+
+/**
  * Computer use as an eval binding: no tool is registered, and nothing is loaded or started before the first call.
  */
 export function registerComputerEval(options: {
@@ -97,9 +105,10 @@ export function registerComputerEval(options: {
   const { pi, settings } = options
   let context: ComputerHostContext | undefined
   let on = true
-  /** Set by the user's stop. Only the user's resume clears it. */
-  let stopped = false
   let runtime: ComputerEvalRuntime | undefined
+  const closeEngine = async (): Promise<void> => {
+    await runtime?.close()
+  }
 
   /** The session's end clears its context, and its last engine may still have something to say. */
   let ui: ComputerHostContext["ui"]
@@ -144,6 +153,7 @@ export function registerComputerEval(options: {
     // --help; by now the command line is parsed, and both read the one value.
     pi.registerFlag(PERMISSION_FLAG, { type: "string" })
     on = true
+    sessionEngines.add(closeEngine)
     context = eventContext as ComputerHostContext
     ui = context.ui
   })
@@ -155,8 +165,9 @@ export function registerComputerEval(options: {
   })
   options.lifecycle.onRunEnd(async () => runtime?.endWork())
   options.lifecycle.onClose(async () => {
+    sessionEngines.delete(closeEngine)
     context = undefined
-    await runtime?.close()
+    await closeEngine()
   })
 
   function status(): string {
@@ -189,11 +200,11 @@ export function registerComputerEval(options: {
         }
         case "off":
           on = false
-          await runtime?.close()
+          await closeEngine()
           return status()
         case "stop":
           stopped = true
-          await runtime?.close()
+          await Promise.all([...sessionEngines].map((close) => close()))
           return status()
         case "resume":
           stopped = false
