@@ -58,24 +58,14 @@ impl Gesture {
         }
     }
 
-    /// The press of click number `clicks`; the first one is preceded by the primer taps.
-    pub(super) fn press(&self, button: Button, clicks: i64, tag: u64, flags: u64) -> Vec<Step> {
-        let press = StampedEvent {
-            flags,
-            ..self.event(Kind::Down(button), (3, clicks), tag)
-        };
-        if clicks > 1 {
-            return vec![Step {
-                wait: BETWEEN_CLICKS,
-                event: press,
-            }];
-        }
+    /// The taps before the first press of a gesture.
+    pub(super) fn primer(&self, tag: u64) -> [Step; 2] {
         let tap = |kind, phase| StampedEvent {
             at: NOWHERE,
             local: NOWHERE,
             ..self.event(kind, (phase, 1), tag)
         };
-        vec![
+        [
             Step {
                 wait: AFTER_HOVER,
                 event: tap(Kind::Down(Button::Left), 1),
@@ -84,11 +74,28 @@ impl Gesture {
                 wait: AFTER_EVENT,
                 event: tap(Kind::Up(Button::Left), 2),
             },
-            Step {
-                wait: AFTER_PRIMER,
-                event: press,
-            },
         ]
+    }
+
+    /// The press of click number `clicks`. The pause before it is [`before_press`].
+    pub(super) fn press(&self, button: Button, clicks: i64, tag: u64, flags: u64) -> Step {
+        Step {
+            wait: Duration::ZERO,
+            event: StampedEvent {
+                flags,
+                ..self.event(Kind::Down(button), (3, clicks), tag)
+            },
+        }
+    }
+}
+
+/// The pause before the press of click number `clicks`. It is apart from the press, so that the
+/// window can be looked at after it.
+pub(super) const fn before_press(clicks: i64) -> Duration {
+    if clicks > 1 {
+        BETWEEN_CLICKS
+    } else {
+        AFTER_PRIMER
     }
 }
 

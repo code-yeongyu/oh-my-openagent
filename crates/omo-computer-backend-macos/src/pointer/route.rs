@@ -12,7 +12,7 @@ use omo_computer_core::params::{Button, Point};
 use omo_computer_safety::Holds;
 
 use super::event::{Kind, StampedEvent};
-use super::recipe::{follow, Gesture, Step};
+use super::recipe::{before_press, follow, Gesture, Step};
 use super::seam::{PointerOs, Target};
 use super::{occlusion, title_bar};
 use crate::capture::types::CgWindow;
@@ -59,12 +59,12 @@ struct Aim {
 #[derive(Debug, Clone)]
 struct Held {
     button: Button,
-    bounds: omo_computer_core::listing::Rect,
+    target: Target,
     last: StampedEvent,
 }
 
-/// The background pointer of one session.
-pub struct BackgroundPointer<O> {
+/// The background pointer of one session. Dropping it releases a held button.
+pub struct BackgroundPointer<O: PointerOs> {
     os: O,
     aim: Option<Aim>,
     held: Option<Held>,
@@ -82,8 +82,9 @@ impl<O: PointerOs> BackgroundPointer<O> {
     /// Sends one pointer input to `to`.
     ///
     /// # Errors
-    /// Every refusal is made before anything is posted for this input. A refusal while a button
-    /// is down leaves it owed: send the release, or call [`Holds::release`].
+    /// Every refusal is made before this input is posted; at most the two primer taps of a first
+    /// press went out, which name no location and hit nothing. A refusal while a button is down
+    /// leaves it owed: send the release, or call [`Holds::release`].
     pub fn post(&mut self, to: &Address<'_>, input: &TaggedInput) -> BackendResult<Delivered> {
         match input.event {
             InputEvent::PointerMove(point) => match self.held.take() {
@@ -141,21 +142,21 @@ impl<O: PointerOs> BackgroundPointer<O> {
         if !names(to.window, aimed.number) {
             return Err(NO_REGION);
         }
-        let now = self.admit(to, aim.gesture.at)?;
-        if (now.pid, now.process_start) != (aimed.pid, aimed.process_start) {
-            return Err(IDENTITY_CHANGED);
-        }
-        if now.bounds != aimed.bounds {
-            return Err(RESIZED);
-        }
+        self.admit(to, aim.gesture.at)?.unchanged_from(&aimed)?;
         let clicks = aim.clicks + 1;
-        let steps = aim.gesture.press(button, clicks, tag, to.modifiers);
-        self.os.post(&steps)?;
+        if clicks == 1 {
+            self.os.post(&aim.gesture.primer(tag))?;
+        }
+        self.os.wait(before_press(clicks));
+        // The window can move, close or be covered during the pause.
+        self.admit(to, aim.gesture.at)?.unchanged_from(&aimed)?;
+        let press = aim.gesture.press(button, clicks, tag, to.modifiers);
+        self.os.post(std::slice::from_ref(&press))?;
         self.aim = Some(Aim { clicks, ..aim });
-        self.held = steps.into_iter().last().map(|step| Held {
+        self.held = Some(Held {
             button,
-            bounds: aimed.bounds,
-            last: step.event,
+            target: aimed,
+            last: press.event,
         });
         Ok(ONE)
     }
@@ -164,15 +165,17 @@ impl<O: PointerOs> BackgroundPointer<O> {
         let mut step = follow(&held.last, Kind::Dragged(held.button));
         step.event.at = at;
         step.event.local = Point {
-            x: at.x - held.bounds.x,
-            y: at.y - held.bounds.y,
+            x: at.x - held.target.bounds.x,
+            y: at.y - held.target.bounds.y,
         };
         let sent = if !names(to.window, held.last.window) {
             Err(NO_REGION)
-        } else if !contains(&held.bounds, at.x, at.y) {
+        } else if !contains(&held.target.bounds, at.x, at.y) {
             Err(OUTSIDE)
         } else {
-            gate(to.placement).and_then(|()| self.os.post(std::slice::from_ref(&step)))
+            gate(to.placement)
+                .and_then(|()| self.live(to)?.1.unchanged_from(&held.target))
+                .and_then(|()| self.os.post(std::slice::from_ref(&step)))
         };
         if sent.is_ok() {
             held.last = step.event;
@@ -206,9 +209,8 @@ impl<O: PointerOs> BackgroundPointer<O> {
         Ok(())
     }
 
-    /// The live target behind `to`, when a click at `at` may reach it in the background.
-    fn admit(&self, to: &Address<'_>, at: Point) -> BackendResult<Target> {
-        gate(to.placement)?;
+    /// Every window, and the target behind `to` as it is now.
+    fn live(&self, to: &Address<'_>) -> BackendResult<(Vec<CgWindow>, Target)> {
         let windows = self.os.windows()?;
         let window = find(&windows, to.window)?;
         let target = Target {
@@ -217,6 +219,14 @@ impl<O: PointerOs> BackgroundPointer<O> {
             process_start: self.os.process_start(window.pid).ok_or(NOT_FOUND)?,
             bounds: window.bounds,
         };
+        Ok((windows, target))
+    }
+
+    /// The live target behind `to`, when a click at `at` may reach it in the background.
+    fn admit(&self, to: &Address<'_>, at: Point) -> BackendResult<Target> {
+        gate(to.placement)?;
+        let (windows, target) = self.live(to)?;
+        let window = find(&windows, to.window)?;
         if !contains(&window.bounds, at.x, at.y) {
             return Err(OUTSIDE);
         }
@@ -243,6 +253,26 @@ impl<O: PointerOs> BackgroundPointer<O> {
     #[cfg(test)]
     pub(super) const fn os_mut(&mut self) -> &mut O {
         &mut self.os
+    }
+}
+
+impl<O: PointerOs> Drop for BackgroundPointer<O> {
+    fn drop(&mut self) {
+        // Nobody is left to hear of a release that failed.
+        let _ = self.release_held();
+    }
+}
+
+impl Target {
+    /// Whether it is the same window of the same process, in the same place, as `aimed`.
+    fn unchanged_from(&self, aimed: &Self) -> BackendResult<()> {
+        if (self.pid, self.process_start) != (aimed.pid, aimed.process_start) {
+            Err(IDENTITY_CHANGED)
+        } else if self.bounds != aimed.bounds {
+            Err(RESIZED)
+        } else {
+            Ok(())
+        }
     }
 }
 

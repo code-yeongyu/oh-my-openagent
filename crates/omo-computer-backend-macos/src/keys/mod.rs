@@ -13,6 +13,7 @@ pub mod priming;
 pub mod records;
 pub mod route;
 pub mod seam;
+pub mod subscriptions;
 
 #[cfg(test)]
 pub(crate) mod tests;

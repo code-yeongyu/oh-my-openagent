@@ -3,7 +3,7 @@
 mod ax;
 pub(crate) mod poster;
 
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use omo_computer_core::backend::{BackendResult, Refusal};
 use omo_computer_core::error::{EngineCode, Reason};
@@ -47,6 +47,10 @@ impl PointerOs for Os {
             .duration_since(UNIX_EPOCH)
             .unwrap_or_default();
         i64::try_from(now.as_micros() & 0x7fff_ffff).unwrap_or_default()
+    }
+
+    fn wait(&mut self, pause: Duration) {
+        std::thread::sleep(pause);
     }
 
     fn post(&mut self, steps: &[Step]) -> BackendResult<()> {

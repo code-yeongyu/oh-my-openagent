@@ -34,6 +34,8 @@ pub enum Effect {
     /// Accepted, and the key window stays where it was.
     Ignored,
     Refused,
+    /// Accepted, and the key window moves this many milliseconds later.
+    Late(u64),
 }
 
 /// Something that happens on the desktop at a moment the engine does not choose.
@@ -51,6 +53,8 @@ pub enum Happens {
     WindowCloses,
     /// The user presses keys without changing the focus.
     UserTypes,
+    /// The user ends the lease the stroke runs beside.
+    LeaseEnds,
 }
 
 pub struct FakeServer {
@@ -63,6 +67,7 @@ pub struct FakeServer {
     /// The front-most window of the engine's application.
     pub top: Option<u32>,
     last_input: Option<u64>,
+    last_click: Option<u64>,
     pub exists: bool,
     /// The front application drops its focused element when another one is made key (#12701).
     pub front_is_electron: bool,
@@ -72,7 +77,11 @@ pub struct FakeServer {
     pub after_keys: Option<(usize, Happens)>,
     /// Happens right after this many moves have been made.
     pub after_moves: Option<(usize, Happens)>,
+    /// Happens at this time, and ends a wait for a focus change.
+    pub at: Option<(u64, Happens)>,
     pub refuse_post: bool,
+    pub refuse_releases: bool,
+    pub strokes_ended: usize,
     pub moves: Vec<Move>,
     /// Every key event and the window that got it.
     pub received: Vec<(Option<u32>, KeyEvent)>,
@@ -93,12 +102,16 @@ impl FakeServer {
             front: Some(USER_APP),
             top: Some(SIBLING),
             last_input: None,
+            last_click: None,
             exists: true,
             front_is_electron: false,
             effects: VecDeque::new(),
             after_keys: None,
             after_moves: None,
+            at: None,
             refuse_post: false,
+            refuse_releases: false,
+            strokes_ended: 0,
             moves: Vec::new(),
             received: Vec::new(),
         }
@@ -106,6 +119,12 @@ impl FakeServer {
 
     pub fn user_input_ago(&mut self, ms: u64) {
         self.last_input = Some(self.now - ms);
+    }
+
+    /// The user's last input was a click, this long ago.
+    pub fn user_click_ago(&mut self, ms: u64) {
+        self.user_input_ago(ms);
+        self.last_click = self.last_input;
     }
 
     pub fn elapsed(&self) -> u64 {
@@ -141,6 +160,7 @@ impl FakeServer {
                     self.top = Some(window);
                 }
                 self.last_input = Some(self.now);
+                self.last_click = self.last_input;
             }
             Happens::UserSwitchesTo(pid) => {
                 self.front = Some(pid);
@@ -152,6 +172,7 @@ impl FakeServer {
                 self.set_key(APP, Some(SIBLING));
             }
             Happens::UserTypes => self.last_input = Some(self.now),
+            Happens::LeaseEnds => self.ended_at = Some(self.now),
         }
     }
 
@@ -181,6 +202,11 @@ impl FakeServer {
             }
             Effect::Ignored => true,
             Effect::Refused => false,
+            Effect::Late(ms) => {
+                let moves = Happens::AppFocuses(Some(target.window));
+                self.at = Some((self.now + ms, moves));
+                true
+            }
         }
     }
 }
@@ -218,8 +244,17 @@ impl KeyDesk for &mut FakeServer {
         self.last_input.map_or(u64::MAX, |at| self.now - at)
     }
 
+    fn user_click_age_ms(&mut self) -> Option<u64> {
+        self.last_click.map(|at| self.now - at)
+    }
+
     fn wait_focus_change(&mut self, _pid: u32, until_ms: u64) {
-        self.now = until_ms;
+        if let Some((at, what)) = self.at.take_if(|(at, _)| *at <= until_ms) {
+            self.now = at;
+            self.happens(what);
+        } else {
+            self.now = until_ms;
+        }
     }
 
     fn focus_record(&mut self, target: KeyTarget) -> bool {
@@ -244,8 +279,13 @@ impl KeyDesk for &mut FakeServer {
         accepted
     }
 
+    fn stroke_ended(&mut self) {
+        self.strokes_ended += 1;
+    }
+
     fn post(&mut self, pid: u32, events: &[KeyEvent]) -> bool {
-        if self.refuse_post {
+        let releases = events.iter().all(|event| !event.down);
+        if self.refuse_post || (self.refuse_releases && releases) {
             return false;
         }
         for event in events {
