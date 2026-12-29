@@ -14,8 +14,11 @@ const bundle = (name: string): string => new URL(`../../../plugin/extensions/${n
 
 async function main() {
   const home = mkdtempSync(join(tmpdir(), "omo-bundled-config-"))
+  const cwd = process.cwd()
   try {
     process.env.HOME = home
+    // The startup config migration walks up from process.cwd(): from the checkout it reaches the real home's omo.jsonc.
+    process.chdir(home)
     delete process.env.OMO_HOME
     const built: Record<string, number> = { "omo.js": 0, "omo-task.js": 0 }
     Reflect.set(globalThis, "__zod_globalConfig", {
@@ -48,6 +51,7 @@ async function main() {
     writeFileSync(join(home, ".omo", "omo.json"), "{ not json")
     return { schemasBuilt, beforeEdit, afterEdit: await routing() }
   } finally {
+    process.chdir(cwd)
     rmSync(home, { recursive: true, force: true })
   }
 }

@@ -6,9 +6,10 @@
 // them all. These cases run omo's real composition through that real loader, so the placement filter under test is
 // the host's, not a fake.
 
-import { afterEach, describe, expect, it, spyOn } from "bun:test"
+import { afterEach, beforeEach, describe, expect, it, spyOn } from "bun:test"
 import * as childProcess from "node:child_process"
 
+import { testTempCwd } from "../../test-support/temp-dir"
 import { composeOmoSenpiExtension } from "./compose"
 import extension, { omoSenpiComponents } from "./index"
 import type { OmoSenpiComponent } from "./types"
@@ -78,6 +79,10 @@ function catalog(loaded: LoadedExtension): {
     flags: [...loaded.flags.keys()].sort(),
   }
 }
+
+beforeEach(() => {
+  testTempCwd("omo-hand-parity-")
+})
 
 describe("omo-senpi composition on the hand side of a split session", () => {
   it("#given the real extension #when the host loads it for the hand #then it registers the same tools, schemas, commands and flags as a fused session", async () => {
