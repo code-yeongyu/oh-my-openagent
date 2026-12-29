@@ -923,6 +923,11 @@ jobs:
         env:
           CI_JUNIT_DIR: ${{ runner.temp }}/junit
         run: bash .github/scripts/ci-root-shard-2.sh light
+      # The Codex smoke runs bootstrap.ps1; release CI's dedicated Macs have no PowerShell.
+      - name: Ensure PowerShell
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        timeout-minutes: 3
+        run: bash .github/scripts/ensure-pwsh.sh
       - name: Run Codex platform smoke
         id: codex-platform-tests
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
