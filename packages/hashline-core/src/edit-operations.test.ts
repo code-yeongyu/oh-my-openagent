@@ -419,6 +419,56 @@ describe("hashline edit operations", () => {
     expect(() => applyHashlineEdits(content, edits)).toThrow(/overlapping/i)
   })
 
+  it.each([
+    ["a single-line replace inside a range", { op: "replace", line: 3 }],
+    ["a single-line replace on the first line of a range", { op: "replace", line: 2 }],
+    ["a single-line replace on the last line of a range", { op: "replace", line: 4 }],
+    ["an append after a line inside a range", { op: "append", line: 3 }],
+    ["a prepend before the last line of a range", { op: "prepend", line: 4 }],
+  ] as const)("throws on %s", (_name, { op, line }) => {
+    //#given
+    const content = "line 1\nline 2\nline 3\nline 4\nline 5\nline 6"
+    const lines = content.split("\n")
+    const edits: HashlineEdit[] = [
+      { op: "replace", pos: anchorFor(lines, 2), end: anchorFor(lines, 4), lines: "range" },
+      { op, pos: anchorFor(lines, line), lines: "other" },
+    ]
+
+    //#when / #then
+    expect(() => applyHashlineEdits(content, edits)).toThrow(/overlapping/i)
+  })
+
+  it("throws on two different replacements of the same line", () => {
+    //#given
+    const content = "line 1\nline 2\nline 3"
+    const lines = content.split("\n")
+    const edits: HashlineEdit[] = [
+      { op: "replace", pos: anchorFor(lines, 2), lines: ["first a", "first b"] },
+      { op: "replace", pos: anchorFor(lines, 2), lines: "second" },
+    ]
+
+    //#when / #then
+    expect(() => applyHashlineEdits(content, edits)).toThrow(/overlapping/i)
+  })
+
+  it("allows edits that touch a range from outside", () => {
+    //#given
+    const content = "line 1\nline 2\nline 3\nline 4\nline 5"
+    const lines = content.split("\n")
+    const edits: HashlineEdit[] = [
+      { op: "replace", pos: anchorFor(lines, 2), end: anchorFor(lines, 4), lines: "range" },
+      { op: "prepend", pos: anchorFor(lines, 2), lines: "before" },
+      { op: "append", pos: anchorFor(lines, 4), lines: "after" },
+      { op: "replace", pos: anchorFor(lines, 5), lines: "single" },
+    ]
+
+    //#when
+    const result = applyHashlineEdits(content, edits)
+
+    //#then
+    expect(result).toEqual("line 1\nbefore\nrange\nafter\nsingle")
+  })
+
   it("allows non-overlapping range edits", () => {
     //#given
     const content = "line 1\nline 2\nline 3\nline 4\nline 5"
