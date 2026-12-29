@@ -139,14 +139,14 @@ test("overlay relocates by unmount, parent rename, remount with new upper/work p
     [
       "fuse-overlayfs",
       "-o",
-      `lowerdir=${f.repoRoot},upperdir=${join(f.baseDir, "upper")},workdir=${join(f.baseDir, "work")}`,
+      `lowerdir=${join(f.baseDir, "lower")},upperdir=${join(f.baseDir, "upper")},workdir=${join(f.baseDir, "work")}`,
       join(f.baseDir, "m"),
     ],
     ["fusermount3", "-u", join(f.baseDir, "m")],
     [
       "fuse-overlayfs",
       "-o",
-      `lowerdir=${f.repoRoot},upperdir=${join(final, "upper")},workdir=${join(final, "work")}`,
+      `lowerdir=${join(final, "lower")},upperdir=${join(final, "upper")},workdir=${join(final, "work")}`,
       join(final, "m"),
     ],
     ["fusermount3", "-u", join(final, "m")],

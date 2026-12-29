@@ -1,7 +1,11 @@
 import { expect, test } from "bun:test"
 import { access, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises"
 import { join } from "node:path"
-import { cleanupIsolation, ensureIsolation } from "../ensure"
+import { cleanupIsolation, ensureIsolation, retainIsolation } from "../ensure"
+import { captureBaseline } from "../git/baseline"
+import { captureDeltaPatch } from "../git/delta"
+import { mergeIsolatedChanges } from "../merge"
+import { git } from "./git-fixture"
 import { BtrfsBackend } from "./btrfs"
 import { ReflinkBackend } from "./reflink"
 import { RcopyBackend } from "./rcopy"
@@ -18,7 +22,7 @@ const overlay = process.env.ISOLATION_TEST_OVERLAY === "1"
 for (const [name, present] of [
   ["btrfs/reflink/rcopy", btrfsRoot],
   ["zfs", dataset],
-  ["overlayfs", overlay && btrfsRoot],
+  ["overlayfs", overlay && btrfsRoot && ext4Root],
   ["ext4 unsupported probe", ext4Root],
   ["ReFS", refsRoot],
 ]) {
@@ -80,6 +84,79 @@ for (const kind of ["btrfs", "reflink", "rcopy"] as const) {
 }
 test.skipIf(!btrfsRoot || !overlay)("fs-integration overlayfs publication and teardown", async () =>
   roundtrip(btrfsRoot!, "overlayfs"),
+)
+
+test.skipIf(!ext4Root || !overlay)(
+  "fs-integration overlayfs keeps the parent's later changes out of the child",
+  async () => {
+    const root = await mkdtemp(join(ext4Root!, "overlay-")),
+      repoRoot = join(root, "repo"),
+      homeDir = join(root, "home"),
+      dependency = join("node_modules", "pkg", "index.js")
+    const backends = [new ReflinkBackend(), new OverlayfsBackend(), new RcopyBackend()]
+    let clone: string | undefined
+    try {
+      await mkdir(join(repoRoot, "node_modules", "pkg"), { recursive: true })
+      await git(repoRoot, "init")
+      await git(repoRoot, "config", "user.name", "Fixture")
+      await git(repoRoot, "config", "user.email", "fixture@example.invalid")
+      await writeFile(join(repoRoot, ".gitignore"), "node_modules/\n.env\n")
+      for (const name of ["edited", "deleted", "child", "wip"]) await writeFile(join(repoRoot, name), "original\n")
+      await git(repoRoot, "add", ".")
+      await git(repoRoot, "commit", "-m", "base")
+      await writeFile(join(repoRoot, "wip"), "uncommitted\n")
+      await writeFile(join(repoRoot, dependency), "installed\n")
+      await writeFile(join(repoRoot, ".env"), "local\n")
+
+      // given a child in a clone the parent does not wait for
+      const baseline = await captureBaseline(repoRoot)
+      const handle = await ensureIsolation({ repoRoot, homeDir, id: "live-parent", backends })
+      clone = handle.baseDir
+      expect(handle.backend).toBe("overlayfs")
+      const inClone = (name: string) => readFile(join(handle.mergedDir, name), "utf8")
+      // when both of them work
+      await writeFile(join(handle.mergedDir, "child"), "by the child\n")
+      await writeFile(join(handle.mergedDir, dependency), "patched by the child\n")
+      await writeFile(join(repoRoot, "edited"), "by the parent\n")
+      await writeFile(join(repoRoot, "added"), "by the parent\n")
+      await rm(join(repoRoot, "deleted"))
+      await rm(join(repoRoot, ".env"))
+      // then the clone is still the checkout as it was, dependencies included
+      expect(await inClone("edited")).toBe("original\n")
+      expect(await inClone("deleted")).toBe("original\n")
+      expect(await inClone("wip")).toBe("uncommitted\n")
+      expect(await inClone(".env")).toBe("local\n")
+      await expect(access(join(handle.mergedDir, "added"))).rejects.toThrow()
+      expect(await readFile(join(repoRoot, dependency), "utf8")).toBe("installed\n")
+      // and only the child's own work goes back
+      const { rootPatch } = await captureDeltaPatch(handle.mergedDir, baseline)
+      expect([...rootPatch.matchAll(/^diff --git a\/(\S+)/gm)].map((match) => match[1])).toEqual(["child"])
+      const merged = await mergeIsolatedChanges({
+        repoRoot,
+        baseline,
+        isolationDir: handle.mergedDir,
+        id: "live-parent",
+        artifactsDir: join(root, "artifacts"),
+        apply: true,
+        mode: "patch",
+      })
+      expect(merged.kind).toBe("applied")
+      expect(await readFile(join(repoRoot, "child"), "utf8")).toBe("by the child\n")
+      expect(await readFile(join(repoRoot, "edited"), "utf8")).toBe("by the parent\n")
+      expect(await git(repoRoot, "worktree", "list", "--porcelain")).not.toContain(".creating-")
+
+      // and a kept clone moves with everything the child saw
+      clone = await retainIsolation(handle, "test")
+      expect(await readFile(join(clone, "m", "deleted"), "utf8")).toBe("original\n")
+      expect(await readFile(join(clone, "m", dependency), "utf8")).toBe("patched by the child\n")
+      await new OverlayfsBackend().stop(join(clone, "m"))
+      await expect(access(clone)).rejects.toThrow()
+    } finally {
+      // A mount left behind would replace the failure above with EBUSY.
+      if (clone) await new OverlayfsBackend().stop(join(clone, "m"))
+      await rm(root, { recursive: true, force: true })
+    }
+  },
 )
 
 test.skipIf(!ext4Root)("fs-integration ext4 probe rejects EOPNOTSUPP", async () => {
