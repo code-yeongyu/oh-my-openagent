@@ -51,6 +51,11 @@ export const TASK_STATUSES = [
 
 export type TaskStatus = (typeof TASK_STATUSES)[number]
 
+/** Origin information for child context files - used to track cwd and repoRoot for cloned children */
+export type ChildContextOrigin = {
+  readonly cwd: string
+  readonly repoRoot: string
+}
 export const RESIDENCY_STATES = ["resident", "evicted", "disposed", "persisted_only", "rpc_detached"] as const
 
 export type ResidencyState = (typeof RESIDENCY_STATES)[number]
