@@ -1,3 +1,6 @@
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 import { spawn } from "node:child_process"
 
 export const MAX_JSON_RECORD_BYTES = 1024 * 1024
@@ -71,7 +74,24 @@ function decodeStderr(bytes: Buffer): string {
   return truncateUtf8(new TextDecoder().decode(complete), MAX_STDERR_BYTES)
 }
 
+/** `run` and `scan` take omo's empty config, so the searched folder's sgconfig.yml does not change what ast-grep loads. */
+export function withOwnConfig(args: readonly string[], config: string): string[] {
+  const [command, ...rest] = args
+  return command === "run" || command === "scan" ? [command, "--config", config, ...rest] : [...args]
+}
+
 export async function spawnSgRunner(input: SgRunnerInput): Promise<SgRunnerResult> {
+  const directory = mkdtempSync(join(tmpdir(), "omo-ast-grep-"))
+  try {
+    const config = join(directory, "sgconfig.yml")
+    writeFileSync(config, "ruleDirs: []\n")
+    return await runSg({ ...input, args: withOwnConfig(input.args, config) })
+  } finally {
+    rmSync(directory, { recursive: true, force: true })
+  }
+}
+
+async function runSg(input: SgRunnerInput): Promise<SgRunnerResult> {
   const startedAt = performance.now()
   if (input.signal?.aborted) throw new SgRunnerError("ABORTED", "ast-grep request was aborted")
 

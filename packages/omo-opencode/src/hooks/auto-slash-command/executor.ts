@@ -138,8 +138,7 @@ async function formatCommandTemplate(cmd: CommandInfo, args: string, sessionID?:
   }
 
   const commandDir = cmd.path ? dirname(cmd.path) : process.cwd()
-  const withFileRefs = await resolveFileReferencesInText(content, commandDir)
-  const resolvedContent = await resolveCommandsInText(withFileRefs)
+  const resolvedContent = await resolveCommandsInText(content, (part) => resolveFileReferencesInText(part, commandDir))
   const substitutedContent = substituteCommandTemplate(resolvedContent, args, sessionID)
   sections.push(substitutedContent.trim())
 

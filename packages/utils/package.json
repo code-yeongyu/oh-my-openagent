@@ -13,6 +13,10 @@
       "types": "./src/atomic-write.ts",
       "import": "./src/atomic-write.ts"
     },
+    "./inherited-runtime-args": {
+      "types": "./src/runtime/inherited-runtime-args.ts",
+      "import": "./src/runtime/inherited-runtime-args.ts"
+    },
     "./escape-for-display": {
       "types": "./src/escape-for-display.ts",
       "import": "./src/escape-for-display.ts"
