@@ -1,3 +1,4 @@
+import { inheritedRuntimeArgs } from "@oh-my-opencode/utils/inherited-runtime-args"
 import { spawn } from "node:child_process"
 
 // The one spawn helper of the TUI `/remote` command (design v8-core r2 B5, guard G4b): each action runs ONE
@@ -26,7 +27,9 @@ const STREAM_MAX_BYTES = 4 * 1024 * 1024
  */
 export function omoRunner(omoBin: string, execPath: string = process.execPath): OmoRunner {
   return (args, { deadlineMs, signal }) => {
-    const [command, ...argv] = omoBin.endsWith(".js") ? [execPath, omoBin, ...args] : [omoBin, ...args]
+    const [command, ...argv] = omoBin.endsWith(".js")
+      ? [execPath, ...inheritedRuntimeArgs(), omoBin, ...args]
+      : [omoBin, ...args]
     return new Promise((resolve, reject) => {
       const child = spawn(command ?? omoBin, argv, { stdio: ["ignore", "pipe", "pipe"], windowsHide: true })
       const stdout = collect(child.stdout)

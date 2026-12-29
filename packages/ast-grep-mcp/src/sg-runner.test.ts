@@ -11,6 +11,7 @@ import {
   spawnSgRunner,
   type SgRunnerInput,
   type SgRunnerResult,
+  withOwnConfig,
 } from "./sg-runner"
 import {
   fixtureWritePidSnippet,
@@ -466,4 +467,12 @@ describe("bounded sg NDJSON runner", () => {
       }
     },
   )
+})
+
+describe("withOwnConfig", () => {
+  it("#given run and scan #when prepared #then they take omo's own config, and other commands stay", () => {
+    expect(withOwnConfig(["run", "-p", "x"], "/own.yml")).toEqual(["run", "--config", "/own.yml", "-p", "x"])
+    expect(withOwnConfig(["scan", "."], "/own.yml")).toEqual(["scan", "--config", "/own.yml", "."])
+    expect(withOwnConfig(["--version"], "/own.yml")).toEqual(["--version"])
+  })
 })
