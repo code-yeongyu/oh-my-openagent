@@ -49,6 +49,14 @@ One unified file configures every omo harness: the OpenCode plugin, Senpi (task,
 1. User layer (lowest precedence): `~/.omo/omo.jsonc` on every platform (`omo.json` is accepted as a fallback basename).
 2. Project layers: `.omo/omo.jsonc` (then `.omo/omo.json`) in every directory from the working directory up to `$HOME`. Farther ancestors merge first, so the nearest project file wins and beats the user layer. `$HOME` itself is skipped by the walk because `~/.omo` is already the user layer. If the working directory is outside `$HOME`, the walk continues to the filesystem root.
 
+A project's file cannot lift limits you set in the user layer:
+
+- Only the user layer sets `computer.engine_path`, `computer.stop_hotkey`, `computer.audit_log`, `openclaw.gateways`, `openclaw.hooks`, `openclaw.replyListener`, `git_master.git_env_prefix`, `monitor.allowed_commands` and `model_capabilities.source_url`.
+- A project's file can turn these off, never on: `computer.enabled`, `computer.allow_host_relay_only_stop`, `openclaw.enabled`, `monitor.enabled`, `device_service.enabled`, `memory.sync.enabled` and the `claude_code` switches. It can set `computer.macos_canary` to `session` and `computer.intervention` to `pause`.
+- What the user layer forbids an agent or a category (`disallowed_tools`, `allowed_subagents`, `tools`, `permission`) stays forbidden. A project's file can add limits.
+
+A value that says more is ignored. For the first two groups, one notice names the file and the key.
+
 #### Resolution Order
 
 Within the merged document each harness resolves its own view VSCode-style, later layers winning:

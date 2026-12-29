@@ -1,3 +1,4 @@
+import { ownRuntimeArgs } from "../bin/lib/own-runtime.js"
 import { afterEach, describe, expect, test } from "bun:test"
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
@@ -135,9 +136,11 @@ const SIBLING_HINT = "sibling credentials detected"
 
 /** The engine must get the sandbox package's own extension directory; its spelling is not comparable across platforms. */
 function expectExtension(run: Launch, tail: readonly string[]): void {
-  expect(run.argv[2]).toBe("--extension")
-  const handed = run.argv[3] ?? ""
-  expect(run.argv.slice(4)).toEqual([...tail])
+  // The runtime's own options come before the engine's entry.
+  const engineArgs = run.argv.slice(2 + ownRuntimeArgs().length)
+  expect(engineArgs[0]).toBe("--extension")
+  const handed = engineArgs[1] ?? ""
+  expect(engineArgs.slice(2)).toEqual([...tail])
   expect(basename(handed)).toBe("plugin")
   expect(readFileSync(join(handed, SENTINEL), "utf8")).toBe(run.token)
   expect(readdirSync(handed).sort()).toEqual(readdirSync(run.pluginRoot).sort())

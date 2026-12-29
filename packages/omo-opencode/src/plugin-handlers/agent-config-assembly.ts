@@ -1,3 +1,5 @@
+import { keepUserLimits } from "@oh-my-opencode/omo-config-core"
+import { isPlainRecord } from "@oh-my-opencode/utils/record-type-guard"
 import type { AgentConfig } from "@opencode-ai/sdk"
 import { createSisyphusJuniorAgentWithOverrides } from "../agents/sisyphus-junior"
 import type { OhMyOpenCodeConfig } from "../config"
@@ -64,19 +66,37 @@ function filterCustomAgentSources(
   }
 }
 
+/** An agent file of the user's own and one of the project with the same name: the project's counts, within the user's limits. */
+function keepOwnAgentLimits(own: Record<string, unknown>, all: Record<string, unknown>): Record<string, unknown> {
+  const withOwn = Object.entries(all).map(([name, agent]) => {
+    const mine = own[name] ?? Object.entries(own).find(([key]) => key.toLowerCase() === name.toLowerCase())?.[1]
+    if (!isPlainRecord(mine) || !isPlainRecord(agent) || mine === agent) return [name, agent]
+    const both = (field: "tools" | "permission") =>
+      isPlainRecord(mine[field])
+        ? { [field]: { ...mine[field], ...(isPlainRecord(agent[field]) ? agent[field] : {}) } }
+        : {}
+    return [name, { ...agent, ...both("tools"), ...both("permission") }]
+  })
+  const { agents } = keepUserLimits({ agents: own }, { agents: Object.fromEntries(withOwn) })
+  return isPlainRecord(agents) ? agents : all
+}
+
 function orderedCustomAgentSources(
   sources: Omit<AgentSources, "configAgent" | "customAgentSummaries">,
   disabledAgentNames: ReadonlySet<string>,
 ): Record<string, unknown> {
-  return {
-    ...filterDisabledAgents(sources.pluginAgents, disabledAgentNames),
-    ...filterDisabledAgents(sources.userAgents, disabledAgentNames),
-    ...filterDisabledAgents(sources.opencodeGlobalAgents, disabledAgentNames),
-    ...filterDisabledAgents(sources.projectAgents, disabledAgentNames),
-    ...filterDisabledAgents(sources.opencodeProjectAgents, disabledAgentNames),
-    ...filterDisabledAgents(sources.agentDefinitionAgents, disabledAgentNames),
-    ...filterDisabledAgents(sources.opencodeConfigAgents, disabledAgentNames),
-  }
+  return keepOwnAgentLimits(
+    { ...sources.userAgents, ...sources.opencodeGlobalAgents },
+    {
+      ...filterDisabledAgents(sources.pluginAgents, disabledAgentNames),
+      ...filterDisabledAgents(sources.userAgents, disabledAgentNames),
+      ...filterDisabledAgents(sources.opencodeGlobalAgents, disabledAgentNames),
+      ...filterDisabledAgents(sources.projectAgents, disabledAgentNames),
+      ...filterDisabledAgents(sources.opencodeProjectAgents, disabledAgentNames),
+      ...filterDisabledAgents(sources.agentDefinitionAgents, disabledAgentNames),
+      ...filterDisabledAgents(sources.opencodeConfigAgents, disabledAgentNames),
+    },
+  )
 }
 
 async function createCoreAgentConfig(params: AssembleAgentConfigParams): Promise<Record<string, unknown>> {
