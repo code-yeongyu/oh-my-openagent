@@ -123,6 +123,9 @@ impl Session {
             .as_ref()
             .map_or(ReportMode::Null, |opened| opened.report_mode);
         let selector = DisplaySelector::parse(target);
+        if selector.is_none() {
+            self.admit_window_read(target)?;
+        }
         if selector.is_none() && cursor && self.holds_lease() {
             self.reconcile_stop();
         }
