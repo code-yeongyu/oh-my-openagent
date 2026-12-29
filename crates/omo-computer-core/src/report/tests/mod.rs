@@ -37,6 +37,7 @@ fn parts(disposition: Disposition, effect: Effect, evidence: Vec<Evidence>) -> R
         paused: Vec::new(),
         session: None,
         target: None,
+        cell_stop: None,
     }
 }
 

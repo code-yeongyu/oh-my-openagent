@@ -1,41 +1,21 @@
 import { executeCommand } from "./execute-command"
 import { findEmbeddedCommands } from "./embedded-commands"
 
-export async function resolveCommandsInText(text: string, depth: number = 0, maxDepth: number = 3): Promise<string> {
-  if (depth >= maxDepth) {
-    return text
-  }
-
+/**
+ * Replaces every !\`command\` of the text by its output, and the text around them by what `resolveRest` makes of it.
+ * Only the given text is read for commands: outputs and referenced files are inserted as they are.
+ */
+export async function resolveCommandsInText(
+  text: string,
+  resolveRest: (part: string) => Promise<string> = async (part) => part,
+): Promise<string> {
   const matches = findEmbeddedCommands(text)
-  if (matches.length === 0) {
-    return text
-  }
-
-  const tasks = matches.map((m) => executeCommand(m.command))
-  const results = await Promise.allSettled(tasks)
-
-  const replacements = new Map<string, string>()
-
-  matches.forEach((match, idx) => {
-    const result = results[idx]
-    if (result.status === "rejected") {
-      replacements.set(
-        match.fullMatch,
-        `[error: ${result.reason instanceof Error ? result.reason.message : String(result.reason)}]`,
-      )
-    } else {
-      replacements.set(match.fullMatch, result.value)
-    }
-  })
-
-  let resolved = text
-  for (const [pattern, replacement] of replacements.entries()) {
-    resolved = resolved.split(pattern).join(replacement)
-  }
-
-  if (findEmbeddedCommands(resolved).length > 0) {
-    return resolveCommandsInText(resolved, depth + 1, maxDepth)
-  }
-
-  return resolved
+  const parts = matches.flatMap((match, index) => [
+    resolveRest(text.slice(matches[index - 1]?.end ?? 0, match.start)),
+    executeCommand(match.command).catch(
+      (error: unknown) => `[error: ${error instanceof Error ? error.message : String(error)}]`,
+    ),
+  ])
+  parts.push(resolveRest(text.slice(matches.at(-1)?.end ?? 0)))
+  return (await Promise.all(parts)).join("")
 }

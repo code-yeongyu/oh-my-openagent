@@ -1,4 +1,5 @@
 import { spawnSync } from "node:child_process"
+import { userHomeDir } from "./agent-dir.js"
 
 const NPM_DIST_TAGS_URL = "https://registry.npmjs.org/-/package/omo-ai/dist-tags"
 const NPM_FETCH_TIMEOUT_MS = 5000
@@ -28,6 +29,8 @@ export function fetchNpmDistTagsSync(options = {}) {
   const timeoutMs = options.timeoutMs ?? NPM_FETCH_TIMEOUT_MS
   try {
     const result = spawn(process.execPath, ["-e", distTagsFetchScript(url, timeoutMs)], {
+      // The runtime reads its own configuration from the folder it starts in.
+      cwd: userHomeDir(),
       encoding: "utf8",
       timeout: timeoutMs + 500,
       windowsHide: true,
