@@ -46,7 +46,7 @@ call, with the whole widget in view, in viewport CSS pixels:
 | Turnstile | `.cf-turnstile`: its frame is in a closed shadow root |
 
 On a page, `page.locator(selector).boundingBox()`. On a session, `evaluate` the element's
-`getBoundingClientRect()` with a fresh sync, and return its numbers.
+`getBoundingClientRect()` with a fresh `context` and `unverified: true`, and return its numbers.
 
 - **Checkbox**: `captcha.click(widget)` presses the box at the left of the rectangle.
 - **Slider / puzzle**: `captcha.drag(from, to)`. Keep the default step count; after a
