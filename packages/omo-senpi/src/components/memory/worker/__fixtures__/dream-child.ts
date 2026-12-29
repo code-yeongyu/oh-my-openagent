@@ -3,6 +3,8 @@ import { mkdir, readFile, writeFile } from "node:fs/promises"
 import { dirname, join } from "node:path"
 import { promisify } from "node:util"
 
+import { CHILD_CONFINEMENT_LOADED_FILENAME } from "../child-write-confinement"
+
 const execFileAsync = promisify(execFile)
 
 interface DreamPolicy {
@@ -28,6 +30,8 @@ async function git(cwd: string, args: readonly string[]): Promise<void> {
   await execFileAsync("git", [...args], { cwd })
 }
 
+// A real child's guard leaves this once it is in force.
+await writeFile(join(dirname(required("COMMIT_MESSAGE_PATH")), CHILD_CONFINEMENT_LOADED_FILENAME), "")
 const memoryDir = required("MEMORY_DIR")
 const transcriptPath = required("TRANSCRIPT_PATH")
 const skillsUsagePath = required("SKILLS_USAGE_PATH")

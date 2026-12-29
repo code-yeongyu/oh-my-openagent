@@ -216,6 +216,7 @@ export type {
   ChildSession,
   ChildSessionEvent,
   ChildSessionListener,
+  ChildProjectTrust,
   ChildSpec,
   CreateChildSession,
   DepthPolicy,
