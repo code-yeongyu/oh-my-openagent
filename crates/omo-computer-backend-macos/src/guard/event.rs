@@ -58,7 +58,7 @@ pub struct RawEvent {
 }
 
 /// A key or button that can be held.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Held {
     Key(i64),
     Button(i64),

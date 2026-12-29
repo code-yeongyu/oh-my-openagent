@@ -31,8 +31,11 @@
  *   2 - input error
  */
 
+import { spawn, type ChildProcess } from "node:child_process"
+import { randomBytes } from "node:crypto"
 import fs from "node:fs"
 import { createRequire } from "node:module"
+import { tmpdir } from "node:os"
 import path from "node:path"
 import process from "node:process"
 import type * as tsTypes from "typescript/ast"
@@ -42,6 +45,43 @@ type TsAstModule = typeof import("typescript/ast")
 type TsModule = {
   readonly api: TsApiModule
   readonly ast: TsAstModule
+  readonly tsc?: TsCompilerLaunch
+}
+
+type TsCompilerLaunch = {
+  readonly executable: string
+  readonly args: readonly string[]
+}
+
+function loadCompilerLaunch(
+  resolve: (request: string) => string,
+  load: (request: string) => unknown,
+): TsCompilerLaunch | undefined {
+  try {
+    const typescriptDir = path.dirname(resolve("typescript/package.json"))
+    const nodeProcess = load(path.join(typescriptDir, "dist/api/nodeProcess.js"))
+    const options = load(path.join(typescriptDir, "dist/api/options.js"))
+    if (
+      typeof nodeProcess !== "object" ||
+      nodeProcess === null ||
+      !("getDefaultExePath" in nodeProcess) ||
+      typeof nodeProcess.getDefaultExePath !== "function" ||
+      typeof options !== "object" ||
+      options === null ||
+      !("getAPIProcessArgs" in options) ||
+      typeof options.getAPIProcessArgs !== "function"
+    ) {
+      return undefined
+    }
+    const executable: unknown = nodeProcess.getDefaultExePath()
+    const args: unknown = options.getAPIProcessArgs({ cwd: process.cwd() }, true)
+    if (typeof executable !== "string" || !Array.isArray(args) || !args.every((arg) => typeof arg === "string")) {
+      return undefined
+    }
+    return { executable, args }
+  } catch {
+    return undefined
+  }
 }
 
 function loadTypescriptFromCaller(): TsModule {
@@ -57,7 +97,11 @@ function loadTypescriptFromCaller(): TsModule {
     const api: Partial<TsApiModule> = callerRequire("typescript/async")
     const ast: Partial<TsAstModule> = callerRequire("typescript/ast")
     if (typeof api.API === "function" && typeof ast.isAsExpression === "function") {
-      return { api: api as TsApiModule, ast: ast as TsAstModule }
+      const tsc = loadCompilerLaunch(
+        (request) => callerRequire.resolve(request),
+        (request) => callerRequire(request),
+      )
+      return { api: api as TsApiModule, ast: ast as TsAstModule, tsc }
     }
   } catch {
     return reportMissingTypescript()
@@ -202,28 +246,141 @@ function getLineText(sourceFile: tsTypes.SourceFile, line: number): string {
   return sourceFile.text.slice(start, end)
 }
 
-async function parseSourceFiles(filePaths: readonly string[]): Promise<ReadonlyMap<string, tsTypes.SourceFile>> {
+const POSIX_SOCKET_PATH_LIMIT = 103
+
+type CompilerPipe = {
+  readonly argument: string
+  readonly path: string
+  readonly cleanup: () => void
+}
+
+function createPipeDirectory(): string {
+  for (let attempt = 0; attempt < 10; attempt++) {
+    const directory = path.join(tmpdir(), `nc-${randomBytes(3).toString("hex")}`)
+    try {
+      fs.mkdirSync(directory, { mode: 0o700 })
+      fs.chmodSync(directory, 0o700)
+      return directory
+    } catch (error) {
+      if (!(error instanceof Error && "code" in error && error.code === "EEXIST")) throw error
+    }
+  }
+  throw new Error("could not create a compiler pipe directory")
+}
+
+function createCompilerPipe(): CompilerPipe | undefined {
+  if (process.platform === "win32") {
+    const pipePath = `\\\\.\\pipe\\omo-no-excuse-${process.pid.toString(36)}-${randomBytes(6).toString("hex")}`
+    return {
+      argument: pipePath,
+      path: pipePath,
+      cleanup: () => {},
+    }
+  }
+  // The compiler creates a private socket directory at the path it gets; keep the whole path under the smallest
+  // Unix socket limit (103 bytes on macOS) or use the spawning client instead.
+  if (Buffer.byteLength(path.join(tmpdir(), "nc-000000", "s", "socket"), "utf8") > POSIX_SOCKET_PATH_LIMIT)
+    return undefined
+  const directory = createPipeDirectory()
+  const argument = path.join(directory, "s")
+  return {
+    argument,
+    path: path.join(argument, "socket"),
+    cleanup: () => fs.rmSync(directory, { recursive: true, force: true }),
+  }
+}
+
+function isPipeStarting(error: unknown): boolean {
+  return error instanceof Error && error.message.startsWith("Socket error: connect ")
+}
+
+async function startCompiler(tsc: TsCompilerLaunch, pipe: CompilerPipe): Promise<ChildProcess> {
+  // Own stdio and the API pipe: a compiler that outlives the script must not hold the caller's pipes open (#18089).
+  const child = spawn(tsc.executable, [...tsc.args, "--pipe", pipe.argument], {
+    stdio: ["ignore", "ignore", "pipe"],
+    windowsHide: true,
+  })
+  child.stderr?.on("data", (chunk: Buffer) => process.stderr.write(chunk))
+  await new Promise<void>((resolve, reject) => {
+    child.once("spawn", () => resolve())
+    child.once("error", (error) => reject(new Error(`Failed to start tsc process: ${error.message}`)))
+  })
+  // The compiler answers every request already; a compiler that stays alive must not keep this process alive.
+  unrefIfPossible(child)
+  unrefIfPossible(child.stderr)
+  return child
+}
+
+function unrefIfPossible(handle: object | null): void {
+  if (handle !== null && "unref" in handle && typeof handle.unref === "function") {
+    handle.unref()
+  }
+}
+
+async function readSourceFiles(
+  compiler: InstanceType<typeof typescript.api.API>,
+  filePaths: readonly string[],
+): Promise<ReadonlyMap<string, tsTypes.SourceFile>> {
+  const snapshot = await compiler.createSnapshot({ openFiles: [...filePaths] })
+  try {
+    const sourceFiles = await Promise.all(
+      filePaths.map(async (filePath) => {
+        const project = await snapshot.getDefaultProjectForFile(filePath)
+        const sourceFile = await project?.program.getSourceFile(filePath)
+        if (!sourceFile) {
+          throw new Error(`TypeScript did not parse ${filePath}`)
+        }
+        return [filePath, sourceFile] as const
+      }),
+    )
+    return new Map(sourceFiles)
+  } finally {
+    await snapshot.dispose()
+  }
+}
+
+async function parseSourceFilesWithSpawn(
+  filePaths: readonly string[],
+): Promise<ReadonlyMap<string, tsTypes.SourceFile>> {
   const compiler = new typescript.api.API({ cwd: process.cwd() })
   try {
-    const snapshot = await compiler.createSnapshot({ openFiles: [...filePaths] })
-    try {
-      const sourceFiles = await Promise.all(
-        filePaths.map(async (filePath) => {
-          const project = await snapshot.getDefaultProjectForFile(filePath)
-          const sourceFile = await project?.program.getSourceFile(filePath)
-          if (!sourceFile) {
-            throw new Error(`TypeScript did not parse ${filePath}`)
-          }
-          return [filePath, sourceFile] as const
-        }),
-      )
-      return new Map(sourceFiles)
-    } finally {
-      await snapshot.dispose()
-    }
+    return await readSourceFiles(compiler, filePaths)
   } finally {
     await compiler.close()
   }
+}
+
+async function parseSourceFilesWithPipe(
+  filePaths: readonly string[],
+  tsc: TsCompilerLaunch,
+  pipe: CompilerPipe,
+): Promise<ReadonlyMap<string, tsTypes.SourceFile>> {
+  try {
+    const child = await startCompiler(tsc, pipe)
+    const compiler = new typescript.api.API({ pipe: pipe.path })
+    try {
+      for (;;) {
+        try {
+          return await readSourceFiles(compiler, filePaths)
+        } catch (error) {
+          if (!isPipeStarting(error) || child.exitCode !== null || child.signalCode !== null) throw error
+          await new Promise((resolve) => setTimeout(resolve, 10))
+        }
+      }
+    } finally {
+      await compiler.close()
+    }
+  } finally {
+    pipe.cleanup()
+  }
+}
+
+async function parseSourceFiles(filePaths: readonly string[]): Promise<ReadonlyMap<string, tsTypes.SourceFile>> {
+  // Versions with typescript/async but no compiler-launch helpers keep their spawning client unchanged.
+  const tsc = typescript.tsc
+  const pipe = tsc === undefined ? undefined : createCompilerPipe()
+  if (tsc === undefined || pipe === undefined) return parseSourceFilesWithSpawn(filePaths)
+  return parseSourceFilesWithPipe(filePaths, tsc, pipe)
 }
 
 function analyzeFile(filePath: string, sourceFile: tsTypes.SourceFile): Violation[] {

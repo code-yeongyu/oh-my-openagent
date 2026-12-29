@@ -1,5 +1,6 @@
 import { execFile } from "node:child_process"
 import { promisify } from "node:util"
+import { isConsoleFacts, OffConsoleError, offConsoleCause } from "../../computer/sentinel/console.ts"
 
 /** Independent OS probes never read the desktop service's or agent's state. */
 const run = promisify(execFile)
@@ -68,7 +69,11 @@ export function sameJson(before: unknown, after: unknown): boolean {
   return JSON.stringify(before) === JSON.stringify(after)
 }
 
-export async function postKeystroke(digits: string): Promise<void> {
+export async function postKeystroke(digits: string, typist: string): Promise<void> {
+  const reply: unknown = JSON.parse(await command(typist, ["--console"]))
+  const facts = isRecord(reply) && reply.ctl === "console" ? reply.console : undefined
+  const cause = offConsoleCause(isConsoleFacts(facts) ? facts : undefined)
+  if (cause !== undefined) throw new OffConsoleError(cause)
   await jxa(`const se = Application('System Events'); se.keystroke(${JSON.stringify(digits)}); se.keyCode(36); '"ok"';`)
 }
 
