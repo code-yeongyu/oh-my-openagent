@@ -1,12 +1,20 @@
 // Read-only views of committed history: HEAD, trees, blobs and the commit log at a revision.
 
 import type { GitExecResult } from "./exec"
+import { isLiteralPathspec, matchesPathspec } from "./loose-log"
+import { looseObjectsDir, readLooseCommit, readLooseObject } from "./loose-objects"
+import { readRangeLog } from "./range-log"
 import { commandError } from "./repo-arguments"
 import { readHeadFromFiles } from "./repo-head"
 import { parseLogOutput, parseLogOutputWithPaths } from "./repo-log"
 import { parseCatFileBatch, parseLsTreeBlobs, parseLsTreeSized } from "./repo-tree"
 import type { GitLogOptions, GitTreeBlobEntry, GitTreeSizedEntry, MemoryCommit } from "./repo-types"
 import { STABLE_LOG_OUTPUT } from "./stable-log-output"
+import { listCommitTree, type TreeListingEntry } from "./tree-listing"
+
+const FULL_OBJECT_ID = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/
+/** The notes a few commits change. A whole corpus is packed, and one git process reads it faster. */
+const MAX_LOOSE_BLOBS = 16
 
 export interface GitRevisionRunner {
   readonly dir?: string
@@ -28,6 +36,10 @@ export class GitRevisionReads {
   }
 
   async headCommitTimestamp(): Promise<number | null> {
+    const objectsDir = this.looseObjectsDir()
+    const head = objectsDir === undefined ? null : await this.head()
+    const commit = objectsDir === undefined || head === null ? undefined : await readLooseCommit(objectsDir, head)
+    if (commit !== undefined) return commit.committedAtSeconds
     const result = await this.git.result([...STABLE_LOG_OUTPUT, "show", "-s", "--format=%ct", "HEAD"])
     if (result.code !== 0) return null
     const timestamp = Number.parseInt(result.stdout.trim(), 10)
@@ -35,6 +47,10 @@ export class GitRevisionReads {
   }
 
   async lsTree(revision = "HEAD", path?: string): Promise<string[]> {
+    const listing = path === undefined || isLiteralPathspec(path) ? await this.commitTree(revision) : undefined
+    if (listing !== undefined) {
+      return listing.flatMap((entry) => (path === undefined || matchesPathspec(entry.path, [path]) ? [entry.path] : []))
+    }
     const suffix = path ? ["--", path] : []
     const result = await this.git.run(["ls-tree", "-r", "--name-only", "-z", revision, ...suffix])
     return result.stdout.split("\0").filter(Boolean)
@@ -45,6 +61,8 @@ export class GitRevisionReads {
   }
 
   async lsTreeBlobs(revision = "HEAD"): Promise<readonly GitTreeBlobEntry[]> {
+    const listing = await this.commitTree(revision)
+    if (listing !== undefined) return listing.flatMap(({ path, oid, isBlob }) => (isBlob ? [{ path, oid }] : []))
     return parseLsTreeBlobs((await this.git.run(["ls-tree", "-r", "-z", revision])).stdout)
   }
 
@@ -59,14 +77,22 @@ export class GitRevisionReads {
    */
   async readBlobs(oids: readonly string[]): Promise<ReadonlyMap<string, string>> {
     const unique = [...new Set(oids)]
-    if (unique.length === 0) return new Map()
+    const blobs = await this.looseBlobs(unique)
+    const rest = unique.filter((oid) => !blobs.has(oid))
+    if (rest.length === 0) return blobs
     const argv = ["cat-file", "--batch"]
-    const result = await this.git.result(argv, `${unique.join("\n")}\n`)
+    const result = await this.git.result(argv, `${rest.join("\n")}\n`)
     if (result.code !== 0) throw commandError(argv, result)
-    return parseCatFileBatch(result.stdoutBytes ?? Buffer.from(result.stdout, "utf8"))
+    return new Map([...blobs, ...parseCatFileBatch(result.stdoutBytes ?? Buffer.from(result.stdout, "utf8"))])
   }
 
   async log(options: GitLogOptions = {}): Promise<readonly MemoryCommit[]> {
+    const objectsDir = this.looseObjectsDir()
+    if (objectsDir === undefined) return this.logWithGit(options)
+    return readRangeLog(objectsDir, options, () => this.logWithGit(options))
+  }
+
+  private async logWithGit(options: GitLogOptions): Promise<readonly MemoryCommit[]> {
     const includePaths = options.includePaths === true
     // Paths come from the same process: one `git diff-tree` per commit started thousands of processes at
     // once for a range a few hours long, and starting each one blocks the event loop (senpi#3833, #10726).
@@ -97,5 +123,31 @@ export class GitRevisionReads {
     if (options.paths !== undefined && options.paths.length > 0) argv.push("--", ...options.paths)
     const { stdout } = await this.git.run(argv, options.timeoutMs)
     return includePaths ? parseLogOutputWithPaths(stdout) : parseLogOutput(stdout)
+  }
+
+  private looseObjectsDir(): string | undefined {
+    return this.git.dir === undefined ? undefined : looseObjectsDir(this.git.dir)
+  }
+
+  /** `undefined` for a symbolic revision, whose listing can change, and for a layout only git reads. */
+  private async commitTree(revision: string): Promise<readonly TreeListingEntry[] | undefined> {
+    const objectsDir = FULL_OBJECT_ID.test(revision) ? this.looseObjectsDir() : undefined
+    if (objectsDir === undefined) return undefined
+    return listCommitTree(
+      objectsDir,
+      revision,
+      async (commit) => (await this.git.run(["ls-tree", "-r", "-t", "-z", commit])).stdout,
+    )
+  }
+
+  private async looseBlobs(oids: readonly string[]): Promise<Map<string, string>> {
+    const objectsDir = oids.length > MAX_LOOSE_BLOBS ? undefined : this.looseObjectsDir()
+    if (objectsDir === undefined) return new Map()
+    const contents = await Promise.all(
+      oids.map(async (oid) => [oid, await readLooseObject(objectsDir, oid, "blob")] as const),
+    )
+    return new Map(
+      contents.flatMap(([oid, content]) => (content === undefined ? [] : [[oid, content.toString("utf8")]])),
+    )
   }
 }

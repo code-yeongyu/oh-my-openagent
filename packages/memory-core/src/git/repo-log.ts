@@ -27,16 +27,14 @@ export function parseLogOutputWithPaths(output: string): MemoryCommit[] {
 
 function parseRecord(fields: readonly string[]): MemoryCommit {
   const [sha = "", subject = "", body = "", authorName = "", authorEmail = "", committedAt = ""] = fields
-  const normalizedBody = body.replace(/\r?\n$/, "")
-  return {
-    sha,
-    subject,
-    body: normalizedBody,
-    authorName,
-    authorEmail,
-    committedAt: committedAt.trim(),
-    trailers: parseTrailers(normalizedBody),
-  }
+  // Newer git versions write UTC as "Z", older ones as "+00:00".
+  const at = committedAt.trim().replace(/Z$/, "+00:00")
+  return memoryCommit({ sha, subject, body, authorName, authorEmail, committedAt: at })
+}
+
+export function memoryCommit(fields: Omit<MemoryCommit, "paths" | "trailers">): MemoryCommit {
+  const body = fields.body.replace(/\r?\n$/, "")
+  return { ...fields, body, trailers: parseTrailers(body) }
 }
 
 function parseTrailers(body: string): Readonly<Record<string, string>> {
