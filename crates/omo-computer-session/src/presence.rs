@@ -22,6 +22,7 @@ use crate::telemetry::{Observation, Telemetry};
 
 /// Why a lease ended without the session releasing it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(kani, derive(kani::Arbitrary))]
 pub enum LeaseEnd {
     /// The session released its own lease: the surface goes, the next report says nothing.
     Release,

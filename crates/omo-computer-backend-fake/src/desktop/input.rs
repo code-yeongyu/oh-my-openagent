@@ -83,6 +83,7 @@ impl FakeBackend {
             }
             // The sink line keeps its pre-21a spelling; the address is read through
             // `last_input_window`.
+            let address = route;
             let route = match route {
                 Route::Ax => "ax",
                 Route::BackgroundWindow { .. } => "backgroundwindow",
@@ -94,6 +95,7 @@ impl FakeBackend {
                 input.tag,
                 event_line(&input.event)
             ));
+            state.load_on_return(&input.event, address, self.clock.now_ms());
             Ok(Delivered { count: 1, of: 1 })
         })
     }

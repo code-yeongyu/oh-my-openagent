@@ -27,8 +27,8 @@ pub use events::{DisplaysChange, EpochEvent, EpochReason, IdentityChange};
 pub use invalid::{field_names, InvalidKind, ScenarioInvalid};
 pub use records::{
     DelayMs, FakeAxNode, FakeDisplay, FakeMenuNode, FakeWindow, FocusRead, FocusRecordKind,
-    FocusRecordOutcome, RemoteForwarding, ScriptedFailure, ScriptedHit, TimedUserInput,
-    UserInputKind, UserPress, WindowIdentityScript,
+    FocusRecordOutcome, OnSet, PageLoad, RemoteForwarding, ScriptedFailure, ScriptedHit,
+    TimedUserInput, UserInputKind, UserPress, WindowIdentityScript,
 };
 pub use session_timeline::{state_at, SessionMark};
 
@@ -44,6 +44,8 @@ pub struct ForegroundScript {
     pub user_move: Option<SpaceChange>,
     /// Fake-clock milliseconds each `enter` costs, in order; missing entries cost 0.
     pub enter_delay_ms: Vec<u64>,
+    /// The user clicks this window during `enter`, which ends it.
+    pub user_clicks: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
