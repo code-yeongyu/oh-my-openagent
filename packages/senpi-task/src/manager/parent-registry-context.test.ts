@@ -141,6 +141,32 @@ describe("createParentRegistrySessionContext", () => {
     expect(context).toEqual({ projectTrusted: true })
   })
 
+  test("#given a trust answer per folder #when children start or resume in two folders #then each carries its own", () => {
+    const provide = createParentRegistrySessionContext(registryWithMockProvider, (folder) =>
+      folder === "/project" ? true : "saved",
+    )
+    const resolvedModel: ResolvedModelRecord = {
+      provider: "omo-mock",
+      model_id: "mock-1",
+      display: "omo-mock/mock-1",
+      source: "category",
+    }
+    const contexts = ["/project", "/copy"].flatMap((cwd) => [
+      provide(baseSpec({ cwd })),
+      provide(baseSpec({ cwd, model: "omo-mock/mock-1" })),
+      provide.resolveResumeContext?.(baseSpec({ cwd, resolvedModel })),
+    ])
+
+    expect(contexts.map((context) => JSON.stringify(context).match(/"projectTrusted":([^,}]+)/)?.[1])).toEqual([
+      "true",
+      "true",
+      "true",
+      '"saved"',
+      '"saved"',
+      '"saved"',
+    ])
+  })
+
   test("#given a parent registry with a dynamically-registered provider #when a child spec names that model #then the registry, its auth storage, and the resolved Model are threaded", () => {
     // given
     const registry = registryWithMockProvider()
