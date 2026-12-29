@@ -27,9 +27,12 @@ function isZombie(pid: number): boolean {
     .stdout.trim()
     .startsWith("Z")
 }
-async function waitUntil(predicate: () => boolean, timeoutMs = 3000): Promise<void> {
+async function waitUntil(what: string, predicate: () => boolean, timeoutMs = 3000): Promise<void> {
   const deadline = Date.now() + timeoutMs
-  while (!predicate() && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 10))
+  while (!predicate()) {
+    if (Date.now() >= deadline) throw new Error(`not seen within ${timeoutMs} ms: ${what}`)
+    await new Promise((resolve) => setTimeout(resolve, 10))
+  }
 }
 async function spawnRootWithGroupChild(capture: boolean) {
   const script = [
@@ -93,7 +96,7 @@ describe("terminate child identity round 4", () => {
       const { root, grandchild } = await spawnRootWithGroupChild(true)
       expect(alive(grandchild)).toBe(true)
       await terminateRpcChild(root, { sigkillDelayMs: 100 })
-      await waitUntil(() => !alive(grandchild))
+      await waitUntil("the grandchild has ended", () => !alive(grandchild))
       expect(alive(grandchild)).toBe(false)
     },
   )
@@ -102,25 +105,29 @@ describe("terminate child identity round 4", () => {
     const { root, grandchild } = await spawnRootWithGroupChild(false)
     expect(alive(grandchild)).toBe(true)
     await terminateRpcChild(root, { sigkillDelayMs: 50 })
-    await waitUntil(() => !alive(grandchild))
+    await waitUntil("the grandchild has ended", () => !alive(grandchild))
     expect(alive(grandchild)).toBe(false)
   })
 
   test.skipIf(process.platform !== "darwin")(
     "on macOS a group with only an ended, uncollected member counts as ended",
     async () => {
-      // The shell gives the job a group of its own and then becomes a program that never collects it.
-      const keeper = spawn("sh", ["-c", "set -m; true & echo $!; exec sleep 30"], {
-        stdio: ["ignore", "pipe", "ignore"],
+      // The shell gives the job a group of its own and becomes a program that never collects it. A shell that is still
+      // there when its job ends collects it itself, so the job ends only once that program has answered.
+      const stay = 'process.stdout.write("kept\\n"); setInterval(() => {}, 1000)'
+      const keeper = spawn("sh", ["-c", 'set -m; cat <&3 & echo $!; exec "$0" -e "$1"', process.execPath, stay], {
+        stdio: ["ignore", "pipe", "ignore", "pipe"],
       })
       const root = spawn("true", { stdio: "ignore" })
       const rootExit = once(root, "exit")
       try {
-        const [line] = await once(keeper.stdout, "data")
-        const group = Number(String(line).trim())
+        let output = ""
+        for await (const chunk of keeper.stdout ?? []) if ((output += String(chunk)).includes("kept")) break
+        const group = Number(output.split("\n")[0])
         expect(group).toBeGreaterThan(0)
+        keeper.stdio[3]?.destroy()
         await rootExit
-        await waitUntil(() => isZombie(group))
+        await waitUntil("the group's member has ended and is not collected", () => isZombie(group))
         Object.defineProperty(root, "pid", { value: group })
         await terminateRpcChild(root, { sigkillDelayMs: 10 })
         expect(isZombie(group)).toBe(true)
@@ -174,7 +181,7 @@ describe("terminate child identity round 4", () => {
       const started = Date.now()
       await terminateRpcChild(root, { sigkillDelayMs: 1000 })
       const elapsed = Date.now() - started
-      await waitUntil(() => !alive(grandchild))
+      await waitUntil("the grandchild has ended", () => !alive(grandchild))
       expect(alive(grandchild)).toBe(false)
       expect(elapsed).toBeLessThan(700)
     },
