@@ -1,3 +1,4 @@
+import { inheritedRuntimeArgs } from "@oh-my-opencode/utils/inherited-runtime-args"
 import { spawn } from "node:child_process"
 
 import type { BackgroundRemote } from "./remote-bootstrap"
@@ -28,7 +29,9 @@ export function backgroundRemote(
     const execPath = options.execPath ?? process.execPath
     // The enable login starts says so, so it keeps an opt-out recorded while it installs (#13724 review M1).
     const remoteArgs = verb === "enable" ? ["remote", verb, AFTER_LOGIN_FLAG] : ["remote", verb]
-    const [command, args] = omoBin.endsWith(".js") ? [execPath, [omoBin, ...remoteArgs]] : [omoBin, remoteArgs]
+    const [command, args] = omoBin.endsWith(".js")
+      ? [execPath, [...inheritedRuntimeArgs(), omoBin, ...remoteArgs]]
+      : [omoBin, remoteArgs]
     const child = (options.spawn ?? spawn)(command, args, {
       detached: true,
       stdio: "ignore",
