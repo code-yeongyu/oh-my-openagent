@@ -231,7 +231,11 @@ describe("OmO Native telemetry consent question", () => {
   })
 
   for (const decided of [
-    { name: "telemetry switched off in the user's omo.jsonc", config: '{ "telemetry": { "enabled": false } }', argv: [] },
+    {
+      name: "telemetry switched off in the user's omo.jsonc",
+      config: '{ "telemetry": { "enabled": false } }',
+      argv: [],
+    },
     { name: "an engine started with --no-ask-user", config: undefined, argv: ["omo", "--no-ask-user"] },
   ]) {
     it(`#given ${decided.name} #when a session starts #then no question is asked and nothing is recorded`, async () => {
