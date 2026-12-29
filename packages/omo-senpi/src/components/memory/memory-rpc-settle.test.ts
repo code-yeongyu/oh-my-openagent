@@ -70,8 +70,8 @@ test.each(["initial", "cached", "aborted"] as const)(
                 headCommitTimestamp: async () => null,
                 headSubject: async () => null,
                 status: async () => "",
-                lsTree: async () => [],
-                show: async () => "",
+                lsTreeBlobs: async () => [],
+                readBlobs: async () => new Map(),
               }),
             })
             bridge.attach(sessionId)

@@ -1,12 +1,22 @@
 import { spawn } from "node:child_process"
-import { mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs"
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs"
 import { createRequire } from "node:module"
+import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
-import { describe, expect, it } from "bun:test"
+import { afterAll, beforeAll, describe, expect, it } from "bun:test"
 
 import { withTelemetryOptOut } from "../scripts/qa/telemetry-opt-out-env.mjs"
 import { testTempDir } from "../test-support/temp-dir"
-import { awaitWithinTestBudget } from "../../../test-support/test-deadline"
+import { awaitWithinTestBudget, resetTestDeadline } from "../../../test-support/test-deadline"
 
 // omo#13243 under senpi's option B (senpi#8416): naming a model with `--model` does not pin it, and the configured
 // chain may still answer, marked by a `model_switch` note. A launch pins its model only with `--no-model-fallback`,
@@ -37,6 +47,8 @@ type SessionEntry = {
   readonly message?: { readonly role?: string; readonly provider?: string; readonly model?: string }
 }
 
+type Folders = { readonly root: string; readonly agentDir: string }
+
 type RunResult = {
   readonly code: number | null
   readonly stdout: string
@@ -44,13 +56,96 @@ type RunResult = {
   readonly entries: readonly SessionEntry[]
 }
 
+/** Everything the engine reads or writes: a fresh home for each launch, one agent folder for all of them. */
+function engineEnvironment({ root, agentDir }: Folders): NodeJS.ProcessEnv {
+  // The runner's own session, agent dirs and a pinned runner's NO_FALLBACK switch must not reach the probed engine.
+  const inherited = Object.fromEntries(
+    Object.entries(process.env).filter(
+      ([key]) => !/^(PI_|SENPI_|OMO_)/.test(key) && key !== "DBUS_SESSION_BUS_ADDRESS",
+    ),
+  )
+  const home = join(root, "home")
+  mkdirSync(home, { recursive: true })
+  return {
+    ...withTelemetryOptOut(inherited),
+    OMO_CODING_AGENT_DIR: agentDir,
+    SENPI_CODING_AGENT_DIR: agentDir,
+    PI_CODING_AGENT_DIR: agentDir,
+    HOME: home,
+    USERPROFILE: home,
+    XDG_CONFIG_HOME: join(root, "xdg-config"),
+    XDG_DATA_HOME: join(root, "xdg-data"),
+    XDG_CACHE_HOME: join(root, "xdg-cache"),
+    XDG_RUNTIME_DIR: join(root, "xdg-runtime"),
+    SENPI_CODING_AGENT_SESSION_DIR: join(root, "sessions"),
+    // Writing the compile cache takes longer than the turn and serves only later starts.
+    NODE_DISABLE_COMPILE_CACHE: "1",
+  }
+}
+
+/** Runs the packaged engine to its exit within the current budget; `reached` says how far a cut-off run had come. */
+async function runEngine(
+  args: readonly string[],
+  options: { readonly cwd: string; readonly env: NodeJS.ProcessEnv },
+  what: string,
+  reached: () => string,
+): Promise<Omit<RunResult, "entries">> {
+  const child = spawn(process.execPath, [join(packageDir, packaged.bin.senpi), ...args], {
+    ...options,
+    stdio: ["ignore", "pipe", "pipe"],
+  })
+  let stdout = ""
+  let stderr = ""
+  child.stdout.on("data", (chunk: Buffer) => (stdout += chunk.toString("utf8")))
+  child.stderr.on("data", (chunk: Buffer) => (stderr += chunk.toString("utf8")))
+  // A spawn that fails emits 'error' and never 'exit'; settle on either so teardown never hangs.
+  const exited = new Promise<number | null>((resolve) => {
+    child.once("exit", (code) => resolve(code))
+    child.once("error", () => resolve(null))
+  })
+  try {
+    return { code: await awaitWithinTestBudget(exited, `${what} to exit`), stdout, stderr }
+  } catch (error) {
+    throw new Error(`${(error as Error).message}; reached: ${reached()}; stderr: ${stderr.slice(-2_000) || "empty"}`)
+  } finally {
+    if (child.exitCode === null) child.kill("SIGKILL")
+  }
+}
+
+let agentDir = ""
+
+/**
+ * The first start in a new agent folder copies the whole engine into it. That is an install, not a print turn: as a part
+ * of every test it let a busy macOS runner take up to 22 s for a turn of a fraction of a second (omo#17878).
+ */
+async function prepareEngine(): Promise<void> {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "omo-model-pin-engine-")))
+  agentDir = join(root, "agent")
+  mkdirSync(agentDir)
+  const help = await runEngine(
+    ["--help"],
+    { cwd: root, env: engineEnvironment({ root, agentDir }) },
+    "the engine's first start in a new agent folder",
+    () => (existsSync(join(agentDir, "runtime")) ? "its runtime folder exists" : "no runtime folder yet"),
+  )
+  expect(help.code, help.stderr).toBe(0)
+}
+
+/** The furthest step the session file shows. */
+function reachedStage(entries: readonly SessionEntry[]): string {
+  if (entries.length === 0) return "start, no session yet"
+  const answers = assistantModels(entries)
+  if (answers.length === 0) return "session open, no model has answered"
+  if (answers.at(-1) !== PRIMARY_REF) return `answer from ${answers.at(-1)}, not exited`
+  if (fallbackChanges(entries).length > 0) return "switch to the fallback model, no answer from it"
+  return `${answers.length} failed answer(s) of the first model`
+}
+
 async function runPrintTurn(launch: Launch): Promise<RunResult> {
   const root = realpathSync(testTempDir("omo-model-pin-"))
   const cwd = join(root, "project")
-  const agentDir = join(root, "agent")
   const sessionDir = join(root, "sessions")
-  const home = join(root, "home")
-  for (const dir of [cwd, agentDir, sessionDir, home]) mkdirSync(dir, { recursive: true })
+  for (const dir of [cwd, sessionDir]) mkdirSync(dir)
   // The mock ends every non-fallback model's turn with "Request timed out.", a transient error the retry engine
   // answers with the configured chain.
   writeFileSync(join(cwd, "mock-script.json"), `${JSON.stringify({ primaryOutcome: "transient" })}\n`)
@@ -72,25 +167,6 @@ async function runPrintTurn(launch: Launch): Promise<RunResult> {
       2,
     )}\n`,
   )
-  // The runner's own session, agent dirs and a pinned runner's NO_FALLBACK switch must not reach the probed engine.
-  const inherited = Object.fromEntries(
-    Object.entries(process.env).filter(
-      ([key]) => !/^(PI_|SENPI_|OMO_)/.test(key) && key !== "DBUS_SESSION_BUS_ADDRESS",
-    ),
-  )
-  const env: NodeJS.ProcessEnv = {
-    ...withTelemetryOptOut(inherited),
-    OMO_CODING_AGENT_DIR: agentDir,
-    SENPI_CODING_AGENT_DIR: agentDir,
-    PI_CODING_AGENT_DIR: agentDir,
-    HOME: home,
-    USERPROFILE: home,
-    XDG_CONFIG_HOME: join(root, "xdg-config"),
-    XDG_DATA_HOME: join(root, "xdg-data"),
-    XDG_CACHE_HOME: join(root, "xdg-cache"),
-    XDG_RUNTIME_DIR: join(root, "xdg-runtime"),
-    SENPI_CODING_AGENT_SESSION_DIR: sessionDir,
-  }
   const modelArgs = launch === "default-model" ? [] : ["--provider", PROVIDER, "--model", PRIMARY]
   const pinArgs =
     launch === "pinned-model"
@@ -98,45 +174,22 @@ async function runPrintTurn(launch: Launch): Promise<RunResult> {
       : launch === "pinned-no-extensions"
         ? ["--no-extensions", "--no-model-fallback"]
         : []
-  const child = spawn(
-    process.execPath,
-    [
-      join(packageDir, packaged.bin.senpi),
-      "-e",
-      mockProvider,
-      "-p",
-      ...pinArgs,
-      ...modelArgs,
-      "--session-dir",
-      sessionDir,
-      "say hello",
-    ],
-    { cwd, env, stdio: ["ignore", "pipe", "pipe"] },
+  const run = await runEngine(
+    ["-e", mockProvider, "-p", ...pinArgs, ...modelArgs, "--session-dir", sessionDir, "say hello"],
+    { cwd, env: engineEnvironment({ root, agentDir }) },
+    `the ${launch} print turn`,
+    () => reachedStage(readSessionEntries(sessionDir)),
   )
-  let stdout = ""
-  let stderr = ""
-  child.stdout.on("data", (chunk: Buffer) => (stdout += chunk.toString("utf8")))
-  child.stderr.on("data", (chunk: Buffer) => (stderr += chunk.toString("utf8")))
-  // A spawn that fails emits 'error' and never 'exit'; settle on either so teardown never hangs.
-  const exited = new Promise<number | null>((resolve) => {
-    child.once("exit", (code) => resolve(code))
-    child.once("error", () => resolve(null))
-  })
-  let code: number | null
-  try {
-    code = await awaitWithinTestBudget(exited, `the ${launch} print turn to exit`)
-  } finally {
-    if (child.exitCode === null) child.kill("SIGKILL")
-  }
-  return { code, stdout, stderr, entries: readSessionEntries(sessionDir) }
+  return { ...run, entries: readSessionEntries(sessionDir) }
 }
 
 function readSessionEntries(sessionDir: string): SessionEntry[] {
   const entries: SessionEntry[] = []
   for (const entry of readdirSync(sessionDir, { recursive: true, withFileTypes: true })) {
     if (!entry.isFile() || !entry.name.endsWith(".jsonl")) continue
-    for (const line of readFileSync(join(entry.parentPath, entry.name), "utf8").split("\n")) {
-      if (line.trim() !== "") entries.push(JSON.parse(line) as SessionEntry)
+    // Behind the last line break stands nothing, or a line that a cut-off engine was still writing.
+    for (const line of readFileSync(join(entry.parentPath, entry.name), "utf8").split("\n").slice(0, -1)) {
+      entries.push(JSON.parse(line) as SessionEntry)
     }
   }
   return entries
@@ -180,6 +233,12 @@ function expectPinnedFailure(run: RunResult): void {
 }
 
 describe.skipIf(process.platform === "win32")("packaged senpi engine: a model pin is opt-in", () => {
+  beforeAll(async () => {
+    resetTestDeadline()
+    await prepareEngine()
+  })
+  afterAll(() => rmSync(dirname(agentDir), { recursive: true, force: true }))
+
   it("#given a launch that names its model without --no-model-fallback #when that model fails with a fallback-eligible error #then the chain may answer and the model reads a switch note", async () => {
     expectFallbackAnswered(await runPrintTurn("explicit-model"))
   })

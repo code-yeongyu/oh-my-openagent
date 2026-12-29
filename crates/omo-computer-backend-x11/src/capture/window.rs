@@ -54,22 +54,35 @@ impl<S: XServer> X11Capture<S> {
             .map_err(|error| failed(&error))?
             .ok_or(Refusal::bare(EngineCode::WindowNotFound))?;
         if placement.minimized {
-            return Err(Refusal::new(EngineCode::CaptureUnavailable, Reason::Minimized));
+            return Err(Refusal::new(
+                EngineCode::CaptureUnavailable,
+                Reason::Minimized,
+            ));
         }
         if !placement.viewable {
-            return Err(Refusal::new(EngineCode::CaptureUnavailable, Reason::Unmapped));
+            return Err(Refusal::new(
+                EngineCode::CaptureUnavailable,
+                Reason::Unmapped,
+            ));
         }
         let read = self
             .server()
             .window_pixmap(xid, &placement)
             .map_err(|error| failed(&error))?;
         let (mut image, route, occluders_visible) = match read {
-            PixmapRead::Image(raw) => (decode(&raw).map_err(|error| failed(&error))?, CaptureRoute::Composite, false),
+            PixmapRead::Image(raw) => (
+                decode(&raw).map_err(|error| failed(&error))?,
+                CaptureRoute::Composite,
+                false,
+            ),
             PixmapRead::RedirectRefused | PixmapRead::NotRepainted => {
                 (self.root_crop(&placement)?, CaptureRoute::RootCrop, true)
             }
             PixmapRead::Unmapped => {
-                return Err(Refusal::new(EngineCode::CaptureUnavailable, Reason::Unmapped));
+                return Err(Refusal::new(
+                    EngineCode::CaptureUnavailable,
+                    Reason::Unmapped,
+                ));
             }
         };
         let mut cursor = CursorMode::None;
@@ -103,8 +116,14 @@ impl<S: XServer> X11Capture<S> {
 
     fn window_scale(&self, placement: &WindowPlacement) -> Result<f64, Refusal> {
         let readings = self.readings()?;
-        let centre_x = placement.rect.x.saturating_add(i32::try_from(placement.rect.width / 2).unwrap_or(0));
-        let centre_y = placement.rect.y.saturating_add(i32::try_from(placement.rect.height / 2).unwrap_or(0));
+        let centre_x = placement
+            .rect
+            .x
+            .saturating_add(i32::try_from(placement.rect.width / 2).unwrap_or(0));
+        let centre_y = placement
+            .rect
+            .y
+            .saturating_add(i32::try_from(placement.rect.height / 2).unwrap_or(0));
         Ok(readings
             .iter()
             .find(|reading| reading.monitor.rect.contains(centre_x, centre_y))
@@ -115,9 +134,14 @@ impl<S: XServer> X11Capture<S> {
     fn root_crop(&self, placement: &WindowPlacement) -> Result<RgbaImage, Refusal> {
         let screen = self.server().screen();
         let rect = placement.rect;
-        let visible = clip_to_screen(rect, screen.width, screen.height)
-            .ok_or(Refusal::new(EngineCode::CaptureUnavailable, Reason::Unmapped))?;
-        let raw = self.server().root_image(visible).map_err(|error| failed(&error))?;
+        let visible = clip_to_screen(rect, screen.width, screen.height).ok_or(Refusal::new(
+            EngineCode::CaptureUnavailable,
+            Reason::Unmapped,
+        ))?;
+        let raw = self
+            .server()
+            .root_image(visible)
+            .map_err(|error| failed(&error))?;
         let pixels = decode(&raw).map_err(|error| failed(&error))?;
         let mut image = RgbaImage::new(rect.width, rect.height);
         imageops::replace(

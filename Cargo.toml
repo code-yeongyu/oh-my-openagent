@@ -13,6 +13,7 @@ members = [
     "crates/senpi-desktop-xpc",
     "crates/omo-engine-trust-helper",
     "crates/omo-git-job-helper",
+    "crates/omo-memory-file-helper",
     "crates/omo-computer-core",
     "crates/omo-computer-safety",
     "crates/omo-computer-session",
@@ -32,6 +33,8 @@ edition = "2021"
 license = "MIT"
 
 [workspace.dependencies]
+# File operations confined to one folder, for the memory file helper (omo#16293).
+cap-std = "=4.0.3"
 # Desktop stack: pins copied from oh-my-pi crates/pi-natives (and its workspace resolutions).
 image = { version = "=0.25.10", default-features = false, features = [
     "png",

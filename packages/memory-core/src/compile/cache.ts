@@ -13,7 +13,7 @@ export const MEMORY_TEMPLATE_STRUCTURE_VERSION = "senpi-memory-v2"
  * Bump with ANY change to the bytes `compileMemoryBlockAtRevision` produces for the same inputs: persisted blocks
  * are keyed by it and by the caller's `build`, and a block compiled by older code must never be served.
  */
-export const MEMORY_BLOCK_COMPILER_VERSION = 2
+export const MEMORY_BLOCK_COMPILER_VERSION = 3
 
 export function hashMemoryTemplate(template: string): string {
   return createHash("sha256").update(MEMORY_TEMPLATE_STRUCTURE_VERSION).update("\0").update(template).digest("hex")
@@ -53,10 +53,14 @@ export interface MemoryBlockCacheOptions {
 
 const DEFAULT_STORE_BUDGET_MS = 25
 
-/** A compiled block and every `expires` instant its revision declares, passed or not. */
+/**
+ * A compiled block, every `expires` instant its revision declares (passed or not), and why a degraded compile fell
+ * back. A degraded result's `expiries` may be partial and it is never cached or stored.
+ */
 export interface CompiledMemoryBlock {
   readonly block: string
   readonly expiries: readonly MemoryExpiry[]
+  readonly degraded: readonly string[]
 }
 
 /**
@@ -121,7 +125,13 @@ export class MemoryBlockCache {
     const revision = pinnedRevision === undefined ? await repo.head() : pinnedRevision
     const at = asOfMs ?? (this.options.now ?? Date.now)()
     const limits = options.projection ?? DEFAULT_EXTERNAL_PROJECTION_LIMITS
-    const key = `${hashMemoryTemplate(template)}:${options.agentId}:${limits.maxEntriesPerDirectory}:${limits.maxBytes}`
+    const key = JSON.stringify([
+      repo.dir,
+      hashMemoryTemplate(template),
+      options.agentId,
+      limits.maxEntriesPerDirectory,
+      limits.maxBytes,
+    ])
     const entry = this.entryFor(key, revision ?? "no-head")
     if (entry.expiries === undefined && entry.first !== undefined) await entry.first.catch(() => undefined)
     const slot = entry.expiries === undefined ? undefined : expirySlot(entry.expiries, at)
@@ -139,7 +149,7 @@ export class MemoryBlockCache {
       } else if (slot !== undefined && entry.blocks.get(slot) === pending) {
         entry.blocks.delete(slot)
       }
-      return { block, expiries }
+      return { block, expiries, degraded }
     })
     if (slot === undefined) entry.first = pending
     else entry.blocks.set(slot, pending)
@@ -172,7 +182,7 @@ export class MemoryBlockCache {
     revision: string,
     options: CompileMemoryBlockOptions,
     asOfMs: number,
-  ): Promise<CompiledMemoryBlock & { readonly degraded: readonly string[] }> {
+  ): Promise<CompiledMemoryBlock> {
     const store = this.options.store === undefined ? undefined : await this.storeWithin(repo.dir)
     const key = this.persistKey(revision, name)
     const stored = store === undefined ? undefined : await store.getBlock(key)

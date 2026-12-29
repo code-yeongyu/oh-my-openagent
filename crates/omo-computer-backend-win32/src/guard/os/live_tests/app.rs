@@ -4,20 +4,21 @@ use std::sync::mpsc::{channel, Receiver};
 use std::time::{Duration, Instant};
 
 use windows::core::w;
-use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
+use windows::Win32::Foundation::{HWND, LPARAM, POINT, WPARAM};
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DispatchMessageW, GetMessageW, PostThreadMessageW, MSG, WINDOW_EX_STYLE,
-    WM_KEYDOWN, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEWHEEL, WM_QUIT,
-    WS_EX_TOPMOST, WS_POPUP, WS_VISIBLE,
+    CreateWindowExW, DispatchMessageW, GetCursorPos, GetMessageW, PostThreadMessageW,
+    WindowFromPoint, MSG, WINDOW_EX_STYLE, WM_KEYDOWN, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN,
+    WM_LBUTTONUP, WM_MOUSEWHEEL, WM_QUIT, WS_EX_TOPMOST, WS_POPUP, WS_VISIBLE,
 };
 
 use super::foremost::bring_to_front;
+use super::front::name_of;
 use super::post::{motion, post};
 
 const PATIENCE: Duration = Duration::from_secs(10);
 
 pub struct App {
-    pressed: Receiver<u16>,
+    pressed: Receiver<(u16, Instant)>,
     pointed: Receiver<u32>,
     thread: u32,
     worker: Option<std::thread::JoinHandle<()>>,
@@ -66,7 +67,7 @@ impl App {
                 let is_heard = match message.message {
                     WM_KEYDOWN => {
                         let code = u16::try_from(message.wParam.0).expect("a virtual key");
-                        press.send(code).is_ok()
+                        press.send((code, Instant::now())).is_ok()
                     }
                     WM_LBUTTONDOWN | WM_LBUTTONUP | WM_LBUTTONDBLCLK | WM_MOUSEWHEEL => {
                         point.send(message.message).is_ok()
@@ -97,23 +98,48 @@ impl App {
 
     /// Every key that arrived, up to and with `last`.
     pub fn pressed_up_to(&self, last: u16) -> Vec<u16> {
-        up_to(&self.pressed, last)
+        up_to(|| Some(self.pressed.recv_timeout(PATIENCE).ok()?.0), last)
+    }
+
+    /// The next key that arrived, and when it did.
+    pub fn next_press(&self) -> (u16, Instant) {
+        self.pressed.recv_timeout(PATIENCE).expect("a key arrives")
     }
 
     /// Every button and wheel message that arrived, up to and with `last`.
     pub fn pointed_up_to(&self, last: u32) -> Vec<u32> {
-        up_to(&self.pointed, last)
+        // Read now: a window that lay over the app may be gone once the wait is over.
+        let under = under_pointer();
+        let next = || self.pointed.recv_timeout(PATIENCE);
+        up_to(
+            || {
+                next()
+                    .inspect_err(|_| println!("LEG under the pointer: {under}"))
+                    .ok()
+            },
+            last,
+        )
     }
 }
 
+/// The window that gets a click now.
+fn under_pointer() -> String {
+    let mut at = POINT::default();
+    // SAFETY: `at` is a live local; the other call takes it by value.
+    let window = unsafe {
+        GetCursorPos(&raw mut at).expect("the pointer is somewhere");
+        WindowFromPoint(at)
+    };
+    name_of(window)
+}
+
 fn up_to<T: Copy + PartialEq + std::fmt::LowerHex + std::fmt::Debug>(
-    arrived: &Receiver<T>,
+    arrived: impl Fn() -> Option<T>,
     last: T,
 ) -> Vec<T> {
     let mut all = Vec::new();
     while all.last() != Some(&last) {
-        let next = arrived.recv_timeout(PATIENCE);
-        all.push(next.unwrap_or_else(|_| panic!("{last:#x} never arrived after {all:x?}")));
+        all.push(arrived().unwrap_or_else(|| panic!("{last:#x} never arrived after {all:x?}")));
     }
     all
 }

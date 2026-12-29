@@ -5,6 +5,7 @@ import { pathToFileURL } from "node:url"
 import { isEngineCommand } from "./engine-commands.js"
 import { observedLaunch, operatorHostLaunch, withProductLaunchSpec } from "./host-launch.js"
 import { propagateResult, runChild, spawnNode } from "./child-process.js"
+import { ownRuntimeArgs } from "./own-runtime.js"
 import { capturedStdoutHandoff, privateFdHandoff } from "./private-fds.js"
 import { launchClaimsMemorySyncAtBoot } from "./memory-sync-boot.js"
 import { isHostStatusAll } from "./host-status-args.js"
@@ -50,7 +51,7 @@ async function spawnSenpi(args, withExtension, captureStdout = false, operatorAg
   const handoff = privateFdHandoff(env)
   if (!captureStdout && handoff === undefined && process.platform !== "win32" && typeof process.execve === "function") {
     try {
-      process.execve(process.execPath, [process.execPath, senpi.cliPath, ...finalArgs], env)
+      process.execve(process.execPath, [process.execPath, ...ownRuntimeArgs(), senpi.cliPath, ...finalArgs], env)
       return
     } catch {
       // A failed replacement still uses the signal-aware child path below.
@@ -62,18 +63,24 @@ async function spawnSenpi(args, withExtension, captureStdout = false, operatorAg
       : [senpi.cliPath, ...finalArgs]
   if (captureStdout) {
     // The descriptors are the private-fd contract's (capturedStdoutHandoff); only reading stdout needs this child.
-    const result = await runChild(process.execPath, childArgs, { ...capturedStdoutHandoff(env), captureStdout: true })
+    const result = await runChild(process.execPath, [...ownRuntimeArgs(), ...childArgs], {
+      ...capturedStdoutHandoff(env),
+      captureStdout: true,
+    })
     propagateResult(result)
     return { exitCode: result.status ?? 1, stdout: result.stdout }
   }
-  await spawnNode(childArgs[0], childArgs.slice(1), handoff ?? { env })
+  await spawnNode(childArgs[0], childArgs.slice(1), { ...(handoff ?? { env }), runtimeArgs: ownRuntimeArgs() })
 }
 
 // `omo remote attach`: the engine's attach TUI runs as a signal-forwarding child, never an execve replacement,
 // because this process serves the endpoint the TUI is attached to until the TUI exits.
 export async function runAttachTui(args) {
   const senpi = preparedSenpi()
-  await spawnNode(senpi.cliPath, args, { env: senpiEnvironment(senpi.packageRoot) })
+  await spawnNode(senpi.cliPath, args, {
+    env: senpiEnvironment(senpi.packageRoot),
+    runtimeArgs: ownRuntimeArgs(),
+  })
 }
 
 // Routine launch notices go straight to stderr: Bun renders every console.error line red on a
@@ -119,7 +126,7 @@ function setupSuggestionForLaunch() {
 
 export function rollbackMigrateCall(request) {
   const runtime = join(packageRoot, "plugin", "runtime", "rollback-migrate.js")
-  const result = spawnSync(process.execPath, [runtime], {
+  const result = spawnSync(process.execPath, [...ownRuntimeArgs(), runtime], {
     encoding: "utf8",
     input: JSON.stringify(request),
     env: senpiEnvironment(preparedSenpi().packageRoot),

@@ -301,7 +301,7 @@ describe("session-pinned memory projection", () => {
 
   test("#given pressure advisory enabled #when a large system file lands after the pin #then the pressure line stays as pinned", async () => {
     // given
-    const { repo, context } = await fixtureAtSystemTokens(10)
+    const { repo, context } = await fixtureAtSystemTokens(20)
     const { dispatch } = pinnedHandler(repo, context, { resolveCompileWarnTokens: () => 1_000 })
     const first = await dispatch(liveBranch(1))
 

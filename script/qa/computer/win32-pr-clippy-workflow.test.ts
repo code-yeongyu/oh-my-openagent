@@ -38,6 +38,9 @@ describe("computer-engine win32 PR clippy (#17559)", () => {
         ),
     )
     expect(winStep).toBeDefined()
+    expect(String(winStep?.["run"])).toContain(
+      "cargo clippy -p omo-computer-engine --all-targets --target x86_64-pc-windows-msvc --locked -- -D warnings",
+    )
     expect(winStep?.["if"]).toBe("matrix.os == 'ubuntu-22.04'")
     expect(String(winStep?.["run"])).toContain("rustup target add x86_64-pc-windows-msvc")
   })

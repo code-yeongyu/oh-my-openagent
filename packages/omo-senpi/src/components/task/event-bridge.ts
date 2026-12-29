@@ -182,12 +182,20 @@ export function wireEventBridge(
     taskRpc.resend()
   })
 
+  // The switch can still be refused or fail, so only what session_switch_failed takes back happens here;
+  // session_shutdown ends the session's recovery.
   pi.on("session_before_switch", (_payload, eventCtx) => {
-    startup?.abort()
     taskRpc.detach()
     engine.runtime.captureFrom(asLiveContext(eventCtx))
     transitions.onBeforeSwitch(engine.runtime.sessionId())
     engine.runtime.clearUi()
+  })
+
+  pi.on("session_switch_failed", (_payload, eventCtx) => {
+    engine.runtime.captureFrom(asLiveContext(eventCtx))
+    transitions.onSwitchFailed(engine.runtime.sessionId())
+    statusUi.scheduleSync()
+    taskRpc.attach()
   })
 
   pi.on("session_before_compact", (_payload, eventCtx) => {

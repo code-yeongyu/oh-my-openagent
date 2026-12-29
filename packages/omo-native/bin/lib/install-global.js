@@ -3,6 +3,7 @@
 // holds, and answer what happened. npm keeps the inherited terminal; its debug log, pinned to a fresh directory, is
 // where the allowScripts notice is read (#9281). Split from install-calls.js, which picks this path or the versioned one.
 
+import { userHomeDir } from "./agent-dir.js"
 import { abortedAnswer, untilAborted } from "./install-abort.js"
 import { createNpmLogsDir, parseAllowScriptsNotice, readNpmDebugLogs, removeNpmLogsDir } from "./npm-install-scripts.js"
 import { heldInstall } from "./update-held.js"
@@ -50,6 +51,8 @@ export async function globalInstallUpdate(call) {
     return call.run(command, argv, {
       stdio: "inherit",
       windowsHide: true,
+      // A global install takes its settings from the user, not from the folder omo runs in.
+      cwd: userHomeDir(),
       env: { ...call.env, ...spec.env, ...(npmLogsDir ? { npm_config_logs_dir: npmLogsDir } : {}) },
       captureStderr: call.platform === "win32",
       ...(npmLogsDir ? { onBeforeSignalExit: () => removeNpmLogsDir(npmLogsDir) } : {}),

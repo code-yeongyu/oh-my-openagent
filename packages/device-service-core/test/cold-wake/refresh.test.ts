@@ -174,6 +174,28 @@ describe("refreshing the session host unit on Linux", () => {
     expect(runs).toContain("systemctl --user --no-block restart omo-session-host.service")
   })
 
+  test("a unit for an omo home of its own names that home, also when an older omo wrote it without", async () => {
+    const [omoHome, omoBin] = ["/srv/profile-b", "/h/.omo/binary-runtime/5.1.75/omo"]
+    const paths = { omoBin, execPath: omoBin, agentDir: `${omoHome}/agent` }
+    const update = { runtime: RUNTIME, isOlder: olderThan5177, agentDir: paths.agentDir }
+    for (const [written, launch, expected] of [
+      [{}, { omoHome }, true],
+      [{ omoHome }, {}, true],
+      [{}, {}, false],
+    ] as const) {
+      const { host, home } = fakeSystemd()
+      await installColdWake(host, SessionHostLaunch.from({ ...paths, ...written }))
+
+      expect(await refreshColdWake(host, { ...update, ...launch })).toEqual({
+        kind: "installed",
+        serviceRestarted: false,
+      })
+      const text = readFileSync(linuxUnit(home), "utf8")
+      expect(text).toContain(`ExecStart="${RUNTIME}"`)
+      expect(text.includes(`Environment="OMO_HOME=${omoHome}"`)).toBe(expected)
+    }
+  })
+
   test("a disabled unit gets the new text but is neither enabled nor restarted", async () => {
     const { host, home, runs, unit } = fakeSystemd()
     await installColdWake(host, launchOf("5.1.75"))

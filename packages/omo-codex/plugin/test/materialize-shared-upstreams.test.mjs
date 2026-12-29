@@ -1,6 +1,15 @@
 import assert from "node:assert/strict"
-import { spawnSync } from "node:child_process"
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs"
+import { execFileSync, spawnSync } from "node:child_process"
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import test from "node:test"
@@ -10,7 +19,7 @@ const scripts = join(dirname(fileURLToPath(import.meta.url)), "..", "scripts")
 
 // Drive the shipped CLI in a disposable layout. Only external Git results and
 // backoff time are controlled; no test-only export or option is added to it.
-function runCli(t, { failures = 0, strict = true, strictEnv = false, skip = false, pins = "valid" } = {}) {
+function runCli(t, { failures = 0, strict = true, strictEnv = false, skip = false, pins = "valid", hangs } = {}) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "omo-materialize-retry-")))
   t.after(() => rmSync(root, { recursive: true, force: true }))
   const entry = join(root, "packages", "omo-codex", "plugin", "scripts")
@@ -37,7 +46,7 @@ function runCli(t, { failures = 0, strict = true, strictEnv = false, skip = fals
 import childProcess from "node:child_process";
 import timers from "node:timers/promises";
 import { syncBuiltinESMExports } from "node:module";
-import { writeFileSync } from "node:fs";
+import { existsSync, writeFileSync } from "node:fs";
 const events = [];
 const realSleep = timers.setTimeout;
 let attempts = 0;
@@ -63,7 +72,26 @@ childProcess.execFileSync = (command, args, options) => {
     return mode + " " + sha + " " + stage + "\\t" + path + "\\0";
   }).join("");
 };
-timers.setTimeout = async (ms) => {
+// In CI the attempts run through spawn: the first ${hangs ?? 0} hang, together with a process of their own.
+const realSpawn = childProcess.spawn;
+const hung = ${JSON.stringify(join(root, "hung-"))};
+childProcess.spawn = (command, args, options) => {
+  if (command !== "git") throw new Error("unexpected command: " + command);
+  record({ op: args[0], args, cwd: options.cwd, windowsHide: options.windowsHide });
+  attempts++;
+  const wait = "setInterval(() => {}, 1000)";
+  const hang = "const c = require('node:child_process').spawn(process.execPath, ['-e', " + JSON.stringify(wait) + "], { stdio: 'ignore' });" +
+    "require('node:fs').writeFileSync(" + JSON.stringify(hung + attempts) + ", process.pid + ' ' + c.pid);" + wait;
+  return realSpawn(process.execPath, ["-e", attempts <= ${hangs ?? 0} ? hang : "0"], options);
+};
+timers.setTimeout = async (ms, value, options) => {
+  if (ms === 120000) {
+    const file = hung + attempts;
+    if (attempts > ${hangs ?? 0}) return realSleep(ms, value, options);
+    // The limit passes once the attempt really hangs.
+    while (!existsSync(file)) await realSleep(5);
+    return record({ op: "limit" });
+  }
   record({ op: "sleep", ms });
   await realSleep(15);
   record({ op: "wake", ms });
@@ -77,6 +105,8 @@ syncBuiltinESMExports();
   delete env.OMO_MATERIALIZE_STRICT
   if (strictEnv) env.OMO_MATERIALIZE_STRICT = "1"
   if (skip) env.OMO_SKIP_MATERIALIZE = "1"
+  if (hangs === undefined) delete env.CI
+  else env.CI = "true"
   const result = spawnSync(
     process.execPath,
     [
@@ -207,4 +237,112 @@ test("#given materialization was already performed #when skip is set #then perfo
   const r = runCli(t, { failures: 9, skip: true })
   assert.equal(r.status, 0, r.stderr)
   assert.deepEqual(r.events, [])
+})
+
+const alive = (pid) => {
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch {
+    return false
+  }
+}
+
+test(
+  "#given a download that hangs in CI #when its limit passes #then everything it started ends and the next attempt runs",
+  { skip: process.platform === "win32" },
+  (t) => {
+    const r = runCli(t, { hangs: 1 })
+    assert.equal(r.status, 0, r.stderr)
+    assertFetchContract(r, 2)
+    assert.deepEqual(operations(r), ["submodule", "limit", "sleep", "wake", "submodule", "materialize", "stage"])
+    assert.deepEqual(
+      attempts(r).map(({ args }) => args.includes("--force")),
+      [false, true],
+    )
+    const pids = readFileSync(join(r.root, "hung-1"), "utf8").split(" ").map(Number)
+    assert.equal(pids.length, 2)
+    assert.deepEqual(pids.map(alive), [false, false])
+  },
+)
+
+test(
+  "#given a download that always hangs in CI #when strict materialization runs #then it fails and says why",
+  { skip: process.platform === "win32" },
+  (t) => {
+    const r = runCli(t, { hangs: 3 })
+    assert.equal(r.status, 1)
+    assertFetchContract(r, 3)
+    assert.match(r.stderr, /failed after 3 attempts: git submodule update did not end within 120 s/)
+  },
+)
+
+test("#given a real download that ends after the clones but before the first folder is filled #when CI tries again #then every folder is filled", (t) => {
+  const base = realpathSync(mkdtempSync(join(tmpdir(), "omo-materialize-real-")))
+  t.after(() => rmSync(base, { recursive: true, force: true }))
+  const env = {
+    ...process.env,
+    CI: "true",
+    GIT_CONFIG_COUNT: "3",
+    GIT_CONFIG_KEY_0: "protocol.file.allow",
+    GIT_CONFIG_VALUE_0: "always",
+    GIT_CONFIG_KEY_1: "user.name",
+    GIT_CONFIG_VALUE_1: "fixture",
+    GIT_CONFIG_KEY_2: "user.email",
+    GIT_CONFIG_VALUE_2: "fixture@example.test",
+  }
+  delete env.OMO_SKIP_MATERIALIZE
+  const git = (cwd, ...args) => execFileSync("git", args, { cwd, env, stdio: "pipe", windowsHide: true })
+  const names = ["open-design", "taste-skill", "designpowers"]
+  const root = join(base, "root")
+  git(base, "init", "-q", root)
+  for (const name of names) {
+    const source = join(base, name)
+    git(base, "init", "-q", source)
+    writeFileSync(join(source, "README.md"), name)
+    git(source, "add", "-A")
+    git(source, "commit", "-qm", "source")
+    git(root, "submodule", "--quiet", "add", source, `packages/shared-skills/upstreams/${name}`)
+  }
+  git(root, "commit", "-qm", "pins")
+  const checkout = join(base, "checkout")
+  git(base, "clone", "-q", root, checkout)
+  const entry = join(checkout, "packages", "omo-codex", "plugin", "scripts")
+  const shared = join(checkout, "packages", "shared-skills")
+  mkdirSync(entry, { recursive: true })
+  mkdirSync(join(shared, "scripts"), { recursive: true })
+  for (const name of ["materialize-shared-upstreams.mjs", "entry-guard.mjs"])
+    copyFileSync(join(scripts, name), join(entry, name))
+  writeFileSync(
+    join(shared, "scripts", "materialize-frontend-refs.mjs"),
+    "export const materializeFrontendRefs = async () => ({ skipped: false })\n",
+  )
+  writeFileSync(
+    join(shared, "stage-omowright-runtime.mjs"),
+    'export const stageOmowrightRuntime = async () => ({ version: "fixture" })\n',
+  )
+  // git clones in the order of .gitmodules. The last source is missing at first, and comes back with the backoff.
+  const last = join(base, names[2])
+  const preload = join(base, "late-source.mjs")
+  writeFileSync(
+    preload,
+    `import { renameSync } from "node:fs"; import timers from "node:timers/promises"; import { syncBuiltinESMExports } from "node:module"
+const real = timers.setTimeout; const source = ${JSON.stringify(last)}; renameSync(source, source + ".away")
+timers.setTimeout = async (ms, ...rest) => { if (ms > 60000) return real(ms, ...rest); renameSync(source + ".away", source) }
+syncBuiltinESMExports()
+`,
+  )
+
+  const result = spawnSync(
+    process.execPath,
+    ["--import", pathToFileURL(preload).href, join(entry, "materialize-shared-upstreams.mjs"), "--strict"],
+    { cwd: checkout, env, encoding: "utf8", windowsHide: true, timeout: 30_000 },
+  )
+
+  assert.equal(result.status, 0, result.stderr)
+  assert.match(result.stderr, /failed \(attempt 1\/3\)/)
+  assert.deepEqual(
+    names.map((name) => existsSync(join(shared, "upstreams", name, "README.md"))),
+    [true, true, true],
+  )
 })

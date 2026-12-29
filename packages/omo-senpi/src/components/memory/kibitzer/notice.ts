@@ -45,7 +45,9 @@ export interface KibitzerGateRecord {
 export interface KibitzerUnavailableRecord {
   readonly version: 1
   readonly category: string
-  readonly cause: "category_unavailable" | "beyond_category"
+  /** `session_model`: the session's own `model` answers instead, because the default category has none. */
+  readonly cause: "category_unavailable" | "beyond_category" | "session_model"
+  readonly model?: string
   readonly missingProviders?: readonly string[]
 }
 
@@ -111,9 +113,27 @@ export const renderKibitzerUnavailableEntry: EntryRenderer<unknown> = (entry, op
   if (typeof record.category !== "string") return undefined
   const category = normalizeRendererText(record.category).slice(0, UNAVAILABLE_CATEGORY_MAX_CHARS)
   if (category.length === 0) return undefined
-  if (record.cause !== "category_unavailable" && record.cause !== "beyond_category") return undefined
   const providers = unavailableProviders(record.missingProviders)
   if (providers === undefined) return undefined
+  if (record.cause === "session_model") {
+    const model = validGateField(record.model, GATE_MODEL_MAX_CHARS)
+    if (model === undefined) return undefined
+    return noticeComponent(
+      {
+        glyph: "✦",
+        title: joinFields(["Kibitzer", model]),
+        tone: "accent",
+        why: `No connected provider serves the "${category}" category chain, so this session's model also judges recalled memory. That adds requests to it.`,
+        extra: [
+          { text: `for a cheaper one, set categories.${category}.model in omo.json`, tone: "dim" as const },
+          { text: "to turn recall off, set memory.recall.enabled to false", tone: "dim" as const },
+        ],
+      },
+      options,
+      theme,
+    )
+  }
+  if (record.cause !== "category_unavailable" && record.cause !== "beyond_category") return undefined
   const why =
     record.cause === "category_unavailable"
       ? `No connected provider serves the "${category}" category chain, so recalled-memory judging is off; it resumes by itself once one is connected.`
