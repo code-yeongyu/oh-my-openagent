@@ -274,6 +274,34 @@ describe("isolated child spawn", () => {
     expect(toolDetails.isolation?.files_changed).toBeGreaterThan(0)
   })
 
+  test("#given no copy-on-write backend was usable #when an isolated child completes #then its result says that git-ignored files were missing, and why", async () => {
+    const fixture = tempGitRepo()
+    const real = createIsolationRuntime({ homeDir: fixture.homeDir })
+    const fallbackReason = "reflink requires the same device; fuse-overlayfs requires Linux"
+    const isolation: IsolationRuntime = {
+      ...real,
+      ensure: async (input) => ({
+        ...(await real.ensure({ ...input, preferred: "rcopy" })),
+        fellBack: true,
+        fallbackReason,
+      }),
+    }
+    const runner = new WritingRunner([{ path: "a.txt", content: "child\n" }])
+    const { manager, store } = makeIsolationManager({ fixture, runner, isolation })
+    const started = await startAndSettle(manager)
+    const terminal = manager.waitFor(started.task_id)
+    runner.settle(started.task_id, { status: "completed", finalResponse: "done" })
+    await terminal
+
+    const stored = store.load(started.task_id)
+    if (stored === undefined || stored === null) throw new Error("the record was not stored")
+    const details = buildCompletionDetails(stored)
+    expect(details.isolation?.fallback_reason).toBe(fallbackReason)
+    const line = completionMessageLines([details]).find((text) => text.includes("isolation: "))
+    expect(line).toContain("git-ignored")
+    expect(line).toContain(fallbackReason)
+  })
+
   test("#given the parent edited the same file during the run #when the child completes #then nothing is applied and the workspace is retained beside its patch", async () => {
     const fixture = tempGitRepo()
     const runner = new WritingRunner([{ path: "seed.txt", content: "child edit\n" }])

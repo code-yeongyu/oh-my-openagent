@@ -3,7 +3,7 @@ import { dirname } from "node:path"
 import { IsolationUnavailableError, type IsolationBackend, type IsolationContext } from "../backend"
 import { markStarted } from "../backend-marker"
 import { exists } from "../git/command"
-import { checked, existingParent, runtime, type BackendRuntime } from "./runtime"
+import { existingParent, runtime, type BackendRuntime } from "./runtime"
 
 export class BtrfsBackend implements IsolationBackend {
   readonly kind = "btrfs" as const
@@ -61,7 +61,11 @@ export class BtrfsBackend implements IsolationBackend {
   }
   async stop(merged: string) {
     if (!(await exists(merged))) return
-    await checked(this.io, ["btrfs", "subvolume", "delete", merged])
+    const result = await this.io.run(["btrfs", "subvolume", "delete", merged])
+    if (result.code && !/not permitted|permission denied/i.test(result.stderr))
+      throw new Error(`btrfs exited ${result.code}: ${result.stderr}`)
+    // Without the user_subvol_rm_allowed mount option only root may delete a subvolume, but its owner may empty it and
+    // remove it like any other directory.
     await rm(merged, { recursive: true, force: true })
   }
 }

@@ -5,6 +5,7 @@ export type { IsolationBackendKind } from "@oh-my-opencode/omo-config-core"
 export type TaskIsolationSpec = {
   readonly backend: IsolationBackendKind
   readonly fell_back?: boolean
+  readonly fallback_reason?: string
   readonly merged_dir: string
   readonly base_dir: string
   readonly mode: "patch" | "branch"

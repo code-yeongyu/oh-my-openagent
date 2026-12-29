@@ -91,6 +91,7 @@ export async function prepareIsolation(input: PrepareIsolationInput): Promise<Is
     spec: {
       backend: handle.backend,
       fell_back: handle.fellBack,
+      ...(handle.fallbackReason === null ? {} : { fallback_reason: handle.fallbackReason }),
       merged_dir: handle.mergedDir,
       base_dir: handle.baseDir,
       mode: input.mode,

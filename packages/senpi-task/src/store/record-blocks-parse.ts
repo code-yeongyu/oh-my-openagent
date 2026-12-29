@@ -36,9 +36,11 @@ function parseIsolationSpec(value: unknown): TaskIsolationSpec {
   const apply = readOptionalBoolean(value, "apply")
   if (apply === undefined) throw new Error("isolation.apply is required")
   const fellBack = readOptionalBoolean(value, "fell_back")
+  const fallbackReason = readOptionalString(value, "fallback_reason")
   return {
     backend: IsolationBackendKindSchema.parse(value["backend"]),
     ...(fellBack === undefined ? {} : { fell_back: fellBack }),
+    ...(fallbackReason === undefined ? {} : { fallback_reason: fallbackReason }),
     merged_dir: readString(value, "merged_dir"),
     base_dir: readString(value, "base_dir"),
     mode,

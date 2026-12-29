@@ -5,6 +5,7 @@ import type { TaskRecord } from "../state"
 export type IsolationDetails = {
   readonly backend: IsolationBackendKind
   readonly fell_back?: boolean
+  readonly fallback_reason?: string
   readonly changes_applied: boolean
   readonly kind: string
   readonly partial?: boolean
@@ -34,6 +35,7 @@ export function isolationDetails(record: TaskRecord): IsolationDetails | undefin
   return {
     backend: isolation.backend,
     ...(isolation.fell_back === undefined ? {} : { fell_back: isolation.fell_back }),
+    ...(isolation.fallback_reason === undefined ? {} : { fallback_reason: isolation.fallback_reason }),
     changes_applied: merge.changesApplied,
     kind: merge.kind,
     ...(merge.partial === undefined ? {} : { partial: merge.partial }),
@@ -58,5 +60,10 @@ export function isolationLine(details: IsolationDetails): string {
       ? ""
       : `; NOT carried back: work in submodule ${details.omitted_submodules.join(", ")}`
   const kept = details.retained_dir === undefined ? "" : `; the child's checkout is kept in ${details.retained_dir}`
-  return `isolation: ${details.kind} via ${details.backend}${target}${omitted}${kept}`
+  // Only this backend builds the checkout from git, which leaves installed dependencies and build output behind.
+  const incomplete =
+    details.backend !== "rcopy" || details.fallback_reason === undefined
+      ? ""
+      : `; the child's checkout had no git-ignored files, because no copy-on-write backend was usable: ${details.fallback_reason}`
+  return `isolation: ${details.kind} via ${details.backend}${target}${omitted}${kept}${incomplete}`
 }
