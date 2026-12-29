@@ -89,7 +89,7 @@ test.skipIf(!btrfsRoot || !overlay)("fs-integration overlayfs publication and te
 test.skipIf(!ext4Root || !overlay)(
   "fs-integration overlayfs keeps the parent's later changes out of the child",
   async () => {
-    const root = await mkdtemp(join(ext4Root!, "overlay-")),
+    const root = await mkdtemp(`${ext4Root}/overlay-`),
       repoRoot = join(root, "repo"),
       homeDir = join(root, "home"),
       dependency = join("node_modules", "pkg", "index.js")
