@@ -23,14 +23,14 @@ impl Drop for Probe {
 fn answer_given_in_time_is_the_callers_and_the_observer_is_kept() {
     let mut kept = Kept::default();
     let registration = Registration::new(Instant::now() + FAR);
-    let made = kept.register(7, &registration, |r| {
+    let made = kept.register((7, 1_000), &registration, |r| {
         assert!(
             r.left().is_some_and(|l| l <= FAR),
             "each IPC is bounded by the wait"
         );
         Some("observer")
     });
-    assert_eq!(made, Some(&"observer"));
+    assert_eq!(made, Some((&"observer", None)));
     assert!(registration.wait());
     assert!(kept.contains(7));
 }
@@ -40,7 +40,7 @@ fn caller_giving_up_mid_registration_keeps_nothing() {
     let released = Rc::new(Cell::new(0));
     let mut kept = Kept::default();
     let registration = Registration::new(Instant::now() + FAR);
-    let made = kept.register(7, &registration, |r| {
+    let made = kept.register((7, 1_000), &registration, |r| {
         // The slow app answers only after the caller stopped waiting.
         r.abandon();
         Some(Probe(Rc::clone(&released)))
@@ -63,7 +63,7 @@ fn overdue_request_makes_no_observer() {
         !registration.wait(),
         "past its deadline the caller answers false"
     );
-    let made = kept.register(7, &registration, |_| {
+    let made = kept.register((7, 1_000), &registration, |_| {
         panic!("no IPC for an abandoned request")
     });
     assert!(made.is_none());
@@ -74,11 +74,25 @@ fn overdue_request_makes_no_observer() {
 fn already_kept_pid_answers_true_without_a_second_observer() {
     let mut kept = Kept::default();
     let first = Registration::new(Instant::now() + FAR);
-    assert!(kept.register(7, &first, |_| Some(1)).is_some());
+    assert!(kept.register((7, 1_000), &first, |_| Some(1)).is_some());
     let again = Registration::new(Instant::now() + FAR);
-    let made = kept.register(7, &again, |_| panic!("a kept pid is not registered again"));
+    let made = kept.register((7, 1_000), &again, |_| {
+        panic!("a kept pid is not registered again")
+    });
     assert!(made.is_none());
     assert!(again.wait());
+    assert_eq!(kept.len(), 1);
+}
+
+#[test]
+fn another_process_under_a_kept_pid_replaces_the_observer() {
+    let mut kept = Kept::default();
+    let old = Registration::new(Instant::now() + FAR);
+    assert!(kept.register((7, 1_000), &old, |_| Some(1)).is_some());
+    let new = Registration::new(Instant::now() + FAR);
+    let made = kept.register((7, 2_000), &new, |_| Some(2));
+    assert_eq!(made, Some((&2, Some(1))), "the old one is handed back");
+    assert!(new.wait());
     assert_eq!(kept.len(), 1);
 }
 
@@ -86,11 +100,13 @@ fn already_kept_pid_answers_true_without_a_second_observer() {
 fn refused_registration_answers_false_and_a_retry_can_keep() {
     let mut kept = Kept::default();
     let refused = Registration::new(Instant::now() + FAR);
-    assert!(kept.register(7, &refused, |_| None::<u8>).is_none());
+    assert!(kept
+        .register((7, 1_000), &refused, |_| None::<u8>)
+        .is_none());
     assert!(!refused.wait());
     assert!(!kept.contains(7));
     let retry = Registration::new(Instant::now() + FAR);
-    assert!(kept.register(7, &retry, |_| Some(1)).is_some());
+    assert!(kept.register((7, 1_000), &retry, |_| Some(1)).is_some());
     assert!(retry.wait());
 }
 
@@ -100,7 +116,8 @@ fn caller_on_another_thread_reads_the_threads_answer() {
     let thread = std::thread::spawn(move || {
         let mut kept = Kept::default();
         let registration = requests.recv().ok()?;
-        kept.register(7, &registration, |_| Some(())).copied()
+        let made = kept.register((7, 1_000), &registration, |_| Some(()));
+        made.map(|(made, _)| *made)
     });
     let registration = Registration::new(Instant::now() + FAR);
     assert!(send.send(registration.clone()).is_ok());

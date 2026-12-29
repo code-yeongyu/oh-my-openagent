@@ -40,16 +40,6 @@ impl FakeBackend {
         route: &Route,
     ) -> BackendResult<Delivered> {
         self.call(FakeMethod::of_input(&input.event), |state, _| {
-            match &input.event {
-                InputEvent::PointerMove(point) => state.cursor = Some(*point),
-                InputEvent::Key { key, down: true } => {
-                    state.held.insert(key.clone());
-                }
-                InputEvent::Key { key, down: false } => {
-                    state.held.remove(key);
-                }
-                _ => {}
-            }
             // A background input reaches only a listed, live address: a window by its id, a
             // process by the pid of one of its live windows (review L1 of #13788).
             let addressed = match route {
@@ -67,6 +57,16 @@ impl FakeBackend {
                     EngineCode::BackgroundUnavailable,
                     Reason::TargetUnknown,
                 ));
+            }
+            match &input.event {
+                InputEvent::PointerMove(point) => state.cursor = Some(*point),
+                InputEvent::Key { key, down: true } => {
+                    state.held.insert(key.clone());
+                }
+                InputEvent::Key { key, down: false } => {
+                    state.held.remove(key);
+                }
+                _ => {}
             }
             state.last_input_window = match route {
                 Route::BackgroundWindow { window } => Some(window.clone()),
