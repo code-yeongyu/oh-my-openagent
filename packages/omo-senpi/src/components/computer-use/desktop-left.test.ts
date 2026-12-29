@@ -71,9 +71,9 @@ describe("the word to the user", () => {
     ["a key that stays down, then the release that fails for it", "holds-key", "key-down"],
     ["an engine that crashed", "", "exit"],
     ["a release that fails", "loses-desktop", "ok"],
-    ["a release that is never answered", "keeps-desktop", "ok", 1],
-  ])("%s: once on the screen", async (_name, mode, text, cancelGraceMs?: number) => {
-    const { screen, end, type } = await session(mode, cancelGraceMs)
+    ["a release that is never answered", "keeps-desktop", "ok"],
+  ])("%s: once on the screen", async (_name, mode, text) => {
+    const { screen, end, type } = await session(mode, mode === "keeps-desktop" ? 1 : undefined)
     await type(text)
     await end("agent_end")
     await end("session_shutdown")
