@@ -15,10 +15,24 @@
 
 type End = "release" | "displayRelease" | "idle" | "stop" | "cancelled" | "presenceLost" | "takeover" | "escape"
 
-let phase: "free" | "held" | "taken" | "read" | "spaceBack" | "frontBack"
-  | "returned" | "disarmed" | "decided" | "closed" | "hidden" | "freed" = "free"
+let phase:
+  | "free"
+  | "held"
+  | "taken"
+  | "read"
+  | "spaceBack"
+  | "frontBack"
+  | "returned"
+  | "disarmed"
+  | "decided"
+  | "closed"
+  | "hidden"
+  | "freed" = "free"
 // One lease suffices to check the approval left after it ends.
-let hadLease = false, slot = false, armed = false, isKeyDown = false
+let hadLease = false,
+  slot = false,
+  armed = false,
+  isKeyDown = false
 let border: "none" | "up" | "lost" = "none"
 
 // What the user sees. `home` is what the lease found.
@@ -35,20 +49,33 @@ let asked: End = "release"
 let heard: "none" | "human" | "escape" = "none"
 let why: End = "release"
 
-let granted = false, suspended = false, hasAsked = false
-let calling = false, cancelled = false, stopped = false
-let heldInCall = false, hasEndedLease = false
+let granted = false,
+  suspended = false,
+  hasAsked = false
+let calling = false,
+  cancelled = false,
+  stopped = false
+let heldInCall = false,
+  hasEndedLease = false
 
 // A stroke owes its release until the up event or cleanup.
 let send: "unsent" | "looking" | "asking" | "posting" | "stopping" | "done" = "unsent"
-let isForeground = false, isOwed = false
+let isForeground = false,
+  isOwed = false
 let interrupted = false
 
 // What happened, for the properties.
-let escaped = false, releases = 0, isParkOwed = false
-let leaked = false, overrode = false, claimedWrongly = false
-let tookUnapproved = false, keptAfterCancel = false
-let pressedLate = false, droppedLate = false, sentAfterTheEnd = false
+let escaped = false,
+  releases = 0,
+  isParkOwed = false
+let leaked = false,
+  overrode = false,
+  claimedWrongly = false
+let tookUnapproved = false,
+  keptAfterCancel = false
+let pressedLate = false,
+  droppedLate = false,
+  sentAfterTheEnd = false
 
 const isClosed = () => phase === "closed" || phase === "hidden" || phase === "freed"
 /** The loop takes the next request. One that came during an end or a call waited, and changed nothing by it. */
@@ -144,7 +171,9 @@ export function post(): void {
 }
 
 // Cleanup and a normal up both release on the stroke's route.
-export function stopSend(): void { if (send === "stopping" && isServing()) finishSend() }
+export function stopSend(): void {
+  if (send === "stopping" && isServing()) finishSend()
+}
 
 function finishSend(): void {
   if (isOwed && isForeground && phase !== "held") droppedLate = true
@@ -167,14 +196,26 @@ export function userTypes(key: "human" | "escape"): void {
   if (signal !== "escape") signal = key
 }
 
-export function frontChanges(): void { if (phase !== "free") front = "user" }
-export function spaceArrives(): void { if (space === "sliding") space = "home" }
-export function borderIsLost(): void { if (border === "up") border = "lost" }
-export function stopKey(): void { stopped = true }
-export function cancel(): void { if (calling) cancelled = true }
+export function frontChanges(): void {
+  if (phase !== "free") front = "user"
+}
+export function spaceArrives(): void {
+  if (space === "sliding") space = "home"
+}
+export function borderIsLost(): void {
+  if (border === "up") border = "lost"
+}
+export function stopKey(): void {
+  stopped = true
+}
+export function cancel(): void {
+  if (calling) cancelled = true
+}
 
 // Only the send loop polls during a stroke.
-export function observe(): void { if (!isSending()) note() }
+export function observe(): void {
+  if (!isSending()) note()
+}
 
 function note(): void {
   if (!canObserve()) return
@@ -207,7 +248,9 @@ export function endForTheStop(): void {
   take("stop")
 }
 
-export function endForIdleness(): void { if (phase === "held" && !isSending()) take("idle") }
+export function endForIdleness(): void {
+  if (phase === "held" && !isSending()) take("idle")
+}
 
 /** `control.release` and `display.release`. Without a lease only the hook hears of the second one. */
 export function serveRequest(request: "release" | "displayRelease"): void {
