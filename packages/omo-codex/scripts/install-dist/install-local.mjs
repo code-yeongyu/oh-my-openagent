@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// omo-codex-install:bc8a09be3c5421428212ce079d6e1215fa1700659c90e5928097924d97150034:b8437a906179473bf6e11d1ec46758e42bfbe5f20aa143f367ce3232ccb457b6
+// omo-codex-install:771e57b7408d0ca03cc12949a3058efdc22107d96d7044eaea021f2ca3b62acb:22d851eb952ce37c6d566a64eac5aa205b5bdb4d45f1ba3baf9224803111f111
 var __defProp = Object.defineProperty;
 var __getOwnPropNames = Object.getOwnPropertyNames;
 var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
