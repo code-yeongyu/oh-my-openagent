@@ -64,8 +64,8 @@ impl<G: InputGuard> InputGuard for LeaseGuard<G> {
         self.guard.poll()
     }
 
-    fn disarm(&mut self) {
-        self.guard.disarm();
+    fn disarm(&mut self) -> Option<GuardSignal> {
+        self.guard.disarm()
     }
 }
 

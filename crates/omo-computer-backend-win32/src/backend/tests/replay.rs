@@ -4,9 +4,7 @@
 //! `replay.txt` holds the action lists the checker gave, among them the counterexample of every planted
 //! fault, and what the model as it is says after each action: the tag of the lease, whether the button
 //! is down, whether the hooks are in, and whether the last look at the input found an Escape.
-//!
-//! What the end of the lease makes of an Escape nobody read is not compared: `InputGuard::disarm` has
-//! no answer for it yet.
+//! The end of the lease answers an Escape that no look has found.
 
 use std::sync::mpsc::Receiver;
 
@@ -115,7 +113,8 @@ impl Stage {
                 lease.restore(&origin, &origin).expect("restores");
             }
             "disarm" => {
-                self.guard.disarm();
+                let unread = self.escaped && !self.seen.saw_escape;
+                assert_eq!(self.guard.disarm(), unread.then_some(GuardSignal::Escape));
                 self.seen.hooked = self.hooks().removed.try_recv().is_err();
             }
             // Steps of the session alone.

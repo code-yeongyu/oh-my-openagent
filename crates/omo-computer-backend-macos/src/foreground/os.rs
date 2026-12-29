@@ -11,8 +11,13 @@ use crate::capture::os::cf::{cf_string, CfRef, CgPoint, Owned};
 use crate::capture::os::{ax, listing, spaces, symbols, Os};
 use crate::capture::placement::{ManagedDisplay, SpaceReader};
 use crate::capture::types::CgWindow;
+use crate::guard::{GuardView, RETURN_WITHIN};
 
 const REREAD: Duration = Duration::from_millis(20);
+/// `kCGEventSourceStateHIDSystemState`: hardware input only.
+const HID_SYSTEM_STATE: i32 = 1;
+/// `kCGEventLeftMouseDown`, `kCGEventRightMouseDown` and `kCGEventOtherMouseDown`.
+const CLICKS: [u32; 3] = [1, 3, 25];
 /// `kCPSUserGenerated`: the activation counts as the user's own, so macOS follows the window.
 const USER_GENERATED: u32 = 0x200;
 /// `kCPSNoWindows`: the application comes forward and its windows stay where they are.
@@ -38,10 +43,12 @@ unsafe extern "C" {
     fn CGEventGetLocation(event: CfRef) -> CgPoint;
     fn CGWarpMouseCursorPosition(to: CgPoint) -> i32;
     fn CGAssociateMouseAndMouseCursorPosition(connected: bool) -> i32;
+    fn CGEventSourceSecondsSinceLastEventType(state: i32, event_type: u32) -> f64;
 }
 
 /// The live desktop.
 pub struct MacDesk {
+    guard: GuardView,
     start: Instant,
     os: Os,
     front: FrontProcess,
@@ -54,8 +61,9 @@ pub struct MacDesk {
 impl MacDesk {
     /// `None` when a private symbol does not resolve: this Mac then takes no foreground lease.
     #[must_use]
-    pub fn open() -> Option<Self> {
+    pub fn open(guard: GuardView) -> Option<Self> {
         Some(Self {
+            guard,
             start: Instant::now(),
             os: Os::default(),
             front: symbols::lookup(c"_SLPSGetFrontProcess")?,
@@ -67,6 +75,16 @@ impl MacDesk {
     }
 }
 
+/// How long ago a hardware button was last pressed. An answer that is no duration names no click.
+fn user_click_age() -> Option<Duration> {
+    let ages = CLICKS.into_iter().filter_map(|event_type| {
+        // SAFETY: a plain read of the hardware event state.
+        let age = unsafe { CGEventSourceSecondsSinceLastEventType(HID_SYSTEM_STATE, event_type) };
+        Duration::try_from_secs_f64(age).ok()
+    });
+    ages.min()
+}
+
 impl Desk for MacDesk {
     fn now_ms(&self) -> u64 {
         u64::try_from(self.start.elapsed().as_millis()).unwrap_or(u64::MAX)
@@ -75,6 +93,22 @@ impl Desk for MacDesk {
     fn pause(&mut self, until_ms: u64) {
         let left = Duration::from_millis(until_ms.saturating_sub(self.now_ms()));
         std::thread::sleep(left.min(REREAD));
+    }
+
+    fn over_by(&self) -> Option<u64> {
+        let over = self.guard.ended_at()? + RETURN_WITHIN;
+        let since_start = over.saturating_duration_since(self.start);
+        Some(u64::try_from(since_start.as_millis()).unwrap_or(u64::MAX))
+    }
+
+    fn user_clicked_since(&self, since_ms: u64) -> bool {
+        // Read before the age: a click must not be dated after the guard's verdict on it.
+        let now = Instant::now();
+        let click = user_click_age().and_then(|age| now.checked_sub(age));
+        click.is_some_and(|click| {
+            click > self.start + Duration::from_millis(since_ms)
+                && self.guard.let_through(click, now)
+        })
     }
 
     fn windows(&mut self) -> Option<Vec<CgWindow>> {
@@ -157,11 +191,11 @@ impl Desk for MacDesk {
 
 #[cfg(test)]
 mod tests {
-    use super::{Desk, MacDesk};
+    use super::{Desk, GuardView, MacDesk};
 
     #[test]
     fn every_symbol_resolves_and_a_process_that_does_not_exist_is_refused() {
-        let mut desk = MacDesk::open().expect("SkyLight symbols");
+        let mut desk = MacDesk::open(GuardView::default()).expect("SkyLight symbols");
         assert!(!desk.activate(u32::MAX, false), "no such process id");
         assert!(!desk.activate(i32::MAX.unsigned_abs(), true));
     }

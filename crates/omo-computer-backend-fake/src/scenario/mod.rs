@@ -44,6 +44,8 @@ pub struct ForegroundScript {
     pub user_move: Option<SpaceChange>,
     /// Fake-clock milliseconds each `enter` costs, in order; missing entries cost 0.
     pub enter_delay_ms: Vec<u64>,
+    /// The user clicks this window during `enter`, which ends it.
+    pub user_clicks: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
