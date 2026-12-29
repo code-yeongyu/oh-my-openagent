@@ -206,7 +206,7 @@ export class TaskRuntimeContext {
     return this.#mode
   }
 
-  // Whether the parent session's grants let it read instruction files; its children never read more than it may.
+  // Whether the parent session's grants let it read instruction files; its in-process children get the same answer.
   readsContextFiles(): boolean {
     return this.#readsContextFiles
   }

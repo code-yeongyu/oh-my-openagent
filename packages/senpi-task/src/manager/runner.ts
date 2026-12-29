@@ -43,18 +43,30 @@ export type RpcRunnerLike = {
   settleTeardowns?(): Promise<void>
 }
 
+/**
+ * What the parent session may do with instruction files. "skip": started without them, though its rules builtin still
+ * runs. "denied": its grants withhold them, from every builtin that reads them, too.
+ */
+export type ContextFileAccess = "read" | "skip" | "denied"
+
+function childContextFiles(
+  access: ContextFileAccess,
+  origin: ManagedStartSpec["contextOrigin"],
+): Pick<ChildSpec, "contextFiles"> {
+  if (access === "skip") return {}
+  if (access === "denied") return { contextFiles: "denied" }
+  return { contextFiles: origin === undefined ? {} : { origin } }
+}
+
 export function createInProcessManagedRunner(
   runner: InProcessRunnerLike,
   context: InProcessSessionContextProvider = () => ({}),
-  // Whether the parent session itself may read instruction files; its children read none when it may not.
-  readsContextFiles: () => boolean = () => true,
+  contextFileAccess: () => ContextFileAccess = () => "read",
 ): ManagedRunner {
   const startStaged = runner.startStaged?.bind(runner)
   const toChildSpec = (spec: ManagedStartSpec, session: InProcessSessionContext): ChildSpec => ({
     ...toBaseChildSpec(spec, session),
-    ...(readsContextFiles()
-      ? { contextFiles: spec.contextOrigin === undefined ? {} : { origin: spec.contextOrigin } }
-      : {}),
+    ...childContextFiles(contextFileAccess(), spec.contextOrigin),
   })
   return {
     async start(spec: ManagedStartSpec): Promise<ManagedChildHandle> {

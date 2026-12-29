@@ -105,11 +105,10 @@ function buildInProcessRunner(build: RunnerBuildContext): ManagedRunner {
     () => build.excludeModels?.(),
   )
   return withoutExcludedFallbacks(
-    createInProcessManagedRunner(
-      inProcess,
-      context,
-      () => build.runtime.readsContextFiles() && !NO_CONTEXT_FILES_FLAGS.some((flag) => process.argv.includes(flag)),
-    ),
+    createInProcessManagedRunner(inProcess, context, () => {
+      if (!build.runtime.readsContextFiles()) return "denied"
+      return NO_CONTEXT_FILES_FLAGS.some((flag) => process.argv.includes(flag)) ? "skip" : "read"
+    }),
     build.excludeModels,
     build.allowedProviders,
   )

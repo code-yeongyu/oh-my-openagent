@@ -24,41 +24,52 @@ export type ChildContextFilesInput = {
  * which is the path the engine's rules builtin compares before it adds the file again.
  */
 export function readChildContextFiles(input: ChildContextFilesInput): ContextFile[] {
-  const { cwd, agentDir, settingsManager } = input
-  // A child can be resumed after its checkout was deleted; its clone still holds the repository's own files.
-  const origin = input.origin !== undefined && existsSync(input.origin.repoRoot) ? input.origin : undefined
-  const load = (from: string, stopAt?: string) => {
+  const { cwd, agentDir, settingsManager, origin } = input
+  const load = (from: string, only = false) => {
     const scope = settingsManager.getInstructionScope(agentDir)
     return senpiBarrel().loadProjectContextFiles({
       cwd: from,
       agentDir,
       ...settingsManager.getSettings().contextFiles,
       globalPath: settingsManager.getGlobalContextFilePath(),
-      instructionScope: stopAt === undefined ? scope : { ...scope, stopAt },
+      instructionScope: only ? { ...scope, stopAt: scopeKey(from) } : scope,
     })
   }
-  const files = load(origin?.cwd ?? cwd)
+  // The folders above a clone are not the checkout's, and `stopAt` may lie on none of them: without a checkout to walk
+  // from (it was deleted, or the record predates `context_origin`), a resumed child reads the clone's own folder only.
+  const hasCheckout = origin !== undefined && origin.repoRoot !== cwd && existsSync(origin.cwd)
+  const files = hasCheckout ? load(origin.cwd) : load(cwd, origin !== undefined)
   for (const diagnostic of files.diagnostics) {
     log("senpi-task child context file limited", { path: diagnostic.path, message: diagnostic.message })
   }
-  if (origin === undefined) return [...files]
+  if (!hasCheckout) return [...files]
+
+  const root = realpathSync.native(origin.repoRoot)
+  const clone = realpathSync.native(cwd)
   return files.map((file) => {
-    const path = pathInClone(file.path, origin.repoRoot, cwd)
-    const text = path === undefined ? undefined : readText(path)
-    if (path === undefined || text === undefined) return file
-    if (text === readText(file.path)) return { ...file, path }
-    // A resumed child may have changed its own copy: its text counts, cut by the same per-file limit.
+    const inRepo = pathInRepo(file.path, root)
+    if (inRepo === undefined) return file
+    const folder = join(cwd, dirname(inRepo))
+    if (!existsSync(folder)) return file
+    const own = load(folder, true).find((candidate) => dirname(candidate.path) === folder)
     // A link out of the clone is not followed: the checkout's text stands.
-    if (!isInside(realpathSync(cwd), realpathSync(path))) return file
-    const own = load(dirname(path), realpathSync(dirname(path))).find((candidate) => candidate.path === path)
-    return own ?? file
+    if (own === undefined || !isInside(clone, realpathSync.native(own.path))) return file
+    // An ignored file, such as a personal AGENTS.override.md, may be missing in the clone; it still replaces what is there.
+    const replaced = !existsSync(join(folder, basename(inRepo)))
+    if (replaced || readFileSync(own.path, "utf8") === readFileSync(file.path, "utf8")) {
+      return { ...file, path: own.path }
+    }
+    // The child changed its copy before a resume. What it wrote never becomes the user's own instructions.
+    return file.scope === "user" ? file : own
   })
 }
 
-function pathInClone(path: string, repoRoot: string, clone: string): string | undefined {
-  const root = realpathSync(repoRoot)
-  const folder = realpathSync(dirname(path))
-  return isInside(root, folder) ? join(clone, relative(root, folder), basename(path)) : undefined
+/** A file's path below the repository root, also for a file outside it that is a link into it. */
+function pathInRepo(path: string, root: string): string | undefined {
+  const named = join(realpathSync.native(dirname(path)), basename(path))
+  return [named, realpathSync.native(path)]
+    .filter((candidate) => isInside(root, candidate))
+    .map((inside) => relative(root, inside))[0]
 }
 
 function isInside(root: string, path: string): boolean {
@@ -66,10 +77,8 @@ function isInside(root: string, path: string): boolean {
   return rest !== ".." && !rest.startsWith(`..${sep}`) && !isAbsolute(rest)
 }
 
-function readText(path: string): string | undefined {
-  try {
-    return readFileSync(path, "utf8")
-  } catch {
-    return undefined
-  }
+/** The engine compares `stopAt` with a real path, in lower case on Windows. */
+function scopeKey(path: string): string {
+  const real = realpathSync.native(path)
+  return process.platform === "win32" ? real.toLowerCase() : real
 }

@@ -1,4 +1,5 @@
 import { afterEach, beforeAll, describe, expect, test } from "bun:test"
+import { execFileSync } from "node:child_process"
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -70,15 +71,67 @@ describe("#given a child in a clone of a checkout", () => {
     })
   })
 
-  test("#when the checkout was deleted before a resume #then the clone's own file is still read", async () => {
-    const { root, clone, agentDir, origin } = checkoutAndClone()
-    rmSync(join(root, "work", "repo"), { recursive: true })
+  for (const lost of ["the checkout was deleted", "the record names no checkout"]) {
+    test(`#when ${lost} before a resume #then only the clone's own file is read, nothing beyond stopAt`, async () => {
+      const { root, repoRoot, clone, agentDir, origin } = checkoutAndClone()
+      writeFileSync(join(root, "AGENTS.md"), "beyond stopAt\n")
+      writeFileSync(join(agentDir, "settings.json"), JSON.stringify({ contextFiles: { stopAt: join(root, "work") } }))
+      if (lost === "the checkout was deleted") rmSync(repoRoot, { recursive: true })
+      const known = lost === "the checkout was deleted" ? origin : { cwd: clone, repoRoot: clone }
 
-    expect(await filesOf(clone, agentDir, { origin })).toContainEqual({
-      path: join(clone, "AGENTS.md"),
-      content: "repo\n",
+      expect(await filesOf(clone, agentDir, { origin: known })).toEqual([
+        { path: join(clone, "AGENTS.md"), content: "repo\n" },
+      ])
     })
+  }
+
+  test("#when an ignored override is missing in the clone #then it still replaces the clone's file", async () => {
+    const { root, repoRoot, clone, agentDir, origin } = checkoutAndClone()
+    writeFileSync(join(repoRoot, "AGENTS.override.md"), "override\n")
+
+    expect(await filesOf(clone, agentDir, { origin })).toEqual([
+      { path: join(root, "work", "AGENTS.md"), content: "above\n" },
+      { path: join(clone, "AGENTS.md"), content: "override\n" },
+    ])
   })
+
+  test("#when the child added an override before a resume #then the override alone is read for that folder", async () => {
+    const { root, clone, agentDir, origin } = checkoutAndClone()
+    writeFileSync(join(clone, "AGENTS.md"), "changed in the clone\n")
+    writeFileSync(join(clone, "AGENTS.override.md"), "override of the child\n")
+
+    expect(await filesOf(clone, agentDir, { origin })).toEqual([
+      { path: join(root, "work", "AGENTS.md"), content: "above\n" },
+      { path: join(clone, "AGENTS.override.md"), content: "override of the child\n" },
+    ])
+  })
+
+  test.skipIf(process.platform === "win32")(
+    "#when the global file links into the repository #then it is named by its path in the clone",
+    async () => {
+      const { root, repoRoot, clone, agentDir, origin } = checkoutAndClone()
+      symlinkSync(join(repoRoot, "AGENTS.md"), join(agentDir, "AGENTS.md"))
+
+      expect(await filesOf(clone, agentDir, { origin })).toEqual([
+        { path: join(clone, "AGENTS.md"), content: "repo\n" },
+        { path: join(root, "work", "AGENTS.md"), content: "above\n" },
+      ])
+    },
+  )
+
+  test.skipIf(process.platform === "win32")(
+    "#when the clone's file became a named pipe #then it is not opened",
+    async () => {
+      const { repoRoot, clone, agentDir, origin } = checkoutAndClone()
+      rmSync(join(clone, "AGENTS.md"))
+      execFileSync("mkfifo", [join(clone, "AGENTS.md")])
+
+      expect(await filesOf(clone, agentDir, { origin })).toContainEqual({
+        path: join(repoRoot, "AGENTS.md"),
+        content: "repo\n",
+      })
+    },
+  )
 
   test.skipIf(process.platform === "win32")(
     "#when the clone's file became a link out of the clone #then the link is not followed",
@@ -95,35 +148,43 @@ describe("#given a child in a clone of a checkout", () => {
     },
   )
 
-  test("#when its record is read back after a restart #then the respawned child keeps the checkout as its origin", () => {
-    const { clone, origin } = checkoutAndClone()
-    const spec: ManagedStartSpec = {
-      taskId: "st_00000001",
-      cwd: clone,
-      stateDir: "/state",
-      prompt: "work",
-      depth: 1,
-      parentSessionId: "parent",
-      rootSessionId: "parent",
-      contextOrigin: origin,
-    }
-    const spawn_spec = parseOptionalSpawnSpec(JSON.parse(JSON.stringify({ spawn_spec: buildSpawnSpecV1(spec) })))
-    const record = createTaskRecord({
-      parent_session_id: "parent",
-      root_session_id: "parent",
-      depth: 1,
-      execution_mode: "in-process",
-      model: "faux/m",
-      notify_on_terminal: false,
+  for (const old of [false, true]) {
+    test(`#when a record is read back after a restart, written before the origin was kept: ${old} #then the child is known to run in a clone`, () => {
+      const { clone, origin } = checkoutAndClone()
+      const spec: ManagedStartSpec = {
+        taskId: "st_00000001",
+        cwd: clone,
+        stateDir: "/state",
+        prompt: "work",
+        depth: 1,
+        parentSessionId: "parent",
+        rootSessionId: "parent",
+        ...(old ? {} : { contextOrigin: origin }),
+      }
+      const isolation = { backend: "rcopy", merged_dir: clone, base_dir: clone, mode: "patch", apply: true }
+      const spawn_spec = parseOptionalSpawnSpec(
+        JSON.parse(JSON.stringify({ spawn_spec: { ...buildSpawnSpecV1(spec), isolation } })),
+      )
+      const record = createTaskRecord({
+        parent_session_id: "parent",
+        root_session_id: "parent",
+        depth: 1,
+        execution_mode: "in-process",
+        model: "faux/m",
+        notify_on_terminal: false,
+      })
+
+      const rebuilt = buildRespawnManagedSpec(
+        { ...record, ...(spawn_spec === undefined ? {} : { spawn_spec }) },
+        "/state",
+      )
+
+      expect(rebuilt).toMatchObject({
+        ok: true,
+        spec: { contextOrigin: old ? { cwd: clone, repoRoot: clone } : origin },
+      })
     })
-
-    const rebuilt = buildRespawnManagedSpec(
-      { ...record, ...(spawn_spec === undefined ? {} : { spawn_spec }) },
-      "/state",
-    )
-
-    expect(rebuilt).toMatchObject({ ok: true, spec: { contextOrigin: origin } })
-  })
+  }
 })
 
 describe("#given a folder with instruction files", () => {
@@ -149,8 +210,12 @@ describe("#given a folder with instruction files", () => {
     )
   })
 
-  for (const reads of [true, false]) {
-    test(`#when the parent session may read context files: ${reads} #then its child is told the same`, async () => {
+  for (const [access, told] of [
+    ["read", {}],
+    ["skip", undefined],
+    ["denied", "denied"],
+  ] as const) {
+    test(`#when the parent session's access to context files is ${access} #then its child is told the same`, async () => {
       const seen: ChildSpec[] = []
       const runner = createInProcessManagedRunner(
         {
@@ -160,7 +225,7 @@ describe("#given a folder with instruction files", () => {
           },
         },
         () => ({}),
-        () => reads,
+        () => access,
       )
 
       await runner
@@ -175,7 +240,7 @@ describe("#given a folder with instruction files", () => {
         })
         .catch(() => undefined)
 
-      expect(seen.map((spec) => spec.contextFiles)).toEqual([reads ? {} : undefined])
+      expect(seen.map((spec) => spec.contextFiles)).toEqual([told])
     })
   }
 })

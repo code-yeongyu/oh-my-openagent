@@ -173,6 +173,13 @@ export function buildSpawnSpecV1(spec: ManagedStartSpec): SpawnSpecV1 {
   }
 }
 
+// A record written before `context_origin` still says that its child runs in a clone.
+function respawnContextOrigin(spec: SpawnSpecV1): Pick<ManagedStartSpec, "contextOrigin"> {
+  if (spec.context_origin !== undefined) return { contextOrigin: spec.context_origin }
+  if (spec.isolation === undefined || spec.isolation.merged_dir !== spec.cwd) return {}
+  return { contextOrigin: { cwd: spec.cwd, repoRoot: spec.cwd } }
+}
+
 export type BuildRespawnManagedSpecResult =
   | { readonly ok: true; readonly spec: ManagedStartSpec }
   | { readonly ok: false; readonly code: "spawn_spec_unavailable"; readonly reason: string }
@@ -213,7 +220,7 @@ export function buildRespawnManagedSpec(record: TaskRecord, stateDir: string): B
       ...(spawnSpec.member_scoped_tool_names !== undefined
         ? { memberScopedToolNames: spawnSpec.member_scoped_tool_names }
         : {}),
-      ...(spawnSpec.context_origin !== undefined ? { contextOrigin: spawnSpec.context_origin } : {}),
+      ...respawnContextOrigin(spawnSpec),
     },
   }
 }

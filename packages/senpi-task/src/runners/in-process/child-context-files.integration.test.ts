@@ -9,7 +9,7 @@ import {
   makeIsolationManager,
   tempGitRepo,
 } from "../../manager/__fixtures__/isolation-fakes"
-import { createInProcessManagedRunner } from "../../manager/runner"
+import { createInProcessManagedRunner, type ContextFileAccess } from "../../manager/runner"
 import { InProcessRunner } from "../in-process"
 
 // #18158: a task child reads the instruction files a session started in the same folder reads. The manager, the
@@ -50,6 +50,7 @@ async function codewordCountsInFirstRequest(options: {
   readonly from: "repo" | "pkg"
   readonly isolated: boolean
   readonly settings?: (root: string) => Record<string, unknown>
+  readonly access?: ContextFileAccess
 }): Promise<Record<string, number>> {
   const fixture = tempGitRepo()
   const agentDir = join(fixture.root, "agent")
@@ -96,12 +97,11 @@ async function codewordCountsInFirstRequest(options: {
     fixture,
     cwd: options.from === "pkg" ? pkg : fixture.repoRoot,
     planner: () => ({ kind: "resolved", plan: { model: "faux/m", category: "quick" } }),
-    runner: createInProcessManagedRunner(new InProcessRunner(), () => ({
-      agentDir,
-      projectTrusted: false,
-      modelRuntime,
-      model,
-    })),
+    runner: createInProcessManagedRunner(
+      new InProcessRunner(),
+      () => ({ agentDir, projectTrusted: false, modelRuntime, model }),
+      () => options.access ?? "read",
+    ),
   })
   const started = await manager.start(isolatedSpec({ isolated: options.isolated, apply: false }))
   if (started.kind !== "started") throw new Error(`child did not start: ${JSON.stringify(started)}`)
@@ -132,6 +132,15 @@ describe("#given instruction files in the global folder, above the repository, a
         [GLOBAL]: 1,
         [PARENT]: 1,
         [REPO]: 1,
+        [PACKAGE]: 0,
+      })
+    })
+
+    test(`#when the parent session is denied context files with isolated ${isolated} #then its child reads none`, async () => {
+      expect(await codewordCountsInFirstRequest({ from: "pkg", isolated, access: "denied" })).toEqual({
+        [GLOBAL]: 0,
+        [PARENT]: 0,
+        [REPO]: 0,
         [PACKAGE]: 0,
       })
     })

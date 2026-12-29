@@ -46,7 +46,7 @@ export function createChildResourceLoader(options: ChildResourceLoaderOptions): 
     noThemes: true,
     // The loader's own walk starts at the child's cwd, which for an isolated child is a clone without its parents.
     noContextFiles: true,
-    ...(contextFiles === undefined
+    ...(contextFiles === undefined || contextFiles === "denied"
       ? {}
       : {
           agentsFilesOverride: () => ({
@@ -86,6 +86,10 @@ export function createChildResourceLoader(options: ChildResourceLoaderOptions): 
       // Process children are launched with --no-ask-user. Set the same builtin flag before the
       // AgentSession consumes the loaded extension set so ask_user remains parent-only.
       loaded.runtime.flagValues.set("no-ask-user", true)
+      if (contextFiles === "denied") {
+        loaded.runtime.flagValues.set("pi-rules-disabled", true)
+        loaded.runtime.flagValues.set("no-nested-agents", true)
+      }
       if (options.allowTools !== undefined && options.allowTools.length > 0) {
         loaded.runtime.flagValues.set("permission", options.allowTools.map((tool) => `${tool}=allow`).join(","))
       }
