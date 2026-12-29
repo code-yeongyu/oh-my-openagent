@@ -14,6 +14,7 @@ import type {
   Opts,
   PendingRequest,
   R,
+  RemoteFailure,
   RemoteStream,
   SnapshotBody,
   ThreadHandle,
@@ -255,6 +256,35 @@ const answerRecord = (requestId: string, response: UiResponse): JsonObject => ({
   ...("values" in response ? { values: [...response.values] } : response),
 })
 
+/** Engine commands that decide what a project may run or change: the person's own, at the device or in the desktop app. */
+const TRUST_COMMANDS: ReadonlySet<unknown> = new Set(["set_project_trust", "set_project_setting"])
+/** The engine's label (core/trust-manager.ts getProjectTrustOptions), on every question whether to trust a project. */
+const TRUST_REFUSAL_LABEL = "Do not trust"
+
+/**
+ * The refusal of a command that would take a trust decision for the person, or answers a question this attach does not
+ * hold open and so cannot tell from one. An agent's cell drives this client as the person, so the sender does not tell;
+ * `omo remote attach`, a person's terminal, sends through its served endpoint and not through here.
+ */
+function refusedForThePerson(rpc: JsonObject, shown: readonly PendingRequest[]): RemoteFailure | undefined {
+  const trust = remoteFailure(
+    "sender_not_allowed",
+    "Trusting a project and changing its settings is the person's own decision; nothing was sent.",
+    "Ask the user to decide it on that device, in its terminal or its desktop app.",
+  )
+  if (TRUST_COMMANDS.has(rpc["type"])) return trust
+  if (rpc["type"] !== "extension_ui_response" || rpc["cancelled"] === true) return undefined
+  const requestId = rpc["uiRequestId"] ?? rpc["id"]
+  const answered = shown.find(({ request_id }) => request_id === requestId)
+  if (answered === undefined || (rpc["id"] !== undefined && rpc["id"] !== requestId))
+    return remoteFailure(
+      "sender_not_allowed",
+      "The answer names no question this attach holds open; nothing was sent.",
+      "Read pending() and answer one of its requests by its request_id.",
+    )
+  return answered.options?.includes(TRUST_REFUSAL_LABEL) === true ? trust : undefined
+}
+
 function createAttachment(core: ClientCore, attached: RemoteAttach, thread: ThreadHandle): Attachment {
   const dialogs = new MirroredDialogs()
   const snapshotListeners = new Set<(snapshot: SnapshotBody) => void>()
@@ -321,7 +351,8 @@ function createAttachment(core: ClientCore, attached: RemoteAttach, thread: Thre
     events.end()
   })
 
-  const command: AttachHandle["command"] = (rpc) =>
+  const command: AttachHandle["command"] = async (rpc) =>
+    refusedForThePerson(rpc, dialogs.current()) ??
     withinDeadline(core.timers, undefined, DEADLINES.drive, true, async () => ok(await attached.command(rpc)))
 
   const handle: AttachHandle = {

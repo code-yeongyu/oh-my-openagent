@@ -1,9 +1,9 @@
 {
-  "workflowSha256": "fcbd9396c83489a71764f4dcd70ac144a9defb6ed9cf11e81ef1bc330e3b4ecb",
+  "workflowSha256": "bbe1a9d06a9b3da41f77bbdb6d50cf6c4d71265b9ed0000118cd7a8e9b8ecf2d",
   "jobs": {
     "Lint ratchet": [
-      "Run actions/checkout@v7",
-      "Run actions/setup-node@v7",
+      "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+      "Run actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce",
       "Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6",
       "Install dependencies",
       "Lint ratchet",
@@ -11,7 +11,7 @@
       "Write job summary"
     ],
     "ci-mode": [
-      "Run actions/checkout@v7",
+      "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
       "Classify CI mode",
       "Restore the InstaBox macOS spend ledger",
       "Check the InstaBox macOS spend cap",
@@ -25,8 +25,8 @@
       "Write job summary"
     ],
     "test-windows-2 (a)": [
-      "Run actions/checkout@v7",
-      "Run actions/setup-node@v7",
+      "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+      "Run actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce",
       "Verify npm resolution and pack output on Windows",
       "Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6",
       "Install dependencies",
@@ -44,8 +44,8 @@
       "Write job summary"
     ],
     "test-windows-2 (b)": [
-      "Run actions/checkout@v7",
-      "Run actions/setup-node@v7",
+      "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+      "Run actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce",
       "Verify npm resolution and pack output on Windows",
       "Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6",
       "Install dependencies",
@@ -63,18 +63,18 @@
       "Write job summary"
     ],
     "test (windows-latest, 2/2)": [
-      "Run actions/checkout@v7",
-      "Run actions/setup-node@v7",
+      "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+      "Run actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce",
       "Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6",
       "Download Windows shard 2 records",
       "Verify Windows shard 2 coverage",
       "Write job summary"
     ],
     "test-linux (omo-opencode)": [
-      "Run actions/checkout@v7",
-      "Run actions/setup-node@v7",
+      "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+      "Run actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce",
       "Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6",
-      "Run actions/cache@v6",
+      "Run actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9",
       "Install dependencies",
       "Install memory-core test dependencies",
       "Remove stale self-package test copies",
@@ -90,10 +90,10 @@
       "Write job summary"
     ],
     "test-linux (memory-core)": [
-      "Run actions/checkout@v7",
-      "Run actions/setup-node@v7",
+      "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+      "Run actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce",
       "Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6",
-      "Run actions/cache@v6",
+      "Run actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9",
       "Install dependencies",
       "Install memory-core test dependencies",
       "Remove stale self-package test copies",
@@ -109,10 +109,10 @@
       "Write job summary"
     ],
     "test-linux (remainder-1)": [
-      "Run actions/checkout@v7",
-      "Run actions/setup-node@v7",
+      "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+      "Run actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce",
       "Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6",
-      "Run actions/cache@v6",
+      "Run actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9",
       "Install dependencies",
       "Install memory-core test dependencies",
       "Remove stale self-package test copies",
@@ -128,10 +128,10 @@
       "Write job summary"
     ],
     "test-linux (remainder-2)": [
-      "Run actions/checkout@v7",
-      "Run actions/setup-node@v7",
+      "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+      "Run actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce",
       "Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6",
-      "Run actions/cache@v6",
+      "Run actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9",
       "Install dependencies",
       "Install memory-core test dependencies",
       "Remove stale self-package test copies",
@@ -147,8 +147,8 @@
       "Write job summary"
     ],
     "test (ubuntu-latest, 1/2)": [
-      "Run actions/checkout@v7",
-      "Run actions/setup-node@v7",
+      "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+      "Run actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce",
       "Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6",
       "Download root shard records",
       "Verify root shard coverage",
@@ -157,8 +157,8 @@
       "Write job summary"
     ],
     "test (ubuntu-latest, 2/2)": [
-      "Run actions/checkout@v7",
-      "Run actions/setup-node@v7",
+      "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+      "Run actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce",
       "Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6",
       "Download root shard records",
       "Verify root shard coverage",
@@ -167,29 +167,30 @@
       "Write job summary"
     ],
     "macos-start-watchdog": [
-      "Run actions/checkout@v7",
+      "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
       "Cancel the run if a macOS leg does not start",
       "Write job summary"
     ],
     "macos-combined-1": [
-      "Run actions/checkout@v7",
-      "Run actions/setup-node@v7",
+      "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+      "Run actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce",
       "Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6",
-      "Run actions/cache@v6",
+      "Run actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9",
       "Install dependencies",
       "Run real keychain helper upgrade boundary",
       "Run vendored lsp-daemon tests",
       "Run root test shard 1 memory-core sync",
       "Run root test shard 2 light",
+      "Ensure PowerShell",
       "Run Codex platform smoke",
       "Upload macOS JUnit reports",
       "Write job summary"
     ],
     "macos-combined-2": [
-      "Run actions/checkout@v7",
-      "Run actions/setup-node@v7",
+      "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+      "Run actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce",
       "Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6",
-      "Run actions/cache@v6",
+      "Run actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9",
       "Install dependencies",
       "Run root test shard 1 rest",
       "Run root test shard 2 heavy",
@@ -197,38 +198,38 @@
       "Write job summary"
     ],
     "macos-combined-3": [
-      "Run actions/checkout@v7",
-      "Run actions/setup-node@v7",
+      "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+      "Run actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce",
       "Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6",
-      "Run actions/cache@v6",
+      "Run actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9",
       "Install dependencies",
       "Run Senpi compatibility tests",
       "Upload macOS JUnit reports",
       "Write job summary"
     ],
     "test (macos-latest, 1/2)": [
-      "Run actions/checkout@v7",
-      "Run actions/setup-node@v7",
+      "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+      "Run actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce",
       "Write job summary"
     ],
     "test (macos-latest, 2/2)": [
-      "Run actions/checkout@v7",
-      "Run actions/setup-node@v7",
+      "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+      "Run actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce",
       "Write job summary"
     ],
     "codex-compatibility (macos-latest, platform)": [
-      "Run actions/checkout@v7",
-      "Run actions/setup-node@v7",
+      "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+      "Run actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce",
       "Write job summary"
     ],
     "senpi-compatibility (macos-latest)": [
-      "Run actions/checkout@v7",
-      "Run actions/setup-node@v7",
+      "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+      "Run actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce",
       "Write job summary"
     ],
     "test-windows-1 (a)": [
-      "Run actions/checkout@v7",
-      "Run actions/setup-node@v7",
+      "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+      "Run actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce",
       "Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6",
       "Install dependencies",
       "Remove stale self-package test copies",
@@ -242,8 +243,8 @@
       "Write job summary"
     ],
     "test-windows-1 (b)": [
-      "Run actions/checkout@v7",
-      "Run actions/setup-node@v7",
+      "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+      "Run actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce",
       "Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6",
       "Install dependencies",
       "Remove stale self-package test copies",
@@ -257,18 +258,18 @@
       "Write job summary"
     ],
     "test (windows-latest, 1/2)": [
-      "Run actions/checkout@v7",
-      "Run actions/setup-node@v7",
+      "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+      "Run actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce",
       "Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6",
       "Download Windows shard 1 records",
       "Verify Windows shard 1 coverage",
       "Write job summary"
     ],
     "typecheck": [
-      "Run actions/checkout@v7",
-      "Run actions/setup-node@v7",
+      "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+      "Run actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce",
       "Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6",
-      "Run actions/cache@v6",
+      "Run actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9",
       "Install dependencies",
       "Verify @types/node resolves from omo-senpi",
       "Type check",
@@ -278,30 +279,30 @@
       "Write job summary"
     ],
     "web-doc-tests": [
-      "Run actions/checkout@v7",
-      "Run actions/setup-node@v7",
+      "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+      "Run actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce",
       "Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6",
-      "Run actions/cache@v6",
+      "Run actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9",
       "Install dependencies",
       "Remove stale self-package test copies",
       "Run the root tests that read docs and web files",
       "Write job summary"
     ],
     "web-doc-guard": [
-      "Run actions/checkout@v7",
-      "Run actions/setup-node@v7",
+      "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+      "Run actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce",
       "Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6",
       "List changed root tests outside the web-only selection",
-      "Run actions/cache@v6",
+      "Run actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9",
       "Install dependencies",
       "Run them with and without docs and web files",
       "Write job summary"
     ],
     "codex-compatibility (ubuntu-latest, full)": [
-      "Run actions/checkout@v7",
-      "Run actions/setup-node@v7",
+      "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+      "Run actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce",
       "Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6",
-      "Run actions/cache@v6",
+      "Run actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9",
       "Install dependencies",
       "Run full Codex compatibility suite",
       "Run omo-codex component checks and tests",
@@ -312,10 +313,10 @@
       "Write job summary"
     ],
     "codex-compatibility (windows-latest, platform)": [
-      "Run actions/checkout@v7",
-      "Run actions/setup-node@v7",
+      "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+      "Run actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce",
       "Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6",
-      "Run actions/cache@v6",
+      "Run actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9",
       "Install dependencies",
       "Run full Codex compatibility suite",
       "Run omo-codex component checks and tests",
@@ -326,10 +327,10 @@
       "Write job summary"
     ],
     "senpi-tests-windows (one)": [
-      "Run actions/checkout@v7",
-      "Run actions/setup-node@v7",
+      "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+      "Run actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce",
       "Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6",
-      "Run actions/cache@v6",
+      "Run actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9",
       "Install dependencies",
       "Remove stale self-package test copies",
       "Run Senpi compatibility tests with Windows telemetry",
@@ -339,10 +340,10 @@
       "Write job summary"
     ],
     "senpi-tests-windows (two)": [
-      "Run actions/checkout@v7",
-      "Run actions/setup-node@v7",
+      "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+      "Run actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce",
       "Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6",
-      "Run actions/cache@v6",
+      "Run actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9",
       "Install dependencies",
       "Remove stale self-package test copies",
       "Run Senpi compatibility tests with Windows telemetry",
@@ -352,10 +353,10 @@
       "Write job summary"
     ],
     "senpi-tests-windows (three)": [
-      "Run actions/checkout@v7",
-      "Run actions/setup-node@v7",
+      "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+      "Run actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce",
       "Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6",
-      "Run actions/cache@v6",
+      "Run actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9",
       "Install dependencies",
       "Remove stale self-package test copies",
       "Run Senpi compatibility tests with Windows telemetry",
@@ -365,46 +366,46 @@
       "Write job summary"
     ],
     "senpi-compatibility (windows-latest)": [
-      "Run actions/checkout@v7",
-      "Run actions/setup-node@v7",
+      "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+      "Run actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce",
       "Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6",
       "Download Windows Senpi records",
       "Verify Windows Senpi coverage",
       "Write job summary"
     ],
     "senpi-bundle-check": [
-      "Run actions/checkout@v7",
-      "Run actions/setup-node@v7",
+      "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+      "Run actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce",
       "Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6",
-      "Run actions/cache@v6",
+      "Run actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9",
       "Install dependencies",
       "Verify committed Senpi plugin bundle is current",
       "Write job summary"
     ],
     "generated-artifacts": [
-      "Run actions/checkout@v7",
-      "Run actions/setup-node@v7",
+      "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+      "Run actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce",
       "Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6",
-      "Run actions/cache@v6",
+      "Run actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9",
       "Install dependencies",
       "Regenerate every generated artifact and fail on any diff",
       "Write job summary"
     ],
     "senpi-eq": [
-      "Run actions/checkout@v7",
-      "Run actions/setup-node@v7",
+      "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+      "Run actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce",
       "Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6",
-      "Run actions/cache@v6",
+      "Run actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9",
       "Install dependencies",
       "Build the Senpi plugin",
       "Run omo fused-path equivalence (EQ.omo E21-E24)",
       "Write job summary"
     ],
     "senpi-tests-linux (one)": [
-      "Run actions/checkout@v7",
-      "Run actions/setup-node@v7",
+      "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+      "Run actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce",
       "Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6",
-      "Run actions/cache@v6",
+      "Run actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9",
       "Install dependencies",
       "Remove stale self-package test copies",
       "Restore selected shard timing snapshot",
@@ -414,10 +415,10 @@
       "Write job summary"
     ],
     "senpi-tests-linux (two)": [
-      "Run actions/checkout@v7",
-      "Run actions/setup-node@v7",
+      "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+      "Run actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce",
       "Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6",
-      "Run actions/cache@v6",
+      "Run actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9",
       "Install dependencies",
       "Remove stale self-package test copies",
       "Restore selected shard timing snapshot",
@@ -427,15 +428,15 @@
       "Write job summary"
     ],
     "senpi-compatibility (ubuntu-latest)": [
-      "Run actions/checkout@v7",
-      "Run actions/setup-node@v7",
+      "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+      "Run actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce",
       "Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6",
       "Download Senpi shard records",
       "Verify Senpi shard coverage",
       "Write job summary"
     ],
     "save-shard-timings": [
-      "Run actions/checkout@v7",
+      "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
       "Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6",
       "Download both groups' shard records",
       "Verify and merge shard timings",
@@ -443,17 +444,17 @@
       "Write job summary"
     ],
     "lazycodex-published-smoke": [
-      "Run actions/setup-node@v7",
+      "Run actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce",
       "Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6",
       "Run published lazycodex-ai smoke commands",
-      "Run actions/checkout@v7",
+      "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
       "Install published payloads into an isolated CODEX_HOME",
       "Write job summary"
     ],
     "build": [
-      "Run actions/checkout@v7",
+      "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
       "Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6",
-      "Run actions/cache@v6",
+      "Run actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9",
       "Install dependencies",
       "Build",
       "Verify build output",
@@ -463,10 +464,10 @@
       "Write job summary"
     ],
     "omo-ai-payload-check": [
-      "Run actions/checkout@v7",
-      "Run actions/setup-node@v7",
+      "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+      "Run actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce",
       "Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6",
-      "Run actions/cache@v6",
+      "Run actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9",
       "Install dependencies",
       "Build native payload inputs",
       "Build omo-native",
@@ -477,11 +478,12 @@
       "Write job summary"
     ],
     "native-binary-parity (macos-15, darwin-arm64, aarch64-apple-darwin, omo-darwin-arm64, true)": [
-      "Run actions/checkout@v7",
-      "Run actions/setup-node@v7",
+      "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+      "Run actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce",
       "Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6",
-      "Run actions/cache@v6",
+      "Run actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9",
       "Install dependencies",
+      "Check platform scope and run related PR tests",
       "Build the desktop engine the binary embeds",
       "Build the keychain helper the binary embeds",
       "Build the standalone binary and the npm launcher payload",
@@ -491,11 +493,12 @@
       "Write job summary"
     ],
     "native-binary-parity (windows-latest, windows-x64, x86_64-pc-windows-msvc, omo-windows-x64.exe, f...": [
-      "Run actions/checkout@v7",
-      "Run actions/setup-node@v7",
+      "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+      "Run actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce",
       "Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6",
-      "Run actions/cache@v6",
+      "Run actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9",
       "Install dependencies",
+      "Check platform scope and run related PR tests",
       "Build the desktop engine the binary embeds",
       "Build the keychain helper the binary embeds",
       "Build the standalone binary and the npm launcher payload",
@@ -505,7 +508,7 @@
       "Write job summary"
     ],
     "draft-release": [
-      "Run actions/checkout@v7",
+      "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
       "Run git fetch --force --tags",
       "Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6",
       "Generate release notes",

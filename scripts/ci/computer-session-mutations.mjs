@@ -101,4 +101,48 @@ export const computerSessionMutations = {
     ['marked = later !== "nothing"', "marked = false", "aReadOfALaterScreenSaysSo", "readAgain"],
     ["  if (!ref[read]) return\n", "", "noStaleRefIsSent", "useRef"],
   ],
+  "computer-verified-cell": [
+    [
+      "  if (sent || next === 5 || engineLatch || hostLatch) return\n",
+      "  if (sent || next === 5 || engineLatch) return\n",
+      "nothingIsSentAfterAnUnprovenStep",
+      "sendStep",
+    ],
+    [
+      "  unproven = true\n  engineLatch = true\n  hostLatch = false\n  advance()\n",
+      "  unproven = true\n  advance()\n",
+      "nothingIsSentAfterAnUnprovenStep",
+      "sendStep",
+    ],
+    [
+      "  unknown = true\n  unproven = true\n  engineLatch = true\n",
+      "  unknown = true\n  unproven = true\n",
+      "nothingIsSentAfterAnUnprovenStep",
+      "sendStep",
+    ],
+    [
+      "  engineLatch = false\n  hostLatch = true\n  advance()\n",
+      "  engineLatch = false\n  advance()\n",
+      "nothingIsSentAfterAnUnprovenStep",
+      "sendStep",
+    ],
+    [
+      "The next one knows nothing; the host still knows that the last one had stopped the cell. */\nexport function engineReplaced(): void {\n  if (sent) return\n  if (engineLatch) hostLatch = true\n",
+      "The next one knows nothing; the host still knows that the last one had stopped the cell. */\nexport function engineReplaced(): void {\n  if (sent) return\n",
+      "nothingIsSentAfterAnUnprovenStep",
+      "sendStep",
+    ],
+    [
+      "export function readNotDelivered(): void {\n  if (sent) return\n  if (engineLatch) hostLatch = true\n",
+      "export function readNotDelivered(): void {\n  if (sent) return\n",
+      "nothingIsSentAfterAnUnprovenStep",
+      "sendStep",
+    ],
+    [
+      "  engineLatch = false\n  hostLatch = true\n  advance()\n",
+      "  engineLatch = false\n  hostLatch = true\n  sent = false\n",
+      "anUnknownStepIsNeverSentTwice",
+      "sendStep",
+    ],
+  ],
 }

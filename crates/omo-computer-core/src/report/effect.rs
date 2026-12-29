@@ -36,6 +36,30 @@ impl Effect {
         Self::NoChange,
         Self::Refused,
     ];
+
+    /// The wire spelling.
+    #[must_use]
+    pub const fn wire(self) -> &'static str {
+        match self {
+            Self::Confirmed => "confirmed",
+            Self::Observed => "observed",
+            Self::Partial => "partial",
+            Self::Unverifiable => "unverifiable",
+            Self::SuspectedNoop => "suspected_noop",
+            Self::NoChange => "no_change",
+            Self::Refused => "refused",
+        }
+    }
+}
+
+/// The effect of this action is not proven: the engine sends nothing more in this cell until the
+/// target is observed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CellStop {
+    /// The generation of the read taken when the cell stopped; absent when none was possible.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub generation: Option<u64>,
 }
 
 /// The delivery route the input took.

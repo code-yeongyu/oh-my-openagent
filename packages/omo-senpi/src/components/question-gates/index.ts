@@ -1,7 +1,12 @@
 import type { ComponentContext, OmoSenpiComponent, SenpiExtensionAPI } from "../../extension/types"
 import { matchGate } from "./gate-rule"
 
-const QUESTION_TOOLS: ReadonlySet<string> = new Set(["ask_user_question", "request_user_input"])
+/** What each question tool calls "without an answer, the action is not taken". The engine still reads the earlier name, `required`,
+ * but a value under this one wins, so the gate has to set this one. */
+const ANSWER_REQUIRED: ReadonlyMap<string, string> = new Map([
+  ["ask_user_question", "answerRequired"],
+  ["request_user_input", "answer_required"],
+])
 
 interface ToolCallEvent {
   readonly toolName: string
@@ -23,12 +28,12 @@ export function createQuestionGatesComponent(): OmoSenpiComponent {
     register(pi: SenpiExtensionAPI, ctx: ComponentContext): void {
       pi.on("tool_call", (payload: unknown): undefined => {
         const event = asToolCallEvent(payload)
-        if (event === undefined || !QUESTION_TOOLS.has(event.toolName)) return undefined
-        if (event.input["required"] === true) return undefined
+        const flag = event === undefined ? undefined : ANSWER_REQUIRED.get(event.toolName)
+        if (event === undefined || flag === undefined || event.input[flag] === true) return undefined
         const gate = matchGate(event.input)
         if (gate === undefined) return undefined
-        event.input["required"] = true
-        ctx.logger.debug?.("omo-senpi question-gates forced required", {
+        event.input[flag] = true
+        ctx.logger.debug?.("omo-senpi question-gates forced an answer", {
           tool: event.toolName,
           header: gate.header,
           rule: gate.rule,

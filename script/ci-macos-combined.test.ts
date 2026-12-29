@@ -106,6 +106,12 @@ describe("combined macOS CI execution contract (#9974)", () => {
     expect(macosJobIds.flatMap((id) => job(id).steps).filter((step) => step.run === "npm test")).toHaveLength(1)
   })
 
+  test("#given Macs whose image has no PowerShell #when the Codex smoke runs #then the step right before it provides pwsh in the same job", () => {
+    const steps = job("macos-combined-1").steps
+    const smoke = steps.findIndex((step) => step.id === "codex-platform-tests")
+    expect(steps[smoke - 1]?.run).toBe("bash .github/scripts/ensure-pwsh.sh")
+  })
+
   test("#given all former macOS suites #when the two jobs run #then they execute every suite and shared prerequisite", () => {
     const steps = macosJobIds.flatMap((id) => job(id).steps)
     expect(steps.find((step) => step.id === "lsp-daemon-tests")).toMatchObject({

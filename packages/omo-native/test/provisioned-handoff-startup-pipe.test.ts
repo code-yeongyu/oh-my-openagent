@@ -11,7 +11,13 @@ const HANDOFF = resolve(import.meta.dir, "../provisioned-handoff.ts")
 // #13622: a coordinated engine start reports its startup milestones on fd 16. The trust exec reaches the
 // runtime through this handoff, and process.execve drops inherited descriptors on Bun, so a start that
 // re-execs must reach the runtime as a child that still holds fd 16 or its launcher times out.
-type Launch = { child: ChildProcess; read: (slot: number) => () => string; stderr: () => string }
+type Launch = {
+  child: ChildProcess
+  read: (slot: number) => () => string
+  /** Every pipe that is read has ended: the child's own "close" can come before their last bytes (#15668). */
+  drained: () => Promise<unknown>
+  stderr: () => string
+}
 
 function launch(root: string, runtimeScript: string, privateFds: string | undefined, pipes: readonly number[]): Launch {
   const runtime = join(root, "omo")
@@ -34,16 +40,18 @@ function launch(root: string, runtimeScript: string, privateFds: string | undefi
   child.stderr?.on("data", (chunk: Buffer) => {
     stderr += chunk.toString()
   })
+  const ends: Promise<unknown>[] = []
   const read = (slot: number) => {
     const stream: unknown = (child.stdio as readonly unknown[])[slot]
     if (!(stream instanceof Socket)) throw new Error(`no pipe at fd ${slot}`)
+    ends.push(once(stream, "close"))
     let received = ""
     stream.on("data", (chunk: Buffer) => {
       received += chunk.toString()
     })
     return () => received
   }
-  return { child, read, stderr: () => stderr }
+  return { child, read, drained: () => Promise.all(ends), stderr: () => stderr }
 }
 
 describe.skipIf(process.platform === "win32")("provisioned runtime handoff of a coordinated start", () => {
@@ -53,6 +61,7 @@ describe.skipIf(process.platform === "win32")("provisioned runtime handoff of a 
       const run = launch(root, `#!/bin/bash\nprintf 'startup:ok\\n' >&16\n`, undefined, [16])
       const startup = run.read(16)
       const [code] = await once(run.child, "close", { signal: AbortSignal.timeout(20_000) })
+      await run.drained()
       expect(code, run.stderr()).toBe(0)
       expect(startup()).toBe("startup:ok\n")
     } finally {
@@ -67,6 +76,7 @@ describe.skipIf(process.platform === "win32")("provisioned runtime handoff of a 
       const run = launch(root, script, '{"memory-sync":5}', [5, 16])
       const [channel, startup] = [run.read(5), run.read(16)]
       const [code] = await once(run.child, "close", { signal: AbortSignal.timeout(20_000) })
+      await run.drained()
       expect(code, run.stderr()).toBe(0)
       expect(channel()).toBe("engine:ok")
       expect(startup()).toBe("startup:ok\n")
@@ -92,6 +102,7 @@ describe.skipIf(process.platform === "win32")("provisioned runtime handoff of a 
         const [code, signal] = await exited
         expect({ code, signal }, run.stderr()).toEqual({ code: 0, signal: null })
         await closed
+        await run.drained()
         expect(startup()).toBe(`ready\n${name}\n`)
       } finally {
         rmSync(root, { recursive: true, force: true })
