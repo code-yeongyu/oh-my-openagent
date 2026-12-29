@@ -17,7 +17,18 @@ use crate::Session;
 
 #[test]
 fn displays_complete_after_active_only_capture() {
-    let (mut session, sink) = session(&json!({}));
+    use omo_computer_backend_fake::FakeMethod;
+    use omo_computer_core::frame::DisplaySelector;
+
+    let (backend, sink) = fake(&json!({}));
+    let reads = backend.handle();
+    let mut session = opened(Box::new(backend));
+    let before = reads.calls(FakeMethod::Windows);
+    // A stalled window service must not delay a capture that needs no focus information.
+    for selector in [DisplaySelector::All, DisplaySelector::Id("2".into())] {
+        session.display_plan(&selector).expect("explicit displays");
+        assert_eq!(reads.calls(FakeMethod::Windows), before);
+    }
     let active = frame(&mut session, "display:active");
     assert_eq!(active.geometry.regions.len(), 1, "active is one display");
     assert_eq!(

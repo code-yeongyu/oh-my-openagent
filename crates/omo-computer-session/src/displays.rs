@@ -23,12 +23,15 @@ impl Session {
     /// The backend's displays refusal, or `InvalidTarget` when the selector names no display.
     pub fn display_plan(&mut self, selector: &DisplaySelector) -> Result<Composite, Refusal> {
         let displays = self.backend.displays()?;
-        let focused = self
-            .backend
-            .windows(&WindowFilter::default())
-            .ok()
-            .and_then(|list| list.windows.into_iter().find(|window| window.focused))
-            .map(|window| window.bounds);
+        let focused = if matches!(selector, DisplaySelector::Active) {
+            self.backend
+                .windows(&WindowFilter::default())
+                .ok()
+                .and_then(|list| list.windows.into_iter().find(|window| window.focused))
+                .map(|window| window.bounds)
+        } else {
+            None
+        };
         composite(&displays, selector, focused.as_ref())
             .ok_or(Refusal::bare(EngineCode::InvalidTarget))
     }
