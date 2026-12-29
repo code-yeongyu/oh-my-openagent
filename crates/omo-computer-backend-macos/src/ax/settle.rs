@@ -38,7 +38,7 @@ impl<S: AxServer> SettleSource for MacAx<S> {
 
     fn busy(&mut self, window: &str) -> BackendResult<Option<BusyIndicator>> {
         let (_, owner, root) = self.window(window)?;
-        self.ensure_observed(owner.pid);
+        self.ensure_observed(owner.pid, Some(owner.process_start));
         let mut queue = VecDeque::from([root]);
         let mut read = 0;
         while let Some(element) = queue.pop_front() {

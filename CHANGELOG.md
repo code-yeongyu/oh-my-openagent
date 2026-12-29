@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [5.1.203] - 2026-12-29
+
+### Changed
+
+- Full access decides about tool calls only; trusting a project is a separate decision (`/trust` or `--approve`) (senpi 2026.12.29-3). (#18172) ([#18172](https://github.com/code-yeongyu/oh-my-openagent/pull/18172))
+- The remote SDK leaves two decisions to the device itself: whether to trust a project, and changes to a project's trust or settings. Make them on that device, in its terminal or its desktop app. An answer sent with `command` must name a question that is open there. (#18172) ([#18172](https://github.com/code-yeongyu/oh-my-openagent/pull/18172))
+- A task that runs inside the session's own process but in another folder, such as an isolated copy, follows the project trust you saved for that folder, or for a folder above it. A decision you saved for a subfolder keeps counting there. Tasks in the session's own folder are unchanged. (#18172) ([#18172](https://github.com/code-yeongyu/oh-my-openagent/pull/18172))
+
+### Fixed
+
+- The file tools of reflection and dream runs are limited to the memory folder and the files prepared for each run. (#18172) ([#18172](https://github.com/code-yeongyu/oh-my-openagent/pull/18172))
+- Dream runs know all of their inputs, such as the skills usage, the memory audit and the token target, so expect them to tidy more. (#18172) ([#18172](https://github.com/code-yeongyu/oh-my-openagent/pull/18172))
+- Scrolling back in a terminal multiplexer no longer shows the conversation several times after a switch between light and dark, and lines that arrive while you come back to the window are kept; with an image on the screen the repetition can still happen (senpi 2026.12.29-3, code-yeongyu/senpi#10002, code-yeongyu/senpi#9989). (#18172) ([#18172](https://github.com/code-yeongyu/oh-my-openagent/pull/18172))
+- A visible browser opens without an empty extra window, and its pages follow the window's size (omowright 0.5.5). (#18172) ([#18172](https://github.com/code-yeongyu/oh-my-openagent/pull/18172))
+
 ## [5.1.202] - 2026-12-29
 
 **Every GitHub Action the workflows use is pinned to a commit.** A tag can be moved to other code after review, a commit cannot. This covers the workflow files inside the published Codex components too. Dependabot proposes newer versions once a week, in one pull request. ([#18091](https://github.com/code-yeongyu/oh-my-openagent/pull/18091))

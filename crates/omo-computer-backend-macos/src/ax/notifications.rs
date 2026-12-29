@@ -54,7 +54,7 @@ pub fn read<S: AxServer>(ax: &mut MacAx<S>) -> BackendResult<Vec<NotificationFin
         .process_of_bundle(SURFACE_BUNDLE)
         .ok_or(NO_NOTIFICATION_SURFACE)?;
     ax.surface.pid = Some(pid);
-    ax.ensure_observed(pid);
+    ax.ensure_observed(pid, None);
     let app = ax.server.app(pid).ok_or(NO_NOTIFICATION_SURFACE)?;
     let Slice::Read(windows) = ax.server.children(app, 0, CHILD_BATCH, SLICE_MS) else {
         return Ok(Vec::new());
