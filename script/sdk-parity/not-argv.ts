@@ -52,6 +52,10 @@ export const NOT_ARGV: Readonly<Record<string, NotArgv>> = {
     tokens: ["--inspect"],
     reason: "reads NODE_OPTIONS of the running runtime",
   },
+  "packages/omo-senpi/src/components/remote/attach.ts": {
+    tokens: ["set_project_setting", "set_project_trust"],
+    reason: "engine RPC record types an attach refuses to send",
+  },
   "packages/omo-senpi/src/components/remote/sessions.ts": {
     tokens: ["device"],
     reason: "a session target's field",
