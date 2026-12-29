@@ -3,6 +3,7 @@
 import { execFileSync } from "node:child_process"
 import { appendFileSync, readFileSync } from "node:fs"
 import { pathToFileURL } from "node:url"
+import { bunLock, packageManifest } from "./ci-platform-lock.mjs"
 import { isPlatformSensitivePath, platformsOfChange } from "./ci-platform-rules.mjs"
 
 export { isPlatformSensitivePath }
@@ -56,13 +57,14 @@ function readWorkingTreeFile(path) {
 }
 
 // Hosted CI, the scope canary and the whole-run planner must probe the same literal file as raw text.
-// An unavailable or empty per-file diff tells the classifier to inspect the whole file instead.
+// An unavailable or empty per-file diff runs both platforms.
 export function diffReader(baseSha, headSha, cwd = process.cwd()) {
   if (!baseSha || !headSha) return () => undefined
-  const args = ["--literal-pathspecs", "diff", "--no-color", "--text", "--no-textconv", "--no-ext-diff", "-U3"]
+  const args = ["--literal-pathspecs", "diff", "--no-color", "--text", "--no-textconv", "--no-ext-diff", "--no-renames"]
   return (path) => {
     try {
-      const diff = execFileSync("git", [...args, baseSha, headSha, "--", path], {
+      const context = bunLock.test(path) || packageManifest.test(path) ? "-U1000000" : "-U3"
+      const diff = execFileSync("git", [...args, context, baseSha, headSha, "--", path], {
         cwd,
         encoding: "utf8",
         maxBuffer: 64 * 1024 * 1024,
@@ -193,8 +195,8 @@ if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.a
   const baseSha = process.env["BASE_SHA"]
   const headSha = process.env["GITHUB_SHA"]
   const readDiff = diffReader(baseSha, headSha)
-  // Which input the platform probe used, so a silent fallback to whole files shows on every run (#16412).
-  const probe = { hunks: 0, wholeFile: 0 }
+  // Which input the platform probe used, so a missing diff shows on every run (#16412).
+  const probe = { hunks: 0, unavailable: 0 }
   const mode = classifyCiMode({
     eventName,
     ref: args.get("ref") ?? "",
@@ -206,13 +208,13 @@ if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.a
     readChangedFile: readWorkingTreeFile,
     readChangedDiff: (path) => {
       const diff = readDiff(path)
-      if (diff === undefined) probe.wholeFile += 1
+      if (diff === undefined) probe.unavailable += 1
       else probe.hunks += 1
       return diff
     },
   })
   const range = baseSha && headSha ? `${baseSha.slice(0, 10)}..${headSha.slice(0, 10)}` : "none"
-  const probeLine = `Platform probe: ${probe.hunks} changed source file(s) read from their hunks, ${probe.wholeFile} from the whole file (diff range ${range}).`
+  const probeLine = `Platform probe: ${probe.hunks} changed source file(s) read from their hunks, ${probe.unavailable} with an unavailable diff (diff range ${range}).`
   process.stderr.write(`${probeLine}\n`)
   const summary = process.env["GITHUB_STEP_SUMMARY"]
   const osLines = [
