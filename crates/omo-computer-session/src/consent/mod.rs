@@ -8,6 +8,7 @@ mod denied;
 mod file;
 mod identity;
 mod memory;
+mod reading;
 mod scope;
 mod seal;
 mod tier;

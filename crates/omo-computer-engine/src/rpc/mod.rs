@@ -112,6 +112,7 @@ fn method_not_found(name: &str) -> Failure {
 fn dispatch(session: &mut Session, name: &str, mut params: Value) -> Result<Value, Failure> {
     let not_found = || method_not_found(name);
     let method = Method::from_name(name).ok_or_else(not_found)?;
+    session.follow_host();
     // One place for every method that takes a target: a handle stands for its window or refuses.
     let target = match params.get_mut("target") {
         Some(Value::String(target)) => Some(target),
