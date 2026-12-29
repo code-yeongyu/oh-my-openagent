@@ -2,17 +2,18 @@
 //! composited at the composite's scale, and a `-g` region cropped out of the layout for a
 //! window (whatever covers it shows), decoded from the PNG it writes to stdout.
 
+mod grid;
+#[cfg(test)]
+mod matrix;
+use grid::Grid;
 use std::io::Write as _;
 
 use image::{imageops, Rgba, RgbaImage};
 use omo_computer_core::backend::{BackendResult, CaptureOptions, Refusal, Target};
 use omo_computer_core::capabilities::CaptureRoute;
 use omo_computer_core::error::{EngineCode, Reason};
-use omo_computer_core::frame::{
-    composite, crop_pixels, draw_crosshair, round_px, round_size, Composite, DisplaySelector,
-    FrameRegion,
-};
-use omo_computer_core::listing::Rect;
+use omo_computer_core::frame::{composite, draw_crosshair, Composite, DisplaySelector};
+
 use omo_computer_core::observation::CursorMode;
 
 #[cfg(test)]
@@ -66,21 +67,40 @@ pub(crate) fn capture(
     displays: &[DisplayInfo],
     target: &Target,
     options: &CaptureOptions,
+    plan: Option<&mut Composite>,
 ) -> BackendResult<CapturedFrame> {
-    let (mut frame, origin, scale) = match target {
-        Target::Desktop => displays_frame(runner, displays, &DisplaySelector::All, options)?,
-        Target::Display(id) => {
-            displays_frame(runner, displays, &DisplaySelector::Id(id.clone()), options)?
-        }
+    let (mut frame, grid) = match target {
         Target::Window(id) => window_frame(runner, ipc, id, options)?,
+        Target::Desktop | Target::Display(_) => {
+            let mut local;
+            let plan = if let Some(plan) = plan {
+                plan
+            } else {
+                let selector = if let Target::Display(id) = target {
+                    DisplaySelector::Id(id.clone())
+                } else {
+                    DisplaySelector::All
+                };
+                local = composite(displays, &selector, None)
+                    .ok_or(Refusal::bare(EngineCode::InvalidTarget))?;
+                &mut local
+            };
+            displays_frame(runner, plan, options)?
+        }
     };
+    if let Some(region) = options.region {
+        let (x, y, w, h) = grid.rect(&region)?;
+        if x + w > frame.image.width() || y + h > frame.image.height() {
+            return Err(Refusal::bare(EngineCode::CaptureFailed));
+        }
+        frame.image = imageops::crop_imm(&frame.image, x, y, w, h).to_image();
+    }
+    // Crosshairs use the final frame's pixel space. The OS cursor is already in
+    // grim's pixels and follows the same translation and resampling as its output.
     if let Some(at) = options.crosshair {
         draw_crosshair(at, frame.image.dimensions(), |x, y, pixel| {
             frame.image.put_pixel(x, y, Rgba(pixel));
         });
-    }
-    if let Some(region) = options.region {
-        frame.image = crop(&frame.image, &region, &origin, scale)?;
     }
     Ok(frame)
 }
@@ -118,52 +138,45 @@ fn capture_region(
     capture_png(runner, &["-g".to_owned(), region.grim_geometry()], cursor)
 }
 
-/// The frame origin every region shares: the smallest logical `x` and `y` of the composite.
-fn origin(regions: &[FrameRegion]) -> Rect {
-    regions.iter().fold(
-        Rect {
-            x: f64::INFINITY,
-            y: f64::INFINITY,
-            width: 0.0,
-            height: 0.0,
-        },
-        |origin, region| Rect {
-            x: origin.x.min(region.logical.x),
-            y: origin.y.min(region.logical.y),
-            width: 0.0,
-            height: 0.0,
-        },
-    )
-}
-
 fn displays_frame(
     runner: &mut dyn CommandRunner,
-    displays: &[DisplayInfo],
-    selector: &DisplaySelector,
+    plan: &mut Composite,
     options: &CaptureOptions,
-) -> Result<(CapturedFrame, Rect, f64), Refusal> {
-    let plan: Composite = composite(displays, selector, None)
-        .ok_or_else(|| Refusal::bare(EngineCode::InvalidTarget))?;
-    let mut canvas = RgbaImage::new(plan.width, plan.height);
-    for (shown, region) in plan.shown.iter().zip(&plan.regions) {
-        let shot =
-            capture_output(runner, &shown.id, options.cursor).map_err(|error| failed(&error))?;
-        let (width, height) = (
-            round_size(region.pixel.width),
-            round_size(region.pixel.height),
-        );
-        let image = if (shot.width(), shot.height()) == (width, height) {
-            shot
-        } else {
-            imageops::resize(&shot, width, height, imageops::FilterType::Triangle)
-        };
-        imageops::replace(
-            &mut canvas,
-            &image,
-            round_px(region.pixel.x),
-            round_px(region.pixel.y),
-        );
-    }
+) -> BackendResult<(CapturedFrame, Grid)> {
+    let failed_capture = Refusal::bare(EngineCode::CaptureFailed);
+    let reference = plan
+        .shown
+        .iter()
+        .enumerate()
+        .max_by(|(_, a), (_, b)| a.scale.total_cmp(&b.scale))
+        .map(|(index, _)| index)
+        .ok_or(failed_capture)?;
+    let first = capture_output(runner, &plan.shown[reference].id, options.cursor)
+        .map_err(|e| failed(&e))?;
+    let grid = Grid::new(&plan.shown[reference].bounds, first.dimensions()).layout(plan)?;
+    let canvas = if plan.shown.len() == 1 {
+        first
+    } else {
+        let mut first = Some(first);
+        let mut canvas = RgbaImage::new(plan.width, plan.height);
+        // Keep the compositor's paint order, even if the reference was read first.
+        for (index, (shown, region)) in plan.shown.iter().zip(&plan.regions).enumerate() {
+            let shot = if index == reference {
+                first.take().expect("one reference")
+            } else {
+                capture_output(runner, &shown.id, options.cursor).map_err(|e| failed(&e))?
+            };
+            let (x, y, w, h) = grid.rect(&region.logical)?;
+            // Only mixed density or a fractional shared boundary requires resampling.
+            let image = if shot.dimensions() == (w, h) {
+                shot
+            } else {
+                imageops::resize(&shot, w, h, imageops::FilterType::Triangle)
+            };
+            imageops::replace(&mut canvas, &image, i64::from(x), i64::from(y));
+        }
+        canvas
+    };
     let frame = CapturedFrame {
         image: canvas,
         route: CaptureRoute::Composite,
@@ -174,7 +187,7 @@ fn displays_frame(
             CursorMode::None
         },
     };
-    Ok((frame, origin(&plan.regions), plan.scale))
+    Ok((frame, grid))
 }
 
 fn window_frame(
@@ -182,7 +195,7 @@ fn window_frame(
     ipc: &dyn SwayIpc,
     id: &str,
     options: &CaptureOptions,
-) -> Result<(CapturedFrame, Rect, f64), Refusal> {
+) -> BackendResult<(CapturedFrame, Grid)> {
     let tree = crate::sway::tree(ipc)?;
     let node: &SwayNode = tree
         .find(id)
@@ -213,7 +226,7 @@ fn window_frame(
         ));
     }
     let bounds = node.rect.logical();
-    let scale = f64::from(shot.width()) / bounds.width.max(1.0);
+    let grid = Grid::new(&bounds, shot.dimensions());
     let frame = CapturedFrame {
         image: shot,
         route: CaptureRoute::ScreencastCrop,
@@ -224,29 +237,13 @@ fn window_frame(
             CursorMode::None
         },
     };
-    Ok((
-        frame,
-        Rect {
-            x: bounds.x,
-            y: bounds.y,
-            width: 0.0,
-            height: 0.0,
-        },
-        scale,
-    ))
-}
-
-/// Crops the frame to `region` (desktop logical coordinates) given the frame's logical
-/// origin and scale.
-fn crop(image: &RgbaImage, region: &Rect, origin: &Rect, scale: f64) -> Result<RgbaImage, Refusal> {
-    let (x, y, width, height) = crop_pixels(image.dimensions(), region, origin, scale)
-        .ok_or(Refusal::bare(EngineCode::CaptureFailed))?;
-    Ok(imageops::crop_imm(image, x, y, width, height).to_image())
+    Ok((frame, grid))
 }
 
 #[cfg(test)]
 mod tests {
     use omo_computer_core::frame::CROSSHAIR_GRAY;
+    use omo_computer_core::listing::Rect;
     use omo_computer_core::params::Point;
 
     use super::*;
@@ -270,7 +267,14 @@ mod tests {
         t: &Target,
         o: &CaptureOptions,
     ) -> BackendResult<CapturedFrame> {
-        super::capture(r, ipc, &[display("FIXTURE-1", 0., 1600., 1000., 1.)], t, o)
+        super::capture(
+            r,
+            ipc,
+            &[display("FIXTURE-1", 0., 1600., 1000., 1.)],
+            t,
+            o,
+            None,
+        )
     }
     use crate::peers::sway::{FakeRunner, FakeSwayIpc};
 
@@ -322,7 +326,7 @@ mod tests {
     #[test]
     fn a_desktop_capture_uses_one_grim_output_call_per_display_at_the_top_scale() {
         let ipc = FakeSwayIpc::default();
-        let mut runner = FakeRunner::new(vec![grim(1280, 720, RED), grim(1280, 720, BLUE)]);
+        let mut runner = FakeRunner::new(vec![grim(1280, 720, BLUE), grim(1280, 720, RED)]);
         let frame = super::capture(
             &mut runner,
             &ipc,
@@ -332,6 +336,7 @@ mod tests {
             ],
             &Target::Desktop,
             &options(),
+            None,
         )
         .expect("frame");
         assert_eq!(
@@ -348,8 +353,8 @@ mod tests {
         assert_eq!(
             runner.args_of("grim"),
             vec![
-                vec!["-t", "png", "-o", "HEADLESS-1", "-"],
                 vec!["-t", "png", "-o", "DP-2", "-"],
+                vec!["-t", "png", "-o", "HEADLESS-1", "-"],
             ]
             .into_iter()
             .map(|args| args.into_iter().map(str::to_owned).collect::<Vec<_>>())
@@ -363,31 +368,21 @@ mod tests {
     #[test]
     fn an_output_whose_image_is_not_at_the_composite_scale_is_resized_into_place() {
         let ipc = FakeSwayIpc::default();
-        let mut runner = FakeRunner::new(vec![grim(640, 360, RED)]);
+        let mut runner = FakeRunner::new(vec![grim(1280, 720, BLUE), grim(640, 360, RED)]);
         let frame = super::capture(
             &mut runner,
             &ipc,
-            &[display("DP-2", 0., 640., 360., 2.)],
+            &[
+                display("DP-1", 0., 640., 360., 1.),
+                display("DP-2", 640., 640., 360., 2.),
+            ],
             &Target::Desktop,
             &options(),
+            None,
         )
         .expect("frame");
-        assert_eq!(frame.image.dimensions(), (1280, 720));
+        assert_eq!(frame.image.dimensions(), (2560, 720));
         assert_eq!(frame.image.get_pixel(1279, 719).0, RED);
-    }
-
-    #[test]
-    fn a_named_display_is_captured_alone() {
-        let (mut runner, ipc) = desktop(vec![grim(1600, 1000, RED)]);
-        let frame = capture(
-            &mut runner,
-            &ipc,
-            &Target::Display("FIXTURE-1".into()),
-            &options(),
-        )
-        .expect("frame");
-        assert_eq!(frame.image.dimensions(), (1600, 1000));
-        assert_eq!(&runner.args_of("grim")[0][2..4], ["-o", "FIXTURE-1"]);
     }
 
     #[test]
@@ -542,6 +537,7 @@ mod tests {
             &[],
             &Target::Window("15".into()),
             &options(),
+            None,
         );
         assert_eq!(
             result.unwrap_err(),

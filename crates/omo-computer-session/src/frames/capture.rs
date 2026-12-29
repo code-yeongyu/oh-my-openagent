@@ -101,14 +101,14 @@ impl Session {
         let before = self.backend.displays().ok();
         let (bytes, geometry) = match selector {
             Some(selector) => {
-                let plan = self.display_plan(&selector)?;
+                let mut plan = self.display_plan(&selector)?;
                 let source = match (&selector, plan.shown.as_slice()) {
                     (DisplaySelector::Active | DisplaySelector::Id(_), [one]) => {
                         Target::Display(one.id.clone())
                     }
                     _ => Target::Desktop,
                 };
-                let bytes = self.backend.capture(&source, &options)?;
+                let bytes = self.backend.capture_display(&source, &options, &mut plan)?;
                 let geometry = FrameGeometry::desktop(plan.regions, plan.width, plan.height, epoch)
                     .resized_to(bytes.width, bytes.height);
                 (bytes, geometry)

@@ -244,6 +244,20 @@ pub trait Backend: Send {
     fn quiet_suspect(&self, _window: &str) -> bool {
         false
     }
+
+    /// Capture a selected display set. Backends that learn exact pixel boundaries
+    /// while reading the outputs can return their painted regions in `plan`.
+    ///
+    /// # Errors
+    /// As for [`Self::capture`].
+    fn capture_display(
+        &mut self,
+        target: &Target,
+        options: &CaptureOptions,
+        _plan: &mut crate::frame::Composite,
+    ) -> BackendResult<FrameBytes> {
+        self.capture(target, options)
+    }
 }
 
 /// Additional facts a backend can prove for this window and the requested points.

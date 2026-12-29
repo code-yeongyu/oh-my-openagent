@@ -22,6 +22,7 @@ pub fn capture(
     seat: &mut Seat,
     target: &Target,
     options: &CaptureOptions,
+    plan: Option<&mut omo_computer_core::frame::Composite>,
 ) -> BackendResult<FrameBytes> {
     let screens = &seat.screens;
     match &mut seat.service {
@@ -40,6 +41,7 @@ pub fn capture(
                 &displays,
                 target,
                 options,
+                plan,
             )?;
             encode(
                 &frame.image,

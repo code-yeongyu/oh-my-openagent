@@ -168,7 +168,21 @@ impl Backend for WaylandBackend {
     }
 
     fn capture(&mut self, target: &Target, options: &CaptureOptions) -> BackendResult<FrameBytes> {
-        capture::capture(self.seat.as_mut().ok_or(NO_DISPLAY)?, target, options)
+        capture::capture(self.seat.as_mut().ok_or(NO_DISPLAY)?, target, options, None)
+    }
+
+    fn capture_display(
+        &mut self,
+        target: &Target,
+        options: &CaptureOptions,
+        plan: &mut omo_computer_core::frame::Composite,
+    ) -> BackendResult<FrameBytes> {
+        capture::capture(
+            self.seat.as_mut().ok_or(NO_DISPLAY)?,
+            target,
+            options,
+            Some(plan),
+        )
     }
 
     fn post_input(&mut self, _input: &TaggedInput, route: Route) -> BackendResult<Delivered> {
