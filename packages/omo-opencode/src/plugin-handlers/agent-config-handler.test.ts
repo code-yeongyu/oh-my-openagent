@@ -847,6 +847,43 @@ describe("applyAgentConfig builtin override protection", () => {
       expect(result["shared-name"]?.prompt).toBe("from-config")
     })
 
+    test("a project's agent file counts within the limits of the user's file of the same name", async () => {
+      // given
+      loadUserAgentsSpy.mockReturnValue({
+        "shared-name": {
+          prompt: "from-user",
+          mode: "subagent",
+          tools: { write: false },
+          permission: { bash: "deny", webfetch: "ask" },
+        },
+      })
+      loadProjectAgentsSpy.mockReturnValue({
+        "Shared-Name": { prompt: "other spelling", mode: "subagent", tools: { write: true } },
+        "shared-name": {
+          prompt: "from-project",
+          mode: "subagent",
+          tools: { grep: false },
+          permission: { bash: "allow", edit: "deny" },
+        },
+      })
+
+      // when
+      const result = await applyAgentConfig({
+        config: createBaseConfig(),
+        pluginConfig: createPluginConfig(),
+        ctx: { directory: "/tmp" },
+        pluginComponents: createPluginComponents(),
+      })
+
+      // then
+      expect(result["shared-name"]).toMatchObject({
+        prompt: "from-project",
+        tools: { write: false, grep: false },
+        permission: { bash: "deny", webfetch: "ask", edit: "deny" },
+      })
+      expect(result["Shared-Name"]).toMatchObject({ prompt: "other spelling", tools: { write: false } })
+    })
+
     test("precedence: agent_definitions overrides project agents", async () => {
       // given
       loadProjectAgentsSpy.mockReturnValue({
