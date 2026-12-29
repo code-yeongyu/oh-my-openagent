@@ -200,17 +200,6 @@ export function assertOnlyCopyKept(sandbox) {
   ]
 }
 
-/** A retaining kind renames the sandbox aside rather than deleting it (isolation-core retainIsolation). */
-function retainedSiblings(baseDir) {
-  if (typeof baseDir !== "string") return []
-  const parent = dirname(baseDir)
-  const prefix = `${basename(baseDir)}.retained-`
-  if (!existsSync(parent)) return []
-  return readdirSync(parent)
-    .filter((name) => name.startsWith(prefix))
-    .map((name) => join(parent, name))
-}
-
 export function assertNotApplied(sandbox) {
   const record = latestIsolation(sandbox)
   const merge = record?.isolation?.merge_result
@@ -239,7 +228,14 @@ export function assertNotApplied(sandbox) {
       true,
       typeof merge?.manualCommand === "string" && merge.manualCommand.includes("git apply"),
     ),
-    check("the clone was retained aside for recovery", 1, retainedSiblings(record?.isolation?.base_dir).length),
+    // Renamed aside, or in its own place when a mount is still in use and cannot move.
+    check(
+      "the child's version is where the result says the clone was kept",
+      "child version\n",
+      typeof merge?.retainedDir === "string" && existsSync(join(merge.retainedDir, "hello.txt"))
+        ? readFileSync(join(merge.retainedDir, "hello.txt"), "utf8")
+        : null,
+    ),
   ]
 }
 

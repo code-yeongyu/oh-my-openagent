@@ -149,7 +149,7 @@ test("overlay relocates by unmount, parent rename, remount with new upper/work p
       `lowerdir=${f.repoRoot},upperdir=${join(final, "upper")},workdir=${join(final, "work")}`,
       join(final, "m"),
     ],
-    ["fusermount3", "-u", join(final, "m")],
+    ["fusermount3", "-u", "-z", join(final, "m")],
   ])
   for (const override of [{ which: () => false }, { accessible: async () => false }, { platform: "darwin" as const }]) {
     expect((await new OverlayfsBackend(fake(override).io).probe(f.repoRoot)).available).toBe(false)
@@ -172,6 +172,31 @@ test("overlay unmount failure retries three times and leaves source untouched", 
   expect(calls.filter((argv) => argv[0] === "fusermount3")).toHaveLength(3)
   expect(await readFile(join(f.merged, "sentinel"), "utf8")).toBe("untouched")
   await expect(access(join(f.root, "final"))).rejects.toThrow()
+})
+
+test("overlay teardown detaches a mount that a process of the child still uses, and deletes nothing when it cannot", async () => {
+  const busy = async (detaches: boolean) => {
+    const f = await paths()
+    let mounted = true
+    const { io } = fake({
+      mounted: async () => mounted,
+      run: async (argv) => {
+        const code = argv[0] === "fusermount3" && !(detaches && argv.includes("-z")) ? 1 : 0
+        if (argv[0] === "fusermount3" && code === 0) mounted = false
+        return { code, stdout: "", stderr: "Device or resource busy" }
+      },
+    })
+    const backend = new OverlayfsBackend(io)
+    await backend.start(f.repoRoot, f.merged, f.ctx)
+    await writeFile(join(f.merged, "sentinel"), "untouched")
+    return { backend, merged: f.merged, baseDir: f.baseDir }
+  }
+  const gone = await busy(true)
+  await gone.backend.stop(gone.merged)
+  await expect(access(gone.baseDir)).rejects.toThrow()
+  const kept = await busy(false)
+  await expect(kept.backend.stop(kept.merged)).rejects.toThrow("busy")
+  expect(await readFile(join(kept.merged, "sentinel"), "utf8")).toBe("untouched")
 })
 
 test("reflink ffi unavailable selects cp argv and classifies only unsupported failures", async () => {
