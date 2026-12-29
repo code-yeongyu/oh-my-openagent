@@ -86,10 +86,11 @@ pub fn backend(vars: &[(String, String)]) -> Result<Box<dyn Backend>, RouteError
         // The Wayland backend, over the compositor and the session bus of the same desktop session.
         #[cfg(target_os = "linux")]
         Some(value) if value == omo_computer_backend_wayland::WAYLAND_BACKEND => Ok(Box::new(
-            omo_computer_backend_wayland::WaylandBackend::from_env(
+            omo_computer_backend_wayland::WaylandBackend::from_session(
                 lookup("WAYLAND_DISPLAY").as_deref(),
                 lookup("XDG_RUNTIME_DIR").as_deref(),
                 lookup("DBUS_SESSION_BUS_ADDRESS").as_deref(),
+                lookup("SWAYSOCK").as_deref(),
             ),
         )),
         other => Err(RouteError::NoBackend(other)),

@@ -4,6 +4,7 @@ mod accessibility;
 mod capture;
 mod chord;
 mod late;
+mod native;
 mod reads;
 mod screens;
 mod session;
@@ -136,6 +137,14 @@ fn rig() -> Rig {
     rig_with(Script::default(), true)
 }
 
+impl Seat {
+    fn portal(&self) -> &crate::portal::Portal {
+        let Service::Portal(portal) = &self.service else {
+            panic!("expected portal")
+        };
+        portal
+    }
+}
 impl Rig {
     fn arm(&mut self) {
         self.stop = Some(self.backend.stop_listener().expect("stop chord"));

@@ -6,6 +6,7 @@ pub mod accessibility;
 pub mod bus;
 pub mod compositor;
 pub mod portal;
+pub mod sway;
 
 use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;

@@ -40,7 +40,15 @@ impl EpochSource for Pending {
 /// Wayland tells no program what the user types or clicks elsewhere: that is unknown, not quiet.
 impl InterventionSource for WaylandBackend {
     fn frontmost_pid(&self) -> Option<u32> {
-        None
+        let super::Service::Sway(native) = &self.seat.as_ref()?.service else {
+            return None;
+        };
+        crate::sway::tree(native.ipc.as_ref())
+            .ok()?
+            .windows()
+            .iter()
+            .find(|w| w.focused)?
+            .pid
     }
 
     fn last_user_input_ms(&self, _pid: u32) -> Option<u64> {
@@ -48,7 +56,7 @@ impl InterventionSource for WaylandBackend {
     }
 
     fn target_liveness(&self, window: &str) -> Option<TargetLiveness> {
-        let (pid, start) = self.windows.as_ref()?.owner(window)?;
+        let (pid, start) = self.windows.owner(window)?;
         let exited = start != 0 && process_facts(pid).start != start;
         exited.then_some(TargetLiveness {
             state: TargetState::Exited,

@@ -1,8 +1,10 @@
-//! The Wayland `Backend`. It reads the desktop and hears the stop chord. It has no input: Wayland
-//! lets no program address a window, and typing into whichever window has the focus needs a guard
-//! that withholds the user's own keys, which no Wayland desktop gives.
+//! The selected desktop service shares the compositor layout, presence and epoch source.
 
 mod capture;
+pub(crate) mod command;
+mod grim;
+mod input;
+mod keyboard;
 mod offered;
 mod reads;
 mod seat;
@@ -27,29 +29,34 @@ use omo_computer_core::results::DisplayInfo;
 use serde_json::Value;
 
 use self::reads::{Clock, Pending};
-use self::seat::Seat;
+use self::seat::{Seat, Service};
 use crate::portal::shortcuts::trigger;
 use crate::portal::CALL;
 use crate::screens::Border;
 use crate::stop::{PortalStop, DEAF};
+use crate::sway::{
+    self,
+    stop::{BindChord, SwayBindListener},
+    EventsSocket,
+};
 use crate::windows::{Desktop, TreeWindows, Windows};
 
 /// The `OMO_COMPUTER_BACKEND` value that selects this backend.
 pub const WAYLAND_BACKEND: &str = "wayland";
 
-const NO_DISPLAY: Refusal = Refusal::new(EngineCode::Internal, Reason::NoDisplayServer);
+pub(crate) const NO_DISPLAY: Refusal = Refusal::new(EngineCode::Internal, Reason::NoDisplayServer);
 /// Wayland has no way to send input to one window.
 const NO_TARGETING: Refusal = Refusal::new(
     EngineCode::BackgroundUnavailable,
     Reason::WaylandWindowTargeting,
 );
-const NO_INPUT: Refusal = Refusal::new(EngineCode::Internal, Reason::InputUnsupported);
+pub(crate) const NO_INPUT: Refusal = Refusal::new(EngineCode::Internal, Reason::InputUnsupported);
 
 pub struct WaylandBackend {
     seat: Option<Seat>,
-    windows: Option<Windows>,
+    windows: Windows,
     tree: Option<Box<dyn AxReader + Send>>,
-    /// The stop chord as the portal spells it.
+    /// The configured stop chord in the session spelling.
     chord: String,
     clock: Clock,
     /// The consent view the host wrote. None reaches the engine yet, and without one the session
@@ -67,19 +74,46 @@ impl WaylandBackend {
         runtime: Option<&str>,
         session_bus: Option<&str>,
     ) -> Self {
+        Self::from_session(display, runtime, session_bus, None)
+    }
+
+    /// A matching sway IPC peer needs neither a portal nor a session bus.
+    #[must_use]
+    pub fn from_session(
+        display: Option<&str>,
+        runtime: Option<&str>,
+        session_bus: Option<&str>,
+        sway_socket: Option<&str>,
+    ) -> Self {
         let given =
             |value: Option<&str>| value.filter(|value| !value.is_empty()).map(str::to_owned);
         let (display, bus) = (given(display), given(session_bus));
         // An absolute display stands on its own; any other is a name in the runtime directory.
-        let socket = display.and_then(|display| {
+        let path = display.and_then(|display| {
             let path = Path::new(&display);
             let path = if path.is_absolute() {
                 path.to_owned()
             } else {
                 Path::new(&given(runtime)?).join(path)
             };
-            std::os::unix::net::UnixStream::connect(path).ok()
+            Some(path)
         });
+        let connect = || std::os::unix::net::UnixStream::connect(path.as_ref()?).ok();
+        if let Some(seat) = sway_socket
+            .filter(|s| !s.is_empty())
+            .and_then(|s| Seat::sway(connect()?, path.clone()?, Path::new(s)))
+        {
+            let tree = bus.and_then(|address| {
+                let Service::Sway(native) = &seat.service else {
+                    return None;
+                };
+                let windows = sway::listing::TreeWindows(Arc::clone(&native.ipc));
+                Some(Box::new(AtspiTree::new(LiveBus::new(address), windows))
+                    as Box<dyn AxReader + Send>)
+            });
+            return Self::with(Some(seat), None, tree);
+        }
+        let socket = connect();
         let seat = socket
             .zip(bus.as_deref())
             .and_then(|(socket, bus)| Seat::open(socket, bus, CALL));
@@ -98,10 +132,9 @@ impl WaylandBackend {
     ) -> Self {
         Self {
             seat,
-            windows: desktop.map(Windows::new),
+            windows: Windows::new(desktop),
             tree,
-            chord: trigger(DEFAULT_STOP_CHORD)
-                .unwrap_or_else(|| unreachable!("the default chord has a spelling")),
+            chord: DEFAULT_STOP_CHORD.to_owned(),
             clock: Clock::default(),
             consent: None,
         }
@@ -118,7 +151,11 @@ impl Backend for WaylandBackend {
     }
 
     fn windows(&mut self, filter: &WindowFilter) -> BackendResult<WindowList> {
-        self.windows.as_mut().ok_or(NO_DISPLAY)?.list(filter)
+        let ipc = match &self.seat.as_ref().ok_or(NO_DISPLAY)?.service {
+            Service::Sway(native) => Some(native.ipc.as_ref() as &dyn sway::SwayIpc),
+            Service::Portal(_) => None,
+        };
+        self.windows.list(filter, ipc)
     }
 
     fn displays(&mut self) -> BackendResult<Vec<DisplayInfo>> {
@@ -126,17 +163,20 @@ impl Backend for WaylandBackend {
     }
 
     fn capture(&mut self, target: &Target, options: &CaptureOptions) -> BackendResult<FrameBytes> {
-        capture::capture(self.seat()?, target, options)
+        capture::capture(self.seat.as_mut().ok_or(NO_DISPLAY)?, target, options)
     }
 
-    fn post_input(&mut self, _input: &TaggedInput, route: Route) -> BackendResult<Delivered> {
-        self.seat()?;
-        Err(match route {
-            Route::Ax | Route::BackgroundWindow { .. } | Route::BackgroundPid { .. } => {
-                NO_TARGETING
-            }
-            Route::ForegroundHid => NO_INPUT,
-        })
+    fn post_input(&mut self, input: &TaggedInput, route: Route) -> BackendResult<Delivered> {
+        self.post(input, route)
+    }
+    fn post_text(
+        &mut self,
+        text: &str,
+        route: Route,
+        _tag: u64,
+        interrupt: &mut dyn FnMut(&mut dyn Backend) -> bool,
+    ) -> omo_computer_core::intervention::TextDelivery {
+        self.type_text(text, route, interrupt)
     }
 
     fn stop_listener(&mut self) -> BackendResult<Box<dyn StopListener>> {
@@ -146,12 +186,32 @@ impl Backend for WaylandBackend {
                 Reason::NoListener,
             ));
         };
-        let (link, portal) = (Arc::clone(&seat.link), Arc::clone(&seat.portal));
-        Ok(Box::new(PortalStop::arm(link, portal, &self.chord)?))
+        match &seat.service {
+            Service::Portal(portal) => Ok(Box::new(PortalStop::arm(
+                Arc::clone(&seat.link),
+                Arc::clone(portal),
+                &trigger(&self.chord).ok_or(DEAF)?,
+            )?)),
+            Service::Sway(native) => {
+                let chord = BindChord::parse(&self.chord).ok_or(DEAF)?;
+                let events = EventsSocket::subscribe(&native.path, &["binding"])
+                    .map_err(|_| Refusal::bare(EngineCode::StopPathUnavailable))?;
+                Ok(Box::new(SwayBindListener::new(events, chord)))
+            }
+        }
     }
 
     fn set_stop_chord(&mut self, chord: Option<&str>) -> BackendResult<()> {
-        self.chord = trigger(chord.unwrap_or(DEFAULT_STOP_CHORD)).ok_or(DEAF)?;
+        let chord = chord.unwrap_or(DEFAULT_STOP_CHORD);
+        match self.seat.as_ref().map(|s| &s.service) {
+            Some(Service::Sway(_)) => {
+                BindChord::parse(chord).ok_or(DEAF)?;
+            }
+            _ => {
+                trigger(chord).ok_or(DEAF)?;
+            }
+        }
+        self.chord = chord.to_owned();
         Ok(())
     }
 

@@ -14,7 +14,7 @@ omo-computer-backend-atspi = { path = "../omo-computer-backend-atspi" }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 image.workspace = true
-rustix.workspace = true
+rustix = { workspace = true, features = ["net"] }
 serde.workspace = true
 serde_json.workspace = true
 wayland-client.workspace = true

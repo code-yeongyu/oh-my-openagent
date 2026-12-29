@@ -19,9 +19,17 @@ use wayland_protocols_wlr::layer_shell::v1::client::zwlr_layer_surface_v1::{
 
 use super::outputs::Output;
 use super::strip::{Stage, Strip, Tools, EDGES};
+use super::Pointer;
+use wayland_protocols_wlr::virtual_pointer::v1::client::{
+    zwlr_virtual_pointer_manager_v1::ZwlrVirtualPointerManagerV1,
+    zwlr_virtual_pointer_v1::ZwlrVirtualPointerV1,
+};
 
 pub struct State {
     queue: QueueHandle<Self>,
+    native: bool,
+    pub pointer: Option<Pointer>,
+    pub keyboard: bool,
     compositor: Option<WlCompositor>,
     shm: Option<WlShm>,
     layers: Option<ZwlrLayerShellV1>,
@@ -33,10 +41,13 @@ pub struct State {
 }
 
 impl State {
-    pub fn new(connection: &Connection, queue: &QueueHandle<Self>) -> Self {
+    pub fn new(connection: &Connection, queue: &QueueHandle<Self>, native: bool) -> Self {
         connection.display().get_registry(queue, ());
         Self {
             queue: queue.clone(),
+            native,
+            pointer: None,
+            keyboard: false,
             compositor: None,
             shm: None,
             layers: None,
@@ -130,7 +141,7 @@ impl Dispatch<WlRegistry, ()> for State {
         registry: &WlRegistry,
         event: wl_registry::Event,
         (): &(),
-        _: &Connection,
+        connection: &Connection,
         queue: &QueueHandle<Self>,
     ) {
         match event {
@@ -139,7 +150,14 @@ impl Dispatch<WlRegistry, ()> for State {
                 interface,
                 version,
             } => {
-                if interface == WlOutput::interface().name {
+                if state.native && interface == ZwlrVirtualPointerManagerV1::interface().name {
+                    let manager: ZwlrVirtualPointerManagerV1 = registry.bind(name, 1, queue, ());
+                    let device = manager.create_virtual_pointer(None, queue, ());
+                    state.pointer = Some(Pointer::new(device, connection.clone()));
+                    manager.destroy();
+                } else if state.native && interface == "zwp_virtual_keyboard_manager_v1" {
+                    state.keyboard = true;
+                } else if interface == WlOutput::interface().name {
                     let output = registry.bind(name, version.min(4), queue, name);
                     state.outputs.push(Output::new(name, output));
                     state.describe_outputs();
@@ -260,6 +278,8 @@ impl Dispatch<WlBuffer, ()> for State {
     }
 }
 
+delegate_noop!(State: ignore ZwlrVirtualPointerManagerV1);
+delegate_noop!(State: ignore ZwlrVirtualPointerV1);
 delegate_noop!(State: ignore WlCompositor);
 delegate_noop!(State: ignore WlRegion);
 delegate_noop!(State: ignore WlShm);
