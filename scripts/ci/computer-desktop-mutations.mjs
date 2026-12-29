@@ -9,9 +9,16 @@ export const computerDesktopMutations = {
       "keyWindowRecords",
     ],
     [
-      'const taken = (front === "app" && !appWasFront) || raised',
+      'const taken = (front === "app" && !appWasFront) || raised || picked',
       "const taken = false",
       "theWindowTheUserPickedStays",
+      "handBack",
+    ],
+    [" || raised || picked", " || raised", "theWindowTheUserPickedStays", "handBack"],
+    [
+      'const picked = clicked && front === "app"',
+      "const picked = clicked",
+      "aClickElsewhereGivesTheWindowBack",
       "handBack",
     ],
   ],

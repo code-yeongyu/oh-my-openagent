@@ -38,17 +38,25 @@ pub(super) fn hand_back(
     .unwrap_or(FocusRestoration::Untouched)
 }
 
-/// The key window the target's application had. With none before, none is owed.
+/// The key window the target's application had goes back. With none to go back to the target stays
+/// key, which is a failure: the focus was moved and nothing moved it back.
 fn own_window(desk: &mut impl KeyDesk, target: KeyTarget, borrowed: &Borrowed) -> FocusRestoration {
-    let Some(previous) = borrowed.key_window else {
+    if borrowed.was_key {
         return FocusRestoration::Untouched;
-    };
+    }
     let FocusRead::Focus(now) = desk.focus(target.pid) else {
         return FocusRestoration::Failed;
     };
     if user_took_target(desk, target, borrowed) {
         return FocusRestoration::UserMovedOn;
     }
+    let Some(previous) = borrowed.key_window else {
+        return if now.window == Some(target.window) {
+            FocusRestoration::Failed
+        } else {
+            FocusRestoration::Untouched
+        };
+    };
     if now.window == Some(previous) {
         return FocusRestoration::Restored;
     }
@@ -64,12 +72,18 @@ fn own_window(desk: &mut impl KeyDesk, target: KeyTarget, borrowed: &Borrowed) -
     reported(took)
 }
 
-/// The user brought the application or the target window forward: priming raises neither.
+/// The user brought the application or the target window forward, which priming never does, or
+/// clicked in the application since: a click on a window that is on top already raises nothing.
 fn user_took_target(desk: &mut impl KeyDesk, target: KeyTarget, borrowed: &Borrowed) -> bool {
-    let came_front = desk.front_pid() == Some(target.pid) && borrowed.front_pid != Some(target.pid);
+    let in_front = desk.front_pid() == Some(target.pid);
+    let came_front = in_front && borrowed.front_pid != Some(target.pid);
+    let clicked = in_front
+        && desk
+            .user_click_age_ms()
+            .is_some_and(|age| desk.now_ms().saturating_sub(age) >= borrowed.since_ms);
     let raised = desk.top_window(target.pid) == Some(target.window)
         && borrowed.top_window != Some(target.window);
-    came_front || raised
+    came_front || raised || clicked
 }
 
 /// The user's application: AppKit takes its activation away when another application is made key,

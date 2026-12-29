@@ -79,6 +79,8 @@ pub trait KeyDesk {
     fn top_window(&mut self, pid: u32) -> Option<u32>;
     /// Milliseconds since the last hardware input of any kind.
     fn user_idle_ms(&mut self) -> u64;
+    /// Milliseconds since a hardware button was last pressed; `None` when that cannot be read.
+    fn user_click_age_ms(&mut self) -> Option<u64>;
     /// Returns when `pid` reports a focus change, and at `until_ms` at the latest.
     fn wait_focus_change(&mut self, pid: u32, until_ms: u64);
     /// Makes the process active in AppKit without raising it; `false` when refused.

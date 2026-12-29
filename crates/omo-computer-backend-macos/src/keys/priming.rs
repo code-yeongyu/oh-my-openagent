@@ -56,7 +56,12 @@ pub(super) struct FrontFocus {
 /// The focus as it was before the first move: what the hand-back owes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct Borrowed {
-    /// The key window of the target's application.
+    /// When the priming began.
+    pub since_ms: u64,
+    /// The target was the key window already and no other window had the focused element: nothing
+    /// is taken from its application.
+    pub was_key: bool,
+    /// The other window that was key in the target's application.
     pub key_window: Option<u32>,
     /// The application's front-most window.
     pub top_window: Option<u32>,
@@ -125,6 +130,8 @@ fn borrow(desk: &mut impl KeyDesk, target: KeyTarget, focus: Focus) -> Borrowed 
         Some(FrontFocus { pid, window })
     });
     Borrowed {
+        since_ms: desk.now_ms(),
+        was_key: focus.window == Some(target.window) && focus.element_window.is_none(),
         key_window: focus.window.filter(|window| *window != target.window),
         top_window: desk.top_window(target.pid),
         front_pid,

@@ -124,6 +124,10 @@ impl KeyDesk for Desk {
         user_idle_ms()
     }
 
+    fn user_click_age_ms(&mut self) -> Option<u64> {
+        user_click_age().and_then(|age| u64::try_from(age.as_millis()).ok())
+    }
+
     fn wait_focus_change(&mut self, pid: u32, until_ms: u64) {
         loop {
             let left = Duration::from_millis(until_ms.saturating_sub(self.now_ms()));

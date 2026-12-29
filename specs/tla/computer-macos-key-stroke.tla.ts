@@ -13,8 +13,12 @@ let key: Key = "sibling"
 let front: Front = "own"
 let appWasFront = false
 let userActive = false
-// The user clicked the target window, which raises it; the engine never raises.
-let raised = false
+// The application's front-most window, now and as the priming began. A click raises the window it hits; the
+// engine never raises.
+let top: Key = "sibling"
+let topBefore: Key = "sibling"
+// The user pressed a mouse button since the priming began, in any application.
+let clicked = false
 let justClicked = false
 // The user's application has a focused element; an Electron one loses it to the focus record.
 let ownFocus = true
@@ -29,15 +33,24 @@ let userPicked = false
 let strayKey = false
 let tookFromUser = false
 let overwroteUser = false
+let keptForNobody = false
 let calledBack = false
 let report: Report = "none"
+
+// The checker has one initial state, so the other start is a step before the stroke: the target window is on top
+// already, though another window is key. Its application may be in front or not.
+export function targetIsOnTop() {
+  if (phase !== "idle" || userActive) return
+  top = "target"
+}
 
 export function userClicks(window: Key) {
   if (phase === "done") return
   front = "app"
   userActive = true
   key = window
-  raised = window === "target"
+  top = window
+  clicked = true
   userPicked = phase !== "idle"
   justClicked = phase === "recorded" || phase === "moved"
 }
@@ -52,10 +65,13 @@ export function userPauses() {
   userActive = false
 }
 
-export function userLeaves() {
+export function userLeaves(byClick: boolean) {
   if (phase === "done" || justClicked) return
   front = "elsewhere"
   userActive = false
+  clicked = clicked || byClick
+  // A pick that raised nothing shows only while its application is in front.
+  if (topBefore === "target") userPicked = false
 }
 
 export function appMovesFocus(window: Key) {
@@ -71,7 +87,8 @@ export function focusRecord(electron: boolean) {
   }
   primings = primings + 1
   appWasFront = front === "app"
-  raised = false
+  topBefore = top
+  clicked = false
   if (front === "own" && electron) ownFocus = false
   phase = "recorded"
 }
@@ -132,11 +149,14 @@ export function finish() {
 /** @fair */
 export function handBack(works: boolean) {
   if (phase !== "ending") return
-  const taken = (front === "app" && !appWasFront) || raised
+  const raised = top === "target" && topBefore !== "target"
+  const picked = clicked && front === "app"
+  const taken = (front === "app" && !appWasFront) || raised || picked
   const ours = key === "target" && !taken
   let app: Report = taken || key === "third" ? "moved_on" : "restored"
   if (ours && !works) app = "failed"
   overwroteUser = overwroteUser || (ours && userPicked)
+  keptForNobody = keptForNobody || (taken && front !== "app" && !raised)
   if (ours && works) key = "sibling"
 
   const lost = !ownFocus
@@ -153,6 +173,7 @@ export function handBack(works: boolean) {
 export const keysReachOnlyTheTarget = () => !strayKey
 export const theUsersKeyboardIsNotTaken = () => !tookFromUser
 export const theWindowTheUserPickedStays = () => !overwroteUser
+export const aClickElsewhereGivesTheWindowBack = () => !keptForNobody
 export const aUserWhoLeftIsNotCalledBack = () => !calledBack
 export const primedOnce = () => primings <= 1
 export const everyPrimingIsHandedBackOnce = () => phase !== "done" || handBacks === primings

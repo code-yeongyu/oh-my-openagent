@@ -67,6 +67,7 @@ pub struct FakeServer {
     /// The front-most window of the engine's application.
     pub top: Option<u32>,
     last_input: Option<u64>,
+    last_click: Option<u64>,
     pub exists: bool,
     /// The front application drops its focused element when another one is made key (#12701).
     pub front_is_electron: bool,
@@ -99,6 +100,7 @@ impl FakeServer {
             front: Some(USER_APP),
             top: Some(SIBLING),
             last_input: None,
+            last_click: None,
             exists: true,
             front_is_electron: false,
             effects: VecDeque::new(),
@@ -113,6 +115,12 @@ impl FakeServer {
 
     pub fn user_input_ago(&mut self, ms: u64) {
         self.last_input = Some(self.now - ms);
+    }
+
+    /// The user's last input was a click, this long ago.
+    pub fn user_click_ago(&mut self, ms: u64) {
+        self.user_input_ago(ms);
+        self.last_click = self.last_input;
     }
 
     pub fn elapsed(&self) -> u64 {
@@ -148,6 +156,7 @@ impl FakeServer {
                     self.top = Some(window);
                 }
                 self.last_input = Some(self.now);
+                self.last_click = self.last_input;
             }
             Happens::UserSwitchesTo(pid) => {
                 self.front = Some(pid);
@@ -229,6 +238,10 @@ impl KeyDesk for &mut FakeServer {
 
     fn user_idle_ms(&mut self) -> u64 {
         self.last_input.map_or(u64::MAX, |at| self.now - at)
+    }
+
+    fn user_click_age_ms(&mut self) -> Option<u64> {
+        self.last_click.map(|at| self.now - at)
     }
 
     fn wait_focus_change(&mut self, _pid: u32, until_ms: u64) {
