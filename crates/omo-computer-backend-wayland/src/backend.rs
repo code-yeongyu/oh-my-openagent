@@ -156,6 +156,13 @@ impl Backend for WaylandBackend {
         self.windows.list(filter, ipc)
     }
 
+    fn active_display_requires_window_list(&self) -> bool {
+        matches!(
+            self.seat.as_ref().map(|seat| &seat.service),
+            Some(Service::Sway(_))
+        )
+    }
+
     fn displays(&mut self) -> BackendResult<Vec<DisplayInfo>> {
         Ok(self.seat()?.screens.displays())
     }

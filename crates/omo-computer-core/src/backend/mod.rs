@@ -46,6 +46,12 @@ pub trait Backend: Send {
         ))
     }
 
+    /// Whether a failed window listing must abort active-display selection rather than
+    /// fall back to the primary display. A successful list without focus still falls back.
+    fn active_display_requires_window_list(&self) -> bool {
+        false
+    }
+
     /// # Errors
     /// `Internal{displays_unsupported}` (`COMPUTER_UNAVAILABLE`) by default.
     fn displays(&mut self) -> BackendResult<Vec<DisplayInfo>> {
