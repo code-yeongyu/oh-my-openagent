@@ -168,6 +168,25 @@ describe("build stamp", () => {
     expect(warning).toContain("bun run build:senpi-plugin")
   })
 
+  test.each([true, false])(
+    "#given an untracked build with a tracked DAG and trace available=%s #when another revision is checked out #then it advises rebuilding",
+    (hasTrace) => {
+      const { root, plugin } = makeCheckout()
+      write(root, `${PLUGIN}/runtime/dag/sdk.js`, "// authored DAG runtime\n")
+      if (!hasTrace) rmSync(join(root, INPUTS))
+      const builtFrom = commitAll(root, "cut over the source-built plugin")
+      writeBuildStamp(plugin, {})
+      write(root, "packages/omo-senpi/src/index.ts", "export const a = 2\n")
+      const current = commitAll(root, "change a source")
+
+      const warning = staleBuildWarning(plugin)
+
+      expect(warning).toContain("bun run build:senpi-plugin")
+      expect(warning).toContain(builtFrom.slice(0, 12))
+      expect(warning).toContain(current.slice(0, 12))
+    },
+  )
+
   // The map changes only when the input set does: a file that left the set is no longer on HEAD's list.
   test("#given a later commit that changes only the input map #when checked #then it warns", () => {
     // given

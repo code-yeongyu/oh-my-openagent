@@ -10,9 +10,8 @@ import { fileURLToPath } from "node:url"
  * keeps running the last build after the checkout moves; while they are tracked, a pull carries HEAD's committed build
  * unless a local build changed it. The in-tree builds (`build:senpi-plugin:stage` and the local installer's build) run
  * this script right after `build-extension.mjs` to write the stamp beside the bundles; it is a separate step because
- * `build-extension.mjs` is part of every bundle's source digest. The local launcher (`src/install/local-launcher.ts`) imports this module from the checkout to warn once when a
- * plugin build input changed since and the checkout does not carry HEAD's build. Uncommitted edits are out of scope:
- * the stamp compares commits only.
+ * `build-extension.mjs` is part of every bundle's source digest. The local launcher (`src/install/local-launcher.ts`)
+ * imports this module to warn when the checkout does not carry HEAD's build. Uncommitted edits are out of scope.
  *
  * Built-ins only, and no process is spawned unless the checkout's commit differs from the stamp.
  */
@@ -143,7 +142,8 @@ function checkoutCarriesBuild(pluginRoot) {
   if (result.status !== 0 || typeof result.stdout !== "string") return false
   // `-t` tags each entry: "H " for a tracked path, "C " for one that differs from the index (modified or deleted).
   const entries = result.stdout.split("\0")
-  return entries.some((entry) => entry.startsWith("H ")) && !entries.some((entry) => entry.startsWith("C "))
+  // The authored DAG runtime is still tracked after the bundle cutover; it is not evidence of a tracked build.
+  return entries.includes("H extensions/omo.js") && !entries.some((entry) => entry.startsWith("C "))
 }
 
 function isBuildInput(path, inputs) {
@@ -165,9 +165,8 @@ function readBuildInputs(root) {
 }
 
 /**
- * One line when the plugin build at `pluginRoot` predates a change to a plugin build input in its checkout, else
- * `undefined`. Silent when there is no checkout, no stamp, an unreadable HEAD, no input map, or git cannot compare the
- * two commits: the check only ever adds a warning, it never blocks or guesses.
+ * With a local input map, warn only about known input changes. Without one, warn that the build came from a
+ * different revision, without claiming an input changed. Neither path affects packaged plugins or blocks launch.
  */
 export function staleBuildWarning(pluginRoot) {
   const stamped = stampedCommit(pluginRoot)
@@ -177,10 +176,14 @@ export function staleBuildWarning(pluginRoot) {
   const head = readCheckoutHead(root)
   if (head === undefined || head === stamped) return undefined
   const inputs = readBuildInputs(root)
-  const changed = inputs === undefined ? undefined : changedPaths(root, stamped, head)
-  if (changed === undefined || !changed.some((path) => isBuildInput(path, inputs))) return undefined
+  if (inputs !== undefined) {
+    const changed = changedPaths(root, stamped, head)
+    if (!changed?.some((path) => isBuildInput(path, inputs))) return undefined
+  }
   if (checkoutCarriesBuild(pluginRoot)) return undefined
-  return `omo: the plugin build at ${pluginRoot} predates this checkout's plugin sources (built from ${stamped.slice(0, 12)}, checkout at ${head.slice(0, 12)}); run \`${BUILD_COMMAND}\` in that checkout`
+  const reason =
+    inputs === undefined ? "comes from a different revision" : "predates this checkout's plugin sources"
+  return `omo: the plugin build at ${pluginRoot} ${reason} (built from ${stamped.slice(0, 12)}, checkout at ${head.slice(0, 12)}); run \`${BUILD_COMMAND}\` in that checkout`
 }
 
 // Node runs the entry from its real path, so a checkout under a symlinked directory (macOS /var -> /private/var) only
