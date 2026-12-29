@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, onTestFinished, test } from "bun:test"
+import { afterEach, describe, expect, test } from "bun:test"
 import { spawn } from "node:child_process"
 import { existsSync, readFileSync, rmSync } from "node:fs"
 import { createConnection } from "node:net"
@@ -346,21 +346,25 @@ async function engineTrustLabels(): Promise<readonly string[]> {
   }
   const engine = spawn(process.execPath, [cli, "--mode", "rpc"], { cwd: home, env, stdio: ["pipe", "pipe", "ignore"] })
   const exited = new Promise((done) => engine.once("close", done))
-  onTestFinished(async () => {
+  try {
+    engine.stdin.write(`${JSON.stringify({ id: "labels", type: "get_project_trust" })}\n`)
+    for await (const line of createInterface({ input: engine.stdout })) {
+      const answer = JSON.parse(line) as {
+        readonly id?: string
+        readonly data: { readonly choices: readonly { readonly label: string }[] }
+      }
+      if (answer.id === "labels") return answer.data.choices.map(({ label }) => label)
+    }
+    throw new Error("the engine ended without answering get_project_trust")
+  } finally {
     engine.kill("SIGKILL")
     await exited
     rmSync(home, { recursive: true, force: true })
-  })
-  engine.stdin.write(`${JSON.stringify({ id: "labels", type: "get_project_trust" })}\n`)
-  for await (const line of createInterface({ input: engine.stdout })) {
-    const answer = JSON.parse(line) as {
-      readonly id?: string
-      readonly data: { readonly choices: readonly { readonly label: string }[] }
-    }
-    if (answer.id === "labels") return answer.data.choices.map(({ label }) => label)
   }
-  throw new Error("the engine ended without answering get_project_trust")
 }
+
+// Asked once while the file loads: a whole engine start is no part of what the test below measures.
+const ENGINE_TRUST_LABELS = await engineTrustLabels()
 
 describe("attach rows: the person's trust decisions", () => {
   const TRUST = {
@@ -388,7 +392,7 @@ describe("attach rows: the person's trust decisions", () => {
   })
 
   test("#given the trust question as the pinned engine words it #when a caller picks any of its choices #then each is refused", async () => {
-    const options = await engineTrustLabels()
+    const options = ENGINE_TRUST_LABELS
     const { owner, handle } = await attached({ ...STATE, pendingDialogs: [{ ...TRUST, options }] })
     const picked = await Promise.all(options.map((value) => handle.answer("ui-trust", { value })))
 
@@ -396,7 +400,7 @@ describe("attach rows: the person's trust decisions", () => {
     expect(picked.map(failureOf).map(({ code }) => code)).toEqual(options.map(() => "sender_not_allowed"))
     expect(owner.state.commands).toEqual([])
     await handle.detach()
-  }, 60_000)
+  })
 
   test("#given an answer that names no open question, or two different ones #when it is sent #then it is refused and nothing reaches the device", async () => {
     const { owner, handle } = await attached({ ...STATE, pendingDialogs: [SELECT, TRUST] })
