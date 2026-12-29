@@ -491,6 +491,15 @@ describe("native prebuild staging", () => {
     )
   })
 
+  test("#given installed packages without prebuilds #when the native fixture is compared #then the registry fallback stays open", () => {
+    const root = makeTempDir("omo-no-prebuilds-")
+    try {
+      expect(() => binaryBuilder.assertNativeFixtureCoversShippedPrebuilds(nativeFixture(), () => root)).not.toThrow()
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
   test("#given an installed PTY alias #when staged #then local resolution avoids the registry", () => {
     const root = makeTempDir("omo-installed-prebuild-")
     try {

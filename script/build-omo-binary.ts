@@ -562,12 +562,16 @@ function resolveNativePackageDir(packageName: string): string | undefined {
  * Fails when an installed package ships an addon for a host the fixture does not promise. Without this, a host that
  * upstream starts to ship stays out of the binary and the engine silently runs without the addon.
  */
-export function assertNativeFixtureCoversShippedPrebuilds(input: unknown): void {
+export function assertNativeFixtureCoversShippedPrebuilds(
+  input: unknown,
+  resolvePackage: (packageName: string) => string | undefined = resolveNativePackageDir,
+): void {
   const { prebuilds } = nativeFixtureSchema.parse(input)
   for (const fileStem of NATIVE_FILE_STEMS) {
     const { packageName, targets } = prebuilds[fileStem]
-    const packageDir = resolveNativePackageDir(packageName)
-    if (packageDir === undefined) continue
+    const packageDir = resolvePackage(packageName)
+    // Staging takes a promised addon from the registry when the installed package has none.
+    if (packageDir === undefined || !existsSync(join(packageDir, "native", "prebuilds"))) continue
     const promised = new Set(Object.values(targets).map((entry) => (entry.available ? entry.prebuildHost : null)))
     const unpromised = readdirSync(join(packageDir, "native", "prebuilds"))
       .filter((host) => existsSync(join(packageDir, nativePrebuildRelPath({ fileStem, host }))) && !promised.has(host))
