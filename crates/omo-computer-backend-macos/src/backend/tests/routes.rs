@@ -194,7 +194,8 @@ fn release(backend: &mut Mac) -> bool {
     up.try_recv().is_ok()
 }
 
-/// Another window took the keyboard while the key was down, so its release would go astray.
+/// Another window took the keyboard while the key was down. A stop releases it there, as a real keyboard would,
+/// and owes only what did not go out.
 #[test]
 fn a_background_key_that_may_still_be_down_is_owed_until_it_is_up() {
     let mac = mac();
@@ -208,14 +209,14 @@ fn a_background_key_that_may_still_be_down_is_owed_until_it_is_up() {
             window: 999,
         },
     ));
-    let own = typed.focus[&PID];
     pieces.keys = Some(KeyRoute::new(Box::leak(Box::new(typed))));
     let (mut backend, _guard) = assemble(&mac, pieces);
     send(&mut backend, &window(), key("cmd", true)).expect("pressed");
-    assert!(!release(&mut backend), "withheld");
+    backend.inputs.typed_mut(|os| os.refuse_releases = true);
+    assert!(!release(&mut backend), "nothing went out");
     assert!(!release(&mut backend), "still owed, not forgotten");
-    backend.inputs.typed_mut(|os| os.focus.insert(PID, own));
-    assert!(release(&mut backend), "the window has the keyboard again");
+    backend.inputs.typed_mut(|os| os.refuse_releases = false);
+    assert!(release(&mut backend), "wherever the focus is");
     backend.inputs.typed(|os| {
         assert_eq!(os.received.len(), 2);
         assert!(!os.received[1].1.down);
@@ -226,21 +227,19 @@ fn a_background_key_that_may_still_be_down_is_owed_until_it_is_up() {
         .typed(|os| assert_eq!(os.received.len(), 2, "once"));
 }
 
-/// The caller's own release, withheld for the same reason, does not end the debt.
+/// The caller's own release is withheld from another window, and that does not end the debt.
 #[test]
 fn a_release_the_caller_sent_in_vain_is_owed_too() {
     let (mut backend, _guard, _mac) = assembled(Placement::Current);
     send(&mut backend, &window(), key("cmd", true)).expect("pressed");
-    let own = backend.inputs.typed(|os| os.focus[&PID]);
     let elsewhere = Happens::UserClicks {
         pid: PID,
         window: 999,
     };
     backend.inputs.typed_mut(|os| os.happens(elsewhere));
     assert_eq!(send(&mut backend, &window(), key("cmd", false)), Ok(0));
-    assert!(!release(&mut backend), "cmd is still down in the window");
-    backend.inputs.typed_mut(|os| os.focus.insert(PID, own));
-    assert!(release(&mut backend));
+    backend.inputs.typed(|os| assert_eq!(os.received.len(), 1));
+    assert!(release(&mut backend), "a stop lets go");
     backend.inputs.typed(|os| assert_eq!(os.received.len(), 2));
 }
 
