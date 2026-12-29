@@ -161,14 +161,15 @@ fn check(count: usize, step: (i32, i32), scale: f64) {
 }
 
 #[test]
-fn a_window_crop_uses_the_shot_height_and_final_frame_pixels() {
+fn a_window_crop_maps_each_axis_to_the_shot_after_the_crosshair() {
     use omo_computer_core::frame::CROSSHAIR_GRAY;
     use omo_computer_core::params::Point;
     let source = RgbaImage::from_fn(500, 374, |x, y| Rgba([x as u8, y as u8, 55, 255]));
     let mut runner = FakeRunner::new(vec![Ok(png(&source).unwrap())]);
     let opts = CaptureOptions {
         cursor: true,
-        crosshair: Some(Point { x: 12., y: 18. }),
+        // In the uncropped frame, as on X11: (13, 269) lands at (12, 18) of the crop.
+        crosshair: Some(Point { x: 13., y: 269. }),
         // Window 15 occupies [100,500) x [100,400). Map both endpoints into
         // the 500 x 374 shot: [1,29) x [251,374), not a 1.25x crop on both axes.
         region: Some(Rect {

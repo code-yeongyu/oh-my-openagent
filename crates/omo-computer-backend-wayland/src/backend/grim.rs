@@ -88,19 +88,17 @@ pub(crate) fn capture(
             displays_frame(runner, plan, options)?
         }
     };
+    if let Some(at) = options.crosshair {
+        draw_crosshair(at, frame.image.dimensions(), |x, y, pixel| {
+            frame.image.put_pixel(x, y, Rgba(pixel));
+        });
+    }
     if let Some(region) = options.region {
         let (x, y, w, h) = grid.rect(&region)?;
         if x + w > frame.image.width() || y + h > frame.image.height() {
             return Err(Refusal::bare(EngineCode::CaptureFailed));
         }
         frame.image = imageops::crop_imm(&frame.image, x, y, w, h).to_image();
-    }
-    // Crosshairs use the final frame's pixel space. The OS cursor is already in
-    // grim's pixels and follows the same translation and resampling as its output.
-    if let Some(at) = options.crosshair {
-        draw_crosshair(at, frame.image.dimensions(), |x, y, pixel| {
-            frame.image.put_pixel(x, y, Rgba(pixel));
-        });
     }
     Ok(frame)
 }

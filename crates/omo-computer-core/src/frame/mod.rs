@@ -19,5 +19,5 @@ pub use composite::{
 };
 pub use epoch::EpochReason;
 pub use geometry::{FrameGeometry, FrameKind, FrameRegion};
-pub use pixels::{crop_pixels, draw_crosshair, round_px, round_size, CROSSHAIR_GRAY};
+pub use pixels::{draw_crosshair, CROSSHAIR_GRAY};
 pub use refusal::FrameRefusal;

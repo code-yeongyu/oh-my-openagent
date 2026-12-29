@@ -25,39 +25,3 @@ pub fn draw_crosshair(
         }
     }
 }
-
-use crate::listing::Rect;
-pub fn round_px(value: f64) -> i64 {
-    value.round() as i64
-}
-
-pub fn round_size(value: f64) -> u32 {
-    u32::try_from(round_px(value)).unwrap_or(0)
-}
-
-/// Crops the frame to `region` (desktop logical coordinates) given the frame's logical
-/// origin and scale.
-pub fn crop_pixels(
-    (w, h): (u32, u32),
-    region: &Rect,
-    origin: &Rect,
-    scale: f64,
-) -> Option<(u32, u32, u32, u32)> {
-    let x = round_px((region.x - origin.x) * scale);
-    let y = round_px((region.y - origin.y) * scale);
-    let (width, height) = (
-        round_size(region.width * scale),
-        round_size(region.height * scale),
-    );
-    let (Ok(x), Ok(y)) = (u32::try_from(x), u32::try_from(y)) else {
-        return None;
-    };
-    let fits = width > 0
-        && height > 0
-        && u64::from(x) + u64::from(width) <= u64::from(w)
-        && u64::from(y) + u64::from(height) <= u64::from(h);
-    if !fits {
-        return None;
-    }
-    Some((x, y, width, height))
-}
