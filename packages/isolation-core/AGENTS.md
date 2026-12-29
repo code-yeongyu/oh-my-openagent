@@ -19,6 +19,10 @@ host, not a Bun-callable clone operation.
 - `chooseBaseDir(repoRoot, homeDir, id)` selects a same-device location, using a
   mkdir/remove probe for a volume root. Its optional I/O seam is for deterministic
   device tests. A home fallback on another device excludes tree-cloning backends.
+- An overlay shows every later change of its lower layer, so `overlayfs` never mounts
+  the source checkout itself: the parent's edits would count as the child's work. Its
+  lower layer is a plain `cp -a` of the checkout, `lower` in the base directory. A
+  checkout above `maxCopyBytes` or without free space goes to the next backend.
 - `ensureIsolation` claims a unique `.creating-<pid>` sibling before starting,
   then publishes through the backend's optional `relocate(fromBase, toBase)` hook,
   or rename for non-mounted backends. Retention uses the same hook. Existing published or in-flight directories are not

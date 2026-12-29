@@ -241,6 +241,7 @@
     "packages/isolation-core/src/backends/overlayfs.ts",
     "packages/isolation-core/src/backends/rcopy.ts",
     "packages/isolation-core/src/backends/reflink.ts",
+    "packages/isolation-core/src/backends/remove-clone.ts",
     "packages/isolation-core/src/backends/runtime.ts",
     "packages/isolation-core/src/backends/zfs.ts",
     "packages/isolation-core/src/base-dir.ts",

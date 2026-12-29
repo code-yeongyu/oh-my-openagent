@@ -125,9 +125,17 @@ test("zfs dataset-root probe, snapshot/clone, relocation and restart-safe stop",
   ])
 })
 
+/** Every command succeeds; `du` reads its first line of output from here. */
+function reportsSize(calls: () => string[][], size = 4096): BackendRuntime["run"] {
+  return async (argv) => {
+    calls().push(argv)
+    return { code: 0, stdout: `${size}\t.\n`, stderr: "" }
+  }
+}
+
 test("overlay relocates by unmount, parent rename, remount with new upper/work paths", async () => {
   const f = await paths(),
-    { io, calls } = fake({ mounted: async () => true })
+    { io, calls } = fake({ mounted: async () => true, run: reportsSize(() => calls) })
   const backend = new OverlayfsBackend(io)
   await backend.start(f.repoRoot, f.merged, f.ctx)
   // POSIX-literal relocation target: win32 join() would re-separate it and the
@@ -136,24 +144,50 @@ test("overlay relocates by unmount, parent rename, remount with new upper/work p
   await backend.relocate(f.baseDir, final)
   await backend.stop(join(final, "m"))
   expect(calls).toEqual([
+    ["env", "LC_ALL=C", "du", "-s", "--block-size=1", "--", f.repoRoot],
+    ["env", "LC_ALL=C", "cp", "-a", "--", f.repoRoot, join(f.baseDir, "lower")],
     [
       "fuse-overlayfs",
       "-o",
-      `lowerdir=${f.repoRoot},upperdir=${join(f.baseDir, "upper")},workdir=${join(f.baseDir, "work")}`,
+      `lowerdir=${join(f.baseDir, "lower")},upperdir=${join(f.baseDir, "upper")},workdir=${join(f.baseDir, "work")}`,
       join(f.baseDir, "m"),
     ],
     ["fusermount3", "-u", join(f.baseDir, "m")],
     [
       "fuse-overlayfs",
       "-o",
-      `lowerdir=${f.repoRoot},upperdir=${join(final, "upper")},workdir=${join(final, "work")}`,
+      `lowerdir=${join(final, "lower")},upperdir=${join(final, "upper")},workdir=${join(final, "work")}`,
       join(final, "m"),
     ],
     ["fusermount3", "-u", join(final, "m")],
   ])
+  // A clone of an older version names its source checkout instead.
+  await mkdir(f.baseDir, { recursive: true })
+  await writeFile(join(f.baseDir, BACKEND_FILE), JSON.stringify({ backend: "overlayfs", lower: f.repoRoot }))
+  await backend.relocate(f.baseDir, final)
+  expect(calls.at(-1)?.[2]).toStartWith(`lowerdir=${f.repoRoot},`)
   for (const override of [{ which: () => false }, { accessible: async () => false }, { platform: "darwin" as const }]) {
     expect((await new OverlayfsBackend(fake(override).io).probe(f.repoRoot)).available).toBe(false)
   }
+})
+
+test("overlay leaves a checkout it cannot copy to the next backend", async () => {
+  const f = await paths()
+  const start = (io: BackendRuntime, ctx = {}) =>
+    new OverlayfsBackend(io).start(f.repoRoot, f.merged, { ...f.ctx, ...ctx })
+  const cp = (stderr: string) =>
+    fake({ run: async (argv) => ({ code: argv.includes("cp") ? 1 : 0, stdout: "4096\t.\n", stderr }) }).io
+  // Larger than the limit, size unknown, inside the checkout, and a copy that stopped halfway.
+  const { io, calls } = fake({ run: reportsSize(() => calls, 11) })
+  await expect(start(io, { maxCopyBytes: 10 })).rejects.toBeInstanceOf(IsolationUnavailableError)
+  expect(calls.some((argv) => argv.includes("cp"))).toBe(false)
+  await expect(start(fake().io)).rejects.toBeInstanceOf(IsolationUnavailableError)
+  await expect(start(io, { baseDir: `${f.repoRoot}/clone` })).rejects.toBeInstanceOf(IsolationUnavailableError)
+  await expect(start(cp("cp: error writing 'a': No space left on device\n"))).rejects.toThrow("No space left")
+  // A file the parent deleted meanwhile, or cannot read itself, does not stop the task.
+  await start(
+    cp("cp: cannot stat 'a': No such file or directory\ncp: cannot open 'b' for reading: Permission denied\n"),
+  )
 })
 
 test("overlay unmount failure retries three times and leaves source untouched", async () => {
@@ -162,7 +196,7 @@ test("overlay unmount failure retries three times and leaves source untouched", 
       mounted: async () => true,
       run: async (argv) => {
         calls.push(argv)
-        return { code: argv[0] === "fusermount3" ? 1 : 0, stdout: "", stderr: "busy" }
+        return { code: argv[0] === "fusermount3" ? 1 : 0, stdout: "0", stderr: "busy" }
       },
     })
   const backend = new OverlayfsBackend(io)
@@ -392,7 +426,7 @@ test("overlayfs mount capability failures fall through as unavailable", async ()
     run: async (argv) =>
       argv[0] === "fuse-overlayfs"
         ? { code: 1, stdout: "", stderr: "fusermount3: failed to access /dev/fuse: Permission denied" }
-        : { code: 0, stdout: "", stderr: "" },
+        : { code: 0, stdout: "0", stderr: "" },
   }).io
   await expect(new OverlayfsBackend(io).start(f.repoRoot, f.merged, f.ctx)).rejects.toBeInstanceOf(
     IsolationUnavailableError,
@@ -405,7 +439,7 @@ test("overlayfs unexpected mount failures remain hard errors", async () => {
     run: async (argv) =>
       argv[0] === "fuse-overlayfs"
         ? { code: 1, stdout: "", stderr: "Input/output error" }
-        : { code: 0, stdout: "", stderr: "" },
+        : { code: 0, stdout: "0", stderr: "" },
   }).io
   let failure: unknown
   try {

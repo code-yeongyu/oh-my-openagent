@@ -63,7 +63,7 @@ function divergingRuntime(
     ensure: async (input) => {
       const handle = await real.ensure(input)
       handles.push(handle)
-      // Written into the clone: an overlay clone shows whatever is written to the parent after it was made.
+      // Written into the clone, which does not follow what is written to the parent after it was made.
       const inRepo = relative(realpathSync.native(input.repoRoot), realpathSync.native(file.path))
       writeFileSync(join(handle.mergedDir, inRepo), file.committed)
       return handle
