@@ -37,7 +37,7 @@ export function readChildContextFiles(input: ChildContextFilesInput): ContextFil
   }
   // The folders above a clone are not the checkout's, and `stopAt` may lie on none of them: without a checkout to walk
   // from (it was deleted, or the record predates `context_origin`), a resumed child reads the clone's own folder only.
-  const hasCheckout = origin !== undefined && origin.repoRoot !== cwd && existsSync(origin.cwd)
+  const hasCheckout = origin !== undefined && origin.repoRoot !== cwd && existsSync(origin.repoRoot)
   const files = hasCheckout ? load(origin.cwd) : load(cwd, origin !== undefined)
   for (const diagnostic of files.diagnostics) {
     log("senpi-task child context file limited", { path: diagnostic.path, message: diagnostic.message })
@@ -47,29 +47,31 @@ export function readChildContextFiles(input: ChildContextFilesInput): ContextFil
   const root = realpathSync.native(origin.repoRoot)
   const clone = realpathSync.native(cwd)
   return files.map((file) => {
-    const inRepo = pathInRepo(file.path, root)
-    if (inRepo === undefined) return file
-    const folder = join(cwd, dirname(inRepo))
+    const place = placeInRepo(file.path, root)
+    if (place === undefined) return file
+    const folder = join(cwd, dirname(place.path))
     if (!existsSync(folder)) return file
     const own = load(folder, true).find((candidate) => dirname(candidate.path) === folder)
     // A link out of the clone is not followed: the checkout's text stands.
     if (own === undefined || !isInside(clone, realpathSync.native(own.path))) return file
+    if (readFileSync(own.path, "utf8") === readFileSync(file.path, "utf8")) return { ...file, path: own.path }
+    // The link itself lies outside the repository, so nothing in the clone stands for it.
+    if (place.linked) return file
     // An ignored file, such as a personal AGENTS.override.md, may be missing in the clone; it still replaces what is there.
-    const replaced = !existsSync(join(folder, basename(inRepo)))
-    if (replaced || readFileSync(own.path, "utf8") === readFileSync(file.path, "utf8")) {
-      return { ...file, path: own.path }
-    }
+    const ignored =
+      !existsSync(join(folder, basename(file.path))) && existsSync(join(dirname(file.path), basename(own.path)))
+    if (ignored) return { ...file, path: own.path }
     // The child changed its copy before a resume. What it wrote never becomes the user's own instructions.
     return file.scope === "user" ? file : own
   })
 }
 
-/** A file's path below the repository root, also for a file outside it that is a link into it. */
-function pathInRepo(path: string, root: string): string | undefined {
+/** Where a file lies below the repository root; `linked` when it lies outside and only links to a file inside. */
+function placeInRepo(path: string, root: string): { readonly path: string; readonly linked: boolean } | undefined {
   const named = join(realpathSync.native(dirname(path)), basename(path))
-  return [named, realpathSync.native(path)]
-    .filter((candidate) => isInside(root, candidate))
-    .map((inside) => relative(root, inside))[0]
+  if (isInside(root, named)) return { path: relative(root, named), linked: false }
+  const target = realpathSync.native(path)
+  return isInside(root, target) ? { path: relative(root, target), linked: true } : undefined
 }
 
 function isInside(root: string, path: string): boolean {

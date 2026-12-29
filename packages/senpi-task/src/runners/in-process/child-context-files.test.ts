@@ -85,6 +85,45 @@ describe("#given a child in a clone of a checkout", () => {
     })
   }
 
+  test("#when only the start folder is gone before a resume #then the files above the repository are still read", async () => {
+    const { root, repoRoot, clone, agentDir } = checkoutAndClone()
+
+    expect(await filesOf(clone, agentDir, { origin: { cwd: join(repoRoot, "pkg"), repoRoot } })).toEqual([
+      { path: join(root, "work", "AGENTS.md"), content: "above\n" },
+      { path: join(clone, "AGENTS.md"), content: "repo\n" },
+    ])
+  })
+
+  test.skipIf(process.platform === "win32")(
+    "#when the file above the repository links into it #then no other file of the linked folder replaces it",
+    async () => {
+      const { root, repoRoot, clone, agentDir, origin } = checkoutAndClone()
+      for (const tree of [repoRoot, clone]) {
+        mkdirSync(join(tree, "docs"))
+        writeFileSync(join(tree, "docs", "shared.md"), "shared\n")
+        writeFileSync(join(tree, "docs", "AGENTS.md"), "docs only\n")
+      }
+      rmSync(join(root, "work", "AGENTS.md"))
+      symlinkSync(join(repoRoot, "docs", "shared.md"), join(root, "work", "AGENTS.md"))
+
+      expect(await filesOf(clone, agentDir, { origin })).toEqual([
+        { path: join(root, "work", "AGENTS.md"), content: "shared\n" },
+        { path: join(clone, "AGENTS.md"), content: "repo\n" },
+      ])
+    },
+  )
+
+  test("#when the child renamed its file before a resume #then its own text is read under the new name", async () => {
+    const { clone, agentDir, origin } = checkoutAndClone()
+    rmSync(join(clone, "AGENTS.md"))
+    writeFileSync(join(clone, "CLAUDE.md"), "renamed by the child\n")
+
+    expect(await filesOf(clone, agentDir, { origin })).toContainEqual({
+      path: join(clone, "CLAUDE.md"),
+      content: "renamed by the child\n",
+    })
+  })
+
   test("#when an ignored override is missing in the clone #then it still replaces the clone's file", async () => {
     const { root, repoRoot, clone, agentDir, origin } = checkoutAndClone()
     writeFileSync(join(repoRoot, "AGENTS.override.md"), "override\n")

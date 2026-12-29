@@ -45,7 +45,7 @@ export type RpcRunnerLike = {
 
 /**
  * What the parent session may do with instruction files. "skip": started without them, though its rules builtin still
- * runs. "denied": its grants withhold them, from every builtin that reads them, too.
+ * runs. "denied": its grants withhold them, so the child's rules and nested AGENTS.md builtins stay off, too.
  */
 export type ContextFileAccess = "read" | "skip" | "denied"
 

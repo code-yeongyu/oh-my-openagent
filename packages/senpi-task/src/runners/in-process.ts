@@ -150,7 +150,7 @@ export type ChildSpec = {
   /**
    * Present: the child reads the instruction files (AGENTS.md) a session started in its folder reads (#18158). Absent:
    * none, for internal workers whose `systemPrompt` is all they need. "denied": the parent session may read none, so the
-   * builtins that add such files on their own stay off as well.
+   * rules and nested AGENTS.md builtins stay off as well.
    */
   readonly contextFiles?: { readonly origin?: ChildContextOrigin } | "denied"
 }
