@@ -98,6 +98,14 @@ OmO picks the backend from the session: `WAYLAND_DISPLAY` wins over `DISPLAY` (a
   `gnome-extensions disable senpi-desktop-window-rects@omo.dev` turns it off again. OmO checks for the extension once per computer-use session, so enabling or disabling it takes effect in the next session: a new session then reports `gnome_extension_missing` in `windowInput` and refuses window pointer input as before.
 - **Stop chord on Wayland:** the global stop chord needs a compositor with the GlobalShortcuts portal. Without it, input is refused with `StopPathUnavailable` unless you opt into `allow_host_relay_only_stop`.
 
+#### Read-only sway support in `omo-computer-engine`
+
+This experimental engine is separate from the `senpi-desktop-engine` used by the Native tool above. Run `OMO_COMPUTER_BACKEND=wayland omo-computer-engine --stdio` inside sway. The engine selects sway when `SWAYSOCK` and `WAYLAND_DISPLAY` belong to the same compositor and sway answers a window-tree request. A relative display name needs `XDG_RUNTIME_DIR`. Other desktops keep the portal backend.
+
+`displays` lists outputs. `windows` lists tiled and floating windows, including hidden ones. Install `grim` to capture the desktop, a named output or a visible window's rectangle. A window capture includes whatever covers that rectangle. Hidden windows are refused. These reads need neither a desktop portal nor a session bus.
+
+The sway backend sends no input and offers no global stop listener. Sway binding events cannot distinguish physical keys from injected ones.
+
 ### Windows
 
 Capture uses the native display and window APIs with per-monitor DPI awareness, and accessibility uses UI Automation. Windows' UIPI refuses input from a normal process to an application running elevated (as administrator); run OmO at the same integrity level as the application you want it to drive. Accessibility fallback does not bypass that check.

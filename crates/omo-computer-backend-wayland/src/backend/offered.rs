@@ -12,22 +12,39 @@ pub fn capabilities(backend: &WaylandBackend) -> Capabilities {
     capabilities.backend = WAYLAND_BACKEND.to_owned();
     let because = |reason: Reason| Some(reason.wire().to_owned());
     capabilities.window_capture.reason = because(Reason::CaptureUnsupported);
-    // No program can address a window here, and typing into whichever has the focus is not offered.
+    // Foreground devices cannot address a window.
     capabilities.window_input.reason = because(Reason::WaylandWindowTargeting);
     let Some(seat) = &backend.seat else {
         capabilities.capture.reason = because(Reason::NoDisplayServer);
         capabilities.window_input.reason = because(Reason::NoDisplayServer);
         return capabilities;
     };
-    let offers = seat.portal.offers();
+
     let displays = seat.screens.displays().len();
     capabilities.display_count = u32::try_from(displays).unwrap_or(u32::MAX);
+    capabilities.observe = backend.tree.is_some();
+    let offers = match &seat.service {
+        super::Service::Portal(portal) => portal.offers(),
+        super::Service::Sway(native) => {
+            use omo_computer_core::capabilities::Availability;
+            let reason = (!native.grim).then(|| "grim_unavailable".to_owned());
+            capabilities.capture = CaptureCapability {
+                available: native.grim,
+                reason: reason.clone(),
+                route: native.grim.then_some(CaptureRoute::Composite),
+            };
+            capabilities.window_capture = Availability {
+                available: native.grim,
+                reason,
+            };
+            return capabilities;
+        }
+    };
     capabilities.capture = CaptureCapability {
         available: offers.screenshot,
         reason: (!offers.screenshot).then(|| Reason::CaptureUnsupported.wire().to_owned()),
         route: offers.screenshot.then_some(CaptureRoute::ScreenshotPortal),
     };
-    capabilities.observe = backend.tree.is_some();
     capabilities.stop_path.listener = "global-shortcuts-portal".to_owned();
     if !offers.shortcuts {
         capabilities.stop_path.deaf_reason = Some(DeafReason::PortalUnavailable);

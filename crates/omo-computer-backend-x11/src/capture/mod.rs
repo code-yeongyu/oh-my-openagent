@@ -23,14 +23,14 @@ use image::{imageops, RgbaImage};
 use omo_computer_core::backend::{CaptureOptions, Refusal, Target};
 use omo_computer_core::capabilities::CaptureRoute;
 use omo_computer_core::error::EngineCode;
-use omo_computer_core::frame::{composite, DisplaySelector};
+use omo_computer_core::frame::{composite, draw_crosshair, DisplaySelector};
 use omo_computer_core::listing::Rect;
 use omo_computer_core::observation::CursorMode;
 use omo_computer_core::results::DisplayInfo;
 
 pub use self::connection::X11Connection;
 pub use self::pixels::png;
-use self::pixels::{blend_cursor, crosshair, decode};
+use self::pixels::{blend_cursor, decode};
 use self::server::{XError, XServer};
 pub(crate) use self::window::parse_xid;
 pub use self::windows::list_windows;
@@ -106,7 +106,9 @@ impl<S: XServer> X11Capture<S> {
             Target::Window(id) => self.capture_window(id, options)?,
         };
         if let Some(at) = options.crosshair {
-            crosshair(&mut frame.image, at.x, at.y);
+            draw_crosshair(at, frame.image.dimensions(), |x, y, pixel| {
+                frame.image.put_pixel(x, y, image::Rgba(pixel))
+            });
         }
         if let Some(region) = options.region {
             frame.image = crop(&frame.image, &region, &origin, scale)?;

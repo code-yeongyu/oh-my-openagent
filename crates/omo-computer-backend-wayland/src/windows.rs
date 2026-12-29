@@ -33,26 +33,41 @@ fn id(window: &Toplevel) -> String {
 }
 
 pub struct Windows {
-    desktop: Box<dyn Desktop>,
+    desktop: Option<Box<dyn Desktop>>,
     /// The process behind every window a listing showed, with its start.
     owners: BTreeMap<String, (u32, u64)>,
 }
 
 impl Windows {
-    pub fn new(desktop: Box<dyn Desktop>) -> Self {
+    pub fn new(desktop: Option<Box<dyn Desktop>>) -> Self {
         Self {
             desktop,
             owners: BTreeMap::new(),
         }
     }
 
-    pub fn list(&mut self, filter: &WindowFilter) -> BackendResult<WindowList> {
-        let (toplevels, truncated) = self.desktop.list()?;
-        let focus = focus(&toplevels);
-        let mut windows: Vec<WindowInfo> = toplevels
-            .into_iter()
-            .map(|window| info(window, focus.as_deref()))
-            .collect();
+    pub fn list(
+        &mut self,
+        filter: &WindowFilter,
+        ipc: Option<&dyn crate::sway::SwayIpc>,
+    ) -> BackendResult<WindowList> {
+        let (mut windows, truncated) = if let Some(ipc) = ipc {
+            (crate::sway::listing::list(ipc)?, false)
+        } else {
+            let (toplevels, truncated) = self
+                .desktop
+                .as_mut()
+                .ok_or(crate::backend::NO_DISPLAY)?
+                .list()?;
+            let focus = focus(&toplevels);
+            (
+                toplevels
+                    .into_iter()
+                    .map(|window| info(window, focus.as_deref()))
+                    .collect(),
+                truncated,
+            )
+        };
         for window in &windows {
             let owner = (window.identity.pid, window.identity.process_start);
             self.owners.insert(window.id.clone(), owner);

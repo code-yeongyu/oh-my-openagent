@@ -56,7 +56,7 @@ fn a_name_the_portal_already_had_is_not_the_engines() {
     };
     let mut rig = rig_with(script, true);
     let seat = rig.backend.seat.as_ref().expect("a seat");
-    assert!(!seat.portal.offers().shortcuts);
+    assert!(!seat.portal().offers().shortcuts);
     assert_eq!(rig.backend.stop_listener().err(), Some(DEAF));
 }
 
@@ -154,6 +154,6 @@ fn a_key_press_forged_by_another_program_is_not_the_users() {
     rig.portal.forge(&rig.bus.address, STOP);
     // The answer to a request comes after the signal, on the same connection.
     let seat = rig.backend.seat.as_ref().expect("a seat");
-    seat.portal.screenshot().expect("an answer");
+    seat.portal().screenshot().expect("an answer");
     assert_eq!(rig.stop.as_mut().expect("armed").poll_stop(), Ok(false));
 }

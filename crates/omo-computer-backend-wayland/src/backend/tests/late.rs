@@ -81,7 +81,7 @@ fn a_portal_that_refuses_the_name_too_late_stays_deaf() {
     let seat = rig.backend.seat.as_ref().expect("a seat");
     // What it offers is read once it has answered to the name.
     let offers = in_the_end("an answer", || {
-        Some(seat.portal.offers()).filter(|offers| offers.screenshot)
+        Some(seat.portal().offers()).filter(|offers| offers.screenshot)
     });
     assert!(!offers.shortcuts);
     rig.is_deaf();

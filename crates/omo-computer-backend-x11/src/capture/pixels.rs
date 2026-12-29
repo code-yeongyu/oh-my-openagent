@@ -6,11 +6,6 @@ use image::{ImageFormat, Rgba, RgbaImage};
 
 use super::server::{ChannelMasks, CursorImage, XError, ZImage};
 
-/// The gray of the crosshair a `crosshair` capture draws.
-pub const CROSSHAIR_GRAY: u8 = 0x80;
-/// The crosshair's arm length either side of its centre, in frame pixels.
-pub const CROSSHAIR_ARM: i64 = 8;
-
 fn channel(value: u32, mask: u32) -> u8 {
     if mask == 0 {
         return 0;
@@ -94,25 +89,6 @@ pub fn blend_cursor(canvas: &mut RgbaImage, cursor: &CursorImage, left: i64, top
                 *channel = u8::try_from((value + under).min(255)).unwrap_or(u8::MAX);
             }
             destination.0[3] = u8::MAX;
-        }
-    }
-}
-
-/// Draws the crosshair centred on `(x, y)` in frame pixels.
-pub fn crosshair(canvas: &mut RgbaImage, x: f64, y: f64) {
-    if !x.is_finite() || !y.is_finite() {
-        return;
-    }
-    #[allow(clippy::cast_possible_truncation)]
-    let (centre_x, centre_y) = (x.round() as i64, y.round() as i64);
-    let gray = Rgba([CROSSHAIR_GRAY, CROSSHAIR_GRAY, CROSSHAIR_GRAY, u8::MAX]);
-    for offset in -CROSSHAIR_ARM..=CROSSHAIR_ARM {
-        for (px, py) in [(centre_x + offset, centre_y), (centre_x, centre_y + offset)] {
-            if let (Ok(px), Ok(py)) = (u32::try_from(px), u32::try_from(py)) {
-                if px < canvas.width() && py < canvas.height() {
-                    canvas.put_pixel(px, py, gray);
-                }
-            }
         }
     }
 }

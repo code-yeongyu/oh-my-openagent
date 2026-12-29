@@ -46,6 +46,12 @@ pub trait Backend: Send {
         ))
     }
 
+    /// Whether a failed window listing must abort active-display selection rather than
+    /// fall back to the primary display. A successful list without focus still falls back.
+    fn active_display_requires_window_list(&self) -> bool {
+        false
+    }
+
     /// # Errors
     /// `Internal{displays_unsupported}` (`COMPUTER_UNAVAILABLE`) by default.
     fn displays(&mut self) -> BackendResult<Vec<DisplayInfo>> {
@@ -243,6 +249,20 @@ pub trait Backend: Send {
     /// The last input hit a childless suspect viewport with no redraw or other change.
     fn quiet_suspect(&self, _window: &str) -> bool {
         false
+    }
+
+    /// Capture a selected display set. Backends that learn exact pixel boundaries
+    /// while reading the outputs can return their painted regions in `plan`.
+    ///
+    /// # Errors
+    /// As for [`Self::capture`].
+    fn capture_display(
+        &mut self,
+        target: &Target,
+        options: &CaptureOptions,
+        _plan: &mut crate::frame::Composite,
+    ) -> BackendResult<FrameBytes> {
+        self.capture(target, options)
     }
 }
 

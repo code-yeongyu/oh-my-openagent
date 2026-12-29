@@ -70,3 +70,17 @@ fn every_input_is_refused_with_nothing_asked() {
     }
     assert_eq!(rig.calls(), Vec::<String>::new());
 }
+
+#[test]
+fn portal_keeps_the_primary_display_when_window_listing_fails() {
+    use omo_computer_core::frame::DisplaySelector;
+    use omo_computer_session::Session;
+
+    let mut rig = rig();
+    let mut backend = std::mem::replace(&mut rig.backend, WaylandBackend::with(None, None, None));
+    backend.windows = Windows::new(None);
+    assert!(backend.windows(&WindowFilter::default()).is_err());
+    let mut session = Session::new(Box::new(backend));
+    let plan = session.display_plan(&DisplaySelector::Active).unwrap();
+    assert_eq!(plan.shown[0].id, LEFT.name);
+}

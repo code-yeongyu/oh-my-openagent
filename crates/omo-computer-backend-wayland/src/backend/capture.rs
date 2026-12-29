@@ -1,5 +1,4 @@
-//! A picture of the desktop through the portal. It carries no coordinates input could use: the
-//! portal does not say how its pixels map to the displays.
+//! Only the portal path can have a presence border to lower.
 
 use std::io::Cursor;
 use std::io::Write as _;
@@ -10,15 +9,53 @@ use omo_computer_core::capabilities::CaptureRoute;
 use omo_computer_core::error::{EngineCode, Reason};
 use omo_computer_core::observation::{CursorMode, ImageMime};
 
-use super::Seat;
+use super::{grim, Seat, Service};
 use crate::portal::Failure;
+use crate::portal::Portal;
+use crate::screens::Screens;
 use crate::screens::COLOUR;
 
 const UNSUPPORTED: Refusal =
     Refusal::new(EngineCode::CaptureUnavailable, Reason::CaptureUnsupported);
 
 pub fn capture(
-    seat: &Seat,
+    seat: &mut Seat,
+    target: &Target,
+    options: &CaptureOptions,
+    plan: Option<&mut omo_computer_core::frame::Composite>,
+) -> BackendResult<FrameBytes> {
+    let screens = &seat.screens;
+    match &mut seat.service {
+        Service::Portal(portal) => portal_capture(screens, portal, target, options),
+        Service::Sway(native) => {
+            if !native.grim {
+                return Err(UNSUPPORTED);
+            }
+            let displays = screens.displays();
+            let frame = grim::capture(
+                &mut super::command::ProcessRunner {
+                    display: &native.display,
+                    ipc: &native.ipc,
+                },
+                native.ipc.as_ref(),
+                &displays,
+                target,
+                options,
+                plan,
+            )?;
+            encode(
+                &frame.image,
+                false,
+                frame.route,
+                frame.occluders_visible,
+                frame.cursor,
+            )
+        }
+    }
+}
+fn portal_capture(
+    screens: &Screens,
+    portal: &Portal,
     target: &Target,
     options: &CaptureOptions,
 ) -> BackendResult<FrameBytes> {
@@ -26,12 +63,12 @@ pub fn capture(
         Target::Desktop => true,
         // The picture is of every display at once.
         Target::Display(id) => {
-            let displays = seat.screens.displays();
+            let displays = screens.displays();
             matches!(displays.as_slice(), [only] if only.id == *id)
         }
         Target::Window(_) => false,
     };
-    if !whole || options.region.is_some() || !seat.portal.offers().screenshot {
+    if !whole || options.region.is_some() || !portal.offers().screenshot {
         return Err(UNSUPPORTED);
     }
     if options.crosshair.is_some() {
@@ -41,9 +78,9 @@ pub fn capture(
         ));
     }
     let failed = Refusal::bare(EngineCode::CaptureFailed);
-    let marked = seat.screens.lower().ok_or(failed.clone())?;
-    let picture = seat.portal.screenshot();
-    if marked && !seat.screens.raise() {
+    let marked = screens.lower().ok_or(failed.clone())?;
+    let picture = portal.screenshot();
+    if marked && !screens.raise() {
         let _ = writeln!(
             std::io::stderr(),
             "omo-computer-backend-wayland: the border did not come back"
@@ -62,26 +99,43 @@ pub fn capture(
     })?;
     let image = image::load_from_memory(&bytes).map_err(|_| failed.clone())?;
     let image = image.into_rgba8();
-    if marked && shows_border(&image) {
+    encode(
+        &image,
+        marked,
+        CaptureRoute::ScreenshotPortal,
+        true,
+        CursorMode::Os,
+    )
+}
+pub(super) fn png(image: &RgbaImage) -> BackendResult<Vec<u8>> {
+    let mut bytes = Cursor::new(Vec::new());
+    image
+        .write_to(&mut bytes, ImageFormat::Png)
+        .map_err(|_| Refusal::bare(EngineCode::CaptureFailed))?;
+    Ok(bytes.into_inner())
+}
+fn encode(
+    image: &RgbaImage,
+    marked: bool,
+    route: CaptureRoute,
+    occluders: bool,
+    cursor: CursorMode,
+) -> BackendResult<FrameBytes> {
+    if marked && shows_border(image) {
         // Taking the border down does not say when the last picture with it is gone.
         return Err(Refusal::new(
             EngineCode::CaptureFailed,
             Reason::UntrustedPixels,
         ));
     }
-    let mut png = Cursor::new(Vec::new());
-    image
-        .write_to(&mut png, ImageFormat::Png)
-        .map_err(|_| failed)?;
     Ok(FrameBytes {
         width: image.width(),
         height: image.height(),
         mime: ImageMime::Png,
-        bytes: png.into_inner(),
-        route: Some(CaptureRoute::ScreenshotPortal),
-        occluders_visible: Some(true),
-        // Whether the pointer is in the picture is the desktop's choice.
-        cursor: Some(CursorMode::Os),
+        bytes: png(image)?,
+        route: Some(route),
+        occluders_visible: Some(occluders),
+        cursor: Some(cursor),
     })
 }
 
