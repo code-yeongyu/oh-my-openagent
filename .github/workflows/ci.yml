@@ -2541,7 +2541,7 @@ jobs:
             JOB_SUMMARY_DETAILS="Platform not selected for this pull request."
             JOB_SUMMARY_NEXT=""
           fi
-          bash .github/scripts/write-job-summary.sh
+          GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
 
   draft-release:
     # Pin until this release/deploy path is proven on Ubuntu 26.04: #9948.
