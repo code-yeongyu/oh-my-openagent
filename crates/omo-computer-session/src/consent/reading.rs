@@ -28,7 +28,6 @@ impl Session {
         let consent = &self.funnel.control.consent;
         consent
             .admit_read(Some(&app))
-            .map(drop)
             .map_err(|denial| denial.refusal.refusal())
     }
 

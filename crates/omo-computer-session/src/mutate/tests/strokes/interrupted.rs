@@ -46,6 +46,27 @@ fn a_drag_the_user_stops_lets_go() {
 }
 
 #[test]
+fn a_backend_that_keeps_no_holds_gets_the_release_after_a_stop_too() {
+    let run = Run::new();
+    let mut backend = Probe::new(
+        run.fake(),
+        Box::new(|inner, input, route| {
+            let sent = inner.post_input(input, route)?;
+            if let InputEvent::Button { down: true, .. } = input.event {
+                inner.press_stop_chord();
+            }
+            Ok(sent)
+        }),
+    );
+    backend.keeps_holds = false;
+    let mut session = session(&run, Box::new(backend));
+    let refused = drag(&mut session).expect_err("stopped");
+    assert_eq!(wire(&refused), ("Suspended", Some("hotkey")));
+    assert_eq!(events(&run), let_go());
+    assert!(!says_still_down(&refused), "{refused:?}");
+}
+
+#[test]
 fn a_drag_the_user_works_into_lets_go() {
     let run = Run::new();
     let extra = json!({
