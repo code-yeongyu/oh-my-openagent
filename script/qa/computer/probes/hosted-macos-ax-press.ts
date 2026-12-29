@@ -46,10 +46,6 @@ async function startFixture(executable: string, report: string): Promise<Helper>
   }
 }
 
-async function run(command: readonly string[], env: Readonly<Record<string, string>> = {}): Promise<number> {
-  return Bun.spawn([...command], { env: { ...process.env, ...env }, stdout: "inherit", stderr: "inherit" }).exited
-}
-
 async function accept(executable: string, act: readonly string[], scratch: string): Promise<boolean> {
   const helpers = await buildHelpers(scratch)
   const report = join(scratch, "fixture.json")
@@ -63,7 +59,7 @@ async function accept(executable: string, act: readonly string[], scratch: strin
         for (const { scenario, test, presses } of ACTS) {
           const before = pressCount(report)
           const env = { OMO_FIXTURE_PID: String(fixture.pid) }
-          const { result, summary, verdict } = await withSentinel(scenario, () => run([...act, test], env), {
+          const { result, summary, verdict } = await withSentinel(scenario, () => session.run([...act, test], env), {
             session,
             windowMs: WINDOW_MS,
           })
