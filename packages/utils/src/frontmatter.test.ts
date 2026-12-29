@@ -174,6 +174,24 @@ Line 4 after blank`,
   })
   // #endregion
 
+  // #region rule globs
+  test.each([
+    ["one brace glob stays a string", "globs: src/**/*.{ts,tsx}", "src/**/*.{ts,tsx}"],
+    ["one plain glob stays a string", "globs: src/**/*.ts", "src/**/*.ts"],
+    ["a comma list becomes an array", "globs: src/*.{ts,tsx}, lib/*.ts", ["src/*.{ts,tsx}", "lib/*.ts"]],
+    ["an inline array keeps braces whole", "globs: [src/*.{ts,tsx}, lib/*.ts]", ["src/*.{ts,tsx}", "lib/*.ts"]],
+  ])("%s", (_label, line, globs) => {
+    // given
+    const content = `---\n${line}\n---\nBody`
+
+    // when
+    const result = parseFrontmatter<{ globs: string | string[] }>(content, { mode: "rule" })
+
+    // then
+    expect(result.data.globs).toEqual(globs)
+  })
+  // #endregion
+
   // #region extra fields tolerance
   test("allows extra fields beyond typed interface", () => {
     // given
