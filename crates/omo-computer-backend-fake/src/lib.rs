@@ -5,6 +5,7 @@
 //! [`FakeClock`] alone; each scenario runs under every [`Persona`].
 
 mod ax;
+mod ax_actor;
 mod ax_reader;
 mod ax_tree;
 mod backend;
@@ -44,9 +45,9 @@ pub use scenario::{
     field_names, fixtures_dir, AxNotification, BusyMark, ClipboardScript, DelayMs, DisplaysChange,
     EpochEvent, EpochReason, FakeAxNode, FakeDisplay, FakeMenuNode, FakeScenario, FakeWindow,
     FocusRead, FocusRecordKind, FocusRecordOutcome, FrameAxis, FramePolicy, HandIdentity,
-    IdentityChange, InvalidKind, RemoteForwarding, ScenarioInvalid, ScriptedFailure, ScriptedHit,
-    SecureFocus, TapInput, TapKind, TargetExit, TimedUserInput, UserInputKind, UserPress,
-    WindowIdentityScript,
+    IdentityChange, InvalidKind, OnSet, PageLoad, RemoteForwarding, ScenarioInvalid,
+    ScriptedFailure, ScriptedHit, SecureFocus, TapInput, TapKind, TargetExit, TimedUserInput,
+    UserInputKind, UserPress, WindowIdentityScript,
 };
 pub use scripting::{ClipboardRead, FocusReadResult, FrameResult};
 pub use seams::{parse_stop_path, SeamError, SCENARIO_SEAM, STOP_PATH_SEAM};
