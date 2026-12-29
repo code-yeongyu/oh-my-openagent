@@ -105,9 +105,13 @@ test("btrfs stop empties a snapshot its owner may not delete, and reports other 
     new BtrfsBackend(fake({ run: async () => ({ code: 1, stdout: "", stderr }) }).io).stop(f.merged)
   await mkdir(f.merged)
   await writeFile(join(f.merged, "data"), "snapshot")
-  await expect(stop("ERROR: Could not destroy subvolume/snapshot: Input/output error")).rejects.toThrow("Input/output")
+  // btrfs warns about the default subvolume on every deletion by a normal user.
+  const warning = "WARNING: cannot read default subvolume id: Operation not permitted\n"
+  await expect(stop(`${warning}ERROR: Could not destroy subvolume/snapshot: Input/output error`)).rejects.toThrow(
+    "Input/output",
+  )
   expect(await readFile(join(f.merged, "data"), "utf8")).toBe("snapshot")
-  await stop("ERROR: Could not destroy subvolume/snapshot: Operation not permitted")
+  await stop(`${warning}ERROR: Could not destroy subvolume/snapshot: Operation not permitted`)
   await expect(access(f.merged)).rejects.toThrow()
 })
 

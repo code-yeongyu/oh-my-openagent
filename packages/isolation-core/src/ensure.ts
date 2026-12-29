@@ -61,11 +61,12 @@ export async function ensureIsolation(options: EnsureIsolationOptions): Promise<
     if (!(error instanceof Error && "code" in error && error.code === "ENOENT")) throw error
   }
   const unavailable: string[] = []
-  const passOver = (reason: string) => unavailable.push(reason.trim().replace(/\s+/g, " "))
+  const passOver = (kind: BackendKind, reason: string) =>
+    unavailable.push(`${kind}: ${reason.trim().replace(/\s+/g, " ").slice(0, 300)}`)
   for (const [index, kind] of candidates.entries()) {
     const backend = backends.find((entry) => entry.kind === kind)
     if (!backend) {
-      passOver(`No implementation for ${kind}`)
+      passOver(kind, "no implementation")
       continue
     }
     try {
@@ -79,7 +80,7 @@ export async function ensureIsolation(options: EnsureIsolationOptions): Promise<
       if (crossDevice && backend.clonesTree) throw new IsolationUnavailableError(`${kind} requires the same device`)
     } catch (error) {
       if (!(error instanceof IsolationUnavailableError)) throw error
-      passOver(error.message)
+      passOver(kind, error.message)
       continue
     }
     await mkdir(dirname(baseDir), { recursive: true })
@@ -137,7 +138,7 @@ export async function ensureIsolation(options: EnsureIsolationOptions): Promise<
       }
       await rm(creating, { recursive: true, force: true })
       if (!(error instanceof IsolationUnavailableError)) throw error
-      passOver(error.message)
+      passOver(kind, error.message)
     }
   }
   throw new IsolationUnavailableError(unavailable.join("; ") || "No isolation backend is available")

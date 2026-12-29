@@ -111,6 +111,22 @@ test("a clone that turns out unsupported part-way removes all partial output", a
   await expect(access(merged)).rejects.toThrow()
 })
 
+test("a clone that fails for every file gives one line as the reason", async () => {
+  const f = await fixture()
+  await writeFile(join(f.repoRoot, "a"), "a")
+  const lines = Array.from(
+    { length: 5000 },
+    (_, at) => `cp: failed to clone 'm/${at}' from '${at}': Invalid cross-device link`,
+  )
+  const { io } = linux((call) => (call === 2 ? lines.join("\n") : undefined))
+  const start = new ReflinkBackend(io).start(f.repoRoot, join(f.root, "merged"), {
+    id: "lines",
+    baseDir: f.root,
+    crossDevice: false,
+  })
+  await expect(start).rejects.toEqual(new IsolationUnavailableError(lines[0]))
+})
+
 test("probe rejects a different target device without running cp", async () => {
   const f = await fixture()
   const { io, calls } = linux()
@@ -144,17 +160,22 @@ test("the ceiling for real copies does not limit a clone that shares its blocks"
   expect(await readFile(join(merged, "data"), "utf8")).toBe("123456")
 })
 
-test("reflink clone does not descend into its own destination", async () => {
+test("a home directory that is the repository leaves out the clones and the desktop app's data", async () => {
   const f = await fixture(),
     baseDir = join(f.repoRoot, ".omo", "wt", "t1"),
     merged = join(baseDir, "m")
   await mkdir(baseDir, { recursive: true })
   await writeFile(join(f.repoRoot, "data"), "source")
   await writeFile(join(f.repoRoot, ".omo", "config"), "kept")
+  for (const other of [join("wt", "t0"), "desktop"]) {
+    await mkdir(join(f.repoRoot, ".omo", other), { recursive: true })
+    await writeFile(join(f.repoRoot, ".omo", other, "file"), "left out")
+  }
   await new ReflinkBackend(linux().io).start(f.repoRoot, merged, { id: "self", baseDir, crossDevice: false })
   expect(await readFile(join(merged, "data"), "utf8")).toBe("source")
   expect(await readFile(join(merged, ".omo", "config"), "utf8")).toBe("kept")
-  await expect(access(join(merged, ".omo", "wt", "t1", "m"))).rejects.toThrow()
+  await expect(access(join(merged, ".omo", "wt"))).rejects.toThrow()
+  await expect(access(join(merged, ".omo", "desktop"))).rejects.toThrow()
 })
 
 test.skipIf(process.platform === "win32")(

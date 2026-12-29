@@ -4,6 +4,7 @@ import { basename, dirname, join, resolve, sep } from "node:path"
 import { IsolationUnavailableError, type IsolationBackend, type IsolationContext } from "../backend"
 import { markStarted } from "../backend-marker"
 import { exists } from "../git/command"
+import { removeClone } from "./remove-clone"
 import { runtime, type BackendRuntime } from "./runtime"
 
 interface Folder {
@@ -16,14 +17,14 @@ interface Folder {
   whole: boolean
 }
 
-async function scan(path: string, leftOut: string): Promise<Folder> {
-  // What is left out may not exist yet, but it will by the time `cp` runs.
-  const folder: Folder = { path, files: [], folders: [], entries: 1, whole: !leftOut.startsWith(path + sep) }
+async function scan(path: string, destination: string, leftOut: (path: string) => boolean): Promise<Folder> {
+  // The destination may not exist yet, but it will by the time `cp` runs.
+  const folder: Folder = { path, files: [], folders: [], entries: 1, whole: !destination.startsWith(path + sep) }
   for (const entry of await readdir(path, { withFileTypes: true })) {
     const child = join(path, entry.name)
-    if (child === leftOut) continue
-    if (entry.isDirectory()) {
-      const inner = await scan(child, leftOut)
+    if (child === destination || leftOut(child)) folder.whole = false
+    else if (entry.isDirectory()) {
+      const inner = await scan(child, destination, leftOut)
       folder.folders.push(inner)
       folder.entries += inner.entries
       folder.whole &&= inner.whole
@@ -44,17 +45,27 @@ export class ReflinkBackend implements IsolationBackend {
   private async cp(folder: string, names: readonly string[], target: string) {
     const result = await this.io.run(["cp", "-a", "--reflink=always", "--", ...names, target], folder)
     if (!result.code) return
-    if (result.code === 1 && /failed to clone|Operation not supported|Invalid cross-device link/i.test(result.stderr))
-      throw new IsolationUnavailableError(result.stderr)
-    throw new Error(`cp exited ${result.code}: ${result.stderr}`)
+    // cp goes on after a failure, with one line for each file.
+    const unsupported = /^.*(?:failed to clone|Operation not supported|Invalid cross-device link).*$/im.exec(
+      result.stderr,
+    )
+    if (result.code === 1 && unsupported) throw new IsolationUnavailableError(unsupported[0])
+    throw new Error(`cp exited ${result.code}: ${result.stderr.slice(0, 2000)}`)
   }
   /**
    * Several `cp` side by side: one alone takes seconds for a checkout with its dependencies. The clones share their
    * blocks with the source, so no size limit applies.
    */
-  private async cloneTree(source: string, destination: string): Promise<void> {
-    // A home directory that is itself the repository holds the destination, which must not be copied into itself.
-    const root = await scan(resolve(source), resolve(destination))
+  private async cloneTree(source: string, destination: string, clones: string): Promise<void> {
+    // In a home directory that is itself the repository, `.omo` holds the clones and the live data of the desktop app.
+    const home = join(resolve(source), ".omo")
+    const root = await scan(
+      resolve(source),
+      resolve(destination),
+      (path) =>
+        path === clones ||
+        (clones.startsWith(home + sep) && dirname(path) === home && /^desktop($|\.init-)/.test(basename(path))),
+    )
     const workers = Math.min(8, availableParallelism())
     const share = Math.max(500, Math.ceil(root.entries / (workers * 4)))
     const jobs: { folder: string; names: string[]; target: string }[] = []
@@ -145,14 +156,14 @@ export class ReflinkBackend implements IsolationBackend {
     }
     if (this.unavailableReason) throw new IsolationUnavailableError(this.unavailableReason)
     try {
-      await this.cloneTree(lower, merged)
+      await this.cloneTree(lower, merged, resolve(dirname(ctx.baseDir)))
       await markStarted(ctx.baseDir, this.kind)
     } catch (error) {
-      await rm(merged, { recursive: true, force: true })
+      await removeClone(merged)
       throw error
     }
   }
   async stop(merged: string) {
-    await rm(merged, { recursive: true, force: true })
+    await removeClone(merged)
   }
 }
