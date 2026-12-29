@@ -1,18 +1,17 @@
 // Read-only views of committed history: HEAD, trees, blobs and the commit log at a revision.
 
 import type { GitExecResult } from "./exec"
-import { isLiteralPathspec, matchesPathspec } from "./loose-log"
+import { isLiteralPathspec, matchesPathspec, readRangeLog } from "./loose-log"
 import { looseObjectsDir, readLooseCommit, readLooseObject } from "./loose-objects"
-import { readRangeLog } from "./range-log"
 import { commandError } from "./repo-arguments"
 import { readHeadFromFiles } from "./repo-head"
 import { parseLogOutput, parseLogOutputWithPaths } from "./repo-log"
-import { parseCatFileBatch, parseLsTreeBlobs, parseLsTreeSized } from "./repo-tree"
+import { parseCatFileBatch, parseLsTree, parseLsTreeSized, type TreeListingEntry } from "./repo-tree"
 import type { GitLogOptions, GitTreeBlobEntry, GitTreeSizedEntry, MemoryCommit } from "./repo-types"
 import { STABLE_LOG_OUTPUT } from "./stable-log-output"
-import { listCommitTree, type TreeListingEntry } from "./tree-listing"
+import { listCommitTree } from "./tree-listing"
 
-const FULL_OBJECT_ID = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/
+const FULL_OBJECT_ID = /^[0-9a-f]{40,}$/
 /** The notes a few commits change. A whole corpus is packed, and one git process reads it faster. */
 const MAX_LOOSE_BLOBS = 16
 
@@ -37,9 +36,9 @@ export class GitRevisionReads {
 
   async headCommitTimestamp(): Promise<number | null> {
     const objectsDir = this.looseObjectsDir()
-    const head = objectsDir === undefined ? null : await this.head()
-    const commit = objectsDir === undefined || head === null ? undefined : await readLooseCommit(objectsDir, head)
-    if (commit !== undefined) return commit.committedAtSeconds
+    const head = objectsDir && (await this.head())
+    const commit = objectsDir && head && (await readLooseCommit(objectsDir, head))
+    if (commit) return commit.time
     const result = await this.git.result([...STABLE_LOG_OUTPUT, "show", "-s", "--format=%ct", "HEAD"])
     if (result.code !== 0) return null
     const timestamp = Number.parseInt(result.stdout.trim(), 10)
@@ -47,9 +46,9 @@ export class GitRevisionReads {
   }
 
   async lsTree(revision = "HEAD", path?: string): Promise<string[]> {
-    const listing = path === undefined || isLiteralPathspec(path) ? await this.commitTree(revision) : undefined
-    if (listing !== undefined) {
-      return listing.flatMap((entry) => (path === undefined || matchesPathspec(entry.path, [path]) ? [entry.path] : []))
+    if (this.listingDir(revision) !== undefined && (!path || isLiteralPathspec(path))) {
+      const paths = (await this.commitTree(revision)).map((entry) => entry.path)
+      return path ? paths.filter((listed) => matchesPathspec(listed, [path])) : paths
     }
     const suffix = path ? ["--", path] : []
     const result = await this.git.run(["ls-tree", "-r", "--name-only", "-z", revision, ...suffix])
@@ -62,8 +61,7 @@ export class GitRevisionReads {
 
   async lsTreeBlobs(revision = "HEAD"): Promise<readonly GitTreeBlobEntry[]> {
     const listing = await this.commitTree(revision)
-    if (listing !== undefined) return listing.flatMap(({ path, oid, isBlob }) => (isBlob ? [{ path, oid }] : []))
-    return parseLsTreeBlobs((await this.git.run(["ls-tree", "-r", "-z", revision])).stdout)
+    return listing.flatMap(({ path, oid }) => (oid === undefined ? [] : [{ path, oid }]))
   }
 
   async show(revision: string, path: string): Promise<string> {
@@ -129,15 +127,15 @@ export class GitRevisionReads {
     return this.git.dir === undefined ? undefined : looseObjectsDir(this.git.dir)
   }
 
-  /** `undefined` for a symbolic revision, whose listing can change, and for a layout only git reads. */
-  private async commitTree(revision: string): Promise<readonly TreeListingEntry[] | undefined> {
-    const objectsDir = FULL_OBJECT_ID.test(revision) ? this.looseObjectsDir() : undefined
-    if (objectsDir === undefined) return undefined
-    return listCommitTree(
-      objectsDir,
-      revision,
-      async (commit) => (await this.git.run(["ls-tree", "-r", "-t", "-z", commit])).stdout,
-    )
+  /** Where a kept listing reads from; `undefined` for a symbolic revision, whose listing can change. */
+  private listingDir(revision: string): string | undefined {
+    return FULL_OBJECT_ID.test(revision) ? this.looseObjectsDir() : undefined
+  }
+
+  private async commitTree(revision: string): Promise<readonly TreeListingEntry[]> {
+    const listWithGit = async () => parseLsTree((await this.git.run(["ls-tree", "-r", "-z", revision])).stdout)
+    const objectsDir = this.listingDir(revision)
+    return objectsDir === undefined ? listWithGit() : listCommitTree(objectsDir, revision, listWithGit)
   }
 
   private async looseBlobs(oids: readonly string[]): Promise<Map<string, string>> {
