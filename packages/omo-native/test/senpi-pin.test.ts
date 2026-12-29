@@ -6,29 +6,30 @@ import omoOpenCodeManifest from "../../omo-opencode/package.json"
 import senpiTaskManifest from "../../senpi-task/package.json"
 import rootManifest from "../../../package.json"
 
-const SENPI_PIN = "2026.12.26"
-const EXACT_PIN = /^\d/
+// The root pin names the version, `pin-bump:senpi` moves it, and every manifest has to agree with it.
+const SENPI_PIN = rootManifest.devDependencies["@code-yeongyu/senpi"]
+const EXACT_CALVER = /^\d{4}\.\d{1,2}\.\d{1,2}(?:-\d+)?$/
 
 describe("senpi dependency pin", () => {
   describe("#given the manifests that pin @code-yeongyu/senpi", () => {
     describe("#when their pins are read", () => {
       test("#then omo-ai pins the exact senpi version", () => {
         expect(omoNativeManifest.dependencies["@code-yeongyu/senpi"]).toBe(SENPI_PIN)
-        expect(omoNativeManifest.dependencies["@code-yeongyu/senpi"]).toMatch(EXACT_PIN)
       })
 
       test("#then omo-senpi peer and dev pins match", () => {
         expect(omoSenpiManifest.peerDependencies["@code-yeongyu/senpi"]).toBe(SENPI_PIN)
         expect(omoSenpiManifest.devDependencies["@code-yeongyu/senpi"]).toBe(SENPI_PIN)
         expect(omoSenpiManifest.devDependencies["@code-yeongyu/senpi-agent-core"]).toBe(SENPI_PIN)
+        expect(omoSenpiManifest.devDependencies["@code-yeongyu/senpi-codemode"]).toBe(SENPI_PIN)
         expect(omoSenpiManifest.devDependencies["@earendil-works/pi-ai"]).toBe(
           `npm:@code-yeongyu/senpi-ai@${SENPI_PIN}`,
         )
         expect(omoSenpiManifest.dependencies["@earendil-works/pi-tui"]).toBe(`npm:@code-yeongyu/senpi-tui@${SENPI_PIN}`)
       })
 
-      test("#then the root devDependency pin matches", () => {
-        expect(rootManifest.devDependencies["@code-yeongyu/senpi"]).toBe(SENPI_PIN)
+      test("#then the root pin is one exact version", () => {
+        expect(SENPI_PIN).toMatch(EXACT_CALVER)
       })
 
       test("#then OpenCode uses the same engine and catalog as Native", () => {

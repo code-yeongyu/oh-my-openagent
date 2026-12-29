@@ -1,5 +1,7 @@
 /plugin/extensions/*
 !/plugin/extensions/assets.generated.json
+!/plugin/extensions/mcp-seed-catalogs.json
+!/plugin/extensions/omo-builtin-mcps.js
 !/plugin/extensions/dream-persona.md
 !/plugin/extensions/facts-persona.md
 !/plugin/extensions/gateway-store-worker.mjs

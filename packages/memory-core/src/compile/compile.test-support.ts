@@ -11,6 +11,7 @@ interface CompiledBlockStructure {
   readonly memoryOpenTags: readonly string[]
   readonly metadata: {
     readonly agentId: string
+    readonly memoryDir: string
   }
 }
 
@@ -34,12 +35,13 @@ export function parseCompiledBlock(block: string): CompiledBlockStructure {
     memory === undefined ? [] : [...memory.matchAll(/^\s*<([a-z][a-z0-9_-]*)>$/gm)].map((match) => match[1] ?? "")
   const metadata = requiredRegion(block, "memory_metadata")
   const agentId = requiredMatch(metadata, /^- AGENT_ID: (.+)$/m)
+  const memoryDir = requiredMatch(metadata, /^- MEMORY_DIR: (.+) \(not set in the shell; use this path\)$/m)
 
   return {
     sections,
     projectionPaths,
     memoryOpenTags,
-    metadata: { agentId },
+    metadata: { agentId, memoryDir },
   }
 }
 

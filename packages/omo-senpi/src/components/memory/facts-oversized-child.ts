@@ -1,5 +1,5 @@
 import type { AgentSession } from "@code-yeongyu/senpi"
-import type { CreateChildSession } from "@oh-my-opencode/senpi-task"
+import { defaultCreateChildSession, type CreateChildSession } from "@oh-my-opencode/senpi-task"
 
 import {
   FACTS_OUTPUT_TOKENS,
@@ -28,11 +28,8 @@ export function createOversizedFactsGuard(input: {
       input.onFailure(`facts child abort failed: ${error instanceof Error ? error.message : String(error)}`)
     })
   }
-  const createSession: CreateChildSession = async (options) => {
-    const child =
-      input.createSession === undefined
-        ? (await (await import("@code-yeongyu/senpi")).createAgentSession(options)).session
-        : await input.createSession(options)
+  const createSession: CreateChildSession = async (options, dialogs) => {
+    const child = await (input.createSession ?? defaultCreateChildSession)(options, dialogs)
     const candidate = child as Partial<GuardedSession>
     if (
       typeof candidate.agent?.streamFunction !== "function" ||

@@ -1,7 +1,8 @@
-import { mkdir, readFile, rm } from "node:fs/promises"
+import { rmSync } from "node:fs"
 import { dirname } from "node:path"
 import { ensureAgentConfig, removeStaleManagedAgentBlocks } from "./codex-config-agents"
-import { writeCodexConfig } from "./codex-config-atomic-write"
+import { asHomeOwner } from "./as-home-owner"
+import { readCodexConfig, writeCodexConfig } from "./codex-config-atomic-write"
 import { planLibrarianRetirement } from "./retired-managed-agent-purge"
 import { ensureFeatureEnabled, removeFeature } from "./codex-config-features"
 import {
@@ -35,14 +36,7 @@ export async function updateCodexConfig(input: {
   /** Unified omo config reasoning level; overrides the catalog's model_reasoning_effort (off maps to none). */
   readonly reasoning?: string
 }): Promise<void> {
-  await mkdir(dirname(input.configPath), { recursive: true })
-  let config: string
-  try {
-    config = await readFile(input.configPath, "utf8")
-  } catch (error) {
-    if (!isMissingFileError(error)) throw error
-    config = ""
-  }
+  let config = readCodexConfig(input.configPath, { create: true }) ?? ""
 
   const pluginSet = new Set(input.pluginNames)
   for (const legacyMarketplaceName of legacyMarketplaceNames(input.marketplaceName)) {
@@ -87,10 +81,7 @@ export async function updateCodexConfig(input: {
     input.marketplaceName === "sisyphuslabs" && pluginSet.has("omo") && roles.has("explorer") && !roles.has("librarian")
       ? await planLibrarianRetirement(config, dirname(input.configPath))
       : undefined
-  await writeCodexConfig(input.configPath, `${(retirement?.config ?? config).trimEnd()}\n`)
-  if (retirement?.removeAfterWrite) await rm(retirement.removeAfterWrite, { force: true })
-}
-
-function isMissingFileError(error: unknown): boolean {
-  return error instanceof Error && "code" in error && error.code === "ENOENT"
+  writeCodexConfig(input.configPath, `${(retirement?.config ?? config).trimEnd()}\n`)
+  const retired = retirement?.removeAfterWrite
+  if (retired) asHomeOwner(dirname(input.configPath), () => rmSync(retired, { force: true }))
 }

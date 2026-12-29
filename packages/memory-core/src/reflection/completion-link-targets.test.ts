@@ -48,7 +48,7 @@ describe("link repair keeps each link's original target (#12642)", () => {
     await commitAll(worktree.dir, "chore(dream): archive January")
 
     // when
-    const result = await validateCompletion(worktree, worktree.baseSha, worktree.exec)
+    const result = await validateCompletion(worktree, worktree.baseSha, worktree.exec, { kind: "dream" })
 
     // then
     expect(result.status).toBe("valid")

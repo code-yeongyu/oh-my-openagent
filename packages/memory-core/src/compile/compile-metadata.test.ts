@@ -3,7 +3,7 @@ import { compileMemoryBlock } from "./compile"
 import { parseCompiledBlock, repoWith } from "./compile.test-support"
 
 describe("compileMemoryBlock", () => {
-  it("#given a stable identity and HEAD #when compiled repeatedly #then metadata is identity-only and byte-identical", async () => {
+  it("#given a stable identity and HEAD #when compiled repeatedly #then metadata is the identity and the real memory path, byte-identical", async () => {
     // given
     const { repo } = await repoWith([])
 
@@ -13,7 +13,7 @@ describe("compileMemoryBlock", () => {
 
     // then
     expect(second).toBe(first)
-    expect(parseCompiledBlock(first).metadata).toEqual({ agentId: "stable-agent" })
+    expect(parseCompiledBlock(first).metadata).toEqual({ agentId: "stable-agent", memoryDir: repo.dir })
     expect(first).not.toContain("CONVERSATION_ID")
     expect(first).not.toContain("previous messages")
     expect(first).not.toContain("user turns since your last memory save")

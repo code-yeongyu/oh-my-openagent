@@ -1,0 +1,355 @@
+//! The operations against real folders and links, in-process and through the program (omo#16293).
+
+mod support;
+
+use omo_memory_file_helper::{run, Failure, Operation};
+use std::fs;
+use std::path::Path;
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+use support::{helper, link_dir, link_file, Scratch};
+
+fn write(root: &Path, path: &str, text: &str) -> Result<(), Failure> {
+    run(root, &Operation::Write(path.into()), &mut text.as_bytes())
+}
+
+fn code(result: Result<(), Failure>) -> &'static str {
+    result.err().map_or("ok", |failure| failure.code())
+}
+
+#[test]
+fn writes_create_missing_folders_and_replace_the_whole_file() {
+    let scratch = Scratch::new();
+    assert_eq!(
+        code(write(
+            &scratch.root,
+            "people/kim/notes.md",
+            "a long first text"
+        )),
+        "ok"
+    );
+    assert_eq!(
+        code(write(&scratch.root, "people/kim/notes.md", "short")),
+        "ok"
+    );
+    assert_eq!(
+        fs::read_to_string(scratch.root.join("people/kim/notes.md")).unwrap(),
+        "short"
+    );
+}
+
+#[test]
+fn a_path_that_leads_out_changes_nothing() {
+    let scratch = Scratch::new();
+    fs::write(scratch.outside.join("kept.md"), "kept").unwrap();
+    let absolute = scratch.outside.join("kept.md");
+    for path in [
+        "../outside/kept.md",
+        "a/../../outside/kept.md",
+        "..",
+        ".",
+        "",
+        "a/..",
+        absolute.to_str().unwrap(),
+    ] {
+        for operation in [
+            Operation::Mkdir(path.into()),
+            Operation::Write(path.into()),
+            Operation::Remove(path.into()),
+            Operation::RemoveTree(path.into()),
+            Operation::Move(path.into(), "stolen.md".into()),
+        ] {
+            let result = run(&scratch.root, &operation, &mut &b"changed"[..]);
+            assert_eq!(code(result), "outside_root", "{operation:?}");
+        }
+    }
+    assert_eq!(scratch.outside_files(), ["kept.md"]);
+    assert_eq!(
+        fs::read_to_string(scratch.outside.join("kept.md")).unwrap(),
+        "kept"
+    );
+    assert_eq!(fs::read_dir(&scratch.root).unwrap().count(), 0);
+}
+
+#[test]
+fn a_link_that_leads_out_is_refused_wherever_it_stands_in_the_path() {
+    let scratch = Scratch::new();
+    fs::write(scratch.outside.join("kept.md"), "kept").unwrap();
+    fs::create_dir(scratch.root.join("real")).unwrap();
+    link_dir(&scratch.outside, &scratch.root.join("out"));
+    link_dir(&scratch.outside, &scratch.root.join("real").join("deep"));
+    link_file(
+        &scratch.outside.join("kept.md"),
+        &scratch.root.join("file.md"),
+    );
+    link_file(
+        &scratch.outside.join("new.md"),
+        &scratch.root.join("dangling.md"),
+    );
+    for path in [
+        "out/kept.md",
+        "out/new.md",
+        "out/sub/new.md",
+        "real/deep/kept.md",
+        "file.md",
+        "dangling.md",
+    ] {
+        assert_eq!(
+            code(write(&scratch.root, path, "changed")),
+            "outside_root",
+            "write {path}"
+        );
+    }
+    let remove = |path: &str| {
+        code(run(
+            &scratch.root,
+            &Operation::Remove(path.into()),
+            &mut &b""[..],
+        ))
+    };
+    assert_eq!(remove("out/kept.md"), "outside_root");
+    assert_eq!(
+        code(run(
+            &scratch.root,
+            &Operation::Mkdir("out/sub".into()),
+            &mut &b""[..]
+        )),
+        "outside_root"
+    );
+    write(&scratch.root, "mine.md", "mine").unwrap();
+    let out = Operation::Move("mine.md".into(), "out/mine.md".into());
+    assert_eq!(
+        code(run(&scratch.root, &out, &mut &b""[..])),
+        "outside_root"
+    );
+    let stolen = Operation::Move("out/kept.md".into(), "stolen.md".into());
+    assert_eq!(
+        code(run(&scratch.root, &stolen, &mut &b""[..])),
+        "outside_root"
+    );
+    assert_eq!(scratch.outside_files(), ["kept.md"]);
+    assert_eq!(
+        fs::read_to_string(scratch.outside.join("kept.md")).unwrap(),
+        "kept"
+    );
+}
+
+#[cfg(windows)]
+#[test]
+fn a_junction_is_treated_like_a_link() {
+    let scratch = Scratch::new();
+    fs::write(scratch.outside.join("kept.md"), "kept").unwrap();
+    fs::create_dir(scratch.root.join("2026")).unwrap();
+    support::junction(&scratch.outside, &scratch.root.join("out"));
+    support::junction(&scratch.root.join("2026"), &scratch.root.join("current"));
+    assert_eq!(
+        code(write(&scratch.root, "out/new.md", "changed")),
+        "outside_root"
+    );
+    assert_eq!(
+        code(write(&scratch.root, "out/kept.md", "changed")),
+        "outside_root"
+    );
+    assert_eq!(
+        code(write(&scratch.root, "current/plan.md", "plan")),
+        "outside_root"
+    );
+    assert!(!scratch.root.join("2026").join("plan.md").exists());
+    let linked = scratch.base.join("linked-root");
+    support::junction(&scratch.root, &linked);
+    assert_eq!(code(write(&linked, "2026/plan.md", "plan")), "ok");
+    assert_eq!(
+        code(run(
+            &scratch.root,
+            &Operation::Remove("out".into()),
+            &mut &b""[..]
+        )),
+        "ok"
+    );
+    assert_eq!(scratch.outside_files(), ["kept.md"]);
+    assert_eq!(
+        fs::read_to_string(scratch.outside.join("kept.md")).unwrap(),
+        "kept"
+    );
+}
+
+#[test]
+fn relative_links_that_stay_inside_and_a_linked_root_keep_working() {
+    let scratch = Scratch::new();
+    fs::create_dir(scratch.root.join("2026")).unwrap();
+    link_dir(Path::new("2026"), &scratch.root.join("current"));
+    let linked = scratch.base.join("linked-root");
+    link_dir(&scratch.root, &linked);
+    assert_eq!(code(write(&linked, "current/plan.md", "plan")), "ok");
+    assert_eq!(
+        fs::read_to_string(scratch.root.join("2026").join("plan.md")).unwrap(),
+        "plan"
+    );
+}
+
+#[test]
+fn an_absolute_link_is_refused_and_a_link_itself_can_be_removed() {
+    let scratch = Scratch::new();
+    fs::create_dir(scratch.root.join("2026")).unwrap();
+    link_dir(&scratch.root.join("2026"), &scratch.root.join("current"));
+    assert_eq!(
+        code(write(&scratch.root, "current/plan.md", "plan")),
+        "outside_root"
+    );
+    assert!(!scratch.root.join("2026").join("plan.md").exists());
+    let remove = |path: &str| {
+        code(run(
+            &scratch.root,
+            &Operation::Remove(path.into()),
+            &mut &b""[..],
+        ))
+    };
+    assert_eq!(remove("current"), "ok");
+    assert_eq!(remove("2026"), "io");
+    assert!(scratch.root.join("2026").exists() && !scratch.root.join("current").exists());
+}
+
+#[test]
+fn removing_a_tree_leaves_what_its_links_point_to() {
+    let scratch = Scratch::new();
+    fs::write(scratch.outside.join("kept.md"), "kept").unwrap();
+    write(&scratch.root, "old/deep/note.md", "note").unwrap();
+    link_dir(&scratch.outside, &scratch.root.join("old").join("out"));
+    assert_eq!(
+        code(run(
+            &scratch.root,
+            &Operation::RemoveTree("old".into()),
+            &mut &b""[..]
+        )),
+        "ok"
+    );
+    assert!(!scratch.root.join("old").exists());
+    assert_eq!(scratch.outside_files(), ["kept.md"]);
+}
+
+#[test]
+fn a_move_keeps_an_existing_destination_and_allows_a_new_spelling() {
+    let scratch = Scratch::new();
+    write(&scratch.root, "a.md", "a").unwrap();
+    write(&scratch.root, "b.md", "b").unwrap();
+    let rename = |from: &str, to: &str| {
+        code(run(
+            &scratch.root,
+            &Operation::Move(from.into(), to.into()),
+            &mut &b""[..],
+        ))
+    };
+    assert_eq!(rename("a.md", "b.md"), "already_exists");
+    assert_eq!(fs::read_to_string(scratch.root.join("b.md")).unwrap(), "b");
+    assert_eq!(rename("missing.md", "new/missing.md"), "not_found");
+    assert!(!scratch.root.join("new").exists());
+    assert_eq!(rename("a.md", "archive/2026/a.md"), "ok");
+    assert_eq!(rename("b.md", "B.md"), "ok");
+    let names: Vec<_> = fs::read_dir(&scratch.root)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name())
+        .collect();
+    assert!(
+        names.contains(&"B.md".into()) && !names.contains(&"b.md".into()),
+        "{names:?}"
+    );
+}
+
+/// The promise holds while the folder is being changed by others. How many writes succeed is chance; that every one of them
+/// stays inside is not.
+#[test]
+fn writes_stay_inside_while_the_folder_changes() {
+    const ENOUGH: u32 = 100;
+    const LIMIT: Duration = Duration::from_secs(60);
+    let scratch = Scratch::new();
+    fs::create_dir(scratch.root.join("notes")).unwrap();
+    link_dir(&scratch.outside, &scratch.base.join("link"));
+    let done = Arc::new(AtomicBool::new(false));
+    let changes = Arc::new(AtomicU32::new(0));
+    let other = std::thread::spawn({
+        let (done, changes, notes) = (done.clone(), changes.clone(), scratch.root.join("notes"));
+        let (link, parked) = (scratch.base.join("link"), scratch.base.join("parked"));
+        move || {
+            while !done.load(Ordering::Relaxed) {
+                // On Windows a folder that is open cannot be renamed; that try is then simply lost.
+                if fs::rename(&notes, &parked).is_err() {
+                    continue;
+                }
+                if fs::rename(&link, &notes).is_ok() {
+                    changes.fetch_add(1, Ordering::Relaxed);
+                    while fs::rename(&notes, &link).is_err() {}
+                }
+                // A write in between may have created the folder anew; it makes way for the parked one.
+                while fs::rename(&parked, &notes).is_err() {
+                    let _ = fs::remove_dir_all(&notes);
+                }
+            }
+        }
+    });
+    let started = Instant::now();
+    let mut written = 0u32;
+    let mut index = 0u32;
+    while written < ENOUGH || changes.load(Ordering::Relaxed) < ENOUGH {
+        index += 1;
+        // Every other write starts at a change, so that neither side keeps the folder to itself.
+        let before = changes.load(Ordering::Relaxed);
+        while index.is_multiple_of(2)
+            && changes.load(Ordering::Relaxed) == before
+            && started.elapsed() < LIMIT
+        {
+            std::thread::yield_now();
+        }
+        if write(&scratch.root, &format!("notes/{}.md", index % 40), "text").is_ok() {
+            written += 1;
+        }
+        assert!(
+            scratch.outside_files().is_empty(),
+            "written outside after {index} writes"
+        );
+        assert!(
+            started.elapsed() < LIMIT,
+            "only {written} writes and {changes:?} changes"
+        );
+    }
+    done.store(true, Ordering::Relaxed);
+    println!(
+        "{index} writes, {written} done, {changes:?} changes, {:?}",
+        started.elapsed()
+    );
+    other.join().unwrap();
+}
+
+#[test]
+fn the_program_answers_with_one_json_line_and_an_exit_code() {
+    let scratch = Scratch::new();
+    let root = scratch.root.to_str().unwrap();
+    assert_eq!(
+        helper(&["write", "--root", root, "ä b/n.md"], "텍스트"),
+        (0, "{\"ok\":true}\n".into())
+    );
+    assert_eq!(
+        fs::read_to_string(scratch.root.join("ä b").join("n.md")).unwrap(),
+        "텍스트"
+    );
+    let (status, answer) = helper(&["write", "--root", root, "../out.md"], "x");
+    let answer: serde_json::Value = serde_json::from_str(&answer).unwrap();
+    assert_eq!(
+        (status, &answer["ok"], &answer["code"]),
+        (1, &false.into(), &"outside_root".into())
+    );
+    let gone = scratch.base.join("gone");
+    let (status, answer) = helper(&["write", "--root", gone.to_str().unwrap(), "a.md"], "x");
+    assert!(status == 1 && answer.contains("root_unavailable") && !gone.exists());
+    for args in [
+        vec![],
+        vec!["write"],
+        vec!["write", "--root", root],
+        vec!["copy", "--root", root, "a"],
+        vec!["move", "--root", root, "a"],
+        vec!["remove", "--root", root, "a", "b"],
+    ] {
+        assert_eq!(helper(&args, "").0, 2, "{args:?}");
+    }
+    assert_eq!(helper(&["selftest"], "").0, 0);
+}

@@ -1,5 +1,21 @@
 # isolation-core changes
 
+## 2026-12-28 - Submodule changes are carried back, and what is not carried is named (#17812)
+
+The delta has `submoduleChanges`, and `mergeIsolatedChanges` applies them after the root and nested patches.
+A submodule moves to the child's commit only from the commit the child started at, with nothing staged. The
+rcopy backend gives each checked-out submodule a detached worktree of its own. Commits behind a removed
+checkout and edits to files git was told to ignore are noticed (#17808).
+
+In the child's copy, each submodule keeps every fetch as a pack and never packs on its own, so a new loose
+commit is one the child made, whatever its date. If only a tag or remote-tracking ref holds it, or the
+child tagged a plain file or added a worktree, the submodule is on `omittedSubmodules`. `parkedCommits` leaves
+out commits that the reflog shows as replaced by `git commit --amend`, unless a branch or the stash still holds
+them. For a name with two paths in `.gitmodules`, the last one counts, as it does for git.
+
+Repositories no patch carries are recorded before the child runs (`uncarried`) and named only once they change. `childMayRun`
+judges the child of a clone, not the host around it, unless the child ran inside that host.
+
 ## 2026-12-24 - The sweep needs proof that a clone's work is saved (#17821)
 
 `sweepStaleIsolations` removes a published clone only when its owner is gone and its work is proven saved: by the
