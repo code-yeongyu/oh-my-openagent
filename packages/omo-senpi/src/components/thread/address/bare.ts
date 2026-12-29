@@ -7,7 +7,14 @@ import { holderTarget } from "./holder"
 import type { Account, AccountRead } from "./account"
 import { ladder, type LadderResult } from "./ladder"
 import { probeAcross } from "./probe"
-import { asRefusal, toolRefusal, withAddresses, type ThreadRefusal } from "./refusals"
+import {
+  asRefusal,
+  DEVICE_ADDRESS_HINT,
+  listingFailure,
+  toolRefusal,
+  withAddresses,
+  type ThreadRefusal,
+} from "./refusals"
 import type { Found, ResolveContext, ResolveOptions } from "./types"
 
 /** An account read, or the error it threw (a listing that could not be reached). */
@@ -45,12 +52,7 @@ async function accountBook(remote: RemoteThreadSurface, text: string, read: Acco
   if (read.kind === "failed")
     return {
       entries: [],
-      unavailable: threadToolFailure(
-        "host_unavailable",
-        "The account's session listing could not be reached.",
-        "Retry when the device service is reachable.",
-        { reason: read.error instanceof Error ? read.error.message : String(read.error) },
-      ),
+      unavailable: listingFailure(read.error),
     }
   if (read.kind === "none") return { entries: [] }
   if (read.kind === "unavailable") return { entries: [], unavailable: read.error }
@@ -100,11 +102,7 @@ export function holdersRefusal(
   return withAddresses(
     {
       kind: "error",
-      ...threadToolFailure(
-        "ambiguous_target",
-        message,
-        "Address the session on one device with <device>/<session id>.",
-      ),
+      ...threadToolFailure("ambiguous_target", message, DEVICE_ADDRESS_HINT),
       candidates: [...byDevice].map(([device, entry]) => ({
         thread,
         name: entry.name,
@@ -129,7 +127,7 @@ const found = (hit: Extract<LadderResult, { readonly kind: "ok" }>, allScope: bo
  * A bare address over this device's book and the account's (decision 0027: one resolver). A local id hit on a session an
  * engine here runs never reads the account; a hit on a session file alone does (`fileHere`, #15246). A configured relay's failure, plan refusal or alias holder's typed failure answers before not_found; a thread
  * id nothing lists gets the per-device probe; a miss while a device did not answer this listing round is
- * host_unavailable naming it (the remembered device when the memory has one), never not_found. No relay set up: a local
+ * device_unavailable naming it (the remembered device when the memory has one), never not_found. No relay set up: a local
  * miss stays a local not_found.
  */
 export async function resolveBare(

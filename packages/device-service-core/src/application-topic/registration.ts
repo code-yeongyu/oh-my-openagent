@@ -3,7 +3,8 @@ import { join } from "node:path"
 import {
   type ApplicationTopicMessage,
   applicationTopicInboxPath,
-  inboxSize,
+  type InboxStat,
+  inboxStat,
   isApplicationTopic,
   readApplicationTopicInbox,
 } from "./inbox.ts"
@@ -46,25 +47,58 @@ export function registerApplicationTopic(options: RegisterApplicationTopicOption
     }
   const inboxPath = applicationTopicInboxPath(stateDir, topic)
   const inboxDir = join(stateDir, "machine", "inbox")
+  const targetFile = `${topic}.jsonl`
   mkdirSync(inboxDir, { recursive: true, mode: 0o700 })
   const listeners = new Set<(message: ApplicationTopicMessage) => void>([options.onMessage])
   let lastSeq = options.afterSeq
   let offset = 0
+  let lastStat: InboxStat | undefined
   let stopped = false
   const pump = (): void => {
     if (stopped) return
-    const size = inboxSize(inboxPath)
-    if (size !== undefined && size < offset) offset = 0
+    const stat = inboxStat(inboxPath)
+    if (stat === undefined) {
+      offset = 0
+      lastStat = undefined
+      return
+    }
+    const rotated =
+      stat.size < offset ||
+      (lastStat !== undefined &&
+        stat.ino !== 0n &&
+        lastStat.ino !== 0n &&
+        (stat.ino !== lastStat.ino || stat.dev !== lastStat.dev))
+    if (rotated) offset = 0
+    else if (
+      lastStat !== undefined &&
+      stat.size === lastStat.size &&
+      stat.mtimeNs === lastStat.mtimeNs &&
+      stat.ctimeNs === lastStat.ctimeNs &&
+      stat.ino === lastStat.ino &&
+      stat.dev === lastStat.dev
+    ) {
+      return
+    }
     const read = readApplicationTopicInbox(inboxPath, offset)
     offset = read.nextOffset
-    for (const bad of read.malformed) options.onMalformed?.(bad.line, bad.reason)
+    lastStat = stat
+    for (const bad of read.malformed) {
+      if (stopped) return
+      options.onMalformed?.(bad.line, bad.reason)
+    }
     for (const message of read.messages) {
       if (stopped || message.seq <= lastSeq) continue
       lastSeq = message.seq
-      for (const listener of [...listeners]) listener(message)
+      for (const listener of [...listeners]) {
+        if (stopped) return
+        listener(message)
+      }
     }
   }
-  const watcher: FSWatcher = watch(inboxDir, () => pump())
+  const watcher: FSWatcher = watch(inboxDir, (_event, filename) => {
+    if (filename != null && String(filename) !== targetFile) return
+    pump()
+  })
   watcher.on("error", () => {})
   const reread = setInterval(pump, REREAD_MS)
   reread.unref?.()

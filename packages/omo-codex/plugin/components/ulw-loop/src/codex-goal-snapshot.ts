@@ -3,14 +3,7 @@ import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 
 export type CodexGoalSnapshotStatus =
-	| "active"
-	| "complete"
-	| "paused"
-	| "usage_limited"
-	| "budget_limited"
-	| "cancelled"
-	| "failed"
-	| "unknown";
+	"active" | "complete" | "paused" | "usage_limited" | "budget_limited" | "cancelled" | "failed" | "unknown";
 
 export interface CodexGoalSnapshot {
 	available: boolean;

@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs"
-import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
+import { omoHomeDir } from "@oh-my-opencode/utils/home-directory"
 import { join } from "node:path"
 
 import type { PluginInput } from "@opencode-ai/plugin"
@@ -19,7 +19,7 @@ export function nativeEditionStateDir(): string {
 }
 
 function detectNativeEdition(): boolean {
-  return existsSync(join(userHomeDir(), ".omo", "agent"))
+  return existsSync(join(omoHomeDir(), "agent"))
 }
 
 export function isInteractiveLaunch(env: NodeJS.ProcessEnv, stdoutIsTTY: boolean | undefined): boolean {

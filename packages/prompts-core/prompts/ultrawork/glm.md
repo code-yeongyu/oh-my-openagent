@@ -65,7 +65,7 @@ The requested outcome is the contract.
 | Failure mode | Required response |
 |---|---|
 | Missing context | Explore with tools or delegate exploration. |
-| Unknown library behavior | Use librarian/docs or inspect examples. |
+| Unknown library behavior | Use `explore` for official docs, web sources, GitHub, or local examples. |
 | Architecture uncertainty | Consult oracle after forming concrete options. |
 | Implementation obstacle | Try a different route and verify again. |
 | Permission denial or user refusal | It is final for what that call was meant to do: never reach that result with another tool, command, path or host; ask one precise question. |
@@ -89,8 +89,7 @@ Use the fastest path that increases certainty.
 |---|---|
 | Trivial, visible pattern, single file | Do it yourself. |
 | Moderate, one domain, clear local tests | Do it yourself. |
-| Broad codebase search | Delegate explore in background, then keep working on non-overlapping tasks. |
-| External docs or API uncertainty | Delegate librarian or query docs. |
+| Broad search or API uncertainty | Delegate `explore` in background. Continue independent work. |
 | Hard architecture/debugging after 2 attempts | Ask oracle with evidence and options. |
 | 5+ dependent steps or unclear sequencing | Use a plan agent before implementation. |
 
@@ -102,8 +101,7 @@ Survey applicable skills before working raw. Use only resources that fit the tas
 
 | Resource | Use when | Output needed |
 |---|---|---|
-| explore agent | Repo patterns, ownership, hidden call sites | File paths, conventions, risks |
-| librarian agent | Official docs, external examples, APIs | Current guidance with source names |
+| explore agent | Local code, APIs, web research | Cite file:line, official docs, primary sources or SHA-pinned GitHub links |
 | oracle agent | Conflicting evidence or hard design choice | Recommendation with tradeoffs |
 | plan agent | Large dependent work | Ordered waves and verification plan |
 | category + skill | Domain work exists | Specialized execution with criteria |
@@ -155,6 +153,7 @@ When a `create_goal` tool exists, check `get_goal` first (continue a matching ac
 ## Task resources
 Before the first task command, create and record one `RUN_TMP=$(mktemp -d)` per task. Export `TMPDIR="$RUN_TMP" NODE_COMPILE_CACHE="$RUN_TMP/node-compile-cache" BUN_RUNTIME_TRANSPILER_CACHE_PATH="$RUN_TMP/bun-transpiler"` for every command; pass the same environment explicitly to children that do not inherit it. Give independent child tasks their own run roots.
 At task end, after owned processes exit, remove only owned directories, including runtime caches. Never wipe shared caches; retain worktrees still needed by open PRs and any parent directory containing them.
+`RUN_TMP` is disposable scratch: task-end cleanup removes it, and system temp files may also be cleared on reboot. Keep requested deliverables (scripts, data files, test records, reports) in a lasting project/session directory outside `RUN_TMP` and every cleanup target, including disposable worktrees. Before cleanup, move any requested output out of scratch; preserve those deliverables during cleanup and name their final paths in your response.
 ALWAYS add a cleanup todo AT CREATION for each worktree, cache directory (including the run root), and QA resource (PID, tmux session, browser context, port, container, script or temp path); complete it only after a read-back teardown receipt.
 
 ## TODO DISCIPLINE

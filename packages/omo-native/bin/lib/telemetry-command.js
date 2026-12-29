@@ -7,6 +7,7 @@
 import { existsSync, lstatSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs"
 import { userInfo } from "node:os"
 import { join } from "node:path"
+import { omoHomeDir } from "./agent-dir.js"
 import { JsoncEditRefusal, setJsoncMember } from "./jsonc-edit.js"
 import { parseJsonc } from "./jsonc.js"
 
@@ -21,7 +22,7 @@ const TELEMETRY_USAGE = [
 ].join("\n")
 
 function userConfigPath(env) {
-  const directory = join(env.HOME ?? env.USERPROFILE ?? userInfo().homedir, ".omo")
+  const directory = omoHomeDir(env, env.HOME ?? env.USERPROFILE ?? userInfo().homedir)
   const jsonc = join(directory, "omo.jsonc")
   if (existsSync(jsonc)) return jsonc
   const json = join(directory, "omo.json")

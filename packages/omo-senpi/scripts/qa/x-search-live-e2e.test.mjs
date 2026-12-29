@@ -66,7 +66,7 @@ describe("x-search live QA isolation helpers", () => {
 
   test("maps each live scenario to its intended task target", () => {
     expect(scenarioTarget("explore")).toEqual({ subagent_type: "explore" })
-    expect(scenarioTarget("librarian")).toEqual({ subagent_type: "librarian" })
+    expect(scenarioTarget("child")).toEqual({ category: "quick" })
     expect(scenarioTarget("quick")).toEqual({ category: "quick" })
   })
 

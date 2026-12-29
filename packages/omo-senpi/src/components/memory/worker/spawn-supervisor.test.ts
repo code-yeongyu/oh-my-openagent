@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, onTestFinished, test } from "bun:test"
 import { existsSync } from "node:fs"
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises"
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
@@ -56,6 +56,7 @@ describe("supervised child outcome authority", () => {
             transcript: join(payloadDir, "transcript.jsonl"),
             persona: join(payloadDir, "persona.md"),
             prompt: join(payloadDir, "prompt.md"),
+            commitMessage: join(payloadDir, "commit-message.txt"),
           },
           mergePolicy: "auto",
           worktree: {
@@ -134,6 +135,7 @@ describe("supervised child outcome authority", () => {
           transcript: join(payloadDir, "transcript.jsonl"),
           persona: join(payloadDir, "persona.md"),
           prompt: join(payloadDir, "prompt.md"),
+          commitMessage: join(payloadDir, "commit-message.txt"),
         },
         mergePolicy: "auto",
         worktree: {
@@ -190,6 +192,7 @@ describe("supervised child outcome authority", () => {
           transcript: join(payloadDir, "transcript.jsonl"),
           persona: join(payloadDir, "persona.md"),
           prompt: join(payloadDir, "prompt.md"),
+          commitMessage: join(payloadDir, "commit-message.txt"),
         },
         mergePolicy: "auto",
         worktree: {
@@ -252,6 +255,7 @@ describe("supervised child outcome authority", () => {
           transcript: join(payloadDir, "transcript.jsonl"),
           persona: join(payloadDir, "persona.md"),
           prompt: join(payloadDir, "prompt.md"),
+          commitMessage: join(payloadDir, "commit-message.txt"),
         },
         mergePolicy: "auto",
         worktree: {
@@ -273,10 +277,13 @@ describe("supervised child outcome authority", () => {
 
     // then
     try {
-      await expect(run).rejects.toThrow("memory run supervisor did not publish an outcome before its deadline")
+      await expect(run).rejects.toThrow(
+        "memory run supervisor did not publish an outcome before its deadline: Error: waiting for publication",
+      )
     } finally {
       await writeFile(join(runDir, "release"), "")
       expect(await waitForRunSentinel(join(runDir, "released.json"), Date.now() + 5_000, Date.now)).toBe("present")
     }
+    expect(await readFile(join(runDir, "supervisor-stderr.log"), "utf8")).toContain("late supervisor stderr")
   }, 30_000)
 })

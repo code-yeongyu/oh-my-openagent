@@ -1,6 +1,9 @@
-// Vendored from sisyphuslabs/omo-relay-daemon@88e58154bb592d781446a62a3d8d912769675079 packages/local-api/src/vocabulary.ts
+// Vendored from sisyphuslabs/omo-relay-daemon@dbc3ff7841c93b901476842f242d4bc9fb711604 packages/local-api/src/vocabulary.ts
 // The value lists of the local API v1 vocabulary. Every name and value here is generic: none contains a
 // transport-internal word (docs/local-api.md "Wording"); LA18 scans this file, protocol.ts and the docs.
+export * from "./approval-families.ts";
+export * from "./vocabulary-listing.ts";
+
 export const LOCAL_API_VERSION = 1;
 
 export const STATUS_STATES = [
@@ -58,23 +61,6 @@ export const ROUND_DEVICE_STATES = [
   "skipped",
 ] as const;
 export type RoundDeviceState = (typeof ROUND_DEVICE_STATES)[number];
-export const LISTING_SOURCES = ["live", "cache"] as const;
-export type ListingSource = (typeof LISTING_SOURCES)[number];
-// The session states a listing row carries, and the filter keys sessions.list accepts (both equal the shared
-// session-list contract's lists; a drift test pins them).
-export const SESSION_ROW_STATES = ["running", "idle", "ended"] as const;
-export type SessionRowState = (typeof SESSION_ROW_STATES)[number];
-export const FILTER_KEYS = ["device", "project", "state"] as const;
-// Rows 5: what settled a listed session (the shared session-list contract's settled_by kinds; a drift test pins them).
-// A row naming a kind outside this list keeps `settled` and drops the reason.
-export const LISTING_SETTLED_BY_KINDS = [
-  "user",
-  "agent",
-  "pr-merged",
-  "pr-closed",
-  "inactivity",
-] as const;
-
 export const BLOB_OF = ["state", "record", "entry"] as const;
 export type BlobOf = (typeof BLOB_OF)[number];
 export const BLOB_ABORT_REASONS = [
@@ -230,6 +216,9 @@ export const ERROR_CODES = [
   "unsupported",
   // omo#13037 A5.1: a delivery.answer whose (sender_device, command_id) pair no waiting hand-off has; nothing is applied.
   "unknown_delivery",
+  // #941 (omo-relay-spec decision 0027 D3): a session command toward a device the relay reports offline; nothing was
+  // bound or queued. Version-gated for old clients; see error-gate.ts.
+  "device_offline",
 ] as const;
 export type ErrorCode = (typeof ERROR_CODES)[number];
 // #393 part B: why a device's listing could not settle an alias (an incomplete entry on session_not_found).
@@ -252,6 +241,7 @@ export const CLIENT_ERROR_CODES = [
   "read_failed",
   "handshake_timeout",
   "request_timeout",
+  "aborted",
 ] as const;
 export type ClientErrorCode = (typeof CLIENT_ERROR_CODES)[number];
 // Why the refresher path rule refused a refresher.register; travels as path_refusal on a forbidden answer only.

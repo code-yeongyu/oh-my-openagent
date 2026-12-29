@@ -1,13 +1,21 @@
 /** senpi's supervisor refuses a challenge its engine did not answer within the budget with this code (senpi#7055). */
 const RPC_HOST_OVERLOADED = "host_overloaded"
 
+/** Host admission's refusal of a draining or unserved host; the thread tools' public name for it is `device_unavailable`. */
+const RPC_HOST_UNAVAILABLE = "host_unavailable"
+
 /**
  * The refusals a host answers the challenge with before admitting the connection: the auth filter's `auth_required`,
- * the supervisor's `host_overloaded` (senpi `rpc-auth-proof.ts`) and host admission's `host_unavailable` (a draining or
+ * the supervisor's `host_overloaded` (senpi `rpc-auth-proof.ts`), `host_busy` (internal hop), or `host_unavailable` (a draining or
  * unserved host). Any other `success: false` (an older host's `unknown_command`) is not one and keeps the
  * unchallenged-host path.
  */
-const PRE_ADMISSION_REFUSALS: ReadonlySet<string> = new Set(["auth_required", RPC_HOST_OVERLOADED, "host_unavailable"])
+const PRE_ADMISSION_REFUSALS: ReadonlySet<string> = new Set([
+  "auth_required",
+  RPC_HOST_OVERLOADED,
+  "host_busy",
+  RPC_HOST_UNAVAILABLE,
+])
 
 /** The pre-admission refusal code a challenge answer carries, if it is one. */
 export function preAdmissionRefusal(reply: Readonly<Record<string, unknown>>): string | undefined {
@@ -30,6 +38,26 @@ export class RpcHostRefusalError extends Error {
   ) {
     super(`${code}:${endpoint}: the host refused the connection before authenticating it`)
   }
+}
+
+/**
+ * The host's admission refused the handshake as `host_unavailable` (a draining or unserved host): the wire code of what
+ * the thread tools and SDK name `device_unavailable`. Read by its `code`, not `instanceof`: the thread SDK and the thread
+ * client sidecar each bundle their own copy of the class, and the dial's error crosses between them. Answers what the
+ * refusal says after its code (the endpoint and why), or undefined for any other error.
+ */
+export function hostUnavailableRefusal(error: unknown): string | undefined {
+  if (!(error instanceof Error) || Reflect.get(error, "code") !== RPC_HOST_UNAVAILABLE) return undefined
+  const prefix = `${RPC_HOST_UNAVAILABLE}:`
+  return error.message.startsWith(prefix) ? error.message.slice(prefix.length) : error.message
+}
+
+/**
+ * A thread result code as the current build names it. A result stored before #16510 (a tool receipt replays it for 30
+ * days) may carry this refusal's wire code where today's result answers `device_unavailable`; any other code is kept.
+ */
+export function currentThreadCode<T>(code: T): T | "device_unavailable" {
+  return code === RPC_HOST_UNAVAILABLE ? "device_unavailable" : code
 }
 
 /** A refusal's `errorData.retry_after_ms`, when it is a usable wait. */

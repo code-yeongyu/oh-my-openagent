@@ -63,7 +63,9 @@ describe("omo.modelRouting.resolve rows match resolveCategory for every builtin 
       .filter((candidate) => candidate.kind === "category")
       .map((candidate) => candidate.name)
     expect(names).toEqual([...CATEGORY_NAMES].sort())
-    expect(names).toEqual(expect.arrayContaining(["deep-low", "deep-high"]))
+    expect(names).toContain("deep")
+    expect(names).not.toContain("deep-low")
+    expect(names).not.toContain("deep-high")
   })
 
   for (const name of CATEGORY_NAMES) {
@@ -256,10 +258,11 @@ describe("omo.modelRouting.resolve rows answer from the planner's own inputs", (
 })
 
 const FAST_CATALOG = [
-  { provider: "chatgpt-subscription", id: "gpt-5.6-luna" },
+  { provider: "chatgpt-subscription", id: "gpt-5.6-luna", api: "openai-codex-responses" },
   {
     provider: "chatgpt-subscription",
     id: "gpt-5.6-luna-fast",
+    api: "openai-codex-responses",
     upstreamModelId: "gpt-5.6-luna",
     serviceTier: "priority" as const,
   },

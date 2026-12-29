@@ -33,19 +33,13 @@ proptest = "1"
 proptest-derive = "0.5"     # for #[derive(Arbitrary)]
 ```
 
-`proptest.toml` at project root (optional, sane defaults):
+Override cases with `#[proptest_config(ProptestConfig { cases: N,
+..Default::default() })]` or `PROPTEST_CASES` in CI.
 
-```toml
-cases = 256                  # number of random inputs per property
-max_local_rejects = 65536
-max_global_rejects = 1024
-max_shrink_iters = 1024
-max_shrink_time = 60_000      # ms
-failure_persistence = { source_file = "proptest-regressions/", file_name = "regressions.txt" }
-verbose = 0
-```
+Commit `proptest-regressions/` files when they reproduce a real failure.
+Every failure is written to a regression file. On the next run, those exact
+inputs are replayed first, so a found bug remains a regression.
 
-`failure_persistence` is the killer feature: every failure is written to a regression file. On the next run, those exact inputs are replayed first, so once a bug is found it never escapes again.
 
 ## Basic property test
 
@@ -253,9 +247,6 @@ proptest-regressions/
 [dev-dependencies]
 insta = { version = "1", features = ["yaml", "json", "redactions", "filters"] }
 
-[dependencies.serde_yaml]
-version = "0.9"
-optional = true
 ```
 
 Install the CLI:

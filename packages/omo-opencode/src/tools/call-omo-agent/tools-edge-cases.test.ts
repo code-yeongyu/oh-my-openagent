@@ -25,10 +25,7 @@ function createMockCtx(agents: Array<{ name: string; mode?: string }> = []): Plu
   }
 }
 
-const DEFAULT_AGENTS = [
-  { name: "explore", mode: "subagent" },
-  { name: "librarian", mode: "subagent" },
-]
+const DEFAULT_AGENTS = [{ name: "explore", mode: "subagent" }]
 
 const reserveCommitMock = mock(() => 1)
 const reserveRollbackMock = mock(() => {})
@@ -121,7 +118,7 @@ describe("createCallOmoAgent edge cases", () => {
       )
 
       expect(result).toContain("Invalid agent type")
-      expect(result).toContain("Only explore, librarian are allowed")
+      expect(result).toContain("Only explore is allowed")
     })
   })
 

@@ -110,7 +110,22 @@ export const sessionHistoryEntryPath = join(
   "runtime.ts",
 )
 export const recallStoreEntryPath = join(packageRoot, "src", "components", "memory", "recall-store-runtime.ts")
+export const builtinMcpsRuntimeEntryPath = join(packageRoot, "src", "components", "builtin-mcps", "runtime.ts")
+const builtinMcpsRuntimeOutputPath = join(
+  process.env.OMO_SENPI_PLUGIN_OUTPUT ?? pluginRoot,
+  "extensions",
+  "omo-builtin-mcps.js",
+)
+export const MCP_SEED_CATALOGS_FILE_NAME = "mcp-seed-catalogs.json"
+export const mcpSeedCatalogsSourcePath = join(
+  packageRoot,
+  "src",
+  "components",
+  "builtin-mcps",
+  "seed-catalogs.generated.json",
+)
 export const deviceServiceEntryPath = join(packageRoot, "src", "components", "device-service", "runtime.ts")
+export const claudeCodeEntryPath = join(packageRoot, "src", "components", "claude-code", "acquire.ts")
 export const telemetryPosthogEntryPath = join(packageRoot, "src", "components", "telemetry", "posthog-runtime.ts")
 export const telemetryOtlpEntryPath = join(packageRoot, "src", "components", "telemetry", "otlp-runtime.ts")
 // The sync engine sidecar carries the Loro runtime; its wasm is emitted beside it under this fixed name
@@ -169,6 +184,7 @@ const deviceServiceOutputPath = join(
   "extensions",
   "omo-device-service.js",
 )
+const claudeCodeOutputPath = join(process.env.OMO_SENPI_PLUGIN_OUTPUT ?? pluginRoot, "extensions", "omo-claude-code.js")
 const telemetryPosthogOutputPath = join(
   process.env.OMO_SENPI_PLUGIN_OUTPUT ?? pluginRoot,
   "extensions",
@@ -219,6 +235,7 @@ export const extensionBuildPaths = {
   pluginRoot,
   packageRoot,
   repoRoot,
+  mcpSeedCatalogsSourcePath,
   outputPath,
   taskOutputPath,
   memberOutputPath,
@@ -239,7 +256,9 @@ export const extensionBuildPaths = {
   memoryCommandsOutputPath,
   sessionHistoryOutputPath,
   recallStoreOutputPath,
+  builtinMcpsRuntimeOutputPath,
   deviceServiceOutputPath,
+  claudeCodeOutputPath,
   telemetryPosthogOutputPath,
   telemetryOtlpOutputPath,
   memorySyncOutputPath,

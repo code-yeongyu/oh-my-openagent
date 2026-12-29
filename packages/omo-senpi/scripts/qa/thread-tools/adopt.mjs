@@ -21,6 +21,7 @@ import {
   startShardHost,
   waitFor,
 } from "./lib/gateway.mjs"
+import { isListedTerminal, terminalOwnsSession } from "./lib/tui-listing.mjs"
 
 await runScenario("adopt", async ({ report, scratch, install, startTui }) => {
   const shard = await startShardHost(scratch, install, `qa-adopt-${process.pid}`)
@@ -75,9 +76,11 @@ await runScenario("adopt", async ({ report, scratch, install, startTui }) => {
     : []
   report.assert(
     "listed-once-as-tui",
-    rows.length === 1 && rows[0].surface === "tui" && rows[0].endpoint?.kind === "tui" && rows[0].alive === true,
-    JSON.stringify(rows.map((row) => ({ surface: row.surface, endpoint: row.endpoint?.kind, alive: row.alive }))),
+    threads.code === 0 && rows.length === 1 && isListedTerminal(rows[0]),
+    JSON.stringify(rows.map((row) => ({ surface: row.surface, liveness: row.liveness }))),
   )
+
+  report.assert("adopted-terminal-owns-session", await terminalOwnsSession(endpoint), endpoint.durableId)
 
   const sent = await cliSend(
     scratch,

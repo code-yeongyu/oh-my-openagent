@@ -1,6 +1,6 @@
 import { lstatSync, readdirSync, realpathSync } from "@oh-my-opencode/memory-core/fs"
-import { isDarwinAutomountTriggerPath } from "@oh-my-opencode/utils/path-containment"
-import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path"
+import { isDarwinAutomountTriggerPath, resolveSegmentwise } from "@oh-my-opencode/utils/path-containment"
+import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path"
 
 import type { ToolCallEventResult, ToolResultEventResult } from "@code-yeongyu/senpi"
 
@@ -9,6 +9,7 @@ import type { MemoryIdentityContext } from "./context"
 import { unverifiedReceiptNotice } from "./receipt-read-guard"
 import { createMemoryReadVersionCapture } from "./read-versions"
 import { isGrantedProjectMemoryRead } from "./project-memory-grants"
+import { deepestCanonicalPrefix, withoutNoopSegments } from "./raw-path-segments"
 import { isWithin as isWithinPath, scanForeignRoots, type AreaEntry, type ForeignRootScan } from "./guard-foreign-roots"
 import { TRANSIENT_DIRNAME } from "./transient-identity"
 
@@ -99,9 +100,15 @@ export function registerMemoryGuard(
     for (const rawPath of extractTargetPaths(event.input, operation === "patch")) {
       const cwd = resolveCwd()
       // Built-ins open path.resolve()d targets; suffix-classified external tools may open raw strings.
+      // Assumption (#11354): a tool is held to open cwd-resolved targets only when its normalized name
+      // equals the operation exactly (or is apply_patch). An extension that registers a bare `read`
+      // yet opens raw strings some other way is still judged on the resolved path - which can only
+      // under-block such an extension, never deny a built-in's legitimate read.
       const name = normalizeToolName(event.toolName)
       const target =
-        name === operation || name === "apply_patch"
+        name === operation ||
+        name === "apply_patch" ||
+        (process.platform === "win32" && /^[A-Za-z]:(?![\\/])/.test(rawPath))
           ? resolve(cwd, rawPath)
           : isAbsolute(rawPath)
             ? rawPath
@@ -338,9 +345,33 @@ function classifyTarget(
 ): TargetVerdict | undefined {
   if (rawPath.includes("\0")) return undefined
   const lexical = resolve(cwd, rawPath)
-  const candidates = uniquePaths([lexical, canonicalizeFromNearestExisting(rawPath)])
-  const deniedRoots = uniquePaths(roots.deniedRoots.flatMap((root) => [root, canonicalizeFromNearestExisting(root)]))
-  const ownRoots = uniquePaths([roots.ownRoot, canonicalizeFromNearestExisting(roots.ownRoot)])
+  // The raw sequence is what the opener walks; `resolve` has already collapsed any `..` after a link.
+  const rawAbsolute = isAbsolute(rawPath) ? rawPath : `${cwd}${sep}${rawPath}`
+  const canonical = canonicalizeThroughLinks(process.platform === "win32" ? lexical : withoutNoopSegments(rawAbsolute))
+  // Ordinary Windows openers normalize before lookup. A missing leaf beneath a verified
+  // directory already has a canonical destination; any remaining lookup error is not an allow.
+  if (process.platform === "win32" && canonical === undefined) return { kind: "inside" }
+  // An unresolved traversal within a memory area is not provably ours.
+  if (
+    canonical === undefined &&
+    rawAbsolute.split(sep).includes("..") &&
+    roots.deniedRoots.some((root) => isWithin(root, lexical))
+  )
+    return { kind: "inside" }
+  const candidates = uniquePaths([lexical, canonical])
+  const deniedRoots = uniquePaths(roots.deniedRoots.flatMap((root) => [root, canonicalizeThroughLinks(root)]))
+  const ownRoots = uniquePaths([roots.ownRoot, canonicalizeThroughLinks(roots.ownRoot)])
+  // Nor is one whose existing prefix already resolves into another identity's memory (an outside link, then a missing
+  // segment and `..`): the lexical form can lie outside every area while the opener lands inside one.
+  if (canonical === undefined) {
+    const prefix = deepestCanonicalPrefix(rawAbsolute, canonicalizeThroughLinks)
+    if (
+      prefix !== undefined &&
+      !ownRoots.some((root) => isWithin(root, prefix)) &&
+      deniedRoots.some((root) => isWithin(root, prefix))
+    )
+      return { kind: "inside" }
+  }
 
   let ancestor = false
   for (const candidate of candidates) {
@@ -359,10 +390,7 @@ function classifyTarget(
  * area (a case-variant own directory under a symlinked home lists as `<canonical>/agents/Global`).
  */
 function ancestorScanInputs(roots: GuardRoots, ownRoots: readonly string[]): AncestorCheck {
-  const areas = roots.deniedRoots.map((root) => ({
-    lexical: root,
-    canonical: canonicalizeFromNearestExisting(root) ?? root,
-  }))
+  const areas = roots.deniedRoots.map((root) => ({ lexical: root, canonical: canonicalizeThroughLinks(root) ?? root }))
   const rerooted = areas
     .filter((area) => isWithin(area.lexical, roots.ownRoot))
     .map((area) => resolve(area.canonical, relative(area.lexical, roots.ownRoot)))
@@ -372,22 +400,13 @@ function ancestorScanInputs(roots: GuardRoots, ownRoots: readonly string[]): Anc
   }
 }
 
-function canonicalizeFromNearestExisting(target: string): string | undefined {
+function canonicalizeThroughLinks(target: string): string | undefined {
   // A macOS automount trigger stays lexical: lstat/realpath under it can park the host loop (#11545).
   if (isDarwinAutomountTriggerPath(target)) return undefined
-  let candidate = target
-  const missingSegments: string[] = []
-  while (true) {
-    try {
-      lstatSync(candidate)
-      return resolve(realpathSync.native(candidate), ...missingSegments.reverse())
-    } catch (error) {
-      if (!isMissingPathError(error)) return undefined
-      const parent = dirname(candidate)
-      if (parent === candidate) return undefined
-      missingSegments.push(basename(candidate))
-      candidate = parent
-    }
+  try {
+    return resolveSegmentwise(target, { realpath: realpathSync.native, lstat: lstatSync })
+  } catch {
+    return undefined
   }
 }
 
@@ -426,11 +445,6 @@ function readSessionId(value: unknown): string {
   if (typeof getSessionId !== "function") return "unknown-session"
   const sessionId = Reflect.apply(getSessionId, manager, [])
   return typeof sessionId === "string" && sessionId.length > 0 ? sessionId : "unknown-session"
-}
-
-function isMissingPathError(error: unknown): boolean {
-  if (!(error instanceof Error) || !("code" in error)) return false
-  return error.code === "ENOENT" || error.code === "ENOTDIR"
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

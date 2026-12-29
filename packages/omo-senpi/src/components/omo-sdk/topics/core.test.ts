@@ -139,10 +139,10 @@ describe("service.topics", () => {
     expect([first.lastSeq(), second.lastSeq()]).toEqual([2, 3])
   })
 
-  test("#given no device service runs here #when a person subscribes #then host_unavailable and nothing is registered", async () => {
+  test("#given no device service runs here #when a person subscribes #then device_unavailable and nothing is registered", async () => {
     const stateDir = join(owner0(), "no-service")
     const client = topicsOn(stateDir)
-    expect(failureOf(await client.subscribe({ topic: "chat" })).code).toBe("host_unavailable")
+    expect(failureOf(await client.subscribe({ topic: "chat" })).code).toBe("device_unavailable")
     expect(existsSync(join(stateDir, "machine", "topic-registrations"))).toBe(false)
   })
 

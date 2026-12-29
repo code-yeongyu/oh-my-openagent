@@ -3,6 +3,7 @@
 import { describe, expect, it } from "bun:test"
 
 import { FakeExtensionAPI } from "../../../test-support/fake-extension-api"
+import { matchedSkillPointerNames } from "../skill-pointers"
 import { classifyUltraworkInput } from "./index"
 import {
   dispatchInput,
@@ -63,9 +64,18 @@ describe("omo-senpi ultrawork references do not arm", () => {
       "avoid using ulw or mass-ulw on this repo",
       "skip ulw, ulw-loop and ultrawork here",
       "Rules from the guide:\n- avoid ulw on tiny tasks\n- no ultrawork for docs\n- skip ulw-loop when unsure",
+      // #9746: a negation attached to the noun, with an article or as "instead of", is still a prohibition.
+      "this pins the pointer but no ultrawork arm",
+      "answer it without ulw",
+      "this is not an ulw task",
+      "skip mass ulw research here",
+      "not a ulw run, just answer",
+      "answer directly instead of ulw",
+      "answer directly instead of an ulw-research run",
     ]) {
       expect({ text, effective: classify(text).effective }).toEqual({ text, effective: false })
       expect(classify(text).suppressionReason).toBe("negated_mention")
+      expect({ text, pointers: matchedSkillPointerNames(text) }).toEqual({ text, pointers: [] })
     }
   })
 
@@ -83,6 +93,7 @@ describe("omo-senpi ultrawork references do not arm", () => {
       "ulw",
       "ULW fix it",
       "ULTRAWORK: ship the release",
+      "ultrawork fix the failing test",
       "이거 끝까지 해줘 ulw",
       "mass ulw research the market",
       "can you ulw this refactor for me",
@@ -102,6 +113,9 @@ describe("omo-senpi ultrawork references do not arm", () => {
       "No ulw-loop, just ulw this",
       "skip ulw-plan, ulw the fix",
       "without ultrawork the answer was bad, so ulw this",
+      "no tmux, ulw this",
+      "not that one. ulw the fix",
+      "it is not hard, ulw this",
     ]) {
       expect({ text, effective: classify(text).effective }).toEqual({ text, effective: true })
     }

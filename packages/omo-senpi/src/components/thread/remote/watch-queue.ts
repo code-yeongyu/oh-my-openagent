@@ -45,25 +45,31 @@ export class WatchQueue {
   }
 
   #compact(): void {
+    const kept: WatchItem[] = []
     let newestStatus: WatchItem | undefined
+    let statusIndex = 0
     for (const item of this.#items) {
-      if (item.kind !== "records") continue
+      if (item.kind !== "records") {
+        if (item.kind !== "resync") kept.push(item)
+        continue
+      }
       item.records.forEach((record, index) => {
         const seq = item.seqs?.[index]
-        if (record["type"] === "session_status")
+        if (record["type"] === "session_status") {
+          statusIndex = kept.length
           newestStatus = {
             kind: "records",
             attachId: item.attachId,
             records: [record],
             ...(seq === undefined ? {} : { seqs: [seq] }),
           }
+        }
       })
     }
-    const others = this.#items.filter((item) => item.kind !== "records")
-    // A queued snapshot or attach end already leads to a fresh read; otherwise one is forced.
-    const readsAnyway = others.some((item) => item.kind !== "resync")
-    const resync: readonly WatchItem[] = readsAnyway ? [] : [{ kind: "resync" }]
-    this.#items = [...(newestStatus === undefined ? [] : [newestStatus]), ...others, ...resync]
+    // One forced read covers all discarded batches unless a queued snapshot or attach end handles recovery.
+    if (kept.length === 0) kept.push({ kind: "resync" })
+    if (newestStatus !== undefined) kept.splice(statusIndex, 0, newestStatus)
+    this.#items = kept
     this.#records = newestStatus === undefined ? 0 : 1
   }
 

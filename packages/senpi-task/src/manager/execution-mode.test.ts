@@ -95,6 +95,14 @@ describe("resolveAutoExecutionMode", () => {
     )
   })
 
+  test.each(["handoff_admission", "generation_handoff"])(
+    "#given a host advertising %s #when resolving auto #then it can host children only with session context",
+    (handoff) => {
+      expect(resolveAutoExecutionMode({ ...posixHost, capabilities: ["session_context", handoff] })).toBe("process")
+      expect(resolveAutoExecutionMode({ ...posixHost, capabilities: [handoff] })).toBe("in-process")
+    },
+  )
+
   test("#given a daemon without generation_handoff #when resolved #then children stay in-process", () => {
     // given / when / then
     expect(resolveAutoExecutionMode({ ...posixHost, capabilities: ["session_context", "session_kind"] })).toBe(

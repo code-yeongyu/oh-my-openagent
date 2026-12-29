@@ -238,7 +238,7 @@ function streamMockResponse(streamModel: Model<Api>, context: Context, options?:
   // in-process signal.
   const isChild = messagesContainChild(context) || process.argv.includes("rpc")
   if (isChild && script.failChildModels?.includes(streamModel.id)) {
-    if (process.argv.includes("rpc")) {
+    if (process.argv.includes("rpc") && !process.argv.includes("--multi-session")) {
       queueMicrotask(() => process.exit(42))
       return stream
     }
@@ -256,8 +256,7 @@ function streamMockResponse(streamModel: Model<Api>, context: Context, options?:
   }
   const dumpTarget = env.MOCK_DUMP_SYSTEM
   if (typeof dumpTarget === "string" && dumpTarget.length > 0) {
-    const systemPrompt = (context as { systemPrompt?: unknown }).systemPrompt
-    const rendered = typeof systemPrompt === "string" ? systemPrompt : JSON.stringify(systemPrompt ?? null)
+    const rendered = JSON.stringify(context.messages?.filter((message) => message.role === "system") ?? [])
     appendFileSync(dumpTarget, `\n=== model=${streamModel.id} cwd=${context.cwd ?? process.cwd()} ===\n${rendered}\n`)
   }
   // Tool descriptions exist only on the model request, so a driver that asserts on wording
@@ -310,7 +309,7 @@ function streamMockResponse(streamModel: Model<Api>, context: Context, options?:
       stream.push({ type: "text_end", contentIndex: 0, content: step.text, partial: message })
     } else {
       const toolCall = message.content[0]
-      stream.push({ type: "toolcall_start", contentIndex: 0, partial: { ...message, content: [] } })
+      stream.push({ type: "toolcall_start", contentIndex: 0, partial: { ...message, content: [toolCall] } })
       stream.push({ type: "toolcall_delta", contentIndex: 0, delta: JSON.stringify(step.arguments), partial: message })
       stream.push({ type: "toolcall_end", contentIndex: 0, toolCall, partial: message })
     }

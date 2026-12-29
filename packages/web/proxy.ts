@@ -105,6 +105,15 @@ export default function proxy(request: NextRequest): NextResponse {
     shouldRedirect = true
   }
 
+  const segments = request.nextUrl.pathname.split("/").filter(Boolean)
+  const localized = getLocaleSegment(segments[0])
+  const path = (localized ? segments.slice(1) : segments).join("/")
+  if (path === "terms" || path === "privacy") {
+    if (!localized && !shouldRedirect) return NextResponse.next()
+    redirectUrl.pathname = `/${path}`
+    return NextResponse.redirect(redirectUrl, 308)
+  }
+
   const installationDocsPath = getInstallationDocsPath(request.nextUrl.pathname)
   if (installationDocsPath) {
     redirectUrl.pathname = installationDocsPath

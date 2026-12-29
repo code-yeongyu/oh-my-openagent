@@ -1,4 +1,4 @@
-// Vendored from sisyphuslabs/omo-relay-daemon@88e58154bb592d781446a62a3d8d912769675079 packages/local-api/src/upload.ts
+// Vendored from sisyphuslabs/omo-relay-daemon@dbc3ff7841c93b901476842f242d4bc9fb711604 packages/local-api/src/upload.ts
 import { fromBase64 } from "./bytes-encoding.ts";
 import { ProtoError } from "./spec-proto.ts";
 import {
@@ -19,6 +19,10 @@ export const LOCAL_UPLOAD_PARTS_MAX = Math.ceil(COMMAND_TEXT_MAX_BYTES / LOCAL_C
 // #1127: a refused upload's id is kept so its later parts and its final answer the refusal; at most this many ids per
 // assembler, the oldest forgotten first, so a long-lived connection whose senders never send a final holds no more.
 export const REFUSED_UPLOADS_KEPT = 64;
+// #835: an upload with no part for this long is dropped, so one a client began and abandoned stops counting as pending
+// (the update drain's commands). The SDK's per-part request timeout and the drain's IDLE_AFTER_MS are 30 s too: a
+// sender still working has an answer or a timeout for each part well inside it.
+export const UPLOAD_IDLE_MS = 30_000;
 
 export const checkCommandText = (value: string): "ok" | "message_too_long" | "malformed" => {
   try {
@@ -54,21 +58,31 @@ export type TakeBytesResult =
   | { readonly kind: "bytes"; readonly bytes: Uint8Array }
   | Exclude<TakeResult, { readonly kind: "text" }>;
 
-type Upload = { readonly count: number; readonly parts: Map<number, Uint8Array>; bytes: number };
+type Upload = {
+  readonly count: number;
+  readonly parts: Map<number, Uint8Array>;
+  bytes: number;
+  lastMs: number;
+};
 
 // The owner's side: parts by index, every part but the last exactly LOCAL_CHUNK_MAX bytes; a repeated index with
 // other bytes, or another count, refuses the whole upload parts_conflict, and more than maxBytes held refuses it
-// message_too_long (a command's text by default; an uploaded machine batch passes its own bound).
+// message_too_long (a command's text by default; an uploaded machine batch passes its own bound). #835: an upload with no
+// part for UPLOAD_IDLE_MS on `now` is refused detached, so it is no longer held or pending and its later parts and its
+// final answer that refusal.
 export class UploadAssembler {
   readonly #uploads = new Map<string, Upload>();
   readonly #refused = new Map<string, UploadAbortReason>();
   readonly #maxBytes: number;
+  readonly now: () => number;
 
-  constructor(maxBytes: number = COMMAND_TEXT_MAX_BYTES) {
+  constructor(maxBytes: number = COMMAND_TEXT_MAX_BYTES, now: () => number = Date.now) {
     this.#maxBytes = maxBytes;
+    this.now = now;
   }
 
   accept(part: UploadPart): PartVerdict {
+    this.#expire();
     const refused = this.#refused.get(part.upload_id);
     if (refused !== undefined) return { kind: "refused", reason: refused };
     const data = fromBase64(part.b);
@@ -76,6 +90,7 @@ export class UploadAssembler {
       count: part.count,
       parts: new Map(),
       bytes: 0,
+      lastMs: 0,
     };
     const problem = this.#problem(upload, part, data);
     if (problem !== undefined) return this.#refuse(part.upload_id, problem);
@@ -83,6 +98,7 @@ export class UploadAssembler {
       upload.parts.set(part.index, data);
       upload.bytes += data.length;
     }
+    upload.lastMs = this.now();
     this.#uploads.set(part.upload_id, upload);
     if (upload.bytes > this.#maxBytes) return this.#refuse(part.upload_id, "message_too_long");
     return { kind: "accepted", complete: upload.parts.size === upload.count };
@@ -90,6 +106,7 @@ export class UploadAssembler {
 
   // The upload's bytes in index order, once every part is in; the upload is released.
   takeBytes(uploadId: string): TakeBytesResult {
+    this.#expire();
     const refused = this.#refused.get(uploadId);
     if (refused !== undefined) return { kind: "refused", reason: refused };
     const upload = this.#uploads.get(uploadId);
@@ -123,6 +140,7 @@ export class UploadAssembler {
   missing(
     uploadId: string,
   ): { readonly indexes: readonly number[]; readonly count: number } | undefined {
+    this.#expire();
     const upload = this.#uploads.get(uploadId);
     if (upload === undefined) return undefined;
     const indexes = Array.from({ length: upload.count }, (_, i) => i).filter(
@@ -133,21 +151,30 @@ export class UploadAssembler {
 
   // #1127: uploads held (begun and not yet taken), and whether an id is held or refused.
   held(): number {
+    this.#expire();
     return this.#uploads.size;
   }
 
   knows(uploadId: string): boolean {
+    this.#expire();
     return this.#uploads.has(uploadId) || this.#refused.has(uploadId);
   }
 
   /** #829 P3: uploads begun and not complete (an update's drain counts them as commands). */
   pending(): number {
+    this.#expire();
     return [...this.#uploads.values()].filter((u) => u.parts.size < u.count).length;
   }
 
   discard(uploadId: string): void {
     this.#uploads.delete(uploadId);
     this.#refused.delete(uploadId);
+  }
+
+  #expire(): void {
+    const now = this.now();
+    for (const [uploadId, upload] of this.#uploads)
+      if (now - upload.lastMs >= UPLOAD_IDLE_MS) this.#refuse(uploadId, "detached");
   }
 
   #problem(upload: Upload, part: UploadPart, data: Uint8Array): UploadAbortReason | undefined {

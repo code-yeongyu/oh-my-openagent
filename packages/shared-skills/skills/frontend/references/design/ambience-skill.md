@@ -97,7 +97,7 @@ Each row names the react-bits component to read, its animation engine (`none` = 
 
 ### Cursor effects — quarantined
 
-`BlobCursor`, `SplashCursor`, `GhostCursor`, `SwarmCursor`, `TargetCursor`, `Crosshair`, `GlowCursor`, `CursorGrid`, `ImageTrail`, `PixelTrail`, `Ribbons`, `MetaBalls` replace or trail the pointer. They are decoration by definition: load them only when `gpt-tasteskill.md` is the routed style skill AND the brief names a cursor effect, never on product or application surfaces, never on touch-first pages, and never by hiding the native cursor. Several are 400-1400 lines and pull `ogl` or `three`; the cost is rarely justified.
+`BlobCursor`, `SplashCursor`, `GhostCursor`, `SwarmCursor`, `TargetCursor`, `Crosshair`, `GlowCursor`, `CursorGrid`, `ImageTrail`, `PixelTrail`, `Ribbons`, `MetaBalls` replace or trail the pointer. They are decoration by definition: load them only when the brief is an expressive marketing experience AND explicitly names a cursor effect, never on product or application surfaces, never on touch-first pages, and never by hiding the native cursor. Several are 400-1400 lines and pull `ogl` or `three`; the cost is rarely justified.
 
 ## 4. Retrofit checklist — mandatory for every borrowed mechanism
 

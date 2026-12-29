@@ -2,9 +2,10 @@ import { afterEach, describe, expect, it } from "bun:test"
 import { existsSync, realpathSync } from "node:fs"
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
+import { randomUUID } from "node:crypto"
 import { dirname, join } from "node:path"
 
-import { GitMemoryRepo, type GitCommitAuthor } from "../git"
+import { GitMemoryRepo, StrandedWorktreeSwapError, type GitCommitAuthor } from "../git"
 import { renderMemoryFile } from "../memfs/frontmatter"
 import { removeTree } from "../../../../test-support/remove-tree"
 import { adoptExternalEdits } from "./adopt-external"
@@ -95,5 +96,49 @@ describe("adopting edits another writer left in the memory repo (#15411)", () =>
     expect(await readFile(join(repo.dir, "system/human.md"), "utf8")).toBe(before)
     expect(await repo.status()).toBe(" M system/human.md\n")
     expect(existsSync(join(repo.dir, "system/human.md"))).toBe(true)
+  })
+})
+
+describe("adopting while an interrupted memory write left its swap files (#17563)", () => {
+  async function exitedPid(): Promise<number> {
+    const child = Bun.spawn([process.execPath, "-e", ""])
+    await child.exited
+    return child.pid
+  }
+
+  it("#given a dead writer's moved note and no original #when adopted #then the note is restored and committed, never deleted", async () => {
+    // given
+    const repo = await seededRepo()
+    const edited = renderMemoryFile({ description: "Seed" }, "notes/old.md\nmore\n")
+    await rm(join(repo.dir, "notes/old.md"))
+    await writeFile(join(repo.dir, `notes/.old.md.omo-moved-${await exitedPid()}-${randomUUID()}`), edited, "utf8")
+
+    // when
+    const result = await adoptExternalEdits({ repo, lock, author: AUTHOR })
+
+    // then
+    expect(result).toMatchObject({ status: "adopted", paths: ["notes/old.md"] })
+    expect(await repo.show("HEAD", "notes/old.md")).toBe(edited)
+    expect((await repo.lsTree("HEAD")).filter((path) => path.includes(".omo-"))).toEqual([])
+    expect(await repo.status()).toBe("")
+  })
+
+  it("#given a moved note whose writer is still alive #when adopted #then it is refused and nothing is committed", async () => {
+    // given
+    const repo = await seededRepo()
+    const head = await repo.head()
+    await rm(join(repo.dir, "notes/old.md"))
+    const moved = `notes/.old.md.omo-moved-${process.pid}-${randomUUID()}`
+    await writeFile(join(repo.dir, moved), "in flight\n", "utf8")
+
+    // when
+    const failure = await adoptExternalEdits({ repo, lock, author: AUTHOR }).catch((error: unknown) => error)
+
+    // then
+    expect(failure).toBeInstanceOf(Error)
+    expect((failure as Error).cause).toBeInstanceOf(StrandedWorktreeSwapError)
+    expect(await repo.head()).toBe(head)
+    expect(await readFile(join(repo.dir, moved), "utf8")).toBe("in flight\n")
+    expect(existsSync(join(repo.dir, "notes/old.md"))).toBe(false)
   })
 })

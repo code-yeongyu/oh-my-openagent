@@ -21,6 +21,7 @@ import {
   resolveArgs,
   resolveCommand,
   resolveCurrentVersion,
+  resolveHome,
   resolveLatestVersion,
   resolveLazyCodexUpdatePlan,
 } from "./auto-update-plan.mjs"
@@ -184,7 +185,7 @@ export async function runLazyCodexManualUpdate({
     log(`${plan.command} ${plan.args.join(" ")}`)
     return 0
   }
-  await commandRunner(plan.command, plan.args, { cwd: process.cwd(), env })
+  await commandRunner(plan.command, plan.args, { cwd: resolveHome(env), env })
   return 0
 }
 
@@ -252,6 +253,7 @@ export async function runAutoUpdateCheck({
     if (env.LAZYCODEX_AUTO_UPDATE_WAIT === "1") {
       const invocation = resolveSpawnInvocation(plan.command, plan.args)
       const result = spawnSync(invocation.command, invocation.args, {
+        cwd: resolveHome(env),
         env: plan.env,
         stdio: "ignore",
         windowsHide: true,
@@ -269,6 +271,8 @@ export async function runAutoUpdateCheck({
 
     const invocation = resolveSpawnInvocation(plan.command, plan.args)
     const child = spawn(invocation.command, invocation.args, {
+      // npm takes its settings from the user, not from the folder the session runs in.
+      cwd: resolveHome(env),
       env: plan.env,
       stdio: "ignore",
       detached: true,

@@ -80,7 +80,7 @@ function runGate(
   base: string,
   env: Record<string, string | undefined> = process.env,
   head = "HEAD",
-): { exitCode: number; output: string } {
+): { exitCode: number | null; output: string } {
   const result = Bun.spawnSync([process.execPath, cli, "--base", base, "--head", head], {
     cwd: root,
     env,
@@ -123,7 +123,10 @@ describe("bundle guard push gate (#15072)", () => {
   test("#given no Git impact manifest #when a source-only push runs #then the bundle guard still runs conservatively", () => {
     // given
     const { root, base } = fixtureRepo({}, { includeInputs: false })
+    git(root, "rm", "-q", bundlePath)
+    commit(root, { ".gitignore": `/${bundlePath}\n` }, "keep generated output outside Git")
     commit(root, { [sourcePath]: "marker-2\n" }, "change a bundled source")
+    writeFiles(root, { [bundlePath]: "const marker = 'marker-1'\n" })
 
     // when
     const { exitCode, output } = runGate(root, base)
@@ -132,6 +135,22 @@ describe("bundle guard push gate (#15072)", () => {
     expect(exitCode).toBe(1)
     expect(output).toContain("BUNDLE_GUARDS_FAILED")
     expect(output).toContain("script/omo-bundle-fresh.test.ts")
+  })
+
+  test("#given an unsupported Git impact manifest version #then it cannot suppress guards for a source-only push", () => {
+    const { root, base } = fixtureRepo({
+      "packages/omo-senpi/bundle-inputs.json": JSON.stringify({
+        version: 2,
+        files: ["docs/readme.md"],
+        directories: [],
+      }),
+    })
+    commit(root, { [sourcePath]: "marker-2\n" }, "change a bundled source")
+
+    const { exitCode, output } = runGate(root, base)
+
+    expect(exitCode).toBe(1)
+    expect(output).toContain("BUNDLE_GUARDS_FAILED")
   })
 
   test("#given a directory in the Git impact manifest #when a nested source changes #then the bundle guard runs", () => {

@@ -56,9 +56,24 @@ export function createChildParentWiring(input: ChildParentWiringInput): ChildPar
   // Every wake is a wake-up only (the bus may carry other sessions' changes): the mode is read for THIS session, and a
   // child already on it is not pushed again (ChildParentLink compares with the mode it last applied).
   const listeners = new Set<(preset: string) => void>()
+  let retired = false
+  // Stop new opens before asynchronous teardown can leave a launch reading this generation.
+  input.pi.on("session_shutdown", () => {
+    retired = true
+  })
+  const current = () => {
+    if (retired) return undefined
+    try {
+      return input.pi.getPermissionPreset?.()
+    } catch (error) {
+      if (!(error instanceof Error) || error.name !== "StaleExtensionContextError") throw error
+      retired = true
+      return undefined
+    }
+  }
   const wake = () => {
     if (listeners.size === 0) return
-    const preset = input.pi.getPermissionPreset?.()
+    const preset = current()
     if (preset === undefined) return
     for (const listener of [...listeners]) listener(preset)
   }
@@ -69,8 +84,10 @@ export function createChildParentWiring(input: ChildParentWiringInput): ChildPar
   // The bus can outlive this extension instance (a reload), so it is held only while a child follows.
   let unsubscribeBus: (() => void) | undefined
   const parentPermission: ParentPermissionMode = {
-    current: () => input.pi.getPermissionPreset?.(),
+    current,
+    isRetired: () => retired,
     onChange: (listener) => {
+      if (retired) return () => undefined
       listeners.add(listener)
       unsubscribeBus ??= input.pi.events?.on(PERMISSION_PRESET_CHANGED, wake)
       return () => {

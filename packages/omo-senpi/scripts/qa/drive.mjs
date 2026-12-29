@@ -1,7 +1,18 @@
 #!/usr/bin/env node
 // allow: SIZE_OK - this live driver keeps its before/run/after isolation evidence lifecycle in one auditable flow.
 import { spawnSync } from "node:child_process"
-import { existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs"
+import {
+  chmodSync,
+  copyFileSync,
+  cpSync,
+  existsSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs"
 import { createRequire } from "node:module"
 import { homedir, tmpdir } from "node:os"
 import { delimiter, dirname, join, resolve } from "node:path"
@@ -60,6 +71,9 @@ export function createSandbox() {
 export function seedSandbox({ cwd, agentDir, xdgConfigHome, xdgDataHome, xdgCacheHome, homeDir, canonicalCwd }) {
   mkdirp(cwd)
   mkdirp(agentDir)
+  // senpi's checkRpcKeyParents refuses to launch a task host when agentDir is writable by group or
+  // others (umask 0002 on Linux produces 0775); pin 0700 so every sandbox daemon starts reliably.
+  if (process.platform !== "win32") chmodSync(agentDir, 0o700)
   if (homeDir !== undefined) mkdirp(homeDir)
   // The omo config loader reads the user scope from XDG_CONFIG_HOME; without an isolated one every
   // lane inherits the developer's real ~/.config/omo agents and categories and stops being reproducible.
@@ -72,6 +86,80 @@ export function seedSandbox({ cwd, agentDir, xdgConfigHome, xdgDataHome, xdgCach
   }
   writeFileSync(join(agentDir, "settings.json"), `${JSON.stringify(settings, null, 2)}\n`)
   writeFileSync(join(agentDir, "trust.json"), `${JSON.stringify({ [canonicalCwd]: true }, null, 2)}\n`)
+}
+
+// Process-mode task children run as sessions of the task daemon, and the daemon loads extensions from
+// its launch spec ONLY (never the parent's `-e`). So a driver whose children need a mock provider gives
+// the sandbox its own copy of the plugin, lists the provider in that copy's daemon launch spec, and points
+// the sandbox settings at the copy. The repo's plugin and any real install stay untouched.
+export function seedDaemonMockProvider(sandbox, providerEntry, providerName, sourcePluginRoot = pluginRoot) {
+  const sandboxPlugin = join(sandbox.root, "plugin")
+  cpSync(sourcePluginRoot, sandboxPlugin, { recursive: true })
+  copyFileSync(providerEntry, join(sandboxPlugin, providerName))
+  const specPath = join(sandboxPlugin, "daemon-launch-spec.json")
+  const spec = JSON.parse(readFileSync(specPath, "utf8"))
+  if (!spec.core.extensions.includes(`./${providerName}`)) spec.core.extensions.push(`./${providerName}`)
+  writeFileSync(specPath, `${JSON.stringify(spec, null, 2)}\n`)
+  chmodSync(specPath, 0o600)
+  const settingsPath = join(sandbox.agentDir, "settings.json")
+  const settings = JSON.parse(readFileSync(settingsPath, "utf8"))
+  writeFileSync(settingsPath, `${JSON.stringify({ ...settings, packages: [sandboxPlugin] }, null, 2)}\n`)
+  return sandboxPlugin
+}
+
+function sandboxDaemonPids(agentDir) {
+  const root = join(agentDir, "rpc-host-daemon")
+  if (!existsSync(root)) return []
+  const pids = new Set()
+  const recordPid = (filePath) => {
+    if (!existsSync(filePath)) return
+    try {
+      const parsed = JSON.parse(readFileSync(filePath, "utf8"))
+      if (typeof parsed?.pid === "number" && parsed.pid > 0 && parsed.pid !== process.pid) pids.add(parsed.pid)
+      if (typeof parsed?.generation_dir === "string")
+        recordPid(join(dirname(filePath), parsed.generation_dir, "host.pid"))
+    } catch {
+      // ignore torn or missing pid metadata during teardown
+    }
+  }
+  for (const entry of readdirSync(root, { withFileTypes: true })) {
+    if (!entry.isDirectory()) continue
+    const endpointDir = join(root, entry.name)
+    recordPid(join(endpointDir, "host.pid"))
+    const gensDir = join(endpointDir, "generations")
+    if (!existsSync(gensDir)) continue
+    for (const gen of readdirSync(gensDir, { withFileTypes: true })) {
+      if (gen.isDirectory()) recordPid(join(gensDir, gen.name, "host.pid"))
+    }
+  }
+  return [...pids]
+}
+
+function stopSandboxDaemon(agentDir) {
+  const roots = sandboxDaemonPids(agentDir)
+  if (roots.length === 0) return
+  const targets = new Set(roots)
+  if (process.platform !== "win32") {
+    for (const pid of roots) {
+      const children = spawnSync("pgrep", ["-P", String(pid)], { encoding: "utf8" })
+      for (const line of (children.stdout ?? "").split(/\r?\n/)) {
+        const childPid = Number(line.trim())
+        if (Number.isInteger(childPid) && childPid > 0 && childPid !== process.pid) targets.add(childPid)
+      }
+    }
+  }
+  for (const pid of targets) {
+    try {
+      process.kill(pid, "SIGKILL")
+    } catch {
+      // already exited
+    }
+  }
+}
+
+export function cleanupSandbox(sandbox) {
+  if (sandbox?.agentDir !== undefined) stopSandboxDaemon(sandbox.agentDir)
+  rmSync(sandbox.root, { recursive: true, force: true, maxRetries: 15, retryDelay: 200 })
 }
 
 export function resolveCommentCheckerBin() {

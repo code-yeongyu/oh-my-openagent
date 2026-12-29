@@ -98,13 +98,70 @@ static const char *build_store(const char *partial, OSStatus *status) {
   return refusal;
 }
 
+// The folders between this user's home and the store, with the modes macOS gives the first two at the first login at
+// the screen; OmO's own folder is owner-only.
+static const struct {
+  const char *name;
+  mode_t mode;
+} ANCESTORS[] = {{"Library", 0700}, {"Application Support", 0755}, {"OmO", 0700}};
+
+// Makes `name` under `dir` when it is missing, then opens it without following a symlink: it must be this user's own
+// directory. Returns its descriptor, or -1 with the refusal.
+static int open_ancestor(int dir, const char *name, mode_t mode, const char **refusal) {
+  bool made = mkdirat(dir, name, mode) == 0;
+  if (!made && errno != EEXIST) {
+    *refusal = "mkdir";
+    return -1;
+  }
+  int child = openat(dir, name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+  struct stat info;
+  if (child < 0) {
+    // macOS answers ENOTDIR, not ELOOP, for a symlink opened with O_DIRECTORY, so the entry itself names the refusal.
+    bool link = fstatat(dir, name, &info, AT_SYMLINK_NOFOLLOW) == 0 && S_ISLNK(info.st_mode);
+    *refusal = link ? "symlink" : "parent";
+    return -1;
+  }
+  if (fstat(child, &info) != 0 || info.st_uid != geteuid()) *refusal = "parent";
+  else if (made && fchmod(child, mode) != 0) *refusal = "mkdir";
+  if (*refusal == NULL) return child;
+  close(child);
+  return -1;
+}
+
+// A user who never logged in at the screen has no ~/Library/Application Support yet (#17060). The missing folders are
+// made one by one below the home's descriptor, so nothing is made outside the home and no symlink is followed.
+static const char *make_ancestors(const char *root) {
+  size_t length = strlen(root), suffix = strlen(DEDICATED_ROOT_SUFFIX);
+  char home[DEDICATED_PATH_BYTES];
+  if (length <= suffix || strcmp(root + length - suffix, DEDICATED_ROOT_SUFFIX) != 0) return "path";
+  memcpy(home, root, length - suffix);
+  home[length - suffix] = '\0';
+  int dir = open(home, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+  if (dir < 0) return "mkdir";
+  const char *refusal = NULL;
+  for (size_t i = 0; dir >= 0 && i < sizeof ANCESTORS / sizeof ANCESTORS[0]; i++) {
+    int child = open_ancestor(dir, ANCESTORS[i].name, ANCESTORS[i].mode, &refusal);
+    close(dir);
+    dir = child;
+  }
+  if (dir >= 0) close(dir);
+  return refusal;
+}
+
+// The store's parent is made by one mkdir when its own parent exists, exactly as before; only a missing ancestor under
+// the password-database home takes the walk above. The parent is then checked as always, so a parent with the wrong
+// owner or mode is still refused.
 static const char *ensure_parent(const char *root) {
   char parent[DEDICATED_PATH_BYTES];
   if ((size_t)snprintf(parent, sizeof parent, "%s", root) >= sizeof parent) return "path";
   char *slash = strrchr(parent, '/');
   if (slash == NULL || slash == parent) return "path";
   *slash = '\0';
-  if (mkdir(parent, 0700) != 0 && errno != EEXIST) return "mkdir";
+  if (mkdir(parent, 0700) != 0 && errno != EEXIST) {
+    if (errno != ENOENT || dedicated_root_override != NULL) return "mkdir";
+    const char *refusal = make_ancestors(root);
+    if (refusal != NULL) return refusal;
+  }
   return dedicated_check_parent(root);
 }
 

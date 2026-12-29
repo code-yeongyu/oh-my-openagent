@@ -33,7 +33,7 @@ describe("AGENT_INVOCATION_CONDITIONS", () => {
     expect(PLAN_GATED_AGENT_NAMES.has("plan-consultant")).toBe(true)
     expect(PLAN_GATED_AGENT_NAMES.has("plan-reviewer")).toBe(true)
     expect(PLAN_GATED_AGENT_NAMES.has("explore")).toBe(false)
-    expect(PLAN_GATED_AGENT_NAMES.has("librarian")).toBe(false)
+    expect(PLAN_GATED_AGENT_NAMES.has("omo-native-code-reviewer")).toBe(false)
     for (const name of ["plan-consultant", "plan-reviewer"] as const) {
       expect(condition[name]?.requiresSkills).toEqual(["ulw-plan"])
       expect(condition[name]?.requiresPlanArtifact).toBe(true)

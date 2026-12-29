@@ -38,7 +38,7 @@ export type ReadableSpan = {
   readonly parentSpanId: string | undefined
   readonly startTimeUnixNano: UnixNanos
   readonly endTimeUnixNano: UnixNanos
-  readonly attributes: Attributes
+  readonly attributes: Readonly<Record<string, StoredAttribute>>
   readonly droppedAttributesCount: number
   readonly statusCode: SpanStatusCode
 }
@@ -60,10 +60,17 @@ function randomHexId(bytes: number): string {
   return out
 }
 
-function isAttributeValue(value: unknown): value is AttributeValue {
-  if (typeof value === "string" || typeof value === "boolean") return true
-  if (typeof value === "number") return Number.isFinite(value)
-  return Array.isArray(value)
+type Scalar = string | number | boolean
+type StoredAttribute = Scalar | (Scalar | null | undefined)[]
+
+function isScalar(value: unknown): value is Scalar {
+  return (
+    typeof value === "string" || typeof value === "boolean" || (typeof value === "number" && Number.isFinite(value))
+  )
+}
+
+function isAttributeValue(value: unknown): value is StoredAttribute {
+  return isScalar(value) || (Array.isArray(value) && value.every((item) => item == null || isScalar(item)))
 }
 
 class MinimalSpan implements Span {
@@ -73,7 +80,7 @@ class MinimalSpan implements Span {
   readonly #parentSpanId: string | undefined
   readonly #kind: SpanKind
   readonly #start: UnixNanos
-  readonly #attributes: Record<string, AttributeValue> = {}
+  readonly #attributes: Record<string, StoredAttribute> = {}
   #name: string
   #dropped = 0
   #status: SpanStatusCode = SpanStatusCode.UNSET

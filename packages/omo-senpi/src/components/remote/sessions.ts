@@ -4,7 +4,7 @@ import { createRelaySessionHost } from "../thread/control/relay-session-host"
 import { userInfo } from "node:os"
 import type { DeviceService } from "@oh-my-opencode/device-service-core/device-service"
 import type { ThreadThinkingLevel, ThreadToolResult } from "../thread/contracts"
-import { DEFAULT_THREAD_DELIVERY } from "../thread/contracts/fields"
+import { DEFAULT_THREAD_DELIVERY } from "../thread/contracts/constants"
 import { isPermissionPreset, presetWithin } from "../thread/contracts/permission-presets"
 import { answered, closeOptions, closeThread, setThinkingLevelOn } from "../thread/control/operations"
 import { setModelOn } from "../thread/control/set-model-lazy"
@@ -12,6 +12,7 @@ import { ControlRefusal, type SessionControl } from "../thread/control/port"
 import type { SessionOpenRequest } from "../thread/control/session-host"
 import { THREAD_CLIENT_UNAVAILABLE_TEXT, type ThreadToolFailure } from "../thread/errors"
 import { loadRefusalTexts, refusalTextsLoaded } from "../thread/refusal-texts"
+import { GATEWAY_RECEIPT_RETENTION_MS } from "../thread/gateway/constants"
 import { hashArgs } from "../thread/gateway/hash-args"
 import { resolveProvenance } from "../thread/gateway/provenance-resolver"
 import type { ToolReceiptBegin } from "../thread/gateway/store-tool-receipts"
@@ -232,7 +233,13 @@ function keepNewest<V extends { readonly settled: boolean }>(held: Map<string, V
  * store never refuses: it forgets the oldest settled receipt.
  */
 function createReceipts(now: () => number): RelayTransportOptions["store"] {
-  type Receipt = { readonly hash: string; settled: boolean; result?: unknown; note?: string }
+  type Receipt = {
+    readonly hash: string
+    readonly expires_at: number
+    settled: boolean
+    result?: unknown
+    note?: string
+  }
   const held = new Map<string, Receipt>()
   const keyOf = (scope: { readonly principal: string; readonly operation: string; readonly idempotency_key: string }) =>
     `${scope.principal}\u0000${scope.operation}\u0000${scope.idempotency_key}`
@@ -241,13 +248,14 @@ function createReceipts(now: () => number): RelayTransportOptions["store"] {
     toolReceiptBegin: async (request): Promise<ToolReceiptBegin> => {
       const known = held.get(keyOf(request))
       if (known === undefined) {
-        keepNewest(held, keyOf(request), { hash: request.args_hash, settled: false })
-        return { kind: "accepted" }
+        const expires_at = request.now + GATEWAY_RECEIPT_RETENTION_MS
+        keepNewest(held, keyOf(request), { hash: request.args_hash, expires_at, settled: false })
+        return { kind: "accepted", expires_at }
       }
       if (known.hash !== request.args_hash) return { kind: "conflict" }
-      if (!known.settled) return { kind: "in_progress" }
+      if (!known.settled) return { kind: "in_progress", expires_at: known.expires_at }
       if (known.note !== undefined) return { kind: "uncertain", error_note: known.note }
-      return { kind: "replay", result: known.result }
+      return { kind: "replay", result: known.result, expires_at: known.expires_at }
     },
     toolReceiptSettle: async (request) => {
       const known = held.get(keyOf(request))
@@ -597,10 +605,14 @@ export function sessionMembers(core: ClientCore): SessionMembers {
       }
       const { delivery } = sent
       switch (delivery.kind) {
-        case "started":
-        case "steered":
-          return ok({ ...base, lane: delivery.kind, ...(delivery.turn_id === "" ? {} : { turn_id: delivery.turn_id }) })
-        case "queued": {
+        case "new_turn":
+        case "steer":
+          return ok({
+            ...base,
+            lane: delivery.kind === "new_turn" ? "started" : "steered",
+            ...(delivery.turn_id === "" ? {} : { turn_id: delivery.turn_id }),
+          })
+        case "follow_up": {
           // A delivery that waits on a wake is offline there; one behind an approval, a hold or the engine-turn cap names it;
           // any other wait is plain queued.
           const wait = delivery.waiting_on
@@ -807,62 +819,60 @@ export function sessionMembers(core: ClientCore): SessionMembers {
     setModel: async (thread, model, opts) => {
       const wanted = splitModel(model)
       if ("kind" in wanted) return wanted
+      // The thread tools' matching body, with set_model scoped to the session: never the device's default model.
+      const switchOn = (control: SessionControl) => setModelOn(control, wanted.modelId, wanted.provider)
+      const value = (result: ThreadToolResult) => ({
+        model: "model" in result && isObject(result.model) ? `${result.model.provider}/${result.model.id}` : model,
+        // #14939: a switch the holder keeps until its next compaction is not in effect yet; say so, never "now uses".
+        ...("model_switch" in result
+          ? {
+              model_switch: result.model_switch,
+              in_effect: {
+                model: `${result.in_effect.model.provider}/${result.in_effect.model.id}`,
+                thinking_level: result.in_effect.thinking_level,
+              },
+              ...("pending" in result
+                ? {
+                    pending: {
+                      model: `${result.pending.model.provider}/${result.pending.model.id}`,
+                      ...(result.pending.thinking_level === undefined
+                        ? {}
+                        : { thinking_level: result.pending.thinking_level }),
+                    },
+                  }
+                : {}),
+            }
+          : {}),
+      })
       return controlled(
         thread,
         opts,
-        // The thread tools' matching body, with set_model scoped to the session: never the device's default model.
         (control, { device, session }, svc) =>
-          setModelOn(
-            {
-              ...control,
-              setModel: async (provider, id, switchOptions) => {
-                const effectId = switchOptions?.effectId
-                const outcome = await legOf(svc).remote.sessions.sessionCommand(device, session, {
-                  type: "set_model",
-                  sessionId: session,
-                  provider,
-                  modelId: id,
-                  scope: "session",
-                  ...(effectId === undefined ? {} : { effectId }),
-                })
-                if (outcome.kind !== "ok") throw new ControlRefusal(outcomeFailure(outcome, device).error)
-                const reply = replyData(outcome.response)
-                return { provider: text(reply["provider"]) ?? provider, id: text(reply["id"]) ?? id }
-              },
+          switchOn({
+            ...control,
+            setModel: async (provider, id, switchOptions) => {
+              const effectId = switchOptions?.effectId
+              const outcome = await legOf(svc).remote.sessions.sessionCommand(device, session, {
+                type: "set_model",
+                sessionId: session,
+                provider,
+                modelId: id,
+                scope: "session",
+                ...(effectId === undefined ? {} : { effectId }),
+              })
+              if (outcome.kind !== "ok") throw new ControlRefusal(outcomeFailure(outcome, device).error)
+              const reply = replyData(outcome.response)
+              return { provider: text(reply["provider"]) ?? provider, id: text(reply["id"]) ?? id }
             },
-            wanted.modelId,
-            wanted.provider,
-          ),
-        (result) => ({
-          model: "model" in result && isObject(result.model) ? `${result.model.provider}/${result.model.id}` : model,
-          // #14939: a switch the holder keeps until its next compaction is not in effect yet; say so, never "now uses".
-          ...("model_switch" in result
-            ? {
-                model_switch: result.model_switch,
-                in_effect: {
-                  model: `${result.in_effect.model.provider}/${result.in_effect.model.id}`,
-                  thinking_level: result.in_effect.thinking_level,
-                },
-                ...("pending" in result
-                  ? {
-                      pending: {
-                        model: `${result.pending.model.provider}/${result.pending.model.id}`,
-                        ...(result.pending.thinking_level === undefined
-                          ? {}
-                          : { thinking_level: result.pending.thinking_level }),
-                      },
-                    }
-                  : {}),
-              }
-            : {}),
-        }),
-        // This device's host sets a model only as its default for every session, never this session's own.
-        async ({ device }) =>
-          remoteFailure(
-            "unsupported",
-            "A session on this device cannot have its own model set from a client yet; its host would change the device's default.",
-            nextActionFor("unsupported"),
-            { details: { feature: "session_model_on_this_device", device } },
+          }),
+        value,
+        // This device's own host takes the same session-scoped set_model (live-surface.ts), through its local control.
+        (target) =>
+          onThisDevice(target.device, (local) =>
+            local.withControl(target, "set the model", async (control) => {
+              const result = await answered(() => switchOn(control))
+              return result.kind === "error" ? fromThread(result.error) : ok(value(result))
+            }),
           ),
       )
     },

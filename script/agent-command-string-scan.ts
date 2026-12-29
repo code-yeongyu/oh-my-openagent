@@ -40,14 +40,17 @@ export function isExcluded(filePath: string): boolean {
 }
 
 /**
- * Occurrence fingerprint for one tracked file.
+ * Occurrence fingerprint for one audited file.
  *
  * Deliberately line-number-free: a release version stamp or a doc edit shifts every line below it, and a
  * line-pinned fingerprint turns that shift into a red release gate. The count keeps the audit sensitive to
  * a NEW legacy command occurrence inside an already-allowlisted file.
  */
 export function fingerprintSource(filePath: string, source: string): string[] {
-  const counts = new Map<string, number>()
+  return formatCounts(countHits(new Map(), filePath, source))
+}
+
+function countHits(counts: Map<string, number>, filePath: string, source: string): Map<string, number> {
   for (const line of source.split("\n")) {
     for (const pattern of [AGENT_COMMAND_RE, HUMAN_COMMAND_RE, BARE_BIN_RE]) {
       for (const match of line.matchAll(pattern)) {
@@ -56,7 +59,19 @@ export function fingerprintSource(filePath: string, source: string): string[] {
       }
     }
   }
+  return counts
+}
+
+function formatCounts(counts: Map<string, number>): string[] {
   return [...counts.entries()].map(([key, count]) => (count === 1 ? key : `${key} x${count}`))
+}
+
+// The omo-sdk build names its shared chunks by content hash, so any SDK edit renames them; one stable name keeps the
+// allowlist about the commands, not the hashes.
+const GENERATED_CHUNK_RE = /(\/runtime\/omo-sdk\/)chunk-[a-z0-9]+-[A-Za-z0-9_-]{16}\.js$/
+
+function auditPath(filePath: string): string {
+  return filePath.replace(GENERATED_CHUNK_RE, "$1chunk-*.js")
 }
 
 export function trackedSourceFiles(workspaceRoot: string): string[] {
@@ -75,7 +90,9 @@ export function trackedSourceFiles(workspaceRoot: string): string[] {
 }
 
 export function collectHits(workspaceRoot: string): string[] {
-  return trackedSourceFiles(workspaceRoot)
-    .flatMap((filePath) => fingerprintSource(filePath, readFileSync(resolve(workspaceRoot, filePath), "utf8")))
-    .sort()
+  const counts = new Map<string, number>()
+  for (const filePath of trackedSourceFiles(workspaceRoot)) {
+    countHits(counts, auditPath(filePath), readFileSync(resolve(workspaceRoot, filePath), "utf8"))
+  }
+  return formatCounts(counts).sort()
 }

@@ -18,7 +18,7 @@ export async function archiveThread(
   const archived = value.archived ?? true
   const located = await locateControl(options, current, value.thread, value.all_scope, callerId)
   if (located.kind === "error") return located.result
-  if (located.kind === "not_live") return notLiveAnswer("control", located)
+  if (located.kind === "ended") return notLiveAnswer("control", located)
   const { control } = located
   if (archived && control.device === undefined && control.thread_id === callerId && (await control.running()))
     return failure(

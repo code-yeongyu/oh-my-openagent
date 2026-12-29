@@ -3,8 +3,13 @@
 import { execFileSync } from "node:child_process"
 import { appendFileSync } from "node:fs"
 import { pathToFileURL } from "node:url"
-import { isRegenerableDevArtifact } from "./regenerable-dev-artifacts.mjs"
-import { isGeneratedReleasePath, isReleaseStatePath, legacyReleaseArtifactPaths } from "./release-state-paths.mjs"
+import {
+  isGeneratedReleasePath,
+  isRegenerableDevArtifact,
+  isReleaseSchemaPath,
+  isReleaseStatePath,
+  legacyReleaseArtifactPaths,
+} from "./release-state-paths.mjs"
 
 // The emergency route of publish.yml (#15779): publish the last release tag plus merged fix PRs without certifying dev's
 // tip. `admit` (gate-reuse, parent and tagged child) resolves the base and the picks and refuses anything main-line
@@ -19,15 +24,16 @@ const TOOLING_PATHS = [
   /^\.github\/workflows\/(?:publish|publish-platform|installer-mirror)\.yml$/,
   /^\.github\/scripts\//,
   /^script\/release-[^/]+$/,
-  /^script\/regenerable-dev-artifacts\.mjs$/,
 ]
 // Lockfiles a cherry-pick may conflict in; the stamp procedure regenerates them, like every generated release path.
 const REGENERATED_ON_STAMP = [/^bun\.lock$/, /^packages\/omo-codex\/plugin\/package-lock\.json$/]
 
 /** Release tooling the hotfix takes from the dispatch commit: the publish workflows and every release script, no tests. */
 const isToolingPath = (path) => TOOLING_PATHS.some((re) => re.test(path)) && !/\.test\.[cm]?[jt]s$/.test(path)
-const isRegeneratedArtifact = (path) => isGeneratedReleasePath(path) || isRegenerableDevArtifact(path)
-const isRegeneratedOnStamp = (path) => isRegeneratedArtifact(path) || REGENERATED_ON_STAMP.some((re) => re.test(path))
+// Ignore dev-built outputs on picks. Only the selected base can determine which outputs the stamp writes.
+const isStampRebuilt = (path) =>
+  isGeneratedReleasePath(path) || isReleaseSchemaPath(path) || isRegenerableDevArtifact(path)
+const isRegeneratedOnStamp = (path) => isStampRebuilt(path) || REGENERATED_ON_STAMP.some((re) => re.test(path))
 
 /** `"15700, #15701 15700"` -> `[15700, 15701]`; throws on anything that is not a list of PR numbers. */
 export function parsePrs(text) {
@@ -151,8 +157,8 @@ export function buildEmergencySource({ baseSha, picks, dispatchSha, branch, git,
           `#${number} (${sha.slice(0, 12)}) does not apply to the base${unmerged.length ? ` (conflicts: ${unmerged.join(", ")})` : ""}. Add the merged PRs it builds on to emergency_prs, or cut a normal release (source_sha for a green dev commit)`,
         )
       }
-      const rebuilt = unmerged.filter(isRegeneratedArtifact)
-      const locks = unmerged.filter((path) => REGENERATED_ON_STAMP.some((re) => re.test(path)))
+      const rebuilt = unmerged.filter(isStampRebuilt)
+      const locks = unmerged.filter((path) => !isStampRebuilt(path))
       if (rebuilt.length > 0) toBase(rebuilt)
       if (locks.length > 0) {
         git(["checkout", "--theirs", "--", ...locks])
@@ -162,7 +168,7 @@ export function buildEmergencySource({ baseSha, picks, dispatchSha, branch, git,
     }
     const rebuilt = git(["diff", "--no-renames", "--name-only", before, "HEAD"])
       .split("\n")
-      .filter((path) => path !== "" && isRegeneratedArtifact(path))
+      .filter((path) => path !== "" && isStampRebuilt(path))
     if (rebuilt.length > 0) {
       toBase(rebuilt)
       git(["-c", "core.editor=true", "commit", "-q", "--amend", "--no-edit", "--allow-empty"])
@@ -181,20 +187,10 @@ export function buildEmergencySource({ baseSha, picks, dispatchSha, branch, git,
   return git(["rev-parse", "HEAD"]).trim()
 }
 
-/**
- * Paths of base..head that are not a pick's own change, release tooling or a release stamp path.
- * @param {{ changed: readonly string[], pickPaths: readonly string[], legacyArtifacts?: readonly string[] }} input
- */
-export function deltaRefusals({ changed, pickPaths, legacyArtifacts = [] }) {
+/** Paths of base..head that are not a pick's own change, release tooling or a release stamp path. */
+export function deltaRefusals({ changed, pickPaths }) {
   const allowed = new Set(pickPaths)
-  const legacy = new Set(legacyArtifacts)
-  const outside = changed.filter(
-    (path) =>
-      !allowed.has(path) &&
-      !isToolingPath(path) &&
-      !isReleaseStatePath(path) &&
-      !legacy.has(path),
-  )
+  const outside = changed.filter((path) => !allowed.has(path) && !isToolingPath(path) && !isReleaseStatePath(path))
   return outside.length === 0
     ? []
     : [
@@ -274,10 +270,11 @@ function cli() {
     }
     const names = (from, to) => git(["diff", "--no-renames", "--name-only", from, to]).split("\n").filter(Boolean)
     const pickPaths = picks.flatMap(({ sha }) => names(`${sha}^1`, sha))
+    const changed = names(env.BASE_SHA, env.HEAD_SHA)
+    const legacyArtifacts = legacyReleaseArtifactPaths(env.BASE_SHA, changed)
     const refusals = deltaRefusals({
-      changed: names(env.BASE_SHA, env.HEAD_SHA),
+      changed: changed.filter((path) => !legacyArtifacts.has(path)),
       pickPaths,
-      legacyArtifacts: [...legacyReleaseArtifactPaths(env.BASE_SHA)],
     })
     if (refusals.length > 0) fail(refusals)
     return log(

@@ -2,6 +2,7 @@ import { hasMigrationMarker } from "@oh-my-opencode/omo-config-core"
 import { parse } from "jsonc-parser/lib/esm/main.js"
 import { existsSync, readFileSync } from "node:fs"
 import { join } from "node:path"
+import { omoHomeDir } from "@oh-my-opencode/utils/home-directory"
 
 import { REASONING_UNIFICATION_MIGRATION_ID } from "../../../config-migration"
 import { CHECK_IDS, CHECK_NAMES } from "../framework/constants"
@@ -77,7 +78,8 @@ function migrateFixSuffix(parsed: unknown): string {
 function userConfigPaths(): readonly string[] {
   const home = process.env.HOME ?? process.env.USERPROFILE
   if (home === undefined || home.length === 0) return []
-  return [join(home, ".omo", "omo.jsonc"), join(home, ".omo", "omo.json")]
+  const omoHome = omoHomeDir(process.env, home)
+  return [join(omoHome, "omo.jsonc"), join(omoHome, "omo.json")]
 }
 
 export async function checkDeprecatedReasoningKeys(): Promise<CheckResult> {

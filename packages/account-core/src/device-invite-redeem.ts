@@ -1,5 +1,6 @@
 import { lstat, readFile, rm } from "node:fs/promises"
 import { join } from "node:path"
+import { omoHomeDir } from "@oh-my-opencode/utils/home-directory"
 import {
   makeDir,
   type OwnerOnlyPass,
@@ -42,7 +43,7 @@ export function pendingInviteKeysFile(
   secure: SecureFile = platformSecure,
   pass: OwnerOnlyPass | undefined = secure === platformSecure ? windowsOwnerOnly : undefined,
 ): PendingInviteKeys {
-  const dir = join(home, ".omo", "device-invite")
+  const dir = join(omoHomeDir(process.env, home), "device-invite")
   const path = join(dir, `${sha256Hex(api).slice(0, 32)}.json`)
   // Where a verified owner-only pass exists (Windows), the dir and the file go through it together, in one PowerShell
   // process, instead of one secure call each (four PowerShell starts per call, #15784); elsewhere `secure` per entry.

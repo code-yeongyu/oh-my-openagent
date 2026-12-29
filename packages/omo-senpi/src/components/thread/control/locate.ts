@@ -29,24 +29,34 @@ export async function locateControl(
   address: string,
   allScope: boolean | undefined,
   callerId: string,
+  purpose: "control" | "read" = "control",
 ): Promise<LocatedControl> {
   // Decision 0027: the entries are the ones a send resolves against, session files no engine runs included, so every
   // tool finds the thread a send finds. A thread id no device lists gets the per-device probe (A4.3.3, #13215): a
-  // session another device holds but runs nowhere is its ended row, so it answers not_live there as here.
+  // session another device holds but runs nowhere is its ended row, so it answers as ended there as here.
   const localFor = sendBookFor(options, current)
   const entries = localFor(address)
-  const resolved = await resolve(
-    { remote: options.remote, workspace: options.callerWorkspaceRoot(), book: localFor },
-    address,
-    {
-      operation: "control",
-      principal: principalOf(callerId),
-      scope: { all_scope: allScope },
-      probe: true,
-      need: "online",
-      ...(options.sessionFileApprovesHere === true ? { file_here: "local" as const } : {}),
-    },
-  )
+  const sources = { remote: options.remote, workspace: options.callerWorkspaceRoot(), book: localFor }
+  const request = {
+    operation: "control",
+    principal: principalOf(callerId),
+    scope: { all_scope: allScope },
+    probe: true,
+    need: "online",
+    ...(options.sessionFileApprovesHere === true ? { file_here: "local" as const } : {}),
+  } as const
+  let resolved = await resolve(sources, address, request)
+  // #17115: only a read of an exact local id can use the transcript when the relay is unavailable.
+  // Reapply caller and scope checks. Known holder conflicts (#15246) and mutations keep the account decision.
+  if (
+    purpose === "read" &&
+    resolved.kind === "error" &&
+    resolved.code === "device_unavailable" &&
+    entries.some((entry) => entry.thread_id === address && entry.status === "resumable")
+  ) {
+    const local = await resolve({ ...sources, remote: undefined }, address, request)
+    if (local.kind === "ok" && local.id === address) resolved = local
+  }
   // Every refusal here comes before any check that would change something, so none is the outcome of a key (#14323).
   if (resolved.kind === "error") return { kind: "error", result: unacted({ kind: "error", error: resolved }) }
   if (resolved.holder.kind === "device" && options.remote !== undefined) {
@@ -60,7 +70,7 @@ export async function locateControl(
     // A thread whose endpoint answered but was refused for its host's identity is not ended: the refusal is the answer.
     const refusal = addressBook(options, current).find((entry) => entry.thread_id === resolved.id)?.identity_refusal
     if (refusal !== undefined) throw refusal
-    return { kind: "not_live", thread_id: resolved.id, title: resolved.entry.name }
+    return { kind: "ended", thread_id: resolved.id, title: resolved.entry.name }
   }
   if (session.status === "opening")
     return {

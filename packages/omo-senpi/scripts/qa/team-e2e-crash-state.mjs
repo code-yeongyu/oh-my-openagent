@@ -1,4 +1,6 @@
-import { existsSync, utimesSync, writeFileSync } from "node:fs"
+import { spawnSync } from "node:child_process"
+import { createHash } from "node:crypto"
+import { existsSync, readFileSync, utimesSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 
 import {
@@ -122,13 +124,40 @@ function ageCrashReservation(sandbox, target) {
   return true
 }
 
+function hostWorkerPid(sandbox, socket) {
+  if (typeof socket !== "string" || socket.length === 0) return undefined
+  const endpointDir = join(
+    sandbox.agentDir,
+    "rpc-host-daemon",
+    createHash("sha256").update(socket).digest("hex").slice(0, 16),
+  )
+  let supervisor
+  try {
+    const pointer = JSON.parse(readFileSync(join(endpointDir, "host.pid"), "utf8"))
+    const generation = JSON.parse(readFileSync(join(endpointDir, pointer.generation_dir, "host.pid"), "utf8"))
+    supervisor = typeof generation?.pid === "number" ? generation.pid : undefined
+  } catch {
+    return undefined
+  }
+  if (supervisor === undefined) return undefined
+  if (process.platform !== "win32") {
+    const probe = spawnSync("pgrep", ["-P", String(supervisor)], { encoding: "utf8" })
+    const childPid = (probe.stdout ?? "")
+      .split(/\r?\n/)
+      .map((line) => Number(line.trim()))
+      .find((value) => Number.isInteger(value) && value > 0)
+    if (childPid !== undefined) return childPid
+  }
+  return supervisor
+}
+
 function readCrashTarget(sandbox, markerPath) {
   const marker = readJsonIfPresent(markerPath)
   const messageId = typeof marker?.messageId === "string" ? marker.messageId : undefined
   const runId = discoverRunIds(sandbox)[0]
   const taskId = runId === undefined ? undefined : memberTaskId(sandbox, runId, "crash")
   const record = taskId === undefined ? undefined : taskRecord(sandbox, taskId)
-  const pid = typeof record?.pid === "number" ? record.pid : undefined
+  const pid = typeof record?.pid === "number" ? record.pid : hostWorkerPid(sandbox, record?.host_session?.socket)
   const leadSessionId = typeof record?.parent_session_id === "string" ? record.parent_session_id : undefined
   return {
     ready:

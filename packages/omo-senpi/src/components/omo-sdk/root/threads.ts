@@ -30,7 +30,7 @@ export const isAbsoluteFileUrl = (value: string): boolean => {
 // A store extension operation that throws (its store failed unexpectedly) answers internal_error with fixed text: the
 // exception's own message and stack can carry what the store held, so they never reach the caller.
 // With no account surface there is no listing to read the row from: answered with the code the remote client's resolve
-// answers when this device is signed out (remote/codes.ts: signed_out is host_unavailable).
+// answers when this device is signed out (remote/codes.ts: signed_out is device_unavailable).
 // A session's answer never carries an unexpected exception's text (the B8 echo of the thread core's thrown(), admitted
 // only for a script and a person until slice T1b removes it): internal_error is answered with fixed text.
 /** The fixed answer for an unexpected exception (security ruling B8): no exception text in any field. */
@@ -82,18 +82,24 @@ export function threadsNamespace(options: ThreadNamespaceInput): NamespaceServin
   })
   const { use, runtimeOf, disposing, dispose, withOperator } = access
   const resolvedDevice = deviceResolution(access)
-  const restricted = restrictedThreadSurface(options.principal, access, resolvedDevice)
+  const restricted = restrictedThreadSurface(options.principal, access, resolvedDevice, options.ports?.remoteTimers)
   if (restricted) return restricted
   const members: Members = {
     ...Object.fromEntries(
       (
         [
           "threads.archive",
+          "threads.entries",
+          "threads.messages",
+          "threads.get",
+          "threads.wait",
+          "threads.unload",
           "threads.setReasoning",
           "threads.close",
           "threads.rename",
           "threads.handoff",
           "threads.interrupt",
+          "threads.restart",
           "threads.retract",
           "threads.setModel",
         ] as const
@@ -135,10 +141,13 @@ export function threadsNamespace(options: ThreadNamespaceInput): NamespaceServin
       if (!row.ran) return row.refusal
       return await loadedThreadCall((o) => o.resolveAnswer(row.value))
     },
-    "threads.locate": async (input) =>
-      answered(
+    "threads.locate": async (input, opts) => {
+      const signal = waitSignal(opts ?? {}, options.ports?.remoteTimers)
+      if (signal?.aborted) return stoppedBy(signal)
+      return answered(
         await use(async (core) => {
-          const located = await core.locate(input)
+          const located = await core.locate(input, undefined, signal)
+          if (signal?.aborted) return stoppedBy(signal)
           if (located.kind === "error") return threadFailure(located.error)
           return {
             kind: "ok" as const,
@@ -146,7 +155,8 @@ export function threadsNamespace(options: ThreadNamespaceInput): NamespaceServin
             located: located.thread,
           }
         }),
-      ),
+      )
+    },
     // A host or relay read whose core takes no signal is raced (ROOT_RACED_CALLS); one that throws can carry what its
     // connection held, so it answers fixed text (ruling B8).
     "threads.harnesses": answeredInTime(async () => {
@@ -262,9 +272,9 @@ export function threadsNamespace(options: ThreadNamespaceInput): NamespaceServin
             const failure: OmoFailure = {
               kind: "error",
               error: {
-                code: "host_unavailable",
+                code: "device_unavailable",
                 message: "The daemon's host refused the warm request.",
-                next_action: OMO_CODE_REGISTRY.host_unavailable.next_action,
+                next_action: OMO_CODE_REGISTRY.device_unavailable.next_action,
               },
             }
             return failure

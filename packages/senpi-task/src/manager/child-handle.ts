@@ -9,6 +9,7 @@ import type {
   RpcEntriesResult,
   RpcSpawnSpec,
   RpcSwitchSessionResult,
+  TerminateOptions,
 } from "../runners/types"
 import type { SuspensionReason, TaskStatus } from "../state"
 import type { ChildExtensionListener } from "../runners/child-extension-events"
@@ -80,6 +81,8 @@ export type ManagedChildHandle = {
   markStopping?(): void
   // Host-session: the host answered this child's end of its session (omo#11765).
   hostEndAnswered?(): boolean
+  // Host-session: in-flight confirmed close that outlived closeGraceMs while still listening (#17468).
+  pendingHostEnd?(): { readonly settled: Promise<boolean>; readonly cancel: () => Promise<void> } | undefined
   // Host-session: publish `task_status` in the session's context while still attached (omo#10778).
   publishTaskStatus?(status: TaskStatus): Promise<void>
   // Stop it once reachable, before it runs anything else; resolves once it has ended on this side.
@@ -107,7 +110,7 @@ export type ManagedChildHandle = {
   // Partial assistant text captured so far (used by interrupt to preserve work-in-progress).
   lastAssistantText(): string | undefined
   lastSeen?(): number | undefined
-  terminate?(): Promise<void>
+  terminate?(options?: TerminateOptions): Promise<void>
   dispose(): Promise<void>
 }
 
@@ -160,6 +163,7 @@ export function adaptRpcHandle(handle: RpcChildHandle): ManagedChildHandle {
           transportRecovering: () => handle.transportRecovering(),
           markStopping: () => handle.markStopping(),
           hostEndAnswered: () => handle.hostEndAnswered(),
+          ...(handle.pendingHostEnd === undefined ? {} : { pendingHostEnd: () => handle.pendingHostEnd?.() }),
           publishTaskStatus: (status: TaskStatus) => handle.publishTaskStatus(status),
           stopWhenReachable: () => handle.stopWhenReachable(),
           onReconciled: (listener: (notice: ReconciledTurnNotice) => void) => handle.onReconciled(listener),
@@ -182,7 +186,7 @@ export function adaptRpcHandle(handle: RpcChildHandle): ManagedChildHandle {
     ...(getEntries === undefined ? {} : { getEntries: (since?: string) => getEntries(since) }),
     lastAssistantText: () => handle.lastAssistantText(),
     lastSeen: () => handle.lastSeen(),
-    terminate: () => handle.terminate(),
+    terminate: (options) => handle.terminate(options),
     dispose: () => handle.dispose(),
   }
 }

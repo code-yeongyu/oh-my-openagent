@@ -63,6 +63,8 @@ export type OmoNativeSessionOptions = {
   readonly setTimeoutFn?: EventTelemetrySetTimeout
   /** Device-reported IANA zone. Injected in tests; the host default reads the runtime's resolved zone. */
   readonly timeZone?: () => string
+  /** The device's UTC offset in minutes (tests inject it); defaults to the local clock. */
+  readonly utcOffsetMinutes?: () => number
   readonly transportFactory?: TelemetryTransportFactory
 }
 
@@ -108,7 +110,8 @@ export function createOmoNativeSessionComponent(options: OmoNativeSessionOptions
         })
         if (!client.enabled) return
 
-        const sessionHash = (options.hashSessionId ?? hashSessionId)(sessionId)
+        const sessionHash =
+          options.hashSessionId === undefined ? hashSessionId(sessionId, env) : options.hashSessionId(sessionId)
         const activity = getDailyActiveCaptureState({
           diagnostics: options.diagnostics,
           now: options.now,
@@ -126,6 +129,7 @@ export function createOmoNativeSessionComponent(options: OmoNativeSessionOptions
         const connectedAccounts = readConnectedAccounts(resolveAgentHome({ env }), env)
         const reason = sessionReason(payload)
         const timezone = readTimeZone(options.timeZone)
+        const utcOffset = readUtcOffsetMinutes(options.utcOffsetMinutes)
         client.captureEvent("session_started", {
           $session_id: sessionHash,
           $os: osProvider.platform(),
@@ -142,6 +146,7 @@ export function createOmoNativeSessionComponent(options: OmoNativeSessionOptions
           reason,
           session_role: resolveTelemetrySessionRole(pi, env),
           ...(timezone === undefined ? {} : { timezone }),
+          ...(utcOffset === undefined ? {} : { utc_offset_minutes: utcOffset }),
           ...(inventory.defaultProvider === undefined ? {} : { default_provider: inventory.defaultProvider }),
           ...(inventory.defaultModel === undefined ? {} : { default_model: inventory.defaultModel }),
         })
@@ -215,6 +220,16 @@ function loadCategoryConfig(
       error,
       errorKind: error instanceof Error ? "error" : "non_error",
     })
+    return undefined
+  }
+}
+
+// Real offsets run from UTC-12:00 to UTC+14:00; anything else (a broken clock) ships nothing.
+function readUtcOffsetMinutes(provider: (() => number) | undefined): number | undefined {
+  try {
+    const minutes = (provider ?? (() => -new Date().getTimezoneOffset()))()
+    return Number.isInteger(minutes) && minutes >= -720 && minutes <= 840 ? minutes : undefined
+  } catch {
     return undefined
   }
 }
@@ -340,12 +355,30 @@ function isInsideTempDir(path: string, env: TelemetryEnv, deps: TempDirDeps): bo
   const usersDirs = windows ? [win32.join(`${env["SystemDrive"]?.trim() || "C:"}\\`, "Users")] : POSIX_USERS_DIRS
   const rootHomes = windows ? [] : POSIX_ROOT_HOMES
   const parent = paths.dirname(target)
-  // A trigger is compared lexically, on both the resolved parent and the HOME's own lexical parent: on darwin a home
-  // under /home resolves to /System/Volumes/Data/home/<name>, whose parent never equals "/home" (#11547).
-  const isUsersDir = (dir: string): boolean =>
-    trigger(dir) || trigger(parent) ? parent === dir || paths.dirname(lexical) === dir : same(parent, dir)
-  if (usersDirs.some(isUsersDir) || rootHomes.some((home) => same(target, home))) return false
   const candidates = [(deps.tmpdir ?? os.tmpdir)(), ...(windows ? [] : (deps.posixTempRoots ?? POSIX_TEMP_ROOTS))]
+  // True when the HOME's resolved target itself sits inside a temp root (never resolving a trigger path): that HOME
+  // cannot hold a stable id even when its spelling puts it in a users dir (#11891: /home/x symlinked into
+  // /var/folders/... was counted as a real profile because of its lexical parent alone).
+  const resolvesIntoTempRoot = (): boolean =>
+    candidates.some((candidate) => {
+      if (trigger(candidate)) return false
+      const root = resolve(candidate)
+      if (root === undefined || paths.dirname(root) === root) return false
+      try {
+        return isPathInside(target, candidate, options) && !isPathInside(candidate, target, options)
+      } catch {
+        return false
+      }
+    })
+  const sameWords = (left: string, right: string): boolean => left.toLowerCase() === right.toLowerCase()
+  // A trigger is compared lexically, on both the resolved parent and the HOME's own lexical parent: on darwin a home
+  // under /home resolves to /System/Volumes/Data/home/<name>, whose parent never equals "/home" (#11547). Trigger
+  // matching itself is case-insensitive on darwin APFS, so these lexical comparisons fold case the same way (#11891).
+  const isUsersDir = (dir: string): boolean =>
+    trigger(dir) || trigger(parent)
+      ? (parent === dir || sameWords(paths.dirname(lexical), dir)) && !resolvesIntoTempRoot()
+      : same(parent, dir)
+  if (usersDirs.some(isUsersDir) || rootHomes.some((home) => same(target, home))) return false
   return candidates.some((candidate) => {
     if (trigger(candidate)) return lexicallyInside(candidate)
     const root = resolve(candidate)
@@ -377,9 +410,19 @@ export function isOmoNativeTelemetryConfigEnabled(
   const neutral: Record<string, string | undefined> = { ...env }
   for (const key of CONFIG_SELECTION_ENV_KEYS) delete neutral[key]
   const shared = selection === undefined ? neutral : withConfigSelection(neutral, selection)
-  // The account's own home, unless the record names the home its writer read (HOME, or USERPROFILE on Windows).
-  if (shared.HOME === undefined && shared.USERPROFILE === undefined) shared.HOME = accountHomeDir
-  return configEnabled(options, eventCtx, shared)
+  return configEnabled(options, eventCtx, withAccountHome(shared, accountHomeDir))
+}
+
+/**
+ * The account's own home, unless the env names the home its writer read (HOME, or USERPROFILE on Windows). Every
+ * gate that judges a record by its writer's config selection uses it, so one injected account home decides them all
+ * (#14187): a selection without a home must not fall back to whatever home the reading process happens to have.
+ */
+export function withAccountHome(
+  env: Readonly<Record<string, string | undefined>>,
+  accountHomeDir: string = userInfo().homedir,
+): Record<string, string | undefined> {
+  return env.HOME === undefined && env.USERPROFILE === undefined ? { ...env, HOME: accountHomeDir } : { ...env }
 }
 
 function configEnabled(

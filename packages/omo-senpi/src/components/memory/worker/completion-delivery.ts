@@ -10,6 +10,7 @@ import {
 } from "./completion-contracts"
 import { readCompletionRecord, writeCompletionRecord } from "./completion-records"
 import { failureFingerprint } from "./failure-detail"
+import { readCachedRecords } from "./health"
 import { readReflectionRecap } from "./reflection-recap"
 
 const DETAILED_DRAIN_LIMIT = 5
@@ -30,7 +31,10 @@ export async function consumePendingReflectionCompletions(
   }
 
   const pending: ReflectionCompletionRecord[] = []
-  for (const name of names) {
+  const scanned = await readCachedRecords(completionsDir, names)
+  for (const [index, name] of names.entries()) {
+    // One the health reader cannot read is still tried here, such as an outcome a newer version wrote.
+    if (scanned[index]?.record?.pending === false) continue
     const record = await readCompletionRecord(join(completionsDir, name))
     if (record?.identity === identity && record.delivery.status === "pending") pending.push(record)
   }
@@ -40,11 +44,15 @@ export async function consumePendingReflectionCompletions(
   const fresh = pending.filter((record) => Date.parse(record.finishedAt) >= cutoff)
   const stale = pending.filter((record) => Date.parse(record.finishedAt) < cutoff)
   const consumed: ReflectionCompletionRecord[] = []
-  for (const record of fresh.slice(0, DETAILED_DRAIN_LIMIT)) {
-    consumed.push(await deliverReflectionCompletion(completionsDir, record, live))
+  const collapsed: ReflectionCompletionRecord[] = []
+  for (const [index, record] of fresh.entries()) {
+    if (index < DETAILED_DRAIN_LIMIT || (record.droppedCount ?? 0) > 0) {
+      consumed.push(await deliverReflectionCompletion(completionsDir, record, live))
+    } else {
+      collapsed.push(record)
+    }
   }
 
-  const collapsed = fresh.slice(DETAILED_DRAIN_LIMIT)
   if (collapsed.length > 0) {
     live.api.appendEntry(REFLECTION_SUMMARY_ENTRY_TYPE, summarize(collapsed))
     for (const record of collapsed) consumed.push(await markDelivered(completionsDir, record, live.sessionId))

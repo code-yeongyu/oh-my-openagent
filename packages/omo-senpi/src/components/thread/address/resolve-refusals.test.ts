@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test"
 import { resolveAddress, type ResolveOptions } from "."
 import { withCallDeadline } from "../../call-budget/call-deadline"
 import { UNKNOWN_CALLER } from "../tools/ports"
-import { B, B_TWIN, OFF, QUIET, T, createTwoDevices, type TwoDeviceOptions } from "./testing/two-devices"
+import { B, B_TWIN, HERE, OFF, QUIET, T, createTwoDevices, type TwoDeviceOptions } from "./testing/two-devices"
 
 const cleanups: Array<() => Promise<void>> = []
 afterEach(async () => {
@@ -66,21 +66,21 @@ describe("#given the refusal table of design section 5 #when each condition is m
       "no thread is named so",
       {},
       { plan: "offline" },
-      { code: "host_unavailable", details: { state: "offline" } },
+      { code: "device_unavailable", details: { state: "offline" } },
     ],
     [
       "a name on B while B misses the listing round",
       "beta",
       {},
       { incomplete: true },
-      { code: "host_unavailable", details: { reason: "listing_incomplete", devices: [B.id] } },
+      { code: "device_unavailable", details: { reason: "listing_incomplete", devices: [B.id] } },
     ],
     [
       "a device-qualified name on B while B misses the listing round",
       `${B.id}/beta`,
       {},
       { incomplete: true },
-      { code: "host_unavailable", details: { reason: "listing_incomplete", devices: [B.id] } },
+      { code: "device_unavailable", details: { reason: "listing_incomplete", devices: [B.id] } },
     ],
     [
       "a name B does not hold, B answered",
@@ -124,10 +124,25 @@ describe("#given the refusal table of design section 5 #when each condition is m
 
   test("#given B missed the round #when a name misses #then the message names the devices that did not answer and points at thread_list", async () => {
     const resolved = await resolve("no thread is named so", {}, { incomplete: true })
-    expect(resolved).toMatchObject({ kind: "error", code: "host_unavailable", details: { devices: [B.id] } })
+    expect(resolved).toMatchObject({ kind: "error", code: "device_unavailable", details: { devices: [B.id] } })
     if (resolved.kind !== "error") throw new Error("expected a refusal")
     expect(resolved.message).toContain(B.id)
     expect(resolved.next_action).toContain("thread_list")
+  })
+
+  test("#given this device's service holds other devices' answers (service_degraded, streams_not_ready) #when B misses the round #then the refusal names this device as the cause, local_relay_not_ready, not B as slow (#15128)", async () => {
+    const held = { plan: "service_degraded", statusDetail: "streams_not_ready" }
+    expect(await resolve("no thread is named so", {}, { ...held, incomplete: true })).toMatchObject({
+      kind: "error",
+      code: "device_unavailable",
+      details: { reason: "local_relay_not_ready", device: HERE.id, state: "service_degraded", devices: [B.id] },
+    })
+    // A device whose answer did arrive still resolves: the relay is connected, the call goes on.
+    expect(await resolve(T.bLive, {}, held)).toMatchObject({ kind: "ok", thread: T.bLive })
+    // Another degraded cause is still the relay failing here, refused before any device is asked.
+    expect(
+      await resolve("no thread is named so", {}, { plan: "service_degraded", statusDetail: "inbox_stalled" }),
+    ).toMatchObject({ kind: "error", code: "device_unavailable", details: { state: "service_degraded" } })
   })
 
   test("#given B answered one round and missed the next #when its thread is resolved by id #then the remembered device is named", async () => {
@@ -137,7 +152,7 @@ describe("#given the refusal table of design section 5 #when each condition is m
     expect(await resolveAddress(context, T.bLive, {})).toMatchObject({ kind: "ok", thread: T.bLive })
     expect(await resolveAddress(context, T.bLive, {})).toMatchObject({
       kind: "error",
-      code: "host_unavailable",
+      code: "device_unavailable",
       details: { reason: "listing_incomplete", devices: [B.id] },
     })
   })
@@ -149,11 +164,15 @@ describe("#given the refusal table of design section 5 #when each condition is m
     expect(await resolveAddress(context, T.bLive, {})).toMatchObject({ kind: "ok", thread: T.bLive })
     expect(await resolveAddress(context, T.bLive, {})).toMatchObject({
       kind: "error",
-      code: "host_unavailable",
+      code: "device_unavailable",
       details: { reason: "listing_incomplete", devices: [B.id] },
     })
     const never = await resolveAddress(context, T.nowhere, {})
-    expect(never).toMatchObject({ kind: "error", code: "host_unavailable", details: { reason: "listing_incomplete" } })
+    expect(never).toMatchObject({
+      kind: "error",
+      code: "device_unavailable",
+      details: { reason: "listing_incomplete" },
+    })
     const devices = never.kind === "error" ? (never.details?.["devices"] as readonly string[] | undefined) : undefined
     expect([...(devices ?? [])].sort()).toEqual([B.id, QUIET.id].sort())
   })
@@ -176,10 +195,10 @@ describe("#given a thread id nothing lists #when the per-device probe runs #then
     })
   })
 
-  test("#given B does not answer the probe #when probed #then host_unavailable device_unanswered names B", async () => {
+  test("#given B does not answer the probe #when probed #then device_unavailable device_unanswered names B", async () => {
     expect(await resolve(T.nowhere, { probe: true }, { probe: true, silent: [B.id] })).toMatchObject({
       kind: "error",
-      code: "host_unavailable",
+      code: "device_unavailable",
       details: { reason: "device_unanswered", devices: [B.id] },
     })
   })
@@ -195,7 +214,7 @@ describe("#given a thread id nothing lists #when the per-device probe runs #then
 
     expect(resolved).toMatchObject({
       kind: "error",
-      code: "host_unavailable",
+      code: "device_unavailable",
       details: { reason: "device_unanswered", devices: [B.id] },
     })
     expect(two.account.lookups.filter((lookup) => lookup.device === B.id)).toHaveLength(1)
@@ -223,7 +242,7 @@ describe("#given an approved reply pinned to its sender's device #when it resolv
       { device: B.id, thread: T.nowhere },
       { probe: true, silent: [B.id] },
       // #14280: a silent probe keeps the service's own reason.
-      { kind: "error", code: "host_unavailable", details: { reason: "host_not_answering", devices: [B.id] } },
+      { kind: "error", code: "device_unavailable", details: { reason: "host_not_answering", devices: [B.id] } },
     ],
     [
       "B answered and holds no such thread",
@@ -237,7 +256,7 @@ describe("#given an approved reply pinned to its sender's device #when it resolv
       {},
       {
         kind: "error",
-        code: "host_unavailable",
+        code: "device_unavailable",
         details: { reason: "wake_unavailable", device: B.id, thread: T.nowhere },
       },
     ],
@@ -263,19 +282,19 @@ describe("#given <device>/<thread id> on B that B's listing does not show #when 
     [
       "B did not answer the probe",
       { probe: true, silent: [B.id] },
-      { kind: "error", code: "host_unavailable", details: { reason: "host_not_answering", device: B.id } },
+      { kind: "error", code: "device_unavailable", details: { reason: "host_not_answering", device: B.id } },
       T.nowhere,
     ],
     [
       "this device's service carries no wake, so B cannot be asked",
       {},
-      { kind: "error", code: "host_unavailable", details: { reason: "wake_unavailable", device: B.id } },
+      { kind: "error", code: "device_unavailable", details: { reason: "wake_unavailable", device: B.id } },
       T.nowhere,
     ],
     [
       "B missed this listing round",
       { probe: true, incomplete: true },
-      { kind: "error", code: "host_unavailable", details: { reason: "listing_incomplete", device: B.id } },
+      { kind: "error", code: "device_unavailable", details: { reason: "listing_incomplete", device: B.id } },
       T.nowhere,
     ],
   ] as const)("%s", async (_label, setup, expected, thread) => {

@@ -2,18 +2,27 @@
 // imported through `#omo-feedback-runtime` on first use (see runtime-loader.ts). The entry bundle keeps only the
 // command and RPC shells; collection, draft building, the draft store, the upload and the TUI command flow live here.
 
+import { savePending, retryPending } from "./pending"
 import { randomUUID } from "node:crypto"
 import { createCredentialStore, type CredentialStore, quietNotice, SignInError } from "@oh-my-opencode/account-core"
 import type { ComponentLogger } from "../../extension/types"
 
-import { collectHostSections, type HostSessionView } from "./collect-host"
-import { buildDraft, type CollectedSection, type FeedbackDraft, type FeedbackKind, type UploadRedactor } from "./draft"
+import { collectHostSections, identityHashesAllowed, type HostSessionView } from "./collect-host"
+import {
+  buildDraft,
+  byteLength,
+  type CollectedSection,
+  type FeedbackDraft,
+  type FeedbackKind,
+  type UploadRedactor,
+} from "./draft"
 import {
   feedbackUploadsDisabled,
   submitReport,
   type ReportClient,
   type ReportTransport,
   type SubmitResult,
+  type SubmitOptions,
 } from "./submit"
 
 const DRAFT_TTL_MS = 30 * 60 * 1000
@@ -62,7 +71,7 @@ export interface FeedbackCoreConfig {
 
 export interface FeedbackCore {
   prepare(session: FeedbackSessionLike | undefined, input: unknown, redact: UploadRedactor): Promise<FeedbackDraft>
-  submit(input: unknown, redact: UploadRedactor): Promise<SubmitResult>
+  submit(input: unknown, redact: UploadRedactor, capture?: SubmitOptions["capture"]): Promise<SubmitResult>
 }
 
 interface StoredDraft {
@@ -70,7 +79,22 @@ interface StoredDraft {
   readonly client: ReportClient
   readonly installHash?: string
   readonly sessionHash?: string
+  /** The session cwd the hashes' consent was read for; submit reads it again for the same scope. */
+  readonly cwd?: string
   readonly expiresAt: number
+}
+
+/** The draft without the identity lines that carry a withheld hash, so the value leaves the machine nowhere. */
+const withoutIdentityHashes = (draft: FeedbackDraft, hashes: readonly string[]): FeedbackDraft => {
+  const sections = draft.sections.map((section) => {
+    if (section.id !== "identity") return section
+    const text = section.text
+      .split("\n")
+      .filter((line) => !hashes.some((hash) => line.includes(hash)))
+      .join("\n")
+    return { ...section, text, bytes: byteLength(text) }
+  })
+  return { ...draft, sections, totalBytes: sections.reduce((sum, section) => sum + section.bytes, 0) }
 }
 
 const sessionView = async (ctx: FeedbackSessionLike | undefined): Promise<HostSessionView | undefined> => {
@@ -211,12 +235,17 @@ export function createFeedbackCore(config: FeedbackCoreConfig): FeedbackCore {
       },
       ...(host.installHash === undefined ? {} : { installHash: host.installHash }),
       ...(host.sessionHash === undefined ? {} : { sessionHash: host.sessionHash }),
+      ...(view?.cwd === undefined ? {} : { cwd: view.cwd }),
       expiresAt: now().getTime() + DRAFT_TTL_MS,
     })
     return draft
   }
 
-  const submit = async (input: unknown, redact: UploadRedactor): Promise<SubmitResult> => {
+  const submit = async (
+    input: unknown,
+    redact: UploadRedactor,
+    capture?: SubmitOptions["capture"],
+  ): Promise<SubmitResult> => {
     const draftId: unknown = Reflect.get(Object(input), "draftId")
     const stored = typeof draftId === "string" ? drafts.get(draftId) : undefined
     if (stored === undefined) return { kind: "refused", reason: "unavailable" }
@@ -224,8 +253,15 @@ export function createFeedbackCore(config: FeedbackCoreConfig): FeedbackCore {
     const description: unknown = Reflect.get(Object(input), "description")
     const accessToken: unknown = Reflect.get(Object(input), "accessToken")
     const idempotencyKey: unknown = Reflect.get(Object(input), "idempotencyKey")
+    // Consent is read again at send time, fresh, through the gate prepare used: a withdrawal after the draft was
+    // prepared drops the hashes (and their identity lines) and the rest of the report is still sent (#11638).
+    const captured = [stored.installHash, stored.sessionHash].filter((hash): hash is string => hash !== undefined)
+    const keepHashes =
+      captured.length > 0 &&
+      identityHashesAllowed({ env, ...(stored.cwd === undefined ? {} : { session: { cwd: stored.cwd } }) })
     const result = await submitReport({
-      draft: stored.draft,
+      ...(capture ? { capture } : {}),
+      draft: keepHashes || captured.length === 0 ? stored.draft : withoutIdentityHashes(stored.draft, captured),
       kind: kind === "feedback" || kind === "other" ? kind : "bug",
       description: typeof description === "string" ? description : "",
       redact,
@@ -235,8 +271,8 @@ export function createFeedbackCore(config: FeedbackCoreConfig): FeedbackCore {
       apiOrigin: config.apiOrigin(),
       accessToken: typeof accessToken === "string" ? accessToken : null,
       transport: config.transport,
-      ...(stored.installHash === undefined ? {} : { installHash: stored.installHash }),
-      ...(stored.sessionHash === undefined ? {} : { sessionHash: stored.sessionHash }),
+      ...(!keepHashes || stored.installHash === undefined ? {} : { installHash: stored.installHash }),
+      ...(!keepHashes || stored.sessionHash === undefined ? {} : { sessionHash: stored.sessionHash }),
       ...(typeof idempotencyKey === "string" ? { idempotencyKey } : {}),
     })
     if (result.kind === "refused" && (result.reason === "service-rejected" || result.reason === "service-unavailable"))
@@ -262,7 +298,8 @@ export interface FeedbackCommand {
   readonly env: Readonly<Record<string, string | undefined>>
   readonly credentialStore?: CredentialStore
   readonly prepare: () => Promise<FeedbackDraft>
-  readonly submit: (input: unknown) => Promise<SubmitResult>
+  readonly submit: (input: unknown, capture: NonNullable<SubmitOptions["capture"]>) => Promise<SubmitResult>
+  readonly replay: Pick<SubmitOptions, "transport" | "stateDir" | "redact"> & { cwd?: string }
 }
 
 /** The TUI flow behind /feedback and /bug: describe, see the notice, optionally see exactly what is sent, then Send. */
@@ -274,7 +311,13 @@ export async function runFeedbackCommand({
   credentialStore,
   prepare,
   submit,
+  replay,
 }: FeedbackCommand): Promise<void> {
+  const apiOrigin = env.OMO_SERVICE_API_URL ?? "https://api.omo.dev"
+  if (/^retry(?:\s|$)/.test(args.trim())) {
+    const { token } = await cliAccessToken(apiOrigin, env, credentialStore)
+    return retryPending({ ...replay, apiOrigin, env, accessToken: token }, args.trim().slice(5).trim(), ui)
+  }
   let prepared: FeedbackDraft
   try {
     prepared = await prepare()
@@ -307,7 +350,22 @@ export async function runFeedbackCommand({
     credentialStore,
   )
   if (fellBack) ui.notify(SIGNED_OUT_SEND, "warning")
-  const result = await submit({ draftId: prepared.draftId, kind, description, accessToken: token })
+  let pending: { json: string; key: string } | undefined
+  const result = await submit({ draftId: prepared.draftId, kind, description, accessToken: token }, (json, key) => {
+    pending = { json, key }
+  })
+  if (
+    pending &&
+    result.kind === "refused" &&
+    ["sign-in-required", "unavailable", "service-unavailable", "rate-limited"].includes(result.reason)
+  ) {
+    const saved = savePending(replay.stateDir, pending, apiOrigin, token !== null, replay.cwd)
+    ui.notify(
+      `${resultMessage(result)} ${saved ? `Saved locally. Retry with /bug retry ${pending.key}` : "Could not save locally. Check disk space and permissions before submitting again."}`,
+      "error",
+    )
+    return
+  }
   ui.notify(resultMessage(result), result.kind === "refused" ? "error" : "info")
 }
 
@@ -342,6 +400,7 @@ export function resultMessage(result: SubmitResult): string {
       return "Your earlier report already reached the OmO team, so it was not sent again."
     case "refused":
       if (result.reason === "service-rejected" || result.reason === "service-unavailable") {
+        if (result.code === "reports_disabled") return "Anonymous reports are temporarily disabled. Try again later."
         const request = result.requestId === undefined ? "" : ` Request ID: ${result.requestId}.`
         return result.reason === "service-rejected"
           ? `The report was rejected by the service (${result.code}).${request} Update OmO and try again.`

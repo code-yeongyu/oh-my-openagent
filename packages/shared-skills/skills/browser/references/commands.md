@@ -18,7 +18,7 @@ session.browserInstanceId    // which connected browser owns the Agent Window
 on purpose. Throws `BskRpcError` `no_browser_connected` when no extension is attached — that is a
 stop, not a cue to launch something else.
 
-## Shared control (BrowserSkill 0.5)
+## Shared control (BrowserSkill 0.5+)
 
 The person at the keyboard can work in the task tab while you do, so the extension refuses a gated
 page action unless it carries what the latest `session.cooperate("sync")` returned. The daemon
@@ -51,7 +51,7 @@ await session.press("Enter", { context: next.context_id, observation: next.obser
 
 | Call | Use |
 |---|---|
-| `session.cooperate("sync", { controlPolicy, tabId, maxTokens })` | returns `{ context_id, observation_id, ... }`; pass them as `{ context, observation }`. An observation is good for one action |
+| `session.cooperate("sync", { controlPolicy, tabId, maxTokens })` | returns `{ context_id, observation_id, ... }`; pass them as `{ context, observation }`. An observation is good for one action. In BrowserSkill 0.7.0, CLI `bsk sync --compact` / `bsk open --compact --json` (and MCP `bsk_session(action="sync", compact=true)`) also support compact VOM diff budgets to trim repeated page text across turns |
 | `session.cooperate("wait", { tabId, timeoutMs })` | after `cooperation_sync_required`: blocks (at most 25 s per call) until the person is done; repeat until it reports `ready`, then sync and replan from the live page |
 
 - **`expect`** is a list of literal facts the extension checks right before the input:
@@ -138,6 +138,12 @@ Waiting is never a fixed delay: `navigate(url, { waitUntil: "networkidle" })` fo
 after load, `waitForNavigation()` after an action that navigates,
 `waitForElement(target, { state: "visible" | "hidden" | "attached" | "detached", timeoutMs })` for an
 element, and for any other state `evaluate("new Promise((done) => { /* resolve when the state holds */ })", { awaitPromise: true, timeoutMs, context })`.
+
+When driving BrowserSkill 0.7.0 via the `bsk` CLI or MCP directly, `bsk plan` (`bsk_plan` in MCP)
+batches 1–20 already-decided steps (`click`, `fill`, `select`, `press`, `hover`, `scroll-to`,
+`wheel`, `drag`, `wait-for-element`, with per-step `expect` and optional `--until-visible`) into one
+turn and returns the synchronized post-state, stopping immediately on human input or a failed
+precondition.
 
 Traps:
 

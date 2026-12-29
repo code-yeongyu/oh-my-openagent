@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 import { spawnSync } from "node:child_process"
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 
@@ -47,6 +47,8 @@ for (const entry of ["npm", "compiled"]) {
       test(`${entry}: ${family} ${verb} answers help before runtime selection or trust`, () => {
         const home = mkdtempSync(join(tmpdir(), "host-help-"))
         try {
+          const credentials = join(home, ".omo", "credentials.json")
+          mkdirSync(join(home, ".omo"))
           const guard = join(home, "guard.cjs")
           writeFileSync(
             guard,
@@ -70,6 +72,7 @@ for (const entry of ["npm", "compiled"]) {
                 encoding: "utf8",
                 env: {
                   HOME: home,
+                  USERPROFILE: home,
                   PATH: process.env.PATH,
                   OMO_RUNTIME: "bun",
                   OMO_EXTRA_CA_CERTIFICATES: "invalid-relative-path",
@@ -80,10 +83,16 @@ for (const entry of ["npm", "compiled"]) {
             [family, verb, "--json", "--help"],
             [family, "-h", verb],
           ]) {
+            writeFileSync(
+              credentials,
+              JSON.stringify({ signingPrivateKey: "synthetic", sealingPrivateKey: "synthetic" }),
+            )
             const result = invoke(...args)
             expect(result.status, `${args.join(" ")}: ${result.stderr}`).toBe(0)
             expect(result.stdout).toContain(`usage: omo ${family}`)
             expect(result.stderr).not.toContain("UNEXPECTED HOST I/O")
+            expect(result.stderr).not.toContain("omo login")
+            expect(existsSync(credentials)).toBe(false)
           }
         } finally {
           rmSync(home, { recursive: true, force: true })

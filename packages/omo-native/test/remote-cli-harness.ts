@@ -152,6 +152,7 @@ export async function run(
           return { kind: "removed", serviceRestarted: false }
         },
         status: async () => undefined,
+        retireLegacyAgent: async () => ({ kind: "absent" as const }),
       },
       linkDevice: async () => {
         throw new Error("this test links no device")

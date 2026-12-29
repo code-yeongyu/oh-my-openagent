@@ -2,23 +2,9 @@ import { execFileSync } from "node:child_process"
 import { lstatSync, readdirSync } from "node:fs"
 import { join } from "node:path"
 import { pathToFileURL } from "node:url"
+import { isRegenerableDevArtifact, REGENERABLE_DEV_ARTIFACTS } from "./release-state-paths.mjs"
 
-export const REGENERABLE_DEV_ARTIFACTS = [
-  "packages/omo-codex/scripts/install-dist/",
-  "packages/omo-senpi/bundle-inputs.json",
-  "packages/omo-senpi/plugin/daemon-launch-spec.json",
-  "packages/omo-senpi/plugin/extensions/",
-  "packages/omo-senpi/plugin/runtime/agent-toolkit-sdk/",
-  "packages/omo-senpi/plugin/runtime/bunshin-ts/",
-  "packages/omo-senpi/plugin/runtime/omo-sdk/",
-  "packages/omo-senpi/plugin/runtime/rollback-migrate.js",
-  "packages/omo-senpi/plugin/runtime/thread-sdk/",
-  "packages/omo-senpi/plugin/scripts/install.mjs",
-]
-
-export function isRegenerableDevArtifact(path) {
-  return REGENERABLE_DEV_ARTIFACTS.some((entry) => (entry.endsWith("/") ? path.startsWith(entry) : path === entry))
-}
+export { isRegenerableDevArtifact, REGENERABLE_DEV_ARTIFACTS }
 
 export function listBuiltDevArtifacts(root) {
   const files = []

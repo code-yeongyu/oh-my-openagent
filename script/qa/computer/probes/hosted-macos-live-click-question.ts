@@ -1,6 +1,14 @@
 import { existsSync, readFileSync } from "node:fs"
 import { type Json, short, until } from "./hosted-macos-live-host.ts"
-import { type Answer, confirms, contradicts, failed, type Probe, unmeasured } from "./hosted-macos-live-questions.ts"
+import {
+  type Answer,
+  confirms,
+  contradicts,
+  failed,
+  PROBE_EVENT_TAG,
+  type Probe,
+  unmeasured,
+} from "./hosted-macos-live-questions.ts"
 
 /**
  * Decision rule (written into the ledger before the run): q3 is CONFIRMS only when a pid-routed click toggles the
@@ -53,7 +61,30 @@ function frameOf(read: Json): readonly number[] | null {
 type Click = {
   readonly toggled: string | undefined
   readonly delivered: readonly string[]
+  readonly windowDelivered: readonly string[]
   readonly note: string
+}
+
+function eventFields(line: string): Map<string, string> {
+  const fields = new Map<string, string>()
+  for (const token of line.split(" ")) {
+    const separator = token.indexOf("=")
+    if (separator > 0) fields.set(token.slice(0, separator), token.slice(separator + 1))
+  }
+  return fields
+}
+
+// fixture.swift logs window-level sendEvent receipts ("1 <x> <y> active=... key=... wn=<window> tag=<tag>") and
+// app-level local-monitor lines ("app1 wn=<window> tag=<tag>"). Only a press/release receipt carrying the probe's
+// non-zero tag proves window delivery; an app line such as "app1 wn=0 tag=0" records an event the window never saw.
+function isWindowReceipt(line: string, tag: number): boolean {
+  if (line.startsWith("app") || !/^[12] /.test(line)) return false
+  const fields = eventFields(line)
+  if (fields.get("tag") !== String(tag)) return false
+  const windowNumber = fields.get("wn")
+  if (windowNumber === undefined) return true
+  const parsed = Number(windowNumber)
+  return Number.isInteger(parsed) && parsed > 0
 }
 
 async function clickAt(
@@ -73,8 +104,10 @@ async function clickAt(
   }
   const toggled = await state()
   const delivered = stateLines(fixture.eventFile).slice(eventsBefore)
-  const arrival = delivered.length === 0 ? "window saw nothing" : `window saw ${short(delivered)}`
-  return { toggled, delivered, note: `${route}x${times}: ${toggled ?? "no toggle"}; ${arrival}` }
+  const windowDelivered = delivered.filter((line) => isWindowReceipt(line, PROBE_EVENT_TAG))
+  const saw = delivered.length === 0 ? "window saw nothing" : `window saw ${short(delivered)}`
+  const arrival = delivered.length > 0 && windowDelivered.length === 0 ? `${saw} (no window receipt)` : saw
+  return { toggled, delivered, windowDelivered, note: `${route}x${times}: ${toggled ?? "no toggle"}; ${arrival}` }
 }
 
 const noteOf = (click: Click | string): string => (typeof click === "string" ? click : click.note)
@@ -197,14 +230,14 @@ export async function askPidClick(probe: Probe, observe: ArmObservation = armHos
       `pointer delivery works but the default controls ignore the click while the app is not active: only the acceptsFirstMouse control toggled (its own finding, not a pass); ${notes.join("; ")}`,
     )
   const seen = defaultClicks.filter((click): click is Click => typeof click !== "string")
-  const received = seen.some((click) => click.delivered.length > 0)
-  const activeWhileReceived = seen.some((click) => click.delivered.some((line) => line.includes("active=true")))
+  const received = seen.some((click) => click.windowDelivered.length > 0)
+  const activeWhileReceived = seen.some((click) => click.windowDelivered.some((line) => line.includes("active=true")))
   if (!received) return unmeasured(`the fixture window received no event at the proven aim; ${notes.join("; ")}`)
   if (!activeWhileReceived)
     return unmeasured(
       `the app never read active while the events arrived, so activation is the blocker; ${notes.join("; ")}`,
     )
-  const pidArrived = pidClicks.some((click) => typeof click !== "string" && click.delivered.length > 0)
+  const pidArrived = pidClicks.some((click) => typeof click !== "string" && click.windowDelivered.length > 0)
   const pidFailed = pidClicks.filter((click): click is string => typeof click === "string")
   if (!pidArrived && pidFailed.length > 0)
     return unmeasured(

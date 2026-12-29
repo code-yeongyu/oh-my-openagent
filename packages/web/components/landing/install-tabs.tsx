@@ -75,7 +75,7 @@ export function InstallTabs({ className }: { readonly className?: string }): JSX
         role="tablist"
         aria-label={t("tabsLabel")}
         onKeyDown={onKeyDown}
-        className="border-line flex border-b"
+        className="border-line flex flex-wrap border-b"
       >
         {INSTALL_TARGETS.map((target) => (
           <button
@@ -91,7 +91,7 @@ export function InstallTabs({ className }: { readonly className?: string }): JSX
             aria-controls={`${baseId}-panel-${target}`}
             tabIndex={selected === target ? 0 : -1}
             onClick={() => select(target, false)}
-            className="install-tab eyebrow focus-ring-inset min-h-11 px-2.5 sm:px-3"
+            className="install-tab eyebrow focus-ring-inset min-h-11 min-w-11 px-1 whitespace-normal max-sm:tracking-normal! sm:px-3"
           >
             {target === "unix" ? null : <span className="max-sm:hidden">{t("windows")} </span>}
             {t(`tabs.${target}`)}

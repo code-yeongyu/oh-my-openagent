@@ -24,6 +24,11 @@ export interface BeforeAgentStartHandlerOptions {
   settleDelivery?: boolean
 }
 
+/** senpi's `context` registration option: `false` declares that the handler never edits a message it is given in place. */
+export interface ContextHandlerOptions {
+  mutatesMessages?: boolean
+}
+
 export interface SettleObserver {
   readonly signal: AbortSignal
   /** Names the current await and refuses to begin another phase after retirement. */
@@ -49,6 +54,11 @@ export interface DialogUi {
 export type MemoryReporter = () => Readonly<Record<string, number>>
 
 /** Structural transport capability; absent on internal calls and older hosts. */
+/** senpi's `rpc.handle` options: `observe` marks a side-effect-free read that `read_extension_state` may reach (senpi#7107). */
+export interface ExtensionRpcHandleOptions {
+  readonly observe?: "device" | "session"
+}
+
 export interface ExtensionRpcRequestContext {
   readonly ownerId: string
   readonly disconnectSignal: AbortSignal
@@ -97,13 +107,14 @@ export interface SenpiExtensionAPI {
   on(
     event: string,
     handler: (payload: unknown, ctx?: unknown, observer?: SettleObserver) => unknown | Promise<unknown>,
-    options?: BeforeAgentStartHandlerOptions,
+    options?: BeforeAgentStartHandlerOptions & ContextHandlerOptions,
   ): void
   rpc?: {
     emit(name: string, data: unknown): void
     handle?(
       name: string,
       handler: (data: unknown, context?: ExtensionRpcRequestContext) => unknown | Promise<unknown>,
+      options?: ExtensionRpcHandleOptions,
     ): void
   }
   events?: {
@@ -173,11 +184,14 @@ export interface SenpiExtensionAPI {
   ): { readonly text: string; readonly counts: Readonly<Record<string, number>> }
   /**
    * The engine's session lifecycle (senpi#3864). `markRunCompleted` tells it a workflow run finished inside the
-   * current epoch, so the epoch's `done` reads `completion.kind = "run"`. Feature-detected: hosts before senpi
-   * 2026.10.23-1 expose nothing.
+   * current epoch, so the epoch's `done` reads `completion.kind = "run"`. `obligations` names a delivery, so that sending
+   * it again is the same delivery and not a second one. Feature-detected: hosts before senpi 2026.10.23-1 expose nothing.
    */
   readonly lifecycle?: {
     markRunCompleted(run: { readonly runId: string }): void
+    readonly obligations?: {
+      open(key: string, kind: "children" | "background"): { ticket(): string; close(reason: "cancelled"): void }
+    }
   }
   /** Run a command. Feature-detected: hosts older than the release that added it expose nothing. */
   exec?(

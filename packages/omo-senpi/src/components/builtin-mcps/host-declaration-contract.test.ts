@@ -17,11 +17,11 @@ const silentLogger: ComponentLogger = {
   error: () => undefined,
 }
 
-function registrations(
+async function registrations(
   env: Record<string, string | undefined>,
-): Array<{ name: string; config: Record<string, unknown> }> {
+): Promise<Array<{ name: string; config: Record<string, unknown> }>> {
   const pi = new FakeExtensionAPI()
-  createBuiltinMcpsComponent({ env }).register(pi, { logger: silentLogger, config: { getFlag: () => undefined } })
+  await createBuiltinMcpsComponent({ env }).register(pi, { logger: silentLogger, config: { getFlag: () => undefined } })
   return pi.mcpServers
 }
 
@@ -31,9 +31,9 @@ describe("builtin-mcps host declaration contract", () => {
     { label: "bearer", env: { CONTEXT7_API_KEY: "ctx7sk-live-secret" } },
   ])(
     "#given the $label declarations #when the installed senpi validator runs #then every declaration is accepted",
-    ({ env }) => {
+    async ({ env }) => {
       // given
-      const declared = registrations(env)
+      const declared = await registrations(env)
 
       // when
       const errors = declared.map(({ name, config }) => validateMcpServerDeclaration(name, config))

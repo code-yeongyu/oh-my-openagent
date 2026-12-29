@@ -88,7 +88,10 @@ describe("mcp stdio proxy", () => {
 		writeFileSync(opencodeConfig, JSON.stringify({ lsp: { typescript: { disabled: true } } }));
 		writeFileSync(omoConfig, JSON.stringify({ lsp: { typescript: { priority: 99 } } }));
 		writeFileSync(omoClientConfig, JSON.stringify({ lsp: { deno: { disabled: true } } }));
-		writeFileSync(userConfig, JSON.stringify({ lsp: { "user-context-proof": { command: ["user-ls"], extensions: [".user"] } } }));
+		writeFileSync(
+			userConfig,
+			JSON.stringify({ lsp: { "user-context-proof": { command: ["user-ls"], extensions: [".user"] } } }),
+		);
 		const previousProject = process.env["LSP_TOOLS_MCP_PROJECT_CONFIG"];
 		const previousUser = process.env["LSP_TOOLS_MCP_USER_CONFIG"];
 		const previousDecisions = process.env["LSP_TOOLS_MCP_INSTALL_DECISIONS"];
@@ -114,11 +117,9 @@ describe("mcp stdio proxy", () => {
 
 			const responses = parseResponses(out);
 			const status = responses.find((response) => response["id"] === 3)?.["result"] as
-				| { readonly content: readonly { readonly text: string }[] }
-				| undefined;
+				{ readonly content: readonly { readonly text: string }[] } | undefined;
 			const decision = responses.find((response) => response["id"] === 4)?.["result"] as
-				| { readonly isError?: boolean }
-				| undefined;
+				{ readonly isError?: boolean } | undefined;
 			const statusText = status?.content[0]?.text ?? "";
 			expect(statusText).toContain("- typescript: disabled");
 			expect(statusText).toContain("- user-context-proof: missing; source=user");

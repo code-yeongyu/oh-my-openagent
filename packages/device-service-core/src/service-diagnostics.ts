@@ -5,7 +5,8 @@ import { compareVersions, isSemver } from "./release/version.ts"
 
 export type WindowsTaskState = "enabled" | "disabled" | "missing" | "unknown"
 
-export const WINDOWS_RELAY_TASK_ENABLE_COMMAND = 'schtasks /Change /TN "\\OmO\\RelayDaemon" /ENABLE'
+/** The command that re-enables a device service instance's disabled task (`task` from deviceServiceUnitNames). */
+export const windowsRelayTaskEnableCommand = (task: string): string => `schtasks /Change /TN "\\OmO\\${task}" /ENABLE`
 
 export type PendingDeviceServiceUpdate = {
   readonly downloadedVersion: string

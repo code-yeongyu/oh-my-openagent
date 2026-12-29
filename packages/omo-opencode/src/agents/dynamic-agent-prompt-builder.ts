@@ -7,7 +7,6 @@ export {
   buildKeyTriggersSection,
   buildToolSelectionTable,
   buildExploreSection,
-  buildLibrarianSection,
   buildDelegationTable,
   buildOracleSection,
   buildNonClaudePlannerSection,

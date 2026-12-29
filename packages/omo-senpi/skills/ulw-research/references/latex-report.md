@@ -1,6 +1,6 @@
 # LaTeX Report Reference (ulw-research Phase 6)
 
-Read this end to end when Phase 6 routes the final materials to LaTeX. It is the operational contract for producing a typeset research report: scaffold, compile, verify, polish. The deliverable is the compiled PDF plus the `.tex` sources, and the same two delivery gates apply (visual QA on rendered pages, then the `writing` proofread pass).
+Read this end to end when Phase 6 routes the final materials to LaTeX. It is the operational contract for producing a typeset research report: scaffold, compile, verify, polish. The deliverable is the compiled PDF plus the `.tex` sources, and the same two delivery gates apply (visual QA on rendered pages, then the `unspecified-low` proofread pass).
 
 ## When this route runs
 

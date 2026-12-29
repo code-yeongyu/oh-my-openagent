@@ -5,6 +5,7 @@
 
 import { existsSync, readFileSync } from "node:fs"
 import { dirname } from "node:path"
+import { assertNotRealAgentStateInTests } from "./agent-dir.js"
 import { REAL_SETUP_FS } from "./setup-fs.js"
 
 // opencode keeps a pasted key verbatim and never interprets it, but the engine resolves every stored
@@ -27,6 +28,25 @@ export function readAuthStore(path) {
   }
 }
 
+// The placeholder shapes omo's and senpi's test fixtures store as keys. One of them reached a real auth.json and every
+// request on that provider failed (#16885), so no read stage imports one and the writer refuses one.
+const FIXTURE_CREDENTIAL = /^(?:SK-SENTINEL-|sk-test-SYNTHETIC-)/i
+
+/** @param {string} key */
+export function isFixtureCredential(key) {
+  return FIXTURE_CREDENTIAL.test(key.trim())
+}
+
+/** A test fixture's placeholder reached an auth.json write; it is never a credential (#16885). */
+export class FixtureCredentialError extends Error {
+  /** @param {string} provider */
+  constructor(provider) {
+    super(`Refusing to store a test fixture placeholder as the ${provider} key`)
+    this.name = "FixtureCredentialError"
+    this.provider = provider
+  }
+}
+
 export function timestamp() {
   return new Date().toISOString().replace(/[-:]/g, "")
 }
@@ -42,6 +62,9 @@ function backup(path, fs) {
 }
 
 export function writeAuthStore(path, current, additions, fs = REAL_SETUP_FS) {
+  assertNotRealAgentStateInTests(path)
+  const fixture = additions.find((item) => isFixtureCredential(item.key))
+  if (fixture !== undefined) throw new FixtureCredentialError(fixture.provider)
   fs.mkdir(dirname(path), { recursive: true, mode: 0o700 })
   if (current.bytes !== undefined) backup(path, fs)
   const next = { ...current.entries }

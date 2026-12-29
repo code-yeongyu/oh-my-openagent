@@ -43,14 +43,14 @@ function registry(model: SenpiModelPort): TaskModelRegistry {
 }
 
 function displayFor(model: SenpiModelPort): string | undefined {
-  const planner = createTaskChildPlanner({ categories: { ultrabrain: { model: "openai/gpt-5.6-sol" } } }, {}, () =>
+  const planner = createTaskChildPlanner({ categories: { deep: { model: "openai/gpt-5.6-sol" } } }, {}, () =>
     registry(model),
   )
   const result = planner({
     prompt: "Inspect the model boundary.",
     parent_session_id: "parent",
     depth: 0,
-    category: "ultrabrain",
+    category: "deep",
   })
   if (result.kind !== "resolved") throw new Error(`Expected resolved plan, got ${result.kind}`)
   return result.plan.resolved_model?.display

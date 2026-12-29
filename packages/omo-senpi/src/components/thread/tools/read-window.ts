@@ -52,6 +52,7 @@ export const NOT_WAITED: ThreadWaitOutcome = { outcome: "not_waited", status: "w
 
 /** A `limit` over the ceiling reads the ceiling, and the answer says so (#15146). */
 export function withReduced(result: ThreadToolResult, value: ThreadReadInput): ThreadToolResult {
-  if (result.kind !== "ok" || value.limit === undefined || value.limit <= THREAD_TAIL_MAX_ITEMS) return result
+  if (result.kind !== "ok" || !("items" in result) || value.limit === undefined || value.limit <= THREAD_TAIL_MAX_ITEMS)
+    return result
   return { ...result, reduced: { limit: { requested: value.limit, used: THREAD_TAIL_MAX_ITEMS } } }
 }

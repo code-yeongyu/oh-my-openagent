@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs"
-import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
+import { omoHomeDir, userHomeDir } from "@oh-my-opencode/utils/home-directory"
 import { join, resolve } from "node:path"
 
 /**
@@ -33,7 +33,7 @@ export function resolveAgentHome(options: ResolveAgentHomeOptions): string {
     if (configured) return resolve(configured)
   }
 
-  const brandedHome = join(homeDir, ".omo")
+  const brandedHome = omoHomeDir(env, homeDir)
   const canonical = join(brandedHome, "agent")
   if (exists(join(canonical, AGENT_HOME_SENTINEL))) return canonical
   if (exists(join(brandedHome, AGENT_HOME_SENTINEL))) return brandedHome

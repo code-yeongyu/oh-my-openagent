@@ -84,6 +84,12 @@ describe("#given custom roles registered outside the bundle", () => {
 	});
 
 	describe("#when they are registered under CODEX_HOME", () => {
+		it("#then the retired researcher requires an explicit user registration", async () => {
+			expect(denial(spawn(project, { agent_type: "librarian" }))).toContain('Received "librarian"');
+			await role(join(codexHome, "agents"), "librarian.toml", "librarian");
+			expect(denial(spawn(project, { agent_type: "librarian" }))).toBeNull();
+		});
+
 		it("#then a standalone agents/*.toml role and a config.toml [agents.<name>] role both spawn", async () => {
 			await role(join(codexHome, "agents"), "finance_reviewer.toml", "finance_reviewer");
 			await writeFile(

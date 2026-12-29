@@ -3,8 +3,7 @@ import { existsSync } from "node:fs"
 import { mkdir, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 
-import { FactsExtractorRunner } from "./facts-runner"
-import { fixture, onlyRunDir, runnerOptions } from "./facts-runner.test-support"
+import { fixture, onlyRunDir, runnerOptions, FactsExtractorRunner } from "./facts-runner.test-support"
 import { writeRunJsonAtomic } from "./worker/run-artifacts"
 
 const ABANDONED_RUN_ID = "facts-abandoned-1"

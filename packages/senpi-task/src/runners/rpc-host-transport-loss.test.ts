@@ -256,6 +256,7 @@ describe("a child whose host transport drops", () => {
     world.host.withholdReply("prompt")
 
     // when - the host restarts empty; every child reopens and asks to continue, and the host never takes it
+    world.host.crash()
     await world.host.restart()
     await commandsSeen(world.host, "prompt", 6)
 
@@ -288,6 +289,7 @@ describe("a child whose host transport drops", () => {
     const children = [0, 1, 2].map((index) => recordAt(parent, index))
 
     // when
+    world.host.crash()
     await world.host.restart()
     await commandsSeen(world.host, "prompt", 6)
 
@@ -364,6 +366,7 @@ describe("a child whose host transport drops", () => {
     if (first === undefined || second === undefined || pending === undefined) throw new Error("three children expected")
     expect(pending.status).toBe("pending")
     world.host.withholdReply("open_session")
+    world.host.crash()
     await world.host.restart()
     await commandsSeen(world.host, "open_session", 4)
     world.host.allowReply("open_session")

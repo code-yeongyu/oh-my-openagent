@@ -1,0 +1,151 @@
+# checked: a withheld key comes up in the drain
+arm(true) 1 0 0 0 0
+userPressesTheKey 1 0 0 0 0
+settle 1 0 0 0 0
+sessionLetsGo 1 0 0 0 0
+disarm 1 1 0 0 0
+theKeyRepeats 1 1 0 0 0
+settle 1 1 0 0 0
+userReleasesTheKey 1 1 0 0 0
+settle 1 1 0 0 0
+watcherCloses 1 1 1 0 0
+watcherRemoves 0 1 1 0 0
+arm(false) 1 0 0 0 0
+# checked: a key outlives the drain
+arm(true) 1 0 0 0 0
+userPressesTheKey 1 0 0 0 0
+settle 1 0 0 0 0
+sessionLetsGo 1 0 0 0 0
+disarm 1 1 0 0 0
+timeIsOver 1 1 0 0 0
+watcherCloses 1 1 1 0 0
+watcherRemoves 0 1 1 0 0
+theKeyRepeats 0 1 1 1 0
+userReleasesTheKey 0 1 1 0 0
+# checked: a guard is lost with an Escape unread
+arm(false) 1 0 0 0 0
+userPressesEscape 1 0 0 0 0
+settle 1 0 0 0 1
+threadEnds 0 0 0 0 1
+watcherCloses 0 0 1 0 1
+sessionLetsGo 0 0 1 0 1
+disarm 0 1 1 0 0
+# checked: a drop drains nothing
+arm(true) 1 0 0 0 0
+userPressesTheKey 1 0 0 0 0
+settle 1 0 0 0 0
+drop 0 1 1 0 0
+theKeyRepeats 0 1 1 1 0
+userReleasesTheKey 0 1 1 0 0
+arm(false) 1 0 0 0 0
+userPressesEscape 1 0 0 0 0
+settle 1 0 0 0 1
+pollReadsTheLoss 1 0 0 0 1
+pollTakes 1 0 0 0 0
+disarm 0 1 1 0 0
+# fault: the end does not stop an Escape in flight
+arm(false) 1 0 0 0 0
+userPressesEscape 1 0 0 0 0
+sessionLetsGo 1 0 0 0 0
+disarm 0 1 1 0 0
+settle 0 1 1 0 0
+# fault: an Escape is withheld before its record
+arm(false) 1 0 0 0 0
+userPressesEscape 1 0 0 0 0
+sessionLetsGo 1 0 0 0 0
+disarm 0 1 1 0 0
+settle 0 1 1 0 0
+# fault: the end drops what was unread
+arm(false) 1 0 0 0 0
+userPressesEscape 1 0 0 0 0
+settle 1 0 0 0 1
+sessionLetsGo 1 0 0 0 1
+disarm 0 1 1 0 0
+# fault: the watcher drops what was unread
+arm(false) 1 0 0 0 0
+userPressesEscape 1 0 0 0 0
+settle 1 0 0 0 1
+threadStalls 1 0 0 0 1
+watcherCloses 1 0 1 0 1
+sessionLetsGo 1 0 1 0 1
+disarm 0 1 1 0 0
+# fault: a poll opens a lost guard again
+arm(false) 1 0 0 0 0
+userPressesEscape 1 0 0 0 0
+settle 1 0 0 0 1
+threadStalls 1 0 0 0 1
+watcherCloses 1 0 1 0 1
+pollReadsTheLoss 1 0 1 0 1
+pollTakes 1 0 1 0 0
+# fault: an Escape does not stop the engine
+arm(false) 1 0 0 0 0
+userPressesEscape 1 0 0 0 0
+settle 1 0 0 0 1
+enginePresses 1 0 0 0 1
+# fault: a poll does not tell the loss
+arm(false) 1 0 0 0 0
+threadStalls 1 0 0 0 0
+threadComesBack 1 0 1 0 0
+pollReadsTheLoss 1 0 1 0 0
+pollTakes 1 0 1 0 0
+# fault: a thread that was away goes on
+arm(false) 1 0 0 0 0
+userPressesTheKey 1 0 0 0 0
+settle 1 0 0 0 0
+threadStalls 1 0 0 0 0
+theKeyRepeats 1 0 0 1 0
+threadComesBack 1 0 1 1 0
+userReleasesTheKey 1 0 1 1 0
+settle 1 0 1 0 0
+# fault: a release passes during the drain
+arm(false) 1 0 0 0 0
+userPressesTheKey 1 0 0 0 0
+settle 1 0 0 0 0
+userReleasesTheKey 1 0 0 0 0
+sessionLetsGo 1 0 0 0 0
+disarm 1 1 0 0 0
+settle 1 1 0 0 0
+# fault: nobody watches the drain
+arm(false) 1 0 0 0 0
+userPressesTheKey 1 0 0 0 0
+settle 1 0 0 0 0
+sessionLetsGo 1 0 0 0 0
+disarm 1 1 0 0 0
+# fault: a thread that is away keeps its hooks
+userPressesTheKey 0 1 1 1 0
+arm(true) 1 0 0 1 0
+threadStalls 1 0 0 1 0
+sessionLetsGo 1 0 0 1 0
+# fault: a drain is never over
+arm(false) 1 0 0 0 0
+sessionLetsGo 1 0 0 0 0
+userPressesTheKey 1 0 0 0 0
+settle 1 0 0 0 0
+theKeyRepeats 1 0 0 0 0
+disarm 1 1 0 0 0
+timeIsOver 1 1 0 0 0
+settle 1 1 0 1 0
+userReleasesTheKey 1 1 0 1 0
+settle 1 1 0 0 0
+userPressesTheKey 1 1 0 0 0
+# fault: a busy session keeps the input
+arm(false) 1 0 0 0 0
+userPressesTheKey 1 0 0 0 0
+settle 1 0 0 0 0
+sessionLetsGo 1 0 0 0 0
+theKeyRepeats 1 0 0 0 0
+# fault: a held key has no limit
+arm(false) 1 0 0 0 0
+sessionLetsGo 1 0 0 0 0
+userPressesTheKey 1 0 0 0 0
+settle 1 0 0 0 0
+userPressesEscape 1 0 0 0 0
+settle 1 0 0 0 1
+timeIsOver 1 0 0 0 1
+theKeyRepeats 1 0 0 0 1
+settle 1 0 0 1 1
+# fault: a release an app waits for is withheld
+userPressesTheKey 0 1 1 1 0
+arm(false) 1 0 0 1 0
+userReleasesTheKey 1 0 0 1 0
+settle 1 0 0 0 0

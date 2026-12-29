@@ -6,6 +6,9 @@ export declare const ACCOUNT_DEVICE_CODES: {
     readonly already_signed_in: {
         readonly next_action: "This device is signed in; call account.whoami, or account.signOut before signing in again.";
     };
+    readonly held_by_device_service: {
+        readonly next_action: "This computer's device service holds the device; sign in from the OmO desktop app to share it, never forget it here.";
+    };
     readonly device_limit: {
         readonly next_action: "The account is at its device limit; revoke one listed in details (devices.revoke), then sign in again.";
     };

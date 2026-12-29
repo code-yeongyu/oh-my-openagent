@@ -52,6 +52,8 @@ function bundleInputsAt(root: string, rev: string): BundleInputs | undefined {
   if (
     typeof parsed !== "object" ||
     parsed === null ||
+    !("version" in parsed) ||
+    parsed.version !== 1 ||
     !("files" in parsed) ||
     !Array.isArray(parsed.files) ||
     !parsed.files.every((file): file is string => typeof file === "string") ||
@@ -142,7 +144,7 @@ function runBundleGuards(root: string, base: string, head: string): Verdict {
       exitCode: 1,
       lines: [
         `BUNDLE_GUARDS_DIRTY_TREE ${why}`,
-        "the guards must read the pushed bytes; restore with git checkout -- <paths>",
+        "the guards must read the pushed source revision and artifacts built from it; use a clean checkout",
       ],
     }
   }

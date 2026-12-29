@@ -1,5 +1,5 @@
 import assert from "node:assert/strict"
-import { mkdir, mkdtemp, readFile, symlink, utimes, writeFile } from "node:fs/promises"
+import { mkdir, mkdtemp, readFile, realpath, symlink, utimes, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { PassThrough } from "node:stream"
@@ -236,7 +236,7 @@ test("#given test command override #when running check #then records state and l
       toVersion: "1.0.1",
     },
   ])
-  assert.match(await readFile(join(env.CODEX_HOME, "config.toml"), "utf8"), /model = "gpt-6.2-astra"/)
+  assert.match(await readFile(join(env.CODEX_HOME, "config.toml"), "utf8"), /model = "gpt-6.3-astra"/)
 })
 
 test("#given failed waited update #when retry window passes #then next update is not blocked by success throttle", async () => {
@@ -776,9 +776,30 @@ test("#given throttled updater and stale Codex config #when running check #then 
   const content = await readFile(join(codexHome, "config.toml"), "utf8")
   assert.equal(result.started, false)
   assert.equal(result.reason, "throttled")
-  assert.match(content, /model = "gpt-6.2-astra"/)
+  assert.match(content, /model = "gpt-6.3-astra"/)
   assert.match(content, /model_context_window = 600000/)
   assert.match(content, /model_reasoning_effort = "high"/)
   assert.match(content, /plan_mode_reasoning_effort = "xhigh"/)
   assert.doesNotMatch(content, /gpt-5\.2/)
+})
+
+test("#given any session folder #when an update runs #then it runs in the home folder", async () => {
+  const root = await mkdtemp(join(tmpdir(), "lazycodex-auto-update-home-"))
+  const seen = join(root, "cwd.txt")
+  const env = autoUpdateEnv(root, {
+    HOME: root,
+    LAZYCODEX_AUTO_UPDATE_COMMAND: process.execPath,
+    LAZYCODEX_AUTO_UPDATE_ARGS_JSON: JSON.stringify([
+      "-e",
+      `require("node:fs").writeFileSync(${JSON.stringify(seen)}, process.cwd())`,
+    ]),
+    LAZYCODEX_AUTO_UPDATE_INTERVAL_MS: "0",
+    LAZYCODEX_AUTO_UPDATE_WAIT: "1",
+    LAZYCODEX_CONFIG_MIGRATION_DISABLED: "1",
+  })
+
+  const result = await runAutoUpdateCheck({ env, now: 1 })
+
+  assert.equal(result.status, 0)
+  assert.equal(await realpath(await readFile(seen, "utf8")), await realpath(root))
 })

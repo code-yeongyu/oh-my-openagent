@@ -7,6 +7,7 @@ export async function showUpdateAvailableToast(
   latestVersion: string,
   getToastMessage: (isUpdate: boolean, latestVersion?: string) => string,
 ): Promise<void> {
+  if (typeof ctx.client?.tui?.showToast !== "function") return
   await ctx.client.tui
     .showToast({
       body: {
@@ -21,6 +22,7 @@ export async function showUpdateAvailableToast(
 }
 
 export async function showAutoUpdatedToast(ctx: PluginInput, oldVersion: string, newVersion: string): Promise<void> {
+  if (typeof ctx.client?.tui?.showToast !== "function") return
   await ctx.client.tui
     .showToast({
       body: {

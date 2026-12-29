@@ -10,9 +10,8 @@ import {
   factsQueuePaths,
 } from "@oh-my-opencode/memory-core"
 import type { ChildHandle, ChildSpec, InProcessRunnerLike, SenpiModelPort } from "@oh-my-opencode/senpi-task"
-import { FactsExtractorRunner } from "./facts-runner"
 import { createFactsRecordTool } from "./facts-record-tool"
-import { enqueue, fixture, onlyRunDir, runnerOptions } from "./facts-runner.test-support"
+import { enqueue, fixture, onlyRunDir, runnerOptions, FactsExtractorRunner } from "./facts-runner.test-support"
 import { writeRunJsonAtomic } from "./worker/run-artifacts"
 describe("facts launch ownership", () => {
   test("#given two independent runners #when they launch the same pending entry concurrently #then only one child claims it", async () => {
@@ -34,7 +33,7 @@ describe("facts launch ownership", () => {
         starts += 1
         signalStarted()
         await childReleased
-        const tool = createFactsRecordTool({ exchanges: [], extractionPath: join(spec.cwd, "extraction.jsonl") })
+        const tool = createFactsRecordTool({ exchanges: [], extractionPath: join(spec.sessionDir, "extraction.jsonl") })
         const recorded = await tool.execute("fact-1", {
           scope: "project",
           text: "The project uses Bun.",
@@ -74,6 +73,42 @@ describe("facts launch ownership", () => {
 })
 
 describe("quick-pinned facts launch", () => {
+  test.each(["OMO_OFFLINE", "SENPI_OFFLINE", "PI_OFFLINE"])(
+    "#given %s only in the facts runner environment #when a pinned model is absent #then the catalog refresh stays offline",
+    async (flag) => {
+      const { root, identity, queue } = await fixture()
+      const network: (boolean | undefined)[] = []
+      const runner = new FactsExtractorRunner({
+        identity,
+        queue,
+        cwd: root,
+        env: { [flag]: "1" },
+        loadConfig: () => ({
+          config: { categories: { quick: { models: ["router/missing"] } } },
+          diagnostics: [],
+          layers: [],
+          sources: [],
+        }),
+        resolveModelRegistry: () => ({
+          getAvailable: () => [],
+          find: () => undefined,
+          modelRuntime: {
+            refresh: async ({ allowNetwork }: { allowNetwork?: boolean }) => {
+              network.push(allowNetwork)
+              return { errors: new Map() }
+            },
+          },
+        }),
+      })
+
+      const result = await runner.launchPending()
+
+      expect(network).toEqual([false])
+      expect(result.status).toBe("skipped")
+      expect(await queue.listPending()).toHaveLength(1)
+    },
+  )
+
   test("#given no facts deadline override #when the batch launches #then the ledger deadline is fifteen minutes after launch", async () => {
     // given
     const { root, identity, queue } = await fixture()

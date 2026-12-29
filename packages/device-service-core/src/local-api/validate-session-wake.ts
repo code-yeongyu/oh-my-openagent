@@ -1,4 +1,4 @@
-// Vendored from sisyphuslabs/omo-relay-daemon@88e58154bb592d781446a62a3d8d912769675079 packages/local-api/src/validate-session-wake.ts
+// Vendored from sisyphuslabs/omo-relay-daemon@dbc3ff7841c93b901476842f242d4bc9fb711604 packages/local-api/src/validate-session-wake.ts
 import { requestFields, type RequestValidators } from "./validate-command.ts";
 import { bool, fail, known } from "./validate-fields.ts";
 

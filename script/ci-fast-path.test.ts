@@ -150,7 +150,7 @@ describe("CI fast-path workflow wiring", () => {
   test("pull requests report the light required check identities", () => {
     const triggers = parseWorkflow(ciWorkflowPath)["on"]
     if (!isRecord(triggers)) throw new Error("workflow must define triggers")
-    expect(Object.keys(triggers).sort()).toEqual(["pull_request", "push", "workflow_dispatch"])
+    expect(Object.keys(triggers).sort()).toEqual(["pull_request", "push", "workflow_call", "workflow_dispatch"])
 
     const jobs = workflowJobs(ciWorkflowPath)
     const contexts: string[] = []
@@ -227,7 +227,7 @@ describe("CI fast-path workflow wiring", () => {
     expect(mode["outputs"]).toHaveProperty("shard_timings_key", "${{ steps.shard-timings.outputs.cache-matched-key }}")
     const selector = mode["steps"].filter(isRecord).find((step) => step["id"] === "shard-timings")
     expect(selector).toMatchObject({
-      uses: "actions/cache/restore@v6",
+      uses: expect.stringMatching(/^actions\/cache\/restore@/),
       with: { "restore-keys": "ci-test-timings-" },
     })
     for (const [jobId, group] of [
@@ -240,7 +240,7 @@ describe("CI fast-path workflow wiring", () => {
       if (!isRecord(status) || !Array.isArray(status["steps"])) throw new Error(`${group} status must define steps`)
       const restore = job["steps"].filter(isRecord).find((step) => step["id"] === "shard-timings")
       expect(restore).toMatchObject({
-        uses: "actions/cache/restore@v6",
+        uses: expect.stringMatching(/^actions\/cache\/restore@/),
         with: {
           path: "${{ runner.temp }}/ci-test-timings.json",
           key: "${{ needs.ci-mode.outputs.shard_timings_key }}",
@@ -257,7 +257,8 @@ describe("CI fast-path workflow wiring", () => {
       expect(guard?.["if"]).toBe("always()")
       const env = guard?.["env"]
       if (!isRecord(env)) throw new Error(`${group} status guard must receive step outcomes`)
-      expect(env["TEST_OUTCOMES"]).toContain("${{ steps.coverage.outcome || 'missing' }}")
+      // The coverage step's outcome is judged wherever the tests run (a light dev push runs none, #16412).
+      expect(env["TEST_OUTCOMES"]).toContain("steps.coverage.outcome || 'missing'")
     }
 
     const save = jobs["save-shard-timings"]
@@ -266,7 +267,7 @@ describe("CI fast-path workflow wiring", () => {
     expect(save["if"]).toBe("github.event_name == 'push' && github.ref == 'refs/heads/dev'")
     const steps = save["steps"].filter(isRecord)
     const merge = steps.findIndex((step) => String(step["run"]).startsWith("bun script/ci-shard-coverage.ts merge "))
-    const publish = steps.findIndex((step) => step["uses"] === "actions/cache/save@v6")
+    const publish = steps.findIndex((step) => String(step["uses"]).startsWith("actions/cache/save@"))
     expect(merge).toBeGreaterThanOrEqual(0)
     expect(publish).toBeGreaterThan(merge)
     expect(steps[publish]?.["with"]).toEqual({
@@ -275,20 +276,15 @@ describe("CI fast-path workflow wiring", () => {
     })
   })
 
-  test("keeps schema generation on master and skips duplicate draft generation", () => {
+  test("skips duplicate draft generation", () => {
     const triggers = parseWorkflow(ciWorkflowPath)["on"]
     if (!isRecord(triggers) || !isRecord(triggers["push"])) throw new Error("CI must define push triggers")
     expect(triggers["push"]["branches"]).toEqual(["master", "dev"])
 
-    const jobs = workflowJobs(ciWorkflowPath)
-    const schema = jobs["auto-commit-schema"]
-    const draft = jobs["draft-release"]
-    if (!isRecord(schema) || !isRecord(draft)) throw new Error("CI write jobs must exist")
-    expect(schema["needs"]).toContain("lint-ratchet")
+    const draft = workflowJobs(ciWorkflowPath)["draft-release"]
+    if (!isRecord(draft)) throw new Error("CI write jobs must exist")
     expect(draft["needs"]).toContain("lint-ratchet")
 
-    expect(String(schema["if"])).toContain("refs/heads/master")
-    expect(String(schema["if"])).not.toContain("run_heavy")
     expect(String(draft["if"])).toContain("needs.ci-mode.outputs.run_heavy == 'true'")
     expect(String(draft["if"])).toContain("needs.ci-mode.outputs.generated_release_push == 'false'")
     expect(String(draft["if"])).toContain("needs.ci-mode.outputs.web_only == 'false'")

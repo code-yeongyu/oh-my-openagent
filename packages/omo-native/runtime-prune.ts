@@ -172,7 +172,7 @@ function errorCode(error: unknown): string | undefined {
   return (error as NodeJS.ErrnoException | undefined)?.code
 }
 
-function isBusy(error: unknown): boolean {
+export function isBusy(error: unknown): boolean {
   const code = errorCode(error)
   return code === "EBUSY" || code === "EPERM" || code === "EACCES"
 }

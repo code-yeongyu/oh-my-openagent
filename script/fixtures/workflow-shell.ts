@@ -1,6 +1,8 @@
 import { type ChildProcess, spawn, spawnSync, type SpawnSyncOptionsWithStringEncoding } from "node:child_process"
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { killProcessTree, runToCompletion } from "../../test-support/process-tree"
 import { removeTreeSync } from "../../test-support/remove-tree"
 
 /**
@@ -32,6 +34,16 @@ function windowsBaseEnv(): Record<string, string> {
   return env
 }
 
+// MSYS2/Git Bash mounts /tmp (fstab `usertemp`) at the Windows temp path, GetTempPathW(), which reads TMP first. The
+// mount table is built once, by the first MSYS process of the user session, in memory shared by every MSYS process;
+// later ones reuse it while any of them lives and never read their own TMP. Parallel test workers keep it alive
+// across cases, so a case-owned TMP that its case then removes leaves every later bash with no /tmp (#16448). TMP
+// therefore names the OS temp dir, which outlives every case and run; TEMP (what Node's and Bun's os.tmpdir() read
+// first on Windows) and TMPDIR (MSYS mktemp, bash here-documents) stay owned by the case.
+function caseTempEnv(tempDir: string): Record<"TMPDIR" | "TEMP" | "TMP", string> {
+  return { TMPDIR: tempDir, TEMP: tempDir, TMP: process.env.OMO_TEST_OS_TMPDIR ?? tmpdir() }
+}
+
 export function writeHermeticGitConfig(path: string, extra = ""): void {
   const suffix = extra.length > 0 && !extra.endsWith("\n") ? `${extra}\n` : extra
   writeFileSync(path, `${HERMETIC_GIT_CONFIG}${suffix}`)
@@ -42,9 +54,7 @@ export function hermeticBashEnv(tempDir: string, extra: Record<string, string> =
   return {
     ...windowsBaseEnv(),
     PATH: process.env.PATH ?? "",
-    TMPDIR: tempDir,
-    TEMP: tempDir,
-    TMP: tempDir,
+    ...caseTempEnv(tempDir),
     ...extra,
   }
 }
@@ -77,7 +87,7 @@ export function runWorkflowBash(root: string, script: string, options: SpawnSync
     return spawnSync("bash", ["-eo", "pipefail", "-c", command, "bash", script], {
       ...options,
       windowsHide: true,
-      env: { ...windowsBaseEnv(), ...options.env, RUNNER_TEMP: temp, TMPDIR: temp, TEMP: temp, TMP: temp },
+      env: { ...windowsBaseEnv(), ...options.env, RUNNER_TEMP: temp, ...caseTempEnv(temp) },
     })
   } finally {
     removeTreeSync(temp, { maxRetries: 10, retryDelay: 200 })
@@ -100,42 +110,13 @@ while [ "$grew" = 1 ]; do
 done
 kill -9 $tree 2>/dev/null || true`
 
-function runToCompletion(command: string, args: readonly string[]): Promise<boolean> {
-  return new Promise((resolve) => {
-    try {
-      const proc = spawn(command, args, { stdio: "ignore", windowsHide: true })
-      proc.once("error", () => resolve(false))
-      proc.once("close", (code) => resolve(code === 0))
-    } catch {
-      resolve(false)
-    }
-  })
-}
-
-async function killProcessTree(child: ChildProcess, msysShellPidFile: string): Promise<void> {
-  if (child.pid === undefined) return
-  const killDirect = () => {
-    try {
-      child.kill("SIGKILL")
-    } catch {
-      // Already exited.
-    }
-  }
-  if (process.platform !== "win32") {
-    try {
-      process.kill(-child.pid, "SIGKILL")
-      return
-    } catch {
-      killDirect()
-      return
-    }
-  }
-  if (existsSync(msysShellPidFile)) {
+async function killWorkflowShellTree(child: ChildProcess, msysShellPidFile: string): Promise<void> {
+  if (process.platform === "win32" && existsSync(msysShellPidFile)) {
     const msysPid = readFileSync(msysShellPidFile, "utf8").trim()
     if (/^\d+$/.test(msysPid)) await runToCompletion("bash", ["-c", MSYS_TREE_KILL, "bash", msysPid])
   }
   // Native Windows children keep their spawning stub alive, so taskkill still walks to them.
-  if (!(await runToCompletion("taskkill", ["/pid", String(child.pid), "/T", "/F"]))) killDirect()
+  await killProcessTree(child)
 }
 
 export async function runWorkflowBashAsync(
@@ -164,9 +145,7 @@ export async function runWorkflowBashAsync(
           ...windowsBaseEnv(),
           ...env,
           RUNNER_TEMP: runnerTemp,
-          TMPDIR: runnerTemp,
-          TEMP: runnerTemp,
-          TMP: runnerTemp,
+          ...caseTempEnv(runnerTemp),
         },
       })
       const chunks: string[] = []
@@ -187,7 +166,7 @@ export async function runWorkflowBashAsync(
       // for as long as it lives (the win32 hang that outran the 30s test budget, #16320).
       const timer = setTimeout(() => {
         timedOut = true
-        void killProcessTree(child, msysShellPidFile).then(() => {
+        void killWorkflowShellTree(child, msysShellPidFile).then(() => {
           child.stdout?.destroy()
           child.stderr?.destroy()
           const signal = child.signalCode ?? "none"

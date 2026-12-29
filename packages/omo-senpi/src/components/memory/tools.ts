@@ -387,7 +387,10 @@ function countOf(value: string | undefined): number {
 }
 
 async function prepareEngine(context: MemoryIdentityContext, options: MemoryToolsOptions) {
-  return prepareMemoryEngineSession(context.identity, context.identityPaths, options)
+  return prepareMemoryEngineSession(context.identity, context.identityPaths, {
+    ...options,
+    transient: context.identityPaths.root !== context.durableRoot,
+  })
 }
 
 function readToolProvenance(value: unknown): MemoryToolProvenance | undefined {

@@ -45,6 +45,7 @@ describe("removeStaleSelfPackageTests", () => {
       "test-linux": "Run omo-opencode tests",
       "senpi-tests-windows": "Run Senpi compatibility tests with Windows telemetry",
       "senpi-tests-linux": "Run Senpi compatibility tests",
+      "web-doc-tests": "Run the root tests that read docs and web files",
     }
 
     // when

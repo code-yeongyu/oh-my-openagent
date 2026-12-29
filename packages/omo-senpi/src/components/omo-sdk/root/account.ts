@@ -25,6 +25,7 @@ const CUSTODY_CALLS: Partial<Record<RootCallKey, CustodyCapability>> = {
   "account.store.disable": "account.store.disable",
   "account.adopt": "account.adopt",
   "account.credentials.handOver": "account.credentials.handOver",
+  "devices.revoke": "devices.revoke",
 }
 
 const ACCOUNT_CALLS = [

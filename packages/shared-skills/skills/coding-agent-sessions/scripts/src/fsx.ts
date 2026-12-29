@@ -1,6 +1,6 @@
 // Read-only file helpers with the semantics the sources rely on: pathlib-style glob, existence filtering, the newest-N
 // cap, mtime strings, and JSON / JSONL reads where a missing or unreadable file reads as nothing.
-import { createReadStream, existsSync, statSync } from "node:fs"
+import { createReadStream, existsSync, realpathSync, statSync } from "node:fs"
 import { readFile, stat } from "node:fs/promises"
 import { basename, dirname, extname, join, resolve } from "node:path"
 import { createInterface } from "node:readline"
@@ -38,15 +38,17 @@ function isDir(path: string): boolean {
   }
 }
 
-/** Keeps the paths that exist, once each, in order; an empty path never means the working directory. */
+/** Keeps the paths that exist, once per real folder (a symlink and its target count once), in order; an empty path
+ * never means the working directory. */
 export function existing(paths: readonly (string | undefined)[]): readonly string[] {
   const seen = new Set<string>()
   const result: string[] = []
   for (const path of paths) {
     if (path === undefined || path === "") continue
-    const full = resolve(path)
-    if (seen.has(full) || !existsSync(full)) continue
-    seen.add(full)
+    if (!existsSync(path)) continue
+    const real = realpathSync(path)
+    if (seen.has(real)) continue
+    seen.add(real)
     result.push(path)
   }
   return result

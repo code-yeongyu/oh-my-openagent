@@ -19,8 +19,6 @@ import { writeSessionFile } from "./testing/fake-wake-host"
 import { engineHostEnsure } from "./host-ensure"
 import {
   launchdSessionHostPlist,
-  SESSION_HOST_LAUNCHD_LABEL,
-  SESSION_HOST_SYSTEMD_UNIT,
   SessionHostLaunch,
   systemdSessionHostUnit,
 } from "../../../../../device-service-core/src/cold-wake/session-host-unit.ts"
@@ -157,7 +155,10 @@ test("#given a pure-TUI engine and no operator host running #when its thread_sen
     readonly execute: (...args: unknown[]) => Promise<{ readonly details: { readonly result: unknown } }>
   }
   const sent = await tool.execute("call-1", { thread: TARGET, message: "start the host" }, undefined, undefined, {})
-  expect(sent.details.result).toMatchObject({ kind: "ok", delivery: { kind: "queued", waiting_on: { kind: "wake" } } })
+  expect(sent.details.result).toMatchObject({
+    kind: "ok",
+    delivery: { kind: "follow_up", waiting_on: { kind: "wake" } },
+  })
   expect(await outcome).toMatchObject({ kind: "open" })
 
   expect(control.calls.map((call) => call.argv)).toEqual([
@@ -294,8 +295,11 @@ test("#given this agent dir's session host unit is installed #when the carrier's
   const launch = SessionHostLaunch.from({ omoBin: "/opt/omo-launcher/omo", execPath: process.execPath, agentDir })
   const [unit, text] =
     process.platform === "darwin"
-      ? [join(home, "Library", "LaunchAgents", `${SESSION_HOST_LAUNCHD_LABEL}.plist`), launchdSessionHostPlist(launch)]
-      : [join(home, ".config", "systemd", "user", SESSION_HOST_SYSTEMD_UNIT), systemdSessionHostUnit(launch)]
+      ? [
+          join(home, "Library", "LaunchAgents", "ai.omo.session-host.plist"),
+          launchdSessionHostPlist(launch, "ai.omo.session-host"),
+        ]
+      : [join(home, ".config", "systemd", "user", "omo-session-host.service"), systemdSessionHostUnit(launch)]
   mkdirSync(dirname(unit), { recursive: true })
   writeFileSync(unit, text)
   const ensure = engineHostEnsure({
@@ -343,10 +347,10 @@ test("#given the instruction scope in the caller's environment #when the carrier
 })
 
 // omo#15650: a fresh terminal session's first thread_create, with no operator host running, starts the host through the
-// same engine ensure the wake's carrier uses, then creates the thread on it, instead of answering host_unavailable.
+// same engine ensure the wake's carrier uses, then creates the thread on it, instead of answering device_unavailable.
 // omo#14376: when that ensure fails, the refusal names the failed start, not a socket nothing serves.
 for (const refuse of [undefined, 1] as const)
-  test(`#given a fresh terminal session and no operator host running, ${refuse === undefined ? "an ensure that starts one" : "an ensure that fails"} #when its first thread_create runs #then ${refuse === undefined ? "the thread is created on the started host" : "it answers host_unavailable with reason host_not_started and the ensure's exit"}`, async () => {
+  test(`#given a fresh terminal session and no operator host running, ${refuse === undefined ? "an ensure that starts one" : "an ensure that fails"} #when its first thread_create runs #then ${refuse === undefined ? "the thread is created on the started host" : "it answers device_unavailable with reason host_not_started and the ensure's exit"}`, async () => {
     const h: GatewayHarness = createGatewayHarness()
     cleanups.push(() => h.dispose())
     const control = await engineCliControl(refuse)
@@ -360,7 +364,7 @@ for (const refuse of [undefined, 1] as const)
     const operator = resolveThreadSocket(env)
     let opened = false
     const running = async <T>(value: T): Promise<T> => {
-      if (control.host() === undefined) throw new Error(`host_unavailable:${operator}`)
+      if (control.host() === undefined) throw new Error(`device_unavailable:${operator}`)
       return value
     }
     const host: ThreadHost = {
@@ -413,7 +417,7 @@ for (const refuse of [undefined, 1] as const)
         : {
             kind: "error",
             error: {
-              code: "host_unavailable",
+              code: "device_unavailable",
               details: { reason: "host_not_started", ensure: "ensure_failed", exit: "1" },
             },
           },

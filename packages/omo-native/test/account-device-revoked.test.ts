@@ -42,10 +42,12 @@ for (const code of ["device_revoked", "unknown_refusal"]) {
       expect(output.map((line) => JSON.parse(line))).toEqual([{ signedIn: false, storage: "keyring" }])
     } else {
       expect(result).toBe(ACCOUNT_EXIT.ended)
-      expect(output.map((line) => JSON.parse(line))).toEqual([{ ended: { code: "refresh_recovery_expired" } }])
+      const ended = { ended: { code: "refresh_recovery_expired" } }
+      expect(output.map((line) => JSON.parse(line))).toEqual([ended])
       expect(await store.read()).toEqual({
         ...expired,
         refreshState: "uncertain",
+        refreshAttempt: expect.objectContaining({ state: "exhausted" }),
         credentialGeneration: expect.any(String),
       })
       output.length = 0
@@ -58,8 +60,9 @@ for (const code of ["device_revoked", "unknown_refusal"]) {
           storage: "keyring",
         },
       ])
+      expect(refreshes).toBe(1)
       expect(await runAccountVerb(dependencies, ["token"])).toBe(ACCOUNT_EXIT.ended)
-      expect(JSON.parse(output.at(-1) ?? "{}")).toEqual({ ended: { code: "refresh_recovery_expired" } })
+      expect(JSON.parse(output.at(-1) ?? "{}")).toEqual(ended)
     }
     expect(refreshes).toBe(1)
   })

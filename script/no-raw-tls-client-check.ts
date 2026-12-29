@@ -7,6 +7,7 @@ import {
   collectShippedSourceFiles,
   evaluateShippedSource,
   isKnownBuiltRuntime,
+  isUnderRoots,
   readSourceFile,
   WORKSPACE_ROOT,
 } from "./no-raw-tls-client-scan"
@@ -21,6 +22,7 @@ export function checkShippedTree(
   root: string,
   files: readonly string[],
   allowlist: readonly AllowlistEntry[],
+  { builtRoots, ci = process.env.CI }: { readonly builtRoots?: readonly string[]; readonly ci?: string } = {},
 ): CheckResult {
   const scan: ScanItem[] = []
   for (const file of files) {
@@ -31,18 +33,26 @@ export function checkShippedTree(
   const omitMissingBuild = (file: string) =>
     !present.has(file) &&
     isKnownBuiltRuntime(file) &&
-    (process.env.CI === undefined || !isRegenerableDevArtifact(file))
+    // The built-runtime probe already checks omowright presence. Pins on other build outputs must stay
+    // active in CI when the job is responsible for building that edition.
+    (ci === undefined ||
+      !isRegenerableDevArtifact(file) ||
+      (builtRoots !== undefined && !isUnderRoots(file, builtRoots)))
   const entries = allowlist.flatMap((entry) => {
     if (omitMissingBuild(entry.file)) return []
-    return entry.bundles === undefined ? [entry] : [{ ...entry, bundles: entry.bundles.filter((file) => !omitMissingBuild(file)) }]
+    return entry.bundles === undefined
+      ? [entry]
+      : [{ ...entry, bundles: entry.bundles.filter((file) => !omitMissingBuild(file)) }]
   })
-  return { ...evaluateShippedSource(scan, [...entries]), scanned: scan.map((item) => item.path) }
+  return { ...evaluateShippedSource(scan, entries), scanned: scan.map((item) => item.path) }
 }
 
 if (import.meta.main) {
   const started = performance.now()
-  const files = collectShippedSourceFiles()
-  const result = checkShippedTree(WORKSPACE_ROOT, files, ALLOWLIST)
+  const roots = process.argv.slice(2).flatMap((arg) => (arg.startsWith("--built-root=") ? [arg.slice(13)] : []))
+  const builtRoots = roots.length > 0 ? roots : undefined
+  const files = collectShippedSourceFiles(builtRoots)
+  const result = checkShippedTree(WORKSPACE_ROOT, files, ALLOWLIST, builtRoots === undefined ? {} : { builtRoots })
   const seconds = ((performance.now() - started) / 1000).toFixed(1)
   if (result.offenders.length > 0) console.error(`${result.offenders.join("\n")}\n\n${OFFENDER_GUIDANCE}\n`)
   if (result.stale.length > 0) console.error(`${result.stale.join("\n")}\n\n${STALE_GUIDANCE}\n`)

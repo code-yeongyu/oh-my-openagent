@@ -1,6 +1,13 @@
 import { afterEach, describe, expect, test } from "bun:test"
 import type { ListingRow } from "../../../../device-service-core/src/local-api/protocol.ts"
-import { defaultWorld, PEER, type World } from "../../../../device-service-core/test/local-api/conformance/world.ts"
+import { connectDeviceService } from "@oh-my-opencode/device-service-core/device-service"
+import {
+  defaultWorld,
+  OFFLINE_PEER,
+  PEER,
+  type World,
+} from "../../../../device-service-core/test/local-api/conformance/world.ts"
+import { DEADLINES } from "./deadlines"
 import type { ThreadHost, ThreadHostSession } from "../thread/tools/ports"
 import { createLocalSessions } from "./local-sessions"
 import { clientOn, closeClients, failureOf, fakeClock, startOwner } from "./testing/fake-service"
@@ -90,6 +97,116 @@ describe("sessions.list rows (#14305 U6)", () => {
 })
 
 describe("sessions.list unanswered devices (#14305 U6, review L5)", () => {
+  test("#given a stalled round after a live revision #when the deadline expires #then local and answering peer rows survive (#16508)", async () => {
+    const clock = fakeClock()
+    const owner = await startOwner(defaultWorld())
+    const ready = Promise.withResolvers<number>()
+    const client = clientOn(owner.stateDir, clock, undefined, {
+      connect: async (options) => {
+        const service = await connectDeviceService(options)
+        return {
+          ...service,
+          sessions: async (filter, onRevision) => {
+            const listing = await service.sessions(filter, onRevision)
+            ready.resolve(listing.revision)
+            return new Promise<never>(() => {})
+          },
+        }
+      },
+      localSessions: async () => createLocalSessions(async () => hostOf([{ sessionId: "here", cwd: "/w" }])),
+    })
+    const result = client.sessions.list()
+    const revision = await ready.promise
+    // Drain the local reply before advancing through both the local and relay budgets.
+    await new Promise<void>((resolve) => setImmediate(resolve))
+    clock.advance(DEADLINES.sessionsList - 1)
+    await new Promise<void>((resolve) => setImmediate(resolve))
+    clock.advance(1)
+    const answer = await result
+    if (answer.kind !== "ok") throw new Error(answer.message)
+    expect(answer.value.revision).toBe(revision)
+    expect(
+      answer.value.rows
+        .filter((row) => row.source === "live")
+        .map((row) => row.device.id)
+        .sort(),
+    ).toEqual([PEER, SELF])
+    expect(answer.value.unanswered.map((row) => row.id)).toEqual([OFFLINE_PEER])
+  })
+
+  test("#given a silent local shard #when the local budget expires #then a sibling's answer survives a missed relay round (#16508)", async () => {
+    const clock = fakeClock()
+    const world = defaultWorld()
+    const owner = await startOwner({
+      ...world,
+      listing: {
+        revisions: [{ rows: [], incomplete: [SELF] }],
+        devices: { [SELF]: "undelivered", [PEER]: "undelivered" },
+      },
+    })
+    const client = clientOn(owner.stateDir, clock, undefined, {
+      localSessions: async () =>
+        createLocalSessions(async () => ({
+          ...hostOf([]),
+          listView: async (request) => {
+            request?.onEndpoint?.([{ sessionId: "survivor", cwd: "/w" }])
+            clock.advance(DEADLINES.sessionsListLocal)
+            return new Promise<never>(() => {})
+          },
+        })),
+    })
+    const answer = await client.sessions.list()
+    if (answer.kind !== "ok") throw new Error(answer.message)
+    expect(answer.value.rows.map((row) => row.durable_id)).toEqual(["survivor"])
+    expect(answer.value.unanswered.map((row) => row.id)).toEqual([SELF, PEER])
+    const here = await client.sessions.list({ device: "here" })
+    if (here.kind !== "ok") throw new Error(here.message)
+    expect(here.value.rows.map((row) => row.durable_id)).toEqual(["survivor"])
+    expect(here.value.unanswered.map((row) => row.id)).toEqual([SELF])
+  })
+
+  test("#given a complete local answer #when the relay missed this device #then only the missed peer is unanswered", async () => {
+    const client = await listOn(
+      {
+        ...defaultWorld(),
+        listing: {
+          revisions: [{ rows: [], incomplete: [SELF] }],
+          devices: { [SELF]: "undelivered", [PEER]: "undelivered" },
+        },
+      },
+      [{ sessionId: "here", cwd: "/w" }],
+    )
+    const answer = await client.sessions.list()
+    if (answer.kind !== "ok") throw new Error(answer.message)
+    expect(answer.value.rows.map((row) => row.durable_id)).toEqual(["here"])
+    expect(answer.value.unanswered.map((row) => row.id)).toEqual([PEER])
+    const here = await client.sessions.list({ device: "here" })
+    if (here.kind !== "ok") throw new Error(here.message)
+    expect(here.value.unanswered).toEqual([])
+  })
+
+  test("#given a live and a broken endpoint #when both probes finish #then keep the live row and mark this device incomplete", async () => {
+    const owner = await startOwner(defaultWorld())
+    const client = clientOn(owner.stateDir, fakeClock(), undefined, {
+      localSessions: async () =>
+        createLocalSessions(async () => ({
+          ...hostOf([]),
+          listView: async () => ({
+            sessions: [{ sessionId: "survivor", cwd: "/w" }],
+            hosts: [
+              { socket: "live", alive: true },
+              { socket: "broken", alive: false, reason: "live_unresponsive" },
+            ],
+            disk: [],
+          }),
+        })),
+    })
+    const here = await client.sessions.list({ device: "here" })
+    if (here.kind !== "ok") throw new Error(here.message)
+    expect(here.value.rows.map((row) => row.durable_id)).toEqual(["survivor"])
+    expect(here.value.unanswered.map((row) => row.id)).toEqual([SELF])
+  })
+
   test("#given a device the round names incomplete and not answered #when sessions.list runs #then it is listed unanswered once", async () => {
     const world = defaultWorld()
     const missed: World = {

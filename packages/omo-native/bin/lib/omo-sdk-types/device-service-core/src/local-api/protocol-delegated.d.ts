@@ -40,7 +40,7 @@ export type SessionLocate = {
     readonly device: string;
     readonly engine_id: string;
     /**
-     * omo#13037 (A4): one probe, no wait for the device's next change, a 3 s bound; the answering side is told to skip its
+     * omo#13037 (A4), #1470: one probe, a 7 s bound from dispatch, no wait for the device's next change; the host skips its
      * settle wait. Sent only to a service that knows it (an older one refuses the unknown field).
      */
     readonly single?: true;

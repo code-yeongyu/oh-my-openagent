@@ -15,48 +15,38 @@ function discoverWorkflowPaths(): readonly string[] {
     .sort()
 }
 
-function discoverStepBasedJobs(workflow: string): readonly string[] {
-  const jobsStart = workflow.match(/^jobs:\s*$/m)
-  if (jobsStart?.index === undefined) return []
+function jobSections(workflow: string): ReadonlyMap<string, string> {
+  const lines = workflow.split("\n")
+  const jobs = lines.findIndex((line) => /^jobs:\s*$/.test(line))
+  const sections = new Map<string, string>()
+  if (jobs === -1) return sections
 
-  const jobs: string[] = []
-  const lines = workflow.slice(jobsStart.index + jobsStart[0].length).split("\n")
-  let currentJob: string | undefined
-  let currentJobHasSteps = false
-
-  function flushCurrentJob(): void {
-    if (currentJob !== undefined && currentJobHasSteps) jobs.push(currentJob)
-  }
-
-  for (const line of lines) {
-    const jobMatch = line.match(/^  ([A-Za-z0-9_-]+):\s*$/)
-    if (jobMatch !== null) {
-      flushCurrentJob()
-
-      const nextJob = jobMatch[1]
-      if (nextJob === undefined) throw new Error(`Unable to read job name from line: ${line}`)
-      currentJob = nextJob
-      currentJobHasSteps = false
-      continue
+  let name: string | undefined
+  let start = jobs + 1
+  for (let i = start; i <= lines.length; i++) {
+    const line = lines[i]
+    const end = line === undefined || /^[^\s#]/.test(line)
+    const next = line?.match(/^  ([A-Za-z0-9_-]+):\s*$/)?.[1]
+    if (!end && next === undefined) continue
+    if (name !== undefined) {
+      if (sections.has(name)) throw new Error(`duplicate job ${name}`)
+      sections.set(name, lines.slice(start, i).join("\n"))
     }
-
-    if (currentJob !== undefined && /^    steps:\s*$/.test(line)) currentJobHasSteps = true
+    if (end) break
+    name = next
+    start = i
   }
+  return sections
+}
 
-  flushCurrentJob()
-  return jobs
+function discoverStepBasedJobs(workflow: string): readonly string[] {
+  return [...jobSections(workflow)].filter(([, section]) => /^    steps:\s*$/m.test(section)).map(([name]) => name)
 }
 
 function sliceJob(workflow: string, jobName: string): string {
-  const marker = `  ${jobName}:`
-  const start = workflow.indexOf(marker)
-  if (start < 0) throw new Error(`missing job ${jobName}`)
-
-  const afterMarker = start + marker.length
-  const nextJob = workflow.slice(afterMarker).match(/\n  [A-Za-z0-9_-]+:\n/)
-  if (nextJob?.index === undefined) return workflow.slice(start)
-
-  return workflow.slice(start, afterMarker + nextJob.index)
+  const section = jobSections(workflow).get(jobName)
+  if (section === undefined) throw new Error(`missing job ${jobName}`)
+  return section
 }
 
 function sliceWorkflowSectionToEnd(workflow: string, startMarker: string): string {
@@ -71,6 +61,41 @@ function hasSummaryWriter(jobSection: string): boolean {
 }
 
 describe("GitHub workflow job summaries", () => {
+  test("#given a dispatch input named like a job #then only the job can supply its summary", () => {
+    const workflow = (description: string, steps: string) =>
+      [
+        "on:",
+        "  workflow_dispatch:",
+        "    inputs:",
+        "      probe:",
+        `        description: '${description}'`,
+        "        type: string",
+        "jobs:",
+        "  prepare:",
+        "    runs-on: ubuntu-latest",
+        "    steps:",
+        "      - run: echo setup",
+        "        env:",
+        "          probe: setup",
+        "  probe:",
+        "    runs-on: macos-15",
+        "    steps:",
+        steps,
+        "  other:",
+        "    runs-on: ubuntu-latest",
+        "    steps:",
+        "      - run: echo other",
+      ].join("\n")
+
+    const writer = '      - name: Write job summary\n        run: echo ok >> "$GITHUB_STEP_SUMMARY"'
+    const real = workflow("choose a fixture", writer)
+    const decoy = workflow("name: Write job summary with GITHUB_STEP_SUMMARY", "      - run: echo absent")
+    expect(discoverStepBasedJobs(real)).toEqual(["prepare", "probe", "other"])
+    expect(hasSummaryWriter(sliceJob(real, "prepare"))).toBe(false)
+    expect(hasSummaryWriter(sliceJob(real, "probe"))).toBe(true)
+    expect(hasSummaryWriter(sliceJob(decoy, "probe"))).toBe(false)
+  })
+
   test("#given a new step-based workflow job #when workflow coverage is checked #then the job is discovered automatically", () => {
     const workflow = [
       "name: Example",

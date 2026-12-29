@@ -99,6 +99,21 @@ describe("applyGitBashPreToolUseReminder", () => {
     expect(second).toBe("")
   })
 
+  for (const [sign, host] of [
+    ["platform win32", { platform: "win32", env: {} }],
+    ["OS", { platform: "linux", env: { OS: "Windows_NT" } }],
+    ["ComSpec", { platform: "linux", env: { ComSpec: "C:\\Windows\\System32\\cmd.exe" } }],
+    ["SystemRoot", { platform: "linux", env: { SystemRoot: "C:\\Windows" } }],
+  ] as const) {
+    it(`#given only ${sign} marks the host as Windows #when hook runs #then it emits the reminder`, () => {
+      const pluginDataRoot = createTemporaryDirectory("omo-git-bash-hook-")
+
+      const output = applyGitBashPreToolUseReminder(preToolPayload("Bash"), { ...host, pluginDataRoot })
+
+      expect(JSON.parse(output).hookSpecificOutput.hookEventName).toBe("PreToolUse")
+    })
+  }
+
   it("#given non-Windows Bash call #when hook runs #then it stays silent", () => {
     // given
     const pluginDataRoot = createTemporaryDirectory("omo-git-bash-hook-")

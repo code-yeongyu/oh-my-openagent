@@ -1,5 +1,5 @@
 import { userInfo } from "node:os"
-import { join } from "node:path"
+import { join, resolve } from "node:path"
 
 import { parseJsoncSafe } from "../internal/jsonc-parse"
 import { DEFAULT_READ_FILE_SYSTEM, type OmoConfigEnv, type OmoConfigReadFileSystem } from "./types"
@@ -20,7 +20,8 @@ export function isTelemetrySwitchedOffInUserConfig(
   fileSystem: OmoConfigReadFileSystem = DEFAULT_READ_FILE_SYSTEM,
 ): boolean {
   try {
-    const directory = join(env.HOME ?? env.USERPROFILE ?? userInfo().homedir, ".omo")
+    const omoHome = env["OMO_HOME"]?.trim()
+    const directory = omoHome ? resolve(omoHome) : join(env.HOME ?? env.USERPROFILE ?? userInfo().homedir, ".omo")
     const jsoncPath = join(directory, "omo.jsonc")
     const path = fileSystem.existsSync(jsoncPath) ? jsoncPath : join(directory, "omo.json")
     if (!fileSystem.existsSync(path)) return false

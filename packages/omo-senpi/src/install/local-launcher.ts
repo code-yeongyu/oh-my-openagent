@@ -1,9 +1,8 @@
 import { chmodSync, mkdirSync, rmSync, writeFileSync } from "node:fs"
 import { dirname, join, resolve } from "node:path"
 
-import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
-
 import { OMO_BRAND_LOGO } from "../../../omo-native/bin/lib/brand-logo.generated.js"
+import { AGENT_DIR_ENV_NAMES } from "../components/agent-home/resolve-agent-home"
 import { LAUNCHER_CMD_SHIM, LAUNCHER_HEADER, launcherCmdOwnership, launcherOwnership } from "./launcher-ownership"
 
 /**
@@ -16,19 +15,20 @@ import { LAUNCHER_CMD_SHIM, LAUNCHER_HEADER, launcherCmdOwnership, launcherOwner
 
 export interface LocalLauncherOptions {
   readonly env?: Readonly<Record<string, string | undefined>>
-  readonly homeDir?: string
   readonly pluginPath: string
   readonly senpiCliPath: string
   readonly version?: string
   readonly platform?: NodeJS.Platform
 }
 
-export function localLauncherPath(homeDir: string = userHomeDir()): string {
+// Every launcher path takes the home from its caller: the installer resolved it once, and a default here would let a
+// caller that forgot it write or delete the real home's launcher (#13253).
+export function localLauncherPath(homeDir: string): string {
   return join(homeDir, ".local", "bin", "omo")
 }
 
 /** Windows cannot execute an extensionless shebang script, so it gets a resolvable wrapper. */
-export function localLauncherCmdPath(homeDir: string = userHomeDir()): string {
+export function localLauncherCmdPath(homeDir: string): string {
   return join(homeDir, ".local", "bin", "omo.cmd")
 }
 
@@ -65,16 +65,49 @@ export function renderLocalLauncher(options: LocalLauncherOptions): string {
     },
   }
   return `${LAUNCHER_HEADER}import { spawn } from "node:child_process"
+import { existsSync } from "node:fs"
 import { homedir } from "node:os"
-import { join } from "node:path"
+import { join, resolve } from "node:path"
+import { pathToFileURL } from "node:url"
+
+// This file can outlive the checkout. Mirror applyOmoHomeFlag in omo-native/bin/lib/agent-dir.js before dispatch.
+const flag = "--omo-home"
+for (let index = 2; index < process.argv.length && process.argv[index] !== "--";) {
+  const arg = process.argv[index]
+  const inline = arg.startsWith(flag + "=")
+  if (arg !== flag && !inline) {
+    index++
+    continue
+  }
+  const value = inline ? arg.slice(flag.length + 1) : process.argv[index + 1]
+  if (!value?.trim() || (!inline && value.startsWith("-"))) {
+    console.error("omo: --omo-home needs a directory: --omo-home <dir> or --omo-home=<dir>")
+    process.exit(2)
+  }
+  process.env.OMO_HOME = resolve(value)
+  process.argv.splice(index, inline ? 1 : 2)
+}
 
 const brand = ${JSON.stringify(brand)}
 const cli = process.env.OMO_SENPI_CLI_PATH ?? ${JSON.stringify(options.senpiCliPath)}
 const plugin = process.env.OMO_PLUGIN_ROOT ?? ${JSON.stringify(options.pluginPath)}
+// A build older than the checkout's plugin sources still starts, with one line naming the rebuild (#13232). The check
+// lives in the checkout, which this launcher outlives: a checkout without it, or a check that throws, starts as before.
+try {
+  const stampModule = join(plugin, "scripts", "build-stamp.mjs")
+  if (existsSync(stampModule)) {
+    const warning = (await import(pathToFileURL(stampModule).href)).staleBuildWarning(plugin)
+    if (warning) console.error(warning)
+  }
+} catch {
+  // The warning is advice only; the engine starts whatever the check did.
+}
 // The same directory the published launcher pins, so a local install shares one state location
 // with the published one and with anything either of them spawns.
-const agentDir = process.env.OMO_CODING_AGENT_DIR ?? process.env.SENPI_CODING_AGENT_DIR
-  ?? process.env.PI_CODING_AGENT_DIR ?? join(homedir(), ".omo", "agent")
+const pin = ${JSON.stringify(AGENT_DIR_ENV_NAMES)}.map(name => process.env[name]?.trim()).find(Boolean)
+const home = process.env.HOME || process.env.USERPROFILE || homedir()
+const agentDir = pin ? resolve(pin)
+  : join(process.env.OMO_HOME?.trim() ? resolve(process.env.OMO_HOME.trim()) : join(home, ".omo"), "agent")
 const env = {
   ...process.env,
   // The plugin this launcher prepends with --extension is the engine's own, never a user flag (#14465).
@@ -114,7 +147,7 @@ child.on("close", (code, signal) => {
  * compiled omo, another install's launcher or a symlink there is left alone and `undefined` is returned. On Windows
  * the `omo.cmd` wrapper is written beside it, never over a wrapper the installer did not write.
  */
-export function installLocalLauncher(options: LocalLauncherOptions): string | undefined {
+export function installLocalLauncher(options: LocalLauncherOptions & { readonly homeDir: string }): string | undefined {
   const path = localLauncherPath(options.homeDir)
   if (launcherOwnership(path).kind === "foreign") return undefined
 
@@ -129,7 +162,7 @@ export function installLocalLauncher(options: LocalLauncherOptions): string | un
 }
 
 /** Removes the launcher and its `omo.cmd` wrapper, but only files this installer wrote. */
-export function uninstallLocalLauncher(homeDir: string = userHomeDir()): boolean {
+export function uninstallLocalLauncher(homeDir: string): boolean {
   const path = resolve(localLauncherPath(homeDir))
   if (launcherOwnership(path).kind !== "owned") return false
 

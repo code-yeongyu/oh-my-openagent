@@ -470,12 +470,6 @@
       "issue": "#14954"
     },
     {
-      "id": "threads.entries",
-      "gap": "partial: remote module `sessions.read(thread, { before, tail })`",
-      "slice": "T1b",
-      "issue": "new"
-    },
-    {
       "id": "threads.extensions.call",
       "gap": "no conformance scenario of its inputs yet",
       "slice": "P1b",
@@ -485,24 +479,6 @@
       "id": "threads.extensions.register",
       "gap": "no conformance scenario of its inputs yet",
       "slice": "P1b",
-      "issue": "new"
-    },
-    {
-      "id": "threads.get",
-      "gap": "partial: remote module `sessions.get`",
-      "slice": "T1b",
-      "issue": "new"
-    },
-    {
-      "id": "threads.locate",
-      "gap": "partial: its core ignores signal and deadline_ms (cancellation gap, ruling H4), and on-other-device names the route before it passes",
-      "slice": "T1b",
-      "issue": "#14951"
-    },
-    {
-      "id": "threads.messages",
-      "gap": "no SDK call",
-      "slice": "T1b",
       "issue": "new"
     },
     {
@@ -534,18 +510,6 @@
       "gap": "The trusted connector sender/custody port that may carry author is deferred to X1b (design amendment 12). Script, person, and session sends cannot supply author.",
       "slice": "X1b",
       "issue": "#14954"
-    },
-    {
-      "id": "threads.unload",
-      "gap": "no SDK call",
-      "slice": "T1b",
-      "issue": "new"
-    },
-    {
-      "id": "threads.wait",
-      "gap": "partial: remote module `sessions.wait`; the local wait is inside the tool body",
-      "slice": "T1b",
-      "issue": "new"
     },
     {
       "id": "toolkit.addGoal",

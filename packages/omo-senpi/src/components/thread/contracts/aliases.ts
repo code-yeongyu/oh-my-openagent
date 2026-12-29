@@ -1,4 +1,5 @@
 import type { TObject } from "typebox"
+import { THREAD_MESSAGE_MAX_BYTES } from "./constants"
 
 /** One vocabulary for registered tools and the thread SDK. A field not present on the canonical schema has no alias. */
 const address = { thread_id: "thread" } as const
@@ -16,6 +17,7 @@ const tables = {
   thread_set_reasoning: { ...address, ...thinking },
   thread_rename: { ...address, title: "name" },
   thread_interrupt: address,
+  thread_restart: address,
   thread_close: address,
   thread_archive: address,
   thread_resume: address,
@@ -59,6 +61,37 @@ export function receiptWindowField(value: Record<string, unknown>) {
     : ["limit", "from_start", "cursor", "wait_ms", "max_bytes", "idempotency_key"].find(
         (field) => value[field] !== undefined,
       )
+}
+
+const MSG_FIELDS: Readonly<Record<string, "message" | "prompt">> = {
+  thread_send: "message",
+  thread_handoff: "message",
+  thread_create: "prompt",
+}
+
+export function checkThreadMessageSize(
+  tool: string | undefined,
+  value: Record<string, unknown>,
+  accepts?: (withinLimit: Record<string, unknown>) => boolean,
+) {
+  const field = tool ? MSG_FIELDS[tool] : undefined
+  if (field === undefined) return
+  const raw = value[field]
+  const prompt =
+    field === "prompt" && raw && typeof raw === "object" && !Array.isArray(raw) && "message" in raw ? raw : undefined
+  const text = prompt ? prompt.message : raw
+  if (typeof text !== "string") return
+  const bytes = Buffer.byteLength(text)
+  const limit = THREAD_MESSAGE_MAX_BYTES
+  if (bytes <= limit) return
+  // A size error takes precedence only if replacing the text alone makes the request valid.
+  if (accepts && !accepts({ ...value, [field]: prompt ? { ...prompt, message: "x" } : "x" })) return
+  return {
+    code: "message_too_large" as const,
+    message: `${field} exceeds ${limit} UTF-8 bytes (${bytes}).`,
+    next_action: `Keep ${field} within ${limit} UTF-8 bytes.`,
+    details: { field, bytes, limit },
+  }
 }
 
 export function normalizeThreadFields(

@@ -21,12 +21,12 @@ const tracer = join(scriptDir, "bundle-inputs-trace.mjs")
 
 export const BUNDLE_INPUTS_PATH = "packages/omo-senpi/bundle-inputs.json"
 
-// The generators of the committed artifacts (GENERATED_BUNDLES): the omo-senpi extensions, runtimes and
-// staged assets, the omo-senpi installer, and the Codex installer. Each runs in its non-writing form.
+// The Senpi extension and installer checks read fresh in-tree build outputs and reproduce them in scratch space.
+// The Codex installer builds directly into scratch space. No step writes to the checkout.
 // `bundles: true` marks a step that runs the bundler: it must record at least one `bundle` row (checkStepRows),
 // so a bundler call the trace failed to recognise fails the trace instead of dropping its source list.
 // The staged LSP daemon and ast-grep runtimes (plugin/runtime/lsp-daemon, plugin/runtime/ast-grep-mcp) and the staged x-search
-// skill (plugin/skills-conditional) are gitignored output, so they are not inputs of anything committed; their --check steps are
+// skill (plugin/skills-conditional) are separate staged outputs; their --check steps are
 // pointed at a missing local copy (OMO_LSP_DAEMON_DIST, OMO_AST_GREP_MCP_ENTRY, OMO_X_SEARCH_SKILL_TARGET) so every host traces
 // the same reads, staged locally or not.
 export const RECIPE = [
@@ -251,10 +251,10 @@ if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.a
   try {
     const rendered = renderBundleInputs(traceBundleInputs())
     if (args.check) {
-      const committed = existsSync(output) ? readFileSync(output, "utf8") : undefined
-      if (committed !== rendered) {
+      const saved = existsSync(output) ? readFileSync(output, "utf8") : undefined
+      if (saved !== rendered) {
         const want = JSON.parse(rendered)
-        const have = committed === undefined ? { files: [], directories: [] } : JSON.parse(committed)
+        const have = saved === undefined ? { files: [], directories: [] } : JSON.parse(saved)
         const added = [...want.files, ...want.directories].filter(
           (p) => !have.files.includes(p) && !have.directories.includes(p),
         )
@@ -262,7 +262,7 @@ if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.a
           (p) => !want.files.includes(p) && !want.directories.includes(p),
         )
         console.error(
-          `${output} is not current (${committed === undefined ? "missing" : `+${added.length} -${removed.length}`}): run bun run bundle-inputs --output ${output}`,
+          `${output} is not current (${saved === undefined ? "missing" : `+${added.length} -${removed.length}`}): run bun run bundle-inputs --output ${output}`,
         )
         for (const p of added.slice(0, 20)) console.error(`  + ${p}`)
         for (const p of removed.slice(0, 20)) console.error(`  - ${p}`)

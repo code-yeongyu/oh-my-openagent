@@ -5,19 +5,22 @@ import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { removeTreeSync } from "../test-support/remove-tree"
+import { remainingTestTime } from "../test-support/test-deadline"
 
 const runner = fileURLToPath(new URL("./check-pr-changelog.ts", import.meta.url))
 const changelog = "# Changelog\n\n## [Unreleased]\n\n## [5.1.44] - 2026-10-23\n\nPublished.\n"
 
-// #16022: on a loaded Windows runner one fixture git call ran into the 30 s test deadline, Bun killed it, and the
-// killed git still held the scratch repository, so a bare rmSync failed with EBUSY and the dir leaked (#9766).
+// #16022, #17219: on a loaded Windows runner a fixed 10 s child timeout fires ETIMEDOUT (status: null) while the test
+// itself still has time, or a fixture git call runs into the 30 s test deadline so Bun kills it and leaves an open
+// handle (EBUSY / leaked dir, #9766).
 // - The repository is removed when the test finishes, pass, fail or timeout, with the bounded retry for a
 //   handle a just-exited process still holds (removeTreeSync).
 // - Git runs without the runner's system config (Git for Windows turns on autocrlf, fscache and the credential
 //   manager there), with the identity in the environment instead of two `git config` spawns, and no stdin.
-// - Each call has its own deadline under the test's, so a stuck call fails as that command with git's stderr
-//   instead of an anonymous test timeout.
-const GIT_CALL_TIMEOUT_MS = 15_000
+// - Every child (fixture git and the gate CLI) is bounded by the test's own remaining budget (leaving the last 10%
+//   for a named failure and teardown), never a fixed stopwatch (#16703, #17219). spawnSync takes a whole number of
+//   milliseconds, and 0 would mean no bound at all.
+const childBudget = () => Math.max(1, Math.floor(remainingTestTime()))
 const gitEnv = {
   ...process.env,
   GIT_MASTER: "1",
@@ -39,7 +42,7 @@ function fixture() {
         encoding: "utf8",
         env: gitEnv,
         stdio: ["ignore", "pipe", "pipe"],
-        timeout: GIT_CALL_TIMEOUT_MS,
+        timeout: childBudget(),
         windowsHide: true,
       }).trim()
     } catch (error) {
@@ -131,22 +134,15 @@ describe("changelog gate CLI", () => {
     git("commit", "-qm", "PR change")
 
     // when: the workflow's real entry point evaluates this PR
-    const result = spawnSync(process.execPath, [runner], {
-      cwd: root,
-      encoding: "utf8",
-      timeout: 10_000,
-      env: {
-        ...gitEnv,
-        CHANGELOG_GATE_BASE: base,
-        CHANGELOG_GATE_BASE_REF: "",
-        CHANGELOG_GATE_PR: "7",
-        CHANGELOG_GATE_BRANCH: "feature/fixture",
-        CHANGELOG_GATE_ACTOR: "contributor",
-        CHANGELOG_GATE_LABELS: JSON.stringify(labels),
-        CHANGELOG_GATE_RELEASE: "0",
-        CHANGELOG_GATE_TITLE: "",
-        CHANGELOG_GATE_BODY: "",
-      },
+    const result = runGate(root, {
+      CHANGELOG_GATE_BASE: base,
+      CHANGELOG_GATE_PR: "7",
+      CHANGELOG_GATE_BRANCH: "feature/fixture",
+      CHANGELOG_GATE_ACTOR: "contributor",
+      CHANGELOG_GATE_LABELS: JSON.stringify(labels),
+      CHANGELOG_GATE_RELEASE: "0",
+      CHANGELOG_GATE_TITLE: "",
+      CHANGELOG_GATE_BODY: "",
     })
 
     // then: the process exit and emitted verdict agree
@@ -268,6 +264,61 @@ describe("changelog gate CLI", () => {
   })
 })
 
+// #13256: only the release writes assets/omo.schema.json and assets/oh-my-opencode.schema.json, so a PR that changes
+// either one fails unless it is the marked release-state PR, whose stamp regenerates them.
+describe("changelog gate on the release-written config schemas", () => {
+  test.each([
+    {
+      name: "a feature PR that commits a regenerated schema fails and names it",
+      release: false,
+      status: 1,
+      verdict: /release-written schemas FAIL - .*assets\/omo\.schema\.json/,
+    },
+    {
+      name: "the marked release-state PR carrying both regenerated schemas passes",
+      release: true,
+      status: 0,
+      verdict: /release-written schemas PASS/,
+    },
+  ])("$name", ({ release, status, verdict }) => {
+    // given: a base with both committed schemas, then a head that regenerates them (with a release stamp when marked)
+    const { root, git, write } = fixture()
+    write("assets/omo.schema.json", '{"properties":{}}\n')
+    write("assets/oh-my-opencode.schema.json", '{"properties":{}}\n')
+    write("changes/unreleased/1.md", "Fragment. (#1)\n")
+    git("add", ".")
+    git("commit", "-qm", "cut")
+    const base = git("rev-parse", "HEAD")
+    write("assets/omo.schema.json", '{"properties":{"added":{}}}\n')
+    write("assets/oh-my-opencode.schema.json", '{"properties":{"added":{}}}\n')
+    if (release) {
+      git("rm", "-q", "changes/unreleased/1.md")
+      write(
+        "CHANGELOG.md",
+        changelog.replace("## [Unreleased]\n", "## [Unreleased]\n\n## [5.1.60] - 2026-12-05\n\nFragment. (#1)\n"),
+      )
+    }
+    git("add", "-A")
+    git("commit", "-qm", release ? "release: v5.1.60" : "regenerate schemas")
+
+    // when: the gate judges the PR with the facts the workflow passes
+    const result = runGate(root, {
+      CHANGELOG_GATE_BASE: base,
+      CHANGELOG_GATE_PR: release ? "13300" : "13301",
+      CHANGELOG_GATE_BRANCH: release ? "release/v5.1.60-source-state" : "feature/schema",
+      CHANGELOG_GATE_ACTOR: "contributor",
+      CHANGELOG_GATE_LABELS: JSON.stringify(release ? [] : ["no-changelog"]),
+      CHANGELOG_GATE_RELEASE: release ? "1" : "0",
+      CHANGELOG_GATE_TITLE: release ? "release: v5.1.60" : "chore: regenerate schemas",
+      CHANGELOG_GATE_BODY: release ? "Automated release-state PR for v5.1.60." : "",
+    })
+
+    // then: the exit code and the rule's own verdict line agree
+    expect(result.status, result.stdout + result.stderr).toBe(status)
+    expect(result.stdout).toMatch(verdict)
+  })
+})
+
 // auto-revert.yml (#16077) reverts a merged PR exactly, fragment included: the gate passes that and nothing more.
 describe("changelog gate on an auto-revert branch", () => {
   function landedFeature() {
@@ -325,10 +376,16 @@ describe("changelog gate on an auto-revert branch", () => {
 })
 
 function runGate(cwd: string, env: Record<string, string>) {
-  return spawnSync(process.execPath, [runner], {
+  const result = spawnSync(process.execPath, [runner], {
     cwd,
     encoding: "utf8",
-    timeout: 10_000,
+    stdio: ["ignore", "pipe", "pipe"],
+    timeout: childBudget(),
+    windowsHide: true,
     env: { ...gitEnv, CHANGELOG_GATE_BASE_REF: "", CHANGELOG_GATE_LABELS: "[]", ...env },
   })
+  if (result.error) throw result.error
+  if (result.status === null)
+    throw new Error(`check-pr-changelog exited without status (signal=${result.signal ?? "none"}): ${result.stderr}`)
+  return result
 }

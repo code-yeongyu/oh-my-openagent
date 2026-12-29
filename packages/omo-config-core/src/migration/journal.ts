@@ -1,7 +1,7 @@
 import { join } from "node:path"
 import { isPlainObject } from "../internal/plain-object"
 import { toPosixPath } from "../internal/posix-path"
-import { resolveHomeDir } from "../loader"
+import { resolveOmoHomeDir } from "../loader"
 import {
   MigrationTransactionError,
   type MigrationClock,
@@ -32,7 +32,7 @@ export type MigrationJournal = {
 }
 
 export function migrationJournalPath(env: MigrationEnvironment): string {
-  return toPosixPath(join(resolveHomeDir(env), ".omo", ".migration-journal.json"))
+  return toPosixPath(join(resolveOmoHomeDir(env), ".migration-journal.json"))
 }
 
 function isFileExistsError(error: unknown): boolean {

@@ -43,9 +43,28 @@ function collect(env: Readonly<Record<string, string>> = {}) {
     senpiVersion: "synthetic",
     channel: "test",
     now: new Date("2026-10-26T00:00:00.000Z"),
-    session: { sessionId: "synthetic-session", entries: [] },
+    // The session's cwd is the sandbox, so the project-config walk never climbs into the machine's own ~/.omo (#14187).
+    session: { sessionId: "synthetic-session", entries: [], cwd: root },
   })
 }
+
+test("#given an agent prompt_append file reference #when feedback is collected #then the config section carries the reference, not the file", () => {
+  // given
+  mkdirSync(join(root, ".omo"), { recursive: true })
+  writeFileSync(join(root, ".omo", "append.md"), "SYNTHETIC-APPEND-BODY", "utf8")
+  writeFileSync(
+    join(root, ".omo", "omo.jsonc"),
+    JSON.stringify({ agents: { explore: { prompt_append: "file://~/.omo/append.md" } } }),
+    "utf8",
+  )
+
+  // when
+  const config = collect().sections.find((section) => section.id === "config")?.text
+
+  // then
+  expect(config).toContain("file://~/.omo/append.md")
+  expect(config).not.toContain("SYNTHETIC-APPEND-BODY")
+})
 
 const gates: ReadonlyArray<readonly [string, Readonly<Record<string, string>>]> = [
   ["CI", { CI: "1" }],

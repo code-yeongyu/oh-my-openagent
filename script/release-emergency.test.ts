@@ -1,10 +1,11 @@
 /// <reference types="bun-types" />
 
 import { afterAll, beforeAll, describe, expect, test } from "bun:test"
-import { execFileSync } from "node:child_process"
+import { execFileSync, spawnSync } from "node:child_process"
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
+import { fileURLToPath } from "node:url"
 import {
   admitEmergency,
   buildEmergencySource,
@@ -158,6 +159,8 @@ describe("buildEmergencySource on a real repository", () => {
   const legacyBundle = "packages/omo-senpi/plugin/extensions/omo.js"
   // A generated file dev added after the base tag: the base has no side of it to keep.
   const laterBundle = "packages/omo-senpi/plugin/runtime/omo-sdk/topics.js"
+  // A config schema only the release writes (#13256); a pick from before that rule may still carry it.
+  const schema = "assets/omo.schema.json"
   let base = ""
   let fix = ""
   let regenerated = ""
@@ -175,6 +178,7 @@ describe("buildEmergencySource on a real repository", () => {
     write("src/app.ts", "v1\n")
     write(bundle, "bundle 5.1.89\n")
     write(legacyBundle, "legacy bundle 5.1.89\n")
+    write(schema, "schema 5.1.89\n")
     write("bun.lock", "lock 5.1.89\n")
     write("script/release-old.ts", "retired tooling\n")
     write(".github/workflows/publish.yml", "old\n")
@@ -183,12 +187,15 @@ describe("buildEmergencySource on a real repository", () => {
     write("src/unrelated.ts", "not shipped\n")
     write(bundle, "bundle dev\n")
     write(laterBundle, "bundle dev\n")
+    write(schema, "schema dev\n")
     write("bun.lock", "lock dev\n")
     commit("dev moves on")
     fix = mergeBranch("fix", () => write("src/fix.ts", "fixed\n"))
     regenerated = mergeBranch("pin", () => {
       write(bundle, "bundle dev pinned\n")
+      write(legacyBundle, "legacy bundle dev pinned\n")
       write(laterBundle, "bundle dev pinned\n")
+      write(schema, "schema dev pinned\n")
       write("bun.lock", "lock dev pinned\n")
       write("src/pin.ts", "pinned\n")
     })
@@ -224,13 +231,15 @@ describe("buildEmergencySource on a real repository", () => {
       read("src/pin.ts"),
       read("src/app.ts"),
       read(bundle),
+      read(schema),
       read("bun.lock"),
       read(".github/workflows/publish.yml"),
-    ]).toEqual(["fixed\n", "pinned\n", "v1\n", "bundle 5.1.89\n", "lock dev pinned\n", "new\n"])
+    ]).toEqual(["fixed\n", "pinned\n", "v1\n", "bundle 5.1.89\n", "schema 5.1.89\n", "lock dev pinned\n", "new\n"])
     expect(read(legacyBundle)).toBe("legacy bundle 5.1.89\n")
-    expect(existsSync(join(repo, "script/regenerable-dev-artifacts.mjs"))).toBe(true)
+    // The historical source keeps its own artifact policy even when the dispatch tree has cut over.
+    expect(existsSync(join(repo, "script/regenerable-dev-artifacts.mjs"))).toBe(false)
     // #16211: the stamp is the only writer of a regenerated file, so no pick commit in the delta touches the bundle.
-    expect(git(["log", "--format=%H", `${base}..HEAD`, "--", bundle, laterBundle]).trim()).toBe("")
+    expect(git(["log", "--format=%H", `${base}..HEAD`, "--", bundle, legacyBundle, laterBundle, schema]).trim()).toBe("")
     expect(existsSync(join(repo, laterBundle))).toBe(false)
     for (const absent of ["src/unrelated.ts", "script/release-old.ts", "script/release-emergency.test.ts"])
       expect(existsSync(join(repo, absent))).toBe(false)
@@ -238,8 +247,23 @@ describe("buildEmergencySource on a real repository", () => {
   })
 
   test("emergency delta admits legacy outputs only when the selected base predates the policy", () => {
-    expect(deltaRefusals({ changed: [legacyBundle], pickPaths: [], legacyArtifacts: [legacyBundle] })).toEqual([])
-    expect(deltaRefusals({ changed: [legacyBundle], pickPaths: [], legacyArtifacts: [] })).toHaveLength(1)
+    const checker = fileURLToPath(new URL("./release-emergency.mjs", import.meta.url))
+    for (const migrated of [false, true]) {
+      git(["checkout", "-q", "--detach", base])
+      if (migrated) write("script/regenerable-dev-artifacts.mjs", "export {}\n")
+      const basis = migrated ? commit("migrated base") : base
+      write(legacyBundle, "stamp bundle\n")
+      const stamp = commit("stamp")
+
+      const run = spawnSync("node", [checker, "check-delta"], {
+        cwd: repo,
+        encoding: "utf8",
+        env: { ...process.env, BASE_SHA: basis, HEAD_SHA: stamp, PICKS: `1=${fix}` },
+      })
+
+      expect(run.status, `${run.stdout}${run.stderr}`).toBe(migrated ? 1 : 0)
+      if (migrated) expect(run.stdout).toContain(legacyBundle)
+    }
   })
 
   test("aborts on a conflict outside regenerated files, names the fallback and leaves no cherry-pick behind", () => {

@@ -1,5 +1,5 @@
 /** The per-repo changelog-gate config: the only file that differs between repos. */
-import { REGENERABLE_DEV_ARTIFACTS } from "./regenerable-dev-artifacts.mjs"
+import { REGENERABLE_DEV_ARTIFACTS } from "./release-state-paths.mjs"
 
 export const GATE_CONFIG = {
   releaseBranchPattern: /^release\//,
@@ -25,6 +25,8 @@ export const GATE_CONFIG = {
     /^packages\/omo-codex\/plugin\/(?:package\.json|package-lock\.json|\.codex-plugin\/plugin\.json)$/,
     /^packages\/omo-codex\/plugin\/components\/[^/]+\/(?:package\.json|hooks\/hooks\.json)$/,
     /^packages\/omo-codex\/plugin\/hooks\/[^/]+\.json$/,
+    // The release stamp is the only writer of the committed config schemas (#13256).
+    /^assets\/(?:omo|oh-my-opencode)\.schema\.json$/,
     // stamp-release-changelog.ts writes the fragments' log blocks into their logs in the release commit.
     /^packages\/[^/]+\/changes\.md$/,
   ],

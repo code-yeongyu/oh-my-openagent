@@ -36,6 +36,13 @@ export class HelperOldSlotsFull extends Error {}
 /** Neither the helper nor this process may delete `<A>`: another program owns the item's access list (#13757). */
 export class HelperItemNotOwned extends Error {}
 
+/** The helper's delete of `<A>` was refused while the keychain was not locked; `status` is the helper's OSStatus. */
+export class HelperDeleteRefused extends Error {
+  constructor(readonly status: number | undefined) {
+    super(`The keychain helper's delete of the sign-in was refused${status === undefined ? "" : ` (${status})`}.`)
+  }
+}
+
 const ALL_OLD_SLOTS = Array.from({ length: OLD_SLOT_COUNT }, (_, slot) => slot)
 
 const OLD_SLOTS_FULL_MESSAGE =
@@ -133,6 +140,8 @@ export function lockedDarwinStore(deps: DarwinStoreDeps, lease: HelperLease): Lo
             throw new HelperReadError("dedicated", DEDICATED_NOT_OWNED_MESSAGE)
           throw new HelperItemNotOwned(NOT_OWNED_MESSAGE, { cause: error })
         })
+      else if (removed.error === "store" && dedicatedStoreRefusal(removed) === null)
+        throw new HelperDeleteRefused(removed.status)
       else if (removed.ok !== true) throw failed(removed, "remove")
       await helper({ verb: "remove", account: `${deps.account}.staging` })
       // The slots a read reports; when that read fails (a staging item another identity owns, a locked keychain), every

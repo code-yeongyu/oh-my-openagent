@@ -182,7 +182,9 @@ mod tests {
             delivered: None,
             effect: crate::report::Effect::Unverifiable,
             route: crate::report::Route::BackgroundWindow,
+            escalation: None,
             hit: None,
+            space_restoration: None,
             focus_restoration: None,
             opened_surfaces: Vec::new(),
             next_call: None,
@@ -195,6 +197,7 @@ mod tests {
             paused: Vec::new(),
             session: None,
             target: None,
+            cell_stop: None,
             settle: None,
         }
     }

@@ -12,6 +12,8 @@ import { FLOORED_ROUTE_PREFIX } from "./contract-version"
 // authorization header or a bearer value.
 const REPO = join(import.meta.dir, "../../../..")
 const BUILDER = "packages/memory-core/src/sync/contract-version.ts"
+// Clients of a non-omo service, each a single-purpose header module (GitHub release lookups, #10128).
+const THIRD_PARTY_HEADER_MODULES = new Set(["packages/omo-native/github-auth-headers.ts"])
 const CLIENT_SCOPES = [
   "packages/memory-core/src/sync/**/*.ts",
   "packages/omo-senpi/src/components/memory/**/*.ts",
@@ -99,7 +101,14 @@ test("no sync or account client builds an authorization header except through sy
 
   const offenders: string[] = []
   for (const file of files) {
-    if (file === BUILDER || file.includes(".test.") || file.includes("test-support") || file.endsWith(".d.ts")) continue
+    if (
+      file === BUILDER ||
+      THIRD_PARTY_HEADER_MODULES.has(file) ||
+      file.includes(".test.") ||
+      file.includes("test-support") ||
+      file.endsWith(".d.ts")
+    )
+      continue
     const sites = authorizationSites(file, await Bun.file(join(REPO, file)).text())
     if (sites.length > 0) offenders.push(`${file}: ${sites.join(", ")}`)
   }

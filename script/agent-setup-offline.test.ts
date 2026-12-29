@@ -86,7 +86,7 @@ function isolatedPath(fixture: SetupFixture): string {
   return `${toBashPath(fixture.fakeBin)}:${toBashPath(tools)}`
 }
 
-function runSetup(fixture: SetupFixture, path: string): { readonly exitCode: number; readonly stdout: string } {
+function runSetup(fixture: SetupFixture, path: string): { readonly exitCode: number | null; readonly stdout: string } {
   const bash = Bun.which("bash")
   if (bash === null) throw new Error("bash not found")
   const result = Bun.spawnSync({

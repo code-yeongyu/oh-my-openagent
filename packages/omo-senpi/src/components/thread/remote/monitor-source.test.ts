@@ -211,4 +211,90 @@ describe("monitor rpc remote targets (#12719): omo's RpcRemoteSource", () => {
       registered(a.remote).open({ device: "b", session: "dur-on-b" }, {}, capture().handlers),
     ).rejects.toThrow("relay_requires_paid_plan")
   })
+
+  test("#given a device-wide monitor with an in-flight listing round #when stop() runs before the round settles #then neither record nor lost fires after stop()", async () => {
+    const origSetInterval = globalThis.setInterval
+    const origClearInterval = globalThis.clearInterval
+    let tick: (() => void) | undefined
+    ;(globalThis as unknown as Record<string, unknown>).setInterval = ((fn: () => void) => {
+      tick = fn
+      return { unref: () => {} } as unknown as ReturnType<typeof setInterval>
+    }) as typeof setInterval
+    ;(globalThis as unknown as Record<string, unknown>).clearInterval = (() => {}) as typeof clearInterval
+    try {
+      // Case 1: in-flight sessions() resolves with a status change after stop()
+      {
+        const a = account()
+        let call = 0
+        let resolveRound!: (rows: Awaited<ReturnType<typeof a.remote.sessions.sessions>>) => void
+        const baseSessions = a.remote.sessions.sessions
+        const remote = {
+          ...a.remote,
+          sessions: {
+            ...a.remote.sessions,
+            sessions: (filter?: { readonly device?: string }) => {
+              call += 1
+              if (call === 1) return baseSessions(filter)
+              return new Promise<Awaited<ReturnType<typeof a.remote.sessions.sessions>>>((resolve) => {
+                resolveRound = resolve
+              })
+            },
+          },
+        }
+        const { lines, handlers } = capture()
+        const opened = await registered(remote).open({ device: "b", session: "*" }, {}, handlers)
+        expect(tick).toBeDefined()
+        tick?.()
+        opened.stop()
+        resolveRound([
+          {
+            device: "b",
+            session_id: "rk-on-b",
+            durable_id: "dur-on-b",
+            title: "on b",
+            project: "proj",
+            path: "/proj",
+            state: "running",
+            updated_ms: 2,
+            source: "live",
+          },
+        ])
+        await Promise.resolve()
+        await Promise.resolve()
+        expect(lines).toEqual([])
+      }
+
+      // Case 2: in-flight sessions() rejects after stop()
+      {
+        const a = account()
+        let call = 0
+        let rejectRound!: (error: Error) => void
+        const baseSessions = a.remote.sessions.sessions
+        const remote = {
+          ...a.remote,
+          sessions: {
+            ...a.remote.sessions,
+            sessions: (filter?: { readonly device?: string }) => {
+              call += 1
+              if (call === 1) return baseSessions(filter)
+              return new Promise<Awaited<ReturnType<typeof a.remote.sessions.sessions>>>((_resolve, reject) => {
+                rejectRound = reject
+              })
+            },
+          },
+        }
+        const { lines, handlers } = capture()
+        const opened = await registered(remote).open({ device: "b", session: "*" }, {}, handlers)
+        tick?.()
+        opened.stop()
+        rejectRound(new Error("transport_closed"))
+        await Promise.resolve()
+        await Promise.resolve()
+        expect(lines).toEqual([])
+      }
+    } finally {
+      ;(globalThis as unknown as Record<string, unknown>).setInterval = origSetInterval
+      ;(globalThis as unknown as Record<string, unknown>).clearInterval = origClearInterval
+    }
+  })
 })

@@ -28,19 +28,17 @@ function fixture(): {
   readonly root: string
   readonly parentRepo: string
   readonly worktree: string
-  readonly gitCommonDir: string
   readonly payloadPaths: readonly string[]
 } {
   const root = mkdtempSync(join(tmpdir(), "omo-memory-sandbox-"))
   roots.push(root)
   const parentRepo = join(root, "parent")
   const worktree = join(parentRepo, "runtime", "worktree")
-  const gitCommonDir = join(parentRepo, ".git")
   const payloadDir = join(root, "payload")
   const payloadPaths = [join(payloadDir, "transcript.json"), join(payloadDir, "persona.md")]
-  for (const dir of [worktree, gitCommonDir, payloadDir]) mkdirSync(dir, { recursive: true })
+  for (const dir of [worktree, payloadDir]) mkdirSync(dir, { recursive: true })
   for (const path of payloadPaths) writeFileSync(path, "payload")
-  return { root, parentRepo, worktree, gitCommonDir, payloadPaths }
+  return { root, parentRepo, worktree, payloadPaths }
 }
 
 function spawnArgs(worktree: string): ReflectionSpawnArgs {
@@ -63,6 +61,7 @@ function spawnArgs(worktree: string): ReflectionSpawnArgs {
       transcript: join(sessionDir, "transcript.json"),
       persona: join(sessionDir, "persona.md"),
       prompt: join(sessionDir, "prompt.md"),
+      commitMessage: join(sessionDir, "commit-message.txt"),
     },
   }
 }
@@ -81,7 +80,6 @@ function build(
     transform: buildSandboxTransform({
       policy,
       worktreeDir: setup.worktree,
-      gitCommonDir: setup.gitCommonDir,
       payloadPaths: setup.payloadPaths,
       command: "/bin/sh",
       env: { PATH: process.env.PATH },
@@ -102,7 +100,6 @@ describe("reflection worker OS sandbox", () => {
     const transform = buildSandboxTransform({
       policy: "required",
       worktreeDir: setup.worktree,
-      gitCommonDir: setup.gitCommonDir,
       payloadPaths: setup.payloadPaths,
       runtimeWrites: [agentDir],
       command: "/bin/sh",
@@ -163,7 +160,6 @@ describe("reflection worker OS sandbox", () => {
     const transform = buildSandboxTransform({
       policy: "required",
       worktreeDir: setup.worktree,
-      gitCommonDir: setup.gitCommonDir,
       payloadPaths: setup.payloadPaths,
       foreignRoots: [foreignRoot],
       command: "/bin/sh",
@@ -191,7 +187,6 @@ describe("reflection worker OS sandbox", () => {
     const transform = buildSandboxTransform({
       policy: "required",
       worktreeDir: setup.worktree,
-      gitCommonDir: setup.gitCommonDir,
       payloadPaths: setup.payloadPaths,
       command: "/bin/sh",
       env: { PATH: process.env.PATH },
@@ -209,7 +204,7 @@ describe("reflection worker OS sandbox", () => {
     expect(profile).toContain('(allow file-write* (literal "/dev/tty"))')
   }, 30_000)
 
-  test("#given Linux with bwrap available #when spawn arguments are transformed #then the root is read-only while worktree and git state are rebound writable", async () => {
+  test("#given Linux with bwrap available #when spawn arguments are transformed #then the root is read-only while only the worktree is rebound writable", async () => {
     // given
     const { setup, transform } = build("required", {
       platform: "linux",
@@ -236,9 +231,6 @@ describe("reflection worker OS sandbox", () => {
       "--bind",
       realpathSync(setup.worktree),
       realpathSync(setup.worktree),
-      "--bind",
-      realpathSync(setup.gitCommonDir),
-      realpathSync(setup.gitCommonDir),
       "--chdir",
       setup.worktree,
       "--",
@@ -259,7 +251,6 @@ describe("reflection worker OS sandbox", () => {
     const transform = buildSandboxTransform({
       policy: "required",
       worktreeDir: setup.worktree,
-      gitCommonDir: setup.gitCommonDir,
       payloadPaths: setup.payloadPaths,
       command: original.command,
       env: original.env,
@@ -284,7 +275,6 @@ describe("reflection worker OS sandbox", () => {
     const transform = buildSandboxTransform({
       policy: "required",
       worktreeDir: setup.worktree,
-      gitCommonDir: setup.gitCommonDir,
       payloadPaths: setup.payloadPaths,
       command: original.command,
       env: original.env,
@@ -313,7 +303,6 @@ describe("reflection worker OS sandbox", () => {
       buildSandboxTransform({
         policy: "required",
         worktreeDir: setup.worktree,
-        gitCommonDir: setup.gitCommonDir,
         payloadPaths: setup.payloadPaths,
         command: "/bin/sh",
         env: { PATH: process.env.PATH },
@@ -390,7 +379,6 @@ describe("reflection worker OS sandbox", () => {
       buildSandboxTransform({
         policy: "required",
         worktreeDir: setup.worktree,
-        gitCommonDir: setup.gitCommonDir,
         payloadPaths: setup.payloadPaths,
         command: "/bin/sh",
         env: { PATH: process.env.PATH },

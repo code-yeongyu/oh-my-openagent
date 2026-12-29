@@ -27,12 +27,12 @@ import { senpiPackageRoot } from "../../omo-senpi/test-support/senpi-package-roo
 import { registerEngineRuntimeModules } from "../engine-runtime-modules"
 import {
   isProvisionedExecutable,
-  materializeProvisionedExecutable,
   provisionEmbeddedRuntime,
   runningExecutablePath,
   selectRuntimeManifest,
   type EmbeddedManifest,
 } from "../compile-runtime"
+import { materializeProvisionedExecutable } from "../provisioned-executable"
 
 const senpiRoot = senpiPackageRoot()
 // pi-ai as the pinned engine resolves it, through its public subpaths.
@@ -190,6 +190,14 @@ describe("compiled omo entry launcher parity", () => {
     // correct on any path that reaches it without having been re-executed.
     const env = remapSenpiEnvironment({}, "/provisioned/root")
     expect(env.OMO_PACKAGE_DIR ?? env.SENPI_PACKAGE_DIR).toBe("/provisioned/root")
+  })
+
+  test("identifies Google per-user quota requests as omo/<package version> and leaves the provider off (#16504)", () => {
+    const execDir = temp()
+    writeFileSync(join(execDir, "package.json"), JSON.stringify({ version: "1.2.3-test.0" }))
+    const env = remapSenpiEnvironment({}, execDir)
+    expect(env.OMO_GOOGLE_PER_USER_QUOTA_USER_AGENT).toBe("omo/1.2.3-test.0")
+    expect(env.OMO_GOOGLE_PER_USER_QUOTA).toBeUndefined()
   })
 
   test("early commands pass through without an extension", () => {
@@ -446,31 +454,6 @@ describe("pre-provisioning fast paths", () => {
 })
 
 describe("embedded runtime provisioning", () => {
-  test("materializes the executable directly on Windows", () => {
-    const root = temp()
-    const source = join(root, "source.exe")
-    const destination = join(root, "runtime", "omo.exe")
-    mkdirSync(join(root, "runtime"), { recursive: true })
-    writeFileSync(source, "compiled binary")
-
-    materializeProvisionedExecutable(source, destination, "win32")
-
-    expect(readFileSync(destination, "utf8")).toBe("compiled binary")
-  })
-
-  test("does not overwrite an existing Windows provisioned executable", () => {
-    const root = temp()
-    const source = join(root, "source.exe")
-    const destination = join(root, "runtime", "omo.exe")
-    mkdirSync(join(root, "runtime"), { recursive: true })
-    writeFileSync(source, "new binary")
-    writeFileSync(destination, "existing binary")
-
-    materializeProvisionedExecutable(source, destination, "win32")
-
-    expect(readFileSync(destination, "utf8")).toBe("existing binary")
-  })
-
   test("skips re-copying an identical provisioned executable on POSIX", () => {
     const root = temp()
     const source = join(root, "source.exe")
@@ -830,10 +813,10 @@ describe("compiled release self-update", () => {
     expect(releaseAssetName("../evil", "linux", "x64")).toBe("omo-linux-x64")
   })
 
-  test("a stable build only moves to stable releases and a beta build follows betas", () => {
-    expect(pickUpdateVersion("5.0.0", releases, "omo-linux-x64")).toBe("5.0.1")
+  test("the beta channel follows the newest release of either kind", () => {
+    expect(pickUpdateVersion("5.0.0", releases, "omo-linux-x64")).toBe("5.1.0-beta.2")
     expect(pickUpdateVersion("5.0.0-beta.90", releases, "omo-linux-x64")).toBe("5.1.0-beta.2")
-    expect(pickUpdateVersion("5.0.1", releases, "omo-linux-x64")).toBeUndefined()
+    expect(pickUpdateVersion("5.1.0-beta.2", releases, "omo-linux-x64")).toBeUndefined()
     expect(releaseVersionOf("5.0.0-0.beta.90")).toBe("5.0.0-beta.90")
   })
 
@@ -866,7 +849,9 @@ describe("compiled release self-update", () => {
       destination: "/opt/omo/omo",
       platform: "linux",
       arch: "x64",
+      channel: "latest",
       fetchReleases: async () => releases,
+      fetchStableVersion: async () => "5.0.1",
       install: async (request) => {
         installed.push(request)
       },
@@ -879,13 +864,20 @@ describe("compiled release self-update", () => {
   })
 
   test("an up-to-date binary says so and a failed lookup exits non-zero with the releases page", async () => {
-    const base = { releaseTarget: "darwin-arm64", destination: "/omo", platform: "darwin" as const, arch: "arm64" }
-    const current = await compiledUpdate({ ...base, omoAiVersion: "5.0.1", fetchReleases: async () => releases })
+    const base = {
+      releaseTarget: "darwin-arm64",
+      destination: "/omo",
+      platform: "darwin" as const,
+      arch: "arm64",
+      channel: "latest" as const,
+      fetchReleases: async () => releases,
+    }
+    const current = await compiledUpdate({ ...base, omoAiVersion: "5.0.1", fetchStableVersion: async () => "5.0.1" })
     expect(current).toEqual({ output: "omo 5.0.1 is the newest stable release", exitCode: 0 })
     const failed = await compiledUpdate({
       ...base,
       omoAiVersion: "5.0.0",
-      fetchReleases: async () => {
+      fetchStableVersion: async () => {
         throw new Error("GitHub answered 503")
       },
     })

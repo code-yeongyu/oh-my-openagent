@@ -27,7 +27,8 @@ await enableSync({
     createPhraseGenesis: phraseGenesis({
       show: async () => {
         process.stdout.write("SHOWN\n")
-        return new Promise<boolean>(() => undefined)
+        // An unresolved promise alone does not keep Bun alive while the parent inspects the lock.
+        return new Promise<boolean>((resolve) => setTimeout(resolve, 90_000, false))
       },
       confirm: async () => null,
     }),

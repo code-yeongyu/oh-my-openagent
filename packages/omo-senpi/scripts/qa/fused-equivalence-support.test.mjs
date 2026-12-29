@@ -16,8 +16,10 @@ import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 import {
+  caseRunRoots,
   dropTimestampOffsets,
   goldenHostLeaks,
+  maskKernelBun,
   maskRuntimeBuild,
   pinEnginePackage,
   readRuntimeBuildId,
@@ -153,6 +155,20 @@ describe("dropTimestampOffsets", () => {
   })
 })
 
+describe("maskKernelBun", () => {
+  test("#given the codemode host line recorded on bun 1.4.5 and run on bun 1.4.4 #when both are masked #then they compare equal and other bun mentions stay", () => {
+    const line = (bun) => ({
+      description: `<host:cpu-model> · <host:cores> cores · bun ${bun}. Cells execute here. Run bun test.\nJS runs in-process on Bun ${bun}: top-level await`,
+    })
+
+    expect(maskKernelBun(line("1.4.4"))).toEqual(maskKernelBun(line("1.4.5")))
+    expect(maskKernelBun(line("1.4.5-canary.3")).description).toBe(
+      "<host:cpu-model> · <host:cores> cores · <host:bun>. Cells execute here. Run bun test.\nJS runs in-process on <host:bun>: top-level await",
+    )
+    expect(maskKernelBun({ note: "requires bun 1.4.5." })).toEqual({ note: "requires bun 1.4.5." })
+  })
+})
+
 describe("maskRuntimeBuild", () => {
   test("#given two senpi pins whose runtime snapshot dirs differ only in build id #when both are masked #then they compare equal and unrelated text is untouched", () => {
     const observed = (build) => ({
@@ -255,6 +271,32 @@ describe("resolveTmpdirSymlinks", () => {
   })
 })
 
+describe("caseRunRoots", () => {
+  // The senpi harness normalizer's literal rule (scripts/lib/equivalence-normalize.mjs createNormalizer): every root is a
+  // literal replaced everywhere, longest prefix first.
+  const normalize = (roots, text) =>
+    [...roots]
+      .filter((root) => root.prefix)
+      .sort((a, b) => b.prefix.length - a.prefix.length)
+      .reduce((out, root) => out.split(root.prefix).join(root.token), text)
+  const e21OmoJson = (desktopEngine) =>
+    `${JSON.stringify({ computer: { engine_path: desktopEngine, allow_host_relay_only_stop: true } }, null, 2)}\n`
+
+  test("#given the desktop engine inside the checkout or in a cargo target dir under a home #when E21's omo.json is normalized #then both record the same text with no machine path", () => {
+    // #16636: a golden recorded with --desktop-engine outside the checkout kept the recorder's absolute home path.
+    const recorded = [
+      { repoRoot: "/ci/work/omo", desktopEngine: "/ci/work/omo/target/release/senpi-desktop-engine" },
+      { repoRoot: "/src/omo", desktopEngine: "/home/someone/cargo-target/release/senpi-desktop-engine" },
+    ].map(({ repoRoot, desktopEngine }) => {
+      const roots = caseRunRoots({ repoRoot, engineDir: "/pin/senpi", workDir: "/tmp/omo-eq-1", desktopEngine })
+      return normalize(roots, e21OmoJson(desktopEngine))
+    })
+
+    expect(recorded[0]).toBe(recorded[1])
+    expect(goldenHostLeaks({ text: recorded[1] })).toEqual([])
+  })
+})
+
 describe("goldenHostLeaks", () => {
   const notice =
     "OmO Native sends anonymous usage telemetry (no prompts, code, file paths, or account data) to PostHog in the United States to improve the product."
@@ -277,6 +319,20 @@ describe("goldenHostLeaks", () => {
       { path: "$.O6[0].turn[1].message", reason: "telemetry notice" },
       { path: "$.O6[0].turn[2].name", reason: "wake_source_state event" },
     ])
+  })
+
+  test("#given an omo.json text carrying an absolute home-directory path #when scanned #then it is a host leak", () => {
+    const text = (path) =>
+      `{\n  "computer": {\n    "engine_path": "${path}/cargo-target/release/senpi-desktop-engine"\n  }\n}\n`
+    const observations = {
+      O5: { tree: { ".omo/omo.json": { text: text("/home/someone") }, "b.json": { text: text("/Users/someone") } } },
+    }
+
+    expect(goldenHostLeaks(observations)).toEqual([
+      { path: "$.O5.tree..omo/omo.json.text", reason: "home directory path" },
+      { path: "$.O5.tree.b.json.text", reason: "home directory path" },
+    ])
+    expect(goldenHostLeaks({ O5: { tree: { "a.json": { text: text("<desktop-engine-dir>") } } } })).toEqual([])
   })
 
   test("#given observations that only mention the markers inside other text #when scanned #then nothing is reported", () => {

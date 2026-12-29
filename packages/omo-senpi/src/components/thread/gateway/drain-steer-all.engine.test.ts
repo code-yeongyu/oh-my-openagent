@@ -184,7 +184,58 @@ async function steerAllWorld(respond: (index: number) => Promise<void> = async (
   }
   const drain = createInboxDrain({ store, runtime: runtimeOf(session), durableId: "B", sessionPath: () => null })
   cleanups.push(() => drain.stop())
-  return { session, requests, send, drain }
+  return { session, requests, send, drain, store }
+}
+
+async function pausedFirstRequest() {
+  const firstRequest = Promise.withResolvers<undefined>()
+  const release = Promise.withResolvers<undefined>()
+  const world = await steerAllWorld(async (index) => {
+    if (index !== 1) return
+    firstRequest.resolve(undefined)
+    await release.promise
+  })
+  return { ...world, entered: firstRequest.promise, resume: () => release.resolve(undefined) }
+}
+
+for (const reason of ["command", "inbox"] as const) {
+  test(`${reason} retries a released input hold without waiting for submission (#16797)`, async () => {
+    // given: a real running turn and a submission hold independent of the editor revision
+    const { session, requests, send, drain, store, entered, resume } = await pausedFirstRequest()
+    const run = session.prompt("keep this turn active")
+    const rows = () => store.list({ target_durable_id: "B" })
+    const probes = ["STEER-ALL-PROBE-1", "STEER-ALL-PROBE-2"]
+    try {
+      await entered
+      const input = session.externalAdmission.beginInput()
+      const held = session.externalAdmission.gate()
+      try {
+        await send(probes)
+        await drain.drain({ reason: "inbox" })
+        await drain.drain({ reason: "command" })
+        expect((await rows()).map((row) => row.attempt)).toEqual([0, 0])
+      } finally {
+        input.end()
+      }
+
+      // when: the submission edge is late (command) or never arrives (inbox)
+      expect(session.externalAdmission.gate()).toMatchObject({ can_admit: true, editor_revision: held.editor_revision })
+      await drain.drain({ reason })
+      expect((await rows()).map((row) => row.admission_kind)).toEqual(["steered", "steered"])
+      if (reason === "command") await drain.drain({ reason: "submission" })
+    } finally {
+      resume()
+      await run
+    }
+
+    // then: the next request of this run carries both, and only persistence settles them
+    await drain.drain({ reason: "emitted" })
+    expect(requests).toEqual([[], probes])
+    expect((await rows()).map((row) => [row.state, row.attempt])).toEqual([
+      ["applied", 1],
+      ["applied", 1],
+    ])
+  })
 }
 
 test("#given five deliveries queued for an idle session #when one drain pass admits them #then the first model request carries all five, in send order, and no second request follows", async () => {
@@ -205,13 +256,7 @@ test("#given five deliveries queued for an idle session #when one drain pass adm
 
 test("#given a turn that is running #when three deliveries arrive before it ends #then the next request carries all three together in send order, as one injection in the same run", async () => {
   // given
-  const firstRequest = Promise.withResolvers<void>()
-  const release = Promise.withResolvers<void>()
-  const { session, requests, send, drain } = await steerAllWorld(async (index) => {
-    if (index !== 1) return
-    firstRequest.resolve()
-    await release.promise
-  })
+  const { session, requests, send, drain, entered, resume } = await pausedFirstRequest()
   let runs = 0
   session.subscribe((event) => {
     if (event.type === "agent_start") runs += 1
@@ -219,13 +264,13 @@ test("#given a turn that is running #when three deliveries arrive before it ends
   await send(["STEER-ALL-PROBE-0"])
   const ended = settledRun(session, 20_000)
   await drain.drain({ reason: "start" })
-  await firstRequest.promise
+  await entered
 
   // when
   const busy = ["STEER-ALL-PROBE-1", "STEER-ALL-PROBE-2", "STEER-ALL-PROBE-3"]
   await send(busy)
   const admitted = await drain.drain({ reason: "inbox" })
-  release.resolve()
+  resume()
   await ended
 
   // then

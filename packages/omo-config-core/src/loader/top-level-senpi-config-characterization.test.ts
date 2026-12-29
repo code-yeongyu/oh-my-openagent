@@ -22,7 +22,7 @@ const CURRENT_USER_CONFIG = `{
       ],
       "prompt_append": ${JSON.stringify(QUICK_PROMPT_APPEND)}
     },
-    "deep": {
+    "deep-low": {
       "model": "openai-codex/gpt-5.6-terra",
       "variant": "xhigh"
     }
@@ -68,7 +68,7 @@ const EXPECTED_CONFIG = {
       prompt_append: QUICK_PROMPT_APPEND,
       reasoning: "minimal",
     },
-    "deep-low": {
+    deep: {
       model: "openai-codex/gpt-5.6-terra",
       reasoning: "xhigh",
     },
@@ -124,7 +124,7 @@ describe("loadOmoConfig top-level Senpi configuration characterization", () => {
 
       // then
       expect(result.diagnostics.map(({ kind, issuePaths }) => ({ kind, issuePaths }))).toEqual([
-        { kind: "deprecated-keys", issuePaths: ["categories.deep"] },
+        { kind: "deprecated-keys", issuePaths: ["categories.deep-low"] },
       ])
       expect(result.config).toEqual(EXPECTED_CONFIG)
     } finally {

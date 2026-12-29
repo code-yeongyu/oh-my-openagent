@@ -42,7 +42,7 @@ const USER_JSONC = `// the user's omo config
   "categories": {
     // the quick lane
     "quick": { "model": "${OPUS_55}", "variant": "low", },
-    "writing": {
+    "visual-engineering": {
       "model": "${OPUS_55}", /* kept */
     },
   },
@@ -140,27 +140,27 @@ describe("config.edit", () => {
     expect(sandbox.snapshot()).toEqual(before)
   })
 
-  test("#given a deep-low edit #when it is not acknowledged #then it answers policy_blocked with no backup and no record; acknowledged, it writes", async () => {
+  test("#given an OpenAI model on unspecified-low #when it is not acknowledged #then it answers policy_blocked with no backup and no record; acknowledged, it writes", async () => {
     sandbox = configSandbox()
     const path = sandbox.userConfig(USER_JSONC)
     const before = sandbox.snapshot()
     const config = sandbox.config()
-    const edits = [{ path: "categories.deep-low.model", value: GPT_55 }]
+    const edits = [{ path: "categories.unspecified-low.model", value: GPT_55 }]
 
     const error = errorOf(await config.edit({ file: "omo_user", edits }))
     expect(error.code).toBe("policy_blocked")
     expect(error.details?.["findings"]).toContainEqual({
-      rule: "deep_low_changed",
+      rule: "unspecified_openai",
       severity: "block",
-      path: "categories.deep-low.model",
+      path: "categories.unspecified-low.model",
     })
     expect(sandbox.snapshot()).toEqual(before)
     expect(backupsBeside(path)).toEqual([])
     expect(existsSync(recordsDir())).toBe(false)
 
-    const { receipt } = valueOf(await config.edit({ file: "omo_user", edits, acknowledge: ["deep_low_changed"] }))
-    expect(receipt.changed_paths).toEqual(["categories.deep-low.model"])
-    expect(receipt.findings.map((finding) => finding.rule)).toContain("deep_low_changed")
+    const { receipt } = valueOf(await config.edit({ file: "omo_user", edits, acknowledge: ["unspecified_openai"] }))
+    expect(receipt.changed_paths).toEqual(["categories.unspecified-low.model"])
+    expect(receipt.findings.map((finding) => finding.rule)).toContain("unspecified_openai")
     expect(backupsBeside(path)).toHaveLength(1)
   })
 
@@ -324,7 +324,10 @@ describe("config.revert", () => {
     const path = join(sandbox.project, ".omo", "omo.jsonc")
 
     const { receipt } = valueOf(
-      await config.edit({ file: "omo_project", edits: [{ path: "categories.writing.model", value: OPUS_55 }] }),
+      await config.edit({
+        file: "omo_project",
+        edits: [{ path: "categories.visual-engineering.model", value: OPUS_55 }],
+      }),
     )
     expect(receipt.created).toBe(true)
     expect(receipt.before_sha256).toBe(EMPTY_SHA256)
@@ -339,7 +342,10 @@ describe("config.revert", () => {
     const path = sandbox.userConfig(USER_JSONC)
     const config = sandbox.config()
     const { receipt } = valueOf(
-      await config.edit({ file: "omo_user", edits: [{ path: "categories.writing.model", value: GPT_55 }] }),
+      await config.edit({
+        file: "omo_user",
+        edits: [{ path: "categories.visual-engineering.model", value: GPT_55 }],
+      }),
     )
 
     expect(valueOf(await config.revert({ receipt }))).toEqual({ reverted: true, sha256: receipt.before_sha256 })

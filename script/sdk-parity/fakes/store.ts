@@ -28,17 +28,20 @@ type Receipt = {
 
 function receiptBook(
   recorder: Recorder,
+  now: () => number,
 ): Pick<GatewayStore, "toolReceiptBegin" | "toolReceiptSettle" | "toolReceiptRelease"> {
   const held = new Map<string, Receipt>()
+  const expires_at = () => now() + 30 * 24 * 60 * 60 * 1000
   const keyOf = (scope: { readonly principal: string; readonly operation: string; readonly idempotency_key: string }) =>
     `${scope.principal}\u0000${scope.operation}\u0000${scope.idempotency_key}`
   return {
     toolReceiptBegin: async (request) => {
       const known = held.get(keyOf(request))
       if (known === undefined) {
-        if (request.inspect === true) return { kind: "accepted" }
+        // A lookup (#13426) only reads, as the real store's does.
+        if (request.inspect === true) return { kind: "accepted", expires_at: expires_at() }
         held.set(keyOf(request), { hash: request.args_hash, status: "prepared" })
-        return { kind: "accepted" }
+        return { kind: "accepted", expires_at: expires_at() }
       }
       if (known.hash !== request.args_hash) return { kind: "conflict" }
       if (known.status === "completed") {
@@ -47,12 +50,12 @@ function receiptBook(
           operation: request.operation,
           principal: request.principal,
         })
-        return { kind: "replay", result: known.result }
+        return { kind: "replay", result: known.result, expires_at: expires_at() }
       }
-      if (known.status === "prepared") return { kind: "in_progress" }
+      if (known.status === "prepared") return { kind: "in_progress", expires_at: expires_at() }
       if (request.retry_uncertain !== true) return { kind: "uncertain", error_note: known.note ?? null }
       known.status = "prepared"
-      return { kind: "retry", error_note: known.note ?? null }
+      return { kind: "retry", error_note: known.note ?? null, expires_at: expires_at() }
     },
     toolReceiptSettle: async (request) => {
       const known = held.get(keyOf(request))
@@ -72,7 +75,7 @@ export function storePort(recorder: Recorder, now: () => number): GatewayStore {
   const faked: Partial<GatewayStore> = {
     busyTimeoutMs: 0,
     now,
-    ...receiptBook(recorder),
+    ...receiptBook(recorder, now),
     ...deliveryBook(recorder, now),
     remoteReceipt: async () => null,
     threadOpener: async () => undefined,

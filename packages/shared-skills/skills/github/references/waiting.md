@@ -20,14 +20,14 @@ const { tmpdir } = await import("node:os")
 const out = `${await mkdtemp(`${tmpdir()}/pr-42-wait-`)}/result.json`
 await tool.monitor({
   description: "PR 42 checks settle",
-  command: `bun "<skill-root>/scripts/cli.ts" pr wait --repo o/n --number 42 --head-sha ${headSha} --timeout-minutes 90 > "${out}"; ` +
+  command: `bun "<skill-root>/scripts/cli.ts" pr wait --repo o/n --number 42 --head-sha ${headSha} --timeout-minutes 55 > "${out}"; ` +
     `printf 'CI_SETTLED %s\\n' "$(bun -e 'console.log((await Bun.file(process.argv.at(-1)).json()).verdict)' "${out}")"`,
   filter: "^CI_SETTLED ",
-  timeout_ms: 100 * 60_000,
+  timeout_ms: 58 * 60_000,
 })
 ```
 
-- **SET `timeout_ms` ABOVE `--timeout-minutes`.** The monitor's deadline kills the command, and a killed wait reports nothing. A wait that times out by itself still writes its evidence.
+- **Let the wait finish before the monitor kills it.** The monitor caps `timeout_ms` at 3,600,000 (60 minutes). Use `timeoutMinutes * 60_000 < timeout_ms <= 3_600_000` so the CLI can save its verdict.
 - Keep working on whatever does not depend on the result. When `CI_SETTLED <verdict>` arrives, read the file for `failing` (name, state, `runId`, url), `pending` and `headSha`.
 - For a run id, use `cli.ts run wait --repo o/n --run-id <id>` with the same sentinel. It returns `verdict`, `run` and `failedJobs` with their failed steps.
 - A wait that must survive a session restart takes `persistent: true`.
@@ -39,7 +39,7 @@ await tool.monitor({
 
 - **PASS `headSha` WHENEVER THE WAIT GUARDS A MERGE.** Take it from the `pr.view` you verified, or from `git rev-parse HEAD` right after your own push. A fresh push takes a few seconds to show on the PR, so a mismatch counts as still starting for `graceSeconds` (default 120). A head that still differs after that returns `head_moved`, instead of green checks for a commit you never looked at.
 - **RUN ONE WAIT PER PR AT A TIME.** Each `pr.wait` poll is one GraphQL call against a shared budget.
-- Defaults: poll every 30 s (minimum 10), `timeoutMinutes` 60, and `failFast` true because one red check already decides a merge. Zero checks count as still starting for `graceSeconds`, then return `no_checks`.
+- Defaults: poll every 30 s (minimum 10), `timeoutMinutes` 60 (override for command monitors), `failFast` true. Zero checks count as still starting for `graceSeconds`, then return `no_checks`.
 - Inside `graceSeconds`, `pass` needs the same set of checks on two polls in a row, and the base branch's required checks that have not reported count as `pending`; so a wait armed right after a push does not pass on one early status. A check re-run on the same head counts once, by its newest run.
 - `run.wait` needs a run id. Get it from a `pr.checks` check's `runId` or from a `run.list` item's `id` after `run.dispatch`. After `run.rerun`, pass `attempt` (the previous attempt + 1) so the old attempt's result is not read.
 
@@ -51,4 +51,4 @@ await tool.monitor({
 | `fail` | `run.logs({ runId: res.failing[i].runId, grep: "##\\[error\\]" })` shows the cause. Fix it at the root, push, then arm a new wait on the new head. |
 | `head_moved` | Someone pushed. Re-read `pr.view`, verify again, and wait on the new `headSha`. |
 | `no_checks` | **DO NOT MERGE ON AN EMPTY ROLLUP.** Check that the workflows trigger for this branch or event with `run.list({ sha })`. |
-| `timeout` | Read `pending` to see which checks hang, then `run.view` them. **DO NOT RE-TRIGGER CI** to make it move: no label toggles, no close/reopen, no empty commits. |
+| `timeout` | Read `pending` and inspect the runs with `run.view`. If checks are still pending on the same head, re-arm only the wait with a fresh result file. If the head changed, verify it first. **Do not restart CI.** |

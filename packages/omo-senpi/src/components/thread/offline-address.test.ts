@@ -9,7 +9,8 @@ import { createInboxDrain } from "./gateway/drain"
 import { createGatewayStore, type GatewayStore } from "./gateway/store"
 import { FakeSessionRuntime } from "./gateway/testing/fake-runtime"
 import type { GatewayDeliveryResult } from "./gateway/types"
-import { createLiveThreadSurface, parseHostStatusAll } from "./live-surface"
+import { createLiveThreadSurface } from "./live-surface"
+import { parseHostStatusAll } from "./live-surface-host-status"
 import { createThreadSdk, type ThreadSdk, type ThreadSdkSendResult } from "./sdk"
 import { createThreadTools, type ThreadHost, type ThreadHostSession } from "./tools"
 import { remainingTestTime } from "../../../../../test-support/test-deadline"
@@ -188,7 +189,7 @@ async function restartAndDrain(
 }
 
 describe("thread send with no live endpoint anywhere", () => {
-  test("#given no endpoint of the agent dir answers #when the CLI sends to a terminal session that exited #then it is queued_offline with no endpoint, not host_unavailable", async () => {
+  test("#given no endpoint of the agent dir answers #when the CLI sends to a terminal session that exited #then it is queued_offline with no endpoint, not device_unavailable", async () => {
     const agentDir = agentDirectory()
     sessionFile(agentDir, "dur-gone", process.cwd())
     const sdk = sdkOver(agentDir)

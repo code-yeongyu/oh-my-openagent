@@ -1,8 +1,107 @@
 import { describe, expect, test } from "bun:test"
 import type { DeviceService } from "@oh-my-opencode/device-service-core/device-service"
 import { closingPorts } from "../../thread/remote/testing/closing-ports"
+import { parkedTimes } from "../../thread/remote/parked-times"
+import { withCallDeadline } from "../../call-budget/call-deadline"
+import { B_ROW } from "../../thread/thread-remote-fixture"
 
 const sessionsPort = closingPorts()
+
+test("a late listing connection closes without starting a read after caller cancellation (#16767)", async () => {
+  const caller = new AbortController()
+  const dial = Promise.withResolvers<undefined>()
+  let opening = false
+  let closed = false
+  let read = false
+  const port = sessionsPort({
+    version: "0.0.0-test",
+    connect: async () => ({ conn: countingService().service, owned: false }),
+    dialEndpoint: async () => {
+      opening = true
+      await dial.promise
+      return {
+        owned: true,
+        conn: {
+          ...countingService().service,
+          engineEndpoints: async () => {
+            read = true
+            return { keys: [] }
+          },
+          close: () => {
+            closed = true
+          },
+        },
+      }
+    },
+  })
+  const row = { ...B_ROW, durable_id: "01234567-89ab-8def-8abc-0123456789ab", source: "live" as const, state: "ended" }
+  const listing = withCallDeadline(Date.now() + 5000, () => parkedTimes(port, [row]), caller.signal)
+  try {
+    await until(() => opening, "listing dial")
+    caller.abort()
+    expect(await listing).toEqual([row])
+  } finally {
+    caller.abort()
+    dial.resolve(undefined)
+  }
+  await until(() => closed, "late connection closed")
+  expect(read).toBe(false)
+})
+
+test.each(["enumeration", "command"])(
+  "a parked listing deadline cancels a stuck %s without closing the shared port (#16767)",
+  async (stage) => {
+    const stopped = Promise.withResolvers<never>()
+    let reading = false
+    let cancelled = false
+    let sharedClosed = false
+    const block = () => {
+      reading = true
+      return stopped.promise
+    }
+    const service = {
+      ...countingService().service,
+      engineEndpoints: async () => (stage === "enumeration" ? block() : { keys: ["host"] }),
+      endpointCommand: block,
+    }
+    const port = sessionsPort({
+      version: "0.0.0-test",
+      connect: async () => ({
+        conn: {
+          ...service,
+          close: () => {
+            sharedClosed = true
+          },
+        },
+        owned: false,
+      }),
+      dialEndpoint: async () => ({
+        owned: true,
+        conn: {
+          ...service,
+          close: () => {
+            cancelled = reading
+            stopped.reject(new Error("listing closed"))
+          },
+        },
+      }),
+    })
+    const row = {
+      ...B_ROW,
+      durable_id: "01234567-89ab-8def-8abc-0123456789ab",
+      source: "live" as const,
+      state: "ended",
+    }
+    try {
+      const result = await withCallDeadline(Date.now() + 100, () => parkedTimes(port, [row]))
+      expect(result).toEqual([row])
+      expect(cancelled).toBe(true)
+      expect(sharedClosed).toBe(false)
+    } finally {
+      if (reading) stopped.reject(new Error("fixture stopped"))
+    }
+  },
+)
 
 // The port reaches the service a few microtasks after a read starts; a bound turns a read that never lists into a failure.
 async function until(reached: () => boolean, what: string): Promise<void> {

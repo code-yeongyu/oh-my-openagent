@@ -37,7 +37,8 @@ still decide where the CLI and daemon are found, here and everywhere else.
 | | |
 |---|---|
 | Operating systems | macOS (Apple Silicon and Intel), Linux (x64, ARM64), Windows x64 |
-| Browsers | Chrome, Microsoft Edge, Brave, Chromium, Arc, Dia, Vivaldi, Opera, Comet, Naver Whale — whichever the doctor lists under `candidates` |
+| Browsers | Chrome, Microsoft Edge, Brave, Chromium, Arc, Dia, Vivaldi, Opera, Comet, Naver Whale — whichever the doctor lists under `candidates`; plus Firefox 153+ via BrowserSkill 0.7.0 (MV3 Standard Mode and WebDriver BiDi Enhanced Mode, installed from GitHub Releases) |
+| Protocol (BrowserSkill 0.7.0) | Protocol `2.1` (backward-compatible with `2.0`). Protocol `2.0+` dropped `1.x` shims, so CLI/daemon and extension must be upgraded together; `bsk status` and `bsk doctor` report protocol mismatches directly. |
 
 ## Which browser
 
@@ -60,8 +61,12 @@ Order of authority:
 Anything else is `choose-browser` (doctor) / `needsChoice: true` (install): nothing is registered and
 `candidates` lists every browser with its signals. Ask the user which one they use, run the install
 with `--browser=<id>`, and save the answer to memory so the next session does not ask again. When
-the default browser is Safari or Firefox, BrowserSkill cannot drive it — say so and ask which
-Chromium-family browser to use.
+the default browser is Safari, BrowserSkill cannot drive it — say so and ask which supported browser
+to use. For Firefox 153+, BrowserSkill 0.7.0 supports both Standard Mode (on-demand MV3 injection,
+zero static content scripts) and user-confirmed WebDriver BiDi Enhanced Mode (`bsk browser enhance
+--wait` / `bsk browser restore-normal` for trusted input, `evaluate`, `emulate`, and video); install
+the Firefox MV3 package from upstream's GitHub Releases (`browser-install.mjs` automates
+external-extension registration for Chromium-family browsers only).
 
 The doctor also lists `registeredElsewhere`: browsers that still carry an entry from an older
 onboarding. They are not removed automatically (removing the entry uninstalls an extension the user
@@ -96,6 +101,7 @@ installs. The script detects that (`reason: "blocklisted"`) and prints the store
 
 - Chrome: https://chromewebstore.google.com/detail/hhcmgoofomhgciiibhipgmgkgnoenaoi
 - Edge: https://microsoftedge.microsoft.com/addons/detail/browserskill/emacgiaaaiojkkpkddmmdfhmokgmnikg
+- Firefox (153+ MV3): https://github.com/Tencent/BrowserSkill/releases
 
 Enterprise force-install policies are deliberately not used: they brand the browser "managed by
 your organization" and the user cannot remove the extension.

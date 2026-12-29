@@ -35,7 +35,10 @@ describe("device-service diagnostics on a real Windows Task Scheduler (omo#16122
         "if (Get-ScheduledTask -TaskPath '\\OmO\\' -TaskName 'RelayDaemon' -ErrorAction SilentlyContinue) { 'yes' } else { 'no' }",
       )
       expect(exists).toBe("no")
-      const stateDir = mkdtempSync(join(tmpdir(), "ds-win-"))
+      // The built-in default state dir (omo#16914): only the default instance's task is the bare \OmO\RelayDaemon.
+      const localAppData = mkdtempSync(join(tmpdir(), "ds-win-"))
+      const stateDir = join(localAppData, "OmO", "device-service")
+      mkdirSync(stateDir, { recursive: true })
       try {
         powershell(
           "$a = New-ScheduledTaskAction -Execute 'cmd.exe' -Argument '/c exit 0'; " +
@@ -46,7 +49,7 @@ describe("device-service diagnostics on a real Windows Task Scheduler (omo#16122
         mkdirSync(join(stateDir, "bin", "0.1.54"), { recursive: true })
         writeFileSync(join(stateDir, "bin", "0.1.54", `omo-device-service-windows-${process.arch}.exe`), "staged")
         const before = powershell(SNAPSHOT)
-        const env = { ...process.env, OMO_DEVICE_SERVICE_STATE_DIR: stateDir }
+        const env = { ...process.env, LOCALAPPDATA: localAppData, OMO_DEVICE_SERVICE_STATE_DIR: stateDir }
         const diagnostics = readDeviceServiceDiagnostics({ env })
         const findings = await deviceServiceDoctorFindings({ env, read: readDeviceServiceDiagnostics })
         const after = powershell(SNAPSHOT)
@@ -61,7 +64,7 @@ describe("device-service diagnostics on a real Windows Task Scheduler (omo#16122
           "Unregister-ScheduledTask -TaskPath '\\OmO\\' -TaskName 'RelayDaemon' -Confirm:$false -ErrorAction SilentlyContinue; " +
             "$s = New-Object -ComObject Schedule.Service; $s.Connect(); try { $s.GetFolder('\\').DeleteFolder('OmO', 0) } catch {}",
         )
-        rmSync(stateDir, { recursive: true, force: true })
+        rmSync(localAppData, { recursive: true, force: true })
       }
     },
   )

@@ -13,11 +13,12 @@ Before the first edit, name the references the request routes to and one reason 
 
 | Request | Read |
 |---|---|
-| Small change on an existing surface: a fix, a new control, a restyled component, a copy or spacing change | The project's `DESIGN.md` (or the nearest styled sibling when there is none) plus at most ONE design reference: the Layer A style skill the project follows, or `references/design/redesign-skill.md` when the ask is "this looks bad" / "improve this". No `DESIGN.md` and no styled sibling either: README Phase 0 (it asks). |
-| A new screen or flow in an existing project | ALSO `references/design/README.md` Phase 0 (the `DESIGN.md` gate and its branches) and the Layer A skill in use. |
-| A new screen or flow, a redesign ("this looks bad", "make it better"), or design-system creation or rework | ALSO `references/design/grounding.md` (step 0 below). |
-| Greenfield with no concrete reference | `references/design/README.md` in full: the gate, the greenfield research lanes (`_INDEX.md` shortlist, `lazyweb.md`, `stylegallery.md`, imagen drafts), and the style routing. One Layer A + one Layer B, read in full. |
-| A concrete visual reference: screenshot, mockup, Figma export, Stitch or imagen output | `references/design/image-to-code-skill.md`; a live site or URL to clone: `references/design/clone-from-url.md`. The reference is the contract and `/visual-qa` runs in reference-fidelity mode. |
+| Small change on an existing surface: a fix, a new control, a restyled component, a copy or spacing change | The project's `DESIGN.md` (or the nearest styled sibling when there is none) plus `references/design/taste-skill.md` (and `references/design/taste-copywriting.md` when editing copy). No `DESIGN.md` and no styled sibling either: README Phase 0 (it asks). |
+| A new screen or flow in an existing project | ALSO `references/design/README.md` Phase 0 (the `DESIGN.md` gate and its branches) and `references/design/taste-skill.md`. |
+| A new screen or flow, a redesign ("this looks bad", "make it better"), or design-system creation or rework | ALSO `references/design/grounding.md` (step 0 below) and `references/design/dribbble.md` when setting or raising visual direction. |
+| Greenfield with no concrete reference | `references/design/README.md` in full: the gate, the greenfield research lanes (`_INDEX.md` shortlist, `dribbble.md`, `lazyweb.md`, `stylegallery.md`, imagen drafts), and the style routing. `taste-skill.md` + one Layer B design system, read in full. |
+| Visual inspiration, infographics, diagrams, editorial layouts, dashboards, landing pages, or mood calibration | `references/design/dribbble.md` (browse and visually inspect 3-5 top shots with the browser skill — never judge from titles alone) alongside `references/design/lazyweb.md` and `references/design/stylegallery.md`. |
+| A concrete visual reference: screenshot, mockup, Figma export, Stitch or imagen output | Extract exact tokens, layout geometry, copy, spacing, states, and responsive intent into `DESIGN.md` per `references/design/README.md` Phase 0 branch 2; for a live site or URL to clone: `references/design/clone-from-url.md`. The reference is the contract and `/visual-qa` runs in reference-fidelity mode. |
 | A familiar product surface: chat thread, message bubble, composer, message edit, settings list or file picker | Pick a named shipped product that has the surface, even when the brief supplies no URL. Follow `references/design/clone-from-url.md` for that surface. |
 | Any layout or structure change: a new or reshaped region, shell, panel, split, list or grid, sticky bar, or scroll container; "what goes where"; "this layout breaks at X" | `references/design/layout-skill.md` for the mechanics, then `references/design/stylegallery.md` for the pattern contract. Write the `Layout:` line (Brief, below) before the code; `/visual-qa` A12 checks the build against it. |
 | Any state or flow change: a screen that loads, saves, signs in, or runs a multi-step flow; a request, a precondition, or saved and restored state | `references/perfection/state-and-flow.md`. Write the state table (Brief, below) before the code; `/visual-qa` H12-H19 check the build against it. |
@@ -25,12 +26,12 @@ Before the first edit, name the references the request routes to and one reason 
 | Interaction or motion: micro-interactions, transitions, gestures, hover/press/state feedback | `references/design/interaction-skill.md`. The beui.dev catalog is the reference: read the nearest pattern's real source through its curl recipe, adapt the mechanism to `DESIGN.md` motion tokens. |
 | Ambience, only when the brief asks: an animated, shader, particle, or grid background; a typographic reveal; scroll storytelling; spotlight, tilt, or glowing-border cards | `references/design/ambience-skill.md`. The react-bits catalog is the reference: nearest pattern, real source, its retrofit checklist (reduced motion, off-screen pause, compositor-only, tokens, budget); never vendor its code. |
 | Tone outside both anchors: AI-agent UI, charts, landing sections, a brutalist or Tailwind-only build, or no nearest pattern | `references/design/component-catalogs.md`: which catalog per tone, the exploration procedure, the licence gate. |
+| Website or interface copy: headlines, CTAs, labels, errors, empty states, dashboard captions | `references/design/taste-copywriting.md` alongside the Draft guard's plain-copy rule. |
 | Writing or modifying frontend code; auditing performance, SEO, accessibility, quality | `references/perfection/README.md`, `references/perfection/craft-floor.md`, and `references/perfection/detect.md` (+ `react-perf-tooling.md` before any React audit). Lighthouse 100 in every category on real Playwright Chromium, won in the architecture. Design and perfection load together for implementation work. |
-| On request, or a greenfield palette, type, chart, or landing-structure question | `references/ui-ux-db/README.md` and its search CLI (library, below). A lookup tool, never the posture. |
 | Creating or updating `DESIGN.md`; personas, critique, debt, handoff, synthetic user testing | `references/designpowers/README.md` + `lane-c-review.md` (lane-c is the Phase Final critique reviewer and fills the accessibility-constraint and accepted-debt sections). |
 | Any code change in a React project | `references/design/README.md` Phase 0.5: the react-grab / react-scan / react-doctor check (a grep), the install when one is missing, and the dev-only gate; `react-dev-tooling-skill.md` for per-framework snippets. |
-| "What do shipped apps in this space look like?"; design-direction research for an existing product | `references/design/lazyweb.md` (run its recipe verbatim) + the `references/design/_INDEX.md` shortlist. |
-| Image only: a product promo, poster or introduction; a mockup, app-screen concept or brand board | For the user's own product, build promos, posters and introductions from real app captures with copy set in HTML. Generate art only for scenes with no product shot. For concepts and brand boards use `references/design/imagegen-frontend-web.md` / `imagegen-frontend-mobile.md` / `imagegen-brandkit.md` (+ a Layer B brand if named). |
+| "What do shipped apps in this space look like?"; design-direction research for an existing product | `references/design/lazyweb.md` (run its recipe verbatim) + `references/design/dribbble.md` + the `references/design/_INDEX.md` shortlist. |
+| Image only: a product promo, poster or introduction; a mockup, app-screen concept or brand board | For the user's own product, build promos, posters and introductions from real app captures with copy set in HTML. Generate art only for scenes with no product shot, seeded with the chosen Layer B design system tokens (`references/design/_INDEX.md`). |
 
 ## 0. Ground: know the product and the bar before designing
 
@@ -106,37 +107,22 @@ On the grounded path, close the gap ledger row by row: each fixed gap has its be
 
 ## The reference library (`references/`)
 
-`design/` holds one architecture file (`design-system-architecture.md`: the `DESIGN.md` structure, 8 sections plus a greenfield-only Research Log and the grounding gap ledger), 12 taste skills (Layer A: how to execute), 70 brand design systems (Layer B: what it looks like), and the project-original routers in the table above. `_INDEX.md` catalogs all 83 with mood-to-brand mappings; read it when routing is not obvious. Most non-trivial work loads one Layer A + one Layer B. `README.md` carries the `DESIGN.md` gate, the style routing flow, stacking rules, and Phase Final.
+`design/` holds one architecture file (`design-system-architecture.md`: the `DESIGN.md` structure, 8 sections plus a greenfield-only Research Log and the grounding gap ledger), 2 taste skills (Layer A: `taste-skill.md` and `taste-copywriting.md` from `taste-skill` v2.6.0), 153 design systems (Layer B: 152 materialized from `nexu-io/open-design` plus project-original `aside.md`), and the project-original operating references (`dribbble.md`, `lazyweb.md`, `stylegallery.md`, `layout-skill.md`, `interaction-skill.md`, `ambience-skill.md`, `component-catalogs.md`, `clone-from-url.md`, `grounding.md`, `print-paged-media.md`, `react-dev-tooling-skill.md`). `_INDEX.md` catalogs all 156 Layer 0/A/B references with mood-to-system mappings; read it when routing is not obvious. Most non-trivial work loads `taste-skill.md` + one Layer B design system. `README.md` carries the `DESIGN.md` gate, the greenfield research lanes, the style routing flow, stacking rules, and Phase Final.
 
-Layer A (pick AT MOST ONE style skill; they encode opposing philosophies):
+Layer A (execution & copy discipline — stack with any Layer B design system):
 
-| File | Read when the brief says |
+| File | Read when |
 |---|---|
-| `taste-skill.md` | Operational or neutral UI: internal tools, dashboards, admin, "just make it usable". The default. |
-| `minimalist-skill.md` | "minimal", "clean", "Notion-like", "Linear-like", "editorial". |
-| `soft-skill.md` | "premium", "luxury", "calm", "elegant", glossy or glass product surfaces; pair with a high-craft Layer B (`supabase`, `linear.app`, `vercel`, `stripe`). |
-| `gpt-tasteskill.md` | "Awwwards-tier", "wow factor", "cinematic", "scroll-triggered" marketing experiences; stacks `ambience-skill.md`. |
-| `brutalist-skill.md` | "brutalist", "raw", "Swiss", "experimental", "anti-design". |
-| `redesign-skill.md` | Improving EXISTING UI; audit first; never on greenfield. |
-| `image-to-code-skill.md` | A supplied or generated image is the contract. |
-| `output-skill.md` / `stitch-skill.md` (worked export: `stitch-design-example.md`) | Stack on any style skill: output completeness; Google Stitch compatibility or a `DESIGN.md` export. |
-| `layout-skill.md` / `interaction-skill.md` / `ambience-skill.md` | Stack on any style skill; mechanics only, no visual direction. |
-| `imagegen-frontend-web.md` / `imagegen-frontend-mobile.md` / `imagegen-brandkit.md` | Image-only output; never code. |
+| `taste-skill.md` | Default frontend execution discipline: direction, section structure, responsive verification, and anti-slop guardrails across websites, landing pages, portfolios, and dashboards. |
+| `taste-copywriting.md` | Writing or editing interface and website copy in plain, factual language: hero claims, buttons, forms, errors, and dashboard captions. Stacks on `taste-skill.md` or runs standalone. |
+| `layout-skill.md` / `interaction-skill.md` / `ambience-skill.md` | Stack on `taste-skill.md`; mechanics only, no visual direction. |
 
-Layer B: when the user names a brand or site ("Linear-style", "like Stripe's landing", "Aside-style browser agent"), load `references/design/<brand>.md` as the token source of truth: `aside` `apple` `stripe` `linear.app` `notion` `vercel` `claude` `figma` `airbnb` `nike` `tesla` `spotify` `raycast` `revolut` and ~56 more in `_INDEX.md`. Extract the tokens and apply them to the project's own content; never copy logos or trademarked imagery. A missing brand falls back to a Layer A mood match or to the nexu-io/open-design library (https://github.com/nexu-io/open-design).
+Layer B: when the user names a brand, aesthetic, or site ("Linear-style", "like Stripe's landing", "Aside-style browser agent", "editorial", "brutalism", "trading-terminal"), load `references/design/<system>.md` as the token source of truth: `aside`, `apple`, `stripe`, `linear.app`, `notion`, `vercel`, `claude`, `openai`, `github`, `slack`, `discord`, `figma`, `airbnb`, `minimal`, `editorial`, `brutalism`, `warm-editorial`, `trading-terminal`, and 135 more in `_INDEX.md`. Extract the tokens and apply them to the project's own content; never copy logos or trademarked imagery. A missing brand falls back to a mood match in `_INDEX.md` or to `references/design/dribbble.md` + `lazyweb.md`.
 
-`perfection/`: `README.md` (the seven tenets: real-browser audits only, 100 in every category, fix at the architecture, never weaken UX for points, design-system compliance, the audit report format) and `react-perf-tooling.md` (Playwright + `playwright-lighthouse` + `react-scan/lite` injection, per-route render budgets). Audit CLI, production build only, mobile and desktop presets, 3-5 runs, take the median:
+`perfection/`: `README.md` (the seven tenets: real-browser audits only, 100 in every category, fix at the architecture, never weaken UX for points, design-system compliance, the audit report format), `craft-floor.md`, `detect.md`, and `react-perf-tooling.md` (Playwright + `playwright-lighthouse` + `react-scan/lite` injection, per-route render budgets). Audit CLI, production build only, mobile and desktop presets, 3-5 runs, take the median:
 
 ```bash
 uv run $SKILL_DIR/scripts/perfection/lighthouse-audit.py https://localhost:3000
-```
-
-`ui-ux-db/`: `README.md` documents the search CLI and the master-plus-overrides persistence pattern. The CLI finds `data/` next to itself, so run it from the user's project directory: `--persist` writes `design-system/` into the current directory, and the skill directory can sit inside a signed app bundle that must never change. Keep `-B` for the same reason:
-
-```bash
-python3 -B $SKILL_DIR/references/ui-ux-db/scripts/search.py "<query>" --design-system -p "Project"   # design-system generation
-python3 -B $SKILL_DIR/references/ui-ux-db/scripts/search.py "<query>" --domain <domain>             # product style typography color landing chart ux react web icons google-fonts
-python3 -B $SKILL_DIR/references/ui-ux-db/scripts/search.py "<query>" --stack <stack>               # html-tailwind react nextjs vue svelte astro swiftui react-native flutter shadcn jetpack-compose
 ```
 
 `designpowers/`: `README.md` routes the pinned `Owl-Listener/designpowers` corpus (personas, accessibility and cognitive constraints, critique, debt, handoff, synthetic user testing, motion, role prompts) into `DESIGN.md` first, then into the implementation contract. It replaces nothing: not this skill, `/visual-qa`, `/ulw-plan`, `/ulw-execute`, or `/review-work`.
@@ -145,7 +131,7 @@ python3 -B $SKILL_DIR/references/ui-ux-db/scripts/search.py "<query>" --stack <s
 
 | Situation | Load |
 |---|---|
-| Brand/style not among the 70 in `references/design/`, or the user says "Open Design" | The nexu-io/open-design library (https://github.com/nexu-io/open-design; 137+ design skills, 150+ design systems) |
+| Brand/style not among the 153 in `references/design/`, or visual inspiration for a new aesthetic | `references/design/dribbble.md` + `references/design/lazyweb.md` + the nexu-io/open-design library (https://github.com/nexu-io/open-design) |
 | Driving a browser for captures | `visual-qa` skill: omowright from js eval (owned engine for renders, attached engine for signed-in pages) |
 | Pure TypeScript/logic work with zero visual surface | `programming` skill alone; this skill adds nothing there |
 

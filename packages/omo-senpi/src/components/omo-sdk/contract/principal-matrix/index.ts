@@ -12,6 +12,13 @@ export type { Cell, MatrixLine } from "./types"
 export const PRINCIPAL_MATRIX: readonly MatrixLine[] = [
   ...THREAD_LINES,
   {
+    section: "4.6",
+    capability: "`threads.messages`: the engine's own message list of a session on this device",
+    slug: "messages",
+    rows: ["threads.messages"],
+    cells: columns({ people: allow(), session: refuse(), connector: refuse(), service: refuse() }),
+  },
+  {
     section: "4.1",
     capability: "List, read, entries, get, wait",
     slug: "read",

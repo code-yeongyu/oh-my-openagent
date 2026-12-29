@@ -1,75 +1,26 @@
-# src/openclaw/ — Bidirectional External Integration
+# src/openclaw/ - External Notifications and Replies
 
-**Generated:** 2026-05-15
+OpenClaw sends session events to a webhook or shell command, and can inject Discord or Telegram replies back into a tmux pane. Every non-test file here re-exports [`packages/openclaw-core`](../../../openclaw-core/AGENTS.md). Change behavior there, and import Core modules that have no file here from `@oh-my-opencode/openclaw-core/*`.
 
-## OVERVIEW
+## OpenCode wiring
 
-This module provides a bidirectional integration system: **outbound** session event notifications (Discord/Telegram/HTTP webhook/shell command) AND **inbound** reply handling (daemon polls chat apps, injects replies back into tmux session). Harness-neutral gateway, daemon, session registry, and tmux injection primitives are extracted to [`packages/openclaw-core/`](../../../../packages/openclaw-core); this directory keeps OpenCode startup/event wiring stable.
+| Where | What |
+|-------|------|
+| `src/testing/create-plugin-module.ts` | Calls `initializeOpenClaw()` at startup when the `openclaw` config section exists |
+| `src/plugin/event-session-lifecycle.ts`, `src/plugin/event.ts` | Dispatch created events for main sessions, and deleted and idle events |
+| `src/create-managers.ts`, `src/plugin/tool-registry-core-tools.ts` | Dispatch `session.created` for subagent sessions |
+| `src/config/schema/openclaw.ts` | Config schema |
 
-## BIDIRECTIONAL FLOW
+## Behavior
 
-### Outbound (OpenCode → External)
-```
-OpenCode session event → dispatchOpenClawEvent()
-  → runtime-dispatch.ts: map event to OpenClaw event
-  → openclaw-core dispatcher.ts: execute gateway (HTTP POST or shell command)
-  → openclaw-core session-registry.ts: record message ID ↔ sessionID ↔ tmux pane
-```
+- `initializeOpenClaw()` starts the reply listener only when OpenClaw is enabled and a Discord or Telegram bot token is set. Otherwise it stops a listener that is already running.
+- The listener is a detached process that outlives the plugin. Its PID, state, config and log are in `openclaw/state/` in the omo home.
+- Each raw event is tried first by its own name, then by its alias: `session-start`, `session-end` or `stop`.
+- Instructions and shell commands use `{{name}}` placeholders. The variable list is in `packages/openclaw-core/src/index.ts`.
 
-### Inbound (External → OpenCode)
-```
-Discord/Telegram API → reply-listener daemon (separate Bun process)
-  → reply-listener-{discord,telegram}.ts: poll every 3s
-  → openclaw-core session-registry.ts: look up target tmux session from message ID
-  → openclaw-core reply-listener-injection.ts: send-keys into tmux pane (rate limited)
-```
+## Security
 
-## KEY FILES
-
-| File | Purpose |
-|------|---------|
-| `index.ts` | `wakeOpenClaw()`, `initializeOpenClaw()` — main entry |
-| `types.ts` | `OpenClawConfig`, `OpenClawPayload`, `WakeResult` types |
-| `runtime-dispatch.ts` | Maps OpenCode events → OpenClaw events, orchestrates dispatch |
-| `reply-listener.ts` | Daemon lifecycle: start/stop, poll loop, state persistence |
-| `reply-listener-discord.ts` | Discord API polling |
-| `reply-listener-telegram.ts` | Telegram API polling |
-| `reply-listener-state.ts` | Daemon state: PID, config signature, poll tracking |
-| `daemon.ts` | Daemon entry point (runs as detached Bun process) |
-
-Gateway resolution + URL validation (`config.ts`), HTTP/shell dispatch (`dispatcher.ts`), the session registry (`session-registry.ts`), reply injection (`reply-listener-injection.ts`), and the tmux helpers (`tmux.ts`) live only in `packages/openclaw-core/src/`; import them from `@oh-my-opencode/openclaw-core/*`.
-
-## GATEWAY TYPES
-
-| Type | Config | Execution |
-|------|--------|-----------|
-| **HTTP webhook** | `url` field | POST with JSON payload |
-| **Shell command** | `command` field | Execute with env vars (OPENCLAW_*) |
-
-## PAYLOAD VARIABLES (interpolation)
-
-`{sessionId}`, `{projectPath}`, `{tmuxSession}`, `{timestamp}`, `{eventType}` (session.created/deleted/idle), `{messageContent}`, `{promptSummary}`
-
-## INTEGRATION POINTS
-
-- `src/index.ts` — calls `initializeOpenClaw(pluginConfig.openclaw)` at plugin startup (if `enabled`)
-- `src/plugin/event.ts` — calls `dispatchOpenClawEvent()` for session.created/deleted/idle
-- `src/config/schema/openclaw.ts` — Zod config schema
-
-## DAEMON LIFECYCLE
-
-```
-initializeOpenClaw(config)
-  → wakeOpenClaw() if reply_listener.enabled
-  → spawn daemon.ts as detached process
-  → daemon writes PID to .opencode/openclaw.state.json
-  → daemon polls Discord/Telegram every 3s
-  → on reply: lookup in session-registry → inject into tmux via send-keys
-```
-
-## SECURITY
-
-- **URL validation**: HTTPS required except localhost (openclaw-core `config.ts`)
-- **Authorized users**: Inbound replies filtered by allowed user ID list
-- **Token redaction**: Secrets masked in logs and error messages
-- **Rate limiting**: Reply injection throttled per pane
+- Webhook URLs must use HTTPS, except on localhost.
+- Discord replies are accepted only from `authorizedDiscordUserIds`. An empty list accepts nobody. Telegram has no per-user list: any sender in the configured `telegramChatId` is accepted.
+- Replies are sanitized and rate limited before they are typed into a pane. A reply is keyboard input to a live session, so never bypass these checks.
+- Keep tokens out of logs and error messages.

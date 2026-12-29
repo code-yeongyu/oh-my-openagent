@@ -5,6 +5,8 @@ import { createChildHandle, type ChildSession, type ChildSessionListener } from 
 type FakeSessionControls = {
   readonly session: ChildSession
   readonly followUpCalls: string[]
+  readonly steerCalls: string[]
+  readonly engineRun: { active: boolean }
   readonly lastText: { value: string | undefined }
   readonly promptCalls: () => number
   resolvePrompt: () => void
@@ -13,18 +15,29 @@ type FakeSessionControls = {
 // Minimal controllable ChildSession: prompt() resolves on demand (a turn), followUp() records only.
 function createFakeSession(sessionId = "child-session-1"): FakeSessionControls {
   const followUpCalls: string[] = []
+  const steerCalls: string[] = []
+  const engineRun = { active: false }
   const lastText = { value: undefined as string | undefined }
   const counters = { promptCalls: 0 }
   let settle: (() => void) | undefined
   const session: ChildSession = {
     sessionId,
-    prompt() {
+    get isStreaming() {
+      return engineRun.active
+    },
+    async prompt(text, options) {
+      if (options?.streamingBehavior !== undefined) {
+        await session[options.streamingBehavior](text)
+        options.preflightResult?.(true)
+        return
+      }
       counters.promptCalls += 1
       return new Promise<void>((resolve) => {
         settle = resolve
       })
     },
-    async steer() {
+    async steer(text: string) {
+      steerCalls.push(text)
       return "handled"
     },
     async followUp(text: string) {
@@ -43,6 +56,8 @@ function createFakeSession(sessionId = "child-session-1"): FakeSessionControls {
   return {
     session,
     followUpCalls,
+    steerCalls,
+    engineRun,
     lastText,
     promptCalls: () => counters.promptCalls,
     resolvePrompt: () => settle?.(),
@@ -83,5 +98,22 @@ describe("createChildHandle revive", () => {
     expect(fake.promptCalls()).toBe(2)
     fake.resolvePrompt()
     expect(await handle.waitForIdle()).toEqual({ status: "completed", finalResponse: "second" })
+  })
+
+  test("#given a run the engine started and has not announced yet #when two steers arrive #then both join that run in the order sent", async () => {
+    // given
+    const fake = createFakeSession()
+    const handle = createChildHandle({ taskId: "task-1", session: fake.session, promptText: "do the work" })
+    fake.lastText.value = "first"
+    fake.resolvePrompt()
+    await handle.waitForIdle()
+    fake.engineRun.active = true
+
+    // when
+    await Promise.all([handle.steer("one"), handle.steer("two")])
+
+    // then
+    expect(fake.steerCalls).toEqual(["one", "two"])
+    expect(fake.promptCalls()).toBe(1)
   })
 })

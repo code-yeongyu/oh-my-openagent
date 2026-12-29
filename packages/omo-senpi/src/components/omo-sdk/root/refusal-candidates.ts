@@ -7,6 +7,7 @@ import { threadFailure } from "./thread-failures"
 import type { OmoPrincipal, OmoFailure } from "../contract"
 
 import { PRINCIPAL_MATRIX } from "../contract/principal-matrix"
+import { stoppedBy, waitSignal } from "./wait-signal"
 
 // Whether a caller may read a resolution refusal candidate's preview (the owner's ruling B2 on T1a review LOW 1): taken
 // from the matrix line that governs threads.read, not assumed from the list's line. The projection itself runs in the
@@ -75,6 +76,7 @@ export function restrictedThreadSurface(
   principal: OmoPrincipal,
   access: ReturnType<typeof threadCoreAccess>,
   resolvedDevice: (id: string, session?: SessionResolution) => Promise<OmoFailure | { kind: "ok"; value: DeviceRow }>,
+  timers?: Parameters<typeof waitSignal>[1],
 ): (NamespaceServing & FacadeControls) | undefined {
   const { sessionMembers, disposing, dispose, use } = access
   // A session reaches the resolution calls only, projected to what the owner decided (security design 4.6, revision 22;
@@ -94,8 +96,11 @@ export function restrictedThreadSurface(
           if (!decided.ran) return decided.refusal
           return decided.value.kind === "error" ? sessionFailure(decided.value.error) : decided.value
         },
-        "threads.locate": async (input) => {
-          const located = await use(async (core) => core.locateForSession(input, session))
+        "threads.locate": async (input, opts) => {
+          const signal = waitSignal(opts ?? {}, timers)
+          if (signal?.aborted) return stoppedBy(signal)
+          const located = await use(async (core) => core.locateForSession(input, session, signal))
+          if (signal?.aborted) return stoppedBy(signal)
           if (!located.ran) return located.refusal
           return located.value.kind === "error" ? sessionFailure(located.value.error) : located.value
         },

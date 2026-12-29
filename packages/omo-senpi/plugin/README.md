@@ -37,10 +37,10 @@ The plugin ships 28 skills by default:
 
 ## Install
 
-Build the plugin artifacts before installing:
+From the repository root, build the plugin artifacts before installing:
 
 ```sh
-bun run --cwd packages/omo-senpi build
+bun run build:senpi-plugin
 ```
 
 The extension bundles, generated runtime files, installer and daemon launch

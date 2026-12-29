@@ -93,6 +93,33 @@ test("#given a legacy pin's tracked Senpi output is refreshed #then the strict s
   expect(run.status).toBe(0)
 })
 
+// #13256: the release regenerates the two committed config schemas from the pin's source, so their content moves by more
+// than a version. No code reads them, and the release-state PR's build job compares them with a fresh generator run.
+test("#given a stamp that rewrites the release-written config schemas #then it is still a stamp", () => {
+  const run = judge(
+    "schemas",
+    { "assets/omo.schema.json": '{"properties":{"added":{}}}\n', "assets/oh-my-opencode.schema.json": '{"b":2}\n' },
+    { "assets/omo.schema.json": '{"properties":{}}\n', "assets/oh-my-opencode.schema.json": '{"a":1}\n' },
+  )
+  expect(run.stderr).toBe("")
+  expect(run.stdout).toBe("STRICT_STAMP_OK\n")
+})
+
+test("#given a stamp that adds a schema beside the release-written ones #then it is refused and named", () => {
+  const run = judge("schema-extra", { "assets/extra.schema.json": "{}\n" })
+  expect(run.status).toBe(1)
+  expect(run.stderr).toContain("assets/extra.schema.json")
+})
+
+test("#given a legacy stamp adds a renamed SDK chunk #then the strict version-only proof requires independent CI", () => {
+  const sdk = "packages/omo-senpi/plugin/runtime/omo-sdk"
+  const path = `${sdk}/chunk-1m5d8ve9-ST04AJBD7SK_LJh5.js`
+  const run = judge("new-legacy-chunk", { [path]: "new chunk\n" }, { [`${sdk}/stamp.json`]: "{}\n" })
+  expect(run.status).toBe(1)
+  expect(run.stderr).toContain(`${path}: added, a stamp only edits files`)
+  expect(run.stdout).toBe("")
+})
+
 test("#given the checker is run through a symlinked path #then it still judges and prints its sentinel", () => {
   const link = join(root, "linked-release-stamp-strict.mjs")
   symlinkSync(checker, link)

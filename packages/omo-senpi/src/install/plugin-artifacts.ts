@@ -5,7 +5,12 @@ import { dirname, join } from "node:path"
 
 import { PERSONA_ASSET_FILES } from "@oh-my-opencode/memory-core/personas"
 
-import { RUNTIME_IMPORT_MAP, runtimeArtifactPaths } from "../../plugin/scripts/runtime-files.mjs"
+import {
+  RUNTIME_IMPORT_MAP,
+  runtimeArtifactPaths,
+  SDK_RUNTIME_STAMP,
+  sdkRuntimeChunkPaths,
+} from "../../plugin/scripts/runtime-files.mjs"
 import { isRecord } from "./senpi-settings"
 
 export const REQUIRED_PLUGIN_ARTIFACTS: readonly string[] = [
@@ -20,6 +25,7 @@ export const REQUIRED_PLUGIN_ARTIFACTS: readonly string[] = [
   join("extensions", "omo-session-history.js"),
   join("extensions", "omo-recall-store.js"),
   join("extensions", "omo-device-service.js"),
+  join("extensions", "omo-claude-code.js"),
   join("extensions", "omo-telemetry-posthog.js"),
   join("extensions", "omo-telemetry-otlp.js"),
   // The sync engine sidecar and the Loro wasm it loads from beside itself.
@@ -34,7 +40,13 @@ export const REQUIRED_PLUGIN_ARTIFACTS: readonly string[] = [
   join("extensions", "omo-feedback.js"),
   join("extensions", "omo-desktop-toolkit.js"),
   join("extensions", "omo-claim-receipt.js"),
+  join("extensions", "omo-builtin-mcps.js"),
+  join("extensions", "omo-init-deep-advisor.js"),
+  join("extensions", "omo-onboarding-scan.js"),
+  join("extensions", "omo-side-panel.js"),
   join("extensions", "assets.generated.json"),
+  // The built-in MCP seed lists the extension reads beside omo.js.
+  join("extensions", "mcp-seed-catalogs.json"),
   join("extensions", "omo-member.js"),
   join("extensions", "memory-run-supervisor.mjs"),
   // The thread gateway store worker: the inbox drain cannot open its store without it.
@@ -74,6 +86,7 @@ export const REQUIRED_PLUGIN_ARTIFACTS: readonly string[] = [
   join("runtime", "agent-toolkit-sdk", "sdk.js"),
   join("runtime", "bunshin-ts", "sdk.js"),
   ...runtimeArtifactPaths(),
+  SDK_RUNTIME_STAMP,
   RUNTIME_IMPORT_MAP,
   join("runtime", "thread-sdk", "sdk.js"),
   join("runtime", "ast-grep-mcp", "cli.js"),
@@ -98,6 +111,10 @@ export async function ensurePluginArtifacts(context: {
 }): Promise<void> {
   if (context.allowBuild) {
     await context.runCommand("node", [join(context.pluginPath, "scripts", "build-extension.mjs")], {
+      cwd: context.repoRoot,
+    })
+    // #13232: record the commit this in-tree build was made from, for the local launcher's stale-build warning.
+    await context.runCommand("node", [join(context.pluginPath, "scripts", "build-stamp.mjs")], {
       cwd: context.repoRoot,
     })
     await context.runCommand(
@@ -133,6 +150,15 @@ async function hasMissingPluginArtifact(pluginPath: string): Promise<boolean> {
   for (const artifact of REQUIRED_PLUGIN_ARTIFACTS) {
     if (!(await fileExists(join(pluginPath, artifact)))) return true
   }
+  // The chunks the SDK runtime files share (#15857) are named by their build, so the build's stamp.json lists them; a
+  // listed chunk that is absent, or a list that does not read, is a missing artifact like any other.
+  let chunks: string[]
+  try {
+    chunks = sdkRuntimeChunkPaths(await readFile(join(pluginPath, SDK_RUNTIME_STAMP), "utf8"))
+  } catch {
+    return true
+  }
+  for (const chunk of chunks) if (!(await fileExists(join(pluginPath, chunk)))) return true
   return false
 }
 

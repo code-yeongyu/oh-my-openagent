@@ -20,7 +20,7 @@ import {
   write,
   type StoreContext,
 } from "./store-ops"
-import { receiptStorageKey } from "./receipt-storage-key"
+import { lookupReceipt } from "./receipt-storage-key"
 import { deleteExpiredReceipt } from "./store-retention"
 
 const OPERATION = "backlog_transfer"
@@ -53,18 +53,6 @@ export type BacklogTransferOutcome =
 
 type StoredRequest = Omit<BacklogTransferRequest, "idempotency_key"> & { readonly idempotency_key: string | Uint8Array }
 
-function storedAnswer(ctx: StoreContext, request: StoredRequest): BacklogTransferOutcome | undefined {
-  const found = ctx.sql.one(
-    ["args_hash", "result"],
-    "SELECT args_hash, result FROM receipts WHERE principal = ? AND operation = ? AND idempotency_key = ?",
-    [request.principal, OPERATION, request.idempotency_key],
-  )
-  if (found === undefined) return undefined
-  if (String(found.args_hash) !== request.args_hash) return { kind: "refused", reason: "idempotency_conflict" }
-  const { caller: _caller, ...answer } = JSON.parse(String(found.result)) as BacklogTransferAnswer & { caller: string }
-  return { kind: "done", answer, replayed: true }
-}
-
 function settle(ctx: StoreContext, request: StoredRequest, answer: BacklogTransferAnswer): void {
   write(
     ctx,
@@ -91,17 +79,22 @@ export async function transferBacklog(
   const gone: { readonly target: string; readonly id: string }[] = []
   try {
     const outcome = await transaction(ctx, OPERATION, (): BacklogTransferOutcome => {
-      const stored = {
-        ...request,
-        idempotency_key: receiptStorageKey(ctx, request.principal, OPERATION, request.idempotency_key, request.now),
+      const lookup = lookupReceipt(ctx, request.principal, OPERATION, request.idempotency_key, request.now)
+      const stored: StoredRequest = { ...request, idempotency_key: lookup.storageKey }
+      if (lookup.expiredBlob) {
+        deleteExpiredReceipt(
+          ctx,
+          { principal: request.principal, operation: OPERATION, idempotency_key: lookup.storageKey },
+          request.now,
+        )
       }
-      deleteExpiredReceipt(
-        ctx,
-        { principal: request.principal, operation: OPERATION, idempotency_key: stored.idempotency_key },
-        request.now,
-      )
-      const replay = storedAnswer(ctx, stored)
-      if (replay !== undefined) return replay
+      if (lookup.live !== undefined) {
+        if (lookup.live.args_hash !== request.args_hash) return { kind: "refused", reason: "idempotency_conflict" }
+        const { caller: _caller, ...answer } = JSON.parse(String(lookup.live.result)) as BacklogTransferAnswer & {
+          caller: string
+        }
+        return { kind: "done", answer, replayed: true }
+      }
       if (request.source_running) return { kind: "refused", reason: "turn_active" }
       for (const expired of refuseExpiredQueued(ctx, request.now, RETENTION_SWEEP_BATCH, request.source))
         gone.push({ target: expired.target_durable_id, id: expired.delivery_id })

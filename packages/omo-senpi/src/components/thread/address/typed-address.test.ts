@@ -4,7 +4,7 @@ import { resolveTypedDevice } from "./device"
 import { B, createTwoDevices, NAMES, T } from "./testing/two-devices"
 import { resolveTypedAddress } from "./typed-address"
 
-// resolveTypedDevice (thread/address/device.ts) reads the account's devices once (host_unavailable when it cannot) and
+// resolveTypedDevice (thread/address/device.ts) reads the account's devices once (device_unavailable when it cannot) and
 // hands thread_create's resolver failures through by their own type (#13432).
 
 const device = (id: string, name: string, online: boolean): DeviceRow => ({
@@ -63,17 +63,17 @@ describe("resolveTypedAddress", () => {
 })
 
 describe("resolveTypedDevice", () => {
-  test("#given a device service that cannot list devices #when a name is resolved #then it answers host_unavailable naming what was typed", async () => {
+  test("#given a device service that cannot list devices #when a name is resolved #then it answers device_unavailable naming what was typed", async () => {
     const failure: RemoteFailure = {
       kind: "error",
-      code: "host_unavailable",
+      code: "device_unavailable",
       message: "socket closed",
       next_action: "retry",
     }
     expect(await resolveTypedDevice(clientListing(failure), "studio")).toEqual({
       kind: "error",
       error: {
-        code: "host_unavailable",
+        code: "device_unavailable",
         message: "This device's device service could not list the account's devices.",
         next_action: "Retry when the device service is reachable.",
         details: { device: "studio", reason: "socket closed" },

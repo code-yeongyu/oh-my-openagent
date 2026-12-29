@@ -9,8 +9,14 @@ import { type Conn, eventOf, ok, type Outcome, type OwnerState, refuse } from ".
 
 // The requests the vendored client added that no omo test drives: this owner refuses them unsupported.
 export const UNSERVED_REQUEST_TYPES: readonly string[] = [
+  "control.hand_link.approvals.get",
+  "control.hand_link.approvals.set",
+  "control.hand_link.get",
+  "control.hand_link.set",
   "control.remote_commands.get",
   "control.remote_commands.set",
+  "hosted.attachment",
+  "hosted.sessions",
   "machine.batch_part",
   "machine.cancel",
   "machine.credit",
@@ -21,6 +27,7 @@ export const UNSERVED_REQUEST_TYPES: readonly string[] = [
   "owner.update_committed",
   "session.presenter_open",
   "session.presenter_send",
+  "session.read_stored",
   "sessions.events.subscribe",
 ]
 
@@ -81,6 +88,9 @@ export const dispatch = (state: OwnerState, conn: Conn, request: LocalRequest): 
         return refuse("unknown_type", "this version defines no such request")
       return ok({ agent_dirs: [...state.endpoints].toSorted() })
     case "devices.list":
+      // The account precondition the real owner applies (#14881): a device with no sign-in is refused the
+      // vocabulary's signed-out answer, driven by the same world state the status handler reports.
+      if (state.status.device === null) return refuse("signed_out", "this device is not signed in")
       return ok({ devices: state.world.devices })
     case "enforcement.report": {
       if (role !== "desktop") return refuse("forbidden", "only a desktop client reports enforcement")

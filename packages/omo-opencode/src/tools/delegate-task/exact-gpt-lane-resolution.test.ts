@@ -4,15 +4,11 @@ import type { ExecutorContext } from "./executor-types"
 import * as connectedProvidersCache from "../../shared/connected-providers-cache"
 import { unsafeTestValue } from "../../../../../test-support/unsafe-test-value"
 
-// #14155: ultrabrain and deep-high run gpt-6.2-astra and deep-low runs gpt-6.2-sol, exactly. These drive
+// #14155: deep requires the exact Astra tier. These tests drive
 // the real delegate path (gate, then delegate-core resolution), which matches ids by substring.
 const SYSTEM_DEFAULT = "anthropic/claude-sonnet-5"
 
-const LANES = [
-  { category: "ultrabrain", model: "gpt-6.2-astra", variant: "max" },
-  { category: "deep-high", model: "gpt-6.2-astra", variant: "high" },
-  { category: "deep-low", model: "gpt-6.2-sol", variant: "medium" },
-] as const
+const LANES = [{ category: "deep", model: "gpt-6.3-astra", variant: "medium" }] as const
 
 const spies: Array<{ mockRestore(): void }> = []
 
@@ -64,7 +60,7 @@ afterEach(() => {
   for (const spy of spies.splice(0)) spy.mockRestore()
 })
 
-describe("exact GPT-6.2 lanes on the OpenCode delegate path (#14155)", () => {
+describe("exact Astra tier on the OpenCode delegate path (#14155)", () => {
   for (const lane of LANES) {
     test(`${lane.category} skips the preferred provider's Fast tier for the exact id on a lower-priority provider`, async () => {
       stubRegistry({ openai: [`${lane.model}-fast`], "chatgpt-subscription": [lane.model] })

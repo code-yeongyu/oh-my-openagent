@@ -46,19 +46,19 @@ afterEach(() => {
 })
 
 describe("createOmoConfigValidator deprecated keys", () => {
-  it("#given [opencode] still uses deep #when the [senpi] section is renamed to deep-low #then accepts the reload", () => {
+  it("#given [opencode] still uses deep-low #when the [senpi] section is renamed to deep #then accepts the reload", () => {
     // given
     const fixture = createFixture()
     writeConfig(fixture.userConfigPath, {
-      "[opencode]": { categories: { deep: deepOverride } },
-      "[senpi]": { categories: { deep: deepOverride } },
+      "[opencode]": { categories: { "deep-low": deepOverride } },
+      "[senpi]": { categories: { "deep-low": deepOverride } },
     })
     const validator = createValidator(fixture)
 
     // when
     writeConfig(fixture.userConfigPath, {
-      "[opencode]": { categories: { deep: deepOverride } },
-      "[senpi]": { categories: { "deep-low": deepOverride } },
+      "[opencode]": { categories: { "deep-low": deepOverride } },
+      "[senpi]": { categories: { deep: deepOverride } },
     })
     const validation = validator.validate([fixture.userConfigPath])
 
@@ -66,15 +66,15 @@ describe("createOmoConfigValidator deprecated keys", () => {
     expect(validation).toEqual({ ok: true })
   })
 
-  it("#given [opencode] uses deep #when deep-low is added next to it #then accepts the reload", () => {
+  it("#given [opencode] uses deep-low #when deep is added next to it #then accepts the reload", () => {
     // given
     const fixture = createFixture()
-    writeConfig(fixture.userConfigPath, { "[opencode]": { categories: { deep: deepOverride } } })
+    writeConfig(fixture.userConfigPath, { "[opencode]": { categories: { "deep-low": deepOverride } } })
     const validator = createValidator(fixture)
 
     // when
     writeConfig(fixture.userConfigPath, {
-      "[opencode]": { categories: { deep: deepOverride, "deep-low": deepOverride } },
+      "[opencode]": { categories: { "deep-low": deepOverride, deep: deepOverride } },
     })
     const validation = validator.validate([fixture.userConfigPath])
 
@@ -102,12 +102,12 @@ describe("createOmoConfigValidator deprecated keys", () => {
   it("#given a deprecated key #when the same edit also breaks the schema #then still rejects with the schema diagnostic only", () => {
     // given
     const fixture = createFixture()
-    writeConfig(fixture.userConfigPath, { "[opencode]": { categories: { deep: deepOverride } } })
+    writeConfig(fixture.userConfigPath, { "[opencode]": { categories: { "deep-low": deepOverride } } })
     const validator = createValidator(fixture)
 
     // when
     writeConfig(fixture.userConfigPath, {
-      "[opencode]": { categories: { deep: deepOverride, "deep-low": deepOverride } },
+      "[opencode]": { categories: { "deep-low": deepOverride, deep: deepOverride } },
       task: { default_concurrency: "three" },
     })
     const validation = validator.validate([fixture.userConfigPath])

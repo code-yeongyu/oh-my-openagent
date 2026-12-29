@@ -42,6 +42,7 @@ export const PORT_OPERATIONS = {
     "aliases.resolve",
     "aliases.set",
     "aliases.clear",
+    "aliases.move",
     "devices.list",
     "devices.resolve",
     "sessions.attach",
@@ -163,6 +164,7 @@ export const PORT_EFFECTS: { readonly [P in Port]: readonly (typeof PORT_OPERATI
     "sessions.rename",
     "aliases.set",
     "aliases.clear",
+    "aliases.move",
     "sessions.answer",
   ],
   deviceService: [

@@ -4,8 +4,7 @@ import { readFile } from "node:fs/promises"
 import { join } from "node:path"
 import { FactsQueue, GitMemoryRepo, LockContentionError } from "@oh-my-opencode/memory-core"
 import { OmoMemorySettingsSchema } from "@oh-my-opencode/omo-config-core"
-import { FactsExtractorRunner } from "./facts-runner"
-import { enqueue, fixture, onlyRunDir, runnerOptions } from "./facts-runner.test-support"
+import { enqueue, fixture, onlyRunDir, runnerOptions, FactsExtractorRunner } from "./facts-runner.test-support"
 
 describe("deterministic facts writer-lock interleavings", () => {
   test("#given the lock releases through the injected retry boundary #when finalization retries #then the batch commits and the queue empties", async () => {

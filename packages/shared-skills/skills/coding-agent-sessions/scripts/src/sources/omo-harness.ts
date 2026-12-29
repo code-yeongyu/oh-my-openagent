@@ -1,4 +1,4 @@
-// Threads started through the omo-harness skill (agy, agy-acp, claude sdk/print/terminal, codex app-server/exec/
+// Threads started through the fap-drivers skill, formerly omo-harness (agy, agy-acp, claude sdk/print/terminal, codex app-server/exec/
 // terminal, omp, omo, omo-compatible). Each `<state>/threads/<id>/` holds `thread.json` (the record), `session.json`
 // (the harness's own session id and file, linked here, never copied) and `turns/tNNNN/{request,result}.json`.
 import { dirname, join } from "node:path"
@@ -31,7 +31,13 @@ const USAGE_KEYS = [
 export const scanOmoHarness: Scanner = async (ctx) => {
   const state = join(ctx.env.home, ".local", "state")
   const roots = sourceRoots(
-    [envPath(ctx.env, "OMO_HARNESS_STATE"), join(state, "omo-harness"), join(state, "omo-agy")],
+    [
+      envPath(ctx.env, "FAP_DRIVERS_STATE"),
+      envPath(ctx.env, "OMO_HARNESS_STATE"),
+      join(state, "fap-drivers"),
+      join(state, "omo-harness"),
+      join(state, "omo-agy"),
+    ],
     ctx.roots,
     ["omo-harness"],
   )

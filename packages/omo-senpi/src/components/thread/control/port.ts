@@ -1,6 +1,8 @@
-import { threadToolFailure, type ThreadErrorCode, type ThreadToolFailure } from "../errors"
+import { threadToolFailure, type ThreadToolFailure } from "../errors"
+import type { ThreadOperationErrorCode } from "../operation-errors"
 import type { EntryPageRead } from "../paged-reader"
 import type { ThreadTranscriptEntry } from "../reader"
+import type { ThreadInUse } from "./in-use"
 import type { InterruptOutcome } from "./interrupt"
 import type { ModelChoice } from "../tools/model-match"
 import type { ThreadCloseAnswer, ThreadCloseOptions } from "../tools/ports"
@@ -92,9 +94,18 @@ export type SessionControl = {
    * Waits, bounded, until the thread's turn is observed to end, on the leg's own status events (never a polling loop):
    * `wait-settled.ts` over the remote watch on another device, over the endpoint's session subscription on this one.
    */
-  readonly waitSettled: (timeoutMs: number, signal?: AbortSignal) => Promise<ThreadWaitOutcome>
+  readonly waitSettled: (
+    timeoutMs: number,
+    signal?: AbortSignal,
+    goal?: import("./wait-settled").WaitGoal,
+  ) => Promise<ThreadWaitOutcome>
   /** Whether a turn is in flight: the listing's activity, else the engine's own `get_state`. */
   readonly running: () => Promise<boolean>
+  /**
+   * The work that keeps the thread in use (`in-use.ts`): the engine's own `get_state`, and the listing's activity unless
+   * `engineOnly` (a read after an interrupt, which the listing taken before it predates).
+   */
+  readonly inUse: (options?: { readonly engineOnly?: boolean }) => Promise<ThreadInUse | undefined>
   /**
    * senpi `set_session_archived`: the archived flag in the session file, nothing else (the desktop's `thread_organize`
    * archive also unloads the session). Refuses `unsupported` when the engine does not know the command.
@@ -124,7 +135,7 @@ export class ControlRefusal extends Error {
 }
 
 export function refuse(
-  code: ThreadErrorCode,
+  code: ThreadOperationErrorCode,
   message: string,
   next: string,
   details?: Readonly<Record<string, unknown>>,

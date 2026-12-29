@@ -17,6 +17,8 @@
 #   allow-attribute         #[allow(...)] - silence lints with #[expect(lint, reason)]
 #   expect-without-reason   #[expect(...)] with no `reason = "..."`
 #   narrowing-as-cast       possible narrowing numeric `as` cast
+#   oversized-file          more than 250 pure LOC, unless a first-10-line
+#                           SIZE_OK marker gives a reason
 
 set -euo pipefail
 
@@ -56,6 +58,33 @@ for file in "$@"; do
     lines=()
     while IFS= read -r raw || [ -n "$raw" ]; do lines+=("$raw"); done < "$file"
     total=${#lines[@]}
+
+    pure_loc=0
+    in_block_comment=0
+    for raw in "${lines[@]}"; do
+        trimmed="${raw#"${raw%%[![:space:]]*}"}"
+        [ -z "$trimmed" ] && continue
+        if [ "$in_block_comment" -eq 1 ]; then
+            [[ "$trimmed" == *"*/"* ]] && in_block_comment=0
+            continue
+        fi
+        if [[ "$trimmed" == "/*"* ]]; then
+            [[ "$trimmed" != *"*/"* ]] && in_block_comment=1
+            continue
+        fi
+        [[ "$trimmed" == //* ]] && continue
+        pure_loc=$((pure_loc + 1))
+    done
+    size_ok=0
+    for ((marker=0; marker<total && marker<10; marker++)); do
+        if [[ "${lines[$marker]}" =~ SIZE_OK[[:space:]]*[-:][[:space:]]*[^[:space:]] ]]; then
+            size_ok=1
+            break
+        fi
+    done
+    if [ "$pure_loc" -gt 250 ] && [ "$size_ok" -eq 0 ]; then
+        report "$file" 1 "oversized-file" "more than 250 pure LOC ($pure_loc); split the file or add a SIZE_OK marker with a reason in the first 10 lines"
+    fi
 
     # Brace-tracked regions: a region starts at its marker line and ends when the
     # braces opened after the marker are closed again.

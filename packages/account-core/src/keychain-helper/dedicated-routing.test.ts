@@ -10,6 +10,8 @@ import {
 import type { HelperAccess } from "./access"
 import { A, API, credentials } from "./fake-keychain.test-support"
 import { dedicatedFake } from "./dedicated-fake.test-support"
+import { unreadableStore } from "./dedicated-permission.test-support"
+import type { DedicatedStoreState } from "./dedicated-store"
 
 // #13116 design r2 finding 1: with OmO's own keychain active nothing reaches the login keychain, through the helper or
 // around it; with it inactive the helper requests are exactly today's.
@@ -28,7 +30,11 @@ const untouchable: SecretApi & { touched: number } = {
   },
 }
 
-const storeOn = (access: () => Promise<HelperAccess>, dedicated: () => boolean, secrets: SecretApi = untouchable) =>
+const storeOn = (
+  access: () => Promise<HelperAccess>,
+  dedicated: () => DedicatedStoreState,
+  secrets: SecretApi = untouchable,
+) =>
   createCredentialStore(API, {
     secrets,
     platform: "darwin",
@@ -44,7 +50,7 @@ describe("sign-in storage while OmO's own keychain is active (#13116)", () => {
     untouchable.touched = 0
     const store = storeOn(
       async () => fake.access,
-      () => true,
+      () => "active",
     )
     await store.write(credentials, "fresh-sign-in")
     expect(fake.omo.items.has(A)).toBe(true)
@@ -60,7 +66,7 @@ describe("sign-in storage while OmO's own keychain is active (#13116)", () => {
     untouchable.touched = 0
     const store = storeOn(
       async () => ({ kind: "missing" }),
-      () => true,
+      () => "active",
     )
     await expect(store.read()).rejects.toThrow(/keychain helper is missing/)
     await expect(store.write(credentials)).rejects.toBeInstanceOf(CredentialStoreError)
@@ -71,7 +77,7 @@ describe("sign-in storage while OmO's own keychain is active (#13116)", () => {
     const fake = dedicatedFake({ state: "inactive" })
     const store = storeOn(
       async () => fake.access,
-      () => true,
+      () => "active",
     )
     await expect(store.read()).rejects.toThrow(/turned off while omo was using it/)
   })
@@ -84,7 +90,7 @@ describe("sign-in storage while OmO's own keychain is active (#13116)", () => {
     }
     const store = storeOn(
       async () => old,
-      () => true,
+      () => "active",
     )
     await expect(store.read()).rejects.toThrow(/older than this omo/)
   })
@@ -95,7 +101,7 @@ describe("sign-in storage while OmO's own keychain is active (#13116)", () => {
     untouchable.touched = 0
     const store = storeOn(
       async () => fake.access,
-      () => true,
+      () => "active",
     )
     expect(await store.read()).toBeNull()
     await store.write(credentials, "fresh-sign-in")
@@ -112,7 +118,7 @@ describe("sign-in storage while OmO's own keychain is active (#13116)", () => {
     untouchable.touched = 0
     const store = storeOn(
       async () => fake.access,
-      () => true,
+      () => "active",
     )
     const failure = await store.clear().then(
       () => null,
@@ -123,11 +129,26 @@ describe("sign-in storage while OmO's own keychain is active (#13116)", () => {
     expect(untouchable.touched).toBe(0)
   })
 
+  test("#given an active store whose folder this user cannot read #when the sign-in is read or written #then it is an OmO-keychain store error naming the folder, never signed out, and nothing reaches the helper or the login keychain (#17315)", async () => {
+    const fake = dedicatedFake({ state: "active" })
+    untouchable.touched = 0
+    const store = storeOn(async () => fake.access, unreadableStore("store"))
+    const read = await store.read().then(
+      () => null,
+      (error: unknown) => error,
+    )
+    expect(read).toBeInstanceOf(DedicatedStoreError)
+    expect(String(read)).toContain("credential-keychain")
+    await expect(store.write(credentials)).rejects.toBeInstanceOf(DedicatedStoreError)
+    expect(fake.calls).toEqual([])
+    expect(untouchable.touched).toBe(0)
+  })
+
   test("#given an inactive store #when the sign-in is written and read #then no helper call carries a store field", async () => {
     const fake = dedicatedFake()
     const store = storeOn(
       async () => fake.access,
-      () => false,
+      () => "inactive",
     )
     await store.write(credentials, "fresh-sign-in")
     expect((await store.read())?.device.id).toBe(credentials.device.id)

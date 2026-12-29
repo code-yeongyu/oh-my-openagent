@@ -28,8 +28,7 @@ function probeOf(template: string): string {
 }
 
 const probes = Object.entries({ ...CONTROL_TEXTS, ...ADDRESS_TEXTS, ...RELAY_TEXTS }).flatMap(([id, text]) => {
-  // Guidance templates (a field an ok answer carries) join this table with #14951's receipt record; each has a message today.
-  const probe = probeOf(text.message)
+  const probe = probeOf("message" in text ? text.message : text.guidance)
   return probe.length >= 24 ? [{ id, probe }] : []
 })
 

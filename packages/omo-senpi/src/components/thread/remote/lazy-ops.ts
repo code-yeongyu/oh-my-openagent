@@ -133,6 +133,7 @@ export const createRelayControl = (
     readEntryPage: async (read) => await (await built).readEntryPage(read),
     waitSettled: async (timeoutMs, signal) => await (await built).waitSettled(timeoutMs, signal),
     running: async () => await (await built).running(),
+    inUse: async (options) => await (await built).inUse(options),
     setArchived: async (archived) => await (await built).setArchived(archived),
     listed: async (archived) => await (await built).listed(archived),
   }

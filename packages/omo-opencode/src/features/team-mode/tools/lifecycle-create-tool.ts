@@ -31,7 +31,7 @@ const TeamCreateInlineMemberToolSchema = tool.schema.object({
     .string()
     .optional()
     .describe(
-      "Required for category members unless a fallback category can be inferred. Examples: quick, unspecified-low, unspecified-high, deep, ultrabrain, visual-engineering, writing, artistry, git, data-analysis.",
+      "Required for category members unless a fallback category can be inferred. Examples: quick, unspecified-low, unspecified-high, deep, visual-engineering, or data-analysis. Use the git skill for git work.",
     ),
   subagent_type: tool.schema
     .string()

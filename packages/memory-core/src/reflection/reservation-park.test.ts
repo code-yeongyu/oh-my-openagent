@@ -53,7 +53,12 @@ async function fixture() {
     identity,
     config: { stepCount: 1, onCompaction: true },
     now,
-    launcherIdentity: async () => ({ pid: 4242, hostname: "fixture-host", processStart: "fixture-start" }),
+    launcherIdentity: async () => ({
+      pid: 4242,
+      hostname: "fixture-host",
+      machineId: null,
+      processStart: "fixture-start",
+    }),
     getJournal: async () => journal,
     createRunId: () => `run-${++nextId}`,
   })

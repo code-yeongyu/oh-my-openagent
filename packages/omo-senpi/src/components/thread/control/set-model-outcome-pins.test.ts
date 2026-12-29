@@ -122,7 +122,7 @@ function localControl(holder: Holder): SessionControl {
       try {
         return holder.getState()
       } catch (error) {
-        throw new Error(`host_unavailable: ${(error as Error).message}`)
+        throw new Error(`device_unavailable: ${(error as Error).message}`)
       }
     },
     setModel: async (_routing: string, provider: string, id: string, _durable?: string, effectId?: string) => {

@@ -23,25 +23,21 @@ describe("gated category listing", () => {
       expect(entry?.description).toContain("(requires claude-fable-5-2 or claude-fable-5-1)")
     })
 
-    test("#when the categories are listed #then ultrabrain carries its required model annotation", () => {
-      // given / when
-      const entry = entryFor("ultrabrain", {})
-
-      // then
-      expect(entry?.description).toContain(requiredAnnotation("ultrabrain"))
+    test("#when the categories are listed #then retired aliases are not advertised", () => {
+      for (const alias of ["artistry", "writing", "git", "ultrabrain"]) {
+        expect(entryFor(alias, {})).toBeUndefined()
+      }
     })
 
-    test("#when the categories are listed #then each deep lane carries its own required model annotation", () => {
+    test("#when the categories are listed #then deep carries its required model annotation", () => {
       // given / when
-      const low = entryFor("deep-low", {})
-      const high = entryFor("deep-high", {})
+      const deep = entryFor("deep", {})
 
       // then
-      expect(low?.description).toContain("(requires gpt-6.2-sol)")
-      expect(low?.description).toContain(requiredAnnotation("deep-low"))
-      expect(low?.description).not.toContain("gpt-6-sol")
-      expect(high?.description).toContain("(requires gpt-6.2-astra)")
-      expect(high?.description).toContain(requiredAnnotation("deep-high"))
+      expect(deep?.description).toContain("(requires gpt-6.3-astra or gpt-6.2-astra)")
+      expect(deep?.description).toContain(requiredAnnotation("deep"))
+      expect(entryFor("deep-low", {})).toBeUndefined()
+      expect(entryFor("deep-high", {})).toBeUndefined()
     })
   })
 

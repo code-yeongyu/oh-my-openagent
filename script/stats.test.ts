@@ -55,7 +55,10 @@ describe("download stats automation", () => {
     // when / then
     expect(workflow).toContain('cron: "0 0 * * 0"')
     expect(workflow).toContain("workflow_dispatch:")
-    expect(workflow).not.toContain("pull_request")
+    expect(Object.keys((Bun.YAML.parse(workflow) as { on: Record<string, unknown> }).on).sort()).toEqual([
+      "schedule",
+      "workflow_dispatch",
+    ])
     expect(workflow).toContain("contents: read")
     expect(workflow).toContain('bun run script/stats.ts >> "$GITHUB_STEP_SUMMARY"')
     expect(workflow).not.toContain("POSTHOG_KEY")

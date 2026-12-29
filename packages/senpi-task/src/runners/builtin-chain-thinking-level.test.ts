@@ -151,6 +151,13 @@ describe("builtin category chains run at a thinking level the model accepts (#93
       effort: "high",
       why: "its GLM rung's level (#10306)",
     },
+    {
+      machine: ["opencode"],
+      category: "architect",
+      model: "opencode/claude-fable-5-2",
+      effort: "xhigh",
+      why: "the architect lane's xhigh default (#13545)",
+    },
   ])(
     "#given only $machine is logged in #when $category starts a child #then it runs $model at $effort, $why",
     async ({ machine: providers, category, model, effort }) => {
@@ -174,7 +181,7 @@ describe("builtin category chains run at a thinking level the model accepts (#93
 
     // when: two loads per category, the way a live session revalidates on every reload
     const started: Session[] = []
-    for (const category of ["quick", "unspecified-low", "unspecified-high", "visual-engineering", "artistry"]) {
+    for (const category of ["quick", "unspecified-low", "unspecified-high", "visual-engineering"]) {
       started.push(await startCategoryChild(machine, category))
       started.push(await startCategoryChild(machine, category))
     }

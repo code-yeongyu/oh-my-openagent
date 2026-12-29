@@ -4,6 +4,7 @@ import type { ResolvedModelRecord } from "../state"
 import type { KernelToolBindingRegistry } from "../kernel-tools/bindings"
 import type { KernelToolGrant } from "../kernel-tools/resolve"
 import { loadSenpiBarrel } from "../lazy/senpi-barrel"
+import { refuseChildWhenEngineCannotEnforce, type EngineRefusalProbe } from "../provider-request-gate"
 import type { ChildDialogForwarder } from "./child-dialogs/forwarder"
 import { isWorkpoolYieldTool } from "../workpool/worker-tool-identity"
 import {
@@ -16,6 +17,7 @@ import {
 import { discardUnstartedChildSession } from "./in-process/child-session-shutdown"
 import {
   buildChildSessionOptions,
+  createChildSessionManager,
   requireChildSessionDir,
   resolveMemberScopedToolNames,
 } from "./in-process/child-options"
@@ -28,7 +30,7 @@ import { assertPinnedModelHonoured } from "./in-process/pin-check"
 import { assertUsableSessionFile } from "./in-process/session-file-guard"
 import { sessionTailReconciliation } from "../manager/interrupted-turn"
 import { RunnerError } from "./in-process/runner-error"
-import type { ChildRetryOverride } from "./in-process/runtime-fallback-settings"
+import type { ChildProjectTrust, ChildRetryOverride } from "./in-process/runtime-fallback-settings"
 import { buildSubagentPrompt } from "./in-process/subagent-prompt"
 
 export type {
@@ -41,7 +43,7 @@ export type {
   RunnerFailure,
   RunnerOutcome,
 } from "./in-process/child-handle"
-export type { ChildRetryOverride } from "./in-process/runtime-fallback-settings"
+export type { ChildProjectTrust, ChildRetryOverride } from "./in-process/runtime-fallback-settings"
 export {
   childVisibleToolNames,
   filterSharedParentTools,
@@ -74,10 +76,14 @@ export type ChildSpec = {
   // reconcile's newestSessionPath discovers both modes identically. REQUIRED - a missing dir is a
   // typed session-create-failed, never a silent inMemory/default-dir fallback.
   readonly sessionDir: string
+  /**
+   * A background child that keeps no transcript (senpi#8850): it runs on an in-memory session, so senpi tells
+   * subprocess-backed providers to persist no session record of their own either. Such a child is never revived.
+   */
+  readonly ephemeralSession?: boolean
   readonly agentDir?: string
-  // The parent session's project-trust decision. The child's settings include the project layer
-  // only when the parent trusted it; unknown means untrusted.
-  readonly projectTrusted?: boolean
+  // The parent session's project-trust decision for the child's folder; unknown means untrusted.
+  readonly projectTrusted?: ChildProjectTrust
   readonly authStorage?: CreateAgentSessionOptions["authStorage"]
   readonly modelRegistry?: CreateAgentSessionOptions["modelRegistry"]
   readonly modelRuntime?: CreateAgentSessionOptions["modelRuntime"]
@@ -95,7 +101,7 @@ export type ChildSpec = {
   readonly retry?: ChildRetryOverride
   readonly toolAllowlist?: readonly string[]
   // Denylist mapped onto senpi's real deny field `excludeTools` (`tools:` is the allowlist and does
-  // NOT deny). Sourced from record.tool_deny (the agent definition's disallowedTools).
+  // NOT deny). Sourced from record.tool_deny (the agent's disallowedTools or the category's `false` tools).
   readonly toolDenylist?: readonly string[]
   // Ordinary task children match process mode's nested task/workpool surface. DAG/workpool/member
   // children leave this false and retain the stricter orchestration exclusion.
@@ -142,7 +148,7 @@ export type ChildSpec = {
   readonly completion?: ChildCompletionPolicy
 }
 
-export type { CreateChildSession } from "./in-process/create-child-session"
+export { defaultCreateChildSession, type CreateChildSession } from "./in-process/create-child-session"
 
 export type InProcessRunnerOptions = {
   // The parent extension's registered ToolDefinitions (same-process, same execute closures). The
@@ -159,6 +165,11 @@ export type InProcessRunnerOptions = {
   readonly kernelToolBindings?: KernelToolBindingRegistry
   // The parent's UI for the child's select/confirm/input/editor (#6189 F2d); absent, the child has no UI.
   readonly dialogs?: ChildDialogForwarder
+  // omo.json task.allowedProviders: every provider request a child sends, follow-ups and in-session fallbacks of a
+  // resident child included, is refused outside the list read at that request (omo#10378).
+  readonly allowedProviders?: () => readonly string[] | undefined
+  // Whether the engine refuses a provider request the gate throws on (senpi#8465); absent, the loaded engine is asked.
+  readonly engineRefusesProviderRequests?: EngineRefusalProbe
 }
 
 export class InProcessRunner {
@@ -168,14 +179,33 @@ export class InProcessRunner {
   readonly #createSession: CreateChildSession
   readonly #kernelToolBindings: KernelToolBindingRegistry | undefined
   readonly #dialogs: ChildDialogForwarder | undefined
+  readonly #allowedProviders: (() => readonly string[] | undefined) | undefined
+  readonly #engineRefuses: EngineRefusalProbe | undefined
 
   constructor(options: InProcessRunnerOptions = {}) {
     this.#dialogs = options.dialogs
+    this.#allowedProviders = options.allowedProviders
+    this.#engineRefuses = options.engineRefusesProviderRequests
     this.#sharedParentTools = options.sharedParentTools ?? []
     this.#uiOnlyToolNames = [...(options.uiOnlyToolNames ?? [])]
     this.#depthPolicy = options.depthPolicy ?? { maxDepth: DEFAULT_MAX_CHILD_DEPTH }
     this.#createSession = options.createSession ?? defaultCreateChildSession
     this.#kernelToolBindings = options.kernelToolBindings
+  }
+
+  // The child's task.allowedProviders gate. A refused request may be a compaction summary, which aborting the turn does
+  // not reach, so the refusal also stops the compaction of the session this builds (bound once it exists).
+  #providerGate(live: { session?: ChildSession }): {
+    readonly allowedProviders?: () => readonly string[] | undefined
+    readonly engineRefusesProviderRequests?: EngineRefusalProbe
+    readonly stopCompaction?: () => void
+  } {
+    if (this.#allowedProviders === undefined) return {}
+    return {
+      allowedProviders: this.#allowedProviders,
+      ...(this.#engineRefuses === undefined ? {} : { engineRefusesProviderRequests: this.#engineRefuses }),
+      stopCompaction: () => live.session?.abortCompaction?.(),
+    }
   }
 
   #dialogBinding(taskId: string): ChildDialogBinding | undefined {
@@ -196,18 +226,20 @@ export class InProcessRunner {
         message: `Child depth ${spec.depth} exceeds max depth ${this.#depthPolicy.maxDepth}.`,
       })
     }
+    await refuseChildWhenEngineCannotEnforce(this.#allowedProviders?.(), this.#engineRefuses)
 
     let session: ChildSession
     let createdSession: ChildSession | undefined
+    const live: { session?: ChildSession } = {}
     try {
       // SessionManager and the child option helpers below read barrel values synchronously, so the
       // barrel is loaded here (memoized: a cache hit in any process that already runs the engine).
       const { SessionManager } = await loadSenpiBarrel()
       const options = buildChildSessionOptions({
         spec,
-        sessionManager: SessionManager.create(
-          spec.cwd,
-          requireChildSessionDir(spec),
+        sessionManager: createChildSessionManager(
+          SessionManager,
+          spec,
           spec.ownApprovalMode !== undefined
             ? {}
             : {
@@ -220,10 +252,12 @@ export class InProcessRunner {
         ),
         sharedParentTools: this.#sharedParentTools,
         uiOnlyToolNames: this.#uiOnlyToolNames,
+        ...this.#providerGate(live),
         ...(this.#kernelToolBindings === undefined ? {} : { kernelToolBindings: this.#kernelToolBindings }),
       })
       session = await this.#createSession(options, this.#dialogBinding(spec.taskId))
       createdSession = session
+      live.session = session
       assertPinnedModelHonoured(spec, session)
     } catch (error) {
       // A start that never produced a session must leave NO binding behind: the runner floor refuses
@@ -237,8 +271,10 @@ export class InProcessRunner {
         try {
           await discardUnstartedChildSession(createdSession)
         } catch (shutdownError) {
+          // A failed shutdown of a refused session is its own failure (#11104): reporting it as
+          // model_unavailable made the Kibitzer ladder blame and skip an innocent model.
           throw new RunnerError({
-            kind: "model_unavailable",
+            kind: "session-teardown-failed",
             message: "the pin check failed, and shutting down its session failed",
             cause: new AggregateError([error, shutdownError]),
           })
@@ -297,6 +333,7 @@ export class InProcessRunner {
   // never comes back with a WIDER tool surface than it had. The restored handle is IDLE; any
   // continuation nudge is manager-owned (todo 12), never sent here.
   async resume(spec: ChildSpec, sessionPath: string): Promise<ChildHandle> {
+    await refuseChildWhenEngineCannotEnforce(this.#allowedProviders?.(), this.#engineRefuses)
     const yields = (spec.memberScopedTools ?? []).filter(isWorkpoolYieldTool)
     const memberScopedTools = resolveMemberScopedToolNames(spec.memberScopedToolNames ?? [], [
       ...this.#sharedParentTools.filter((tool) => tool.name !== "workpool"),
@@ -305,6 +342,7 @@ export class InProcessRunner {
     assertUsableSessionFile(sessionPath)
 
     let session: ChildSession
+    const live: { session?: ChildSession } = {}
     try {
       const { SessionManager } = await loadSenpiBarrel()
       // Parent kernel tools are NOT rebuilt from the spec: only a runtime binding that survived
@@ -316,10 +354,12 @@ export class InProcessRunner {
         sessionManager: SessionManager.open(sessionPath, requireChildSessionDir(spec), spec.cwd),
         sharedParentTools: this.#sharedParentTools,
         uiOnlyToolNames: this.#uiOnlyToolNames,
+        ...this.#providerGate(live),
         revivedSessionPath: sessionPath,
         ...(this.#kernelToolBindings === undefined ? {} : { kernelToolBindings: this.#kernelToolBindings }),
       })
       session = await this.#createSession(options, this.#dialogBinding(spec.taskId))
+      live.session = session
     } catch (error) {
       if (RunnerError.is(error)) throw error
       throw new RunnerError({ kind: "session_unavailable", message: sessionResumeMessage(error), cause: error })

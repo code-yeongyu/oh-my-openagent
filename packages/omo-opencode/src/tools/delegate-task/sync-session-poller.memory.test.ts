@@ -3,6 +3,7 @@ import { unsafeTestValue } from "../../../../../test-support/unsafe-test-value"
 import { pollSyncSession } from "./sync-session-poller"
 import { __resetTimingConfig, __setTimingConfig } from "./timing"
 import type { OpencodeClient, ToolContextWithMetadata } from "./types"
+import { createVirtualClock } from "../../../../../test-support/virtual-clock"
 
 const ctx = unsafeTestValue<ToolContextWithMetadata>({
   sessionID: "parent",
@@ -38,6 +39,7 @@ describe("pollSyncSession transcript retention", () => {
       {
         sessionID: "child",
         agentToUse: "explore",
+        ...createVirtualClock(),
         toastManager: null,
         taskId: undefined,
       },

@@ -137,14 +137,14 @@ describe("live thread socket discovery", () => {
       }),
     ).toBeDefined()
   })
-  test("returns typed host_unavailable when the socket is absent at call time", async () => {
+  test("returns typed device_unavailable when the socket is absent at call time", async () => {
     const surface = createLiveThreadSurface({} as never, {
       env: { SENPI_RPC_SOCKET: "/missing.sock" },
       exists: () => false,
       statusAll: NO_ENUMERATION,
       registry: NO_REGISTRY,
     })
-    await expect(surface.listSessions()).rejects.toThrow("host_unavailable:/missing.sock")
+    await expect(surface.listSessions()).rejects.toThrow("device_unavailable:/missing.sock")
   })
 })
 

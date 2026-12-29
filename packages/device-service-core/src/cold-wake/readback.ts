@@ -5,11 +5,11 @@ import type { ColdWakeHost } from "./host.ts"
 import { serviceTableOf } from "./linux.ts"
 import { readPinnedHost } from "./pinned-host.ts"
 import { SERVICE_TABLE_ENV, withColdWake } from "./service-table.ts"
-import { SESSION_HOST_LAUNCHD_LABEL, SESSION_HOST_SYSTEMD_UNIT, type SessionHostLaunch } from "./session-host-unit.ts"
+import type { SessionHostLaunch } from "./session-host-unit.ts"
 
 // omo#13594: what `omo remote status` reads back about this device's two units, from the service manager itself (not
 // from what omo last wrote): each unit's state, whether the session host is enabled and its host pinned, and whether
-// the device service's table names the session host for a cold wake.
+// the device service's table names the session host for a cold wake. Both units are the host's instance's (omo#16914).
 
 export type UnitState = "running" | "stopped" | "not_installed" | "unknown"
 
@@ -19,9 +19,6 @@ export type ColdWakeStatus = {
   readonly deviceService: { readonly unit: string; readonly state: UnitState }
   readonly coldWakeEntry: boolean | "unknown"
 }
-
-const RELAYD_SYSTEMD_UNIT = "omo-relay-daemon.service"
-const RELAYD_LAUNCHD_LABEL = "ai.omo.relay-daemon"
 
 const fields = (output: string): Readonly<Record<string, string>> =>
   Object.fromEntries(
@@ -53,29 +50,22 @@ async function readLinux(host: ColdWakeHost) {
     ])
     return shown.exitCode === 0 ? fields(shown.output) : {}
   }
-  const sessionHost = await show(SESSION_HOST_SYSTEMD_UNIT, "-p", "UnitFileState")
-  const relayd = await show(RELAYD_SYSTEMD_UNIT)
-  const environment = await host.run([
-    "systemctl",
-    "--user",
-    "show",
-    RELAYD_SYSTEMD_UNIT,
-    "-p",
-    "Environment",
-    "--value",
-  ])
+  const { sessionHostSystemdUnit, relaydSystemdUnit } = host.units
+  const sessionHost = await show(sessionHostSystemdUnit, "-p", "UnitFileState")
+  const relayd = await show(relaydSystemdUnit)
+  const environment = await host.run(["systemctl", "--user", "show", relaydSystemdUnit, "-p", "Environment", "--value"])
   return {
     sessionHost: {
-      unit: SESSION_HOST_SYSTEMD_UNIT,
+      unit: sessionHostSystemdUnit,
       state: systemdState(sessionHost),
       enabled: sessionHost["UnitFileState"] === "enabled",
     },
     // A unit whose latest ensure failed stays reported as such, even with a host up.
     ensureFailed: sessionHost["ActiveState"] === "failed",
-    deviceService: { unit: RELAYD_SYSTEMD_UNIT, state: systemdState(relayd) },
+    deviceService: { unit: relaydSystemdUnit, state: systemdState(relayd) },
     coldWakeEntry:
       environment.exitCode === 0
-        ? withColdWake(serviceTableOf(environment.output), "linux").kind === "unchanged"
+        ? withColdWake(serviceTableOf(environment.output), "linux", host.units).kind === "unchanged"
         : ("unknown" as const),
   }
 }
@@ -93,8 +83,9 @@ async function readDarwin(host: ColdWakeHost) {
       exitedNonZero: lastExit !== undefined && lastExit !== "0",
     }
   }
-  const sessionHost = await job(SESSION_HOST_LAUNCHD_LABEL)
-  const relayd = await job(RELAYD_LAUNCHD_LABEL)
+  const { sessionHostLaunchdLabel, relaydLaunchdLabel } = host.units
+  const sessionHost = await job(sessionHostLaunchdLabel)
+  const relayd = await job(relaydLaunchdLabel)
   const table = await host.run([
     "plutil",
     "-extract",
@@ -102,15 +93,16 @@ async function readDarwin(host: ColdWakeHost) {
     "raw",
     "-o",
     "-",
-    join(agents, `${RELAYD_LAUNCHD_LABEL}.plist`),
+    join(agents, `${relaydLaunchdLabel}.plist`),
   ])
   const raw = table.exitCode === 0 ? table.output.replace(/\n$/, "") : undefined
   return {
     // The job runs its ensure and exits: running only while that ensure runs, else readColdWake asks the host.
-    sessionHost: { unit: SESSION_HOST_LAUNCHD_LABEL, state: sessionHost.state, enabled: sessionHost.loaded },
+    sessionHost: { unit: sessionHostLaunchdLabel, state: sessionHost.state, enabled: sessionHost.loaded },
     ensureFailed: sessionHost.loaded && sessionHost.exitedNonZero,
-    deviceService: { unit: RELAYD_LAUNCHD_LABEL, state: relayd.state },
-    coldWakeEntry: relayd.state === "not_installed" ? false : withColdWake(raw, "darwin").kind === "unchanged",
+    deviceService: { unit: relaydLaunchdLabel, state: relayd.state },
+    coldWakeEntry:
+      relayd.state === "not_installed" ? false : withColdWake(raw, "darwin", host.units).kind === "unchanged",
   }
 }
 

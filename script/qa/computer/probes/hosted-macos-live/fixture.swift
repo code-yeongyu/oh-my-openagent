@@ -20,7 +20,10 @@ final class RecordingWindow: NSWindow {
     if let eventFile, event.type == .leftMouseDown || event.type == .leftMouseUp || event.type == .mouseMoved {
       let onScreen = convertPoint(toScreen: event.locationInWindow)
       let flipped = (NSScreen.screens.first?.frame.height ?? 0) - onScreen.y
-      appendLine(eventFile, "\(event.type.rawValue) \(Int(onScreen.x)) \(Int(flipped)) active=\(NSApp.isActive) key=\(isKeyWindow)")
+      let tag = event.cgEvent?.getIntegerValueField(.eventSourceUserData) ?? 0
+      appendLine(
+        eventFile,
+        "\(event.type.rawValue) \(Int(onScreen.x)) \(Int(flipped)) active=\(NSApp.isActive) key=\(isKeyWindow) wn=\(self.windowNumber) tag=\(tag)")
     }
     super.sendEvent(event)
   }
@@ -39,16 +42,38 @@ final class Fixture: NSObject, NSApplicationDelegate {
   var window: NSWindow?
   var checkbox: NSButton?
   var firstMouse: NSButton?
+  let originX: Double
+  let spaceFile: String?
+  var spaceTimer: Timer?
+  var lastSpaceOrder = ""
 
-  init(stateFile: String, readyFile: String, eventFile: String) {
+  init(stateFile: String, readyFile: String, eventFile: String, originX: Double = 240, spaceFile: String? = nil) {
     self.stateFile = stateFile
     self.readyFile = readyFile
     self.eventFile = eventFile
+    self.originX = originX
+    self.spaceFile = spaceFile
+  }
+
+  /// Reads the driver's order ("off" or "on") from the space file and answers in "<space file>.done"; only the
+  /// fixture's own connection may move its window between Spaces.
+  func watchSpaceOrders() {
+    guard let spaceFile else { return }
+    spaceTimer = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] _ in
+      guard let self, let window = self.window,
+        let order = try? String(contentsOfFile: spaceFile, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines),
+        order != "", order != self.lastSpaceOrder
+      else { return }
+      self.lastSpaceOrder = order
+      let answer = order == "off" ? moveOffSpace(UInt32(window.windowNumber)) : moveBack(UInt32(window.windowNumber))
+      let data = try! JSONSerialization.data(withJSONObject: answer, options: [.sortedKeys])
+      FileManager.default.createFile(atPath: spaceFile + ".done." + order, contents: data)
+    }
   }
 
   func applicationDidFinishLaunching(_ notification: Notification) {
     let window = RecordingWindow(
-      contentRect: NSRect(x: 240, y: 240, width: 360, height: 240), styleMask: [.titled], backing: .buffered,
+      contentRect: NSRect(x: originX, y: 240, width: 360, height: 240), styleMask: [.titled], backing: .buffered,
       defer: false)
     window.eventFile = eventFile
     window.title = "omo probe fixture"
@@ -56,18 +81,29 @@ final class Fixture: NSObject, NSApplicationDelegate {
     view.wantsLayer = true
     view.layer?.backgroundColor = NSColor(srgbRed: 1, green: 0.5, blue: 0, alpha: 1).cgColor
     let checkbox = NSButton(checkboxWithTitle: "probe", target: self, action: #selector(toggled))
-    checkbox.frame = NSRect(x: 40, y: 100, width: 200, height: 40)
+    checkbox.sizeToFit()
+    checkbox.frame.origin = NSPoint(x: 40, y: 110)
     view.addSubview(checkbox)
     let firstMouse = FirstMouseCheckbox(checkboxWithTitle: "first mouse", target: self, action: #selector(toggledFirstMouse))
-    firstMouse.frame = NSRect(x: 40, y: 40, width: 200, height: 40)
+    firstMouse.sizeToFit()
+    firstMouse.frame.origin = NSPoint(x: 40, y: 50)
     view.addSubview(firstMouse)
     self.firstMouse = firstMouse
     window.contentView = view
+    let eventFile = self.eventFile
+    NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .leftMouseUp]) { event in
+      let tag = event.cgEvent?.getIntegerValueField(.eventSourceUserData) ?? 0
+      appendLine(eventFile, "app\(event.type.rawValue) wn=\(event.windowNumber) tag=\(tag)")
+      return event
+    }
     window.makeKeyAndOrderFront(nil)
     NSApp.activate(ignoringOtherApps: true)
     self.window = window
     self.checkbox = checkbox
-    DispatchQueue.main.async { self.writeReady() }
+    DispatchQueue.main.async {
+      self.writeReady()
+      self.watchSpaceOrders()
+    }
   }
 
   func writeReady() {
@@ -76,6 +112,10 @@ final class Fixture: NSObject, NSApplicationDelegate {
     var ready: [String: Any] = [
       "pid": Int(getpid()), "windowNumber": window.windowNumber,
       "x": Double(onScreen.midX), "y": Double(primary.frame.height - onScreen.midY),
+      "frame": [
+        Double(window.frame.minX), Double(primary.frame.height - window.frame.maxY), Double(window.frame.width),
+        Double(window.frame.height),
+      ],
     ]
     if let firstMouse {
       let box = window.convertToScreen(firstMouse.convert(firstMouse.bounds, to: nil))

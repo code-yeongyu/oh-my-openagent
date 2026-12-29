@@ -105,6 +105,7 @@ export async function createRunnerHarness(options: {
     | "commit-fail"
     | "commit-hang"
     | "commit-late-ok"
+    | "edit"
   /** Builds the identity under this directory instead of a fresh temp dir. */
   readonly root?: string
   /** Reserves a dream run (origin `idle`) instead of a step-count reflection. */
@@ -120,9 +121,8 @@ export async function createRunnerHarness(options: {
   readonly sandbox?: ReflectionSandbox
   readonly resolveSessionModel?: () =>
     { readonly provider: string; readonly id: string; readonly thinking?: string } | undefined
-  readonly resolveParentContextTokens?: () => number | undefined
-  readonly resolveParentSessionFile?: () => string | undefined
-  readonly resolveParentCacheReusable?: () => boolean
+  /** The engine environment the runner hands to its child; defaults to `process.env`. */
+  readonly env?: NodeJS.ProcessEnv
 }): Promise<RunnerHarness> {
   const root = options.root ?? (await mkdtemp(join(tmpdir(), "memory-reflection-worker-")))
   const identity: MemoryIdentity = {
@@ -225,16 +225,8 @@ export async function createRunnerHarness(options: {
     senpiCommand: process.execPath,
     senpiPrefixArgs: [senpiLauncher],
     resolveAndPreflightLaunch: options.resolveAndPreflightLaunch,
+    ...(options.env === undefined ? {} : { env: options.env }),
     ...(options.resolveSessionModel === undefined ? {} : { resolveSessionModel: options.resolveSessionModel }),
-    ...(options.resolveParentContextTokens === undefined
-      ? {}
-      : { resolveParentContextTokens: options.resolveParentContextTokens }),
-    ...(options.resolveParentSessionFile === undefined
-      ? {}
-      : { resolveParentSessionFile: options.resolveParentSessionFile }),
-    ...(options.resolveParentCacheReusable === undefined
-      ? {}
-      : { resolveParentCacheReusable: options.resolveParentCacheReusable }),
     getTranscriptState: (conversationId) => {
       if (conversationId !== "conversation-a") throw new Error(`unknown conversation: ${conversationId}`)
       return journal.getState()

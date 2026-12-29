@@ -8,7 +8,7 @@ const sessionsPort = closingPorts()
 // omo#13037 A7.2.6: the sender's own device service answers a single-probe locate toward a device that does not list
 // the wake feature with the empty page - the `session_not_found` refusal, sent with no query going out. The lookup
 // reads that as "answered, none"; only a device that did not answer (`host_not_answering`), or one that lists the
-// feature and still cannot take the id query (`unsupported`), is silent and so can make a send `host_unavailable`.
+// feature and still cannot take the id query (`unsupported`), is silent and so can make a send `device_unavailable`.
 
 function serviceAnswering(answer: () => Promise<{ readonly key: string }>): DeviceService {
   return {
@@ -46,7 +46,7 @@ describe("omo#13037 A7.2.6: how the single probe's answers are read", () => {
   )
 
   test.each(["host_not_answering", "unsupported"] as const)(
-    "#given the probe is refused %s #then the device is silent, the only answer that can make a send host_unavailable",
+    "#given the probe is refused %s #then the device is silent, the only answer that can make a send device_unavailable",
     async (code) => {
       expect(
         await lookupWith(async () => {

@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { deviceServiceDoctorFindings } from "../bin/lib/device-service-doctor.js"
-import { readDeviceServiceDiagnostics } from "../device-service-diagnostics"
+import { deviceServiceDatabaseBytes, readDeviceServiceDiagnostics } from "../device-service-diagnostics"
 
 const dirs: string[] = []
 afterEach(() => {
@@ -47,12 +47,18 @@ describe("device-service doctor findings (omo#16122, omo#16139)", () => {
     writeFileSync(join(locationParent, "device-service.location.json"), JSON.stringify({ v: 1, state_dir: moved }))
     const diagnostics = readDeviceServiceDiagnostics({ platform: process.platform, arch: "x64", home, env: {} })
     expect(diagnostics.stateDir).toBe(moved)
+    const env = { HOME: home, USERPROFILE: home }
+    expect(deviceServiceDatabaseBytes(env)).toBeUndefined()
+    writeFileSync(join(moved, "service.db"), Buffer.alloc(4096))
+    writeFileSync(join(moved, "service.db-wal"), Buffer.alloc(1024))
+    expect(deviceServiceDatabaseBytes(env)).toBe(4096)
   })
 
   test("reports a disabled task and a staged newer release with the re-enable command", async () => {
     const findings = await deviceServiceDoctorFindings({
       read: () => ({
         stateDir: "/state",
+        task: "RelayDaemon",
         taskState: "disabled",
         enableCommand: 'schtasks /Change /TN "\\OmO\\RelayDaemon" /ENABLE',
         pendingUpdate: {
@@ -72,7 +78,13 @@ describe("device-service doctor findings (omo#16122, omo#16139)", () => {
 
   test("emits no findings when the task is enabled and nothing newer is staged", async () => {
     const findings = await deviceServiceDoctorFindings({
-      read: () => ({ stateDir: "/state", taskState: "enabled", enableCommand: "x", pendingUpdate: undefined }),
+      read: () => ({
+        stateDir: "/state",
+        task: "RelayDaemon",
+        taskState: "enabled",
+        enableCommand: "x",
+        pendingUpdate: undefined,
+      }),
     })
     expect(findings).toEqual([])
   })

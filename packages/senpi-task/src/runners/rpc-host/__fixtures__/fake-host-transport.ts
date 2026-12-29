@@ -7,9 +7,11 @@ import { win32 } from "node:path"
  * The engine's socket transport contract, mirrored for the fake host.
  *
  * On POSIX a client connects to the logical socket path. On win32 there is no unix socket: the
- * client reads a 32-byte secret from `<logical path>.secret`, connects to a named pipe whose name
- * is derived from the normalized logical path plus that secret, and sends the secret as the first
- * bytes of the connection. The engine refuses a raw pipe address, so the fake host keeps the
+ * client reads a 32-byte secret from `<logical path>.secret` and connects to a named pipe whose name
+ * is derived from the normalized logical path plus that secret. A client may send the secret as the
+ * first bytes; since senpi 2026.12.15-5 the engine's client opens with its RPC auth line instead, and
+ * the host admits a connection whose first bytes are not the secret with those bytes intact, leaving
+ * it to RPC key authentication. The engine refuses a raw pipe address, so the fake host keeps the
  * logical path as its public address and does the derivation here, exactly as the real host does.
  */
 const WINDOWS_PIPE_PREFIX = "\\\\.\\pipe\\senpi-rpc-"
@@ -19,16 +21,24 @@ const HANDSHAKE_TIMEOUT_MS = 2_000
 export interface FakeHostTransport {
   /** What `net.Server.listen` binds: the logical path on POSIX, the derived pipe on win32. */
   readonly listenAddress: string
+  /** Publish a prepared Windows generation only after its listener is ready. */
+  readonly publish?: () => void
   /** Runs `accept` once the connection is allowed to carry wire frames. */
   authenticate(socket: Socket, accept: () => void): void
 }
 
-export function fakeHostTransport(socketPath: string, platform: NodeJS.Platform = process.platform): FakeHostTransport {
+export function fakeHostTransport(
+  socketPath: string,
+  platform: NodeJS.Platform = process.platform,
+  deferPublication = false,
+): FakeHostTransport {
   if (platform !== "win32") return { listenAddress: socketPath, authenticate: (_socket, accept) => accept() }
   const secret = randomBytes(SECRET_BYTES)
-  writeFileSync(`${socketPath}.secret`, secret, { mode: 0o600 })
+  const publish = () => writeFileSync(`${socketPath}.secret`, secret, { mode: 0o600 })
+  if (!deferPublication) publish()
   return {
     listenAddress: pipeNameFor(socketPath, secret),
+    ...(deferPublication && { publish }),
     authenticate: (socket, accept) => authenticateHandshake(socket, secret, accept),
   }
 }
@@ -53,7 +63,8 @@ function authenticateHandshake(socket: Socket, secret: Buffer, accept: () => voi
     if (received.length < secret.length) return
     finish()
     if (!timingSafeEqual(received.subarray(0, secret.length), secret)) {
-      socket.destroy()
+      socket.unshift(received)
+      accept()
       return
     }
     const remainder = received.subarray(secret.length)
@@ -67,13 +78,14 @@ function authenticateHandshake(socket: Socket, secret: Buffer, accept: () => voi
 
 /**
  * The client side of the same contract, for the fixture's own out-of-band connections: on win32
- * read the secret, connect to the derived pipe and send the secret first; elsewhere just connect.
+ * read the secret, connect to the derived pipe and send the secret first; elsewhere just connect. The secret is
+ * queued before the socket is returned, so a caller's own writes, even ones issued before `connect`, follow it.
  */
 export function connectFakeHost(socketPath: string, platform: NodeJS.Platform = process.platform): Socket {
   if (platform !== "win32") return connect(socketPath)
   const secret = readFileSync(`${socketPath}.secret`)
   const socket = connect(pipeNameFor(socketPath, secret))
-  socket.once("connect", () => socket.write(secret))
+  socket.write(secret)
   return socket
 }
 

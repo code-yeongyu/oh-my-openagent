@@ -1,30 +1,34 @@
 import assert from "node:assert/strict"
 import { execFileSync } from "node:child_process"
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
-import { tmpdir } from "node:os"
-import { dirname, join } from "node:path"
-import test from "node:test"
-import { fileURLToPath, pathToFileURL } from "node:url"
+import { mkdirSync, rmSync, symlinkSync } from "node:fs"
+import { join } from "node:path"
+import test, { afterEach } from "node:test"
+import { fileURLToPath } from "node:url"
+
+import { createCodexInstallSandbox, disposeCodexInstallSandboxes } from "./install-test-fixtures.mjs"
+
+afterEach(disposeCodexInstallSandboxes)
 
 test(
   "#given direct bun global lazycodex bin #when running update dry-run #then prints bun global update command",
   { skip: process.platform === "win32" },
   () => {
     // given
-    const scriptPath = fileURLToPath(new URL("./install-local.mjs", import.meta.url))
-    const tempHome = mkdtempSync(join(tmpdir(), "lazycodex-bun-global-bin-"))
+    const sandbox = createCodexInstallSandbox("bun-global")
+    const tempHome = sandbox.dir("lazycodex-bun-global-bin-home")
     const binDir = join(tempHome, ".bun", "bin")
     const binPath = join(binDir, "lazycodex-ai")
     mkdirSync(binDir, { recursive: true })
 
     try {
-      writeDirectBunGlobalLazyCodexBin(binPath, scriptPath)
+      // bun links a global bin to the package's own entry
+      symlinkSync(fileURLToPath(new URL("./install-local.mjs", import.meta.url)), binPath)
 
       // when
       const output = execFileSync(process.execPath, [binPath, "--dry-run", "update"], {
         encoding: "utf8",
         env: {
-          ...process.env,
+          ...sandbox.spawnEnv(),
           HOME: tempHome,
           LAZYCODEX_CURRENT_VERSION: "1.0.0",
           LAZYCODEX_LATEST_VERSION: "1.0.1",
@@ -41,32 +45,3 @@ test(
     }
   },
 )
-
-function writeDirectBunGlobalLazyCodexBin(binPath, scriptPath) {
-  const generatedInstallerUrl = pathToFileURL(
-    fileURLToPath(new URL("./install-dist/install-local.mjs", import.meta.url)),
-  ).href
-  const repoRoot = join(dirname(scriptPath), "..", "..", "..")
-  writeFileSync(
-    binPath,
-    `#!/usr/bin/env node
-import { runLazyCodexInstallLocalCli } from ${JSON.stringify(generatedInstallerUrl)};
-
-runLazyCodexInstallLocalCli({
-	argv: process.argv.slice(2),
-	defaultRepoRoot: ${JSON.stringify(repoRoot)},
-	entrypointPath: ${JSON.stringify(scriptPath)},
-	invokedPath: process.argv[1] ?? "",
-	cwd: process.cwd(),
-	env: process.env,
-	log: console.log,
-}).then((exitCode) => {
-	process.exitCode = exitCode;
-}).catch((error) => {
-	console.error(error instanceof Error ? error.message : error);
-	process.exitCode = 1;
-});
-`,
-  )
-  chmodSync(binPath, 0o755)
-}

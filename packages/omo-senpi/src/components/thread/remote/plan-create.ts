@@ -24,7 +24,7 @@ export type CrossTarget =
 const ALIASES_UNAVAILABLE: ThreadToolResult = {
   kind: "error",
   error: threadToolFailure(
-    "host_unavailable",
+    "device_unavailable",
     "Thread aliases need the account's alias registry, which this device cannot reach.",
     "Create or address the thread by its id; retry the alias later.",
   ),

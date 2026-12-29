@@ -23,6 +23,7 @@ export type RemoteSessionRow = {
   readonly session_file?: string
   readonly state: string
   readonly updated_ms: number
+  readonly created_ms?: number
   /**
    * `live`: the device answered this listing round. `cache`: it did not, and the relay served its last snapshot, whose
    * `state` is only what it was then (#14043). Absent (an older service, a row built here): treated as `live`.
@@ -187,18 +188,27 @@ export type RemoteSessionsPort = {
    * follows rides the long-lived connection, which then carries one copy per delta. Every other record rides the
    * long-lived connection. `endpoint` sends to that listed engine key instead of the primary (omo#14271: a read-only
    * lookup the primary cannot serve), and is never kept as the device's endpoint for later commands. `waitMs` bounds
-   * this one call (the fallback shares one budget across its engines).
+   * this one call (the fallback shares one budget across its engines). A signal on a named list_sessions
+   * scopes it to the same cancellable connection as endpointKeys, separate from the session pool.
    */
   readonly endpointCommand: (
     device: string,
     rpc: JsonObject,
-    options?: { readonly locate?: boolean; readonly endpoint?: string; readonly waitMs?: number },
+    options?: {
+      readonly locate?: boolean
+      readonly endpoint?: string
+      readonly waitMs?: number
+      readonly signal?: AbortSignal
+    },
   ) => Promise<RemoteCommandOutcome>
   /**
    * omo#14271: every engine endpoint key `device` lists, and the one it names as its own (0.1.11+). The primary is named
    * by key, never by position. Absent: only the primary is ever asked.
    */
-  readonly endpointKeys?: (device: string) => Promise<{ readonly keys: readonly string[]; readonly primary?: string }>
+  readonly endpointKeys?: (
+    device: string,
+    signal?: AbortSignal,
+  ) => Promise<{ readonly keys: readonly string[]; readonly primary?: string }>
   /**
    * The id a session just created on `device` is addressed by (its listing row's `session_id`, the key an attach
    * takes), from the durable engine session id the create reply names; settles once that id attaches. A `knownKey` the
@@ -317,6 +327,7 @@ const UUID_V7 = /^([0-9a-f]{8})-([0-9a-f]{4})-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-
  * UUIDv7 durable id encodes; a row without such an id keeps `updated_ms`.
  */
 export function rowCreatedAt(row: RemoteSessionRow): string {
+  if (row.created_ms !== undefined) return new Date(row.created_ms).toISOString()
   const match = UUID_V7.exec(row.durable_id ?? "")
   return new Date(match === null ? row.updated_ms : Number.parseInt(`${match[1]}${match[2]}`, 16)).toISOString()
 }

@@ -36,7 +36,7 @@ fn process(
 
 fn compute(own_pid: u32, snapshot: &ProcessSnapshot, locks: &[BrainLock]) -> SelfSet {
     SelfSet::compute(&SelfSetInputs {
-        own_pid,
+        own_pid: Some(own_pid),
         snapshot,
         brain_locks: locks,
         brain_names: &[],

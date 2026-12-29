@@ -1,73 +1,46 @@
-# src/features/opencode-skill-loader/ — Multi-Source Skill Discovery
+# opencode-skill-loader/ - Multi-Source Skill Discovery
 
-**Generated:** 2026-08-24 (f3642fcda)
+Discovers, parses, merges and resolves SKILL.md files. A higher scope number wins when names collide (`merger/scope-priority.ts`):
 
-## OVERVIEW
+| Scope | Priority | Source |
+|-------|----------|--------|
+| `opencode-project` | 6 | `.opencode/skills`, `.opencode/skill` up to the worktree root |
+| `project` | 5 | `.claude/skills`, then `.agents/skills`, up to the worktree root |
+| `opencode` | 4 | OpenCode config directories |
+| `user` | 3 | Claude config `skills/`, then `~/.agents/skills` |
+| `config` | 2 | Skill sources and entries from the plugin config |
+| `builtin`, `shared` | 1 | Built-in skills; `packages/shared-skills/skills` |
 
-55 files (~6.2k LOC). Discovers, parses, merges, and resolves SKILL.md files
-from 7 `discover*` sources (5 scope families) with priority deduplication by
-name. Maintains both sync and async loader implementations (async uses
-bounded concurrency and lazy content loading).
+`loader.ts` (`discoverSkills`, `discoverAllSkills`) lists sources in priority order and keeps the first of each name. `merger.ts` (`mergeSkills`) also applies built-ins, config entries and `disable`.
 
-## DISCOVERY SOURCES
+## Where to look
 
-`discoverSkills()` / `discoverAllSkills()` combine:
+| Task | File |
+|------|------|
+| Read one SKILL.md into a `LoadedSkill` | `loaded-skill-from-path.ts` |
+| Walk a skills directory (nested up to two levels, names prefixed by the folder) | `skill-directory-loader.ts` |
+| Resolve a requested name to its text | `skill-template-resolver.ts` |
+| Skill sources declared in config | `config-source-discovery.ts` |
+| `git_master` settings applied to the git skill | `git-master-template-injection.ts` |
+| Retired names | `skill-name-aliases.ts`, the only such table; every name surface consults it |
+| Trust and containment | `skill-provenance.ts`, `checked-skill-read.ts` |
+| Loading for synchronous callers | `blocking.ts` with `discover-worker.ts` |
 
-1. OpenCode project (`.opencode/skills/` — scope `opencode-project`)
-2. Claude project + Agents project dirs (scope `project`)
-3. OpenCode config/global (scope `opencode`)
-4. Claude user + Agents global dirs (scope `user`)
-5. Shared skills root (scope `shared`)
+## Security: project skills must stay inside the project (#10693)
 
-## MERGE PRIORITY (highest → lowest)
+- A project skill has provenance `project-auto`. Read its files only through `readSkillFileChecked`, which rejects links that leave the allowed roots and files swapped during the read.
+- `SkillLinkBlockedError` means a path resolved outside the boundary. Ordinary read errors keep their own errno and are reported as `skill-load-error`; do not merge the two.
+- A source named only by project config never gains user trust. A source named by the user's global OpenCode config does.
 
-`merger/scope-priority.ts` — higher number wins on same name:
+## SKILL.md frontmatter
 
-```
-opencode-project (6) > project (5) > opencode (4) > user (3) > config (2) > builtin = shared (1)
-```
+Fields are `name` (default: the directory name), `description`, `model`, `agent`, `subtask`, `argument-hint`, `license`, `compatibility`, `metadata`, `allowed-tools` (a space-separated string or a list) and `mcp`:
 
-Same-named skill at higher priority replaces the lower; disabled names never load.
-
-## KEY FILES
-
-| File | Purpose |
-|------|---------|
-| `loader.ts` | `discoverSkills()` / `discoverAllSkills()` / scope-specific `discover*` — orchestrates discovery → parse → merge |
-| `async-loader.ts` | Async traversal, bounded concurrency, lazy content loading |
-| `merger.ts` + `merger/scope-priority.ts` | Priority-based deduplication across sources |
-| `skill-content.ts` | YAML frontmatter parsing from SKILL.md |
-| `skill-discovery.ts` | Find SKILL.md files in directory trees |
-| `skill-directory-loader.ts` | Load all skills from a single directory |
-| `config-source-discovery.ts` | Discover scope directories from config |
-| `skill-template-resolver.ts` | Variable substitution in skill templates (incl. disabled watermark options) |
-| `skill-mcp-config.ts` | Extract MCP configs from skill YAML |
-| `git-master-template-injection.ts` | `git_master` settings applied to the git skill: env-prefix block and commit-attribution directive |
-| `skill-name-aliases.ts` | The one table of retired skill names (`git-master` -> `git`) every name surface consults |
-| `skill-deduplication.ts` | Name-dedup rules across sources |
-| `types.ts` | `LoadedSkill`, `SkillScope`, `SkillDiscoveryResult` |
-
-## SKILL FORMAT (SKILL.md)
-
-```markdown
----
-name: my-skill
-description: What this skill does
-tools: [Bash, Read, Write]
+```yaml
 mcp:
-  - name: my-mcp
-    type: stdio
+  my-mcp:
     command: npx
     args: [-y, my-mcp-server]
----
-
-Skill content (instructions for the agent)...
 ```
 
-## MERGER SUBDIRECTORY
-
-Handles complex merge logic when skills from multiple scopes have overlapping names or MCP configs.
-
-## TEMPLATE RESOLUTION
-
-Variables like `{{directory}}`, `{{agent}}` in skill content get resolved at load time based on current context.
+An `mcp.json` beside SKILL.md replaces the frontmatter `mcp` block.

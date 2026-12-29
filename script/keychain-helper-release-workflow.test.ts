@@ -31,37 +31,48 @@ describe("keychain helper release workflows (#11262)", () => {
     }
   })
 
-  test("one macOS job builds, signs with the explicit identifier, notarizes and gates the helper before upload", () => {
+  test("darwin-helpers builds the helper keyless; one hosted job signs, notarizes and gates it before upload (#16569)", () => {
     const workflow = workflowSchema.parse(load(platformWorkflow))
-    const job = workflow.jobs["keychain-helper"]
-    const steps = jobSteps(platformWorkflow, "keychain-helper")
-    const build = stepAt(steps, "Build universal keychain helper")
+    const helpers = workflow.jobs["darwin-helpers"]
+    const job = workflow.jobs["sign-keychain-helper"]
+    const build = stepAt(jobSteps(platformWorkflow, "darwin-helpers"), "Build universal keychain helper")
+    const steps = jobSteps(platformWorkflow, "sign-keychain-helper")
+    const check = stepAt(steps, "Refuse helpers that differ from what darwin-helpers built")
     const sign = stepAt(steps, "Sign and notarize keychain helper")
     const verify = stepAt(steps, "Verify keychain helper signature")
     const pack = stepAt(steps, "Package keychain helper artifacts")
     const tarball = stepAt(steps, "Upload keychain helper artifact")
     const asset = stepAt(steps, "Upload keychain helper release asset artifact")
 
-    expect(job?.["runs-on"]).toBe("macos-latest")
+    expect(helpers?.["runs-on"]).toBe("instabox-macos")
+    expect(JSON.stringify(helpers)).not.toContain("secrets.")
+    expect(job?.["runs-on"]).toBe("ubuntu-24.04")
+    expect(job?.needs).toBe("darwin-helpers")
     // Skipped only when verified operator-built darwin artifacts replace it (#13921).
-    expect(job?.if).toBe(
-      "github.repository == 'code-yeongyu/oh-my-openagent' && inputs.operator_darwin_artifacts == ''",
+    for (const gated of [helpers, job])
+      expect(gated?.if).toBe(
+        "github.repository == 'code-yeongyu/oh-my-openagent' && inputs.operator_darwin_artifacts == ''",
+      )
+    expect(workflow.jobs["build-darwin"]?.needs).toEqual([
+      "sign-desktop-engine-darwin",
+      "sign-keychain-helper",
+      "operator-darwin",
+    ])
+    expect([check.index, sign.index, verify.index, pack.index, tarball.index, asset.index]).toEqual(
+      [check.index, sign.index, verify.index, pack.index, tarball.index, asset.index].slice().sort((a, b) => a - b),
     )
-    expect(workflow.jobs.build?.needs).toEqual(["desktop-engine", "keychain-helper", "operator-darwin"])
-    expect([build.index, sign.index, verify.index, pack.index, tarball.index, asset.index]).toEqual(
-      [build.index, sign.index, verify.index, pack.index, tarball.index, asset.index].slice().sort((a, b) => a - b),
+    expect(build.value.run).toBe(
+      "bun packages/omo-native/keychain-helper/build.ts --out .omo/darwin-helpers/omo-keychain",
     )
-    expect(build.value.run).toContain(
-      'bun packages/omo-native/keychain-helper/build.ts --out "$HELPER_DIR/omo-keychain"',
-    )
+    expect(check.value.run).toContain("sha256sum -c -")
     for (const name of MATERIAL) expect(sign.value.env?.[name]).toBe(`\${{ secrets.${name} }}`)
     expect(sign.value.env?.MACOS_SIGNING_REQUIRED).toBe("true")
-    expect(sign.value.run).toContain(
-      `bash .github/scripts/macos-sign-and-notarize.sh --identifier ${KEYCHAIN_HELPER_IDENTIFIER} "$KEYCHAIN_HELPER"`,
+    expect(sign.value.run).toBe(
+      `bash .github/scripts/rcodesign-sign-and-notarize.sh --identifier ${KEYCHAIN_HELPER_IDENTIFIER} .omo/helpers/omo-keychain`,
     )
-    expect(sign.value.run).not.toContain("--entitlements")
-    expect(sign.value.run).not.toContain("--sign-only")
-    expect(verify.value.run).toBe('bun script/keychain-helper-release.ts verify "$KEYCHAIN_HELPER"')
+    expect(verify.value.if).toBeUndefined()
+    expect(verify.value.run).toContain("--notarized --keychain-helper")
+    expect(verify.value.run).toContain(`--identifier ${KEYCHAIN_HELPER_IDENTIFIER} .omo/helpers/omo-keychain`)
     expect(tarball.value.with).toMatchObject({
       name: "keychain-helper",
       path: ".omo/keychain-helper/omo-keychain.tar.gz",
@@ -78,8 +89,8 @@ describe("keychain helper release workflows (#11262)", () => {
     "packages a mode-preserving tarball and the release asset from the signed file",
     () => {
       withRoot("omo-keychain-pack-", (root) => {
-        const signed = join(root, "runner-temp", "omo-keychain")
-        mkdirSync(join(root, "runner-temp"), { recursive: true })
+        const signed = join(root, ".omo", "helpers", "omo-keychain")
+        mkdirSync(join(root, ".omo", "helpers"), { recursive: true })
         writeFileSync(signed, HELPER_BYTES)
         chmodSync(signed, 0o644)
         const result = bash(
@@ -89,7 +100,7 @@ describe("keychain helper release workflows (#11262)", () => {
             "      - name: Upload keychain helper artifact\n",
           ),
           root,
-          { KEYCHAIN_HELPER: signed },
+          {},
         )
         expect(result.status, String(result.stderr)).toBe(0)
 
@@ -150,12 +161,14 @@ describe("keychain helper release workflows (#11262)", () => {
     SUBPROCESS_TEST_TIMEOUT_MS,
   )
 
-  test("the native darwin smoke checks the provisioned helper against its requirement", () => {
-    const smoke = stepAt(jobSteps(platformWorkflow, "build"), "Smoke test release binary").value.run ?? ""
-    expect(smoke).toContain('local helper="${HOME}/.omo/binary-runtime/${OMO_AI_VERSION}/omo-keychain"')
-    expect(smoke).toContain('bun script/keychain-helper-release.ts verify "$helper"')
-    expect(smoke).toMatch(
-      /darwin-arm64\)\n(?:.*\n)*?\s+assert_first_run_provisioned\n\s+assert_keychain_helper_provisioned\n/,
-    )
+  test("darwin-smoke checks the signed binary's provisioned helper against its requirement", () => {
+    const smoke =
+      stepAt(jobSteps(platformWorkflow, "darwin-smoke"), "Smoke the signed darwin-arm64 release binary").value.run ?? ""
+    const provisioned = smoke.indexOf('test -f "${HOME}/.omo/binary-runtime/${OMO_AI_VERSION}/omo"')
+    const helper = smoke.indexOf('helper="${HOME}/.omo/binary-runtime/${OMO_AI_VERSION}/omo-keychain"')
+    const verify = smoke.indexOf('bun script/keychain-helper-release.ts verify "$helper"')
+    expect(provisioned).toBeGreaterThan(smoke.indexOf('actual="$("$BIN" --version)"'))
+    expect(helper).toBeGreaterThan(provisioned)
+    expect(verify).toBeGreaterThan(helper)
   })
 })
