@@ -136,9 +136,12 @@ await captcha.drag(handle, gap)                 // slider, from center to center
 What to measure for each widget, and how: [ladder.md](references/owned-engine/ladder.md#challenge-widgets).
 Read the returned tree after each attempt. Hand it over only after two different approaches fail.
 
-## When a human is the only way through
+## Last-resort handoff
 
-Login, OTP, a payment confirmation, a consent dialog, a CAPTCHA you tried and could not solve:
+Run every step you can first: reload an expired page, read the code or link from a mailbox you can
+open, dismiss the overlay, retry, or switch routes. Ask the user only when none of them advances,
+once, on a fresh page that is ready for them, and quote the exact error if the site refused. A
+payment and a consent dialog still need their yes.
 
 ```js
 const flag = `${(await import("node:os")).tmpdir()}/help-${Date.now()}.flag`
