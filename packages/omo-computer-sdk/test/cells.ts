@@ -122,6 +122,9 @@ const cells = {
     await window.type("after a look")
     return outcome
   },
+  /** A cell given as its source, as the eval tool runs it. */
+  source: async (computer: Computer, source: string): Promise<unknown> =>
+    new Function("computer", `return (async () => {${source}\n})()`)(computer),
   cancelledInput: async (computer: Computer) => failed(computer.window("101").batch([type("first"), type("second")])),
   cancelledApp: async (computer: Computer) => failed(computer.getApp("Safari")),
 }

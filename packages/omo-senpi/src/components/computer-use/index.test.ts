@@ -273,6 +273,12 @@ describe("computer-use component", () => {
     expect(log.warnings.some((message) => message.includes("computer-use skipped"))).toBe(true)
   })
 
+  test("the skill of the computer tool is not offered with the eval binding, whose helpers it does not describe", async () => {
+    const pi = new EvalBindingHost()
+    register({ pi, registerEval: registerComputerEval })
+    expect(contributedSkillPaths(await pi.dispatch("resources_discover", {}))).toEqual([])
+  })
+
   test("consent-gated eval binding is absent on unsupported hosts", () => {
     const pi = new EvalBindingHost()
     register({ pi, platform: "freebsd", registerEval: registerComputerEval })
