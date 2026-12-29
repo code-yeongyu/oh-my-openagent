@@ -3,6 +3,7 @@
 import { execFileSync } from "node:child_process"
 import { appendFileSync, readFileSync } from "node:fs"
 import { pathToFileURL } from "node:url"
+import { relatedTests } from "./ci-platform-related.mjs"
 import { bunLock, packageManifest } from "./ci-platform-lock.mjs"
 import { isPlatformSensitivePath, platformsOfChange } from "./ci-platform-rules.mjs"
 
@@ -119,6 +120,7 @@ export function classifyCiMode({
   changedPaths,
   diffAvailable,
   mergeParentCount,
+  collect,
   readChangedFile = () => undefined,
   readChangedDiff = () => undefined,
 }) {
@@ -145,7 +147,7 @@ export function classifyCiMode({
             windows: true,
             reasons: { macos: "diff unavailable (fail open)", windows: "diff unavailable (fail open)" },
           }
-        : platformsOfChange(changedPaths, readChangedFile, readChangedDiff)
+        : platformsOfChange(changedPaths, readChangedFile, readChangedDiff, collect)
   const macosMatrix = everyOs || platforms.macos
   const windowsMatrix = everyOs || platforms.windows
   // The deciding path and rule per OS, for the job summary (#16737); a skipped leg says no path needed it.
@@ -197,7 +199,10 @@ if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.a
   const readDiff = diffReader(baseSha, headSha)
   // Which input the platform probe used, so a missing diff shows on every run (#16412).
   const probe = { hunks: 0, unavailable: 0 }
+  const inputs = { macos: [], windows: [] }
+  const plan = parseBoolean(args.get("related-tests") ?? "false")
   const mode = classifyCiMode({
+    collect: plan && eventName === "pull_request" ? (os, path) => inputs[os].push(path) : undefined,
     eventName,
     ref: args.get("ref") ?? "",
     platformRun: parseBoolean(args.get("platform-run") ?? "false"),
@@ -213,6 +218,7 @@ if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.a
       return diff
     },
   })
+  if (plan) mode.platformTests = relatedTests(inputs)
   const range = baseSha && headSha ? `${baseSha.slice(0, 10)}..${headSha.slice(0, 10)}` : "none"
   const probeLine = `Platform probe: ${probe.hunks} changed source file(s) read from their hunks, ${probe.unavailable} with an unavailable diff (diff range ${range}).`
   process.stderr.write(`${probeLine}\n`)
@@ -221,7 +227,13 @@ if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.a
     `macOS legs: ${mode.macosMatrix ? "run" : "skipped"}: ${mode.osReasons.macos}.`,
     `Windows legs: ${mode.windowsMatrix ? "run" : "skipped"}: ${mode.osReasons.windows}.`,
   ]
-  process.stderr.write(`${osLines.join("\n")}\n`)
+  if (plan)
+    for (const os of ["macos", "windows"]) {
+      if (!mode[os + "Matrix"]) continue
+      const tests = mode.platformTests[os]
+      osLines.push(os + " test scope: " + (tests ? tests.length + " related files" : "full suite"))
+    }
+  process.stderr.write(osLines.join("\n") + "\n")
   if (summary) appendFileSync(summary, `- ${probeLine}\n${osLines.map((line) => `- ${line}\n`).join("")}`)
   process.stdout.write(`${JSON.stringify(mode)}\n`)
 }
