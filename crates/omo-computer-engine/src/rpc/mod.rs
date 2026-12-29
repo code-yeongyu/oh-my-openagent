@@ -238,4 +238,6 @@ fn reply(id: &Value, outcome: Result<Value, Failure>) -> String {
 }
 
 #[cfg(test)]
+mod stop_tests;
+#[cfg(test)]
 mod tests;
