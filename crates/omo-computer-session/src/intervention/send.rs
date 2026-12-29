@@ -222,12 +222,16 @@ impl Session {
         (count, of): (u32, u32),
         stop: Stop,
     ) -> Outcome {
-        // The stroke first: a backend that keeps its own holds would refuse a release it no longer owes.
-        let is_stroke_down = self.let_go(pressed, (route, tag), window);
-        let still_down = self.release_holds().is_err() || is_stroke_down;
-        if self.guard.latch().is_none() {
+        let still_down = if self.guard.latch().is_some() {
+            // The supervisor already released all holds. A second up can be refused.
+            self.down = Down::Nothing;
+            false
+        } else {
+            let is_stroke_down = self.let_go(pressed, (route, tag), window);
+            let still_down = self.release_holds().is_err() || is_stroke_down;
             self.poll_guard();
-        }
+            still_down
+        };
         // As a new foreground call that is refused after it took the lease.
         if let (
             Route::ForegroundHid,

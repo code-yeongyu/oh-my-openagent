@@ -239,6 +239,10 @@ impl Backend for Probe {
         (self.on_input)(&mut self.inner, input, route)
     }
 
+    fn holds(&mut self) -> Box<dyn omo_computer_core::backend::Holds> {
+        self.inner.holds()
+    }
+
     fn stop_listener(&mut self) -> BackendResult<Box<dyn StopListener>> {
         self.inner.stop_listener()
     }
