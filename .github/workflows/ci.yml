@@ -2498,7 +2498,7 @@ jobs:
             [[ "$PLATFORM_TESTS" == null ]]
           else
             [[ "$GITHUB_EVENT_NAME" == pull_request && "$FULL_SUITE" == false ]]
-            node script/ci-platform-tests.mjs
+            node script/ci-fast-path.mjs run-related
           fi
 
       - name: Build the desktop engine the binary embeds

@@ -3,6 +3,7 @@
 import { execFileSync } from "node:child_process"
 import { appendFileSync, readFileSync } from "node:fs"
 import { pathToFileURL } from "node:url"
+import { runPlatformTests } from "./ci-platform-tests.mjs"
 import { relatedTests } from "./ci-platform-related.mjs"
 import { bunLock, packageManifest } from "./ci-platform-lock.mjs"
 import { isPlatformSensitivePath, platformsOfChange } from "./ci-platform-rules.mjs"
@@ -179,8 +180,8 @@ export function classifyCiMode({
   }
 }
 
-if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const args = parseArguments(process.argv.slice(2))
+function classifyFromArgs(argv) {
+  const args = parseArguments(argv)
   const eventName = args.get("event")
   const headCommitMessage = args.get("message")
   const diffAvailable = args.get("diff-available")
@@ -236,4 +237,10 @@ if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.a
   process.stderr.write(osLines.join("\n") + "\n")
   if (summary) appendFileSync(summary, `- ${probeLine}\n${osLines.map((line) => `- ${line}\n`).join("")}`)
   process.stdout.write(`${JSON.stringify(mode)}\n`)
+}
+
+if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const argv = process.argv.slice(2)
+  if (argv.length === 1 && argv[0] === "run-related") runPlatformTests(JSON.parse(process.env.PLATFORM_TESTS))
+  else classifyFromArgs(argv)
 }

@@ -2,7 +2,6 @@ import { execFileSync } from "node:child_process"
 import { mkdtempSync, readFileSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { pathToFileURL } from "node:url"
 import { safeTestPath } from "./ci-platform-related.mjs"
 
 export function checkCoverage(files, timings, junit) {
@@ -54,8 +53,7 @@ export function runRelated(files, { run, read, dir }) {
   }
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const files = JSON.parse(process.env.PLATFORM_TESTS)
+export function runPlatformTests(files) {
   const dir = mkdtempSync(join(tmpdir(), "platform-tests-"))
   try {
     console.log("Related tests:", files)
