@@ -1,5 +1,5 @@
 import type { Helper } from "./helper.ts"
-import type { MacSession } from "./session.ts"
+import type { MacSession, WayBack } from "./session.ts"
 
 // The Space plant needs a second Space. A fresh hosted macOS session has one, so the self-test adds one through
 // Mission Control's own "add desktop" button (System Events, the accessibility route the QA session grants) before the
@@ -138,10 +138,11 @@ async function moveSpace(session: MacSession, direction: keyof typeof ARROW): Pr
   if ((await moved).switched !== true) throw new Error(`no Space to the ${direction} was shown`)
 }
 
-/** Leaves the windows that are open now on the first desktop and shows the second one. */
-export async function secondDesktop(session: MacSession): Promise<void> {
+/** Leaves the windows that are open now on the first desktop and shows the second one; answers the way back. */
+export async function secondDesktop(session: MacSession): Promise<WayBack> {
   console.log(`SETUP spaces=${await ensureSecondSpace(session)}`)
   await moveSpace(session, "right")
+  return () => moveSpace(session, "left")
 }
 
 /** Does `work` on the second desktop and goes back, also when it failed: the next leg starts on the first one. */

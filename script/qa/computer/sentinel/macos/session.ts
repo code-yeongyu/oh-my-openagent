@@ -26,8 +26,11 @@ type SessionOptions = {
   readonly helpers: HelperPaths
   readonly targetPids: readonly number[]
   readonly withPlanter: boolean
-  readonly beforeTypist?: (session: MacSession) => Promise<void>
+  /** May answer how to take its change of the desktop back; that is done when the session then fails to open. */
+  readonly beforeTypist?: (session: MacSession) => Promise<WayBack | undefined>
 }
+
+export type WayBack = () => Promise<void>
 
 /** Whether the synthetic user types through a segment. A foreground lease ends at the user's first key. */
 type User = "typing" | "idle"
@@ -63,6 +66,7 @@ export class MacSession {
   private readonly helpers: Helper[] = []
   private readonly consoleLoss = Promise.withResolvers<never>()
   private lost: ConsoleLostError | undefined
+  private wayBack: WayBack | undefined
   recorder: Helper | undefined
   typist: Helper | undefined
   planter: Helper | undefined
@@ -112,6 +116,7 @@ export class MacSession {
       await session.untilConsoleLost(session.launch(options))
       return session
     } catch (error) {
+      await session.wayBack?.().catch((stuck: unknown) => stuck !== error && console.error(stuck))
       throw await session.closeAfter(error)
     }
   }
@@ -126,7 +131,7 @@ export class MacSession {
       this.idle = idle
       this.idlePid = numberField(idleHello, "pid")
     }
-    await options.beforeTypist?.(this)
+    this.wayBack = await options.beforeTypist?.(this)
     const [typist, hello] = await this.start("typist", [options.helpers.typist])
     if (hello.frontmost !== true) throw new Error("typist could not become the frontmost app; no synthetic user")
     this.typist = typist

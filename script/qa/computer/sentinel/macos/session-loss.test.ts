@@ -4,7 +4,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 
 import { ConsoleLostError } from "../console.ts"
-import { MacSession } from "./session.ts"
+import { type HelperPaths, MacSession } from "./session.ts"
 import { onSecondDesktop } from "./spaces.ts"
 
 // Fake helpers that each journal their commands. Like the native ones, each refuses for itself: one can report the
@@ -19,9 +19,10 @@ if (args.includes("--console")) {
   emit({ ctl: "console", console: facts(true) })
   process.exit(0)
 }
-emit({ ctl: role === "recorder" ? "ready" : "hello", pid: process.pid, window: 1, frontmost: true })
+emit({ ctl: role === "recorder" ? "ready" : "hello", pid: process.pid, window: 1, frontmost: !existsSync(dir + "/typist-behind") })
 for await (const line of console) {
   const command = line.trim()
+  if (command === "") continue
   appendFileSync(dir + "/journal", role + " " + command + "\\n")
   if (command === "reset") emit({ ctl: "reset" })
   if (command === "lose") emit(lost)
@@ -59,6 +60,34 @@ const NEVER = new Promise<never>(() => {})
 const LONG_MS = 600_000
 
 // The fake helpers are POSIX shell launchers; the helpers they stand in for exist only on macOS.
+describe.skipIf(process.platform === "win32")("a session that fails to open", () => {
+  const moving = (helpers: HelperPaths, moved: boolean) =>
+    MacSession.open({
+      helpers,
+      targetPids: [],
+      withPlanter: true,
+      beforeTypist: async (session) => {
+        const answered = session.planter?.next((line) => line.ctl === "space_moved", 4_000, "the second desktop")
+        session.planter?.send("move-space 124")
+        await answered
+        if (!moved) throw new Error("no Space to the right was shown")
+        return async () => session.planter?.send("move-space 123")
+      },
+    })
+
+  test("after its setup moved to the second desktop goes back to the first", async () => {
+    const { helpers, journal } = rig("typist-behind")
+    await expect(moving(helpers, true)).rejects.toThrow("typist could not become the frontmost app")
+    expect(journal()).toEqual(["planter move-space 124", "planter move-space 123"])
+  })
+
+  test("because its setup did not move goes nowhere", async () => {
+    const { helpers, journal } = rig()
+    await expect(moving(helpers, false)).rejects.toThrow("no Space to the right was shown")
+    expect(journal()).toEqual(["planter move-space 124"])
+  })
+})
+
 describe.skipIf(process.platform === "win32")("a session whose console was lost", () => {
   test("sends no command to a helper that did not see the loss itself", async () => {
     const { helpers, journal } = rig()

@@ -142,6 +142,7 @@ export async function runSelfTest(options: SelfTestOptions): Promise<{ exitCode:
       beforeTypist: async (opened) => {
         const spaces = await options.setUpSpaces(opened)
         console.log(`SENTINEL_SETUP spaces=${spaces}`)
+        return undefined
       },
     })
     return { exitCode: await judge(session, options), receipts: await session.close() }
