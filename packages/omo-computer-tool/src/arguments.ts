@@ -41,7 +41,10 @@ function step(method: unknown, args: readonly unknown[]): ComputerStep {
       break
     case "observe":
       if (args.length === 1 || args.length === 2) {
-        return { method, params: { ...options(first, "since", "query", "settle"), target: target(id) } }
+        return {
+          method,
+          params: { ...options(first, "since", "query", "settle"), target: target(id) },
+        }
       }
       break
     case "getApp":
@@ -53,6 +56,15 @@ function step(method: unknown, args: readonly unknown[]): ComputerStep {
     case "ax.children":
     case "ax.drill":
       if (args.length === 1) return { method, params: { ref: target(id) } }
+      break
+    case "ax.perform":
+    case "ax.setValue":
+      if (args.length !== 2 || typeof first !== "string") break
+      return method === "ax.perform"
+        ? { method, params: { ref: target(id), action: first } }
+        : { method, params: { ref: target(id), value: first } }
+    case "pressKey":
+      if (args.length === 2) return { method: "press", params: { target: target(id), chord: target(first) } }
       break
     case "typeText":
     case "type":
@@ -70,7 +82,13 @@ function step(method: unknown, args: readonly unknown[]): ComputerStep {
       ) {
         return {
           method: "click",
-          params: { target: target(id), x: first, y: second, button, count: method === "click" ? 1 : 2 },
+          params: {
+            target: target(id),
+            x: first,
+            y: second,
+            button,
+            count: method === "click" ? 1 : 2,
+          },
         }
       }
       break
@@ -120,6 +138,18 @@ function action(item: unknown, id: string): ComputerStep[] {
     case "type":
       only(item, ...fields, "text")
       steps.push(step("type", [id, item.text]))
+      break
+    case "press_key":
+      only(item, ...fields, "chord")
+      steps.push(step("pressKey", [id, item.chord]))
+      break
+    case "perform_action":
+      only(item, ...fields, "ref", "name")
+      steps.push(step("ax.perform", [item.ref, item.name]))
+      break
+    case "set_value":
+      only(item, ...fields, "ref", "value")
+      steps.push(step("ax.setValue", [item.ref, item.value]))
       break
     case "click":
     case "double_click":

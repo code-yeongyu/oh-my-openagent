@@ -1,5 +1,6 @@
+import { spawnSync } from "node:child_process"
 import { afterEach, describe, expect, it } from "bun:test"
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { delimiter, join } from "node:path"
 import { pathToFileURL } from "node:url"
@@ -46,6 +47,32 @@ describe("createLspMcpConfig", () => {
     expect(config.cwd).toBe(unrelatedCwd)
   })
 
+  it("starts under bun without the runtime configuration of the user's folder", () => {
+    // given
+    const packageRoot = createTemporaryDirectory("omo-lsp-own-runtime-")
+    const daemon = join(packageRoot, "packages", "lsp-daemon")
+    mkdirSync(join(daemon, "dist"), { recursive: true })
+    writeDaemonPackageJson(packageRoot)
+    copyFileSync(join(import.meta.dir, "../../../lsp-daemon/runtime.toml"), join(daemon, "runtime.toml"))
+    writeFileSync(join(daemon, "dist", "cli.js"), 'console.log("own", process.env.OMO_FROM_PROJECT ?? "")\n', "utf-8")
+    const project = createTemporaryDirectory("omo-lsp-own-runtime-project-")
+    writeFileSync(join(project, "bunfig.toml"), 'preload = ["./preload.ts"]\n', "utf-8")
+    writeFileSync(join(project, "preload.ts"), 'console.log("project preload")\n', "utf-8")
+    writeFileSync(join(project, ".env"), "OMO_FROM_PROJECT=project\n", "utf-8")
+
+    // when
+    const { command } = createLspMcpConfig({
+      cwd: project,
+      moduleUrl: pathToFileURL(join(packageRoot, "dist", "index.js")).href,
+      resolveExecutable: createResolver({ bun: process.execPath }),
+    })
+    const [executable = "", ...args] = command
+    const result = spawnSync(executable, args, { cwd: project, encoding: "utf8", timeout: 20_000, windowsHide: true })
+
+    // then
+    expect(result.stdout.trim()).toBe("own")
+  })
+
   it("uses the bun daemon source cli when the engine dist is already built", () => {
     // given
     const packageRoot = createTemporaryDirectory("omo-lsp-source-root-")
@@ -69,7 +96,7 @@ describe("createLspMcpConfig", () => {
 
     // then
     expect(config.enabled).toBe(true)
-    expect(config.command).toEqual([bunPath, sourceCliPath, "mcp"])
+    expect(config.command).toEqual([bunPath, ...bunArgs(packageRoot), sourceCliPath, "mcp"])
     expect(config.environment?.OMO_LSP_DAEMON_CLI).toBe(sourceCliPath)
     expect(config.environment?.OMO_LSP_DAEMON_VERSION).toBe(DAEMON_PACKAGE_VERSION)
   })
@@ -134,7 +161,12 @@ describe("createLspMcpConfig", () => {
 
     // then
     expect(config.enabled).toBe(true)
-    expect(config.command).toEqual([bunPath, nearerSourceCliPath, "mcp"])
+    expect(config.command).toEqual([
+      bunPath,
+      ...bunArgs(join(packageRoot, "nested", "src", "mcp")),
+      nearerSourceCliPath,
+      "mcp",
+    ])
     expect(config.environment?.OMO_LSP_DAEMON_CLI).toBe(nearerSourceCliPath)
     expect(config.environment?.OMO_LSP_DAEMON_VERSION).toBe(DAEMON_PACKAGE_VERSION)
   })
@@ -313,6 +345,15 @@ function writeDaemonPackageJson(packageRoot: string, version: string = DAEMON_PA
   mkdirSync(join(packageRoot, "packages", "lsp-daemon"), { recursive: true })
   const packageJson = { name: "@code-yeongyu/lsp-daemon", version, exports: { "./cli": "./dist/cli.js" } }
   writeFileSync(join(packageRoot, "packages", "lsp-daemon", "package.json"), JSON.stringify(packageJson), "utf-8")
+}
+
+function bunArgs(packageRoot: string): readonly string[] {
+  const daemon = join(packageRoot, "packages", "lsp-daemon")
+  return [
+    `--config=${join(daemon, "runtime.toml")}`,
+    "--no-env-file",
+    `--tsconfig-override=${join(daemon, "package.json")}`,
+  ]
 }
 
 function createResolver(commands: Readonly<Record<string, string>>) {

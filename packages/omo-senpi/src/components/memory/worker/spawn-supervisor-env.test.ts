@@ -1,3 +1,4 @@
+import { realpathSync } from "node:fs"
 import { afterEach, describe, expect, test } from "bun:test"
 import { mkdir, mkdtemp, readFile, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
@@ -11,7 +12,7 @@ const roots: string[] = []
 afterEach(async () => Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true }))))
 
 describe("supervisor spawn environment", () => {
-  test("#given a packaged omo binary as execPath #when the supervisor is spawned #then BUN_BE_BUN forces Bun runtime mode", async () => {
+  test("#given a packaged omo binary as execPath #when the supervisor is spawned #then BUN_BE_BUN forces Bun runtime mode in the run's own folder", async () => {
     // given
     const runDir = await mkdtemp(join(tmpdir(), "supervisor-env-probe-"))
     roots.push(runDir)
@@ -70,8 +71,10 @@ describe("supervisor spawn environment", () => {
       await expect(run).rejects.toThrow("memory run supervisor exited with 0")
       const probe = JSON.parse(await readFile(join(runDir, "env-probe.json"), "utf8")) as {
         bunBeBun: string | null
+        cwd: string
       }
       expect(probe.bunBeBun).toBe("1")
+      expect(realpathSync(probe.cwd)).toBe(realpathSync(runDir))
     } finally {
       if (previous === undefined) delete process.env.BUN_BE_BUN
       else process.env.BUN_BE_BUN = previous

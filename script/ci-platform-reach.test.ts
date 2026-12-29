@@ -48,15 +48,17 @@ describe("#16738 review: reachability through relative imports", () => {
   })
 
   // The #16708 shape on the real tree: otlp-sender-core.ts loads otlp-spool-dir.ts (renames) and, through it,
-  // otlp-spool-lock.ts (branches on win32). A neutral edit to the sender must run both OS legs.
-  test("#given a neutral edit to the real OTLP sender #then the legs its imports need run", () => {
+  // otlp-spool-lock.ts (branches on win32). The graph still sees both, but a neutral edit selects neither.
+  test("#given a neutral edit to the real OTLP sender #then only changed lines decide the legs", () => {
     const path = "packages/telemetry-core/src/otlp-sender-core.ts"
     const decided = platformsOfChange(
       [path],
       (read: string) => readFileSync(`${repoRoot}${read}`, "utf8"),
       () => "@@ -1,1 +1,1 @@\n-const a = 1\n+const a = 2\n",
     )
-    expect({ macos: decided.macos, windows: decided.windows }).toEqual({ macos: true, windows: true })
-    expect(decided.reasons.macos).toContain("loads packages/telemetry-core/src/otlp-spool-dir.ts")
+    const reached: Record<string, string> = reachedSignals(buildImportGraph(repoRoot), path)
+    expect(Object.keys(reached).sort()).toEqual(["macos", "windows"])
+    expect({ macos: decided.macos, windows: decided.windows }).toEqual({ macos: false, windows: false })
+    expect(reached.macos).toContain("loads packages/telemetry-core/src/otlp-spool-dir.ts")
   })
 })
