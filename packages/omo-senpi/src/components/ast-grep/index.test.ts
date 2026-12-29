@@ -3,7 +3,7 @@
 import { afterEach, describe, expect, it } from "bun:test"
 import { chmod, mkdtemp, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
-import { join } from "node:path"
+import { join, resolve } from "node:path"
 
 import { FakeExtensionAPI } from "../../../test-support/fake-extension-api"
 import type { ComponentLogger } from "../../extension/types"
@@ -103,7 +103,7 @@ describe("createAstGrepComponent", () => {
     const pi = new FakeExtensionAPI()
     const passed = { OMO_HOME: "/apps/omo", OMO_OFFLINE: "1", HTTPS_PROXY: "http://proxy.test:3128" }
     const component = createAstGrepComponent({
-      env: { ...passed, ANTHROPIC_API_KEY: "secret" },
+      env: { ...passed, OMO_AST_GREP_SG_PATH: "tools/sg", ANTHROPIC_API_KEY: "secret" },
       resolveCwd: () => "/workspace/project",
       resolveEntry: () => entry,
     })
@@ -112,6 +112,8 @@ describe("createAstGrepComponent", () => {
 
     expect(pi.mcpServers[0]?.config.env).toEqual({
       ...passed,
+      OMO_AST_GREP_SG_PATH: resolve("/workspace/project", "tools/sg"),
+      NODE_USE_ENV_PROXY: "1",
       OMO_AST_GREP_PROJECT_CWD: "/workspace/project",
       BUN_BE_BUN: "1",
     })

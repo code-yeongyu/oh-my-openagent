@@ -23,6 +23,7 @@ import {
   type ParentWatchdogConfig,
 } from "@oh-my-opencode/mcp-stdio-core"
 import { createSgPathResolver } from "./sg-path"
+import { MAX_TIMEOUT_MS } from "./sg-runner"
 import {
   executeSearch,
   searchInputSchema,
@@ -43,6 +44,8 @@ const DEFAULT_PROTOCOL_VERSION = "2024-11-05"
 // backoff-delayed respawn rather than a broken session.
 export const DEFAULT_AST_GREP_IDLE_TIMEOUT_MS = 10 * 60_000
 const IDLE_TIMEOUT_ENV_KEY = "OMO_AST_GREP_IDLE_TIMEOUT_MS"
+
+const MIN_TIMEOUT_MS = 1_000
 
 const resolveInstalledSgPath = createSgPathResolver()
 
@@ -352,11 +355,22 @@ async function handleToolCall(id: JsonRpcId, params: unknown, options: AstGrepMc
     )
   }
 
+  // The first call may download sg, and that counts against the caller's own limit: a rewrite must not change files
+  // after the time it was given.
+  const started = performance.now()
+  const timeoutMs = requestedTimeoutMs(args)
+  const signal = timeoutMs === undefined ? options.signal : withDeadline(options.signal, timeoutMs)
   let sgPath: string
   try {
-    sgPath = await (options.resolveSgPath ?? resolveInstalledSgPath)(options.signal)
+    sgPath = await (options.resolveSgPath ?? resolveInstalledSgPath)(signal)
+    signal?.throwIfAborted()
   } catch (error) {
+    if (options.signal?.aborted === true) return toolFailure(id, "ABORTED", messageOf(error))
+    if (signal?.aborted === true) return toolFailure(id, "TIMEOUT", "Installing ast-grep took longer than timeoutMs")
     return toolFailure(id, "BINARY_NOT_FOUND", messageOf(error), hintsOf(error))
+  }
+  if (timeoutMs !== undefined) {
+    args["timeoutMs"] = Math.max(MIN_TIMEOUT_MS, Math.floor(timeoutMs - (performance.now() - started)))
   }
 
   try {
@@ -368,6 +382,18 @@ async function handleToolCall(id: JsonRpcId, params: unknown, options: AstGrepMc
     }
     return toolFailure(id, "SG_FAILED", messageOf(error))
   }
+}
+
+/** A valid limit only; the tool itself rejects any other value. */
+function requestedTimeoutMs(args: Record<string, unknown>): number | undefined {
+  const value = args["timeoutMs"]
+  if (typeof value !== "number" || !Number.isInteger(value)) return undefined
+  return value >= MIN_TIMEOUT_MS && value <= MAX_TIMEOUT_MS ? value : undefined
+}
+
+function withDeadline(signal: AbortSignal | undefined, timeoutMs: number): AbortSignal {
+  const deadline = AbortSignal.timeout(timeoutMs)
+  return signal === undefined ? deadline : AbortSignal.any([signal, deadline])
 }
 
 /** Schema rejection of tools/call arguments — a caller mistake, never an sg failure. */

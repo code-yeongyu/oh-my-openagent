@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from "bun:test"
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { stat } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { astGrepRuntimeDir, provisionSgBinary, type SgProvisionOptions } from "@oh-my-opencode/utils"
@@ -21,7 +22,12 @@ function emptyMachine(env: Record<string, string> = {}) {
     runVersionProbeSync: () => "ast-grep 0.43.0",
     which: () => null,
   }
-  return { resolver, sgPath: join(astGrepRuntimeDir(join(homeDir, ".omo"), "linux", "x64"), "sg") }
+  return { homeDir, resolver, sgPath: join(astGrepRuntimeDir(join(homeDir, ".omo"), "linux", "x64"), "sg") }
+}
+
+/** Real file-system round trips, each of which lets a concurrent call take its next step. */
+async function letOthersRun(dir: string): Promise<void> {
+  for (let step = 0; step < 50; step += 1) await stat(dir)
 }
 
 async function failureOf(attempt: Promise<string>): Promise<{ message: string; hints: readonly string[] }> {
@@ -39,22 +45,39 @@ afterEach(() => {
 })
 
 describe("createSgPathResolver", () => {
-  it("#given an empty machine and two servers #when both get their first call together #then sg is downloaded once and both use it", async () => {
-    const { resolver, sgPath } = emptyMachine()
+  it("#given a server that is downloading #when another one gets its first call #then it waits and uses that download", async () => {
+    const { homeDir, resolver, sgPath } = emptyMachine()
     let downloads = 0
+    let other: Promise<string> | undefined
     const provision = async ({ targetDir }: SgProvisionOptions) => {
       downloads += 1
+      other ??= createSgPathResolver({ provision, resolver })()
+      await letOthersRun(homeDir)
       writeFileSync(join(targetDir, "sg"), "sg")
       return join(targetDir, "sg")
     }
 
-    const paths = await Promise.all([
-      createSgPathResolver({ provision, resolver })(),
-      createSgPathResolver({ provision, resolver })(),
-    ])
-
-    expect(paths).toEqual([sgPath, sgPath])
+    expect(await createSgPathResolver({ provision, resolver })()).toBe(sgPath)
+    expect(await other).toBe(sgPath)
     expect(downloads).toBe(1)
+  })
+
+  it("#given a server that is downloading #when a waiting call is cancelled #then it stops waiting and a later call still works", async () => {
+    const { homeDir, resolver, sgPath } = emptyMachine()
+    const cancel = new AbortController()
+    const waiting = createSgPathResolver({ provision: () => Promise.reject(new Error("must wait")), resolver })
+    const provision = async ({ targetDir }: SgProvisionOptions) => {
+      const cancelled = waiting(cancel.signal)
+      await letOthersRun(homeDir)
+      cancel.abort(new Error("parent process exited"))
+      expect((await failureOf(cancelled)).message).toBe("parent process exited")
+      writeFileSync(join(targetDir, "sg"), "sg")
+      return join(targetDir, "sg")
+    }
+
+    await createSgPathResolver({ provision, resolver })()
+
+    expect(await waiting()).toBe(sgPath)
   })
 
   it("#given a download that is cut off #when tools are called #then every call names the reason, nothing half-written is used and only the first one downloads", async () => {

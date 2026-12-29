@@ -2,6 +2,7 @@
 // release into the omo runtime dir, so the tools work on a new server without a manual install.
 
 import { mkdir } from "node:fs/promises"
+import { setTimeout as delay } from "node:timers/promises"
 import lockfile from "proper-lockfile"
 import {
   astGrepRuntimeDir,
@@ -61,22 +62,29 @@ async function provisionUnderLock(
   const signal = callSignal === undefined ? deadline : AbortSignal.any([callSignal, deadline])
   const targetDir = astGrepRuntimeDir(omoHomeDir(env, homeDir), platform, arch)
   await mkdir(targetDir, { recursive: true })
-  const release = await lockfile.lock(targetDir, {
-    realpath: false,
-    stale: 10_000,
-    retries: {
-      factor: 1,
-      maxTimeout: LOCK_RETRY_MS,
-      minTimeout: LOCK_RETRY_MS,
-      retries: PROVISION_DEADLINE_MS / LOCK_RETRY_MS,
-    },
-    // A lock lost to a long pause costs a second download at most: the binary is renamed into place only when complete.
-    onCompromised: () => {},
-  })
+  const release = await acquireLock(targetDir, signal)
   try {
+    signal.throwIfAborted()
     if (resolveSgBinarySync(resolver).found) return
     await provision({ arch, platform, signal, targetDir })
   } finally {
     await release().catch(() => {})
+  }
+}
+
+async function acquireLock(targetDir: string, signal: AbortSignal): Promise<() => Promise<void>> {
+  for (;;) {
+    signal.throwIfAborted()
+    try {
+      return await lockfile.lock(targetDir, {
+        realpath: false,
+        stale: 10_000,
+        // A lock lost to a long pause costs a second download at most: the binary is renamed into place when complete.
+        onCompromised: () => {},
+      })
+    } catch (error) {
+      if (!(error instanceof Error && "code" in error && error.code === "ELOCKED")) throw error
+    }
+    await delay(LOCK_RETRY_MS)
   }
 }

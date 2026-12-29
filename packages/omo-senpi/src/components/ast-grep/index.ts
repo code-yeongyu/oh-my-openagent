@@ -1,4 +1,5 @@
 import { existsSync, statSync } from "node:fs"
+import { resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 
 import type { ComponentContext, OmoSenpiComponent, SenpiExtensionAPI } from "../../extension/types"
@@ -20,7 +21,6 @@ const BUN_BE_BUN_ENV = "BUN_BE_BUN"
 // whether and how it may download it.
 const FORWARDED_ENV = [
   "OMO_HOME",
-  "OMO_AST_GREP_SG_PATH",
   "OMO_OFFLINE",
   "SENPI_OFFLINE",
   "PI_OFFLINE",
@@ -30,6 +30,7 @@ const FORWARDED_ENV = [
   "no_proxy",
   "NODE_EXTRA_CA_CERTS",
 ] as const
+const SG_PATH_ENV = "OMO_AST_GREP_SG_PATH"
 
 export function createAstGrepComponent(options: AstGrepComponentOptions = {}): OmoSenpiComponent {
   const env = options.env ?? process.env
@@ -62,7 +63,7 @@ export function createAstGrepComponent(options: AstGrepComponentOptions = {}): O
         command: nodeExecutable,
         args: [entry, "mcp"],
         env: {
-          ...forwardedEnv(env),
+          ...forwardedEnv(env, resolveCwd()),
           [PROJECT_CWD_ENV]: env[PROJECT_CWD_ENV] ?? resolveCwd(),
           [BUN_BE_BUN_ENV]: "1",
         },
@@ -77,13 +78,18 @@ export function createAstGrepComponent(options: AstGrepComponentOptions = {}): O
   }
 }
 
-function forwardedEnv(env: Record<string, string | undefined>): Record<string, string> {
-  return Object.fromEntries(
-    FORWARDED_ENV.flatMap((name) => {
-      const value = env[name]
-      return value === undefined ? [] : [[name, value]]
-    }),
-  )
+function forwardedEnv(env: Record<string, string | undefined>, cwd: string): Record<string, string> {
+  const forwarded: Record<string, string> = {}
+  for (const name of FORWARDED_ENV) {
+    const value = env[name]
+    if (value !== undefined) forwarded[name] = value
+  }
+  // sg is checked in the server's directory and started in the request's: a relative path could name two files.
+  const sgPath = env[SG_PATH_ENV]?.trim()
+  if (sgPath) forwarded[SG_PATH_ENV] = resolve(cwd, sgPath)
+  // Node's fetch ignores the proxy variables unless this is set; Bun always reads them.
+  if (env["HTTPS_PROXY"] || env["https_proxy"]) forwarded["NODE_USE_ENV_PROXY"] = "1"
+  return forwarded
 }
 
 function resolvePackagedAstGrepEntry(importerUrl: string = import.meta.url): string {
