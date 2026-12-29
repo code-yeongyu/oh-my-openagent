@@ -1,3 +1,4 @@
+import { receiptDebt } from "./thread-fold/receipt-debt"
 import { createHash } from "node:crypto"
 
 import { type ConformanceContext, type EffectEvidence, isBuilt } from "./conformance"
@@ -70,7 +71,14 @@ export function baselineProblems(state: BaselineState): string[] {
       problems.push(
         `${UNRESOLVED_PATH} lists ${entry.id}, which ${ORIGINAL_PATH} lacks; build ${entry.id} instead of adding a gap`,
       )
-    else if (atBase !== undefined && !atBase.has(entry.id))
+    else if (
+      atBase !== undefined &&
+      !atBase.has(entry.id) &&
+      !(
+        entry.id === "threads.read" &&
+        receiptDebt(state.atBase.unresolved?.entries ?? [], state.unresolved.entries, state.rows)
+      )
+    )
       problems.push(`${UNRESOLVED_PATH} restores ${entry.id}, which the merge base had cleared; keep ${entry.id} built`)
   }
   const unresolved = ids(state.unresolved)

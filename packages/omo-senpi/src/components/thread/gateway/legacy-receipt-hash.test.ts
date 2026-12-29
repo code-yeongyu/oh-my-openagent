@@ -1,3 +1,4 @@
+import { receiptDigest } from "./receipt-storage-key"
 import { Database } from "bun:sqlite"
 import { afterEach, expect, test } from "bun:test"
 import { createHash } from "node:crypto"
@@ -48,7 +49,17 @@ test.each([
     })
     const db = new Database(gatewayDatabasePath(h.agentDir))
     try {
-      db.run("UPDATE receipts SET args_hash = ? WHERE idempotency_key = ?", [legacy, "pre-upgrade"])
+      const seeded = db
+        .query(
+          "UPDATE receipts SET args_hash=?, idempotency_key=? WHERE principal=? AND operation='deliver' AND idempotency_key=?",
+        )
+        .run(
+          legacy,
+          "pre-upgrade",
+          `session:${sender.id}`,
+          receiptDigest(`session:${sender.id}`, "deliver", "pre-upgrade"),
+        )
+      expect(seeded.changes).toBe(1)
     } finally {
       db.close()
     }

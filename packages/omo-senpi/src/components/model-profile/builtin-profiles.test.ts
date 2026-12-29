@@ -121,14 +121,19 @@ describe("BUILTIN_MODEL_PROFILES", () => {
   })
 
   // Owner's order, Slack C0C50M2NFU5 ts 1794719178.424289 / 1794719397.623049 (#13547): the start walk matches
-  // senpi's shipped Opus 5.5 fallback chain (senpi#6699), with no other rung.
+  // senpi's shipped Opus 5.6 fallback chain (senpi#6699), with no other rung.
   it("orders daily-normal opus medium then fable 5.2 medium then kimi max, and nothing else", () => {
-    expect(chainOf("daily-normal")).toEqual(["claude-opus-5-5 medium", "claude-fable-5-2 medium", "kimi-k3.1-pro max"])
+    expect(chainOf("daily-normal")).toEqual(["claude-opus-5-6 medium", "claude-fable-5-2 medium", "kimi-k3.1-pro max"])
   })
 
-  // Owner's order, Slack C0C54MMK806 ts 1794722854.910489: Fable 5.2 runs at high in Daily · Heavy.
-  it("runs daily-heavy as Fable 5.2 at high, then Fable 5.1 at xhigh", () => {
+  // Owner's order (#17622): Opus 5.6 at xhigh leads Daily · Heavy, ahead of the Fable rungs.
+  it("runs daily-heavy as Opus 5.6 at xhigh, then Fable 5.2 at high, then Fable 5.1 at xhigh", () => {
     expect(BUILTIN_MODEL_PROFILES["daily-heavy"]?.models).toEqual([
+      {
+        providers: ["anthropic-subscription", "anthropic", "anthropic-api", "github-copilot", "opencode"],
+        model: "claude-opus-5-6",
+        variant: "xhigh",
+      },
       {
         providers: ["anthropic-subscription", "anthropic", "anthropic-api", "github-copilot", "opencode"],
         model: "claude-fable-5-2",
@@ -142,18 +147,18 @@ describe("BUILTIN_MODEL_PROFILES", () => {
     ])
   })
 
-  it("runs geeky-normal as gpt-6.2-astra then gpt-6-astra medium, then the GPT-6.2 and GPT-6.1 Sol tiers medium on the OpenAI lanes, then gpt-5.6-sol medium on every GPT lane", () => {
+  it("keeps the latest Astra and 6.2 fallback ahead of Sol, with 6.1 Sol and 5.6 Sol on every GPT lane", () => {
     expect(BUILTIN_MODEL_PROFILES["geeky-normal"]?.models).toEqual([
+      { providers: ["chatgpt-subscription", "openai", "opencode"], model: "gpt-6.3-astra", variant: "medium" },
       { providers: ["chatgpt-subscription", "openai", "opencode"], model: "gpt-6.2-astra", variant: "medium" },
-      {
-        providers: ["chatgpt-subscription", "openai", "github-copilot", "opencode"],
-        model: "gpt-6-astra",
-        variant: "medium",
-      },
       { providers: ["chatgpt-subscription", "openai"], model: "gpt-6.2-sol-fast", variant: "medium" },
       { providers: ["chatgpt-subscription", "openai"], model: "gpt-6.2-sol", variant: "medium" },
       { providers: ["chatgpt-subscription", "openai"], model: "gpt-6.1-sol-fast", variant: "medium" },
-      { providers: ["chatgpt-subscription", "openai"], model: "gpt-6.1-sol", variant: "medium" },
+      {
+        providers: ["chatgpt-subscription", "openai", "github-copilot", "opencode"],
+        model: "gpt-6.1-sol",
+        variant: "medium",
+      },
       {
         providers: ["chatgpt-subscription", "openai", "github-copilot", "opencode"],
         model: "gpt-5.6-sol",
@@ -162,14 +167,10 @@ describe("BUILTIN_MODEL_PROFILES", () => {
     ])
   })
 
-  it("runs geeky-heavy as gpt-6.2-astra then gpt-6-astra high with the same provider ranking as deep-high", () => {
+  it("runs geeky-heavy as the latest GPT Astra high, then gpt-6.2-astra high, with the same provider ranking as deep", () => {
     expect(BUILTIN_MODEL_PROFILES["geeky-heavy"]?.models).toEqual([
+      { providers: ["chatgpt-subscription", "openai", "opencode"], model: "gpt-6.3-astra", variant: "high" },
       { providers: ["chatgpt-subscription", "openai", "opencode"], model: "gpt-6.2-astra", variant: "high" },
-      {
-        providers: ["chatgpt-subscription", "openai", "github-copilot", "opencode"],
-        model: "gpt-6-astra",
-        variant: "high",
-      },
     ])
   })
 })

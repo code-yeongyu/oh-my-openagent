@@ -132,6 +132,8 @@ export async function runStep(input: {
       cancelled = await launchFactsInProcess({
         runId,
         runDir,
+        // A one-shot onboarding step owns no memory identity; its scratch dir is the stable dir for its single run.
+        childWorkDir: runDir,
         payload: input.payload,
         resolution: { kind: "resolved", category: "quick", model: input.model.model, fallbacks: [] },
         modelRegistry: input.model.modelRegistry,

@@ -5,7 +5,7 @@
 ## Install and run
 
 ```bash
-bun add --dev oxlint@1.89.0 oxfmt@0.74.0 oxlint-tsgolint@7.0.2005
+bun add --dev oxlint@1.98.0 oxfmt@0.83.0 oxlint-tsgolint@7.1.2000
 bunx oxlint --type-aware --deny-warnings
 bunx oxfmt --check
 bunx tsc --noEmit

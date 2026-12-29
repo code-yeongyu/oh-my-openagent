@@ -33,7 +33,7 @@ const buildGpt56HephaestusPrompt = (
 const AVAILABLE_AGENTS: AvailableAgent[] = [
   {
     name: "explore",
-    description: "Contextual grep for codebases.",
+    description: "Codebase and external research.",
     metadata: {
       category: "exploration",
       cost: "FREE",
@@ -42,16 +42,6 @@ const AVAILABLE_AGENTS: AvailableAgent[] = [
           domain: "Codebase discovery",
           trigger: "Find local implementation patterns",
         },
-      ],
-    },
-  },
-  {
-    name: "librarian",
-    description: "External documentation and open-source research.",
-    metadata: {
-      category: "exploration",
-      cost: "CHEAP",
-      triggers: [
         {
           domain: "External references",
           trigger: "Find official docs and OSS examples",
@@ -138,7 +128,7 @@ const AVAILABLE_CATEGORIES: AvailableCategory[] = [
   },
 ]
 
-const HEPHAESTUS_DIRECT_AGENTS = new Set(["explore", "librarian", "oracle"])
+const HEPHAESTUS_DIRECT_AGENTS = new Set(["explore", "oracle"])
 
 /**
  * Delegation rows are the machine-rendered `→ `agent`` tokens emitted by

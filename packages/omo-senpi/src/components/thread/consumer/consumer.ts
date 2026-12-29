@@ -162,7 +162,7 @@ export function createDeliveryConsumer(options: DeliveryConsumerOptions): Delive
     let next = Number.POSITIVE_INFINITY
     for (const session of await store.intakeMarks.openSessions()) {
       const expired: { readonly sender: string; readonly delivery_id: string }[] = []
-      for (const row of await store.list({ target_durable_id: session.durable_id })) {
+      for (const row of await store.list({ target_durable_id: session.durable_id, states: ["queued"] })) {
         if (row.state !== "queued" || row.ledger_id?.startsWith(`${row.sender}/`) !== true) continue
         if (row.expires_at > now) next = Math.min(next, row.expires_at)
         else expired.push({ sender: row.sender, delivery_id: row.ledger_id.slice(row.sender.length + 1) })

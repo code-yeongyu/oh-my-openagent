@@ -67,6 +67,15 @@ describe("omo account store", () => {
     expect(fake.calls).toEqual([])
   })
 
+  test("#given a store folder omo cannot read #when status runs #then exit 9 with OmO's keychain named unreadable, never the login keychain (#17315)", async () => {
+    const fake = dedicatedFake({ state: "active" })
+    const result = await store(["status"], fake, { state: () => "unreadable" })
+    expect(result.code).toBe(ACCOUNT_EXIT.storeUnavailable)
+    expect(result.reply).toMatchObject({ store: "omo", state: "unreadable", error: "store-unreadable" })
+    expect(result.errors.some((line) => line.includes("cannot be read"))).toBe(true)
+    expect(fake.calls).toEqual([])
+  })
+
   test("#given no verified helper #when enable runs #then exit 9 and no store is created", async () => {
     const result = await store(["enable"], dedicatedFake(), { access: async () => ({ kind: "missing" }) })
     expect(result.code).toBe(ACCOUNT_EXIT.storeUnavailable)

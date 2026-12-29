@@ -9,10 +9,8 @@ export const TASK_PROMPT_SNIPPET = "Spawn one child or fan out a batch; use task
 
 export const TASK_PROMPT_GUIDELINES: readonly string[] = [
   "Spawn children with run_in_background=true.",
-  "NEVER pass model together with category: category-routed tasks take their model from omo.json (categories.<name>.models).",
-  'Continue an existing child with task_send(to="st_...", message="..."); task always spawns.',
-  "Use task_output for one midpoint status or transcript peek; use task_cancel to end a child.",
-  "Pass task_summary (one line, <=80 chars) on every spawn: the user's footer/widget UI shows it instead of the raw prompt, so it should say WHAT was delegated.",
+  "task_output: one midpoint status or transcript peek. task_cancel ends a child.",
+  "Every spawn: task_summary, one line <=80 chars, says WHAT was delegated (the user's UI shows it instead of the prompt).",
 ]
 
 type DescriptionInput = {
@@ -36,7 +34,10 @@ export function buildTaskToolDescription(input: DescriptionInput): string {
   const agents = listTaskAgents(input.agents)
   const plainAgents = agents.filter((agent) => !PLAN_GATED_AGENT_NAMES.has(agent.name))
   const gatedAgents = agents.filter((agent) => PLAN_GATED_AGENT_NAMES.has(agent.name))
-  const agentNames = plainAgents.map((agent) => agent.name).join(", ") || "none loaded"
+  const agentNames =
+    plainAgents
+      .map((agent) => (agent.name === "explore" ? "explore (code, library docs, GitHub)" : agent.name))
+      .join(", ") || "none loaded"
   const gatedLine =
     gatedAgents.length === 0
       ? ""
@@ -59,7 +60,7 @@ A subagent_type that names no loaded agent fails with unknown_target; a category
 Blank provider padding is normalized automatically; do not add filler values.
 load_skills prepends named skills. run_in_background=true returns the task id at once and the child's result arrives later as a message; false blocks this turn until the child finishes.
 run_in_background is batch-wide: set it once at the top level. An item-level copy must agree with the top-level value and every other item, or the call fails with invalid_arguments.
-name is an optional stable handle. model is an explicit override for a custom agent named by subagent_type ONLY; a builtin agent (explore, librarian, plan-consultant, plan-reviewer, the reviewer agents) refuses it with agent_with_model because it runs on its designated chain (agents.<name>.models in omo.json).
+name is an optional stable handle. model overrides custom agents ONLY. Builtins use agents.<name>.models in omo.json and reject overrides with agent_with_model.
 isolated runs a child in a checkout clone; it defaults to task.isolation.enabled. apply controls merge-back; false retains artifacts only. merge selects patch or branch. Batch items inherit these three options unless overridden. apply and merge require isolation to be enabled.
 NEVER combine model with category: a category-routed task always takes its model from omo.json (categories.<name>.models), so passing both fails with invalid_arguments.
 task_send continues an existing child; task always spawns.

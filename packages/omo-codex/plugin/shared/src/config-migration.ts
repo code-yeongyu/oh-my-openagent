@@ -105,7 +105,12 @@ function sourceExists(options: CodexConfigMigrationOptions, path: string): boole
 function migrationPlan(homeDir: string, options: CodexConfigMigrationOptions): MigrationPlan | undefined {
   const platform = options.platform ?? process.platform
   const paths = options.pathOperations ?? (platform === "win32" ? win32 : posix)
-  const configPath = paths.join(homeDir, ".omo", "config.jsonc")
+  // OMO_HOME (omo#17049) is read here: the Codex plugin cannot import omo's resolver.
+  const configuredOmoHome = (options.environment ?? process.env)["OMO_HOME"]?.trim()
+  const omoHome = configuredOmoHome
+    ? (platform === "win32" ? win32 : posix).resolve(configuredOmoHome)
+    : paths.join(homeDir, ".omo")
+  const configPath = paths.join(omoHome, "config.jsonc")
   const sidecarPath = `${configPath}.migrations.json`
   const sourcePaths = [configPath, sidecarPath].filter((path) => sourceExists(options, path))
   if (sourcePaths.length === 0) return undefined
@@ -121,7 +126,7 @@ function migrationPlan(homeDir: string, options: CodexConfigMigrationOptions): M
       backupPath: paths.join(backupRoot, path === configPath ? "config.jsonc" : "config.jsonc.migrations.json"),
       path,
     })),
-    targetPath: paths.join(homeDir, ".omo", "omo.jsonc"),
+    targetPath: paths.join(omoHome, "omo.jsonc"),
     transform: (sources) => transformConfigJsonc(configPath, sources),
   }
 }
@@ -155,7 +160,14 @@ export function runCodexConfigMigration(options: CodexConfigMigrationOptions): C
         const plan = migrationPlan(homeDir, options)
         return plan === undefined ? [] : [plan]
       },
-      ...(options.env === undefined ? { env: { HOME: homeDir } } : { env: options.env }),
+      ...(options.env === undefined
+        ? {
+            env: {
+              HOME: homeDir,
+              ...(environment["OMO_HOME"] === undefined ? {} : { OMO_HOME: environment["OMO_HOME"] }),
+            },
+          }
+        : { env: options.env }),
       ...(options.fileSystem === undefined ? {} : { fileSystem: options.fileSystem }),
       ...(options.isProcessAlive === undefined ? {} : { isProcessAlive: options.isProcessAlive }),
       ...(options.onBoundary === undefined ? {} : { onBoundary: options.onBoundary }),

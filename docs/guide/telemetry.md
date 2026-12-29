@@ -27,7 +27,7 @@ OmO sends pseudonymous usage data so we can see which features people use and wh
 
 ## How you are counted
 
-OmO creates random, pseudonymous install ids on your computer and stores them there; only a one-way hash of an id is sent. They are not built from your name, your computer's name, hardware or accounts. Session ids are scrambled on your computer before they are sent, so sessions can't be matched across machines. No personal profile is built. The data goes to PostHog, Inc. in the United States, which works out an approximate country from the connection and then discards the address.
+OmO creates random, pseudonymous install ids on your computer and stores them there; only a one-way hash of an id is sent. The once-a-day activity event is also keyed by a one-way hash of the identifier your operating system assigns to the computer, so one computer is counted once across updates and reinstalls; that identifier itself is never sent or stored by OmO, and none of these values is built from your name, your computer's name or your accounts. `OMO_TELEMETRY_DEVICE_ID=off` keeps only the install hash. Session ids are scrambled on your computer before they are sent, so sessions can't be matched across machines. No personal profile is built. The data goes to PostHog, Inc. in the United States, which works out an approximate country from the connection and then discards the address.
 
 ## You are asked first
 
@@ -35,9 +35,13 @@ The first time you start OmO Native in a terminal, it asks whether it may send t
 
 ## Turn it off
 
-In OmO Desktop, choose **Turn telemetry off** in the telemetry notice, or switch telemetry off in General settings.
+One setting turns telemetry off in every OmO product: the command line, OmO Desktop and the engines it runs, the OpenCode plugin and the Codex adapter. Run:
 
-For OmO Native (the CLI and the Desktop runtime) and the Codex adapter, add this to `~/.omo/omo.jsonc`:
+```bash
+omo telemetry off
+```
+
+or add this to `~/.omo/omo.jsonc` yourself:
 
 ```jsonc
 {
@@ -45,7 +49,9 @@ For OmO Native (the CLI and the Desktop runtime) and the Codex adapter, add this
 }
 ```
 
-For the OpenCode plugin, add `"[opencode]": { "telemetry": false }` to the same file.
+While it is `false`, nothing turns telemetry back on: not a project's own `.omo/omo.jsonc`, not a profile, and not a yes to either question. `omo telemetry on` reverses it and `omo telemetry status` shows it.
+
+Narrower switches still work: in OmO Desktop, choose **Turn telemetry off** in the telemetry notice or switch it off in General settings; for the OpenCode plugin alone, add `"[opencode]": { "telemetry": false }` to the same file.
 
 To change your answer to the command line's question later, use the setting above, or delete `~/.omo/agent/omo-senpi/omo-native/consent-answer` to be asked again.
 

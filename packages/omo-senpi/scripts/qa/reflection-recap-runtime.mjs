@@ -2,36 +2,37 @@ import { spawn } from "node:child_process"
 import { chmodSync, readFileSync, writeFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
-import { watchUntil } from "./kibitzer-sidecar-support.mjs"
 
 const quote = (value) => `'${value.replaceAll("'", "'\\''")}'`
 
-export function createReplayGate(sandbox) {
-  const readyPath = join(sandbox.root, "reflection-ready")
-  const releasePath = join(sandbox.root, "reflection-release")
-  const script = join(sandbox.root, "reflection-gate.mjs")
-  writeFileSync(
-    script,
-    `import { existsSync, watch, writeFileSync } from 'node:fs';
-const released = ${JSON.stringify(releasePath)};
-const watcher = watch(${JSON.stringify(sandbox.root)}, inspect);
-const deadline = setTimeout(() => { watcher.close(); process.exitCode = 1 }, 60000);
-function inspect() { if (existsSync(released)) { watcher.close(); clearTimeout(deadline) } }
-writeFileSync(${JSON.stringify(readyPath)}, 'ready'); inspect();\n`,
-  )
-  const ready = watchUntil(
-    sandbox.root,
-    () => {
-      try {
-        return readFileSync(readyPath, "utf8") === "ready"
-      } catch (error) {
-        if (error.code === "ENOENT") return false
-        throw error
-      }
+/**
+ * Holds the reflection child's first provider answer until released. The child has no shell (#16172), so the
+ * gate lives in the scripted provider: `releaseWhen` is the mock step's hold predicate, and its first call
+ * proves the child generation is in flight.
+ */
+export function createReplayGate() {
+  let released = false
+  let markReady = () => {}
+  const ready = new Promise((resolve, reject) => {
+    const deadline = setTimeout(
+      () => reject(new Error("child generation gate: no child request within 60000ms")),
+      60_000,
+    )
+    markReady = () => {
+      clearTimeout(deadline)
+      resolve()
+    }
+  })
+  return {
+    ready,
+    release: () => {
+      released = true
     },
-    { timeoutMs: 60_000, description: "child generation gate" },
-  )
-  return { ready, release: () => writeFileSync(releasePath, "release"), command: `node ${quote(script)}` }
+    releaseWhen: () => {
+      markReady()
+      return released
+    },
+  }
 }
 
 /** --keep transfers explicit ownership of this synthetic provider to the lead. */

@@ -1,4 +1,5 @@
 import { lstatSync } from "node:fs"
+import { accountHome, ownOmoHome } from "../account-home"
 import { userInfo } from "node:os"
 import { join } from "node:path"
 import type { HelperReply } from "./client"
@@ -9,27 +10,36 @@ import type { HelperReply } from "./client"
  */
 const DEDICATED_STORE_DIRECTORY = join("Library", "Application Support", "OmO", "credential-keychain")
 
-export type DedicatedStoreState = "absent" | "inactive" | "active"
+/** `unreadable`: the folder or its marker exists but cannot be checked (#17315); it is OmO's keychain, refused by name. */
+export type DedicatedStoreState = "absent" | "inactive" | "active" | "unreadable"
 
-const accountHomeDirectory = (): string => userInfo().homedir
+export const dedicatedStoreRoot = (home: string = userInfo().homedir): string => join(home, DEDICATED_STORE_DIRECTORY)
 
-export const dedicatedStoreRoot = (home: string = accountHomeDirectory()): string =>
-  join(home, DEDICATED_STORE_DIRECTORY)
-
-const exists = (path: string): boolean => {
+// Only ENOENT permits the login keychain: the folder is absent or the active marker is missing. Any other error
+// checking either path leaves ownership uncertain, so refuse the operation (#17315).
+export function dedicatedStoreState(home?: string): DedicatedStoreState {
+  const root = dedicatedStoreRoot(home)
+  let missing: DedicatedStoreState = "absent"
   try {
-    lstatSync(path)
-    return true
-  } catch {
-    return false
+    lstatSync(root)
+    missing = "inactive"
+    lstatSync(join(root, "active"))
+    return "active"
+  } catch (error) {
+    return error instanceof Error && "code" in error && error.code === "ENOENT" ? missing : "unreadable"
   }
 }
 
-export function dedicatedStoreState(home: string = accountHomeDirectory()): DedicatedStoreState {
-  const root = dedicatedStoreRoot(home)
-  if (!exists(root)) return "absent"
-  return exists(join(root, "active")) ? "active" : "inactive"
-}
+/** The keychain as the sign-in of this process sees it: an omo home other than the default one never uses OmO's own (#12978). */
+export const signInKeychainState = (): DedicatedStoreState =>
+  ownOmoHome(accountHome()) === undefined ? dedicatedStoreState() : "absent"
+
+const folderRefusal = (reason: string): string =>
+  `OmO's own keychain at ${dedicatedStoreRoot()} ${reason}. omo never repairs it or falls back to the login keychain. Check ownership and restore owner-only permissions (chmod 700 on the folder, 600 on files).`
+
+/** What an unreadable store says on every account surface: the folder, the fix, and that nothing falls back. */
+export const dedicatedStoreUnreadable = (): string =>
+  `${folderRefusal("cannot be read; sign-in status is unknown and nothing was changed")} Retry. If still damaged, run omo account store disable --discard and sign in again.`
 
 const REFUSAL_MESSAGES: Readonly<Record<string, string>> = {
   "store-required":
@@ -50,8 +60,5 @@ export function dedicatedStoreRefusal(reply: HelperReply): string | null {
     return "OmO's keychain helper on this Mac is older than this omo and cannot use OmO's own keychain. Update omo, then try again."
   if (reply.error !== "store-refused") return null
   const known = reply.reason === undefined ? undefined : REFUSAL_MESSAGES[reply.reason]
-  return (
-    known ??
-    `OmO's own keychain at ${dedicatedStoreRoot()} was refused (${reply.reason ?? "unknown"}). Check that the folder and its files belong to you and are private (0700 folder, 0600 files); omo never repairs them or falls back to the login keychain.`
-  )
+  return known ?? folderRefusal(`was refused (${reply.reason ?? "unknown"})`)
 }

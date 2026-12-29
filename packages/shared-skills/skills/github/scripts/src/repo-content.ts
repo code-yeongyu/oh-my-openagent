@@ -21,6 +21,20 @@ const refField = s.optional(
   }),
 );
 
+const directoryOverflow = async (
+  gh: GitHub,
+  owner: string,
+  name: string,
+  expression: string,
+  count: number,
+) => {
+  const data = await gh.graphql(
+    "query($owner:String!,$name:String!,$expression:String!){repository(owner:$owner,name:$name){object(expression:$expression){... on Tree{entries{name}}}}}",
+    { owner, name, expression },
+  );
+  return arr(at(data, "repository", "object", "entries"), "tree entries").length > count;
+};
+
 const textOf = (bytes: Uint8Array): string | undefined => {
   if (bytes.includes(0)) return undefined;
   try {
@@ -56,6 +70,10 @@ export const repoContentOps = (gh: GitHub) => ({
         repo: r.full,
         path: path ?? "",
         ref: ref ?? null,
+        // The unpaged Contents API caps directory responses at 1,000 entries.
+        truncated: body.length >= 1000 && await directoryOverflow(
+          gh, r.owner, r.name, `${ref ?? "HEAD"}:${(path ?? "").split("/").filter(Boolean).join("/")}`, body.length,
+        ),
         items: arr(body, "entries").map((e) => ({
           name: str(e, "name"),
           path: str(e, "path"),
@@ -127,7 +145,7 @@ export const repoContentOps = (gh: GitHub) => ({
   }),
   clone: op({
     description:
-      "Clone a repository over https into a new local directory; when it is a fork, add the parent as a remote (`upstream` by default) and fetch it, as gh does. git authenticates through your own credential helper (e.g. `gh auth setup-git`); this SDK's token is not handed to git. Replaces `gh repo clone`.",
+      "Clone a repository over https into a new local directory; when it is a fork, add the parent as a remote (`upstream` by default) and fetch it, as gh does. The clone and fetch authenticate with this SDK's token through a one-off credential helper in the git child's environment (never argv, the remote URL or .git/config); later git commands in the checkout (hooks, filters) get no token, and your own credential helpers are not consulted for github.com. Replaces `gh repo clone`.",
     input: s.object({
       repo: s.string({ description: "owner/name or a github.com URL." }),
       dir: s.string({ description: "Absolute path of the new checkout." }),

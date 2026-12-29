@@ -1,5 +1,5 @@
-// The commit path of a memory write: settle a pending rollback, refuse unrelated or secret-like
-// changes, stage exactly the written paths, and commit them.
+// The commit path of a memory write: settle a pending rollback and interrupted worktree swaps, refuse
+// unrelated or secret-like changes, stage exactly the written paths, and commit them.
 
 import { commitJudgedByOutcome } from "./commit-outcome"
 import { NoEffectiveChangesError } from "./errors"
@@ -12,16 +12,20 @@ import { assertNoSecretLikeStaging } from "./repo-secret-staging"
 import { assertNoUnrelatedChanges } from "./repo-status"
 import type { GitCommitAuthor, GitCommitResult } from "./repo-types"
 
+export interface CommitWritesRepo extends PendingRollbackRepo {
+  statusAfterSwapRecovery(): Promise<string>
+}
+
 export interface GitCommitWritesOptions {
   readonly git: GitCommand
-  readonly repo: PendingRollbackRepo
+  readonly repo: CommitWritesRepo
   readonly installHooks: () => void | Promise<void>
   readonly commitTimeoutMs: number
 }
 
 export class GitCommitWrites {
   private readonly git: GitCommand
-  private readonly repo: PendingRollbackRepo
+  private readonly repo: CommitWritesRepo
   private readonly installHooks: () => void | Promise<void>
   private readonly commitTimeoutMs: number
 
@@ -38,7 +42,7 @@ export class GitCommitWrites {
     if (normalized.length === 0) throw new NoEffectiveChangesError(normalized)
 
     await settlePendingRollback(this.repo)
-    await assertNoUnrelatedChanges(this.repo.dir, normalized, () => this.repo.status())
+    await assertNoUnrelatedChanges(this.repo.dir, normalized, () => this.repo.statusAfterSwapRecovery())
     await this.stage(normalized)
     return normalized
   }
@@ -48,7 +52,7 @@ export class GitCommitWrites {
     const normalized = normalizePathspecs(paths)
     if (normalized.length === 0) throw new NoEffectiveChangesError(normalized)
     await settlePendingRollback(this.repo)
-    await assertNoUnrelatedChanges(this.repo.dir, normalized, () => this.repo.status())
+    await assertNoUnrelatedChanges(this.repo.dir, normalized, () => this.repo.statusAfterSwapRecovery())
     if (!(await this.hasPathChanges(normalized))) throw new NoEffectiveChangesError(normalized)
     await assertNoSecretLikeStaging(normalized, (argv) => this.git.result(argv))
     return this.commitStaged(reason, author)

@@ -26,6 +26,8 @@ powershell -ExecutionPolicy Bypass -c "irm https://get.omo.dev/install.ps1 | iex
 
 The script picks the build for your OS, CPU and C library, checks it against the release `SHA256SUMS`, and installs it at `~/.local/bin/omo` (`%USERPROFILE%\.local\bin\omo.exe` on Windows). On WSL, run the macOS/Linux command inside your Linux distribution; it installs the Linux build there. The script refuses to run under `sudo` or as Administrator, so run it as your own user. A shell whose only user is root (proot-distro on Android, a container) installs into root's home without any override.
 
+On Windows, omo runs commands in Bash. It uses your Git Bash or another installed Bash, and from v5.1.190 its own bundled shell when it finds none. An older version needs [Git for Windows](https://git-scm.com/download/win) or another Bash. If you have neither, check `omo --version`: when the `latest` channel gives you an older version than v5.1.190, [install the beta channel](#pick-a-channel-or-version). Working with Git repositories needs `git` with every version. To choose the shell yourself, see [which shell runs](https://github.com/code-yeongyu/senpi/blob/main/packages/coding-agent/docs/windows.md#which-shell-runs).
+
 Binaries come from get.omo.dev, a CDN copy of each GitHub release. When get.omo.dev can't serve a file, the script downloads the same file from GitHub Releases and checks it the same way.
 
 ## Check the install
@@ -82,7 +84,7 @@ If `omo --version` prints something unexpected, another `omo` may come first on 
 
 ## Pick a channel or version
 
-The installer follows the `latest` channel, the same release as `omo-ai@latest` on npm. Pass `beta` for the beta channel, or an exact version:
+The installer follows the `latest` channel. Pass `beta` for the beta channel, or an exact version:
 
 ```bash
 curl -fsSL https://get.omo.dev/install.sh | bash -s -- beta
@@ -105,6 +107,8 @@ Settings, read from the environment:
 
 In a pipe, set the variable on the `bash` side: `curl -fsSL https://get.omo.dev/install.sh | OMO_INSTALL_DIR="$HOME/bin" bash`.
 
+The installer records what it installed in `.omo-install.json` beside the binary. A program that installs OmO for its own use reads that file; the [install contract](https://github.com/code-yeongyu/oh-my-openagent/blob/dev/docs/reference/omo-install-contract.md) says what it holds.
+
 ## Update
 
 Run the install command again. It replaces the binary when the channel has a newer version and does nothing otherwise.
@@ -114,7 +118,7 @@ Run the install command again. It replaces the binary when the channel has a new
 macOS, Linux and WSL:
 
 ```bash
-rm ~/.local/bin/omo
+rm ~/.local/bin/omo ~/.local/bin/.omo-install.json
 rm -rf ~/.omo/binary-runtime ~/.omo/install.json
 ```
 
@@ -123,7 +127,7 @@ Then delete the `# >>> omo installer >>>` block from the shell file listed in [F
 Windows PowerShell:
 
 ```powershell
-Remove-Item "$HOME\.local\bin\omo.exe"
+Remove-Item "$HOME\.local\bin\omo.exe", "$HOME\.local\bin\.omo-install.json"
 Remove-Item -Recurse "$HOME\.omo\binary-runtime", "$HOME\.omo\install.json"
 ```
 
@@ -139,7 +143,7 @@ The binary is self-contained. On first run it unpacks its runtime into `~/.omo/b
 
 ## Install with npm or Bun instead
 
-The same OmO is published to npm as `omo-ai`:
+npm has an older OmO as `omo-ai`, still at 5.1.164. Use the installer above to get the current version. To install the older one:
 
 ```bash
 bun add -g --trust omo-ai
@@ -147,7 +151,7 @@ bun add -g --trust omo-ai
 npm i -g omo-ai
 ```
 
-A package-manager install updates with `omo update` and uninstalls with `bun remove -g omo-ai` (or `npm uninstall -g omo-ai`). The unrelated `omo` package on npm belongs to someone else.
+`omo update` brings nothing newer there until `omo-ai` is published again. Once you have the current version, remove the package with `bun remove -g omo-ai` (or `npm uninstall -g omo-ai`). The unrelated `omo` package on npm belongs to someone else.
 
 ## Arch Linux: community AUR package
 

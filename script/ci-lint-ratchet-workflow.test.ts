@@ -13,13 +13,13 @@ function record(value: unknown): Record<string, unknown> {
   return value
 }
 
-test("lint ratchet is an independent required-check candidate on every dev PR and merge group", () => {
+test("lint ratchet is an independent required check on every dev PR", () => {
   const workflow = record(load(readFileSync(new URL("../.github/workflows/ci.yml", import.meta.url), "utf8")))
   const triggers = record(workflow.on)
   expect(record(triggers.pull_request).branches).toContain("dev")
   expect(record(triggers.pull_request).paths).toBeUndefined()
   expect(record(triggers.pull_request)["paths-ignore"]).toBeUndefined()
-  expect(record(triggers.merge_group).types).toContain("checks_requested")
+  expect(triggers.merge_group).toBeUndefined()
 
   const job = record(record(workflow.jobs)["lint-ratchet"])
   expect(job.name).toBe("Lint ratchet")

@@ -6,9 +6,11 @@ import type { CarrierHostConnection } from "./carrier-connection"
 import { settleClosedIntake } from "./closed-intake"
 import { readEngineState, type EngineView } from "./engine-state"
 import { WAKE_MEMORY_FLOOR_BYTES } from "./memory-headroom"
-import { heldSinceLastProbe, sessionFileSize as fileSize } from "./held-session"
+import { heldSinceLastProbe, sessionFileSize as fileSize, waitingSinceLastProbe } from "./held-session"
 import { resolveWakeTarget, type WakeSessionKind } from "./session-target"
 import { ledgerDevice } from "../delivery-ledger"
+import type { HostEnsure } from "./host-ensure"
+import { heldByThisStandaloneProcess } from "./session-holder"
 
 /** A person's wait that arose after admission is closed after this long with only the carrier attached (A3.2.6). */
 const PERSON_WAIT_CLOSE_MS = 30 * 60_000
@@ -59,7 +61,7 @@ export type CarrierEvent = {
 export type CarrierOptions = {
   readonly store: GatewayStore
   readonly sessionsDirectory: string
-  readonly ensureHost: () => Promise<void>
+  readonly ensureHost: HostEnsure
   readonly connect: () => Promise<CarrierHostConnection>
   /** `session_wake.wake_limit`; 0 means no bound (A3.5.3). */
   readonly wakeLimit?: () => number
@@ -84,6 +86,12 @@ export type CarrierOptions = {
   readonly memoryHeadroom?: () => number | undefined
   /** The headroom a wake needs (`readWakeMemoryFloor` in production); `WAKE_MEMORY_FLOOR_BYTES` when absent. */
   readonly memoryFloor?: () => number
+  /**
+   * True while this process is a standalone terminal whose control endpoint for `durableId` is registering or
+   * registered. The carrier then still verifies the session's holder records name this process before it leaves the
+   * wake to this process's own drain.
+   */
+  readonly foregroundHolder?: (durableId: string) => boolean
   readonly schedule: (run: () => void, ms: number) => () => void
   readonly onEvent?: (event: CarrierEvent) => void
   /** A wake, takeover or look the carrier tends by itself threw; the row stays and the next sweep tries it again. */
@@ -146,10 +154,11 @@ export function createCarrier(options: CarrierOptions): Carrier {
   const serial = <T>(durableId: string, work: () => Promise<T>): Promise<T> => {
     const previous = chains.get(durableId) ?? Promise.resolve()
     const next = previous.then(work, work)
-    chains.set(
-      durableId,
-      next.catch(() => undefined),
-    )
+    const tail = next.catch(() => undefined)
+    chains.set(durableId, tail)
+    void tail.finally(() => {
+      if (chains.get(durableId) === tail) chains.delete(durableId)
+    })
     return next
   }
 
@@ -161,6 +170,16 @@ export function createCarrier(options: CarrierOptions): Carrier {
 
   const releaseOwn = async (entry: Carried): Promise<void> => {
     await entry.connection.request({ type: "release_attachment", sessionId: entry.sessionId }).catch(() => undefined)
+  }
+
+  /** #15279: the person's wait it declined for, so a sender's answer can name what its delivery waits behind. */
+  const recordPersonWait = async (durableId: string, sessionFile: string, view: EngineView): Promise<void> => {
+    await store.sessionWait.write({
+      durable_id: durableId,
+      wait: "waiting",
+      hold_kinds: view.personWaitKinds,
+      file_size: fileSize(sessionFile),
+    })
   }
 
   const recordHeld = async (durableId: string, sessionFile: string, view: EngineView): Promise<void> => {
@@ -249,7 +268,9 @@ export function createCarrier(options: CarrierOptions): Carrier {
       )
       if (!fresh.waitingForPerson) return { kind: "kept", reason: "working" }
       await entry.connection.request({ type: "close_session", sessionId: entry.sessionId })
-      await store.woken.end(fence)
+      await recordPersonWait(durableId, renewed.row.session_file, fresh)
+      // #15290: the queued rows are woken for again once the person's wait clears.
+      await store.woken.waitForPerson(fence)
       forget(entry)
       return { kind: "closed_waiting" }
     }
@@ -345,6 +366,19 @@ export function createCarrier(options: CarrierOptions): Carrier {
     }
   }
 
+  /**
+   * This process holds the session itself as a standalone terminal and its control endpoint is registering or
+   * registered for the durable id. Its own drain receives the queued rows, so a carrier wake must not take an
+   * opening lease for it: that lease would only start a host for a session the engine refuses as held (#17475)
+   * and gate that same drain (A3.1.5), splitting one recovery across turns.
+   */
+  const selfHeldForeground = (
+    durableId: string,
+    target: { readonly session_path: string; readonly cwd: string },
+  ): boolean =>
+    options.foregroundHolder?.(durableId) === true &&
+    heldByThisStandaloneProcess({ durableId, sessionPath: target.session_path, cwd: target.cwd })
+
   const wakeNow = async (durableId: string): Promise<CarrierWakeOutcome> => {
     if (carried.has(durableId)) {
       const entry = carried.get(durableId)
@@ -356,7 +390,8 @@ export function createCarrier(options: CarrierOptions): Carrier {
     if (target.retired !== undefined) {
       await settleClosedIntake(store, durableId, target.closed_at, target.retired.retired_at)
       const record = (await store.woken.list()).find((row) => row.durable_id === durableId)
-      if (record?.state === "requested") await store.woken.end({ durable_id: durableId, generation: record.generation })
+      if (record?.state === "requested")
+        await store.woken.end({ durable_id: durableId, generation: record.generation, requested: true })
       return { kind: "retired" }
     }
     const wait = await store.sessionWait.read({ durable_id: durableId })
@@ -369,11 +404,21 @@ export function createCarrier(options: CarrierOptions): Carrier {
         const record = (await store.woken.list()).find((row) => row.durable_id === durableId)
         if (record === undefined) return { kind: "nothing_queued" }
         if (record.state !== "requested") return { kind: "busy", code: "wake_in_progress" }
-        const ended = await store.woken.end({ durable_id: durableId, generation: record.generation })
+        const ended = await store.woken.end({ durable_id: durableId, generation: record.generation, requested: true })
         return ended.kind === "ended" ? { kind: "nothing_queued" } : { kind: "busy", code: "wake_in_progress" }
       }
       await store.woken.request({ durable_id: durableId, session_file: target.session_path })
       return { kind: "switched_off" }
+    }
+    // Leave this process's own foreground session to its control-endpoint drain: the durable request stays
+    // requested, and the wake after the drain admits the rows finds nothing queued and ends it (#17475).
+    if (selfHeldForeground(durableId, target)) return { kind: "busy", code: "foreground_holder" }
+    if (waitingSinceLastProbe(wait, target.session_path, store.now(), PERSON_WAIT_CLOSE_MS)) {
+      // #15290: still waiting for the person; the row stays requested and the sweep looks again at its next re-check.
+      const { row } = await store.woken.request({ durable_id: durableId, session_file: target.session_path })
+      if (row.state === "requested" && (row.next_attempt_at === null || row.next_attempt_at <= store.now()))
+        await store.woken.waitForPerson({ durable_id: durableId, generation: row.generation, requested: true })
+      return { kind: "waiting" }
     }
     const limit = options.wakeLimit?.() ?? 0
     if (limit > 0 && (await store.woken.wakeCount({ durable_id: durableId })) >= limit)
@@ -389,9 +434,18 @@ export function createCarrier(options: CarrierOptions): Carrier {
     const started = await store.woken.start({ durable_id: durableId })
     if (started.kind === "not_yet") return started
     if (started.kind !== "started") return { kind: "busy", code: "wake_in_progress" }
-    const fence = { durable_id: durableId, generation: started.row.generation }
+    return await finishOpening(durableId, started.row.generation, target.session_path, target.cwd)
+  }
 
-    const opened = await open(target.session_path, target.cwd)
+  // Taking over an unfinished open changes its owner, not the gate the receiver is waiting on.
+  const finishOpening = async (
+    durableId: string,
+    generation: number,
+    sessionPath: string,
+    cwd: string,
+  ): Promise<CarrierWakeOutcome> => {
+    const fence = { durable_id: durableId, generation }
+    const opened = await open(sessionPath, cwd)
     if (opened.kind !== "opened") {
       if (opened.kind === "refused" && (HELD_ELSEWHERE.has(opened.code) || DEFINITIVE.has(opened.code))) {
         await store.woken.end(fence)
@@ -402,25 +456,27 @@ export function createCarrier(options: CarrierOptions): Carrier {
       if (retry.kind === "lost_lease") return { kind: "busy", code: "wake_in_progress" }
       return { kind: "deferred", attempts: retry.row.attempts }
     }
-    const entry = carry(durableId, opened.connection, opened.sessionId, started.row.generation)
+    const entry = carry(durableId, opened.connection, opened.sessionId, generation)
+    // The host call can outlast the lease. Check ownership before changing wait state or wake counts.
+    if ((await store.woken.renew(fence)).kind === "lost_lease") {
+      await releaseOwn(entry)
+      forget(entry)
+      return { kind: "busy", code: "wake_in_progress" }
+    }
     if (opened.view.held) {
       if (opened.attached) await releaseOwn(entry)
       else await quietRelease(entry)
-      await recordHeld(durableId, target.session_path, opened.view)
+      await recordHeld(durableId, sessionPath, opened.view)
       await store.woken.end(fence)
       forget(entry)
       return { kind: "held" }
     }
     if (opened.view.waitingForPerson) {
-      // #15279: the person's wait it declined for, so a sender's answer can name what its delivery waits behind.
-      await store.sessionWait.write({
-        durable_id: durableId,
-        wait: "waiting",
-        hold_kinds: opened.view.personWaitKinds,
-        file_size: fileSize(target.session_path),
-      })
+      await recordPersonWait(durableId, sessionPath, opened.view)
       await releaseOwn(entry)
-      await store.woken.end(fence)
+      // #15290: the row stays requested for a re-check, so the sweep wakes the session once the person's wait clears;
+      // nothing else (no sweep over woken rows, no new intake, no restart) would wake it for the rows already queued.
+      await store.woken.waitForPerson(fence)
       forget(entry)
       return { kind: "waiting" }
     }
@@ -452,6 +508,16 @@ export function createCarrier(options: CarrierOptions): Carrier {
       await store.woken.end({ durable_id: durableId, generation: taken.row.generation })
       return
     }
+    // The expired lease belonged to a dead carrier for this process's own foreground session: end it so the store
+    // republishes the session's queued inbox markers to its drain, and open nothing (#17475).
+    if (selfHeldForeground(durableId, target)) {
+      await store.woken.end({ durable_id: durableId, generation: taken.row.generation })
+      return
+    }
+    if (taken.row.state === "opening") {
+      await finishOpening(durableId, taken.row.generation, target.session_path, target.cwd)
+      return
+    }
     const opened = await open(target.session_path, target.cwd)
     if (opened.kind !== "opened") return
     carry(durableId, opened.connection, opened.sessionId, taken.row.generation)
@@ -474,6 +540,26 @@ export function createCarrier(options: CarrierOptions): Carrier {
    * something opens the session, so the delivery would wait for the next send (#15674). A claim a live runtime holds is
    * left alone.
    */
+  const letGoDeadClaims = async (durableId: string, sessionPath: string | null): Promise<void> => {
+    await store.reconcile({
+      now: store.now(),
+      target_durable_id: durableId,
+      self: null,
+      ledger: { pending: [], emitted: [] },
+      session_path: sessionPath,
+    })
+  }
+
+  /**
+   * A claim its runtime died holding past its TTL, for a session nothing opens (#14558): the same reconcile a wake runs
+   * before it opens settles it applied when the transcript holds it and refused `expired` otherwise, without opening the
+   * session. A session file that is gone or ambiguous has no one transcript to read, so its rows settle expired.
+   */
+  const settleExpiredClaims = async (durableId: string): Promise<void> => {
+    const target = resolveWakeTarget(options.sessionsDirectory, durableId)
+    await letGoDeadClaims(durableId, target.kind === "found" ? target.session_path : null)
+  }
+
   const openAllowance = async (
     durableId: string,
     target: {
@@ -483,13 +569,7 @@ export function createCarrier(options: CarrierOptions): Carrier {
       readonly retired?: { readonly retired_at: number }
     },
   ): Promise<"open" | "switched_off" | "nothing_queued"> => {
-    await store.reconcile({
-      now: store.now(),
-      target_durable_id: durableId,
-      self: null,
-      ledger: { pending: [], emitted: [] },
-      session_path: target.session_path,
-    })
+    await letGoDeadClaims(durableId, target.session_path)
     const sameDevice = options.sameDevice?.(target.cwd) ?? false
     const remoteWake = options.remoteWake?.() ?? false
     let queued = false
@@ -513,7 +593,7 @@ export function createCarrier(options: CarrierOptions): Carrier {
     await sweepNow()
   }
 
-  /** Whether the timer still has work to tend: a woken row or a carried session (A3.1.4). */
+  /** Whether the timer still has work to tend: a woken row, a carried session, or a claimed delivery (A3.1.4, #14558). */
   const sweepNow = async (): Promise<boolean> => {
     if (stopped) return false
     const now = store.now()
@@ -531,7 +611,10 @@ export function createCarrier(options: CarrierOptions): Carrier {
       if (row.lease_expires_at !== null && row.lease_expires_at <= now)
         await serial(row.durable_id, () => takeOver(row.durable_id)).catch(report)
     }
-    return rows.length > 0 || carried.size > 0
+    const claims = await store.openClaims()
+    for (const durableId of claims.expired_targets)
+      await serial(durableId, () => settleExpiredClaims(durableId)).catch(report)
+    return rows.length > 0 || carried.size > 0 || claims.open
   }
 
   let timerArmed = false
@@ -557,12 +640,12 @@ export function createCarrier(options: CarrierOptions): Carrier {
   }
 
   // A3.1.4: every carrier runs a sweep when it starts, so rows a dead process left requested and leases that ran
-  // out are taken over by the successor without a wake of its own. With an empty table there is no timer: the one
-  // read that decided that arms nothing (#13455's delta review).
-  void store.woken
-    .list()
-    .then((rows) => {
-      if (rows.length > 0)
+  // out are taken over by the successor without a wake of its own, and claims a dead runtime left are settled at their
+  // TTL (#14558). With no woken row and no claim there is no timer: the reads that decided that arm nothing (#13455's
+  // delta review).
+  void Promise.all([store.woken.list(), store.openClaims()])
+    .then(([rows, claims]) => {
+      if (rows.length > 0 || claims.open)
         void sweepNow()
           .then((hasWork) => {
             if (hasWork) arm()
@@ -584,6 +667,7 @@ export function createCarrier(options: CarrierOptions): Carrier {
       stopped = true
       cancelTimer?.()
       await Promise.allSettled([...chains.values()])
+      cancelTimer?.()
       for (const entry of [...carried.values()]) forget(entry)
     },
   }

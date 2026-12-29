@@ -39,10 +39,10 @@ describe("#given a thread on device B #when a control tool names it as <device>/
       })
     })
 
-    test(`#given ${tool} and B missing this listing round #when the thread is B's name/thread name #then host_unavailable, never not_found`, async () => {
+    test(`#given ${tool} and B missing this listing round #when the thread is B's name/thread name #then device_unavailable, never not_found`, async () => {
       expect(await run(tool, { thread: `${B.name}/beta`, ...extra }, { incomplete: true })).toMatchObject({
         kind: "error",
-        error: { code: "host_unavailable", details: { reason: "listing_incomplete", devices: [B.id] } },
+        error: { code: "device_unavailable", details: { reason: "listing_incomplete", devices: [B.id] } },
       })
     })
   }
@@ -69,13 +69,13 @@ describe("#given <device>/<thread id> on B that B's listing does not show #when 
     [
       "B did not answer the probe",
       { probe: true, silent: [B.id] },
-      { code: "host_unavailable", details: { reason: "host_not_answering" } },
+      { code: "device_unavailable", details: { reason: "host_not_answering" } },
     ],
-    ["B cannot be asked", {}, { code: "host_unavailable", details: { reason: "wake_unavailable" } }],
+    ["B cannot be asked", {}, { code: "device_unavailable", details: { reason: "wake_unavailable" } }],
     [
       "B missed this listing round",
       { probe: true, incomplete: true },
-      { code: "host_unavailable", details: { reason: "listing_incomplete" } },
+      { code: "device_unavailable", details: { reason: "listing_incomplete" } },
     ],
   ] as const)("%s", async (_label, setup, error) => {
     expect(await run("thread_read", { thread: `${B.name}/${T.nowhere}` }, setup)).toMatchObject({
@@ -91,18 +91,39 @@ describe("#given <device>/<thread id> on B that B's listing does not show #when 
   })
 })
 
-describe("#given a closed copy of an id here while B lists it live #when a tool names the bare id #then B's live session is the target, never the copy", () => {
-  test("#given the closed copy here #when thread_read names the id #then B is asked and answers", async () => {
+// #15246: the stale copy here is never the target. #14910: the tools' permission shortcut approves a bare id from the
+// session file here, so the bare id never reaches B either; B's live session is reached as <device>/<id>, which asks.
+describe("#given a closed copy of an id here while B lists it live #when a tool names the id #then the copy is never the target and only <device>/<id> reaches B", () => {
+  for (const [tool, extra] of [
+    ["thread_read", {}],
+    ["thread_send", { message: "synthetic" }],
+  ] as const)
+    test(`#given the closed copy here #when ${tool} names the bare id #then ambiguous_target names B, nothing reaches B and nothing is queued for the copy`, async () => {
+      const two = createTwoDevices()
+      cleanups.push(two.cleanup)
+      expect(await two.run(tool, { thread: T.stale, ...extra })).toMatchObject({
+        kind: "error",
+        error: {
+          code: "ambiguous_target",
+          details: { reason: "approved_for_this_device" },
+          candidates: expect.arrayContaining([expect.objectContaining({ device: B.id })]),
+        },
+      })
+      expect(two.account.sent.filter((entry) => entry.device === B.id).length).toBe(0)
+      expect(two.tools.enqueuedFor(T.stale)).toBe(0)
+    })
+
+  test("#given the closed copy here #when thread_read names it as <device>/<id> #then B is asked and answers", async () => {
     const two = createTwoDevices()
     cleanups.push(two.cleanup)
-    expect(await two.run("thread_read", { thread: T.stale })).toMatchObject({ kind: "ok", device: B.id })
+    expect(await two.run("thread_read", { thread: `${B.id}/${T.stale}` })).toMatchObject({ kind: "ok", device: B.id })
     expect(two.account.sent.filter((entry) => entry.device === B.id).length).toBeGreaterThan(0)
   })
 
-  test("#given the closed copy here #when thread_send names the id #then B admits the message and nothing is queued for the copy", async () => {
+  test("#given the closed copy here #when thread_send names it as <device>/<id> #then B admits the message and nothing is queued for the copy", async () => {
     const two = createTwoDevices()
     cleanups.push(two.cleanup)
-    expect(await two.run("thread_send", { thread: T.stale, message: "synthetic" })).toMatchObject({
+    expect(await two.run("thread_send", { thread: `${B.id}/${T.stale}`, message: "synthetic" })).toMatchObject({
       kind: "ok",
       device: B.id,
     })

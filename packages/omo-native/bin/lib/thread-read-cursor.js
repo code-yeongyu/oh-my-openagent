@@ -17,20 +17,35 @@ export function encodeTranscriptCursor(cursor) {
 }
 
 const ENTRY_CURSOR_VERSION = "t3"
+/** An entry cursor of a window wider or narrower than the default (`limit`, #15146): `t3` plus the window. */
+const WINDOW_ENTRY_CURSOR_VERSION = "t4"
 /** Entry cursors earlier builds issued (`t2`: revision and one entry id); their positions mean something else now (#14180). */
 const RETIRED_CURSOR_VERSIONS = new Set(["t2"])
 
-export function encodeEntryCursor({ revision, before, floor }) {
-  return Buffer.from(`${ENTRY_CURSOR_VERSION}\n${revision}\n${before}\n${floor}`, "utf8").toString("base64url")
+export function encodeEntryCursor({ revision, before, floor, window }) {
+  const text =
+    window === undefined
+      ? `${ENTRY_CURSOR_VERSION}\n${revision}\n${before}\n${floor}`
+      : `${WINDOW_ENTRY_CURSOR_VERSION}\n${revision}\n${before}\n${floor}\n${window}`
+  return Buffer.from(text, "utf8").toString("base64url")
 }
 
 function parseEntry(text) {
   const parts = text.split("\n")
-  const [version = "", revision = "", before = "", floor = ""] = parts
+  const [version = "", revision = "", before = "", floor = "", window = ""] = parts
   if (!revision || !before) return null
   // A well-formed retired cursor is stale, not invalid (#14180).
   if (parts.length === 3 && RETIRED_CURSOR_VERSIONS.has(version)) return "retired"
-  return parts.length === 4 && version === ENTRY_CURSOR_VERSION && floor ? { revision, before, floor } : null
+  if (!floor) return null
+  if (parts.length === 4 && version === ENTRY_CURSOR_VERSION) return { revision, before, floor }
+  const size = Number(window)
+  return parts.length === 5 &&
+    version === WINDOW_ENTRY_CURSOR_VERSION &&
+    /^\d+$/.test(window) &&
+    size > 0 &&
+    size <= THREAD_TAIL_MAX_ITEMS
+    ? { revision, before, floor, window: size }
+    : null
 }
 
 function unpack(raw) {

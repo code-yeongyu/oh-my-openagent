@@ -41,16 +41,12 @@ export type WaiterArm = "first decision" | "after an event"
 export function followPendingRevivals(context: SchedulerContext, awaiting: AwaitingRevival, arm: WaiterArm): void {
   for (const [nodeId, taskId] of awaiting.tasks) {
     const folded = deferredSignal()
+    const task = { nodeId, selfResumed: false, folded: folded.promise, resolveFolded: folded.resolve }
     context.attachedTaskIds.set(nodeId, taskId)
-    context.attachedTasks.set(nodeId, {
-      nodeId,
-      selfResumed: false,
-      settled: revivalSettlement(context, nodeId, taskId, awaiting.revivals, arm),
-      folded: folded.promise,
-      resolveFolded: folded.resolve,
-    })
+    context.attachedTasks.set(nodeId, task)
+    context.settlements.attach(task, revivalSettlement(context, nodeId, taskId, awaiting.revivals, arm))
   }
-  context.resolveSettlementChanged()
+  context.settlements.changed()
 }
 
 async function revivalSettlement(
@@ -63,10 +59,7 @@ async function revivalSettlement(
   for (let awaitEvent = arm === "after an event"; ; awaitEvent = true) {
     if (awaitEvent) {
       // A cancelled or suspended scheduler stops listening; its settle loop has already returned.
-      const woken = await Promise.race([
-        revivals.changed().then(() => true),
-        context.cancellationRequested.then(() => false),
-      ])
+      const woken = await context.settlements.wakeOrCancelled(revivals.changed())
       if (!woken) return new Promise<AttachedTaskSettlement>(() => undefined)
     }
     const record = context.taskManager.get(taskId)

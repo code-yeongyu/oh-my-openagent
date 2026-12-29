@@ -8,7 +8,7 @@
 // rather than passes. The pinned sets below are the detector's own output; update them only with a security review.
 import { describe, expect, test } from "bun:test"
 import { readFileSync } from "node:fs"
-import { join, relative } from "node:path"
+import { join, relative, resolve } from "node:path"
 import { parseSync } from "oxc-parser"
 import { spawnCallSites } from "./spawn-call-sites"
 
@@ -46,8 +46,8 @@ const SPAWN_IMPORTERS = [
   "packages/account-core/src/secret-service-lock.ts",
   // Windows only: the process token's user SID through whoami (the account behind a principal, #15571).
   "packages/omo-senpi/src/components/process-account.ts",
-  "packages/omo-senpi/src/components/thread/addressing.ts",
   "packages/omo-senpi/src/components/thread/gateway/provenance-resolver.ts",
+  "packages/omo-senpi/src/components/thread/workspace-root.ts",
   "packages/utils/src/runtime/spawn.ts",
 ]
 // Rule 2: `Bun.spawn`, `Bun.spawnSync` and `Bun.$` need no import; no reachable source names them.
@@ -98,7 +98,7 @@ const SPAWN_CALL_SITES = [
   "packages/account-core/src/keychain-helper/signature.ts: verifyWithCodesign(path; requirement)",
   "packages/account-core/src/keychain-helper/store-binding.ts: packages/account-core/src/keychain-helper/darwin-backend.ts#guardHelperlessRead(key.service; key.name)",
   'packages/account-core/src/keystore.ts: createSealedStore(api; "omo-cli")',
-  "packages/account-core/src/keystore.ts: packages/account-core/src/keychain-helper/store-binding.ts#bindKeychainHelper({platform,namespace,secrets,key,background,origin,notice,pending,...}; -)",
+  "packages/account-core/src/keystore.ts: packages/account-core/src/keychain-helper/store-binding.ts#bindKeychainHelper({platform,namespace,secrets,key,ownHome,background,origin,notice,pending,...}; -)",
   'packages/account-core/src/secret-service-lock.ts: gdbus([ "--object-path", "/org/freedesktop/secrets", "--method", "org.freedesktop.Secret.Service.Unlock", `[\'${DEFAULT_COLLECTION}\']`, ]; UNLOCK_TIMEOUT_MS)',
   'packages/account-core/src/secret-service-lock.ts: gdbus([ "--object-path", DEFAULT_COLLECTION, "--method", "org.freedesktop.DBus.Properties.Get", "org.freedesktop.Secret.Collection", "Locked", ]; timeoutMs)',
   "packages/account-core/src/secret-service-lock.ts: readLocked(PROBE_TIMEOUT_MS; -)",
@@ -107,14 +107,16 @@ const SPAWN_CALL_SITES = [
   "packages/omo-senpi/src/components/process-account.ts: node:child_process#execFileSync(file; args)",
   "packages/omo-senpi/src/components/process-account.ts: readProcessAccount(systemSource(); -)",
   'packages/omo-senpi/src/components/process-account.ts: source.run(whoami; ["/user", "/fo", "csv", "/nh"])',
-  "packages/omo-senpi/src/components/thread/addressing.ts: gitWorktreeRoot(dir; -)",
-  "packages/omo-senpi/src/components/thread/addressing.ts: gitWorktreeRoot(root; -)",
-  'packages/omo-senpi/src/components/thread/addressing.ts: node:child_process#execFileSync("git"; ["-C", dir, "rev-parse", "--show-toplevel"])',
+  "packages/omo-senpi/src/components/thread/addressing.ts: packages/omo-senpi/src/components/thread/workspace-root.ts#gitWorktreeRoot(dir; -)",
+  "packages/omo-senpi/src/components/thread/addressing.ts: packages/omo-senpi/src/components/thread/workspace-root.ts#gitWorktreeRoot(root; -)",
   'packages/omo-senpi/src/components/thread/gateway/provenance-resolver.ts: execGitFile(["remote", "get-url", "origin"]; {cwd,env,timeoutMs})',
   'packages/omo-senpi/src/components/thread/gateway/provenance-resolver.ts: node:child_process#execFile("git"; [...args])',
   "packages/omo-senpi/src/components/thread/gateway/provenance-resolver.ts: originRemote(cwd; env)",
   "packages/omo-senpi/src/components/thread/tools/internals.ts: packages/omo-senpi/src/components/thread/addressing.ts#workspaceDirectories(root; -)",
   "packages/omo-senpi/src/components/thread/tools/internals.ts: sendAddressBook(options; view)",
+  "packages/omo-senpi/src/components/thread/workspace-root.ts: lookupWorktreeRoot(dir; -)",
+  "packages/omo-senpi/src/components/thread/workspace-root.ts: lookupWorktreeRoot(dir; -)",
+  'packages/omo-senpi/src/components/thread/workspace-root.ts: node:child_process#execFileSync("git"; ["-C", dir, "rev-parse", "--show-toplevel"])',
   "packages/utils/src/runtime/spawn.ts: bun.spawn(cmd; createBunSpawnOptions(options))",
   "packages/utils/src/runtime/spawn.ts: bun.spawnSync(cmd; createBunSpawnOptions(options))",
   "packages/utils/src/runtime/spawn.ts: node:child_process#spawn(bin; args)",
@@ -148,8 +150,18 @@ async function graph(root: string): Promise<Record<string, Input>> {
   const inputs = built.metafile?.inputs
   if (inputs === undefined || Object.keys(inputs).length === 0)
     throw new Error(`the bundler returned no module graph for ${root}`)
+  // Bun.build's metafile paths (input keys and their import entries) are relative to process.cwd(),
+  // not to the `root` option, so normalize every file path to repo-root-relative; scheme-prefixed
+  // and bare specifiers stay as written. The pinned sets below then match from any cwd (#15090).
+  const toRepoPath = (path: string): string =>
+    path.startsWith("node:") || path.startsWith("bun:") || !/[\\/]/.test(path)
+      ? path
+      : relative(repoRoot, resolve(process.cwd(), path)).replaceAll("\\", "/")
   return Object.fromEntries(
-    Object.entries(inputs).map(([file, input]) => [relative(repoRoot, at(file)).replaceAll("\\", "/"), input]),
+    Object.entries(inputs).map(([file, input]) => [
+      toRepoPath(resolve(process.cwd(), file)),
+      { ...input, imports: input.imports.map((entry) => ({ ...entry, path: toRepoPath(entry.path) })) },
+    ]),
   )
 }
 

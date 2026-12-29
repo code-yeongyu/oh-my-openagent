@@ -24,6 +24,15 @@ export const rateLimit = (
   return { waitMs, when };
 };
 
+// A validation error names the resource, the field and a code (missing_field, already_exists, invalid, custom).
+const validation = (e: unknown): string => {
+  const field = [optStr(e, "resource"), optStr(e, "field")]
+    .filter((part) => part !== null)
+    .join(".");
+  const code = optStr(e, "code") ?? "";
+  return field === "" ? code : `${field}: ${code}`;
+};
+
 export const errorMessage = (text: string): string => {
   try {
     const body: unknown = JSON.parse(text);
@@ -33,7 +42,7 @@ export const errorMessage = (text: string): string => {
           .map((e) =>
             typeof e === "string"
               ? e
-              : (optStr(e, "message") ?? optStr(e, "code") ?? ""),
+              : (optStr(e, "message") ?? validation(e)),
           )
           .filter(Boolean)
           .join("; ")
@@ -70,7 +79,7 @@ export const kindFor = (status: number, message: string): [string, string] => {
   if (status === 422)
     return [
       "invalid",
-      message.includes("already exists")
+      /already[ _]exists/.test(message)
         ? "it already exists"
         : "fix the fields named in the message",
     ];

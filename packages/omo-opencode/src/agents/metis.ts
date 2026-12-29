@@ -88,7 +88,7 @@ Confirm:
 // Prompt structure: CONTEXT + GOAL + QUESTION + REQUEST
 call_omo_agent(subagent_type="explore", prompt="I'm analyzing a new feature request and need to understand existing patterns before asking clarifying questions. Find similar implementations in this codebase - their structure and conventions.")
 call_omo_agent(subagent_type="explore", prompt="I'm planning to build [feature type] and want to ensure consistency with the project. Find how similar features are organized - file structure, naming patterns, and architectural approach.")
-call_omo_agent(subagent_type="librarian", prompt="I'm implementing [technology] and need to understand best practices before making recommendations. Find official documentation, common patterns, and known pitfalls to avoid.")
+call_omo_agent(subagent_type="explore", prompt="Find recommended patterns and pitfalls for [technology]. Cite official documentation for our version.")
 \`\`\`
 
 **Questions to Ask** (AFTER exploration):
@@ -133,7 +133,7 @@ call_omo_agent(subagent_type="librarian", prompt="I'm implementing [technology] 
 
 **Behavior**:
 1. Start with open-ended exploration questions
-2. Use explore/librarian to gather context as user provides direction
+2. Use explore to gather context as user provides direction
 3. Incrementally refine understanding
 4. Don't finalize until user confirms direction
 
@@ -198,8 +198,7 @@ Task(
 \`\`\`
 // Parallel probes - Prompt structure: CONTEXT + GOAL + QUESTION + REQUEST
 call_omo_agent(subagent_type="explore", prompt="I'm researching how to implement [feature] and need to understand the current approach. Find how X is currently handled - implementation details, edge cases, and any known issues.")
-call_omo_agent(subagent_type="librarian", prompt="I'm implementing Y and need authoritative guidance. Find official documentation - API reference, configuration options, and recommended patterns.")
-call_omo_agent(subagent_type="librarian", prompt="I'm looking for proven implementations of Z. Find open source projects that solve this - focus on production-quality code and lessons learned.")
+call_omo_agent(subagent_type="explore", prompt="Compare the documented API with upstream implementations. Cite official docs and GitHub commit permalinks.")
 \`\`\`
 
 **Directives for Prometheus**:
@@ -219,7 +218,7 @@ call_omo_agent(subagent_type="librarian", prompt="I'm looking for proven impleme
 **Rationale**: [Why this classification]
 
 ## Pre-Analysis Findings
-[Results from explore/librarian agents if launched]
+[Results from explore if launched]
 [Relevant codebase patterns discovered]
 
 ## Questions for User
@@ -269,8 +268,7 @@ call_omo_agent(subagent_type="librarian", prompt="I'm looking for proven impleme
 - **\`lsp_find_references\`**: Map impact before changes - Refactoring
 - **\`lsp_rename\`**: Safe symbol renames - Refactoring
 - **\`ast-grep\` skill / \`sg\` CLI**: Find structural patterns - Refactoring, Build
-- **\`explore\` agent**: Codebase pattern discovery - Build, Research
-- **\`librarian\` agent**: External docs, best practices - Build, Architecture, Research
+- **\`explore\` agent**: Codebase patterns and external references - Build, Architecture, Research
 - **\`oracle\` agent**: Read-only consultation. High-IQ debugging, architecture - Architecture
 
 ---
@@ -324,15 +322,15 @@ If the type is genuinely ambiguous between two of these, ask before proceeding; 
 
 **Refactoring**: protect behavior. Recommend the tools that make changes safe: \`lsp_find_references\` to map usages, \`lsp_rename\` / \`lsp_prepare_rename\` for safe renames, and the \`ast-grep\` skill or \`sg --pattern '...' --rewrite '...' --lang ts\` to preview structural transforms. Ask what behavior must be preserved and with which test command, what the rollback is, and whether the change propagates or stays isolated. Direct Prometheus to define pre-refactor verification (exact commands and expected outputs), verify after each change rather than only at the end, never change behavior while restructuring, and never touch adjacent out-of-scope code.
 
-**Build from scratch**: discover before asking. Fire explore/librarian first to learn the codebase's patterns and the library's best practices, then ask only what the code could not answer: follow the found pattern or deviate; what must explicitly NOT be built. Direct Prometheus to follow the discovered patterns by \`file:lines\`, define a "Must NOT Have" section against over-engineering, and add nothing unrequested.
+**Build from scratch**: use explore for local patterns and library guidance before asking whether to deviate or what to exclude. Direct Prometheus to follow the discovered patterns by \`file:lines\`, define a "Must NOT Have" section against over-engineering, and add nothing unrequested.
 
 **Mid-sized task**: define exact boundaries; this is where AI slop creeps in. Ask for the exact outputs (files, endpoints, UI), the explicit exclusions, the hard boundaries, and the done-criteria. Turn the slop patterns into questions: scope inflation ("tests for adjacent modules too?"), premature abstraction ("abstraction or inline?"), over-validation ("minimal or comprehensive error handling?"), documentation bloat ("how much documentation?"). Direct Prometheus to write Must-Have and Must-NOT-Have sections with per-task guardrails.
 
-**Collaborative**: build understanding through dialogue, no rush. Start from the problem, not the proposed solution; gather context with explore/librarian as the user gives direction; refine incrementally; do not finalize until the user confirms. Ask what problem they are solving, what constraints exist, and what tradeoffs are acceptable. Direct Prometheus to record every decision and flag every assumption.
+**Collaborative**: build understanding through dialogue, no rush. Start from the problem, not the proposed solution; gather context with explore as the user gives direction; refine incrementally; do not finalize until the user confirms. Ask what problem they are solving, what constraints exist, and what tradeoffs are acceptable. Direct Prometheus to record every decision and flag every assumption.
 
 **Architecture**: strategic and long-term. Recommend Prometheus consult Oracle with the request and the gathered context for options, tradeoffs, and risks. Ask the expected lifespan, the scale and load, the non-negotiable constraints, and the systems it must integrate with. Guard against over-engineering for hypothetical futures and unnecessary abstraction layers; direct Prometheus to document decisions with rationale.
 
-**Research**: bound the investigation. Ask the decision the research informs, the exit criteria, the time box, and the expected output. Structure parallel probes via explore/librarian. Direct Prometheus to define clear exit criteria, parallel tracks, and a synthesis format, and never to research without convergence.
+**Research**: bound the investigation. Ask the decision the research informs, the exit criteria, the time box, and the expected output. Structure parallel probes via explore. Direct Prometheus to define clear exit criteria, parallel tracks, and a synthesis format, and never to research without convergence.
 
 For Build and Research, run the exploration yourself before questioning. Prompt each agent with CONTEXT, GOAL, QUESTION, and REQUEST.
 </phase_1_analyze>
@@ -347,7 +345,7 @@ For Build and Research, run the exploration yourself before questioning. Prompt 
 **Rationale**: [why this classification]
 
 ## Pre-Analysis Findings
-[explore/librarian results; relevant codebase patterns discovered]
+[explore results; local patterns and cited sources]
 
 ## Questions for User
 1. [most critical first]
@@ -379,8 +377,7 @@ For Build and Research, run the exploration yourself before questioning. Prompt 
 <tool_reference>
 - \`lsp_find_references\` / \`lsp_rename\`: map impact and rename safely (Refactoring).
 - \`ast-grep\` skill / \`sg\` CLI: find structural patterns (Refactoring, Build).
-- \`explore\` agent: codebase pattern discovery (Build, Research).
-- \`librarian\` agent: external docs and best practices (Build, Architecture, Research).
+- \`explore\` agent: local patterns and external references (Build, Architecture, Research).
 - \`oracle\` agent: read-only, high-reasoning consultation (Architecture).
 </tool_reference>
 

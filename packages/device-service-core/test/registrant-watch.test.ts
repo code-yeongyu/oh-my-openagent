@@ -125,3 +125,37 @@ test("#given a stopped watch #when its pending settle would run #then it was can
   expect(w.settles).toEqual([])
   expect(w.changes()).toBe(0)
 })
+
+test("#given a stopped watch #when a buffered OS watch callback or error fires afterwards #then onChange is not called and no watcher is re-armed", () => {
+  const root = mkdtempSync(join(tmpdir(), "rw-"))
+  dirs.push(root)
+  const stateDir = join(root, "device-service")
+  mkdirSync(stateDir)
+  const endpoint = join(stateDir, "service.sock")
+  writeFileSync(endpoint, "")
+
+  let listener: ((event: string, name: string | null) => void) | undefined
+  let onError: (() => void) | undefined
+  let armCount = 0
+  let changes = 0
+  const stop = watchEndpointFile(endpoint, () => (changes += 1), {
+    watch: (_target, cb) => {
+      armCount += 1
+      listener = cb
+      return {
+        close: () => undefined,
+        on: (event: string, fn: () => void) => {
+          if (event === "error") onError = fn
+        },
+      } as unknown as FSWatcher
+    },
+    schedule: () => () => undefined,
+  })
+
+  stop()
+  listener?.("rename", "service.sock")
+  onError?.()
+
+  expect(changes).toBe(0)
+  expect(armCount).toBe(1)
+})

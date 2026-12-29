@@ -155,11 +155,40 @@ final class LoadDelegate: NSObject, WKNavigationDelegate {
     }
 }
 
+// Closing the last window does not end the WebKit client. Keep the cleanup wait outside that client so its XPC
+// connections can close. The child inherits stdout (including READY with its own pid) and stderr.
+func supervise(report: String) throws -> Never {
+    let input = Pipe()
+    let stopped = DispatchSemaphore(value: 0)
+    let child = Process()
+    child.executableURL = Bundle.main.executableURL
+    child.arguments = ["--window-host", report]
+    child.standardInput = input
+    child.terminationHandler = { _ in stopped.signal() }
+    try child.run()
+    while let line = readLine(), line != "quit" {
+        input.fileHandleForWriting.write(Data("\(line)\n".utf8))
+    }
+    let outcome = WebKitTempCleanup.run(bound: 20, fixture: child.processIdentifier, stopHost: { deadline in
+        input.fileHandleForWriting.closeFile()
+        return stopped.wait(timeout: deadline) == .success && child.terminationStatus == 0
+    })
+    switch outcome {
+    case .failed(let reason):
+        FileHandle.standardError.write(Data("HERMETIC_CLEANUP_FAILED \(reason)\n".utf8))
+        exit(4)
+    case .clean(let owned, let holders):
+        FileHandle.standardError.write(Data("WEBKIT_HELPERS_WAITED owned=\(owned) holders=\(holders)\n".utf8))
+        exit(0)
+    }
+}
+
 let arguments = CommandLine.arguments
-guard arguments.count == 3, arguments[1] == "--report" else {
+guard arguments.count == 3, ["--report", "--window-host"].contains(arguments[1]) else {
     FileHandle.standardError.write(Data("usage: Conformance Fixture --report <path>\n".utf8))
     exit(2)
 }
+if arguments[1] == "--report" { try supervise(report: arguments[2]) }
 let app = NSApplication.shared
 app.setActivationPolicy(.regular)
 let host = Host(reportPath: arguments[2])
@@ -181,16 +210,7 @@ host.openWindow {
             DispatchQueue.main.async {
                 for entry in host.windows { entry.window.close() }
                 host.windows.removeAll()
-                DispatchQueue.global().async {
-                    let outcome = WebKitTempCleanup.run(bound: 20)
-                    DispatchQueue.main.async {
-                        if case .failed(let reason) = outcome {
-                            FileHandle.standardError.write(Data("HERMETIC_CLEANUP_FAILED \(reason)\n".utf8))
-                            exit(4)
-                        }
-                        NSApp.terminate(nil)
-                    }
-                }
+                NSApp.terminate(nil)
             }
         }.start()
     }

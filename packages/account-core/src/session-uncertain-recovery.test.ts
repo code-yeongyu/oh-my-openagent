@@ -21,7 +21,9 @@ const initial: OwnedCredential = {
   },
 }
 
-function world() {
+// `grace` is the service's REFRESH_RETRY_GRACE: `on` serves a keyed retry inside the window; `observe` (production at
+// omo-service infra/Pulumi.prod.yaml) answers every replay as reuse, as `off` does.
+function world(grace: "on" | "observe" = "on") {
   let wallTimeMs = 1_900_000_000_000
   let continuousTimeMs = 100_000
   let bootId = "boot-A"
@@ -39,6 +41,7 @@ function world() {
     if (row.usedAt !== undefined) {
       const successor = row.successor === undefined ? undefined : rows.get(row.successor)
       if (
+        grace === "on" &&
         key !== null &&
         row.key === key &&
         wallTimeMs - row.usedAt <= 60_000 &&
@@ -128,6 +131,23 @@ test("lost-answer recovery across restart preserves the complete immutable attem
   expect(eligibleAttempt(original, origin, initial.owner, initial.refreshToken, w.reading())).toMatchObject(original)
 })
 
+// #16992: terms_not_accepted is a definitive refusal of this transmission; the token was not consumed, so the record is
+// left exactly as it was before the send and the next refresh after the Terms are accepted rotates normally.
+test("a terms_not_accepted refusal leaves the record as it was and a retry after acceptance rotates", async () => {
+  const w = world()
+  let accepted = false
+  const rotate = (current: OwnedCredential, attempt: RefreshAttempt) => {
+    if (!accepted) throw new ApiRefusal("terms_not_accepted", 403)
+    return w.rotate(current, attempt)
+  }
+  await expect(w.refresh({ rotate })).rejects.toMatchObject({ code: "terms_not_accepted", status: 403 })
+  expect(w.current()).toEqual(initial)
+  accepted = true
+  const successor = await w.refresh({ rotate })
+  expect(successor.owner.generation).toBe(8)
+  expect(successor.refreshAttempt).toBeUndefined()
+})
+
 test.each([
   "missing",
   "malformed",
@@ -140,7 +160,6 @@ test.each([
   "boot",
   "expired",
   "exhausted",
-  "rollback",
   "sleep",
   "clock-loss",
 ] as const)("%s proof never sends or generates another attempt", async (change) => {
@@ -181,9 +200,6 @@ test.each([
     case "exhausted":
       raw = { ...attempt, state: "exhausted" }
       break
-    case "rollback":
-      w.wall(-1)
-      break
     case "sleep":
       w.advance(120_000)
       break
@@ -197,6 +213,30 @@ test.each([
   })
   expect(w.sends).toHaveLength(0)
   expect(w.current().refreshAttempt).toEqual(raw)
+})
+
+// desktop#8613: an NTP step after wake ended recovery without a send, so the desktop signed out. The continuous clock
+// decides; under production's `observe` the same retry is refused as reuse, which the client takes as terminal.
+test.each([
+  ["on", 2000],
+  ["on", -2000],
+  ["observe", 2000],
+] as const)("after wake with %s grace, a %i ms wall step still resends the same key once", async (grace, step) => {
+  const w = world(grace)
+  await expect(
+    w.refresh({
+      rotate: async (current, attempt) => {
+        await w.rotate(current, attempt)
+        throw new RequestFailure(false)
+      },
+    }),
+  ).rejects.toMatchObject({ retryable: true })
+  w.advance(5000)
+  w.wall(step)
+  if (grace === "on") expect(await w.refresh()).toMatchObject({ owner: { generation: 8 } })
+  else await expect(w.refresh()).rejects.toMatchObject({ code: "reauth_required", deviceRevoked: true })
+  expect(w.sends).toHaveLength(2)
+  expect(w.sends[1]).toEqual(w.sends[0])
 })
 
 test("a wall correction cannot hide a sleep past the deadline", async () => {

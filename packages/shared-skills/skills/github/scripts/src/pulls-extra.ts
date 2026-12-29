@@ -5,6 +5,7 @@ import { limitField, numberField, reads, repoField, writes } from "./fields.ts";
 import type { GitHub } from "./http.ts";
 import { checkoutOp } from "./pr-checkout.ts";
 import { pullNodeId } from "./pulls-read.ts";
+import { requireFullSha } from "./merge.ts";
 import { at, bool, nodes, num, optStr, str } from "./read.ts";
 import { byNumber, statusSearch } from "./status-search.ts";
 
@@ -50,6 +51,7 @@ export const pullExtraOps = (gh: GitHub) => ({
     }),
     annotations: writes,
     run: async ({ repo, number, rebase, expectedHeadSha }) => {
+      requireFullSha("expectedHeadSha", expectedHeadSha);
       const r = await gh.repo(repo);
       const pr = await pullNodeId(gh, r.full, number);
       const method = rebase === true ? "REBASE" : "MERGE";
@@ -127,7 +129,7 @@ export const pullExtraOps = (gh: GitHub) => ({
     run: async ({ repo, branch, conflicts, limit }) => {
       const r = await gh.repo(repo);
       const scope = `repo:${r.full} is:pr is:open`;
-      const { data, user, hits } = await statusSearch(gh, {
+      const { data, user, hits, truncated } = await statusSearch(gh, {
         groups: {
           created: `${scope} author:@me`,
           reviewRequested: `${scope} review-requested:@me`,
@@ -154,6 +156,7 @@ export const pullExtraOps = (gh: GitHub) => ({
       return {
         repo: r.full,
         user,
+        truncated,
         items: byNumber(
           [...branchHits, ...hits],
           statusPull(conflicts === true),

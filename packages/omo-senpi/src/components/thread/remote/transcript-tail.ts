@@ -1,4 +1,4 @@
-import type { ContextTail } from "../paged-reader"
+import { CONTEXT_TAIL_MESSAGES, type ContextTail } from "../paged-reader"
 import { contextTail } from "./context-tail"
 import { replyData } from "./remote-ops"
 import type { JsonObject, RemoteCommandOutcome, RemoteSessionsPort, SessionProjector } from "./ports"
@@ -78,18 +78,24 @@ export async function readContextTail(
   device: string,
   sessionId: string,
   project: SessionProjector,
+  window: number = CONTEXT_TAIL_MESSAGES,
 ): Promise<ContextTailRead> {
   if (unpaged.get(port)?.has(device) === true) return { kind: "unsupported" }
   const sessions = kept.get(port) ?? new Map<string, Kept>()
   kept.set(port, sessions)
   const key = `${device}\0${sessionId}`
   const page = async (rpc: JsonObject): Promise<Page | Refusal> => {
-    const outcome = await port.sessionCommand(device, sessionId, {
-      type: "get_entries",
+    const outcome = await port.sessionCommand(
+      device,
       sessionId,
-      maxBytes: PAGE_BYTES,
-      ...rpc,
-    })
+      {
+        type: "get_entries",
+        sessionId,
+        maxBytes: PAGE_BYTES,
+        ...rpc,
+      },
+      { direct: true },
+    )
     return outcome.kind === "ok" ? pageOf(replyData(outcome.response)) : outcome
   }
   const failed = (outcome: Refusal): ContextTailRead => {
@@ -135,7 +141,7 @@ export async function readContextTail(
   for (;;) {
     let status: ReturnType<typeof contextTail>
     try {
-      status = contextTail(entries, leaf, complete, project)
+      status = contextTail(entries, leaf, complete, project, window)
     } catch {
       // Entries this side's projector cannot read: the holder's own get_messages answers instead.
       sessions.delete(key)

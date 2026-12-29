@@ -259,7 +259,7 @@ For short, URL-safe IDs (~12 bytes, sortable) use `rs/xid` — Kubernetes-style.
 Stdlib `crypto/*` for everything. For password hashing, **argon2id is the 2026 standard** — bcrypt is acceptable but argon2 is OWASP's recommendation since 2023.
 
 ```go
-import "github.com/alecthomas/argon2id"
+import "github.com/alexedwards/argon2id"
 hash, err := argon2id.CreateHash("password", argon2id.DefaultParams)
 ```
 
@@ -291,7 +291,7 @@ Go's data-science story is intentionally thin. For heavy data work, write the pi
 | HTTP mocks | `h2non/gock` for outbound, stdlib `httptest` for inbound |
 | Integration containers | `testcontainers/testcontainers-go` |
 | Goroutine leak | `go.uber.org/goleak` |
-| Benchmarks | stdlib `testing.B` + `perf.dev/benchstat` |
+| Benchmarks | stdlib `testing.B` + `golang.org/x/perf/cmd/benchstat` |
 
 See `testing.md` for canonical patterns.
 

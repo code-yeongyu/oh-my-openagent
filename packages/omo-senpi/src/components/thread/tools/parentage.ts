@@ -49,7 +49,7 @@ export async function withParentage(
       return {
         kind: "error",
         error: {
-          code: "host_unavailable",
+          code: "device_unavailable",
           message: `children_of needs this device's record of who opened each thread, and it could not be read: ${reason}`,
           next_action: "List again without children_of, or retry once the gateway store answers.",
         },

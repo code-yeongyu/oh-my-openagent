@@ -6,7 +6,17 @@ import { join } from "node:path"
 
 import { GATEWAY_MIGRATIONS } from "./schema"
 import { Sql, type SqliteConnection } from "./sql"
-import { inCheckedSnapshot, listDeliveries, migrate, type StoreContext, transaction, write } from "./store-ops"
+import { threadOpeners } from "./store-ledger-ops"
+import {
+  inCheckedSnapshot,
+  listDeliveries,
+  migrate,
+  receiptOutcome,
+  receiptOutcomes,
+  type StoreContext,
+  transaction,
+  write,
+} from "./store-ops"
 import { settled } from "./testing/settled"
 
 // Every store op checks the schema and reads its data in one SQLite snapshot, and every write checks again under its
@@ -151,4 +161,71 @@ test("#given an op's snapshot older than another process's commit #when the op w
   expect(result).toEqual({ value: 1 })
   expect(meta("other")).toEqual({ value: "first" })
   expect(meta("mine")).toEqual({ value: "second" })
+})
+
+async function outcomeStore() {
+  const store = await fileStore()
+  store.other(`
+    INSERT INTO deliveries (delivery_id, target_durable_id, seq, sender, envelope, body, bytes, mode_requested, state, root_id, hop, created_at, updated_at, expires_at)
+    VALUES
+      ('waiting', 'B', 1, 'cli:501', '{"provenance":{"workspace":"qa","project":"qa"}}', 'first', 5, 'auto', 'queued', 'root', 1, 0, 0, 100),
+      ('done', 'B', 2, 'cli:501', '{"provenance":{"workspace":"qa","project":"qa"}}', 'next', 4, 'auto', 'applied', 'root', 1, 0, 0, 100)`)
+  const request = { now: 10, principal: "cli:501", target_durable_id: "B", delivery_id: "done" }
+  return { ...store, request }
+}
+
+test("#given a receipt batch has left its read snapshot to reconcile a queue #when the schema changes between items #then the next result checks the new schema first", async () => {
+  const { ctx, before, other, request } = await outcomeStore()
+  let reconciling = false
+  before.exec = (sql) => {
+    if (sql === "BEGIN IMMEDIATE") reconciling = true
+    if (sql === "COMMIT" && reconciling) {
+      reconciling = false
+      before.all = once(() => other(`ALTER TABLE deliveries RENAME COLUMN body TO body_next; ${INCOMPATIBLE}`))
+    }
+  }
+  const result = await settled(
+    inCheckedSnapshot(ctx, () => receiptOutcomes(ctx, [{ ...request, delivery_id: "waiting" }, request])),
+  )
+  expect(result.error).toMatchObject({ code: "gateway_schema_too_new" })
+})
+
+test("#given a checked snapshot of a completed delivery #when another writer prunes the row #then the next read sees the deletion", async () => {
+  const { ctx, before, other, request } = await outcomeStore()
+  const prune = once(() => other("DELETE FROM deliveries WHERE delivery_id = 'done'"))
+  before.all = (sql) => {
+    if (sql.includes("FROM deliveries")) prune()
+  }
+  const read = () => inCheckedSnapshot(ctx, () => receiptOutcome(ctx, request))
+  expect(await read()).toEqual({ kind: "applied" })
+  expect(await read()).toEqual({ kind: "outcome_unavailable" })
+})
+
+test("#given a listing during a hand-over #then one opener query reads the newest creator in the checked snapshot", async () => {
+  const { ctx, before, other } = await fileStore()
+  other(`INSERT INTO thread_creations (creator_durable_id, created_durable_id, created_at, creator_device) VALUES
+    ('first', 'child', 7, 'dev-a'), ('second', 'child', 7, 'dev-b'), ('older', 'child', 3, NULL),
+    ('lead', 'peer', 5, NULL), ('lead', 'outside', 1, NULL)`)
+  const ids = ["peer", "child", ...Array.from({ length: 1000 }, (_, i) => `missing-${i}`), "child"]
+  let selects = 0
+  const openers = await inCheckedSnapshot(ctx, () => {
+    other("UPDATE thread_creations SET creator_durable_id = 'successor' WHERE creator_durable_id = 'second'")
+    before.all = () => {
+      selects++
+    }
+    return threadOpeners(ctx, ids)
+  })
+  expect(openers).toEqual({
+    child: { creator_durable_id: "second", creator_device: "dev-b", created_at: 7 },
+    peer: { creator_durable_id: "lead", creator_device: null, created_at: 5 },
+  })
+  expect(selects).toBe(1)
+  await inCheckedSnapshot(ctx, () => {
+    expect(threadOpeners(ctx, [])).toEqual({})
+    expect(threadOpeners(ctx, ["outside-list"])).toEqual({})
+    expect(threadOpeners(ctx, ["child"])).toEqual({
+      child: { creator_durable_id: "successor", creator_device: "dev-b", created_at: 7 },
+    })
+  })
+  expect((await inCheckedSnapshot(ctx, () => threadOpeners(ctx, ids))).child.creator_durable_id).toBe("successor")
 })

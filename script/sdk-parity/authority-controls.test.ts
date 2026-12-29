@@ -40,12 +40,7 @@ import {
 import { inputProblems } from "./contract-check"
 import { TYPED_AHEAD_INPUTS, typedAheadProblems } from "./typed-ahead"
 import { custodyResultProblems, gatedProblems, principalInputProblems } from "./custody-check"
-import {
-  freeFieldMappingProblems,
-  loadSnapshot,
-  pinnedEngineExportsContract,
-  sessionShapeProblems,
-} from "./engine-snapshot-check"
+import { engineContract, freeFieldMappingProblems, sessionShapeProblems } from "./engine-contract-check"
 import type { ScenarioTableFile, TableScenario } from "./scenario-table"
 
 // Negative controls of slice P1a-s's checks (#14949): each breaks one thing the real tree holds and expects the check to
@@ -134,9 +129,33 @@ describe("negative controls of the principal matrix (#14949)", () => {
   test("#given a refused cell with no scenario, or one that touches a port #then the refusal check names it", () => {
     if (refusal === undefined) throw new Error("no refusal")
     const gone = editScenario(refusal.scenario, () => undefined)
-    expect(refusalScenarioProblems(REFUSALS, BEHAVIOUR_CHANGES, gone).join("\n")).toContain("no scenario")
+    expect(refusalScenarioProblems(REFUSALS, BEHAVIOUR_CHANGES, gone, PRINCIPAL_MATRIX).join("\n")).toContain(
+      "no scenario",
+    )
     const effect = editScenario(refusal.scenario, (s) => ({ ...s, expect: s.expect.map((e) => ({ ...e, count: 1 })) }))
-    expect(refusalScenarioProblems(REFUSALS, BEHAVIOUR_CHANGES, effect).join("\n")).toContain("before any side effect")
+    expect(refusalScenarioProblems(REFUSALS, BEHAVIOUR_CHANGES, effect, PRINCIPAL_MATRIX).join("\n")).toContain(
+      "before any side effect",
+    )
+  })
+
+  test("#given a session's own extension effect #when its root is built for a principal the line refuses #then the refusal check names it (T1e #14953)", () => {
+    const id = "threads.extensions.sessionCall/stamps-session"
+    expect(
+      refusalScenarioProblems(
+        REFUSALS,
+        BEHAVIOUR_CHANGES,
+        editScenario(id, (s) => s),
+        PRINCIPAL_MATRIX,
+      ),
+    ).toEqual([])
+    const connector = editScenario(id, (s) => ({ ...s, principal: { kind: "connector", binding: "binding-1" } }))
+    expect(refusalScenarioProblems(REFUSALS, BEHAVIOUR_CHANGES, connector, PRINCIPAL_MATRIX).join("\n")).toContain(
+      `scenario ${id}: builds its root for a principal, but no cell of the matrix refuses or allows it`,
+    )
+    const elsewhere = editScenario(id, (s) => ({ ...s, row: "threads.extensions.register" }))
+    expect(refusalScenarioProblems(REFUSALS, BEHAVIOUR_CHANGES, elsewhere, PRINCIPAL_MATRIX).join("\n")).toContain(
+      `scenario ${id}: builds its root for a principal`,
+    )
   })
 })
 
@@ -196,9 +215,9 @@ describe("negative controls of custody and the held table (#14949)", () => {
   })
 
   test("#given an engine entry with no omo field, or an omo field with no engine entry #then the mapping names it", () => {
-    const snapshot = loadSnapshot()
+    const contract = engineContract()
     const engineExtra = [
-      ...snapshot.free_fields,
+      ...contract.free_fields,
       { call: "auth.check", field: "value.accounts.[].leaked", origin: "provider" as const, may_embed: true },
     ]
     expect(freeFieldMappingProblems(engineExtra, AUTH_CHECK_FREE_FIELDS).join("\n")).toContain(
@@ -208,34 +227,27 @@ describe("negative controls of custody and the held table (#14949)", () => {
       ...AUTH_CHECK_FREE_FIELDS,
       { field: "accounts[].extra", origin: "provider" as const, may_embed: true },
     ]
-    expect(freeFieldMappingProblems(snapshot.free_fields, omoExtra).join("\n")).toContain(
+    expect(freeFieldMappingProblems(contract.free_fields, omoExtra).join("\n")).toContain(
       "omo accounts[].extra: no entry of the engine's table maps to it",
     )
     const relabelled = AUTH_CHECK_FREE_FIELDS.map((entry) =>
       entry.field === "accounts[].email" ? { ...entry, origin: "configuration" as const } : entry,
     )
-    expect(freeFieldMappingProblems(snapshot.free_fields, relabelled).join("\n")).toContain(
+    expect(freeFieldMappingProblems(contract.free_fields, relabelled).join("\n")).toContain(
       "omo accounts[].email is configuration",
     )
   })
 
   test("#given a required field of the session answer dropped on either side #then the shape check names it", () => {
-    const snapshot = loadSnapshot()
+    const contract = engineContract()
     const session = json(SESSION_RESULTS["engine.auth.check"])
     const looser = { ...session, required: (session.required ?? []).filter((field) => field !== "accounts") }
-    expect(sessionShapeProblems(snapshot, looser).join("\n")).toContain("session required fields")
+    expect(sessionShapeProblems(contract, looser).join("\n")).toContain("session required fields")
     const engineLooser = {
-      ...snapshot,
-      session_required: snapshot.session_required.filter((field) => field !== "provider"),
+      ...contract,
+      session_required: contract.session_required.filter((field) => field !== "provider"),
     }
     expect(sessionShapeProblems(engineLooser, session).join("\n")).toContain("session required fields")
-  })
-
-  test("#given an engine entry with only its command exports, then one that adds a contract export #then only the second counts", () => {
-    // senpi 2026.11.27's ./engine entry exports exactly these three names and none of the contract.
-    const commandsOnly = { ENGINE_COMMANDS: [], GATED_SLICE: "gated", engine: {} }
-    expect(pinnedEngineExportsContract(commandsOnly)).toBe(false)
-    expect(pinnedEngineExportsContract({ ...commandsOnly, RESULT_FREE_FIELDS: [] })).toBe(true)
   })
 
   test("#given a typed-ahead input with no entry, or an entry that is stale or names nothing #then each is named", () => {

@@ -10,16 +10,24 @@ use serde::{Deserialize, Serialize};
 
 use crate::intervention::{Pause, TargetLiveness};
 use crate::listing::Surface;
-use crate::session_state::SessionState;
 use crate::observation::ObservationSettle;
+use crate::session_state::SessionState;
 use crate::untrusted::UntrustedText;
 
 use super::disposition::Disposition;
-use super::effect::{Delivered, Effect, FocusRestoration, Hit, Route, Timings};
+use super::effect::{CellStop, Delivered, Effect, FocusRestoration, Hit, Route, Timings};
 use super::evidence::Evidence;
 use super::rejection::ReportRejection;
 use super::shape::{check, Shape};
 use super::verb::ReportContext;
+
+/// A background refusal resolved before the first input was sent.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Escalation {
+    pub from: Route,
+    pub reason: String,
+}
 
 /// Everything a report says, before validation.
 #[derive(Debug, Clone, PartialEq, Deserialize, JsonSchema)]
@@ -31,9 +39,13 @@ pub struct ReportParts {
     pub effect: Effect,
     pub route: Route,
     #[serde(default)]
+    pub escalation: Option<Escalation>,
+    #[serde(default)]
     pub hit: Option<Hit>,
     #[serde(default)]
     pub focus_restoration: Option<FocusRestoration>,
+    #[serde(default)]
+    pub space_restoration: Option<FocusRestoration>,
     #[serde(default)]
     pub opened_surfaces: Vec<Surface>,
     #[serde(default)]
@@ -61,6 +73,28 @@ pub struct ReportParts {
     /// Present only when the target exited or stopped answering during the call.
     #[serde(default)]
     pub target: Option<TargetLiveness>,
+    /// Present only when this action stopped its cell.
+    #[serde(default)]
+    pub cell_stop: Option<CellStop>,
+}
+
+impl ReportParts {
+    fn check_escalation(&self) -> Result<(), ReportRejection> {
+        if let Some(step) = &self.escalation {
+            use crate::error::{EngineCode, Reason};
+            let reason =
+                Reason::from_wire(&step.reason).ok_or(ReportRejection::InvalidEscalation)?;
+            if self.route != Route::ForegroundHid
+                || step.from != Route::BackgroundWindow
+                || crate::backend::Refusal::new(EngineCode::BackgroundUnavailable, reason)
+                    .row()
+                    .is_err()
+            {
+                return Err(ReportRejection::InvalidEscalation);
+            }
+        }
+        Ok(())
+    }
 }
 
 /// A validated `ActionReport`.
@@ -73,9 +107,13 @@ pub struct ActionReport {
     effect: Effect,
     route: Route,
     #[serde(skip_serializing_if = "Option::is_none")]
+    escalation: Option<Escalation>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     hit: Option<Hit>,
     #[serde(skip_serializing_if = "Option::is_none")]
     focus_restoration: Option<FocusRestoration>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    space_restoration: Option<FocusRestoration>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     opened_surfaces: Vec<Surface>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -97,6 +135,8 @@ pub struct ActionReport {
     session: Option<SessionState>,
     #[serde(skip_serializing_if = "Option::is_none")]
     target: Option<TargetLiveness>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    cell_stop: Option<CellStop>,
 }
 
 impl ActionReport {
@@ -105,6 +145,7 @@ impl ActionReport {
     /// # Errors
     /// The typed rejection of the first rule the shape breaks.
     pub fn new(context: ReportContext, parts: ReportParts) -> Result<Self, ReportRejection> {
+        parts.check_escalation()?;
         check(&shape_of(&parts), Some(context))?;
         Ok(Self::from_checked(parts))
     }
@@ -123,6 +164,20 @@ impl ActionReport {
             },
             Some(context),
         )
+    }
+
+    /// This report as the one that stopped its cell.
+    #[must_use]
+    pub fn stopping(self, stop: CellStop) -> Self {
+        Self {
+            cell_stop: Some(stop),
+            ..self
+        }
+    }
+
+    #[must_use]
+    pub const fn cell_stop(&self) -> Option<CellStop> {
+        self.cell_stop
     }
 
     #[must_use]
@@ -148,6 +203,11 @@ impl ActionReport {
     #[must_use]
     pub const fn focus_restoration(&self) -> Option<FocusRestoration> {
         self.focus_restoration
+    }
+
+    #[must_use]
+    pub const fn space_restoration(&self) -> Option<FocusRestoration> {
+        self.space_restoration
     }
 
     #[must_use]
@@ -186,8 +246,10 @@ impl ActionReport {
             delivered: parts.delivered,
             effect: parts.effect,
             route: parts.route,
+            escalation: parts.escalation,
             hit: parts.hit,
             focus_restoration: parts.focus_restoration,
+            space_restoration: parts.space_restoration,
             opened_surfaces: parts.opened_surfaces,
             next_call: parts.next_call,
             note: parts.note,
@@ -200,6 +262,7 @@ impl ActionReport {
             paused: parts.paused,
             session: parts.session,
             target: parts.target,
+            cell_stop: parts.cell_stop,
         }
     }
 }
@@ -217,6 +280,7 @@ impl TryFrom<ReportParts> for ActionReport {
     type Error = ReportRejection;
 
     fn try_from(parts: ReportParts) -> Result<Self, Self::Error> {
+        parts.check_escalation()?;
         check(&shape_of(&parts), None)?;
         Ok(Self::from_checked(parts))
     }

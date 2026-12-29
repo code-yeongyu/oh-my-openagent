@@ -1,45 +1,22 @@
-# Repository Conventions
+# telemetry: SessionStart daily-active ping
 
-Conventions for human contributors and AI agents working on this component.
+The plugin half of Codex telemetry. Identity, opt-outs and event rules are in `packages/omo-codex/src/telemetry/AGENTS.md`. Component conventions are in `plugin/AGENTS.md`.
 
-## Style
-
-- Terse technical prose. No emojis in commits, issues, PR comments, or code.
-- TypeScript strict mode. No `any`, no `@ts-ignore`, no `@ts-expect-error`, no enums.
-- ESM modules with `.js` suffix in runtime import paths.
-- Tabs for indentation. Double quotes for strings.
-- Tests use vitest with `#given .. #when .. #then` descriptions or plain `// given / // when / // then` body comments.
-
-## Layout
-
-- `src/cli.ts`: SessionStart hook CLI (stdin JSON in, empty stdout out).
-- `src/codex-hook.ts`: `runSessionStartHook` — the single hook handler.
-- `src/posthog.ts`: client construction/capture/shutdown; `DEFAULT_POSTHOG_API_KEY`, `DEFAULT_POSTHOG_HOST`, `getComponentVersion`.
-- `src/product-identity.ts`: the constants that must stay byte-equivalent with `packages/omo-codex/src/telemetry/product-identity.ts`.
-- `hooks/hooks.json`: component-local wiring (twin of the aggregate hook JSON).
-
-## Commands
-
-- `npm install` - install dependencies.
-- `npm test` - run vitest once.
-- `npm run typecheck` - strict TypeScript check.
-- `npm run check` - type check, biome, and build.
-- `npm run build` - emit `dist/`.
-- `node dist/cli.js hook session-start < fixture.json` - smoke-test the SessionStart hook.
+- `src/codex-hook.ts`: `runSessionStartHook`, the only hook handler.
+- `src/posthog.ts`: client construction, consent checks and capture through `packages/telemetry-core`.
+- `src/product-identity.ts`: product constants.
 
 ## Constraints
 
-- No Bun APIs. Runtime is Node only because Codex launches plugin hooks with Node.
-- The single hook handler is `runSessionStartHook`. Do not add new hook handlers without also wiring them in `hooks/hooks.json` and `plugin/hooks/hooks.json`.
-- Telemetry MUST be silent on every failure path. The CLI MUST exit 0 with empty stdout even when PostHog construction, capture, or shutdown throws.
-- Telemetry MUST be daily-deduplicated. Adding a new event type requires a new state file slot, not removal of the existing dedup.
-- Hook output MUST stay empty (no `additionalContext`, no `systemMessage`). This component is observability-only and MUST NOT inject context into the Codex conversation.
-- Constants in `src/product-identity.ts` MUST stay byte-equivalent with `packages/omo-codex/src/telemetry/product-identity.ts`. The cross-package equivalence test will fail otherwise.
-- Do not couple this component back to omo internal source paths beyond what `cross-package-equivalence.test.ts` already asserts at the constants layer.
-
-## Don'ts
-
-- No `git add -A` or `git add .`. Stage only the files you changed.
-- No `git commit --no-verify`. No force pushes. No history rewriting on shared branches.
+- The CLI must exit 0 with empty stdout for the hook, even when PostHog construction, capture or shutdown throws.
+- Hook output must stay empty: no `additionalContext` and no `systemMessage`. This component observes only and must not inject context into the conversation.
+- Telemetry must stay deduplicated per day. A new event type needs a new state file slot, not removal of the existing dedup.
+- The constants in `src/product-identity.ts` must stay identical to those in `packages/omo-codex/src/telemetry/product-identity.ts`. No test compares them, so change both together.
+- A new hook handler must be wired in `hooks/hooks.json`, in an aggregate file under `plugin/hooks/`, and in the `hooks` array of `plugin/.codex-plugin/plugin.json`.
 - No new network calls. PostHog is the only allowed sink.
-- No new env vars without README + privacy-policy update.
+- No new environment variables without updating this component's `README.md` and `docs/legal/privacy-policy.md`.
+
+## Commands
+
+- `npm test`, `npm run check`
+- `node dist/cli.js hook session-start < fixture.json` smoke-tests the hook. Set `OMO_CODEX_DISABLE_POSTHOG=1` unless you mean to send an event.

@@ -7,11 +7,8 @@ import { join } from "node:path"
 
 import { fileFingerprint } from "./isolation-state.mjs"
 
-// The isolation guarantee the driver GATES on (plan-consultant #7/#8): the real agent dir's credential/config files
-// are never read or rewritten - a child must resolve auth/models from the SANDBOX agent dir. These are
-// byte-stable across a run, unlike the whole-dir digest which a live dev machine churns through ambient
-// senpi activity (other sessions' JSONL, the global ~/.senpi/agent/senpi-debug.log that ignores
-// SENPI_CODING_AGENT_DIR) - exactly why the reference drive.mjs reports realSenpiUntouched without gating.
+// The driver checks mode and size for auth and models, and contents for settings and trust.
+// Other sessions may change the rest of the real agent directory during a run (#15311).
 export const CREDENTIAL_FILES = ["auth.json", "models.json", "settings.json", "trust.json"]
 
 export function digestCredentialFiles(root) {

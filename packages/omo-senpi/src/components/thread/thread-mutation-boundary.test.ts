@@ -4,6 +4,7 @@ import { EventEmitter } from "node:events"
 import type { Socket } from "node:net"
 import { existsSync } from "node:fs"
 import { connectDeviceService } from "@oh-my-opencode/device-service-core/device-service"
+import { receiptDigest } from "./gateway/receipt-storage-key"
 import { gatewayDatabasePath } from "./gateway/paths"
 import { createLiveThreadSurface } from "./live-surface"
 import { createServiceAliasRegistry } from "./remote/alias-registry"
@@ -28,12 +29,14 @@ function gate() {
   }
 }
 
-function receipts(dir: string, key: string) {
+function receipts(dir: string, operation: string, key: string) {
   const path = gatewayDatabasePath(dir)
   if (!existsSync(path)) return []
   const db = new Database(path, { readonly: true })
   try {
-    return db.query("SELECT status FROM receipts WHERE idempotency_key = ?").all(key)
+    return db
+      .query("SELECT status FROM receipts WHERE principal=? AND operation=? AND idempotency_key IN (?,?)")
+      .all("session:dur-caller", operation, key, receiptDigest("session:dur-caller", operation, key))
   } finally {
     db.close()
   }
@@ -85,7 +88,7 @@ test("cold SDK endpoint lookup: abort sends no open and a same-key retry opens o
   const controller = new AbortController()
   const call = run("thread_create", args, controller.signal)
   await lookup.entered
-  const preparing = receipts(agentDir, args.idempotency_key)
+  const preparing = receipts(agentDir, "thread_create", args.idempotency_key)
   controller.abort()
   try {
     expect(await call).toMatchObject(cancelled)
@@ -135,7 +138,11 @@ test.each(["get_protocol_info", "attach_session", "set_model"])(
       },
     })
     const { host, run, agentDir, store } = surface(undefined)
-    Object.assign(host, { setModel: live.setModel })
+    // The engine reports the model the switch selected (#14939 confirms a switch from the state read after it).
+    Object.assign(host, {
+      setModel: live.setModel,
+      getState: async () => ({ isStreaming: false, model: { provider: "p", id: "m" }, thinkingLevel: "off" }),
+    })
     spyOn(host, "getAvailableModels").mockResolvedValue([{ provider: "p", id: "m" }])
     const settled = Promise.withResolvers<void>()
     const settle = store.toolReceiptSettle.bind(store)
@@ -148,7 +155,7 @@ test.each(["get_protocol_info", "attach_session", "set_model"])(
     const controller = new AbortController()
     const call = run("thread_set_model", args, controller.signal)
     await paused.entered
-    const preparing = receipts(agentDir, args.idempotency_key)
+    const preparing = receipts(agentDir, "thread_set_model", args.idempotency_key)
     controller.abort()
     try {
       expect(await call).toMatchObject(cancelled)
@@ -200,7 +207,7 @@ test.each(["claim", "rename"])(
     const controller = new AbortController()
     const call = run("thread_rename", args, controller.signal)
     await paused.entered
-    const preparing = receipts(agentDir, args.idempotency_key)
+    const preparing = receipts(agentDir, "thread_rename", args.idempotency_key)
     controller.abort()
     try {
       expect(await call).toMatchObject(cancelled)

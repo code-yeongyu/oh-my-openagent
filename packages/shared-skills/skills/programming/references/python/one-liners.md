@@ -105,7 +105,7 @@ bun run ../../scripts/python/new-script.ts my_tool --deps polars --deps duckdb -
 | Use case | Dependencies line |
 |---|---|
 | API client | `"httpx2[http2,brotli,zstd]"` |
-| Data processing | `"polars"`, `"duckdb"` |
+| Data processing | `"polars"`, `"duckdb"`, `"pyarrow"` |
 | CLI tool | `"typer"`, `"rich"` |
 | Web scraping | `"httpx2[http2,brotli,zstd]"`, `"selectolax"` |
 | File watcher | `"watchfiles"` |
@@ -251,7 +251,7 @@ if __name__ == "__main__":
 
 ## Anti-patterns
 
-| ❌ Don't | ✅ Do |
+| Don't | Do |
 |---|---|
 | `pip install httpx2 && python script.py` | `uv run script.py` |
 | `requirements.txt` alongside script | PEP 723 inline metadata |

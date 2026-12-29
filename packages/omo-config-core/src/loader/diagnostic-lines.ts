@@ -44,7 +44,9 @@ export function omoConfigDiagnosticLines(
     const file = displayOmoConfigPath(diagnostic.path, options.homeDir)
     switch (diagnostic.kind) {
       case "invalid-value":
-        return (diagnostic.issuePaths ?? []).map((key) => `config: ${file}: ${key} ignored (invalid value)`)
+        return (diagnostic.issuePaths ?? []).map(
+          (key) => `config: ${file}: ${key} ignored (${diagnostic.reason ?? "invalid value"})`,
+        )
       case "unknown-keys":
         return (diagnostic.issuePaths ?? []).map((key) => `config: ${file}: ${key} ignored (unknown key)`)
       case "parse":

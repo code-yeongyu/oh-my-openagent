@@ -24,8 +24,10 @@ The file has 8 sections plus a greenfield-only `## 0. Research Log`, and section
 ## 0. Research Log (greenfield only)
 
 One line per research lane, written before the sections below — a lane with no line did not run:
-- Embedded refs: shortlisted [2-3 Layer B candidates] → picked [Layer A] + [Layer B] because [reason]
+- Embedded refs: shortlisted [2-3 Layer B candidates] → picked `taste-skill.md` + [Layer B] because [reason]
+- Dribbble: [N] queries, [M] shots visually inspected → [hierarchy, whitespace, color balance, and craft principles taken]
 - Lazyweb: [N] queries, [M] screens viewed → [layout grammar taken]
+- StyleGallery: [pattern name + URL] → [scroll owner and constraints]
 - Imagen drafts: [paths] → picked [draft] as the reference-fidelity contract
 - Skipped lanes: [lane] — [tool/network reason]
 
@@ -229,9 +231,9 @@ Both paths start with `grounding.md`: the guideline source read in full, the ide
 
 ### For New Projects
 
-1. **Select references before taste** — no visual reference means `_INDEX.md` shortlist of 2-3 Layer B candidates, then exactly one Layer A style skill and one Layer B brand/design-system reference. Use the open-design library only when the curated set has no fit.
+1. **Select references before taste** — no visual reference means `_INDEX.md` shortlist of 2-3 Layer B candidates, then `taste-skill.md` and one Layer B design-system reference, grounded with visually inspected `dribbble.md` and `lazyweb.md` references.
 2. **Assemble from references** — extract tokens, layout grammar, component anatomy, states, motion, and taste decisions, then recombine them into project-specific primitives. Customize for the user's product; never copy logos, trademarked assets, or brand-specific copy.
-3. **Define the system** — colour roles first (both themes), then atmosphere, typography, spacing, and one depth strategy, grounded in the selected references and product semantics. Sanity-check the palette and type pairing with one `ui-ux-db` domain search (CLI in `references/ui-ux-db/README.md`).
+3. **Define the system** — colour roles first (both themes), then atmosphere, typography, spacing, and one depth strategy, grounded in the selected references and product semantics. Verify contrast and visual balance across both themes before writing components.
 4. **Document initial primitives** — only components you are about to build, including variants and states, starting from shadcn/ui anatomy (or the project's own kit) restyled with the tokens.
 5. **Write it to `DESIGN.md`** at project root.
 6. **Build a primitive showcase first** — exercise each primitive's default, hover, active, focus, disabled, loading, empty, and error states at mobile/tablet/desktop widths before composing product screens.

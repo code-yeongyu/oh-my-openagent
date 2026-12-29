@@ -58,13 +58,16 @@ export function buildFiles(): Map<string, Uint8Array> {
   files.set("senpi-desktop-engine-darwin-x64", machoWithMeta(engineMeta("darwin-x64", "x86_64-apple-darwin"), "engine-x64"))
   files.set("omo-engine-trust-helper-darwin-arm64", text("trust-helper-arm64"))
   files.set("omo-engine-trust-helper-darwin-x64", text("trust-helper-x64"))
+  files.set("omo-memory-file-helper-darwin-arm64", text("memory-file-helper-arm64"))
+  files.set("omo-memory-file-helper-darwin-x64", text("memory-file-helper-x64"))
   files.set("omo-keychain-darwin-universal", text("keychain-helper-universal"))
   for (const platform of ["darwin-arm64", "darwin-x64", "darwin-x64-baseline"]) {
     const host = platform === "darwin-arm64" ? "darwin-arm64" : "darwin-x64"
     const engine = files.get(`senpi-desktop-engine-${host}`) ?? new Uint8Array()
     const helper = files.get(`omo-engine-trust-helper-${host}`) ?? new Uint8Array()
+    const memoryHelper = files.get(`omo-memory-file-helper-${host}`) ?? new Uint8Array()
     const keychain = files.get("omo-keychain-darwin-universal") ?? new Uint8Array()
-    files.set(`omo-${platform}`, new Uint8Array([...text(`omo-${platform}:`), ...engine, ...helper, ...keychain]))
+    files.set(`omo-${platform}`, new Uint8Array([...text(`omo-${platform}:`), ...engine, ...helper, ...memoryHelper, ...keychain]))
   }
   return files
 }

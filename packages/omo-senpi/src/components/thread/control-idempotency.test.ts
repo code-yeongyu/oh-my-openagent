@@ -19,7 +19,7 @@ describe("#15006 a thread the SDK creates on another device", () => {
     const a = account()
     const sdk = surface(a.remote).sdk()
     const created = await sdk.create({ device: "b", prompt: "start here" })
-    expect(created).toMatchObject({ kind: "ok", device: "b", prompt: { delivery: { kind: "started" } } })
+    expect(created).toMatchObject({ kind: "ok", device: "b", prompt: { delivery: { kind: "new_turn" } } })
     expect(a.sent.filter((entry) => entry.rpc?.["type"] === "prompt")).toEqual([
       expect.objectContaining({ rpc: expect.objectContaining({ message: "start here" }) }),
     ])

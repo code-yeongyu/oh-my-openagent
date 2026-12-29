@@ -1,8 +1,9 @@
 import { describe, expect, test } from "bun:test"
 
-import { candidateDigest, gateReport, renderReport } from "./gate"
+import { candidateDigest, gateReport, type GateInput, renderReport } from "./gate"
 import { goldenProblems } from "./golden-check"
-import { HEAD, input, liveGolden } from "./gate-fixture"
+import type { Baseline } from "./baseline"
+import { HEAD, input, liveGolden, original } from "./gate-fixture"
 import type { Outcome } from "./scenario-run"
 import { SCENARIOS } from "./scenarios"
 import { type DeclaredVersions, maskDeclaredVersions, readDeclaredVersions } from "./version-mask"
@@ -26,12 +27,19 @@ const pinBumped = withText(base, (stdout) => stdout.split(declared.engine).join(
 
 type Versions = { readonly base: DeclaredVersions | undefined; readonly head: DeclaredVersions }
 const BUMP: Versions = { base: declared, head: bumped }
+// The mask is judged on a capability still compared base against head, so the control keeps install.version unresolved
+// on both trees whatever the real record says (slice C1c clears that row).
+const versionEntry = (JSON.parse(original) as Baseline).entries.filter((entry) => entry.id === "install.version")
+const withVersionOpen = (entries: GateInput["head"]["unresolved"]) => [
+  ...entries.filter((entry) => entry.id !== "install.version"),
+  ...versionEntry,
+]
 const run = (after: Outcome, versions: Versions = BUMP, before: Outcome = base) =>
   gateReport(
     input({
       scenarios,
-      base: { ...input().base, outcomes: { [ID]: before } },
-      head: { ...input().head, outcomes: { [ID]: after } },
+      base: { ...input().base, outcomes: { [ID]: before }, unresolved: withVersionOpen(input().base.unresolved ?? []) },
+      head: { ...input().head, outcomes: { [ID]: after }, unresolved: withVersionOpen(input().head.unresolved) },
       versions,
     }),
   )

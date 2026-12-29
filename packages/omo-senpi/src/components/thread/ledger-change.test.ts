@@ -38,8 +38,40 @@ test("#given a hand-over already applied #when the same request arrives again #t
   const store = device()
   await store.recordThreadCreation({ creator_durable_id: "lead", created_durable_id: "child" })
   await applyLedgerChange(store, handOver)
+  const { transactions } = await store.stats()
   expect(await applyLedgerChange(store, handOver)).toEqual({ kind: "ok" })
+  expect((await store.stats()).transactions).toBe(transactions)
   expect(await store.threadOpener("child")).toMatchObject({ creator_durable_id: "heir" })
+})
+
+test.each(["one worker", "two workers"])(
+  "#given a new replica with %s #when different hand-overs race #then only the recorded destination is acknowledged",
+  async (workers) => {
+    const h = createGatewayHarness()
+    harnesses.push(h)
+    const first = h.store()
+    const second = workers === "one worker" ? first : h.store()
+    await Promise.all([first.identity(), second.identity()])
+
+    const other = { ...handOver, to: "rival", to_device: "dev-d" }
+    const answers = await Promise.all([answerLedgerRequest(first, handOver), answerLedgerRequest(second, other)])
+
+    expect(answers.filter((answer) => answer.kind === "ok")).toHaveLength(1)
+    expect(answers.find((answer) => answer.kind === "refused")).toMatchObject({ code: "not_creator" })
+    const recorded = answers[0].kind === "ok" ? handOver : other
+    expect(await second.threadOpener("child")).toMatchObject({
+      creator_durable_id: recorded.to,
+      creator_device: recorded.to_device,
+    })
+  },
+)
+
+test("#given a known opener #when identical hand-overs race #then both deliveries acknowledge the same change", async () => {
+  const store = device()
+  await store.recordThreadCreation({ creator_durable_id: "lead", created_durable_id: "child" })
+  const replies = await Promise.all([answerLedgerRequest(store, handOver), answerLedgerRequest(store, handOver)])
+  expect(replies).toEqual([{ kind: "ok" }, { kind: "ok" }])
+  expect(await store.threadOpener("child")).toMatchObject({ creator_durable_id: "heir", creator_device: "dev-c" })
 })
 
 test("#given a store whose row names another opener #when a hand-over from lead arrives #then it is refused not_creator and the row stays", async () => {

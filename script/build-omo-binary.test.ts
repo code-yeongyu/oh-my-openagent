@@ -8,6 +8,7 @@ import { createHash } from "node:crypto"
 import { tmpdir } from "node:os"
 import { dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
+import { removeTreeSync } from "../test-support/remove-tree"
 import {
   assertBinarySizeBudget,
   assertEngineGraphBundled,
@@ -36,9 +37,11 @@ import {
   desktopEngineTarget,
   engineTrustHelperTarget,
   gitJobHelperTarget,
+  memoryFileHelperTarget,
   stageCompiledDesktopEngine,
   stageCompiledEngineTrustHelper,
   stageCompiledGitJobHelper,
+  stageCompiledMemoryFileHelper,
 } from "./release-desktop-engine-target"
 import { KEYCHAIN_HELPER_SOURCE, keychainHelperPayload } from "./release-keychain-helper-target"
 import * as binaryBuilder from "./build-omo-binary"
@@ -74,7 +77,7 @@ const GREP_HOSTS: Readonly<Record<string, string | null>> = {
   "windows-arm64": "win32-arm64",
 }
 
-function nativeFixture() {
+function nativeFixture(grepPublished = false) {
   return {
     $comment: "Native prebuild test fixture",
     generatedAt: "2026-09-14",
@@ -100,7 +103,7 @@ function nativeFixture() {
           Object.entries(GREP_HOSTS).map(([target, prebuildHost]) => [
             target,
             {
-              available: false,
+              available: grepPublished && prebuildHost !== null,
               prebuildHost,
             },
           ]),
@@ -204,7 +207,7 @@ describe("RELEASE_BINARY_TARGETS", () => {
     const fixture = JSON.parse(
       readFileSync(join(scriptDir, "release-binary-native-fixture.json"), "utf8"),
     ) as ReturnType<typeof nativeFixture>
-    expect(fixture.prebuilds).toEqual(nativeFixture().prebuilds)
+    expect(fixture.prebuilds).toEqual(nativeFixture(true).prebuilds)
     const nativePackage = JSON.parse(readFileSync(join(repoRoot, "packages/omo-native/package.json"), "utf8"))
     expect(binaryBuilder.loadReleaseBinaryTargets(fixture)).toEqual(RELEASE_BINARY_TARGETS)
     expect(
@@ -389,20 +392,20 @@ describe("size budget", () => {
     // given
     const stageDir = makeTempDir("omo-size-")
     const binaryPath = join(stageDir, "omo-darwin-arm64")
-    writeFileSync(binaryPath, "x", "utf8")
+    writeFileSync(binaryPath, "x".repeat(4096), "utf8")
 
     // when
     const oversize = (): void => {
-      assertBinarySizeBudget("darwin-arm64", binaryPath, { maxBytes: 0 })
+      assertBinarySizeBudget("darwin-arm64", binaryPath, { maxBytes: 4095 })
     }
     const withinBudget = (): void => {
       assertBinarySizeBudget("darwin-arm64", binaryPath)
     }
 
     // then
-    expect(oversize).toThrow(/darwin-arm64/)
+    expect(oversize).toThrow(/darwin-arm64: 4096 bytes > 4095 bytes/)
     expect(withinBudget).not.toThrow()
-    expect(MAX_BINARY_BYTES).toBe(260 * 1024 * 1024)
+    expect(MAX_BINARY_BYTES).toBe(275 * 1024 * 1024)
     rmSync(stageDir, { recursive: true, force: true })
   })
 
@@ -546,8 +549,9 @@ describe("sidecar parity set", () => {
     })
     expect(relPaths).toContain("native/prebuilds/darwin-arm64/senpi_pty.darwin-arm64.node")
     expect(relPaths).toContain("native/prebuilds/darwin-arm64/senpi_grep.darwin-arm64.node")
-    expect(relPaths.filter((path) => path.startsWith("native/prebuilds/"))).toHaveLength(4)
+    expect(relPaths.filter((path) => path.startsWith("native/prebuilds/"))).toHaveLength(5)
     expect(relPaths).toContain("native/prebuilds/darwin-arm64/senpi-desktop-engine")
+    expect(relPaths).toContain("native/prebuilds/darwin-arm64/omo-memory-file-helper")
     expect(relPaths).toContain("native/prebuilds/darwin-arm64/omo-engine-trust-helper")
   })
 
@@ -557,10 +561,11 @@ describe("sidecar parity set", () => {
     expect(target).toBeDefined()
 
     // when
-    const relPaths = resolveExpectedSidecarRelPaths(target!)
+    const relPaths = resolveExpectedSidecarRelPaths({ ...target!, nativePrebuilds: [] })
 
     // then
     expect(relPaths.filter((relPath) => relPath.startsWith("native/prebuilds/"))).toEqual([
+      "native/prebuilds/linux-x64/omo-memory-file-helper",
       "native/prebuilds/linux-x64/senpi-desktop-engine",
     ])
     expect(relPaths).toContain("package.json")
@@ -701,6 +706,64 @@ describe("git job helper payload", () => {
       }
 
       expect(stage).toThrow(/missing required git job helper for windows-arm64:.*omo-git-job-helper\.exe/)
+      expect(existsSync(join(root, "stage", "plugin"))).toBe(false)
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+})
+
+// Release contract (omo#16293): the memory file helper ships wherever the desktop engine does, hashed in the runtime
+// manifest, and a missing one fails the build before the plugin build.
+describe("memory file helper payload", () => {
+  test("#given every release target #when expected paths are resolved #then each one with an engine promises the helper", () => {
+    for (const target of RELEASE_BINARY_TARGETS) {
+      const promised = resolveExpectedSidecarRelPaths(target).filter((relPath) =>
+        relPath.includes("memory-file-helper"),
+      )
+      const engine = desktopEngineTarget(target.target).payload
+      const expected = engine === null ? [] : [engine.replace("senpi-desktop-engine", "omo-memory-file-helper")]
+      expect(promised, target.target).toEqual(expected)
+    }
+  })
+
+  test("#given a staged helper #when the manifest is built #then it is an executable entry carrying the helper's sha256", async () => {
+    const root = makeTempDir("omo-memory-file-helper-manifest-")
+    try {
+      const helper = memoryFileHelperTarget("linux-arm64")
+      if (helper.source === null || helper.payload === null) throw new Error("available target expected")
+      stageParityFixture(root, [helper.source])
+      const bytes = readFileSync(join(root, helper.source))
+      const stageDir = join(root, "stage")
+
+      expect(stageCompiledMemoryFileHelper("linux-arm64", stageDir, root)).toBe(helper.payload)
+      const manifest = await buildRuntimeManifest(stageDir, { omoAiVersion: "1.2.3", enginePin: "2026.8.24" })
+
+      expect(manifest.entries.find((entry) => entry.relPath === helper.payload)).toEqual({
+        relPath: "native/prebuilds/linux-arm64/omo-memory-file-helper",
+        sha256: createHash("sha256").update(bytes).digest("hex"),
+        mode: 0o755,
+        size: bytes.byteLength,
+      })
+      expect(stageCompiledMemoryFileHelper("linux-arm64-musl", stageDir, root)).toBeNull()
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  test("#given a target whose helper was not built #when the payload is staged #then the build fails before the plugin build", () => {
+    const root = makeTempDir("omo-memory-file-helper-missing-")
+    try {
+      const target = RELEASE_BINARY_TARGETS.find((entry) => entry.target === "linux-x64")
+      const engine = desktopEngineTarget("linux-x64")
+      if (target === undefined || engine.source === null) throw new Error("linux-x64 target expected")
+      stageParityFixture(root, [engine.source])
+
+      const stage = (): void => {
+        stageSidecarPayload(target, join(root, "stage"), "1.0.0", undefined, root)
+      }
+
+      expect(stage).toThrow(/missing required memory file helper for linux-x64:.*omo-memory-file-helper/)
       expect(existsSync(join(root, "stage", "plugin"))).toBe(false)
     } finally {
       rmSync(root, { recursive: true, force: true })
@@ -1022,7 +1085,7 @@ describe("engine build identity compile defines", () => {
     expect(built.status).toBe(0)
     const ran = spawnSync(outfile, [], { encoding: "utf8" })
     expect(JSON.parse(ran.stdout)).toEqual({ epoch: 1788486552, sha7: "7fd18df", scheme: "epoch" })
-    rmSync(root, { recursive: true, force: true })
+    removeTreeSync(root)
   }, 60_000)
 
   test("#given only a version define #when bun compiles a probe #then the binary reports scheme nodef", () => {
@@ -1050,6 +1113,6 @@ describe("engine build identity compile defines", () => {
     expect(built.status).toBe(0)
     const ran = spawnSync(outfile, [], { encoding: "utf8" })
     expect(JSON.parse(ran.stdout)).toEqual({ epoch: 0, sha7: "", scheme: "nodef" })
-    rmSync(root, { recursive: true, force: true })
+    removeTreeSync(root)
   }, 60_000)
 })

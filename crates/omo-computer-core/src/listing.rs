@@ -31,6 +31,16 @@ pub struct WindowIdentity {
     pub process_start: u64,
 }
 
+/// A window's Space or virtual desktop relative to the current one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Placement {
+    Current,
+    Other,
+    #[default]
+    Unknown,
+}
+
 /// One `windows()` record: minimized windows are listed, never filtered.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -47,6 +57,9 @@ pub struct WindowInfo {
     pub is_on_screen: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub space: Option<String>,
+    pub placement: Placement,
+    /// Another live session holds a reservation on this window.
+    pub in_use: bool,
     pub minimized: bool,
     pub elevated: bool,
     /// Front-to-back index of the listing order.

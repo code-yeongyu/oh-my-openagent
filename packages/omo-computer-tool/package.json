@@ -20,7 +20,7 @@
 	],
 	"scripts": {
 		"generate": "bun scripts/generate-cursor-tables.ts",
-		"typecheck": "tsgo --noEmit -p tsconfig.json",
+		"typecheck": "bun check --no-script --all -p tsconfig.json",
 		"test": "vitest --run test"
 	},
 	"dependencies": {
@@ -28,7 +28,7 @@
 		"@oh-my-opencode/omo-computer-protocol": "workspace:*"
 	},
 	"devDependencies": {
-		"@types/node": "26.6.2",
-		"vitest": "5.0.1"
+		"@types/node": "26.6.12",
+		"vitest": "5.1.2"
 	}
 }

@@ -151,7 +151,7 @@ export type HolderView = "running" | "on_disk" | "absent" | "unknown" | "silent"
  * listing and this surface's closed mark lag a reopen made elsewhere (#14179 review L4), and a wake of a session the
  * holder holds no file for waits out its deadline. An engine without the lookup is `unknown`, which the send treats as
  * on disk: an ended row is woken when this device can, anything else is `not_resumable`. A holder that does not answer
- * (refused `route_unlisted` or timed out) is `silent`: a busy host, answered `host_unavailable` with a retry (#15004).
+ * (refused `route_unlisted` or timed out) is `silent`: a busy host, answered `device_unavailable` with a retry (#15004).
  * An authoritative refusal (access ended or refused, or a refusal not known to allow another engine) is that failure.
  * The same answer carries the retirement the holder's engine records for the session (omo#15268).
  */

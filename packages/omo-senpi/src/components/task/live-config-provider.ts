@@ -9,6 +9,11 @@ export interface LiveConfigProviderOptions {
   readonly logger: ComponentLogger
   readonly cacheTtlMs?: number
   readonly now?: () => number
+  /**
+   * What a rejected reload yields, given the last good config and the rejected one. Absent: the last good config.
+   * The dispatch policy uses it to keep the stricter task.allowedProviders (LEAD read of omo#16403 F3).
+   */
+  readonly onRejectedReload?: (lastGood: OmoConfig, rejected: OmoConfig) => OmoConfig
 }
 
 /**
@@ -53,7 +58,7 @@ function errorFingerprints(result: SenpiOmoConfigResult): ReadonlySet<string> {
  * - On a rejected or thrown reload, retains the last adopted config and warns once per distinct cause.
  */
 export function createLiveConfigProvider(options: LiveConfigProviderOptions): () => OmoConfig {
-  const { cwd, loadConfig, initialResult, logger, cacheTtlMs = 250, now = Date.now } = options
+  const { cwd, loadConfig, initialResult, logger, cacheTtlMs = 250, now = Date.now, onRejectedReload } = options
   let lastGoodConfig = initialResult.config
   let adoptedErrors = errorFingerprints(initialResult)
   let cachedConfig = initialResult.config
@@ -88,7 +93,8 @@ export function createLiveConfigProvider(options: LiveConfigProviderOptions): ()
           "omo-senpi task: live config reload encountered errors; retaining last good configuration",
           { diagnostics: introduced },
         )
-        cachedConfig = lastGoodConfig
+        cachedConfig =
+          onRejectedReload === undefined ? lastGoodConfig : onRejectedReload(lastGoodConfig, reloaded.config)
       }
     } catch (error) {
       warnOnce(
@@ -100,4 +106,19 @@ export function createLiveConfigProvider(options: LiveConfigProviderOptions): ()
     }
     return cachedConfig
   }
+}
+
+/**
+ * The stricter task.allowedProviders of two configs: their intersection, or the one list when only one sets it. A
+ * rejected reload of a malformed list (which a fresh load reads as an empty list) can therefore narrow the dispatch
+ * policy, never widen it.
+ */
+export function stricterAllowedProviders(lastGood: OmoConfig, rejected: OmoConfig): OmoConfig {
+  const kept = lastGood.task?.allowedProviders
+  const reloaded = rejected.task?.allowedProviders
+  if (reloaded === undefined) return lastGood
+  const allowedProviders = kept === undefined ? reloaded : kept.filter((provider) => reloaded.includes(provider))
+  const task = lastGood.task ?? rejected.task
+  if (task === undefined) return lastGood
+  return { ...lastGood, task: { ...task, allowedProviders } }
 }

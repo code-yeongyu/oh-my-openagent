@@ -9,7 +9,7 @@ import { join } from "node:path"
 const signingScript = new URL("../.github/scripts/macos-sign-and-notarize.sh", import.meta.url)
 const signingMaterial = ["CSC_LINK", "CSC_KEY_PASSWORD", "APPLE_API_KEY", "APPLE_API_KEY_ID", "APPLE_API_ISSUER"]
 // The signing script only runs on macOS runners; under Windows bash the PATH stubs cannot shadow the real tools.
-const bashRuns = spawnSync("bash", ["-c", "exit 0"]).status === 0
+const bashRuns = process.platform !== "win32" && spawnSync("bash", ["-c", "exit 0"]).status === 0
 const posixBashTest = test.skipIf(process.platform === "win32" || !bashRuns)
 
 const NOTARIZED = "accepted source=Notarized Developer ID"

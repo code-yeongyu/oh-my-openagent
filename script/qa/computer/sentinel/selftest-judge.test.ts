@@ -1,11 +1,12 @@
 import { describe, expect, test } from "bun:test"
 
-import { admitWindow, p99 } from "./latency.ts"
+import { admitWindow, p99, unmeasured } from "./latency.ts"
 import {
   judgeAxSheetTrial,
   judgeSelfTest,
   observerFailureLines,
   observerRetryProblems,
+  type HiddenDisplaySpaceControl,
   type Trial,
 } from "./selftest-judge.ts"
 import { parseEvents, SIGNALS, type SentinelSummary, type Signal } from "./summary.ts"
@@ -39,10 +40,16 @@ const perfect: Trial[] = [
   ...SIGNALS.map((signal): Trial => ({ plant: signal, summary: summaryWith([signal]) })),
 ]
 const control = summaryWith(["pointer"])
+const hidden: HiddenDisplaySpaceControl = {
+  displayVisible: false,
+  originSpace: "1",
+  finalSpace: "2",
+  reportedPass: false,
+}
 
 describe("sentinel self-test judge", () => {
   test("every planted disturbance detected alone and a clean null run pass", () => {
-    const result = judgeSelfTest(perfect, control)
+    const result = judgeSelfTest(perfect, control, hidden)
     expect(result.lines).toContain("SENTINEL_SELFTEST signals=8 detected=8 null_false_positives=0")
     expect(result.lines).toContain("SENTINEL_NEGATIVE_CONTROL pointer_warp_50px=detected")
     expect(result.exitCode).toBe(0)
@@ -52,7 +59,7 @@ describe("sentinel self-test judge", () => {
     const trials = perfect.map((trial) =>
       trial.plant === "window_raised" ? { plant: trial.plant, summary: summaryWith([]) } : trial,
     )
-    const result = judgeSelfTest(trials, control)
+    const result = judgeSelfTest(trials, control, hidden)
     expect(result.lines).toContain("detector window_raised missed the planted raise")
     expect(result.lines).toContain("SENTINEL_SELFTEST signals=8 detected=7 null_false_positives=0")
     expect(result.exitCode).toBe(1)
@@ -62,7 +69,7 @@ describe("sentinel self-test judge", () => {
     const trials = perfect.map((trial) =>
       trial.plant === "activation" ? { plant: trial.plant, summary: summaryWith(["activation", "key_focus"]) } : trial,
     )
-    const result = judgeSelfTest(trials, control)
+    const result = judgeSelfTest(trials, control, hidden)
     expect(result.lines).toContain("plant activation also read happened on key_focus")
     expect(result.exitCode).toBe(1)
   })
@@ -71,7 +78,7 @@ describe("sentinel self-test judge", () => {
     const trials = perfect.map((trial) =>
       trial.plant === null ? { plant: null, summary: summaryWith(["pointer"]) } : trial,
     )
-    const result = judgeSelfTest(trials, control)
+    const result = judgeSelfTest(trials, control, hidden)
     expect(result.lines).toContain("SENTINEL_SELFTEST signals=8 detected=8 null_false_positives=1")
     expect(result.exitCode).toBe(1)
   })
@@ -83,7 +90,7 @@ describe("sentinel self-test judge", () => {
         return { plant: "clipboard", summary: summaryWith(["clipboard"], ["pointer: tap disabled"]) }
       return trial
     })
-    const result = judgeSelfTest(trials, control)
+    const result = judgeSelfTest(trials, control, hidden)
     expect(result.lines).toContain("plant Space switch could not be performed: no second Space")
     expect(result.lines).toContain("plant pasteboard write run invalid: pointer: tap disabled")
     expect(result.lines).toContain("SENTINEL_SELFTEST signals=8 detected=6 null_false_positives=0")
@@ -91,7 +98,7 @@ describe("sentinel self-test judge", () => {
   })
 
   test("an invalid negative-control recording is reported as invalid with its faults, never as missed", () => {
-    const result = judgeSelfTest(perfect, summaryWith(["pointer"], ["typing: final field read failed"]))
+    const result = judgeSelfTest(perfect, summaryWith(["pointer"], ["typing: final field read failed"]), hidden)
     expect(result.lines).toContain(
       "SENTINEL_NEGATIVE_CONTROL pointer_warp_50px=invalid: typing: final field read failed",
     )
@@ -99,9 +106,9 @@ describe("sentinel self-test judge", () => {
   })
 
   test("a missing plant, a missing null run or a missed negative control fails", () => {
-    expect(judgeSelfTest(perfect.slice(0, -1), control).exitCode).toBe(1)
-    expect(judgeSelfTest(perfect.slice(1), control).exitCode).toBe(1)
-    const missed = judgeSelfTest(perfect, summaryWith([]))
+    expect(judgeSelfTest(perfect.slice(0, -1), control, hidden).exitCode).toBe(1)
+    expect(judgeSelfTest(perfect.slice(1), control, hidden).exitCode).toBe(1)
+    const missed = judgeSelfTest(perfect, summaryWith([]), hidden)
     expect(missed.lines).toContain("SENTINEL_NEGATIVE_CONTROL pointer_warp_50px=missed")
     expect(missed.exitCode).toBe(1)
   })
@@ -127,6 +134,12 @@ describe("latency-pinned negative windows", () => {
       ok: false,
       reason: "no recorded latency on qa: calibrate before judging negatives",
     })
+  })
+
+  test("an action whose plants were all missed is named, so its negatives are never trusted", () => {
+    const record = { host: "qa", os: "macos", trials: 5, p99Ms: { raise: 36, alert: 0 } }
+    expect(unmeasured(record, ["raise", "Space switch", "alert"])).toEqual(["Space switch"])
+    expect(unmeasured(record, ["raise", "alert"])).toEqual([])
   })
 })
 

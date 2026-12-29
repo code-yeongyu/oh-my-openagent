@@ -1,7 +1,7 @@
 "use client"
 
 import type { JSX } from "react"
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { useTranslations } from "next-intl"
 
 import { cn } from "@/lib/utils"
@@ -14,7 +14,10 @@ export interface CommandBarProps {
   readonly className?: string
 }
 
-function useCopy(): { copied: boolean; copy: (text: string) => void } {
+function useCopy(commandRef: React.RefObject<HTMLElement | null>): {
+  copied: boolean
+  copy: (text: string) => void
+} {
   const [copied, setCopied] = useState(false)
 
   useEffect(() => {
@@ -23,11 +26,17 @@ function useCopy(): { copied: boolean; copy: (text: string) => void } {
     return () => window.clearTimeout(timer)
   }, [copied])
 
-  function copy(text: string): void {
-    navigator.clipboard
-      .writeText(text)
-      .then(() => setCopied(true))
-      .catch((error: unknown) => console.warn("Failed to copy install command", error))
+  async function copy(text: string): Promise<void> {
+    try {
+      await navigator.clipboard.writeText(text)
+      setCopied(true)
+    } catch (error) {
+      console.warn("Failed to copy install command", error)
+      setCopied(false)
+      if (commandRef.current?.getClientRects().length) {
+        window.getSelection()?.selectAllChildren(commandRef.current)
+      }
+    }
   }
 
   return { copied, copy }
@@ -37,17 +46,18 @@ function useCopy(): { copied: boolean; copy: (text: string) => void } {
  * DESIGN.md §5 CommandBar — the site's primary CTA. Prompt cell (40px, `--accent` glyph on
  * `--ink-2`), mono command on `--ink-1`, fixed-width COPY cell. A copy grows an `--accent-8`
  * wash across the cell on `--ease-spring` and blur-swaps the label to a drawn check for 2s;
- * the cell's width never changes. 48px tall, 0px radius, `focus-within` selection ring.
+ * the cell's width never changes. 48px minimum height, 0px radius, `focus-within` selection ring.
  */
 export function CommandBar({ command, prompt = "$", className }: CommandBarProps): JSX.Element {
   const t = useTranslations("landing.command")
-  const { copied, copy } = useCopy()
+  const commandRef = useRef<HTMLElement | null>(null)
+  const { copied, copy } = useCopy(commandRef)
 
   return (
     <div
       data-testid="command-bar"
       className={cn(
-        "border-line bg-ink-1 flex h-12 w-full border focus-within:shadow-[inset_0_0_0_1px_var(--ring)]",
+        "border-line bg-ink-1 flex min-h-12 w-full border focus-within:shadow-[inset_0_0_0_1px_var(--ring)]",
         className,
       )}
     >
@@ -57,12 +67,15 @@ export function CommandBar({ command, prompt = "$", className }: CommandBarProps
       >
         {prompt}
       </span>
-      <code className="text-text-hi flex w-0 min-w-0 flex-1 scrollbar-none items-center overflow-x-auto px-3 font-mono text-[0.8125rem] leading-[1.55] tracking-[-0.01em] whitespace-nowrap sm:text-sm">
+      <code
+        ref={commandRef}
+        className="text-text-hi flex min-w-0 flex-1 items-center px-3 py-2 font-mono text-[0.8125rem] leading-[1.55] tracking-[-0.01em] wrap-anywhere sm:text-sm"
+      >
         {command}
       </code>
       <button
         type="button"
-        onClick={() => copy(command)}
+        onClick={() => void copy(command)}
         aria-label={t("copyAria")}
         data-copied={copied ? "true" : undefined}
         className="copy-cell eyebrow border-line hover:text-text-hi data-[copied=true]:text-accent ease-standard focus-ring-inset w-20 shrink-0 border-l transition-colors duration-[var(--dur-micro)]"

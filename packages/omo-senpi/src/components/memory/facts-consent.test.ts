@@ -126,6 +126,7 @@ async function launchAndRead(
   await launchFactsInProcess({
     runId,
     runDir,
+    childWorkDir: identity.paths.childWork,
     payload,
     resolution: { kind: "resolved", category: "quick", model: "omo-mock/mock-1", fallbacks: [] },
     modelRegistry: registrySnapshot([{ id: "mock-1" }]),

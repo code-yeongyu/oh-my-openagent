@@ -83,8 +83,8 @@ export function resolveCategoryConfig(
   }
 
   const categoryReq = CATEGORY_MODEL_REQUIREMENTS[categoryName]
-  // A gated category opens only when a provider its chain lists serves a gate model under that exact id,
-  // or when the user picks the model; a variant or prompt tweak alone keeps the builtin model and its gate.
+  // A gated category opens only when a provider its chain lists serves a gate model under that exact id
+  // or as a newer GA member of its family (#16240), or when the user picks the model; a variant or prompt tweak alone keeps the builtin model and its gate.
   const hasUserModelChoice =
     modelOverride !== undefined ||
     configuredUserConfig?.model !== undefined ||

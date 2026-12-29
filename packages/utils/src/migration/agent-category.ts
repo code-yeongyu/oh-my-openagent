@@ -13,8 +13,8 @@
  */
 export const MODEL_TO_CATEGORY_MAP: Record<string, string> = {
   "google/gemini-3.1-pro": "visual-engineering",
-  "google/gemini-3-flash": "writing",
-  "openai/gpt-5.4": "ultrabrain",
+  "google/gemini-3-flash": "unspecified-low",
+  "openai/gpt-5.4": "deep",
   "anthropic/claude-haiku-4-5": "quick",
   "anthropic/claude-haiku-5-5": "quick",
   "anthropic/claude-opus-4-6": "unspecified-high",

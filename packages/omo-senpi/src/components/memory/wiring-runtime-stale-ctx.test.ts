@@ -79,9 +79,7 @@ describe("reflection launch after the trigger ctx is retired (#10339)", () => {
               lastEventCtx.current = successorContext()
               resolve({
                 registry: deps?.resolveModelRegistry(),
-                tokens: deps?.resolveParentContextTokens?.(),
-                file: deps?.resolveParentSessionFile?.(),
-                cacheReusable: deps?.resolveParentCacheReusable?.(),
+                model: deps?.resolveSessionModel?.(),
                 agentDir: deps?.resolveAgentDir?.(),
               })
             } catch (error) {
@@ -97,9 +95,7 @@ describe("reflection launch after the trigger ctx is retired (#10339)", () => {
       // then
       expect(await resolved).toEqual({
         registry,
-        tokens: 1234,
-        file: `${root}/session.jsonl`,
-        cacheReusable: true,
+        model: { provider: "anthropic", id: "claude-test" },
         agentDir: root,
       })
     },
@@ -138,13 +134,11 @@ describe("a launch without a trigger snapshot (#10339)", () => {
     // when: the launch for A runs in A's scope (what identity-runtime gives a reconcile or follow-up run)
     const facts = withLaunchScope({ conversationIds: ["A"] }, () => ({
       registry: deps?.resolveModelRegistry() !== undefined,
-      file: deps?.resolveParentSessionFile?.(),
-      tokens: deps?.resolveParentContextTokens?.(),
       model: deps?.resolveSessionModel?.(),
     }))
 
     // then
-    expect(facts).toEqual({ registry: true, file: undefined, tokens: undefined, model: undefined })
+    expect(facts).toEqual({ registry: true, model: undefined })
   }, 30_000)
 })
 
@@ -214,9 +208,8 @@ describe("reflection launch facts are per run (#10339)", () => {
       sessionManager: {
         getSessionId: () => id,
         getSessionFile: () => `/${id}.jsonl`,
-        getUsageTotals: () => ({ cacheRead: 0 }),
       },
-      getContextUsage: () => ({ tokens: id.length }),
+      model: { provider: "session", id },
     })
     let release: () => void = () => {}
     const gate = new Promise<void>((resolve) => {
@@ -251,7 +244,7 @@ describe("reflection launch facts are per run (#10339)", () => {
             // like the real runner's late reads).
             launch: (run: { request: { conversationIds: readonly string[] } }) => {
               const done = gate.then(() => {
-                seen[run.request.conversationIds[0] ?? ""] = deps?.resolveParentSessionFile?.()
+                seen[run.request.conversationIds[0] ?? ""] = deps?.resolveSessionModel?.()?.id
               })
               launches.push(done)
               return done
@@ -270,7 +263,7 @@ describe("reflection launch facts are per run (#10339)", () => {
     await Promise.all(launches)
 
     // then
-    expect(seen).toEqual({ A: "/A.jsonl", BB: "/BB.jsonl" })
+    expect(seen).toEqual({ A: "A", BB: "BB" })
   }, 30_000)
 
   test("#given a ctx whose details cannot be read at trigger time #when the trigger fires #then the reservation still proceeds", async () => {
@@ -313,8 +306,8 @@ describe("reflection launch facts are per run (#10339)", () => {
     )
     const ctx = {
       sessionManager: { getSessionId: () => SESSION },
-      getContextUsage: () => {
-        throw new Error("usage unavailable")
+      get model(): never {
+        throw new Error("model unavailable")
       },
     }
 

@@ -50,6 +50,7 @@ describe("commit search", () => {
     expect(p.get("per_page")).toBe("5");
     expect(out).toEqual({
       total: 42,
+      truncated: true,
       items: [
         {
           repo: "acme/api",
@@ -92,6 +93,7 @@ describe("commit search", () => {
     ]);
     const out = await commitSearchOp(gh).invoke({ query: "x", limit: 150 });
     expect(out.total).toBeNull();
+    expect(out.truncated).toBe(true);
     expect(out.items.map((i) => i.sha)).toEqual(["b1", "b2"]);
     expect(seen).toHaveLength(2);
   });

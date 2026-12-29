@@ -14,7 +14,7 @@ import { toSessionControlDrainResult } from "./adapter"
 import { createGatewayHarness, type GatewayHarness } from "./testing/harness"
 
 const CAP = { reason: "cap-per-resume-window", count: 8 } as const
-const PARKED = { kind: "queued", queue_position: 1, waiting_on: { kind: "engine_turn_cap", ...CAP } }
+const PARKED = { kind: "follow_up", queue_position: 1, waiting_on: { kind: "engine_turn_cap", ...CAP } }
 const PLAIN = { fg: (_color: ThemeColor, text: string) => text, bold: (text: string) => text } as unknown as Theme
 
 let harness: GatewayHarness | undefined
@@ -122,7 +122,7 @@ describe("a delivery the engine-turn cap holds (senpi#7138)", () => {
   test("#given an idle receiver under no cap #when thread_send delivers #then it still starts a turn", async () => {
     const { receiver, send } = fixture()
     const output = await send("start please")
-    expect(output.details.result).toMatchObject({ kind: "ok", delivery: { kind: "started" } })
+    expect(output.details.result).toMatchObject({ kind: "ok", delivery: { kind: "new_turn" } })
     expect(receiver.runtime.enqueueCalls).toEqual([expect.objectContaining({ lane: "start" })])
   })
 
@@ -132,7 +132,7 @@ describe("a delivery the engine-turn cap holds (senpi#7138)", () => {
     const output = await send("held")
     expect(output.details.result).toMatchObject({
       kind: "ok",
-      delivery: { kind: "queued", waiting_on: { kind: "hold" } },
+      delivery: { kind: "follow_up", waiting_on: { kind: "hold" } },
       effective_mode: "follow_up",
     })
   })

@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, it } from "bun:test"
-import { findAvailablePort } from "./callback-server"
+import { type CallbackIssuerValidation, startCallbackServer } from "./callback-server"
 import { discoverOAuthServerMetadata, resetDiscoveryCache } from "./discovery"
-import { startCallbackServer } from "./oauth-authorization-flow"
 
 const issuer = "https://auth.example.com:8443/tenant"
 
@@ -76,6 +75,11 @@ describe("OAuth metadata issuer validation", () => {
   })
 })
 
+async function startIssuerCheckedCallback(issuerValidation: CallbackIssuerValidation) {
+  const server = await startCallbackServer(0, { path: "/callback", issuerValidation })
+  return { port: server.port, callback: server.waitForCallback() }
+}
+
 describe("OAuth callback issuer validation before redemption", () => {
   for (const receivedIssuer of [
     "https://attacker.example.com",
@@ -85,8 +89,7 @@ describe("OAuth callback issuer validation before redemption", () => {
   ]) {
     it(`rejects a present issuer ${receivedIssuer} before returning the code`, async () => {
       // given
-      const port = await findAvailablePort()
-      const callback = startCallbackServer(port, { issuer })
+      const { port, callback } = await startIssuerCheckedCallback({ issuer })
       const outcome = callback.catch((error: unknown) => error)
       const params = new URLSearchParams({ code: "do-not-redeem", state: "state", iss: receivedIssuer })
 
@@ -101,8 +104,10 @@ describe("OAuth callback issuer validation before redemption", () => {
 
   it("rejects an absent issuer when metadata advertises it", async () => {
     // given
-    const port = await findAvailablePort()
-    const callback = startCallbackServer(port, { issuer, authorizationResponseIssParameterSupported: true })
+    const { port, callback } = await startIssuerCheckedCallback({
+      issuer,
+      authorizationResponseIssParameterSupported: true,
+    })
     const outcome = callback.catch((error: unknown) => error)
 
     // when
@@ -115,8 +120,7 @@ describe("OAuth callback issuer validation before redemption", () => {
   for (const returnedIssuer of [undefined, issuer]) {
     it(`accepts a compatible callback with issuer ${returnedIssuer}`, async () => {
       // given
-      const port = await findAvailablePort()
-      const callback = startCallbackServer(port, { issuer })
+      const { port, callback } = await startIssuerCheckedCallback({ issuer })
       const params = new URLSearchParams({ code: "code", state: "state" })
       if (returnedIssuer !== undefined) params.set("iss", returnedIssuer)
 
@@ -130,8 +134,7 @@ describe("OAuth callback issuer validation before redemption", () => {
 
   it("does not expose error details from a mismatched issuer", async () => {
     // given
-    const port = await findAvailablePort()
-    const callback = startCallbackServer(port, { issuer })
+    const { port, callback } = await startIssuerCheckedCallback({ issuer })
     const outcome = callback.catch((error: unknown) => error)
     const params = new URLSearchParams({
       error: "access_denied",

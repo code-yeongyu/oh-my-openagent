@@ -1,4 +1,4 @@
-// Vendored from sisyphuslabs/omo-relay-daemon@88e58154bb592d781446a62a3d8d912769675079 packages/local-api/src/client-listing.ts
+// Vendored from sisyphuslabs/omo-relay-daemon@dbc3ff7841c93b901476842f242d4bc9fb711604 packages/local-api/src/client-listing.ts
 import { type LocalApiError, protocolViolation } from "./errors.ts";
 import type { ListingRow, LocalEvent, RoundDeviceState } from "./protocol.ts";
 import { assertNever } from "./validate-fields.ts";
@@ -11,6 +11,8 @@ export type ListingRevision = {
 };
 export type ListingResult = ListingRevision & {
   readonly devices: { readonly [device: string]: RoundDeviceState };
+  /** #1602: only for a list that asked `unlisted`; per device, the sessions it keeps on disk and does not list. */
+  readonly unlisted?: { readonly [device: string]: number };
 };
 export type Settle<T> = {
   readonly resolve: (value: T) => void;
@@ -40,6 +42,15 @@ export class ListingTracker {
     this.#watches.set(query_id, { ...settle, onRevision, open: undefined, last: undefined });
   }
 
+  // #1643: the caller ended the listing early; a later event for its query id is ignored.
+  drop(query_id: string): void {
+    this.#watches.delete(query_id);
+  }
+
+  get size(): number {
+    return this.#watches.size;
+  }
+
   failAll(error: LocalApiError): void {
     for (const watch of this.#watches.values()) watch.reject(error);
     this.#watches.clear();
@@ -61,6 +72,7 @@ export class ListingTracker {
           rows: last?.rows ?? [],
           incomplete: last?.incomplete ?? [],
           devices: event.devices,
+          ...(event.unlisted === undefined ? {} : { unlisted: event.unlisted }),
         });
       }
       case "sessions.listing_begin":

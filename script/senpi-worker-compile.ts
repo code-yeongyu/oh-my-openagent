@@ -1,6 +1,20 @@
 import { existsSync, realpathSync } from "node:fs"
 import { dirname, isAbsolute, relative, sep } from "node:path"
 
+// Share modules across the CLI and workers instead of embedding a copy in every entry.
+// Depth zero keeps startup bytecode without compiling nested functions ahead of time.
+// Keep the interpreter: --trim removes BUN_BE_BUN, which starts the LSP daemon.
+export const RELEASE_COMPILE_ARGS = [
+  "--minify-whitespace",
+  "--minify-identifiers",
+  "--minify-syntax",
+  "--keep-names",
+  "--splitting",
+  "--bytecode",
+  "--format=esm",
+  "--bytecode-depth=0",
+] as const
+
 // Each entry is the file the engine's exported subpath resolves to, never a path into its per-file tree.
 const SENPI_COMPILE_ENTRIES = [
   // The shared-session worker.

@@ -328,6 +328,23 @@ describe("kibitzer unavailable notice", () => {
     expect(rendered).toContain("/login")
   })
 
+  test("#given the session's own model answers #when rendered #then the notice names it, its cost and both settings", () => {
+    const record: KibitzerUnavailableRecord = {
+      version: 1,
+      category: "quick",
+      cause: "session_model",
+      model: "my-endpoint/house-model",
+      missingProviders: ["openai"],
+    }
+    const rendered = renderKibitzerUnavailableEntry(entry(record), { expanded: false }, theme)?.render(120).join("\n")
+    expect(rendered).toContain("my-endpoint/house-model")
+    expect(rendered).toContain("categories.quick.model")
+    expect(rendered).toContain("memory.recall.enabled")
+    expect(rendered).not.toContain("⚠")
+    const { model: _model, ...unnamed } = record
+    expect(renderKibitzerUnavailableEntry(entry(unnamed), { expanded: false }, theme)).toBeUndefined()
+  })
+
   test("#given a malformed stored record #when rendered #then nothing is drawn", () => {
     for (const data of [
       undefined,

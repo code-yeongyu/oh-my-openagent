@@ -16,14 +16,27 @@ pub struct LineStyle {
     pub value: bool,
 }
 
+/// `text` on one line: every character that a reader of the outline takes for a line end becomes a
+/// space. These are the ones of Python's `str.splitlines()`, which include those of JavaScript.
+fn one_line(text: &str) -> String {
+    text.replace(
+        |c: char| matches!(c, '\n'..='\r' | '\u{1c}'..='\u{1e}' | '\u{85}' | '\u{2028}' | '\u{2029}'),
+        " ",
+    )
+}
+
 fn clipped(text: &str) -> String {
     let mut out: String = text.chars().take(LABEL_CHARS).collect();
     if text.chars().count() > LABEL_CHARS {
         out.push('…');
     }
-    out.replace('\\', "\\\\")
-        .replace('"', "\\\"")
-        .replace('\n', " ")
+    one_line(&out).replace('\\', "\\\\").replace('"', "\\\"")
+}
+
+/// Text a line carries without quotes. Nothing in it may read as the grammar's own quotes and
+/// brackets, so `[ref=` stands only where the line writes it.
+fn bare(text: &str) -> String {
+    one_line(text).replace(['"', '[', ']'], "_")
 }
 
 const MUTABLE_VALUE_ROLES: &[&str] = &["textfield", "textarea", "combobox", "searchfield", "slider"];
@@ -45,14 +58,14 @@ pub fn label(node: &NodeRead) -> Option<&str> {
 pub fn root_suffix(root: &RootRead) -> String {
     format!(
         " app={} win={}/{}/{}",
-        root.app, root.window.id, root.window.pid, root.window.process_start
+        bare(&root.app), bare(&root.window.id), root.window.pid, root.window.process_start
     )
 }
 
 /// One element's line without indentation. `more` is the count of children a cut left out.
 #[must_use]
 pub fn line(node: &NodeRead, token: &str, extra: &str, style: LineStyle, more: Option<u32>) -> String {
-    let mut out = format!("- {}", node.role);
+    let mut out = format!("- {}", bare(&node.role));
     if let Some(label) = label(node) {
         out.push_str(&format!(" \"{}\"", clipped(label)));
     }
@@ -74,7 +87,7 @@ pub fn line(node: &NodeRead, token: &str, extra: &str, style: LineStyle, more: O
         }
     }
     if style.actions && !node.actions.is_empty() {
-        out.push_str(&format!(" actions=[{}]", node.actions.join(",")));
+        out.push_str(&format!(" actions=[{}]", bare(&node.actions.join(","))));
     }
     if let Some(more) = more {
         out.push_str(&format!(" [... {more} more]"));

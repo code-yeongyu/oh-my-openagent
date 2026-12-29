@@ -79,7 +79,7 @@ describe("a free plan messaging a same-device thread in another workspace", () =
     const a = fixture.account({ plan: "connecting" })
     const surface = fixture.surface(a.remote)
     const result = await surface.run("thread_send", { thread: "no such lane", message: "ping" })
-    expect(result).toMatchObject({ kind: "error", error: { code: "host_unavailable" } })
+    expect(result).toMatchObject({ kind: "error", error: { code: "device_unavailable" } })
   })
 
   test("#given the free plan #when a scoped send addresses the other-workspace thread by its durable id #then the id ladder's scope_denied stands with its all_scope recovery", async () => {

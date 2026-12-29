@@ -27,6 +27,9 @@ export type {
 }
 export type { DeviceServiceStatus, ListedDevice }
 export type { ControlSessionWakeState as WakeState } from "../../../../../../device-service-core/src/wire"
+export type { TopicMessage, TopicSent } from "../../topics/core"
+/** How a topic subscription ended: the last seq it delivered, the caller's next `afterSeq` (#16192). */
+export type TopicSubscriptionEnded = { readonly topic: string; readonly lastSeq: number }
 
 /** A session's devices.resolve answer (security design 4.6, revision 22): the device id only, never a row. */
 export type DeviceIdentifiers = { readonly id: string }
@@ -51,7 +54,12 @@ export type { StoreDisabled, StoreEnabled, StoreStatus } from "@oh-my-opencode/a
  */
 export type AccountShown = CoreAccountShown & { readonly deviceServiceSetup?: BackgroundSetup }
 
-export type Revoked = { readonly revoked: true; readonly device: { readonly id: string; readonly name: string } }
+export type Revoked = {
+  readonly revoked: true
+  readonly device: { readonly id: string; readonly name: string }
+  /** A custody record could not be written (security design 8.2), as on account.signOut and account.forget. */
+  readonly audit_unavailable?: true
+}
 
 /**
  * `devices.enroll`: the new device as the account lists it, whether it was already enrolled, and each step's receipt.
@@ -70,6 +78,8 @@ export type Enrolled = {
 }
 
 export type Enabled = { readonly enabled: boolean }
+
+export type EndpointUnregistered = { readonly unregistered: true; readonly agentDir: string }
 
 export type {
   OwnershipRecorded,

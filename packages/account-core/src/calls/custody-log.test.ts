@@ -223,12 +223,12 @@ describe("the custody log's owner-only pass", () => {
       },
     }).refused("account.signOut", "sender_not_allowed")
 
-  test("#given a new account home #when two processes write records #then the pass runs once, before the log exists, and the second process starts none", async () => {
+  test("#given a new account home #when two processes write records #then the pass runs once over the directory and the new log, and the second process starts none", async () => {
     const home = await temporaryHome()
     const { passes, pass } = counted()
     await write(home, { pass })
     await write(home, { pass })
-    expect(passes).toEqual([["dir"]])
+    expect(passes).toEqual([["dir", "file"]])
     expect(existsSync(markerOf(home))).toBe(true)
   })
 
@@ -274,7 +274,7 @@ describe("the custody log's owner-only pass", () => {
     expect(passes.length).toBe(3)
   })
 
-  test("#given a pass that fails #when two records are written #then both are written, no marker is left and one warning names the directory", async () => {
+  test("#given a pass that fails #when two processes write records #then both are written, no marker is left, the pass ran once and one warning names the directory", async () => {
     const home = await temporaryHome()
     const { passes, pass, failing } = counted()
     failing()
@@ -283,7 +283,8 @@ describe("the custody log's owner-only pass", () => {
     await write(home, { pass, warn: (line) => warnings.push(line) })
     expect(records(home).length).toBe(2)
     expect(existsSync(markerOf(home))).toBe(false)
-    expect(passes.length).toBe(2)
+    // The failure is recorded once: the second process skips the pass instead of paying it again (#15784).
+    expect(passes.length).toBe(1)
     expect(warnings).toEqual([expect.stringContaining(join(custodyLogPath(home), ".."))])
     expect(warnings.join("")).not.toContain("canary-pass-failed")
   })

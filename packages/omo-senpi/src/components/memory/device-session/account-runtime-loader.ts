@@ -10,6 +10,7 @@
 import { isMainThread } from "node:worker_threads"
 import { provideSessionWorkerData } from "@code-yeongyu/senpi/session-worker-data"
 import {
+  type BootstrapTimer,
   type HostMemorySync,
   type MemorySyncSelection,
   MEMORY_SYNC_WORKER_DATA,
@@ -50,7 +51,13 @@ function providerConflict(error: unknown): unknown {
  * session Worker it reads the port the host issued. The CLI credential source is built only for a CLI selection.
  */
 export function selectedDeviceAccountSource(
-  options: Parameters<DeviceAccountRuntimeModule["selectedAccountSource"]>[1],
+  {
+    bootstrapTimer,
+    ...options
+  }: Parameters<DeviceAccountRuntimeModule["selectedAccountSource"]>[1] & {
+    /** The memory-sync bootstrap bounds' clock (hostSelection.ts); production leaves it unset. */
+    readonly bootstrapTimer?: BootstrapTimer | undefined
+  },
   importRuntime: () => Promise<DeviceAccountRuntimeModule> = importDeviceAccountRuntime,
 ): DeviceAccountSource {
   let pending: Promise<DeviceAccountRuntimeModule> | undefined
@@ -69,6 +76,7 @@ export function selectedDeviceAccountSource(
       selectHostMemorySyncSource({
         declared: launchCarriedPrivateTable,
         sidecar: runtime,
+        ...(bootstrapTimer && { timer: bootstrapTimer }),
       })
     // A duplicate/late provider from anyone else is a bootstrap failure, not an unavailable account.
     if (provided[PROVIDED_HOST_KEY] === undefined) {

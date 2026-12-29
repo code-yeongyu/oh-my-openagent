@@ -17,7 +17,13 @@ export type TranscriptCursor =
   | { readonly direction: "older"; readonly revision: string; readonly before: number; readonly floor: number }
   | { readonly direction: "file_tail"; readonly revision: string; readonly before: number; readonly count: number }
 
-export type EntryCursor = { readonly revision: string; readonly before: string; readonly floor: string }
+/** `window`: the newest messages the first read's window held, when it was not the default 60 (`limit`, #15146). */
+export type EntryCursor = {
+  readonly revision: string
+  readonly before: string
+  readonly floor: string
+  readonly window?: number
+}
 
 export const THREAD_TAIL_MAX_ITEMS: 200
 export function encodeTranscriptCursor(cursor: TranscriptCursor): string

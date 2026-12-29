@@ -1,4 +1,5 @@
 import { fuzzyMatchModel } from "./model-availability"
+import { matchFallbackRungOnProvider } from "./model-family-matchers"
 import type { FallbackEntry } from "./model-requirements"
 import { transformModelForProvider } from "./provider-model-id-transform"
 import { normalizeModel } from "./model-normalization"
@@ -237,22 +238,25 @@ export function resolveModelPipeline(
           const transformedModelId = deps.transformModelForProvider(provider, entryModelID)
           const candidateModelIds =
             transformedModelId === entryModelID ? [entryModelID] : [entryModelID, transformedModelId]
-          for (const modelID of candidateModelIds) {
-            const fullModel = `${provider}/${modelID}`
-            const match = deps.fuzzyMatchModel(fullModel, availableModels, [provider])
-            if (match) {
-              log("Model resolved via fallback chain (availability confirmed)", {
-                provider,
-                model: entry.model,
-                match,
-                variant: entry.variant,
-              })
-              return {
-                model: match,
-                provenance: "provider-fallback",
-                variant: entry.variant,
-                attempted,
-              }
+          const match = matchFallbackRungOnProvider(
+            entry.model,
+            provider,
+            availableModels,
+            candidateModelIds,
+            deps.fuzzyMatchModel,
+          )
+          if (match) {
+            log("Model resolved via fallback chain (availability confirmed)", {
+              provider,
+              model: entry.model,
+              match,
+              variant: entry.variant,
+            })
+            return {
+              model: match,
+              provenance: "provider-fallback",
+              variant: entry.variant,
+              attempted,
             }
           }
         }

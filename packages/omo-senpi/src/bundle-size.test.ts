@@ -198,6 +198,9 @@ const builtExtensionPath = join(packageRoot, "plugin", "extensions", "omo.js")
 // omo-telemetry-otlp.js +325 B, with the projection module kept sidecar-only. With isOtlpEvent back on the lean otlp-events module (the split-telemetry audit), this branch's canonical build
 // measures 1,581,552 B (the same-head dev base rebuilds to 1,581,209 B; darwin/arm64, bun 1.4.5, re-measured on linux
 // by CI); budget = measured + 4 KiB (lead rule) = 1,585,760.
+// senpi 2026.12.1-6 pin (#16078) on dev 21ec339186 (dev omo.js 1,601,331 B, ceiling 1,601,331): the regen measures
+// 1,601,411 B (+80: the gateway's busy-admission requeue and the `turn` revert policy; linux/amd64, node 24.22 + bun
+// 1.4.4); the budget moves by the pin's own bytes: 1,601,331 + 80 = 1,601,411.
 const BUDGET_BYTES = bundleBudget.omoJsBytes
 
 describe("omo-senpi bundle size budget", () => {
@@ -216,6 +219,8 @@ describe("omo-senpi bundle size budget", () => {
 // 452,579 B: #15166 +12,490, #15660 +175, #15698 +44 (each LEAD-ruled). Train 18a re-measured 461,334 B: #15280 +5,098,
 // #15631 +2,631, #15298 +815, #15717 +241, #14984 +14 (each LEAD-ruled; 44 B under their sum). #15715 (the thread
 // core's one receipt protocol, thread/control/receipts.ts and what it reaches) measured 467,742 B, +6,408 (LEAD-ruled).
+// #15812 on the #14951 stack (493,735 B) measured 469,775 B, -23,960: the refusal and guidance templates load from the
+// thread client sidecar instead of shipping here.
 // A trip here means a per-input
 // table and a ruling, never a raise to the failing value.
 const builtThreadSdkPath = join(packageRoot, "plugin", "runtime", "thread-sdk", "sdk.js")

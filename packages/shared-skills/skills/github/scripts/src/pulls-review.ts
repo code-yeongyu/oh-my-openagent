@@ -4,11 +4,21 @@ import { numberField, reads, repoField, writes } from "./fields.ts";
 import type { GitHub } from "./http.ts";
 import { at, bool, nodes, num, optNum, optStr, str } from "./read.ts";
 
-const REVIEWS = `query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){
+// Reviews and threads are paged separately with their own cursors; a skip flag stops re-reading the finished one.
+const REVIEWS = `query($owner:String!,$name:String!,$number:Int!,$ra:String,$ta:String,$skipReviews:Boolean!,$skipThreads:Boolean!){repository(owner:$owner,name:$name){pullRequest(number:$number){
 reviewDecision
-reviews(first:100){nodes{id author{login} state body submittedAt url}}
-reviewThreads(first:100){nodes{id path line startLine isOutdated isResolved resolvedBy{login}
-comments(first:50){nodes{id author{login} body createdAt url}}}}}}}`;
+reviews(first:100,after:$ra) @skip(if:$skipReviews){totalCount pageInfo{hasNextPage endCursor} nodes{id author{login} state body submittedAt url}}
+reviewThreads(first:100,after:$ta) @skip(if:$skipThreads){totalCount pageInfo{hasNextPage endCursor} nodes{id path line startLine isOutdated isResolved resolvedBy{login}
+comments(first:100){totalCount nodes{id author{login} body createdAt url}}}}}}}`;
+
+type Page = { readonly nodes: unknown[]; total: number; after: string | null; done: boolean };
+const page = (): Page => ({ nodes: [], total: 0, after: null, done: false });
+const take = (p: Page, conn: unknown, limit: number) => {
+  p.nodes.push(...nodes(conn));
+  p.total = optNum(conn, "totalCount") ?? p.nodes.length;
+  p.after = at(conn, "pageInfo", "hasNextPage") === true ? optStr(conn, "pageInfo", "endCursor") : null;
+  p.done = p.after === null || p.nodes.length >= limit;
+};
 
 const threadIdField = s.string({
   description: "Review thread id from `pr reviews` (threads[].id).",
@@ -96,21 +106,42 @@ export const pullReviewOps = (gh: GitHub) => ({
   }),
   reviews: op({
     description:
-      "A PR's reviews with their bodies, and its line-comment threads with path, line, resolved and outdated flags and every comment (first 100 reviews and threads). `unresolvedOnly` keeps the threads still open. Replaces `gh pr view --json reviews` plus the review threads gh does not show.",
+      "A PR's reviews with their bodies, and its line-comment threads with path, line, resolved and outdated flags and their comments, paged up to limit each (default 1000). totals and truncated say whether anything was cut; a thread with more than 100 comments says so in commentsTruncated. `unresolvedOnly` keeps the threads still open. Replaces `gh pr view --json reviews` plus the review threads gh does not show.",
     input: s.object({
       repo: repoField,
       number: numberField,
       unresolvedOnly: s.optional(s.boolean()),
+      limit: s.optional(
+        s.integer({ description: "Most reviews and most threads to read (default 1000 each)." }),
+      ),
     }),
     annotations: reads,
-    run: async ({ repo, number, unresolvedOnly }) => {
+    run: async ({ repo, number, unresolvedOnly, limit }) => {
       const r = await gh.repo(repo);
-      const pr = at(
-        await gh.graphql(REVIEWS, { owner: r.owner, name: r.name, number }),
-        "repository",
-        "pullRequest",
-      );
-      const threads = nodes(pr, "reviewThreads").map((t) => ({
+      const max = limit ?? 1000;
+      const reviews = page();
+      const threadPage = page();
+      let pr: unknown;
+      while (!reviews.done || !threadPage.done) {
+        pr = at(
+          await gh.graphql(REVIEWS, {
+            owner: r.owner,
+            name: r.name,
+            number,
+            ra: reviews.after,
+            ta: threadPage.after,
+            skipReviews: reviews.done,
+            skipThreads: threadPage.done,
+          }),
+          "repository",
+          "pullRequest",
+        );
+        if (pr === null || pr === undefined)
+          throw new SurfaceError("not_found", `no pull request #${number} in ${r.full}`, "check the number");
+        if (!reviews.done) take(reviews, at(pr, "reviews"), max);
+        if (!threadPage.done) take(threadPage, at(pr, "reviewThreads"), max);
+      }
+      const threads = threadPage.nodes.slice(0, max).map((t) => ({
         id: str(t, "id"),
         path: str(t, "path"),
         line: optNum(t, "line"),
@@ -123,12 +154,15 @@ export const pullReviewOps = (gh: GitHub) => ({
         resolvedBy: optStr(t, "resolvedBy", "login"),
         outdated: bool(t, "isOutdated"),
         comments: nodes(t, "comments").map(comment),
+        commentsTruncated: (optNum(t, "comments", "totalCount") ?? 0) > nodes(t, "comments").length,
       }));
       return {
         repo: r.full,
         number,
         reviewDecision: optStr(pr, "reviewDecision"),
-        reviews: nodes(pr, "reviews").map((v) => ({
+        totals: { reviews: reviews.total, threads: threadPage.total },
+        truncated: reviews.total > Math.min(reviews.nodes.length, max) || threadPage.total > Math.min(threadPage.nodes.length, max),
+        reviews: reviews.nodes.slice(0, max).map((v) => ({
           id: str(v, "id"),
           author: optStr(v, "author", "login"),
           state: str(v, "state"),

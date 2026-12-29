@@ -64,6 +64,9 @@ extension Recorder {
     if error == .noValue { return "none" }
     if error == .cannotComplete { return Recorder.busy }
     guard error == .success, let value, CFGetTypeID(value) == AXUIElementGetTypeID() else { return nil }
+    // A login session can get into a state where every app answers itself for its windows and its focus. That answer
+    // never changes, so taking it would make a blind detector read as an undisturbed one.
+    if CFEqual(value, app) { return nil }
     return axIdentity(unsafeBitCast(value, to: AXUIElement.self))
   }
 
@@ -152,6 +155,7 @@ extension Recorder {
     emit([
       "ctl": "snapshot", "frontmostPid": Int(front), "focused": focusIdentity(of: front) ?? "unreadable",
       "order": listWindows()?.filter { $0.layer == 0 }.map(\.id) ?? [], "pointer": ["x": point.x, "y": point.y],
+      "displayVisible": !displayIsAsleep(),
     ])
   }
 }

@@ -15,8 +15,6 @@
         "scripts/generate-engine-schema.ts",
         "vitest.config.ts",
       ],
-      // pre-existing at origin dev 4686e425b5: executables this package runs that it does not declare
-      "ignoreBinaries": ["biome"],
     }
   },
   "preExistingExports": {

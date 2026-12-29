@@ -45,7 +45,7 @@ describe("config.explain routing keys", () => {
 
   test("#given a builtin category key no layer sets #when it is explained #then it is known and unset", async () => {
     sandbox = configSandbox()
-    expect(valueOf(await sandbox.config().explain({ path: "categories.deep-low.model" }))).toMatchObject({
+    expect(valueOf(await sandbox.config().explain({ path: "categories.deep.model" }))).toMatchObject({
       set: false,
       source: "unset",
     })

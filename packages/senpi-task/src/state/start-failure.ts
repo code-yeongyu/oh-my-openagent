@@ -4,6 +4,7 @@ export const TASK_START_FAILURE_KINDS = [
   "child-turn-failed",
   "child-unresponsive",
   "session-create-failed",
+  "session-teardown-failed",
   "depth-exceeded",
   "model_unavailable",
   "usage_limit",
@@ -49,6 +50,8 @@ export const HOST_START_FAILURE_REASONS = [
   "shard_identity_missing",
   "host_busy",
   "launch_spec_insecure",
+  // The host a nested child would attach to discovers extensions (omo#8975); the child runs as its own process instead.
+  "profile_isolation_unmet",
 ] as const
 
 export const SESSION_START_FAILURE_REASONS = [

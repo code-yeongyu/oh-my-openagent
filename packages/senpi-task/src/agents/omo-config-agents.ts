@@ -12,13 +12,15 @@ import type { AgentDefinition } from "./types"
  * record; `AgentDefinition` carries an explicit `name`, camelCase keys, and last-match-wins tool rules.
  * This maps each field across, reusing the tool-rule normalizer, and omits any field the source omits.
  *
- * Record keys and `allowed_subagents` entries are taken verbatim: an agent name means exactly what
+ * Retained keys and `allowed_subagents` entries are taken verbatim: an agent name means exactly what
  * the user wrote, and `manager/depth-policy.ts` compares against that same id.
  */
 export function mapOmoConfigAgents(config: OmoConfig): Readonly<Record<string, AgentDefinition>> {
   const source = config.agents ?? {}
   const agents: Record<string, AgentDefinition> = {}
   for (const [name, def] of Object.entries(source)) {
+    // A retired built-in override must not become an unrestricted custom agent on upgrade.
+    if (name === "librarian") continue
     agents[name] = toAgentDefinition(name, def)
   }
   return agents
@@ -30,6 +32,11 @@ function toAgentDefinition(name: string, def: OmoAgentDef): AgentDefinition {
     name,
     ...(def.description === undefined ? {} : { description: def.description }),
     ...(def.prompt === undefined ? {} : { prompt: def.prompt }),
+    // A `file://` reference is resolved apart from the config (resolveAgentPromptAppends) and applied by the caller;
+    // here it would be appended as literal text.
+    ...(def.prompt_append === undefined || def.prompt_append.startsWith("file://")
+      ? {}
+      : { promptAppend: def.prompt_append }),
     ...(def.model === undefined ? {} : { model: def.model }),
     ...(def.models === undefined ? {} : { models: def.models }),
     ...(def.models_distribution === undefined ? {} : { models_distribution: def.models_distribution }),

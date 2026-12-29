@@ -7,6 +7,1842 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [5.1.203] - 2026-12-29
+
+### Changed
+
+- Full access decides about tool calls only; trusting a project is a separate decision (`/trust` or `--approve`) (senpi 2026.12.29-3). (#18172) ([#18172](https://github.com/code-yeongyu/oh-my-openagent/pull/18172))
+- The remote SDK leaves two decisions to the device itself: whether to trust a project, and changes to a project's trust or settings. Make them on that device, in its terminal or its desktop app. An answer sent with `command` must name a question that is open there. (#18172) ([#18172](https://github.com/code-yeongyu/oh-my-openagent/pull/18172))
+- A task that runs inside the session's own process but in another folder, such as an isolated copy, follows the project trust you saved for that folder, or for a folder above it. A decision you saved for a subfolder keeps counting there. Tasks in the session's own folder are unchanged. (#18172) ([#18172](https://github.com/code-yeongyu/oh-my-openagent/pull/18172))
+
+### Fixed
+
+- The file tools of reflection and dream runs are limited to the memory folder and the files prepared for each run. (#18172) ([#18172](https://github.com/code-yeongyu/oh-my-openagent/pull/18172))
+- Dream runs know all of their inputs, such as the skills usage, the memory audit and the token target, so expect them to tidy more. (#18172) ([#18172](https://github.com/code-yeongyu/oh-my-openagent/pull/18172))
+- Scrolling back in a terminal multiplexer no longer shows the conversation several times after a switch between light and dark, and lines that arrive while you come back to the window are kept; with an image on the screen the repetition can still happen (senpi 2026.12.29-3, code-yeongyu/senpi#10002, code-yeongyu/senpi#9989). (#18172) ([#18172](https://github.com/code-yeongyu/oh-my-openagent/pull/18172))
+- A visible browser opens without an empty extra window, and its pages follow the window's size (omowright 0.5.5). (#18172) ([#18172](https://github.com/code-yeongyu/oh-my-openagent/pull/18172))
+
+## [5.1.202] - 2026-12-29
+
+**Every GitHub Action the workflows use is pinned to a commit.** A tag can be moved to other code after review, a commit cannot. This covers the workflow files inside the published Codex components too. Dependabot proposes newer versions once a week, in one pull request. ([#18091](https://github.com/code-yeongyu/oh-my-openagent/pull/18091))
+
+### Fixed
+
+- Reading from a very long session no longer loads its whole file each time (disk read in our test: 7.5–10.7 GB → 11 MB). (#18148) ([#18148](https://github.com/code-yeongyu/oh-my-openagent/pull/18148))
+- In a command of the OpenCode edition, only the command's own text is read for !`...`. Outputs and referenced files are inserted as text. (#18145) ([#18145](https://github.com/code-yeongyu/oh-my-openagent/pull/18145))
+- With two omo windows open, a message is no longer remembered twice or lost: only one omo writes to a memory journal at a time ([#18119](https://github.com/code-yeongyu/oh-my-openagent/pull/18119), fixes [#18104](https://github.com/code-yeongyu/oh-my-openagent/issues/18104)).
+- The `opencode-qa` wake probe no longer fails on the first run in a new checkout ([#18115](https://github.com/code-yeongyu/oh-my-openagent/pull/18115)).
+- In-process task children now receive shared agent instructions before their individual task and session IDs. Siblings with the same agent and instructions start with the same prompt bytes, allowing providers to reuse that prefix ([#15684](https://github.com/code-yeongyu/oh-my-openagent/issues/15684)). ([#18111](https://github.com/code-yeongyu/oh-my-openagent/pull/18111))
+- A memory run that exceeds its time keeps its grace period, also when the signal arrives in the moment the model starts ([#18092](https://github.com/code-yeongyu/oh-my-openagent/pull/18092), fixes [#18013](https://github.com/code-yeongyu/oh-my-openagent/issues/18013)).
+- After a session switch was declined or failed, background tasks report back again, connected clients keep the session's tasks, and the ulw-loop footer stays ([#18078](https://github.com/code-yeongyu/oh-my-openagent/pull/18078)).
+
+### Changed
+
+- A project's `.omo/omo.jsonc` can no longer lift limits you set in your own. The path of the computer engine, the stop key, the audit log, OpenClaw's gateways, hooks and reply listener, the git variables, the monitor's allowed commands and the address for model data come from your own settings only. A project can only turn computer control, OpenClaw, the monitor, the background service, memory sync and the `claude_code` features off, never on, and what you forbid an agent in your `omo.jsonc` stays forbidden there. If a project says otherwise, OmO ignores it; for the settings listed by name, it also names the file and the key. **If you kept one of these in a project, move it to `~/.omo/omo.jsonc`.** (#18145) ([#18145](https://github.com/code-yeongyu/oh-my-openagent/pull/18145))
+- If you used a project's `.env` to set up OmO itself, set those variables in your shell. (#18145) ([#18145](https://github.com/code-yeongyu/oh-my-openagent/pull/18145))
+- OmO's code search uses its own ast-grep settings; custom languages from a project's `sgconfig.yml` don't apply there. (#18145) ([#18145](https://github.com/code-yeongyu/oh-my-openagent/pull/18145))
+- A goal that waits for a child task no longer asks the model every four and a half minutes. It looks once after that time, then after 1, 2 and 4 hours, and goes on at once when the child ends, waits for input or has written nothing for two hours ([#18114](https://github.com/code-yeongyu/oh-my-openagent/pull/18114), fixes [#18106](https://github.com/code-yeongyu/oh-my-openagent/issues/18106)).
+- Deferred startup work starts after the first request has left instead of between Enter and the request, with a 750 ms quiet wait and a 5 s hard ceiling: the first prompt right after the start arrives about 180 ms sooner on a fresh home (342.7 -> 161.0 ms) and about 126 ms sooner warm (236 -> 109 ms) ([#18098](https://github.com/code-yeongyu/oh-my-openagent/issues/18098)). ([#18101](https://github.com/code-yeongyu/oh-my-openagent/pull/18101))
+
+### Internal
+
+- CI checks the formal models with TLA-ts 0.0.26, which is faster on every model and gives the same results ([#18093](https://github.com/code-yeongyu/oh-my-openagent/pull/18093)).
+- CI's formal model check reuses two worker processes instead of starting a new one for each model, which cuts the full run to a fraction ([#17611](https://github.com/code-yeongyu/oh-my-openagent/pull/17611)). Thank you, @jidohyun.
+
+## [5.1.201] - 2026-12-28
+
+**`omo` shows its version and a loading line as soon as it starts.** The standalone binary used to stay blank until its runtime was unpacked and checked, which took about 2.5 seconds on the first start after an install or update. Startup itself takes as long as before. ([#18095](https://github.com/code-yeongyu/oh-my-openagent/pull/18095))
+
+### Changed
+
+- omo loads the thread client sidecar only when a session tool is used: pressing Enter as soon as omo is ready starts the first turn about 50 ms sooner, and a plain session on a fresh install or update no longer loads the client (2.44 MB prepared on about half of fresh starts) ([#18094](https://github.com/code-yeongyu/oh-my-openagent/issues/18094)). ([#18096](https://github.com/code-yeongyu/oh-my-openagent/pull/18096))
+
+### Fixed
+
+- A memory reflection or dream keeps its own commit message when the model writes that message into the memory folder. Before, the commit said only "update memory" and the message was saved as a memory file. A file left by an earlier run is removed with the next one ([#18086](https://github.com/code-yeongyu/oh-my-openagent/pull/18086), fixes [#18085](https://github.com/code-yeongyu/oh-my-openagent/issues/18085)).
+- A large answer from an engine host no longer blocks the session while it arrives: every JSONL reader of a host connection now takes time in proportion to the bytes received, not to their square (#17911). ([#17913](https://github.com/code-yeongyu/oh-my-openagent/pull/17913))
+
+## [5.1.200] - 2026-12-28
+
+### Internal
+
+- CI checks the formal models with TLA-ts 0.0.25. The largest one finishes well within its two-minute limit again, with the same states and properties checked ([#18083](https://github.com/code-yeongyu/oh-my-openagent/pull/18083), fixes [#18082](https://github.com/code-yeongyu/oh-my-openagent/issues/18082)).
+
+### Fixed
+
+- Windows binary: a first start that is killed while it copies `omo.exe` no longer leaves a partial file that later starts run. Files of the runtime are written completely before they get their name, also when two first starts share a nearly full disk ([#17803](https://github.com/code-yeongyu/oh-my-openagent/issues/17803), [#17738](https://github.com/code-yeongyu/oh-my-openagent/issues/17738)). ([#17910](https://github.com/code-yeongyu/oh-my-openagent/pull/17910))
+- Windows binary: the notice that a file of the bundled shell is missing again is printed once instead of at every start, and leftover temporary files are removed at every start. ([#17910](https://github.com/code-yeongyu/oh-my-openagent/pull/17910))
+
+## [5.1.199] - 2026-12-27
+
+### Changed
+
+- Senpi moves to 2026.12.27-15 ([#18080](https://github.com/code-yeongyu/oh-my-openagent/pull/18080)):
+  - Changing the size of a multiplexer pane no longer repeats text in the scrollback or tears it apart. Thanks to @devswha for the report ([#18077](https://github.com/code-yeongyu/oh-my-openagent/issues/18077)).
+  - A reply that brings only empty thinking is stopped after 100 empty blocks in a row and tried again ([#18035](https://github.com/code-yeongyu/oh-my-openagent/issues/18035)).
+  - Long sessions no longer slow down with every message.
+  - Keys typed while the settings reload are kept.
+  - A terminal attached to a running host no longer shows messages that are meant for the model only.
+  - A message that a model's safety rules refused is no longer sent again by itself, for example after a compaction.
+  - On Linux, setting the system clock no longer lets a second process open a session that is in use.
+  - Many sessions on one MCP server send one request when its tool list is refreshed, instead of one each. Thanks to @lee98www for the report ([#18050](https://github.com/code-yeongyu/oh-my-openagent/issues/18050)).
+  - Kimi K3 no longer calls the question tool without a question.
+  - The AWS SDK, two transports and the sign-in flows load on first use, so the program starts faster.
+  - The `persistent` thinking level of GPT-6.3 Astra runs as `max` and says so, until OpenAI's own mode is supported.
+
+### Fixed
+
+- An approval question always needs an answer, also when the model says otherwise in the call ([#18080](https://github.com/code-yeongyu/oh-my-openagent/pull/18080)).
+
+## [5.1.198] - 2026-12-27
+
+### Internal
+
+- Pull requests that touch computer use check the engine for Windows as well, so a fault in its Windows build no longer shows only after the merge. One test that needs a read-only folder runs on Unix only ([#18075](https://github.com/code-yeongyu/oh-my-openagent/pull/18075)).
+- In CI, a repeated download of the design submodules fills every folder, also after the first attempt ended midway ([#18065](https://github.com/code-yeongyu/oh-my-openagent/pull/18065), fixes [#18062](https://github.com/code-yeongyu/oh-my-openagent/issues/18062)).
+
+### Fixed
+
+- A refused computer session open leaves the session closed, so a click or capture after it can no longer use the previously opened session ([#18073](https://github.com/code-yeongyu/oh-my-openagent/pull/18073), fixes [#18066](https://github.com/code-yeongyu/oh-my-openagent/issues/18066)).
+- A Codex install that fails halfway no longer removes the agent files and commands of the version before ([#17978](https://github.com/code-yeongyu/oh-my-openagent/pull/17978)).
+
+## [5.1.197] - 2026-12-27
+
+### Internal
+
+- In CI on Linux and macOS, a stalled download of the design submodules ends after two minutes and is tried again, instead of standing still until the job's time limit ([#18063](https://github.com/code-yeongyu/oh-my-openagent/pull/18063), fixes [#18062](https://github.com/code-yeongyu/oh-my-openagent/issues/18062)).
+- The desktop engine's platforms now also carry a small helper program for memory files. Memory does not use it yet ([#18026](https://github.com/code-yeongyu/oh-my-openagent/pull/18026)).
+
+### Fixed
+
+- Planning and research skills use the `deep` category again where they used the retired `ultrabrain`, as documented. Before, they used `unspecified-high`, so these roles could run on another model than the one you chose. Without `deep`, the architect critic of `hyperplan` runs on `unspecified-high`. Thanks to @Korridzy for the report ([#18061](https://github.com/code-yeongyu/oh-my-openagent/pull/18061), fixes [#18060](https://github.com/code-yeongyu/oh-my-openagent/issues/18060)).
+- After one very long turn, OmO collects facts for its memory with its own rules again. Before, such a run got the general instructions of a coding agent and could note things that do not belong there. Thanks to @lee98www for the report and the cause ([#18055](https://github.com/code-yeongyu/oh-my-openagent/pull/18055), fixes [#18051](https://github.com/code-yeongyu/oh-my-openagent/issues/18051)).
+- A saved memory note is written through to the disk, so a crash or a power cut right after saving can no longer leave it empty. A `core.fsync` you set yourself in the memory repository stays. Thanks to @Akku-21, who found and measured this, and to @HazemKhaled for the fix ([#18038](https://github.com/code-yeongyu/oh-my-openagent/pull/18038), fixes [#17983](https://github.com/code-yeongyu/oh-my-openagent/issues/17983)).
+
+## [5.1.196] - 2026-12-27
+
+Pin Senpi `2026.12.26-8`. Tool calls and prompts in long sessions take less time (`senpi#9718`, `senpi#9719`, `senpi#9720`), and streamed answers of a fast model no longer fall behind (`senpi#9722`). MCP servers keep their sign-in when another session has renewed it; a sign-in made with an earlier version may have to be made once more (`senpi#9811`). GitHub's remote MCP server can be tested and listed (`senpi#6408`). On Windows without the native terminal module, a command that is stopped or runs into its limit takes the programs it started with it (`senpi#9692`, `senpi#9809`). A sign-in file that could not be written no longer counts as changed (`senpi#8518`). ([#18024](https://github.com/code-yeongyu/oh-my-openagent/pull/18024))
+
+**OmO never sends a signal to a program that could not start.** On Node before 24.22 / 26.10, stopping such a program could end OmO's own process group on macOS, and send the signal to an unrelated process number on Linux. OmO's own program brings Bun and was not affected. Thanks to @HazemKhaled, who proposed the same guards in #17982. ([#18010](https://github.com/code-yeongyu/oh-my-openagent/pull/18010), fixes [#10571](https://github.com/code-yeongyu/oh-my-openagent/issues/10571)) ([#18024](https://github.com/code-yeongyu/oh-my-openagent/pull/18024))
+
+**Codex V2 teams select an installed LazyCodex role when spawning members.** Team and ultrawork-loop guidance now requires an exact role when `agent_type` is exposed, choosing the worker tier by task difficulty or `explorer` for read-only search, so following the instructions no longer triggers the spawn guard. Model and reasoning overrides remain omitted so the role configuration supplies them. ([#11060](https://github.com/code-yeongyu/oh-my-openagent/pull/11060)) ([#18024](https://github.com/code-yeongyu/oh-my-openagent/pull/18024))
+
+**The installation guide explains how to avoid npm command conflicts when switching package names.** `oh-my-opencode` and `oh-my-openagent` share command names; remove the other package from the same npm prefix before switching. The guide also shows how to remove an old global installation before using the supported installer. ([#10138](https://github.com/code-yeongyu/oh-my-openagent/pull/10138), [#10134](https://github.com/code-yeongyu/oh-my-openagent/issues/10134)) ([#18024](https://github.com/code-yeongyu/oh-my-openagent/pull/18024))
+
+**A blocked team task names each blocker once.** When a task listed the same blocking task twice, the error did so as well. ([#5680](https://github.com/code-yeongyu/oh-my-openagent/pull/5680)) ([#18024](https://github.com/code-yeongyu/oh-my-openagent/pull/18024))
+
+**The next computer engine can click on X11 without moving your pointer or taking the focus.** It clicks in Tk and Athena windows while you type elsewhere, stops on the stop chord, and reads GTK windows through accessibility. A click that opens an application's own menu lets that application grab the pointer and the keyboard, as its menus always do. What X11 cannot do in the background is refused before anything is sent. On Xwayland every click is refused, because a stop chord typed in a native Wayland window would not be heard there. Pictures of a window's own pixels and accessibility reads still work. Nothing in the engine draws the agent's cursor yet. The backend is still selected only by `OMO_COMPUTER_BACKEND=x11`, and it stays read-only there until the engine reads a consent file. ([#17682](https://github.com/code-yeongyu/oh-my-openagent/pull/17682))
+
+### Changed
+
+- Senpi moves to 2026.12.27:
+  - A host no longer grows by gigabytes while a model streams very many blocks, also with clients that join late or read slowly ([#18035](https://github.com/code-yeongyu/oh-my-openagent/issues/18035)).
+  - An open session notices a sign-in that another process saved or removed.
+  - After a reload, a background command that is still running wakes an idle session within seconds.
+  - Claude sessions on Amazon Bedrock no longer get stuck after the prompt, the tools or the history changed.
+  - A reply that OpenAI ends with an error keeps its usage and cost.
+  - Over RPC, a new session or fork made right after a switch to another folder is the live one.
+  - `host handoff` works between two equal OmO builds.
+  - Identical copies of a prompt no longer cause a "Prompt conflicts" notice.
+  - A log or another file in a skill's folder no longer reloads every open session.
+  - Memory reflection in the Linux sandbox can read a provider key from a file again.
+  - With a Claude subscription, the output of a finished background cell is sent once per request.
+  - The summary of a long conversation can be read from the prompt cache.
+  - New setting `weeklyResetTieBreak`, off by default: use the account whose weekly allowance resets soonest first. ([#18044](https://github.com/code-yeongyu/oh-my-openagent/pull/18044))
+- Starting a session with memory on runs fewer git processes: the size of the `system/` memory files is read with one git command instead of one per file. ([#17855](https://github.com/code-yeongyu/oh-my-openagent/issues/17855), [#17869](https://github.com/code-yeongyu/oh-my-openagent/pull/17869)) ([#18036](https://github.com/code-yeongyu/oh-my-openagent/pull/18036))
+- Starting a session with memory on reads each delivered reflection record once instead of twice, so a start costs less when many records are kept. ([#17856](https://github.com/code-yeongyu/oh-my-openagent/issues/17856), [#17870](https://github.com/code-yeongyu/oh-my-openagent/pull/17870)) ([#18036](https://github.com/code-yeongyu/oh-my-openagent/pull/18036))
+- In Codex, the debugging skill checks browser bugs in Codex's own browser first and falls back to omowright. Thanks to @berkshirehathaways for the idea ([#6549](https://github.com/code-yeongyu/oh-my-openagent/pull/6549)). ([#18036](https://github.com/code-yeongyu/oh-my-openagent/pull/18036))
+- Inline charts: the `visualize` and `data-scientist` skills now ask for values that stay readable without hover (labels or a collapsed table, plus an accessible chart summary), one precision per number, totals that add up, one meaning per colour, a true zero kept apart from missing data, and a period label that matches the query window. Small components are no longer drawn as thin stacked-bar bands. ([#12816](https://github.com/code-yeongyu/oh-my-openagent/pull/12816), fixes [#12620](https://github.com/code-yeongyu/oh-my-openagent/issues/12620)) ([#18024](https://github.com/code-yeongyu/oh-my-openagent/pull/18024))
+
+### Added
+
+- Recall of stored memories also works when only OpenRouter or a custom endpoint is connected: the model of your session judges them then, at low effort and with up to three extra requests per question, which your provider bills like any other. The session says so once. For a cheaper model set `categories.quick.model`, to turn recall off set `memory.recall.enabled` to `false` ([#18031](https://github.com/code-yeongyu/oh-my-openagent/pull/18031)). ([#18036](https://github.com/code-yeongyu/oh-my-openagent/pull/18036))
+- OmO ships the tool lists of its built-in `context7` and `grep_app` servers, so a session opens without connecting to them and connects on the first tool call. Each release compares the shipped lists with the live servers: a confirmed difference stops an ordinary release and only warns in an emergency release; an unreachable server or an unconfirmed list warns ([#17903](https://github.com/code-yeongyu/oh-my-openagent/pull/17903)). ([#18024](https://github.com/code-yeongyu/oh-my-openagent/pull/18024))
+- Changes an isolated task makes inside a git submodule come back into your submodule: edits as uncommitted edits, commits as commits. If they do not fit your own work there, the submodule is left alone, the result names it, and the task's copy is kept. ([#17812](https://github.com/code-yeongyu/oh-my-openagent/pull/17812)) ([#18024](https://github.com/code-yeongyu/oh-my-openagent/pull/18024))
+
+### Fixed
+
+- Skills load again on a host whose tools cannot ask for permission, such as the OpenCode v2 adapter. There the `skill` tool ended with `ctx?.ask is not a function`; now it loads the skill and logs that the question was skipped. Hosts that can ask behave as before. Thanks to @mradwankhalil ([#10067](https://github.com/code-yeongyu/oh-my-openagent/pull/10067)). ([#18036](https://github.com/code-yeongyu/oh-my-openagent/pull/18036))
+- The `init-deep` skill renders and scores correctly: the root AGENTS.md template uses a `~~~~` outer fence so its inner code blocks no longer close it early, the scoring matrix states its formula (`sum(weight x level)`, maximum 34) so the `>15` create rule is reachable below the root, the snapshot LOC count sums every `xargs` batch instead of keeping only the last batch's total (also in `qa-snapshot.sh`), the Phase 1 sizing pseudocode is tagged `text` instead of `js`, and the snapshot runs once the verify node reports all PASS instead of after an undefined review. ([#10281](https://github.com/code-yeongyu/oh-my-openagent/pull/10281)) ([#18036](https://github.com/code-yeongyu/oh-my-openagent/pull/18036))
+- In computer use, a window can be chosen by its `id` in a filter, and a filter with an unknown or misspelled key is refused instead of matching every window. Thanks to @twotnguyen ([#10418](https://github.com/code-yeongyu/oh-my-openagent/pull/10418), fixes [#10409](https://github.com/code-yeongyu/oh-my-openagent/issues/10409)). ([#18036](https://github.com/code-yeongyu/oh-my-openagent/pull/18036))
+- Models released after your OmO version are recognised from the refreshed model catalog. The catalog was downloaded but never read, so a new model stayed unknown. A missing, broken or older catalog is ignored. Thanks to @mradwankhalil ([#11251](https://github.com/code-yeongyu/oh-my-openagent/pull/11251), fixes [#11250](https://github.com/code-yeongyu/oh-my-openagent/issues/11250)). ([#18036](https://github.com/code-yeongyu/oh-my-openagent/pull/18036))
+- **`session_list` with a date filter no longer reads every session.** The `from_date`/`to_date` filter now runs on session metadata (`time.updated`) instead of loading each session's full message history, so a date-filtered list returns promptly even on projects with thousands of sessions, and `limit` is still applied after the filter. ([#11745](https://github.com/code-yeongyu/oh-my-openagent/pull/11745), Fixes [#10796](https://github.com/code-yeongyu/oh-my-openagent/issues/10796)) ([#18036](https://github.com/code-yeongyu/oh-my-openagent/pull/18036))
+- When OmO has to give up on usage events, its report about that is now part of the published schema and no longer refused ([#18002](https://github.com/code-yeongyu/oh-my-openagent/issues/18002)). ([#18036](https://github.com/code-yeongyu/oh-my-openagent/pull/18036))
+- Senpi side panel: the `agents` and `SESSION` costs no longer climb on every refresh once a session has more than 12 finished subagent tasks. Each child's cost is counted once, even after its row leaves the panel. ([#12788](https://github.com/code-yeongyu/oh-my-openagent/pull/12788), fixes [#12747](https://github.com/code-yeongyu/oh-my-openagent/issues/12747)) ([#18036](https://github.com/code-yeongyu/oh-my-openagent/pull/18036))
+- Device-service release-key loading now refuses malformed compiled key sets instead of throwing during import. ([#12880](https://github.com/code-yeongyu/oh-my-openagent/pull/12880)) ([#18036](https://github.com/code-yeongyu/oh-my-openagent/pull/18036))
+- A memory reflection can no longer write over an existing note. It changes notes line by line, has its own tools to take an edit back or to delete a file, and an emptied note gets its text back instead of being deleted. A note marked `read_only: true` now stays as it is everywhere in your memory, including `notes/`, and only the facts writer and dream runs change `notes/facts/` ([#16207](https://github.com/code-yeongyu/oh-my-openagent/issues/16207)). ([#18036](https://github.com/code-yeongyu/oh-my-openagent/pull/18036))
+- An isolated task no longer reverts uncommitted parent work when its prepared clone differs from the captured baseline: the clone is verified before the child starts and refused with `clone_baseline_mismatch`, and a clone that cannot be removed is named in the refusal for recovery. ([#16492](https://github.com/code-yeongyu/oh-my-openagent/pull/16492)) ([#18036](https://github.com/code-yeongyu/oh-my-openagent/pull/18036))
+- `bun run test:codex` runs every Codex installer suite. Four test files under `packages/omo-codex/scripts/` were missing from its hand-kept list, so neither CI nor a local run ever ran them ([#17701](https://github.com/code-yeongyu/oh-my-openagent/pull/17701)). ([#18036](https://github.com/code-yeongyu/oh-my-openagent/pull/18036))
+- A tool set to `false` under `categories.<name>.tools` is now withheld from that category's children. The setting was accepted but dropped when the task was planned, so the child kept the tool. It also holds for a workpool that pins a model on the category, and for retired category names. `true` still has no effect ([#17771](https://github.com/code-yeongyu/oh-my-openagent/pull/17771), fixes [#17764](https://github.com/code-yeongyu/oh-my-openagent/issues/17764)). ([#18036](https://github.com/code-yeongyu/oh-my-openagent/pull/18036))
+- A background task whose parent process is killed while it works no longer adopts its own task, answers its own completion notice and calls the model again and again. Reopening the parent now delivers the task's result in that case (fixes [#16960](https://github.com/code-yeongyu/oh-my-openagent/issues/16960)) ([#18036](https://github.com/code-yeongyu/oh-my-openagent/pull/18036))
+- An `lsp-client.json` entry that sets a `tsserver` option other than `useSyntaxServer`, such as `tsserver.path`, no longer brings back the syntax-only `tsserver` that `typescript-language-server` is started without. Option objects in an entry's `initialization` are now merged key by key with the builtin options, and the entry's keys win. The configuration reference now also states the cost of the builtin `disableAutomaticTypingAcquisition: true` and how to turn acquisition back on ([#17827](https://github.com/code-yeongyu/oh-my-openagent/pull/17827), fixes [#11762](https://github.com/code-yeongyu/oh-my-openagent/issues/11762)) ([#18036](https://github.com/code-yeongyu/oh-my-openagent/pull/18036))
+- A background reflection run that cuts a long note to less than half, losing at least 50 of its lines, no longer replaces that note: it goes back to its old text, and the run's other notes still land. Dream runs may still condense notes ([#17839](https://github.com/code-yeongyu/oh-my-openagent/pull/17839), part of [#16207](https://github.com/code-yeongyu/oh-my-openagent/issues/16207)) ([#18036](https://github.com/code-yeongyu/oh-my-openagent/pull/18036))
+- The omo-senpi installer now refuses a plugin that is missing its side panel, onboarding scan or init-deep advisor bundle, instead of installing it and failing when the feature is first used. ([#17849](https://github.com/code-yeongyu/oh-my-openagent/pull/17849), fixes [#17657](https://github.com/code-yeongyu/oh-my-openagent/issues/17657)) ([#18036](https://github.com/code-yeongyu/oh-my-openagent/pull/18036))
+- Signing in or out of an OmO account no longer hangs when a stale lock file beside the account's audit log cannot be removed. The wait now ends at its limit and the command goes on without the audit record. ([#17850](https://github.com/code-yeongyu/oh-my-openagent/issues/17850), [#17851](https://github.com/code-yeongyu/oh-my-openagent/pull/17851)) ([#18036](https://github.com/code-yeongyu/oh-my-openagent/pull/18036))
+- OmO Native no longer retries telemetry at a fixed pace while the collector is unreachable. After a batch used up its attempts, the session waits one minute before it tries again, then longer each time, up to 15 minutes. Unsent records stay on disk and are sent once the collector answers. ([#18036](https://github.com/code-yeongyu/oh-my-openagent/pull/18036))
+- After a telemetry opt-out, a failed attempt to discard the queued events is retried five times with growing waits instead of every five seconds for the rest of the session. Nothing queued before the opt-out is sent. ([#10347](https://github.com/code-yeongyu/oh-my-openagent/issues/10347)) ([#18036](https://github.com/code-yeongyu/oh-my-openagent/pull/18036))
+- The live task widget no longer counts the time a task waited in the queue as run time. A waiting task reads `queued` with the time it has waited, and its clock starts over when the task starts. ([#17871](https://github.com/code-yeongyu/oh-my-openagent/pull/17871), fixes [#17630](https://github.com/code-yeongyu/oh-my-openagent/issues/17630)) ([#18036](https://github.com/code-yeongyu/oh-my-openagent/pull/18036))
+- Right after a turn, when many facts wait to be saved to memory, the screen and the keyboard freeze for a much shorter time: 120 to 146 ms instead of 427 to 573 ms with 424 waiting entries. Masking secrets in the waiting text takes about a third of the CPU time it took before. What is masked does not change. ([#17881](https://github.com/code-yeongyu/oh-my-openagent/pull/17881)) ([#18036](https://github.com/code-yeongyu/oh-my-openagent/pull/18036))
+- Signing out also reaches a device service that is not running at that moment. It kept the signed-out device and then refused a sign-in with another account; now its own program removes the device, and if that fails one line names the next step. Thanks to @HazemKhaled ([#17893](https://github.com/code-yeongyu/oh-my-openagent/pull/17893), fixes [#17814](https://github.com/code-yeongyu/oh-my-openagent/issues/17814)). ([#18036](https://github.com/code-yeongyu/oh-my-openagent/pull/18036))
+- Uninstalling from Codex also removes the default agent role that the installer added, with its registration and bookkeeping files, so Codex no longer uses it afterwards. A default role you wrote or changed yourself stays and is named in the result ([#17952](https://github.com/code-yeongyu/oh-my-openagent/issues/17952)). ([#18036](https://github.com/code-yeongyu/oh-my-openagent/pull/18036))
+- A memory reflection no longer loses its work, or stops after three runs, because a note's description contains `: ` or ` #` without quotes: the description is quoted before the edits are saved, the instructions name the rule, and the next run is told why the last one was refused. ([#18036](https://github.com/code-yeongyu/oh-my-openagent/pull/18036))
+- The memory size warning and the automatic cleanup no longer count hidden bookkeeping lines. Before, a long-lived memory could look full and have notes removed although the model received only a small part of that size ([#17965](https://github.com/code-yeongyu/oh-my-openagent/pull/17965)) ([#18036](https://github.com/code-yeongyu/oh-my-openagent/pull/18036))
+- The memory prompt gives the agent the real path of its memory folder, so notes missing from the list can still be found ([#17976](https://github.com/code-yeongyu/oh-my-openagent/pull/17976)). ([#18036](https://github.com/code-yeongyu/oh-my-openagent/pull/18036))
+- A sidebar refresh that fails with an unusual error is now logged instead of raising an unhandled rejection every second ([#18019](https://github.com/code-yeongyu/oh-my-openagent/pull/18019)). ([#18036](https://github.com/code-yeongyu/oh-my-openagent/pull/18036))
+- A background task that times out no longer leaves its last attempt shown as running or pending ([#18022](https://github.com/code-yeongyu/oh-my-openagent/pull/18022)). ([#18036](https://github.com/code-yeongyu/oh-my-openagent/pull/18036))
+- When a memory reflection supervisor fails before launching a child, its stderr is now retained in the per-run `supervisor-stderr.log` and the failure notice includes a short distilled cause instead of only the exit status. Remediation points operators at that log when no child log exists. ([#18036](https://github.com/code-yeongyu/oh-my-openagent/pull/18036))
+- With an OpenCode that already loads `AGENTS.md` itself (1.1.37 or later), Hephaestus no longer adds a second copy of it to your messages. Thanks to @Nowaker ([#9470](https://github.com/code-yeongyu/oh-my-openagent/pull/9470)). ([#18036](https://github.com/code-yeongyu/oh-my-openagent/pull/18036))
+- A background task whose turn the engine refuses, for example because its context could not be compacted, is reported as failed with the reason instead of showing as running for hours. Thanks to @Dante-dan ([#9621](https://github.com/code-yeongyu/oh-my-openagent/pull/9621), part of [#9590](https://github.com/code-yeongyu/oh-my-openagent/issues/9590)). ([#18036](https://github.com/code-yeongyu/oh-my-openagent/pull/18036))
+- A message that a working task refuses no longer marks the task as failed. The sender gets the error, the task goes on, and its answer arrives. This concerned messages to a running workflow step and `send` on an agent handle ([#18034](https://github.com/code-yeongyu/oh-my-openagent/pull/18034)).
+- An omo with an `OMO_HOME` of its own keeps a sign-in of its own, as documented, also in the keychain or credential manager of the operating system. Before, it shared the sign-in of your own omo there, and both could renew it at the same time, which could end it. The default omo home is unchanged. An app that sets `OMO_HOME` and used the shared sign-in has to sign in once ([#18033](https://github.com/code-yeongyu/oh-my-openagent/pull/18033)).
+- On a Mac, OmO's own keychain (`omo account store`) serves the default omo home only. An omo with another home uses the login keychain; over SSH, run `security unlock-keychain` first. ([#18033](https://github.com/code-yeongyu/oh-my-openagent/pull/18033))
+- On Linux and macOS, turning on remote sessions in an omo with an `OMO_HOME` of its own no longer takes over the background unit of your own omo. It says that the unit is taken. ([#18033](https://github.com/code-yeongyu/oh-my-openagent/pull/18033))
+- When the Codex installer, its clean-up or its hook runs under `sudo`, a person's Codex config is read and written with that person's own rights, and a project's config keeps its mode ([#18032](https://github.com/code-yeongyu/oh-my-openagent/pull/18032)).
+- macOS: OmO now always runs from one path, `~/.omo/runtime/omo`, so a permission you gave or refused stays after an update. The first start of this version asks one last time ([#17902](https://github.com/code-yeongyu/oh-my-openagent/issues/17902)). ([#18027](https://github.com/code-yeongyu/oh-my-openagent/pull/18027))
+- If a task is stopped before it has read a message, the sender is told so at once. Before, the sender could wait for as long as one of the task's input handlers hung. A skill named as `$name` is not expanded in a message that starts with `/`; `/skill:name` is. ([#18024](https://github.com/code-yeongyu/oh-my-openagent/pull/18024))
+- A damaged sign-in in the Windows Credential Manager ends in an error message instead of an endless wait. ([#18024](https://github.com/code-yeongyu/oh-my-openagent/pull/18024))
+- A model name with a tag behind a colon, such as `ollama/deepseek-v4.1-flash:1214`, is used as it is written in `model_profile` and `model_profiles`. Before, the tag was taken for a reasoning level and the base model ran. Thanks to @tang5011235 for the report ([#17742](https://github.com/code-yeongyu/oh-my-openagent/issues/17742)). ([#17920](https://github.com/code-yeongyu/oh-my-openagent/pull/17920)) ([#18024](https://github.com/code-yeongyu/oh-my-openagent/pull/18024))
+- On disks without copy-on-write, an isolated task finds your submodules in its copy instead of empty folders. ([#17812](https://github.com/code-yeongyu/oh-my-openagent/pull/17812)) ([#18024](https://github.com/code-yeongyu/oh-my-openagent/pull/18024))
+- Rare ways in which an isolated task's work inside a git submodule was lost silently are now reported, and the task's copy is kept: a commit or file held only by a tag, a commit held only by a remote-tracking ref the task wrote itself, and edits in a `git worktree` added from the submodule. ([#17812](https://github.com/code-yeongyu/oh-my-openagent/pull/17812)) ([#18024](https://github.com/code-yeongyu/oh-my-openagent/pull/18024))
+- An isolated task no longer leaves a copy of the checkout behind just because a repository lies inside a nested one or a submodule. ([#17812](https://github.com/code-yeongyu/oh-my-openagent/pull/17812)) ([#18024](https://github.com/code-yeongyu/oh-my-openagent/pull/18024))
+- The work of a stopped isolated task is captured as soon as its child has ended, also while the omo that started it still runs. ([#17812](https://github.com/code-yeongyu/oh-my-openagent/pull/17812)) ([#18024](https://github.com/code-yeongyu/oh-my-openagent/pull/18024))
+- Retry transient Windows directory locks when reinstalling an already cached Codex plugin version. ([#16888](https://github.com/code-yeongyu/oh-my-openagent/pull/16888)) ([#18024](https://github.com/code-yeongyu/oh-my-openagent/pull/18024))
+- cmux is detected from `CMUX_SOCKET_PATH` even when `TMUX` is set, so OMO uses cmux's eager attach path instead of the focus-only placeholder in a `cmux-omo` session. ([#6710](https://github.com/code-yeongyu/oh-my-openagent/pull/6710), relates to [#5809](https://github.com/code-yeongyu/oh-my-openagent/issues/5809)) ([#18024](https://github.com/code-yeongyu/oh-my-openagent/pull/18024))
+- "Model not found" errors now keep the full model name when it contains a dot ([#18018](https://github.com/code-yeongyu/oh-my-openagent/pull/18018)).
+- On Windows, the start-up script of the Codex edition no longer looks through every installed PowerShell module. Where hundreds are installed and Node is missing, a start took 20 to 35 seconds instead of about 2. ([#17915](https://github.com/code-yeongyu/oh-my-openagent/pull/17915))
+- Computer use no longer refuses a partial window reading (`complete: false`) as malformed, so a large window that is cut off by the time or size limit can be read. The same goes for the `secure` and `subtreeTruncated` marks of an element (fixes [#12558](https://github.com/code-yeongyu/oh-my-openagent/issues/12558), [#17686](https://github.com/code-yeongyu/oh-my-openagent/pull/17686) by [@HazemKhaled](https://github.com/HazemKhaled)) ([#17882](https://github.com/code-yeongyu/oh-my-openagent/pull/17882))
+
+### Internal
+
+- One command moves the whole Senpi engine family to a new version, checks the packages against npm and records the goldens again ([#17712](https://github.com/code-yeongyu/oh-my-openagent/issues/17712), [#17491](https://github.com/code-yeongyu/oh-my-openagent/pull/17491)). ([#18036](https://github.com/code-yeongyu/oh-my-openagent/pull/18036))
+
+## [5.1.195] - 2026-12-26
+
+Pin Senpi `2026.12.26-5`. Switching to a model with a smaller context window summarizes the older history instead of dropping it (`senpi#9775`), and changing the model while a paused run is being summarized no longer leaves the question unanswered (`senpi#9774`). `/gpt-account` can sign in and renew ChatGPT accounts again (`senpi#9091`). A message sent during a summary is queued instead of refused (`senpi#9772`), and Esc no longer drops messages from other sessions (`senpi#9770`). Claude subscriptions keep their prompt cache through replies with many tool calls (`senpi#9771`). A note on a multi-select question keeps the ticked options (`senpi#8643`), and fullscreen follows the display's refresh rate with less CPU (`senpi#9553`). ([#18007](https://github.com/code-yeongyu/oh-my-openagent/pull/18007))
+
+**Computer use in eval cells can get an app and its first state in one call.** `computer.getApp(name)` finds the app, checks the user's consent, reserves its window and returns what is on it. The handle lasts for the turn and ends when the app, its window or its permissions change. The eval binding is not registered yet, so the `computer` tool stays the default. ([#17906](https://github.com/code-yeongyu/oh-my-openagent/pull/17906))
+
+**Computer observations can be a diff or a search, and never claim more than was seen.** The next computer SDK answers `observe` with a diff only when the caller still has the snapshot it is based on, and refuses element refs from before a context compaction. An observation that had to be read again after later input says so in `readAfterStep`. In the next engine, text on the screen can no longer write a line of its own into the element tree, a window that is still loading is no longer reported as settled, and a stale ref is no longer reported as an element that is gone. ([#17668](https://github.com/code-yeongyu/oh-my-openagent/pull/17668))
+
+**The computer eval binding takes typed steps only.** It refuses `run` and any `code` field before asking for consent, so code from an eval kernel no longer reaches the nested VM. The next computer engine now answers `engine.hello` with its ABI and limits, and its SDK can start, cancel and close that engine as a child process. ([#17661](https://github.com/code-yeongyu/oh-my-openagent/pull/17661))
+
+### Fixed
+
+- A message sent with `task_send` to a child that is closing its turn, or that ended its turn and waits on its own background work, is now always read, and the parent gets the answer to it. Before, it was reported as delivered and was lost, late or never read. Thanks to @dnp-sangmin ([#17782](https://github.com/code-yeongyu/oh-my-openagent/issues/17782), [#17804](https://github.com/code-yeongyu/oh-my-openagent/issues/17804), [#10014](https://github.com/code-yeongyu/oh-my-openagent/issues/10014)). ([#18006](https://github.com/code-yeongyu/oh-my-openagent/pull/18006)) ([#18007](https://github.com/code-yeongyu/oh-my-openagent/pull/18007))
+- A message to a task is text for the task: `/goal pause` and other commands never run in it, and `/review ...` is not refused. Skills (`/skill:name`, `$name`) still work. `/name` of a saved prompt now arrives as plain text, too: write the text out, or start the task with it. ([#18006](https://github.com/code-yeongyu/oh-my-openagent/pull/18006)) ([#18007](https://github.com/code-yeongyu/oh-my-openagent/pull/18007))
+- **Signing in on Windows keeps working when the stored sign-in is large.** Above about 2.1 KB, omo could not refresh it any more and reported a locked or disabled credential store. A large sign-in is now stored in several Windows entries, and a failed write names the real error code. Sign out before downgrading to an older version. If you already downgraded, remove that computer from your web Devices list, or run `omo account devices revoke <id>` on another computer. ([#17836](https://github.com/code-yeongyu/oh-my-openagent/pull/17836)) ([#18007](https://github.com/code-yeongyu/oh-my-openagent/pull/18007))
+- OmO's own hooks no longer make the engine copy the whole transcript before every model request: its three context hooks now declare that they do not edit messages in place, so the engine can run them on the live transcript. The copy still happens while another extension registers a context hook without that declaration ([#17833](https://github.com/code-yeongyu/oh-my-openagent/pull/17833), fixes [#17826](https://github.com/code-yeongyu/oh-my-openagent/issues/17826)) ([#17991](https://github.com/code-yeongyu/oh-my-openagent/pull/17991))
+- Memory writes no longer stay blocked in every session after a session ends while it saves facts. Before, the staged files stayed until a person cleaned the memory repository. ([#17823](https://github.com/code-yeongyu/oh-my-openagent/issues/17823), [#17824](https://github.com/code-yeongyu/oh-my-openagent/pull/17824)) ([#17991](https://github.com/code-yeongyu/oh-my-openagent/pull/17991))
+- A long session no longer keeps an old copy of the memory repository's complete file list for each memory note that changes while it runs. In a repository of about 900 notes, 200 commits left about 8 MB in the session's heap and now leave about 1.5 MB. ([#17860](https://github.com/code-yeongyu/oh-my-openagent/issues/17860), [#17862](https://github.com/code-yeongyu/oh-my-openagent/pull/17862)) ([#17991](https://github.com/code-yeongyu/oh-my-openagent/pull/17991))
+- Old files of the memory search cache are now removed even when a session has nothing new to store. Before, they could stay in the memory repository's `.git` folder for good, and every session kept their index in memory. The one-hour grace period stays, and the first load after an update can take longer while it removes the backlog. ([#17852](https://github.com/code-yeongyu/oh-my-openagent/issues/17852), [#17853](https://github.com/code-yeongyu/oh-my-openagent/pull/17853)) ([#17991](https://github.com/code-yeongyu/oh-my-openagent/pull/17991))
+- A terminal no longer freezes for up to seconds on a busy disk while a turn runs. The turn heartbeat, renewed every 3 seconds, was written on the main thread; it is now written in the background. ([#17854](https://github.com/code-yeongyu/oh-my-openagent/issues/17854), [#17872](https://github.com/code-yeongyu/oh-my-openagent/pull/17872)) ([#17991](https://github.com/code-yeongyu/oh-my-openagent/pull/17991))
+- A task that is brought back with `task_send` keeps the reasoning level it was started with. Before, it could come back at another level or at the model's default. This also holds after the task has moved on to the next model of its fallback chain. Thanks to @vibewriter-hand for the report ([#17843](https://github.com/code-yeongyu/oh-my-openagent/issues/17843)). ([#17990](https://github.com/code-yeongyu/oh-my-openagent/pull/17990))
+- A background task's completion notice no longer comes twice after a reload when its first delivery was refused, for example because the sign-in had expired ([#17884](https://github.com/code-yeongyu/oh-my-openagent/issues/17884)). ([#17990](https://github.com/code-yeongyu/oh-my-openagent/pull/17990))
+- A background task's finished answer is found again when the host restarts right after the task's conversation was summarised; a turn cut off there is continued ([#17973](https://github.com/code-yeongyu/oh-my-openagent/issues/17973)). ([#17990](https://github.com/code-yeongyu/oh-my-openagent/pull/17990))
+- A session list or history read that times out no longer leaves its request open ([#17972](https://github.com/code-yeongyu/oh-my-openagent/pull/17972)).
+
+## [5.1.194] - 2026-12-26
+
+Pin Senpi `2026.12.26`. Claude subscriptions: adding or removing a tool in a running session no longer sends the whole conversation to the cache again, which used up quota (`senpi#9761`). The notice about a long-running background command waits when the session is about to wake anyway (`senpi#9760`), and web search reads DuckDuckGo's results page again like the other engines (`senpi#9764`). ([#17989](https://github.com/code-yeongyu/oh-my-openagent/pull/17989))
+
+**`lazycodex-ai update` works on Windows.** It never found a newer version there, because it started `npm` and `npx` without their Windows form. If the lookup fails, the message now says why. ([#17987](https://github.com/code-yeongyu/oh-my-openagent/pull/17987))
+
+Pin Senpi `2026.12.25-7`. Claude subscriptions: the first message of a session no longer looks as if it had been answered already, so the reply no longer starts with an apology for it (`senpi#9756`), and a run with `--no-session` no longer sends extra requests to name the session (`senpi#9755`). ([#17984](https://github.com/code-yeongyu/oh-my-openagent/pull/17984))
+
+- The macOS computer-use backend now applies the web page rule to every control of a page except popup buttons, not only to text fields. Setting the value of a number, date or custom control needs the focus on it, and is otherwise refused with nothing written; before, it could report success after the value landed in another field. The backend is not registered yet, so no command uses this. ([#17966](https://github.com/code-yeongyu/oh-my-openagent/pull/17966))
+
+`config.toml` in the Codex home is readable and writable only by its owner, also when it already existed with a broader mode, and an update that changes nothing no longer rewrites it. ([#17954](https://github.com/code-yeongyu/oh-my-openagent/pull/17954))
+
+Pin Senpi `2026.12.25-6`. Long runs: tool results no longer vanish when the conversation is summarised a second time (`senpi#9729`), and the summary is written before the limit is reached, so the run no longer stops for about a minute (`senpi#9644`). Sessions: starting, resuming, forking or importing one while another of these is still running no longer mixes the two up (`senpi#9669`), and a run no longer stops with "Context window exhausted" right after a summary when the system clock was set back (`senpi#9667`). Claude subscriptions: a longer instruction text is sent once instead of twice per tool call (`senpi#9710`), and a reload that drops another extension keeps the running session (`senpi#9637`). MCP: a server that crashes slowly is started no more often than one that crashes fast (`senpi#9730`), and an extension can ship a remote server's tool list, so that server is connected only when one of its tools is called (`senpi#9684`). Web search and fetch stop at 5 MB and 512 nested levels (`senpi#9749`). A background host also ends after its shutdown when a file operation never returns (`senpi#9673`), models carry their release date where models.dev publishes one (`senpi#9674`), and an app can list and remove a project's remembered permissions (`senpi#9731`). ([#17940](https://github.com/code-yeongyu/oh-my-openagent/pull/17940))
+
+**Teammode explains how to get MultiAgentV2 on a v1-only Codex session.** Instead of only reporting that teammode is unavailable, it says once that a new session gets the V2 transport after the model's entry is pinned to `"multi_agent_version": "v2"` in a user-owned JSON catalog (a full copy of the catalog) that `model_catalog_json` names. ([#10717](https://github.com/code-yeongyu/oh-my-openagent/pull/10717))
+
+### Added
+
+- The next computer engine has a Windows backend. It works in a window on any virtual desktop, holds back your keys and mouse buttons while it does, stops on Escape, and then gives the window, desktop and pointer back. Nothing uses it yet: the engine does not select it on Windows, and no package contains this engine. ([#17975](https://github.com/code-yeongyu/oh-my-openagent/pull/17975))
+- The next computer engine can read a Wayland desktop: screenshots, displays, windows and accessibility. It can take a stop chord through the desktop portal, but this engine is not given your consent settings yet and so arms none. Typing and clicking on a shared Wayland desktop are refused, because no program can hold back your own input there. It is selected only by `OMO_COMPUTER_BACKEND=wayland`, and no package contains this engine yet. ([#17912](https://github.com/code-yeongyu/oh-my-openagent/pull/17912))
+- The macOS computer-use backend can bring an exact window to the front for a foreground lease and put the front window, Space and pointer back afterwards. What the user changed meanwhile stays, and an entry that cannot be proven in time is undone and refused with `SpaceUnsupported`. Following a window to another Space stays off until a hosted run has measured it. The backend is not registered yet, so no command uses this. ([#17665](https://github.com/code-yeongyu/oh-my-openagent/pull/17665)) ([#17904](https://github.com/code-yeongyu/oh-my-openagent/pull/17904))
+- The macOS computer backend has the agent overlay: one helper process keeps a click-through panel on every display and Space, draws the session's cursor mark, and shows a border with the stop chord during a foreground lease. The backend is not registered yet, so nothing appears on screen in this release ([#17655](https://github.com/code-yeongyu/oh-my-openagent/pull/17655)). ([#17904](https://github.com/code-yeongyu/oh-my-openagent/pull/17904))
+- Computer use: the macOS backend has the foreground lease's input guard. It withholds the user's keys and pointer before any app sees them, ends the lease on the first one (or only on Escape under `foreground_input_lock`), and gives the input back when its process or thread stops. The backend is not registered yet, so nothing is withheld in this release ([#17677](https://github.com/code-yeongyu/oh-my-openagent/pull/17677)). ([#17904](https://github.com/code-yeongyu/oh-my-openagent/pull/17904))
+- The macOS computer-use backend can choose an option of a popup button by its text. The backend is not registered yet, so no command uses this. ([#17904](https://github.com/code-yeongyu/oh-my-openagent/pull/17904))
+- The macOS computer-use backend sets the value of a web page's text field only while that field has the focus, and otherwise refuses with nothing written. It reports success only when the field then shows the exact text and still has the focus; a write it cannot confirm, including one the page reformats, is `AxUnconfirmed` and is not sent again. The backend is not registered yet, so no command uses this. ([#17904](https://github.com/code-yeongyu/oh-my-openagent/pull/17904))
+
+### Fixed
+
+- When one of several sessions in the same process ends, the others still learn that memory settings changed, and memory reads are still counted ([#17971](https://github.com/code-yeongyu/oh-my-openagent/pull/17971)).
+- A memory sync failure is announced once, and an older state no longer comes back after a newer one ([#17970](https://github.com/code-yeongyu/oh-my-openagent/pull/17970)).
+- Memory sync starts again in windows that were already open when it was turned back on, or signed in, in another one ([#17964](https://github.com/code-yeongyu/oh-my-openagent/pull/17964)).
+- Memory reads made just before a session ends are counted ([#17963](https://github.com/code-yeongyu/oh-my-openagent/pull/17963)).
+- A memory change no longer fails at once when it had to clear a leftover git lock while another session was writing ([#17962](https://github.com/code-yeongyu/oh-my-openagent/pull/17962)).
+- A new background task no longer fails with "could not open the child session" when its host is busy for a moment. It waits and starts on the same host ([#17958](https://github.com/code-yeongyu/oh-my-openagent/pull/17958)).
+- Background tasks report back, and messages from other sessions arrive, after a compaction failed. Before, they were held until the next compaction or a restart ([#17957](https://github.com/code-yeongyu/oh-my-openagent/pull/17957)).
+- The computer-use engine writes `telemetry.jsonl` only when the client that opens the session says that the user has telemetry on. When the client says telemetry is off, the engine also removes `telemetry.jsonl` and `telemetry.jsonl.1` left by earlier sessions. When the client says nothing, the engine keeps its observations in memory and leaves existing files alone. No shipped package contains the engine yet ([#17905](https://github.com/code-yeongyu/oh-my-openagent/pull/17905)).
+
+### Changed
+
+- Tool calls in long sessions are faster: the memory helper no longer reads the whole conversation at every step ([#17960](https://github.com/code-yeongyu/oh-my-openagent/pull/17960)).
+- A prompt typed during startup is accepted sooner: the terminal no longer waits for the tools that store extensions declare before it takes the first prompt ([#17956](https://github.com/code-yeongyu/oh-my-openagent/pull/17956)).
+- The plugin starts with less work: the task component reads the config through the loader the plugin has already built, instead of building the same schemas a second time ([#17932](https://github.com/code-yeongyu/oh-my-openagent/pull/17932)).
+- The omo binary starts faster: the code of `doctor`, `setup`, `account`, `sync`, `remote`, `daemon`, `thread` and login loads only when that command runs ([#17931](https://github.com/code-yeongyu/oh-my-openagent/pull/17931)).
+- The omo binary starts faster: the codemode extension behind `eval` ships as one bundled file instead of about 250 source files that every start read one by one ([#17930](https://github.com/code-yeongyu/oh-my-openagent/pull/17930)).
+
+## [5.1.193] - 2026-12-25
+
+Pin Senpi `2026.12.25-2`: a child task's result, or a message an extension adds without asking for a turn, is no longer lost when it arrives just as you stop a turn (`senpi#9657`, `senpi#9659`); on a Claude subscription a resumed conversation follows your current instructions, for example after a change to `AGENTS.md` (`senpi#9655`); Ctrl+C twice also quits when OmO was busy in between, and on macOS the prompt comes back right after quitting (`senpi#9647`, `senpi#9648`); a command with a very long quoted argument needs much less memory (`senpi#9650`); session statistics now count the model calls behind a compaction, so tokens and cost can look higher than before, although nothing costs more (`senpi#9672`). OmO reads past the new usage rows when it takes over a child task from its session file, so a finished child keeps its result. ([#17919](https://github.com/code-yeongyu/oh-my-openagent/pull/17919))
+
+Pin Senpi `2026.12.25`: a message sent just after an automatic compaction ends is answered at once instead of waiting for the next one (`senpi#9623`); Escape and Stop also stop a turn that was scheduled but had not started (`senpi#9630`); a command with a lot of output and a large MCP result no longer hold the session for seconds (`senpi#9620`, `senpi#9640`); MCP tools no longer disappear when another session in the same process ends during a config reload (`senpi#9586`); a session started on a `-fast` model falls back to the same model at the standard tier when its chain lists it (`senpi#9584`). This affects only permission presets stricter than the default `full-access`. OmO now asks about every folder outside the project that a shell command names, including folders set through `PATH` or `TMPDIR`. If a command uses a variable OmO does not know, OmO treats it as possibly empty and asks about the resulting path. You need to choose "Allow always" only once per folder. A background task with no one to ask is refused and told why. (`senpi#9638`) ([#17892](https://github.com/code-yeongyu/oh-my-openagent/pull/17892))
+
+### Added
+
+- Computer use: the engine session can guard a foreground lease with a host input filter. Escape or the user's own input ends the lease and restores the desktop; with `foreground_input_lock` other input is dropped and Escape still ends it. No operating-system guard is installed yet ([#17652](https://github.com/code-yeongyu/oh-my-openagent/pull/17652)). ([#17728](https://github.com/code-yeongyu/oh-my-openagent/pull/17728))
+- The macOS computer-use backend reads a window through SkyLight first and falls back to ScreenCaptureKit. A window on another Space is captured without changing the current Space, or refused with `other_desktop` when SkyLight cannot read it. The backend is not registered yet, so no command uses this. ([#17663](https://github.com/code-yeongyu/oh-my-openagent/pull/17663)) ([#17728](https://github.com/code-yeongyu/oh-my-openagent/pull/17728))
+- The macOS computer-use backend reads and presses controls in a window that is on another Space, without switching to it. The backend is not registered yet, so no command uses this. ([#17664](https://github.com/code-yeongyu/oh-my-openagent/pull/17664)) ([#17728](https://github.com/code-yeongyu/oh-my-openagent/pull/17728))
+- The computer-use engine now records content-free session telemetry: one closed-vocabulary observation per routed input (route, escalation reason, outcome) and one per ended foreground lease. Every value is a closed enum (no window titles, text, targets, or identifiers), and a generated schema rejects free-form strings and unknown members. ([#17687](https://github.com/code-yeongyu/oh-my-openagent/pull/17687)) ([#17728](https://github.com/code-yeongyu/oh-my-openagent/pull/17728))
+- Windows computer use has a lease border: one click-through frame per monitor that never takes the focus and is left out of monitor captures. The Windows backend does not use it yet ([#17650](https://github.com/code-yeongyu/oh-my-openagent/pull/17650)). ([#17728](https://github.com/code-yeongyu/oh-my-openagent/pull/17728))
+- The Windows computer-use backend can capture a window or a monitor in physical pixels. It is not registered yet, so nothing changes for users. ([#17654](https://github.com/code-yeongyu/oh-my-openagent/pull/17654)) ([#17728](https://github.com/code-yeongyu/oh-my-openagent/pull/17728))
+
+### Fixed
+
+- `npx lazycodex-ai install` and uninstall now remove the hooks that a lazycodex-ai 4.x install left in Claude Code, after backing up the settings. Hooks that only mention the old install are kept and reported, and the doctor warns about both ([#17727](https://github.com/code-yeongyu/oh-my-openagent/pull/17727)).
+- `omo remote enable` and `omo account adopt` no longer fail with a 401 an hour after sign-in: an expired sign-in is renewed before it is handed to the device service. If the sign-in has ended, both say so ([#17726](https://github.com/code-yeongyu/oh-my-openagent/pull/17726)).
+
+## [5.1.192] - 2026-12-25
+
+Pin Senpi `2026.12.24-5` (carrying `senpi#9592`, `senpi#9552`, `senpi#9569`, `senpi#9547`, `senpi#9536` and `senpi#9598`): after a command of more than 15 seconds, the reminder about it no longer lands in earlier history, so long sessions no longer pay for writing the prompt cache again; writing a large file through an OpenAI-style endpoint or a Claude subscription no longer uses seconds of CPU; an MCP server started through a launcher such as `npx` no longer keeps running after its connection fails; an MCP server that exits at startup is started 8 times instead of 13 before OmO stops trying. ([#17867](https://github.com/code-yeongyu/oh-my-openagent/pull/17867))
+
+### Fixed
+
+- When a background task ends while your account is at its usage limit, its completion notice no longer piles up in the conversation about once a second. It is kept once and comes with your next message, or when you open the session again. A conversation that is already full of copies keeps them; go on in a new session there. ([#17883](https://github.com/code-yeongyu/oh-my-openagent/pull/17883))
+
+## [5.1.191] - 2026-12-24
+
+### Fixed
+
+- A message to an isolated task that has already ended is refused, with a hint to start a new task. Before, the task worked on in its removed checkout, and that work was lost although the task said its changes were applied. A run that such a task starts by itself, for example when its background job ends, is stopped for the same reason. ([#17835](https://github.com/code-yeongyu/oh-my-openagent/pull/17835))
+- The `programming` skill's TypeScript no-excuse checker no longer crashes in a folder without `node_modules`. It says that the project needs `typescript`, and Bun no longer downloads a copy into its global cache. ([#17800](https://github.com/code-yeongyu/oh-my-openagent/issues/17800), [#17801](https://github.com/code-yeongyu/oh-my-openagent/pull/17801))
+
+## [5.1.190] - 2026-12-24
+
+Pin Senpi `2026.12.23-12` (carrying `senpi#9538`, `senpi#9533`, `senpi#9534`, `senpi#6283`, `senpi#9537`, `senpi#9545`, `senpi#9549`, `senpi#9556`, `senpi#9563` and `senpi#5635`): tool and agent calls from a Python `eval` cell no longer fail after 60 seconds; on a Claude subscription, tool results are no longer sent to the model twice when a request fails and a reminder or message is added before the retry; stopping a Python `eval` cell, or its time limit, also stops the programs that cell started, on macOS and Linux; a required question with several parts that is answered only in part no longer counts as answered: the action it guards is refused, and the open parts are named; a run that a planned restart cuts goes on once at the next start; a run you stopped yourself does not; branch summaries and automatic session titles use your fallback models when the session's model fails; exiting while the terminal does not keep up no longer leaves the cursor hidden; commands of a session on an engine host no longer see that host's internal variables; ordinary commands that name many paths are no longer refused on a slow disk; on macOS a command may name its own `/dev/stdin`; `/mcp` reconnects without a stale-extension error. ([#17830](https://github.com/code-yeongyu/oh-my-openagent/pull/17830))
+
+### Fixed
+
+- A plan file written from an `eval` cell now counts as one touch in a live session, not two, when OmO ranks the plan files a session worked on ([#17822](https://github.com/code-yeongyu/oh-my-openagent/pull/17822), follow-up to [#17628](https://github.com/code-yeongyu/oh-my-openagent/pull/17628))
+- **An isolated task no longer loses finished work.** When a task's changes could not be captured, its copy of the checkout was the only place that had them, and the next session start deleted it, in any project. Now a copy is deleted only when its work is proven saved. When a finished task's record expires, its copy goes with it instead of staying behind forever. Thanks to @alexbouvb ([#16592](https://github.com/code-yeongyu/oh-my-openagent/pull/16592)). ([#17821](https://github.com/code-yeongyu/oh-my-openagent/pull/17821))
+- An isolated task in a repository that contains a gitignored nested Git repository now lands its work. Before, on the `rcopy` backend, it ended with "baseline nested repository missing from isolation". Thanks to @alexbouvb ([#17818](https://github.com/code-yeongyu/oh-my-openagent/pull/17818)). ([#17821](https://github.com/code-yeongyu/oh-my-openagent/pull/17821))
+- Changes an isolated task makes inside a git submodule are no longer lost silently. The task result names the submodule, and the task's copy of the checkout is kept, with its path in the notification. ([#17810](https://github.com/code-yeongyu/oh-my-openagent/pull/17810)) ([#17821](https://github.com/code-yeongyu/oh-my-openagent/pull/17821))
+- Starting an isolated task on a busy Windows machine no longer fails because listing the repository's submodules takes too long. A submodule whose folder name contains ` (` is recognized as one. ([#17805](https://github.com/code-yeongyu/oh-my-openagent/pull/17805)) ([#17821](https://github.com/code-yeongyu/oh-my-openagent/pull/17821))
+
+### Changed
+
+- The omo Windows binaries carry a bundled bash shell and use it when no Git Bash or other bash is installed. It is
+  unpacked last, after everything omo needs to start. A full disk or a Windows error while writing it is reported and
+  retried on the next start instead of stopping omo. If antivirus software removes a shell file, the next
+  start puts it back once. When it is removed again, omo names the folder to delete after allowing the file. ([#17729](https://github.com/code-yeongyu/oh-my-openagent/pull/17729))
+
+## [5.1.189] - 2026-12-24
+
+Pin Senpi `2026.12.23-7` (carrying `senpi#9496`, `senpi#2883`, `senpi#9521`, `senpi#9522`, `senpi#6825`, `senpi#9526`, `senpi#9525`, `senpi#6700` and `senpi#9535`): when a provider names a waiting time on a 503 or inside a stream, the turn waits that long, up to 30 minutes, instead of failing; on a Claude subscription, a tool call that ran is no longer reported to the model as missing; on macOS, an open session no longer costs `fseventsd` CPU for every write below its folder; a command with a long quoted text is no longer refused with `ENAMETOOLONG`; with full access, a path in an unreadable folder no longer raises a question; `curl` and similar tools started by the bundled `bun` can use HTTPS; `completion()` in `eval` reaches models an extension registered. ([#17789](https://github.com/code-yeongyu/oh-my-openagent/pull/17789))
+
+### Fixed
+
+- On Windows, `omo update` no longer ends with an `EFAULT` error after the new version is already installed. An update is done by the version you have, so the message can appear once more when updating from 5.1.188 ([#17778](https://github.com/code-yeongyu/oh-my-openagent/issues/17778), first reported by [@matheusmendes720](https://github.com/matheusmendes720) in [#14858](https://github.com/code-yeongyu/oh-my-openagent/pull/14858)) ([#17786](https://github.com/code-yeongyu/oh-my-openagent/pull/17786))
+- On Windows, an update that is rejected because the new version does not start now reports that reason, instead of an error about a file that could not be deleted. ([#17786](https://github.com/code-yeongyu/oh-my-openagent/pull/17786))
+- A task child that runs inside the parent process is now woken when its background terminal command, monitor or detached `eval` cell finishes. Before, the task waited 60 seconds and ended as an error although the command had succeeded (fixes [#17774](https://github.com/code-yeongyu/oh-my-openagent/issues/17774)) ([#17785](https://github.com/code-yeongyu/oh-my-openagent/pull/17785))
+- When such a child ends its turn with an open to-do, it is now asked up to twice to continue, like other task children, and its last answer is the result the parent sees. ([#17785](https://github.com/code-yeongyu/oh-my-openagent/pull/17785))
+- An answer in a session with memory enabled no longer rereads every reflection completion record four times, so its CPU cost no longer grows with the 30 days of records kept. A record is read again only when its file changes, and a terminal session no longer builds the memory snapshot that only RPC clients receive. A client that subscribes to an open session now gets the full snapshot at once. ([#17776](https://github.com/code-yeongyu/oh-my-openagent/pull/17776), fixes [#17775](https://github.com/code-yeongyu/oh-my-openagent/issues/17775))
+
+### Changed
+
+- Tests now protect the Windows shell lookups that stay when OmO Native brings its own bash: Git Bash and PowerShell in the Codex and OpenCode editions, and the Git for Windows locations used for memory. Behavior is unchanged (refs [#17398](https://github.com/code-yeongyu/oh-my-openagent/issues/17398)) ([#17736](https://github.com/code-yeongyu/oh-my-openagent/pull/17736))
+
+## [5.1.188] - 2026-12-23
+
+Pin Senpi `2026.12.23-4` (carrying `senpi#1631`, `senpi#9497`, `senpi#8493`, `senpi#3549`, `senpi#9420`, `senpi#9505` and `senpi#9516`): a reopened session answers again after a refusal; a session with pictures no longer fails every turn after another process opened it; on Windows without Git Bash, commands run in the bundled shell even when WSL has no distribution; Ctrl+V attaches a clipboard image in Windows Terminal; queued messages show their delivery status and survive closing the session; when a provider stays silent, the wait before the fallback model is bounded (`retry.maxSameModelWaitMs`, 5 minutes by default); Claude Opus 5.6 no longer looks for extra work while it waits on CI or a review. ([#17770](https://github.com/code-yeongyu/oh-my-openagent/pull/17770))
+
+### Fixed
+
+- The default installer (`curl -fsSL https://get.omo.dev/install.sh | bash`) no longer stays on an old release while the `omo-ai` npm package is suspended: a release can be promoted to the installer channel without it ([#17767](https://github.com/code-yeongyu/oh-my-openagent/pull/17767), fixes [#17766](https://github.com/code-yeongyu/oh-my-openagent/issues/17766)).
+- An entry in the recall text store that is not a regular file is now reported on Windows too, instead of being skipped silently. Notes were loaded correctly either way ([#17765](https://github.com/code-yeongyu/oh-my-openagent/pull/17765)).
+
+## [5.1.187] - 2026-12-23
+
+Pin Senpi `2026.12.22-10` (carrying `senpi#9467`, `senpi#9477` and `senpi#9491`): compacting a conversation with many images works again; a message sent just as a turn ends is answered at once; a session no longer stays stuck when an extension never answers. ([#17734](https://github.com/code-yeongyu/oh-my-openagent/pull/17734))
+
+Pin Senpi `2026.12.22-8` (carrying `senpi#9402`, `senpi#9404`, `senpi#9405`, `senpi#9426` and `senpi#9443`): on Windows, an engine installed from npm brings its own bash and runs commands without Git Bash; resizing Windows Terminal no longer adds copies of the whole conversation to the scrollback; stopping a terminal session on Windows finds the programs it started. ([#17713](https://github.com/code-yeongyu/oh-my-openagent/pull/17713))
+
+### Fixed
+
+- A session with a large memory no longer keeps the text of every note in RAM. With a 160 MB memory a session used about 1 GB at rest and now uses about half of that, several sessions share one copy on disk, and starting many sessions at once no longer multiplies the peak. Search results are unchanged, and memories below about 4 million characters work as before ([#17748](https://github.com/code-yeongyu/oh-my-openagent/pull/17748), fixes [#17746](https://github.com/code-yeongyu/oh-my-openagent/issues/17746)).
+- A standalone `omo` on the stable channel now updates only to releases that were promoted to stable. Before, `omo update` and the daily update also moved it to beta releases. A beta install stays on beta after an update. ([#17718](https://github.com/code-yeongyu/oh-my-openagent/pull/17718))
+- Cancelling a task no longer waits up to 30 seconds when the task host has already closed its session but the reply is late or lost ([#17699](https://github.com/code-yeongyu/oh-my-openagent/pull/17699)).
+
+### Added
+
+- The github skill's `pr.merge` (merge and auto-merge) refuses while the repository's `MERGE_FREEZE` variable freezes it and the PR is not in its `allow` list, or while a server-side `merge-guard` status on the PR head fails; `overrideGuard` merges anyway and records who overrode it and why on the PR, and the new `pr.guard` reports the verdict without merging ([#17538](https://github.com/code-yeongyu/oh-my-openagent/pull/17538), refs [#17537](https://github.com/code-yeongyu/oh-my-openagent/issues/17537))
+
+## [5.1.184] - 2026-12-22
+
+### Changed
+
+- Updated the Senpi runtime, omowright, OpenCode and TypeScript to the versions used by the refreshed workspace. Web and component checks now use Bun lint and Bun fmt, including the local copy rules for new TypeScript projects. ([#17261](https://github.com/code-yeongyu/oh-my-openagent/pull/17261))
+- Developer installs now use the declarations bundled with js-yaml 5 instead of also installing the v4 types. ([#17263](https://github.com/code-yeongyu/oh-my-openagent/pull/17263)) ([#17261](https://github.com/code-yeongyu/oh-my-openagent/pull/17261))
+
+## [5.1.183] - 2026-12-22
+
+Pin Senpi `2026.12.22-7` (carrying `senpi#9394`, `senpi#9395`, `senpi#9400`, `senpi#9401` and `senpi#9413`): on Windows a timed command leaves no process running past its deadline and every shell call picks its shell in the same order; quitting after the terminal has closed no longer raises an error; a long `eval` call no longer holds the turn. ([#17689](https://github.com/code-yeongyu/oh-my-openagent/pull/17689))
+
+Memory reflection no longer fails on macOS with `EPERM` on `~/.omo/engine-trust`: the reflection child now uses the certificates omo already loaded instead of writing its own. If automatic reflection was paused by this, it retries by itself at the next automatic trigger once six hours have passed since the pause or the last retry; run `/reflect` to retry at once. Conversations not yet reflected are kept by default. ([#17684](https://github.com/code-yeongyu/oh-my-openagent/pull/17684))
+
+### Security
+
+- Dependencies with published advisories move to fixed releases: `fast-uri` 3.1.9, `hono` 4.13.27, `@hono/node-server` 2.1.13, `qs` 6.17.2, `ip-address` 10.7.7, `protobufjs` 7.6.6, `semver` 7.8.6 and `terser` 5.51.4 in the workspace, `mermaid` 11.17.2 for the docs diagrams, and `wrangler` 4.173.1 for the install worker (#17683). ([#17691](https://github.com/code-yeongyu/oh-my-openagent/pull/17691))
+
+### Added
+
+- The macOS computer-use backend reports whether a window is on its own display's current Space, on another Space, or unknown when macOS does not answer. The backend is not registered yet, so no command uses this. ([#17649](https://github.com/code-yeongyu/oh-my-openagent/pull/17649))
+
+### Fixed
+
+- Preserve in-flight host-session cancel confirmations across `closeGraceMs` while racing fresh-connection retries behind an owner-fenced single-winner gate, and share the product lifecycle composition builder with the real-host recovery test world ([#17643](https://github.com/code-yeongyu/oh-my-openagent/pull/17643)).
+- Made memory `pre-commit` and `commit-msg` git hooks fail closed with an honest refusal message whenever `git diff --cached` cannot inspect the repository or index, instead of printing raw `git diff --no-index` usage or passing silently (#17638, #17641). ([#17641](https://github.com/code-yeongyu/oh-my-openagent/pull/17641))
+- Confirm host-session cancellation when the serving supervised daemon generation itself proves session absence on the same authenticated socket connection, preventing `endHostSessionChild` from looping `generation_cannot_cancel` on already-closed sessions ([#17639](https://github.com/code-yeongyu/oh-my-openagent/pull/17639)).
+
+## [5.1.182] - 2026-12-22
+
+Pin Senpi `2026.12.22-5` (carrying `senpi#9396`): Claude Opus 5.6 gets its own system prompt, a default fallback chain and a slow-command reminder. ([#17646](https://github.com/code-yeongyu/oh-my-openagent/pull/17646))
+
+### Fixed
+
+- Publish `ast-grep-mcp` test child `{ pid, creationTime }` markers atomically via temp file + rename and verify Windows process liveness by creation time, exit time, and `GetExitCodeProcess` instead of `Number("") === 0` / bare `process.kill(pid, 0)` ([#17635](https://github.com/code-yeongyu/oh-my-openagent/pull/17635)).
+- Preserve `plan-consultant` and `plan-reviewer` plan-gate state across session compaction and reopen by reading `getFullBranch()` instead of the post-compaction `getBranch()` window and replaying `eval` `details.writtenFiles` touches for `.omo/plans/*.md` ([#17628](https://github.com/code-yeongyu/oh-my-openagent/pull/17628)).
+- Unified release-state reconciliation into a level-triggered Observe-Diff-Act state machine with a single cursor-based GraphQL inventory, idempotent PR lifecycle operations, same-lease non-convergence wedge detection, master-mirror prioritization, pre-pin fragment revert handling, cut-to-tag serialization, and a 13-occurrence real git-repo REG-007 replay corpus in CI (#17615, #17621). ([#17621](https://github.com/code-yeongyu/oh-my-openagent/pull/17621))
+- The side panel's USAGE section shows the Claude block again for Claude accounts signed in through the claude CLI, named after the account that is serving (`account my (failover from work)`), instead of dropping it and leaving only the ChatGPT block. A pin that names no stored account stays on that slot's record, then the env record, so a newer stored account's quota is not drawn over it. ([#12252](https://github.com/code-yeongyu/oh-my-openagent/pull/12252))
+
+### Changed
+
+- Claude Opus 5.6 is the current Opus: `unspecified-high`, the Opus rung of `visual-engineering`, the agent chains and Daily · Normal now lead with it. Category and agent chains keep Opus 5.5 right behind it for providers that do not serve 5.6 yet ([#17626](https://github.com/code-yeongyu/oh-my-openagent/pull/17626)).
+- Daily · Heavy starts on Claude Opus 5.6 at xhigh, with Fable 5.2 at high and Fable 5.1 at xhigh behind it ([#17626](https://github.com/code-yeongyu/oh-my-openagent/pull/17626)).
+
+## [5.1.181] - 2026-12-22
+
+Decouple `script/check-codex-plugin-lock.test.ts` from parallel Windows `npm` spawns and move the real offline `npm install --package-lock-only` linked-workspace contract test into serial `script/qa/npm-invocation.integration.mjs` (#16558). ([#17619](https://github.com/code-yeongyu/oh-my-openagent/pull/17619))
+
+### Fixed
+
+- Ensure task cancellation during in-flight host transport recovery closes the recovered host session and confirms host release before settling the task as cancelled, eliminating unreleased host holds and duplicate reopens ([#17617](https://github.com/code-yeongyu/oh-my-openagent/pull/17617)).
+
+## [5.1.180] - 2026-12-22
+
+Pin Senpi `2026.12.22-2` (carrying `senpi#9299`, `senpi#9387`/`#9386`, `senpi#9388`, and `senpi#9389`) so OmO ships with the latest Senpi release. ([#17612](https://github.com/code-yeongyu/oh-my-openagent/pull/17612))
+
+## [5.1.179] - 2026-12-22
+
+### Fixed
+
+- Schedule OpenCode auto-update checks at plugin startup instead of waiting for a root `session.created` event, log and retry failed registry lookups with bounded backoff plus periodic re-checks, stage OpenCode-managed plugin sandbox updates into side-by-side versioned directories with atomic symlink switching so overlapping sessions no longer block updates indefinitely, and print safe sandbox refresh guidance in `doctor` ([#17608](https://github.com/code-yeongyu/oh-my-openagent/pull/17608)).
+
+## [5.1.178] - 2026-12-22
+
+### Fixed
+
+- Seed the isolated sandbox daemon with the self-contained team mock provider across team QA lanes, enforce `0700` permissions and daemon teardown on QA sandboxes, convert top-level `bash` steps in `eval`-only QA drivers to `eval` cells, and acknowledge `member-liveness` delivery epochs on coordinator flush and `producerDetails` wakes ([#17593](https://github.com/code-yeongyu/oh-my-openagent/pull/17593)).
+
+## [5.1.177] - 2026-12-22
+
+- Protect published release-state landings from `auto-revert`, teach `projectRelease` to cancel byte-exact revert/restore pairs while restoring `v5.1.175` (#17586), and eliminate the macOS `spawnSync bun ETIMEDOUT` flake in `script/fixtures/release-reconciler.ts` (#17589). ([#17594](https://github.com/code-yeongyu/oh-my-openagent/pull/17594))
+
+Pin Senpi `2026.12.21-13` (carrying `senpi#9385` compaction readonly fix and `senpi#9376`) so OmO ships with the latest Senpi release. ([#17592](https://github.com/code-yeongyu/oh-my-openagent/pull/17592))
+
+- Serialize pull-request macOS native binary parity after `macos-combined-3` to prevent same-run `ci-pr-macos-slot-3` collisions and automatically cancel stale `ci.yml` pull-request runs when PRs close or merge so closed PRs do not saturate macOS concurrency queues or hosted Windows runners. ([#17590](https://github.com/code-yeongyu/oh-my-openagent/pull/17590))
+
+## [5.1.176] - 2026-12-21
+
+- Fix Windows custody-log recovery pruning when concurrent calls open the log during the owner-only pass while recovery replaces it. ([#17490](https://github.com/code-yeongyu/oh-my-openagent/pull/17490))
+
+## [5.1.175] - 2026-12-21
+
+Pin Senpi `2026.12.21-11` so OmO ships with the latest Senpi release. ([#17585](https://github.com/code-yeongyu/oh-my-openagent/pull/17585))
+
+### Fixed
+
+- A reflection or dream run can no longer write into the parent memory repository or sibling runs: the OS sandbox narrows writable grants to the active run's own worktree and session directory, and every child loads a write confinement (`write-confinement.mjs`) that confines `write`/`edit` via senpi's filesystem policy (fail-closed without the API) and `apply_patch` via `tool_call` to `MEMORY_DIR` (excluding `.git`) plus `COMMIT_MESSAGE_PATH` on every platform and sandbox policy. Before, an edit by absolute path left the parent dirty and blocked every later memory write ([#17580](https://github.com/code-yeongyu/oh-my-openagent/pull/17580)).
+- A memory write that dies inside the worktree swap (after the target is renamed to `.<name>.omo-moved-<pid>-<uuid>`) no longer blocks every later memory write: each write entry point restores a dead writer's moved file byte for byte, removes only copies git already has, and keeps and explains anything it cannot prove safe; the facts lane's stored recovery resumes, and `/memory adopt` no longer commits the note as deleted ([#17575](https://github.com/code-yeongyu/oh-my-openagent/pull/17575)).
+
+## [5.1.174] - 2026-12-21
+
+---
+type: fix
+--- ([#17571](https://github.com/code-yeongyu/oh-my-openagent/pull/17571))
+
+Fix stdout-order flakiness in `late_reply_quarantine` and give `idle_lease` EOF release CI scheduling headroom while keeping the <9s pre-idle assertion. ([#17571](https://github.com/code-yeongyu/oh-my-openagent/pull/17571))
+
+---
+type: fix
+--- ([#17568](https://github.com/code-yeongyu/oh-my-openagent/pull/17568))
+
+Normalize CRLF line endings when comparing the checked-out Windows lease ledger baseline in `windows-lease-ledger.test.ts`. ([#17568](https://github.com/code-yeongyu/oh-my-openagent/pull/17568))
+
+---
+type: chore
+--- ([#17567](https://github.com/code-yeongyu/oh-my-openagent/pull/17567))
+
+Migrate the `Desktop engine` macOS runner in `.github/workflows/desktop-engine.yml` from retired `macos-14` to `macos-15`. ([#17567](https://github.com/code-yeongyu/oh-my-openagent/pull/17567))
+
+---
+"omo-ai": patch
+--- ([#17565](https://github.com/code-yeongyu/oh-my-openagent/pull/17565))
+
+Lazy-load the `omo-config-core` Zod schema barrel and `js-yaml` frontmatter parser off the hot import path, cutting combined `omo-config-core` + `skills-loader-core` import from 121.7 ms to 48.8 ms p50 and -18.8 MiB RSS ([#17565](https://github.com/code-yeongyu/oh-my-openagent/pull/17565)).
+
+---
+type: fix
+--- ([#17562](https://github.com/code-yeongyu/oh-my-openagent/pull/17562))
+
+Set isolated Windows `LOCALAPPDATA`/`APPDATA`/`USERPROFILE` environment variables in the engine diagnosis integration test. ([#17562](https://github.com/code-yeongyu/oh-my-openagent/pull/17562))
+
+---
+type: feat
+--- ([#17561](https://github.com/code-yeongyu/oh-my-openagent/pull/17561))
+
+Add host-owned eval admission with replay-before-commit lease preservation and TLA-ts model #4. ([#17561](https://github.com/code-yeongyu/oh-my-openagent/pull/17561))
+
+---
+type: ci
+--- ([#17560](https://github.com/code-yeongyu/oh-my-openagent/pull/17560))
+
+Run Windows clippy and tests on pull requests touching `crates/omo-computer-backend-win32/**`. ([#17560](https://github.com/code-yeongyu/oh-my-openagent/pull/17560))
+
+---
+type: fix
+--- ([#17558](https://github.com/code-yeongyu/oh-my-openagent/pull/17558))
+
+Fix `clippy::bool_assert_comparison` in the Windows virtual-desktop placement test. ([#17558](https://github.com/code-yeongyu/oh-my-openagent/pull/17558))
+
+---
+"omo-ai": patch
+--- ([#17557](https://github.com/code-yeongyu/oh-my-openagent/pull/17557))
+
+Keep heavy `@oh-my-opencode/utils` and `@oh-my-opencode/model-core` barrel subgraphs off the hot `skills-loader-core` and `omo-config-core` import path ([#17557](https://github.com/code-yeongyu/oh-my-openagent/pull/17557)).
+
+---
+type: fix
+--- ([#17556](https://github.com/code-yeongyu/oh-my-openagent/pull/17556))
+
+Size hosted macOS live probe checkboxes to fit their clickable AppKit bounds so mid-frame clicks land on the control. ([#17556](https://github.com/code-yeongyu/oh-my-openagent/pull/17556))
+
+---
+type: test
+--- ([#17550](https://github.com/code-yeongyu/oh-my-openagent/pull/17550))
+
+Add TLA-ts formal models for the computer-use session lock input gate and foreground lease origin state machines. ([#17550](https://github.com/code-yeongyu/oh-my-openagent/pull/17550))
+
+- Fix mutation formatting so a failed formatter cannot overwrite a newer edit, and skip formatter pre-check I/O when no formatter applies. ([#17543](https://github.com/code-yeongyu/oh-my-openagent/pull/17543))
+
+---
+"omo-ai": patch
+--- ([#17542](https://github.com/code-yeongyu/oh-my-openagent/pull/17542))
+
+Keep command-only launcher handlers lazy so the ordinary interactive OmO Native launch avoids evaluating thread, daemon, doctor, host-status, update, and host-call modules before the first engine handoff. ([#17542](https://github.com/code-yeongyu/oh-my-openagent/pull/17542))
+
+Pin Senpi `2026.12.21-5` so OmO ships with the latest Senpi release. ([#17541](https://github.com/code-yeongyu/oh-my-openagent/pull/17541))
+
+---
+title: Leave a resumed foreground session's queued deliveries to its own drain
+---
+
+- Keep a standalone foreground session's own carrier from opening a host for a session it verifiably holds, so the session's control-endpoint drain admits its queued deliveries in one turn. ([#17485](https://github.com/code-yeongyu/oh-my-openagent/pull/17485))
+
+---
+title: Stop host recovery on cancellation
+---
+
+- Cancel transport recovery immediately on the cancellation event and close any late-reopened host session. ([#17477](https://github.com/code-yeongyu/oh-my-openagent/pull/17477))
+
+### Fixed
+
+- The hosted macOS q3 probe now counts only tagged, window-level `sendEvent` receipts as window delivery, and its pid-routed clicks use the stamped production recipe (fields 51/58, window-local location, hover-and-tap prologue, non-zero tag) ([#17554](https://github.com/code-yeongyu/oh-my-openagent/pull/17554), refs [#17548](https://github.com/code-yeongyu/oh-my-openagent/issues/17548), [#16635](https://github.com/code-yeongyu/oh-my-openagent/pull/16635))
+- The computer benchmark reducer now rejects unknown task keys and grades foreground lease restoration for all eight conformance signals, failing unrestored runs as disturbed and leaving missing restoration observation unmeasured. ([#17553](https://github.com/code-yeongyu/oh-my-openagent/pull/17553))
+- Windows lease grading now separates incomplete measurements from baseline drift, promotes an unmeasured baseline on the first complete run, and requires a pre-affinity visibility capture before capture-exclusion can confirm. ([#17552](https://github.com/code-yeongyu/oh-my-openagent/pull/17552))
+- Python computer-use helpers now stop when a host report is partial, suspected no-op or refused, or when delivery is uncertain, matching the JavaScript SDK and keeping only the observation generation. ([#17551](https://github.com/code-yeongyu/oh-my-openagent/pull/17551))
+- Observation settling now reports a bounded pending result when a delayed notification crosses the deadline before the required quiet window completes. ([#17549](https://github.com/code-yeongyu/oh-my-openagent/pull/17549))
+- Pending team acknowledgements now match all pending message IDs in one incremental session JSONL scan: unchanged history is not re-read, ordinary records are not JSON-decoded, an unterminated trailing line waits for its newline, and the cursor resets only on size shrink or inode change. ([#17391](https://github.com/code-yeongyu/oh-my-openagent/issues/17391)) ([#17547](https://github.com/code-yeongyu/oh-my-openagent/pull/17547))
+- Queued memory runs wait for the supervisor outcome through the run directory watcher with a bounded follow-up recheck and a one-second backstop instead of a 25 ms poll, and the ledger deadline reader skips reading and decoding an unchanged ledger. Ten queued waits over a 10 s idle interval decode the ledger once per wait instead of on every tick and stay within the 50 ms CPU budget. ([#17546](https://github.com/code-yeongyu/oh-my-openagent/pull/17546))
+- Fence ulw-loop auto-continuations with a monotonic session epoch so user input or lifecycle changes during status reads cannot resurrect stale follow-ups ([#17512](https://github.com/code-yeongyu/oh-my-openagent/issues/17512)) ([#17540](https://github.com/code-yeongyu/oh-my-openagent/pull/17540))
+- On macOS, `omo doctor` and `/computer status` now report a locked screen even when Screen Recording is denied. If the session cannot be read, they show `screenLocked=unknown` instead of `false`, and desktop input stays blocked until the lock state can be checked. ([#17375](https://github.com/code-yeongyu/oh-my-openagent/pull/17375))
+- Window captures hide the pointer outside a foreground lease. The capture protocol now names the native window and display routes. ([#17357](https://github.com/code-yeongyu/oh-my-openagent/pull/17357))
+
+### Added
+
+- Senpi computer-use sessions can expose a consent-checked `computer` helper directly inside supported JavaScript and Python evaluation cells. The helper remains disabled by default, loads its engine only when invoked, and refuses stale or revoked cell contexts without exposing a registry tool or search entry. ([#17496](https://github.com/code-yeongyu/oh-my-openagent/pull/17496))
+- Windows virtual-desktop placement seam: a pure placement classifier plus an `IVirtualDesktopManager` reader that confines COM use to its initializing thread and reports `Unknown` on unavailable, failed, or invalid-handle reads. It is not called by a desktop listing yet; listing integration is deferred, and backend activation is unchanged. ([#17488](https://github.com/code-yeongyu/oh-my-openagent/pull/17488))
+- The macOS computer-use engine can now compare Screen Recording permission at launch with its current state and report when a restart may be needed. ([#17364](https://github.com/code-yeongyu/oh-my-openagent/pull/17364))
+
+### Changed
+
+- The macOS input delivery probe now requires a matching control click before grading process-directed clicks. ([#17370](https://github.com/code-yeongyu/oh-my-openagent/pull/17370))
+- The macOS computer-use probe now checks that it returns to the original Space before reporting a successful visit. ([#17362](https://github.com/code-yeongyu/oh-my-openagent/pull/17362))
+- A separate `workflow_dispatch` `spaces-live` choice runs the existing Spaces probe on disposable `macos-15` and `macos-26` runners without uploading captures or enabling pull-request/default execution. ([#17362](https://github.com/code-yeongyu/oh-my-openagent/pull/17362))
+- Computer use now restores the original foreground window and Space only while it still owns the change. Ending control also clears pending previews. ([#17355](https://github.com/code-yeongyu/oh-my-openagent/pull/17355))
+- The computer-use engine now blocks further input after an unsuccessful action until the affected target is observed again in that cell. ([#17354](https://github.com/code-yeongyu/oh-my-openagent/pull/17354))
+
+## [5.1.172] - 2026-12-21
+
+Bump the bundled `omowright` runtime to 0.5.4 so the browser skill receives the latest runtime and documentation fixes. ([#17534](https://github.com/code-yeongyu/oh-my-openagent/pull/17534))
+
+---
+title: Publish mailbox locks atomically
+--- ([#17518](https://github.com/code-yeongyu/oh-my-openagent/pull/17518))
+
+Mailbox consumer locks now publish complete records atomically and preserve a grace window for malformed records, preventing concurrent consumers from entering the same critical section. ([#17518](https://github.com/code-yeongyu/oh-my-openagent/pull/17518))
+
+### Fixed
+
+- Config migration lock renewal now reports lost ownership when a contender publishes a fresh lock during the atomic replace window, preventing false-positive renewals ([#17536](https://github.com/code-yeongyu/oh-my-openagent/pull/17536), refs [#17502](https://github.com/code-yeongyu/oh-my-openagent/issues/17502))
+- The reminder that follows a `gh` command now names the command that ran, the `github` skill SDK call that replaces it and the import line for the skill's `sdk.ts`, in bold capitals, and it appears after every `gh` call that has an SDK equivalent instead of once per run. `gh` itself still runs unchanged, and a `gh` call made from inside an eval cell returns its output to the cell untouched ([#17531](https://github.com/code-yeongyu/oh-my-openagent/pull/17531))
+- The `github-cli-reminder` no longer fires on `gh` commands the `github` skill leaves to the gh CLI itself (such as `gh auth token`, `gh auth login`, `gh repo set-default` or `gh extension`), so a session that only uses gh to hand a token to the skill is not told to stop using gh; any other `gh` call still draws the reminder ([#16545](https://github.com/code-yeongyu/oh-my-openagent/pull/16545), part of [#16378](https://github.com/code-yeongyu/oh-my-openagent/issues/16378)) ([#17531](https://github.com/code-yeongyu/oh-my-openagent/pull/17531))
+- Resumed Claude sessions now recover when a gateway rejects thinking binding controls and then rejects a block from the previous system prompt. The retry keeps the same model, user messages and tool exchanges. ([#17527](https://github.com/code-yeongyu/oh-my-openagent/pull/17527))
+- Correct stale debugging tool examples and current Frida/DAP usage. ([#17525](https://github.com/code-yeongyu/oh-my-openagent/pull/17525))
+- Scope debugging cleanup examples to journal-recorded processes and paths. ([#17525](https://github.com/code-yeongyu/oh-my-openagent/pull/17525))
+- Corrected the Go programming skill's current tool versions, examples, and strict scaffold configuration. ([#17524](https://github.com/code-yeongyu/oh-my-openagent/pull/17524))
+- Added oversized-file detection to the Go no-excuse checker. ([#17524](https://github.com/code-yeongyu/oh-my-openagent/pull/17524))
+- Corrected stale Rust references and current toolchain examples. ([#17522](https://github.com/code-yeongyu/oh-my-openagent/pull/17522))
+- Added oversized-file coverage to the Rust no-excuse checker. ([#17522](https://github.com/code-yeongyu/oh-my-openagent/pull/17522))
+- Make the LSP daemon startup lock atomic and prevent stale or released handles from deleting another daemon owner. ([#17520](https://github.com/code-yeongyu/oh-my-openagent/pull/17520))
+- Corrected the programming skill's TypeScript references and scaffold pins for current Hono, OXC, TypeScript, Ky, and Zod APIs. ([#17519](https://github.com/code-yeongyu/oh-my-openagent/pull/17519))
+- Added the TypeScript no-excuse checker oversized-file rule and regression coverage. ([#17519](https://github.com/code-yeongyu/oh-my-openagent/pull/17519))
+- Stopping a remote conversation watch now releases its callbacks even when other conversations keep the same connection open. ([#17461](https://github.com/code-yeongyu/oh-my-openagent/pull/17461))
+- MCP servers declared only in a project's `.omo/mcp.json` keep working after a Kibitzer recall. Since senpi 2026.12.9 the recall sidecar resolved the project as untrusted because it was started without the session's trust decision, and its attach retired the main session's project MCP connections, so every later call failed with "MCP session or server configuration was replaced.". The sidecar now carries the session's project trust, as task children already do. ([#17068](https://github.com/code-yeongyu/oh-my-openagent/pull/17068))
+
+### Fixes
+
+- Config migration lock release now requires the mutation guard, uses a per-acquisition lock nonce, and moves candidate files to a unique tombstone before verifying identity so a late release cannot unlink another holder's lock. ([#17516](https://github.com/code-yeongyu/oh-my-openagent/pull/17516))
+
+### Changed
+
+- Window input now respects pinned background delivery. Automatic delivery can switch to the foreground only before sending input and with a human grant. Action reports explain the switch. ([#17356](https://github.com/code-yeongyu/oh-my-openagent/pull/17356))
+- JavaScript and Python computer-use helpers now report where a sequence stopped and include the latest observation when available. ([#17353](https://github.com/code-yeongyu/oh-my-openagent/pull/17353))
+
+## [5.1.171] - 2026-12-21
+
+### Fixed
+
+- Serialize team task status updates so concurrent deletion cannot be undone by a stale write. ([#17521](https://github.com/code-yeongyu/oh-my-openagent/pull/17521))
+- The programming skill's Python scaffold no longer lets a parameter without a type pass the type checker, and a fresh library scaffold passes its own lint. ([#17517](https://github.com/code-yeongyu/oh-my-openagent/pull/17517))
+- The Python references no longer mandate FastAPI's deprecated `ORJSONResponse`, no longer ban `httpx`, and their anyio, textual, polars and exception examples run on current versions. ([#17517](https://github.com/code-yeongyu/oh-my-openagent/pull/17517))
+- The github skill's example for reading a failed CI run now shows why a job's log is unavailable instead of printing "[object Object]". ([#17515](https://github.com/code-yeongyu/oh-my-openagent/pull/17515))
+
+### Changed
+
+- The github skill now names every operation group, shows how to list operations, and ships a reference of flows that use git and the SDK together in one cell (push to merge, a red check down to the file, conflict preview and more). ([#17510](https://github.com/code-yeongyu/oh-my-openagent/pull/17510))
+
+### Added
+
+- The computer-use benchmark now compares paired trials and keeps synthetic, replay, and live results separate. ([#17352](https://github.com/code-yeongyu/oh-my-openagent/pull/17352))
+
+## [5.1.169] - 2026-12-21
+
+### Fixed
+
+- Pin Senpi `2026.12.20-15` with the live registry integrity hashes so clean installs no longer fail verification. ([#17481](https://github.com/code-yeongyu/oh-my-openagent/pull/17481))
+
+### Tests
+
+- The gateway receipt test now uses the normal lock timeout for setup writes. It still checks that completed receipts can be read while another writer holds the database lock, with an 80 ms lock wait limit on the reader. ([#17438](https://github.com/code-yeongyu/oh-my-openagent/pull/17438))
+
+## [5.1.168] - 2026-12-21
+
+# 17479
+
+- Fix REG-016 lockfile integrity validation and pin-bump hold release.
+- Add real-Bun installCommittedSenpi coverage for same-version stale content. ([#17479](https://github.com/code-yeongyu/oh-my-openagent/pull/17479))
+
+---
+title: Make Senpi pin-bump goldens deterministic
+---
+
+- Force a frozen Senpi install before recording runtime goldens and keep pin-bump pull requests held until freshness passes. ([#17474](https://github.com/code-yeongyu/oh-my-openagent/pull/17474))
+
+---
+title: Make cancel-lane waits event-driven
+---
+
+- Remove the cancel-lane fixture's wall-clock timeout race and wait on the operation's completion event instead. ([#17473](https://github.com/code-yeongyu/oh-my-openagent/pull/17473))
+
+---
+title: Refresh Senpi fused-equivalence goldens
+---
+
+- Re-record the fused-equivalence goldens and runtime build identity for Senpi `2026.12.20-11`. ([#17471](https://github.com/code-yeongyu/oh-my-openagent/pull/17471))
+
+---
+title: Bump the pinned Senpi engine
+---
+
+- Update the pinned `@code-yeongyu/senpi` release to `2026.12.20-11`. ([#17467](https://github.com/code-yeongyu/oh-my-openagent/pull/17467))
+
+### Fixed
+
+- Tasks in the same session now use the same automatic execution mode when host warm-up overlaps task store registration. ([#17465](https://github.com/code-yeongyu/oh-my-openagent/pull/17465))
+- The local OmO launcher now honors `--omo-home` and skips blank agent directory overrides, just like the published launcher. ([#17463](https://github.com/code-yeongyu/oh-my-openagent/pull/17463))
+- Rollback now refuses to overwrite a task socket that changed to an unverified endpoint during migration. It no longer counts tasks that another writer already moved. ([#17454](https://github.com/code-yeongyu/oh-my-openagent/pull/17454))
+- OmO now skips invalid settings in the old flat layout and retries on the next launch, so repairing the original file works. ([#17453](https://github.com/code-yeongyu/oh-my-openagent/pull/17453))
+- `omo daemon rollback-prepare` now refuses to rewrite task records when a socket status check fails or returns incomplete ownership data. ([#17446](https://github.com/code-yeongyu/oh-my-openagent/pull/17446))
+- `install.setup.apply` now reports which stages it completed even when two calls fail with the same error or a decision rejects with a string. ([#17441](https://github.com/code-yeongyu/oh-my-openagent/pull/17441))
+- `omo update` now reports the wrong version instead of a directory rename error when two rejected builds share a timestamp. ([#17437](https://github.com/code-yeongyu/oh-my-openagent/pull/17437))
+- `omo daemon stop --drain --all --wait` now refuses to stop any hosts if the inventory is incomplete or a live host has no usable socket. ([#17434](https://github.com/code-yeongyu/oh-my-openagent/pull/17434))
+- `omo daemon stop --drain --all --wait` no longer reports a drained host when a status poll fails or returns incomplete ownership data. ([#17429](https://github.com/code-yeongyu/oh-my-openagent/pull/17429))
+- If `/bug` cannot send a report, OmO explains what went wrong and shows how to retry the saved report without losing crash details. ([#17399](https://github.com/code-yeongyu/oh-my-openagent/pull/17399))
+- When a task hits a model usage limit, process and hosted sessions now show the reset time supplied by the provider. ([#17389](https://github.com/code-yeongyu/oh-my-openagent/pull/17389))
+- Legacy `ultrabrain` settings, team references and task requests now use `deep`, correcting the mapping in #17343. An explicit `deep` setting still wins. Existing `unspecified-high` settings are unchanged. ([#17350](https://github.com/code-yeongyu/oh-my-openagent/pull/17350))
+- The SDK build checks no longer expect a retired category module in five runtime inventories. The refactor skill now explains why the `deep` verifier runs outside the team. ([#17348](https://github.com/code-yeongyu/oh-my-openagent/pull/17348))
+- `omo remote open` now reports when a device is missing or offline instead of telling you to reinstall OmO. The standalone binary can also open sessions on a connected device. ([#17335](https://github.com/code-yeongyu/oh-my-openagent/pull/17335))
+- On a Mac using OmO's own keychain, a store folder omo cannot read (for example one changed to mode 000) no longer makes you look signed out. `omo account store status` exits 9 with `"state":"unreadable"`, `omo account show` and `omo account token` exit 9 with `"store":"omo"`, and `omo whoami` prints the refusal with the folder and the fix. omo never falls back to the login keychain. ([#17332](https://github.com/code-yeongyu/oh-my-openagent/pull/17332))
+- `omo account store disable` against a login keychain that is missing or cannot be written now says nothing was changed and how to recover, instead of `could not copy back into the login keychain (store)`. ([#17332](https://github.com/code-yeongyu/oh-my-openagent/pull/17332))
+- Standalone releases share code across the CLI and workers so the Linux x64 binary fits the existing download limit without dropping the interpreter used by the LSP daemon. ([#17262](https://github.com/code-yeongyu/oh-my-openagent/pull/17262)) ([#17254](https://github.com/code-yeongyu/oh-my-openagent/pull/17254))
+- Memory recall can show a later passage that covers more query terms instead of clipping the answer at an early generic match. ([#16730](https://github.com/code-yeongyu/oh-my-openagent/pull/16730))
+
+### Changed
+
+- Upgrade the TypeScript compiler to 7.1.2 across the root and TypeScript-consuming workspaces, refresh the Bun and nested npm lockfiles, and align TypeScript-adjacent tooling with the verified latest compatible releases while retaining Knip 6.43.0 because newer Knip releases report existing repository-wide exports as failures in this tree. The TS6 API fixture, web ESLint compiler, and older LSP test compiler remain pinned where their compatibility contracts require them; `@typescript/native-preview` remains on the latest available 7.0 development build because no 7.1 preview exists. Update the native TypeScript parser and audit helpers from removed `typescript/unstable/*` entry points to the stable `typescript/async` and `typescript/ast` exports, and use the public snapshot-creation API introduced by TypeScript 7.1. ([#17425](https://github.com/code-yeongyu/oh-my-openagent/pull/17425), fixes #14554)
+- Update Senpi to `2026.12.20-7`. The engine now keeps separate reset times for model and account limits and reports direct subprocess launches to an attached session. ([#17371](https://github.com/code-yeongyu/oh-my-openagent/pull/17371))
+- Use `explore` (`explorer` in Codex) for both local code searches and research into library documentation or upstream GitHub projects. It cites file locations, official documentation and commit links. Update tasks that request `librarian` to use `explore`. ([#17345](https://github.com/code-yeongyu/oh-my-openagent/pull/17345))
+- Native ignores old `agents.librarian` overrides without changing your file or overriding `agents.explore`. The Codex installer removes unmodified bundled Librarian files and keeps edited copies. ([#17345](https://github.com/code-yeongyu/oh-my-openagent/pull/17345))
+- The browser skill now bundles `omowright` 0.5.3, which installs BrowserSkill CLI 0.7.1 for protocol 2.1 and keeps CLI 0.5.0 for protocol 1.x extensions. ([#17344](https://github.com/code-yeongyu/oh-my-openagent/pull/17344))
+- Delegation no longer offers `artistry`, `git`, `writing` or `ultrabrain`. Saved category settings and team references load as `visual-engineering`, `quick`, `unspecified-low` and `unspecified-high`, respectively. If both names are configured, the current name wins. For Git work, use `quick` with the `git` skill. ([#17343](https://github.com/code-yeongyu/oh-my-openagent/pull/17343))
+- Pin Senpi `2026.12.20-4` so a provider response saying “Service is temporarily busy” is retried instead of ending the turn immediately. ([#17340](https://github.com/code-yeongyu/oh-my-openagent/pull/17340))
+- The built-in `programming` skill routes code where a second caller or event (cancel, retry, timeout, close, reconnect) can land between two steps of one operation to a new language-neutral reference, `references/tla.md`: how to write a small TLA-ts model, run it, make it fail first, reproduce the counterexample as a test on the real path, and keep the model green across a refactor. The trigger now sits in the language gate for Python, Rust, TypeScript and Go, replacing the single row in the TypeScript guide. ([#17337](https://github.com/code-yeongyu/oh-my-openagent/pull/17337))
+- `review-work` states order safety as a standing constraint, `debugging` offers the model checker for order-dependent failures and takes an unknown failing order from a counterexample, `remove-ai-slops` asks for a model before an ordering guard is deleted, and `refactor` models the current behavior of order-sensitive code before the first edit. ([#17337](https://github.com/code-yeongyu/oh-my-openagent/pull/17337))
+- CI, development containers and release builds use Bun 1.5.0. Contributors now run the repository's existing lint rules and formatting checks with Bun, without installing a standalone Oxlint binary. ([#17254](https://github.com/code-yeongyu/oh-my-openagent/pull/17254))
+
+### Added
+
+- An opt-in Windows probe records foreground, input, capture and virtual desktop observations. Its offline grader leaves incomplete measurements unconfirmed. ([#17369](https://github.com/code-yeongyu/oh-my-openagent/pull/17369))
+
+## [5.1.167] - 2026-12-20
+
+### Changed
+
+- Pin Senpi `2026.12.20-3` so a model-specific subscription limit no longer becomes an account-wide block when the failover path saves it. ([#17334](https://github.com/code-yeongyu/oh-my-openagent/pull/17334))
+- Bump OmO's Senpi runtime and generated adapter artifacts to `@code-yeongyu/senpi@2026.12.20-2`, including refreshed Linux EQ goldens. ([#17331](https://github.com/code-yeongyu/oh-my-openagent/pull/17331))
+
+### Fixed
+
+- Long OmO sessions in Senpi no longer keep memory from every `/new`, `/resume`, fork and reload: the crash-report watcher keeps one SIGHUP/SIGTERM listener pair for the whole process instead of one per extension generation, each of which kept its retired generation alive, and prompt telemetry no longer keeps the id of every prompt it reported. ([#17330](https://github.com/code-yeongyu/oh-my-openagent/pull/17330))
+- Host-session cancellation now keeps the child live until an end is proven, retries stalled closes under a bounded, ownership-fenced driver, and never lets a late response cancel or release a replacement run. ([#17294](https://github.com/code-yeongyu/oh-my-openagent/pull/17294))
+
+## [5.1.166] - 2026-12-20
+
+### Fixed
+
+- Route release-CI `macos-15` parity through the existing InstaBox macOS exception and retry transient GitHub runner-list 5xx responses so hosted macOS starvation cannot cancel a release before the queue is diagnosed. ([#17318](https://github.com/code-yeongyu/oh-my-openagent/pull/17318))
+- Add a temporary, explicit beta-only `skip_omo_ai` release path that fails closed for latest and installer-channel promotion while omitting only the `omo-ai` trusted-publisher, publish, and registry-wait steps. ([#17317](https://github.com/code-yeongyu/oh-my-openagent/pull/17317))
+- Keep the macOS Keychain helper at one private path across upgrades. When the local device service holds a device but the CLI cannot read its sign-in, explain how to recover without silently registering a replacement. ([#17303](https://github.com/code-yeongyu/oh-my-openagent/pull/17303))
+
+### Changed
+
+- Make Senpi pin bumps atomically refresh package pins, runtime build metadata, and generated goldens before they are pushed. ([#17300](https://github.com/code-yeongyu/oh-my-openagent/pull/17300))
+
+## [5.1.165] - 2026-12-19
+
+### Changed
+
+- Pin OmO's Senpi engine and companion packages to 2026.12.19-12. ([#17297](https://github.com/code-yeongyu/oh-my-openagent/pull/17297))
+
+## [5.1.163] - 2026-12-19
+
+### Changed
+
+- Pin OmO's Senpi engine and companion packages to 2026.12.19-11. ([#17296](https://github.com/code-yeongyu/oh-my-openagent/pull/17296))
+- Pin OmO's Senpi engine and companion packages to 2026.12.19-10. ([#17292](https://github.com/code-yeongyu/oh-my-openagent/pull/17292))
+- Developer installs now use the declarations bundled with js-yaml 5 instead of also installing the v4 types. ([#17263](https://github.com/code-yeongyu/oh-my-openagent/pull/17263))
+
+### Fixed
+
+- Release stamping now rebases fragment-relative Markdown links for the root changelog and package change-log outputs, while the PR gate applies the same fail-closed validation before merge. ([#17293](https://github.com/code-yeongyu/oh-my-openagent/pull/17293))
+- The device service client bundled with the CLI is the same upstream revision the desktop app uses again, so a fix in one reaches the other. ([#17090](https://github.com/code-yeongyu/oh-my-openagent/issues/17090)) ([#17285](https://github.com/code-yeongyu/oh-my-openagent/pull/17285))
+
+## [5.1.161] - 2026-12-19
+
+### Fixed
+
+- When an interactive launch removes a legacy sign-in file, omo now asks you once to review your devices and run `omo login`. Removing the file does not revoke the old device. Commands and redirected sessions stay quiet. ([#17289](https://github.com/code-yeongyu/oh-my-openagent/pull/17289))
+- A memory run that hits its deadline now reports a timeout even if the system clock moves back before the child exits. ([#17286](https://github.com/code-yeongyu/oh-my-openagent/pull/17286))
+- Interactive Windows sessions now allow larger certificate stores time to load. If there are no extra certificates, startup no longer asks Bun to read an empty CA bundle. ([#17275](https://github.com/code-yeongyu/oh-my-openagent/pull/17275))
+
+## [5.1.160] - 2026-12-19
+
+---
+type: chore
+--- ([#17232](https://github.com/code-yeongyu/oh-my-openagent/pull/17232))
+
+Add TLA-ts formal-verification trigger to the built-in `programming` TypeScript reference and formal-model coverage blocker to `review-work`, paired with fork-safe PR `review-evidence` CI (#17231). ([#17232](https://github.com/code-yeongyu/oh-my-openagent/pull/17232))
+
+- Fix remote device-service cleanup leaks: detach idle and in-flight attaches when closing a borrowed connection, remove listing-round `AbortSignal` listeners once the connection closes, and guard stale service `closed`/rejection handlers from wiping a newer live service. (#17230) ([#17230](https://github.com/code-yeongyu/oh-my-openagent/pull/17230))
+
+- Add gateway store schema v22 partial and covering retention-sweep indexes (`deliveries_terminal_retention`, `causal_roots_expiry`, `rate_buckets_updated`, `session_meta_idle`) so `runRetentionSweep()` avoids full table scans while holding the `BEGIN IMMEDIATE` write lock (37.9x faster on a 20k-delivery store, keeping `reader_floor` at 14). (#17228) ([#17228](https://github.com/code-yeongyu/oh-my-openagent/pull/17228))
+
+- Cache gateway store SQL parameter binding (`bind()`) with a bounded 512-entry cache, remove per-character array allocations in `sqlTokens()`, read `changes()` directly in `Sql.run()`, and build `SqlRow` objects in-place (cutting `toolReceiptBegin` latency by 23.6% and large `selectRows` scans by 20.6%). (#17226) ([#17226](https://github.com/code-yeongyu/oh-my-openagent/pull/17226))
+
+- Coalesce gateway store receipt lookups across `enqueue()`, `toolReceiptBegin()`, `claimRefusalNotice()`, and `transferBacklog()` into a single indexed query and skip no-op expiry deletes when no expired BLOB receipt exists, cutting receipt SQL execution overhead by 20-50%. (#17225) ([#17225](https://github.com/code-yeongyu/oh-my-openagent/pull/17225))
+
+- Eliminated redundant queued `selectRows()` re-queries, per-marker SQLite lookups for live queued inbox markers, and no-op `NOTE_TURN_ISSUED_SQL` writes inside gateway `reconcile()` (#17224). ([#17224](https://github.com/code-yeongyu/oh-my-openagent/pull/17224))
+
+- Pruned retired sockets from `SurfaceDialer` (`kinds`, `tuiCommands`, `tuiVersions`) in `listView()` using an O(F) active-socket set, cleared dead TUI capability/version cache entries immediately on death so recreated TUI sockets re-probe fresh metadata, and swept expired `SharedEnumeration` entries before adding new agent-dir keys (#17223). ([#17223](https://github.com/code-yeongyu/oh-my-openagent/pull/17223))
+
+- Bounded `noticed` delivery IDs in the gateway inbox drain alongside `held` deliveries using an O(H+N+Q) queued-id set (cleared on `stop()`), and bounded `unsettled` receipt tracking by `RECEIPT_HORIZON_MS` and `RECEIPT_RECOVERY_MAX_KEYS` (cleared on resolution and `dispose()`) (#17220). ([#17220](https://github.com/code-yeongyu/oh-my-openagent/pull/17220))
+
+- Fixed concurrent lost-WAL gateway store worker recovery so callers wait for the discarded worker to finish closing before opening a replacement, bind calls to their opened worker handle, and record the worker exit reason and last error in `failAll` diagnostics (#14330, #17217). ([#17217](https://github.com/code-yeongyu/oh-my-openagent/pull/17217))
+
+---
+type: fix
+---
+Verify each candidate session directory's JSONL header `cwd` against `workspaceRoots` in `listDiskSessions` so sibling directories sharing a name prefix (such as `/work-other` for `/work`) are neither read nor counted in `inactive_dropped` (#14315). ([#17216](https://github.com/code-yeongyu/oh-my-openagent/pull/17216))
+
+---
+type: fix
+---
+Report retained remote session details without prompting a second open when reopen locate fails, classify missing device-service locate capability as `unsupported`, and bound `withClosedRows` marks by age and count (#14181). ([#17215](https://github.com/code-yeongyu/oh-my-openagent/pull/17215))
+
+---
+type: perf
+---
+Reuse already-read head/tail windows and pre-filter JSONL buffers in `readSessionFacts` / `readSessionFactsAsync` to eliminate redundant disk reads and parsing during `thread_list` disk scans (#13588). ([#17211](https://github.com/code-yeongyu/oh-my-openagent/pull/17211))
+
+- Add gateway schema v21 partial indexes (keeping reader floor 14) for `openClaims`, `refuseExpiredQueued`, and delivery/remote receipt lookups, avoiding full-table and principal scans under write locks. ([#17194](https://github.com/code-yeongyu/oh-my-openagent/pull/17194))
+
+- Guard device-wide remote monitors against post-stop callbacks, cancel in-flight lookup timers on port close/disconnect, and eliminate a CI-load timer flake in `watch-timer-cleanup.test.ts`. ([#17193](https://github.com/code-yeongyu/oh-my-openagent/pull/17193))
+
+- Stat-gate application-topic inbox reads, filter directory watcher events by topic filename, detect same-size atomic inbox replacements via inode change, and halt listener delivery immediately on `stop()`. ([#17192](https://github.com/code-yeongyu/oh-my-openagent/pull/17192))
+
+---
+type: perf
+--- ([#17182](https://github.com/code-yeongyu/oh-my-openagent/pull/17182))
+
+Extract pure thread contract constants into a zero-dependency leaf (`contracts/constants.ts`), eliminating 676 unused TypeBox modules from `remote-sdk.generated.js` (-30.7% size, -20.3% p50 cold import), `service-auth.generated.js` (-12.2% size, -17.3% p50 cold import), and the `omo-sdk` `signIn` runtime (-63.1% static modules). ([#17182](https://github.com/code-yeongyu/oh-my-openagent/pull/17182))
+
+---
+type: fix
+--- ([#17181](https://github.com/code-yeongyu/oh-my-openagent/pull/17181))
+
+Preserve structured error details in the built-in `omo-relay` skill SDK, align its thread list/read/send option types and helpers with live thread tool contracts, and document `--timeout`, `--graceful`, and `--wait-ms` in `omo remote` usage. ([#17181](https://github.com/code-yeongyu/oh-my-openagent/pull/17181))
+
+---
+audience: internal
+---
+- Cancel remote watch re-attach/relocate backoff timers immediately on `watch.stop()`, clear `attach-pool` idle timers on early detach, and clear pending lookup expiry timers and cached endpoints on `port.close()`. ([#17176](https://github.com/code-yeongyu/oh-my-openagent/pull/17176))
+
+---
+audience: internal
+---
+- Check `service-auth`, `reflection-lock`, and `device-service-diagnostics` generated bundles against git's index instead of the working tree so CI `prepare` builds cannot mask stale committed bundles. ([#17175](https://github.com/code-yeongyu/oh-my-openagent/pull/17175))
+
+### Changed
+
+- The bundled Senpi engine moves to 2026.12.19-7. Long sessions avoid rereading the full transcript when a compaction summary is ready. Cancelling a retry with a follow-up queued no longer resends the original request. ([#17268](https://github.com/code-yeongyu/oh-my-openagent/pull/17268))
+- The bundled Senpi engine moves to 2026.12.19-2. A turn whose provider failed now settles when the retry it predicted never starts, so the session no longer stays marked as running. ([#17210](https://github.com/code-yeongyu/oh-my-openagent/pull/17210))
+- The bundled Senpi engine moves to 2026.12.19. A session restarted mid-shutdown no longer gets stuck on a held retirement or trust lock, two live sessions can no longer share one durable session ID, and an extension dialog that is removed now settles as dismissed. ([#17206](https://github.com/code-yeongyu/oh-my-openagent/pull/17206))
+- Updated `omo.dev/terms` and `omo.dev/privacy` (Effective December 19, 2026) with Stripe billing, subscription auto-renewal, cancellation, refund, and Stripe Tax disclosures, plus Sisyphus Labs, Inc.'s San Francisco mailing address and support phone. ([#17172](https://github.com/code-yeongyu/oh-my-openagent/pull/17172))
+- Thread gateway retention sweeps now avoid correlated per-delivery full scans of the `receipts` table under the SQLite write lock by using an uncorrelated `NOT IN` lookup over non-null `receipts.delivery_id` values, cutting populated 256-delivery sweep latency during `thread_list` by ~3.5x end-to-end (~67x on the SQLite delete statement) with no schema migration. ([#17148](https://github.com/code-yeongyu/oh-my-openagent/issues/17148)) ([#17166](https://github.com/code-yeongyu/oh-my-openagent/pull/17166))
+- `omo remote status` reports a signed-out account or an unavailable service sooner by skipping local service checks that cannot appear in the result. (#17143) ([#17154](https://github.com/code-yeongyu/oh-my-openagent/pull/17154))
+- Thread lists look up who opened each thread in one database query, reducing the wait for large workspaces even when the listing shows only a few matches. (#17141) ([#17149](https://github.com/code-yeongyu/oh-my-openagent/pull/17149))
+- The bundled Senpi engine moves to 2026.12.18-11. A busy background task host now turns away a request it cannot serve instead of letting it queue, a host that lost its record of the running session finds that session again instead of starting a second one, turning compaction off in settings now also stops the automatic summary when a conversation outgrows its context window, and long sessions open much faster. ([#17145](https://github.com/code-yeongyu/oh-my-openagent/pull/17145))
+
+### Fixed
+
+- The Linux Senpi build fits the shared SDK size limit again. Thread tools and the SDK now share the same 32 KiB UTF-8 check for sends, handoffs, and initial prompts. ([#17256](https://github.com/code-yeongyu/oh-my-openagent/issues/17256)) ([#17258](https://github.com/code-yeongyu/oh-my-openagent/pull/17258))
+- Cancelling an isolated task before merge-back retains its patch without changing the parent checkout. A late cancellation on the same manager now returns the outcome of the merge already in progress. ([#17249](https://github.com/code-yeongyu/oh-my-openagent/pull/17249))
+- Thread sends, create prompts, and handoffs now enforce the 32 KiB (`32,768` UTF-8 bytes) limit uniformly across thread tools, the SDK root/facade, and `omo thread send`, returning `message_too_large` for both ASCII and multibyte UTF-8 overflow before any target resolution, enqueue, or remote dispatch while preserving exact 32,768-byte payloads and the gateway engine's independent 1 MiB safety bound. ([#17156](https://github.com/code-yeongyu/oh-my-openagent/issues/17156)) ([#17244](https://github.com/code-yeongyu/oh-my-openagent/pull/17244))
+- A refused message sent to an earlier task run can no longer reach a revived child or disconnect its replacement host. ([#17235](https://github.com/code-yeongyu/oh-my-openagent/pull/17235))
+- `omo account` and every subcommand (`show`, `adopt`, `token`, `export`, `forget`, `devices`, `devices revoke`, `sign-in`, `retire-sync`, `store`) now honor `--help` and `-h` with exit 0 before touching the credential store, stdin, sync pin directory, device service, or network, and reject unrecognized flags fail-closed so `omo account export --help` or unknown flags on `export`/`token` never print credentials to stdout. ([#17043](https://github.com/code-yeongyu/oh-my-openagent/issues/17043)) ([#17234](https://github.com/code-yeongyu/oh-my-openagent/pull/17234))
+- A delayed session wake can no longer cancel a newer wake or change the retry time after the session returns to the queue. ([#17221](https://github.com/code-yeongyu/oh-my-openagent/pull/17221))
+- Memory git commands now run with `GIT_OPTIONAL_LOCKS=0`, so read-only checks such as `git status` do not take an opportunistic `.git/index.lock` that could strand and block future memory saves if a session is killed mid-read. ([#17213](https://github.com/code-yeongyu/oh-my-openagent/issues/17213)) ([#17214](https://github.com/code-yeongyu/oh-my-openagent/pull/17214))
+- Bounded `followDelegatedChannel`'s forgotten command-id set (FIFO 1,024) and incomplete blob map (FIFO 64 with loss reporting), cleared forgotten ids on channel close and `stop()`, and guarded `watchEndpointFile` `fs.watch` callbacks against firing after `stop()`. ([#17208](https://github.com/code-yeongyu/oh-my-openagent/pull/17208))
+- Hardened `connectCarrierHost` against malformed or oversized JSON frames, authentication-failure socket leaks, hung connects, and throwing event listeners, and evicted settled tail entries from `createCarrier`'s `chains` map so long-lived carrier processes do not retain historical session entries. ([#17204](https://github.com/code-yeongyu/oh-my-openagent/pull/17204))
+- A remote thread watch now recovers once when an attachment ends during a failed state read. The first live record on the new attachment reaches the caller. ([#17201](https://github.com/code-yeongyu/oh-my-openagent/pull/17201))
+- A remote watch that falls behind during reconnection now shows the new snapshot before its status and suppresses a repeated status from the same attach. ([#17199](https://github.com/code-yeongyu/oh-my-openagent/pull/17199))
+- A second remote watch joining a long-running session now receives the latest snapshot, so it can follow replacement connections and skip duplicate records. ([#17198](https://github.com/code-yeongyu/oh-my-openagent/pull/17198))
+- A remote watch that falls behind now catches up with one pending state read, so repeated bursts no longer delay the next live event with redundant resyncs. ([#17197](https://github.com/code-yeongyu/oh-my-openagent/pull/17197))
+- Stopping a remote thread watch inside a callback now ends the current batch immediately. A reconnect that finishes later no longer triggers another state read or loss notification for that watch. ([#17196](https://github.com/code-yeongyu/oh-my-openagent/pull/17196))
+- Memory sync now picks up edits made on another device between the initial pull and the opening of the event stream. ([#17191](https://github.com/code-yeongyu/oh-my-openagent/pull/17191))
+- Restarting memory sync now brings in edits made on another device while sync was stopped, without waiting for another edit. ([#17190](https://github.com/code-yeongyu/oh-my-openagent/pull/17190))
+- After a lost acknowledgment, a workpool now delivers the worker’s accepted result and reports any later refusal to the parent without replaying the previous batch. ([#17187](https://github.com/code-yeongyu/oh-my-openagent/pull/17187))
+- A parent now receives the final workpool results when the pool closes and its last queued item cannot start. ([#17185](https://github.com/code-yeongyu/oh-my-openagent/pull/17185))
+- Document `device_offline` separately from `unsupported` in the built-in `omo-relay` skill reference and preserve optional `device` alongside `machine` in `threadPortFromTools` `ThreadRow` results. ([#17170](https://github.com/code-yeongyu/oh-my-openagent/pull/17170))
+- Avoid O(n^2) string concatenation and repeated splitting when scanning session-history transcript CWD chunks, reducing 64/65-file 1 MiB metadata scans by ~63-65% and preventing load-sensitive budget test timeouts. ([#17169](https://github.com/code-yeongyu/oh-my-openagent/pull/17169))
+- Removed disallowed DOM `authenticity_token` / `/upload/policies/assets` scraping instructions from GitHub PR attachment documentation and documented the policy-compliant native browser file-input `user-attachments` flow alongside API-only `pr.attach` (`refs/pr-assets/<number>`). ([#17168](https://github.com/code-yeongyu/oh-my-openagent/pull/17168))
+- Thread gateway retention sweeps now defer expired wake-marker unlinks and the next-sweep schedule update until after the enclosing SQLite transaction commits, preventing a rolled-back send or extension transaction from deleting another session's wake marker or skipping retention for an hour. ([#17153](https://github.com/code-yeongyu/oh-my-openagent/issues/17153)) ([#17167](https://github.com/code-yeongyu/oh-my-openagent/pull/17167))
+- Replaying a saved successful cross-device `thread send` whose peer reply omitted a usable `delivery_id` now reports `deduplicated: true` with `outcome: { kind: "outcome_unavailable" }` instead of `deduplicated: false`, without querying the peer or sending a second prompt. ([#17146](https://github.com/code-yeongyu/oh-my-openagent/issues/17146)) ([#17165](https://github.com/code-yeongyu/oh-my-openagent/pull/17165))
+- Reading an already applied or refused thread delivery via the local SDK or an authorized peer no longer acquires the SQLite gateway write lock, preventing 25-second `internal_error` / `gateway_lock_wait_exceeded` timeouts behind unrelated concurrent writers while keeping identity, peer admission, schema, and session-receipt checks intact. ([#17162](https://github.com/code-yeongyu/oh-my-openagent/issues/17162)) ([#17164](https://github.com/code-yeongyu/oh-my-openagent/pull/17164))
+- The remote client preserves device presence and current-device markers from the service. An offline command refusal now reaches callers as `device_offline` with a retry instruction. (#17090) ([#17159](https://github.com/code-yeongyu/oh-my-openagent/pull/17159))
+- Thread error guidance now distinguishes failures a thread operation can produce from codes clients may still receive from a peer or a saved receipt. Existing error strings and retry behavior are preserved. ([#17157](https://github.com/code-yeongyu/oh-my-openagent/pull/17157), fixes [#13447](https://github.com/code-yeongyu/oh-my-openagent/issues/13447))
+- Starting a print, JSON or stdio RPC session no longer writes an empty transcript just to register an unreachable thread endpoint. ([#17151](https://github.com/code-yeongyu/oh-my-openagent/pull/17151))
+- When two hand-overs reach a device together, only the recorded owner gets a successful transfer. Retrying the same hand-over still succeeds. (#17142) ([#17150](https://github.com/code-yeongyu/oh-my-openagent/pull/17150))
+- With `task.allowedProviders` set, a delegated task now starts only when the senpi it actually runs on can refuse a provider outside the list. Before, only the main session's own senpi was checked, so a task launched on an older senpi could send a summary request to any provider. ([#17133](https://github.com/code-yeongyu/oh-my-openagent/pull/17133))
+- Return the `senpi-task.usage` guidance message directly from `before_agent_start` (`placement: "before-prompt"`) instead of calling `pi.sendMessage`, preventing an extra spurious model turn when a turn is already streaming (#16986). ([#17069](https://github.com/code-yeongyu/oh-my-openagent/pull/17069))
+- `omo setup` no longer imports a test fixture placeholder (`SK-SENTINEL-*`, `sk-test-SYNTHETIC-*`) as a provider key, from any source it reads, and the auth.json writer refuses one. Before, a run that read a test fixture's store could write such a placeholder into a real `~/.omo/agent/auth.json`, and every request on that provider then failed with an invalid-key error. omo's test runs now install their temporary home before any product module loads, keep the XDG data, state and cache dirs inside it, and refuse to write auth.json into the real account's agent state. ([#16885](https://github.com/code-yeongyu/oh-my-openagent/issues/16885)) ([#17053](https://github.com/code-yeongyu/oh-my-openagent/pull/17053))
+
+### Performance
+
+- Shared a single process-wide ref-counted 50 ms stall-probe interval across concurrent `withRpcSocket` calls (50 concurrent RPC calls: 50 -> 1 active `setInterval` timers, -98%, 0 when idle) and switched JSONL line framing in `socket-client.ts` and `jsonl-lines.ts` to O(N) cursor slicing (1.75x faster on 10,000-line bursts). ([#17209](https://github.com/code-yeongyu/oh-my-openagent/pull/17209))
+- Pushed state filtering into `GatewayStore.list` (`deliveries_target_state_seq` index with `ORDER BY +seq` for multi-state queries) for active-only thread callers (`withQueuedTurns`, `settleExpiredIntake`, `dropHeldOnClose`, `settleClosedIntake`, `withdrawQueued`, `runPendingSweep`), cutting worker IPC payload from 9.5 MB to 654 B and `withQueuedTurns` p50 latency from 30.36 ms to 0.31 ms (97.9x faster) on sessions with 2,000 applied deliveries. ([#17205](https://github.com/code-yeongyu/oh-my-openagent/pull/17205))
+- Eliminate O(n^2) workspace/book lookups, per-session retirement `readFileSync` probes, and duplicate git spawns for shared/deleted worktree cwds in `thread_list` (p50 latency down 79–86% for 500–3,000 sessions and 98.6% for 100 deleted-worktree sessions). ([#17171](https://github.com/code-yeongyu/oh-my-openagent/pull/17171))
+
+### Added
+
+- `omo account sign-in` and the SDK's `account.signIn` take `startOver`: a sign-in whose refresh outcome is unknown can be started over without a terminal `omo account forget`. omo refuses with `held_by_device_service` while this computer's device service (the OmO desktop app) holds the device, so it never signs that app out. ([#17136](https://github.com/code-yeongyu/oh-my-openagent/pull/17136))
+- `OMO_HOME=<dir>` and `omo --omo-home <dir>` give omo a home of its own instead of `~/.omo`: the runtime a compiled omo provisions and runs from, the agent dir, config, account and device-service state, engine trust, memory, caches, rules and LSP config all move there, for the process and everything it starts. An app that bundles omo uses it so its copy never reads or writes the user's own omo. `HOME` is unchanged, and without the setting every path stays where it was. See [the omo home](docs/reference/omo-home.md). ([#17055](https://github.com/code-yeongyu/oh-my-openagent/pull/17055), fixes [#17049](https://github.com/code-yeongyu/oh-my-openagent/issues/17049))
+
+## [5.1.154] - 2026-12-18
+
+**Read a saved local thread while the device service connects.** An exact local session ID now returns the saved transcript instead of a device error. Known conflicts with another holder still require a device-qualified address. (#17115) ([#17117](https://github.com/code-yeongyu/oh-my-openagent/pull/17117))
+
+**Background memory jobs no longer leave Claude Code or Codex Desktop sessions or folder-trust prompts.** Facts extraction now runs its child from one stable per-agent work directory on a session that keeps no transcript, so the Claude lane writes no `~/.claude/projects` record for it (with senpi#8860) and Codex Desktop has nothing to import. Run artifacts still live in the per-run directory. ([code-yeongyu/senpi#8850](https://github.com/code-yeongyu/senpi/issues/8850)) ([#17074](https://github.com/code-yeongyu/oh-my-openagent/pull/17074))
+
+### Fixed
+
+- An automatic beta no longer rebuilds a commit the latest stable release already contains, and a beta skipped while a release was running is picked up again by the 15-minute sweep. ([#17135](https://github.com/code-yeongyu/oh-my-openagent/pull/17135))
+- The repository's own checks pass again on every pull request: the frontend skill's routing table no longer reads as pointing into the browser skill, and the two checks that list every tracked file no longer run out of buffer on a large checkout. ([#17130](https://github.com/code-yeongyu/oh-my-openagent/pull/17130))
+
+### Added
+
+- Added the project-original Dribbble visual-direction guide (`references/design/dribbble.md`) to the `frontend` skill and wired it into greenfield research, grounding, and visual-inspiration routing alongside `lazyweb.md` and `stylegallery.md`. ([#17129](https://github.com/code-yeongyu/oh-my-openagent/pull/17129))
+- Ported Impeccable's `hover-layout-shift` rule into `frontend/scripts/detect/` (page and source engines) and aligned `craft-floor.md`, `detect.md`, and `visual-qa/SKILL.md` to catch hover/focus geometry shifts on interactive controls. ([#17129](https://github.com/code-yeongyu/oh-my-openagent/pull/17129))
+- **Hardened `ultimate-browsing` with untrusted-content envelopes, URL credential masking, and raw-HTML field projection.** Cherry-picked `fivetaku/insane-search` `v0.16.1..v0.19.1` upgrades into `packages/shared-skills/skills/ultimate-browsing/` while preserving Phase 2.5 surrogate retrieval, the `Provenance`/`Trust` result contract, and `bias_check.py`:
+  - Output-boundary URL credential masking (`engine/url_masking.py`) redacting `user:pass@` userinfo and sensitive query params (`token`, `key`, `api_key`, `apikey`, `secret`, `password`, `auth`, `sig`, `signature`, `access_token`) in `content_origin`, `final_url`, `--trace`, and wrapped headers.
+  - Untrusted-content prompt-injection envelope (`engine/content_safety.py`) attaching `untrusted_content: true`, masked `content_origin`, `prompt_injection_risk`, and collision-free boundary delimiters to `--json` and `--json-content` outputs, paired with R8 untrusted-data defense rules in `SKILL.md` and `references/insane-search/README.md`.
+  - Deterministic, network-free raw-HTML `--field NAME=SELECTOR` extraction (`engine/field_extract.py`) for `og:*`, `meta:<name>`, and `jsonld.<path>` with line evidence, leaving default fetches unchanged.
+  - Updated X/Twitter reference with `api.fxtwitter.com` conditional fallback guidance for long-form posts and X Articles (`v0.17.0`), plus the `Agent-Reach v1.6.2` baseline note in `SKILL.md`. ([#17127](https://github.com/code-yeongyu/oh-my-openagent/pull/17127))
+- **Upgraded `ulw-research` verification and prompt-injection defense gates (shared and senpi).** Adopted `fivetaku/insane-research` `v2.10.0..v2.14.0` patterns across `packages/shared-skills/skills/ulw-research/` and `packages/omo-senpi/skills/ulw-research/`:
+  - Untrusted-content provenance preservation (`untrusted_content: true`, masked `content_origin`) and suspected prompt-injection reporting to `$SESSION_DIR/injection_report.json` without obeying embedded directives.
+  - High-risk non-code claim verification requiring verbatim quotes (`20-300` chars) and Evidence ID (`EV-###`) line-range locators (`[REF: EV-###:<start>-<end>]`) traceable to snapshotted sources, plus verified-evidence-ratio grade ceilings (`A >= 90%`, `B >= 75%`, `C >= 60%`, `D >= 40%`, `F < 40%`).
+  - Updated concurrent wave batch width guidance (`8-10` concurrent workers/lanes, `12` max per wave) with automatic backoff when HTTP 429 rate rises above 1%. ([#17127](https://github.com/code-yeongyu/oh-my-openagent/pull/17127))
+
+### Changed
+
+- Upgraded `open-design` to `cf58d385` (+83 brand and style systems; 152 upstream plus `aside.md` indexed in `_INDEX.md`), `taste-skill` to v2.6.0 (`bada7b70`, shipping `taste-skill.md` and `taste-copywriting.md`), and `designpowers` to `3870170c`. ([#17129](https://github.com/code-yeongyu/oh-my-openagent/pull/17129))
+- Updated `references/design/clone-from-url.md` with `ai-website-cloner-template` v0.6.1 rule-based multi-viewport/state fidelity guidance and v0.6.2 reference parity, and synced Impeccable (`e27f603e`) and StyleGallery (`6359054d`) attribution pins. ([#17129](https://github.com/code-yeongyu/oh-my-openagent/pull/17129))
+- Updated the bundled `programming` skill's Hono backend reference (`backend-hono.md`) to Hono v5.0.3 (ESM-only, separated `@hono/*` runtime adapters, experimental `hono/handler` and `hono/jsx/signal`, Hono CLI 1.0, and GHSA-4g8q-x826-x59j / GHSA-j3r2-rrfw-mq2r security fixes), `hono-openapi` 1.6.0 (conditional OpenAPI 3.2.0 for HTTP `QUERY`, `resolver()` in headers/webhooks, closed output component sharing, and its `hono ^4.11.2` peer-dependency caveat), `@scalar/hono-api-reference` 0.12.33 (`Scalar.serve()` and Hono v5 peer support), `@hono/swagger-ui` 0.6.3 (automatic standalone preset for `urls`), and Zod 4.6.7. ([#17126](https://github.com/code-yeongyu/oh-my-openagent/pull/17126))
+- Updated the bundled `programming` skill's PydanticAI reference (`pydantic-ai.md`) to v2.82.0, covering the V2 capability-first `Agent` API (`capabilities=[...]`, `retries={'tools': ..., 'output': ...}`, `end_strategy='graceful'`), unified `MCPToolset`, updated provider prefixes, `ModelProfile` as a `TypedDict`, `InstructionDeltaPart` source-derived authority, `user_id` run support, V2 streaming APIs, and V1-to-V2 migration pitfalls. ([#17126](https://github.com/code-yeongyu/oh-my-openagent/pull/17126))
+- Synced the vendored `surface` library in the `coding-agent-sessions` skill (`0c99880` to `131faf0`), adding `--pick` output selection, kebab-case command resolution, and aligned schema/CLI helpers matching the `github` skill. ([#17124](https://github.com/code-yeongyu/oh-my-openagent/pull/17124))
+- Updated the `actions/setup-node` commit pin in `github` skill workflow references to `v7.2.0` (`8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce`). ([#17124](https://github.com/code-yeongyu/oh-my-openagent/pull/17124))
+- Refreshed `browser` skill references for `omowright` `^0.5.1` and BrowserSkill `0.7.0` (protocol `2.1` compatible with `2.0`, Firefox 153+ MV3 Standard Mode and WebDriver BiDi Enhanced Mode alongside Chrome and Edge, compact VOM diff syncs via `--compact`, and `bsk plan` action batching) and updated the `dev-browser` installation reference for upstream `v1.0.0`. ([#17124](https://github.com/code-yeongyu/oh-my-openagent/pull/17124))
+- The bundled Senpi engine moves to 2026.12.18-4. A synchronous transcript append made while the same session's own writer holds the lock is written right after that writer instead of failing the turn with "Session file is busy" (#17070), while other writers are still refused. It also brings the session-path guard fixes and the other engine fixes released since 2026.12.18. ([#17109](https://github.com/code-yeongyu/oh-my-openagent/pull/17109))
+- The computer-use engine now waits for the cursor to land before clicking a visible target. Pressing stop during the glide cancels the click. Hidden targets, typing and legacy calls skip the wait. ([#17058](https://github.com/code-yeongyu/oh-my-openagent/pull/17058))
+- OmO Native telemetry sent to the collector now carries the same event names and properties as the direct PostHog rows (schema 5): providers and connected-account counts as named value lists, the UTC offset in minutes instead of a time-zone name, and the wave-size histogram as eight integer buckets. Unknown providers never leave the machine. ([#15990](https://github.com/code-yeongyu/oh-my-openagent/pull/15990), part of [#15976](https://github.com/code-yeongyu/oh-my-openagent/issues/15976))
+
+### Removed
+
+- Removed the `ui-ux-pro-max` submodule and all `ui-ux-db` materialization scripts, manifest mappings, and skill references from `frontend`. ([#17129](https://github.com/code-yeongyu/oh-my-openagent/pull/17129))
+
+## [5.1.149] - 2026-12-18
+
+### Added
+
+- The bundled `github` skill attaches PR evidence images without a browser: `pr.attach` commits them to `refs/pr-assets/<number>` (outside every branch) and returns Markdown that embeds them, optionally appending it to the PR body. The evidence reference no longer reads a web form token from the page. A pull request closed without merging has its assets ref deleted. ([#17105](https://github.com/code-yeongyu/oh-my-openagent/pull/17105), fixes [#17104](https://github.com/code-yeongyu/oh-my-openagent/issues/17104))
+
+## [5.1.148] - 2026-12-18
+
+### Changed
+
+- The bundled Senpi engine moves to 2026.12.18. A non-persisted session leaves no Claude Code session record, a proxy that briefly reports "unknown provider for model" gets one same-model retry instead of failing the turn, a Claude account switch logs its cause, the Claude sign-in shows its expiry date with a warning three days ahead, and automatic wakes recover a fallback primary without skipping the outage backoff. ([#17097](https://github.com/code-yeongyu/oh-my-openagent/pull/17097))
+
+### Fixed
+
+- A device operation sent through the fleet SDK (`bunshin` in eval cells) to a device that is offline now fails with `device_offline` and says nothing was sent, instead of `unsupported` with advice to update omo. An online device that lacks the operation still answers `unsupported`. ([#17096](https://github.com/code-yeongyu/oh-my-openagent/pull/17096))
+- After OmO stopped unexpectedly, the next session no longer opens a dialog at startup that takes the first thing typed: the problem-report offer is a notice that names `/bug`, and the next `/bug` carries the crash details once. A terminal started by another agent or a script now gets its first prompt as its first turn. ([#17093](https://github.com/code-yeongyu/oh-my-openagent/pull/17093), fixes [#17092](https://github.com/code-yeongyu/oh-my-openagent/issues/17092))
+- `omo account sign-in --stdin` can finish a sign-in from a device code the caller already minted: `{"deviceCode": {...}}` with the service's `POST /v1/device/code` answer. omo then mints no code and only polls that one. The Dori desktop app uses this so the owner's own app mints the code with its own token and can approve it, while omo never receives that token. ([#17088](https://github.com/code-yeongyu/oh-my-openagent/pull/17088))
+- The OpenCode edition's "NEVER Use Sisyphus with GPT" toast now says GPT-5.4 and newer, including every GPT-6 model, have GPT-native prompt support. It previously named only GPT-5.4, GPT-5.5 and GPT-5.6 Sol, although Sisyphus already keeps GPT-6 models such as `gpt-6.2-astra-ultrafast`. A regression test pins that Sisyphus stays selected for `gpt-6.2-astra-ultrafast`. ([#17078](https://github.com/code-yeongyu/oh-my-openagent/pull/17078)) ([#17084](https://github.com/code-yeongyu/oh-my-openagent/pull/17084))
+- `omo account store enable` now works for a macOS user who has never logged in at the screen. The helper creates the missing `~/Library/Application Support` and `OmO` folders under the user's own home instead of refusing with `(mkdir)`, never through a symlink; a folder with the wrong owner or mode is still refused. ([#17062](https://github.com/code-yeongyu/oh-my-openagent/pull/17062), fixes [#17060](https://github.com/code-yeongyu/oh-my-openagent/issues/17060))
+
+### Added
+
+- `thread_rename` takes `move_alias: true` to move an alias another thread holds in one step: the holder it read must still hold it (else `alias_taken` names the new holder), so no other session can take the alias between a release and a claim. An account service without transfers answers `unsupported`. ([#17076](https://github.com/code-yeongyu/oh-my-openagent/pull/17076), fixes [#13923](https://github.com/code-yeongyu/oh-my-openagent/issues/13923))
+
+## [5.1.145] - 2026-12-17
+
+### Fixed
+
+- Remote thread listings now look up the original file times for every parked session even when a device lists its engines late. The lookup stops its own reads when its deadline passes or the call is cancelled. ([#17034](https://github.com/code-yeongyu/oh-my-openagent/pull/17034), fixes #17032)
+
+## [5.1.144] - 2026-12-17
+
+**`omo update` keeps its authenticated GitHub release lookup under the sync-header audit.** The `GH_TOKEN`/`GITHUB_TOKEN` header from [#10128](https://github.com/code-yeongyu/oh-my-openagent/pull/10128) now comes from a dedicated GitHub header module, so the updater behaves the same while the guard that keeps sync clients on their contract headers stays strict. ([#17073](https://github.com/code-yeongyu/oh-my-openagent/pull/17073))
+
+**LazyCodex says when comment-checker is not installed.** A Codex marketplace install (`codex plugin add`) does not install the plugin's npm dependencies, so the comment-checker binary was absent and the PostToolUse hook passed every edit without output. The first edit in each session now adds a notice that edits are not being checked and that `npx lazycodex-ai install` installs the checker; it never blocks. ([#14260](https://github.com/code-yeongyu/oh-my-openagent/pull/14260))
+
+**`omo update` authenticates its GitHub release lookup.** The standalone updater uses `GH_TOKEN`, falling back to `GITHUB_TOKEN`, so a valid token avoids an exhausted anonymous API quota. Whitespace-only values count as unset. If GitHub rejects the token with HTTP 401, the updater retries once anonymously instead of blocking an update that could otherwise succeed. Failed retries identify the token variables without exposing credentials. ([#10124](https://github.com/code-yeongyu/oh-my-openagent/issues/10124), [#10128](https://github.com/code-yeongyu/oh-my-openagent/pull/10128))
+
+**OpenCode agent and category reasoning variants now use the selected model's live capabilities.** A supported configured variant is no longer dropped when the cached provider list is stale; calls with only model IDs keep the cached and bundled fallback. ([#10003](https://github.com/code-yeongyu/oh-my-openagent/issues/10003)) ([#10025](https://github.com/code-yeongyu/oh-my-openagent/pull/10025))
+
+### Changed
+
+- The bundled Senpi engine moves to 2026.12.17-7. It adds persistent reasoning for Astra Responses, native audio and video in prompts with Realtime sessions over stdio RPC, and an `<ENV_PREFIX>_HOME` setting that relocates the engine's home. A killed transcript lock holder no longer leaves an owner-less lock, and the bundled model catalog is refreshed. ([#17067](https://github.com/code-yeongyu/oh-my-openagent/pull/17067))
+
+### Fixed
+
+- Queued telemetry records are judged against the same account home for every consent check, so whether a queued summary is sent no longer depends on which process reads it. The telemetry opt-out tests no longer fail on a machine whose own settings turn telemetry off. ([#14187](https://github.com/code-yeongyu/oh-my-openagent/issues/14187)) ([#17046](https://github.com/code-yeongyu/oh-my-openagent/pull/17046))
+- GitHub skill `run.logs` now reports an empty job-log download as that job's `empty_log` error instead of an empty result that looks like a grep with no match ([#16530](https://github.com/code-yeongyu/oh-my-openagent/issues/16530)). ([#16576](https://github.com/code-yeongyu/oh-my-openagent/pull/16576))
+- Return a resumed background task's new output without letting an earlier cancellation hide it. ([#14162](https://github.com/code-yeongyu/oh-my-openagent/pull/14162))
+- Deduplicate project README context across parallel OpenCode Read calls while preserving every requested file range. ([#14161](https://github.com/code-yeongyu/oh-my-openagent/pull/14161))
+- A background task resumed with `task_id` no longer reports itself running while its child does nothing: a status poll between the continuation being accepted and the child going busy took the earlier run's answer as the new run's output, completed the task and aborted the child before the continuation ran. A resumed run now counts only output written after it started. ([#14158](https://github.com/code-yeongyu/oh-my-openagent/pull/14158))
+- **Path rules now reach agents that edit with `apply_patch`.** The rules injector appended matching `.omo/rules`, `.claude/rules`, `.cursor/rules` and `.github/instructions` rules only after `read`, `write`, `edit` and `multiedit`, so GPT and Codex models, which opencode gives `apply_patch` instead, never saw them. Every file an `apply_patch` call adds, updates or moves to now gets its rules once per session; deleted files get none. ([#13313](https://github.com/code-yeongyu/oh-my-openagent/pull/13313))
+- The programming test-junk detector reports named and expression-based sleep delays while continuing to allow a literal zero tick yield. ([#12669](https://github.com/code-yeongyu/oh-my-openagent/pull/12669))
+- Scope skill MCP request abort listeners and release legacy SSE policy listeners at the connection deadline. ([#12033](https://github.com/code-yeongyu/oh-my-openagent/pull/12033))
+- Ignore hallucinated `task_id` values that do not start with `ses_` when delegating tasks, starting a new delegation instead of triggering session API errors and repeated retries. ([#10127](https://github.com/code-yeongyu/oh-my-openagent/pull/10127))
+- The OpenCode edition no longer appends its assistant-tail recovery turn ("[internal] Continue from the previous assistant state.") to rounds that end on a tool result. OpenCode sends a tool call followed by its tool result, so the request already ended on the result; the appended text moved every round, made earlier turns look edited and broke prompt caching. Text and reasoning tails, and provider-executed tools, still get the recovery turn. ([#9404](https://github.com/code-yeongyu/oh-my-openagent/pull/9404))
+- Recognize the exact Kimi Code model ID `k3-256k` as Kimi K3 so family-based agent settings and Atlas role selection use the existing K3 route. K3.1 routing and unrelated suffixes keep their current behavior. ([#8547](https://github.com/code-yeongyu/oh-my-openagent/pull/8547))
+- Keep DAG task model admission aligned with the spawned child by using the same extension list for both. Both paths exclude the leading OmO launcher while preserving provider extensions; non-DAG extension order is unchanged. ([#8541](https://github.com/code-yeongyu/oh-my-openagent/pull/8541))
+- Built-in OpenCode agents now choose a connected or available fallback provider instead of always selecting the first provider in the fallback chain. Sisyphus also preserves an already resolved model on first launch, preventing Copilot-only setups from switching to an unavailable Anthropic model. ([#8133](https://github.com/code-yeongyu/oh-my-openagent/pull/8133))
+- The agent-usage reminder now recommends parallel task calls only for independent read-only exploration. For mutation-capable work it advises serializing write agents unless each agent has an isolated worktree or branch with clearly scoped ownership. ([#7880](https://github.com/code-yeongyu/oh-my-openagent/pull/7880))
+- Prevent background-task completion notifications from starting a competing assistant loop after a no-reply notification has been delivered to an active parent session. Wait until the session is idle before sending a reply-producing wake, while preserving forced dispatch for notifications that have not yet been delivered. ([#7723](https://github.com/code-yeongyu/oh-my-openagent/pull/7723))
+
+## [5.1.142] - 2026-12-17
+
+### Fixed
+
+- Keep Codex plugin MCP configuration valid when existing settings use dotted keys, inline tables, mixed dotted/inline server values, or literal-quoted keys. Preserve user-defined inline server settings and comments while adding the built-in MCP policies. ([#17044](https://github.com/code-yeongyu/oh-my-openagent/pull/17044))
+- A Claude subscription sign-in on a machine without `claude` installed now downloads and verifies the pinned Claude Code executable before the login runs, instead of failing at once with "Claude Code executable not found". The download shows on the login's progress line, and cancelling the sign-in stops the wait. ([#17040](https://github.com/code-yeongyu/oh-my-openagent/pull/17040), fixes [#12143](https://github.com/code-yeongyu/oh-my-openagent/issues/12143))
+- A dev commit whose automatic beta was skipped because another release was still running now gets its beta once that release ends: a sweep every 15 minutes releases the newest dev commit whose CI is green and which has no beta yet. Before, such a commit waited for the next merge to dev. The sweep and the CI trigger can never start two betas of the same commit: their dispatch runs one after the other per commit, and the second finds the first one's beta. ([#17025](https://github.com/code-yeongyu/oh-my-openagent/issues/17025)) ([#17028](https://github.com/code-yeongyu/oh-my-openagent/pull/17028))
+
+### Added
+
+- Scripts can read raw entries, messages and session state, wait for a reply, and unload a local session without closing it. Thread lookups now respect cancellation and deadlines. ([#17041](https://github.com/code-yeongyu/oh-my-openagent/pull/17041))
+
+## [5.1.140] - 2026-12-17
+
+### Changed
+
+- Bundled Senpi 2026.12.17-3 adds native audio and hosted video input for Astra through Responses. It also preserves the order of queued input and fixes duplicate redaction markers in streamed output. ([#17031](https://github.com/code-yeongyu/oh-my-openagent/pull/17031))
+
+## [5.1.139] - 2026-12-17
+
+**Ultrawork keeps its notepad after a compaction.** After every compaction, the agent gets a hidden notice naming this session's ultrawork notepad (the file from `mktemp -t ulw-...`), so the "re-read the notepad" rule still works when the summary dropped the path. If the file was deleted, the notice says so and never points at another session's `ulw-*.md`. Thanks to @surlymochan for tracing the cause (code-yeongyu/senpi#8800). ([#16972](https://github.com/code-yeongyu/oh-my-openagent/pull/16972))
+
+**Fixed.** Geeky · Normal offers GPT-6.1 Sol on all four GPT provider lanes, including GitHub Copilot and OpenCode Zen, while preserving the newer Astra preferences and GPT-5.6 Sol fallback. ([#14702](https://github.com/code-yeongyu/oh-my-openagent/pull/14702))
+
+**Fixed.** A sign-in whose credential cannot be stored on the computer (for example a locked macOS Keychain) no longer leaves the new device linked to the account; omo login unlinks it and says so. ([#14690](https://github.com/code-yeongyu/oh-my-openagent/pull/14690))
+
+### Changed
+
+- Bundled Senpi 2026.12.16-10:
+  - A transcript lock left behind by a killed process is reclaimed when its owner is provably gone, so a session whose host died mid-write opens again instead of being refused forever (senpi#8827).
+  - Provider request refusal is back, with `completion()` on a hand fixed (senpi#8828).
+  ([#17022](https://github.com/code-yeongyu/oh-my-openagent/pull/17022))
+- Bundled Senpi 2026.12.16-8:
+  - Claude Session and Weekly limit windows are read from `rate_limit_info.unifiedWindows`, so ordinary turns record them, and a reading past the cap is kept instead of dropped (senpi#8822, part of senpi#6361).
+  ([#17019](https://github.com/code-yeongyu/oh-my-openagent/pull/17019))
+- Bundled Senpi 2026.12.16-7:
+  - edit, write and read refuse non-regular targets such as FIFOs and devices (senpi#3244, fixes senpi#2888).
+  - `--session <path>` with a missing file reports the missing path instead of starting a new session (senpi#3146, fixes senpi#2889).
+  - A Claude session replayed on Google drops foreign reasoning, and Interactions effort is clamped to the target model (senpi#8813).
+  - RPC admits the first durable session on Windows (senpi#8819).
+  - Tool cards keep their content box across rebuilds, and apply_patch and write cards stream incrementally (senpi#8806, re-landing senpi#8803).
+  ([#17014](https://github.com/code-yeongyu/oh-my-openagent/pull/17014))
+- With `OMO_MACOS_RUNNER=instabox-macos`, CI's macOS legs now fall back to GitHub-hosted macOS automatically once InstaBox macOS spend reaches $3,000 in a month or 24 Mac-hours in a UTC day, both measured from GitHub's own job history; spend that cannot be read also falls back ([#17009](https://github.com/code-yeongyu/oh-my-openagent/pull/17009), refs #16672, #16742, #16412).
+- `omo --hand` and `omo --headless` (the engine's hand and headless host modes) start with omo's extension and agent dir but without the version banner, the sibling-credential hint or a herdr agent name, because no one reads their terminal. ([#12458](https://github.com/code-yeongyu/oh-my-openagent/pull/12458))
+
+### Fixed
+
+- Custody log: when several custody-bearing calls (sign-in, sign-out, store changes) run at once and the process is briefly stalled, as on a loaded Windows machine, a call no longer gives up waiting for the log's lock and answers that the audit was unavailable. A wait now counts only its own retries toward its patience, so a pause of the whole process is not mistaken for another call holding the lock; the overall cap on a wait is unchanged ([#17012](https://github.com/code-yeongyu/oh-my-openagent/pull/17012), fixes [#16623](https://github.com/code-yeongyu/oh-my-openagent/issues/16623))
+- A sign-in refresh the OmO service refuses because the account has not accepted the current Terms no longer leaves the sign-in stuck at "Refresh recovery can no longer be proved safe". The stored sign-in is kept, omo asks you to accept the current Terms on your OmO account page and retry, and `omo account` exits 12 with `{"terms":"not_accepted"}`. The next refresh after accepting works without signing in again. ([#16998](https://github.com/code-yeongyu/oh-my-openagent/pull/16998))
+- Release binaries for Linux x64 build again: the per-binary size budget is 275 MiB, after 5.1.134's linux-x64 binary came in 0.07% over the old 260 MiB budget. ([#16994](https://github.com/code-yeongyu/oh-my-openagent/pull/16994))
+- `omo account forget` no longer says "Cannot access macOS Keychain. Unlock or enable ..." (exit 9) when an unlocked keychain refuses the delete, for example from a build whose code identity differs from the item's creator. It exits 11 with `{"keychain":"delete-refused","osStatus":<code>}`, names the OSStatus on stderr, and says to delete the `omo-cli` item in Keychain Access. A locked keychain (-25308) still exits 7. ([#16991](https://github.com/code-yeongyu/oh-my-openagent/pull/16991))
+- If an extension reload interrupts memory reflection before the worker starts, the next reflection can now run without restarting the session. Queued work stays intact. ([#16988](https://github.com/code-yeongyu/oh-my-openagent/pull/16988))
+- If a session refresh response is lost, OmO can now retrieve the result from a service that confirms support for recovery. It never repeats the original rotation. If recovery is unsafe, OmO asks you to sign in again. ([#16979](https://github.com/code-yeongyu/oh-my-openagent/pull/16979))
+- Thread discovery skips exited terminals when both their registered process and socket are gone. ([#16773](https://github.com/code-yeongyu/oh-my-openagent/pull/16773))
+- `thread_read` replaces a stale attachment when a session moves to a new host instead of repeatedly returning `not_attached`. ([#16770](https://github.com/code-yeongyu/oh-my-openagent/pull/16770))
+- Thread listings distinguish parked sessions from live ones and use their original file times when the host supplies them. ([#16770](https://github.com/code-yeongyu/oh-my-openagent/pull/16770))
+- The reminder to use the built-in `github` skill after a `gh` call now appears only when the session lists that skill, so a session that hides it with `disabled_skills` or an `enabled_skills` allow-list is no longer told to load a skill it does not have (#16602, #16607). ([#16609](https://github.com/code-yeongyu/oh-my-openagent/pull/16609))
+- Memory: cancelling the facts extractor now also stops its drain between batches, so a cancel that lands after one batch finished (or before the next child published its cancel handle) no longer lets another batch launch and write into a runtime tree its owner already released. ([#16595](https://github.com/code-yeongyu/oh-my-openagent/pull/16595))
+- Thread resume (`thread_create({ thread, resume: true })`): a host that is stopping, has stopped answering new connections, is busy, or refused the client's authentication no longer answers "unsupported" with advice to update the engine. The resume now answers `host_unavailable` or `overloaded` with the host's state in `details.reason` and says nothing was sent, including when the host refuses `get_state` or `resume_session` after the handshake ([#16542](https://github.com/code-yeongyu/oh-my-openagent/pull/16542), part of [#15674](https://github.com/code-yeongyu/oh-my-openagent/issues/15674))
+- Memory sync on Windows: when several processes open the same device state directory at once, the ones that lose the race now read the winner's device identity straight away instead of waiting out about 0.8 s of rename retries. A real permission error on that rename still fails with its own error. ([#16541](https://github.com/code-yeongyu/oh-my-openagent/pull/16541), fixes [#16540](https://github.com/code-yeongyu/oh-my-openagent/issues/16540))
+- Ultrawork directives now say that `RUN_TMP` is disposable scratch, removed at task end and possibly on reboot, so scripts, data files, test records and reports the user wants afterwards are kept in a lasting directory outside it and outside every cleanup target. ([#14747](https://github.com/code-yeongyu/oh-my-openagent/pull/14747))
+- The side panel's goal `tokens` row now reads `<n> excl. cache`: the goal's count is non-cached input plus output, so the bare number read as an all-token total on cache-heavy sessions. The stored count and the budget percentage are unchanged. ([#14694](https://github.com/code-yeongyu/oh-my-openagent/pull/14694))
+- Senpi edition: skill pointers, binding mode blocks, companion pointers and the init-deep advisor now name the built-in skill instead of embedding the absolute install path, so identical builds produce identical model context and the install layout is no longer exposed. A same-name user or project skill, or a disabled built-in, still gets the bundled file path so the model is never sent to a different copy. ([#14688](https://github.com/code-yeongyu/oh-my-openagent/pull/14688))
+- `omo login`: when the sign-in cannot reach a running OmO device service (it left its endpoint behind, refused the client, or its state files are missing or unreadable), the sign-in now says so on the terminal with the cause and the step that fixes it (`omo remote enable`, then start omo once), instead of a line that read as if nothing were wrong. The sign-in itself still succeeds. ([#14473](https://github.com/code-yeongyu/oh-my-openagent/pull/14473))
+- Release notes no longer publish references to private repositories. Two layers apply to commit subjects, contributor titles and fragment text in the published release body: an allowlist keeps references and GitHub URLs to allowlisted public repositories and replaces every other repository reference or GitHub URL (including unknown third-party repositories, by design) with "tracked internally"; then a name-based deny pass, fed by the RELEASE_NOTES_PRIVATE_NAMES secret, replaces any link, URL, reference or plain word in which a listed repository name or owner/name occurs, however it is written (percent-encoding, HTML entities, markdown or backslash escapes, repeated slashes or dot segments, a .git suffix, trailing-dot hosts, zero-width characters, HTML comments or tags, fullwidth forms). A name that is also an ordinary word is redacted too, on purpose. A final check re-reads the finished body and the release step refuses to publish when any line still names a listed repository. The scanner is single-pass and linear. The release job and the draft "next" release now refuse to publish or generate notes when that secret is missing or empty. ([#13162](https://github.com/code-yeongyu/oh-my-openagent/pull/13162))
+- A delegated task whose model is not served by its route now moves on to the next model designated for it. When the provider answers that it does not serve the configured model (`model_not_found`, OpenAI's "The model `<id>` does not exist", `unknown provider for model`, Anthropic's `not_found_error` naming the model, or Google's `models/<id> is not found`), the next entry of the task's own category or agent chain takes over, a model on the same provider included. Each designated model is tried at most once: a missing model is not retried, no model is skipped, and the walk never returns to an earlier model. It never switches to the parent session's model or a default model. When no designated model is left, the task fails with `failure_kind: "model_chain_exhausted"` and lists each model with the reason `model not found`. ([#11355](https://github.com/code-yeongyu/oh-my-openagent/issues/11355)) ([#11356](https://github.com/code-yeongyu/oh-my-openagent/pull/11356))
+
+### Internal
+
+- Test runs now refuse the real account's agent directory: a test, or a launcher a test starts, that resolves `~/.omo/agent` (or an agent dir the run inherited) stops with `RealAgentDirInTestError` before anything is written (#16911).
+  ([#17010](https://github.com/code-yeongyu/oh-my-openagent/pull/17010))
+
+### Added
+
+- **`thread_restart` moves a thread onto the installed engine.** `thread_restart({ thread, interrupt? })`, `threads.restart` in the SDK and `omo thread restart <thread> [--interrupt]` restart a live thread onto the newest engine installed on its device, under the same id, from its own transcript; the messages held for it are kept and it reads them once when it starts again. A thread mid-turn is refused unless `interrupt` is passed, a thread in an interactive terminal is refused naming that terminal, and a thread already on the installed engine is left alone. ([#15901](https://github.com/code-yeongyu/oh-my-openagent/issues/15901)) ([#16547](https://github.com/code-yeongyu/oh-my-openagent/pull/16547))
+
+## [5.1.135] - 2026-12-16
+
+**A device that cannot serve a call answers `device_unavailable`.** The thread tools, `omo thread`, `omo remote`, `omo daemon adopt`, the remote module and the omo SDK now name this refusal `device_unavailable`, the code FAP uses, instead of `host_unavailable`; its reasons, details and exit code 3 are unchanged. There is no alias: a caller that branched on `host_unavailable` reads `device_unavailable`. The task engine's own start-failure kind of the old spelling (the local task host, shown in `task_output` notices and kept in task records) is a different value and keeps its name. ([#16510](https://github.com/code-yeongyu/oh-my-openagent/pull/16510))
+
+### Changed
+
+- Bundled Senpi 2026.12.16-5:
+  - A turn stopped at its deadline settles and shows the stopped state, and a compaction invalidated by the stop runs again (senpi#8811, re-landing senpi#8808; refs senpi#8804).
+  - RPC session writes are cheaper to persist (senpi#8801), and tool cards are rebuilt less often while a turn streams (senpi#8802).
+  - A child session's identity is checked before the parent routes to it (senpi#8448), and the routes of an ended predecessor are forgotten (senpi#8551).
+  - The model catalog is refreshed (senpi#8798).
+  ([#16995](https://github.com/code-yeongyu/oh-my-openagent/pull/16995))
+- A computer-use cell now stops at the first action whose effect did not hold and reports where it stopped. ([#16971](https://github.com/code-yeongyu/oh-my-openagent/pull/16971))
+- Bundled Senpi 2026.12.16-3:
+  - Provider wait timing is reported correctly while a request waits on the provider (senpi#8788).
+  - Shared sessions redact secrets (senpi#7552).
+  - A settings file that fails to load now fails closed instead of starting with defaults (senpi#7555).
+  - File tools refuse protected items, and shell and terminal output redacts values that must stay hidden (senpi#7528).
+  ([#16958](https://github.com/code-yeongyu/oh-my-openagent/pull/16958))
+
+### Fixed
+
+- Release binaries for Linux x64 build again: the per-binary size budget is 275 MiB, after 5.1.134's linux-x64 binary came in 0.07% over the old 260 MiB budget. ([#16994](https://github.com/code-yeongyu/oh-my-openagent/pull/16994))
+- Releases no longer leave `oh-my-openagent` unpublished when npm is slow to propagate the `oh-my-opencode` payload. The wrapper publish now downloads the exact payload tarball the registry confirmed, checks it against its published integrity hash, and retries for up to 10 minutes instead of failing silently in `npm pack`. ([#16740](https://github.com/code-yeongyu/oh-my-openagent/pull/16740))
+- With `task.allowedProviders` set, a delegated task now starts limited to the listed providers' models, so its model picks and `completion()` tiers stay on the list. A list that matches no available model refuses the task instead of leaving it unlimited. ([#16715](https://github.com/code-yeongyu/oh-my-openagent/pull/16715))
+- The device service's local-api client no longer keeps work its owner never finishes for the life of the connection: a timed-out request is forgotten at once, and an abandoned read or listing is released when its caller aborts. ([#16705](https://github.com/code-yeongyu/oh-my-openagent/pull/16705), refs #16582)
+- Closing the terminal window or stopping `omo sync enable` / `omo sync recover` with a signal during the recovery-phrase step no longer leaves the shell in raw mode with echo off on the alternate screen, and finishing the step no longer leaves a terminal descriptor open. ([#13719](https://github.com/code-yeongyu/oh-my-openagent/pull/13719))
+
+### Internal
+
+- Computer Use window listings now show whether a window is on another desktop and whether another session has reserved it. ([#16970](https://github.com/code-yeongyu/oh-my-openagent/pull/16970))
+
+### Added
+
+- The new computer-use engine reports approved cursor targets before the final safety check. Session hosts can read drawn frames separately with `presence.cursorTrace`, so a proposed move never counts as a frame on screen. ([#16968](https://github.com/code-yeongyu/oh-my-openagent/pull/16968))
+
+## [5.1.132] - 2026-12-16
+
+### Fixed
+
+- The memory secret redactor now masks a credential assignment whose value is quoted, including a JSON or YAML key written in quotes, as one whole value: spaces, the other quote and escaped quotes (`\"`) stay inside it, so no part of the secret is left visible in compiled memory or mirror logs (#16438). ([#16438](https://github.com/code-yeongyu/oh-my-openagent/pull/16438))
+
+## [5.1.131] - 2026-12-16
+
+### Fixed
+
+- When a sign-in command times out on Windows, OmO can now name the process holding the lock even if starting `tasklist` would take too long. ([#16863](https://github.com/code-yeongyu/oh-my-openagent/pull/16863), fixes #14117)
+
+## [5.1.130] - 2026-12-16
+
+- The computer engine's self-target guard now computes its self set over the process world the backend drives. Over the fake backend that is the scenario's declared `self_set`, so a scripted window is no longer refused `ProtectedProcess{self_target}` just because the engine's real process id happens to match the window's scripted pid. Real OS backends keep the engine's own process chain, and a window owned by the self set is still refused. ([#16908](https://github.com/code-yeongyu/oh-my-openagent/pull/16908), fixes [#14802](https://github.com/code-yeongyu/oh-my-openagent/issues/14802))
+
+**After OmO stops unexpectedly, the next launch offers once to send a problem report ([#10645](https://github.com/code-yeongyu/oh-my-openagent/issues/10645), [#16258](https://github.com/code-yeongyu/oh-my-openagent/pull/16258)).** Only a crash or other abnormal exit counts; sign-in, permission and usage-limit problems never trigger it. The question appears once, after the screen is drawn, only in an interactive TUI (not in the desktop app). Nothing is sent unless you say yes and confirm the usual preview, and you can turn the question off for good.
+
+### Fixed
+
+- Repository tooling: the release proof contract lets the pull-request-only web-doc jobs and steps skip on a push run, so beta publishes no longer fail at gate-reuse. Nothing user-visible changes. ([#16947](https://github.com/code-yeongyu/oh-my-openagent/pull/16947))
+- On Windows, a session host refresh and runtime prune now read the runtime version of an installed unit whose path uses backslashes. ([#16946](https://github.com/code-yeongyu/oh-my-openagent/pull/16946))
+- Repository tooling: the committed remote SDK bundle is regenerated, so the release CI passes and beta releases publish. Nothing user-visible changes. ([#16944](https://github.com/code-yeongyu/oh-my-openagent/pull/16944))
+- The SDK's engine default fallback chains include GPT Astra again, matching Senpi 2026.12.15-5, so a spent OpenAI account falls back the same way the engine does. ([#16938](https://github.com/code-yeongyu/oh-my-openagent/pull/16938))
+- Repository tooling: the omo fused-path equivalence check (EQ.omo E21-E24) masks the recording host's bun version, so it passes on CI's bun and no longer blocks beta releases. Nothing user-visible changes. ([#16930](https://github.com/code-yeongyu/oh-my-openagent/pull/16930))
+- The desktop engine's Linux runtime-directory tests run only on Unix, so the Desktop engine checks pass on Windows runners. ([#16928](https://github.com/code-yeongyu/oh-my-openagent/pull/16928))
+- Repository tooling: dev CI passes again so beta releases publish. Three files are formatted, the committed omo-senpi plugin bundle is rebuilt, the EQ golden runtime-build record names senpi 2026.12.15-2, and the whole-run planner accounts for the web-doc-tests and web-doc-guard jobs #16754 added (and models the `web_doc_tests` output). Nothing user-visible changes. ([#16926](https://github.com/code-yeongyu/oh-my-openagent/pull/16926))
+- The Windows git job helper's contract tests launch their standard-user process with a token that owns itself, so the Desktop engine checks pass again on Windows runners. ([#16924](https://github.com/code-yeongyu/oh-my-openagent/pull/16924))
+- A second OmO device service for the same user, with its own `OMO_DEVICE_SERVICE_STATE_DIR` and `OMO_SERVICE_API_URL`, now gets unit names of its own, so `omo account sign-in`, `omo remote bootstrap` and `omo remote enable` for it set up that device service and no longer replace the default one. The default device service keeps its unit names. ([#16919](https://github.com/code-yeongyu/oh-my-openagent/pull/16919))
+- OmO now uses Senpi 2026.12.15-3, which accepts the Windows private memory-sync pipe pair again under OmO's Bun 1.4.4, so desktop memory sync connects on Windows. ([#16916](https://github.com/code-yeongyu/oh-my-openagent/pull/16916))
+- OmO skips incomplete assistant text and null entries when sending conversation history to the model, so they no longer interrupt the next prompt. Saved messages are unchanged. ([#16912](https://github.com/code-yeongyu/oh-my-openagent/pull/16912))
+- omo SDK: `devices.revoke` writes its custody records like `account.forget`. Every run records a started and a terminal record (ok, refused, cancelled, partial or failed), and a refusal at the root boundary, under an agent-session marker or under a desktop launch records one refused record. No record carries the device reference or the confirmation name. A custody log that cannot be written never blocks the revoke, and the answer then carries `audit_unavailable`. ([#15565](https://github.com/code-yeongyu/oh-my-openagent/issues/15565)) ([#16909](https://github.com/code-yeongyu/oh-my-openagent/pull/16909))
+- A task whose model hits a usage limit now moves on to its next fallback model even when the old model's session takes a few extra seconds to close. Before, the task ended with "Runtime fallback could not close the failed model's child" although the close went through. ([#16901](https://github.com/code-yeongyu/oh-my-openagent/issues/16901)) ([#16905](https://github.com/code-yeongyu/oh-my-openagent/pull/16905))
+- On Windows, parking an idle RPC task now lets the child finish its last session write before forced termination. This prevents a follow-up from failing on a transcript lock left behind by that child. ([#16858](https://github.com/code-yeongyu/oh-my-openagent/pull/16858), fixes #16856)
+- A busy thread can receive queued messages on the next wake after a submission finishes, even if the editor text did not change and the submission notification arrives late. ([#16855](https://github.com/code-yeongyu/oh-my-openagent/pull/16855))
+- An earlier reflection run that reused the same run ID (failed, timed out, or finished any other way) could leave newer requests queued indefinitely. `/reflect` and `omo doctor --fix` now release the expired reservation once they can verify that its owner and workers are gone. ([#16853](https://github.com/code-yeongyu/oh-my-openagent/pull/16853))
+- Updated the process launcher, archive reader and HTTP dependencies used by the OpenCode and MCP integrations. ([#16783](https://github.com/code-yeongyu/oh-my-openagent/pull/16783))
+- The omo.dev web app runs on Next.js 16.5.1, and its dependency refresh clears every HIGH and CRITICAL advisory in `packages/web/bun.lock`. The web app's tests load the Next server environment once in a test preload, so they no longer depend on import order ([#16781](https://github.com/code-yeongyu/oh-my-openagent/pull/16781), fixes #16780).
+- `omo remote sessions` keeps replies from local hosts and other devices when one host or the relay round times out. ([#16765](https://github.com/code-yeongyu/oh-my-openagent/pull/16765))
+- Native tasks and memory workers now recheck a missing model after refreshing the provider catalog, so a stale extension catalog no longer hides a newly available model. Facts extraction respects the runner's offline setting during that refresh. ([#16734](https://github.com/code-yeongyu/oh-my-openagent/pull/16734))
+- When this device's relay streams are not ready, thread tools now point to the local device service instead of reporting other devices as slow. Sessions from devices that answered still appear in the list. ([#16095](https://github.com/code-yeongyu/oh-my-openagent/pull/16095))
+- For a thread on this device, the thread tools, thread SDK and `omo thread` now share one receipt for the same `idempotency_key` within a sender class. While the receipt is valid, a repeat returns the delivery outcome and a different message gets `idempotency_conflict`. Sends to other devices still use relay receipts. ([#15825](https://github.com/code-yeongyu/oh-my-openagent/pull/15825))
+- `omo -p` no longer warns that `omo.js left handles open after session_shutdown` when a memory reflection's model-list check is still running at exit; the check keeps its own deadline and is stopped at it (#14134). ([#14791](https://github.com/code-yeongyu/oh-my-openagent/pull/14791))
+- Text that names ultrawork only to rule it out ("this is not an ulw task", "answer directly instead of ulw") no longer arms it. A request after the negated part still does ([#14691](https://github.com/code-yeongyu/oh-my-openagent/pull/14691), [#9746](https://github.com/code-yeongyu/oh-my-openagent/issues/9746)).
+- A runtime fallback now keeps the next rung's `reasoning` level. Background-task retries and the model-fallback hook used to send only the rung's `variant`, so a chain written with per-rung `reasoning` ran its fallback model at no level; the level is now lowered for the fallback model the same way the first attempt does it. ([#12182](https://github.com/code-yeongyu/oh-my-openagent/pull/12182), fixes [#9918](https://github.com/code-yeongyu/oh-my-openagent/issues/9918))
+
+### Changed
+
+- OmO now uses Senpi 2026.12.15-5. ([#16933](https://github.com/code-yeongyu/oh-my-openagent/pull/16933))
+- OmO now uses Senpi 2026.12.15-2. You can track a session-only model switch after reconnecting, switching models no longer blocks while the model catalog loads, and a session no longer crashes on a content block without text (`block.text.includes`). ([#16871](https://github.com/code-yeongyu/oh-my-openagent/pull/16871))
+- Drop one provider from the visual-engineering default chain. The other entries keep their order and effort in OpenCode and Senpi. ([#16829](https://github.com/code-yeongyu/oh-my-openagent/pull/16829))
+- Daily-active telemetry pings identify a device by a hash of the operating system's own machine id, so one device stays one id across updates, reinstalls and per-run agent directories. When no machine id is readable the ping keeps using the install id, as before. `OMO_TELEMETRY_DEVICE_ID` overrides the machine id, and `off` turns device identity off (fixes #12151). ([#16379](https://github.com/code-yeongyu/oh-my-openagent/pull/16379))
+
+### Security
+
+- Memory reflection and dream runs now have memory-scoped tools only. The background child gets `read`, `grep`, `find`, `ls`, `edit` and `write` in its memory worktree, with no shell, no repository credentials (`GH_TOKEN`, `GITHUB_TOKEN`, `GITLAB_TOKEN`, `SSH_AUTH_SOCK`, `GIT_*`) and no copy of the parent conversation: the fork-mode route is retired. omo commits the child's edits itself before validating them. ([#16172](https://github.com/code-yeongyu/oh-my-openagent/issues/16172)) ([#16910](https://github.com/code-yeongyu/oh-my-openagent/pull/16910))
+
+### Performance
+
+- Resumption-channel emission coalesces bursts of store mutations into one queued snapshot, with a single trailing refresh for mutations that land mid-snapshot. ([#16852](https://github.com/code-yeongyu/oh-my-openagent/pull/16852))
+- Task subscription synchronization reuses the persisted background flag on freshly listed records instead of reloading each record through `wasBackground()`. ([#16851](https://github.com/code-yeongyu/oh-my-openagent/pull/16851))
+- Exact-ID `task_output` reads resolve directly instead of enumerating the whole task store, while name lookups, misses and foreign IDs keep the previous behaviour. `manager.get()` now projects `last_seen_at` just like `list()`. ([#16850](https://github.com/code-yeongyu/oh-my-openagent/pull/16850))
+- The task status widget coalesces child-activity refreshes into one store scan per repaint instead of rescanning the whole task store on every activity event. ([#16849](https://github.com/code-yeongyu/oh-my-openagent/pull/16849))
+
+### Bug Fixes
+
+- LSP no longer reuses a stale bun capability probe when a bun wrapper or shim is rewritten in place with the same size inside one filesystem timestamp tick; small files are now also identified by a hash of their contents. ([#16758](https://github.com/code-yeongyu/oh-my-openagent/pull/16758))
+
+## [5.1.129] - 2026-12-15
+
+### Fixed
+
+- A busy thread can receive queued messages on the next wake after a submission finishes, even if the editor text did not change and the submission notification arrives late. ([#16855](https://github.com/code-yeongyu/oh-my-openagent/pull/16855))
+
+## [5.1.127] - 2026-12-15
+
+### Fixed
+
+- Repository tooling: `bun run --cwd packages/senpi-desktop-protocol generate` no longer fails on a formatter the package does not install, and a test now regenerates the desktop engine schema module and fails when the committed copy differs by a byte. The bundled model-capabilities snapshot is checked against the shape its refresh writes, so a malformed hand edit fails CI. Nothing user-visible changes. ([#16749](https://github.com/code-yeongyu/oh-my-openagent/issues/16749)) ([#16751](https://github.com/code-yeongyu/oh-my-openagent/pull/16751))
+- In the OpenCode adapter's config schema source, the description of `runtime_fallback.notify_on_fallback` ("Show toast notification when switching to fallback model") sits on that field again; it had ended up above `first_prompt_timeout_seconds`. Comment-only: the generated config schemas are byte-identical. ([#13285](https://github.com/code-yeongyu/oh-my-openagent/pull/13285))
+- A blocking `task()` or `call_omo_agent` delegation now gives its descendant slot back when it returns, so long workflows no longer hit `Subagent spawn blocked ... maxLiveDescendantsPerRoot=24` after 24 sequential delegations in one root session. ([#12178](https://github.com/code-yeongyu/oh-my-openagent/pull/12178), fixes [#10101](https://github.com/code-yeongyu/oh-my-openagent/issues/10101))
+- A synchronous `task` child stopped at its assistant-turn cap now hands back its newest assistant text with the abort notice, so a capped run returns what it found so far instead of the abort line alone. ([#12173](https://github.com/code-yeongyu/oh-my-openagent/pull/12173), part of [#9981](https://github.com/code-yeongyu/oh-my-openagent/issues/9981), thanks [@willowite](https://github.com/willowite))
+
+## [5.1.124] - 2026-12-15
+
+**The computer-use conformance report gains a schema check, a summary and an honest "not observed" signal.** `script/qa/computer/conformance/report.ts --check-schema` accepts a complete run even when its cells fail and rejects a missing, duplicate, undeclared or contradictory cell; `--summary` prints the cell counts including how many cells disturbed the session and how many no observer read. A signal that no recorder could read is recorded as `not_observed` instead of a false clean reading, and such a cell never passes. QA tooling only; no runtime behaviour changes. ([#13344](https://github.com/code-yeongyu/oh-my-openagent/pull/13344), part of #13221)
+
+- Desktop service tests: the request-too-large check uses the CI-located engine only when the Desktop package tests step names its staged engine directory in `OMO_DESKTOP_STAGED_ENGINE_DIR` and the located engine lies inside it; `CI=true` alone, as in a local run with an installed runtime, now uses this checkout's release build or skips. ([#12807](https://github.com/code-yeongyu/oh-my-openagent/pull/12807), with #13817 folded in, fixes #13625)
+
+**A full disk no longer leaves a truncated `boulder.json` or loses the write error.** `writeBoulderState` writes through a temp file and a rename, so a failed write keeps the previous state byte for byte, and it returns a typed result whose `BoulderStateWriteError` (code, path, what to do) reaches the caller; the ulw-execute hooks log it. ([#11366](https://github.com/code-yeongyu/oh-my-openagent/pull/11366), fixes [#11361](https://github.com/code-yeongyu/oh-my-openagent/issues/11361))
+
+**Atlas no longer repeats its final summary after a plan is finished.** The "plan complete" reminder is meant to reach Atlas once, but a finished session that sat idle for 10 minutes, or survived a restart, got it again on every later idle, so Atlas kept reprinting the same ORCHESTRATION COMPLETE report. The reminder is now recorded with the plan's work state, so it is sent once per plan. ([#4744](https://github.com/code-yeongyu/oh-my-openagent/issues/4744), [#10065](https://github.com/code-yeongyu/oh-my-openagent/pull/10065))
+
+### Added
+
+- The v3 computer-use SDK now accepts typed calls from JavaScript and Python eval helpers on the fake engine. Each call returns its action reports and audit IDs. The shipped desktop integration is unchanged. ([#16880](https://github.com/code-yeongyu/oh-my-openagent/pull/16880))
+- The Windows backend now has a read-only UI Automation reader and a watcher for automation, property, structure and focus notifications. The reader is not yet wired into the desktop session. ([#16876](https://github.com/code-yeongyu/oh-my-openagent/pull/16876))
+
+### Changed
+
+- Browser skill: bumped bundled `omowright` from `0.3.20` to `0.5.1`: the CAPTCHA helper now clicks the left-center of the widget bounds, drags with staged holds and a 2 s settle, and reads text through a vision model when `OMOWRIGHT_OCR_API_KEY` and `OMOWRIGHT_OCR_MODEL` are set; importing `omowright` no longer reads the page bundle at import time ([#16879](https://github.com/code-yeongyu/oh-my-openagent/pull/16879)).
+- The computer-use cursor planner now curves toward each target, carries its velocity through mid-flight turns and comes to rest at the destination. ([#16878](https://github.com/code-yeongyu/oh-my-openagent/pull/16878))
+- The release binary's bytecode compile flags now live in `script/senpi-worker-compile.ts`, so the relocated compiled-worker check runs again without the repository's dependencies. The shipped flags are unchanged. ([#16873](https://github.com/code-yeongyu/oh-my-openagent/pull/16873))
+- A thread call made under an `idempotency_key` keeps its receipt for a fixed horizon, and the SDK's keyed control answers say when it expires (`receipt_expires_at`). The receipt store keeps a hash of the key and a structured record of the answer, never the caller's text. A repeated read re-runs, and a repeated refusal answers the same sentence. ([#15808](https://github.com/code-yeongyu/oh-my-openagent/pull/15808))
+
+### Internal
+
+- Split computer-use mutations into admission, input delivery and reporting stages without changing their order or the replies callers receive. ([#16877](https://github.com/code-yeongyu/oh-my-openagent/pull/16877))
+
+### Fixed
+
+- `doctor --verbose` now shows configured agent reasoning and the model and reasoning selected from each category’s `models` chain instead of built-in defaults. ([#16753](https://github.com/code-yeongyu/oh-my-openagent/pull/16753), fixes [#11531](https://github.com/code-yeongyu/oh-my-openagent/issues/11531))
+
+### Security
+
+- An unexpected exception in a thread call answers `internal_error` with fixed text on every thread surface (the thread tools, the thread SDK, the omo SDK and `omo thread`). Its text, stack and causes go only to that surface's local log: the engine's log, an owner-only file under the agent dir for `omo thread`, or the SDK's `onUnexpected` port. An rpc host refused for its identity is named by a fixed sentence, without the endpoint or key-record path. ([#15818](https://github.com/code-yeongyu/oh-my-openagent/pull/15818))
+
+## [5.1.121] - 2026-12-15
+
+### Fixed
+
+- The GitHub skill's CI wait example now fits the monitor's 60-minute limit and explains how to keep waiting without restarting CI. ([#16869](https://github.com/code-yeongyu/oh-my-openagent/pull/16869))
+
+## [5.1.120] - 2026-12-15
+
+### Fixed
+
+- Closing a session now preserves messages saved by another writer. Pending configuration changes no longer disrupt later turn completion during a hot reload. ([#16832](https://github.com/code-yeongyu/oh-my-openagent/pull/16832), fixes #16830)
+
+## [5.1.119] - 2026-12-14
+
+### Fixed
+
+- A live terminal can receive queued messages again when a replacement process finds that the terminal already owns the session. Previously, each handoff could block delivery for another minute. ([#16799](https://github.com/code-yeongyu/oh-my-openagent/pull/16799))
+
+## [5.1.116] - 2026-12-14
+
+### Fixed
+
+- Long-running sessions now release closed RPC handles and terminal restore records. Replacing a session no longer lets an old child-task poll update the new session. ([#16792](https://github.com/code-yeongyu/oh-my-openagent/pull/16792), fixes #16790)
+- Task workers in the same directory can share matching stdio MCP servers. Opening a worker now refreshes the registry once per catalog instead of once per tool. ([#16792](https://github.com/code-yeongyu/oh-my-openagent/pull/16792))
+- `omo daemon status` reports the size of `service.db` when present, including when no host is running. JSON reports the same size in `device_service_db_bytes`. ([#16771](https://github.com/code-yeongyu/oh-my-openagent/pull/16771))
+
+### Changed
+
+- The omo.dev and get.omo.dev deploys build on InstaBox without the Cloudflare token. Only the final `wrangler deploy` holds it, on a minimal GitHub-hosted job that checks the build's archive by sha256 and installs nothing. A `dry_run` dispatch runs that path without the token. The model-capabilities refresh likewise runs on InstaBox and opens its pull request from a hosted job. The unused second-account deploy workflow is removed ([#16779](https://github.com/code-yeongyu/oh-my-openagent/pull/16779), refs #16412).
+- The December 12, 2026 Terms of Service and Privacy Policy are available in English at [omo.dev/terms](https://omo.dev/terms) and [omo.dev/privacy](https://omo.dev/privacy). Older language-specific links now open those same documents. ([#16775](https://github.com/code-yeongyu/oh-my-openagent/issues/16775)) ([#16777](https://github.com/code-yeongyu/oh-my-openagent/pull/16777))
+
+## [5.1.112] - 2026-12-14
+
+Turn ends no longer wait on memory reflection recovery: the identity-wide recovery pass now runs beside the turn, once per session, instead of holding every turn end for the 2 s settle budget and restarting each time it was cut off. The pass is also incremental: a finished run is checked once and then skipped, and the pass after a turn is skipped entirely while no reflection run was added or removed, so an identity that has kept thousands of runs no longer re-reads all of them. ([#12358](https://github.com/code-yeongyu/oh-my-openagent/pull/12358), [#12357](https://github.com/code-yeongyu/oh-my-openagent/pull/12357))
+
+**Old QA evidence is cleaned up automatically.** At session start, OmO Native and the Codex edition delete folders under the project's `.omo/evidence/` whose newest file is older than 30 days, and log each folder they remove. Set `evidence.retention_days` in `omo.jsonc` to change the period, or to `0` to keep everything. Only the current project's `.omo/evidence/` is touched, and symlinks are never followed. Nothing is deleted when a session starts in your home directory, or when a config file or value cannot be loaded; that error is logged instead. ([#10799](https://github.com/code-yeongyu/oh-my-openagent/issues/10799)) ([#10799](https://github.com/code-yeongyu/oh-my-openagent/pull/10799))
+
+### Changed
+
+- CI for this repository's own pull requests, pushes, dispatches and schedules runs its Linux jobs on dedicated InstaBox runners instead of waiting for GitHub-hosted slots. Pull requests from forks keep GitHub-hosted runners, and a placement test fails any change that would let fork code reach a dedicated runner or put a signing, publish or deploy key on one ([#16778](https://github.com/code-yeongyu/oh-my-openagent/pull/16778), refs #16412).
+- Pull request CI runs the macOS legs only for a change that can behave differently on macOS and the Windows legs only for one that can behave differently on Windows; workflow, lockfile, root-configuration, native and unmapped changes still run every OS. Pull requests now hold at most three of the account's five hosted macOS runners, so a release's darwin builds no longer queue behind them. ([#16737](https://github.com/code-yeongyu/oh-my-openagent/issues/16737)) ([#16737](https://github.com/code-yeongyu/oh-my-openagent/pull/16737))
+- OmO now runs on Senpi 2026.12.13. On macOS, Senpi verifies daemon ownership without launching `ps`, so Seatbelt can keep blocking that command. ([#16679](https://github.com/code-yeongyu/oh-my-openagent/pull/16679), fixes #16678)
+- The RPC parity table now points to a real-engine test for `admit_external_message`. The test compares the local socket and the delegated relay channel, including the engine's typed refusal when a delivery exceeds the thread chain limit ([#16671](https://github.com/code-yeongyu/oh-my-openagent/pull/16671)).
+
+### Fixed
+
+- An idle or shutdown Dream no longer reports nothing to reflect when the only pending conversation is older than its recent window. Automatic selection now skips journals whose reflection cursor already reaches the end of the transcript before taking the most recent ones, so it sees the same conversations the volume gate counted. ([#16725](https://github.com/code-yeongyu/oh-my-openagent/issues/16725)) ([#16733](https://github.com/code-yeongyu/oh-my-openagent/pull/16733))
+- Task children that run on the task host no longer load agent-dir, project or settings extensions. A task host now starts without extension discovery (senpi's `core.no_extensions`), so it loads the same extensions as an in-process or per-child-process child. A task host that an older omo started with discovery on is refused rather than reused; the next ensure starts an isolated one once it idles out ([#16682](https://github.com/code-yeongyu/oh-my-openagent/pull/16682), fixes [#8975](https://github.com/code-yeongyu/oh-my-openagent/issues/8975)).
+- `omob` dev-runtime prune on Windows ([#16660](https://github.com/code-yeongyu/oh-my-openagent/pull/16660)): the live-process list now starts Windows PowerShell by its absolute path under `%SystemRoot%` instead of by name, reads executable paths from one `Win32_Process` query instead of opening every process through `Get-Process`, and is bounded by a 15 s timeout. A query that times out makes the prune skip safely (nothing is deleted) instead of blocking the build.
+- The macOS Computer Use probe now reports delivery to another Space as unmeasured until it verifies that the window belongs to the new Space. (#16635) ([#16635](https://github.com/code-yeongyu/oh-my-openagent/pull/16635))
+- DAG listings keep expired runs visible and cached until their checkpoints are reclaimed. Retention runs at startup and daily, skips busy or leased runs, and retries cleanup failures without interrupting the status widget. ([#16588](https://github.com/code-yeongyu/oh-my-openagent/pull/16588), [#16582](https://github.com/code-yeongyu/oh-my-openagent/issues/16582))
+- senpi-task releases retries for externally ended suspended children, names for TTL-deleted records, and per-owner daemon endpoint metadata and refusal markers when the existing trust window expires. ([#16588](https://github.com/code-yeongyu/oh-my-openagent/pull/16588))
+- When a push-only language server stays silent after an edit, file and directory checks show its last diagnostics with a warning that they may be out of date. When no errors remain after severity filtering, Senpi and Codex show the warning without asking for a code fix or blocking the edit. ([#16433](https://github.com/code-yeongyu/oh-my-openagent/pull/16433))
+- A reflection run waiting for a slot no longer crashes with `EPERM: operation not permitted, unlink '...reflection-run.slot-1.lock'` on Windows. When a run's child exits, the slot record is provably dead while its supervisor is still releasing it; a waiter whose reclaiming unlink loses that race to a Windows sharing error now treats the lock as not reclaimed yet and polls again instead of throwing. ([#12089](https://github.com/code-yeongyu/oh-my-openagent/issues/12089)) ([#16267](https://github.com/code-yeongyu/oh-my-openagent/pull/16267))
+- A memory run queued behind a reflection or dream whose process is gone is no longer replayed days later. When a session found such a stale reservation, it settled it and then started the old queued run at once, before anything the current memory state needed (a pressure dream, for one). Now, when the stale holder's process is proven dead on this host and its time ran out more than a day ago, or a queued run has sat alone for more than a day, the queued run is moved aside as `pending.json.stale-<time>` with a receipt instead of being launched; a holder that is still running, or cannot be proven gone, keeps its lock and its queue. ([#15930](https://github.com/code-yeongyu/oh-my-openagent/pull/15930), [#15917](https://github.com/code-yeongyu/oh-my-openagent/issues/15917))
+- A memory dream or reflection that was running when the background memory maintenance started is no longer rejected at completion with "Git administration files were modified". Maintenance used to record when it last ran in the memory repo's git config, which the dream's worktree shares, so the dream's safety check saw a change it never made. Those timestamps now live in the identity's `runtime/maintenance.json`; the completion check is unchanged. The first maintenance pass after upgrading runs once more because the old timestamps are not read. ([#15926](https://github.com/code-yeongyu/oh-my-openagent/pull/15926), [#15914](https://github.com/code-yeongyu/oh-my-openagent/issues/15914))
+- A memory reflection whose entries were all refused is no longer counted as a success: it shows one notice saying how many entries were dropped and why, and three such runs in a row raise a warning (#11131). ([#14787](https://github.com/code-yeongyu/oh-my-openagent/pull/14787))
+- A `-fast` model alias now pairs with its base through senpi's upstream ids, so a kibitzer pinned to the fast variant keeps the pin, and a failed teardown is reported as its own start-failure kind instead of a generic one ([#14704](https://github.com/code-yeongyu/oh-my-openagent/pull/14704), part of #11104).
+- Account commands in a compiled `omo` find the signed keychain helper installed beside the binary even when the entry point did not register it, so a desktop runtime inside a renamed app bundle (for example `OmO (Nightly).app`) no longer fails with "OmO's keychain helper is missing or damaged" (exit 9). The extra location is used only by a compiled binary, and the helper there must still pass the same signature check (#13102). ([#14697](https://github.com/code-yeongyu/oh-my-openagent/pull/14697))
+- On Windows, LazyCodex hooks start their Node target from a plugin root whose path holds `&`, `^`, `(` or `)` (a profile folder like `R&D`): `commandWindows` runs `node-dispatch.ps1` through `powershell -File` with a plugin-relative target, so no path is parsed again as shell text. The dispatcher now reads `NODE_REPL_NODE_PATH` from `config.toml` in double or single quotes with a trailing comment, skips a directory, and ignores PATH entries that are not rooted. Thanks @LilMGenius ([#13526](https://github.com/code-yeongyu/oh-my-openagent/pull/13526))
+- On Windows, every LazyCodex hook starts Windows PowerShell by absolute path (`%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe`, re-rooted at install time when the system root is not `C:\Windows`), so a `powershell.exe` or `pwsh.exe` placed in an opened project or earlier on PATH never runs. ([#13526](https://github.com/code-yeongyu/oh-my-openagent/pull/13526))
+- Memory reflection: correction to the #12378 note. A reflection run that falls back to running unsandboxed is logged as a degraded sandbox once per reason, not once in total: if the reason changes, the new one is logged too. The sandbox coming back is still logged once. Thanks @cynkai ([#12806](https://github.com/code-yeongyu/oh-my-openagent/pull/12806), fixes [#12763](https://github.com/code-yeongyu/oh-my-openagent/issues/12763))
+- Harden memory path containment by resolving symlinks and `..` segment by segment. Unresolved traversals within a memory area are denied, and Windows honours the same existence requirement as the POSIX walk. Thanks @AS8148 ([#11925](https://github.com/code-yeongyu/oh-my-openagent/pull/11925))
+- A task child whose gateway answers `400 unknown provider for model ...` (the route still serves the model, but no account has capacity for it) advances to the next model in its category chain instead of failing. Before any tool runs, the manager walks the chain itself. Mid-task, after a tool ran, the child continues the same transcript on the next designated model through senpi's `retry.modelConfigFallback` ([senpi#8557](https://github.com/code-yeongyu/senpi/pull/8557), shipped in senpi 2026.12.13). ([#10832](https://github.com/code-yeongyu/oh-my-openagent/issues/10832)) ([#10832](https://github.com/code-yeongyu/oh-my-openagent/pull/10832))
+
+### Added
+
+- The `github` skill can give and take away repository access: `repo.addCollaborator` reports whether GitHub sent an invitation or granted the access at once, `repo.removeCollaborator` is marked destructive, and `repo.invitations` lists pending invitations ([#16535](https://github.com/code-yeongyu/oh-my-openagent/pull/16535))
+- `task.allowedProviders` in omo.json limits delegated tasks to the providers you list. A task whose model, or any fallback, belongs to another provider is refused, and the refusal names the provider and the setting. ([#16403](https://github.com/code-yeongyu/oh-my-openagent/pull/16403))
+
+## [5.1.110] - 2026-12-13
+
+**The isolated task QA driver exercises children again instead of quitting before they start.** `task-e2e.mjs` parents now hold their turn through an `eval` cell (senpi runs bash only inside eval, so the old top-level `bash` holds were refused at once and every child was cut off mid-start), the main flow waits for its background child before print mode exits, and the quit->resume lanes pin in-process children and revive finished witnesses by messaging them. Isolated, the driver goes from 7/26 to 25/26 checks. ([#16645](https://github.com/code-yeongyu/oh-my-openagent/pull/16645), part of [#8975](https://github.com/code-yeongyu/oh-my-openagent/issues/8975))
+
+**Internal: the thread client's socket surface is split into smaller modules.** No behaviour change; `live-surface.ts` keeps every export it had. ([#16618](https://github.com/code-yeongyu/oh-my-openagent/pull/16618), fixes [#10944](https://github.com/code-yeongyu/oh-my-openagent/issues/10944))
+
+### Changed
+
+- Connector units are no longer part of omo ([#16653](https://github.com/code-yeongyu/oh-my-openagent/pull/16653)): the Dori connector registration that #16611 added to `device-service-core` moves to the Dori extension. Nothing in omo used it.
+- MCP env grants store: the code comment on the lock's owner-token step now states the residual window (a whole-process freeze of at least the 30 s stale bound between the lock's creation and the token write) and why it is accepted, instead of pointing at a closed issue. Comment-only; no behavior change. ([#16641](https://github.com/code-yeongyu/oh-my-openagent/pull/16641))
+- The facts batch selector's prefix-closure note now states the current rule: holding a conversation's newer entries behind an older one keeps snapshot order, and moving the consumed watermark past an older range loses nothing. No behavior change; the facts child's `terminate` path is now tested through the real in-process runner ([#16615](https://github.com/code-yeongyu/oh-my-openagent/pull/16615))
+- The config schemas at `https://raw.githubusercontent.com/code-yeongyu/oh-my-openagent/dev/assets/omo.schema.json` and `assets/oh-my-opencode.schema.json` now describe the last release instead of the tip of `dev`: only the release writes them, so pull requests no longer regenerate them. Existing `"$schema"` lines keep working unchanged. ([#16257](https://github.com/code-yeongyu/oh-my-openagent/pull/16257))
+
+### Fixed
+
+- Every release is now pinned and proven by a completed full CI run at its exact commit, LazyCodex-only releases and automatic betas included: a beta no longer fails because its commit's platform run was superseded by a newer dev commit, and no release proves its platforms through another commit's dev push run. ([#16640](https://github.com/code-yeongyu/oh-my-openagent/pull/16640), [#16637](https://github.com/code-yeongyu/oh-my-openagent/issues/16637), [#16412](https://github.com/code-yeongyu/oh-my-openagent/issues/16412))
+- A release no longer stops because its gate gave up on CI that was still running: the gate now waits as long as recent full CI runs actually take (p90 plus half again, 90 to 240 minutes) instead of about 31 minutes, and when it does give up it names the CI runs and jobs it was still waiting for. ([#16628](https://github.com/code-yeongyu/oh-my-openagent/pull/16628), [#16603](https://github.com/code-yeongyu/oh-my-openagent/issues/16603))
+- The Codex installer no longer writes the deprecated `[features].multi_agent` key and removes it when present, so Codex stops warning on every start; sub-agents stay on because Codex enables them by default ([#16432](https://github.com/code-yeongyu/oh-my-openagent/pull/16432), fixes #16429).
+- macOS: `omo remote bootstrap` no longer fails cold wake with `service_restart: Bootstrap failed: 5: Input/output error` when OmO Desktop reinstalls the device service during the restart. omo waits for launchd to unload the job and never bootstraps over a job another writer loaded. When that reinstall drops the cold-wake entry, omo now prints a notice to run the command again instead of a launchd error or a false success. ([#16264](https://github.com/code-yeongyu/oh-my-openagent/pull/16264))
+- A turn no longer waits about two seconds at its end on memory reflection recovery: the identity-wide recovery pass now runs beside the turn, once per session, outlives later turns, and is cancelled only when the session is rebound or shut down ([#14782](https://github.com/code-yeongyu/oh-my-openagent/pull/14782), fixes #12355).
+- On senpi, `agents.<name>.prompt_append` in `omo.json` now reaches the agent's instructions (with `file://` values resolved from the project directory, `~/.omo` or `~/.senpi`), matching the OpenCode edition; an unresolvable value is reported as a config diagnostic and shown by `omo doctor` instead of being silently ignored. A `file://` path that, after following symlinks, lands outside those directories is rejected the same way. Thanks @itokun99 ([#9560](https://github.com/code-yeongyu/oh-my-openagent/pull/9560)).
+
+### Added
+
+- A local install from a checkout now warns, in one line naming `bun run build:senpi-plugin`, when the plugin build predates a later commit that changed a plugin build input and the checkout does not carry that commit's build: while the bundles are tracked, a pull that brings the regenerated bundles stays silent. The in-tree plugin build records the commit it was made from in the ignored `plugin/.build-stamp`; the launcher reads the checkout's commit from `.git` without spawning a process and compares only when it moved. It never blocks the start, and a packed or published install is unaffected. Uncommitted edits are not compared. ([#16266](https://github.com/code-yeongyu/oh-my-openagent/pull/16266))
+
+## [5.1.109] - 2026-12-13
+
+**A bug report no longer sends your install or session identifiers after you turn telemetry off.** `/bug`, `/feedback` and the desktop's report read your telemetry setting again when you press Send, not only when the report was prepared, so turning telemetry off in between leaves both identifiers out; the rest of the report is still sent. The session identifier is also hashed with the salt of the agent directory the caller was given, instead of the process default. ([#11658](https://github.com/code-yeongyu/oh-my-openagent/pull/11658), fixes [#11638](https://github.com/code-yeongyu/oh-my-openagent/issues/11638))
+
+### Changed
+
+- MCP env grants store: the code comment on the lock's owner-token step now states the residual window (a whole-process freeze of at least the 30 s stale bound between the lock's creation and the token write) and why it is accepted, instead of pointing at a closed issue. Comment-only; no behavior change. ([#16641](https://github.com/code-yeongyu/oh-my-openagent/pull/16641))
+- The delegation categories `deep-low` and `deep-high` are one category, `deep`, running the latest Astra model at medium effort on the OpenAI providers. `deep-low` and `deep-high` still load as `deep`, and the startup migration rewrites saved configs. The `ESCALATE: deep-high` handoff is gone; when unsure which category fits, use `unspecified-low`. The final gate reviewer keeps high effort ([#16627](https://github.com/code-yeongyu/oh-my-openagent/pull/16627), fixes #16620).
+- OmO now runs on Senpi 2026.12.12, which includes the GPT-6.3 Astra catalog and prompt preset. ([#16625](https://github.com/code-yeongyu/oh-my-openagent/pull/16625))
+- Native keeps `ultrabrain` (max) and `deep` (medium) available on GPT-6.2 Astra when no listed provider serves GPT-6.3 Astra. ([#16625](https://github.com/code-yeongyu/oh-my-openagent/pull/16625))
+- GPT-6.3 Astra is the latest Astra model: everything that names "the latest Astra" now uses it. The Obsessive profiles start on GPT-6.3 Astra and fall back to GPT-6.2 Astra at the same effort when a provider does not serve 6.3 yet. The Codex edition's default model and its bundled agents move to GPT-6.3 Astra (Codex CLI 0.177.2 or newer lists it); a config still on the previous GPT-6.2 Astra default is upgraded. In the OpenCode edition, Hephaestus on GPT-6.3 Astra runs the model's own prompt with no role appended, and an agent that carries the refusal rule states it once on every model. Telemetry exports the GPT-6.3 Astra ids. ([#16625](https://github.com/code-yeongyu/oh-my-openagent/pull/16625), fixes #16621)
+- omo now runs on senpi 2026.12.11-2, the engine's leak-sweep release: the agent loop and the host no longer keep abort listeners alive after their turn or session ends (code-yeongyu/senpi#8521, code-yeongyu/senpi#8523, code-yeongyu/senpi#8530), and repeated tool calls carry the groundwork for deduplicating them (code-yeongyu/senpi#8522). ([#16608](https://github.com/code-yeongyu/oh-my-openagent/pull/16608), [#16582](https://github.com/code-yeongyu/oh-my-openagent/issues/16582))
+
+### Fixed
+
+- The EQ.omo recorder masks the desktop engine's path as one token, so the E21 golden is the same wherever the engine was built, and it refuses to write a golden that carries an absolute home-directory path. The linux-x64 E21 golden no longer records a local engine path, and `senpi-eq` passes again (fixes #16636). ([#16636](https://github.com/code-yeongyu/oh-my-openagent/pull/16636))
+- Thread tools keep a busy terminal live while its turn heartbeat is fresh. A blocked read returns bounded, persisted messages and distinguishes `host_busy` from `host_not_answering`. ([#16631](https://github.com/code-yeongyu/oh-my-openagent/issues/16631)) ([#16631](https://github.com/code-yeongyu/oh-my-openagent/pull/16631))
+- Local `thread_read` requests now fetch bounded pages from live sessions and report why a read failed. Retired sessions no longer appear live or accept reads while an old host still lists them. ([#16630](https://github.com/code-yeongyu/oh-my-openagent/issues/16630)) ([#16630](https://github.com/code-yeongyu/oh-my-openagent/pull/16630))
+- The `coding-agent-sessions` skill finds threads of the FAP drivers skill (formerly omo-harness) in its new `~/.local/state/fap-drivers` folder and through `FAP_DRIVERS_STATE`, still reads the old folder and `OMO_HARNESS_STATE`, scans a folder reached through a symlink only once, and accepts `fap-drivers` as an alias of the `omo-harness` source ([#16624](https://github.com/code-yeongyu/oh-my-openagent/pull/16624), fixes #16622).
+- An MCP environment grant writer whose lock was taken over after a long stall no longer deletes the next writer's lock when it releases. The grants store used by the OpenCode edition now releases its lock only while its own owner token is still beside it, as the native engine's store does ([#16616](https://github.com/code-yeongyu/oh-my-openagent/pull/16616))
+- Every push to `dev` now gets its own CI verdict ([#16565](https://github.com/code-yeongyu/oh-my-openagent/pull/16565), fixes #10362): `ci.yml` runs the Linux legs on each commit in its own concurrency group, so a later merge no longer cancels a queued dev run, and the new `ci-platform.yml` runs the macOS and Windows legs on the newest dev commit only. Auto-revert reads whichever of the two went red and judges a head only by the legs that workflow runs. A draft release is cut only from a run that ran all three platforms
+- Release: a release is cut from one pinned commit with green CI and can no longer fail because `dev` moved. `publish.yml` stamps the pin, reproduces the stamp's bytes, publishes the stamp as `release/v<version>` and tags it there; nothing on the publish path reads, merges into or waits on `dev`. The stamp returns to `dev` afterwards as an ordinary release-state pull request (`land-release-state`) that nothing waits on. Every omo release now needs `source_sha`, a new `dry_run` input stops before anything is pushed, and the release-state merge wait with its refresh rounds is gone. ([#14818](https://github.com/code-yeongyu/oh-my-openagent/issues/14818), [#16474](https://github.com/code-yeongyu/oh-my-openagent/issues/16474)) ([#14818](https://github.com/code-yeongyu/oh-my-openagent/pull/14818))
+- The Windows installer no longer hangs silently on a stalled download: downloads now abort after 60 seconds without data (a slow but moving download still completes), the asset name and size are printed before the download, progress is shown, and the post-install version check is bounded with a note about first-run antivirus scans. ([#14740](https://github.com/code-yeongyu/oh-my-openagent/pull/14740))
+- After an in-place `omo-ai` update, an omo process that was already running no longer fails with "Cannot find package '#memory-external-projection'". Memory still loads: the block goes out without the memory file listing until omo restarts, and one warning says to restart omo (fully quit the desktop app) or reinstall omo-ai if a fresh start still fails ([#12362](https://github.com/code-yeongyu/oh-my-openagent/pull/12362), fixes #12361 and #11560).
+
+### Added
+
+- Release: every dev commit whose CI is green is published to the npm `beta` tag automatically, as the next unused `X.Y.Z` built from that pinned commit (`publish.yml` `channel=beta`, started by the green `ci` push run). Stable is a promotion of that same build: `publish.yml -f promote_version=X.Y.Z` moves every package's `latest` tag and reads it back, moves the installer `latest` channel, gives the release the Latest badge, mirrors it to master and announces it. A red beta opens one alert issue, and the next green beta closes it. ([#16562](https://github.com/code-yeongyu/oh-my-openagent/issues/16562)) ([#16562](https://github.com/code-yeongyu/oh-my-openagent/pull/16562))
+
+## [5.1.108] - 2026-12-12
+
+**A bug report no longer sends your install or session identifiers after you turn telemetry off.** `/bug`, `/feedback` and the desktop's report read your telemetry setting again when you press Send, not only when the report was prepared, so turning telemetry off in between leaves both identifiers out; the rest of the report is still sent. The session identifier is also hashed with the salt of the agent directory the caller was given, instead of the process default. ([#11658](https://github.com/code-yeongyu/oh-my-openagent/pull/11658), fixes [#11638](https://github.com/code-yeongyu/oh-my-openagent/issues/11638))
+
+### Fixed
+
+- The EQ.omo recorder masks the desktop engine's path as one token, so the E21 golden is the same wherever the engine was built, and it refuses to write a golden that carries an absolute home-directory path. The linux-x64 E21 golden no longer records a local engine path, and `senpi-eq` passes again (fixes #16636). ([#16636](https://github.com/code-yeongyu/oh-my-openagent/pull/16636))
+- Thread tools keep a busy terminal live while its turn heartbeat is fresh. A blocked read returns bounded, persisted messages and distinguishes `host_busy` from `host_not_answering`. ([#16631](https://github.com/code-yeongyu/oh-my-openagent/issues/16631)) ([#16631](https://github.com/code-yeongyu/oh-my-openagent/pull/16631))
+- Local `thread_read` requests now fetch bounded pages from live sessions and report why a read failed. Retired sessions no longer appear live or accept reads while an old host still lists them. ([#16630](https://github.com/code-yeongyu/oh-my-openagent/issues/16630)) ([#16630](https://github.com/code-yeongyu/oh-my-openagent/pull/16630))
+- The `coding-agent-sessions` skill finds threads of the FAP drivers skill (formerly omo-harness) in its new `~/.local/state/fap-drivers` folder and through `FAP_DRIVERS_STATE`, still reads the old folder and `OMO_HARNESS_STATE`, scans a folder reached through a symlink only once, and accepts `fap-drivers` as an alias of the `omo-harness` source ([#16624](https://github.com/code-yeongyu/oh-my-openagent/pull/16624), fixes #16622).
+- An MCP environment grant writer whose lock was taken over after a long stall no longer deletes the next writer's lock when it releases. The grants store used by the OpenCode edition now releases its lock only while its own owner token is still beside it, as the native engine's store does ([#16616](https://github.com/code-yeongyu/oh-my-openagent/pull/16616))
+- Every push to `dev` now gets its own CI verdict ([#16565](https://github.com/code-yeongyu/oh-my-openagent/pull/16565), fixes #10362): `ci.yml` runs the Linux legs on each commit in its own concurrency group, so a later merge no longer cancels a queued dev run, and the new `ci-platform.yml` runs the macOS and Windows legs on the newest dev commit only. Auto-revert reads whichever of the two went red and judges a head only by the legs that workflow runs. A draft release is cut only from a run that ran all three platforms
+- Release: a release is cut from one pinned commit with green CI and can no longer fail because `dev` moved. `publish.yml` stamps the pin, reproduces the stamp's bytes, publishes the stamp as `release/v<version>` and tags it there; nothing on the publish path reads, merges into or waits on `dev`. The stamp returns to `dev` afterwards as an ordinary release-state pull request (`land-release-state`) that nothing waits on. Every omo release now needs `source_sha`, a new `dry_run` input stops before anything is pushed, and the release-state merge wait with its refresh rounds is gone. ([#14818](https://github.com/code-yeongyu/oh-my-openagent/issues/14818), [#16474](https://github.com/code-yeongyu/oh-my-openagent/issues/16474)) ([#14818](https://github.com/code-yeongyu/oh-my-openagent/pull/14818))
+- The Windows installer no longer hangs silently on a stalled download: downloads now abort after 60 seconds without data (a slow but moving download still completes), the asset name and size are printed before the download, progress is shown, and the post-install version check is bounded with a note about first-run antivirus scans. ([#14740](https://github.com/code-yeongyu/oh-my-openagent/pull/14740))
+- After an in-place `omo-ai` update, an omo process that was already running no longer fails with "Cannot find package '#memory-external-projection'". Memory still loads: the block goes out without the memory file listing until omo restarts, and one warning says to restart omo (fully quit the desktop app) or reinstall omo-ai if a fresh start still fails ([#12362](https://github.com/code-yeongyu/oh-my-openagent/pull/12362), fixes #12361 and #11560).
+
+### Changed
+
+- The delegation categories `deep-low` and `deep-high` are one category, `deep`, running the latest Astra model at medium effort on the OpenAI providers. `deep-low` and `deep-high` still load as `deep`, and the startup migration rewrites saved configs. The `ESCALATE: deep-high` handoff is gone; when unsure which category fits, use `unspecified-low`. The final gate reviewer keeps high effort ([#16627](https://github.com/code-yeongyu/oh-my-openagent/pull/16627), fixes #16620).
+- OmO now runs on Senpi 2026.12.12, which includes the GPT-6.3 Astra catalog and prompt preset. ([#16625](https://github.com/code-yeongyu/oh-my-openagent/pull/16625))
+- Native keeps `ultrabrain` (max) and `deep` (medium) available on GPT-6.2 Astra when no listed provider serves GPT-6.3 Astra. ([#16625](https://github.com/code-yeongyu/oh-my-openagent/pull/16625))
+- GPT-6.3 Astra is the latest Astra model: everything that names "the latest Astra" now uses it. The Obsessive profiles start on GPT-6.3 Astra and fall back to GPT-6.2 Astra at the same effort when a provider does not serve 6.3 yet. The Codex edition's default model and its bundled agents move to GPT-6.3 Astra (Codex CLI 0.177.2 or newer lists it); a config still on the previous GPT-6.2 Astra default is upgraded. In the OpenCode edition, Hephaestus on GPT-6.3 Astra runs the model's own prompt with no role appended, and an agent that carries the refusal rule states it once on every model. Telemetry exports the GPT-6.3 Astra ids. ([#16625](https://github.com/code-yeongyu/oh-my-openagent/pull/16625), fixes #16621)
+- omo now runs on senpi 2026.12.11-2, the engine's leak-sweep release: the agent loop and the host no longer keep abort listeners alive after their turn or session ends (code-yeongyu/senpi#8521, code-yeongyu/senpi#8523, code-yeongyu/senpi#8530), and repeated tool calls carry the groundwork for deduplicating them (code-yeongyu/senpi#8522). ([#16608](https://github.com/code-yeongyu/oh-my-openagent/pull/16608), [#16582](https://github.com/code-yeongyu/oh-my-openagent/issues/16582))
+
+### Added
+
+- Release: every dev commit whose CI is green is published to the npm `beta` tag automatically, as the next unused `X.Y.Z` built from that pinned commit (`publish.yml` `channel=beta`, started by the green `ci` push run). Stable is a promotion of that same build: `publish.yml -f promote_version=X.Y.Z` moves every package's `latest` tag and reads it back, moves the installer `latest` channel, gives the release the Latest badge, mirrors it to master and announces it. A red beta opens one alert issue, and the next green beta closes it. ([#16562](https://github.com/code-yeongyu/oh-my-openagent/issues/16562)) ([#16562](https://github.com/code-yeongyu/oh-my-openagent/pull/16562))
+
+## [5.1.107] - 2026-12-11
+
+### Fixed
+
+- Long-lived omo-senpi hosts no longer retain legacy-normalization entries for transient memory repositories or obsolete memory-model catalog fingerprints. Durable repositories retain their once-per-process repair guarantee, and model catalogs are replaced when their configuration changes. ([#16587](https://github.com/code-yeongyu/oh-my-openagent/pull/16587), [#16582](https://github.com/code-yeongyu/oh-my-openagent/issues/16582))
+- Long-lived signals and connections no longer collect a listener per call or per session. A caller that reuses one signal across omo SDK reads or device-service status reads, a desktop memory-sync channel serving many session Workers, and a signed-in account whose sync engine starts and stops repeatedly each drop the listener once its call, Worker or engine ends. A remote attach whose detach the service refuses or does not answer now still releases its connection subscription. ([#16585](https://github.com/code-yeongyu/oh-my-openagent/pull/16585), [#16582](https://github.com/code-yeongyu/oh-my-openagent/issues/16582))
+- A long DAG workflow no longer keeps every finished node's task record in memory until the run ends. The scheduler's settle waits re-raced promises that live as long as the run (its cancellation signal, every still-running child, the open starts of an admission batch), and each wake left one behind. They now share one per-run settlement mailbox that subscribes to each child once. ([#16583](https://github.com/code-yeongyu/oh-my-openagent/pull/16583), [#16582](https://github.com/code-yeongyu/oh-my-openagent/issues/16582))
+- A `thread_send` to a session on another device whose engine has no model credential there no longer answers "Update omo on that device". It answers `prompt_not_started`: nothing ran, and the next step is to sign in to a model provider on that device (or set that session's model), or to address another thread. A refusal reason omo does not know now names that reason without claiming an update helps; only a refusal that names an older build there still says to update omo. ([#15896](https://github.com/code-yeongyu/oh-my-openagent/pull/15896), [#15887](https://github.com/code-yeongyu/oh-my-openagent/issues/15887))
+- Resume now warns once per attempt when some tasks or workflow nodes could not be restored, even if the rest continue. ([#14788](https://github.com/code-yeongyu/oh-my-openagent/pull/14788))
+
+### Changed
+
+- omo now runs on senpi 2026.12.11. ([#16578](https://github.com/code-yeongyu/oh-my-openagent/pull/16578))
+
+## [5.1.106] - 2026-12-11
+
+**Thread send receipts use FAP's delivery names.** `thread_send`, `thread_handoff`, a `thread_create` prompt, the thread SDK's `send` and `omo thread send --json` now report `delivery.kind` as `new_turn`, `steer` or `follow_up` instead of `started`, `steered` or `queued`; `queued_offline` is unchanged. Scripts that read the old names need updating. ([#16515](https://github.com/code-yeongyu/oh-my-openagent/pull/16515), part of #16509)
+
+**The extension freshness check now covers every file the build writes.** `build-extension.mjs --check` compares each output of an independent reproduction with its counterpart, located through the same output table the build writes with, so an output the build gains is checked without being listed by hand, and a generated file that is not tracked by git fails the check before the release commit. Files written beside an entry, such as the computer-run worker and its wasm, are compared in their owning output's directory, including when that output is relocated. ([#16325](https://github.com/code-yeongyu/oh-my-openagent/pull/16325), [#9568](https://github.com/code-yeongyu/oh-my-openagent/issues/9568))
+
+**CI now rejects a new PostHog key or host wired in through env or config.** The PostHog sink check also reads env templates, workflows, config and install scripts, and catches names such as `POSTHOG_API_KEY` or `POSTHOG_HOST`, so a second direct PostHog path cannot be configured beside the collector while [#15976](https://github.com/code-yeongyu/oh-my-openagent/issues/15976) removes the native one. ([#15994](https://github.com/code-yeongyu/oh-my-openagent/pull/15994))
+
+### Fixed
+
+- A thread call to a device that is updating its device service now answers `overloaded` with a retry delay (`details.state: "updating"`) instead of `scope_denied` ("does not grant this command"), and the retry it advises under the same `idempotency_key` delivers once instead of replaying the refusal ([#16539](https://github.com/code-yeongyu/oh-my-openagent/pull/16539))
+- The multimodal-looker's last fallback, the installer's last-resort model and the explore model chosen for OpenCode Zen-only or Copilot-only setups no longer point at `gpt-5-nano` / `gpt-5-mini`, which OpenAI retires on 2026-12-11; they now use `gpt-6-luna` (`opencode/gpt-6-luna`, `github-copilot/gpt-6-luna`) ([#16537](https://github.com/code-yeongyu/oh-my-openagent/pull/16537))
+- The PostHog single-sink check no longer counts the secret scanner's rules (`.gitleaks.toml`) as a telemetry sink, which turned `dev` and release-state PRs red ([#16532](https://github.com/code-yeongyu/oh-my-openagent/pull/16532))
+- A pinned release no longer stops before pushing with "packages/omo-senpi/bundle-inputs.json is not current (missing)": the stamp proof regenerates the traced bundle-inputs map, which every release rewrites because the omo-sdk chunks are renamed, and compares it with the stamp's copy ([#16527](https://github.com/code-yeongyu/oh-my-openagent/pull/16527))
+- `ulw-loop` tries to ignore untracked QA artifacts under `.omo/evidence/` without changing existing ignore rules or blocking state saves when setup fails. ([#14750](https://github.com/code-yeongyu/oh-my-openagent/pull/14750))
+- The agent no longer tells OmO app users to run `/reload` after a config change such as a new per-task model. Each session's system prompt now says how a saved omo config edit takes effect on the surface it runs in. In the terminal UI, saved edits hot-reload once the session is idle with no subagent running, and `/reload` applies them sooner. In the OmO app and other RPC clients, the agent is told those surfaces have no slash commands or terminal keys, and the app is told to start a new task for a changed per-task model. One-shot runs apply the change on the next run. ([#14745](https://github.com/code-yeongyu/oh-my-openagent/pull/14745))
+- `omo config migrate` now imports the legacy `oh-my-opencode.json` keys that have a current `omo.jsonc` equivalent (including `disabled_hooks` and `git_master`), and every automatic migration path (CLI, plugin startup, installer, Senpi notice) reports each remaining key it could not import exactly once, with the backup location and never the value (#10957, #10974). ([#14699](https://github.com/code-yeongyu/oh-my-openagent/pull/14699))
+- Codex install: the installer's telemetry now follows the environment the installer is given, so an opt-out such as `DO_NOT_TRACK=1` set there stops the install event and keeps the telemetry state out of the real data directory. The Codex installer tests now run every install, cleanup and installer spawn inside one sandbox that refuses any path outside it, so a test run can no longer write to, delete from, or count an install against the real home. ([#13270](https://github.com/code-yeongyu/oh-my-openagent/pull/13270), fixes [#13264](https://github.com/code-yeongyu/oh-my-openagent/issues/13264))
+- `omo remote attach`: frames the remote engine sends before the TUI subscribes, or during a TUI reconnect, are now held (up to 64) and delivered in order once it subscribes, instead of being dropped silently. A frame beyond that bound is reported as a lost event. Thanks @cynkai ([#12856](https://github.com/code-yeongyu/oh-my-openagent/pull/12856), part of [#12356](https://github.com/code-yeongyu/oh-my-openagent/issues/12356))
+
+### Changed
+
+- `thread_close` now answers `closed: false, reason: "already_closed"` (the FAP name) when nothing live held the thread; it answered `reason: "not_live"` before. `retired` and `already_retired` are unchanged. ([#16514](https://github.com/code-yeongyu/oh-my-openagent/pull/16514))
+
+### Added
+
+- **A sender is told when a thread runs an older engine than the one installed.** After `omo update`, a session keeps the engine it started on. `thread_list` rows and `thread_send` answers for a thread on this device now carry `engine_outdated` with the running and installed engine versions, and the send answer names the restart that moves the thread onto the installed engine; the message is still delivered. Only senpi CalVer versions are compared, so a mixed or unknown version, or another device's listing, makes no claim. ([#15901](https://github.com/code-yeongyu/oh-my-openagent/issues/15901)) ([#15901](https://github.com/code-yeongyu/oh-my-openagent/pull/15901))
+
+## [5.1.104] - 2026-12-10
+
+**The memory tool refuses a quoted secret-like assignment up front instead of failing at the commit hook.** A value that opens with a quote (`password: 'hunter2…'`, `apiKey: "!op …"`) passed the in-process secret screen but was refused by the memory repo's pre-commit hook, so the write failed late with a hook error. The screen now reads one opening quote the way the hook does, and quoted references such as `token: "example"` stay allowed in both. ([#16516](https://github.com/code-yeongyu/oh-my-openagent/pull/16516), fixes [#9982](https://github.com/code-yeongyu/oh-my-openagent/issues/9982))
+
+omo now identifies itself as `omo/<version>` to Google's per-user quota (Google AI Ultra plan) sign-in route; the provider stays off and unlisted until it is enabled with omo's own approved client. ([#16505](https://github.com/code-yeongyu/oh-my-openagent/pull/16505))
+
+**Language servers that check the client's replies strictly no longer exit on startup.** omo's LSP client answered `workspace/configuration` with `{}` for every setting it has no value for; the spec asks for `null`, and the C#/Razor server (Roslyn) exited on `{}`, so `.razor` files got no diagnostics. Each slot is now the value at the requested section path, `null` when there is none, and the whole settings for an unscoped item. `workspace/workspaceFolders` (which omo advertises), `client/unregisterCapability` and `window/showMessageRequest` are answered instead of failing with "method not found". ([#16502](https://github.com/code-yeongyu/oh-my-openagent/pull/16502), fixes #16501)
+
+**Fixed.** OmO Native now warns at startup when an agent model is written without its provider (for example `claude-opus-5-5` instead of `anthropic/claude-opus-5-5`); such a value was silently ignored and the builtin chain ran first. ([#14764](https://github.com/code-yeongyu/oh-my-openagent/pull/14764))
+
+**A client can read and set a folder's default model over RPC.** Two engine verbs, `omo.project.model_profile.get` and `omo.project.model_profile.set`, read and write only the `model_profile` key of the session folder's `.omo/omo.jsonc`, the key a local desktop writes and the one a new session starts from. A write needs the folder to be trusted, refuses a file that does not parse, and refuses a value that is neither a profile id nor a `provider/model` pin. ([#13193](https://github.com/code-yeongyu/oh-my-openagent/pull/13193), fixes #13188)
+
+A broken omo-native catalog cache now surfaces a warning instead of failing silently: users behind a proxy block with no models see the warning, and keyed ids missing from the catalog are named. ([#11077](https://github.com/code-yeongyu/oh-my-openagent/pull/11077))
+
+**`omo update` on npm 11+ explains the allowScripts notice and never passes `--allow-scripts`.** npm 11+ ends a global install with a notice about install scripts not covered by `allowScripts`, and its suggested command has no package name. The update still runs `npm i -g <spec>` on every npm version, reads the notice from npm's own debug log so npm keeps the terminal, says which packages omo does not need (`omo-ai`, `esbuild`, `@google/genai`, `protobufjs`) and prints the reinstall command with the package spec. Thanks @tahakotil ([#9354](https://github.com/code-yeongyu/oh-my-openagent/pull/9354))
+
+### Fixed
+
+- The Codex plugin lockfile lists the LSP daemon's dev dependencies again, so a pinned release stamp changes only the version in it instead of being refused as "changes more than the version" ([#16525](https://github.com/code-yeongyu/oh-my-openagent/pull/16525))
+- A pinned release no longer stops at "conflicts with dev in release notes it assembled" when `dev` rebuilt the omo-sdk runtime chunks after the pin: the release-state landing merges without rename detection, so the renamed chunks merge as deletes and adds and are rebuilt on the current `dev` ([#16523](https://github.com/code-yeongyu/oh-my-openagent/pull/16523))
+- A failing Windows runtime-fallback QA run now reports the driver's exit code, signal, spawn error or deadline with bounded output tails instead of an `ENOENT` for the missing verdict, records which scenario was running, and keeps a sanitized copy of the scenario evidence that CI uploads with the Windows Senpi telemetry. Thanks @Altairpaca for the original fix in #9927. ([#16484](https://github.com/code-yeongyu/oh-my-openagent/pull/16484), fixes [#9910](https://github.com/code-yeongyu/oh-my-openagent/issues/9910))
+- The local Senpi installer refuses an injected environment without HOME instead of falling back to the real home, and the launcher helpers always take the home from their caller, so an installer test (or any caller) can no longer replace or remove the real `~/.local/bin/omo`; every installer test runs in one scratch sandbox ([#16472](https://github.com/code-yeongyu/oh-my-openagent/pull/16472), fixes #13253).
+- A transient error on the usage-limit probe (a 5xx, a dropped connection) no longer
+  marks the whole provider spent for 30 minutes; only a silent probe timeout or a
+  failure that carries a usage-limit signal is remembered (#12454). ([#16268](https://github.com/code-yeongyu/oh-my-openagent/pull/16268))
+- ulw-research now names its deferred team tools (`team_create`, `team_delete` and the team tasklist tools) and how to activate them, so sessions no longer skip the team because those tools are missing from the first tool list. While the mode is active it also overrides delegation-cost guidance, and a markdown-only output request narrows only the rendering gates (#11052). ([#16262](https://github.com/code-yeongyu/oh-my-openagent/pull/16262))
+- On macOS and Linux, a memory reflection that hits its deadline now ends its whole process group, so a helper process that ignores SIGTERM no longer keeps running in the run's worktree (#11384). ([#14779](https://github.com/code-yeongyu/oh-my-openagent/pull/14779))
+- If the reflection's bootstrap exits unexpectedly, the remaining group members are stopped immediately without signaling a process group that may have reused its ID. If the status pipe is lost, the supervisor uses the model's saved exit status. ([#14779](https://github.com/code-yeongyu/oh-my-openagent/pull/14779))
+- A guard that never becomes ready times out without starting the model. On Linux and macOS, the supervisor waits for containment before publishing the outcome or freeing the reflection slot, even if the bootstrap closes first. ([#14779](https://github.com/code-yeongyu/oh-my-openagent/pull/14779))
+- If the pipe reader dies before EOF and the supervisor exits, a queued reflection cannot reclaim its slot until the detached process group is gone. ([#14779](https://github.com/code-yeongyu/oh-my-openagent/pull/14779))
+- Senpi task rows, memory reflection, and the ultrawork footer repaint on the same 90 ms spinner boundaries even when they start at different times. OpenCode startup toasts use the same glyphs and wall-clock phase when sent, but OpenCode controls when they appear. System clock changes no longer shorten or extend the toast's animation window. ([#14751](https://github.com/code-yeongyu/oh-my-openagent/pull/14751))
+- Senpi clears lost queued task admissions after a restart instead of retrying them indefinitely. ([#14741](https://github.com/code-yeongyu/oh-my-openagent/pull/14741))
+- On Windows, the generated Codex command shims and runtime wrapper keep a `!` in the configured Node path and in forwarded arguments instead of dropping it, so a Node install under a folder whose name contains `!` runs. ([#14738](https://github.com/code-yeongyu/oh-my-openagent/pull/14738))
+- On Windows, cleanup of hook commands, swept processes and terminated process trees no longer uses `taskkill /T`, which could also end an unrelated older process whose recorded parent PID had been recycled. It ends only the owned process and its creation-time-checked descendants by explicit PID, and signals nothing when the process list cannot be read. The process list is read without blocking, and a timed-out hook returns its timeout result without waiting for that cleanup. ([#14727](https://github.com/code-yeongyu/oh-my-openagent/pull/14727))
+- Secret-like spans in a session transcript are masked before the facts payload reaches the extractor, so one such span no longer parks its whole facts batch ([#14709](https://github.com/code-yeongyu/oh-my-openagent/pull/14709), fixes #10116).
+- A compiled omo running inside an npm-installed session no longer writes a cold-wake unit that runs the npm launcher script as a compiled program; the unit uses a JavaScript runtime (the launcher's, then Bun, then Node from PATH) and the install refuses with a clear message when none exists ([#14689](https://github.com/code-yeongyu/oh-my-openagent/pull/14689), fixes #13781).
+- A CI run or task child no longer loads the device-service sidecar: start eligibility is checked before the sidecar is imported. A bare RPC or TUI engine with a resolved agent directory still registers it, even without `OMO_BIN` (#12290). ([#14681](https://github.com/code-yeongyu/oh-my-openagent/pull/14681))
+- Senpi and Codex report a timeout waiting for fresh LSP diagnostics as a note, rather than a code error. To change the default three-second wait, set `OMO_LSP_DIAGNOSTICS_FRESHNESS_TIMEOUT_MS` before starting the shared daemon. ([#14664](https://github.com/code-yeongyu/oh-my-openagent/pull/14664))
+- On Windows, `omo-agent-toolkit ulw-loop ...` reaches ulw-loop with its arguments once again, instead of failing every call with `Unknown ulw-loop subcommand: ulw-loop.`, and `omo-agent-toolkit.cmd` now exits with the CLI's own exit code on the ulw-loop, `OMO_RUNTIME=node` and no-bun Node fallback paths, where it used to exit 0 after a failure Thanks @LilMGenius ([#12670](https://github.com/code-yeongyu/oh-my-openagent/pull/12670))
+- Import the macOS stock OpenSSL default file again: its LibreSSL-style comment lines between certificate blocks no longer exceed the importer's line cap, so it is no longer dropped as `pem-noncanonical` on every launch. ([#12165](https://github.com/code-yeongyu/oh-my-openagent/pull/12165), part of [#12157](https://github.com/code-yeongyu/oh-my-openagent/issues/12157))
+
+### Changed
+
+- omo now runs on senpi 2026.12.9, which ships the senpi fixes for Python eval cells on Windows: senpi
+  2026.12.8 refused every Python cell there (code-yeongyu/senpi#8460), and 2026.12.9 runs them again. ([#16488](https://github.com/code-yeongyu/oh-my-openagent/pull/16488))
+- omo 5.1.102 was tagged but never published to npm: its Windows packaged eval smoke failed on that senpi
+  2026.12.8 Python-cell regression; 5.1.103's release run stopped before tagging or publishing. 5.1.104 is the
+  next published release after 5.1.101. ([#16488](https://github.com/code-yeongyu/oh-my-openagent/pull/16488))
+
+## [5.1.102] - 2026-12-09
+
+**Agents can ask omo which devices a session can start on, the FAP way.** A new `devices` thread tool, and `threads.devices` in the omo SDK, list your account's devices by name, with whether each is online and which one is this machine. They never carry a device id or address. If the account relay can't be reached, the list still shows this machine and says why. ([#15936](https://github.com/code-yeongyu/oh-my-openagent/pull/15936), part of [#15871](https://github.com/code-yeongyu/oh-my-openagent/issues/15871))
+
+**Agents can ask omo which harnesses it runs, the FAP way.** A new `harnesses` thread tool, and `threads.harnesses` in the omo SDK, list the one harness omo offers (omo itself) with what it supports: steering, resuming, forking (only where this device's engine can fork), the permission presets and the reasoning levels. ([#15886](https://github.com/code-yeongyu/oh-my-openagent/pull/15886), part of [#15871](https://github.com/code-yeongyu/oh-my-openagent/issues/15871))
+
+### Changed
+
+- omo now runs on senpi 2026.12.8. A provider request that receives no bytes for 60 seconds is
+  retried instead of hanging, permission prompts carry structured fields beside their title, and
+  an untrusted project preset can only narrow the person's own preset. ([#16450](https://github.com/code-yeongyu/oh-my-openagent/pull/16450))
+- The Senpi plugin extension build skips redundant minification on metafile-only discovery passes and minifies bundles across a bounded worker pool, cutting build time by ~58% with identical bundle bodies; the macOS parallel Senpi test runner also flushes shard logs and active test markers on `TERM`/`INT`/`EXIT` (fixes #16367). ([#16368](https://github.com/code-yeongyu/oh-my-openagent/pull/16368))
+- The `task` and `memory` tool guidelines in every session's system prompt are shorter: bullets that repeated their tool description are gone (task 506 -> 242 chars, memory 589 -> 361 chars; fixes #12139). ([#16365](https://github.com/code-yeongyu/oh-my-openagent/pull/16365))
+- Every workspace package's `typecheck` script now runs `bun check --no-script --all -p tsconfig.json`, the same checker as the root `bun run typecheck` gate, instead of `tsgo`. ([#16343](https://github.com/code-yeongyu/oh-my-openagent/pull/16343))
+- `thread_create` that names no `permission_preset` now opens the thread in `full-access` when the creating session's own mode allows it, else in the first of `auto`, `accept-edits` and `read-only` that mode allows, else in the creator's own mode (unchanged for `ask`). Asking for a mode wider than the creator's own is still refused `scope_denied`. A preset name omo does not run answers `unsupported` with `details.reason: "preset_unsupported"` and `details.supported`, and opens nothing. `thread_read` of a live thread on this device carries `permission_preset`, the approval mode the session runs in; a read that cannot tell leaves it out and never fails for it. ([#15931](https://github.com/code-yeongyu/oh-my-openagent/pull/15931))
+- omo-ai: the seven `omo-ai/sdk` runtime files are one split build that ships the code they share once, as stamped chunks listed in `stamp.json` (runtime/omo-sdk 2.41 MB -> 1.13 MB), and the payload cap goes back from 31 to 30 MiB. ([#15882](https://github.com/code-yeongyu/oh-my-openagent/pull/15882))
+
+### Fixed
+
+- Memory reflection no longer stays stuck on its own stale lock after a machine's hostname changes (for example a macOS DHCP name), and two machines that share a hostname no longer reclaim each other's live reflection lock. The lock now records a hash of the machine id next to the hostname; locks written before this change keep the hostname rule, and a machine with no readable id never counts as the owner (#11818, #11822; supersedes #11863 by @meutex). ([#16441](https://github.com/code-yeongyu/oh-my-openagent/pull/16441))
+- macOS and Windows: installing or building omo from source no longer fails with `ENOENT` on a deleted `omo-sdk-runtime-split-*/entries/*.ts` file. The SDK runtime split build now recognises its own temporary entry wrappers by their work directory name, whatever path form the bundler reports them in (a `/private/var` realpath, a repo-relative path, or a path on another Windows drive). ([#16424](https://github.com/code-yeongyu/oh-my-openagent/pull/16424), fixes [#16421](https://github.com/code-yeongyu/oh-my-openagent/issues/16421))
+- An older omo no longer downgrades the device service: when a newer verified release is already installed (or a release roll installs one while omo downloads its pin), setup leaves it in place and reports `newer_installed`. The legacy `ai.omo.primary-host` LaunchAgent left by older omo builds is retired on macOS ([#16400](https://github.com/code-yeongyu/oh-my-openagent/pull/16400), fixes #13114).
+- The init-deep advisor now waits for the first real prompt of an interactive session instead of running when a session opens, so background RPC sessions no longer run git probes or open a dialog nobody sees ([#16397](https://github.com/code-yeongyu/oh-my-openagent/pull/16397), fixes #9904).
+- The built-in code-reviewer, gate-reviewer and QA-executor subagents may now use `eval`, which their own prompts require to find the attempt directory for their report ([#16396](https://github.com/code-yeongyu/oh-my-openagent/pull/16396), fixes #9612).
+- The device-service bootstrap worker is killed with SIGKILL 5 s after its SIGTERM deadline, so a worker that ignores SIGTERM no longer outlives the session ([#16394](https://github.com/code-yeongyu/oh-my-openagent/pull/16394), fixes #12267).
+- The engine's agent-dir registrant no longer reconnects in a tight loop when the device service refuses the status subscription or closes right after proving the connection: such closes walk the bounded 250 ms / 1 s / 4 s retries and then give up, even when a held register answers after the refusal ([#16387](https://github.com/code-yeongyu/oh-my-openagent/pull/16387), fixes #12385).
+- The TUI side panel's child card shows the model the child actually runs on, right after its category; a child that fell back off its planned model shows the fallback model (fixes #10705). ([#16363](https://github.com/code-yeongyu/oh-my-openagent/pull/16363))
+- `thread_set_model`, the thread SDK's `set_model` and `omo remote model` now tell a model switch that is in effect from one the session holds until its next compaction (its context fits the new model only after one). The answer carries `model_switch: "applied"` or `"after_compaction"` and `in_effect`, the model and thinking level the session runs on, read back after the switch; a held switch adds `pending`, and a thinking level asked with it (`provider/id:high`) is listed there with `thinking_level_sent: false`, to be set once the switch lands. Before, a held switch with a thinking suffix answered `partial_commit` although nothing had changed, and one without a suffix answered as if the new model were already in effect. `partial_commit` now means only that the model took effect and the level did not, with `details.partial` naming which. A session that answers the switch and shows it not in effect answers the new code `not_applied` (safe to repeat; `details.reason` is `unchanged` or `changed_elsewhere` when a thinking suffix made omo read the state before the switch, `not_compared` otherwise), and one whose state cannot be read back answers `idempotency_uncertain` with `uncertain: true`. A repeat under the same `idempotency_key` after a lost reply answers the held switch again and switches nothing twice. ([#14997](https://github.com/code-yeongyu/oh-my-openagent/pull/14997), fixes [#14939](https://github.com/code-yeongyu/oh-my-openagent/issues/14939)) ([#16359](https://github.com/code-yeongyu/oh-my-openagent/pull/16359))
+- omo-senpi prunes its own Python bytecode cache (`<user cache>/omo-senpi/pycache`): once per process, after the first paint, it removes files untouched for 30 days, so the cache no longer grows without limit. A `PYTHONPYCACHEPREFIX` you set yourself is never pruned. ([#16342](https://github.com/code-yeongyu/oh-my-openagent/pull/16342))
+- `thread_archive` on a thread no engine holds answers the same `not_resumable`
+  refusal as every other thread control, on this device and on another one. ([#16338](https://github.com/code-yeongyu/oh-my-openagent/pull/16338))
+- The device service is no longer reinstalled over itself after one refused or reset connection: omo asks it again over a few seconds and installs only when it stays down and its own process is gone. ([#16098](https://github.com/code-yeongyu/oh-my-openagent/pull/16098))
+- A memory pressure dream is requested after a settled turn even when that turn's reflection reconcile stalls or fails. The reconcile has a 2 s budget per settle; when it ran past it, the settle gave up before checking whether committed `system/` memory was over its pressure target, so a session over the target never asked for the dream that shrinks it. The pressure check now runs whatever the reconcile's outcome, and the stalled reconcile is still logged. ([#15927](https://github.com/code-yeongyu/oh-my-openagent/pull/15927), [#15915](https://github.com/code-yeongyu/oh-my-openagent/issues/15915))
+- A one-shot `omo -p` session no longer fails its shutdown memory reflection with "This extension ctx is stale after session replacement or reload"; the reflection launches with the current session's context (#7114). ([#14770](https://github.com/code-yeongyu/oh-my-openagent/pull/14770))
+- An `interventionWatch` value this host does not know (sent by a newer engine, for example `"paused"`) now reads as `"unknown"` in `capabilities()` and `session.opened`, the way an unknown audit action or code does, instead of passing typed as a known state ([#14706](https://github.com/code-yeongyu/oh-my-openagent/pull/14706), fixes #11731).
+- Contributors: the release-changelog package-log test no longer times out on slow Windows runners, and a stamp step that hangs now fails the case with the step's name and elapsed time. (#13372, fixes #13366) ([#13372](https://github.com/code-yeongyu/oh-my-openagent/pull/13372))
+- The memory reflection child now holds the model each attempt chose: it launches with `--no-model-fallback`, so a rate limit or timeout on that model ends the attempt and reflection moves to its own next candidate, instead of the engine's fallback chain answering under the attempt's recorded model. Since senpi 2026.12.8 a model named with `--model` alone may still fall back (with a switch note to the model); pinning is opt-in through `--no-model-fallback`. ([#13289](https://github.com/code-yeongyu/oh-my-openagent/pull/13289))
+- Windows: the standalone `omo` launcher compares its own path with the provisioned runtime's path case-insensitively, the way NTFS does (one character to one character), instead of with JavaScript lowercasing, which treated a few distinct names, such as one spelled with the Kelvin sign, as the same file. ([#12808](https://github.com/code-yeongyu/oh-my-openagent/pull/12808), fixes [#12780](https://github.com/code-yeongyu/oh-my-openagent/issues/12780))
+- Windows task spawns now use a bounded 1,270 ms exponential retry budget for transient record-file locks, rather than giving up after 40 ms. A permanently held target produces a terminal spawn failure instead of leaving a child pending forever. ([#11274](https://github.com/code-yeongyu/oh-my-openagent/pull/11274))
+- Cancelled facts extraction releases its queue claim after session shutdown, allowing the next session to retry the saved input immediately instead of waiting for the 15-minute claim expiry. Claims left by a crashed process still use the existing expiry ([#10817](https://github.com/code-yeongyu/oh-my-openagent/pull/10817), fixes #10813).
+- Sisyphus on non-Claude models no longer consults the Plan agent for every multi-step task. It consults Plan only when a planning decision is still open (ambiguous scope, an architecture or migration choice, compatibility impact, cross-owner ordering, or an explicit request), and proceeds directly on fully specified work such as an edit followed by its test (#6074; carries over #7276 by @AceRothstein71). ([#6074](https://github.com/code-yeongyu/oh-my-openagent/pull/6074))
+- Atlas no longer restarts a boulder's continuation loop on idle once its work is marked completed, even if the plan file counts open tasks again. The completion prompt for a plan that finishes is unchanged (#4744; carries over #7287 by @AceRothstein71). ([#4744](https://github.com/code-yeongyu/oh-my-openagent/pull/4744))
+
+### Bug Fixes
+
+- **account-core**: the credential lock's wait runs on an injectable `LockClock` (team-core `withLock`, real clock by default), and the torn-lock test counts reclaim in the lock's own retries instead of asserting under 2 s of wall-clock time (#16418) ([#16418](https://github.com/code-yeongyu/oh-my-openagent/pull/16418))
+- **account-core**: `custodyLog` accepts an optional `LockClock` for its records' lock wait, so every custody-lock test measures patience in its own retries instead of the wall clock under Windows CI load (#16414) ([#16417](https://github.com/code-yeongyu/oh-my-openagent/pull/16417))
+- **omo daemon**: `omo daemon run` no longer leaves a host serving an older install's plugin code after an update that kept the same engine: when the reused host runs another build than the installed one, it asks that host to hand over to the installed build at its next idle point. A busy host keeps running until it is idle, and `omo daemon status` / `omo doctor` name the stale install meanwhile. `--no-upgrade` leaves the host as it is (#14375) ([#16401](https://github.com/code-yeongyu/oh-my-openagent/pull/16401))
+- **claim-receipt**: a plain `bun check` in a project that defines a `check` script runs that script, so it no longer counts as typecheck evidence; `bun check --no-script` (or a plain `bun check` in a project without a `check` script) still does (#11782) ([#16398](https://github.com/code-yeongyu/oh-my-openagent/pull/16398))
+- **account-core**: accept an optional deterministic clock in `withCustodyLock` so moving-holder custody-lock tests do not race wall-clock timers under Windows CI load (#16372) ([#16374](https://github.com/code-yeongyu/oh-my-openagent/pull/16374))
+
+## [5.1.101] - 2026-12-06
+
+### Changed
+
+- omo now runs on senpi 2026.12.6. Claude sign-in reads a copy-code URL printed on the
+  line after its label, and the claude CLI renews a linked account's expired owner login
+  instead of failing on the stale one. ([#16329](https://github.com/code-yeongyu/oh-my-openagent/pull/16329))
+
+### Fixed
+
+- A sign-in, sign-out or recovery waiting for the custody log's lock no longer gives up while the queue ahead of it keeps moving: losing the lock to a holder that already released it now counts as progress. ([#16326](https://github.com/code-yeongyu/oh-my-openagent/pull/16326))
+
+## [5.1.100] - 2026-12-06
+
+**OpenCode goal continuation no longer fires after you abort a turn.** Pressing Esc while a goal is active used to queue a `goal:idle-continuation` prompt about a second later, which could fail with `FOREIGN KEY constraint failed`. The goal hook now skips on the same signals the todo continuation already respected: an abort, an aborted last reply, an unanswered question, or a turn that is still open. It logs the reason and keeps the goal active, so your next message resumes it. `get_goal` and `update_goal` also work in a session resumed with `-s` without passing `session_id`. ([#12977](https://github.com/code-yeongyu/oh-my-openagent/pull/12977))
+
+### Fixed
+
+- Thread tools now bound remote listing rounds, attached reads, and tool execution to the call budget, reuse late round-1 lookup answers so one slow device does not starve healthy devices, preserve `lookup_fence_timeout` and reopen keys in `reopenParkedRow`, and classify known socket/API/fence failures instead of returning opaque `internal_error`. ([#16304](https://github.com/code-yeongyu/oh-my-openagent/pull/16304))
+- A thread call whose thread client sidecar loads without its refusal table now answers the fixed "thread client could not be loaded" text and loads again on the next call, instead of failing every later call. ([#16294](https://github.com/code-yeongyu/oh-my-openagent/pull/16294))
+- Thread tools no longer report a busy shared host as an unproven one: when the
+  host refuses a connection because its engine is momentarily overloaded, the
+  client retries once after the wait the host names instead of failing with
+  `host_identity_unproven` and a key record from an older host generation. ([#16236](https://github.com/code-yeongyu/oh-my-openagent/pull/16236))
+- On Windows, `omo remote status` and `omo doctor` now explicitly report when the `\OmO\RelayDaemon` scheduled task is disabled (with the `schtasks /Change` re-enable command) and surface any downloaded device-service update newer than the running version. ([#16234](https://github.com/code-yeongyu/oh-my-openagent/pull/16234))
+- Stopping a managed host no longer starts a detached memory reflection while its sessions are closing. An ordinary CLI quit can still run an eligible shutdown dream. ([#16227](https://github.com/code-yeongyu/oh-my-openagent/pull/16227))
+- An emergency release no longer fails its secret scan on generated bundles: files
+  the release stamp rebuilds keep the base's bytes when a fix is picked, and the
+  stamp rebuilds them, so the scan reads only the real change. ([#16211](https://github.com/code-yeongyu/oh-my-openagent/pull/16211))
+- Thread `message` aliases now apply the same structured input boundary as `prompt`, and connector self reads return the same refusal for `thread` and `thread_id`. Deadline parity evidence now checks every declared delivery and wake effect. The build and disclosure owners retain their existing runtime limits, assertions, and source freshness. ([#16200](https://github.com/code-yeongyu/oh-my-openagent/pull/16200))
+- Hotfix releases no longer stop right after admission: the tagged publication step now reads the full list of picked pull requests and their commits instead of only the first PR number. ([#16185](https://github.com/code-yeongyu/oh-my-openagent/pull/16185))
+- Windows: the account custody log, the pending private keys of an invite sign-in and `config.edit`'s private edit records are owner-only again (an exact protected DACL for you), as 5.1.91 shipped without them. The protection is applied and verified in-process in milliseconds, once per account home, instead of a PowerShell start on every command; where that is unavailable it falls back to one PowerShell pass, and a failed attempt is not repeated on every command. ([#16159](https://github.com/code-yeongyu/oh-my-openagent/pull/16159))
+- On Windows, a device service that is running but slow to answer at startup is no longer reinstalled over itself, which failed on its locked program and looped through repair on every desktop launch. ([#15969](https://github.com/code-yeongyu/oh-my-openagent/pull/15969))
+- A node script using `omo-ai/sdk` on macOS or Windows no longer crashes on `account.credentials.handOver`: the credential store opens only after the terminal is admitted, so the call answers its refusal instead of throwing. ([#15938](https://github.com/code-yeongyu/oh-my-openagent/pull/15938))
+- The memory tool returns success for an unchanged edit without committing or
+  asking the model to retry. Invalid edits still return errors. ([#15303](https://github.com/code-yeongyu/oh-my-openagent/pull/15303))
+
+### Changed
+
+- Browser skill: bumped bundled `omowright` from `0.3.19` to `0.3.20`: an Aside session that hits Aside's 120 s evaluation limit or loses its CLI now reports `repl_reset` with `stateLost` and reconnects instead of staying closed, and `aside.waitFor()` waits for human steps across short calls ([#16263](https://github.com/code-yeongyu/oh-my-openagent/pull/16263)).
+- The thread refusal sentences now ship once, in the thread client sidecar, and load on a thread call's first use, so the omo-ai remote SDK and the thread SDK bundles no longer carry them; every sentence is unchanged. ([#16252](https://github.com/code-yeongyu/oh-my-openagent/pull/16252))
+- The thread tools' address doc and the omo-relay skill no longer suggest a thread id prefix as an address: they name the thread value, an alias or a unique name, because threads opened within about a minute share their first characters. A prefix still resolves for people typing at the CLI ([#16251](https://github.com/code-yeongyu/oh-my-openagent/pull/16251)).
+- On senpi, a model's context window, max output and thinking levels now come from the provider registry first, with the bundled capability snapshot as the fallback, so a model the snapshot does not know yet is still sized and routed correctly ([#16250](https://github.com/code-yeongyu/oh-my-openagent/pull/16250)).
+- Browser skill: bumped bundled `omowright` from `0.3.18` to `0.3.19`, so `fillSecret` fills split one-character code boxes without truncation ([#16244](https://github.com/code-yeongyu/oh-my-openagent/pull/16244)).
+- Fallback rungs and builtin category defaults that name the latest member of a model family (Opus, Sonnet, Fable, GPT Astra/Sol, GLM, Kimi, Gemini) now resolve to the newest GA member the provider actually lists, so a new release such as `claude-opus-5-6` is picked up without an omo update; the shipped id stays the offline fallback and the floor, preview and dated ids are never chosen, and a model you pin or configure yourself is used exactly as written ([#16242](https://github.com/code-yeongyu/oh-my-openagent/pull/16242)).
+- Each application-topic subscriber reads independently from its own `afterSeq` (`omo remote topic watch --after`). omo keeps no subscriber state and neither counts nor limits subscribers. ([#16230](https://github.com/code-yeongyu/oh-my-openagent/pull/16230))
+- Browser skill: bumped bundled `omowright` from `0.3.17` to `0.3.18`, exposing `context.cookies()` in `toolSchemas` ([#16225](https://github.com/code-yeongyu/oh-my-openagent/pull/16225)).
+- Browser skill: bumped bundled `omowright` from `0.3.15` to `0.3.17`, adding `page.annotatedScreenshot()` (ref-numbered overlay screenshots), explicit persistent standard subprofiles, and typed kernel tool schemas ([#16219](https://github.com/code-yeongyu/oh-my-openagent/pull/16219)).
+- `omo setup`, `omo update` and `omo --version` answer from the omo SDK's install calls (`install.setup.detect`, `.plan` and `.apply`, `install.update`, `install.version`). What each command prints and its exit code are unchanged. ([#16201](https://github.com/code-yeongyu/oh-my-openagent/pull/16201))
+- Thread controls, the address ladder and the reply-sender check answer every refusal from one template table, so each refusal keeps its template and slots for the receipt record; the sentences are unchanged. ([#15796](https://github.com/code-yeongyu/oh-my-openagent/pull/15796))
+
+### Added
+
+- The omo SDK serves application topics: `deviceService.topics.send({ device, topic, body })` sends a JSON message to a topic on one of the account's devices, and `deviceService.topics.subscribe({ topic, afterSeq? })` streams this device's messages on a topic in seq order, ending with the seq to resume after. A person or a script may call them; an agent session, a connector and a service are refused (`sender_not_allowed`). ([#16204](https://github.com/code-yeongyu/oh-my-openagent/pull/16204))
+- `omo remote topic send <device> <topic> <json|->` and `omo remote topic watch <topic> [--after SEQ] [--count N] [--json]` run the same calls from a terminal. ([#16204](https://github.com/code-yeongyu/oh-my-openagent/pull/16204))
+- `@oh-my-opencode/device-service-core`: application topics over the existing device service. `sendApplicationTopicMessage` sends a named topic message through the service's `mesh.message` op, `registerApplicationTopic` takes one consumer's ordered, resumable delivery from the service-owned inbox, and `readApplicationTopicInbox` reads that inbox. No second relay process is needed (refs #16192). ([#16199](https://github.com/code-yeongyu/oh-my-openagent/pull/16199))
+- List registered agent directories with `omo remote endpoints` or
+  `sdk.deviceService.endpoints()`. Withdraw one registration with
+  `omo remote endpoints forget <agent-dir>` or
+  `sdk.deviceService.unregisterEndpoint({ agentDir })`, preserving its files.
+  Withdrawing the current agent directory requires `--force` or `force: true`. ([#16194](https://github.com/code-yeongyu/oh-my-openagent/pull/16194))
+
+## [5.1.99] - 2026-12-05
+
+### Changed
+
+- omo now runs on senpi 2026.12.5. A ChatGPT account you signed out of no longer
+  counts as a connected provider, and on macOS process checks no longer spawn `ps`. ([#16208](https://github.com/code-yeongyu/oh-my-openagent/pull/16208))
+
+### Added
+
+- The one-line installer writes a receipt beside the binary (`.omo-install.json`, with a `schema` field) as well as `~/.omo/install.json`, so each install has its own. A program that installs OmO into its own directory reads that one file to find the binary and its version; `docs/reference/omo-install-contract.md` says what it may rely on. ([#16196](https://github.com/code-yeongyu/oh-my-openagent/pull/16196))
+
+### Fixed
+
+- The install receipt states the running version after `omo update`: the standalone binary corrects a receipt that names it each time it starts. Before, the receipt kept the version from the day of the install. ([#16196](https://github.com/code-yeongyu/oh-my-openagent/pull/16196))
+- `install.sh` writes a receipt that is valid JSON when the install path holds a quote, a backslash or a control character. ([#16196](https://github.com/code-yeongyu/oh-my-openagent/pull/16196))
+
+## [5.1.96] - 2026-12-04
+
+### Changed
+
+- `ultimate-browsing` Tier 1.5 now points to the upstream Agent-Reach project (https://github.com/Panniantong/Agent-Reach) and tells the agent to read its current README and docs; the local Agent-Reach documentation copy is removed and `ATTRIBUTION.md` states that no local copy is included. ([#16198](https://github.com/code-yeongyu/oh-my-openagent/pull/16198))
+
+## [5.1.95] - 2026-12-04
+
+**One setting turns telemetry off in every OmO product.** `"telemetry": { "enabled": false }` at the top level of `~/.omo/omo.jsonc`, or the new `omo telemetry off`, now stops telemetry in OmO Native (the CLI and the engines OmO Desktop runs), the OpenCode plugin and its CLI, and the Codex adapter (installer and plugin). It is a hard off: a project's `.omo/omo.jsonc`, a profile (including Desktop's `omo-desktop` profile), a `[opencode]`/`[codex]` block or a consent answer no longer turn telemetry back on while it is `false`. The OpenCode plugin and its CLI honour the key for the first time; before, only `[opencode].telemetry` or an environment variable turned them off. `omo telemetry on` and `omo telemetry status` set it back and show it. The environment opt-outs are unchanged. ([#15911](https://github.com/code-yeongyu/oh-my-openagent/pull/15911))
+
+### Fixed
+
+- Cross-workspace thread listings retain published ownership when a host stops answering, so list and send agree on its unknown liveness even without a reservation file. A modern remote device with no engine endpoints now reports the actionable `no_primary_endpoint` refusal before dispatch. ([#16186](https://github.com/code-yeongyu/oh-my-openagent/pull/16186))
+- Hotfix releases now verify the maintainer-authorized parent when starting tagged publication, so the workflow no longer rejects its own child as an unauthorized bot. Direct bot requests, altered release inputs and unauthorized reruns remain refused. ([#16178](https://github.com/code-yeongyu/oh-my-openagent/pull/16178))
+- Search uses the native grep engine in compiled distributions as well as npm installs. Large files are searched in full, and incomplete searches report their status and provide a continuation cursor. ([#16161](https://github.com/code-yeongyu/oh-my-openagent/pull/16161), [#16165](https://github.com/code-yeongyu/oh-my-openagent/pull/16165))
+- Eval preserves completed parallel results when another operation fails and includes command failure details. macOS hosts restore system command paths, and the Bun skill pre-read applies only to operations that need it. ([#16161](https://github.com/code-yeongyu/oh-my-openagent/pull/16161)) ([#16165](https://github.com/code-yeongyu/oh-my-openagent/pull/16165))
+- The account goldens no longer depend on whether the recording Mac has the desktop app, and read Windows paths inside JSON output correctly. (Test-only; [#15935](https://github.com/code-yeongyu/oh-my-openagent/pull/15935))
+- The session-host carrier test expects no persistent cold start on Windows, which has no session host unit. (Test-only; [#15934](https://github.com/code-yeongyu/oh-my-openagent/pull/15934))
+
+### Changed
+
+- The SDK parity gate accepts `SDK-Parity-Row-Removed: <removed-id> -> <replacement-id>` when an unresolved registry row leaves both head records and the replacement keeps its exported SDK call. The report and digest bind both IDs. Naming a replacement does not clear its own unresolved entry or certify its conformance. ([#16184](https://github.com/code-yeongyu/oh-my-openagent/pull/16184))
+- The omo SDK root drops duplicate thread calls: `threads.follow` (use `threads.attach().events`), `threads.aliases.set` / `.clear` (use `threads.rename({ alias })`) and `threads.aliases.resolve` (use `threads.resolve({ address })`). These calls were unimplemented proposals. `threads.readAfterWait` stays until the wait behavior is implemented in `threads.read`. ([#16146](https://github.com/code-yeongyu/oh-my-openagent/pull/16146))
+- Use `threads.read({thread, delivery_id})` for an exact receipt or pass `wait_ms` for a session's waiting transcript. `threads.receipt`, `readAfterWait`, and `sendAndFollow` have been retired. An anchored `threads.wait` is still distinct; remote CLI send watches the same delivery once unless `--no-wait` is given. ([#16145](https://github.com/code-yeongyu/oh-my-openagent/issues/16145)) ([#16145](https://github.com/code-yeongyu/oh-my-openagent/pull/16145))
+- Thread tools and the SDK accept the documented thread, message, window, delivery, reasoning and deadline aliases. Conflicting spellings are refused before dispatch. SDK/tool `timeout` is in milliseconds; `omo remote send --timeout` still sets the follow timeout in seconds. ([#15221](https://github.com/code-yeongyu/oh-my-openagent/issues/15221)) ([#16145](https://github.com/code-yeongyu/oh-my-openagent/pull/16145))
+- Thread tools and session-callable extension tools use the SDK’s session authority and receipt handling. A repeated keyed action through the tool and SDK acts once. Existing-host roots refuse a caller-supplied launch spec before opening a thread. Sends refuse attachments before delivery; a successful send with a summary returns `not_carried: ["summary"]` without forwarding the summary. The trusted connector sender and its own receipt lookup remain deferred to X1b. ([#14954](https://github.com/code-yeongyu/oh-my-openagent/issues/14954)) ([#14954](https://github.com/code-yeongyu/oh-my-openagent/pull/14954))
+- Remote model, interrupt and close now refuse an ended session before sending a command; send remains unchanged. A fuzzy handoff keeps an exact ambiguity and its candidates. The standalone script SDK no longer exposes host exception text when a local rename fails. ([#14954](https://github.com/code-yeongyu/oh-my-openagent/pull/14954))
+
+## [5.1.92] - 2026-12-02
+
+### Fixed
+
+- `thread_list` no longer lists a thread closed for good (by `thread_close`, a seat takeover, or the engine's own retirement) as a resumable inactive thread; it is not listed at all, so rosters stop growing with closed threads. `thread_read` still reads such a thread by its id. ([#16053](https://github.com/code-yeongyu/oh-my-openagent/issues/16053)) ([#16056](https://github.com/code-yeongyu/oh-my-openagent/pull/16056))
+
+## [5.1.91] - 2026-12-02
+
+**`omo remote sessions` reads this device correctly when a host is gone.** A socket a stopped host left behind now counts as no sessions here instead of marking this device as not answering, and an endpoint that is actually broken behind a missing or stopped main socket keeps this device marked as not answering instead of hiding it as empty. (#14878) ([#14878](https://github.com/code-yeongyu/oh-my-openagent/pull/14878))
+
+--- ([#14693](https://github.com/code-yeongyu/oh-my-openagent/pull/14693))
+
+**Fixed.** Sisyphus on Grok 4.7 (`xai/grok-4.7`, `cursor/grok-4.7`) now uses the Grok config with high reasoning effort instead of the Claude-family thinking budget. ([#14687](https://github.com/code-yeongyu/oh-my-openagent/pull/14687))
+
+**Codex model audit.** The latest-model ID check now includes TypeScript sources inside Codex plugin components, so accidental hardcoded defaults are caught before release. ([#14672](https://github.com/code-yeongyu/oh-my-openagent/pull/14672))
+
+**A task whose first model is refused by the task host now starts on the next model in its chain.** When the host refuses to open the child because the model's context window misses the start minimum, or because it cannot resolve the model, the start falls back to the category's next model and the fallback names the window and shortfall. Other refusals still end the start. ([#11343](https://github.com/code-yeongyu/oh-my-openagent/pull/11343), fixes [#10879](https://github.com/code-yeongyu/oh-my-openagent/issues/10879))
+
+**Person aliases stay attached to the person already remembered.** Facts extraction now saves newly connected aliases on an existing card and recognizes later mentions in the same batch, preventing an alias-only duplicate. New people get a supported identity entry instead of an empty card, and the primary human keeps the existing card path and provenance rules. ([#11203](https://github.com/code-yeongyu/oh-my-openagent/pull/11203), fixes [#11192](https://github.com/code-yeongyu/oh-my-openagent/issues/11192))
+
+**plan-reviewer reviews the plan you name, even if this session never opened it.** Before, a plan path in the prompt counted only when the plan had been touched with the read, write, edit or apply_patch tools. A plan written from an eval cell or a shell was silently swapped for the session's most-edited plan, so an unrelated plan could come back `[OKAY]`. Now an existing plan in the project's `.omo/plans` is reviewed as given. A path that does not exist, sits outside `.omo/plans`, or comes with a second path is refused with a message naming it. The most-edited plan is used only when the prompt names no plan. Reported by @sosobaeklaw-source ([#10837](https://github.com/code-yeongyu/oh-my-openagent/issues/10837)) and @grim-susemi ([#11728](https://github.com/code-yeongyu/oh-my-openagent/issues/11728)). ([#10838](https://github.com/code-yeongyu/oh-my-openagent/pull/10838))
+
+### Fixed
+
+- The frontend skill uses shipped controls as references, starts product posters from real screens, and sets a readable line height for Korean text. Visual QA now checks narrow components with long Korean labels, renders images for reports and chat at 2×, and flags distracting terminal background fills. ([#16135](https://github.com/code-yeongyu/oh-my-openagent/pull/16135))
+- Senpi edition: `omo thread read --limit` and `--from-start` work again; the thread SDK takes `limit` and `from_start` on a read (and `query` and `limit` on a list) instead of refusing them as unknown options. (#16103) ([#16113](https://github.com/code-yeongyu/oh-my-openagent/pull/16113))
+- MCP OAuth sign-in answers its browser callback through the one hardened loopback server: refusals and issuer mismatches come back as plain text with `X-Content-Type-Options: nosniff`, the callback binds exactly the registered redirect port and path, and the duplicate callback server is gone ([#9979](https://github.com/code-yeongyu/oh-my-openagent/issues/9979)). ([#16104](https://github.com/code-yeongyu/oh-my-openagent/pull/16104))
+- Senpi edition: when the only rpc host of an agent dir is a shard host that the caller's key root cannot prove, `thread_list`, `thread_read` and `thread_close` now answer `host_identity_unproven` (as `thread_send` already did) instead of `host_unavailable` naming the default socket nothing serves. (#15357) ([#16083](https://github.com/code-yeongyu/oh-my-openagent/pull/16083))
+- Senpi edition: a `thread_create` (or any live thread call) on a device with no running host, whose engine host ensure then fails, answers `host_unavailable` with `details.reason: "host_not_started"` and the ensure's cause, instead of a bare unavailable socket. (#14376) ([#16083](https://github.com/code-yeongyu/oh-my-openagent/pull/16083))
+- Thread tools no longer report a busy device as gone. When a device is attached to the relay but its host does not answer in time (`host_not_answering`), or does not route a live thread just now (`route_unlisted` with no sign the thread stopped), `thread_send`, `thread_read` and `thread_create` answer `overloaded` with `details.state: "busy"`, `effect: "none"` and `retry_after_ms`. Nothing was sent, so a retry under the same idempotency key delivers once. `host_unavailable` is now kept for a device that cannot be reached at all. ([#16080](https://github.com/code-yeongyu/oh-my-openagent/pull/16080), fixes [#14938](https://github.com/code-yeongyu/oh-my-openagent/issues/14938), [#15004](https://github.com/code-yeongyu/oh-my-openagent/issues/15004))
+- thread tools: a message queued for a session that was waiting on its person (a question or an approval) is delivered once the person answers, instead of waiting for another send or a restart. The session is looked at again every minute and is not opened while it still waits (#15290) ([#16079](https://github.com/code-yeongyu/oh-my-openagent/pull/16079))
+- thread tools: a message a host had taken and then died holding is settled at its time-to-live even when nothing opens that session again, instead of staying claimed and arriving days late (#14558) ([#16079](https://github.com/code-yeongyu/oh-my-openagent/pull/16079))
+- thread tools: a message queued for a session while nothing ran is delivered when that session is started again, even when the engine's own wake tried to open it at the same moment; before, the session's start skipped it and it waited for another send (#15297) ([#16079](https://github.com/code-yeongyu/oh-my-openagent/pull/16079))
+- thread tools: when the always-on host belongs to another process, the engine attaches to it and says so once, instead of reporting a failed host ensure at every wake (#15435) ([#16079](https://github.com/code-yeongyu/oh-my-openagent/pull/16079))
+- A shared host no longer re-reads each session's whole transcript on every turn. The prompt-cache prewarm diagnostic and the memory bind retry read the session history through the engine's memoized fold, so a long session's transcript is parsed once per load instead of on every agent start, agent end and prompt (#15434). ([#16069](https://github.com/code-yeongyu/oh-my-openagent/pull/16069))
+- The built-in `github` skill's `pr.view` on an issue number says it is an issue and points to `issue.view` instead of reporting no pull request ([#16007](https://github.com/code-yeongyu/oh-my-openagent/issues/16007)). ([#16062](https://github.com/code-yeongyu/oh-my-openagent/pull/16062))
+- The built-in `github` skill reads the token again after a 401 and resends once, so a token rotated or refreshed during a long session keeps working without a restart ([#16007](https://github.com/code-yeongyu/oh-my-openagent/issues/16007)). ([#16042](https://github.com/code-yeongyu/oh-my-openagent/pull/16042))
+- A task child's thread (a subagent a task started) can be listed, read and sent to by its id or name, instead of answering `not_found`. ([#16037](https://github.com/code-yeongyu/oh-my-openagent/pull/16037))
+- The built-in `github` skill's `run.download` saves non-zipped artifacts, downloads only the newest of same-named artifacts from re-runs, and refuses two artifacts writing one path; `pr.diff` cuts on whole files, reports real bytes and names a diff too large for GitHub to render ([#16008](https://github.com/code-yeongyu/oh-my-openagent/issues/16008), [#16009](https://github.com/code-yeongyu/oh-my-openagent/issues/16009)). ([#16032](https://github.com/code-yeongyu/oh-my-openagent/pull/16032))
+- The built-in `github` skill's `pr.reviews` reads every review and thread instead of stopping at 100, `issue.view` on a pull request number says so, `issue.list` pages once and takes `@me`, and `search.issues` takes a sort order, keeps totals above 100 results and names a repository the token cannot search ([#16009](https://github.com/code-yeongyu/oh-my-openagent/issues/16009), [#16007](https://github.com/code-yeongyu/oh-my-openagent/issues/16007)). ([#16031](https://github.com/code-yeongyu/oh-my-openagent/pull/16031))
+- The built-in `github` skill's `release.create` uploads assets to a draft and publishes only after every upload succeeded; `release.view` finds draft releases; the token lookup retries after a failure, treats an empty `GH_TOKEN` as unset and says why `gh` gave no token; and the default repository is read from more remote forms (token URLs, ssh aliases and ports, `git://`, PR and issue links) ([#16010](https://github.com/code-yeongyu/oh-my-openagent/issues/16010), [#16007](https://github.com/code-yeongyu/oh-my-openagent/issues/16007)). ([#16029](https://github.com/code-yeongyu/oh-my-openagent/pull/16029))
+- The built-in `github` skill's `api.rest` follows download redirects without the token (text, or a file with `output`), takes number and boolean query values, and finds the list in a wrapped page when paginating (now `{ items, key, truncated }`); `run.dispatch` returns the run it created and takes boolean and number inputs; the skill's CLI prints only chosen fields with `--pick` and reads any text field from a file or stdin with `--<field>-file` ([#16012](https://github.com/code-yeongyu/oh-my-openagent/issues/16012)). ([#16028](https://github.com/code-yeongyu/oh-my-openagent/pull/16028))
+- The built-in `github` skill retries reads and GraphQL queries on server errors, dropped connections and broken responses (never writes), puts a timeout on every request, reports GraphQL and secondary rate limits as `rate_limited` (waiting them out when the reset is near), names the field and resource in validation errors and the path in GraphQL errors, and `api.graphql({ partial: true })` keeps the data a token can read ([#16007](https://github.com/code-yeongyu/oh-my-openagent/issues/16007)). ([#16023](https://github.com/code-yeongyu/oh-my-openagent/pull/16023))
+- The built-in `github` skill's `run.logs` no longer fails as a whole when one job's log is unavailable: that job reports its error and the others keep their lines. It reads any job, an earlier attempt or one step, as a head, a tail or in full, and can write each log to a file; an invalid `grep` is a usage error, and a run with no matching job says why. It now returns `{ repo, items }`. New `run.job` lists a job's steps ([#16008](https://github.com/code-yeongyu/oh-my-openagent/issues/16008)). ([#16021](https://github.com/code-yeongyu/oh-my-openagent/pull/16021))
+- The built-in `github` skill's `pr.merge` no longer throws after a merge that landed when the head branch was already deleted, keeps the subject and body for auto-merge, merges a PR that can already merge instead of failing to enable auto-merge, refuses an abbreviated head SHA before sending anything, and picks a merge method the repository allows. `pr.create` returns the created PR with warnings when a label or reviewer step fails. `pr.view` and `pr.list` return the merge commit, who merged, head and base SHAs and the auto-merge request, and `pr.list` says when its limit cut the list ([#16006](https://github.com/code-yeongyu/oh-my-openagent/issues/16006), [#16009](https://github.com/code-yeongyu/oh-my-openagent/issues/16009)). ([#16019](https://github.com/code-yeongyu/oh-my-openagent/pull/16019))
+- The built-in `github` skill's `pr.wait` and `pr.checks` judge each check by its newest run, so a cancelled run replaced by a passing re-run no longer fails a green PR. `pr.wait` no longer passes before CI has registered: inside `graceSeconds` a pass needs the same checks on two polls, and the base branch's required checks that have not reported count as pending. `run.wait` passes `neutral` and `skipped` runs and takes a minimum `attempt`. On the CLI, `pr wait`, `run wait` and `pr checks` now exit 1 on a failure and 8 on a timeout or pending check, as gh does, and an unknown input field names the closest known field ([#16005](https://github.com/code-yeongyu/oh-my-openagent/issues/16005), [#16007](https://github.com/code-yeongyu/oh-my-openagent/issues/16007)). ([#16017](https://github.com/code-yeongyu/oh-my-openagent/pull/16017))
+- GitHub skill list operations now return `{ ...scope, items, truncated }` across the SDK, CLI, and MCP ([#16004](https://github.com/code-yeongyu/oh-my-openagent/issues/16004)). ([#16004](https://github.com/code-yeongyu/oh-my-openagent/pull/16004))
+- OmO Native telemetry no longer loses a whole session's events when the telemetry collector is unreachable or slow at startup: registration is retried with backoff for the life of the process while events wait on disk, the first events of a slow start are kept, and session summaries are confirmed by the collector. ([#15978](https://github.com/code-yeongyu/oh-my-openagent/pull/15978))
+- `omo login`, `omo logout` and account calls on Windows are fast again: the custody log no longer runs the Windows owner-only protection on every new process, which spawned PowerShell each time. ([#15949](https://github.com/code-yeongyu/oh-my-openagent/pull/15949))
+- The `unspecified-low` category's Qwen fallback now runs `qwen3.8-max`, since the engine catalog retired `qwen3.8-max-preview`, at a thinking level each lane accepts: `xhigh` on the Qwen token plan, `high` on the Alibaba token plan (#15919) ([#15919](https://github.com/code-yeongyu/oh-my-openagent/pull/15919))
+- Test runs started from an agent shell no longer stop after the first file that imports the compiled entry: the test preload drops the OSC 7577 resume token that made it re-exec the test runner. (Test-only; [#15910](https://github.com/code-yeongyu/oh-my-openagent/pull/15910))
+- get.omo.dev installer: a freshly installed `omo` now wins in a new terminal over an older one (for example a bun-global `omo-ai` in `~/.bun/bin`). Every run, including a rerun of the same build, moves the installer's PATH block to the end of the shell profile, so a later line that prepends another directory no longer shadows it. Previously a run from a process that already had `~/.local/bin` on PATH, such as the desktop app's "Update omo", left the block where it was. After installing, the installer checks the PATH a new shell builds. If another `omo` still comes first, it prints that path and the `--remove-other-installs` flag, which works without a terminal. ([#15895](https://github.com/code-yeongyu/oh-my-openagent/pull/15895), fixes [#15894](https://github.com/code-yeongyu/oh-my-openagent/issues/15894))
+- Thread tools: when this device's device service asks for sign-in (`sign_in_required`), the answer now says why and gives the matching step: `omo remote bootstrap` when the service holds no device for a signed-in account (`not_adopted`), `omo login --replace` when the device was removed, `omo login` when the account service asks for a new sign-in. omo asks a 0.1.31+ device service for the reason. ([#15880](https://github.com/code-yeongyu/oh-my-openagent/pull/15880))
+- `omo` installed from npm or bun (`omo-ai`) starts on macOS and Linux when `node` is not on PATH, as long as bun is there. Before, it exited with `env: node: No such file or directory`, because bun 1.4 and npm 12 skip the install step that made it work without node. Every installed copy now prepares itself for a node-less start, and with neither runtime it prints one line naming the fix instead. `omo update`, the native installer and the install docs now use `bun add -g --trust omo-ai`, so a bun install works without node right away. ([#15876](https://github.com/code-yeongyu/oh-my-openagent/pull/15876), [#15865](https://github.com/code-yeongyu/oh-my-openagent/issues/15865))
+- The account custody log is owner-only on Windows too: its file and directory get an exact DACL for the user, and a log an older build left readable by others is re-secured. ([#15872](https://github.com/code-yeongyu/oh-my-openagent/pull/15872))
+- The SDK parity check's `config.revert` scenarios pass on Windows: the config fake now escapes a Windows home or agent dir that it puts back into a scenario's seeded JSON, so the edit record parses instead of answering `receipt_not_found`. ([#15867](https://github.com/code-yeongyu/oh-my-openagent/pull/15867))
+- The emergency-release test's fixture repository keeps LF line endings on Windows, where Git defaults to converting them to CRLF. (Test-only; [#15866](https://github.com/code-yeongyu/oh-my-openagent/pull/15866))
+- A remote `thread_send` to a live session whose rpc-host shard restarted no longer answers `not_found`: omo now pins device service 0.1.56, whose relay daemon dials a shard host again when it relaunches on the same socket. Refs [#15333](https://github.com/code-yeongyu/oh-my-openagent/issues/15333). ([#15864](https://github.com/code-yeongyu/oh-my-openagent/pull/15864))
+- Compiled omo binaries (releases and `omob` builds) advertise the embedded senpi CalVer in host `engineVersion` and `engineOrdinal`, so a host handoff orders them: an identical or newer release, and a source build to a release of the same or a later engine, no longer refuse `older_engine`. The omo release version remains in `serverVersion`. A host started by an earlier binary moves once with `omo host handoff --allow-downgrade`, keeping its sessions (#15771, #14314). ([#15861](https://github.com/code-yeongyu/oh-my-openagent/pull/15861))
+- A compiled-doctor test that pins the Linux platform no longer starts a real engine child on Windows, which left a runtime temp entry behind. (Test seam; [#15859](https://github.com/code-yeongyu/oh-my-openagent/pull/15859))
+- Browser skill: the BrowserSkill engine works again with an extension still on protocol 1.x. omowright 0.3.13 moved every install to the bsk 0.6.0 daemon, which refuses 1.x extensions, so the browser showed as disconnected. The bundled omowright 0.3.14 keeps the daemon on the release the connected extension speaks and moves an install back to 0.5.0 when its daemon is refusing a 1.x extension (code-yeongyu/omowright#405). ([#15856](https://github.com/code-yeongyu/oh-my-openagent/pull/15856))
+- `config.edit` on Windows refuses to write through a junctioned `.omo` directory (or any directory link in the edited file's path), as it already did for symbolic links. ([#15849](https://github.com/code-yeongyu/oh-my-openagent/pull/15849))
+- Two telemetry and QA-helper fixtures that test win32 path naming now hold on a real Windows file system. (Test-only; [#15845](https://github.com/code-yeongyu/oh-my-openagent/pull/15845))
+- The `omo doctor` goldens are deterministic on every platform: the compiled golden pins its platform, the npm launcher golden pins the Windows daemon line, and the fixture root is canonical, so Windows' short temp path no longer escapes normalization. (Test-only; [#15833](https://github.com/code-yeongyu/oh-my-openagent/pull/15833))
+- The device-service download test that pins the stall bound no longer runs real PowerShell on Windows inside its 2 s circuit breaker. (Test-only; [#15832](https://github.com/code-yeongyu/oh-my-openagent/pull/15832))
+- `diagnostics.run` through the omo SDK reads the platform its caller passes when it reports the daemon section, so on Windows it no longer always answers the Windows daemon line. ([#15831](https://github.com/code-yeongyu/oh-my-openagent/pull/15831))
+- Memory on Windows: memory git, and the reg, powershell and taskkill helpers, are now started only by an absolute path (git from PATH or the Git for Windows install location, the system tools from the Windows folder), never by a name Windows would look up in the memory folder first. A file named like git (`git.cmd`, `git.exe`) inside the memory folder no longer runs, and no longer hangs memory sync. ([#15819](https://github.com/code-yeongyu/oh-my-openagent/pull/15819), fixes [#12146](https://github.com/code-yeongyu/oh-my-openagent/issues/12146) and [#15784](https://github.com/code-yeongyu/oh-my-openagent/issues/15784))
+- Telemetry: PostHog no longer stores a duplicate `collector_` copy of events the client's own native sink already delivered — the OTLP sidecar marks records `native_delivered` while the native PostHog transport is live and the collector's relay skips mirroring them, cutting ~9.2M duplicate events a month. Sessions whose native sink never loads keep the collector copy, and the collector's storage and rollups are unaffected. ([#15816](https://github.com/code-yeongyu/oh-my-openagent/pull/15816))
+- `thread_create`'s `permission_preset` is typed as senpi's six approval modes instead of `never`, so the thread SDK and the omo SDK root accept a preset the tool already accepted at runtime. ([#15805](https://github.com/code-yeongyu/oh-my-openagent/pull/15805), fixes [#15765](https://github.com/code-yeongyu/oh-my-openagent/issues/15765))
+- `devices.rename` bounds the device name after trimming it, as `omo account sign-in` does, so a name of up to 128 characters with surrounding whitespace is accepted and sent trimmed. ([#15803](https://github.com/code-yeongyu/oh-my-openagent/pull/15803))
+- Browser skill: the BrowserSkill engine works again with BrowserSkill extension 0.6.0, which auto-updated to protocol 2.0 and could not connect to the 0.5.0 CLI the skill installed. The bundled omowright 0.3.13 installs CLI 0.6.0 and moves an existing 0.5.x install to it on the next connect, with a one-line notice (code-yeongyu/omowright#403). ([#15800](https://github.com/code-yeongyu/oh-my-openagent/pull/15800))
+- Threads: a `thread_send` retry to a held session on another device (an interrupted run, a Stop) now names the hold in its answer (`waiting_on: { kind: "hold" }`) like the first send did, instead of a plain queued receipt that read as delivered. ([#15794](https://github.com/code-yeongyu/oh-my-openagent/pull/15794))
+- `threads.create` in the thread SDK, the omo SDK and `omo thread create` delivers the first prompt of a thread it opens on another device as the person's own prompt, so it starts there instead of being refused with `sender_not_allowed`. ([#15786](https://github.com/code-yeongyu/oh-my-openagent/pull/15786))
+- A memory sync engine that was stopped no longer runs a cycle asked of it afterwards, so nothing is written back into a memory directory after shutdown, and a sync log sink that throws can no longer make starting memory sync throw (#15753, fixes #15752). ([#15753](https://github.com/code-yeongyu/oh-my-openagent/pull/15753))
+- Desktop memory sync: when no host CLI captured the private-descriptor table, registration removes `SENPI_PRIVATE_FDS` / `SENPI_PRIVATE_FDS_FINAL` from the environment at once, so a child process another extension spawns before the claim cannot inherit the declaration (#12057). ([#15741](https://github.com/code-yeongyu/oh-my-openagent/pull/15741))
+- memory sync: the 10 s bootstrap bound now covers loading the device-account sidecar, so a slow or stuck load still answers unavailable within the bound, and a channel claimed after it is closed (#12048) ([#15739](https://github.com/code-yeongyu/oh-my-openagent/pull/15739))
+- memory sync: turning sync off on this device now applies to the device's current sign-in, so signing in again as a new device on the same account is not left off by the old one's switch; an engine in another OmO process now stops when the service refuses it after this device was turned off, even if it was already showing that refusal; and the first status after updating no longer shows a stale "applied while offline" count from an older build (#14150) ([#15736](https://github.com/code-yeongyu/oh-my-openagent/pull/15736))
+- memory sync: when a sync failure keeps the same kind but its cause changes, the warning in the log now names the new cause instead of staying on the old one (#13689, #13694) ([#15734](https://github.com/code-yeongyu/oh-my-openagent/pull/15734))
+- memory sync: an edit left in an older sync journal that this device already holds no longer gets stuck and holds back every later edit to the same memory (#12547) ([#15728](https://github.com/code-yeongyu/oh-my-openagent/pull/15728))
+- thread tools: a message sent to a session on this machine is delivered after the host that had taken it exits mid-delivery. The next wake, or the next host's start, picks it up again instead of waiting for another send. A message past its time-to-live is dropped as expired instead of arriving late (#15712) ([#15727](https://github.com/code-yeongyu/oh-my-openagent/pull/15727))
+- memory sync: when the desktop's private memory-sync channel is unavailable, status and every sync request now name the reason (`private_channel_unavailable`, `port_absent`, `selection_failed`, `host_bootstrap_absent`) instead of answering `no_account` and logging `legacy_source` (#14472) ([#15725](https://github.com/code-yeongyu/oh-my-openagent/pull/15725))
+- Memory sync: a memory file replaced by a FIFO, socket or other special file no longer hangs a sync cycle. Landing and capture judge the file on the opened descriptor and refuse it as `non-regular-file`, so the cycle completes and later changes keep applying. Thanks @cynkai ([#12850](https://github.com/code-yeongyu/oh-my-openagent/pull/12850)). ([#15724](https://github.com/code-yeongyu/oh-my-openagent/pull/15724), fixes [#12575](https://github.com/code-yeongyu/oh-my-openagent/issues/12575))
+- Memory sync (Linux, Windows): a crash right after another device's delete of a file with a decomposed (NFD) name landed no longer leaves the file tracked and the memory folder dirty; the resumed cycle stages the delete at the spelling the file had. Thanks @surlymochan ([#12742](https://github.com/code-yeongyu/oh-my-openagent/pull/12742)). ([#15724](https://github.com/code-yeongyu/oh-my-openagent/pull/15724), fixes [#12158](https://github.com/code-yeongyu/oh-my-openagent/issues/12158))
+- memory sync (desktop): receiving a large sync frame from the desktop app no longer freezes OmO while it is buffered, and an error in one sync event handler no longer drops the whole desktop sync channel (#11797) ([#15721](https://github.com/code-yeongyu/oh-my-openagent/pull/15721))
+- `omo sync status` and the SDK's `sync.status` no longer show this device as syncing before it has joined the account's memory sync or after it turned sync off; the device's own state now decides its row (#15647). ([#15720](https://github.com/code-yeongyu/oh-my-openagent/pull/15720))
+- On a machine with the always-on session host unit installed (`omo remote bootstrap` / `enable`), `omo host ensure`, a plain `omo daemon run` and the thread tools' host ensure now start the operator host pinned like the unit's own, instead of a transient host that idle-exited after 15 minutes and left remote `thread_create` to that machine answering `host_unavailable` (#15718, fixes #15401). ([#15718](https://github.com/code-yeongyu/oh-my-openagent/pull/15718))
+- operator host: a session started before `omo update` no longer restarts the shared operator host from its own older runtime. The compiled entry passes the installed launcher's path to the engine as `OMO_INSTALLED_LAUNCHER`, and the operator host's ensure runs that launcher, so the host runs the installed version (#15673) ([#15716](https://github.com/code-yeongyu/oh-my-openagent/pull/15716))
+- host lifecycle: every supervisor and host child the compiled omo starts writes a `start` line and an `exit` line (reason `signal:SIGTERM`, `signal:SIGHUP`, `crash: <message>` or `exit:<code>`, with RSS and peak RSS) to `~/.omo/agent/rpc-host-daemon/host-exits.jsonl`; a host that ended without its exit line (SIGKILL, an OOM kill) is recorded as `vanished` by the next host that starts (#15673) ([#15716](https://github.com/code-yeongyu/oh-my-openagent/pull/15716))
+- thread: a control call repeated under the same `idempotency_key` through the thread SDK, the omo SDK's `threads.*` or `omo thread` now acts once and answers the first outcome, as the `thread_*` tools already did; a rename that reuses a key with other arguments answers `idempotency_conflict` (#14995) ([#15715](https://github.com/code-yeongyu/oh-my-openagent/pull/15715))
+- thread: a keyed control or `thread_create` refused before anything acted (`device_offline`, `not_found`, a thread with no live owner) no longer keeps that refusal under its key, so retrying with the same key once the device or thread is back runs the call (#14323) ([#15715](https://github.com/code-yeongyu/oh-my-openagent/pull/15715))
+- `thread_create` on another device whose route never lists the session it just opened no longer tries to end that session with a record the relay refuses, and no longer implies a clean-up that did not happen. It answers `host_unavailable` with `details.created: true`, the `thread` left on that device, `details.unload: "no_route"` and the `worktree` the session may still run in (kept, never removed), and its next step says to close that thread on the device itself. A record that names a session is never sent on a device's endpoint route: it is refused `invalid_record` before sending. (fixes [#15393](https://github.com/code-yeongyu/oh-my-openagent/issues/15393)) ([#15714](https://github.com/code-yeongyu/oh-my-openagent/pull/15714))
+- Memory sync now logs one counts-only line for every cycle that moved anything, and for idle cycles the first one and then every 60th, so a device's log tells an idle engine from a stuck one; no line names a file or its content (#13740). The desktop's status poll no longer logs a failing recovery-phrase check as a generic read on every poll: it warns once under its own path (#13617). ([#15713](https://github.com/code-yeongyu/oh-my-openagent/pull/15713))
+- memory sync: a keyring row the sync service answers inconsistently (its entries list and keys list disagree) now pauses sync as `server_inconsistent` instead of a sequence gap, holds at the row's own position, and is no longer re-read from the keys list every cycle while the answer stays the same (#15710) ([#15710](https://github.com/code-yeongyu/oh-my-openagent/pull/15710))
+- Sign-in: several omo sessions in one process that need the sign-in lock at the same time now take turns in that process instead of racing each other for the lock file, so a session no longer fails with a sign-in lock error while the lock keeps changing hands. A caller still fails with that error when another part of the same process keeps the lock for the whole wait. ([#15709](https://github.com/code-yeongyu/oh-my-openagent/pull/15709))
+- memory sync: an approval the service refuses after the pending device was shown now says why, with the same message and refusal code every other sync action gives (for example "This device was removed from your account"), instead of a generic "could not complete" (#13659, #13678) ([#15706](https://github.com/code-yeongyu/oh-my-openagent/pull/15706))
+- omo host ensure: with a private-descriptor table set (as the desktop does) and a host already serving the operator socket, `omo host ensure` no longer re-executes itself in an endless chain that exhausted memory; it reaches the engine once and answers with the running host's status (#15696) ([#15705](https://github.com/code-yeongyu/oh-my-openagent/pull/15705))
+- Memory sync status now says what is true. A memory file held back for being too large no longer makes sync report as failing: the engine reports it as held with the last sync time, and the desktop snapshot shows the device as synced (or never synced) with an added `held` object naming the files (#12392). A stable hold no longer rewrites the engine state on every idle cycle (#12393). A failure of the same kind with a different action, such as a git lock at another path, starts fresh instead of inheriting the old start time and attempt count, and the status hands each caller its own copy (#11759). The `sync` field of `omo.memory.status` now says why sync is paused (`refused: { seq, code }`) or unavailable (`unavailable: { code, reason, variable? }`), in OmO's own words (#11056). ([#15703](https://github.com/code-yeongyu/oh-my-openagent/pull/15703))
+- Memory sync: an `omo logout` that could not get the service to confirm the device revoke (offline, a server error, an uncertain refresh) no longer leaves that device's sync key in the account keyring with nothing left to remove it. Logout still tells you to remove the device on the Devices page of your OmO account; in addition, the revoke is now owed, and a later `omo login` on the same computer that the service accepts sends it with the new sign-in, after which a remaining member rotates the old key out. While the service still counts the old device as this computer's own, that sign-in is refused, so the Devices page stays the way to remove it. An owe is sent only for a device the signed-in account lists as this computer's kind of device, never at the cost of the sign-in: a revoke it cannot send is reported and tried again at the next sign-in (#12281). ([#13647](https://github.com/code-yeongyu/oh-my-openagent/pull/13647)) ([#15702](https://github.com/code-yeongyu/oh-my-openagent/pull/15702))
+- Memory sync: a recovery-phrase service-floor read that times out is now cancelled when the gate refuses, so a refused `omo sync enable` no longer waits on the leftover request before exiting (#13692). ([#15700](https://github.com/code-yeongyu/oh-my-openagent/pull/15700))
+- A device-service setup that `omo login` or `omo account sign-in` leaves to the background no longer fails without a trace. The background `omo remote enable` records that it started and how it ended, with an error code and a fixed message but no command output, in an owner-only file in the device-service state directory. If it failed, `omo remote status --json` answers `host_unavailable` with `details.reason: "service_setup_failed"`, the omo SDK's `deviceService.status` answers `state: "setup_failed"`, and `omo account show` includes `deviceServiceSetup`. Each carries the code and the next step (`Run omo remote enable.`). A run that died partway reads as `interrupted`, not failed, and any later successful enable clears the failure. ([#15698](https://github.com/code-yeongyu/oh-my-openagent/pull/15698))
+- The omo SDK's `threads.create`, `send`, `read` and `close` reach threads on another device through the SDK's own device service and sign-in, with no remote port from the caller and no internal import, instead of answering "Aliases and other devices need this device signed in" on a signed-in device. The device service is the one `deviceService.status` reads for the SDK's `home` and `env`, never this process's own; a `ports.remote` the caller passes still replaces it (#15691). ([#15691](https://github.com/code-yeongyu/oh-my-openagent/pull/15691))
+- A thread call that cannot reach another device now says why: `device_service_unavailable` when no device service answers (or the caller has none), `signed_out` when this device is not signed in, `relay_requires_paid_plan` on a plan without the relay, and `host_unavailable` naming any other relay state. `omo thread` and `omo remote` exit 3 for the first two, as they did when both were `host_unavailable`. ([#15691](https://github.com/code-yeongyu/oh-my-openagent/pull/15691))
+- A thread call that names another device (`<device>/<thread>`) when this device cannot read its account answers that cause (`signed_out`, `device_service_unavailable`, or `host_unavailable` with the relay's state) naming the device, instead of a `not_found` that hid the device; a bare name that matches nothing here is still `not_found`. ([#15691](https://github.com/code-yeongyu/oh-my-openagent/pull/15691))
+- device service: on a Linux machine with no polkit, signing in now brings the machine online. omo installs device service 0.1.55, which no longer fails its install there when linger is already on, names a failed service command in its error, and no longer leaves a file behind that made the next attempt fail (#15678) ([#15678](https://github.com/code-yeongyu/oh-my-openagent/pull/15678))
+- A send to a retired (closed) thread is refused `target_retired` naming the thread as the caller addressed it (`Thread qa-peer (<id>) was retired ...`) on every sender, through the one shared send path: the `thread_send` tool, `omo thread send` and the SDK's `threads.send` (#15660, fixes #15651, fixes #15637). ([#15660](https://github.com/code-yeongyu/oh-my-openagent/pull/15660))
+- `account.signIn` no longer waits forever on a sign-in process that ignores the stop signal: it is killed two seconds later. A failing `onUserCode` callback is now reported as that callback's failure (`internal_error`, reason `on_user_code_failed`) instead of as a process or network failure, and a device that was granted anyway still answers signed in. ([#15560](https://github.com/code-yeongyu/oh-my-openagent/pull/15560))
+- A `not_found` answer from the omo SDK names what was not found (the account or a device, in `details.resource`) instead of always saying "no such device". ([#15560](https://github.com/code-yeongyu/oh-my-openagent/pull/15560))
+- `thread_send` tells a refused sender to use the machine holding the thread or ask that device's owner to admit the sender. ([#15346](https://github.com/code-yeongyu/oh-my-openagent/pull/15346))
+- `thread_send` tells callers how to reopen a thread when a message is queued offline. ([#15308](https://github.com/code-yeongyu/oh-my-openagent/pull/15308))
+- A thread made by `thread_create` with a permission preset that asks (for example `read-only`) no longer hangs its turn when it calls a tool the preset would ask about. Nobody answers prompts in such a thread, so `thread_create` now opens every session with the engine's refusal label, here and on another device: the call returns a refusal the model can read and the turn completes. Needs a senpi engine with code-yeongyu/senpi#7270; an older engine ignores the label. ([#14674](https://github.com/code-yeongyu/oh-my-openagent/pull/14674)) ([#15166](https://github.com/code-yeongyu/oh-my-openagent/pull/15166))
+- Peer thread tools now answer `cancelled` when the host cancels a call. Cancelling during endpoint discovery, local authentication or attachment, or alias-token lookup sends no mutation and leaves the idempotency key reusable. The local host releases any attachment it acquired. If a remote open was already sent, the caller stops waiting but the run keeps its connection and records the result. A retry with the same key reports the open in progress or replays that result; it never opens a second thread. ([#14634](https://github.com/code-yeongyu/oh-my-openagent/pull/14634), fixes [#13426](https://github.com/code-yeongyu/oh-my-openagent/issues/13426)) ([#15166](https://github.com/code-yeongyu/oh-my-openagent/pull/15166))
+- A local `thread_create` whose thread host never registers the new session with this omo's gateway (a host still running an older omo than the caller) no longer answers `ok` with its first prompt stuck queued: it takes the prompt back, ends the session, removes the session file and the worktree and branch it made, claims no alias (an alias is claimed only once the create stands), and refuses `host_unavailable` with `details.reason: "control_endpoint_unregistered"`. ([#14648](https://github.com/code-yeongyu/oh-my-openagent/issues/14648)) ([#15166](https://github.com/code-yeongyu/oh-my-openagent/pull/15166))
+- `thread_close` on a thread nothing live holds, with messages this device's gateway holds for its wake, names them and drops nothing on a plain close, and drops and lists them in `dropped_deliveries` with `force` or `graceful`. ([#14648](https://github.com/code-yeongyu/oh-my-openagent/issues/14648)) ([#15166](https://github.com/code-yeongyu/oh-my-openagent/pull/15166))
+- `thread_read` of a thread with no live host scans at most 1 MiB from the end of its session file, with the window fixed before opening it. If a partial tail contains no displayable message, even when it ends in session bookkeeping, pass `error.details.next_cursor` as `cursor` to scan forward in bounded pages past oversized records. The tool, SDK, and `omo thread read` reject malformed cursors before looking up the thread. Status reads only file metadata. Tail cursors preserve the requested window and skipped-line counts, and reject file replacement or changes to the window content and parent links. ([#14452](https://github.com/code-yeongyu/oh-my-openagent/pull/14452)) ([#15166](https://github.com/code-yeongyu/oh-my-openagent/pull/15166))
+- `thread_create` on another device whose open was lost on the way (`idempotency_uncertain`, `request_gone`) no longer stays uncertain on every retry. The answer now names the thread the call's `idempotency_key` derives (`details.thread`, `details.device`) and, for a call that passed a key, says a retry under that key is safe (`details.retry_same_key_safe`). The retry adopts a session an earlier open did make (naming it and sending its prompt once), and when that device's engine creates sessions under the asked id and answers that it holds nothing under it, the retry opens the thread under the same id; the engine refuses a second session under one id, so a late-landing first open is adopted, never doubled. A retry whose first run left a worktree on that device opens in that worktree once the device proves nothing was made. (fixes [#15002](https://github.com/code-yeongyu/oh-my-openagent/issues/15002)) ([#15166](https://github.com/code-yeongyu/oh-my-openagent/pull/15166))
+- `thread_send` to a live thread on a busy device no longer answers `not_resumable` ("not running") when that device's host merely failed to route it: when the device says an engine runs the thread but routes no key to it, or does not answer whether it runs it, the send answers `host_unavailable` (`reason: "route_unlisted"`) with a retry, since nothing was sent and nothing shows the thread stopped. A send the device refused before any engine took it (`route_unlisted`, `host_not_answering`) no longer holds its `idempotency_key`: the advised retry under the same key is a fresh send, with or without its optional fields, instead of a replay of the refusal or `idempotency_conflict`. (fixes [#15004](https://github.com/code-yeongyu/oh-my-openagent/issues/15004)) ([#15166](https://github.com/code-yeongyu/oh-my-openagent/pull/15166))
+- Thread tools classify each lost-answer reason one way. A reason that says an answer from another device was lost after the request left this device (`request_gone`, `delivered_unconfirmed`, `reply_lost` and the rest of the device service's uncertain reasons) never says "this call changed nothing there" again: a `thread_send` whose state read before sending lost its answer is `idempotency_uncertain` with `details.sent: false` (read the thread before sending again), as a lost answer to the message itself is, and a `thread_read` whose answer was lost is `host_unavailable` with `details.effect: "unknown"`. `host_unavailable` with "changed nothing" (`details.effect: "none"`) is kept for refusals given before the request reached the device. (fixes [#15093](https://github.com/code-yeongyu/oh-my-openagent/issues/15093)) ([#15166](https://github.com/code-yeongyu/oh-my-openagent/pull/15166))
+- A message sent from another device to a parked thread whose last turn ended asking its owner a question now starts a turn: the wake carrier treats only an open question or permission dialog as waiting for a person, so it sends the engine's wake that drains the inbox instead of leaving the message queued with nothing running. ([#15171](https://github.com/code-yeongyu/oh-my-openagent/pull/15171)) ([#15166](https://github.com/code-yeongyu/oh-my-openagent/pull/15166))
+- `omo doctor --fix` on the standalone omo binary now runs the memory reflection-lock sweep, and `--fix --dry-run` previews it, as on the npm install. Before, both printed the plain doctor report and exited 0 without repairing anything; an extra argument is now refused with the usage line. ([#14984](https://github.com/code-yeongyu/oh-my-openagent/pull/14984), fixes [#14982](https://github.com/code-yeongyu/oh-my-openagent/issues/14982))
+- When another session changes a memory note you've read, the memory tool asks you to re-read it before editing, deleting, renaming, or changing its description. Inserting a block that is already present no longer saves a second copy (#13278). ([#14785](https://github.com/code-yeongyu/oh-my-openagent/pull/14785))
+- A damaged memory repository no longer prints a raw extension stack on every prompt: the session runs without memory and shows one notice pointing to `/memory doctor`, which now checks repository integrity and names the bad object with safe repair steps (#9768). ([#14776](https://github.com/code-yeongyu/oh-my-openagent/pull/14776))
+- A memory repository created by an older omo no longer keeps a stale pre-commit hook: every memory writer migrates omo-installed hooks to this release's script before committing, and a write refused by a hook no longer leaves the repository dirty (#12221). ([#14701](https://github.com/code-yeongyu/oh-my-openagent/pull/14701))
+- MCP 2026-07-28 sync review LOWs: the modern-metadata UnsupportedProtocolVersion error lists only 2026-07-28 as supported, a non-object `_meta` no longer turns a legacy request into an error, cancelled or timed-out skill-MCP requests leave the pending map, an unparseable HTTP body stays the server's answer, the legacy fallback fails closed when the SDK getters stop returning live objects, and a remembered legacy era is forgotten when its initialize never completes. ([#14700](https://github.com/code-yeongyu/oh-my-openagent/pull/14700))
+- macOS: the computer-use cursor overlay no longer shows up in Mission Control or App Exposé as an empty window labelled `omo`. It still follows you across Spaces and full-screen apps. ([#14695](https://github.com/code-yeongyu/oh-my-openagent/pull/14695))
+- The generated plugin outputs keep their recorded git index modes: a mode-only flip from a container regen (like the `install.mjs` 100755 drift in #12257's regen commit) now fails the new `generated-file-modes` test before it can ship silently, and the omo-senpi installer is tracked 100644 again. ([#14693](https://github.com/code-yeongyu/oh-my-openagent/pull/14693))
+- Memory's git calls keep memory's own pre-commit hook when the user's global git config sets `core.hooksPath`, and no longer stage into an index named by an inherited `GIT_INDEX_FILE` (#12367, #12368). ([#14692](https://github.com/code-yeongyu/oh-my-openagent/pull/14692))
+- `omo remote open` now requires `--project`: without it the command is refused as `invalid_arguments` naming the flag and opens nothing, instead of starting the session in the target device service's working directory (#13401). ([#14684](https://github.com/code-yeongyu/oh-my-openagent/pull/14684))
+- A one-shot session queues new facts without starting a background extraction that shutdown would immediately cancel. ([#14669](https://github.com/code-yeongyu/oh-my-openagent/pull/14669))
+- `omo remote` bootstrap now downloads the device service with a stall bound instead of one fixed 120 s total timeout, so a slow but progressing download of the ~90 MB service completes, and a body read that fails or stalls ends as a typed `download_failed` instead of an escaped error (#13223, #13224). ([#14661](https://github.com/code-yeongyu/oh-my-openagent/pull/14661))
+- `skills.enable` now limits the skills the host hands to the plugin as well, not only the ones found through the config-source path. A native skill outside the allowlist is no longer listed or loadable by the `skill` tool or `task`; an empty or missing allowlist changes nothing. ([#13379](https://github.com/code-yeongyu/oh-my-openagent/pull/13379), fixes [#8229](https://github.com/code-yeongyu/oh-my-openagent/issues/8229)) ([#14638](https://github.com/code-yeongyu/oh-my-openagent/pull/14638))
+- ulw-research states the data-first rule once. The Senpi copy again allows a mass-research dag node to return candidates in its handoff file. ([#13060](https://github.com/code-yeongyu/oh-my-openagent/pull/13060)) ([#14637](https://github.com/code-yeongyu/oh-my-openagent/pull/14637))
+- `thread_close` of a thread that an interactive terminal holds on another device now answers what a close on this device answers: `unsupported` with `retry_with: { graceful: true }` and a next step that works (close it with `graceful: true`, or interrupt its turn), with or without `force`. Before, the close fell through to `close_session`, which a terminal does not take, and told the caller to update omo on that device even when both devices ran the current omo. ([#14490](https://github.com/code-yeongyu/oh-my-openagent/pull/14490), fixes [#14478](https://github.com/code-yeongyu/oh-my-openagent/issues/14478))
+- `thread_close` of a thread whose engine predates graceful close names the reason: `details.reason: "engine_too_old"` with the engine's `engine_version` and `minimum_engine_version` (senpi 2026.11.19-4), instead of a bare `unsupported`. A terminal from before graceful close is answered this way for every close, since nothing else reaches its session. ([#14490](https://github.com/code-yeongyu/oh-my-openagent/pull/14490), fixes [#14446](https://github.com/code-yeongyu/oh-my-openagent/issues/14446))
+- `thread_list` lists `close` in the `controls` of a terminal thread whose terminal takes a graceful close, and in every host thread's, so the advertised controls match what `thread_close` accepts. ([#14490](https://github.com/code-yeongyu/oh-my-openagent/pull/14490), fixes [#15148](https://github.com/code-yeongyu/oh-my-openagent/issues/15148))
+- `omo remote interrupt` without `--json` now says what happened to the interrupted turn's background jobs, not only "Interrupted <device>/<session>.". It names the jobs it stopped, gives one line with the reason for each job it could not stop, and on a device whose engine predates the background stop it says those jobs were left running. `--json` is unchanged. ([#13760](https://github.com/code-yeongyu/oh-my-openagent/pull/13760))
+- Desktop memory sync: an engine that an npm `omo host ensure` starts with a `memory-sync` descriptor sends the bootstrap frame at startup, with no session open (#12705). The engine used to close that descriptor during startup; the fix is in the engine (code-yeongyu/senpi#6769), and omo picks it up with the senpi pin that carries it. ([#13663](https://github.com/code-yeongyu/oh-my-openagent/pull/13663))
+- Memory sync: if the outbox's `pending/` folder cannot be read (for example a permission error), the push now reports the error instead of silently skipping cleanup, which let old segment files pile up again. While pushes are frozen by the service, the freeze stays the status shown, whether or not anything is waiting to be sent, and the cleanup error goes to the memory log. Thanks @cynkai ([#12828](https://github.com/code-yeongyu/oh-my-openagent/pull/12828)). ([#13661](https://github.com/code-yeongyu/oh-my-openagent/pull/13661), fixes [#12506](https://github.com/code-yeongyu/oh-my-openagent/issues/12506))
+- Memory sync: a batch of many small items whose data came to just under 8 MiB could be refused by every other device as too large, because the size check counted only the item data and not the per-item header and file name each record carries. The check now counts what the receiving device counts, so a batch this device sends is never refused for size (#12306). ([#13660](https://github.com/code-yeongyu/oh-my-openagent/pull/13660))
+- The knip config comments in the seven computer-use v3 packages no longer name the old desktop SDK package path, so the no-legacy-edge guard passes again. No behaviour changes. ([#13361](https://github.com/code-yeongyu/oh-my-openagent/pull/13361))
+- Senpi edition: when a file's language server is not installed, the post-edit note now reads "LSP note for <file> (the edit itself is not affected)" instead of "LSP errors detected, please fix", so the agent no longer treats a missing tool as a defect in its edit. ([#13127](https://github.com/code-yeongyu/oh-my-openagent/pull/13127))
+- A parent's Stop no longer pauses background children that another live task host still holds. Before, a parent reloaded into a new process wrote those children as `paused` while their owner kept running them, and the Resume then filed them as `lost` ("still held by live host"), so they looked dead and were cancelled while still working. Such a child is now left to its owner. A child an older build already paused under a live owner comes out of the Resume as `owned_elsewhere`, is never filed as lost or ended, and a later Resume or session start retries it once its owner is gone. ([#12350](https://github.com/code-yeongyu/oh-my-openagent/pull/12350), part of [#12349](https://github.com/code-yeongyu/oh-my-openagent/issues/12349))
+- An authentication failure reported as a generic API error (for example an expired Claude Code OAuth session: `Failed to authenticate: OAuth session expired`) now engages the configured `fallback_models`, and a background task with no fallback left fails at once with the auth reason instead of idling until the 30-minute inactivity timeout. ([#12187](https://github.com/code-yeongyu/oh-my-openagent/pull/12187), fixes [#9320](https://github.com/code-yeongyu/oh-my-openagent/issues/9320))
+- The OpenCode TUI sidebar (`Agents`/`Jobs`/`Models`) updates while it is mounted instead of freezing on its first frame until a relayout: the view is a Solid signal the poll updates, and `solid-js` is external in the TUI bundle so the plugin and OpenTUI share one Solid runtime. ([#12180](https://github.com/code-yeongyu/oh-my-openagent/pull/12180), fixes [#7438](https://github.com/code-yeongyu/oh-my-openagent/issues/7438); port of #7460 by @MoerAI)
+- When two OmO Native or Codex hosts start against the same home at once (for example a desktop app's primary engine and its pre-warmed spare), the one that finds the other already migrating the configuration no longer shows a "Configuration migration is already running" warning; the other host finishes the migration. A stale lock, a damaged migration journal or a real migration failure still warns. ([#12137](https://github.com/code-yeongyu/oh-my-openagent/pull/12137), fixes [#12115](https://github.com/code-yeongyu/oh-my-openagent/issues/12115))
+- Reopening a session after a mid-turn quit no longer pauses parked children as though the user pressed Stop, and an interrupted child continues its turn instead of ending with "restored session has no assistant output". A real Stop still survives a reopen ([#11859](https://github.com/code-yeongyu/oh-my-openagent/pull/11859), [#11856](https://github.com/code-yeongyu/oh-my-openagent/issues/11856)).
+- A message sent to a background task right after a slow start reaches the running task at once. When a task's start took longer than a quarter second (common on Windows), a `task_send` sent the moment it came up could be reported as `queued` and reach the task only later, behind an empty queue. It now steers the running task directly; messages queued while a task is really still starting are delivered once, in order, as before. ([#10399](https://github.com/code-yeongyu/oh-my-openagent/issues/10399), [#10422](https://github.com/code-yeongyu/oh-my-openagent/pull/10422))
+- Senpi edition: ultrawork no longer arms on input the host attributes to an agent (a relayed lane report, a thread message, a subagent), even when that text mentions ulw mid-sentence; the same words typed by the user still arm, and hosts that send no attribution behave as before. ([#10100](https://github.com/code-yeongyu/oh-my-openagent/pull/10100))
+- The Codex installer no longer deletes a standalone `omo` binary it mistook for the legacy runtime wrapper. Reclamation now checks the whole-file marker header line instead of searching the entire file for the marker string, so the standalone installer binary (which embeds the installer module) at `~/.local/bin/omo` is left alone. Uninstall sweeps the same paths with the same check. The sweep's command-shim half had the same whole-file search, so a standalone binary embedding the shim marker was still removed; it now checks the shim marker's header line too. The link path's overwrite guard and the legacy component-bin removal use the same header check, so a marker-embedding file at a `.cmd` shim path is neither overwritten nor removed. ([#9701](https://github.com/code-yeongyu/oh-my-openagent/pull/9701)) Thanks to @feelgom for the fix.
+
+### Changed
+
+- The built-in `github` skill's instructions name the routes for rarely needed GitHub areas (rule suites, traffic, Pages, packages, runners and more) through `api.rest`, say what is not supported, and record why requests stay on REST API version 2022-11-28 ([#16014](https://github.com/code-yeongyu/oh-my-openagent/issues/16014)). ([#16036](https://github.com/code-yeongyu/oh-my-openagent/pull/16036))
+- The fleet SDK that eval cells load no longer offers `m.pushTree` / `m.pullTree` (directory tree transfer was removed upstream, and devices no longer serve it). The omo-relay skill now says how to move a folder: write one archive with `m.write` and unpack it with `m.shell`, read single files with `m.read`, or have the machine `git clone` the code. Fixes [#15903](https://github.com/code-yeongyu/oh-my-openagent/issues/15903). ([#15906](https://github.com/code-yeongyu/oh-my-openagent/pull/15906))
+- `omo` device-service status now reports the health of each engine endpoint: omo pins device service 0.1.57, which adds engine endpoint health to `status --json` and `status.get {engines:true}`. Refs [#15844](https://github.com/code-yeongyu/oh-my-openagent/issues/15844). ([#15889](https://github.com/code-yeongyu/oh-my-openagent/pull/15889))
+- omo-ai: the `omo-ai/sdk` and `omo-ai/remote` bundles are fully minified (-615 KB), and the payload cap moves from 30 to 31 MiB for the shipped SDK surface. ([#15862](https://github.com/code-yeongyu/oh-my-openagent/pull/15862))
+- Tests: the packed omo-ai SDK script test expects the terminal check's Windows answer (`platform_unsupported`) on Windows. No behavior change. ([#15850](https://github.com/code-yeongyu/oh-my-openagent/pull/15850))
+- The thread tools' input types, the resume answer, the located thread and a thread's worktree are now types-only modules: the thread inputs are plain TypeScript types pinned exactly to their schemas, so omo-ai can publish the thread contract's declarations without typebox or the engine. No runtime change. ([#15804](https://github.com/code-yeongyu/oh-my-openagent/pull/15804), part of [#15641](https://github.com/code-yeongyu/oh-my-openagent/issues/15641))
+- `omo-ai/sdk` loads its in-process `account.signIn` from the plugin's new sign-in runtime file instead of carrying the sign-in, device-service and remote-setup code itself, which makes the script bundle about 100 KB smaller. A sign-in file from another build is refused with `internal_error` (`details.reason: "runtime_file_mismatch"`, `details.file: "signIn"`) before anything signs in. ([#15803](https://github.com/code-yeongyu/oh-my-openagent/pull/15803))
+- Tests: the MCP env-grants lost-lock test no longer races the lock directory's removal, which turned dev red under load. No behavior change. ([#15775](https://github.com/code-yeongyu/oh-my-openagent/pull/15775))
+- Memory sync: tests now pin the 2,000-line bound where a body edit switches from whole-line merging to the character merge, and the in-code note states the line diff's real memory ceiling (about 32 MB). No behavior change. Thanks @cynkai ([#12820](https://github.com/code-yeongyu/oh-my-openagent/pull/12820)). ([#15733](https://github.com/code-yeongyu/oh-my-openagent/pull/15733), fixes [#12526](https://github.com/code-yeongyu/oh-my-openagent/issues/12526))
+- Memory sync: `omo sync approve` now checks that you are at a terminal this device admits before it starts approving a device, the same check `omo sync enable` and `omo sync recover` use, because accepting is the code comparison that keeps someone else from joining. In a terminal it does not admit (for example a multiplexer or a remote login on Linux), it shows no code, starts nothing and exits 2 with the terminals to use instead. ([#15729](https://github.com/code-yeongyu/oh-my-openagent/pull/15729), part of [#14957](https://github.com/code-yeongyu/oh-my-openagent/issues/14957))
+- memory sync: the request-header audit also catches an authorization header built from entry tuples, and the recovery-phrase reader documents exactly which buffers it zeroes (#13710, #14157) ([#15722](https://github.com/code-yeongyu/oh-my-openagent/pull/15722))
+- In an agent session, the omo SDK now refuses the calls that need a person's own intent: account calls to an account service the caller picked, a sign-in that replaces this machine's device, a new thread in a wider approval mode, registering a thread extension, and enrolling another machine. Run them yourself in a terminal outside an agent session. ([#15669](https://github.com/code-yeongyu/oh-my-openagent/pull/15669))
+- The omo SDK's `createOmoSdk` now refuses `ports` and `principal` options from its caller, as it already refused `cores`. Scripts and agent sessions that build the SDK keep their default access; only these options are no longer accepted. ([#15664](https://github.com/code-yeongyu/oh-my-openagent/pull/15664))
+- Internal: the omo SDK's access, account, config, device-service and devices types now live in their own files, so the SDK can later publish them to scripts without the engine. Nothing changes in how OmO behaves. ([#15661](https://github.com/code-yeongyu/oh-my-openagent/pull/15661))
+- `devices.rename` now refuses a device name that is empty, only whitespace or longer than 128 characters with `invalid_arguments`, before asking the account service, and sends the name trimmed: the bound `omo account sign-in` already applies to a device name. Such names used to be sent to the service as they were. It also honours the call's signal and `deadline_ms`: a cancelled call answers `cancelled` and one past its deadline answers `timeout`, where both used to be ignored. ([#15560](https://github.com/code-yeongyu/oh-my-openagent/pull/15560), fixes [#14523](https://github.com/code-yeongyu/oh-my-openagent/issues/14523))
+- The omo SDK's config file-system port, the one a script passes as a test double, is named `fileSystem` (it was `configFiles` on earlier heads of this change). The same port now carries the write side `config.edit` and `config.revert` use, and those two calls refuse a port that lacks any member before reading or writing anything. ([#15449](https://github.com/code-yeongyu/oh-my-openagent/pull/15449))
+- The account core (the device session, the credential store, the device-code and browser sign-in flows, device keys and the device keyring) moved from the OpenCode edition's `cli` directory into its own package, `@oh-my-opencode/account-core`, which both editions and the omo SDK import. No command, output or stored credential changes. ([#14998](https://github.com/code-yeongyu/oh-my-openagent/pull/14998), part of [#14364](https://github.com/code-yeongyu/oh-my-openagent/issues/14364))
+- The thread tools, `ThreadSdk`, the monitor target and `omo remote` resolve a thread address through one shared function with one policy (replies, the reply grant, workspace scope, `self`, text with a slash). Answers are unchanged. ([#13016](https://github.com/code-yeongyu/oh-my-openagent/issues/13016)) ([#14990](https://github.com/code-yeongyu/oh-my-openagent/pull/14990))
+- Memory sync: if you go back from 5.1.64 or later to an older release, the older release cannot push while any edit that was waiting to be sent when 5.1.64 or later last ran is still unsent. It still records new edits, but every push attempt fails until you upgrade again; the waiting edits are kept and go out then. Once those edits have been sent, the older release pushes normally (#12506). ([#13661](https://github.com/code-yeongyu/oh-my-openagent/pull/13661))
+
+### Added
+
+- The built-in `github` skill adds pull requests to the merge queue, commits file changes through the API without a checkout, manages sub-issues and milestones, writes line comments with suggestions and pending reviews, removes reviewers and assignees and sets the milestone in `pr.edit`, and closes, answers and deletes discussions ([#16013](https://github.com/code-yeongyu/oh-my-openagent/issues/16013)). ([#16035](https://github.com/code-yeongyu/oh-my-openagent/pull/16035))
+- The built-in `github` skill reads and triages Dependabot, code scanning and secret scanning alerts and security advisories, reads deployments and environments and approves pending deployments, manages repository and organization webhooks, searches users, stars repositories, and filters `run.list` by actor and creation date ([#16013](https://github.com/code-yeongyu/oh-my-openagent/issues/16013)). ([#16034](https://github.com/code-yeongyu/oh-my-openagent/pull/16034))
+- The built-in `github` skill reads and manages notifications, reads a repository's whole file tree in one request, an earlier run attempt, a run's timing and artifact list, collaborators and their permission, organization members and teams, reactions and an issue's timeline, a repository's merge settings, a release by id and generated release notes, approves fork runs and reads one label ([#16013](https://github.com/code-yeongyu/oh-my-openagent/issues/16013)). ([#16033](https://github.com/code-yeongyu/oh-my-openagent/pull/16033))
+- The built-in `github` skill lists, reads, creates and deletes branches and tags (`branch.*`, `tag.*`, delete needs a confirm), compares two refs (`repo.compare`), lists every comment of an issue or PR with ids (`issue.comments`) and reads or deletes one comment by id (`comment.view`, `comment.delete`) ([#16011](https://github.com/code-yeongyu/oh-my-openagent/issues/16011), [#16009](https://github.com/code-yeongyu/oh-my-openagent/issues/16009)). ([#16027](https://github.com/code-yeongyu/oh-my-openagent/pull/16027))
+- The built-in `github` skill reads commits and checks by ref: `commit.view`, `commit.list`, `commit.status`, `commit.checks` and `check.annotations`, so agents no longer need `gh api` for a commit's files, a commit list, a ref's statuses and check runs, or where a check failed ([#16011](https://github.com/code-yeongyu/oh-my-openagent/issues/16011)). ([#16020](https://github.com/code-yeongyu/oh-my-openagent/pull/16020))
+- When an agent runs the `gh` CLI from `bash` or an eval cell, OmO Native appends one short reminder to that result: use the built-in `github` skill instead, and report anything the skill lacks or breaks on to omo. The command still runs, the reminder appears at most once per agent run, and `github_cli_reminder.enabled: false` in `omo.jsonc` turns it off. ([#15998](https://github.com/code-yeongyu/oh-my-openagent/pull/15998))
+- omo SDK: `account.adopt` signs this device in with a sign-in another omo process hands over, and `account.credentials.handOver` shows the stored sign-in once on this machine's own terminal, after you type a confirmation code. Neither ever returns the secret, and a hand-over to another device is refused for now (#15798) ([#15798](https://github.com/code-yeongyu/oh-my-openagent/pull/15798))
+- The omo SDK spends a person's enrollment grant: `devices.enroll({ target, via: "invite", grant, session?, provider? })` mints the machine's single-use invite from the grant (`POST /v1/device-invites/grant`), signed with this device's registered key over the grant, the spending agent session and the box provider. `session` defaults to the agent session this process runs in (`PI_SESSION_ID`); a device name left out takes the grant's required prefix. The enrolled device records `grant: { id, session }`. The grant's refusals are typed answers (new registry codes `grant_unknown`, `grant_revoked`, `grant_expired`, `grant_exhausted`, `grant_name_prefix`, `grant_provider`), and every device invite refusal still applies. ([#15762](https://github.com/code-yeongyu/oh-my-openagent/pull/15762))
+- In an agent session (5.1's markers), `devices.enroll` via invite with a grant is admitted: the person-minted, bounded grant is the authorization and the service holds each spend to its bounds. Enrolling by code or by invite without a grant, and `devices.revoke`, stay a person's. ([#15762](https://github.com/code-yeongyu/oh-my-openagent/pull/15762))
+- The omo SDK's `sync.retirePin({ account })` now sets that account's memory-sync trust pin aside, as `omo account retire-sync` does, instead of answering `not_implemented`; a device with no pin for the account answers retired as well (#15745). ([#15745](https://github.com/code-yeongyu/oh-my-openagent/pull/15745))
+- omo SDK: scripts can import `createOmoSdk` from `omo-ai/sdk`. It gives the account, devices, device service and config calls plus the `sync` namespace, with typed declarations that need nothing else installed. Turning sync on, recovering it and choosing who owns a memory still need you at a terminal on the device (#15737) ([#15737](https://github.com/code-yeongyu/oh-my-openagent/pull/15737))
+- The device service client (`DeviceService`) can list the agent dirs this device's service scans (`endpoints()`, `endpoints.list`, device service 0.1.35+) and withdraw exactly one (`unregisterEndpoints(agentDir)`, `endpoints.unregister`), such as a test run's or a deleted profile's dir that would otherwise stay scanned. Only the registration changes; the directory itself is never touched. An `omo remote endpoints` command follows once the omo SDK has these calls. ([#15666](https://github.com/code-yeongyu/oh-my-openagent/pull/15666))
+- The omo SDK enrolls a machine without a code: `devices.enroll({ target, via: "invite" })` has the new machine make its device keys and report the public key, mints a device invite for exactly that key with this device's registered key, and has the machine redeem it, proving possession of the key, before the device service is set up and read back. The invite reaches the machine only on the redeem's stdin; it is never in argv, an environment variable, a log, an error or a returned value. Every mint and redeem refusal is a typed answer (new registry codes `invites_unavailable`, `invites_off`, `email_unverified`, `rate_limited`, `key_known`, `not_a_machine_device`, `access_not_open`, `clock_skew`, `invite_refused`, `target_omo_outdated`); a device limit or an existing device for the machine at redeem leaves the invite unspent. ([#15631](https://github.com/code-yeongyu/oh-my-openagent/pull/15631))
+- The SDK root answers `devices.revoke({ device, confirm_name })`: an id, name or unique prefix of six or more characters resolved by the one device resolver; an ambiguous reference, this device or a name that is not the device's current one revokes nothing, and the revoke counts only once the account no longer lists the device. ([#15631](https://github.com/code-yeongyu/oh-my-openagent/pull/15631))
+- The SDK root answers `account.signInCheck()` with `{ ready: true }`, the probe that `omo account sign-in --check` is on the command line: it touches nothing. A session is still held from it until the non-disclosure run for a session (A1b). ([#15631](https://github.com/code-yeongyu/oh-my-openagent/pull/15631))
+- `devices.revoke` honours its caller's `signal` and `deadline_ms` up to the DELETE: before the account is read and again before the DELETE they answer `cancelled` or `timeout` with nothing revoked; a DELETE already sent is waited for, so the answer says what the account did. ([#15631](https://github.com/code-yeongyu/oh-my-openagent/pull/15631))
+- Memory sync can be turned on through the omo SDK: the root answers `sync.enable`, only where the terminal check admits the terminal. It asks to confirm the account first, keeps the recovery phrase and its notices on that terminal, and hands the approval code to the caller to compare. `omo sync enable` renders the same call. ([#15605](https://github.com/code-yeongyu/oh-my-openagent/pull/15605))
+- Memory can be recovered with the recovery phrase through the omo SDK: the root answers `sync.recover`, only where the terminal check admits the terminal, asks to confirm the account first, and takes the phrase at the terminal, never as an argument. `omo sync recover` renders the same call and keeps today's behaviour. ([#15601](https://github.com/code-yeongyu/oh-my-openagent/pull/15601))
+- The omo SDK's `config` namespace can now change model routing and typed engine settings, and undo the change, without ever touching auth or key files.
+  - `config.edit({ file, edits, acknowledge? })` writes allowlisted keys to your omo config (`omo_user`, `omo_project`) or engine settings (`engine_global`, `engine_project`). It keeps comments and every untouched key, leaves a timestamped backup beside the file, and answers a receipt. It refuses before writing anything when a key is outside the allowlist, a value has the wrong shape, the file would no longer load, the file is a symlink, or the configuration check blocks the edit and you have not acknowledged that rule.
+  - `config.revert({ receipt })` restores the file from that backup, but only while the file is still exactly as the edit left it. Otherwise it answers `changed_since_edit` and leaves your later change alone. ([#15449](https://github.com/code-yeongyu/oh-my-openagent/pull/15449))
+- The omo SDK's `config` namespace can now explain model routing and engine settings and check routing edits before you make them, without ever showing a config file's secrets, free text or paths.
+  - `config.explain({ path })` shows the value and scope (user, project or global) of a category's or agent's `model`, `models`, `fallback_models`, `variant` or `reasoning`, or of a typed engine compaction or retry setting (`engine:` prefix). Any other key answers `path_not_allowed`; a value that looks like a credential answers `value_withheld`.
+  - `config.check({ edits? })` lists policy findings for the current files, or for the files as the edits would leave them, without writing anything.
+  - `config.modelSwaps({ session? })` lists a session's fallback model swaps, whether a fallback window is still open, and turns per model.
+  - `config.status()` also reports each builtin category's and agent's model chain and the engine's compaction and retry settings. ([#15298](https://github.com/code-yeongyu/oh-my-openagent/pull/15298))
+- `omo thread resume`, the thread SDK's `resume` operation, and `thread_create({ thread, resume: true })` can resume an interrupted session on the holding device without releasing a person's Stop. Remote routes that cannot prove guard support refuse instead of guessing. A send to an unanswered local holder reports that the message was not stored and must be sent again. A resume asks under its own permission, `thread_resume`, so a `thread_send` rule or a peer's reply allowance no longer covers it, and an `unattended` hold beside the interrupted run is lifted with it. ([#15280](https://github.com/code-yeongyu/oh-my-openagent/pull/15280))
+- The omo SDK root gains `threads.resume` for the same resume. It honours `signal` and `deadline_ms`. A stop before the resume request is sent answers `cancelled` or `timeout`; a stop after it answers `idempotency_uncertain`. ([#15280](https://github.com/code-yeongyu/oh-my-openagent/pull/15280))
+- Thread SDK: `backlog({ thread, caller, action, destination?, idempotency_key })` cancels or moves the pending deliveries of a session on this device without loading it, for a seat taken over while its old session is parked. `move` queues each line on the destination in order, with its sender, and the sender's idempotency key follows the line; `cancel` drops them. The answer names the cancelled ids, or each moved id with its new id. Only a script or a person may call it (sessions, connectors and the service are refused `caller_context_missing`); `caller` is a label kept with the recorded answer. A target that is loaded and mid-turn is refused `turn_active`, and one holding more than 128 queued lines `queue_full`, each with nothing changed; a repeat under the same key answers the same result and changes nothing. ([#15189](https://github.com/code-yeongyu/oh-my-openagent/pull/15189), fixes [#15187](https://github.com/code-yeongyu/oh-my-openagent/issues/15187))
+- The omo SDK answers every account call itself: `account.show`, `account.signInCheck`, `account.signOut`, `account.forget` and `account.store.status`, `enable` and `disable` are new, and `account.signIn` runs the device-code or the browser sign-in in the caller's process from the `omo-ai/sdk` entry, handing the codes to `onUserCode` only. `omo login`, `omo logout`, `omo whoami` and `omo account show|sign-in|forget|store` now print what those calls answer, with unchanged output and exit codes. ([#14996](https://github.com/code-yeongyu/oh-my-openagent/pull/14996), fixes [#14364](https://github.com/code-yeongyu/oh-my-openagent/issues/14364))
+- Signing in, signing out, forgetting this device and switching the keychain the sign-in lives in (`omo login`, `omo logout`, `omo account forget`, `omo account store enable|disable` and the SDK calls behind them) record each run in an owner-only custody log in the account home: who ran it, what it was and how it ended, never a credential or anything typed, kept 90 days. None of them waits on it. When the log cannot be written they print a note saying so. ([#14996](https://github.com/code-yeongyu/oh-my-openagent/pull/14996))
+- The omo SDK root's `devices.resolve` names a device as every device address does: its id, `here`, its name (case and width folded), or a unique id prefix of six or more characters. A name or prefix several devices share answers `ambiguous_target` with the candidates, each `{ device, name, online }` (an agent session's candidates carry `{ device, name }`) (the remote client's `devices.resolve` answered a shared name with `{ id, name }` candidates and its own message before; it now answers as the device resolver does, with `{ device, name, online }` and the resolver's message). An agent session's answer holds the device id only. ([#13016](https://github.com/code-yeongyu/oh-my-openagent/issues/13016)) ([#14990](https://github.com/code-yeongyu/oh-my-openagent/pull/14990))
+
+### Maintenance
+
+- Format the download-stats test (dev lint was red after #15999). ([#16018](https://github.com/code-yeongyu/oh-my-openagent/pull/16018))
+- The weekly download-stats job writes its counts to the run's job summary instead of sending them to PostHog; only the omo collector writes to PostHog (#15976). ([#15999](https://github.com/code-yeongyu/oh-my-openagent/pull/15999))
+- Add a source-level PostHog sink ratchet to CI so new direct senders and stale migration exemptions fail during the collector-only migration (#15977, #15976). Runtime telemetry behavior is unchanged. ([#15979](https://github.com/code-yeongyu/oh-my-openagent/pull/15979))
+
+### Security
+
+- `omo sync enable` now refuses under an agent session (`PI_CODING_AGENT`, `AI_AGENT` or `CI` set) or without a controlling terminal, before it opens any join request. Before, it still opened a join request and printed the approval code there, so a person approving on another device could not tell an agent had started it. Run it yourself in a terminal on this device, or use the OmO desktop app. ([#15605](https://github.com/code-yeongyu/oh-my-openagent/pull/15605))
+
 ## [5.1.90] - 2026-11-30
 
 ### Fixed

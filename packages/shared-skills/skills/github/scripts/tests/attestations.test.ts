@@ -76,7 +76,7 @@ describe("attestationOps", () => {
       dir,
     });
     expect(pathOf(seen[0]?.url ?? "")).toBe(
-      `/repos/acme/widgets/attestations/${encodeURIComponent(digest)}?predicate_type=https%3A%2F%2Fslsa.dev%2Fprovenance%2Fv1&per_page=30`,
+      `/repos/acme/widgets/attestations/${encodeURIComponent(digest)}?predicate_type=https%3A%2F%2Fslsa.dev%2Fprovenance%2Fv1&per_page=31`,
     );
     expect(seen[1]).toMatchObject({
       url: "https://blob.example/b.json.sn",
@@ -86,6 +86,7 @@ describe("attestationOps", () => {
       repo: "acme/widgets",
       digest,
       path: written,
+      truncated: false,
     });
     expect(out.items).toEqual([
       { repositoryId: 1, bundle: BUNDLE },

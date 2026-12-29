@@ -14,19 +14,30 @@ use crate::refs::Unresolved;
 use crate::session::{Session, NOT_OPEN};
 
 /// A backend without accessibility reads.
-const NO_READER: Refusal = Refusal::new(EngineCode::AxUnsupported, Reason::SnapshotUnsupported);
+pub(crate) const NO_READER: Refusal =
+    Refusal::new(EngineCode::AxUnsupported, Reason::SnapshotUnsupported);
 
 /// A null-mode `observe` is the v1 capture, which this session does not serve yet.
-const NO_CAPTURE: Refusal = Refusal::new(EngineCode::CaptureUnavailable, Reason::CaptureUnsupported);
+pub(crate) const NO_CAPTURE: Refusal =
+    Refusal::new(EngineCode::CaptureUnavailable, Reason::CaptureUnsupported);
 
 fn ax_node(token: String, read: &NodeRead) -> AxNode {
-    let bounds = read.bounds.unwrap_or(Rect { x: 0.0, y: 0.0, width: 0.0, height: 0.0 });
+    let bounds = read.bounds.unwrap_or(Rect {
+        x: 0.0,
+        y: 0.0,
+        width: 0.0,
+        height: 0.0,
+    });
     AxNode {
         reference: token,
         role: read.role.clone(),
         native_role: read.native_role.clone(),
         title: read.title.clone(),
-        value: if read.secure { None } else { read.value.clone() },
+        value: if read.secure {
+            None
+        } else {
+            read.value.clone()
+        },
         description: read.description.clone(),
         enabled: read.enabled.unwrap_or(true),
         focused: read.focused.unwrap_or(false),
@@ -40,7 +51,7 @@ fn ax_node(token: String, read: &NodeRead) -> AxNode {
 }
 
 impl Session {
-    fn object_mode(&self) -> Result<bool, Refusal> {
+    pub(crate) fn object_mode(&self) -> Result<bool, Refusal> {
         let opened = self.opened.as_ref().ok_or(NOT_OPEN)?;
         Ok(matches!(opened.report_mode, ReportMode::Object))
     }
@@ -51,11 +62,23 @@ impl Session {
         if !self.object_mode()? {
             return Err(NO_CAPTURE.into());
         }
-        let request = Request::read(params);
+        self.observe_request(&Request::read(params))
+    }
+
+    pub(crate) fn observe_request(&mut self, request: &Request) -> Result<Observation, Unresolved> {
         let settled = self.settle_before_read(&request.target, request.settle, None);
         let reader = self.backend.ax_reader().ok_or(NO_READER)?;
-        let mut packet = observe(&mut self.refs, reader, &request)?;
+        let read = observe(&mut self.refs, reader, request);
+        // A window that is gone takes no input again, so looking for it ends its stop too.
+        let gone = |unread: &Unresolved| unread.refusal.code == EngineCode::WindowNotFound;
+        if read.as_ref().err().is_some_and(gone) {
+            self.observed_target(&request.target);
+        }
+        let mut packet = read?;
         packet.settle = settled.as_ref().map(crate::settle::Settled::wire);
+        self.recheck_bound_handle()
+            .map_err(|refused| refused.refusal)?;
+        self.observed_target(&request.target);
         Ok(packet)
     }
 
@@ -64,7 +87,13 @@ impl Session {
     pub fn drill(&mut self, params: DrillParams) -> Result<Observation, Unresolved> {
         let object_mode = self.object_mode()?;
         let reader = self.backend.ax_reader().ok_or(NO_READER)?;
-        drill(&mut self.refs, reader, &params.reference, params.depth, object_mode)
+        drill(
+            &mut self.refs,
+            reader,
+            &params.reference,
+            params.depth,
+            object_mode,
+        )
     }
 
     /// The element a ref names, re-identified and read live.
@@ -75,7 +104,10 @@ impl Session {
         let object_mode = self.object_mode()?;
         let reader = self.backend.ax_reader().ok_or(NO_READER)?;
         let resolved = self.refs.resolve(&params.reference, object_mode, reader)?;
-        let generation = self.refs.generation(&resolved.window, resolved.generation).ok_or(Refusal::bare(EngineCode::StaleRef))?;
+        let generation = self
+            .refs
+            .generation(&resolved.window, resolved.generation)
+            .ok_or(Refusal::bare(EngineCode::StaleRef))?;
         Ok(ax_node(generation.token(resolved.index), &resolved.live))
     }
 
@@ -87,7 +119,10 @@ impl Session {
         let object_mode = self.object_mode()?;
         let reader = self.backend.ax_reader().ok_or(NO_READER)?;
         let resolved = self.refs.resolve(&params.reference, object_mode, reader)?;
-        let generation = self.refs.generation(&resolved.window, resolved.generation).ok_or(Refusal::bare(EngineCode::StaleRef))?;
+        let generation = self
+            .refs
+            .generation(&resolved.window, resolved.generation)
+            .ok_or(Refusal::bare(EngineCode::StaleRef))?;
         Ok(generation
             .entries
             .iter()

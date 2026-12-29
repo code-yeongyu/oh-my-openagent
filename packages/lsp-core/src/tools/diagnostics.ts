@@ -81,6 +81,7 @@ export async function executeLspDiagnostics(
         totalDiagnostics: output.totalDiagnostics,
         truncated: false,
         fileFailures: [...output.fileFailures],
+        ...(output.unconfirmedFiles.length ? { unconfirmedFiles: output.unconfirmedFiles } : {}),
       }
       return text(output.output, details)
     }
@@ -110,13 +111,14 @@ export async function executeLspDiagnostics(
     const total = diagnostics.length
     const truncated = total > DEFAULT_MAX_DIAGNOSTICS
     const limited = truncated ? diagnostics.slice(0, DEFAULT_MAX_DIAGNOSTICS) : diagnostics
-    const output =
+    const found =
       total === 0
         ? "No diagnostics found"
         : [
             ...(truncated ? [`Found ${total} diagnostics (showing first ${DEFAULT_MAX_DIAGNOSTICS}):`] : []),
             ...limited.map(formatDiagnostic),
           ].join("\n")
+    const output = result.unconfirmed === undefined ? found : `${result.unconfirmed.message}\n${found}`
     const details: LspDiagnosticsDetails = {
       filePath,
       severity,
@@ -124,6 +126,7 @@ export async function executeLspDiagnostics(
       diagnostics: diagnostics.map((diagnostic) => ({ file: absPath, diagnostic })),
       totalDiagnostics: total,
       truncated,
+      ...(result.unconfirmed === undefined ? {} : { unconfirmed: result.unconfirmed.message }),
     }
     return text(output, details)
   } catch (error) {

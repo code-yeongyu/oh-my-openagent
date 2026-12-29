@@ -5,10 +5,13 @@ import type { FieldSchema, Row } from "./schema"
 // property, nested object, optionality, bound and default. A declared projection is the only accepted difference.
 // Descriptions are prose and are not compared.
 
+type RequiredClause = { readonly required?: readonly string[]; readonly anyOf?: readonly RequiredClause[] }
+
 export type DiscoveredTool = {
   readonly name: string
   readonly parameters: {
     readonly properties?: Readonly<Record<string, FieldSchema>>
+    readonly allOf?: readonly RequiredClause[]
     readonly required?: readonly string[]
   }
 }
@@ -16,18 +19,39 @@ export type DiscoveredTool = {
 // Names a run-time declaration fills (`ext_<extension>_<tool>`): checked where they are declared, not here.
 const isPattern = (name: string): boolean => name.includes("<")
 
+// Every JSON Schema keyword here changes the accepted set, so a base/head change to any of them must be
+// reported (#15178). A keyword that changes acceptance but is not listed below is refused by the unknown-keyword
+// check instead of being ignored silently.
 const COMPARED = [
   "type",
   "const",
   "enum",
   "minimum",
   "maximum",
+  "exclusiveMinimum",
+  "exclusiveMaximum",
+  "multipleOf",
+  "pattern",
+  "patternProperties",
   "minLength",
   "maxLength",
   "minItems",
   "maxItems",
+  "minProperties",
+  "maxProperties",
   "default",
   "additionalProperties",
+  "oneOf",
+  "allOf",
+  "if",
+  "then",
+  "else",
+  "not",
+  "dependentRequired",
+  "dependentSchemas",
+  // The SDK's own keywords: a callback's arguments and answer, and an answer that carries nothing.
+  "x-callback",
+  "x-nothing",
 ] as const
 
 // A tool's parameters cut to the fields one binding reads, which is all that binding answers for.
@@ -36,11 +60,24 @@ export function readFields(
   reads: readonly string[],
 ): DiscoveredTool["parameters"] {
   const kept = new Set(reads)
+  const allOf = (parameters.allOf ?? []).flatMap((clause) => {
+    const required = clause.required?.filter((key) => kept.has(key))
+    // One alternative can satisfy the entire disjunction: retain all alternatives if this binding reads any.
+    const anyOf = clause.anyOf?.some((part) => part.required?.some((key) => kept.has(key))) ? clause.anyOf : undefined
+    return required?.length || anyOf ? [{ ...(required?.length ? { required } : {}), ...(anyOf ? { anyOf } : {}) }] : []
+  })
   return {
+    ...(allOf.length ? { allOf } : {}),
     properties: Object.fromEntries(Object.entries(parameters.properties ?? {}).filter(([name]) => kept.has(name))),
     required: (parameters.required ?? []).filter((name) => kept.has(name)),
   }
 }
+
+// Descriptions are prose and are deliberately not compared; no other key outside COMPARED is accepted (#15178).
+const PROSE = new Set(["description"])
+
+// The keys schemaDifferences handles structurally rather than as flat COMPARED values.
+const STRUCTURAL = new Set(["required", "properties", "items", "anyOf", ...COMPARED, ...PROSE])
 
 export function schemaDifferences(tool: unknown, sdk: unknown, path: string): string[] {
   if (typeof tool !== "object" || tool === null || typeof sdk !== "object" || sdk === null)
@@ -62,10 +99,29 @@ export function schemaDifferences(tool: unknown, sdk: unknown, path: string): st
     out.push(...schemaDifferences(props(a.properties)[key], props(b.properties)[key], `${path}.${key}`))
   if (a.items !== undefined || b.items !== undefined) out.push(...schemaDifferences(a.items, b.items, `${path}[]`))
   const variants = (value: unknown): unknown[] => (value as unknown[] | undefined) ?? []
+  const conjunction = (value: unknown) =>
+    variants(value)
+      .map((clause) => {
+        const c = clause as RequiredClause
+        return JSON.stringify([required(c.required), c.anyOf?.map((branch) => required(branch.required)).toSorted()])
+      })
+      .toSorted()
+  if (JSON.stringify(conjunction(a.allOf)) !== JSON.stringify(conjunction(b.allOf)))
+    out.push(
+      `${path}: allOf required constraints differ: ${JSON.stringify(conjunction(a.allOf))} vs ${JSON.stringify(conjunction(b.allOf))}`,
+    )
   const [left, right] = [variants(a.anyOf), variants(b.anyOf)]
   if (left.length !== right.length)
     out.push(`${path}: ${left.length} variants in the tool and ${right.length} in the SDK`)
   else for (const [i, variant] of left.entries()) out.push(...schemaDifferences(variant, right[i], `${path}|${i}`))
+  // A keyword this function does not model may still narrow the accepted set, so it is refused, never ignored (#15178).
+  const unmodeled = [...new Set([...Object.keys(a), ...Object.keys(b)])]
+    .filter((key) => !STRUCTURAL.has(key))
+    .toSorted()
+  for (const key of unmodeled)
+    out.push(
+      `${path}: keyword ${key} is not modeled by the parity gate (${JSON.stringify(a[key])} vs ${JSON.stringify(b[key])}); model it or remove it`,
+    )
   return out
 }
 
@@ -86,8 +142,10 @@ export function toolProblems(discovered: readonly DiscoveredTool[], rows: readon
     for (const { row, entry } of own)
       for (const field of entry.reads) {
         const projected = row.projection[field]
-        const widens = projected?.startsWith("widens:") === true
-        const sdkField = projected === undefined || widens ? field : projected
+        const widens =
+          projected?.startsWith("widens:") === true ||
+          (projected !== undefined && row.projection[projected]?.startsWith("widens:") === true)
+        const sdkField = projected === undefined || projected.startsWith("widens:") ? field : projected
         const path = `tool ${tool.name} (${entry.branch} -> ${row.sdk}) field ${field}`
         const sdkSchema = row.input.properties[sdkField]
         // A declared widening: the SDK takes more forms than the tool, and one of its variants is the tool's schema.
@@ -97,8 +155,27 @@ export function toolProblems(discovered: readonly DiscoveredTool[], rows: readon
           .toSorted((a, b) => a.length - b.length)[0]
         problems.push(...(best ?? [`${path}: the SDK declares a widening with no variant`]))
         // A branch is chosen by its presence predicate, so a field it requires present is required on that branch.
-        const toolRequired = tool.parameters.required?.includes(field) === true || entry.when.present.includes(field)
-        if (toolRequired !== row.input.required.includes(sdkField))
+        const spellings = [
+          sdkField,
+          ...Object.entries(row.projection)
+            .filter(([, v]) => v === sdkField)
+            .map(([a]) => a),
+        ].toSorted()
+        const group =
+          tool.parameters.allOf?.some(
+            (g) =>
+              JSON.stringify(g.anyOf?.map((c) => (c.required?.length === 1 ? c.required[0] : null)).toSorted()) ===
+              JSON.stringify(spellings),
+          ) === true
+        const toolRequired =
+          tool.parameters.required?.includes(field) === true ||
+          tool.parameters.allOf?.some((c) => c.required?.includes(field)) === true ||
+          group ||
+          entry.when.present.includes(sdkField)
+        const sdkRequired =
+          row.input.required.includes(sdkField) ||
+          (entry.when.present.includes(sdkField) && row.input.formRequired?.includes(sdkField) === true)
+        if (toolRequired !== sdkRequired)
           problems.push(`${path}: ${toolRequired ? "required" : "optional"} in the tool, not in ${row.sdk}`)
       }
   }

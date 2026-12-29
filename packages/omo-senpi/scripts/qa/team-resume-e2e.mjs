@@ -7,17 +7,17 @@
 // shutdown_request -> shutdown_response(approve) flow and proves it is NOT revived on resume.
 // Both lanes need revival enabled, so they seed their own omo.json (the lane default config pins
 // reattach_on_reconcile:false for the crash lanes).
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { existsSync, readFileSync, writeFileSync } from "node:fs"
 import { join, resolve } from "node:path"
 
-import { createSandbox, seedSandbox } from "./drive.mjs"
+import { cleanupSandbox, createSandbox } from "./drive.mjs"
 import {
   childSessionHasAssistant,
   pollUntil,
   revivedAfterSuspend,
   sessionIdFromEvents,
+  holdUntilFile,
   taskEventText,
-  waitForFileCommand,
 } from "./resume-e2e-runtime.mjs"
 import {
   discoverRunIds,
@@ -26,6 +26,7 @@ import {
   memberTaskId,
   readJsonIfPresent,
   runtimeDir,
+  seedTeamProject,
   sessionContainsText,
   taskRecord,
 } from "./team-e2e-support.mjs"
@@ -44,10 +45,7 @@ const toolCall = (name, args) => ({ type: "tool_call", name, arguments: args })
 const text = (value) => ({ type: "text", text: value })
 
 function seedResumeTeamProject(sandbox) {
-  seedSandbox(sandbox)
-  const omoDir = join(sandbox.cwd, ".omo")
-  mkdirSync(omoDir, { recursive: true })
-  writeFileSync(join(omoDir, "omo.json"), `${JSON.stringify(RESUME_TEAM_OMO_CONFIG, null, 2)}\n`)
+  seedTeamProject(sandbox, RESUME_TEAM_OMO_CONFIG)
 }
 
 function writeLaneLogs(outDir, name, result) {
@@ -62,6 +60,21 @@ function memberDeliveredFromLead(memberLog) {
   return memberLog
     .split(/\r?\n/)
     .some((line) => line.includes('"type":"team_message_delivered"') && line.includes('"from":"lead"'))
+}
+
+// A completed team member suspended on quit is not eagerly reattached at session_start; it is
+// revived lazily when post-resume mail arrives. Both eager reattach and post-suspend delivery +
+// reply prove the member resumed on the same task identity.
+function memberRevivedAfterSuspend(memberLog) {
+  if (revivedAfterSuspend(memberLog)) return true
+  const lines = memberLog.split(/\r?\n/).filter((line) => line.length > 0)
+  const suspendIndex = lines.findIndex((line) => line.includes('"type":"suspended"'))
+  if (suspendIndex < 0) return false
+  const afterSuspend = lines.slice(suspendIndex + 1)
+  return (
+    afterSuspend.some((line) => line.includes('"type":"team_message_delivered"') && line.includes('"from":"lead"')) &&
+    afterSuspend.some((line) => line.includes('"type":"team_message_sent"') && line.includes('"to":"lead"'))
+  )
 }
 
 function memberBooted(sandbox) {
@@ -97,7 +110,7 @@ async function runMemberResumeLane(senpiBin, outDir, startRun, checks) {
               members: [{ name: "quick", kind: "category", category: "quick", prompt: QUICK_PROMPT }],
             },
           }),
-          toolCall("bash", { command: waitForFileCommand(sentinel1) }),
+          holdUntilFile(sentinel1),
           text("lead run one settled, quitting"),
         ],
         quick: [text("quick ready and idle")],
@@ -117,7 +130,7 @@ async function runMemberResumeLane(senpiBin, outDir, startRun, checks) {
       seeded.booted === true &&
       afterQuit?.residency_state === "rpc_detached" &&
       afterQuit?.host_pid === undefined &&
-      typeof afterQuit?.pid === "number"
+      (typeof afterQuit?.pid === "number" || typeof afterQuit?.host_session?.socket === "string")
     const sessionId = sessionIdFromEvents(result1.events)
     const sentinel2 = join(sandbox.root, "team-release-2")
     const run2 = startRun({
@@ -133,7 +146,7 @@ async function runMemberResumeLane(senpiBin, outDir, startRun, checks) {
             to: "quick",
             message: `${LEAD2QUICK_TOKEN} revive handshake`,
           }),
-          toolCall("bash", { command: waitForFileCommand(sentinel2) }),
+          holdUntilFile(sentinel2),
           text("lead observed the post-resume member report"),
         ],
         quick: [
@@ -169,7 +182,7 @@ async function runMemberResumeLane(senpiBin, outDir, startRun, checks) {
     const leadSteerLanded = existsSync(leadReceipt) && readFileSync(leadReceipt, "utf8").includes("QUICK2LEAD")
     checks.resume_member_revived =
       result2.status === 0 &&
-      revivedAfterSuspend(memberLog) &&
+      memberRevivedAfterSuspend(memberLog) &&
       quickTaskAfter !== undefined &&
       quickTaskAfter === seeded.quickTask
     checks.resume_member_mailbox_identity =
@@ -203,7 +216,7 @@ async function runMemberResumeLane(senpiBin, outDir, startRun, checks) {
       )}\n`,
     )
   } finally {
-    rmSync(sandbox.root, { recursive: true, force: true })
+    cleanupSandbox(sandbox)
   }
 }
 
@@ -226,13 +239,13 @@ async function runShutdownLane(senpiBin, outDir, startRun, checks) {
             },
           }),
           toolCall("task_send", { team_run_id: "__TEAM_RUN_ID__", to: "quick", message: { type: "shutdown_request" } }),
-          toolCall("bash", { command: waitForFileCommand(sentinel1) }),
+          holdUntilFile(sentinel1),
           toolCall("task_send", {
             team_run_id: "__TEAM_RUN_ID__",
             to: "quick",
             message: { type: "shutdown_response", approve: true },
           }),
-          toolCall("bash", { command: waitForFileCommand(sentinel2) }),
+          holdUntilFile(sentinel2),
           text("shutdown lane settled, quitting"),
         ],
         // The member must be MID-TURN (running) when the approval lands: approving an already
@@ -306,7 +319,7 @@ async function runShutdownLane(senpiBin, outDir, startRun, checks) {
       !revivedAfterSuspend(logAfter) &&
       logAfter === logBefore
   } finally {
-    rmSync(sandbox.root, { recursive: true, force: true })
+    cleanupSandbox(sandbox)
   }
 }
 

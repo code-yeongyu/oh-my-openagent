@@ -65,6 +65,7 @@ describe("gist reads", () => {
       content: false,
     });
     expect(out).toEqual({
+      truncated: false,
       items: [
         {
           id: "g1",
@@ -86,13 +87,15 @@ describe("gist reads", () => {
               [node("g1", "misc", [{ name: "a.md", text: "nothing" }])],
               "c1",
             )
-          : page(
-              [
-                node("g2", "misc", [{ name: "b.md", text: "deploy steps" }]),
-                node("g3", "deploy notes", [{ name: "c.md", text: "" }]),
-              ],
-              "c2",
-            ),
+          : Reflect.get(Object(vars(req)), "after") === "c1"
+            ? page(
+                [
+                  node("g2", "misc", [{ name: "b.md", text: "deploy steps" }]),
+                  node("g3", "deploy notes", [{ name: "c.md", text: "" }]),
+                ],
+                "c2",
+              )
+            : page([node("g4", "misc", [{ name: "d.md", text: "" }])], null),
       ),
     ]);
     const out = await gistOps(gh).list.invoke({
@@ -101,7 +104,8 @@ describe("gist reads", () => {
       limit: 2,
     });
     expect(out.items.map((i) => i.id)).toEqual(["g2", "g3"]);
-    expect(seen).toHaveLength(2);
+    expect(out.truncated).toBe(false);
+    expect(seen).toHaveLength(3);
     expect(vars(seen[1])).toEqual({
       n: 100,
       after: "c1",

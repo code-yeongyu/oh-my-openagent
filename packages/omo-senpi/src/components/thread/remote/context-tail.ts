@@ -28,6 +28,7 @@ export function contextTail(
   leaf: string | null,
   complete: boolean,
   project: SessionProjector,
+  window: number = CONTEXT_TAIL_MESSAGES,
 ): TailStatus {
   if (leaf === null) return { kind: "closed", tail: { messages: [], revision: "" }, keepFrom: entries.length }
   const byId = new Map(entries.flatMap((entry) => (idOf(entry) === undefined ? [] : [[idOf(entry), entry] as const])))
@@ -61,13 +62,13 @@ export function contextTail(
   const recent = projected
     .filter((entry) => afterCompaction.has(entry.sourceEntry.id))
     .reduce((count, entry) => count + entry.messages.length, 0)
-  const tailIsRecent = recent >= CONTEXT_TAIL_MESSAGES
+  const tailIsRecent = recent >= window
   const closed = reachedRoot || complete || tailIsRecent || (firstKept !== undefined && onPath.has(firstKept))
   if (!closed) return { kind: "need_older" }
   return {
     kind: "closed",
     tail: { messages, revision: leaf },
-    keepFrom: keepFrom(entries, projected, tailIsRecent ? undefined : firstKept),
+    keepFrom: keepFrom(entries, projected, tailIsRecent ? undefined : firstKept, window),
   }
 }
 
@@ -79,16 +80,17 @@ function keepFrom(
   entries: readonly JsonObject[],
   projected: ReturnType<SessionProjector>,
   firstKept: string | undefined,
+  window: number,
 ): number {
   const needed = new Set<string>(firstKept === undefined ? [] : [firstKept])
   let counted = 0
-  for (let index = projected.length - 1; index >= 0 && counted < CONTEXT_TAIL_MESSAGES; index -= 1) {
+  for (let index = projected.length - 1; index >= 0 && counted < window; index -= 1) {
     const entry = projected[index]
     if (entry === undefined) continue
     needed.add(entry.sourceEntry.id)
     counted += entry.messages.length
   }
-  if (counted < CONTEXT_TAIL_MESSAGES) return 0
+  if (counted < window) return 0
   const oldest = entries.findIndex((entry) => needed.has(idOf(entry) ?? ""))
   return oldest === -1 ? 0 : oldest
 }

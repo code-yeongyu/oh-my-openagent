@@ -61,6 +61,11 @@ export const DevicesRevoke = Type.Object({
 })
 
 export const DeviceServiceStatus = None
+export const DeviceServiceEndpoints = None
+export const DeviceServiceUnregisterEndpoint = Type.Object({
+  agentDir: Id,
+  force: Type.Optional(Type.Boolean()),
+})
 export const DeviceServiceInfo = None
 export const DeviceServiceEnable = None
 export const DeviceServiceDisable = None
@@ -69,6 +74,25 @@ export const DeviceServiceSetControl = Type.Object({ on: Type.Boolean() })
 export const DeviceServiceWake = None
 export const DeviceServiceSetWake = Type.Object({
   on: Type.Union([Type.Boolean(), Type.Null()], { description: "null removes the stored value; the default applies." }),
+})
+// #16192: application topics on the device service's inbox. The topic follows the service's own name rule.
+const Topic = Type.String({
+  minLength: 1,
+  maxLength: 64,
+  pattern: "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$",
+  description: "1-64 letters, digits, '.', '_' or '-', starting with a letter or digit.",
+})
+export const DeviceServiceTopicsSend = Type.Object({
+  device: Type.String({
+    minLength: 1,
+    description: "The target device: its id, here, its name or a unique id prefix.",
+  }),
+  topic: Topic,
+  body: Type.Unknown({ description: "Any JSON value; the target's service stores it as sent." }),
+})
+export const DeviceServiceTopicsSubscribe = Type.Object({
+  topic: Topic,
+  afterSeq: Type.Optional(Type.Integer({ minimum: 0, description: "Deliver only messages after this seq (resume)." })),
 })
 export const DeviceServiceBootstrap = Type.Object({
   account: Type.Optional(Type.Unsafe<AccountShowResult>({ type: "object" })),

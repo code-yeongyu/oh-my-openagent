@@ -20,6 +20,11 @@ export declare class EventAssembler {
     constructor(emit: (event: LocalEvent) => void);
     watchListing(query_id: string, settle: Settle<ListingResult>, onRevision?: (revision: ListingRevision) => void): void;
     watchRead(query_id: string, attach: string, settle: Settle<ReadPage>): void;
+    drop(query_id: string): void;
+    openQueries(): {
+        readonly reads: number;
+        readonly listings: number;
+    };
     failAll(error: LocalApiError): void;
     accept(event: LocalEvent): void;
 }

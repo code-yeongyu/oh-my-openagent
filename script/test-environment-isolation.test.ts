@@ -166,7 +166,11 @@ describe("process.env replacement", () => {
 
   test("#given the repository's test sources #when scanned #then none assigns a new object to process.env", () => {
     const repoRoot = resolve(import.meta.dir, "..")
-    const tracked = execFileSync("git", ["ls-files", "-z"], { cwd: repoRoot, encoding: "utf8" }).split("\0")
+    const tracked = execFileSync("git", ["ls-files", "-z"], {
+      cwd: repoRoot,
+      encoding: "utf8",
+      maxBuffer: 64 * 1024 * 1024,
+    }).split("\0")
     // Everything that can run inside a bun test process: test files, shared test support, the root preloads
     // (test-setup.ts, test-env.ts, ...) and helpers under tests/ or __tests__/ directories.
     const testSource =

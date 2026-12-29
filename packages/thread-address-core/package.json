@@ -12,7 +12,7 @@
   },
   "types": "./src/index.ts",
   "scripts": {
-    "typecheck": "tsgo --noEmit -p tsconfig.json && tsgo --noEmit -p tsconfig.test.json",
+    "typecheck": "bun check --no-script --all -p tsconfig.json && bun check --no-script --all -p tsconfig.test.json",
     "test": "bun test src/*.test.ts"
   },
   "sideEffects": false

@@ -71,12 +71,10 @@ describe("the held-answers list (design lane ruling on T1a)", () => {
     expect(retirementProblems(HELD_ANSWERS, exportedIn)).toEqual([])
   })
 
-  test("#given the list #then it holds exactly the seven sites T1a closed, so adding or removing any entry fails here", () => {
+  test("#given the list #then it holds exactly the five sites still held, so adding or removing any entry fails here", () => {
     expect(Object.keys(HELD_ANSWERS).toSorted()).toEqual([
-      "handoff-exact-ambiguity",
       "remote-resolve-self",
       "remote-resolve-slash",
-      "remote-verbs-ended-row",
       "sdk-send-delivery-id",
       "send-derived-id-remote",
       "send-steer-fill-local",
@@ -97,8 +95,13 @@ describe("the held-answers list (design lane ruling on T1a)", () => {
 
   test("#given a list that grew, one that shrank early and one that outlived its rows #when compared #then each is named", () => {
     const unresolved = new Set(["threads.send", "threads.setModel", "threads.interrupt", "threads.close"])
-    const { "remote-verbs-ended-row": _verbs, ...withoutVerbs } = HELD_ANSWERS
-    expect(listProblems({ ...HELD_ANSWERS, "new-site": { rows: [] } }, unresolved)).toEqual([
+    const before = {
+      ...HELD_ANSWERS,
+      "handoff-exact-ambiguity": { rows: CEILING["handoff-exact-ambiguity"] },
+      "remote-verbs-ended-row": { rows: CEILING["remote-verbs-ended-row"] },
+    }
+    const { "remote-verbs-ended-row": _verbs, ...withoutVerbs } = before
+    expect(listProblems({ ...before, "new-site": { rows: [] } }, unresolved)).toEqual([
       "handoff-exact-ambiguity: its rows are cleared; the entry no longer applies",
       "new-site: not in the list T1a closed; a held answer is never added",
     ])

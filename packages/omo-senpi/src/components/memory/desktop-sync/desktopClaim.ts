@@ -11,7 +11,13 @@
 import type { Duplex } from "node:stream"
 import { attachDesktopSyncChannel } from "./channel"
 import type { DesktopSyncEngineWire } from "./desktopSyncAccount"
-import { MEMORY_SYNC_BOOTSTRAP_MS, MEMORY_SYNC_CHANNEL, type MemorySyncSelection } from "./hostSelection"
+import {
+  type BootstrapTimer,
+  MEMORY_SYNC_BOOTSTRAP_MS,
+  MEMORY_SYNC_CHANNEL,
+  type MemorySyncSelection,
+  systemBootstrapTimer,
+} from "./hostSelection"
 
 export type DesktopSyncAttachment =
   | { readonly kind: "connected"; readonly channel: DesktopSyncEngineWire }
@@ -19,16 +25,19 @@ export type DesktopSyncAttachment =
 
 export async function claimDesktopSync(options: {
   readonly take: (name: string) => Duplex | undefined
-  readonly attach: (stream: Duplex | undefined) => Promise<DesktopSyncAttachment>
+  readonly attach: (stream: Duplex | undefined, timer: BootstrapTimer) => Promise<DesktopSyncAttachment>
   /** The bootstrap exchange bound; every present port is answered within it (v11 section 7.3). */
   readonly attachDeadlineMs?: number
+  /** The bound's clock, handed on to the attach; the default is `systemBootstrapTimer`. */
+  readonly timer?: BootstrapTimer
 }): Promise<MemorySyncSelection> {
-  const pending = options.attach(options.take(MEMORY_SYNC_CHANNEL))
-  let timer: ReturnType<typeof setTimeout> | undefined
+  const timer = options.timer ?? systemBootstrapTimer
+  const pending = options.attach(options.take(MEMORY_SYNC_CHANNEL), timer)
+  let cancel = () => {}
   const expired = new Promise<"expired">((resolve) => {
-    timer = setTimeout(() => resolve("expired"), options.attachDeadlineMs ?? MEMORY_SYNC_BOOTSTRAP_MS)
+    cancel = timer.after(options.attachDeadlineMs ?? MEMORY_SYNC_BOOTSTRAP_MS, () => resolve("expired"))
   })
-  const attached = await Promise.race([pending, expired]).finally(() => clearTimeout(timer))
+  const attached = await Promise.race([pending, expired]).finally(() => cancel())
   if (attached === "expired") {
     // A late attachment is discarded: close it so the claimed channel cannot outlive the unavailable answer.
     void pending.then(
@@ -43,7 +52,11 @@ export async function claimDesktopSync(options: {
 }
 
 /** The engine's own claim: senpi's inherited descriptor and the framed desktop channel. */
-export async function claimInheritedDesktopSync(): Promise<MemorySyncSelection> {
+export async function claimInheritedDesktopSync(timer?: BootstrapTimer): Promise<MemorySyncSelection> {
   const { takeInheritedPrivateChannel } = await import("./privateFdsCapture")
-  return claimDesktopSync({ take: takeInheritedPrivateChannel, attach: attachDesktopSyncChannel })
+  return claimDesktopSync({
+    take: takeInheritedPrivateChannel,
+    attach: attachDesktopSyncChannel,
+    ...(timer && { timer }),
+  })
 }

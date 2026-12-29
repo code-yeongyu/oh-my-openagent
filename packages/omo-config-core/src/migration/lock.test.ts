@@ -10,6 +10,7 @@ function fileExistsError(path: string): Error {
 
 class ReleaseContentionFileSystem extends MemoryMigrationFileSystem {
   guardWriteAttempts = 0
+  blockGuardWrites = false
 
   constructor(private readonly releaseGuardAfterRead: boolean) {
     super()
@@ -26,7 +27,7 @@ class ReleaseContentionFileSystem extends MemoryMigrationFileSystem {
   override writeFileExclusiveSync(path: string, content: string): void {
     if (path.endsWith(".migration.lock.guard")) {
       this.guardWriteAttempts += 1
-      if (!this.releaseGuardAfterRead || this.guardWriteAttempts === 1) {
+      if (this.blockGuardWrites || (this.releaseGuardAfterRead && this.guardWriteAttempts === 1)) {
         this.files.set(path, `${JSON.stringify({ leaseExpiresAt: 1_000, pid: 99 })}\n`)
         throw fileExistsError(path)
       }
@@ -143,7 +144,7 @@ describe("acquireMigrationLock", () => {
     expect(fileSystem.existsSync(path)).toBe(false)
   })
 
-  test("#given persistent mutation guard contention #when release retries are exhausted #then the ownership-matched fallback removes the lock", () => {
+  test("#given persistent mutation guard contention #when release retries are exhausted #then the lock remains untouched", () => {
     // given
     const fileSystem = new ReleaseContentionFileSystem(false)
     const path = migrationLockPath(migrationFixture.env)
@@ -156,11 +157,12 @@ describe("acquireMigrationLock", () => {
     if (lock === null) throw new Error("Expected migration lock")
 
     // when
+    fileSystem.blockGuardWrites = true
     lock.release()
 
     // then
-    expect(fileSystem.guardWriteAttempts).toBe(6)
-    expect(fileSystem.existsSync(path)).toBe(false)
+    expect(fileSystem.guardWriteAttempts).toBe(7)
+    expect(fileSystem.existsSync(path)).toBe(true)
   })
 
   test("#given a stale mutation guard owned by a live process #when taking over and releasing #then the guard cannot wedge either mutation", () => {

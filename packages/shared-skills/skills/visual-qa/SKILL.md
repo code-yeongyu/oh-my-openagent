@@ -48,15 +48,19 @@ Under every capture name what it ran on: packaged app, dev server or fixture pag
 
 ### Machine pre-check - the detect SDK before any reviewer
 
-On a web surface, run the `frontend` skill's detect SDK on every enumerated page before capturing for reviewers (`frontend/references/perfection/detect.md`: `detectPage({ kind: "url", url }, { reflow: true })`, or `bun <frontend skill dir>/scripts/detect/cli.ts --reflow --json <url>`). It reads the rendered page and reports contrast against the painted background, the type scale and heading order, overflow at 320-1440 px under an unbroken stress string, and decoration and copy tells. An error or warning is a FAIL on the matching checklist item (E2 contrast, B8 type scale, A9 or A13 layout, F8/F9 surfaces and scaffolds, C4 wrapping) before either reviewer looks; fix it and rerun. Keep the JSON beside the captures and hand it to both reviewers as evidence. Advisories go to the verdict's taste findings.
+On a web surface, run the `frontend` skill's detect SDK on every enumerated page before capturing for reviewers (`frontend/references/perfection/detect.md`: `detectPage({ kind: "url", url }, { reflow: true })`, or `bun <frontend skill dir>/scripts/detect/cli.ts --reflow --json <url>`). It reads the rendered page and reports contrast against the painted background, the type scale and heading order, overflow at 320-1440 px under an unbroken stress string, hover/focus layout shifts (`hover-layout-shift`), and decoration and copy tells. An error or warning is a FAIL on the matching checklist item (E2 contrast, B8 type scale, A9 or A13 layout, G2/H5 state stability, F8/F9 surfaces and scaffolds, C4 wrapping) before either reviewer looks; fix it and rerun. Keep the JSON beside the captures and hand it to both reviewers as evidence. Advisories go to the verdict's taste findings.
 
 ### Capture hygiene - validate before dispatching reviewers
+
+For images delivered to people (chat, Slack, Notion or reports), render at `deviceScaleFactor: 2` with the same CSS viewport. Check that the PNG has twice the CSS width and height; never upscale a 1× frame. Keep device-emulation and reference-diff frames at their specified density.
 
 Before any reviewer sees an image, verify each capture yourself: the file signature matches its extension (a JPEG named `.png` is invalid), the frame is fully composited (no black or missing regions from the screenshot compositor), dimensions match the requested viewport, and the frame holds only the page - a capture showing the browser's tabs or address bar, or the capture tool's own UI, is a window grab, not evidence. It must also show the build, theme and state you meant: a blank window from the wrong build, an unpainted theme, or a locator that hit a caption instead of its control is an `[evidence]` defect, and any product finding read off it is withdrawn. A defective capture wastes an entire review round on the pipeline instead of the product - fix the capture tooling and re-shoot before dispatch, and record the tooling defect in the QA log instead of looping the reviewer on it.
 
 ### Web
 
 1. Capture the ACTUAL surface as a matrix, with omowright from js eval (the library is staged in the `browser` skill): the owned engine (`connectPipe` on a task-owned profile, `emulate`, then `page.screenshot()`) for anything unauthenticated, or the attached engine (`connectBrowserSkill()` → `session.screenshot()`) when the page needs the user's login — never a clone of, or a launch against, the user's live profile. For every enumerated page: 390 wide with true mobile emulation (`emulate(page, "iphone-14")`: DPR 3, mobile, touch, overlay scrollbars) and 1440 (`"desktop-1440"`), plus 1920 for page layouts; each in light AND dark; a scrolled-to-end viewport shot of anything that scrolls (sticky bars and tab bars show their defects there); and the interaction and motion frames below. Save PNGs, record their paths, close the browser or stop the session. `$SKILL_DIR/references/browser-setup.md` has the matrix loop, the colour-scheme and reduced-motion emulation, and the prerequisites.
+   Add a frame at each changed component's narrowest supported container width: collapse the sidebar or narrow the composer inside the desktop window. Record the container width in CSS pixels. For text-bearing components, capture that state with the longest realistic Korean string in the changed field.
+
 2. When a REFERENCE exists (the user's mock, a generated page snapshot, a Figma export, a source-site capture, a known-good baseline), capture it as PNG at the same viewport, scroll position, color mode, density, and state as its ACTUAL counterpart, keep any overview text or annotations next to it as part of the reference packet, and run the diff for each pair, keeping the JSON:
 
 ```
@@ -95,6 +99,8 @@ node script/qa/web-terminal-visual-qa.mjs --title "TUI Visual QA" \
    `terminal.txt`, `terminal-ansi.txt`, and `metadata.json`. Treat this as the
    standard TUI visual artifact pattern. Outside this repo, copy the pattern:
    real pty -> xterm.js in a browser -> PNG + metadata with cleanup receipt.
+
+   Inspect background block fills in the true-color PNG separately from text contrast. Flag a broad high-chroma fill that draws attention away from the active row or status; name the region. A small saturated accent that identifies a state is not the same defect.
 
 2. Run the width check on the produced text and keep the JSON:
 
@@ -142,7 +148,7 @@ This is the platform baseline, distilled from Apple's Human Interface Guidelines
 - A6 One scroll owner per region, no nested same-direction scrolling; a sticky or floating bar stays legible over whatever scrolls under it.
 - A7 Elements align to shared edges; gaps come from the spacing scale.
 - A8 Related items are visibly grouped; controls have clear space around them and between each other.
-- A9 One readable column at 390 with no horizontal scroll of primary content; nothing clips or overlaps at 1440/1920 or under empty, long-label and unbroken-string content.
+- A9 One readable column at 390 with no horizontal scroll of primary content; nothing clips or overlaps at 1440/1920 or under empty, long-label and unbroken-string content. In the narrow-container and Korean frames, hints and badges must clear the label and actions stay beside the controls they belong to.
 - A10 Content that continues out of view shows a cue (partial item, fade, chevron).
 - A11 (mac) Nothing important lives only at the window's bottom edge; the minimum window size keeps toolbar and content legible; the sidebar collapses when the window narrows.
 - A12 (web and app screens; N/A for a TUI, a printed page, or a figure) Layout contract: every changed screen or region has a `Layout:` line (in `DESIGN.md`, or in the change description when the project has none; the `frontend` skill's Brief step); the capture shows that pattern's structure; the logged owner is the region's main scroller in the probe output, every other scroller listed is nested inside it for its own content (a code block, a dropdown, a composer) or is named in the line too; none of the line's anti-patterns appear. A missing line, a different main scroller, an unexplained sibling scroller, or a present anti-pattern is a FAIL; a logged skip still owes the scroll-owner check.
@@ -194,7 +200,7 @@ This is the platform baseline, distilled from Apple's Human Interface Guidelines
 - F8 Browser surfaces carry the palette in both themes: text selection, caret, visible scrollbars, focus ring, link underline offset, and tabular numerals in changing or aligned numbers; none shows the browser default (select text and focus a field in the capture to prove it).
 - F9 None of the generated scaffolds: a kicker label above a heading, an icon tile stacked over a heading in a grid of same-size cards, a hero metric with no decision behind it, a card nested in a card, monospace used as a "technical" costume. One the brief or its chosen route asked for, recorded as such, passes.
 
-A13, B8, E7, F8 and F9 are adapted from the craft floor of [pbakaus/impeccable](https://github.com/pbakaus/impeccable) (Apache-2.0, Copyright 2025 Paul Bakaus); the license and the list of changes are in the `frontend` skill's `ATTRIBUTION.md` section 6.
+A13, B8, E7, F8 and F9 are adapted from the craft floor of [pbakaus/impeccable](https://github.com/pbakaus/impeccable) (Apache-2.0, Copyright 2025 Paul Bakaus); the license and the list of changes are in the `frontend` skill's `ATTRIBUTION.md` section 5.
 
 **G. Motion and feedback**
 - G1 Every animation has a cause - an interaction, a state change, an arrival; no motion on non-interactive elements, no hover that changes nothing, no permanent loop. A background the brief's ambience route asked for may loop on its decorative layer only while in view: it starts from an IntersectionObserver, stops off-screen and on visibilitychange, and paints one static frame under reduced motion (the `frontend` skill's `references/design/ambience-skill.md`).
@@ -210,7 +216,7 @@ A13, B8, E7, F8 and F9 are adapted from the craft floor of [pbakaus/impeccable](
 - H2 Loading shows something at once (placeholder or skeleton); a spinner only for waits past about one second, with a short specific description; an indicator that stops moving is a FAIL.
 - H3 Failure is reported next to the object with its cause; success is shown by the changed state; a toast only for outcomes not visible in place; no alert for routine or undoable actions and none at launch.
 - H4 Alerts: the title states the situation, the message is at most two short sentences, buttons are outcome verbs (not "OK"), Cancel is present whenever a destructive option exists, the destructive option is styled so, and the alert never scrolls.
-- H5 Every control shows hover (pointer), pressed, focused and disabled states; disabled is dimmed but legible; a toggle's on and off differ by more than colour.
+- H5 Every control shows hover (pointer), pressed, focused and disabled states; disabled is dimmed but legible; a toggle's on and off differ by more than colour; hovering or focusing a control never changes its layout box or shifts neighbours (`hover-layout-shift`: keep border width reserved at rest, never mutate padding, margin, font-weight, font-size, or letter-spacing on hover/focus).
 - H6 Sheets and modals: one at a time; always a visible way out (Cancel or Back beside Done); a grabber on resizable sheets; unsaved changes are confirmed before dismissal.
 - H7 Long operations are cancellable when safe; a cancel with consequences warns first.
 - H8 Permission and consent requests appear in context, not at launch unless core; a pre-prompt screen has one button that opens the system prompt and no exit that dodges it; the purpose text says what the data is for.

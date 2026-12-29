@@ -217,11 +217,5 @@
       "packages/thread-address-core/"
     ],
     "removedBy": "#14943 T2 (thread tools onto the SDK)"
-  },
-  "packages/omo-senpi/src/components/thread/tools/extension-tools.ts": {
-    "uses": [
-      "packages/thread-address-core/"
-    ],
-    "removedBy": "#14943 T2 (thread tools onto the SDK)"
   }
 }

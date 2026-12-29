@@ -10,6 +10,8 @@ import { TranscriptJournal, resolveMemoryIdentity, type TranscriptEntry } from "
 import { SettingsManager } from "../../senpi-test-runtime"
 import type { ComponentLogger } from "../../extension/types"
 import { createMemoryComponent } from "./index"
+import { withinMs } from "./kibitzer/sidecar.test-support"
+import { remainingTestTime } from "../../../../../test-support/test-deadline"
 import {
   componentContext,
   loadedMemoryConfig,
@@ -459,7 +461,19 @@ describe("session shutdown drain budget", () => {
     tempDirs.push(root)
     await writeFile(join(root, "memory"), "not a directory", "utf8")
     const pi = new MemoryFakeExtensionAPI()
-    const ctx = componentContext()
+    const base = componentContext()
+    // The reconcile runs after the settle returns (#12355): its failure log is the signal to await.
+    const failureLogged = Promise.withResolvers<void>()
+    const ctx = {
+      ...base,
+      logger: {
+        ...base.logger,
+        warn: (message: string, details?: unknown) => {
+          base.logger.warn(message, details)
+          if (message === "memory bind-time reconcile failed") failureLogged.resolve()
+        },
+      },
+    }
     createMemoryComponent({
       env: { OMO_MEMORY_HOME: join(root, "memory") },
       loadConfig: () => loadedMemoryConfig(memorySettings({ facts: { enabled: false, debounce_settles: 4 } })),
@@ -472,9 +486,12 @@ describe("session shutdown drain budget", () => {
     await pi.dispatch("input", { source: "interactive", inputId: "reconcile-input", text: "Continue." }, eventCtx)
     await pi.dispatch("input_disposition", { inputId: "reconcile-input", disposition: "started" }, eventCtx)
     await pi.dispatch("agent_settled", {}, eventCtx)
+    await withinMs(failureLogged.promise, "the detached reconcile failure log", remainingTestTime())
+    // The shutdown drain awaits the retired pass, so nothing it started outlives this test's memory home.
+    await pi.dispatch("session_shutdown", { type: "session_shutdown", reason: "quit" }, eventCtx)
 
     // then
-    expect(ctx.logs.filter((entry) => entry.message === "memory bind-time reconcile failed")).toHaveLength(1)
+    expect(base.logs.filter((entry) => entry.message === "memory bind-time reconcile failed")).toHaveLength(1)
   })
 
   test("#given a pre-drain await that never resolves #when it is raced detached #then the handler returns at the deadline with the budget warning and the steps after it still run", async () => {
@@ -603,6 +620,40 @@ describe("session shutdown drain budget", () => {
         },
       },
     ])
+  })
+
+  test("#given settles raced around the drain #when a post-drain settle exhausts the budget #then its warning lists every completed step", async () => {
+    // given
+    const order: string[] = []
+    const { logger, warningCalls } = recordingLogger()
+    let clock = 0
+    const input = { reason: "quit", sessionId: SESSION, deadlineAt: 1_000, now: () => clock } as const
+    const drain = createShutdownDrain({ logger, steps: recordingSteps(order) })
+
+    // when: the pre-drain settles complete, the drain completes its own steps, and the first
+    // post-drain settle finds the budget gone.
+    expect(await drain.raceDetached(input, "maintenance-settle", async () => {})).toBe(true)
+    expect(await drain.raceDetached(input, "status-settle", async () => {})).toBe(true)
+    await drain.run(input, { journalFlushed: true })
+    clock = 2_000
+    expect(await drain.raceDetached(input, "reflection-launch-settle", () => new Promise<void>(() => {}))).toBe(false)
+
+    // then: the budget warning names every step that completed before it (#11696), not only the
+    // settles raced after the drain.
+    const details = warningCalls.at(-1)?.details as { completedSteps?: string[] } | undefined
+    expect(details?.completedSteps).toContain("maintenance-settle")
+    expect(details?.completedSteps).toContain("status-settle")
+    expect(details?.completedSteps).toContain("journal-flush")
+    expect(details?.completedSteps).toContain("facts-enqueue")
+    expect(details?.completedSteps).toContain("skills-usage-flush")
+    expect(order).toEqual(["b", "c-prime"])
+
+    // and once the handler releases the record after its last settle, a later settle's warning
+    // starts from an empty record again: nothing of this session leaks into the next one (#11696).
+    drain.releaseDetached(SESSION)
+    expect(await drain.raceDetached(input, "memory-work-settle", () => new Promise<void>(() => {}))).toBe(false)
+    const afterRelease = warningCalls.at(-1)?.details as { completedSteps?: string[] } | undefined
+    expect(afterRelease?.completedSteps).toEqual([])
   })
 
   test("#given a step that rejects #when the drain runs #then the drain still completes the remaining steps", async () => {

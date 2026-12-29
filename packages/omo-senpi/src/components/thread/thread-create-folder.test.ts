@@ -97,9 +97,9 @@ describe("thread_create: the folder a new thread starts in", () => {
   test.each([
     ["an unknown device", "nope", {}, "not_found"],
     ["an offline device", "studio", { online: false }, "device_offline"],
-    ["no relay connection", "studio", { plan: "disconnected" }, "host_unavailable"],
+    ["no relay connection", "studio", { plan: "disconnected" }, "device_unavailable"],
     ["a plan without relay", "studio", { plan: "plan_required" }, "relay_requires_paid_plan"],
-    ["a device that never answers", "studio", { refuse: "request_timeout" }, "host_unavailable"],
+    ["a device that never answers", "studio", { refuse: "request_timeout" }, "device_unavailable"],
   ] as const)(
     "#given %s #when thread_create names it #then a typed code with a next_action, never internal_error",
     async (_label, device, options, code) => {

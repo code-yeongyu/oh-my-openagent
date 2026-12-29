@@ -64,7 +64,7 @@ describe("a person's send to a held session on another device", () => {
       })
       expect(await relayFor(a.remote).deliver(personSend("h1"))).toMatchObject({
         kind: "ok",
-        delivery: { kind: "queued", waiting_on: { kind: "hold", device: B_ROW.device } },
+        delivery: { kind: "follow_up", waiting_on: { kind: "hold", device: B_ROW.device } },
         delivery_id: "cm-h1",
       })
     },
@@ -74,7 +74,7 @@ describe("a person's send to a held session on another device", () => {
     const a = account({ engine: { ...ENGINE, streaming: false, pending: 0 }, promptResponse: queuedAdmission("q1") })
     expect(await relayFor(a.remote).deliver(personSend("q1"))).toMatchObject({
       kind: "ok",
-      delivery: { kind: "queued" },
+      delivery: { kind: "follow_up" },
       delivery_id: "cm-q1",
     })
   })

@@ -48,7 +48,6 @@ describe("Fable 5.2 routing across builtin lanes", () => {
     expect(lanes.map((lane) => lane.name).sort()).toEqual([
       "agent metis",
       "agent prometheus",
-      "category artistry",
       "category visual-engineering",
     ])
   })
@@ -61,7 +60,7 @@ describe("Fable 5.2 routing across builtin lanes", () => {
       const [fable52, fable51] = lane.chain.slice(head, head + 2)
       // then
       expect(fable51).toEqual({ ...fable52, model: "claude-fable-5-1" })
-      expect(["xhigh", "max"]).toContain(fable52?.variant)
+      expect(fable52?.variant).toMatch(/^(xhigh|max)$/)
     })
 
     test(`${lane.name} resolves to Fable 5.2 when the provider lists it`, () => {

@@ -18,6 +18,7 @@ import {
 import type { ReservationStatePort } from "./run-finalization"
 import { writeRunJsonAtomic } from "./run-artifacts"
 import { rmEfaultTolerant } from "../teardown.test-support"
+import { CHILD_CONFINEMENT_LOADED_FILENAME } from "./child-write-confinement"
 
 const roots: string[] = []
 export const PHASE_IDLE_MS = process.platform === "win32" ? 10_000 : 2_000
@@ -55,7 +56,12 @@ export async function reconciliationFixture(trigger: "step-count" | "dream" = "s
     getJournal: async () => journal,
     createRunId: () => "run-orphan",
     now: () => new Date("2026-08-10T00:00:00.000Z"),
-    launcherIdentity: async () => ({ pid: 111, hostname: "fixture-host", processStart: "launcher-start" }),
+    launcherIdentity: async () => ({
+      pid: 111,
+      hostname: "fixture-host",
+      machineId: null,
+      processStart: "launcher-start",
+    }),
   })
   const snapshot = await journal.captureReflectionSnapshot()
   if (snapshot === null) throw new Error("expected snapshot")
@@ -69,6 +75,7 @@ export async function reconciliationFixture(trigger: "step-count" | "dream" = "s
   const worktree = await createReflectionWorktree(repo, reserved.run.runId, identity.paths.worktrees)
   const runDir = join(identity.paths.reflection, "runs", reserved.run.runId)
   await mkdir(runDir, { recursive: true, mode: 0o700 })
+  await writeFile(join(runDir, CHILD_CONFINEMENT_LOADED_FILENAME), "")
   await writeRunJsonAtomic(join(runDir, "prelaunch.json"), {
     version: 1,
     runId: reserved.run.runId,

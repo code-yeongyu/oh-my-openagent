@@ -1,19 +1,20 @@
 //! `MacAx`: the macOS accessibility backend over one AX server. It implements the core
 //! [`AxReader`] (one attribute IPC per node, deadline-sliced children) for the walk.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use omo_computer_core::ax::{
     AxHandle, AxReader, NodeRead, RootRead, Slice, WindowKey, DEADLINE_MS,
 };
 use omo_computer_core::backend::{BackendResult, Refusal};
-use omo_computer_core::error::{EngineCode, Reason};
+use omo_computer_core::error::EngineCode;
 
 use super::attributes::{may_be_wrapper, node};
 use super::chromium;
 use super::handles::{Handles, Retained};
 use super::notifications::Surface;
 use super::seam::{Attributes, AxServer, Element, WindowOwner};
+use super::windows;
 
 /// Children one children IPC asks for.
 pub const CHILD_BATCH: u32 = 64;
@@ -23,7 +24,8 @@ pub struct MacAx<S> {
     pub(crate) server: S,
     pub(crate) handles: Handles,
     pub(crate) surface: Surface,
-    observed: BTreeSet<u32>,
+    /// The observed apps by pid, with their process start where it is known.
+    observed: BTreeMap<u32, Option<u64>>,
     /// Windows `(pid, process start, number)` whose empty tree was already woken once.
     woken: BTreeSet<(u32, u64, u32)>,
 }
@@ -34,7 +36,7 @@ impl<S: AxServer> MacAx<S> {
             server,
             handles: Handles::default(),
             surface: Surface::default(),
-            observed: BTreeSet::new(),
+            observed: BTreeMap::new(),
             woken: BTreeSet::new(),
         }
     }
@@ -48,9 +50,14 @@ impl<S: AxServer> MacAx<S> {
     }
 
     /// Registers the app's one observer (the eleven notifications) until a registration holds.
-    pub(crate) fn ensure_observed(&mut self, pid: u32) {
-        if !self.observed.contains(&pid) && self.server.observe(pid) {
-            self.observed.insert(pid);
+    /// Another process under the same pid, as `start` shows, needs its own.
+    pub(crate) fn ensure_observed(&mut self, pid: u32, start: Option<u64>) {
+        let is_observed = self
+            .observed
+            .get(&pid)
+            .is_some_and(|seen| start.is_none() || *seen == start);
+        if !is_observed && self.server.observe(pid) {
+            self.observed.insert(pid, start);
         }
     }
 
@@ -75,10 +82,7 @@ impl<S: AxServer> MacAx<S> {
         let not_found = Refusal::bare(EngineCode::WindowNotFound);
         let number: u32 = id.parse().map_err(|_| not_found.clone())?;
         let owner = self.server.window_owner(number).ok_or(not_found)?;
-        let element = self.server.window(owner.pid, number).ok_or(Refusal::new(
-            EngineCode::AxUnsupported,
-            Reason::SnapshotUnsupported,
-        ))?;
+        let element = windows::resolve(&mut self.server, owner.pid, number)?;
         Ok((number, owner, element))
     }
 
@@ -119,7 +123,7 @@ impl<S: AxServer> AxReader for MacAx<S> {
 
     fn root(&mut self, window: &str) -> BackendResult<RootRead> {
         let (number, owner, element) = self.window(window)?;
-        self.ensure_observed(owner.pid);
+        self.ensure_observed(owner.pid, Some(owner.process_start));
         let deadline = self.server.now_ms().saturating_add(DEADLINE_MS);
         let mut attributes = match self.server.read(element, omo_computer_core::ax::SLICE_MS) {
             Slice::Read(Some(attributes)) => attributes,

@@ -31,8 +31,8 @@ describe("formatFileChanges path display", () => {
     expect(createdLines("a\u0085b.ts")[2]).toBe(String.raw`  "a\u0085b.ts"  (+1)`)
     // #13304: a direction override is escaped too, through the shared helper.
     expect(createdLines("a\u202eb.ts")[2]).toBe(String.raw`  "a\u202eb.ts"  (+1)`)
-    expect(createdLines("a b.ts")[2]).toBe(String.raw`  "a b.ts"  (+1)`)
-    expect(createdLines("a b.ts")[2]).toBe(String.raw`  "a b.ts"  (+1)`)
+    expect(createdLines("a\u2028b.ts")[2]).toBe(String.raw`  "a\u2028b.ts"  (+1)`)
+    expect(createdLines("a\u2029b.ts")[2]).toBe(String.raw`  "a\u2029b.ts"  (+1)`)
   })
 
   test("#given a path with a quote and a control character #when formatting #then escapes both", () => {

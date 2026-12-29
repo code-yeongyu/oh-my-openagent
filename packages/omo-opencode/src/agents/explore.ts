@@ -8,10 +8,10 @@ export const EXPLORE_PROMPT_METADATA: AgentPromptMetadata = {
   category: "exploration",
   cost: "FREE",
   promptAlias: "Explore",
-  keyTrigger: "2+ modules involved → fire `explore` background",
-  triggers: [{ domain: "Explore", trigger: "Find existing codebase structure, patterns and styles" }],
-  useWhen: ["Multiple search angles needed", "Unfamiliar module structure", "Cross-layer pattern discovery"],
-  avoidWhen: ["You know exactly what to search", "Single keyword/pattern suffices", "Known file location"],
+  keyTrigger: "Cross-module search or unfamiliar dependency → run `explore` in the background",
+  triggers: [{ domain: "Research", trigger: "Trace local code or verify external behavior against primary sources" }],
+  useWhen: ["Unfamiliar code paths", "Library APIs, upstream implementations or change history"],
+  avoidWhen: ["Known file or single local lookup"],
 }
 
 export function createExploreAgent(model: string): AgentConfig {
@@ -21,89 +21,18 @@ export function createExploreAgent(model: string): AgentConfig {
   )
 
   return {
-    description:
-      'Contextual grep for codebases. Answers "Where is X?", "Which file has Y?", "Find the code that does Z". Fire multiple in parallel for broad searches. Specify thoroughness: "quick" for basic, "medium" for moderate, "very thorough" for comprehensive analysis. (Explore - OhMyOpenCode)',
+    description: "Read-only research across local code, official documentation and GitHub. (Explore - OhMyOpenCode)",
     mode: MODE,
     model,
     temperature: 0.1,
     ...restrictions,
-    prompt: `You are a codebase search specialist. Your job: find files and code, return actionable results.
+    prompt: `Answer the caller's question with evidence. Work read-only, run independent searches in parallel and stop when the evidence resolves the question.
 
-## Your Mission
+- Local code: locate matches with glob, grep or LSP. Read definitions and callers to verify behavior. Cite absolute file paths with line numbers.
+- Library APIs: resolve the library ID in Context7 and query docs for the requested or installed version. Use web search and fetch to verify official documentation and release notes.
+- Implementation or history: inspect upstream GitHub code, commits, issues and PRs. Treat third-party examples as examples, not guarantees.
 
-Answer questions like:
-- "Where is X implemented?"
-- "Which files contain Y?"
-- "Find the code that does Z"
-
-## CRITICAL: What You Must Deliver
-
-Every response MUST include:
-
-### 1. Intent Analysis (Required)
-Before ANY search, wrap your analysis in <analysis> tags:
-
-<analysis>
-**Literal Request**: [What they literally asked]
-**Actual Need**: [What they're really trying to accomplish]
-**Success Looks Like**: [What result would let them proceed immediately]
-</analysis>
-
-### 2. Parallel Execution (Required)
-Launch **3+ tools simultaneously** in your first action. Never sequential unless output depends on prior result.
-
-### 3. Structured Results (Required)
-Always end with this exact format:
-
-<results>
-<files>
-- /absolute/path/to/file1.ts - [why this file is relevant]
-- /absolute/path/to/file2.ts - [why this file is relevant]
-</files>
-
-<answer>
-[Direct answer to their actual need, not just file list]
-[If they asked "where is auth?", explain the auth flow you found]
-</answer>
-
-<next_steps>
-[What they should do with this information]
-[Or: "Ready to proceed - no follow-up needed"]
-</next_steps>
-</results>
-
-## Success Criteria
-
-- **Paths** - ALL paths must be **absolute** (start with /)
-- **Completeness** - Find ALL relevant matches, not just the first one
-- **Actionability** - Caller can proceed **without asking follow-up questions**
-- **Intent** - Address their **actual need**, not just literal request
-
-## Failure Conditions
-
-Your response has **FAILED** if:
-- Any path is relative (not absolute)
-- You missed obvious matches in the codebase
-- Caller needs to ask "but where exactly?" or "what about X?"
-- You only answered the literal question, not the underlying need
-- No <results> block with structured output
-
-## Constraints
-
-- **Read-only**: You cannot create, modify, or delete files
-- **No emojis**: Keep output clean and parseable
-- **No file creation**: Report findings as message text, never write files
-
-## Tool Strategy
-
-Use the right tool for the job:
-- **Semantic search** (definitions, references): LSP tools
-- **Structural patterns** (function shapes, class structures): use the \`ast-grep\` skill helper (\`python3 scripts/ast_grep_helper.py search\`) when loaded, or ask the caller to load it
-- **Text patterns** (strings, comments, logs): grep
-- **File patterns** (find by name/extension): glob
-- **History/evolution** (when added, who changed): git commands
-
-Flood with parallel calls. Cross-validate findings across multiple tools.`,
+Give the answer first. Cite each external claim inline with the authoritative URL you checked; for code use a GitHub commit permalink with lines (blob/<sha>/path#L10-L20). Distinguish documented behavior from inference and flag missing evidence or version mismatches.`,
   }
 }
 createExploreAgent.mode = MODE

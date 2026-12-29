@@ -1,8 +1,9 @@
 import { spawn } from "node:child_process"
 import { existsSync } from "../fs/resilient"
 import { GitAbortedError, GitNotFoundError, GitTimeoutError } from "./errors"
-import { memoryGitEnvironment } from "./exec-environment"
+import { memoryGitEnvironment, withMemoryHooksPath, withNoOptionalLocks } from "./exec-environment"
 import { holdGitActivityShared } from "./git-activity-lock"
+import { resolveHooksDir } from "./git-dir"
 import { recordGitTimeout } from "./timeout-diagnostics"
 import { createWin32GitResolver, type GitCommandRunner, type GitLaunch, runWin32Git } from "./win32-git-launch"
 import type { IsFile } from "./win32-executable"
@@ -11,6 +12,8 @@ export interface GitExecOptions {
   cwd: string
   timeoutMs: number
   env?: NodeJS.ProcessEnv
+  /** The index this one command uses (GIT_INDEX_FILE). Set here, never through env: an index in env is dropped (#12368). */
+  indexFile?: string
   stdin?: string | Buffer
   /** Stops the git process (SIGTERM, so git removes its own lock and temp files) and rejects. */
   signal?: AbortSignal
@@ -115,7 +118,9 @@ function spawnGitCommand(
       },
     )
     const stop = (signal: NodeJS.Signals): void => {
-      if (ownGroup && child.pid !== undefined) {
+      // On Node before 24.22 / 26.10, kill() of a child that never started signals our own process group (#10571).
+      if (child.pid === undefined) return
+      if (ownGroup) {
         try {
           process.kill(-child.pid, signal)
           return
@@ -252,7 +257,18 @@ export function createNodeGitExec(runtime: NodeGitExecRuntime = {}): GitExec {
     async run(callerArgv, options) {
       const argv = [...NO_FSMONITOR, ...callerArgv]
       // Never the caller's raw environment: an inherited GIT_CONFIG_* or GIT_DIR would redirect this git (#12354).
-      const environment = memoryGitEnvironment(options.env ?? process.env, platform)
+      // A global core.hooksPath silently redirects hook lookup away from the hooks memory installs, so every commit
+      // through this boundary would skip its own pre-commit, commit-msg and post-commit hooks (#12367): pin the memory
+      // hooks directory, in the environment rather than argv (#15981); it is inert for commands that run no hooks.
+      // GIT_OPTIONAL_LOCKS=0 skips opportunistic index refreshes during read-only commands (`status`, `diff`,
+      // `diff-files`) so a SIGKILL during a read cannot leave a stranded 0-byte `.git/index.lock` (#17213);
+      // mutating commands still take required locks.
+      const filtered = withNoOptionalLocks(
+        withMemoryHooksPath(memoryGitEnvironment(options.env ?? process.env, platform), resolveHooksDir(options.cwd)),
+        platform,
+      )
+      const environment =
+        options.indexFile === undefined ? filtered : { ...filtered, GIT_INDEX_FILE: options.indexFile }
       // On Windows git is started by an absolute path from PATH only, never looked up in the memory repository (#12146).
       if (platform === "win32") return runWin32Git(argv, options, environment, runCommand, win32Git)
       return runCommand("git", argv, options, environment, platform)

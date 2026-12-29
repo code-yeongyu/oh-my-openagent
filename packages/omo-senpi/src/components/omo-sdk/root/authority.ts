@@ -1,3 +1,4 @@
+import type { CallGate } from "./agent-gate"
 import type { OmoFailure, OmoPrincipal, RootCallKey } from "../contract"
 import { ROOT_CALL_ANSWERS } from "../contract/call-answers"
 import { OMO_CODE_REGISTRY, type OmoCode } from "../contract/codes"
@@ -65,4 +66,46 @@ export function boundaryRefusals(
     })
   }
   return refusals
+}
+
+export function inputFirstRefusal(principal: OmoPrincipal, key: RootCallKey): CallGate | undefined {
+  if (key !== "threads.read" && key !== "threads.handoff") return undefined
+  return (input) => preciseThreadRefusal(principal, key, input)
+}
+
+function preciseThreadRefusal(
+  principal: OmoPrincipal,
+  key: RootCallKey,
+  input: Readonly<Record<string, unknown>>,
+): OmoFailure["error"] | undefined {
+  if (key === "threads.read" && input.delivery_id !== undefined && principal.kind === "connector") {
+    const cell = PRINCIPAL_MATRIX.find((line) => line.slug === "receipt")?.cells.connector
+    if (cell?.outcome === "allow")
+      return {
+        code: "not_implemented",
+        message: "Connector-owned receipt reads require a trusted connector sender.",
+        next_action: "Use the sending session to query its own receipt.",
+      }
+  }
+  const slug =
+    key === "threads.read" && input.wait_ms !== undefined && input.delivery_id === undefined
+      ? "waiting-read"
+      : key === "threads.read" &&
+          (input.thread !== undefined
+            ? input.thread === "self"
+            : Object.hasOwn(input, "thread_id") && input.thread_id === "self")
+        ? "self-address"
+        : key === "threads.handoff" && input.match === "fuzzy"
+          ? "fuzzy-target"
+          : undefined
+  if (!slug) return undefined
+  const cell = PRINCIPAL_MATRIX.find((l) => l.slug === slug)?.cells[principal.kind]
+  if (cell?.outcome !== "refuse") return undefined
+  const code = cell.code as keyof typeof OMO_CODE_REGISTRY
+  return {
+    code,
+    message: `${key}: ${code}`,
+    next_action: OMO_CODE_REGISTRY[code].next_action,
+    details: { principal: principal.kind },
+  }
 }

@@ -9,7 +9,7 @@ import {
 } from "./device-service.ts"
 
 /** Why a connection to the device service's endpoint failed; the first word of the log line. */
-type ConnectFailure = "dead_endpoint" | "refused" | "unreadable" | "timed_out" | "failed"
+export type ConnectFailure = "dead_endpoint" | "refused" | "unreadable" | "timed_out" | "failed"
 
 const DEAD_ENDPOINT_CODES = new Set(["ENOENT", "ECONNREFUSED", "ECONNRESET", "EPIPE"])
 
@@ -35,6 +35,17 @@ export const connectOrNotRunning = async (
   connect: () => Promise<DeviceService>,
   log: ((line: string) => void) | undefined,
 ): Promise<DeviceService | "not_running"> => {
+  const service = await connectOrFailure(connect, log)
+  return "notHanded" in service ? "not_running" : service
+}
+
+/** omo#14471: an endpoint file was there, but the connection to it failed; `notHanded` is the typed cause. */
+export type NotHanded = { readonly notHanded: ConnectFailure; readonly detail: string }
+
+const connectOrFailure = async (
+  connect: () => Promise<DeviceService>,
+  log: ((line: string) => void) | undefined,
+): Promise<DeviceService | NotHanded> => {
   try {
     return await connect()
   } catch (error) {
@@ -42,7 +53,7 @@ export const connectOrNotRunning = async (
     // unreadable: its state dir or token could not be read safely; timed_out: it did not answer in time.
     const { cause, detail } = connectFailure(error)
     log?.(`OmO device service: ${cause}, treated as not running (${detail}).`)
-    return "not_running"
+    return { notHanded: cause, detail }
   }
 }
 
@@ -68,9 +79,24 @@ const readOnce = async <T>(
   const { signal } = options
   if (signal?.aborted === true) return "no_answer"
   if (!existsSync(deviceServiceEndpointPath(options.stateDir))) return "not_running"
-  const aborted = new Promise<"no_answer">((resolve) =>
-    signal?.addEventListener("abort", () => resolve("no_answer"), { once: true }),
-  )
+  // The caller's signal can outlive many reads: this read's listener leaves it once the read is answered.
+  let onAbort = (): void => undefined
+  const aborted = new Promise<"no_answer">((resolve) => {
+    onAbort = () => resolve("no_answer")
+    signal?.addEventListener("abort", onAbort, { once: true })
+  })
+  try {
+    return await readConnected(options, read, aborted)
+  } finally {
+    signal?.removeEventListener("abort", onAbort)
+  }
+}
+
+const readConnected = async <T>(
+  options: OneShotOptions,
+  read: (service: DeviceService) => Promise<T>,
+  aborted: Promise<"no_answer">,
+): Promise<T | "not_running" | "no_answer"> => {
   const connecting = (
     options.connect ??
     (() => connectDeviceService({ version: options.version, stateDir: options.stateDir, background: true }))
@@ -127,10 +153,11 @@ export const handDeviceKeys = async (options: {
   readonly when: "always" | "not_adopted"
   /** One line when an endpoint file is there but no service answers it. */
   readonly log?: (line: string) => void
-}): Promise<"adopted" | "already_adopted" | "not_running"> => {
+}): Promise<"adopted" | "already_adopted" | "not_running" | NotHanded> => {
+  // No endpoint file: no service is installed here, so there is nothing to hand over and nothing to report.
   if (!existsSync(deviceServiceEndpointPath(options.stateDir))) return "not_running"
-  const service = await connectOrNotRunning(options.connect, options.log)
-  if (service === "not_running") return "not_running"
+  const service = await connectOrFailure(options.connect, options.log)
+  if ("notHanded" in service) return service
   try {
     if (options.when === "not_adopted" && adopted(await service.status())) return "already_adopted"
     await service.adopt(options.credential)

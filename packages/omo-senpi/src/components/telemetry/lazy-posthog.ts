@@ -5,6 +5,7 @@ import type {
   TelemetryTransportFactory,
 } from "@oh-my-opencode/telemetry-core"
 import { createConsentGatedFetch } from "@oh-my-opencode/telemetry-core/injected"
+import { withOtlpTransport } from "./otlp-leg"
 
 type PostHogRuntime = { readonly createDefaultPostHogTransport: TelemetryTransportFactory }
 export type { PostHogRuntime }
@@ -161,127 +162,6 @@ export function createLazyPostHogTransportFactory(input: LazyPostHogOptions = {}
         await target?.shutdown()
       },
     }
-    return input.loadOtlp === undefined ? posthog : withOtlpTransport(posthog, input)
-  }
-}
-
-/** Neither asynchronous branch can hold up the other, including while its import is still pending. */
-function withOtlpTransport(posthog: TelemetryTransport, input: LazyPostHogOptions): TelemetryTransport {
-  // The native client already bounds shutdown at one second; OTLP startup gets only half of it.
-  const timeoutMs = input.timeoutMs ?? 1_000
-  const now = input.now ?? Date.now
-  let target: TelemetryTransport | undefined
-  let starting: Promise<TelemetryTransport | undefined> | undefined
-  let retryAt = 0
-  let attempt = 0
-  let closed = false
-  const queued: TelemetryCaptureMessage[] = []
-  const report = (error: unknown): void => {
-    input.diagnostics?.({
-      event: "telemetry_otlp_send_failed",
-      source: input.source ?? "omo-telemetry",
-      error,
-      errorKind: error instanceof Error ? "error" : "non_error",
-    })
-  }
-  const allowed = (): boolean => {
-    try {
-      return input.consent?.() ?? true
-    } catch {
-      return false
-    }
-  }
-  const within = async <T>(operation: Promise<T>, fallback: T, boundMs = timeoutMs): Promise<T> => {
-    let timer: ReturnType<typeof setTimeout> | undefined
-    try {
-      return await Promise.race([
-        operation,
-        new Promise<T>((resolve) => {
-          timer = setTimeout(() => resolve(fallback), boundMs)
-        }),
-      ])
-    } finally {
-      clearTimeout(timer)
-    }
-  }
-  const forward = (message: TelemetryCaptureMessage): void => {
-    if (!allowed()) return
-    try {
-      target?.capture(message)
-    } catch (error) {
-      report(error)
-    }
-  }
-  const captureOtlp = (message: TelemetryCaptureMessage): void => {
-    if (closed || input.isOtlpEvent?.(message.event) === false || !allowed()) return
-    if (target !== undefined) return forward(message)
-    if (now() < retryAt) return
-    if (queued.length === MAX_PENDING_CAPTURES) queued.shift()
-    queued.push(message)
-    if (starting !== undefined) return
-    const currentAttempt = ++attempt
-    starting = within(
-      Promise.resolve()
-        .then(() => input.loadOtlp?.(message))
-        .then(async (value) => {
-          if (closed || currentAttempt !== attempt) {
-            // A timed-out import may finish later. Dispose it instead of starting a sender after shutdown.
-            await value?.shutdown()
-            return undefined
-          }
-          // Null is the adapter's settled refusal (no key, unsupported OS): refuse once instead of every minute.
-          if (value === null) retryAt = Infinity
-          target = value ?? undefined
-          for (const pending of queued.splice(0)) forward(pending)
-          return target
-        })
-        .catch((error: unknown) => {
-          report(error)
-          return undefined
-        }),
-      undefined,
-      input.timeoutMs ?? 500,
-    )
-      .then((value) => {
-        if (value === undefined) {
-          retryAt = Math.max(retryAt, now() + IMPORT_BACKOFF_MS)
-          attempt++
-        }
-        queued.length = 0
-        return value
-      })
-      .finally(() => {
-        starting = undefined
-      })
-  }
-  const finish = async (method: "flush" | "shutdown"): Promise<void> => {
-    const [posthogResult] = await Promise.allSettled([
-      Promise.resolve().then(() => posthog[method]?.()),
-      within(
-        (async () => {
-          await starting
-          if (method === "shutdown") closed = true
-          await target?.[method]?.()
-        })(),
-        undefined,
-      ),
-    ])
-    // The consent-withdrawal drain must keep its gate closed when PostHog did not drain its queue.
-    if (method === "flush" && posthogResult.status === "rejected") throw posthogResult.reason
-  }
-  return {
-    capture(message) {
-      captureOtlp(message)
-      posthog.capture(message)
-    },
-    async captureImmediate(message) {
-      captureOtlp(message)
-      // Pending session-summary files retain the existing PostHog acknowledgment contract.
-      if (posthog.captureImmediate === undefined) throw new Error("PostHog immediate capture is unavailable")
-      await posthog.captureImmediate(message)
-    },
-    traces: { startTurn: (start) => target?.traces?.startTurn(start) },
-    flush: () => finish("flush"),
-    shutdown: () => finish("shutdown"),
+    return input.loadOtlp === undefined ? posthog : withOtlpTransport(posthog, { ...input, loadOtlp: input.loadOtlp })
   }
 }

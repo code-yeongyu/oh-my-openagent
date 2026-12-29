@@ -296,8 +296,10 @@ describe("OmO Native product identity", () => {
         "builtin_overridden_count",
         "cat_architect",
         "cat_artistry",
+        "cat_deep",
         "cat_deep_high",
         "cat_deep_low",
+        "cat_git",
         "cat_quick",
         "cat_ultrabrain",
         "cat_unspecified_high",
@@ -344,7 +346,17 @@ describe("OmO Native product identity", () => {
     expect(delegation.cost_status.values).toEqual(["reported", "partial", "unavailable", "invalid"])
     expect(delegation.stats_status.values).toEqual(["complete", "partial", "unavailable"])
     expect(delegation.duration_status.values).toEqual(["monotonic", "wall_clock", "unavailable"])
-    expect(delegation.category.values).toEqual([...BUILTIN_CATEGORY_NAMES, "custom", "none"])
+    expect(delegation.category.values).toEqual([
+      ...BUILTIN_CATEGORY_NAMES,
+      "artistry",
+      "deep-low",
+      "deep-high",
+      "git",
+      "ultrabrain",
+      "writing",
+      "custom",
+      "none",
+    ])
     expect(delegation.agent_type.values).toEqual([...CURATED_AGENTS, "custom", "none"])
     expect(categoryConfig.source.values).toEqual(OMO_NATIVE_EVENT_SCHEMAS.session_started.reason.values)
 
@@ -381,7 +393,7 @@ describe("OmO Native product identity", () => {
   })
 
   test("#given the shared schema version #when the native clients are configured #then one exported constant carries it", () => {
-    expect(OMO_NATIVE_SCHEMA_VERSION).toBe(4)
+    expect(OMO_NATIVE_SCHEMA_VERSION).toBe(5)
   })
 
   test("#given no env attribution #when attribution is resolved #then surface is cli and a 64-hex install id is persisted once", () => {

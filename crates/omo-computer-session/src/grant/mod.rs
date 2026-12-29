@@ -7,16 +7,37 @@
 //! restores.
 
 mod host;
+mod input_guard;
+#[cfg(test)]
+mod input_guard_call_tests;
+#[cfg(test)]
+mod input_guard_rig;
+#[cfg(test)]
+mod input_guard_tests;
 mod lease_hook;
-mod state;
-mod wire;
+#[cfg(test)]
+mod lease_order_tests;
+mod origin;
+mod preview;
+#[cfg(test)]
+mod preview_tests;
+pub(crate) use origin::Restoration;
+#[cfg(test)]
+mod origin_lifecycle_tests;
+#[cfg(test)]
+mod origin_restore_tests;
+#[cfg(test)]
+mod origin_tests;
 #[cfg(test)]
 mod presence_tests;
 #[cfg(test)]
 mod session_tests;
+mod state;
 #[cfg(test)]
 mod tests;
+mod wire;
 
+pub(crate) use input_guard::GUARD_POLL_MS;
 pub use lease_hook::{LeaseHook, NoLeaseHook};
 pub use state::{wall_clock, ChordTamper, Control, MachineClock, Plan};
 pub use wire::HostCallError;
@@ -65,22 +86,36 @@ pub enum GrantKind {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ForegroundGrant {
     held: Option<(GrantKind, u64)>,
+    /// Counts every time the grant was given or lost.
+    revision: u64,
 }
 
 impl ForegroundGrant {
     /// `control.grant`: a human grant under the current stop epoch.
     pub fn grant(&mut self, confirmation_id: Option<String>, stop_epoch: u64) {
         self.held = Some((GrantKind::Human { confirmation_id }, stop_epoch));
+        self.revision += 1;
     }
 
     pub fn revoke(&mut self) {
-        self.held = None;
+        if self.held.take().is_some() {
+            self.revision += 1;
+        }
+    }
+
+    #[must_use]
+    pub const fn revision(&self) -> u64 {
+        self.revision
     }
 
     /// Reconciles the grant with the stop epoch: a grant from an earlier epoch is gone.
     pub fn reconcile(&mut self, stop_epoch: u64) {
-        if self.held.as_ref().is_some_and(|(_, epoch)| *epoch != stop_epoch) {
-            self.held = None;
+        if self
+            .held
+            .as_ref()
+            .is_some_and(|(_, epoch)| *epoch != stop_epoch)
+        {
+            self.revoke();
         }
     }
 
@@ -110,6 +145,9 @@ impl ForegroundGrant {
         if view.full_access && implied_by_full_access(method, target, hand) {
             return Ok(GrantKind::ImpliedFullAccess);
         }
-        self.held.as_ref().map(|(kind, _)| kind.clone()).ok_or(LeaseRefusal::Grant)
+        self.held
+            .as_ref()
+            .map(|(kind, _)| kind.clone())
+            .ok_or(LeaseRefusal::Grant)
     }
 }

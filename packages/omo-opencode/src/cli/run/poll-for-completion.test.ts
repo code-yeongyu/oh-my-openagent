@@ -3,6 +3,7 @@ import type { RunContext, Todo, ChildSession, SessionStatus } from "./types"
 import { createEventState } from "./events"
 import { pollForCompletion } from "./poll-for-completion"
 import { unsafeTestValue } from "../../../../../test-support/unsafe-test-value"
+import { createVirtualClock } from "../../../../../test-support/virtual-clock"
 
 const createMockContext = (
   overrides: {
@@ -34,27 +35,6 @@ let consoleErrorSpy: ReturnType<typeof spyOn>
 
 function abortAfter(abortController: AbortController, delayMs: number): void {
   setTimeout(() => abortController.abort(), delayMs)
-}
-
-// Deterministic virtual clock for pollForCompletion. now() reads a mutable
-// counter; sleep() advances it by the requested ms and yields a microtask so
-// the loop's async continuations run without real wall-clock time. `onSleep`
-// lets a test inject state changes (e.g. session goes busy then idle) keyed to
-// virtual elapsed time, preserving the SAME causality the old real-time waits
-// exercised — but deterministically, with no wall-clock race.
-function createVirtualClock(onSleep?: (elapsedMs: number) => void): {
-  now: () => number
-  sleep: (ms: number) => Promise<void>
-} {
-  let currentMs = 0
-  return {
-    now: () => currentMs,
-    sleep: async (ms: number) => {
-      currentMs += ms
-      onSleep?.(currentMs)
-      await Promise.resolve()
-    },
-  }
 }
 
 beforeEach(() => {

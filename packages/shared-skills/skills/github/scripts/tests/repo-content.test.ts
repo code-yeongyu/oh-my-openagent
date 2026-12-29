@@ -36,6 +36,7 @@ describe("repo readDir", () => {
       repo: "acme/widgets",
       path: "",
       ref: "dev",
+      truncated: false,
       items: [{ name: "src", path: "src", type: "dir", size: 0, sha: "d1" }],
     });
     expect(seen).toHaveLength(1);
@@ -48,6 +49,22 @@ describe("repo readDir", () => {
     expect(
       await kindOf(repoContentOps(gh).readDir.invoke({ path: "a.txt" })),
     ).toBe("usage");
+  });
+
+  test.each([1000, 1001])("checks %i tree entries when Contents hits its cap", async (count) => {
+    const entries = Array.from({ length: count }, (_, i) => ({
+      name: `file-${i}`, path: `src/file-${i}`, type: "file", size: 0, sha: "s1",
+    }));
+    const { gh } = fakeGitHub([
+      on("GET", /\/contents\/src\?ref=dev$/, () => json(entries.slice(0, 1000))),
+      on("POST", /\/graphql$/, (req) => {
+        expect(req.body).toMatchObject({ variables: { expression: "dev:src" } });
+        return json({ data: { repository: { object: { entries: entries.map(({ name }) => ({ name })) } } } });
+      }),
+    ]);
+    const out = await repoContentOps(gh).readDir.invoke({ path: "src", ref: "dev" });
+    expect(out.items).toHaveLength(1000);
+    expect(out.truncated).toBe(count > 1000);
   });
 });
 

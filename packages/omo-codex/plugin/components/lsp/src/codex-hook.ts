@@ -3,7 +3,11 @@ import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 
 import { callDiagnosticsViaDaemon } from "@code-yeongyu/lsp-daemon/client";
-import { collectPostEditDiagnostics, type PostEditDiagnosticsOutcome } from "@oh-my-opencode/lsp-core/post-edit";
+import {
+	collectPostEditDiagnostics,
+	postEditFreshnessOutcome,
+	type PostEditDiagnosticsOutcome,
+} from "@oh-my-opencode/lsp-core/post-edit";
 import { type LspRequestContext, parseLspRequestContext } from "@oh-my-opencode/lsp-core/request-context";
 
 import { ensureLspDaemonCliEnv } from "./daemon-cli-path.js";
@@ -75,6 +79,8 @@ function postEditOutcomeFromDaemonResult(result: {
 	readonly details?: unknown;
 }): PostEditDiagnosticsOutcome {
 	const text = result.content.map((block) => block.text).join("\n");
+	const freshness = postEditFreshnessOutcome(result.details, text);
+	if (freshness) return freshness;
 	const availability = availabilityDetails(result.details);
 	if (availability === undefined) return text;
 	if (availability["kind"] === "not_configured") {

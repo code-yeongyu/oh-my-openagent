@@ -1,5 +1,5 @@
 [test]
-preload = ["../../test-setup.ts"]
+preload = ["../../test-env.ts", "../../test-setup.ts"]
 
 [loader]
 ".md" = "text"

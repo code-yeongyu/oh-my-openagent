@@ -6,12 +6,16 @@ import { storeRefusal } from "../omo-sdk/root/extension-codes"
 import { threadToolFailureOf } from "../omo-sdk/root/thread-failures"
 import {
   parseThreadParams,
+  THREAD_LIST_KEYS as LIST_KEYS,
+  THREAD_READ_KEYS as READ_KEYS,
   unknownKeys,
   threadToolParamSchemas,
   type ThreadCloseInput,
   type ThreadCreateInput,
   type ThreadInterruptInput,
+  type ThreadRestartInput,
   type ThreadRenameInput,
+  type ThreadRetractInput,
   type ThreadSetModelInput,
   type ThreadState,
   type ThreadToolResult,
@@ -93,7 +97,7 @@ export type ThreadSdk = StoreExtensionApi & {
     request: Scoped & { readonly thread: string },
   ) => Promise<{ readonly kind: "ok"; readonly thread: LocatedThread } | Failure>
   /**
-   * The session controls of the agent tools (thread_create, thread_interrupt, thread_close, thread_rename,
+   * The session controls of the agent tools (thread_create, thread_interrupt, thread_retract, thread_close, thread_rename,
    * thread_set_model): the same arguments, bodies and results, on this device or another of the account. The SDK acts as
    * itself, never as a session, so `self` is `caller_context_missing` and a created thread records no creator.
    */
@@ -101,6 +105,10 @@ export type ThreadSdk = StoreExtensionApi & {
   /** Contract row 30: lifts an interrupted run's hold on the holding device, never a person's Stop or a parent's hold. */
   readonly resume: (request: Scoped & { readonly thread: string }) => Promise<ThreadToolResult>
   readonly interrupt: (request: ThreadInterruptInput) => Promise<ThreadToolResult>
+  /** #15901: restarts a thread onto the engine installed on its device, keeping its id, transcript and held messages. */
+  readonly restart: (request: ThreadRestartInput) => Promise<ThreadToolResult>
+  /** FAP thread_retract: withdraws a queued follow-up by the turn id its send answered, before that turn starts. */
+  readonly retract: (request: ThreadRetractInput) => Promise<ThreadToolResult>
   readonly close: (request: ThreadCloseInput) => Promise<ThreadToolResult>
   readonly rename: (request: ThreadRenameInput) => Promise<ThreadToolResult>
   readonly set_model: (request: ThreadSetModelInput) => Promise<ThreadToolResult>
@@ -115,7 +123,7 @@ export type ThreadSdk = StoreExtensionApi & {
    * not mid-turn and holds at most 128 queued lines, without loading it (#15187). `caller` is a label kept with the answer.
    */
   readonly backlog: (request: BacklogRequest) => Promise<BacklogResult>
-  /** senpi `release_session` on the host that serves `thread`; a thrown transport failure is answered as `host_unavailable`. */
+  /** senpi `release_session` on the host that serves `thread`; a thrown transport failure is answered as `device_unavailable`. */
   readonly release: (
     thread: LocatedThread,
     request: Omit<ReleaseSessionRequest, "reason">,
@@ -150,8 +158,6 @@ const FACADE_FIELD: ReadonlyMap<string, string> = new Map(
   Object.entries(SEND_PROJECTION).map(([facade, root]) => [root, facade]),
 )
 
-const LIST_KEYS = ["all_scope", "state", "children_of"] as const
-const READ_KEYS = ["thread", "max_bytes", "cursor", "all_scope"] as const
 const SEND_KEYS = [
   "thread",
   "text",
@@ -176,7 +182,7 @@ function asThreadResult(answer: { readonly kind: string }): ThreadToolResult {
  */
 export function createThreadSdk(options: ThreadSdkOptions): ThreadSdk {
   assertThreadSdkOptions(options)
-  const { agentDir, cwd, uid, user, env, host, store, remote, now } = options
+  const { agentDir, cwd, uid, user, env, host, store, remote, now, onUnexpected } = options
   const { provenanceWorkspaces, engineStatusAll, workerModuleUrl, firstPromptWaitMs } = options
   const { root, releaseLocated, handOver, setMetadata, backlog } = assembleThreadFacade({
     agentDir,
@@ -196,6 +202,7 @@ export function createThreadSdk(options: ThreadSdkOptions): ThreadSdk {
       ...(store === undefined ? {} : { store }),
       ...(remote === undefined ? {} : { remote }),
       ...(now === undefined ? {} : { now }),
+      ...(onUnexpected === undefined ? {} : { onUnexpected }),
     },
   })
   const threads = root.threads
@@ -255,6 +262,8 @@ export function createThreadSdk(options: ThreadSdkOptions): ThreadSdk {
     },
     resume: async (request) => asThreadResult(await threads.resume(request)),
     interrupt: async (request) => asThreadResult(await threads.interrupt(request)),
+    restart: async (request) => asThreadResult(await threads.restart(request)),
+    retract: async (request) => asThreadResult(await threads.retract(request)),
     close: async (request) => asThreadResult(await threads.close(request)),
     rename: async (request) => asThreadResult(await threads.rename(request)),
     set_model: async (request) => asThreadResult(await threads.setModel(request)),

@@ -1,4 +1,4 @@
-import { lstat, readFile, realpath, rm, writeFile } from "node:fs/promises"
+import { lstat, open, readFile, realpath, rm, writeFile } from "node:fs/promises"
 import { userInfo } from "node:os"
 import { basename, dirname, join } from "node:path"
 import type { OwnerOnlyEntry, OwnerOnlyPass } from "@oh-my-opencode/device-service-core/owner-only"
@@ -12,6 +12,10 @@ import type { OwnerOnlyEntry, OwnerOnlyPass } from "@oh-my-opencode/device-servi
 
 export const OWNER_ONLY_MARKER = ".owner-only"
 export const OWNER_ONLY_MARKER_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000
+// A pass that failed is recorded beside the marker, so later processes skip it for a day instead of paying a failing
+// PowerShell start on every command (#15784); each process still says once that the protection is missing.
+const OWNER_ONLY_FAILED = ".owner-only-failed"
+const OWNER_ONLY_FAILED_MAX_AGE_MS = 24 * 60 * 60 * 1000
 
 type Marker = { readonly dir: string; readonly sid: string; readonly account: string; readonly at: string }
 
@@ -48,8 +52,8 @@ const plainEntry = async (path: string, kind: "dir" | "file"): Promise<boolean> 
   }
 }
 
-const readMarker = async (dir: string): Promise<Marker | undefined> => {
-  const path = join(dir, OWNER_ONLY_MARKER)
+const readMarker = async (dir: string, name: string = OWNER_ONLY_MARKER): Promise<Marker | undefined> => {
+  const path = join(dir, name)
   if (!(await plainEntry(dir, "dir")) || !(await plainEntry(path, "file"))) return undefined
   try {
     const value: unknown = JSON.parse(await readFile(path, "utf8"))
@@ -67,6 +71,16 @@ const readMarker = async (dir: string): Promise<Marker | undefined> => {
 const windowsAccount = (): string => `${process.env["USERDOMAIN"] ?? ""}\\${userInfo().username}`
 
 const warned = new Set<string>()
+const inFlight = new Map<string, Promise<void>>()
+
+const ensureFileExists = async (path: string): Promise<void> => {
+  try {
+    const handle = await open(path, "wx", 0o600)
+    await handle.close()
+  } catch {
+    // EEXIST or unwritable dir: never open an existing log file outside the custody lock.
+  }
+}
 
 export function custodyOwnerOnly(options: {
   readonly pass: OwnerOnlyPass
@@ -77,6 +91,22 @@ export function custodyOwnerOnly(options: {
   const account = options.account ?? windowsAccount
   const now = options.now ?? Date.now
   const warn = options.warn ?? ((line: string) => process.stderr.write(`${line}\n`))
+  const fresh = async (dir: string, name: string, maxAge: number): Promise<boolean> => {
+    const marker = await readMarker(dir, name)
+    if (marker === undefined) return false
+    const age = now() - Date.parse(marker.at)
+    return (
+      marker.dir === (await identityOf(dir)) &&
+      marker.account.toLowerCase() === account().toLowerCase() &&
+      age >= 0 &&
+      age < maxAge
+    )
+  }
+  const warnOnce = (dir: string): void => {
+    if (warned.has(dir)) return
+    warned.add(dir)
+    warn(`omo: ${dir} could not be made readable by this account only; the custody log is written there as before.`)
+  }
   const current = async (dir: string): Promise<boolean> => {
     const marker = await readMarker(dir)
     if (marker === undefined) return false
@@ -91,30 +121,49 @@ export function custodyOwnerOnly(options: {
       age < OWNER_ONLY_MARKER_MAX_AGE_MS
     )
   }
+  const runEnsure = async (dir: string, file: string): Promise<void> => {
+    if (await current(dir)) return
+    if (await fresh(dir, OWNER_ONLY_FAILED, OWNER_ONLY_FAILED_MAX_AGE_MS)) return warnOnce(dir)
+    if ((await identityOf(file)) === undefined) await ensureFileExists(file)
+    const entries: OwnerOnlyEntry[] = [{ path: dir, kind: "dir" }]
+    if ((await identityOf(file)) !== undefined) entries.push({ path: file, kind: "file" })
+    try {
+      const verified = await options.pass(entries)
+      const id = await identityOf(dir)
+      if (id === undefined) return
+      const marker: Marker = {
+        dir: id,
+        sid: verified.sid,
+        account: verified.account,
+        at: new Date(now()).toISOString(),
+      }
+      await writeFile(join(dir, OWNER_ONLY_MARKER), `${JSON.stringify(marker)}\n`, { mode: 0o600 })
+      await rm(join(dir, OWNER_ONLY_FAILED), { force: true }).catch(() => undefined)
+    } catch {
+      const id = await identityOf(dir)
+      if (id !== undefined) {
+        const failure = { dir: id, sid: "", account: account(), at: new Date(now()).toISOString() }
+        await writeFile(join(dir, OWNER_ONLY_FAILED), `${JSON.stringify(failure)}\n`, { mode: 0o600 }).catch(
+          () => undefined,
+        )
+      }
+      warnOnce(dir)
+    }
+  }
   return {
     async ensure(dir, file) {
-      if (await current(dir)) return
-      const entries: OwnerOnlyEntry[] = [{ path: dir, kind: "dir" }]
-      if ((await identityOf(file)) !== undefined) entries.push({ path: file, kind: "file" })
-      try {
-        const verified = await options.pass(entries)
-        const id = await identityOf(dir)
-        if (id === undefined) return
-        const marker: Marker = {
-          dir: id,
-          sid: verified.sid,
-          account: verified.account,
-          at: new Date(now()).toISOString(),
-        }
-        await writeFile(join(dir, OWNER_ONLY_MARKER), `${JSON.stringify(marker)}\n`, { mode: 0o600 })
-      } catch {
-        if (warned.has(dir)) return
-        warned.add(dir)
-        warn(`omo: ${dir} could not be made readable by this account only; the custody log is written there as before.`)
-      }
+      const key = `${process.platform === "win32" ? dir.toLowerCase() : dir}\0${account().toLowerCase()}`
+      const existing = inFlight.get(key)
+      if (existing !== undefined) return existing
+      const pending = runEnsure(dir, file).finally(() => {
+        if (inFlight.get(key) === pending) inFlight.delete(key)
+      })
+      inFlight.set(key, pending)
+      return pending
     },
     async forget(dir) {
       await rm(join(dir, OWNER_ONLY_MARKER), { force: true }).catch(() => undefined)
+      await rm(join(dir, OWNER_ONLY_FAILED), { force: true }).catch(() => undefined)
     },
   }
 }

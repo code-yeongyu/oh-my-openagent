@@ -48,7 +48,6 @@ const ANTHROPIC_MODELS = [
 // The GPT-6.2 Astra lanes list the providers serving that exact model; Copilot does not serve GPT-6.2.
 const ASTRA_PROVIDERS = ["chatgpt-subscription", "openai", "opencode"]
 // GPT-6.2 Sol is served only on the two OpenAI lanes.
-const SOL_PROVIDERS = ["chatgpt-subscription", "openai"]
 
 describe("resolveCategoryCoverage", () => {
   describe("#given a zai-only registry", () => {
@@ -57,15 +56,7 @@ describe("resolveCategoryCoverage", () => {
         const coverage = resolveCategoryCoverage({}, registryOf("zai", ZAI_MODELS))
 
         expect(coverage.usable).toEqual(["quick", "unspecified-high", "unspecified-low"])
-        expect(coverage.unusable.map((gap) => gap.name)).toEqual([
-          "architect",
-          "artistry",
-          "deep-high",
-          "deep-low",
-          "ultrabrain",
-          "visual-engineering",
-          "writing",
-        ])
+        expect(coverage.unusable.map((gap) => gap.name)).toEqual(["architect", "deep", "visual-engineering"])
         const providersOf = (name: string) => coverage.unusable.find((gap) => gap.name === name)?.providers
         expect(providersOf("architect")).toEqual([
           "anthropic-subscription",
@@ -74,31 +65,25 @@ describe("resolveCategoryCoverage", () => {
           "github-copilot",
           "opencode",
         ])
-        expect(providersOf("deep-high")).toEqual(ASTRA_PROVIDERS)
-        expect(providersOf("writing")).not.toContain("zai")
+        expect(providersOf("deep")).toEqual(ASTRA_PROVIDERS)
+        expect(providersOf("visual-engineering")).not.toContain("zai")
       })
     })
   })
 
   describe("#given an anthropic-only registry", () => {
     describe("#when coverage is resolved with no user categories", () => {
-      it("#then the seven claude-served categories are usable and the three GPT lanes name the GPT providers", () => {
+      it("#then the five Claude-served categories are usable and deep names the GPT providers", () => {
         const coverage = resolveCategoryCoverage({}, registryOf("anthropic", ANTHROPIC_MODELS))
 
         expect(coverage.usable).toEqual([
           "architect",
-          "artistry",
           "quick",
           "unspecified-high",
           "unspecified-low",
           "visual-engineering",
-          "writing",
         ])
-        expect(coverage.unusable).toEqual([
-          { name: "deep-high", providers: ASTRA_PROVIDERS },
-          { name: "deep-low", providers: SOL_PROVIDERS },
-          { name: "ultrabrain", providers: ASTRA_PROVIDERS },
-        ])
+        expect(coverage.unusable).toEqual([{ name: "deep", providers: ASTRA_PROVIDERS }])
       })
     })
   })
@@ -107,23 +92,23 @@ describe("resolveCategoryCoverage", () => {
     describe("#when one builtin is pinned and another disabled", () => {
       it("#then the pinned one is usable and the disabled one is neither usable nor a gap", () => {
         const coverage = resolveCategoryCoverage(
-          { categories: { quick: { model: "zai/glm-5.3-flash" }, writing: { disable: true } } },
+          { categories: { quick: { model: "zai/glm-5.3-flash" }, "visual-engineering": { disable: true } } },
           registryOf("zai", ZAI_MODELS),
         )
 
         expect(coverage.usable).toEqual(["quick", "unspecified-high", "unspecified-low"])
         const names = [...coverage.usable, ...coverage.unusable.map((gap) => gap.name)]
-        expect(names).not.toContain("writing")
+        expect(names).not.toContain("visual-engineering")
       })
     })
   })
 
   describe("#given an openai registry that lacks every GPT-6 model", () => {
     describe("#when coverage is resolved", () => {
-      it("#then deep-high is unusable and its needed providers leave out the connected openai", () => {
+      it("#then deep is unusable and its needed providers leave out the connected openai", () => {
         const coverage = resolveCategoryCoverage({}, registryOf("openai", ["gpt-4o"]))
 
-        expect(coverage.unusable.find((gap) => gap.name === "deep-high")?.providers).toEqual([
+        expect(coverage.unusable.find((gap) => gap.name === "deep")?.providers).toEqual([
           "chatgpt-subscription",
           "opencode",
         ])

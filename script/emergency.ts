@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 /**
  *   bun script/emergency.ts --incident <issue URL> --reason <text> [--senpi-sha <senpi main commit>]
- *     [--senpi-receipt <ci-basis receipt id> | --senpi-prs <n,n>] [--desktop-version X.Y.Z]
+ *     [--senpi-prs <n,n>] [--desktop-version X.Y.Z]
  *     [--from queue|senpi|omo-pin|omo|desktop-pin|desktop] [--state <file>] [--wait-min 30] [--dry-run]
  * docs/reference/emergency-chain.md. Runs with the operator's gh session; the last stdout line is the state as JSON.
  */
@@ -36,7 +36,6 @@ try {
       incident: { type: "string", default: "" },
       reason: { type: "string", default: "" },
       "senpi-sha": { type: "string" },
-      "senpi-receipt": { type: "string" },
       "senpi-prs": { type: "string" },
       "desktop-version": { type: "string" },
       from: { type: "string", default: "queue" },
@@ -56,7 +55,6 @@ try {
       incident: values.incident,
       reason: values.reason,
       senpiSha: values["senpi-sha"] ?? null,
-      senpiReceipt: values["senpi-receipt"] ?? null,
       senpiPrs: values["senpi-prs"] ?? null,
       desktopVersion: values["desktop-version"] ?? null,
       from: values.from,

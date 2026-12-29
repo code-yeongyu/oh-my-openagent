@@ -1,4 +1,4 @@
-// Vendored from sisyphuslabs/omo-relay-daemon@88e58154bb592d781446a62a3d8d912769675079 packages/local-api/src/policy.ts
+// Vendored from sisyphuslabs/omo-relay-daemon@dbc3ff7841c93b901476842f242d4bc9fb711604 packages/local-api/src/policy.ts
 // Status.policy: the relay-only policy as the device service reports it (docs/local-api.md).
 export const POLICY_STATES = ["off", "pending", "active"] as const;
 export type PolicyState = (typeof POLICY_STATES)[number];

@@ -37,7 +37,7 @@ function sessionSide(store: GatewayStore, context: Record<string, string>, entri
     },
   }
   registerOpenedBy(pi as never, { store: () => store, thisDevice: async () => "dev-b" })
-  const ctx = { sessionManager: { getEntries: () => entries, getSessionId: () => "dur-child" } }
+  const ctx = { sessionManager: { getEntries: async () => entries, getSessionId: () => "dur-child" } }
   return {
     entries,
     start: async () => {
@@ -83,6 +83,18 @@ test("#given a recorded opener #when a restart re-opens the session without the 
   await restarted.start()
   expect((await store.threadChildren("dur-lead")).map((row) => row.created_durable_id)).toEqual(["dur-child"])
   expect(first.entries).toHaveLength(1)
+})
+
+test("#given a session whose entry names its opener #when it restarts without the context on a store that lacks the record #then the opener is recorded from the entry", async () => {
+  // senpi #7942: getEntries() is a Promise; a synchronous read sees no entries and loses the opener.
+  const entries: unknown[] = [{ type: "custom", customType: OPENED_BY_ENTRY, data: OPENER }]
+  const store = hostingDevice()
+  await sessionSide(store, {}, entries).start()
+  expect(await store.threadOpener("dur-child")).toMatchObject({
+    creator_durable_id: "dur-lead",
+    creator_device: "dev-a",
+  })
+  expect(entries).toHaveLength(1)
 })
 
 test.each([

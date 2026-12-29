@@ -42,13 +42,13 @@ export function startOptOutPurge(input: {
   if (!hasLivenessLeftovers(input.stateDir)) return Promise.resolve()
   return input
     .load()
-    .then((sidecar) => {
+    .then((sidecar) =>
       sidecar.purgeOptedOutStorage({
         stateDir: input.stateDir,
         isScopeConsented: input.isScopeConsented,
         ...(input.isPidAlive === undefined ? {} : { isPidAlive: input.isPidAlive }),
-      })
-    })
+      }),
+    )
     .catch(report)
 }
 

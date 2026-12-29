@@ -94,7 +94,29 @@ const HOST_LEAK_MARKERS = [
   },
   { reason: "terminal_monitor_state event", test: (value) => value === "terminal_monitor_state" },
   { reason: "wake_source_state event", test: (value) => value === "wake_source_state" },
+  // An absolute path under a user's home (`/home/<user>/`, `/Users/<user>/`) is a location on the recording machine that
+  // no run-scoped root masked (#16636: a desktop engine built outside the checkout).
+  {
+    reason: "home directory path",
+    test: (value) => typeof value === "string" && /(?:^|[\s"'=:(])\/(?:home|Users)\/[^/\s"'<>]+\//.test(value),
+  },
 ]
+
+/**
+ * The run-scoped prefixes the driver adds to the harness's roots for one case run (the harness normalizer replaces each
+ * one literally, longest first): the checkout, the pinned engine package, the driver's work dir, and the desktop engine
+ * binary. E21 writes that binary's path into the sandbox omo.json (`computer.engine_path`) and `--desktop-engine` may
+ * name a build anywhere (a CARGO_TARGET_DIR outside the checkout), so its whole path is one token: a golden is the same
+ * wherever the engine was built.
+ */
+export function caseRunRoots({ repoRoot, engineDir, workDir, desktopEngine }) {
+  return [
+    { prefix: desktopEngine, token: "<desktop-engine>" },
+    { prefix: repoRoot, token: "<omo-repo>" },
+    { prefix: engineDir, token: "<engine>" },
+    { prefix: workDir, token: "<engine-work>" },
+  ]
+}
 
 export function goldenHostLeaks(node, path = "$") {
   if (Array.isArray(node)) return node.flatMap((item, index) => goldenHostLeaks(item, `${path}[${index}]`))
@@ -152,6 +174,26 @@ export function maskRuntimeBuild(node, buildId) {
     return Object.fromEntries(Object.entries(value).map(([key, inner]) => [mask(key), mask(inner)]))
   }
   return mask(node)
+}
+
+/**
+ * The codemode tool description names the host's bun twice (`… · <n> cores · bun 1.4.5. Cells execute here.` and
+ * `JS runs in-process on Bun 1.4.5:`). That is the machine the goldens were recorded on, not plugin behavior: a
+ * recording with bun 1.4.5 failed every case on CI's bun 1.4.4. Mask the version in those two sentences only.
+ */
+const BUN_VERSION = String.raw`\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?`
+const KERNEL_BUN = new RegExp(` · bun ${BUN_VERSION}\\. Cells execute here`, "g")
+const KERNEL_BUN_TOKEN = " · <host:bun>. Cells execute here"
+const JS_KERNEL_BUN = new RegExp(`JS runs in-process on Bun ${BUN_VERSION}:`, "g")
+const JS_KERNEL_BUN_TOKEN = "JS runs in-process on <host:bun>:"
+
+/** Replace the codemode description's bun version with `<host:bun>` in every key and string; other text is untouched. */
+export function maskKernelBun(node) {
+  if (typeof node === "string")
+    return node.replace(KERNEL_BUN, KERNEL_BUN_TOKEN).replace(JS_KERNEL_BUN, JS_KERNEL_BUN_TOKEN)
+  if (Array.isArray(node)) return node.map(maskKernelBun)
+  if (!node || typeof node !== "object") return node
+  return Object.fromEntries(Object.entries(node).map(([key, value]) => [maskKernelBun(key), maskKernelBun(value)]))
 }
 
 /**

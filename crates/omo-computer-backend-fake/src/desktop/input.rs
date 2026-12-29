@@ -6,7 +6,9 @@ use omo_computer_core::backend::{
 use omo_computer_core::error::{EngineCode, Reason};
 
 use crate::backend::FakeBackend;
+use crate::input_tap::TappedInput;
 use crate::method::FakeMethod;
+use crate::scenario::TapKind;
 use crate::sink::quoted;
 
 fn event_line(event: &InputEvent) -> String {
@@ -21,6 +23,16 @@ fn event_line(event: &InputEvent) -> String {
     }
 }
 
+fn tap_kind(event: &InputEvent) -> TapKind {
+    match event {
+        InputEvent::Key { key, .. } if key.eq_ignore_ascii_case("escape") => TapKind::Escape,
+        InputEvent::Key { .. } | InputEvent::Text(_) => TapKind::Key,
+        InputEvent::PointerMove(_) | InputEvent::Button { .. } | InputEvent::Scroll { .. } => {
+            TapKind::Pointer
+        }
+    }
+}
+
 impl FakeBackend {
     pub(super) fn record_input(
         &mut self,
@@ -28,16 +40,6 @@ impl FakeBackend {
         route: &Route,
     ) -> BackendResult<Delivered> {
         self.call(FakeMethod::of_input(&input.event), |state, _| {
-            match &input.event {
-                InputEvent::PointerMove(point) => state.cursor = Some(*point),
-                InputEvent::Key { key, down: true } => {
-                    state.held.insert(key.clone());
-                }
-                InputEvent::Key { key, down: false } => {
-                    state.held.remove(key);
-                }
-                _ => {}
-            }
             // A background input reaches only a listed, live address: a window by its id, a
             // process by the pid of one of its live windows (review L1 of #13788).
             let addressed = match route {
@@ -56,12 +58,32 @@ impl FakeBackend {
                     Reason::TargetUnknown,
                 ));
             }
+            match &input.event {
+                InputEvent::PointerMove(point) => state.cursor = Some(*point),
+                InputEvent::Key { key, down: true } => {
+                    state.held.insert(key.clone());
+                }
+                InputEvent::Key { key, down: false } => {
+                    state.held.remove(key);
+                }
+                _ => {}
+            }
             state.last_input_window = match route {
                 Route::BackgroundWindow { window } => Some(window.clone()),
                 _ => None,
             };
+            if state.tap_open && *route == Route::ForegroundHid {
+                let at_ms = self.clock.now_ms();
+                state.tapped_posts.push_back(TappedInput {
+                    at_ms,
+                    kind: tap_kind(&input.event),
+                    tag: Some(input.tag),
+                    posted: true,
+                });
+            }
             // The sink line keeps its pre-21a spelling; the address is read through
             // `last_input_window`.
+            let address = route;
             let route = match route {
                 Route::Ax => "ax",
                 Route::BackgroundWindow { .. } => "backgroundwindow",
@@ -73,6 +95,7 @@ impl FakeBackend {
                 input.tag,
                 event_line(&input.event)
             ));
+            state.load_on_return(&input.event, address, self.clock.now_ms());
             Ok(Delivered { count: 1, of: 1 })
         })
     }

@@ -1,6 +1,7 @@
 import {
   ApiRefusal,
   CredentialStoreError,
+  KeychainDeleteRefusedError,
   KeychainLockedError,
   RecoveryExhausted,
   RecoveryPending,
@@ -42,6 +43,15 @@ export function failure<T>(error: unknown): OmoResult<T> {
       "the system keychain is unavailable",
       "make the system keychain available to this process, then retry",
       { reason: "keychain_unavailable" },
+    )
+  // A delete the unlocked store refused is its own outcome too (omo account exits 11): unlocking cannot help, removing
+  // the item by hand can.
+  if (error instanceof KeychainDeleteRefusedError)
+    return refused(
+      "credential_store_unavailable",
+      "the system keychain refused to remove the sign-in",
+      "remove the OmO sign-in item with the system credential manager, then retry",
+      { reason: "delete_refused" },
     )
   if (error instanceof CredentialStoreError)
     return refused(

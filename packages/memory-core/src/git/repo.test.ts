@@ -129,6 +129,7 @@ describe("GitMemoryRepo", () => {
     expect(await repo.configGet("omo.agentId")).toBe("new-agent")
     expect(await repo.configGet("commit.gpgsign")).toBe("false")
     expect(await repo.configGet("gc.auto")).toBe("0")
+    expect(await repo.configGet("core.fsync")).toBe("committed")
   })
 
   it("#given commit signing is explicitly enabled locally #when init reconciles config #then the override is preserved", async () => {
@@ -160,6 +161,37 @@ describe("GitMemoryRepo", () => {
 
     // then
     expect(await repo.configGet("commit.gpgsign")).toBe("true")
+  })
+
+  it("#given fsync is explicitly set locally #when init reconciles config #then the user value is preserved", async () => {
+    // given
+    const { dir } = await createRepo()
+    const exec = createNodeGitExec()
+    await exec.run(["init"], { cwd: dir, timeoutMs: 30_000 })
+    disableFixtureAutoMaintenance(dir)
+    await exec.run(
+      [
+        "-c",
+        "user.name=Bootstrap",
+        "-c",
+        "user.email=bootstrap@example.com",
+        "-c",
+        "commit.gpgsign=false",
+        "commit",
+        "--allow-empty",
+        "-m",
+        "bootstrap",
+      ],
+      { cwd: dir, timeoutMs: 30_000 },
+    )
+    await exec.run(["config", "--local", "core.fsync", "committed,-loose-object"], { cwd: dir, timeoutMs: 30_000 })
+    const repo = new GitMemoryRepo({ dir, agentId: "agent-one" })
+
+    // when
+    await repo.init()
+
+    // then
+    expect(await repo.configGet("core.fsync")).toBe("committed,-loose-object")
   })
 
   it("#given conflicting local identity #when a tool write commits #then explicit author flags control attribution", async () => {

@@ -113,7 +113,7 @@ For EACH batch, fire a deep agent:
 
 ```
 task(
-  category="deep-low",
+  category="deep",
   load_skills=["programming", "git"],
   run_in_background=true,
   description="Remove dead code batch N: [brief description]",

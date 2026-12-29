@@ -238,7 +238,9 @@ describe("spool recovery", () => {
 
     // then
     const dropped = calls.flatMap((c) => logRecordsOf(decodeLogs(c.body))).map((r) => attributeMap(r.attributes))
-    expect(dropped).toEqual([expect.objectContaining({ "omo.dropped.reason": "expired", "omo.dropped.count": 1 })])
+    expect(dropped).toEqual([expect.objectContaining({ "omo.dropped.cause": "expired", "omo.dropped.count": 1 })])
+    // the collector's field-name rule forbids the `reason` suffix: the old key must never be sent
+    expect(dropped[0]).not.toHaveProperty(["omo.dropped.reason"])
     expect(spoolNames(dir)).toEqual([])
   })
 
@@ -259,7 +261,7 @@ describe("spool recovery", () => {
     const reports = records.filter((r) => r.eventName === "omo.client_dropped").map((r) => attributeMap(r.attributes))
     expect(droppedBeforeSend).toBeGreaterThan(0)
     expect(reports).toEqual([
-      expect.objectContaining({ "omo.dropped.reason": "evicted", "omo.dropped.count": droppedBeforeSend }),
+      expect.objectContaining({ "omo.dropped.cause": "evicted", "omo.dropped.count": droppedBeforeSend }),
     ])
     expect(records.length - 1 + droppedBeforeSend).toBe(2_000)
     expect(transport.droppedEvents()).toBe(0)
@@ -301,7 +303,12 @@ describe("spool recovery", () => {
       // would let an extra wait of the same length pass as one of them...
       const ownFlushDeadline = timers.armed[firstShutdownSeq]
       const ownCap = timers.armed[firstShutdownSeq + 1]
-      expect([ownFlushDeadline?.ms, ownCap?.ms]).toEqual([FLUSH_DEADLINE_MS, CAP_MS])
+      expect(
+        [ownFlushDeadline?.ms, ownCap?.ms],
+        "shutdown must arm its flush deadline first and its cap second with no timer in between " +
+          "(see the delay() contract comment in #shutdown): " +
+          JSON.stringify(timers.armed.slice(firstShutdownSeq).map((timer) => timer.ms)),
+      ).toEqual([FLUSH_DEADLINE_MS, CAP_MS])
       // ...the flush deadline fired, and the only other timer that may have fired is shutdown's own cap
       // (it does when a claim is still in flight). Any other fired timer, of any length, is an extra wait.
       expect(firedWhenShutdownReturned).toContain(ownFlushDeadline as RecordedTimer)

@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import { readFileSync } from "node:fs"
 import { z } from "zod"
+import { releaseRunner } from "./ci-trusted-runner"
 
 const stepSchema = z.object({
   id: z.string().optional(),
@@ -38,19 +39,19 @@ function script(name: string): string {
   return readFileSync(new URL(`../.github/scripts/${name}`, import.meta.url), "utf8")
 }
 
-// The two parallel macOS jobs (#14849) and the parts each runs, in order, with the output each part exports.
+// The three parallel macOS jobs (#14849, #16367) and the parts each runs, in order, with the output each part exports.
 const macosJobs = {
   "macos-combined-1": [
     ["lsp", "lsp-daemon-tests"],
     ["shard1a", "root-tests-posix-1a"],
-    ["shard1b", "root-tests-posix-1b"],
     ["shard2b", "root-tests-posix-2b"],
     ["codex", "codex-platform-tests"],
   ],
   "macos-combined-2": [
+    ["shard1b", "root-tests-posix-1b"],
     ["shard2a", "root-tests-posix-2a"],
-    ["senpi", "senpi-tests-posix"],
   ],
+  "macos-combined-3": [["senpi", "senpi-tests-posix"]],
 } as const
 type MacosJob = keyof typeof macosJobs
 const macosJobIds = Object.keys(macosJobs) as MacosJob[]
@@ -64,9 +65,9 @@ describe("combined macOS CI execution contract (#9974)", () => {
     (id) => {
       const combined = job(id)
       expect(combined.needs).toEqual(["ci-mode"])
-      expect(combined["runs-on"]).toBe("macos-latest")
+      expect(combined["runs-on"]).toBe("${{ needs.ci-mode.outputs.macos_runner }}")
       expect(combined.if).toBe(
-        `needs.ci-mode.outputs.run_heavy == 'true' && needs.ci-mode.outputs.full_matrix == 'true' && (needs.ci-mode.outputs.only_job == '' || needs.ci-mode.outputs.only_job == '${id}')`,
+        "needs.ci-mode.outputs.run_heavy == 'true' && needs.ci-mode.outputs.macos_matrix == 'true'",
       )
       const install = combined.steps.find((step) => step.id === "install")
       expect(install?.run).toBe("bun install --frozen-lockfile\nbun run script/remove-stale-self-package-tests.ts\n")
@@ -96,13 +97,19 @@ describe("combined macOS CI execution contract (#9974)", () => {
     },
   )
 
-  test("#given the two macOS jobs #when their parts are listed #then every part, the LSP tests included, runs exactly once", () => {
+  test("#given the macOS jobs #when their parts are listed #then every part, the LSP tests included, runs exactly once", () => {
     const partIds = macosJobIds.flatMap((id) =>
       job(id).steps.flatMap((step) => (step.id === undefined ? [] : [step.id])),
     )
     const expected = macosJobIds.flatMap((id) => macosJobs[id].map(([, partId]) => partId))
     for (const partId of expected) expect(partIds.filter((stepId) => stepId === partId)).toHaveLength(1)
     expect(macosJobIds.flatMap((id) => job(id).steps).filter((step) => step.run === "npm test")).toHaveLength(1)
+  })
+
+  test("#given Macs whose image has no PowerShell #when the Codex smoke runs #then the step right before it provides pwsh in the same job", () => {
+    const steps = job("macos-combined-1").steps
+    const smoke = steps.findIndex((step) => step.id === "codex-platform-tests")
+    expect(steps[smoke - 1]?.run).toBe("bash .github/scripts/ensure-pwsh.sh")
   })
 
   test("#given all former macOS suites #when the two jobs run #then they execute every suite and shared prerequisite", () => {
@@ -150,6 +157,9 @@ describe("combined macOS CI execution contract (#9974)", () => {
       "packages/omo-codex/scripts/install-cli-args.test.mjs",
       "packages/omo-codex/plugin/test/node-install-surface.test.mjs",
       "packages/omo-codex/plugin/test/install-time-build-runtime.test.mjs",
+      "packages/omo-codex/plugin/test/node-dispatch.windows.test.mjs",
+      "packages/omo-codex/plugin/test/node-dispatch-discovery.windows.test.mjs",
+      "packages/omo-codex/plugin/test/bootstrap-ps-guard.test.mjs",
     ])
   })
 
@@ -170,7 +180,8 @@ describe("combined macOS CI execution contract (#9974)", () => {
       const sources = macosJobIds.filter((jobId) => outputs.some((output) => source(output) === jobId))
       const status = job(id)
       expect(status.name).toBe(name)
-      expect(status["runs-on"]).toBe("ubuntu-26.04")
+      // A Linux runner judges the macOS parts: InstaBox for a trusted event, hosted Ubuntu otherwise (#16412).
+      expect(status["runs-on"]).toBe(releaseRunner("small"))
       expect(status.needs).toEqual(["ci-mode", ...sources])
       expect(status.if).toBe("${{ always() && !cancelled() }}")
       const judge = status.steps.find((step) => step.run?.endsWith("bash .github/scripts/ci-macos-status.sh"))
@@ -181,12 +192,10 @@ describe("combined macOS CI execution contract (#9974)", () => {
           .map((output) => `\${{ needs.${source(output)}.outputs.${output} || 'missing' }}`)
           .join(" "),
         RUN_HEAVY: "${{ needs.ci-mode.outputs.run_heavy }}",
-        FULL_MATRIX: "${{ needs.ci-mode.outputs.full_matrix }}",
+        FULL_MATRIX: "${{ needs.ci-mode.outputs.macos_matrix }}",
         RUNTIME_TOUCHING: "${{ needs.ci-mode.outputs.runtime_touching }}",
       })
-      for (const downstream of ["auto-commit-schema", "draft-release"]) {
-        expect(job(downstream).needs).toContain(id)
-      }
+      expect(job("draft-release").needs).toContain(id)
     },
   )
 })

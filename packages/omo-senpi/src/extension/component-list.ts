@@ -13,6 +13,8 @@ import { createDeviceServiceComponent } from "../components/device-service"
 import { createFallbackArchitectComponent } from "../components/fallback-architect"
 import { createFeedbackComponent } from "../components/feedback"
 import { createGitMasterAttributionComponent } from "../components/git-master"
+import { createEvidenceRetentionComponent } from "../components/evidence-retention"
+import { createGithubCliReminderComponent } from "../components/github-cli-reminder"
 import { createInitDeepAdvisorComponent } from "../components/init-deep-advisor"
 import { createJsKernelGuardComponent } from "../components/js-kernel-guard"
 import { createLspComponent } from "../components/lsp"
@@ -56,11 +58,13 @@ export function createOmoSenpiComponents(taskComponent: OmoSenpiComponent): OmoS
     createSkillPointersComponent(),
     createUlwExecuteContinuationComponent(),
     createUlwLoopComponent(),
+    createEvidenceRetentionComponent(),
     createJsKernelGuardComponent(),
     createTodoFanoutReminderComponent(),
     createQuestionGatesComponent(),
     createClaimReceiptComponent(),
     createGitMasterAttributionComponent(),
+    createGithubCliReminderComponent(),
     createFallbackArchitectComponent(),
     createAstGrepComponent(),
     createBuiltinMcpsComponent(),

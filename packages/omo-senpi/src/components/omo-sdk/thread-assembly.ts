@@ -1,3 +1,4 @@
+import { connectorCreateGate } from "./root/agent-gate"
 import { userInfo } from "node:os"
 
 import { resolveAgentHome } from "../agent-home/resolve-agent-home"
@@ -38,6 +39,8 @@ export function threadsServing(
     ...(options.endpoint === undefined ? {} : { endpoint: options.endpoint }),
     ...(threads === undefined ? {} : { threads }),
     ports: {
+      ...(ports.caller === undefined ? {} : { caller: ports.caller }),
+      ...(ports.remoteTimers === undefined ? {} : { remoteTimers: ports.remoteTimers }),
       ...(ports.host === undefined ? {} : { host: ports.host }),
       ...(ports.store === undefined ? {} : { store: ports.store }),
       ...(ports.remote === undefined ? {} : { remote: ports.remote }),
@@ -63,7 +66,13 @@ export function assembleThreadFacade(options: OmoSdkOptions): { readonly root: O
   const cwd = options.cwd ?? process.cwd()
   const principal = rootPrincipal(options)
   const threads = threadsServing(options, env, cwd, principal, false)
-  const root = assembleRoot([threads], {}, { env, cwd, principal }, boundaryRefusals(principal, options))
+  const root = assembleRoot(
+    [threads],
+    {},
+    { env, cwd, principal },
+    boundaryRefusals(principal, options),
+    connectorCreateGate(principal, options.ports?.remote?.permissionPreset),
+  )
   return {
     root,
     releaseLocated: threads.releaseLocated,

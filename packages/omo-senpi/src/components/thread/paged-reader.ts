@@ -13,10 +13,10 @@
  */
 
 import { decodeEntryCursor, encodeEntryCursor } from "../../../../omo-native/bin/lib/thread-read-cursor.js"
-import { THREAD_READ_DEFAULT_BYTES } from "./contracts"
-import { threadToolFailure, type ThreadToolFailure } from "./errors"
+import { THREAD_READ_DEFAULT_BYTES } from "./contracts/constants"
+import type { ThreadToolFailure } from "./errors"
 import { takeWithinBudget } from "./read-budget"
-import { THREAD_TAIL_DEFAULT_ITEMS, type ThreadTranscriptEntry } from "./reader"
+import { staleEntryCursor, THREAD_TAIL_DEFAULT_ITEMS, type ThreadTranscriptEntry } from "./reader"
 
 /** The newest context messages of a session (at least the window's 60 unless it has fewer), oldest first. */
 export type ContextTail = {
@@ -34,7 +34,7 @@ export type EntryPageRead =
     }
   | { readonly kind: "error"; readonly error: ThreadToolFailure }
 
-/** How many newest messages a tail must hold (unless the session has fewer) to answer every read. */
+/** How many newest messages a tail must hold (unless the session has fewer) to answer a read with no `limit`. */
 export const CONTEXT_TAIL_MESSAGES = THREAD_TAIL_DEFAULT_ITEMS
 
 /** Whether the current or a previous entry reader issued this cursor. */
@@ -43,22 +43,22 @@ export function isEntryCursor(raw: string): boolean {
 }
 
 /** A cursor whose position the transcript no longer has, or that a holder which pages nothing cannot answer. */
-export const staleEntryCursor = (): Extract<EntryPageRead, { readonly kind: "error" }> => ({
-  kind: "error",
-  error: threadToolFailure(
-    "cursor_stale",
-    "The transcript changed after this cursor was issued, so its position no longer names the same entries.",
-    "Re-read the thread without a cursor to restart from a current revision.",
-  ),
-})
+export { staleEntryCursor }
+
+export type EntryRead = { readonly max_bytes?: number; readonly cursor?: string; readonly window?: number }
+
+/** The window a read pages: a first read's `limit`, else the one its cursor carries (undefined: the default 60). */
+export function entryReadWindow(read: EntryRead): number | undefined {
+  if (read.window !== undefined) return read.window
+  const cursor = read.cursor === undefined ? null : decodeEntryCursor(read.cursor)
+  return cursor === null || cursor === "retired" ? undefined : cursor.window
+}
 
 /** One bounded slice of the tail; `cursor` must be undefined or an entry cursor (`isEntryCursor`). */
-export function selectEntryPage(
-  tail: ContextTail,
-  read: { readonly max_bytes?: number; readonly cursor?: string },
-): EntryPageRead {
+export function selectEntryPage(tail: ContextTail, read: EntryRead): EntryPageRead {
   const { messages, revision } = tail
-  let floor = Math.max(0, messages.length - CONTEXT_TAIL_MESSAGES)
+  const window = entryReadWindow(read)
+  let floor = Math.max(0, messages.length - (window ?? CONTEXT_TAIL_MESSAGES))
   let end = messages.length
   if (read.cursor !== undefined) {
     const cursor = decodeEntryCursor(read.cursor)
@@ -82,7 +82,7 @@ export function selectEntryPage(
     truncated,
     next_cursor:
       truncated && before !== undefined && first !== undefined
-        ? encodeEntryCursor({ revision, before, floor: first })
+        ? encodeEntryCursor({ revision, before, floor: first, ...(window === undefined ? {} : { window }) })
         : null,
   }
 }

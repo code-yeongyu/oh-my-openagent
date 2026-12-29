@@ -1,4 +1,5 @@
 import type { SenpiExtensionAPI } from "../../extension/types"
+import { errorReason } from "./error-reason"
 import type { ExtensionFacade } from "./gateway/store-extension-facade"
 import { INITIAL_SKILLS_CONTEXT_KEY } from "./initial-skills"
 
@@ -66,11 +67,15 @@ function openedByFrom(value: unknown): OpenedBy | undefined {
 }
 
 type SessionView = {
-  readonly sessionManager?: { readonly getEntries?: () => readonly unknown[]; readonly getSessionId?: () => string }
+  readonly sessionManager?: {
+    readonly getEntries?: () => Promise<readonly unknown[]>
+    readonly getSessionId?: () => string
+  }
 }
 
-function persisted(eventCtx: SessionView | undefined): OpenedBy | undefined {
-  const entries = eventCtx?.sessionManager?.getEntries?.() ?? []
+/** senpi 2026.12.1-2 (#7942) refuses a synchronous read: session bodies stay on disk, so the entries are awaited. */
+async function persisted(eventCtx: SessionView | undefined): Promise<OpenedBy | undefined> {
+  const entries = (await eventCtx?.sessionManager?.getEntries?.()) ?? []
   for (let index = entries.length - 1; index >= 0; index -= 1) {
     const entry = entries[index] as { readonly type?: unknown; readonly customType?: unknown; readonly data?: unknown }
     if (entry?.type === "custom" && entry.customType === OPENED_BY_ENTRY) return openedByFrom(entry.data)
@@ -91,9 +96,7 @@ async function keepMetadata(deps: OpenedByDeps, own: string, carried: unknown, o
     })
     if (set.kind !== "ok") deps.log?.(`thread: the metadata this session was opened with was refused: ${set.code}`)
   } catch (error) {
-    deps.log?.(
-      `thread: the metadata this session was opened with was not stored: ${error instanceof Error ? error.message : String(error)}`,
-    )
+    deps.log?.(`thread: the metadata this session was opened with was not stored: ${errorReason(error)}`)
   }
 }
 
@@ -101,7 +104,7 @@ export function registerOpenedBy(pi: SenpiExtensionAPI, deps: OpenedByDeps): voi
   pi.on("session_start", async (_event, eventCtx) => {
     const view = eventCtx as SessionView | undefined
     const own = view?.sessionManager?.getSessionId?.()
-    const kept = persisted(view)
+    const kept = await persisted(view)
     const context = pi.sessionContext as Readonly<Record<string, unknown>> | undefined
     const opener = kept ?? openedByFrom(context?.[OPENED_BY_CONTEXT_KEY])
     if (own !== undefined) await keepMetadata(deps, own, context?.[METADATA_CONTEXT_KEY], opener?.thread)
@@ -117,7 +120,7 @@ export function registerOpenedBy(pi: SenpiExtensionAPI, deps: OpenedByDeps): voi
       })
     } catch (error) {
       deps.log?.(
-        `thread: the opener of this session (${opener.thread}) was not recorded on this device: ${error instanceof Error ? error.message : String(error)}`,
+        `thread: the opener of this session (${opener.thread}) was not recorded on this device: ${errorReason(error)}`,
       )
     }
   })

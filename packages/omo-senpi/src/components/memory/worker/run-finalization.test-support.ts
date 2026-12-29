@@ -16,6 +16,7 @@ import {
 
 import { writeRunJsonAtomic } from "./run-artifacts"
 import type { ReservationRunLedger } from "./reservation-run-ledger"
+import { CHILD_CONFINEMENT_LOADED_FILENAME } from "./child-write-confinement"
 
 const roots: string[] = []
 
@@ -76,6 +77,7 @@ export async function finalizationFixture(integrate = true, dream?: TargetedDrea
   }
   const runDir = join(identity.paths.reflection, "runs", reserved.run.runId)
   await mkdir(runDir, { recursive: true })
+  await writeFile(join(runDir, CHILD_CONFINEMENT_LOADED_FILENAME), "")
   const ledger: ReservationRunLedger = {
     version: 1,
     runId: reserved.run.runId,
@@ -108,7 +110,9 @@ export async function finalizationFixture(integrate = true, dream?: TargetedDrea
     childExit: { code: 0, signal: null },
     timedOut: false,
   })
-  const validation = await validateCompletion(worktree, worktree.baseSha, worktree.exec)
+  const validation = await validateCompletion(worktree, worktree.baseSha, worktree.exec, {
+    kind: dream === undefined ? "reflection" : "dream",
+  })
   if (validation.status !== "valid") throw new Error(`expected valid worktree: ${validation.status}`)
   if (integrate) {
     const integrated = await integrateValidatedReflection(worktree, {

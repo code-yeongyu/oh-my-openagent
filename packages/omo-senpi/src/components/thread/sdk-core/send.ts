@@ -8,11 +8,13 @@ import { sendThread, viewForSend } from "../sdk-send"
 import { hostView } from "../tools/internals"
 import { sentThreadLink } from "../tools/send-link"
 import type { ThreadCoreContext } from "./context"
-import { type Failure, fail, guarded } from "./failures"
+import { type Failure, fail } from "./failures"
 import { unknownKeys } from "../contracts"
+import { checkThreadMessageSize } from "../contracts/aliases"
 
 export type CoreSendRequest = {
   readonly thread: string
+  readonly summary?: string | undefined
   readonly message: string
   readonly delivery?: GatewayDeliveryMode
   /** The facade passes a number, the tool schema a string; the delivery records it as written. */
@@ -41,21 +43,28 @@ const SEND_KEYS = [
   "all_scope",
   "idempotency_key",
   "collapse_key",
+  "summary",
 ] as const
+
+export function operatorSendArgs({ message, delivery, ...rest }: CoreSendRequest) {
+  return { ...rest, text: message, ...(delivery === undefined ? {} : { mode: delivery }) }
+}
 
 export function createSend(context: ThreadCoreContext) {
   const { options, surface, pipeline, controls } = context
   return (request: CoreSendRequest): Promise<CoreSendResult> =>
-    guarded(async () => {
+    context.guard(async () => {
       const refused = unknownKeys(request, SEND_KEYS)
       if (refused !== undefined) return refused
+      const oversized = checkThreadMessageSize("thread_send", request)
+      if (oversized !== undefined) return { kind: "error", error: oversized }
       // The agent's send operation (sdk-send.ts): one locate, the stale-route recovery and the sender a principal takes. A
       // script sends as cli here and as the person's prompt to another device, because the engine admits a command-line
       // delivery only from its own machine (#14616); the process runs as that same user, so it reaches nothing more.
       const current = await viewForSend(controls, request.thread, () => hostView(surface, { offline: true }))
       // The relay leg keys its idempotency receipt on these args; they keep the names the shipped SDK stored (text, mode),
       // so a retry under the same key replays across an upgrade or a rollback instead of answering idempotency_conflict.
-      const { message, delivery, ...rest } = request
+      const { message, delivery } = request
       const routed = await sendThread(
         controls,
         pipeline,
@@ -64,14 +73,16 @@ export function createSend(context: ThreadCoreContext) {
         {
           thread: request.thread,
           message,
+          ...(request.summary === undefined ? {} : { summary: request.summary }),
           delivery,
           all_scope: request.all_scope,
           expected_turn_id: request.expected_turn_id === undefined ? undefined : String(request.expected_turn_id),
           collapse_key: request.collapse_key,
+          idempotency_key: request.idempotency_key,
         },
         request.idempotency_key ?? `auto:${randomUUID()}`,
         { kind: "operator", uid: options.uid, user: options.user },
-        { ...rest, text: message, ...(delivery === undefined ? {} : { mode: delivery }) },
+        operatorSendArgs(request),
       )
       // The resolver's refusal is mapped to the core's failure (code, message, next_action, details), as the SDK answered it
       // before the shared send operation: the refusal object itself carries a kind of its own.

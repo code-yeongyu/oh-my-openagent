@@ -1,7 +1,7 @@
 // /memory — committed memory tree and file viewer.
 //
 // Default view is the committed HEAD content; working-tree changes render in a
-// visually separate section (ultrabrain sec9). Output is read-only and never
+// visually separate section. Output is read-only and never
 // enters model context.
 
 import {
@@ -65,6 +65,11 @@ export function registerMemoryCommand(pi: MemoryCommandPort, deps: MemoryCommand
   pi.registerCommand("memory", {
     ...LAZY_MEMORY_COMMANDS.memory,
     handler: async (args: string, ctx: MemoryCommandContext): Promise<string> => {
+      const doctor = args.trimStart().match(/^doctor(?:\s+|$)(.*)$/s)
+      if (doctor?.[1] !== undefined) {
+        const { runDoctor } = await import("#omo-memory-doctor-runtime")
+        return runDoctor(deps, ctx, doctor[1])
+      }
       const identity = requireIdentity(deps, ctx)
       if (typeof identity === "string") return respond(ctx, identity, "error")
 
@@ -78,7 +83,7 @@ export function registerMemoryCommand(pi: MemoryCommandPort, deps: MemoryCommand
       if (parsed.positionals.length > 0) {
         return respond(
           ctx,
-          `unknown /memory subcommand "${parsed.positionals[0]}"; use /memory, /memory adopt or /memory unlock <lock path>`,
+          `unknown /memory subcommand "${parsed.positionals[0]}"; use /memory, /memory adopt, /memory doctor, or /memory unlock <lock path>`,
           "error",
         )
       }

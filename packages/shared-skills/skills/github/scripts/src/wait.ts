@@ -2,7 +2,7 @@
 // Each poll of pr.wait is a single GraphQL call; run.wait is one REST GET (plus one jobs read at the end).
 import { op, s } from "../vendor/surface/index.ts";
 import { runJobs, runSummary } from "./actions.ts";
-import { fetchChecks, type Check } from "./checks.ts";
+import { fetchChecks, requiredContexts, type Check } from "./checks.ts";
 import { numberField, reads, repoField } from "./fields.ts";
 import type { GitHub } from "./http.ts";
 
@@ -23,10 +23,41 @@ const pace = (seconds: number | undefined) =>
 
 type PrVerdict = "pass" | "fail" | "timeout" | "no_checks" | "head_moved";
 
+/** A required context the base branch names that has not reported on the head yet. */
+const notReported = (name: string): Check => ({
+  name,
+  key: `missing\u0000${name}`,
+  bucket: "pending",
+  state: "EXPECTED",
+  required: true,
+  url: null,
+  workflow: null,
+  runId: null,
+  startedAt: null,
+  completedAt: null,
+});
+
+/** The checks a poll saw, by name; two equal polls in a row mean CI has finished registering. */
+const registered = (checks: readonly Check[]) =>
+  checks
+    .map((c) => c.key)
+    .sort()
+    .join("\n");
+
+// Run conclusions the way `gh run watch --exit-status` reads them: these pass, every other one fails.
+const PASSING_CONCLUSIONS = new Set(["success", "neutral", "skipped"]);
+
+// CLI exit status of a verdict, gh's contract: 0 passed, 8 still pending at the deadline, 1 anything else.
+const verdictStatus = ({ verdict }: { readonly verdict: string }) =>
+  verdict === "pass" ? 0 : verdict === "timeout" ? 8 : 1;
+const EXIT_NOTE =
+  " On the CLI the exit status is 0 for pass, 8 for timeout and 1 for every other verdict, so `&&` never continues past a red wait.";
+
 export const waitOps = (gh: GitHub) => ({
   pr: op({
     description:
-      "Block until a PR's checks settle and return verdict pass | fail | timeout | no_checks | head_moved with the failing checks. Fails fast on the first failure unless failFast is false. Replaces `gh pr checks --watch`. For waits longer than a few minutes, run it from a monitor (references/waiting.md).",
+      "Block until a PR's checks settle and return verdict pass | fail | timeout | no_checks | head_moved with the failing checks. Fails fast on the first failure unless failFast is false. A check re-run on the same head counts once, by its newest run. Required checks of the base branch that have not reported yet count as pending, and inside graceSeconds a pass needs the same set of checks on two polls in a row, so a wait right after a push does not pass before CI registers. Replaces `gh pr checks --watch`. For waits longer than a few minutes, run it from a monitor (references/waiting.md)." +
+      EXIT_NOTE,
     input: s.object({
       repo: repoField,
       number: numberField,
@@ -50,7 +81,7 @@ export const waitOps = (gh: GitHub) => ({
       graceSeconds: s.optional(
         s.integer({
           description:
-            "How long zero checks, or a head not yet matching headSha, counts as still starting (default 120).",
+            "How long CI counts as still starting (default 120): zero checks, a head not yet matching headSha, or a set of checks still growing.",
         }),
       ),
       intervalSeconds: interval,
@@ -70,9 +101,18 @@ export const waitOps = (gh: GitHub) => ({
       const r = await gh.repo(repo);
       const started = gh.now();
       const deadline = started + (timeoutMinutes ?? 60) * 60_000;
+      let required: Awaited<ReturnType<typeof requiredContexts>> | undefined;
+      let previous: string | undefined;
       for (let polls = 1; ; polls++) {
         const state = await fetchChecks(gh, r, number);
-        const judged = state.checks.filter(
+        required ??= state.baseRef
+          ? await requiredContexts(gh, r, state.baseRef)
+          : { readable: false, contexts: [] };
+        const reported = new Set(state.checks.map((c) => c.name));
+        const missing = required.contexts
+          .filter((name) => !reported.has(name))
+          .map(notReported);
+        const judged = [...state.checks, ...missing].filter(
           (c) => requiredOnly !== true || c.required,
         );
         const failing = judged.filter(
@@ -89,6 +129,8 @@ export const waitOps = (gh: GitHub) => ({
           verdict,
           headSha: state.headSha,
           counts: state.counts,
+          superseded: state.superseded,
+          requiredChecks: required?.readable === true ? required.contexts : null,
           failing: failing.map((c) => ({
             name: c.name,
             state: c.state,
@@ -108,23 +150,35 @@ export const waitOps = (gh: GitHub) => ({
         if (failing.length > 0 && (failFast !== false || pending.length === 0))
           return done("fail", { pending });
         if (judged.length === 0 && elapsed >= grace) return done("no_checks");
-        if (judged.length > 0 && pending.length === 0) return done("pass");
+        const seen = registered(judged);
+        const settled = elapsed >= grace || seen === previous;
+        previous = seen;
+        if (judged.length > 0 && pending.length === 0 && settled)
+          return done("pass");
         if (gh.now() >= deadline) return done("timeout", { pending });
         await gh.sleep(pace(intervalSeconds));
       }
     },
+    exitStatus: verdictStatus,
   }),
   run: op({
     description:
-      "Block until one workflow run completes and return its conclusion and failed jobs (verdict timeout when it does not finish in time). Replaces `gh run watch`.",
+      "Block until one workflow run completes and return its conclusion and failed jobs. Verdict pass for success, neutral or skipped; fail for any other conclusion; timeout when it does not finish in time. Replaces `gh run watch --exit-status`." +
+      EXIT_NOTE,
     input: s.object({
       repo: repoField,
       runId: s.integer({ description: "Workflow run id." }),
+      attempt: s.optional(
+        s.integer({
+          description:
+            "Wait for at least this run attempt (after run.rerun, pass the previous attempt + 1 so the old attempt's result is not read).",
+        }),
+      ),
       intervalSeconds: interval,
       timeoutMinutes: timeout,
     }),
     annotations: reads,
-    run: async ({ repo, runId, intervalSeconds, timeoutMinutes }) => {
+    run: async ({ repo, runId, attempt, intervalSeconds, timeoutMinutes }) => {
       const r = await gh.repo(repo);
       const started = gh.now();
       const deadline = started + (timeoutMinutes ?? 60) * 60_000;
@@ -132,17 +186,18 @@ export const waitOps = (gh: GitHub) => ({
         const run = runSummary(
           await gh.rest("GET", `repos/${r.full}/actions/runs/${runId}`),
         );
-        const finished = run.status === "completed";
+        const finished =
+          run.status === "completed" && run.attempt >= (attempt ?? 1);
         if (finished || gh.now() >= deadline) {
           const jobs = finished
             ? (await runJobs(gh, r.full, runId)).filter(
-                (j) => j.conclusion !== "success" && j.conclusion !== "skipped",
+                (j) => !PASSING_CONCLUSIONS.has(j.conclusion ?? ""),
               )
             : [];
           return {
             repo: r.full,
             verdict: finished
-              ? run.conclusion === "success"
+              ? PASSING_CONCLUSIONS.has(run.conclusion ?? "")
                 ? "pass"
                 : "fail"
               : "timeout",
@@ -160,5 +215,6 @@ export const waitOps = (gh: GitHub) => ({
         await gh.sleep(pace(intervalSeconds));
       }
     },
+    exitStatus: verdictStatus,
   }),
 });

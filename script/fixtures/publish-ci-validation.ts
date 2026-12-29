@@ -8,8 +8,18 @@ export const proofHelperUrl = new URL("../../.github/scripts/release-push-proof.
 export const proofHelper: {
   RELEASE_PROOF_CONTRACT: Readonly<Record<string, readonly string[]>>
   ALLOWED_SKIPS: typeof contract.allowedSkips
-  materializeWorkflow(workflow: unknown): Map<string, { readonly steps: readonly string[]; readonly actions: ReadonlySet<string> }>
-  verifyPushValidation(workflow: unknown, pages: unknown): string[]
+  PLATFORM_ADVISORY: typeof contract.platformAdvisory
+  materializeWorkflow(workflow: unknown, caller?: string): Map<string, { readonly steps: readonly string[]; readonly actions: ReadonlySet<string> }>
+  verifyPushValidation(
+    workflow: unknown,
+    pages: unknown,
+    contract?: unknown,
+    allowedSkips?: unknown,
+    table?: unknown,
+    advisory?: string[],
+    digest?: string,
+    caller?: string,
+  ): string[]
 } = await import(proofHelperUrl.href)
 const { materializeWorkflow, RELEASE_PROOF_CONTRACT } = proofHelper
 

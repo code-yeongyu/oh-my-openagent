@@ -1,35 +1,17 @@
-# src/telemetry — CLI-side telemetry (source of truth)
+# src/telemetry: installer and CLI half of Codex telemetry
 
-**Score 8** (17 files, ~1.5k LOC; distinct domain: install/CLI-side half of the telemetry pair).
+Sends `omo_codex_daily_active` at most once per UTC day per machine. The installer reports `install_completed` from here; the plugin's `SessionStart` hook reports `session_start` from `plugin/components/telemetry/`. Both halves use `packages/telemetry-core` and share one state directory, `~/.local/share/omo-codex/` by default.
 
-## OVERVIEW
+## Rules
 
-CLI/install-side half of the daily-active telemetry. `index.ts` barrel re-exports the full API (consumed by the installer and `src/index.ts`). The plugin-side half lives at `plugin/components/telemetry/`; the two must stay in lockstep — constants byte-equivalent, pinned by `cross-package-equivalence.test.ts`. Event identity, dedup, and opt-out flags are owned by the package AGENTS.md TELEMETRY section.
+- Keep the constants in `product-identity.ts` identical to `plugin/components/telemetry/src/product-identity.ts`. A difference splits the event or its deduplication. No test compares the two files; `cross-package-equivalence.test.ts` only checks that the component uses telemetry-core and that its built bundle is self-contained, so it needs a plugin build first.
+- Every failure must be silent to the user. Errors go to the local diagnostics file only.
+- Never put prompts, file contents, raw hostnames, API keys or identifying data into events. PostHog person profiles stay disabled.
+- The distinct id is a hash of the OS machine id, or of the random `install-id` file when no machine id is available. The install hash is sent as well. Only hashes leave the machine, and only after every consent check has passed.
+- Opt-outs must keep working: `OMO_CODEX_DISABLE_POSTHOG=1`, `OMO_CODEX_SEND_ANONYMOUS_TELEMETRY=0`, the matching `OMO_*` flags, `OMO_DISABLE_TELEMETRY`, `DO_NOT_TRACK`, `OTEL_SDK_DISABLED=true`, and `telemetry.enabled: false` in the omo config (`config-gate.ts`).
+- A new event type needs its own dedup state slot; never remove the existing dedup.
+- In tests, use the exported `__set*ForTesting`, `__reset*ForTesting` and `__create*ForTesting` seams instead of monkey-patching.
 
-## WHERE TO LOOK
-
-| File | Role |
-|------|------|
-| `posthog.ts` | Client construction/capture/shutdown; the silent-failure contract |
-| `product-identity.ts` | Product/event/env-prefix constants — the equivalence-pinned bytes |
-| `posthog-activity-state.ts` | UTC-day dedup state |
-| `data-path.ts` | Data dir + activity state dir resolution |
-| `env-flags.ts` | Opt-out/disable env readers |
-| `diagnostics.ts` | Local JSONL diagnostics (256 KiB cap, `writeTelemetryDiagnostic`/`cleanupTelemetryDiagnostics`) |
-| `atomic-write.ts` | Temp+rename write primitive |
-
-## CONVENTIONS
-
-- Test seams are explicit `__set*ForTesting` / `__reset*ForTesting` / `__create*ForTesting` functions. Use them; do not monkey-patch.
-- Every failure path silent: exit 0, empty stdout, even when PostHog construction/capture/shutdown throws.
-- A new event type requires a new dedup state slot; never remove existing dedup.
-
-## ANTI-PATTERNS
-
-- No prompts, file contents, raw hostnames, API keys, or identifying data into events.
-- Do not let constants drift from `plugin/components/telemetry/src/product-identity.ts` — the equivalence test fails the build.
-
-## COMMANDS
+## Commands
 
 - `bun test packages/omo-codex/src/telemetry`
-- Equivalence gate: `bun test packages/omo-codex/src/telemetry/cross-package-equivalence.test.ts`

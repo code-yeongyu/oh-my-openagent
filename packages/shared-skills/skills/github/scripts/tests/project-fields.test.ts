@@ -69,6 +69,7 @@ describe("projectFieldOps", () => {
     expect(out).toEqual({
       owner: "acme",
       number: 5,
+      truncated: false,
       items: [
         { id: "F1", name: "Title", dataType: "TITLE" },
         {

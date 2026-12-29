@@ -89,6 +89,10 @@ export type SessionsRound = EventOf<"sessions.round", {
     readonly devices: {
         readonly [device: string]: RoundDeviceState;
     };
+    /** #1602: only to a sessions.list that asked `unlisted: true`; the devices whose answer named a count. */
+    readonly unlisted?: {
+        readonly [device: string]: number;
+    };
 }>;
 export type ListingBegin = EventOf<"sessions.listing_begin", {
     readonly query_id: string;

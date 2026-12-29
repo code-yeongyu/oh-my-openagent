@@ -57,6 +57,7 @@ export const labelOps = (gh: GitHub) => ({
         readonly url: string;
       }[] = [];
       let after: string | null = null;
+      let hasNextPage = false;
       do {
         const data = await gh.graphql(LIST, {
           owner: r.owner,
@@ -78,12 +79,22 @@ export const labelOps = (gh: GitHub) => ({
             url: str(l, "url"),
           })),
         );
+        hasNextPage = bool(page, "pageInfo", "hasNextPage");
         after =
-          at(page, "pageInfo", "hasNextPage") === true
+          hasNextPage
             ? optStr(page, "pageInfo", "endCursor")
             : null;
       } while (after !== null && items.length < max);
-      return { repo: r.full, items };
+      return { repo: r.full, items: items.slice(0, max), truncated: hasNextPage || items.length > max };
+    },
+  }),
+  view: op({
+    description: "One label by name (case-insensitive) with color, description and id. Replaces `gh api .../labels/{name}`.",
+    input: s.object({ repo: repoField, name: s.string() }),
+    annotations: reads,
+    run: async ({ repo, name }) => {
+      const r = await gh.repo(repo);
+      return { repo: r.full, ...restLabel(await gh.rest("GET", `repos/${r.full}/labels/${enc(name)}`)) };
     },
   }),
   create: op({

@@ -60,7 +60,7 @@ export type ConfigPorts = {
 }
 
 /** The engine's fallback revert policies (`retry.fallbackRevertPolicy`). */
-export type FallbackRevertPolicy = "cooldown-expiry" | "never"
+export type FallbackRevertPolicy = "turn" | "cooldown-expiry" | "never"
 
 export type EngineView = {
   readonly compaction: {
@@ -144,6 +144,7 @@ export type CheckOptions = {
 export type PolicyRule =
   | "quota_swap"
   | "curated_agent_model"
+  // Retired with the deep-low lane (#16620): never emitted, still accepted in an `acknowledge` list.
   | "deep_low_changed"
   | "deep_family"
   | "unspecified_openai"

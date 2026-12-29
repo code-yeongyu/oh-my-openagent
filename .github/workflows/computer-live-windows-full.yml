@@ -29,23 +29,16 @@ env:
   VDD_SHA256: b7a36f341f2a0ce43cc2afe7894d30dd8fef7b6f60ef9491aab2ef77663a42fd
 
 jobs:
-  platform:
-    permissions:
-      contents: read
-      pull-requests: read
-    uses: ./.github/workflows/pr-platform-decision.yml
-
   host:
     name: computer live windows-full (host)
-    needs: platform
-    # macOS/Windows only when the shared platform decision allows it (pr-platform-decision.yml, #13859).
-    if: needs.platform.outputs.full_matrix == 'true'
+    # macOS/Windows only on push and dispatch; a pull request runs Linux (#16077).
+    if: github.event_name != 'pull_request'
     runs-on: windows-latest
     timeout-minutes: 30
     outputs:
       image: ${{ steps.image.outputs.image }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
@@ -87,7 +80,7 @@ jobs:
 
       - name: Upload facts
         if: always()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: windows-full-facts-host
           path: ${{ runner.temp }}/hwl/host.jsonl
@@ -108,13 +101,12 @@ jobs:
 
   session:
     name: computer live windows-full (session)
-    needs: platform
-    # macOS/Windows only when the shared platform decision allows it (pr-platform-decision.yml, #13859).
-    if: needs.platform.outputs.full_matrix == 'true'
+    # macOS/Windows only on push and dispatch; a pull request runs Linux (#16077).
+    if: github.event_name != 'pull_request'
     runs-on: windows-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
@@ -130,7 +122,7 @@ jobs:
 
       - name: Upload facts before the lock
         if: always()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: windows-full-facts-session
           path: ${{ runner.temp }}/hwl/session.jsonl
@@ -143,7 +135,7 @@ jobs:
 
       - name: Upload lock facts
         if: always()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: windows-full-facts-lock
           path: ${{ runner.temp }}/hwl/lock.jsonl
@@ -169,15 +161,15 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - uses: oven-sh/setup-bun@v2
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: "1.4.4"
+          bun-version: "1.5.0"
 
-      - uses: actions/download-artifact@v7
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: windows-full-facts-*
           path: ${{ runner.temp }}/facts
@@ -208,7 +200,7 @@ jobs:
 
       - name: Upload ledger and plan
         if: always()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: windows-full-ledger
           path: ${{ runner.temp }}/windows-full

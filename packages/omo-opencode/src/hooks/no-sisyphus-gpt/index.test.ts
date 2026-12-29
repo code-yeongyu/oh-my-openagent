@@ -136,6 +136,30 @@ describe("no-sisyphus-gpt hook", () => {
     expect(output.message.variant).toBe("medium")
   })
 
+  test("keeps Sisyphus for gpt-6.2-astra-ultrafast (GPT-6 is natively supported)", async () => {
+    // given Hephaestus is registered and Sisyphus uses the GPT-6.2 Astra ultrafast id
+    _resetForTesting()
+    registerAgentName("hephaestus")
+    const showToast = spyOn({ fn: async () => ({}) }, "fn")
+    const hook = createNoSisyphusGptHook(createHookContext(showToast))
+    const output = createOutput()
+
+    // when chat.message applies the compatibility guard
+    await hook["chat.message"]?.(
+      {
+        sessionID: "ses_gpt62_astra_ultrafast",
+        agent: SISYPHUS_DISPLAY,
+        model: { providerID: "openai", modelID: "gpt-6.2-astra-ultrafast" },
+      },
+      output,
+    )
+
+    // then Sisyphus stays selected with the GPT-6 effort and no redirect toast
+    expect(showToast).toHaveBeenCalledTimes(0)
+    expect(output.message.agent).toBeUndefined()
+    expect(output.message.variant).toBe("high")
+  })
+
   test("sets medium variant for gpt-5.5 model when native Sisyphus support is used", async () => {
     // given - sisyphus with gpt-5.5 model and no selected variant
     const showToast = spyOn({ fn: async () => ({}) }, "fn")

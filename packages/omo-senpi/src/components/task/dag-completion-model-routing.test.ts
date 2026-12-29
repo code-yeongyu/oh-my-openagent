@@ -15,6 +15,7 @@ import {
 } from "@oh-my-opencode/senpi-task"
 import type { DagNodeId, DagRunId } from "@oh-my-opencode/senpi-task/dag"
 
+import { deepFreeze } from "../../../test-support/deep-freeze"
 import { FakeExtensionAPI } from "../../../test-support/fake-extension-api"
 import { deliverItems } from "../../extension/deliver-items"
 import { IdleInjectionCoordinator, type IdleInjectionMessage } from "../../extension/idle-injection-coordinator"
@@ -288,7 +289,7 @@ describe("DAG receiving-model routing", () => {
       completeRun(target)
       target.flush()
       const original = target.delivered[0]
-      const message = { ...original, role: "custom" }
+      const message = deepFreeze({ ...original, role: "custom" })
       // when
       const results = await target.pi.dispatch(
         "context",

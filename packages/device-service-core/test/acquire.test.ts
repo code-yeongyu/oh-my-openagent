@@ -31,6 +31,7 @@ import {
   releaseKey,
   serveRelease,
 } from "./release-fixture.ts"
+import type { Timers } from "../src/timers.ts"
 import { fakeClock } from "./local-api/conformance/fake-clock.ts"
 import { testSecure } from "./local-api/support.ts"
 import { nativeEd25519Verify } from "./strict-ed25519/native-control.ts"
@@ -139,7 +140,7 @@ describe("verified acquisition of the device service", () => {
     const checksums = buildRelease({ key: releaseKey(), host: HOST }).get("checksums.txt") ?? new Uint8Array()
 
     expect(await verifyReleaseSignature([key], signature, checksums)).toEqual({ ok: false, refusal: "malformed" })
-    expect(await nativeEd25519Verify(key, signature, new Uint8Array(checksums))).toBe(true)
+    expect(await nativeEd25519Verify(key, signature, new Uint8Array(checksums))).toBe(false)
 
     const state = stateDir()
     const served = serveRelease(new Map())
@@ -224,6 +225,52 @@ describe("verified acquisition of the device service", () => {
       { alg: "Ed25519", public_keys_hex: hex },
     ])
       expect(() => parseReleaseKeySet(bad)).toThrow()
+  })
+
+  test("malformed compiled key documents import and refuse acquisition before fetching or writing", () => {
+    const valid = { alg: "Ed25519", public_keys_hex: DEVICE_SERVICE_RELEASE_KEYS }
+    const acquisition = new URL("../src/release/acquire.ts", import.meta.url).href
+    for (const fixture of [
+      { ...valid, unexpected: true },
+      { ...valid, alg: "Ed448" },
+      { ...valid, public_keys_hex: ["AB".repeat(32)] },
+      { ...valid, public_keys_hex: ["ab".repeat(32), "ab".repeat(32)] },
+    ]) {
+      const state = stateDir()
+      const child = Bun.spawnSync(
+        [
+          process.execPath,
+          "--eval",
+          `
+        import { plugin } from "bun"
+        import { existsSync } from "node:fs"
+        plugin({
+          name: "compiled-release-key-fixture",
+          setup(build) {
+            build.onLoad({ filter: /release-key\\.json$/ }, () => ({
+              contents: "export default " + ${JSON.stringify(JSON.stringify(fixture))},
+              loader: "js",
+            }))
+          },
+        })
+        const { acquireDeviceService } = await import(${JSON.stringify(acquisition)})
+        let fetches = 0
+        const result = await acquireDeviceService({
+          version: ${JSON.stringify(PIN_VERSION)}, host: ${JSON.stringify(HOST)},
+          engineVersion: ${JSON.stringify(ENGINE_VERSION)}, stateDir: ${JSON.stringify(state)},
+          fetch: async () => { fetches++; return new Response("", { status: 404 }) },
+        })
+        console.log(JSON.stringify({ result, fetches, written: existsSync(${JSON.stringify(state)}) }))
+      `,
+        ],
+        { timeout: 20_000 },
+      )
+      expect(child.exitCode, child.stderr.toString()).toBe(0)
+      const observation = JSON.parse(child.stdout.toString())
+      expect(observation.result).toMatchObject({ ok: false, refusal: "release_key_invalid" })
+      expect(observation.fetches).toBe(0)
+      expect(observation.written).toBe(false)
+    }
   })
 
   // #12656: an origin that has never published the pinned release answers 404 for every file of it. That is not a
@@ -592,6 +639,16 @@ describe("download body failures and stall bounds (#13223, #13224)", () => {
     const binary = release.get(binaryName) ?? new Uint8Array()
     const served = serveRelease(entryFilesWithoutBinary(release))
     const clock = fakeClock()
+    let firstByteRead = false
+    const stallTimerArmed = Promise.withResolvers<void>()
+    const timers: Timers = {
+      now: clock.now,
+      after: (ms, fn) => {
+        const cancel = clock.after(ms, fn)
+        if (firstByteRead) stallTimerArmed.resolve()
+        return cancel
+      },
+    }
     const fetchStalled: FetchRelease = (url, init) =>
       url.endsWith(binaryName)
         ? Promise.resolve(
@@ -600,17 +657,19 @@ describe("download body failures and stall bounds (#13223, #13224)", () => {
                 start(controller) {
                   controller.enqueue(binary.slice(0, 1))
                 },
+                // The queue is full until the downloader takes the first byte, so the first pull follows that read.
+                pull() {
+                  firstByteRead = true
+                },
               }),
             ),
           )
         : served.fetch(url, init)
     const state = stateDir()
 
-    const pending = acquireDeviceService(options(state, served, key.publicHex, { fetch: fetchStalled, timers: clock }))
-    for (let tick = 0; tick < 8; tick++) {
-      clock.advance(30_000)
-      await pump()
-    }
+    const pending = acquireDeviceService(options(state, served, key.publicHex, { fetch: fetchStalled, timers }))
+    await settleWithin(stallTimerArmed.promise, "the stall timer to arm after the first byte")
+    clock.advance(120_000)
     const result = await settleWithin(pending, "the stalled download to be refused")
 
     expect(result).toEqual({

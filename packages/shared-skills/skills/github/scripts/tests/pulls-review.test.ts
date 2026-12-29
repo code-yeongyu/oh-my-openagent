@@ -64,6 +64,10 @@ describe("review feedback", () => {
       owner: "acme",
       name: "widgets",
       number: 7,
+      ra: null,
+      ta: null,
+      skipReviews: false,
+      skipThreads: false,
     });
     expect(all.reviewDecision).toBe("CHANGES_REQUESTED");
     expect(all.reviews).toEqual([

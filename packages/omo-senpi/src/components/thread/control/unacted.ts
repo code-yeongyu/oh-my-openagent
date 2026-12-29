@@ -10,6 +10,6 @@ export function unacted<T extends ThreadToolResult>(result: T): T {
   return result
 }
 
-export function isUnacted(result: ThreadToolResult): boolean {
+export function isUnacted(result: object): boolean {
   return beforeEffect.has(result)
 }

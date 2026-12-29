@@ -1,40 +1,13 @@
-# src/features/builtin-commands/ -- Built-in Slash Commands
+# src/features/builtin-commands/ - Built-in Slash Commands
 
-**Generated:** 2026-07-17 / 7d664b96b
+`commands.ts` defines the built-in commands and wraps each template from `templates/`. `loadBuiltinCommands()` is called by [`command-config-handler.ts`](../../plugin-handlers/command-config-handler.ts), which merges the result with skills, user commands and plugin commands. A user command with the same name wins.
 
-## OVERVIEW
+## Changing or adding a command
 
-Registry of built-in commands shipped inside the plugin. Each command is a template literal with title, description, and instructions. Registered via `createBuiltinCommandDefinitions()` factory in `commands.ts`. Loaded by `claude-code-command-loader`.
-
-## FILE CATALOG
-
-| File | Purpose |
-|------|---------|
-| `commands.ts` | `createBuiltinCommandDefinitions()` factory + `loadBuiltinCommands()` filter |
-| `index.ts` | Barrel exports |
-| `types.ts` | `BuiltinCommandName` union type + `BuiltinCommandConfig` |
-| `templates/` | One `.ts` file per command |
-
-## TEMPLATES
-
-| Command | Source File | Notes |
-|---------|-------------|-------|
-| `goal` | `templates/goal.ts` | Persistent thread objective (set / pause / resume / clear); replaces removed `/ralph-loop`, `/ulw-loop`, `/cancel-ralph` |
-| `refactor` | `templates/refactor.ts` | LSP + AST-grep refactoring |
-| `ulw-execute` | `templates/ulw-execute.ts` | Prometheus plan executor |
-| `stop-continuation` | `templates/stop-continuation.ts` | Stop all continuations (todo enforcer, ralph loop, goal, boulder) |
-| `handoff` | `templates/handoff.ts` | Session context summary |
-| `remove-ai-slops` | `templates/remove-ai-slops.ts` | AI code smell cleanup |
-| `hyperplan` | `templates/hyperplan.ts` | Adversarial team-mode planning |
-
-## STRUCTURE
-
-Each template exports a string constant containing the command's system prompt. `commands.ts` wraps it in `<command-instruction>` XML and injects `$ARGUMENTS`, `$SESSION_ID`, and `$TIMESTAMP` where needed. Some commands append a team-mode addendum when `teamModeEnabled` is true.
-
-## LOADING
-
-Phase 6 of config loading (`command-config-handler.ts`) merges built-ins with user-installed commands from `.opencode/commands/` and Claude Code plugins. `disabled_commands` in config filters out specific built-ins by name. The `autoSlashCommand` hook in `src/hooks/` executes these on user input.
-
-## TESTS
-
-Co-located `.test.ts` files in `templates/` cover `goal` and `stop-continuation` logic.
+- Add the template in `templates/`, the definition in `commands.ts` and the name in `BuiltinCommandName` (`types.ts`).
+- `BuiltinCommandNameSchema` in `src/config/schema/commands.ts` is a separate list that controls what `disabled_commands` accepts. Update it too. It does not include `handoff`, so that command cannot be disabled by name.
+- `$ARGUMENTS`, `$SESSION_ID` and `$TIMESTAMP` are placeholders in the wrapper. Add only the ones the command needs.
+- A template is only a prompt. State changes for `goal`, `stop-continuation` and `ulw-execute` happen in `src/plugin/command-execute-before.ts`, and in `src/plugin/tool-execute-before.ts` when the model calls the command through the `skill` tool. Change both paths together.
+- `refactor` and `remove-ai-slops` append a team-mode addendum when team mode is enabled.
+- `ulw-execute` runs as Atlas, or as Sisyphus when Atlas is not registered.
+- The refactor template and `packages/shared-skills/skills/refactor/SKILL.md` must name each delegation category the same number of times. `refactor-skill-sync.test.ts` checks this.

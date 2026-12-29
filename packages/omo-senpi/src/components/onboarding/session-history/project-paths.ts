@@ -1,5 +1,5 @@
 import { tmpdir } from "node:os"
-import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
+import { omoHomeDir, userHomeDir } from "@oh-my-opencode/utils/home-directory"
 import { isAbsolute, join, resolve } from "node:path"
 
 import { realPathOr, statOrNull, type SessionHistoryFileStats, type SessionHistoryFs } from "./session-history-fs"
@@ -71,7 +71,9 @@ export function createProjectPathRules(input: ProjectPathRulesInput): ProjectPat
   const excludedAncestors = [
     join(homeDir, "Downloads"),
     join(homeDir, "Documents", "Codex"),
-    ...(input.excludedDirectories ?? [join(homeDir, ".omo")]).map((directory) => resolve(directory)),
+    ...(input.excludedDirectories ?? [omoHomeDir(process.env, homeDir), omoHomeDir({}, homeDir)]).map((directory) =>
+      resolve(directory),
+    ),
     ...(input.managedWorktreeDirectories ?? []).map((directory) => resolve(directory)),
   ].map((directory) => normalizeForPrefixMatch(directory, caseFold))
 

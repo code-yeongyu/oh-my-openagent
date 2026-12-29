@@ -52,7 +52,7 @@ pub(super) fn wire(refusal: Option<Refusal>) -> Option<(&'static str, Option<&'s
 
 pub(super) fn self_set(pid: u32, app: &str) -> SelfSet {
     SelfSet::compute(&SelfSetInputs {
-        own_pid: 1,
+        own_pid: Some(1),
         snapshot: &ProcessSnapshot::default(),
         brain_locks: &[],
         brain_names: &[],

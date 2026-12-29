@@ -8,9 +8,9 @@ import { resolveCompatibleModelSettings } from "./model-settings-compatibility"
 
 const bundledSnapshot = getBundledModelCapabilitiesSnapshot({ generatedAt: "test", sourceUrl: "test", models: {} })
 
-const resolveCategory = (category: string, models: readonly string[]) =>
+const resolveDeep = (models: readonly string[]) =>
   resolveModelWithFallback({
-    fallbackChain: CATEGORY_MODEL_REQUIREMENTS[category]?.fallbackChain ?? [],
+    fallbackChain: CATEGORY_MODEL_REQUIREMENTS.deep.fallbackChain,
     availableModels: new Set(models),
     systemDefaultModel: "system/default",
   })
@@ -51,23 +51,17 @@ describe("GPT-6.2 capabilities", () => {
   })
 })
 
-describe("GPT-6.2 lanes resolve only their exact model (#14155)", () => {
-  test.each([
-    ["ultrabrain", "gpt-6.2-astra", "max"],
-    ["deep-high", "gpt-6.2-astra", "high"],
-    ["deep-low", "gpt-6.2-sol", "medium"],
-  ])("%s resolves %s at %s beside older and Fast tiers", (category, model, variant) => {
-    const registry = [`chatgpt-subscription/${model}`, "chatgpt-subscription/gpt-6-astra", "openai/gpt-6.1-sol"]
+describe("deep resolves only its exact Astra model (#14155)", () => {
+  test("resolves GPT-6.3 Astra at medium beside older and Fast tiers", () => {
+    const model = "chatgpt-subscription/gpt-6.3-astra"
+    const registry = [model, "chatgpt-subscription/gpt-6-astra", "openai/gpt-6.1-sol"]
 
-    expect(resolveCategory(category, registry)).toMatchObject({ model: `chatgpt-subscription/${model}`, variant })
+    expect(resolveDeep(registry)).toMatchObject({ model, variant: "medium" })
   })
 
-  test.each(["ultrabrain", "deep-high", "deep-low"])(
-    "%s finds no rung on a registry with only older GPT and Copilot models",
-    (category) => {
-      const registry = ["openai/gpt-6-astra", "openai/gpt-6.1-sol", "openai/gpt-5.6-sol", "github-copilot/gpt-6-astra"]
+  test("finds no rung on a registry with only older GPT and Copilot models", () => {
+    const registry = ["openai/gpt-6-astra", "openai/gpt-6.1-sol", "openai/gpt-5.6-sol", "github-copilot/gpt-6-astra"]
 
-      expect(resolveCategory(category, registry)).toEqual({ model: "system/default", source: "system-default" })
-    },
-  )
+    expect(resolveDeep(registry)).toEqual({ model: "system/default", source: "system-default" })
+  })
 })

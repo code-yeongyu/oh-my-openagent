@@ -1,11 +1,18 @@
 /**
  * Retired builtin category keys and the canonical key that replaced them.
  *
- * `deep` was split into `deep-low` (default lane) and `deep-high` (escalation lane) in 2026-09.
- * A config written against the old name keeps working: the key is canonicalized to `deep-low` when
- * the config is loaded, and the startup migration rewrites the file itself.
+ * Retired builtin names remain accepted as aliases so existing configurations keep working. A config
+ * written against a legacy name is canonicalized when loaded, and the startup migration rewrites the
+ * file itself.
  */
-export const LEGACY_CATEGORY_NAME_ALIASES: Readonly<Record<string, string>> = { deep: "deep-low" }
+export const LEGACY_CATEGORY_NAME_ALIASES: Readonly<Record<string, string>> = {
+  artistry: "visual-engineering",
+  "deep-low": "deep",
+  "deep-high": "deep",
+  git: "quick",
+  ultrabrain: "deep",
+  writing: "unspecified-low",
+}
 
 export type LegacyCategoryRename = {
   readonly canonical: string
@@ -45,7 +52,9 @@ function canonicalizeCategoriesRecord(
       result[name] = definition
       continue
     }
-    const dropped = Object.hasOwn(categories, canonical)
+    // Two legacy names can share one canonical key: the canonical key itself wins, then the first legacy
+    // entry in document order, and every later one is reported as dropped.
+    const dropped = Object.hasOwn(categories, canonical) || Object.hasOwn(result, canonical)
     renames.push({ canonical, dropped, legacy: name, path: joinPath(path, name) })
     if (!dropped) result[canonical] = definition
   }

@@ -23,10 +23,12 @@ pub mod timing;
 mod session_sink_tests;
 
 pub use gate::{gate, Admitted, DragPoint, Gate, GateFacts, GateRefusal, Tables, Tier, VerbKind};
-pub use guard::{Call, Clock, Guard, MonotonicClock, Observed, OwnProcess, ProcessSource};
+pub use guard::{
+    Call, Clock, Guard, MonotonicClock, Observed, OwnProcess, ProcessSource, ScriptedChain,
+};
 pub use latch::SuspendReason;
 pub use marker::{FileMarker, MarkerState, MarkerStore, MemoryMarker};
-pub use resolve::TargetRef;
+pub use resolve::{AppRef, TargetRef};
 pub use self_set::HostAdditions;
 pub use stop_path::{StopPathFailure, StopPathKind, StopPathView, StopPolicy, Transport};
 pub use supervisor::{Exit, Holds, NoHolds, ProcessExit, StopOutcome, Supervisor};

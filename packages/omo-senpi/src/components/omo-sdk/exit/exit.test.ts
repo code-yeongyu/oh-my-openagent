@@ -4,6 +4,7 @@ import { join } from "node:path"
 
 import { exitCodeOf, REMOTE_CODES } from "../../remote/codes"
 import { OMO_CODE_REGISTRY } from "../contract"
+import { CODE_REASONS } from "../contract/code-reasons"
 import { decidedCodes, exitOf, type SurfaceExits } from "."
 import { SURFACE_EXITS } from "./surfaces"
 
@@ -29,9 +30,9 @@ describe("the exit projection keyed by surface", () => {
   test("#given every surface #when the registry's codes and their closed reasons are walked #then each is decided by a rule or the refused list", () => {
     const undecided = surfaces.flatMap((surface) => {
       const decided = decidedCodes(surface)
-      return Object.entries(OMO_CODE_REGISTRY).flatMap(([code, entry]) => {
+      return Object.keys(OMO_CODE_REGISTRY).flatMap((code) => {
         if (!decided.has(code)) return [code]
-        const reasons = (entry as { readonly reasons?: readonly string[] }).reasons ?? []
+        const reasons = CODE_REASONS[code as keyof typeof CODE_REASONS] ?? []
         if (surface.refused.codes.includes(code)) return []
         const ruled = new Set(
           surface.rules.filter((rule) => rule.code === code).map((rule) => rule.details?.["reason"]),
@@ -97,7 +98,7 @@ describe("the exit projection keyed by surface", () => {
 type Row = {
   readonly id: string
   readonly kind: string
-  readonly cli: readonly { readonly route: readonly string[] }[]
+  readonly cli: readonly { readonly route: readonly string[]; readonly edition: string }[]
 }
 const PARITY = join(import.meta.dir, "../../../../../../script/sdk-parity")
 const rows = readdirSync(join(PARITY, "rows"))
@@ -108,14 +109,45 @@ const unresolved = new Set(
     (entry) => entry.id,
   ),
 )
+// A CLI entry of an edition whose part of the row is an open edition gap (edition-gaps.json) is not served by the root
+// yet: that edition's own command still answers it, so it needs no surface until the gap's slice builds it.
+const gapped = new Set(
+  (
+    JSON.parse(readFileSync(join(PARITY, "edition-gaps.json"), "utf8")) as {
+      entries: { row: string; edition: string }[]
+    }
+  ).entries.map((gap) => `${gap.row} ${gap.edition}`),
+)
 const withoutSurface = (served: boolean) =>
   rows
     .filter((row) => row.kind === "capability" && unresolved.has(row.id) !== served)
-    .flatMap((row) => row.cli.map((entry) => entry.route.join(" ")).filter((route) => route !== ""))
+    .flatMap((row) =>
+      row.cli
+        .filter((entry) => !gapped.has(`${row.id} ${entry.edition}`))
+        .map((entry) => entry.route.join(" "))
+        .filter((route) => route !== ""),
+    )
     .filter((route) => SURFACE_EXITS[route] === undefined)
 
 test("#given the served rows #when their CLI entries are listed #then each has an exit surface (the unresolved ones are only reported)", () => {
   const pending = [...new Set(withoutSurface(false))].toSorted()
   if (pending.length > 0) console.info(`exit surfaces still to add for unresolved rows: ${pending.join(", ")}`)
   expect([...new Set(withoutSurface(true))]).toEqual([])
+})
+
+test.each([
+  "host session list",
+  "host session abort",
+  "host session close",
+  "host session model",
+  "host session read",
+  "host session state",
+  "host session wait",
+  "host session unload",
+])("%s propagates a recorded engine status; unknown failures use the launcher fallback", (route) => {
+  const proj = SURFACE_EXITS[route]
+  if (!proj) throw Error("missing host session exit surface")
+  expect(exitOf(proj, { kind: "ok" })).toBe(0)
+  expect(exitOf(proj, { kind: "error", error: { code: "internal_error", details: { status: 17 } } })).toBe(17)
+  expect(exitOf(proj, { kind: "error", error: { code: "internal_error", details: { status: 0 } } })).toBe(1)
 })

@@ -2,6 +2,7 @@ import type { RpcExtensionUIResponse } from "@code-yeongyu/senpi"
 import { log } from "@oh-my-opencode/utils"
 
 import { answerChildUiRequest, type ChildDialogForwarder } from "./child-dialogs/forwarder"
+import { RunnerError } from "./in-process/runner-error"
 import type { AutoAnswerableUiRequest } from "./rpc/ui-auto-answer"
 
 /**
@@ -11,7 +12,21 @@ import type { AutoAnswerableUiRequest } from "./rpc/ui-auto-answer"
  */
 export interface ParentPermissionMode {
   current(): string | undefined
+  isRetired?(): boolean
   onChange(listener: (preset: string) => void): () => void
+}
+
+export class ParentSessionRetiredError extends Error {
+  readonly #retired = true
+
+  constructor() {
+    super("The parent session shut down before the child session could open.")
+  }
+
+  static from(error: unknown): ParentSessionRetiredError | undefined {
+    const cause = RunnerError.is(error) ? error.failure.cause : error
+    return typeof cause === "object" && cause !== null && #retired in cause ? cause : undefined
+  }
 }
 
 /**
@@ -57,7 +72,10 @@ export class ChildParentLink {
 
   /** The open or launch input naming the parent's current mode; unchanged when the parent has none to name. */
   named<T extends { readonly permissionPreset?: string }>(input: T): T {
+    if (this.permission?.isRetired?.() === true) throw new ParentSessionRetiredError()
     const preset = this.permission?.current()
+    // The read can be the first indication that the engine retired this extension generation.
+    if (this.permission?.isRetired?.() === true) throw new ParentSessionRetiredError()
     this.#applied = preset
     return preset === undefined ? input : { ...input, permissionPreset: preset }
   }

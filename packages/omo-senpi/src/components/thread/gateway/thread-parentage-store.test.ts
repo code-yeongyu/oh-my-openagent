@@ -155,3 +155,15 @@ test("#given a metadata value under 4 KB in characters but over it in UTF-8 byte
   })
   expect(await store.threadMetadata("child")).toMatchObject({ value: { v: 1 } })
 })
+
+test("#given no creation record #when asked to originate a hand-over #then the store refuses it and records no opener", async () => {
+  const h = (harness = createGatewayHarness())
+  const store = h.store()
+  const result = await store.handOverThread({
+    created_durable_id: "child",
+    from_durable_id: "lead",
+    to_durable_id: "heir",
+  })
+  expect(result).toMatchObject({ kind: "refused", code: "not_creator" })
+  expect(await store.threadOpener("child")).toBeUndefined()
+})

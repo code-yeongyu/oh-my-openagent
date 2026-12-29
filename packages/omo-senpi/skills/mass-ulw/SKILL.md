@@ -28,7 +28,7 @@ Route every node by `category` using the routing table in `references/planning.m
 
 A node's report is a claim, and so is a settled run. The work is done when the deliverable passes a real check (the test, the build, the file itself), never when the last node reports completion; `references/planning.md` says who runs that check. A job that spans several runs registers its goal first (`create_goal`, or a `# Goal` block where no goal tool exists) with that check as a success criterion. Under `ulw-loop` or `ulw-execute`, the loop's registered goal already covers the run, so register no second goal.
 
-Ask a decision only the user can make (scope, spend, anything irreversible) from the main session through the question tool, with header `Authorize` (`권한` in Korean) and `required: true` on the call, before starting the run that depends on it - never from an eval cell or a node prompt. A timed-out, dismissed, or unavailable answer is not an answer, even when the tool result says to continue on your best judgment: do not start that run.
+Ask a decision only the user can make (scope, spend, anything irreversible) from the main session through the question tool, with header `Authorize` (`권한` in Korean) and `answerRequired: true` (`answer_required` for `request_user_input`) on the call, before starting the run that depends on it - never from an eval cell or a node prompt. A timed-out, dismissed, or unavailable answer is not an answer, even when the tool result says to continue on your best judgment: do not start that run.
 
 ## Running a dag - eval is the default
 
@@ -39,7 +39,7 @@ const sdk = await import(`${env("OMO_DAG_SDK_ROOT")}/sdk.js`)
 
 const dag = sdk.define({ key: "docs-refresh", name: "Docs refresh" })
 dag.node({ id: "audit", category: "unspecified-low", prompt: "Audit docs/ for stale API references and list each stale file with the outdated claim." })
-dag.node({ id: "rewrite", category: "writing", prompt: "Rewrite every stale page under docs/ against the current API surface in src/.", dependsOn: ["audit"] })
+dag.node({ id: "rewrite", category: "unspecified-low", prompt: "Rewrite every stale page under docs/ against the current API surface in src/.", dependsOn: ["audit"] })
 dag.node({ id: "verify", category: "quick", prompt: "Check every code sample under docs/ compiles and every internal link resolves.", dependsOn: ["rewrite"] })
 
 const run = await sdk.start(dag)

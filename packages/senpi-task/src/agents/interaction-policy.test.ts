@@ -29,7 +29,7 @@ describe("ONE_SHOT_AGENT_NAMES", () => {
     expect(ONE_SHOT_AGENT_NAMES.has("plan-reviewer")).toBe(true)
     expect(ONE_SHOT_AGENT_NAMES.has("plan-consultant")).toBe(false)
     expect(ONE_SHOT_AGENT_NAMES.has("explore")).toBe(false)
-    expect(ONE_SHOT_AGENT_NAMES.has("librarian")).toBe(false)
+    expect(ONE_SHOT_AGENT_NAMES.has("omo-native-code-reviewer")).toBe(false)
     expect(ONE_SHOT_AGENT_NAMES.size).toBe(1)
   })
 })

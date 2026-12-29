@@ -29,6 +29,7 @@ async function bootstrap(account: { exitCode: number; stdout: string }) {
       install: async () => (coldWake.push("install"), { kind: "installed", serviceRestarted: false }),
       uninstall: async () => (coldWake.push("uninstall"), { kind: "removed", serviceRestarted: false }),
       status: async () => undefined,
+      retireLegacyAgent: async () => (coldWake.push("retire-legacy"), { kind: "absent" }),
     },
     linkDevice: async () => "linked",
     optOut: { read: () => false, record: () => {}, clear: () => {} },
@@ -42,13 +43,14 @@ describe("omo __device-service-bootstrap (the engine's internal bootstrap entry)
     expect(code).toBe(REMOTE_EXIT.ok)
     expect(out).toHaveLength(1)
     expect(JSON.parse(out[0] ?? "")).toMatchObject({ state: "connected", status: { state: "connected" } })
-    expect(coldWake).toEqual(["install"])
+    expect(coldWake).toEqual(["retire-legacy", "install"])
   })
 
-  test("#given no sign-in #when the entry runs #then it reports the stop with its notice and touches no unit", async () => {
+  // omo#13114: the legacy KeepAlive agent is retired at every bootstrap, signed in or not; no other unit is touched.
+  test("#given no sign-in #when the entry runs #then it reports the stop, retires only the legacy agent and touches no unit", async () => {
     const { code, out, coldWake } = await bootstrap({ exitCode: 0, stdout: JSON.stringify({ signedIn: false }) })
     expect(code).toBe(REMOTE_EXIT.unavailable)
     expect(JSON.parse(out[0] ?? "")).toMatchObject({ state: "signed_out" })
-    expect(coldWake).toEqual([])
+    expect(coldWake).toEqual(["retire-legacy"])
   })
 })

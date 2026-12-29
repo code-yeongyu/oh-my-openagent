@@ -13,6 +13,7 @@ export async function readReceipt(
   thread: string,
   id: string,
   now: number,
+  localPrincipal = `session:${caller}`,
 ): Promise<ThreadReceiptResult | ThreadDataError> {
   // Only the authenticated caller's existing send may authorize a remote lookup.
   const request = { now, principal: `session:${caller}`, delivery_id: id }
@@ -28,7 +29,7 @@ export async function readReceipt(
     kind: "ok",
     thread,
     delivery_id: id,
-    outcome: await store.receiptOutcome({ ...request, target_durable_id: thread }),
+    outcome: await store.receiptOutcome({ ...request, principal: localPrincipal, target_durable_id: thread }),
   }
 }
 
@@ -66,7 +67,8 @@ export async function reconcileRemoteReceipt(
   key: string,
   first: RelayDeliverySuccess,
 ) {
-  if (first.delivery_id === undefined) return { ...first, outcome: { kind: "outcome_unavailable" as const } }
+  if (first.delivery_id === undefined)
+    return { ...first, deduplicated: true, outcome: { kind: "outcome_unavailable" as const } }
   // A retained terminal fact survives a disconnect: a peer that cannot be reached (`peer_not_found`, `request_timeout`,
   // ...) answers nothing, so the retained outcome stands (#14623 review M2). Revocation denials still win over it.
   const answer = await remote?.sessions

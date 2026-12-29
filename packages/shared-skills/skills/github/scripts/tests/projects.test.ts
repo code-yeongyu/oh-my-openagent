@@ -39,8 +39,9 @@ describe("projectOps", () => {
     const out = await projectOps(gh).list.invoke({ owner: "acme", limit: 2 });
     expect(out.owner).toBe("acme");
     expect(out.items.map((p) => p.number)).toEqual([1, 3]);
+    expect(out.truncated).toBe(false);
     expect(vars(seen[0]?.body)).toEqual({
-      first: 2,
+      first: 3,
       after: null,
       login: "acme",
     });

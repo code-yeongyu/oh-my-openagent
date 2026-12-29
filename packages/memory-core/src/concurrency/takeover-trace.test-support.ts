@@ -31,7 +31,7 @@ export function traceTakeover(actor: string, event: string, detail?: Readonly<Re
   appendFileSync(TRACE_PATH, `${JSON.stringify(line)}\n`)
 }
 
-export function readTakeoverTrace(path: string): TakeoverTraceEvent[] {
+function readTakeoverTrace(path: string): TakeoverTraceEvent[] {
   if (!existsSync(path)) return []
   return readFileSync(path, "utf8")
     .split("\n")

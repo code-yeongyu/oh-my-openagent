@@ -1,4 +1,15 @@
-import { describe, expect, it } from "bun:test"
+import { describe, expect, it, spyOn } from "bun:test"
+import { writeFileSync } from "node:fs"
+import { join } from "node:path"
+import { LspClient } from "@oh-my-opencode/lsp-core/lsp/client"
+import { getLspManager } from "@oh-my-opencode/lsp-core/lsp/manager"
+import {
+  contextFor,
+  createTypescriptProjects,
+  installTypescript,
+} from "@oh-my-opencode/lsp-core/lsp/typescript-project-test-support"
+import { runWithRequestContext } from "@oh-my-opencode/lsp-core/request-context"
+import { executeLspDiagnostics } from "@oh-my-opencode/lsp-core/tools"
 import type { PostEditDiagnosticsOutcome } from "@oh-my-opencode/lsp-core/post-edit"
 
 import { FakeExtensionAPI } from "../../../test-support/fake-extension-api"
@@ -46,6 +57,61 @@ function setup(): TestContext {
 }
 
 describe("omo-senpi lsp post-edit diagnostics", () => {
+  for (const severity of [undefined, 2, 1]) {
+    const previous = severity === undefined ? "empty" : severity === 2 ? "warning-only" : "error"
+    it(`preserves the caveat and only requests fixes for matching errors after an unconfirmed ${previous} report (#9271)`, async () => {
+      const projects = createTypescriptProjects("senpi-post-edit-")
+      const cwd = projects.makeProject()
+      const file = join(cwd, "file.ts")
+      writeFileSync(file, "const value = 1")
+      installTypescript(join(cwd, "node_modules"), 7)
+      const caveat = "The previous report may not reflect this edit."
+      const client = new LspClient(cwd, { id: "fixture", command: [], extensions: [".ts"], priority: 0 })
+      const position = { line: 0, character: 0 }
+      spyOn(client, "diagnostics").mockResolvedValue({
+        items:
+          severity === undefined
+            ? []
+            : [{ severity, message: "previous diagnostic", range: { start: position, end: position } }],
+        unconfirmed: { kind: "not_republished", message: caveat },
+      })
+      const acquire = spyOn(getLspManager(), "getClient").mockResolvedValue(client)
+      try {
+        const { pi, ctx } = setup()
+        pi.cwd = cwd
+        createLspComponent({
+          callDaemonTool: async (_name, args) =>
+            runWithRequestContext(contextFor(cwd), () => executeLspDiagnostics(args)),
+        }).register(pi, ctx)
+
+        const result = await pi.dispatch("tool_result", mutationEvent(file), sessionContext("s"))
+        const feedback = JSON.stringify(result)
+        expect(feedback).toContain(caveat)
+        expect(feedback.includes("previous diagnostic")).toBe(severity === 1)
+        expect(feedback.includes("please fix")).toBe(severity === 1)
+      } finally {
+        acquire.mockRestore()
+        projects.cleanup()
+      }
+    })
+  }
+
+  it("reports a freshness timeout without asking the model to fix the edited file (#9271)", async () => {
+    const message = "The server has not published diagnostics for this edit."
+    const { pi, ctx } = setup()
+    createLspComponent({
+      callDaemonTool: async () => ({
+        content: [{ type: "text", text: message }],
+        details: { errorKind: "freshness_timeout" },
+      }),
+    }).register(pi, ctx)
+
+    const result = await pi.dispatch("tool_result", mutationEvent("src/file.ts"), sessionContext("s"))
+    const feedback = JSON.stringify(result)
+    expect(feedback).toContain(message)
+    expect(feedback).not.toContain("please fix")
+  })
+
   it("#given a session pi cwd #when the real LSP component handles a mutation #then default post-edit diagnostics use that cwd", async () => {
     const sessionCwd = "/session/project"
     const calls: Array<{ name: string; cwd?: string }> = []

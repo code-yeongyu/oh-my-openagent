@@ -3,11 +3,41 @@ import { existsSync } from "node:fs"
 import { fileURLToPath } from "node:url"
 
 import { withPinnedColdStart } from "../../../../../omo-native/bin/lib/pinned-session-host.js"
-import { resolveSenpiLaunch, withoutForeignPackageDirEnv } from "../../memory/worker/senpi-command"
+import { type resolveSenpiLaunch, withoutForeignPackageDirEnv } from "../../memory/worker/senpi-command"
+import { resolveHostEnsureLaunch } from "./installed-launcher"
 
 export type EngineLauncher = ReturnType<typeof resolveSenpiLaunch>
 
+/**
+ * Why the engine's host ensure did not start the operator host (omo#14376): no engine CLI to ask, or the CLI's ensure
+ * failed (`exit`: its exit code, or the spawn error's code such as a timeout). Absent when the ensure ran.
+ */
+export type HostEnsureFailure = {
+  readonly reason: "no_engine_cli" | "ensure_failed"
+  readonly exit?: string
+}
+
+/** The operator host ensure the thread tools run before a live view; its failure names why no host was started. */
+export type HostEnsure = () => Promise<HostEnsureFailure | undefined>
+
 const HOST_ENSURE_TIMEOUT_MS = 60_000
+
+/**
+ * The engine CLI's refusals that mean a host is on the socket and another process owns it (#15435): the pidfile names
+ * another live writer, or the host is busy, stalled or stopping. Invariant I1 forbids this engine touching a host it
+ * did not start, and its owner (`omo daemon`'s ensure) tends it; the carrier attaches to it, so these are no failure of
+ * the carrier's ensure.
+ */
+const OWNED_ELSEWHERE = new Set(["foreign_writer", "host_busy", "host_stalled", "host_stopping", "host_unresponsive"])
+
+function refusalReason(stdout: string): string | undefined {
+  try {
+    const answer = JSON.parse(stdout.trim().split("\n").at(-1) ?? "") as { action?: unknown; reason?: unknown }
+    return answer.action === "refuse" && typeof answer.reason === "string" ? answer.reason : undefined
+  } catch {
+    return undefined
+  }
+}
 
 export type EngineHostEnsureOptions = {
   readonly env: Readonly<Record<string, string | undefined>>
@@ -53,23 +83,28 @@ function hostCommandEnvironment(
 /**
  * The carrier's host ensure (owner ruling 2026-11-14: the device's daemon being up is enough). It asks the engine CLI
  * that runs this session, `host ensure --policy never`: a running host is reused whatever its build, and one is started
- * from omo's launch spec only when nothing answers. It never throws: the open that follows tells whether a host is there.
+ * from omo's launch spec only when nothing answers. It never throws: the open that follows tells whether a host is there,
+ * and a failed ensure answers why, so a call that then finds no host can say the host could not be started. A host
+ * another process owns is no failure: the engine attaches to it, and says so once per change of state (#15435).
  */
-export function engineHostEnsure(options: EngineHostEnsureOptions): () => Promise<void> {
+export function engineHostEnsure(options: EngineHostEnsureOptions): HostEnsure {
+  let ownedElsewhere: string | undefined
   return async () => {
     let launch: EngineLauncher
     try {
-      launch = (options.launch ?? (() => resolveSenpiLaunch({ ...options.env })))()
+      launch = (options.launch ?? (() => resolveHostEnsureLaunch({ ...options.env })))()
     } catch (error) {
       options.warn(`thread wake: no engine CLI to ensure the operator host: ${String(error)}`)
-      return
+      return { reason: "no_engine_cli" }
     }
     const specPath = options.launchSpecPath ?? resolveLaunchSpecPath()
     const args = [
       ...launch.prefixArgs,
       ...["host", "ensure", "--launch-spec", specPath, "--socket", options.socket, "--policy", "never", "--json"],
     ]
-    const failure = await new Promise<string | undefined>((done) => {
+    const failure = await new Promise<
+      { readonly exit: string; readonly line: string; readonly refusal?: string } | undefined
+    >((done) => {
       execFile(
         launch.command,
         args,
@@ -82,10 +117,29 @@ export function engineHostEnsure(options: EngineHostEnsureOptions): () => Promis
           maxBuffer: 1024 * 1024,
           windowsHide: true,
         },
-        (error, stdout) =>
-          done(error === null ? undefined : `${String(error.code ?? error.message)} ${String(stdout).trim()}`),
+        (error, stdout) => {
+          if (error === null) return done(undefined)
+          const line = String(stdout).trim()
+          const refusal = refusalReason(line)
+          done({
+            exit: String(error.code ?? error.signal ?? "error"),
+            line,
+            ...(refusal === undefined ? {} : { refusal }),
+          })
+        },
       )
     })
-    if (failure !== undefined) options.warn(`thread wake: the engine did not ensure the operator host: ${failure}`)
+    if (failure?.refusal !== undefined && OWNED_ELSEWHERE.has(failure.refusal)) {
+      if (failure.refusal !== ownedElsewhere)
+        options.warn(
+          `thread wake: the operator host is owned by another process (${failure.refusal}); the engine attaches to it and leaves it to its owner: ${failure.exit} ${failure.line}`,
+        )
+      ownedElsewhere = failure.refusal
+      return undefined
+    }
+    ownedElsewhere = undefined
+    if (failure === undefined) return undefined
+    options.warn(`thread wake: the engine did not ensure the operator host: ${failure.exit} ${failure.line}`)
+    return { reason: "ensure_failed", exit: failure.exit }
   }
 }

@@ -1,6 +1,6 @@
 import { existsSync, realpathSync, readdirSync, statSync } from "node:fs"
 import { basename, dirname, join, resolve, sep } from "node:path"
-import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
+import { omoHomeDir, userHomeDir } from "@oh-my-opencode/utils/home-directory"
 import { sharedSkillsRootPath } from "@oh-my-opencode/shared-skills"
 import { getClaudeConfigDir, getOpenCodeConfigDirs, detectWorktreePath } from "../../shared"
 
@@ -59,7 +59,7 @@ export function knownUserSkillRoots(): string[] {
   return [
     join(getClaudeConfigDir(), "skills"),
     join(home, ".agents", "skills"),
-    join(home, ".omo", "agent", "skills"),
+    join(omoHomeDir(process.env, home), "agent", "skills"),
     join(home, ".senpi", "agent", "skills"),
     sharedSkillsRootPath(),
     ...getOpenCodeConfigDirs({ binary: "opencode" }).flatMap((dir) => [join(dir, "skills"), join(dir, "skill")]),

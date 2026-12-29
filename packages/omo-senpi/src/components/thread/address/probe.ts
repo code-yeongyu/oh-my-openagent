@@ -10,7 +10,7 @@ import {
 } from "../remote/ports"
 import { remoteReady } from "../remote/remote-ops"
 import { accountDevices, type Ready } from "./account"
-import { asRefusal, refusal, toolRefusal, type ThreadRefusal } from "./refusals"
+import { asRefusal, DEVICE_ADDRESS_HINT, listingFailure, refusal, toolRefusal, type ThreadRefusal } from "./refusals"
 import { askSilentAlone } from "./solo-retry"
 import type { Found } from "./types"
 
@@ -49,11 +49,10 @@ export async function probeAcross(
   const answers = together.some(({ answer }) => answer.kind === "found")
     ? together
     : await askSilentAlone(remote.sessions, thread, together)
-  if (answers.some(({ answer }) => answer.kind === "unavailable")) return undefined
-  // Found over silent, by choice: a device that hangs must not block a thread another device can take (A4.3.5).
   const holders = answers.flatMap(({ device, answer }) =>
     answer.kind === "found" ? [{ device, key: answer.key }] : [],
   )
+  // Found over silent and unavailable, by choice: a device that hangs or lacks single-probe must not block a thread another device holds (A4.3.5, #16299).
   const [only] = holders
   if (holders.length === 1 && only !== undefined)
     return {
@@ -77,12 +76,13 @@ export async function probeAcross(
       ...threadToolFailure(
         "ambiguous_target",
         `Session ${thread} is held on more than one device; none was picked.`,
-        "Address the session on one device with <device>/<session id>.",
+        DEVICE_ADDRESS_HINT,
         { candidates },
       ),
       candidates,
     }
   }
+  if (answers.some(({ answer }) => answer.kind === "unavailable")) return undefined
   const silent = answers.flatMap(({ device, answer }) =>
     answer.kind === "silent" ? [{ ...named(devices, device), reason: answer.reason }] : [],
   )
@@ -144,12 +144,7 @@ export async function pinned(
     try {
       listing = given ?? (await deviceListing(remote, pin.device))
     } catch (error) {
-      return refusal(
-        "host_unavailable",
-        "The account's session listing could not be reached.",
-        "Retry when the device service is reachable.",
-        { reason: error instanceof Error ? error.message : String(error) },
-      )
+      return asRefusal(listingFailure(error))
     }
     const row = listing.rows.find((candidate) =>
       sameSession(

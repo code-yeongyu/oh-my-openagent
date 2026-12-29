@@ -10,7 +10,7 @@ import { join } from "node:path"
 import { readRow, readRows } from "./sqlite-rows.js"
 import { describeReadFailure } from "./read-failure.js"
 import { credentialGuidance } from "./setup-guidance.js"
-import { literalConfigValue, readAuthStore, writeAuthStore } from "./auth-store.js"
+import { isFixtureCredential, literalConfigValue, readAuthStore, writeAuthStore } from "./auth-store.js"
 import providerMap from "./provider-map.json" with { type: "json" }
 
 export const API_KEY_TYPE_ACCEPTLIST = new Set(["api_key"])
@@ -32,6 +32,15 @@ function targetProvider(provider, providerMap) {
   return providerMap.providers[provider]
 }
 
+// A test fixture's placeholder is never carried, whatever store it was found in (#16885).
+function addCandidate(plan, provider, key, source, providerMap) {
+  if (isFixtureCredential(key)) {
+    plan.notices.push(`NOTICE ${source}: ignored a test fixture placeholder stored as the ${provider} key`)
+    return
+  }
+  plan.candidates.push(candidate(provider, key, source, providerMap))
+}
+
 function candidate(provider, key, source, providerMap) {
   const target = targetProvider(provider, providerMap)
   return target ? { provider: target, key, source } : { provider, source, unmapped: true }
@@ -47,7 +56,7 @@ function readOpencode(path, providerMap, plan) {
       if (entry.type === "oauth") {
         plan.oauth.push(provider)
       } else if (entry.type === "api" && typeof entry.key === "string") {
-        plan.candidates.push(candidate(provider, literalConfigValue(entry.key), "opencode", providerMap))
+        addCandidate(plan, provider, literalConfigValue(entry.key), "opencode", providerMap)
       }
     }
   } catch (error) {
@@ -79,7 +88,7 @@ function readSqliteStore(id, path, expectedVersion, DatabaseSync, providerMap, p
       try {
         const data = JSON.parse(row.data)
         if (typeof data?.key === "string") {
-          plan.candidates.push(candidate(row.provider, data.key, id, providerMap))
+          addCandidate(plan, row.provider, data.key, id, providerMap)
         }
       } catch {
         plan.notices.push(`WARN ${id}: ignored malformed ${row.credential_type} row for ${row.provider}`)
@@ -180,33 +189,26 @@ export async function planCredentials(runtime, target, customProviderIds) {
  */
 export function applyCredentials(plan, options = {}) {
   if (options.writeAuth !== undefined) return options.writeAuth(plan.target, plan.result.additions)
-  writeAuthStore(plan.target, plan.current, plan.result.additions)
+  writeAuthStore(plan.target, plan.current, plan.result.additions, options.fs)
 }
 
-function list(label, ids) {
-  return `${label}: ${ids.length > 0 ? ids.join(", ") : "none"}`
-}
-
-export function credentialPlanLines(plan) {
+export function credentialPlanEntries(plan) {
   if (plan.malformed) return []
   return [
-    list(
-      "planned-add",
-      plan.result.additions.map((item) => item.provider),
-    ),
-    list("skipped-existing", plan.result.skippedExisting),
-    list("skipped-oauth", plan.result.skippedOauth),
-    list("skipped-unmapped", plan.result.skippedUnmapped),
+    { key: "planned-add", value: plan.result.additions.map((item) => item.provider) },
+    { key: "skipped-existing", value: plan.result.skippedExisting },
+    { key: "skipped-oauth", value: plan.result.skippedOauth },
+    { key: "skipped-unmapped", value: plan.result.skippedUnmapped },
   ]
 }
 
-export function credentialCounts(plan) {
+export function credentialCountEntries(plan) {
   if (plan.malformed) return []
   return [
-    `imported: ${plan.result.additions.length}`,
-    `skipped-existing: ${plan.result.skippedExisting.length}`,
-    `skipped-oauth: ${plan.result.skippedOauth.length}`,
-    `skipped-unmapped: ${plan.result.skippedUnmapped.length}`,
+    { key: "imported", value: plan.result.additions.length },
+    { key: "skipped-existing", value: plan.result.skippedExisting.length },
+    { key: "skipped-oauth", value: plan.result.skippedOauth.length },
+    { key: "skipped-unmapped", value: plan.result.skippedUnmapped.length },
   ]
 }
 

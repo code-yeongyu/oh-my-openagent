@@ -12,7 +12,6 @@ import {
   sessionAnswerAccepts,
   SESSION_RESULTS,
   inputAccepts,
-  OMO_CODE_REGISTRY,
   PRINCIPAL_ID,
   PRINCIPAL_KINDS,
   PRINCIPAL_MATRIX,
@@ -21,6 +20,7 @@ import {
   type RootCallInput,
   SOURCE_CODES,
 } from "../../packages/omo-senpi/src/components/omo-sdk/contract"
+import { CODE_NAMESPACES } from "../../packages/omo-senpi/src/components/omo-sdk/contract/code-namespaces"
 import {
   behaviourChangeProblems,
   awaitingPairProblems,
@@ -36,20 +36,8 @@ import {
 import awaitingOwnerRows from "./awaiting-owner-rows.json"
 
 const AWAITING_OWNER_ROWS: readonly AwaitingOwnerRow[] = awaitingOwnerRows.rows
-import {
-  AWAITING_ENGINE_PIN,
-  AWAITING_REVISION,
-  CALL_ALIASES,
-  CUSTODY_FIELDS,
-  HELD,
-  SESSION_FIELDS,
-} from "./authority-expected"
-import {
-  freeFieldMappingProblems,
-  loadSnapshot,
-  pinnedEngineExportsContract,
-  sessionShapeProblems,
-} from "./engine-snapshot-check"
+import { AWAITING_REVISION, CALL_ALIASES, CUSTODY_FIELDS, HELD, SESSION_FIELDS } from "./authority-expected"
+import { engineContract, freeFieldMappingProblems, sessionShapeProblems } from "./engine-contract-check"
 import {
   type AUTHORITY_ROOT_OPTIONS,
   calls,
@@ -134,7 +122,7 @@ describe("principals of slice P1a-s (#14949)", () => {
       expect(awaitingPairProblems(AWAITING_OWNER_ROWS, document, ids, lined)).toEqual([])
       const inventory = inventoryProblems(PRINCIPAL_MATRIX, REFUSALS, document, ids, CALL_ALIASES, AWAITING_OWNER_ROWS)
       expect(withoutAwaited(inventory, AWAITING_REVISION)).toEqual([])
-      expect(refusalScenarioProblems(REFUSALS, BEHAVIOUR_CHANGES, files)).toEqual([])
+      expect(refusalScenarioProblems(REFUSALS, BEHAVIOUR_CHANGES, files, PRINCIPAL_MATRIX)).toEqual([])
     },
   )
 
@@ -178,24 +166,11 @@ describe("custody of slice P1a-s (#14949)", () => {
     expect(sessionAnswerAccepts("engine.auth.check", plantAt(valid, "accounts[].check", ADDRESS))).toBe(false)
   })
 
-  test("#given the engine's exports at 56cddc3b81 #then omo's table and session answer map to them in both directions", () => {
-    const snapshot = loadSnapshot()
-    expect(snapshot.source.commit).toBe("56cddc3b8137e0ff6f63975ed6e94fcf63c779e9")
-    expect(freeFieldMappingProblems(snapshot.free_fields, AUTH_CHECK_FREE_FIELDS)).toEqual([])
-    expect(sessionShapeProblems(snapshot, json(SESSION_RESULTS["engine.auth.check"]))).toEqual([])
-    expect<readonly string[]>([...AUTH_ACCOUNT_CHECK_CODES]).toEqual([...snapshot.check_codes])
-  })
-
-  test("#given omo's engine pin #then it does not export the contract yet, or the snapshot is stale and must be replaced", async () => {
-    const engineExports = await import("@code-yeongyu/senpi/engine")
-    // The engine pin's pull request owns the swap: delete the snapshot and import the engine's contract.
-    expect({
-      exportsContract: pinnedEngineExportsContract(engineExports),
-      why: AWAITING_ENGINE_PIN.why,
-    }).toEqual({
-      exportsContract: false,
-      why: AWAITING_ENGINE_PIN.why,
-    })
+  test("#given the pinned engine's exports #then omo's table and session answer map to them in both directions", () => {
+    const contract = engineContract()
+    expect(freeFieldMappingProblems(contract.free_fields, AUTH_CHECK_FREE_FIELDS)).toEqual([])
+    expect(sessionShapeProblems(contract, json(SESSION_RESULTS["engine.auth.check"]))).toEqual([])
+    expect<readonly string[]>([...AUTH_ACCOUNT_CHECK_CODES]).toEqual([...contract.check_codes])
   })
 
   test("#given a secret offered as text #then no input takes it, and a hand-over with no destination is refused", () => {
@@ -237,10 +212,7 @@ describe("the table P1a held, slice P1a-s (#14949)", () => {
     const own = new Set(REFUSALS.map((refusal) => refusal.scenario))
     for (const scenario of files.flatMap((file) => file.scenarios))
       if (scenario.refusal !== undefined && (own.has(scenario.id) || scenario.id.includes("/authority-")))
-        expect(OMO_CODE_REGISTRY).toHaveProperty(
-          [scenario.refusal, "namespaces"],
-          expect.arrayContaining([scenario.row.split(".")[0]]),
-        )
+        expect(CODE_NAMESPACES).toHaveProperty([scenario.refusal], expect.arrayContaining([scenario.row.split(".")[0]]))
   })
 })
 

@@ -13,7 +13,6 @@ import { AGENT_FALLBACK_CHAINS } from "@oh-my-opencode/senpi-task/agents-builtin
 
 const CURATED_AGENT_MIRROR_SOURCES = {
   explore: "explore",
-  librarian: "librarian",
   "plan-consultant": "metis",
   "plan-reviewer": "momus",
 } as const

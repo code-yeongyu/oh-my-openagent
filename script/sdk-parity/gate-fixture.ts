@@ -41,9 +41,21 @@ export const liveGolden = (id: string, versions: DeclaredVersions): Outcome => {
 }
 const originalBaseline = JSON.parse(original) as Baseline
 const stillUnresolved = new Set((JSON.parse(text(UNRESOLVED_PATH)) as Baseline).entries.map((entry) => entry.id))
+// A call the contract removed since the original baseline was sealed is no row any more, so it leaves the set too.
+const rowIds = new Set(rows.map((row) => row.id))
 export const unresolved: Baseline = {
   ...originalBaseline,
-  entries: originalBaseline.entries.filter((entry) => !FILLED.has(entry.id) || stillUnresolved.has(entry.id)),
+  entries: originalBaseline.entries.filter(
+    (entry) => rowIds.has(entry.id) && (!FILLED.has(entry.id) || stillUnresolved.has(entry.id)),
+  ),
+}
+// These negative controls model the pre-T1b merge base. Real head evidence uses `unresolved` above.
+export const beforeThreadReads: Baseline = {
+  ...unresolved,
+  entries: [
+    ...unresolved.entries,
+    ...originalBaseline.entries.filter(({ id }) => id === "threads.locate" || id === "threads.get"),
+  ],
 }
 export const HEAD = "a".repeat(40)
 export const PRODUCERS = outcomeProducers(REPO_ROOT)
@@ -56,8 +68,8 @@ const scenario: Scenario = {
 }
 
 export const input = (overrides: Partial<GateInput> = {}): GateInput => ({
-  base: { rows, tools: [], outcomes: { s1: { exit: 2 } }, unresolved: unresolved.entries },
-  head: { rows, tools: [], outcomes: { s1: { exit: 2 } }, unresolved: unresolved.entries },
+  base: { rows, tools: [], outcomes: { s1: { exit: 2 } }, unresolved: beforeThreadReads.entries },
+  head: { rows, tools: [], outcomes: { s1: { exit: 2 } }, unresolved: beforeThreadReads.entries },
   scenarios: [scenario],
   closures: new Map([["threads.send", new Set(["packages/omo-native/bin/lib/thread.js"])]]),
   changedFiles: [],

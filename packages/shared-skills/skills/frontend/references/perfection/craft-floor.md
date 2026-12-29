@@ -1,6 +1,6 @@
 # Craft floor: the numbers a build must clear
 
-Adapted from the `craft-floor` reference of [pbakaus/impeccable](https://github.com/pbakaus/impeccable) (Apache-2.0, Copyright 2025 Paul Bakaus), rewritten for this skill; see `ATTRIBUTION.md` section 6 for the license and the list of changes.
+Adapted from the `craft-floor` reference of [pbakaus/impeccable](https://github.com/pbakaus/impeccable) (Apache-2.0, Copyright 2025 Paul Bakaus), rewritten for this skill; see `ATTRIBUTION.md` section 5 for the license and the list of changes.
 
 Read this with `README.md` for any code change. It sets no direction, and it has two kinds of line. Each line is checked on the rendered page by reading computed values, not by looking at the source. `/visual-qa` checks them again (A3, A13, B8, E7, F8, F9).
 
@@ -30,8 +30,10 @@ Exempt: a surface with no instance of the element (no inputs means no caret), an
 | Space around a heading | The space above a section heading is at least 1.5x the space below it, so the heading belongs to the content it introduces. | computed margin/padding plus the parent gap |
 | Group separation | The gap between groups is at least 2x the gap inside a group. | computed `gap` / margins of siblings |
 | Body measure (*floor*) | Body text runs 65-75 characters per line on desktop; 45 is the lower bound on a phone. | rendered line length at 1440 and 390 |
+| Korean (Hangul) copy (*floor*) | Give body lines at least 1.35 times the font size. Keep words together in headings and labels (`word-break: keep-all`) and set `lang` to Korean on the page or passage. | computed `line-height` / `font-size` on body copy, computed `word-break` on headings and labels, and `:lang(ko)` on each sample |
 | Display size | A display heading stays at or under 6rem unless the chosen route sets a larger display scale. | computed `font-size` |
 | Tracking | Letter spacing stays at or above -0.04em unless the chosen route sets tighter display tracking; -0.02em to -0.03em usually reads better on large type. Body text keeps 0. | computed `letter-spacing` / `font-size` |
+| State stability (*floor*) | Hovering or focusing a control never changes its layout box or shifts neighbours (`hover-layout-shift`): reserve border width at rest (`transparent`) and change only color, shadow, outline, or `transform`; never change padding, margin, font-weight, font-size, or letter-spacing on hover/focus. | `:hover` / `:focus` / `:focus-visible` computed geometry vs. rest |
 
 Run the real copy at every captured width and fix what overflows or wraps a heading to four lines.
 

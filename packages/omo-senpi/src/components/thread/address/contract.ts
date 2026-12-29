@@ -31,6 +31,7 @@ export type ResolveRequest = {
   readonly here?: string | undefined | ThreadToolFailure
   readonly id_prefix?: ResolveOptions["id_prefix"]
   readonly unique_holder?: boolean
+  readonly file_here?: ResolveOptions["file_here"]
   readonly probe?: boolean
 }
 
@@ -113,6 +114,7 @@ export async function resolve(
           ...(request.probe === undefined ? {} : { probe: request.probe }),
           ...(request.id_prefix === undefined ? {} : { id_prefix: request.id_prefix }),
           ...(request.unique_holder === undefined ? {} : { unique_holder: request.unique_holder }),
+          ...(request.file_here === undefined ? {} : { file_here: request.file_here }),
           ...need,
         })
       : await resolveAddress(context(entries, false), address, { all_scope: scope, id_prefix: false })

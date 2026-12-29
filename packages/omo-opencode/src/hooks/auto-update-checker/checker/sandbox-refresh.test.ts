@@ -284,4 +284,14 @@ describe("getLoadedPluginSandboxDir", () => {
     // when / then
     expect(getLoadedPluginSandboxDir(moduleUrl, cacheDir)).toBeNull()
   })
+
+  test("#given a bundle loaded from a versioned generation sandbox dir #when resolving #then it returns that generation sandbox dir (#17606)", () => {
+    // given
+    const cacheDir = tempDir()
+    const generationDir = join(getPluginSandboxRoot(cacheDir), ".oh-my-openagent@latest.gen-5.1.164-1234-1")
+    const moduleUrl = installPackage(generationDir)
+
+    // when / then
+    expect(getLoadedPluginSandboxDir(moduleUrl, cacheDir)).toBe(generationDir)
+  })
 })

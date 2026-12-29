@@ -21,6 +21,8 @@ const REASONS = [
   "wrap-unbound",
   "recovery-expired",
   "unavailable",
+  "rp-mismatch",
+  "too-many-attempts",
   "approval-required",
   "already-member",
   "unverified",

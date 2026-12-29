@@ -132,9 +132,9 @@ describe("a step's cell", () => {
     expect(cellOf(ok, "B lacks it")).toEqual({ cell: "fail", why: "B lacks it" })
   })
   test("#given an error answer #when celled #then it fails even when B happens to show the state", () => {
-    expect(cellOf(refused("host_unavailable"), undefined)).toEqual({
+    expect(cellOf(refused("device_unavailable"), undefined)).toEqual({
       cell: "fail",
-      why: "the surface answered error host_unavailable",
+      why: "the surface answered error device_unavailable",
     })
   })
   test("#given the contract's refusal for this principal #when celled #then the refusal passes", () => {
@@ -144,6 +144,6 @@ describe("a step's cell", () => {
     expect(cellOf(ok, undefined, "invalid_arguments").cell).toBe("fail")
   })
   test("#given another refusal where the contract names one #when celled #then it fails", () => {
-    expect(cellOf(refused("host_unavailable"), undefined, "invalid_arguments").cell).toBe("fail")
+    expect(cellOf(refused("device_unavailable"), undefined, "invalid_arguments").cell).toBe("fail")
   })
 })

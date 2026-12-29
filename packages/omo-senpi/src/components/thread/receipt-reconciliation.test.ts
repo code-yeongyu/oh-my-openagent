@@ -227,13 +227,13 @@ test.each([86_399_999, 86_400_000, 86_400_001])(
       setSystemTime(x.h.clock.now)
       const args = { thread: "dur-on-b", message: "one", idempotency_key: "k" }
       const first = await x.sender.run("thread_send", args)
-      expect(first).toMatchObject({ kind: "ok", delivery: { kind: "queued" } })
+      expect(first).toMatchObject({ kind: "ok", delivery: { kind: "follow_up" } })
       x.h.clock.now += elapsed
       setSystemTime(x.h.clock.now)
       const replay = await x.sender.run("thread_send", args)
       expect(replay).toMatchObject({
         kind: "ok",
-        delivery: { kind: "queued" },
+        delivery: { kind: "follow_up" },
         outcome: elapsed < 86_400_000 ? { kind: "pending" } : { kind: "refused", reason: "expired" },
       })
       const rows = await x.store.list({ target_durable_id: "dur-on-b" })
@@ -260,17 +260,21 @@ test("application evidence wins after the deadline; admission alone is not appli
     await x.drain.drain({ reason: "command" })
     const ledgerId = `device:a/${first.delivery_id}`
     expect(x.runtime.transcriptEntries(ledgerId)).toBe(0)
-    x.h.clock.now += 86_400_000
+    // The live holder keeps its follow-up in order for its own turn (#15871): each pass it runs keeps the row from expiring.
+    x.h.clock.now += 43_200_000
+    await x.drain.drain({ reason: "command" })
+    x.h.clock.now += 43_200_000
     setSystemTime(x.h.clock.now)
-    expect(await x.sender.run("thread_send", args)).toMatchObject({ outcome: { kind: "admitted" } })
+    expect(await x.sender.run("thread_send", args)).toMatchObject({ outcome: { kind: "pending" } })
     await x.consumer.reportDrained()
     expect(x.counts.reverse).toBe(0)
     x.runtime.endTurn()
+    await x.drain.drain({ reason: "idle" })
     expect(x.runtime.transcriptEntries(ledgerId)).toBe(1)
     // No drain after emission: the lookup itself must find durable proof.
     expect(await x.sender.run("thread_send", args)).toMatchObject({
       kind: "ok",
-      delivery: { kind: "queued" },
+      delivery: { kind: "follow_up" },
       outcome: { kind: "applied" },
     })
     expect(await x.sender.run("thread_read", { thread: "dur-on-b", delivery_id: first.delivery_id })).toMatchObject({
@@ -469,7 +473,7 @@ test.each([86_399_999, 86_400_000])(
       const first = await x.sender.run("thread_send", { thread: "dur-on-b", message: "one", idempotency_key: "k" })
       if (first.kind !== "ok" || !("delivery_id" in first) || typeof first.delivery_id !== "string")
         throw new Error("send did not return a delivery id")
-      expect(first).toMatchObject({ delivery: { kind: "queued", waiting_on: { kind: "wake" } } })
+      expect(first).toMatchObject({ delivery: { kind: "follow_up", waiting_on: { kind: "wake" } } })
       x.h.clock.now += elapsed
       setSystemTime(x.h.clock.now)
       await x.consumer.reportDrained()
@@ -647,6 +651,8 @@ test("a holder that wakes the session late but before the deadline delivers once
     setSystemTime(x.h.clock.now)
     await x.drain.drain({ reason: "command" })
     x.runtime.endTurn()
+    // The idle edge starts the follow-up the holder kept for its own turn (#15871).
+    await x.drain.drain({ reason: "idle" })
     x.h.clock.now += 1
     setSystemTime(x.h.clock.now)
     await x.consumer.reportDrained()

@@ -5,14 +5,13 @@ import type { ReservedRun } from "@oh-my-opencode/memory-core"
 import { loadSenpiOmoConfig, type SenpiOmoConfigResult } from "../../config-resolution"
 import { resolveAgentReflectionSettings } from "../reflection-settings"
 import { createOncePerSessionGuard } from "../../task/usage-guidance"
+import { resolveMemoryModelAfterRefresh } from "../model-resolution-recheck"
 import {
   REFLECTION_LAUNCHED_ENTRY_TYPE,
   registerReflectionCompletionRenderer,
   safeNotify,
   type ReflectionLiveSession,
 } from "./completion"
-import { chooseMemoryLaunchRoute, type MemoryLaunchRoute, type MemoryLaunchSurface } from "./fork-cost"
-import { memoryLaunchRouteInput, reflectionPayloadTokens } from "./runner-launch-route"
 import {
   resolveReflectionModel,
   shouldWarnCategoryUnavailable,
@@ -24,6 +23,7 @@ import type { RunFinalizationContext } from "./run-finalization-types"
 import { parseReservationRunLedger } from "./reservation-run-ledger"
 import { publishFinalizedReflectionRun, settleReflectionRun } from "./runner-completion-publication"
 import { executeReflectionRun } from "./runner-execution"
+import { errorMessage } from "./runner-results"
 
 export type {
   ReflectionReservationPort,
@@ -64,6 +64,28 @@ export class SenpiSubprocessRunner implements ReflectionRunner {
   }
 
   async launch(run: ReservedRun): Promise<ReflectionRunResult> {
+    let dispatched = false
+    try {
+      return await this.launchReserved(run, () => {
+        dispatched = true
+      })
+    } catch (error) {
+      // After dispatch the supervisor may outlive us. Only finalization or recovery can release it.
+      if (!dispatched) {
+        try {
+          await this.options.reservation.releaseFailedLaunch(run)
+        } catch (releaseError) {
+          this.options.logger?.warn("memory reflection launch cleanup failed", {
+            runId: run.runId,
+            error: errorMessage(releaseError),
+          })
+        }
+      }
+      throw error
+    }
+  }
+
+  private async launchReserved(run: ReservedRun, onDispatch: () => void): Promise<ReflectionRunResult> {
     const startedAt = this.now().toISOString()
     const cwd = this.options.cwd ?? process.cwd()
     const loaded = this.loadConfig({ cwd })
@@ -71,8 +93,14 @@ export class SenpiSubprocessRunner implements ReflectionRunner {
     const category = reflection.category
     const registry = this.options.resolveModelRegistry()
     const sessionModel = this.options.resolveSessionModel?.()
-    const resolution = resolveReflectionModel(category, loaded.config, registry, {
-      ...(sessionModel === undefined ? {} : { sessionModel }),
+    const resolution = await resolveMemoryModelAfterRefresh({
+      resolve: () =>
+        resolveReflectionModel(category, loaded.config, registry, {
+          ...(sessionModel === undefined ? {} : { sessionModel }),
+        }),
+      registry,
+      ...(this.options.env === undefined ? {} : { env: this.options.env }),
+      warn: (message, details) => this.options.logger?.warn(message, details),
     })
 
     if (resolution.kind === "category_unavailable") {
@@ -90,12 +118,10 @@ export class SenpiSubprocessRunner implements ReflectionRunner {
       )
     }
 
-    const route = this.chooseLaunchRoute(run, resolution, registry, sessionModel)
-
     const execution = await executeReflectionRun({
       run,
+      onDispatch,
       resolution,
-      route,
       loaded,
       startedAt,
       options: this.options,
@@ -105,31 +131,6 @@ export class SenpiSubprocessRunner implements ReflectionRunner {
     })
     if ("runId" in execution) return this.deliverFinalized(execution)
     return this.settle(run, execution, startedAt, resolution, false)
-  }
-
-  // Fork-vs-quick is orthogonal to category resolution: even a user with a working quick chain
-  // should fork when the session model's cache reads are cheap and the job is short. The resolved
-  // quick candidate is compared against fork+inherit on measured per-turn cost; facts never forks.
-  private chooseLaunchRoute(
-    run: ReservedRun,
-    resolution: Extract<ReflectionModelResolution, { readonly kind: "resolved" }>,
-    registry: ReturnType<SenpiSubprocessRunnerOptions["resolveModelRegistry"]>,
-    sessionModel: ReflectionSessionModel | undefined,
-  ): MemoryLaunchRoute {
-    const surface: MemoryLaunchSurface = run.request.trigger === "dream" ? "dream" : "reflection"
-    const parentContextTokens = this.options.resolveParentContextTokens?.()
-    return chooseMemoryLaunchRoute(
-      memoryLaunchRouteInput({
-        surface,
-        quickModel: resolution.model,
-        ...(resolution.thinking === undefined ? {} : { quickThinking: resolution.thinking }),
-        registry,
-        ...(sessionModel === undefined ? {} : { sessionModel }),
-        ...(parentContextTokens === undefined ? {} : { parentContextTokens }),
-        payloadTokens: reflectionPayloadTokens(run.request.snapshots),
-        cacheHit: this.options.resolveParentCacheReusable?.() ?? false,
-      }),
-    )
   }
 
   private settle(

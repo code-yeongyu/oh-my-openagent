@@ -1,7 +1,3 @@
-// Next's runtime installs globalThis.AsyncLocalStorage before loading any server module. The matcher helper
-// loads server modules without it, which would cache Next's fake storage for every later test file in this run.
-import "next/dist/server/node-environment-baseline"
-
 import { describe, expect, test } from "bun:test"
 import { unstable_doesMiddlewareMatch } from "next/experimental/testing/server"
 
