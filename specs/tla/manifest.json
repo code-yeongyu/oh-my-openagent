@@ -532,6 +532,19 @@
       "description": "Nothing opens and no input goes out when the consent, or the app of the handle, changed before the last check"
     },
     {
+      "id": "computer-verified-cell",
+      "spec": "specs/tla/computer-verified-cell.tla.ts",
+      "watch": [
+        "crates/omo-computer-session/src/mutate/cell.rs",
+        "crates/omo-computer-session/src/mutate/page.rs",
+        "crates/omo-computer-session/src/mutate/proof.rs",
+        "crates/omo-computer-session/src/mutate/funnel/finish.rs",
+        "packages/omo-computer-sdk/src/cell-stop.ts",
+        "packages/omo-computer-sdk/src/session.ts"
+      ],
+      "description": "A cell sends nothing after a step whose effect is not proven until the window is read, also when the engine is replaced, and never sends a step with an unknown result twice"
+    },
+    {
       "id": "computer-lease-telemetry",
       "spec": "specs/tla/computer-lease-telemetry.tla.ts",
       "watch": [

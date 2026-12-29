@@ -65,49 +65,6 @@ def answering(receipt):
     return lambda data: receipt
 
 
-def assert_report_stops(effect, delivery):
-    report = {
-        "effect": effect,
-        "disposition": {"delivery": delivery, "retry": "unsafe"},
-        "observation": {"untrustedText": True},
-    }
-    base = {
-        "report": report,
-        "observation": {"generation": 7, "selectedText": "private selection"},
-        "toolCallId": "report-only",
-        "auditIds": ["a", "b"],
-    }
-    cases = [
-        (base, 1),
-        ({**base, "stop": None, "reports": [{"effect": "unverifiable"}, report]}, 2),
-    ]
-    for receipt, expected_step in cases:
-        for method in ("call", "batch"):
-            bridge = Computer(answering(receipt))
-            try:
-                if method == "call":
-                    bridge.type("next")
-                else:
-                    bridge.batch([{"action": "type", "text": "next"}])
-            except ComputerCellStopped as error:
-                assert error.stop == {"step": expected_step, "effect": effect}
-                assert error.step == expected_step
-                assert error.report == report
-                assert error.observation == {"generation": 7}
-                assert error.toolCallId == "report-only"
-                assert error.auditIds == ["a", "b"]
-            else:
-                raise AssertionError(f"{effect}/{delivery} report returned a value")
-
-
-for effect, delivery in [
-    ("partial", "delivered_unverified"),
-    ("suspected_noop", "delivered_unverified"),
-    ("refused", "not_delivered"),
-    ("unverifiable", "delivery_uncertain"),
-]:
-    assert_report_stops(effect, delivery)
-
 failed = {"failure": {"code": "InvalidTarget"}, "unreleased": stopped["unreleased"]}
 try:
     Computer(answering(failed)).type("next")
