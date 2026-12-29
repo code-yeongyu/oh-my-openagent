@@ -8,6 +8,7 @@ import {
 } from "../console.ts"
 import type { DesktopSnapshot } from "../observation.ts"
 import { isFailedFinalRead, LANDING_MS, parseEvents, type SentinelEvent } from "../summary.ts"
+import { Act } from "./act.ts"
 import { type ControlLine, Helper } from "./helper.ts"
 
 // A recording session on a macOS QA desktop: the typist (the synthetic user), the recorder watching it, and for the
@@ -64,6 +65,7 @@ export class MacSession {
   private readonly protocolFaults: string[] = []
   private readonly eventWaiters = new Set<(event: SentinelEvent) => void>()
   private readonly helpers: Helper[] = []
+  private readonly acts: Act[] = []
   private readonly consoleLoss = Promise.withResolvers<never>()
   private lost: ConsoleLostError | undefined
   private wayBack: WayBack | undefined
@@ -88,6 +90,7 @@ export class MacSession {
   private lose(loss: ConsoleLoss): ConsoleLostError {
     this.lost ??= new ConsoleLostError(loss)
     for (const helper of this.helpers) helper.refuse(this.lost)
+    for (const act of this.acts) act.kill()
     this.consoleLoss.reject(this.lost)
     return this.lost
   }
@@ -145,6 +148,14 @@ export class MacSession {
   private async consoleFacts(): Promise<ConsoleFacts | undefined> {
     const [, line] = await this.start("console check", [this.typistPath, "--console"], "console")
     return isConsoleFacts(line.console) ? line.console : undefined
+  }
+
+  /** Runs a command and answers its exit code. A lost console kills it, and closing the session waits for its end. */
+  async run(command: readonly string[], env: Readonly<Record<string, string>>): Promise<number> {
+    if (this.lost !== undefined) throw this.lost
+    const act = new Act(command, env)
+    this.acts.push(act)
+    return this.untilConsoleLost(act.ended)
   }
 
   /** Asked right before a process other than a helper posts `input`. A miss ends the session like a helper's own. */
@@ -256,6 +267,8 @@ export class MacSession {
   }
 
   private async stopHelpers(): Promise<{ failures: string[]; procs: string }> {
+    for (const act of this.acts) act.kill()
+    await Promise.allSettled(this.acts.map((act) => act.ended))
     const failures: string[] = []
     const stop = async (helper: Helper): Promise<void> => {
       try {
