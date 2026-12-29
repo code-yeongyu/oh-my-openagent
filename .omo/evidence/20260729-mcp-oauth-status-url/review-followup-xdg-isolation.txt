@@ -8,3 +8,18 @@ opencode_config_isolated=true
 real_session_count_after=0
 real_session_count_unchanged=true
 sandbox_removed=true
+
+CLI isolation recheck on Windows
+Paths below use <sandbox> for the unique temporary directory.
+HOME=<sandbox>/home
+OPENCODE_CONFIG_DIR=<sandbox>/config/opencode
+store=<sandbox>/config/opencode/mcp-oauth
+file=<sandbox>/config/opencode/mcp-oauth/4b5f10880e0aba8aa373249d738c3766.json
+XDG_CONFIG_HOME=<sandbox>/config
+XDG_CACHE_HOME=<sandbox>/cache
+XDG_STATE_HOME=<sandbox>/state
+XDG_DATA_HOME=<sandbox>/data
+database=<sandbox>/data/opencode/opencode.db
+Every resolved path was checked against the sandbox root.
+The status command read the fixture and redacted both values.
+The database path is derived from XDG_DATA_HOME. The CLI did not create that file.
