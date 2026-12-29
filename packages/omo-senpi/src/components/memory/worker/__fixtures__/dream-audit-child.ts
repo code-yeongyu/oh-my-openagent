@@ -1,11 +1,15 @@
 import { execFile } from "node:child_process"
 import { mkdir, readFile, writeFile } from "node:fs/promises"
-import { join } from "node:path"
+import { dirname, join } from "node:path"
 import { promisify } from "node:util"
+
+import { CHILD_CONFINEMENT_LOADED_FILENAME } from "../child-write-confinement"
 
 const git = promisify(execFile)
 const repo = process.env.MEMORY_DIR
 if (!repo) throw new Error("MEMORY_DIR missing")
+// A real child's guard leaves this once it is in force.
+await writeFile(join(dirname(process.env.COMMIT_MESSAGE_PATH ?? ""), CHILD_CONFINEMENT_LOADED_FILENAME), "")
 const path = process.env.AUDIT_PATH
 if (path) {
   const audit = JSON.parse(await readFile(path, "utf8"))
