@@ -21,9 +21,10 @@ host, not a Bun-callable clone operation.
   device tests. A home fallback on another device excludes tree-cloning backends.
 - An overlay shows every later change of its lower layer, so `overlayfs` never mounts
   the source checkout itself: the parent's edits would count as the child's work. Its
-  lower layer, `lower` in the base directory, holds rcopy's copy of what git compares
-  and hard links to the files git ignores. A program that rewrites an ignored file in
-  place, instead of replacing it, still reaches the child; no patch carries such a file.
+  lower layer is `snapshotCheckout`'s copy, `lower` in the base directory: files of its
+  own for what git compares, in nested repositories too, and for git's records; hard links
+  for ignored files and git objects. A program that rewrites an ignored file in place,
+  instead of replacing it, still reaches the child; no patch carries such a file.
 - `ensureIsolation` claims a unique `.creating-<pid>` sibling before starting,
   then publishes through the backend's optional `relocate(fromBase, toBase)` hook,
   or rename for non-mounted backends. Retention uses the same hook. Existing published or in-flight directories are not

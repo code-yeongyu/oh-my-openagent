@@ -33,20 +33,6 @@ test("rcopy seeds staged, unstaged and NUL-delimited untracked files without ign
   expect(await git(lower, "worktree", "list", "--porcelain")).not.toContain(merged)
 })
 
-test("rcopy copies a repository without a commit whole", async () => {
-  const { repoRoot: lower, root } = await fixture()
-  const merged = join(root, "merged")
-  await git(lower, "init")
-  await writeFile(join(lower, "staged"), "stage\n")
-  await git(lower, "add", "staged")
-  await writeFile(join(lower, "untracked"), "new\n")
-  const b = new RcopyBackend()
-  await b.start(lower, merged, { id: "test", baseDir: root, crossDevice: false })
-  expect(await git(merged, "status", "--porcelain")).toBe(await git(lower, "status", "--porcelain"))
-  expect(await readFile(join(merged, "untracked"), "utf8")).toBe("new\n")
-  await b.stop(merged)
-})
-
 test("rcopy plain copy preserves symlinks, refuses existing destinations and enforces byte ceiling", async () => {
   const { repoRoot: lower, root } = await fixture()
   await writeFile(join(lower, "data"), "123456")

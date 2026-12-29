@@ -88,38 +88,6 @@ async function seedSubmodule(from: string, to: string, consume: (size: number) =
   }
 }
 
-/**
- * Everything git compares, as files of its own. What git ignores is not part of it, except in a repository without a
- * commit: that has nothing to base a worktree on and is copied whole.
- */
-export async function copyCheckout(lower: string, merged: string, ctx: IsolationContext): Promise<void> {
-  if (await exists(merged)) throw new Error(`rcopy destination already exists: ${merged}`)
-  await mkdir(dirname(merged), { recursive: true })
-  // Missing git is unavailable, not permission to copy shared git metadata blindly.
-  const hasCommit =
-    (await exists(join(lower, ".git"))) && !(await gitResult(lower, ["rev-parse", "--verify", "--quiet", "HEAD"])).code
-  if (hasCommit) {
-    await git(lower, ["worktree", "add", "--detach", merged, "HEAD"])
-    const consume = await copyBudget(ctx.baseDir, ctx.maxCopyBytes)
-    await seedDirtyState(lower, merged, consume)
-    await seedSubmodules(lower, merged, consume)
-    return
-  }
-  const consume = await copyBudget(ctx.baseDir, ctx.maxCopyBytes)
-  // Copy through the shared walker: it counts during the traversal (no
-  // prewalk), skips sockets/FIFOs like the old fs.cp filter, and never
-  // descends into its own destination when a pathological layout places it
-  // inside the source.
-  await copyTree(
-    lower,
-    merged,
-    async (source, destination) => {
-      await copyFile(source, destination)
-    },
-    consume,
-  )
-}
-
 export class RcopyBackend implements IsolationBackend {
   readonly kind = "rcopy" as const
   readonly clonesTree = false
@@ -128,7 +96,30 @@ export class RcopyBackend implements IsolationBackend {
   }
 
   async start(lower: string, merged: string, ctx: IsolationContext): Promise<void> {
-    await copyCheckout(lower, merged, ctx)
+    if (await exists(merged)) throw new Error(`rcopy destination already exists: ${merged}`)
+    await mkdir(dirname(merged), { recursive: true })
+    if (await exists(join(lower, ".git"))) {
+      // Missing git is unavailable, not permission to copy shared git metadata blindly.
+      await git(lower, ["worktree", "add", "--detach", merged, "HEAD"])
+      const consume = await copyBudget(ctx.baseDir, ctx.maxCopyBytes)
+      await seedDirtyState(lower, merged, consume)
+      await seedSubmodules(lower, merged, consume)
+      await markStarted(ctx.baseDir, this.kind)
+      return
+    }
+    const consume = await copyBudget(ctx.baseDir, ctx.maxCopyBytes)
+    // Copy through the shared walker: it counts during the traversal (no
+    // prewalk), skips sockets/FIFOs like the old fs.cp filter, and never
+    // descends into its own destination when a pathological layout places it
+    // inside the source.
+    await copyTree(
+      lower,
+      merged,
+      async (source, destination) => {
+        await copyFile(source, destination)
+      },
+      consume,
+    )
     await markStarted(ctx.baseDir, this.kind)
   }
 

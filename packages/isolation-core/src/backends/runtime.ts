@@ -46,7 +46,10 @@ export const runtime: BackendRuntime = {
       const options = { encoding: "utf8" as const, maxBuffer: 16 * 1024 ** 2, cwd, env }
       execFile(argv[0]!, argv.slice(1), options, (error, stdout, stderr) => {
         if (error && typeof error.code !== "number") {
-          reject(error.code === "ENOENT" ? new IsolationUnavailableError(`${argv[0]} not on PATH`) : error)
+          if (error.code === "ENOENT") reject(new IsolationUnavailableError(`${argv[0]} not on PATH`))
+          else if (error.code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER")
+            reject(new IsolationUnavailableError(`${argv[0]} reported too many failures`))
+          else reject(error)
         } else resolve({ code: typeof error?.code === "number" ? error.code : 0, stdout, stderr })
       })
     })

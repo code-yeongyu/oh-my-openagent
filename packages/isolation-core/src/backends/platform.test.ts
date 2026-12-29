@@ -151,6 +151,11 @@ test("overlay relocates by unmount, parent rename, remount with new upper/work p
     ],
     ["fusermount3", "-u", join(final, "m")],
   ])
+  // A clone of an older version names its source checkout instead.
+  await mkdir(f.baseDir, { recursive: true })
+  await writeFile(join(f.baseDir, BACKEND_FILE), JSON.stringify({ backend: "overlayfs", lower: f.repoRoot }))
+  await backend.relocate(f.baseDir, final)
+  expect(calls.at(-1)?.[2]).toStartWith(`lowerdir=${f.repoRoot},`)
   for (const override of [{ which: () => false }, { accessible: async () => false }, { platform: "darwin" as const }]) {
     expect((await new OverlayfsBackend(fake(override).io).probe(f.repoRoot)).available).toBe(false)
   }
