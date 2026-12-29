@@ -26,15 +26,17 @@ interface CargoCall {
   readonly rustflags?: string
 }
 
-/** Per-package RUSTFLAGS the release workflows build with (publish-platform.yml); every other package gets none. */
-const RELEASE_RUSTFLAGS: Readonly<Record<string, string>> = { "omo-git-job-helper": "-C target-feature=+crt-static" }
+/** The helpers the release workflows build with a static CRT on Windows (publish-platform.yml); nothing else gets RUSTFLAGS. */
+const STATIC_CRT_ON_WINDOWS: ReadonlySet<string> = new Set(["omo-git-job-helper", "omo-memory-file-helper"])
 
 function desktopEngineCargoCalls(rustTarget: string, helperPackages: readonly string[]): CargoCall[] {
   return [
     { args: desktopEngineCargoArgs(rustTarget) },
     ...helperPackages.map((name) => ({
       args: ["build", "--release", "-p", name, "--locked", "--target", rustTarget],
-      rustflags: RELEASE_RUSTFLAGS[name],
+      ...(rustTarget.includes("-windows-") && STATIC_CRT_ON_WINDOWS.has(name)
+        ? { rustflags: "-C target-feature=+crt-static" }
+        : {}),
     })),
   ]
 }
@@ -116,7 +118,8 @@ export function ensureDesktopEngine(
   const rustTarget = desktopEngineRustTarget(entry.host)
   const binary = join(repoRoot, entry.source)
   // A checkout that carries a helper crate also stages that helper from the same target directory as the engine: the
-  // engine trust helper on Darwin and Windows hosts (omo#10762), the git job helper on Windows hosts (omo#10391).
+  // engine trust helper on Darwin and Windows hosts (omo#10762), the git job helper on Windows hosts (omo#10391), the memory file
+  // helper on every host (omo#16293).
   const windows = entry.host.startsWith("win32-")
   const exe = windows ? ".exe" : ""
   const helpers = [
@@ -126,6 +129,7 @@ export function ensureDesktopEngine(
       ships: windows || entry.host.startsWith("darwin-"),
     },
     { packageName: "omo-git-job-helper", label: "git job helper", ships: windows },
+    { packageName: "omo-memory-file-helper", label: "memory file helper", ships: true },
   ]
     .filter((helper) => helper.ships && existsSync(join(repoRoot, "crates", helper.packageName)))
     .map((helper) => ({ ...helper, path: join(dirname(binary), `${helper.packageName}${exe}`) }))

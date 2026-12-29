@@ -72,7 +72,16 @@ test("#given a reflection or dream run #when it starts #then the child gets memo
   for (const dream of [false, true]) {
     const { prepared } = await payload(dream)
     const tools = prepared.args[prepared.args.indexOf("--tools") + 1]
-    expect(tools?.split(",").sort()).toEqual(["edit", "find", "grep", "ls", "read", "write"])
+    expect(tools?.split(",").sort()).toEqual([
+      "delete_file",
+      "edit",
+      "find",
+      "grep",
+      "ls",
+      "read",
+      "revert_file",
+      "write",
+    ])
   }
 })
 
@@ -101,6 +110,7 @@ const requests = JSON.parse(requestsJson)
 const policies = []
 const handlers = []
 const pi = {
+  registerTool() {},
   on(event, handler) {
     if (event === "tool_call") handlers.push(handler)
   },
@@ -262,6 +272,10 @@ test("#given loadExtensions enabled #when the child runs apply_patch #then valid
   const deleteCommit = `*** Begin Patch\n*** Delete File: ${commitMessage}\n*** End Patch`
   const moveCommit = `*** Begin Patch\n*** Update File: ${commitMessage}\n*** Move to: notes/moved-commit.md\n@@\n-a\n+b\n*** End Patch`
   const emptyPatch = "*** Begin Patch\n*** End Patch"
+  const overExisting = "*** Begin Patch\n*** Add File: system/persona.md\n+short\n*** End Patch"
+  const moveOverExisting =
+    "*** Begin Patch\n*** Update File: notes/a.md\n*** Move to: system/persona.md\n@@\n-a\n+b\n*** End Patch"
+  const deleteFacts = "*** Begin Patch\n*** Delete File: notes/facts/2026-12.md\n*** End Patch"
 
   // when
   const result = await probeConfinement(prepared, "policy", [
@@ -275,6 +289,9 @@ test("#given loadExtensions enabled #when the child runs apply_patch #then valid
     callPatch({ input: deleteCommit }),
     callPatch({ input: moveCommit }),
     callPatch({ input: emptyPatch }),
+    callPatch({ input: overExisting }),
+    callPatch({ input: moveOverExisting }),
+    callPatch({ input: deleteFacts }),
   ])
 
   // then
@@ -284,6 +301,9 @@ test("#given loadExtensions enabled #when the child runs apply_patch #then valid
     false,
     false,
     false,
+    true,
+    true,
+    true,
     true,
     true,
     true,

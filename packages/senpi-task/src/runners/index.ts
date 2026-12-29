@@ -3,6 +3,7 @@ export {
   InProcessRunner,
   RunnerError,
   childVisibleToolNames,
+  defaultCreateChildSession,
   filterSharedParentTools,
   isTaskOrTeamFamilyTool,
   mergeChildCustomTools,

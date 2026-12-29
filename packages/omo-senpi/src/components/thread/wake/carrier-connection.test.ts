@@ -204,6 +204,28 @@ describe("connectCarrierHost fault and resource cleanup", () => {
     await peerClosedPromise
   })
 
+  const padded = JSON.stringify({ pad: "x".repeat(502) })
+  test.each([
+    ["a frame at the limit plus its carriage return", `${padded}\r\n`, /sent a frame exceeding 512 bytes/],
+    ["a blank line over the limit", `${" ".repeat(513)}\n`, /sent a frame exceeding 512 bytes/],
+    ["a frame that is not an object", "[]\n", /sent a non-object frame/],
+  ])(
+    "#given an engine host that sends %s #when a request is in flight #then it rejects and the socket closes",
+    async (_name, bytes, message) => {
+      const peerClosed = Promise.withResolvers<void>()
+      const { socketPath, dir } = await startTestServer((socket, secretBytes) => {
+        socket.once("close", () => peerClosed.resolve())
+        handleFrames(socket, secretBytes, (_frame, authed) => {
+          if (authed) socket.write(bytes)
+        })
+      })
+
+      const conn = await connectCarrierHost({ socket: socketPath, keyRoot: () => dir, maxLineBytes: 512 })
+      await expectStateFailure(conn, message)
+      await peerClosed.promise
+    },
+  )
+
   test("#given a hung socket that never emits connect #when connectTimeoutMs elapses #then connectCarrierHost rejects and destroys the socket", async () => {
     const dir = tempDir()
     const socketPath = join(dir, "hung.sock")

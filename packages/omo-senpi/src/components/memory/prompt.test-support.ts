@@ -19,6 +19,8 @@ export class CountingRepo extends GitMemoryRepo {
   headCalls = 0
   lsTreeCalls = 0
   showCalls = 0
+  /** Batched blob reads: a tree listing with object ids, or one read of several blobs. */
+  batchCalls = 0
 
   override async head(): Promise<string | null> {
     this.headCalls += 1
@@ -35,10 +37,21 @@ export class CountingRepo extends GitMemoryRepo {
     return super.show(revision, path)
   }
 
+  override async lsTreeBlobs(revision?: string): ReturnType<GitMemoryRepo["lsTreeBlobs"]> {
+    this.batchCalls += 1
+    return super.lsTreeBlobs(revision)
+  }
+
+  override async readBlobs(oids: readonly string[]): ReturnType<GitMemoryRepo["readBlobs"]> {
+    this.batchCalls += 1
+    return super.readBlobs(oids)
+  }
+
   resetCounts(): void {
     this.headCalls = 0
     this.lsTreeCalls = 0
     this.showCalls = 0
+    this.batchCalls = 0
   }
 }
 
@@ -61,8 +74,8 @@ export async function fixture(personaBody = "first"): Promise<{ repo: CountingRe
 export async function fixtureAtSystemTokens(
   tokens: number,
 ): Promise<{ repo: CountingRepo; context: MemoryIdentityContext }> {
-  const header = "---\ndescription: Persona\n---\n"
-  return fixture("A".repeat(tokens * 4 - Buffer.byteLength(header, "utf8") - 1))
+  const wrapper = "<self>\n<projection>$MEMORY_DIR/system/persona.md</projection>\n\n</self>"
+  return fixture("A".repeat(tokens * 4 - Buffer.byteLength(wrapper)))
 }
 
 export function messageEntry(id: string): Record<string, unknown> {

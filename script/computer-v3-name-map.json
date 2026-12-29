@@ -505,6 +505,7 @@
   "keptOnPurpose": [
     "crates/omo-engine-trust-helper",
     "crates/omo-git-job-helper",
+    "crates/omo-memory-file-helper",
     ".github/workflows/engine-trust-helper.yml",
     ".github/workflows/git-job-helper.yml"
   ]
