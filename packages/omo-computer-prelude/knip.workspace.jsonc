@@ -11,6 +11,7 @@
         "**/*.{test,spec}.{js,cjs,mjs,jsx,ts,cts,mts,tsx}",
         "**/*.test-d.ts",
         "scripts/generate-kernel-source.ts",
+        "scripts/generate-skill.ts",
         "src/bootstrap.ts",
         "vitest.config.ts",
       ],

@@ -3824,10 +3824,10 @@
    ],
    "tree": {
     ".omo/omo.json": {
-     "text": "{\n  \"computer\": {\n    \"engine_path\": \"<desktop-engine>\",\n    \"allow_host_relay_only_stop\": true\n  },\n  \"_migrations\": [\n    \"2026-08-reasoning-unification\"\n  ]\n}\n"
+     "text": "{\n  \"_migrations\": [\n    \"2026-08-reasoning-unification\"\n  ]\n}\n"
     },
     ".omo/omo.json.bak.<ts:text:1>": {
-     "text": "{\n  \"computer\": {\n    \"engine_path\": \"<desktop-engine>\",\n    \"allow_host_relay_only_stop\": true\n  }\n}\n"
+     "text": "{}\n"
     }
    },
    "extra": [],
@@ -6935,7 +6935,7 @@
     {
      "type": "session",
      "version": 3,
-     "engineVersion": "2026.12.27-15",
+     "engineVersion": "2026.12.29-2",
      "id": "<uuid:1>",
      "timestamp": "<ts:entries.timestamp:1>",
      "cwd": "<sandbox>/work"
