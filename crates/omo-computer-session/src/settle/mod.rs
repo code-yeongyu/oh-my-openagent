@@ -17,7 +17,7 @@ mod tests;
 pub use busy::{wait_clear, Busy};
 pub(crate) use feed::feed;
 pub use feed::Feed;
-pub use kinds::{event_kind, is_navigation, window_state};
+pub use kinds::{event_kind, is_navigation, is_page_load, window_state};
 pub use predicate::EventMatch;
 pub use quiet::{quiet_window, Bounds, Picking, Settled};
 pub(crate) use stages::SettleState;
