@@ -1,3 +1,11 @@
+## 2026-12-29 - Reflection and dream runs use their own files (#18172)
+
+The child's guard (`worker/child-write-confinement.ts`) covers reading as well as writing, the task text names the job's inputs, and the parent keeps a job's edits only when the guard was in force.
+
+## 2026-12-29 - The remote SDK leaves trust to the person (#18172)
+
+An attach's `command` and `answer` return `sender_not_allowed` for `set_project_trust`, `set_project_setting` and any answer but a cancel to a question that offers "Do not trust". Nothing is sent. `omo remote attach` in a terminal is unchanged.
+
 ## 2026-12-29 - A project's omo.jsonc stays within the user's (#18145)
 
 `dropUserOnlyKeys` and `keepUserLimits` in `omo-config-core` apply while the settings are loaded, for both editions. Helpers start in a folder of omo's own; a process started with runtime options passes them on through `inheritedRuntimeArgs`.
