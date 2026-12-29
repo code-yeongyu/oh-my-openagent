@@ -105,3 +105,31 @@ fn ta4_a_foreground_input_carries_no_window_and_still_goes_out() {
     assert_eq!(fake.last_input_window(), None);
     assert_eq!(fake.sink().len(), 1);
 }
+
+#[test]
+fn ta3d_a_refused_background_input_changes_no_fake_state() {
+    let mut fake = load("two-displays-one-window.json");
+    let before = fake.cursor();
+    let _ = fake
+        .post_input(&click(), background("999"))
+        .expect_err("not listed");
+    assert_eq!(
+        fake.cursor(),
+        before,
+        "a refused move must not move the cursor"
+    );
+    let key_down = TaggedInput {
+        event: InputEvent::Key {
+            key: "a".to_owned(),
+            down: true,
+        },
+        tag: 8,
+    };
+    let _ = fake
+        .post_input(&key_down, background("999"))
+        .expect_err("not listed");
+    assert!(
+        fake.engine_held_keys().is_empty(),
+        "a refused press must not be held"
+    );
+}
