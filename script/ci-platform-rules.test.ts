@@ -120,6 +120,12 @@ describe("R2/R3: global inputs run every OS and unrecognized paths keep Linux co
     })
   })
 
+  test("#given a reference to a Windows test in a manifest #then only a changed command selects Windows", () => {
+    const path = "specs/tla/manifest.json"
+    expect(legs([path], { [path]: '"packages/foo/windows.test.ts"' })).toEqual(linuxOnly)
+    expect(legs([path], { [path]: '"commandWindows": "powershell.exe"' })).toEqual({ macos: false, windows: true })
+  })
+
   test("#given metadata followed by a Windows change #then only the source selects a platform", () => {
     const path = "packages/utils/src/sample.ts"
     const mode = pullRequest([".github/dependabot.yml", path], {

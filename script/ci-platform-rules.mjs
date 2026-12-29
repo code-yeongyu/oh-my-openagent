@@ -54,13 +54,18 @@ const windowsScript =
 const macScript =
   /^(?:bunfig\.win2\.parallel\.rest\.toml|\.github\/scripts\/(?:ci-keychain-upgrade|ensure-pwsh|ci-root-shard-2|ci-senpi-(?:posix|pair))\.sh)$/
 const ignored = /^(?:docs\/|packages\/web\/|changes\/|\.github\/)|\.mdx?$/i
-const manifest = /(?:^|\/)(?:package(?:-lock)?\.json|Cargo\.(?:toml|lock)|tsconfig[^/]*\.json|bunfig[^/]*\.toml)$/
+const manifest =
+  /(?:^|\/)(?:manifest\.json|package(?:-lock)?\.json|Cargo\.(?:toml|lock)|tsconfig[^/]*\.json|bunfig[^/]*\.toml)$/
 function manifestSignals(text) {
   if (
     /(?:["']?\b(?:os|cpu|(?:pre|post)?install|gypfile|binary)["']?\s*[:=]|target_(?:os|arch)|\bnode-gyp\b)/.test(text)
   )
     return both("platform manifest entry")
-  return /(?:command|script|target|dependencies|bin)/i.test(text) ? lineSignals(text, false) : {}
+  return /(?:\b(?:command(?:Windows)?|script|target|dependencies|bin)\b["']?\s*[:=]|\[target\.|(?:darwin|win32|windows)-(?:arm64|x64))/i.test(
+    text,
+  )
+    ? lineSignals(text, false)
+    : {}
 }
 
 function decidePath(path, changedPaths, readLock, readChangedDiff) {
