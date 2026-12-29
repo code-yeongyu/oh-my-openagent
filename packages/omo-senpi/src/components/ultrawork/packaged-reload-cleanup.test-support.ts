@@ -1,9 +1,10 @@
-import { readdirSync, rmSync } from "node:fs"
+import { readdirSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join, sep } from "node:path"
 
 import { shardSocketPathForKey, validateBindPath } from "../../../../senpi-task/src/runners/rpc-host/shard-socket"
 import { shortSocketParent } from "../../../../senpi-task/src/runners/rpc-host/short-socket-dir.test-support"
+import { removeTree } from "../../../../../test-support/remove-tree"
 
 export type ReloadHost = {
   readonly child: {
@@ -18,6 +19,9 @@ export type ReloadCleanup = {
   readonly root: string
   readonly shutdowns: ReadonlyArray<() => Promise<unknown>>
   readonly hosts: readonly ReloadHost[]
+  /** Exits of the run's other children. Never signalled; the root stays until they are gone, as they may hold it. */
+  readonly otherExits?: readonly Promise<void>[]
+  /** Runs before the root is removed, so it can leave a working directory inside it. */
   readonly restore: () => void
   /** Whole-cleanup deadline; the caller's hook must allow it (`RELOAD_CLEANUP_HOOK_TIMEOUT_MS` for the default). */
   readonly budgetMs?: number
@@ -128,13 +132,20 @@ export async function cleanUpReloadRun(run: ReloadCleanup): Promise<void> {
     }
   } catch (error) {
     errors.push(error)
-  } finally {
-    try {
-      rmSync(run.root, { recursive: true, force: true })
-    } catch (error) {
-      errors.push(error)
-    }
+  }
+  if (run.otherExits !== undefined && !(await settlesBy(Promise.all(run.otherExits), deadline, clock))) {
+    errors.push(new Error("packaged reload child did not exit"))
+  }
+  try {
     run.restore()
+  } catch (error) {
+    errors.push(error)
+  }
+  try {
+    // 8 retries wait 3.6 s in all, inside the 5 s the hook timeout leaves after the budget.
+    await removeTree(run.root, { maxRetries: 8 })
+  } catch (error) {
+    errors.push(error)
   }
   if (errors.length === 1) throw errors[0]
   if (errors.length > 1) throw new AggregateError(errors, "packaged reload cleanup failed")

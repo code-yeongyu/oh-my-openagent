@@ -1,12 +1,11 @@
 import { describe, expect, it, onTestFinished, spyOn } from "bun:test"
 import * as childProcess from "node:child_process"
-import { mkdtempSync } from "node:fs"
+import { mkdirSync, mkdtempSync } from "node:fs"
 import * as fs from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { basename, join } from "node:path"
 
 import { FakeExtensionAPI } from "../../../test-support/fake-extension-api"
-import { testTempCwd } from "../../../test-support/temp-dir"
 import { toolCallStart } from "../task/tool-call-start.test-support"
 import { SENPI_ULTRAWORK_DIRECTIVE } from "./generated-directive"
 import {
@@ -24,7 +23,7 @@ describe("omo-senpi ultrawork packaged reload", () => {
     // socket/temp root, observe each warmup's directory removal, and retain its spawn handle (#9766).
     const root = mkdtempSync(join(reloadRootParent(), "omo-ulw-reload-"))
     const hosts: ReloadHost[] = []
-    const otherChildren: Promise<void>[] = []
+    const otherExits: Promise<void>[] = []
     const sessions: FakeExtensionAPI[] = []
     const pinned = {
       TMPDIR: root,
@@ -48,20 +47,23 @@ describe("omo-senpi ultrawork packaged reload", () => {
           root,
           shutdowns: sessions.map((pi) => () => pi.dispatch("session_shutdown", {})),
           hosts,
+          otherExits,
           restore: () => {
             for (const restore of restores) restore()
           },
         }),
       { timeout: RELOAD_CLEANUP_HOOK_TIMEOUT_MS },
     )
-    // Children started without a cwd inherit the temp one, and Windows refuses to remove a live process's working
-    // directory: the extension lists processes at startup and does not wait for it (PowerShell on Windows). So these run
-    // in order after the cleanup above has stopped the hosts: every other child exits, then the directory goes. It is
-    // created before the TMPDIR pin, outside root.
-    onTestFinished(() => Promise.all(otherChildren).then(() => undefined), { timeout: RELOAD_CLEANUP_HOOK_TIMEOUT_MS })
-    testTempCwd("omo-ulw-reload-cwd-")
+    // The startup config migration walks up from process.cwd(): from the checkout it reaches the real home's omo.jsonc.
+    // Children started without a cwd inherit this one, and Windows refuses to remove a live process's working directory:
+    // the extension lists processes at startup and does not wait for it (PowerShell on Windows), so the cleanup does.
+    const previousCwd = process.cwd()
+    const cwd = join(root, "cwd")
+    mkdirSync(cwd)
+    process.chdir(cwd)
+    restores.push(() => process.chdir(previousCwd))
     const trackChild = (child: childProcess.ChildProcess): void => {
-      otherChildren.push(
+      otherExits.push(
         new Promise((resolve) => {
           child.once("exit", () => resolve())
           child.once("error", () => resolve())

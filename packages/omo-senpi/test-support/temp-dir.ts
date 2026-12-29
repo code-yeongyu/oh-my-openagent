@@ -24,7 +24,8 @@ export function testTempCwd(prefix: string): string {
   onTestFinished(async () => {
     // Leave it first: Windows refuses to remove the working directory.
     process.chdir(previous)
-    await removeTree(dir)
+    // 8 retries wait 3.6 s in all, inside Bun's default 5 s hook limit.
+    await removeTree(dir, { maxRetries: 8 })
   })
   return dir
 }
