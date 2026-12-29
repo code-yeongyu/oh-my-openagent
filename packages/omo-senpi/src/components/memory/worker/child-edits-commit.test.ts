@@ -7,9 +7,16 @@ import { join } from "node:path"
 import { createReflectionWorktree, GitMemoryRepo } from "@oh-my-opencode/memory-core"
 
 import { commitReflectionChildEdits } from "./child-edits-commit"
+import { CHILD_CONFINEMENT_LOADED_FILENAME } from "./child-write-confinement"
 
 const roots: string[] = []
 afterEach(async () => Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true }))))
+
+/** The run directory of a child whose guard was in force. */
+async function guardedRunDir(root: string): Promise<string> {
+  await writeFile(join(root, CHILD_CONFINEMENT_LOADED_FILENAME), "")
+  return root
+}
 
 /** What a reflection child leaves behind: one new note, not committed. */
 async function commitNote(description: string) {
@@ -22,7 +29,7 @@ async function commitNote(description: string) {
   const worktree = await createReflectionWorktree(repo, "run-1", join(root, "worktrees"))
   await writeFile(join(worktree.dir, "system", "brief.md"), `---\ndescription: ${description}\n---\nlearned\n`)
   const result = await commitReflectionChildEdits(worktree, {
-    runDir: root,
+    runDir: await guardedRunDir(root),
     agentId: "agent-test",
     kind: "reflection",
     targetDoc: undefined,
@@ -65,7 +72,7 @@ describe("a commit message the child wrote into its worktree", () => {
     for (const [name, content] of Object.entries(files)) await writeFile(join(worktree.dir, name), content)
     if (options.inRunDir !== undefined) await writeFile(join(root, "commit-message.txt"), options.inRunDir)
     const result = await commitReflectionChildEdits(worktree, {
-      runDir: root,
+      runDir: await guardedRunDir(root),
       agentId: "agent-test",
       kind: "reflection",
       targetDoc: undefined,
@@ -128,7 +135,7 @@ test("#given a child that empties a note and an own draft #when its edits are co
   await writeFile(join(worktree.dir, "system", "draft.md"), "")
 
   const result = await commitReflectionChildEdits(worktree, {
-    runDir: root,
+    runDir: await guardedRunDir(root),
     agentId: "agent-test",
     kind: "dream",
     targetDoc: undefined,
@@ -137,4 +144,24 @@ test("#given a child that empties a note and an own draft #when its edits are co
   expect(result).toEqual({ status: "untouched" })
   expect(await readFile(join(worktree.dir, "system", "[base].md"), "utf8")).toBe(base)
   expect(existsSync(join(worktree.dir, "system", "draft.md"))).toBe(false)
+})
+
+test("#given a child whose guard was never in force #when its edits would be committed #then none is kept and the run fails", async () => {
+  const root = await mkdtemp(join(tmpdir(), "child-edits-"))
+  roots.push(root)
+  const repo = new GitMemoryRepo({ dir: join(root, "repo"), agentId: "agent-test" })
+  await repo.init({ seedFiles: [{ relativePath: "system/base.md", content: "---\ndescription: Base\n---\nbase\n" }] })
+  const worktree = await createReflectionWorktree(repo, "run-1", join(root, "worktrees"))
+  await writeFile(join(worktree.dir, "system", "brief.md"), "---\ndescription: Brief\n---\nlearned\n")
+
+  const result = await commitReflectionChildEdits(worktree, {
+    runDir: root,
+    agentId: "agent-test",
+    kind: "reflection",
+    targetDoc: undefined,
+  })
+
+  expect(result.status).toBe("failed")
+  const head = await worktree.exec.run(["rev-parse", "HEAD"], { cwd: worktree.dir, timeoutMs: 30_000 })
+  expect(head.stdout.trim()).toBe(worktree.baseSha)
 })
