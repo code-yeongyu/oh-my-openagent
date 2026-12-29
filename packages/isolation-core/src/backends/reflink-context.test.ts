@@ -14,8 +14,8 @@ function linuxIo(observe: (argv: string[], path: string) => void): BackendRuntim
       observe([], path)
       return 1
     },
-    run: async (argv) => {
-      observe(argv, argv[4] ?? "")
+    run: async (argv, cwd) => {
+      observe(argv, join(cwd ?? "", argv.at(-1) ?? ""))
       return { code: 0, stdout: "", stderr: "" }
     },
     accessible: async () => true,
@@ -32,7 +32,7 @@ test("reflink probing writes only inside the supplied context base directory", a
     else seen.paths.push(path)
   })
   const ctx = { id: "probe", baseDir: join(f.root, "wt", "t1"), crossDevice: false }
-  const backend = new ReflinkBackend(io, async () => undefined)
+  const backend = new ReflinkBackend(io)
   expect((await backend.probe(f.repoRoot, ctx)).available).toBe(true)
   // Every path the probe touched other than the source itself must be the context
   // base directory or inside it; the nearest existing ancestor is a violation.
@@ -48,7 +48,7 @@ test("reflink probing without a context stays read-only instead of writing into 
   const io = linuxIo((argv) => {
     if (argv.length) calls.push(argv)
   })
-  const backend = new ReflinkBackend(io, async () => undefined)
+  const backend = new ReflinkBackend(io)
   const probe = await backend.probe(f.repoRoot)
   expect(probe.available).toBe(false)
   expect(calls).toEqual([])

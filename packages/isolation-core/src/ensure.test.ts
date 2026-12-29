@@ -83,6 +83,20 @@ test("unavailable probe skips start and falls through", async () => {
   expect(handle.backend).toBe("rcopy")
   expect(handle.fallbackReason).toContain("wrong filesystem")
 })
+test("the reason names every backend passed over, each cut to a readable length", async () => {
+  const handle = await ensureIsolation({
+    ...(await fixture()),
+    id: "one",
+    platform: "darwin",
+    backends: [
+      backend({ kind: "apfs", probe: async () => ({ available: false, reason: "wrong\nfilesystem" }) }),
+      backend({ kind: "zfs", probe: async () => ({ available: false, reason: "x".repeat(10_000) }) }),
+      backend(),
+    ],
+  })
+  expect(handle.fallbackReason).toStartWith("apfs: wrong filesystem; zfs: xxx")
+  expect(handle.fallbackReason?.length).toBeLessThan(400)
+})
 test("generic start error propagates and removes the creating directory", async () => {
   const f = await fixture()
   const failure = new Error("disk failure")

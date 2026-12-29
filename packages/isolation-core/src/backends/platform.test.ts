@@ -99,6 +99,22 @@ test("btrfs checks binary and subvolume then snapshots/deletes with argv", async
   )
 })
 
+test("btrfs stop empties a snapshot its owner may not delete, and reports other failures", async () => {
+  const f = await paths()
+  const stop = (stderr: string) =>
+    new BtrfsBackend(fake({ run: async () => ({ code: 1, stdout: "", stderr }) }).io).stop(f.merged)
+  await mkdir(f.merged)
+  await writeFile(join(f.merged, "data"), "snapshot")
+  // btrfs warns about the default subvolume on every deletion by a normal user.
+  const warning = "WARNING: cannot read default subvolume id: Operation not permitted\n"
+  await expect(stop(`${warning}ERROR: Could not destroy subvolume/snapshot: Input/output error`)).rejects.toThrow(
+    "Input/output",
+  )
+  expect(await readFile(join(f.merged, "data"), "utf8")).toBe("snapshot")
+  await stop(`${warning}ERROR: Could not destroy subvolume/snapshot: Operation not permitted`)
+  await expect(access(f.merged)).rejects.toThrow()
+})
+
 test("zfs dataset-root probe, snapshot/clone, relocation and restart-safe stop", async () => {
   const f = await paths(),
     calls: string[][] = []
@@ -174,23 +190,22 @@ test("overlay unmount failure retries three times and leaves source untouched", 
   await expect(access(join(f.root, "final"))).rejects.toThrow()
 })
 
-test("reflink ffi unavailable selects cp argv and classifies only unsupported failures", async () => {
+test("reflink clones with cp argv and classifies only unsupported failures", async () => {
   const f = await paths(),
     { io, calls } = fake()
-  const backend = new ReflinkBackend(io, async () => undefined)
+  const backend = new ReflinkBackend(io)
+  await writeFile(join(f.repoRoot, "data"), "source")
   expect((await backend.probe(f.repoRoot, f.ctx)).available).toBe(true)
   await backend.start(f.repoRoot, f.merged, f.ctx)
-  expect(calls.at(-1)).toEqual(["cp", "-a", "--reflink=always", f.repoRoot, f.merged])
+  expect(calls.at(-1)).toEqual(["cp", "-a", "--reflink=always", "--", "data", f.merged])
+  await rm(f.merged, { recursive: true })
   for (const stderr of [
     "failed to clone",
     "Operation not supported",
     "Invalid cross-device link",
     "permission denied",
   ]) {
-    const bad = new ReflinkBackend(
-      fake({ run: async () => ({ code: 1, stdout: "", stderr }) }).io,
-      async () => undefined,
-    )
+    const bad = new ReflinkBackend(fake({ run: async () => ({ code: 1, stdout: "", stderr }) }).io)
     let failure: unknown
     try {
       await bad.start(f.repoRoot, f.merged, f.ctx)
@@ -201,16 +216,6 @@ test("reflink ffi unavailable selects cp argv and classifies only unsupported fa
     expect((failure as Error).message).toContain(stderr)
     expect(failure instanceof IsolationUnavailableError).toBe(stderr !== "permission denied")
   }
-})
-
-test("reflink probe rejects EOPNOTSUPP and disables start", async () => {
-  const f = await paths(),
-    { io } = fake()
-  const unsupported = new ReflinkBackend(io, async () => ({ ioctl: () => -1, errno: () => 95 }))
-  expect((await unsupported.probe(f.repoRoot, f.ctx)).available).toBe(false)
-  await writeFile(join(f.repoRoot, "data"), "source")
-  await expect(unsupported.start(f.repoRoot, f.merged, f.ctx)).rejects.toBeInstanceOf(IsolationUnavailableError)
-  await expect(access(f.merged)).rejects.toThrow()
 })
 
 test("ReFS probe rejects non-Windows, missing binary and wrong filesystem", async () => {
@@ -296,10 +301,7 @@ test("zfs clone failure leaves a snapshot marker that restart-safe stop reclaims
 
 test("cp unsupported stderr with exit 2 remains a generic error", async () => {
   const f = await paths()
-  const backend = new ReflinkBackend(
-    fake({ run: async () => ({ code: 2, stdout: "", stderr: "failed to clone" }) }).io,
-    async () => undefined,
-  )
+  const backend = new ReflinkBackend(fake({ run: async () => ({ code: 2, stdout: "", stderr: "failed to clone" }) }).io)
   let failure: unknown
   try {
     await backend.start(f.repoRoot, f.merged, f.ctx)
@@ -314,7 +316,7 @@ test("cp unsupported stderr with exit 2 remains a generic error", async () => {
 test("missing cp probe cannot leave the fallback tier enabled", async () => {
   const f = await paths(),
     { io, calls } = fake({ which: () => false })
-  const backend = new ReflinkBackend(io, async () => undefined)
+  const backend = new ReflinkBackend(io)
   expect((await backend.probe(f.repoRoot)).available).toBe(false)
   await expect(backend.start(f.repoRoot, f.merged, f.ctx)).rejects.toBeInstanceOf(IsolationUnavailableError)
   expect(calls).toEqual([])

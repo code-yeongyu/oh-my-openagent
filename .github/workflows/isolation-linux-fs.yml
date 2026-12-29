@@ -45,11 +45,12 @@ jobs:
         run: |
           set -euo pipefail
           sudo apt-get update
-          sudo apt-get install -y btrfs-progs e2fsprogs fuse-overlayfs zfsutils-linux
+          sudo apt-get install -y btrfs-progs e2fsprogs xfsprogs fuse-overlayfs zfsutils-linux
           truncate -s 512M "$RUNNER_TEMP/btrfs.img"
           mkfs.btrfs -f "$RUNNER_TEMP/btrfs.img"
           sudo mkdir -p /mnt/btrfs
-          sudo mount -o loop,user_subvol_rm_allowed "$RUNNER_TEMP/btrfs.img" /mnt/btrfs
+          # The mount options a user's disk has: without user_subvol_rm_allowed only root may delete a subvolume.
+          sudo mount -o loop "$RUNNER_TEMP/btrfs.img" /mnt/btrfs
           sudo chown "$(id -u):$(id -g)" /mnt/btrfs
           echo 'ISOLATION_TEST_BTRFS_ROOT=/mnt/btrfs' >> "$GITHUB_ENV"
           test -r /dev/fuse && test -w /dev/fuse
@@ -65,6 +66,12 @@ jobs:
           sudo chown "$(id -u):$(id -g)" /mnt/ext4
           test "$(findmnt -n -o FSTYPE -T /mnt/ext4)" = ext4
           echo 'ISOLATION_TEST_EXT4_ROOT=/mnt/ext4' >> "$GITHUB_ENV"
+          truncate -s 512M "$RUNNER_TEMP/xfs.img"
+          mkfs.xfs -m reflink=1 "$RUNNER_TEMP/xfs.img"
+          sudo mkdir -p /mnt/xfs
+          sudo mount -o loop "$RUNNER_TEMP/xfs.img" /mnt/xfs
+          sudo chown "$(id -u):$(id -g)" /mnt/xfs
+          echo 'ISOLATION_TEST_XFS_ROOT=/mnt/xfs' >> "$GITHUB_ENV"
           if sudo modprobe zfs; then
             truncate -s 512M "$RUNNER_TEMP/zfs.img"
             sudo zpool create -f omoiso "$RUNNER_TEMP/zfs.img"
@@ -111,6 +118,7 @@ jobs:
           if sudo zpool list omoiso >/dev/null 2>&1; then sudo zpool destroy omoiso; fi
           if mountpoint -q /mnt/btrfs; then sudo umount /mnt/btrfs; fi
           if mountpoint -q /mnt/ext4; then sudo umount /mnt/ext4; fi
+          if mountpoint -q /mnt/xfs; then sudo umount /mnt/xfs; fi
       - name: Write job summary
         if: always()
         run: |
@@ -125,7 +133,7 @@ jobs:
             echo
             echo "### What this job checks"
             echo
-            echo "- Proves publication, copy-on-write parity and teardown on real loopback btrfs, ZFS and overlayfs."
+            echo "- Proves publication, copy-on-write parity and teardown on real loopback btrfs, XFS, ZFS and overlayfs."
             echo "- Verifies the ext4 probe rejects unsupported reflinks."
             echo
             echo "### If this fails"

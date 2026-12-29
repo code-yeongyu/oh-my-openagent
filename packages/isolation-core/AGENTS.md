@@ -68,7 +68,7 @@ device/liveness probes. `started_at` is an ISO timestamp recorded after successf
 start; old `{ backend }` markers remain readable by the sweeper. ZFS markers also
 record dataset/snapshot identity, and overlay markers retain the lower path.
 
-The Linux filesystem workflow creates real loopback btrfs and (when the kernel
+The Linux filesystem workflow creates real loopback btrfs, XFS and (when the kernel
 module loads) ZFS, and exercises publication, COW and teardown. Required check:
 `Isolation Linux filesystems / linux-fs` for isolation-core and isolated-child PRs.
 The workflow starts by itself only for changes under `packages/isolation-core/`;
@@ -76,9 +76,11 @@ dispatch it by hand for an isolated-child PR. Branch protection is not managed b
 this package; the PR must request that check.
 Missing filesystem environment variables produce explicit skip reasons locally.
 The workflow also mutation-tests EOPNOTSUPP rejection on a loopback ext4 volume.
-Reflink's Node-hosted fallback uses argv-only `cp -a --reflink=always`, never a
-silent plain copy. FFI walks and rcopy plain copies account bytes during traversal,
-reserve 10% headroom, and default to a 2 GiB ceiling (no separate prewalk).
+Reflink runs several argv-only `cp -a --reflink=always` side by side, never a silent
+plain copy, and no size limit applies to blocks it shares. rcopy plain copies account
+bytes during traversal, reserve 10% headroom, and default to a 2 GiB ceiling (no
+separate prewalk). A btrfs snapshot its owner may not delete is emptied and removed
+like a directory.
 
 ## ReFS manual verification (D2)
 

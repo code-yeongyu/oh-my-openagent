@@ -137,6 +137,11 @@ the workspace beside its original as `<clone>.retained-<timestamp>`. The
 outcome rides every result surface as `isolation`, and the completion
 notification renders it as `isolation: <kind> via <backend>`.
 
+Where no copy-on-write backend is usable, the `rcopy` backend builds the checkout
+from git, so files git ignores (installed dependencies, build output) are missing
+in it. The same line then says so, with the reason each other backend was passed
+over.
+
 Changes a child makes inside a git submodule come back uncommitted, into the
 same submodule. If the child committed there, the submodule moves to that commit.
 Some changes cannot come back: they conflict with yours, or the child committed

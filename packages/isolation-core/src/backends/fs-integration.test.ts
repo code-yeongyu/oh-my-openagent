@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { access, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises"
+import { access, mkdir, mkdtemp, readFile, readdir, rm, stat, truncate, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import { cleanupIsolation, ensureIsolation } from "../ensure"
 import { BtrfsBackend } from "./btrfs"
@@ -13,6 +13,7 @@ import { checked, runtime } from "./runtime"
 const btrfsRoot = process.env.ISOLATION_TEST_BTRFS_ROOT
 const dataset = process.env.ISOLATION_TEST_ZFS_DATASET
 const ext4Root = process.env.ISOLATION_TEST_EXT4_ROOT
+const xfsRoot = process.env.ISOLATION_TEST_XFS_ROOT
 const refsRoot = process.env.ISOLATION_TEST_REFS_ROOT
 const overlay = process.env.ISOLATION_TEST_OVERLAY === "1"
 for (const [name, present] of [
@@ -20,6 +21,7 @@ for (const [name, present] of [
   ["zfs", dataset],
   ["overlayfs", overlay && btrfsRoot],
   ["ext4 unsupported probe", ext4Root],
+  ["xfs", xfsRoot],
   ["ReFS", refsRoot],
 ]) {
   if (!present) console.log(`fs-integration ${name}: skipped (filesystem environment not configured)`)
@@ -90,6 +92,32 @@ test.skipIf(!ext4Root)("fs-integration ext4 probe rejects EOPNOTSUPP", async () 
     ).toBe(false)
   } finally {
     await rm(lower, { recursive: true, force: true })
+  }
+})
+
+test.skipIf(!xfsRoot)("fs-integration reflink clones a checkout above the ceiling for real copies", async () => {
+  const root = await mkdtemp(`${xfsRoot}/large-`),
+    repoRoot = join(root, "repo"),
+    homeDir = join(root, "home"),
+    size = 3 * 1024 ** 3
+  await mkdir(join(repoRoot, "node_modules"), { recursive: true })
+  await mkdir(homeDir)
+  try {
+    // A hole takes no space on the disk, and counted against the 2 GiB ceiling like any other file.
+    await writeFile(join(repoRoot, "node_modules", "large"), "")
+    await truncate(join(repoRoot, "node_modules", "large"), size)
+    const handle = await ensureIsolation({
+      repoRoot,
+      homeDir,
+      id: "large",
+      backends: [new ReflinkBackend(), new RcopyBackend()],
+    })
+    expect(handle.backend).toBe("reflink")
+    expect((await stat(join(handle.mergedDir, "node_modules", "large"))).size).toBe(size)
+    await cleanupIsolation(handle)
+    await expect(access(handle.baseDir)).rejects.toThrow()
+  } finally {
+    await rm(root, { recursive: true, force: true })
   }
 })
 

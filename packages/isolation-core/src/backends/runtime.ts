@@ -13,7 +13,7 @@ export interface CommandResult {
 export interface BackendRuntime {
   platform: NodeJS.Platform
   which(binary: string): boolean
-  run(argv: string[]): Promise<CommandResult>
+  run(argv: string[], cwd?: string): Promise<CommandResult>
   device(path: string): Promise<number>
   accessible(path: string): Promise<boolean>
   mounted(path: string): Promise<boolean>
@@ -39,11 +39,17 @@ export const runtime: BackendRuntime = {
     }
     return false
   },
-  run(argv) {
+  run(argv, cwd) {
     return new Promise((resolve, reject) => {
-      execFile(argv[0]!, argv.slice(1), { encoding: "utf8", maxBuffer: 16 * 1024 ** 2 }, (error, stdout, stderr) => {
+      // Failures are told apart by their text, which a localized tool would translate.
+      const env = { ...process.env, LC_ALL: "C" }
+      const options = { encoding: "utf8" as const, maxBuffer: 16 * 1024 ** 2, cwd, env }
+      execFile(argv[0]!, argv.slice(1), options, (error, stdout, stderr) => {
         if (error && typeof error.code !== "number") {
-          reject(error.code === "ENOENT" ? new IsolationUnavailableError(`${argv[0]} not on PATH`) : error)
+          if (error.code === "ENOENT") reject(new IsolationUnavailableError(`${argv[0]} not on PATH`))
+          else if (error.code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER")
+            reject(new IsolationUnavailableError(`${argv[0]} reported too many failures`))
+          else reject(error)
         } else resolve({ code: typeof error?.code === "number" ? error.code : 0, stdout, stderr })
       })
     })

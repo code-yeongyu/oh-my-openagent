@@ -14,6 +14,7 @@ export interface IsolationHandle {
   readonly baseDir: string
   readonly backend: BackendKind
   readonly fellBack: boolean
+  /** Why each backend tried before this one could not be used, on one line. */
   readonly fallbackReason: string | null
   readonly strategy_detail?: string
   readonly nested_git_rewritten: string[]
@@ -59,11 +60,13 @@ export async function ensureIsolation(options: EnsureIsolationOptions): Promise<
   } catch (error) {
     if (!(error instanceof Error && "code" in error && error.code === "ENOENT")) throw error
   }
-  let fallbackReason: string | null = null
+  const unavailable: string[] = []
+  const passOver = (kind: BackendKind, reason: string) =>
+    unavailable.push(`${kind}: ${reason.trim().replace(/\s+/g, " ").slice(0, 300)}`)
   for (const [index, kind] of candidates.entries()) {
     const backend = backends.find((entry) => entry.kind === kind)
     if (!backend) {
-      fallbackReason ??= `No implementation for ${kind}`
+      passOver(kind, "no implementation")
       continue
     }
     try {
@@ -77,7 +80,7 @@ export async function ensureIsolation(options: EnsureIsolationOptions): Promise<
       if (crossDevice && backend.clonesTree) throw new IsolationUnavailableError(`${kind} requires the same device`)
     } catch (error) {
       if (!(error instanceof IsolationUnavailableError)) throw error
-      fallbackReason ??= error.message
+      passOver(kind, error.message)
       continue
     }
     await mkdir(dirname(baseDir), { recursive: true })
@@ -119,7 +122,7 @@ export async function ensureIsolation(options: EnsureIsolationOptions): Promise<
         mergedDir: join(baseDir, "m"),
         backend: kind,
         fellBack: index > 0,
-        fallbackReason,
+        fallbackReason: unavailable.length ? unavailable.join("; ") : null,
         strategy_detail: detail!?.strategy_detail,
         ...nested,
         stop: (path) => backend.stop(path),
@@ -135,10 +138,10 @@ export async function ensureIsolation(options: EnsureIsolationOptions): Promise<
       }
       await rm(creating, { recursive: true, force: true })
       if (!(error instanceof IsolationUnavailableError)) throw error
-      fallbackReason ??= error.message
+      passOver(kind, error.message)
     }
   }
-  throw new IsolationUnavailableError(fallbackReason ?? "No isolation backend is available")
+  throw new IsolationUnavailableError(unavailable.join("; ") || "No isolation backend is available")
 }
 
 export async function cleanupIsolation(handle: IsolationHandle): Promise<void> {

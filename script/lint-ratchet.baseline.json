@@ -63,9 +63,6 @@
   "packages/isolation-core/src/backends/node-reflink.test.ts": {
     "typescript/no-non-null-assertion": 1
   },
-  "packages/isolation-core/src/backends/reflink.ts": {
-    "typescript/no-non-null-assertion": 4
-  },
   "packages/isolation-core/src/backends/runtime.ts": {
     "typescript/no-non-null-assertion": 1
   },
