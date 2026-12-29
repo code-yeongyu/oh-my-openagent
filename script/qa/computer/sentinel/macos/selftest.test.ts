@@ -28,9 +28,9 @@ for await (const line of console) {
   if (command === "type") emit({ kind: "typed", index: 0, char: "a" })
   if (command === "start") {
     emit({ kind: "start" })
-    emit({ kind: "console_lost", input: "key", console: facts(false) })
+    emit({ kind: "console_lost", input: "key", console: facts(false), mayBeDown: [] })
   }
-  if (command === "hover-top") emit({ kind: "console_lost", input: "pointer", console: facts(false) })
+  if (command === "hover-top") emit({ kind: "console_lost", input: "pointer", console: facts(false), mayBeDown: [] })
 }
 `
 

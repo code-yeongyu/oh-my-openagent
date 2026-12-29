@@ -14,7 +14,7 @@ import { appendFileSync, existsSync } from "node:fs"
 const [, , role, dir, ...args] = process.argv
 const facts = (onConsole) => ({ readable: true, onConsole, loginDone: true, screenLocked: false })
 const emit = (...values) => process.stdout.write(values.map((value) => JSON.stringify({ t: Date.now(), ...value }) + "\\n").join(""))
-const lost = { kind: "console_lost", input: "key", console: facts(false) }
+const lost = { kind: "console_lost", input: "key", console: facts(false), mayBeDown: [] }
 if (args.includes("--console")) {
   emit({ ctl: "console", console: facts(true) })
   process.exit(0)

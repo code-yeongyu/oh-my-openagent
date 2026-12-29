@@ -12,7 +12,15 @@ export type ConsoleFacts = {
   readonly screenLocked: boolean
 }
 
-export type ConsoleLoss = { readonly input: string; readonly console: ConsoleFacts }
+/** `mayBeDown` names each key or button whose press was posted and whose release was refused. */
+export type ConsoleLoss = {
+  readonly input: string
+  readonly console: ConsoleFacts
+  readonly mayBeDown: readonly string[]
+}
+
+export const isMayBeDown = (value: unknown): value is readonly string[] =>
+  Array.isArray(value) && value.every((name) => typeof name === "string")
 
 export function isConsoleFacts(value: unknown): value is ConsoleFacts {
   return (
@@ -38,7 +46,9 @@ export function offConsoleCause(facts: ConsoleFacts | undefined): string | undef
 }
 
 export function describeLoss(loss: ConsoleLoss): string {
-  return `lost before a ${loss.input} post: ${offConsoleCause(loss.console) ?? "the helper gave no cause"}`
+  const cause = offConsoleCause(loss.console) ?? "the helper gave no cause"
+  const down = loss.mayBeDown.length === 0 ? "" : `; may still be down: ${loss.mayBeDown.join(", ")}`
+  return `lost before a ${loss.input} post: ${cause}${down}`
 }
 
 export function consoleLossIn(report: unknown): ConsoleLoss | undefined {
@@ -46,7 +56,8 @@ export function consoleLossIn(report: unknown): ConsoleLoss | undefined {
   if (!("kind" in report) || report.kind !== "console_lost") return undefined
   if (!("input" in report) || typeof report.input !== "string") return undefined
   if (!("console" in report) || !isConsoleFacts(report.console)) return undefined
-  return { input: report.input, console: report.console }
+  if (!("mayBeDown" in report) || !isMayBeDown(report.mayBeDown)) return undefined
+  return { input: report.input, console: report.console, mayBeDown: report.mayBeDown }
 }
 
 export class OffConsoleError extends Error {

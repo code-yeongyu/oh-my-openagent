@@ -34,7 +34,7 @@ final class Planter: NSObject {
   func postKey(_ code: CGKeyCode, down: Bool, flags: CGEventFlags = []) -> Bool {
     let event = CGEvent(keyboardEventSource: source, virtualKey: code, keyDown: down)
     event?.flags = flags
-    return ConsoleInput.post(event, "key")
+    return ConsoleInput.post(event, "key", down: down)
   }
 
   // A system hotkey (Control-Arrow switches Spaces) is matched on real modifier key events, so the Control key itself

@@ -147,7 +147,7 @@ export class MacSession {
     const facts = await this.consoleFacts()
     if (offConsoleCause(facts) === undefined) return
     const unread = { readable: false, onConsole: false, loginDone: false, screenLocked: false }
-    throw this.lose({ input, console: facts ?? unread })
+    throw this.lose({ input, console: facts ?? unread, mayBeDown: [] })
   }
 
   nextEvent(match: (event: SentinelEvent) => boolean, timeoutMs: number, what: string): Promise<SentinelEvent> {
