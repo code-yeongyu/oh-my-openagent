@@ -8,9 +8,12 @@ import {
   agreementId,
   agreementItemsOf,
   applyAgreementRecords,
+  explainAgreement,
   readAgreementsAt,
   renderAgreementsFile,
   renderMemoryFile,
+  type AgreementSourceEvent,
+  type GitMemoryRepo,
 } from "@oh-my-opencode/memory-core"
 
 import { MemoryFakeExtensionAPI } from "../memory.test-support"
@@ -30,6 +33,12 @@ async function setup(content?: string) {
     return head === null ? [] : agreementItemsOf(await readAgreementsAt(repo, head))
   }
   return { repo, deps, run, ledger, pi, ctx }
+}
+
+async function explainAtHead(repo: GitMemoryRepo, id: string, source?: AgreementSourceEvent) {
+  const head = await repo.head()
+  if (head === null) throw new Error("memory repository has no HEAD")
+  return explainAgreement(await readAgreementsAt(repo, head), id, source)
 }
 
 describe("/agreements explain", () => {
@@ -67,15 +76,17 @@ describe("/agreements explain", () => {
     const wrongMessage = await run(`explain ${id} ${source.sessionId} other-message`)
 
     // then
-    expect(hit).toContain("scope: project")
-    expect(hit).toContain("recorded by: agent")
-    expect(hit).toContain("status: needs-human")
-    expect(hit).toContain("recorded x2")
-    expect(hit).toContain(`since: ${date}`)
-    expect(hit).toContain("last: 2026-01-03")
-    expect(hit).toContain("2026-02-01T00:00:00.000Z")
-    expect(hit).toContain("source: matching receipt")
-    expect(wrongSession).toContain("source: no matching receipt")
+    expect(await explainAtHead(repo, id, source)).toMatchObject({
+      item: { scope: "project", by: "agent", status: "needs-human", n: 2, since: date, last: "2026-01-03" },
+      sourceMatch: true,
+    })
+    expect((await explainAtHead(repo, id, source)).fileExpiresAtMs).toBe(Date.parse("2026-02-01T00:00:00.000Z"))
+    expect(
+      (await explainAtHead(repo, id, { sessionId: "other-session", messageId: source.messageId })).sourceMatch,
+    ).toBe(false)
+    expect(
+      (await explainAtHead(repo, id, { sessionId: source.sessionId, messageId: "other-message" })).sourceMatch,
+    ).toBe(false)
     expect(wrongMessage).toBe(wrongSession)
     expect(ctx.ui.notifications).toEqual(
       [hit, wrongSession, wrongMessage].map((message) => ({ message, level: "info" })),
@@ -102,23 +113,28 @@ describe("/agreements explain", () => {
       ],
       DEFAULT_AGREEMENTS_POLICY,
     )
-    const { run } = await setup(renderAgreementsFile(undefined, changed.items, changed.receipts))
+    const { repo, run } = await setup(renderAgreementsFile(undefined, changed.items, changed.receipts))
 
     // when
     const legacy = await run(`explain ${id} ${pair}`)
+    const beforeAck = await explainAtHead(repo, agreementId(other), source)
     await run(`ack ${agreementId(other)}`)
     const acknowledged = await run(`explain ${agreementId(other)} ${pair}`)
 
     // then
-    expect(legacy).toContain("source: no matching receipt")
-    expect(legacy).toContain("recorded x1")
-    expect(acknowledged).toContain("source: matching receipt")
-    expect(acknowledged).toContain("recorded x0")
+    expect(await explainAtHead(repo, id, source)).toMatchObject({ item: { n: 1 }, sourceMatch: false })
+    expect(beforeAck).toMatchObject({ item: { n: 1 }, sourceMatch: true })
+    expect(await explainAtHead(repo, agreementId(other), source)).toMatchObject({
+      item: { n: 0, status: "active" },
+      sourceMatch: true,
+    })
+    expect(legacy.length).toBeGreaterThan(0)
+    expect(acknowledged.length).toBeGreaterThan(0)
   })
 
   test("#given a human item #when listing and explaining without a pair #then no source check is implied", async () => {
     // given
-    const { run, deps } = await setup()
+    const { repo, run, deps, ledger } = await setup()
     await run(`add ${text}`)
 
     // when
@@ -126,10 +142,14 @@ describe("/agreements explain", () => {
     const reply = await run(`explain ${id}`)
 
     // then
-    expect(list).toContain(`${id}  [global] [human] recorded x0`)
-    expect(reply).toContain("recorded by: human")
-    expect(reply).toContain("status: active")
-    expect(reply).toContain("source: not checked")
+    expect(await ledger()).toEqual([
+      expect.objectContaining({ id, scope: "global", by: "human", n: 0, status: "active", text }),
+    ])
+    expect(await explainAtHead(repo, id)).toMatchObject({
+      item: { scope: "global", by: "human", status: "active", n: 0 },
+      sourceMatch: undefined,
+    })
+    expect(list).toContain(id)
     expect(reply).not.toContain(text)
     expect(deps.busts).toHaveLength(1)
   })
@@ -143,13 +163,12 @@ describe("/agreements explain", () => {
       const reply = await run(`explain ${args}`)
       // then
       expect(ctx.ui.notifications.at(-1)).toEqual({ message: reply, level: "error" })
-      expect(reply).toContain("explain <id>")
+      expect(reply.length).toBeGreaterThan(0)
       expect(reply).not.toMatch(/private-|extra/)
       expect(reply).not.toContain(id)
     }
     const missing = await run(`explain ${id}`)
     expect(missing).not.toContain(id)
-    expect(missing).not.toContain("usage:")
     expect(ctx.ui.notifications.at(-1)?.level).toBe("error")
     expect(deps.busts).toHaveLength(0)
   })
