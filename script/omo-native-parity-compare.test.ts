@@ -7,13 +7,15 @@ import {
   compareRuns,
   normalizeText,
   PARITY_STEPS,
+  TERMINAL_PROOF,
 } from "./qa/omo-native-parity-compare.mjs"
 
 const REGISTERED = `${AST_GREP_REGISTERED}${AST_GREP_MCP_TOOLS.join(", ")}`
 const NOTE = '---\ndescription: parity note\nprovenance: "inferred, not a user decision"\n---'
 
 function run(overrides: Partial<Parameters<typeof compareRuns>[0]> = {}) {
-  const text = (id: string): string => (id === "ast-grep" ? REGISTERED : id === "memory-note" ? NOTE : `${id} ok`)
+  const special: Record<string, string> = { "ast-grep": REGISTERED, "memory-note": NOTE, "pty-bash": TERMINAL_PROOF }
+  const text = (id: string): string => special[id] ?? `${id} ok`
   const results = Object.fromEntries(PARITY_STEPS.map((step) => [step.id, { isError: false, text: text(step.id) }]))
   return {
     tools: ["eval", "read", "webfetch"],
@@ -52,6 +54,17 @@ describe("binary/npm parity comparison", () => {
     const differences = compareRuns(binary, npm)
     expect(differences.some((line) => line.startsWith("memory: binary failed"))).toBe(true)
     expect(differences.some((line) => line.startsWith("memory: npm failed"))).toBe(true)
+  })
+
+  test("#given bash ran through pipes on both sides #when compared or checked alone #then the missing terminal is reported", () => {
+    const piped = run()
+    piped.results["pty-bash"] = { isError: false, text: "" }
+    expect(compareRuns(piped, piped)).toEqual([
+      'pty-bash: binary ran bash without a terminal ""',
+      'pty-bash: npm ran bash without a terminal ""',
+    ])
+    expect(binaryOnlyFailures("first run", piped)).toEqual(['pty-bash: first run ran bash without a terminal ""'])
+    expect(binaryOnlyFailures("first run", run())).toEqual([])
   })
 
   test("#given a memory note without the claim receipt header #when compared #then it is reported on that side", () => {

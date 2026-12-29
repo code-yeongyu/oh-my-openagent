@@ -11,6 +11,7 @@ export type ParityRun = {
 
 export const AST_GREP_MCP_TOOLS: readonly string[]
 export const AST_GREP_REGISTERED: string
+export const TERMINAL_PROOF: string
 export function astGrepProbeCode(options?: { readonly budgetMs?: number; readonly pollMs?: number }): string
 export const PARITY_STEPS: readonly ParityStep[]
 export const DOCTOR_EXPECTED_ONLY: {
