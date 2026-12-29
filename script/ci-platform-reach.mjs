@@ -1,8 +1,4 @@
-// Import reachability for per-OS selection (#16737, review on #16738): a platform-neutral edit still changes platform
-// behaviour when the module is loaded by, or loads, a module that branches on the platform, spawns, calls a divergent
-// fs op or names OS machinery. Follows relative imports only: package-name imports tie 38 packages into one cycle, so
-// following them would select every OS for every change and measure nothing. Each tracked code file's own signals are
-// read from the checkout (the pull request's merge commit in CI).
+// Relative import graph for locating related tests. Import reach never schedules an OS job.
 import { execFileSync } from "node:child_process"
 import { readFileSync } from "node:fs"
 import { join, posix } from "node:path"

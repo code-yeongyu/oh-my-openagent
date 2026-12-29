@@ -30,7 +30,9 @@ impl InputGuard for Quiet {
         Ok(None)
     }
 
-    fn disarm(&mut self) {}
+    fn disarm(&mut self) -> Option<GuardSignal> {
+        None
+    }
 }
 
 struct Host {

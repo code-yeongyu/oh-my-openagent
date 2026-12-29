@@ -21,11 +21,18 @@ pub const A: i64 = 0;
 pub const ESCAPE: i64 = 53;
 pub const SHIFT: i64 = 56;
 pub const SHIFT_DOWN: u64 = 0x2_0002;
+pub const LEFT_DOWN: u32 = 1;
+pub const OTHER_DOWN: u32 = 25;
+/// macOS turned the tap off.
+pub const DISABLED: u32 = 0xFFFF_FFFE;
 
-#[derive(Default)]
 struct Screen {
-    watch: Option<Watch>,
+    /// Front first: a new tap goes in front of the ones there are.
+    taps: Vec<(u64, Watch)>,
+    installed: u64,
     down: BTreeSet<i64>,
+    /// The desk's clock: the time of the last event it sent.
+    now: Instant,
 }
 
 #[derive(Clone)]
@@ -38,11 +45,12 @@ pub struct Desk {
     pub stalled: Arc<AtomicBool>,
 }
 
-pub struct FakeTap(Desk);
+pub struct FakeTap(Desk, u64);
 
 impl Drop for FakeTap {
     fn drop(&mut self) {
-        self.0.screen.lock().expect("screen").watch = None;
+        let mut screen = self.0.screen.lock().expect("screen");
+        screen.taps.retain(|(id, _)| *id != self.1);
     }
 }
 
@@ -68,16 +76,29 @@ impl TapServer for Desk {
         if self.refuses.load(Ordering::SeqCst) {
             return None;
         }
-        self.screen.lock().expect("screen").watch = Some(watch);
-        Some(FakeTap(self.clone()))
+        let mut screen = self.screen.lock().expect("screen");
+        screen.installed += 1;
+        let id = screen.installed;
+        screen.taps.insert(0, (id, watch));
+        Some(FakeTap(self.clone(), id))
+    }
+
+    fn now(&self) -> Instant {
+        self.screen.lock().expect("screen").now
     }
 }
 
 impl Desk {
     pub fn new() -> Self {
+        let start = Instant::now();
         Self {
-            screen: Arc::default(),
-            start: Instant::now(),
+            screen: Arc::new(Mutex::new(Screen {
+                taps: Vec::new(),
+                installed: 0,
+                down: BTreeSet::new(),
+                now: start,
+            })),
+            start,
             untrusted: Arc::default(),
             refuses: Arc::default(),
             secure: Arc::default(),
@@ -98,12 +119,17 @@ impl Desk {
 
     /// Sends `raw` at `ms` on the desk's clock; whether an app got it.
     pub fn send(&self, ms: u64, raw: RawEvent) -> bool {
-        let mut screen = self.screen.lock().expect("screen");
         let now = self.start + Duration::from_millis(ms);
-        let passes = screen
-            .watch
-            .as_mut()
-            .is_none_or(|watch| watch.on_event(raw, now) == Fate::Pass);
+        let mut screen = self.screen.lock().expect("screen");
+        screen.now = screen.now.max(now);
+        // Secure input shows key presses to no tap. A tap behind one that withholds sees nothing.
+        let is_hidden = self.secure.load(Ordering::SeqCst) && raw.kind == KEY_DOWN;
+        let passes = is_hidden
+            || self.stalled.load(Ordering::SeqCst)
+            || screen
+                .taps
+                .iter_mut()
+                .all(|(_, watch)| watch.on_event(raw, now) == Fate::Pass);
         if passes {
             let is_down = raw.kind == KEY_DOWN || raw.kind == FLAGS_CHANGED && raw.flags != 0;
             if is_down {
@@ -112,7 +138,27 @@ impl Desk {
                 screen.down.remove(&raw.keycode);
             }
         }
+        // A guard that closed and drained, or a lost tap, leaves nothing to withhold: it goes.
+        screen.taps.retain(|(_, watch)| !watch.is_drained(now));
         passes
+    }
+
+    /// The moment `ms` on the desk's clock.
+    pub fn at(&self, ms: u64) -> Instant {
+        self.start + Duration::from_millis(ms)
+    }
+
+    /// The clock moves to `ms` with no input, as the run-loop timer of a drained tap would.
+    pub fn advance(&self, ms: u64) {
+        let now = self.start + Duration::from_millis(ms);
+        let mut screen = self.screen.lock().expect("screen");
+        screen.now = screen.now.max(now);
+        screen.taps.retain(|(_, watch)| !watch.is_drained(now));
+    }
+
+    /// How many taps there are.
+    pub fn taps(&self) -> usize {
+        self.screen.lock().expect("screen").taps.len()
     }
 
     /// The keys the apps believe are down.
@@ -133,6 +179,14 @@ pub fn key(kind: u32, keycode: i64) -> RawEvent {
     RawEvent {
         kind,
         keycode,
+        ..RawEvent::default()
+    }
+}
+
+pub fn press(kind: u32, button: i64) -> RawEvent {
+    RawEvent {
+        kind,
+        button,
         ..RawEvent::default()
     }
 }

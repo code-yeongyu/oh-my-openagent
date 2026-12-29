@@ -366,6 +366,8 @@ const HOSTED_ALLOWED: Readonly<Record<string, string>> = {
   "ci.yml/macos-start-watchdog ubuntu-26.04": PUBLIC_CI,
   "ci.yml/macos-test-1-status ubuntu-26.04": PUBLIC_CI,
   "ci.yml/macos-test-2-status ubuntu-26.04": PUBLIC_CI,
+  "ci.yml/native-binary-parity ubuntu-26.04":
+    "Only reports status for the unselected OS on a single-platform PR (#18156)",
   "ci.yml/omo-ai-payload-check ubuntu-26.04": PUBLIC_CI,
   "ci.yml/save-shard-timings ubuntu-26.04": PUBLIC_CI,
   "ci.yml/senpi-bundle-check ubuntu-26.04": PUBLIC_CI,

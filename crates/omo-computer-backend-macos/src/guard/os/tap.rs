@@ -36,6 +36,8 @@ struct Shared {
 // SAFETY: [data race] both are +1 references. The session only asks about and turns off the tap
 // and stops the run loop, which CoreFoundation and CoreGraphics allow from any thread.
 unsafe impl Send for Shared {}
+// SAFETY: [data race] as above: through a shared reference the tap is only asked about.
+unsafe impl Sync for Shared {}
 
 pub struct EventTap {
     shared: Shared,
@@ -164,6 +166,10 @@ fn run(watch: Watch, vitals: &Vitals, ready: &SyncSender<Shared>) {
             return;
         }
         vitals.pulse.beat(Instant::now());
+        // The tap goes on this, its own run-loop thread, so no callback is in flight when it goes.
+        if watch.borrow().is_drained(Instant::now()) {
+            return;
+        }
     }
 }
 

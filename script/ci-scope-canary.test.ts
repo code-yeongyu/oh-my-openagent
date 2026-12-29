@@ -38,7 +38,11 @@ function ports(failed: readonly Os[]): CanaryPorts {
     failedOs: () => failed,
     change: (commit) => {
       const files = changes[commit.sha] ?? {}
-      return { paths: Object.keys(files), read: (path) => files[path], diff: () => undefined }
+      return {
+        paths: Object.keys(files),
+        read: (path) => files[path],
+        diff: (path) => (path === "packages/utils/src/shell.ts" ? "@@ -0,0 +1 @@\n+" + files[path] : undefined),
+      }
     },
   }
 }
