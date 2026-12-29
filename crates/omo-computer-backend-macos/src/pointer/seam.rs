@@ -1,6 +1,8 @@
 //! The window-server and accessibility calls the route makes. [`super::os::Os`] implements them
 //! on macOS; tests script a server, so every rule above the seam runs on every OS.
 
+use std::time::Duration;
+
 use omo_computer_core::backend::BackendResult;
 use omo_computer_core::listing::Rect;
 use omo_computer_core::params::Point;
@@ -31,6 +33,8 @@ pub trait PointerOs: Send {
     fn app_window_at(&self, pid: u32, point: Point) -> Option<u32>;
     /// A new gesture id.
     fn gesture(&mut self) -> i64;
+    /// Lets a measured pause of the recipe pass.
+    fn wait(&mut self, pause: Duration);
     /// Posts every step in order, each exactly once.
     ///
     /// # Errors
