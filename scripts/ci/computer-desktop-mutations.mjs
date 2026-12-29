@@ -88,6 +88,20 @@ export const computerDesktopMutations = {
       "cancel",
     ],
     ["  if (cancelled && hasEndedLease) granted = false\n", "", "aCancelUnderALeaseSpendsTheApproval", "callReturns"],
+    // Route a foreground stroke through the poll that can end the lease.
+    ['  else if (isForeground) send = "posting"\n', "", "noPressAfterTheGiveBack", "post"],
+    [
+      '  send = cancelled || interrupted ? "stopping" : "posting"',
+      '  send = "posting"',
+      "noUnitAfterAnEndThatStopsIt",
+      "post",
+    ],
+    [
+      '  if (phase !== "held" || seen === "none" || isSending()) return\n',
+      '  if (phase !== "held" || seen === "none" || (isSending() && send !== "stopping")) return\n',
+      "noReleaseIsDroppedOnTheRestoredDesktop",
+      "stopSend",
+    ],
   ],
   "computer-failed-return": [
     ['  if (focus !== "failed") focus = focusNow\n', "  focus = focusNow\n", "everyFailedReturnIsSaid", "answer"],
