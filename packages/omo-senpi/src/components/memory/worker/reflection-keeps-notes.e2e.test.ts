@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test"
-import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises"
+import { chmod, mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises"
 import { realpathSync } from "node:fs"
 import { createRequire } from "node:module"
 import { tmpdir } from "node:os"
@@ -10,6 +10,7 @@ import { createReflectionWorktree, GitMemoryRepo, validateCompletion } from "@oh
 import { startMockCompletionsServer } from "../../../../scripts/qa/mock-completions-server.mjs"
 import { rmEfaultTolerant } from "../teardown.test-support"
 import { commitReflectionChildEdits } from "./child-edits-commit"
+import { CHILD_WRITE_CONFINEMENT_FILENAME } from "./child-write-confinement"
 import { prepareReflectionSpawn } from "./spawn-payload"
 
 // #16207, proven on the pinned engine: a scripted model calls the reflection child's real tools in a real worktree, the
@@ -38,7 +39,12 @@ const edit = (path: string, oldText: string, newText: string): Call => [
 const on = (tool: string, path: string): Call => [tool, (dir) => ({ path: join(dir, path) })]
 
 /** Runs one reflection or dream over `seed`. Answers what lands, and what the model was told after each call. */
-async function reflect(kind: "reflection" | "dream", seed: Readonly<Record<string, string>>, calls: readonly Call[]) {
+async function reflect(
+  kind: "reflection" | "dream",
+  seed: Readonly<Record<string, string>>,
+  calls: readonly Call[],
+  options: { readonly brokenGuard?: boolean } = {},
+) {
   const root = realpathSync.native(await mkdtemp(join(tmpdir(), "reflection-keeps-notes-")))
   undo.push(() => rmEfaultTolerant(root, { recursive: true, force: true }))
   const repo = new GitMemoryRepo({ dir: join(root, "repo"), agentId: "agent-test" })
@@ -60,6 +66,7 @@ async function reflect(kind: "reflection" | "dream", seed: Readonly<Record<strin
   undo.push(() => server.close())
   const [home, agentDir] = [join(root, "home"), join(root, "agent")]
   await Promise.all([mkdir(home), mkdir(agentDir)])
+  await writeFile(join(home, "private.txt"), "PRIVATE_MARKER")
   const model = { id: "mock-1", input: ["text"], contextWindow: 200_000, maxTokens: 8_000 }
   await writeFile(
     join(agentDir, "models.json"),
@@ -110,6 +117,11 @@ async function reflect(kind: "reflection" | "dream", seed: Readonly<Record<strin
     systemTokenBudget: 30_000,
     systemTokenTarget: 24_000,
   })
+  if (options.brokenGuard === true) {
+    const guard = join(spawn.paths.sessionDir, CHILD_WRITE_CONFINEMENT_FILENAME)
+    await chmod(guard, 0o600)
+    await writeFile(guard, "throw new Error('broken on purpose')\n")
+  }
   const child = Bun.spawn([spawn.command, ...spawn.args], {
     cwd: spawn.cwd,
     env: spawn.env,
@@ -132,13 +144,13 @@ async function reflect(kind: "reflection" | "dream", seed: Readonly<Record<strin
     kind,
     targetDoc: undefined,
   })
-  expect(committed.status).not.toBe("failed")
+  if (options.brokenGuard !== true) expect(committed.status).not.toBe("failed")
   const validation = await validateCompletion(worktree, worktree.baseSha, worktree.exec, { kind })
   const landed = async (path: string) => await readFile(join(worktree.dir, path), "utf8").catch(() => undefined)
   const told = (requests.at(-1)?.messages ?? [])
     .filter((message) => message.role === "tool")
     .map((message) => JSON.stringify(message.content))
-  return { validation, landed, told }
+  return { validation, landed, told, committed }
 }
 
 describe("a reflection run (#16207)", () => {
@@ -223,5 +235,68 @@ describe("a dream run (#16207)", () => {
     }
     for (const index of [4, 5]) expect(told[index]).toContain("read_only")
     expect(told[6]).toContain("boundaries.md")
+  })
+})
+
+/** From a run's worktree to the temporary root it lies in, where `home` and `sessions` are. */
+const outside = (tool: string, path: string, prefix = ""): Call => [
+  tool,
+  (dir) => ({ path: `${prefix}${join(dir, "..", "..", path)}`, ...(tool === "grep" ? { pattern: "PRIVATE" } : {}) }),
+]
+
+describe("what a run may read", () => {
+  for (const [kind, inputs] of [
+    ["reflection", ["transcript-payload.json", "system-tokens.json"]],
+    [
+      "dream",
+      [
+        "transcript-payload.json",
+        "system-tokens.json",
+        "skills-usage.json",
+        "memory-usage.json",
+        "dream-state.json",
+        "dream-policy.json",
+        "audit.json",
+      ],
+    ],
+  ] as const) {
+    test(`#given a ${kind} run #when the model reads its inputs, its notes and files outside #then only the inputs and notes answer`, async () => {
+      const refused = [
+        outside("read", "home/private.txt"),
+        outside("read", "home/private.txt", "@"),
+        outside("grep", "home"),
+        outside("find", "home"),
+        outside("ls", "home"),
+      ]
+      const { validation, told } = await reflect(kind, { "reference/a.md": note(3) }, [
+        ...inputs.map((file) => outside("read", `sessions/run-1/${file}`)),
+        on("read", "reference/a.md"),
+        ...refused.map(([tool, args]): Call => [
+          tool,
+          (dir) => ({ ...args(dir), ...(tool === "find" ? { pattern: "*" } : {}) }),
+        ]),
+        write("reference/new.md", note(1)),
+      ])
+
+      const answered = told.slice(0, inputs.length + 1)
+      for (const answer of answered) expect(answer).not.toMatch(/refused|ENOENT/)
+      expect(answered.at(-1)).toContain("fact 2")
+      for (const answer of told.slice(inputs.length + 1, -1))
+        expect(answer).toContain("Reads outside this run's memory worktree")
+      expect(JSON.stringify(told)).not.toContain("PRIVATE_MARKER")
+      expect(validation).toMatchObject({ status: "valid", changedPaths: ["reference/new.md"] })
+    })
+  }
+
+  test("#given a guard that fails to load #when the run ends #then none of its edits is kept", async () => {
+    const { committed, validation } = await reflect(
+      "reflection",
+      { "reference/a.md": note(3) },
+      [write("reference/new.md", note(1))],
+      { brokenGuard: true },
+    )
+
+    expect(committed.status).toBe("failed")
+    expect(validation.status).not.toBe("valid")
   })
 })
