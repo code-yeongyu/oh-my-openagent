@@ -406,6 +406,39 @@ describe("hashline edit operations", () => {
     expect(result).toEqual(["const a = 10;", "const b = 20;"])
   })
 
+  it("keeps the indentation of a line split off a merged replacement", () => {
+    //#given
+    const lines = ["const ready = loaded &&", "  visible"]
+
+    //#when
+    const result = applyReplaceLines(lines, anchorFor(lines, 1), anchorFor(lines, 2), "const ready = loaded || visible")
+
+    //#then
+    expect(result).toEqual(["const ready = loaded ||", "  visible"])
+  })
+
+  it.each([
+    { was: "a();\nb();", now: "if (ok) { a(); b(); }" },
+    { was: "a();\nb();", now: "// a(); b();" },
+    { was: "a();\nb();", now: "a(); // b();" },
+    { was: "color: red;\nmargin: 0;", now: "@apply base; color: red; margin: 0;" },
+    { was: "x = load()\ny = save()", now: "if ready: x = load(); y = save()" },
+    { was: "one()\ntwo()", now: "one() if ready else two()" },
+    { was: "log('a')\nlog('b')", now: "log('a; b')" },
+    { was: "query = first;\nquery += second;", now: 'query = "SET x = 1; SELECT 2";' },
+    { was: "run(first);\nrun(second);", now: "// run this; then that" },
+    { was: "s += 1;\ns += 2;\ns += 3;", now: "for (let i = 1; i < 4; i++) s += i;" },
+  ])("writes the one-line replacement $now as sent", ({ was, now }) => {
+    //#given
+    const lines = was.split("\n")
+
+    //#when
+    const result = applyReplaceLines(lines, anchorFor(lines, 1), anchorFor(lines, lines.length), now)
+
+    //#then
+    expect(result).toEqual([now])
+  })
+
   it("throws on overlapping range edits", () => {
     //#given
     const content = "line 1\nline 2\nline 3\nline 4\nline 5"
