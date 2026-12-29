@@ -1,50 +1,85 @@
+import { isUtf8 } from "node:buffer"
+import type { Dirent } from "node:fs"
 import { lstat, mkdir, readdir, rm } from "node:fs/promises"
-import { dirname, join, relative, sep } from "node:path"
-import { IsolationUnavailableError } from "../backend"
+import { dirname, join } from "node:path"
+import { omoHomeDir } from "@oh-my-opencode/utils/home-directory"
+import { IsolationUnavailableError, type IsolationContext } from "../backend"
+import { isOmoLiveData } from "../base-dir"
 import { exists, git, gitResult } from "../git/command"
 import { indexSubmodules } from "../git/submodules"
+import { copyBudget, isAtOrBelow } from "./copy-tree"
+import { openFolders } from "./remove-clone"
 import type { BackendRuntime } from "./runtime"
+
+interface Copying {
+  readonly io: BackendRuntime
+  /** Holds the copy, and is no part of it. */
+  readonly baseDir: string
+  /** Counts the bytes of a real copy against the free space. */
+  readonly consume: (size: number) => void
+}
 
 /**
  * A copy of the checkout at `source` that no later change of the source reaches, as cheap as a disk without copy-on-write
  * allows. What git compares and git's own records are files of their own. Hard links stand in for the rest: the files git
  * ignores (dependencies, build output) and git's objects, which are never rewritten. Nothing may write through a link, so
- * the copy is only good as a layer that is not written to. `baseDir` holds the copy and is left out of it.
+ * the copy is only good as a layer that is not written to.
  */
 export async function snapshotCheckout(
   io: BackendRuntime,
   source: string,
   target: string,
-  baseDir: string,
+  ctx: IsolationContext,
 ): Promise<void> {
-  const paths = (listing: Buffer) => listing.toString().split("\0").filter(Boolean)
-  const list = async (...args: string[]) => paths(await git(source, ["ls-files", "-z", ...args]))
+  // The checkout is there already, so nothing but the free space limits its copy by default.
+  const consume = await copyBudget(ctx.baseDir, ctx.maxCopyBytes ?? Number.POSITIVE_INFINITY)
+  await snapshot({ io, baseDir: ctx.baseDir, consume }, source, target)
+}
+
+async function snapshot(copying: Copying, source: string, target: string): Promise<void> {
+  const { io, baseDir } = copying
+  const list = async (...args: string[]) => {
+    const listing = await git(source, ["ls-files", "-z", ...args])
+    if (!isUtf8(listing)) throw new IsolationUnavailableError("the checkout has a file name that is not UTF-8")
+    return listing.toString().split("\0").filter(Boolean)
+  }
   const submodules = await indexSubmodules(source)
   const deleted = new Set(await list("--deleted"))
-  const listed = new Set(await list("--cached", "--others", "--exclude-standard"))
-  const ignored = await list("--others", "--ignored", "--exclude-standard", "--directory")
-
-  const own = relative(source, baseDir).split(sep).join("/")
-  const inside = !own.startsWith("..")
-  // In a home directory that is itself the repository, `.omo` holds the clones and the live data of the desktop app.
-  const clones = `${dirname(own)}/`
-  const reserved = (path: string) => inside && (path.startsWith(clones) || /^\.omo\/desktop(\/|\.init-)/.test(path))
-  const files = [...listed].filter(
-    (path) => !path.endsWith("/") && !submodules.has(path) && !deleted.has(path) && !reserved(path),
+  const leftOut = (path: string) =>
+    isOmoLiveData(source, join(source, path)) || isAtOrBelow(join(source, path), baseDir)
+  const listed = [...new Set(await list("--cached", "--others", "--exclude-standard"))].filter((path) => !leftOut(path))
+  const holds = (path: string, inner: string) => isAtOrBelow(inner, join(source, path))
+  const ignored = (await list("--others", "--ignored", "--exclude-standard", "--directory")).filter(
+    (path) => !leftOut(path) && !holds(path, omoHomeDir()) && !holds(path, baseDir),
   )
-  const links = ignored.filter((path) => !(inside && path.split("/")[0] === own.split("/")[0]))
 
   await mkdir(target, { recursive: true })
-  await link(io, source, target, links)
-  await copy(io, source, target, files)
+  const failures = await cp(io, ["-al"], source, target, ignored, UNLINKABLE)
+  // A file of another user or on another disk must not keep the child from starting.
+  if (failures.length)
+    console.warn("[isolation-core] ignored files that could not be linked are missing in the child's checkout", {
+      source,
+      failures: failures.length,
+      first: failures[0],
+    })
+  const files = new Set(listed.filter((path) => !path.endsWith("/") && !submodules.has(path) && !deleted.has(path)))
+  // Git also lists what it tracks below a folder that is a symlink now, and finds it there.
+  const belowFile = (path: string): boolean => path !== "." && (files.has(path) || belowFile(dirname(path)))
+  await copy(
+    copying,
+    source,
+    target,
+    [...files].filter((path) => !belowFile(dirname(path))),
+  )
   if (await exists(join(source, ".git"))) {
-    await link(io, source, target, [".git"])
-    await copy(io, source, target, await gitRecords(source, ".git"))
+    // Without one of its objects the repository would be broken, so none may be passed over.
+    await cp(io, ["-al"], source, target, [".git"], GONE)
+    await copy(copying, source, target, await gitRecords(source, ".git"))
   }
 
   // A nested repository is compared by git as well, wherever it lies.
-  const nested = [...listed].filter((path) => path.endsWith("/")).map((path) => path.slice(0, -1))
-  for (const path of links) if (path.endsWith("/")) nested.push(...(await repositories(source, path.slice(0, -1))))
+  const nested = listed.filter((path) => path.endsWith("/")).map((path) => path.slice(0, -1))
+  for (const path of ignored) if (path.endsWith("/")) nested.push(...(await repositories(source, path.slice(0, -1))))
   for (const path of submodules.keys()) {
     if (await exists(join(source, path, ".git"))) nested.push(path)
     else if (await exists(join(source, path))) await mkdir(join(target, path), { recursive: true })
@@ -55,8 +90,8 @@ export async function snapshotCheckout(
     await mkdir(dirname(to), { recursive: true })
     // One that git cannot read has no list of files to go by.
     const readable = !(await gitResult(from, ["rev-parse", "--git-dir"])).code
-    if (readable) await snapshotCheckout(io, from, to, baseDir)
-    else await copy(io, source, target, [path])
+    if (readable) await snapshot(copying, from, to)
+    else await copy(copying, source, target, [path])
   }
 }
 
@@ -64,7 +99,7 @@ export async function snapshotCheckout(
 async function gitRecords(source: string, path: string): Promise<string[]> {
   if (!(await lstat(join(source, path))).isDirectory()) return [path]
   const records: string[] = []
-  for (const entry of await readdir(join(source, path), { withFileTypes: true })) {
+  for (const entry of await entries(join(source, path))) {
     const child = `${path}/${entry.name}`
     if (!entry.isDirectory()) records.push(child)
     else if (entry.name !== "objects") records.push(...(await gitRecords(source, child)))
@@ -77,27 +112,34 @@ async function repositories(source: string, path: string): Promise<string[]> {
   if (path.split("/").includes("node_modules")) return []
   if (await exists(join(source, path, ".git"))) return [path]
   const found: string[] = []
-  for (const entry of await readdir(join(source, path), { withFileTypes: true }))
+  for (const entry of await entries(join(source, path)))
     if (entry.isDirectory()) found.push(...(await repositories(source, `${path}/${entry.name}`)))
   return found
+}
+
+const isGone = (error: unknown) => error instanceof Error && "code" in error && error.code === "ENOENT"
+
+/** The parent goes on working: a folder may disappear between the listing above it and its own. */
+async function entries(path: string): Promise<Dirent[]> {
+  try {
+    return await readdir(path, { withFileTypes: true })
+  } catch (error) {
+    if (isGone(error)) return []
+    throw error
+  }
 }
 
 const GONE = /no such file/i
 const UNLINKABLE = /not permitted|permission denied|cross-device link|no such file|too many links/i
 
-async function link(io: BackendRuntime, source: string, target: string, paths: readonly string[]): Promise<void> {
-  // A file of another user or on another disk must not keep the child from starting.
-  const failures = await cp(io, ["-al"], source, target, paths, UNLINKABLE)
-  if (!failures.length) return
-  console.warn("[isolation-core] ignored files that could not be linked are missing in the child's checkout", {
-    source,
-    failures: failures.length,
-    first: failures[0],
-  })
-}
-
-async function copy(io: BackendRuntime, source: string, target: string, paths: readonly string[]): Promise<void> {
-  // The parent may delete a file between the listing and the copy.
+async function copy({ io, consume }: Copying, source: string, target: string, paths: readonly string[]): Promise<void> {
+  for (const path of paths) {
+    try {
+      consume((await lstat(join(source, path))).size)
+    } catch (error) {
+      if (!isGone(error)) throw error
+    }
+  }
   await cp(io, ["-a", "--remove-destination"], source, target, paths, GONE)
 }
 
@@ -114,7 +156,12 @@ async function cp(
   // 400 paths of the greatest length stay below the limit for the arguments of one process.
   for (let at = 0; at < paths.length; at += 400) {
     const argv = ["cp", ...options, "--parents", "--", ...paths.slice(at, at + 400), target]
-    const result = await io.run(argv, source)
+    let result = await io.run(argv, source)
+    if (/cannot create .*permission denied/i.test(result.stderr)) {
+      // An earlier call left a folder in the target with the mode of its source, which nobody may write to.
+      await openFolders(target)
+      result = await io.run(argv, source)
+    }
     if (!result.code) continue
     const lines = result.stderr.split("\n").filter(Boolean)
     if (!lines.length || !lines.every((line) => tolerated.test(line)))

@@ -55,7 +55,7 @@ export class OverlayfsBackend implements IsolationBackend {
     const probe = await this.probe(source)
     if (!probe.available) throw new IsolationUnavailableError(probe.reason)
     const snapshot = join(ctx.baseDir, SNAPSHOT)
-    if (await exists(join(source, ".git"))) await snapshotCheckout(this.io, source, snapshot, ctx.baseDir)
+    if (await exists(join(source, ".git"))) await snapshotCheckout(this.io, source, snapshot, ctx)
     else
       await copyTree(
         source,

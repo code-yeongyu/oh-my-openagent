@@ -1,5 +1,6 @@
 import { lstat, readdir } from "node:fs/promises"
 import { join, relative, sep } from "node:path"
+import { isOmoLiveData } from "../base-dir"
 import { runBaselineRead, type BaselineCaptureOptions } from "./baseline-read"
 import { exists } from "./command"
 import {
@@ -62,6 +63,7 @@ export async function discoverNestedRepos(repoRoot: string): Promise<string[]> {
     for (const entry of await readdir(dir, { withFileTypes: true })) {
       if (!entry.isDirectory() || entry.name === ".git" || entry.name === "node_modules") continue
       const full = join(dir, entry.name)
+      if (isOmoLiveData(repoRoot, full)) continue
       const rel = relative(repoRoot, full).split(sep).join("/")
       if (submodules.has(rel)) continue
       if (await exists(join(full, ".git"))) result.push(rel)

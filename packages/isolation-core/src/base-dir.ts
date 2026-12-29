@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto"
 import { mkdir, mkdtemp, rmdir, stat } from "node:fs/promises"
-import { dirname, join, resolve, sep } from "node:path"
+import { dirname, join, relative, resolve, sep } from "node:path"
 import { omoHomeDir } from "@oh-my-opencode/utils/home-directory"
 
 export interface BaseDirIO {
@@ -89,4 +89,15 @@ export async function chooseBaseDir(
   if (!insideRepository && (await io.writable(volumeBase)))
     return { baseDir: join(volumeBase, segment), crossDevice: false }
   return { baseDir: homeBase, crossDevice: true }
+}
+
+/**
+ * The clones and the live data of the desktop app in the omo home (#9727). Where the home directory is itself the
+ * checkout they lie inside it, but they are no part of it. A checkout that is a clone has no such paths.
+ */
+export function isOmoLiveData(checkout: string, path: string): boolean {
+  const home = omoHomeDir()
+  if (!home.startsWith(checkout + sep)) return false
+  const top = relative(home, path).split(sep)[0] ?? ""
+  return top === "wt" || /^desktop($|\.init-)/.test(top)
 }

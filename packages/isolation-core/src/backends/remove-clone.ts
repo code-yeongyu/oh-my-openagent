@@ -13,7 +13,7 @@ export async function removeClone(path: string): Promise<void> {
 }
 
 /** Folders only: a file may be a hard link to one of the source's, which would change with it. */
-async function openFolders(path: string): Promise<void> {
+export async function openFolders(path: string): Promise<void> {
   await chmod(path, 0o700)
   for (const entry of await readdir(path, { withFileTypes: true }))
     if (entry.isDirectory()) await openFolders(join(path, entry.name))

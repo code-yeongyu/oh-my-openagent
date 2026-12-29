@@ -6,6 +6,7 @@ import { RcopyBackend } from "../backends/rcopy"
 import {
   captureBaseline,
   captureRepoBaseline,
+  discoverNestedRepos,
   dropUnclonedIgnoredRepos,
   ISOLATION_BASELINE_MAX_CONTENT_BYTES,
   IsolationBaselineTooLargeError,
@@ -14,6 +15,24 @@ import {
 import { captureDeltaPatch } from "./delta"
 import { parseDiffGitLinePaths } from "./synthetic-tree"
 import { GitCommandError, GitCommandTimeoutError, runGit } from "./command"
+
+test("a home directory that is the repository does not count the clones as nested repositories", async () => {
+  // given
+  const { repoRoot } = await repo()
+  const omoHome = process.env.OMO_HOME
+  process.env.OMO_HOME = join(repoRoot, ".omo")
+  try {
+    for (const path of [join(".omo", "wt", "t0", "m"), join(".omo", "desktop", "worktree"), join("work", "nested")]) {
+      await mkdir(join(repoRoot, path), { recursive: true })
+      await git(join(repoRoot, path), "init")
+    }
+    // when, then
+    expect(await discoverNestedRepos(repoRoot)).toEqual(["work/nested"])
+  } finally {
+    if (omoHome === undefined) delete process.env.OMO_HOME
+    else process.env.OMO_HOME = omoHome
+  }
+})
 
 async function setup() {
   const f = await repo()
