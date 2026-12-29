@@ -3,9 +3,6 @@
 //! comes down at once and not at the next call.
 
 mod outputs;
-mod pointer;
-pub use pointer::Pointer;
-type Ready = (bool, Option<Pointer>, bool);
 mod state;
 mod strip;
 
@@ -46,11 +43,7 @@ pub struct Screens {
 
 impl Screens {
     /// Follows the compositor behind `socket`; `None` when it does not answer.
-    pub fn connect(
-        socket: UnixStream,
-        link: &Arc<Link>,
-        native: bool,
-    ) -> Option<(Self, Option<Pointer>, bool)> {
+    pub fn connect(socket: UnixStream, link: &Arc<Link>) -> Option<Self> {
         let (commands, inbox) = channel();
         let (ready, answer) = channel();
         let displays = Arc::new(Mutex::default());
@@ -58,25 +51,21 @@ impl Screens {
         let waker = socket.try_clone().ok()?;
         let thread = std::thread::Builder::new()
             .name("screens".to_owned())
-            .spawn(move || run(socket, &inbox, &ready, &seen, &told, native))
+            .spawn(move || run(socket, &inbox, &ready, &seen, &told))
             .ok()?;
-        let Ok((marks, pointer, keyboard)) = answer.recv_timeout(PATIENCE) else {
+        let Ok(marks) = answer.recv_timeout(PATIENCE) else {
             // Ends the thread's read, so nothing is left waiting on a compositor that hangs.
             let _ = waker.shutdown(std::net::Shutdown::Both);
             let _ = thread.join();
             return None;
         };
-        Some((
-            Self {
-                commands,
-                link: Arc::clone(link),
-                displays,
-                marks,
-                thread: Some(thread),
-            },
-            pointer,
-            keyboard,
-        ))
+        Some(Self {
+            commands,
+            link: Arc::clone(link),
+            displays,
+            marks,
+            thread: Some(thread),
+        })
     }
 
     #[must_use]
@@ -137,22 +126,18 @@ impl Drop for Screens {
 fn run(
     socket: UnixStream,
     inbox: &Receiver<Command>,
-    ready: &Sender<Ready>,
+    ready: &Sender<bool>,
     displays: &Mutex<Vec<DisplayInfo>>,
     link: &Link,
-    native: bool,
 ) {
     let publish = |state: &State| {
         *displays.lock().unwrap_or_else(PoisonError::into_inner) = state.layout().to_vec();
     };
-    let Some((mut queue, mut state)) = open(socket, native) else {
+    let Some((mut queue, mut state)) = open(socket) else {
         return;
     };
     publish(&state);
-    if ready
-        .send((state.can_mark(), state.pointer.take(), state.keyboard))
-        .is_err()
-    {
+    if ready.send(state.can_mark()).is_err() {
         return;
     }
     loop {
@@ -195,10 +180,10 @@ fn run(
     let _ = queue.flush();
 }
 
-fn open(socket: UnixStream, native: bool) -> Option<(EventQueue<State>, State)> {
+fn open(socket: UnixStream) -> Option<(EventQueue<State>, State)> {
     let connection = Connection::from_socket(socket).ok()?;
     let mut queue = connection.new_event_queue();
-    let mut state = State::new(&connection, &queue.handle(), native);
+    let mut state = State::new(&connection, &queue.handle());
     // The first answer lists what there is, the second describes it.
     queue.roundtrip(&mut state).ok()?;
     state.describe_outputs();

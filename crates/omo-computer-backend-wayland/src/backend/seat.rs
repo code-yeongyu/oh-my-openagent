@@ -5,31 +5,22 @@ use std::os::unix::net::UnixStream;
 use std::sync::Arc;
 use std::time::Duration;
 
-use super::{
-    command::{CommandRunner, ProcessRunner},
-    grim, keyboard,
-};
+use super::{command::ProcessRunner, grim};
 use crate::link::Link;
-use crate::screens::Pointer;
+use crate::portal::Portal;
+use crate::screens::Screens;
 use crate::sway::{self, SwaySocket};
 use std::path::{Path, PathBuf};
 
 pub struct Native {
     pub ipc: Arc<SwaySocket>,
-    pub path: PathBuf,
-    pub pointer: Option<Pointer>,
-    pub runner: Box<dyn CommandRunner>,
+    pub runner: ProcessRunner,
     pub grim: bool,
-    pub keyboard: bool,
 }
-
 pub enum Service {
     Portal(Arc<Portal>),
-    Sway(Box<Native>),
+    Sway(Native),
 }
-
-use crate::portal::Portal;
-use crate::screens::Screens;
 
 /// One compositor and the desktop service belonging to it.
 pub struct Seat {
@@ -40,27 +31,23 @@ pub struct Seat {
 
 impl Seat {
     pub fn sway(socket: UnixStream, display: PathBuf, path: &Path) -> Option<Self> {
-        let ipc = SwaySocket::connect(path).ok()?;
-        if !ipc.same_compositor(&socket) {
-            return None;
-        }
+        let ipc = SwaySocket::new(path, &socket).ok()?;
         sway::tree(&ipc).ok()?;
         let link = Arc::new(Link::new().ok()?);
-        let (screens, pointer, keyboard) = Screens::connect(socket, &link, true)?;
+        let screens = Screens::connect(socket, &link)?;
         let mut runner = ProcessRunner(display);
-        let grim = grim::probe(&mut runner).is_ok();
-        let keyboard = keyboard && keyboard::probe(&mut runner).is_ok();
+        let grim = screens
+            .displays()
+            .first()
+            .is_some_and(|output| grim::probe(&mut runner, output).is_ok());
         let native = Native {
             ipc: Arc::new(ipc),
-            path: path.to_owned(),
-            pointer,
-            runner: Box::new(runner),
+            runner,
             grim,
-            keyboard,
         };
         Some(Self {
             link,
-            service: Service::Sway(Box::new(native)),
+            service: Service::Sway(native),
             screens: Arc::new(screens),
         })
     }
@@ -76,7 +63,7 @@ impl Seat {
         };
         let link = Link::new().map_err(|error| say("link", error.to_string()));
         let link = Arc::new(link.ok()?);
-        let (screens, _, _) = Screens::connect(socket, &link, false)?;
+        let screens = Screens::connect(socket, &link)?;
         let portal = Portal::connect(bus, Arc::clone(&link), patience);
         let portal = Arc::new(
             portal

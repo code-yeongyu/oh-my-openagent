@@ -3,8 +3,6 @@
 mod capture;
 pub(crate) mod command;
 mod grim;
-mod input;
-mod keyboard;
 mod offered;
 mod reads;
 mod seat;
@@ -34,11 +32,7 @@ use crate::portal::shortcuts::trigger;
 use crate::portal::CALL;
 use crate::screens::Border;
 use crate::stop::{PortalStop, DEAF};
-use crate::sway::{
-    self,
-    stop::{BindChord, SwayBindListener},
-    EventsSocket,
-};
+use crate::sway;
 use crate::windows::{Desktop, TreeWindows, Windows};
 
 /// The `OMO_COMPUTER_BACKEND` value that selects this backend.
@@ -50,13 +44,13 @@ const NO_TARGETING: Refusal = Refusal::new(
     EngineCode::BackgroundUnavailable,
     Reason::WaylandWindowTargeting,
 );
-pub(crate) const NO_INPUT: Refusal = Refusal::new(EngineCode::Internal, Reason::InputUnsupported);
+const NO_INPUT: Refusal = Refusal::new(EngineCode::Internal, Reason::InputUnsupported);
 
 pub struct WaylandBackend {
     seat: Option<Seat>,
     windows: Windows,
     tree: Option<Box<dyn AxReader + Send>>,
-    /// The configured stop chord in the session spelling.
+    /// The stop chord as the portal spells it.
     chord: String,
     clock: Clock,
     /// The consent view the host wrote. None reaches the engine yet, and without one the session
@@ -98,7 +92,11 @@ impl WaylandBackend {
             };
             Some(path)
         });
-        let connect = || std::os::unix::net::UnixStream::connect(path.as_ref()?).ok();
+        let connect = || {
+            crate::deadline::Deadline::start()
+                .connect(path.as_ref()?)
+                .ok()
+        };
         if let Some(seat) = sway_socket
             .filter(|s| !s.is_empty())
             .and_then(|s| Seat::sway(connect()?, path.clone()?, Path::new(s)))
@@ -134,7 +132,7 @@ impl WaylandBackend {
             seat,
             windows: Windows::new(desktop),
             tree,
-            chord: DEFAULT_STOP_CHORD.to_owned(),
+            chord: trigger(DEFAULT_STOP_CHORD).expect("default portal chord"),
             clock: Clock::default(),
             consent: None,
         }
@@ -166,52 +164,44 @@ impl Backend for WaylandBackend {
         capture::capture(self.seat.as_mut().ok_or(NO_DISPLAY)?, target, options)
     }
 
-    fn post_input(&mut self, input: &TaggedInput, route: Route) -> BackendResult<Delivered> {
-        self.post(input, route)
-    }
-    fn post_text(
-        &mut self,
-        text: &str,
-        route: Route,
-        _tag: u64,
-        interrupt: &mut dyn FnMut(&mut dyn Backend) -> bool,
-    ) -> omo_computer_core::intervention::TextDelivery {
-        self.type_text(text, route, interrupt)
+    fn post_input(&mut self, _input: &TaggedInput, route: Route) -> BackendResult<Delivered> {
+        self.seat()?;
+        Err(match route {
+            Route::Ax | Route::BackgroundWindow { .. } | Route::BackgroundPid { .. } => {
+                NO_TARGETING
+            }
+            Route::ForegroundHid => NO_INPUT,
+        })
     }
 
     fn stop_listener(&mut self) -> BackendResult<Box<dyn StopListener>> {
-        let Ok(seat) = self.seat() else {
+        // Sway binding events do not distinguish physical keys from injected ones.
+        let Some(Seat {
+            service: Service::Portal(portal),
+            link,
+            ..
+        }) = &self.seat
+        else {
             return Err(Refusal::new(
                 EngineCode::StopPathUnavailable,
                 Reason::NoListener,
             ));
         };
-        match &seat.service {
-            Service::Portal(portal) => Ok(Box::new(PortalStop::arm(
-                Arc::clone(&seat.link),
-                Arc::clone(portal),
-                &trigger(&self.chord).ok_or(DEAF)?,
-            )?)),
-            Service::Sway(native) => {
-                let chord = BindChord::parse(&self.chord).ok_or(DEAF)?;
-                let events = EventsSocket::subscribe(&native.path, &["binding"])
-                    .map_err(|_| Refusal::bare(EngineCode::StopPathUnavailable))?;
-                Ok(Box::new(SwayBindListener::new(events, chord)))
-            }
-        }
+        Ok(Box::new(PortalStop::arm(
+            Arc::clone(link),
+            Arc::clone(portal),
+            &self.chord,
+        )?))
     }
 
     fn set_stop_chord(&mut self, chord: Option<&str>) -> BackendResult<()> {
-        let chord = chord.unwrap_or(DEFAULT_STOP_CHORD);
-        match self.seat.as_ref().map(|s| &s.service) {
-            Some(Service::Sway(_)) => {
-                BindChord::parse(chord).ok_or(DEAF)?;
-            }
-            _ => {
-                trigger(chord).ok_or(DEAF)?;
-            }
+        if matches!(
+            self.seat.as_ref().map(|s| &s.service),
+            Some(Service::Sway(_))
+        ) {
+            return Err(DEAF);
         }
-        self.chord = chord.to_owned();
+        self.chord = trigger(chord.unwrap_or(DEFAULT_STOP_CHORD)).ok_or(DEAF)?;
         Ok(())
     }
 
@@ -227,7 +217,11 @@ impl Backend for WaylandBackend {
 
     /// The border, where the compositor lets a program keep one above the windows.
     fn presence(&mut self) -> Option<Box<dyn Presence>> {
-        let screens = &self.seat.as_ref()?.screens;
+        let seat = self.seat.as_ref()?;
+        if matches!(seat.service, Service::Sway(_)) {
+            return None;
+        }
+        let screens = &seat.screens;
         screens
             .can_mark()
             .then(|| Box::new(Border(Arc::clone(screens))) as Box<dyn Presence>)

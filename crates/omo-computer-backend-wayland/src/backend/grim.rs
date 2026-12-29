@@ -7,7 +7,7 @@ use std::io::Write as _;
 use image::{imageops, Rgba, RgbaImage};
 use omo_computer_core::backend::{BackendResult, CaptureOptions, Refusal, Target};
 use omo_computer_core::capabilities::CaptureRoute;
-use omo_computer_core::error::EngineCode;
+use omo_computer_core::error::{EngineCode, Reason};
 use omo_computer_core::frame::{
     composite, crop_pixels, draw_crosshair, round_px, round_size, Composite, DisplaySelector,
     FrameRegion,
@@ -17,9 +17,10 @@ use omo_computer_core::observation::CursorMode;
 
 #[cfg(test)]
 use super::capture::png;
-use crate::backend::command::{CommandRunner, RunFailure};
+use crate::backend::command::CommandRunner;
 use crate::sway::{SwayIpc, SwayNode};
 use omo_computer_core::results::DisplayInfo;
+use std::io;
 
 const GRIM: &str = "grim";
 
@@ -42,19 +43,13 @@ pub(crate) fn failed(error: &impl std::fmt::Display) -> Refusal {
     Refusal::bare(EngineCode::CaptureFailed)
 }
 
-/// Proves screencopy works by capturing one logical pixel of the layout, so an unreadable screen
-/// is known before the first capture (the X11 backend's 1x1 `GetImage` proof, on sway). The
-/// pixel comes back at the output's scale, so a scale-2 output answers 2x2: any decodable image
-/// proves the path, and the composite brings each output to its own scale.
-///
-/// # Errors
-/// [`RunFailure`] when grim cannot run, exits non-zero or prints no PNG.
-pub(crate) fn probe(runner: &mut dyn CommandRunner) -> Result<(), RunFailure> {
-    let region = Rect {
-        x: 0.0,
-        y: 0.0,
-        width: 1.0,
-        height: 1.0,
+/// Probe a logical pixel inside an output, not the layout origin (which may be empty).
+pub(super) fn probe(runner: &mut dyn CommandRunner, output: &DisplayInfo) -> io::Result<()> {
+    let region = crate::sway::Rect {
+        x: output.bounds.x as i32,
+        y: output.bounds.y as i32,
+        width: 1,
+        height: 1,
     };
     capture_region(runner, &region, false).map(|_| ())
 }
@@ -94,7 +89,7 @@ fn capture_png(
     runner: &mut dyn CommandRunner,
     args: &[String],
     cursor: bool,
-) -> Result<RgbaImage, RunFailure> {
+) -> Result<RgbaImage, io::Error> {
     let mut all = Vec::from(["-t".to_owned(), "png".to_owned()]);
     if cursor {
         all.push("-c".to_owned());
@@ -104,33 +99,23 @@ fn capture_png(
     let png = runner.run(GRIM, &all)?;
     image::load_from_memory(&png)
         .map(|image| image.to_rgba8())
-        .map_err(|error| RunFailure::Exit {
-            program: GRIM.to_owned(),
-            code: 0,
-            stderr: format!("PNG output: {error}"),
-        })
+        .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))
 }
 
 fn capture_output(
     runner: &mut dyn CommandRunner,
     name: &str,
     cursor: bool,
-) -> Result<RgbaImage, RunFailure> {
+) -> Result<RgbaImage, io::Error> {
     capture_png(runner, &["-o".to_owned(), name.to_owned()], cursor)
 }
 
 fn capture_region(
     runner: &mut dyn CommandRunner,
-    region: &Rect,
+    region: &crate::sway::Rect,
     cursor: bool,
-) -> Result<RgbaImage, RunFailure> {
-    let geometry = crate::sway::Rect {
-        x: i32::try_from(round_px(region.x)).unwrap_or(i32::MAX),
-        y: i32::try_from(round_px(region.y)).unwrap_or(i32::MAX),
-        width: i32::try_from(round_size(region.width)).unwrap_or(i32::MAX),
-        height: i32::try_from(round_size(region.height)).unwrap_or(i32::MAX),
-    };
-    capture_png(runner, &["-g".to_owned(), geometry.grim_geometry()], cursor)
+) -> io::Result<RgbaImage> {
+    capture_png(runner, &["-g".to_owned(), region.grim_geometry()], cursor)
 }
 
 /// The frame origin every region shares: the smallest logical `x` and `y` of the composite.
@@ -202,8 +187,31 @@ fn window_frame(
     let node: &SwayNode = tree
         .find(id)
         .ok_or_else(|| Refusal::bare(EngineCode::WindowNotFound))?;
-    let shot = capture_region(runner, &node.rect.logical(), options.cursor)
-        .map_err(|error| failed(&error))?;
+    if node.visible == Some(false) {
+        return Err(Refusal::new(
+            EngineCode::CaptureUnavailable,
+            Reason::Minimized,
+        ));
+    }
+    if node.visible.is_none() || node.rect.width <= 0 || node.rect.height <= 0 {
+        return Err(Refusal::new(
+            EngineCode::CaptureUnavailable,
+            Reason::Unmapped,
+        ));
+    }
+    let shot =
+        capture_region(runner, &node.rect, options.cursor).map_err(|error| failed(&error))?;
+    // A workspace change during screencopy must not return the replacement pixels.
+    let after = crate::sway::tree(ipc)?;
+    if !after
+        .find(id)
+        .is_some_and(|w| w.visible == Some(true) && w.rect == node.rect && w.pid == node.pid)
+    {
+        return Err(Refusal::new(
+            EngineCode::CaptureFailed,
+            Reason::GeometryChanged,
+        ));
+    }
     let bounds = node.rect.logical();
     let scale = f64::from(shot.width()) / bounds.width.max(1.0);
     let frame = CapturedFrame {
@@ -269,7 +277,7 @@ mod tests {
     const RED: [u8; 4] = [255, 0, 0, 255];
     const BLUE: [u8; 4] = [0, 0, 255, 255];
 
-    fn grim(width: u32, height: u32, pixel: [u8; 4]) -> Result<Vec<u8>, RunFailure> {
+    fn grim(width: u32, height: u32, pixel: [u8; 4]) -> Result<Vec<u8>, io::Error> {
         FakeRunner::png(width, height, pixel)
     }
 
@@ -281,14 +289,15 @@ mod tests {
         }
     }
 
-    fn desktop(replies: Vec<Result<Vec<u8>, RunFailure>>) -> (FakeRunner, FakeSwayIpc) {
+    fn desktop(replies: Vec<Result<Vec<u8>, io::Error>>) -> (FakeRunner, FakeSwayIpc) {
         (FakeRunner::new(replies), FakeSwayIpc::default())
     }
 
     #[test]
     fn the_probe_takes_its_pixel_at_the_output_s_scale() {
         let (mut runner, _ipc) = desktop(vec![grim(1, 1, RED)]);
-        probe(&mut runner).expect("a scale-1 output answers 1x1");
+        probe(&mut runner, &display("DP-1", 0., 640., 360., 1.))
+            .expect("a scale-1 output answers 1x1");
         assert_eq!(
             runner.args_of("grim"),
             vec![vec!["-t", "png", "-g", "0,0 1x1", "-"]
@@ -297,15 +306,17 @@ mod tests {
                 .collect::<Vec<_>>()]
         );
         let (mut runner, _ipc) = desktop(vec![grim(2, 2, RED)]);
-        probe(&mut runner).expect("a scale-2 output answers the same request with 2x2");
+        probe(&mut runner, &display("DP-1", 0., 640., 360., 1.))
+            .expect("a scale-2 output answers the same request with 2x2");
     }
 
     #[test]
     fn the_probe_fails_when_grim_cannot_run_or_prints_no_png() {
-        let (mut runner, _ipc) = desktop(vec![Err(RunFailure::Spawn("grim".to_owned()))]);
-        assert!(probe(&mut runner).is_err());
+        let (mut runner, _ipc) = desktop(vec![Err(io::ErrorKind::NotFound.into())]);
+        assert!(probe(&mut runner, &display("DP-1", 0., 640., 360., 1.)).is_err());
         let (mut runner, _ipc) = desktop(vec![Ok(b"not a png".to_vec())]);
-        probe(&mut runner).expect_err("an undecodable reply proves nothing");
+        probe(&mut runner, &display("DP-1", 0., 640., 360., 1.))
+            .expect_err("an undecodable reply proves nothing");
     }
 
     #[test]
@@ -488,5 +499,53 @@ mod tests {
         let frame = capture(&mut runner, &ipc, &Target::Desktop, &options()).expect("frame");
         let bytes = png(&frame.image).expect("png");
         assert!(bytes.starts_with(b"\x89PNG"));
+    }
+
+    #[test]
+    fn probe_uses_the_actual_output_origin() {
+        for (x, y) in [(200, 100), (-1600, -900)] {
+            let mut runner = FakeRunner::new(vec![grim(1, 1, RED)]);
+            let mut output = display("DP-1", f64::from(x), 640., 360., 1.);
+            output.bounds.y = f64::from(y);
+            probe(&mut runner, &output).unwrap();
+            assert_eq!(runner.args_of("grim")[0][3], format!("{x},{y} 1x1"));
+        }
+    }
+    #[test]
+    fn hidden_window_never_runs_grim() {
+        let mut runner = FakeRunner::new(vec![grim(4, 4, BLUE)]);
+        let tree = crate::peers::sway::TREE_JSON.replace("\"visible\": true", "\"visible\": false");
+        let ipc = FakeSwayIpc(Some(tree.into_bytes()));
+        let result = capture(&mut runner, &ipc, &Target::Window("15".into()), &options());
+        assert!(runner.calls().is_empty());
+        assert_eq!(
+            result.unwrap_err(),
+            Refusal::new(EngineCode::CaptureUnavailable, Reason::Minimized)
+        );
+    }
+
+    #[test]
+    fn a_window_hidden_during_screencopy_discards_the_frame() {
+        struct WorkspaceChange(std::cell::Cell<bool>);
+        impl SwayIpc for WorkspaceChange {
+            fn get_tree(&self) -> io::Result<Vec<u8>> {
+                let visible = !self.0.replace(true);
+                Ok(crate::peers::sway::TREE_JSON
+                    .replace("\"visible\": true", &format!("\"visible\": {visible}"))
+                    .into_bytes())
+            }
+        }
+        let mut runner = FakeRunner::new(vec![grim(4, 4, BLUE)]);
+        let result = super::capture(
+            &mut runner,
+            &WorkspaceChange(std::cell::Cell::new(false)),
+            &[],
+            &Target::Window("15".into()),
+            &options(),
+        );
+        assert_eq!(
+            result.unwrap_err(),
+            Refusal::new(EngineCode::CaptureFailed, Reason::GeometryChanged)
+        );
     }
 }

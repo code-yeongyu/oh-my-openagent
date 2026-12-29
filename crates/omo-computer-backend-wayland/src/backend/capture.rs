@@ -1,4 +1,4 @@
-//! Both capture paths lower the presence border and reject pictures still showing it.
+//! Only the portal path can have a presence border to lower.
 
 use std::io::Cursor;
 use std::io::Write as _;
@@ -31,38 +31,22 @@ pub fn capture(
                 return Err(UNSUPPORTED);
             }
             let displays = screens.displays();
-            let (frame, marked) = without_border(screens, || {
-                grim::capture(
-                    native.runner.as_mut(),
-                    native.ipc.as_ref(),
-                    &displays,
-                    target,
-                    options,
-                )
-            })?;
-            let frame = frame?;
+            let frame = grim::capture(
+                &mut native.runner,
+                native.ipc.as_ref(),
+                &displays,
+                target,
+                options,
+            )?;
             encode(
                 &frame.image,
-                marked,
+                false,
                 frame.route,
                 frame.occluders_visible,
                 frame.cursor,
             )
         }
     }
-}
-fn without_border<T>(screens: &Screens, take: impl FnOnce() -> T) -> BackendResult<(T, bool)> {
-    let marked = screens
-        .lower()
-        .ok_or(Refusal::bare(EngineCode::CaptureFailed))?;
-    let picture = take();
-    if marked && !screens.raise() {
-        let _ = writeln!(
-            std::io::stderr(),
-            "omo-computer-backend-wayland: the border did not come back"
-        );
-    }
-    Ok((picture, marked))
 }
 fn portal_capture(
     screens: &Screens,
@@ -89,7 +73,14 @@ fn portal_capture(
         ));
     }
     let failed = Refusal::bare(EngineCode::CaptureFailed);
-    let (picture, marked) = without_border(screens, || portal.screenshot())?;
+    let marked = screens.lower().ok_or(failed.clone())?;
+    let picture = portal.screenshot();
+    if marked && !screens.raise() {
+        let _ = writeln!(
+            std::io::stderr(),
+            "omo-computer-backend-wayland: the border did not come back"
+        );
+    }
     let denied = Refusal::bare(EngineCode::PermissionDenied);
     let bytes = picture.map_err(|failure| match failure {
         Failure::Cancelled => denied,

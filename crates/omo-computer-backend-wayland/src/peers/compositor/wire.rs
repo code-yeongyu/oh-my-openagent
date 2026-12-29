@@ -31,7 +31,6 @@ macro_rules! global {
 global!(wl_compositor::WlCompositor);
 global!(ZxdgOutputManagerV1);
 global!(ZwlrLayerShellV1);
-global!(ZwlrVirtualPointerManagerV1);
 
 impl GlobalDispatch<wl_shm::WlShm, ()> for State {
     fn bind(
@@ -242,35 +241,3 @@ pub(super) fn describe_logical(logical: &ZxdgOutputV1, screen: Screen) {
 pub(super) struct ClientData;
 
 impl wayland_server::backend::ClientData for ClientData {}
-
-requests!(
-    ZwlrVirtualPointerManagerV1,
-    (),
-    |_state, _handle, request, _kept, init| {
-        if let zwlr_virtual_pointer_manager_v1::Request::CreateVirtualPointer { id, .. } = request {
-            init.init(id, ());
-        }
-    }
-);
-requests!(
-    ZwlrVirtualPointerV1,
-    (),
-    |state, _handle, request, _kept, _init| {
-        use zwlr_virtual_pointer_v1::Request;
-        let event = match request {
-            Request::MotionAbsolute {
-                x,
-                y,
-                x_extent,
-                y_extent,
-                ..
-            } => Input::Move(x, y, x_extent, y_extent),
-            Request::Button { button, state, .. } => Input::Button(button, state.into()),
-            Request::Axis { axis, value, .. } => Input::Axis(axis.into(), value),
-            Request::Frame => Input::Frame,
-            Request::Destroy => Input::Destroy,
-            _ => panic!("unexpected pointer request"),
-        };
-        state.glass.change(|glass| glass.input.push(event));
-    }
-);

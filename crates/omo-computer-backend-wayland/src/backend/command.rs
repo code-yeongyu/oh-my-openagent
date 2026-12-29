@@ -1,139 +1,109 @@
-//! The subprocess seam: `grim` capture and `wtype` input run through one runner the tests
-//! fake, so no test spawns a real compositor tool.
+//! Bound both stdout and exit: a stopped grim may keep its pipe open or close it first.
+use crate::deadline::Deadline;
+use rustix::event::PollFlags;
+use rustix::fs::{fcntl_getfl, fcntl_setfl, OFlags};
+use rustix::process::{pidfd_open, Pid, PidfdFlags};
+use std::io::{self, Read};
+use std::process::{Child, Command, Stdio};
 
-use std::process::{Command, Stdio};
-
-/// Why a tool invocation did not produce stdout.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum RunFailure {
-    /// The program is not installed or cannot be executed.
-    Spawn(String),
-    /// The program ran and exited non-zero; `stderr` is its complaint.
-    Exit {
-        program: String,
-        code: i32,
-        stderr: String,
-    },
+pub trait CommandRunner {
+    fn run(&mut self, program: &str, args: &[String]) -> io::Result<Vec<u8>>;
 }
 
-impl RunFailure {
-    pub(crate) fn message(&self) -> String {
-        match self {
-            Self::Spawn(program) => {
-                format!("{program} is not available: {program} failed to start or is not installed")
-            }
-            Self::Exit {
-                program,
-                code,
-                stderr,
-            } => {
-                let stderr = stderr.trim();
-                if stderr.is_empty() {
-                    format!("{program} exited with status {code}")
-                } else {
-                    format!("{program} exited with status {code}: {stderr}")
-                }
-            }
-        }
-    }
-}
-
-impl std::fmt::Display for RunFailure {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&self.message())
-    }
-}
-
-/// One spawned tool process the caller can poll, stop and join.
-pub trait SpawnedChild: Send {
-    /// `None` while the process runs; `Some(exit code)` once it is gone.
-    ///
-    /// # Errors
-    /// The process state could not be read.
-    fn try_wait(&mut self) -> std::io::Result<Option<i32>>;
-
-    /// Stops the process and waits for it, so the compositor's destroy-on-close releases
-    /// whatever it held.
-    fn kill(&mut self);
-}
-
-/// A real child process, stdin closed so a tool reading it sees EOF.
-struct ProcessChild {
-    child: std::process::Child,
-}
-
-impl SpawnedChild for ProcessChild {
-    fn try_wait(&mut self) -> std::io::Result<Option<i32>> {
-        Ok(self
-            .child
-            .try_wait()?
-            .map(|status| status.code().unwrap_or(1)))
-    }
-
-    fn kill(&mut self) {
-        let _ = self.child.kill();
-        let _ = self.child.wait();
-    }
-}
-
-/// Runs a desktop tool and returns its stdout.
-pub trait CommandRunner: Send {
-    /// # Errors
-    /// [`RunFailure::Spawn`] when `program` cannot run, [`RunFailure::Exit`] when it exits
-    /// non-zero.
-    fn run(&mut self, program: &str, args: &[String]) -> Result<Vec<u8>, RunFailure>;
-
-    /// Starts `program` without waiting for it, for delivery the caller can interrupt by
-    /// killing the child.
-    ///
-    /// # Errors
-    /// [`RunFailure::Spawn`] when `program` cannot start.
-    fn spawn(
-        &mut self,
-        program: &str,
-        args: &[String],
-    ) -> Result<Box<dyn SpawnedChild>, RunFailure>;
-}
-
-/// Tools must use the selected compositor, not an inherited socket or default display.
 pub struct ProcessRunner(pub std::path::PathBuf);
-impl ProcessRunner {
-    fn command(&self, program: &str, args: &[String]) -> Command {
-        let mut command = Command::new(program);
-        command
+impl CommandRunner for ProcessRunner {
+    fn run(&mut self, program: &str, args: &[String]) -> io::Result<Vec<u8>> {
+        let deadline = Deadline::start();
+        let mut child = Command::new(program)
             .args(args)
             .env_remove("WAYLAND_SOCKET")
             .env("WAYLAND_DISPLAY", &self.0)
-            .stdin(Stdio::null());
-        command
+            .stdin(Stdio::null())
+            .stderr(Stdio::null())
+            .stdout(Stdio::piped())
+            .spawn()?;
+        let result = collect(&mut child, deadline);
+        if result.is_err() {
+            let _ = child.kill();
+            child.wait()?;
+        }
+        result
     }
 }
-impl CommandRunner for ProcessRunner {
-    fn spawn(
-        &mut self,
-        program: &str,
-        args: &[String],
-    ) -> Result<Box<dyn SpawnedChild>, RunFailure> {
-        let child = self
-            .command(program, args)
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-            .map_err(|_| RunFailure::Spawn(program.to_owned()))?;
-        Ok(Box::new(ProcessChild { child }))
-    }
-    fn run(&mut self, program: &str, args: &[String]) -> Result<Vec<u8>, RunFailure> {
-        let output = self
-            .command(program, args)
-            .output()
-            .map_err(|_| RunFailure::Spawn(program.to_owned()))?;
-        if output.status.success() {
-            return Ok(output.stdout);
+
+fn collect(child: &mut Child, deadline: Deadline) -> io::Result<Vec<u8>> {
+    let mut pipe = child.stdout.take().expect("piped stdout");
+    fcntl_setfl(&pipe, fcntl_getfl(&pipe)? | OFlags::NONBLOCK)?;
+    let mut bytes = Vec::new();
+    let mut buf = [0; 16384];
+    loop {
+        deadline.wait(&pipe, PollFlags::IN)?;
+        match pipe.read(&mut buf) {
+            Ok(0) => break,
+            Ok(n) => bytes.extend_from_slice(&buf[..n]),
+            Err(e)
+                if matches!(
+                    e.kind(),
+                    io::ErrorKind::Interrupted | io::ErrorKind::WouldBlock
+                ) =>
+            {
+                continue
+            }
+            Err(e) => return Err(e),
         }
-        Err(RunFailure::Exit {
-            program: program.to_owned(),
-            code: output.status.code().unwrap_or(1),
-            stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
-        })
+    }
+    if child.try_wait()?.is_none() {
+        let exited = pidfd_open(Pid::from_child(child), PidfdFlags::empty())?;
+        deadline.wait(&exited, PollFlags::IN)?;
+    }
+    let status = child.wait()?;
+    if !status.success() {
+        return Err(io::Error::other(status.to_string()));
+    }
+    Ok(bytes)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn stalled_child_is_killed_and_reaped() {
+        for redirect in ["", "exec 1>&-;"] {
+            check_stalled(redirect);
+        }
+    }
+
+    fn check_stalled(redirect: &str) {
+        let dir = tempfile::tempdir().unwrap();
+        let fifo = dir.path().join("fifo");
+        let pid = dir.path().join("pid");
+        use rustix::fs::{mknodat, FileType, Mode, CWD};
+        mknodat(CWD, &fifo, FileType::Fifo, Mode::RUSR | Mode::WUSR, 0).unwrap();
+        let args = [
+            "-c".into(),
+            format!(r#"{redirect} echo $$ > "$1"; read -r line < "$2""#),
+            "test".into(),
+            pid.display().to_string(),
+            fifo.display().to_string(),
+        ];
+        let (tx, rx) = std::sync::mpsc::channel();
+        let worker = std::thread::spawn(move || {
+            let _ = tx.send(ProcessRunner("unused".into()).run("sh", &args));
+        });
+        let outcome = rx.recv_timeout(std::time::Duration::from_secs(4));
+        if outcome.is_err() {
+            let _ = std::fs::OpenOptions::new()
+                .read(true)
+                .write(true)
+                .open(&fifo)
+                .unwrap();
+        }
+        worker.join().unwrap();
+        assert_eq!(
+            outcome.unwrap().unwrap_err().kind(),
+            std::io::ErrorKind::TimedOut
+        );
+        let id = std::fs::read_to_string(pid).unwrap();
+        assert!(!std::path::Path::new(&format!("/proc/{}", id.trim())).exists());
     }
 }

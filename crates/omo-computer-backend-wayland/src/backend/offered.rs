@@ -26,9 +26,7 @@ pub fn capabilities(backend: &WaylandBackend) -> Capabilities {
     let offers = match &seat.service {
         super::Service::Portal(portal) => portal.offers(),
         super::Service::Sway(native) => {
-            use omo_computer_core::capabilities::{
-                Availability, DeliveryMode, InputMode, StopPathKind,
-            };
+            use omo_computer_core::capabilities::Availability;
             let reason = (!native.grim).then(|| "grim_unavailable".to_owned());
             capabilities.capture = CaptureCapability {
                 available: native.grim,
@@ -39,17 +37,6 @@ pub fn capabilities(backend: &WaylandBackend) -> Capabilities {
                 available: native.grim,
                 reason,
             };
-            if native.pointer.is_some() {
-                capabilities.input_modes.push(InputMode::Pointer);
-            }
-            if native.keyboard {
-                capabilities.input_modes.push(InputMode::Keyboard);
-            }
-            if !capabilities.input_modes.is_empty() {
-                capabilities.delivery_modes.push(DeliveryMode::Foreground);
-            }
-            capabilities.stop_path.kind = StopPathKind::Global;
-            capabilities.stop_path.listener = crate::sway::stop::LISTENER.to_owned();
             return capabilities;
         }
     };

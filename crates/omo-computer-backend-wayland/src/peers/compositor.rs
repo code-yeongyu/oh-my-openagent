@@ -27,10 +27,6 @@ use wayland_server::{Display, Resource};
 use self::picture::Picture;
 use self::wire::{describe_logical, ClientData};
 use super::Watched;
-use wayland_protocols_wlr::virtual_pointer::v1::server::{
-    zwlr_virtual_pointer_manager_v1::{self, ZwlrVirtualPointerManagerV1},
-    zwlr_virtual_pointer_v1::{self, ZwlrVirtualPointerV1},
-};
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Screen {
@@ -58,18 +54,8 @@ pub struct Mark {
     pub pixels: Option<u32>,
 }
 
-#[derive(Debug, PartialEq)]
-pub enum Input {
-    Move(u32, u32, u32, u32),
-    Button(u32, u32),
-    Axis(u32, f64),
-    Frame,
-    Destroy,
-}
-
 #[derive(Default)]
 pub struct Glass {
-    pub input: Vec<Input>,
     pub marks: Vec<Mark>,
     /// The most marks there ever were at once.
     pub most: usize,
@@ -163,7 +149,6 @@ fn run(
     handle.create_global::<State, wl_compositor::WlCompositor, ()>(4, ());
     handle.create_global::<State, wl_shm::WlShm, ()>(1, ());
     handle.create_global::<State, ZxdgOutputManagerV1, ()>(3, ());
-    handle.create_global::<State, ZwlrVirtualPointerManagerV1, ()>(1, ());
     if layers {
         handle.create_global::<State, ZwlrLayerShellV1, ()>(4, ());
     }

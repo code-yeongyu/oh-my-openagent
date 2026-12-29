@@ -9,9 +9,9 @@ use omo_computer_core::untrusted::UntrustedText;
 
 use crate::sway::{self, SwayIpc, SwayWindow};
 
-fn info(window: &SwayWindow, z: usize) -> WindowInfo {
+fn info(window: &SwayWindow) -> WindowInfo {
     let process = window.pid.map(process_facts).unwrap_or_default();
-    let hidden = window.visible == Some(false);
+    let hidden = window.visible != Some(true);
     WindowInfo {
         id: window.id.clone(),
         identity: WindowIdentity {
@@ -33,18 +33,13 @@ fn info(window: &SwayWindow, z: usize) -> WindowInfo {
         in_use: false,
         minimized: hidden,
         elevated: process.elevated,
-        z: u32::try_from(z).unwrap_or(u32::MAX),
+        z: 0,
         observation: UntrustedText,
     }
 }
 
 pub fn list(ipc: &dyn SwayIpc) -> BackendResult<Vec<WindowInfo>> {
-    Ok(sway::tree(ipc)?
-        .windows()
-        .iter()
-        .enumerate()
-        .map(|(z, w)| info(w, z))
-        .collect())
+    Ok(sway::tree(ipc)?.windows().iter().map(info).collect())
 }
 
 pub struct TreeWindows(pub std::sync::Arc<sway::SwaySocket>);
@@ -95,7 +90,8 @@ mod tests {
             notes.identity.xid, None,
             "a Wayland client has no X11 window id"
         );
-        assert_eq!(notes.identity.pid, 2468);
+        assert_eq!(notes.identity.pid, std::process::id());
+        assert_ne!(notes.identity.process_start, 0);
         assert_eq!(
             (notes.app.as_str(), notes.app_key.as_str()),
             ("notes", "notes")
@@ -129,11 +125,10 @@ mod tests {
             "nodes":[{"id":2,"name":"__i3","type":"workspace","focused":false,
               "rect":{"x":0,"y":0,"width":1280,"height":720},
               "nodes":[{"id":3,"name":"hidden","type":"con","app_id":"notes","focused":false,
-                "visible":false,"pid":4321,"rect":{"x":0,"y":0,"width":400,"height":300},
+                "visible":false,"rect":{"x":0,"y":0,"width":400,"height":300},
                 "nodes":[],"floating_nodes":[]}],
               "floating_nodes":[]}],"floating_nodes":[]}"#;
-        let ipc = FakeSwayIpc::default()
-            .with_reply(crate::sway::message::GET_TREE, tree.as_bytes().to_vec());
+        let ipc = FakeSwayIpc(Some(tree.as_bytes().to_vec()));
         let list = windows(&ipc, &WindowFilter::default()).expect("windows");
         assert_eq!(
             list.windows.len(),
@@ -180,13 +175,13 @@ mod tests {
         );
         assert_eq!(
             filter(WindowFilter {
-                pid: Some(999),
+                pid: Some(std::process::id()),
                 ..WindowFilter::default()
             }),
-            vec!["15".to_owned()]
+            vec!["12".to_owned()]
         );
         assert!(filter(WindowFilter {
-            pid: Some(1),
+            pid: Some(u32::MAX),
             ..WindowFilter::default()
         })
         .is_empty());

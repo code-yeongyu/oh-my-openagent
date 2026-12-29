@@ -4,6 +4,7 @@
 #![cfg_attr(not(test), deny(clippy::print_stderr))]
 
 mod backend;
+mod deadline;
 mod link;
 #[cfg(test)]
 mod peers;
