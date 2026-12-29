@@ -137,7 +137,7 @@ export function classifyCiMode({
   const platforms =
     classificationEvent === "push"
       ? { macos: everyOs, windows: everyOs, reasons: { macos: eventReason, windows: eventReason } }
-      : !diffAvailable
+      : !diffAvailable || changedPaths.length === 0
         ? {
             macos: true,
             windows: true,

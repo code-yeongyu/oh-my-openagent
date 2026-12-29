@@ -42,3 +42,8 @@ test("hosted ci-mode probes the checkout when a listed file yields no diff", () 
   writeFileSync(join(dir, "module.ts"), branch)
   expect(hostedMode(dir, head, ["module.ts"])).toMatchObject({ macosMatrix: true, windowsMatrix: true })
 })
+
+test("hosted ci-mode runs both platforms when git lists no changed paths", () => {
+  const { dir, head } = repoWithChange("empty.ts")
+  expect(hostedMode(dir, head, [])).toMatchObject({ runTests: true, macosMatrix: true, windowsMatrix: true })
+})
