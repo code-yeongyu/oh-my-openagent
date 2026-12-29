@@ -148,7 +148,8 @@ export async function secondDesktop(session: MacSession): Promise<void> {
 export async function onSecondDesktop<T>(session: MacSession, work: () => Promise<T>): Promise<T> {
   const back = () => moveSpace(session, "left")
   const result = await work().catch(async (error: unknown) => {
-    await back().catch((stuck: unknown) => console.error(stuck))
+    // After a lost console the way back is refused with the very error that is thrown here anyway.
+    await back().catch((stuck: unknown) => stuck !== error && console.error(stuck))
     throw error
   })
   await back()

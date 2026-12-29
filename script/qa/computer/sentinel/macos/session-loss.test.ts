@@ -1,4 +1,4 @@
-import { afterAll, describe, expect, test } from "bun:test"
+import { afterAll, describe, expect, spyOn, test } from "bun:test"
 import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -25,6 +25,7 @@ for await (const line of console) {
   appendFileSync(dir + "/journal", role + " " + command + "\\n")
   if (command === "reset") emit({ ctl: "reset" })
   if (command === "lose") emit(lost)
+  if (command.startsWith("move-space")) emit(existsSync(dir + "/lost-on-the-way") ? lost : { ctl: "space_moved", switched: true })
   if (command === "start" && existsSync(dir + "/lost-at-start")) emit({ kind: "start" }, lost)
   else if (command === "start") emit({ kind: "start" })
 }
@@ -72,10 +73,23 @@ describe.skipIf(process.platform === "win32")("a session whose console was lost"
         "idle",
       ),
     )
-    await expect(run).rejects.toBeInstanceOf(ConsoleLostError)
+    const said = spyOn(console, "error").mockImplementation(() => {})
+    try {
+      await expect(run).rejects.toBeInstanceOf(ConsoleLostError)
+      expect(said).not.toHaveBeenCalled()
+    } finally {
+      said.mockRestore()
+    }
     expect(() => session.planter?.send("pointer")).toThrow(ConsoleLostError)
     await session.close()
     expect(journal().filter((line) => line.startsWith("planter"))).toEqual([])
+  })
+
+  test("ends the way back to the first desktop with the loss, not with a wait that ran out", async () => {
+    const { helpers } = rig("lost-on-the-way")
+    const session = await MacSession.open({ helpers, targetPids: [], withPlanter: true })
+    await expect(onSecondDesktop(session, async () => true)).rejects.toBeInstanceOf(ConsoleLostError)
+    await session.close()
   })
 
   test("does not begin the act of a segment that lost it at its start", async () => {
