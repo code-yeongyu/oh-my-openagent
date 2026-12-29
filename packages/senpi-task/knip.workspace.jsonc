@@ -17,6 +17,8 @@
         "src/runners/in-process/__fixtures__/cancel-run.ts",
         // run by path by src/lifecycle/isolation-two-projects.test.ts (Bun.spawn), one process per session (#17820)
         "src/lifecycle/__fixtures__/isolation-project-child.ts",
+        // run by path by src/runners/rpc/spawn-runtime-args.test.ts, with the runtime options whose way it prints
+        "src/runners/rpc/__fixtures__/print-child-args.ts",
       ],
       "ignoreFiles": [
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs

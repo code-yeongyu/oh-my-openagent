@@ -91,9 +91,10 @@ describe("omo-senpi package shape", () => {
       typecheck: "bun check --no-script --all -p tsconfig.json",
       test: "bun test src/**/*.test.ts",
     })
-    expect(peerDependencies["@code-yeongyu/senpi"]).toBe("2026.12.26")
+    const senpiPin = readStringRecord(rootManifest, "devDependencies")["@code-yeongyu/senpi"] ?? "missing"
+    expect(peerDependencies["@code-yeongyu/senpi"]).toBe(senpiPin)
     expect(peerDependenciesMeta["@code-yeongyu/senpi"]).toMatchObject({ optional: true })
-    expect(devDependencies["@code-yeongyu/senpi"]).toBe("2026.12.26")
+    expect(devDependencies["@code-yeongyu/senpi"]).toBe(senpiPin)
     expect(dependencies).toMatchObject({
       "@oh-my-opencode/utils": "workspace:*",
       "@oh-my-opencode/comment-checker-core": "workspace:*",

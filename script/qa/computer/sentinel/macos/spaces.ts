@@ -130,7 +130,7 @@ export async function ensureSecondSpace(session: MacSession): Promise<string> {
 const ARROW = { left: 123, right: 124 } as const
 
 /** Moves one Space with Control-Arrow, posted by the planter behind its console check. */
-export async function moveSpace(session: MacSession, direction: keyof typeof ARROW): Promise<void> {
+async function moveSpace(session: MacSession, direction: keyof typeof ARROW): Promise<void> {
   const { planter } = session
   if (planter === undefined) throw new Error("no planter to move Spaces with")
   const moved = planter.next((line) => line.ctl === "space_moved", 5_000, `the Space to the ${direction}`)
@@ -142,4 +142,15 @@ export async function moveSpace(session: MacSession, direction: keyof typeof ARR
 export async function secondDesktop(session: MacSession): Promise<void> {
   console.log(`SETUP spaces=${await ensureSecondSpace(session)}`)
   await moveSpace(session, "right")
+}
+
+/** Does `work` on the second desktop and goes back, also when it failed: the next leg starts on the first one. */
+export async function onSecondDesktop<T>(session: MacSession, work: () => Promise<T>): Promise<T> {
+  const back = () => moveSpace(session, "left")
+  const result = await work().catch(async (error: unknown) => {
+    await back().catch((stuck: unknown) => console.error(stuck))
+    throw error
+  })
+  await back()
+  return result
 }

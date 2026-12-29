@@ -34,7 +34,12 @@ describe.skipIf(process.platform === "win32")("cancellation while transport reco
   test("#given a child whose transport recovery waits on a held state read #when the child is cancelled #then the recovery ends without that answer, the session is ended on the host, and nothing reopens it", async () => {
     // given
     const recoveryEnded = Promise.withResolvers<ReattachOutcomeInfo>()
-    const world = await startRealHostRecoveryWorld({ onReattachOutcome: (info) => recoveryEnded.resolve(info) })
+    // Past its close grace, task_cancel confirms the end over a second connection, which opens the session to close it
+    // (#17468, rpc-host-cancel-late-confirmation.test.ts). A slow host must not reach it here: only the recovery is counted.
+    const world = await startRealHostRecoveryWorld(
+      { onReattachOutcome: (info) => recoveryEnded.resolve(info) },
+      { closeGraceMs: BUDGET_MS / 3 },
+    )
     worlds.push(world)
     const taskId = await world.startChild()
     await within(world.providers.held, "the child's turn to reach its provider")

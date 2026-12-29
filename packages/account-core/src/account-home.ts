@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process"
-import { accessSync, constants, mkdirSync, readFileSync, statSync } from "node:fs"
+import { accessSync, constants, mkdirSync, readFileSync, realpathSync, statSync } from "node:fs"
 import { omoHomeDir, userHomeDir } from "@oh-my-opencode/utils/home-directory"
-import { join, posix, win32 } from "node:path"
+import { basename, dirname, join, posix, win32 } from "node:path"
 
 /** What the OS says about the user running this process; tests pass their own (#12978). */
 export interface PlatformFacts {
@@ -26,6 +26,30 @@ export interface AccountFacts {
 }
 
 export const lockDirectoryIn = (home: string): string => join(omoHomeDir(process.env, home), "session-locks")
+
+/**
+ * The omo home of this process when it is not the default one of `home`, else undefined. Two spellings of one directory
+ * are one home, and a home keeps its name when it is created later.
+ */
+export function ownOmoHome(home: string): string | undefined {
+  const named = omoHomeDir(process.env, home)
+  const usual = omoHomeDir({}, home)
+  // Asked of the names first: the default home never depends on a file system that cannot answer.
+  if (named === usual) return undefined
+  const omoHome = realDirectory(named)
+  return omoHome === realDirectory(usual) ? undefined : omoHome
+}
+
+/** Its real path; for a directory that does not exist yet, the real path of the nearest one above it that does. */
+function realDirectory(directory: string): string {
+  try {
+    return realpathSync.native(directory)
+  } catch (error) {
+    const parent = dirname(directory)
+    if (!(error instanceof Error && "code" in error && error.code === "ENOENT") || parent === directory) throw error
+    return join(realDirectory(parent), basename(directory))
+  }
+}
 
 /**
  * The OS user record's home. The credential item belongs to the OS user (the Secret Service on the session bus, the

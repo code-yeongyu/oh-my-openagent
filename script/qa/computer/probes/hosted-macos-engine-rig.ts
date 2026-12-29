@@ -14,7 +14,7 @@ import { Engine, type Json, type JsonObject } from "../linux/lib/engine.ts"
 import { decodePng } from "../linux/lib/png.ts"
 import { Helper } from "../sentinel/macos/helper.ts"
 import { MacSession } from "../sentinel/macos/session.ts"
-import { moveSpace, secondDesktop } from "../sentinel/macos/spaces.ts"
+import { onSecondDesktop, secondDesktop } from "../sentinel/macos/spaces.ts"
 import { until } from "./hosted-macos-live-host.ts"
 
 // The sentinel's slowest hosted detector (a dropped keystroke, about 1,010 ms) needs 1.5 times its latency.
@@ -117,8 +117,8 @@ export async function onDesktop(
     ...(space === "other" ? { beforeTypist: secondDesktop } : {}),
   })
   try {
-    await work(session)
-    if (space === "other") await moveSpace(session, "left")
+    if (space === "other") await onSecondDesktop(session, () => work(session))
+    else await work(session)
   } catch (error) {
     throw await session.closeAfter(error)
   }
@@ -128,6 +128,12 @@ export async function onDesktop(
 const decisions = (exec: "allow" | "deny") =>
   ({ settings: { enabled: true }, permissions: { read: "allow", exec } }) as const
 
+/** What an engine gets: it refuses every variable of its own name that it does not know, such as those of this run. */
+export function engineEnv(env: NodeJS.ProcessEnv, consent?: ConsentHandover): NodeJS.ProcessEnv {
+  const inherited = Object.entries(env).filter(([name]) => !name.startsWith("OMO_COMPUTER_"))
+  return { ...Object.fromEntries(inherited), OMO_COMPUTER_BACKEND: "macos", ...consent?.env }
+}
+
 /** Runs `work` on an engine that is launched with `consent`, or with none and so for reading only. */
 export async function withEngine<T>(
   binary: string,
@@ -135,7 +141,7 @@ export async function withEngine<T>(
   work: (engine: Engine) => Promise<T>,
   consent?: ConsentHandover,
 ): Promise<T> {
-  const engine = new Engine(binary, { ...process.env, OMO_COMPUTER_BACKEND: "macos", ...consent?.env })
+  const engine = new Engine(binary, engineEnv(process.env, consent))
   try {
     // Without a consent the engine knows no stop key and refuses to arm one. It still reads.
     await engine.open(consent === undefined ? "none" : "host-relay", mode)

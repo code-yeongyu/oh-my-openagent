@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process"
 import { readFileSync, statSync } from "node:fs"
-import { join } from "node:path"
+import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { canonicalAgentDir, userHomeDir } from "./agent-dir.js"
 import { detectedFilePaths } from "./setup-detect.js"
@@ -75,6 +75,7 @@ export function readSetupSuggestionCache(env = process.env, home = userHomeDir()
 export function spawnSetupSuggestionRefresh() {
   try {
     const child = spawn(process.execPath, [REFRESH_SCRIPT], {
+      cwd: dirname(REFRESH_SCRIPT),
       detached: true,
       stdio: "ignore",
       windowsHide: true,

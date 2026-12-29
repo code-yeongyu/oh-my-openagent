@@ -17,6 +17,7 @@ const GIVES_UP: Duration = Duration::from_secs(10);
 /// How a lease ended after one key.
 pub struct Ended {
     pub after_ms: f64,
+    /// Whether the lease can be taken again once the user approves again. Without that it never can.
     pub may_retake: bool,
 }
 
@@ -65,6 +66,10 @@ pub fn end_by(keycode: u16, hold: bool) -> Result<Ended, String> {
     if ended < posted {
         return Err("the lease ended before the key".into());
     }
+    if session.control_acquire().is_ok() {
+        return Err("the lease was taken back without a new approval".into());
+    }
+    session.control_grant(params(json!({"reason": "hosted acceptance, again"}))?);
     let may_retake = session.control_acquire().is_ok();
     session.control_release();
     Ok(Ended {

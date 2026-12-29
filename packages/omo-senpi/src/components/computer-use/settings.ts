@@ -1,9 +1,11 @@
 import type { OmoComputerSettings } from "@oh-my-opencode/omo-config-core"
+import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
 import {
   type ComputerSettings,
   type ComputerSettingsInput,
   resolveComputerSettings,
 } from "@oh-my-opencode/senpi-desktop-tool/registration"
+import { resolve } from "node:path"
 
 export function toComputerSettingsInput(block: OmoComputerSettings | undefined): ComputerSettingsInput | undefined {
   if (block === undefined) return undefined
@@ -26,7 +28,8 @@ export function toComputerSettingsInput(block: OmoComputerSettings | undefined):
             staleMs: block.screenshot_gc.stale_ms,
             scanIntervalMs: block.screenshot_gc.scan_interval_ms,
           },
-    enginePath: block.engine_path,
+    // A relative path would be looked up in the folder omo runs in.
+    enginePath: block.engine_path === undefined ? undefined : resolve(userHomeDir(), block.engine_path),
     cuaAdapter: block.cua_adapter,
     runSandbox: block.run_sandbox,
     intervention: block.intervention,

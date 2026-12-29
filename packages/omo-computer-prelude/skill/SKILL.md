@@ -57,7 +57,7 @@ except computer.ComputerCellStopped as error:
 - `since`: a generation you still have. You get `diff` when it loses nothing and is shorter, else the whole `tree` and the reason in `diffFallback`.
 - `query`: only the elements that match, with their ancestors.
 - `settle: { quietMs, timeoutMs }`: how long the window must be quiet first, and how long to wait for that. Every read waits a little; `quietMs: 0` does not. `value.settle.outcome` says how the wait ended.
-- After a compaction the old refs and generations are gone. `COMPUTER_STALE_REF` means: observe again.
+- After a compaction the old refs and generations are gone. `COMPUTER_STALE_REF`, or `StaleRef` from the engine, means: observe again.
 - `app.screenshot()` shows you the window as an image and returns the frame's size and id. Use it when the outline does not say what you need. Large windows are scaled down; click in the pixels you were shown. One call shows one image, and a cell shows at most 8.
 - No image comes with `imageWithheld` (`secure_input`, `screen_locked`) or with a `path` to a file, for a frame too large to send. The frame still counts for clicks.
 - To wait, read with `settle`: `app.observe({ settle: { quietMs: 300, timeoutMs: 5000 } })` returns once the window has been quiet for 300 ms, or after 5 seconds.
@@ -67,7 +67,7 @@ except computer.ComputerCellStopped as error:
 
 - The user's rules may ask them before the first input of a task. The call waits for the answer, and a yes covers the whole task.
 - `computer.ax.setValue(ref, value)` and `computer.ax.performAction(ref, name)` need no coordinates. Prefer them. The names are in the element's `actions`.
-- In a web page, `setValue` writes only into a control that has the focus, and never gives it the focus. Else it fails with `AxUnsupported` and `perform_unsupported`, with nothing written. Click the field first; this stays in the background. A control that never takes the focus needs a click or one of its actions.
+- In a web page on macOS, `setValue` writes only into a control that has the focus, and never gives it the focus. Else it fails with `AxUnsupported` and `perform_unsupported`, with nothing written. Click the field first; this stays in the background. A control that never takes the focus needs a click or one of its actions. On Linux nothing checks the focus, so the value can land in another field: click the field first and read it afterwards.
 - `app.click(x, y, button?)` and `app.doubleClick(x, y, button?)` take pixels of the latest `app.screenshot()` of the same window. Without one they are refused with `frame_required`.
 - An element's middle is at `(x + width / 2 - bounds.x) * frame.width / bounds.width`, and the same with `y` and the heights. `x` and `width` are from `computer.ax.node(ref)` (0 wide: place unknown), `bounds` from the `window` of a new `getApp`, `frame` from the screenshot. Do it in one cell and in this order: `getApp`, screenshot, node, click. A window that moves in between puts the click on another place.
 - `app.scroll(x, y, dx, dy)` turns the wheel over a pixel of that screenshot. `dx` and `dy` are pixels, positive right and down; a wheel notch is 40. Not every system can do it in the background: `BackgroundUnavailable` with `pointer_hw` means nothing was sent. An element may have its own scroll action.
@@ -88,7 +88,7 @@ The same calls are allowed in all three. A system that cannot do one refuses it.
 
 ## Busy windows
 
-- Another session that works in a window reserves it. You may still read it. `computer.getApp(name)` and input are refused with `InputBusy` and the reason `window`.
+- Another session that works in a window reserves it. You may still read it. `computer.getApp(name)` and input are refused with `InputBusy` and the reason `window`. After refused input, observe that window before you send input to any other.
 - In `candidates`, `inUse: true` marks such a window. Yours never shows so.
 - The reservation ends 10 seconds after that session's last `getApp` or input on the window, or when that session closes. Do other work, then try again. `app_leased` means the same for a whole app.
 - `target_busy`: the window is still loading. Observe it, then act.

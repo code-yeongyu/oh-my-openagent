@@ -17,14 +17,14 @@ afterEach(async () => {
 })
 
 /** The registered binding over a real child process that misbehaves as `mode` and the typed text say. */
-async function session(mode = "") {
+async function session(mode = "", cancelGraceMs?: number) {
   const pi = new FakeExtensionAPI()
   pi.setFlag("permission", "computer=allow")
   const binding = host()
   const screen: string[] = []
   let onSent = () => {}
   async function launch(options: LaunchOptions): Promise<ChildEngine> {
-    const engine = await launchEngine({ ...options, command: process.execPath, args: [rogue, mode], cancelGraceMs: 1 })
+    const engine = await launchEngine({ ...options, command: process.execPath, args: [rogue, mode], cancelGraceMs })
     return {
       ...engine,
       request(step, signal) {
@@ -73,7 +73,7 @@ describe("the word to the user", () => {
     ["a release that fails", "loses-desktop", "ok"],
     ["a release that is never answered", "keeps-desktop", "ok"],
   ])("%s: once on the screen", async (_name, mode, text) => {
-    const { screen, end, type } = await session(mode)
+    const { screen, end, type } = await session(mode, mode === "keeps-desktop" ? 1 : undefined)
     await type(text)
     await end("agent_end")
     await end("session_shutdown")
@@ -90,7 +90,7 @@ describe("the word to the user", () => {
 })
 
 test("the end of the run waits for a call of another kernel no longer than its cancel and the release may take", async () => {
-  const { screen, end, type, sent } = await session()
+  const { screen, end, type, sent } = await session("", 1)
   await type("ok")
   const isSent = sent()
   // Nothing of its own ends this call, and the engine never answers it.

@@ -58,7 +58,7 @@ export function darwinChainEngineLegs(workflow: string): DesktopEngineLeg[] {
     jobs?: { "desktop-engine-darwin"?: { "runs-on"?: string; steps?: { name?: string; run?: string }[] } }
   }
   const job = parsed.jobs?.["desktop-engine-darwin"]
-  const run = job?.steps?.find((step) => step.name === "Build Darwin desktop engines and engine trust helpers")?.run
+  const run = job?.steps?.find((step) => step.name === "Build Darwin desktop engines and their helpers")?.run
   const pairs = run?.match(/^for pair in ([^;]+); do$/m)?.[1]
   if (!pairs || !run?.includes('"target/${target}/release/senpi-desktop-engine"'))
     throw new Error("desktop-engine-darwin does not build and stage the darwin engines in the expected loop")

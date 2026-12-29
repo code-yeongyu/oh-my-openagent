@@ -339,6 +339,8 @@ const FORK_DATA_BOOKKEEPING =
 
 const MUTATES_HOST =
   "loads a kernel module, adds an input device and starts Xorg; its probe refuses any runner but a GitHub-hosted one (xorg-uinput-probe.ts)"
+const OWN_DESKTOP =
+  "installs a window manager and an X server with apt and runs a whole desktop session; the live rows need a host no other job shares"
 const REAL_FILESYSTEMS =
   "loop-mounts btrfs and ext4 images and loads the zfs module; the InstaBox VM kernel has no btrfs (#16872)"
 const DEPLOY_DRY_RUN =
@@ -396,6 +398,7 @@ const HOSTED_ALLOWED: Readonly<Record<string, string>> = {
   "pin-bump-goldens.yml/record ubuntu-26.04": PUBLIC_CI,
   "pin-guard.yml/pin-guard ubuntu-26.04": PUBLIC_CI,
   "computer-live-windows-lease.yml/ledger ubuntu-26.04": PUBLIC_CI,
+  "computer-live-windows-lease.yml/live-set ubuntu-26.04": PUBLIC_CI,
   "computer-p2-pid-route.yml/compare ubuntu-26.04": PUBLIC_CI,
   "pr-ci-cleanup.yml/cancel ubuntu-26.04": PUBLIC_CI,
   "release-state-inventory-boundary.yml/inventory-boundary ubuntu-26.04": PUBLIC_CI,
@@ -412,6 +415,7 @@ const HOSTED_ALLOWED: Readonly<Record<string, string>> = {
   "web-deploy.yml/build ubuntu-26.04": PUBLIC_CI,
   "web-deploy.yml/verify ubuntu-26.04": PUBLIC_CI,
   "computer-live-linux.yml/xorg-uinput ubuntu-26.04": MUTATES_HOST,
+  "computer-live-linux.yml/xvnc-scenarios ubuntu-26.04": OWN_DESKTOP,
   "isolation-linux-fs.yml/linux-fs ubuntu-26.04": REAL_FILESYSTEMS,
   "get-worker-deploy.yml/deploy-dry-run ubuntu-24.04": DEPLOY_DRY_RUN,
   "web-deploy.yml/deploy-dry-run ubuntu-24.04": DEPLOY_DRY_RUN,
@@ -453,7 +457,10 @@ const HOSTED_ALLOWED: Readonly<Record<string, string>> = {
   "computer-live-windows-lease.yml/foreground windows-latest": WINDOWS,
   "computer-live-windows-lease.yml/lease windows-11-arm": WINDOWS,
   "computer-live-windows-lease.yml/lease windows-latest": WINDOWS,
+  "computer-live-windows-lease.yml/placement-reader windows-11-arm": WINDOWS,
   "computer-live-windows-lease.yml/placement-reader windows-latest": WINDOWS,
+  "computer-live-windows-lease.yml/boundary windows-11-arm": WINDOWS,
+  "computer-live-windows-lease.yml/boundary windows-latest": WINDOWS,
   "computer-live-windows-lease.yml/capture windows-11-arm": WINDOWS,
   "computer-live-windows-lease.yml/capture windows-latest": WINDOWS,
   "computer-live-windows-lease.yml/engine-selftest windows-11-arm": WINDOWS,
@@ -885,14 +892,14 @@ describe("macOS and Windows runner switches (#16412, #16742)", () => {
 
     const job = workflow.jobs?.["placement-reader"]
     if (job === undefined) throw new Error("placement-reader job missing")
-    expect(job["if"]).toBe("inputs.run_placement_reader")
-    expect(job["runs-on"]).toBe("windows-latest")
+    expect(job["if"]).toBe("inputs.run_placement_reader || inputs.run_live_set")
+    expect(job["runs-on"]).toBe("${{ matrix.runner }}")
     const probe = Array.isArray(job["steps"])
       ? job["steps"].find((step) => isRecord(step) && step["name"] === "Owned HWND placement reader probe")
       : undefined
     if (!isRecord(probe)) throw new Error("placement-reader probe step missing")
     const run = String(probe["run"] ?? "")
-    expect(run).toContain("./script/qa/computer/pool/windows-placement-reader-guard.sh")
+    expect(run).toContain("./script/qa/computer/pool/windows-live-leg.sh virtual-desktop owned_fixture_")
   })
 
   test("#then the opt-in capture legs are graded by the one shared single-test guard", () => {
@@ -902,13 +909,13 @@ describe("macOS and Windows runner switches (#16412, #16742)", () => {
     expect(inputs["inputs"]).toMatchObject({ run_capture: { type: "boolean", required: true, default: false } })
 
     const job = workflow?.jobs?.["capture"]
-    expect(job).toMatchObject({
-      if: "inputs.run_capture",
-      env: { GUARD: "./script/qa/computer/pool/windows-placement-reader-guard.sh" },
-    })
+    expect(job).toMatchObject({ if: "inputs.run_capture || inputs.run_live_set" })
     const steps = Array.isArray(job?.["steps"]) ? job["steps"].filter(isRecord) : []
-    const graded = steps.flatMap((step) => String(step["run"] ?? "").match(/^"\$GUARD" "\$log" \S+$/gm) ?? [])
-    expect(graded).toEqual(['"$GUARD" "$log" capture_marker_pixels', '"$GUARD" "$log" capture_session0_refused'])
+    const graded = steps.flatMap((step) => String(step["run"] ?? "").match(/windows-live-leg\.sh \S+ \S+/g) ?? [])
+    expect(graded).toEqual([
+      "windows-live-leg.sh capture-marker-pixels capture_marker_pixels",
+      "windows-live-leg.sh capture-session0-refused capture_session0_refused",
+    ])
   })
 
   test.skipIf(POSIX_WORKFLOW_ONLY)(

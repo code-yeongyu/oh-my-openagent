@@ -174,7 +174,7 @@ describe("short and failed spool writes", () => {
     expect(
       records
         .filter(([name]) => name === "omo.client_dropped")
-        .map(([, a]) => [a["omo.dropped.reason"], a["omo.dropped.count"]]),
+        .map(([, a]) => [a["omo.dropped.cause"], a["omo.dropped.count"]]),
     ).toEqual([["write_failed", 1]])
     expect(records.filter(([name]) => name === "omo.feature_used").map(([, a]) => a["omo.feature"])).toEqual(["kept"])
   })

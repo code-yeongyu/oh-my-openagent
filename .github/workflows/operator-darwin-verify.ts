@@ -69,6 +69,8 @@ export const ARTIFACTS: Readonly<Record<string, Artifact>> = {
   },
   "omo-engine-trust-helper-darwin-arm64": { identifier: "ai.sisyphuslabs.omo-engine-trust-helper", notarized: false },
   "omo-engine-trust-helper-darwin-x64": { identifier: "ai.sisyphuslabs.omo-engine-trust-helper", notarized: false },
+  "omo-memory-file-helper-darwin-arm64": { identifier: "ai.sisyphuslabs.omo-memory-file-helper", notarized: false },
+  "omo-memory-file-helper-darwin-x64": { identifier: "ai.sisyphuslabs.omo-memory-file-helper", notarized: false },
   ...Object.fromEntries(
     ["darwin-arm64", "darwin-x64"].flatMap(computerEngineAssets).map((name) => [name, COMPUTER_ENGINE]),
   ),
@@ -83,6 +85,7 @@ export const ARTIFACTS: Readonly<Record<string, Artifact>> = {
     contains: [
       "senpi-desktop-engine-darwin-arm64",
       "omo-engine-trust-helper-darwin-arm64",
+      "omo-memory-file-helper-darwin-arm64",
       ...computerEngineAssets("darwin-arm64"),
       "omo-keychain-darwin-universal",
     ],
@@ -93,6 +96,7 @@ export const ARTIFACTS: Readonly<Record<string, Artifact>> = {
     contains: [
       "senpi-desktop-engine-darwin-x64",
       "omo-engine-trust-helper-darwin-x64",
+      "omo-memory-file-helper-darwin-x64",
       ...computerEngineAssets("darwin-x64"),
       "omo-keychain-darwin-universal",
     ],
@@ -103,6 +107,7 @@ export const ARTIFACTS: Readonly<Record<string, Artifact>> = {
     contains: [
       "senpi-desktop-engine-darwin-x64",
       "omo-engine-trust-helper-darwin-x64",
+      "omo-memory-file-helper-darwin-x64",
       ...computerEngineAssets("darwin-x64"),
       "omo-keychain-darwin-universal",
     ],

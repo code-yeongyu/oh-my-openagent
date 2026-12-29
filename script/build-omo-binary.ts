@@ -53,9 +53,11 @@ import {
   desktopEngineTarget,
   engineTrustHelperTarget,
   gitJobHelperTarget,
+  memoryFileHelperTarget,
   stageCompiledDesktopEngine,
   stageCompiledEngineTrustHelper,
   stageCompiledGitJobHelper,
+  stageCompiledMemoryFileHelper,
 } from "./release-desktop-engine-target"
 import { EMBEDDED_PAYLOAD_ROOT, RUNTIME_MANIFEST_REL_PATH } from "./embedded-payload-naming"
 import {
@@ -480,6 +482,8 @@ export function resolveExpectedSidecarRelPaths(target: ReleaseBinaryTarget, shel
   const gitJobHelper = gitJobHelperTarget(target.target).payload
   if (gitJobHelper !== null) relPaths.add(gitJobHelper)
   for (const file of computerEnginePayload(target.target)) relPaths.add(file)
+  const memoryFileHelper = memoryFileHelperTarget(target.target).payload
+  if (memoryFileHelper !== null) relPaths.add(memoryFileHelper)
   for (const relPath of bundledShellRelPaths(target.target, shell)) relPaths.add(relPath)
   return [...relPaths].sort()
 }
@@ -633,6 +637,8 @@ export function stageSidecarPayload(
   const gitJobHelper = stageCompiledGitJobHelper(target.target, stageDir, desktopEngineSourceRoot)
   if (gitJobHelper !== null) staged.add(gitJobHelper)
   for (const file of stageCompiledComputerEngine(target.target, stageDir, desktopEngineSourceRoot)) staged.add(file)
+  const memoryFileHelper = stageCompiledMemoryFileHelper(target.target, stageDir, desktopEngineSourceRoot)
+  if (memoryFileHelper !== null) staged.add(memoryFileHelper)
   for (const relPath of stageBundledShell(target.target, stageDir)) staged.add(relPath)
   const releaseEngineBuild = releaseEngineBuildStamp(omoBinaryEngineStamp(buildInfo, senpiPackageDir))
   writeFileSync(

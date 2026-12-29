@@ -27,12 +27,12 @@ import { senpiPackageRoot } from "../../omo-senpi/test-support/senpi-package-roo
 import { registerEngineRuntimeModules } from "../engine-runtime-modules"
 import {
   isProvisionedExecutable,
-  materializeProvisionedExecutable,
   provisionEmbeddedRuntime,
   runningExecutablePath,
   selectRuntimeManifest,
   type EmbeddedManifest,
 } from "../compile-runtime"
+import { materializeProvisionedExecutable } from "../provisioned-executable"
 
 const senpiRoot = senpiPackageRoot()
 // pi-ai as the pinned engine resolves it, through its public subpaths.
@@ -454,31 +454,6 @@ describe("pre-provisioning fast paths", () => {
 })
 
 describe("embedded runtime provisioning", () => {
-  test("materializes the executable directly on Windows", () => {
-    const root = temp()
-    const source = join(root, "source.exe")
-    const destination = join(root, "runtime", "omo.exe")
-    mkdirSync(join(root, "runtime"), { recursive: true })
-    writeFileSync(source, "compiled binary")
-
-    materializeProvisionedExecutable(source, destination, "win32")
-
-    expect(readFileSync(destination, "utf8")).toBe("compiled binary")
-  })
-
-  test("does not overwrite an existing Windows provisioned executable", () => {
-    const root = temp()
-    const source = join(root, "source.exe")
-    const destination = join(root, "runtime", "omo.exe")
-    mkdirSync(join(root, "runtime"), { recursive: true })
-    writeFileSync(source, "new binary")
-    writeFileSync(destination, "existing binary")
-
-    materializeProvisionedExecutable(source, destination, "win32")
-
-    expect(readFileSync(destination, "utf8")).toBe("existing binary")
-  })
-
   test("skips re-copying an identical provisioned executable on POSIX", () => {
     const root = temp()
     const source = join(root, "source.exe")

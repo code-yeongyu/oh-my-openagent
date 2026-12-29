@@ -223,9 +223,10 @@ export async function runModelTask({ task, arm, enginePath, senpi, mismatch }) {
         },
       }),
     )
-    mkdirSync(join(sandbox.cwd, ".omo"), { recursive: true })
+    // The engine's path counts only in the user's own settings, not in the project's.
+    mkdirSync(join(sandbox.homeDir, ".omo"), { recursive: true })
     writeFileSync(
-      join(sandbox.cwd, ".omo", "omo.jsonc"),
+      join(sandbox.homeDir, ".omo", "omo.jsonc"),
       JSON.stringify({
         computer: {
           engine_path: enginePath,
