@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [5.1.204] - 2026-12-29
+
+### Changed
+
+- A failed answer that already contains a tool call isn't sent again by itself, because the call may have run already; OmO says what failed (senpi 2026.12.29-5, code-yeongyu/senpi#9991). ([#18185](https://github.com/code-yeongyu/oh-my-openagent/pull/18185))
+- A decision about a project holds in every open OmO session (senpi 2026.12.29-5, code-yeongyu/senpi#10057). ([#18185](https://github.com/code-yeongyu/oh-my-openagent/pull/18185))
+
+### Fixed
+
+- When OmO is killed or crashes while an eval cell runs in the background, the session says so the next time you open it (senpi 2026.12.29-5, code-yeongyu/senpi#10055). ([#18185](https://github.com/code-yeongyu/oh-my-openagent/pull/18185))
+- Long sessions that ended in the middle of an answer open in seconds instead of minutes (senpi 2026.12.29-5, code-yeongyu/senpi#10028). ([#18185](https://github.com/code-yeongyu/oh-my-openagent/pull/18185))
+- Windows with Git Bash: long commands run whole instead of being cut without an error (senpi 2026.12.29-5, code-yeongyu/senpi#9822). ([#18185](https://github.com/code-yeongyu/oh-my-openagent/pull/18185))
+
 ## [5.1.203] - 2026-12-29
 
 ### Changed
