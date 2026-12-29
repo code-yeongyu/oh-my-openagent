@@ -203,11 +203,6 @@ export function createUlwLoopComponent(options: UlwLoopComponentOptions = {}): O
         footerStatus.sync(eventCtx, status?.active ?? false)
       })
 
-      pi.on("session_before_switch", () => {
-        state.epoch += 1
-        state.pendingRun = undefined
-        footerStatus.dispose()
-      })
       pi.on("session_shutdown", () => {
         state.epoch += 1
         state.pendingRun = undefined

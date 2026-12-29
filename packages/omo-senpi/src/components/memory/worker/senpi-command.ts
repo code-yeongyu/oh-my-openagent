@@ -1,3 +1,4 @@
+import { inheritedRuntimeArgs } from "@oh-my-opencode/utils/inherited-runtime-args"
 import { existsSync, realpathSync } from "@oh-my-opencode/memory-core/fs"
 import { createRequire } from "node:module"
 import { isAbsolute, join, relative } from "node:path"
@@ -42,10 +43,10 @@ export function resolveSenpiLaunch(
   })
   if (launcher !== null) return launcher
   const installedCli = runtime.resolveInstalledCli()
-  if (installedCli !== null) return { command: runtime.execPath, prefixArgs: [installedCli] }
+  if (installedCli !== null) return { command: runtime.execPath, prefixArgs: [...inheritedRuntimeArgs(), installedCli] }
   const entry = runtime.argv[1]
   if (entry !== undefined && isAbsolute(entry) && existsSync(entry)) {
-    return { command: runtime.execPath, prefixArgs: [entry] }
+    return { command: runtime.execPath, prefixArgs: [...inheritedRuntimeArgs(), entry] }
   }
   throw new Error("Unable to resolve a runnable Senpi launcher")
 }
@@ -102,7 +103,7 @@ function isInside(root: string, target: string): boolean {
  * embedded engine and for a relocated install.
  */
 export function withoutForeignPackageDirEnv(env: NodeJS.ProcessEnv, launch: SenpiLauncher): NodeJS.ProcessEnv {
-  const target = launch.prefixArgs[0] ?? launch.command
+  const target = launch.prefixArgs.at(-1) ?? launch.command
   const next = { ...env }
   for (const name of PACKAGE_DIR_ENV_NAMES) {
     const root = next[name]

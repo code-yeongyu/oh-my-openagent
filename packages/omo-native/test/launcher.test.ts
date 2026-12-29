@@ -276,8 +276,12 @@ await runLauncher(["say", "hi", "-e", "/user/plugin"])
       expect(existsSync(fixture.captureFile)).toBe(false)
       const handed = JSON.parse(readFileSync(execCapture, "utf8"))
       expect(handed.file).toBe(process.execPath)
+      const own = join(fixture.packageRoot, "bin", "lib", "own-runtime")
       expect(handed.argv).toEqual([
         process.execPath,
+        `--config=${own}.toml`,
+        "--no-env-file",
+        `--tsconfig-override=${own}.json`,
         join(fixture.packageRoot, "node_modules", "@code-yeongyu", "senpi", "dist", "bundle", "cli.js"),
         "--extension",
         join(fixture.packageRoot, "plugin"),

@@ -1,5 +1,6 @@
-import { describe, expect, test } from "bun:test"
+import { describe, expect, onTestFinished, spyOn, test } from "bun:test"
 import { existsSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs"
+import * as fs from "node:fs/promises"
 import { dirname } from "node:path"
 
 import { temporaryHome } from "../test-support"
@@ -181,6 +182,29 @@ describe("the custody log's lock", () => {
     writeFileSync(`${lock}.break`, JSON.stringify({ pid: await deadPid(), start: null, scope }))
     expect(await held(log, 1500)).toBe("held")
     expect([existsSync(lock), existsSync(`${lock}.break`)]).toEqual([false, false])
+  })
+
+  // Refusals stop at 100 so a waiter that never counts a retry answers "held" here instead of spinning forever.
+  test("#given a dead holder's lock that cannot be removed #then the wait ends at its patience and the lock stays", async () => {
+    const { log, lock } = lockAt(await temporaryHome(), {
+      pid: await deadPid(),
+      start: null,
+      scope: await processScope(),
+    })
+    const unlink = fs.unlink
+    let refused = 0
+    const spy = spyOn(fs, "unlink").mockImplementation(async (path) => {
+      if (path !== lock || refused >= 100) return unlink(path)
+      refused++
+      throw Object.assign(new Error("EPERM: operation not permitted, unlink"), { code: "EPERM" })
+    })
+    onTestFinished(() => spy.mockRestore())
+    const answer = await held(log, 50)
+    expect({ answer, locked: existsSync(lock), tried: refused > 0 }).toEqual({
+      answer: undefined,
+      locked: true,
+      tried: true,
+    })
   })
 
   test("#given twenty waiters over one dead holder's lock, ten rounds #then every acquisition is distinct and exclusive", async () => {

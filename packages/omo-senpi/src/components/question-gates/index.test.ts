@@ -39,7 +39,7 @@ async function dispatchToolCall(
   return input
 }
 
-// The ulw-plan approval gate exactly as zai/glm-5.3 sent it in live QA run t3 (#9775): no `required`.
+// The ulw-plan approval gate exactly as zai/glm-5.3 sent it in live QA run t3 (#9775): no word on whether an answer is required.
 function recordedGlmGateInput(): Record<string, unknown> {
   return {
     questions: [
@@ -71,7 +71,7 @@ describe("question-gates", () => {
     const input = await dispatchToolCall(pi, "ask_user_question", recordedGlmGateInput())
 
     // then
-    expect(input["required"]).toBe(true)
+    expect(input["answerRequired"]).toBe(true)
   })
 
   it.each([["Authorize"], ["authorise"], ["approval"], ["승인"], ["권한"]])(
@@ -87,10 +87,10 @@ describe("question-gates", () => {
       })
 
       // then
-      expect(input["required"]).toBe(true)
+      expect(input["answerRequired"]).toBe(true)
       expect(debug).toEqual([
         {
-          message: "omo-senpi question-gates forced required",
+          message: "omo-senpi question-gates forced an answer",
           details: { tool: "ask_user_question", header, rule: "header" },
         },
       ])
@@ -108,10 +108,10 @@ describe("question-gates", () => {
     })
 
     // then
-    expect(input["required"]).toBe(true)
+    expect(input["answer_required"]).toBe(true)
     expect(debug).toEqual([
       {
-        message: "omo-senpi question-gates forced required",
+        message: "omo-senpi question-gates forced an answer",
         details: { tool: "request_user_input", header: "Next step", rule: "label" },
       },
     ])
@@ -134,7 +134,7 @@ describe("question-gates", () => {
     })
 
     // then
-    expect(input["required"]).toBeUndefined()
+    expect(input["answerRequired"]).toBeUndefined()
     expect(debug).toEqual([])
   })
 
@@ -151,7 +151,7 @@ describe("question-gates", () => {
       })
 
       // then
-      expect(input["required"]).toBeUndefined()
+      expect(input["answerRequired"]).toBeUndefined()
     },
   )
 
@@ -175,10 +175,10 @@ describe("question-gates", () => {
     const { pi, debug } = register()
 
     // when
-    const input = await dispatchToolCall(pi, "ask_user_question", { ...recordedGlmGateInput(), required: true })
+    const input = await dispatchToolCall(pi, "ask_user_question", { ...recordedGlmGateInput(), answerRequired: true })
 
     // then
-    expect(input["required"]).toBe(true)
+    expect(input["answerRequired"]).toBe(true)
     expect(debug).toEqual([])
   })
 
@@ -187,10 +187,10 @@ describe("question-gates", () => {
     const { pi } = register()
 
     // when
-    const input = await dispatchToolCall(pi, "ask_user_question", { ...recordedGlmGateInput(), required: false })
+    const input = await dispatchToolCall(pi, "ask_user_question", { ...recordedGlmGateInput(), answerRequired: false })
 
     // then
-    expect(input["required"]).toBe(true)
+    expect(input["answerRequired"]).toBe(true)
   })
 
   it("#given another tool carrying gate-shaped input #when tool_call fires #then it is untouched", async () => {
@@ -201,7 +201,7 @@ describe("question-gates", () => {
     const input = await dispatchToolCall(pi, "todo", recordedGlmGateInput())
 
     // then
-    expect(input["required"]).toBeUndefined()
+    expect(input["answerRequired"]).toBeUndefined()
   })
 
   it("#given a forced gate #when the debug line is written #then it carries no question or option text", async () => {
@@ -217,7 +217,7 @@ describe("question-gates", () => {
     expect(serialized).not.toContain("plan-reviewer")
     expect(debug).toEqual([
       {
-        message: "omo-senpi question-gates forced required",
+        message: "omo-senpi question-gates forced an answer",
         details: { tool: "ask_user_question", header: "Approval", rule: "header" },
       },
     ])
@@ -275,6 +275,19 @@ describe("question-gates through senpi's ask_user_question tool", () => {
     // then
     expect(text).toContain("do not take the action it gates")
   })
+
+  it.each([
+    ["the current name", { answerRequired: false }],
+    ["the earlier name", { required: false }],
+  ])(
+    "#given a gate call that says under %s that no answer is required #when no answer comes back #then senpi refuses the gated action",
+    async (_, flag) => {
+      const { pi } = register()
+      const params = await dispatchToolCall(pi, "ask_user_question", { ...recordedGlmGateInput(), ...flag })
+
+      expect(await noAnswerResultText(params)).toContain("do not take the action it gates")
+    },
+  )
 })
 
 describe("pinned gate headers against senpi's question schema", () => {

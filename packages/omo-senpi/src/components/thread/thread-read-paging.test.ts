@@ -50,7 +50,12 @@ function pagingAccount(entries: ThreadTranscriptEntry[], leaf?: string) {
   const log: FakeEntryLog = { entries, pages: 0, ...(leaf === undefined ? {} : { leaf }) }
   const at = leaf ?? (typeof entries.at(-1)?.["id"] === "string" ? String(entries.at(-1)?.["id"]) : null)
   const a = fixture.account({ engine: { ...ENGINE, messages: senpiContext(entries, at) }, entries: log })
-  const replies: Array<{ readonly rpc: JsonObject; readonly bytes: number; readonly data: JsonObject }> = []
+  const replies: Array<{
+    readonly rpc: JsonObject
+    readonly bytes: number
+    readonly data: JsonObject
+    readonly direct: boolean
+  }> = []
   const sessions = a.remote.sessions
   const remote: RemoteThreadSurface = {
     ...a.remote,
@@ -59,7 +64,7 @@ function pagingAccount(entries: ThreadTranscriptEntry[], leaf?: string) {
       sessionCommand: async (device, session, rpc, options) => {
         const outcome = await sessions.sessionCommand(device, session, rpc, options)
         const data = outcome.kind === "ok" ? ((outcome.response["data"] ?? {}) as JsonObject) : {}
-        replies.push({ rpc, bytes: JSON.stringify(outcome).length, data })
+        replies.push({ rpc, bytes: JSON.stringify(outcome).length, data, direct: options?.direct === true })
         return outcome
       },
     },
@@ -124,6 +129,8 @@ describe("#14047: thread_read of a thread on another device costs its slice, not
       withoutCursor(await localAt(String(log.entries.at(-1)?.["id"]), { max_bytes: 1500 })),
     )
     expect(reads().some((reply) => reply.rpc["type"] === "get_messages")).toBe(false)
+    // One round trip per page: no attach for a read that needs no session events back.
+    expect(reads().every((reply) => reply.direct)).toBe(true)
     const paged = reads().reduce((total, reply) => total + reply.bytes, 0)
     expect(paged).toBeLessThan(JSON.stringify({ messages: MESSAGES }).length / 4)
   })

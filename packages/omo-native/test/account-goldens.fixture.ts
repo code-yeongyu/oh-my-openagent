@@ -55,20 +55,24 @@ const readSlots = (): Slots => JSON.parse(readFileSync(storeFile, "utf8")) as Sl
 const writeSlots = (slots: Slots): void => writeFileSync(storeFile, JSON.stringify(slots))
 const slot = ({ service, name }: { readonly service: string; readonly name: string }) => `${service}\n${name}`
 
+// A seed stands for the stored sign-in, whatever its service. The entries that Windows keeps beside a long sign-in
+// (`<name>.a.0`, `<name>.writing`) are not it: a store that answered them with the seed would have parts without end.
+const isSignIn = (key: { readonly name: string }) => /^[0-9a-f]{64}$/.test(key.name)
 Object.defineProperty(Bun, "secrets", {
   value: {
     get: async (key: { readonly service: string; readonly name: string }) => {
       const slots = readSlots()
-      return slots[slot(key)] ?? slots["*"] ?? null
+      return slots[slot(key)] ?? (isSignIn(key) ? slots["*"] : undefined) ?? null
     },
     set: async (key: { readonly service: string; readonly name: string; readonly value: string }) => {
       writeSlots({ ...readSlots(), [slot(key)]: key.value })
     },
     delete: async (key: { readonly service: string; readonly name: string }) => {
       const slots = readSlots()
-      const had = slots[slot(key)] !== undefined || slots["*"] !== undefined
+      const seeded = isSignIn(key) && slots["*"] !== undefined
+      const had = slots[slot(key)] !== undefined || seeded
       delete slots[slot(key)]
-      delete slots["*"]
+      if (seeded) delete slots["*"]
       writeSlots(slots)
       return had
     },

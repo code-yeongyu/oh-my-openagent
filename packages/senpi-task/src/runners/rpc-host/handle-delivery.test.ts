@@ -91,6 +91,73 @@ describe("host session delivery semantics", () => {
   })
 })
 
+describe("a follow-up that the session refuses", () => {
+  const refusing = () => {
+    let refuse = false
+    const port = fakeSessionPort((command) =>
+      refuse && command.type === "prompt" ? Promise.reject(new Error("refused while it compacts")) : Promise.resolve(),
+    )
+    return { port, handle: handleOverPort(port), refuse: () => void (refuse = true) }
+  }
+  const finish = (port: ReturnType<typeof fakeSessionPort>, text: string) => {
+    const message = { role: "assistant", content: [{ type: "text", text }], stopReason: "stop" }
+    port.emitEvent(event({ type: "message_end", message }))
+    port.emitEvent(event({ type: "agent_end", willRetry: false, messages: [message] }))
+    port.emitEvent(event({ type: "agent_idle" }))
+  }
+
+  test("#given a child at work #when it refuses a follow-up #then the sender hears it and the turn ends with the child's own answer", async () => {
+    // given
+    const { port, handle, refuse } = refusing()
+    await handle.startInitialPrompt("work")
+    refuse()
+
+    // when
+    await expect(handle.followUp("one more thing")).rejects.toThrow("refused while it compacts")
+    finish(port, "the work is done")
+
+    // then
+    expect(await handle.waitForOutcome()).toMatchObject({ status: "completed", finalResponse: "the work is done" })
+    await handle.dispose()
+  })
+
+  test("#given a child that omo found at work after a restart #when it refuses a follow-up #then the turn ends with the child's own answer", async () => {
+    // given
+    const { port, handle, refuse } = refusing()
+    const found = handle.reconcileTurn({})
+    await port.answerState({ sessionId: "child", isStreaming: true })
+    expect(await found).toBe("streaming")
+    refuse()
+
+    // when
+    await expect(handle.followUp("one more thing")).rejects.toThrow("refused while it compacts")
+    finish(port, "the work is done")
+
+    // then
+    expect(await handle.waitForOutcome()).toMatchObject({ status: "completed", finalResponse: "the work is done" })
+    await handle.dispose()
+  })
+
+  test("#given a child whose turn ended #when it refuses the message that was to wake it #then the new run fails", async () => {
+    // given
+    const { port, handle, refuse } = refusing()
+    await handle.startInitialPrompt("work")
+    finish(port, "first answer")
+    expect((await handle.waitForOutcome()).status).toBe("completed")
+    refuse()
+
+    // when
+    await expect(handle.followUp("one more thing")).rejects.toThrow("refused while it compacts")
+
+    // then
+    expect(await handle.waitForOutcome()).toMatchObject({
+      status: "error",
+      failure: { kind: "child-prompt-failed" },
+    })
+    await handle.dispose()
+  })
+})
+
 describe("host session turn outcomes", () => {
   test("#given a turn the user aborted #when the terminating agent_end arrives #then the outcome is cancelled", async () => {
     // given

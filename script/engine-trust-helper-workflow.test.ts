@@ -43,11 +43,11 @@ const parityEngineMarker = "      - name: Build the desktop engine the binary em
 const parityBinaryMarker = "      - name: Build the standalone binary and the npm launcher payload\n"
 const buildMarker = "      - name: Build engine trust helper\n"
 const uploadMarker = "      - name: Upload desktop engine artifact\n"
-const darwinBuildMarker = "      - name: Build Darwin desktop engines and engine trust helpers\n"
-const darwinSmokeMarker = "      - name: Smoke the engines and engine trust helpers\n"
-const signMarker = "      - name: Sign engine trust helpers and sign and notarize engines\n"
+const darwinBuildMarker = "      - name: Build Darwin desktop engines and their helpers\n"
+const darwinSmokeMarker = "      - name: Smoke the engines and their helpers\n"
+const signMarker = "      - name: Sign helpers and sign and notarize engines\n"
 const verifyMarker = "      - name: Verify engine signatures and notarization\n"
-const smokeMarker = "      - name: Smoke the signed engines and engine trust helpers\n"
+const smokeMarker = "      - name: Smoke the signed engines and their helpers\n"
 const afterSmokeMarker = "      - name: Smoke the signed darwin-arm64 release binary\n"
 const resolveMarker = "      - name: Resolve engine trust helper availability\n"
 const afterResolveMarker = "      - name: Download desktop engine for compiled payload\n"
@@ -223,6 +223,9 @@ describe("signed Darwin engine trust helper smoke", () => {
         const helperDir = join(assets, `engine-trust-helper-${host}`)
         mkdirSync(helperDir, { recursive: true })
         stub(helperDir, "omo-engine-trust-helper", helperBody)
+        const memoryHelperDir = join(assets, `memory-file-helper-${host}`)
+        mkdirSync(memoryHelperDir)
+        stub(memoryHelperDir, "omo-memory-file-helper", '[ "$1" = selftest ]')
         stub(assets, `senpi-desktop-engine-${host}`, '[ "$1" = --selftest ] && echo "engine: selftest ok"')
       }
       const bin = join(root, "bin")

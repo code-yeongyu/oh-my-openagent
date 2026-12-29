@@ -116,6 +116,18 @@ const BUNDLES = [
     regenerate: ["bun", "run", "--cwd", "packages/senpi-desktop-prelude", "generate"],
   },
   {
+    bundle: /^packages\/omo-senpi\/src\/components\/builtin-mcps\/seed-catalogs\.generated\.json$/,
+    producer: "script/refresh-mcp-seed-catalogs.ts (live MCP tools/list capture)",
+    sources: [
+      /^script\/refresh-mcp-seed-catalogs\.ts$/,
+      /^script\/mcp-seed-catalog\.ts$/,
+      /^script\/mcp-seed-catalog-live\.ts$/,
+    ],
+    check: "script/check-mcp-seed-catalogs.ts in publish.yml release-metadata",
+    unreproducible:
+      "a live MCP tools/list capture from the context7 and grep_app servers; refresh with bun script/refresh-mcp-seed-catalogs.ts",
+  },
+  {
     bundle: /^packages\/omo-opencode\/src\/generated\/model-capabilities\.generated\.json$/,
     producer: "script/build-model-capabilities.ts (models.dev snapshot)",
     sources: [/^script\/build-model-capabilities\.ts$/],

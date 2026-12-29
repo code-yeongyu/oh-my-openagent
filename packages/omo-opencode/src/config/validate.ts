@@ -3,7 +3,7 @@ import { setSkillSourceProvenance } from "@oh-my-opencode/skills-loader-core/ope
 import { knownUserSkillRoots } from "@oh-my-opencode/skills-loader-core/opencode-skill-loader/skill-provenance"
 import { detectWorktreePath } from "@oh-my-opencode/skills-loader-core/shared/project-discovery-dirs"
 
-import { omoConfigDiagnosticLines, type OmoConfigEnv } from "@oh-my-opencode/omo-config-core"
+import { keepUserLimits, omoConfigDiagnosticLines, type OmoConfigEnv } from "@oh-my-opencode/omo-config-core"
 import type * as z from "zod"
 
 import { applyDisabledProviders } from "../shared/disabled-providers"
@@ -85,6 +85,31 @@ function mergeViews(views: readonly LoadedConfigView[]): OhMyOpenCodeConfig {
   return config
 }
 
+/**
+ * What a project's block says about other keys replaces these sections as a whole; the values only the user sets, and
+ * the limits they set for an agent, stay.
+ */
+function keepUserSettings(config: OhMyOpenCodeConfig, own: OhMyOpenCodeConfig): OhMyOpenCodeConfig {
+  const kept: OhMyOpenCodeConfig = {
+    ...config,
+    git_master: { ...config.git_master, git_env_prefix: own.git_master.git_env_prefix },
+    ...(config.monitor === undefined
+      ? {}
+      : { monitor: { ...config.monitor, allowed_commands: own.monitor?.allowed_commands } }),
+    ...(config.model_capabilities === undefined
+      ? {}
+      : { model_capabilities: { ...config.model_capabilities, source_url: own.model_capabilities?.source_url } }),
+  }
+  const { agents, categories } = keepUserLimits(own, kept)
+  return {
+    ...kept,
+    ...parseConfig({
+      ...(agents === undefined ? {} : { agents }),
+      ...(categories === undefined ? {} : { categories }),
+    }),
+  }
+}
+
 function protectUserFields(config: OhMyOpenCodeConfig, userConfig: Partial<OhMyOpenCodeConfig>): OhMyOpenCodeConfig {
   const userMcpEnvAllowlist = userConfig?.mcp_env_allowlist ?? []
   const userPlaywrightMcpArgs = userConfig?.browser_automation_engine?.playwright_mcp_args
@@ -98,6 +123,10 @@ function protectUserFields(config: OhMyOpenCodeConfig, userConfig: Partial<OhMyO
 
   return {
     ...config,
+    // A project's `openclaw` block replaces the user's, but all it can say is that OpenClaw stays off here.
+    ...(config.openclaw === undefined
+      ? {}
+      : { openclaw: { ...(userConfig.openclaw ?? config.openclaw), enabled: config.openclaw.enabled } }),
     mcp_env_allowlist: userMcpEnvAllowlist,
     ...(browserAutomationEngine === undefined
       ? {}
@@ -224,7 +253,9 @@ export function validatePluginConfig(
   const userConfig = parseConfig(
     prunePluginView({ config: chain.protectedUserView, homeDir, keyPrefix: "", path: "" }).config,
   )
-  const config = applyDisabledProviders(materializeAgentModelChains(protectUserFields(mergeViews(views), userConfig)))
+  const userViews = views.filter((_view, index) => chain.views[index]?.scope === "user")
+  const merged = keepUserSettings(mergeViews(views), mergeViews(userViews))
+  const config = applyDisabledProviders(materializeAgentModelChains(protectUserFields(merged, userConfig)))
   warnLegacyUlwExecuteKey(chain.views)
   if (config.skills) {
     const owner = chain.views.findLast((view) => Object.hasOwn(view.config, "skills"))

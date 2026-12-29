@@ -90,13 +90,13 @@ function createBootstrapCandidate(
   pathExists: (path: string) => boolean,
   resolveExecutable: RuntimeExecutableResolver,
 ): AncestorCliCandidate {
-  const runtime = resolveJavaScriptRuntime(resolveExecutable)
+  const runtime = resolveJavaScriptRuntime(resolveExecutable, resolve(root, PACKAGE_REL))
   const bun = resolveExecutable("bun")
   const npm = resolveExecutable("npm")
   const packageManifestPath = resolve(root, PACKAGE_REL, "package.json")
 
   return {
-    command: [runtime.command, "-e", LSP_BOOTSTRAP_SCRIPT, root, npm.command, bun.command],
+    command: [runtime.command, ...runtime.args, "-e", LSP_BOOTSTRAP_SCRIPT, root, npm.command, bun.command],
     root,
     path: resolve(root, PACKAGE_REL, DIST_CLI_REL),
     exists: runtime.available && npm.available && pathExists(packageManifestPath),
