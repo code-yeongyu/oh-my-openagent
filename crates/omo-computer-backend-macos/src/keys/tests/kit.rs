@@ -81,6 +81,7 @@ pub struct FakeServer {
     pub at: Option<(u64, Happens)>,
     pub refuse_post: bool,
     pub refuse_releases: bool,
+    pub strokes_ended: usize,
     pub moves: Vec<Move>,
     /// Every key event and the window that got it.
     pub received: Vec<(Option<u32>, KeyEvent)>,
@@ -110,6 +111,7 @@ impl FakeServer {
             at: None,
             refuse_post: false,
             refuse_releases: false,
+            strokes_ended: 0,
             moves: Vec::new(),
             received: Vec::new(),
         }
@@ -275,6 +277,10 @@ impl KeyDesk for &mut FakeServer {
         let accepted = self.move_key(target);
         self.made(Move::AxFocus(target.window));
         accepted
+    }
+
+    fn stroke_ended(&mut self) {
+        self.strokes_ended += 1;
     }
 
     fn post(&mut self, pid: u32, events: &[KeyEvent]) -> bool {

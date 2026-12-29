@@ -7,11 +7,11 @@ pub(crate) mod process;
 #[cfg(test)]
 mod tests;
 
-use std::collections::BTreeSet;
 use std::time::{Duration, Instant};
 
 use super::records;
 use super::seam::{FocusRead, KeyDesk, KeyEvent, KeyTarget};
+use super::subscriptions::Subscriptions;
 use crate::ax::os::observer::ObserverThread;
 use crate::capture::os::cf::Owned;
 use crate::capture::os::listing;
@@ -37,7 +37,7 @@ pub struct Desk {
     poster: event::Poster,
     processes: process::Processes,
     observer: ObserverThread,
-    observed: BTreeSet<u32>,
+    subscriptions: Subscriptions,
 }
 
 impl Desk {
@@ -51,7 +51,7 @@ impl Desk {
             poster: event::Poster::probe()?,
             processes: process::Processes::probe()?,
             observer: ObserverThread::start()?,
-            observed: BTreeSet::new(),
+            subscriptions: Subscriptions::default(),
         })
     }
 
@@ -60,9 +60,8 @@ impl Desk {
         while let Ok(stale) = self.observer.events.try_recv() {
             drop(Owned::new(stale.element.0));
         }
-        if !self.observed.contains(&pid) && self.observer.observe(pid) {
-            self.observed.insert(pid);
-        }
+        self.subscriptions
+            .want(pid, |pid| self.observer.observe(pid));
     }
 }
 
@@ -159,6 +158,10 @@ impl KeyDesk for Desk {
     fn focus_window(&mut self, target: KeyTarget) -> bool {
         self.observe(target.pid);
         focus::make_key(target)
+    }
+
+    fn stroke_ended(&mut self) {
+        self.subscriptions.stroke_ended();
     }
 
     fn post(&mut self, pid: u32, events: &[KeyEvent]) -> bool {

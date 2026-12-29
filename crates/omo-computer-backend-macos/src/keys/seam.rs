@@ -89,6 +89,8 @@ pub trait KeyDesk {
     fn key_window_records(&mut self, target: KeyTarget) -> bool;
     /// Makes the window main and focused through accessibility; `false` when refused.
     fn focus_window(&mut self, target: KeyTarget) -> bool;
+    /// The stroke is over and its focus handed back.
+    fn stroke_ended(&mut self);
     /// Posts `events` in order to `pid` alone, all or none; `false` when nothing went out.
     fn post(&mut self, pid: u32, events: &[KeyEvent]) -> bool;
 }

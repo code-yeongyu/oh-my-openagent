@@ -8,4 +8,5 @@ mod owed;
 mod priming;
 mod records;
 mod route;
+mod subscriptions;
 mod whose_focus;

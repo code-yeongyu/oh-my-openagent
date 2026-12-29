@@ -141,6 +141,7 @@ impl<D: KeyDesk> KeyRoute<D> {
             if let Some(borrowed) = &stroke.borrowed {
                 self.restoration = hand_back(&mut self.desk, stroke.target, borrowed);
             }
+            self.desk.stroke_ended();
         }
         self.restoration
     }
