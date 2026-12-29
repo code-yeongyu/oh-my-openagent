@@ -49,6 +49,21 @@ child.on("error", (error) => { process.stderr.write(error.message + "\\n"); proc
 child.on("exit", (code) => { setInterval(() => { if (fs.existsSync(release)) process.exit(code ?? 1) }, 10) })
 `
 
+// Bun on Windows ends non-detached children with their parent. Run the stand-in
+// outside that job so it can answer the API call and still wait for our release.
+// Inherit all three streams: the regression must still catch a leaked caller pipe.
+const windowsCompilerSource = `import { spawn } from "node:child_process"
+if (process.env.NO_EXCUSE_STANDIN_WORKER === "1") {
+  await import("./stand-in-compiler.mjs")
+} else {
+  const worker = spawn(process.execPath, process.argv.slice(2), {
+    detached: true, windowsHide: true, stdio: "inherit",
+    env: { ...process.env, NO_EXCUSE_STANDIN_WORKER: "1" },
+  })
+  worker.on("error", (error) => { process.stderr.write(error.message + "\\n"); process.exit(1) })
+  worker.on("exit", (code) => process.exit(code ?? 1))
+}`
+
 function createStandInCompiler(root: string): string {
   const callerDir = join(root, "caller")
   const modulesDir = join(callerDir, "node_modules")
@@ -66,8 +81,10 @@ function createStandInCompiler(root: string): string {
   const sourcePath = join(root, "stand-in-compiler.mjs")
   writeFileSync(sourcePath, standInCompilerSource)
   if (process.platform === "win32") {
+    const launcherPath = join(root, "compiler-launcher.mjs")
+    writeFileSync(launcherPath, windowsCompilerSource)
     const exePath = join(libDir, "tsc.exe")
-    const built = spawnSync(process.execPath, ["build", "--compile", `--outfile=${exePath}`, sourcePath], {
+    const built = spawnSync(process.execPath, ["build", "--compile", `--outfile=${exePath}`, launcherPath], {
       encoding: "utf8",
     })
     if (built.status !== 0) throw new Error(`failed to build stand-in compiler: ${built.stderr || built.stdout}`)
