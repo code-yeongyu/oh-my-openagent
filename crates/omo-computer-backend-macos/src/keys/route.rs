@@ -9,7 +9,7 @@ use omo_computer_core::report::FocusRestoration;
 
 use super::hand_back::hand_back;
 use super::keymap::{self, Key};
-use super::priming::{prime, prove, refuse_active_user, Borrowed, GONE};
+use super::priming::{prime, prove, refuse_active_user, Borrowed, GONE, UNPROVEN};
 use super::seam::{KeyDesk, KeyEvent, KeyTarget};
 
 /// The system built no event, so nothing went out.
@@ -207,6 +207,14 @@ impl<D: KeyDesk> KeyRoute<D> {
             });
             primed
         };
+        // Last before the post: whatever was waited for above, the lease may have ended meanwhile.
+        let ready = ready.and_then(|()| {
+            if self.desk.is_interrupted() {
+                Err(UNPROVEN)
+            } else {
+                Ok(())
+            }
+        });
         if ready.is_err() {
             self.finish();
         }

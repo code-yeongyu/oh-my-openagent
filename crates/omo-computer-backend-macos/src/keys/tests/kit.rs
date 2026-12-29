@@ -34,6 +34,8 @@ pub enum Effect {
     /// Accepted, and the key window stays where it was.
     Ignored,
     Refused,
+    /// Accepted, and the key window moves this many milliseconds later.
+    Late(u64),
 }
 
 /// Something that happens on the desktop at a moment the engine does not choose.
@@ -51,6 +53,8 @@ pub enum Happens {
     WindowCloses,
     /// The user presses keys without changing the focus.
     UserTypes,
+    /// The user ends the lease the stroke runs beside.
+    LeaseEnds,
 }
 
 pub struct FakeServer {
@@ -72,6 +76,8 @@ pub struct FakeServer {
     pub after_keys: Option<(usize, Happens)>,
     /// Happens right after this many moves have been made.
     pub after_moves: Option<(usize, Happens)>,
+    /// Happens at this time, and ends a wait for a focus change.
+    pub at: Option<(u64, Happens)>,
     pub refuse_post: bool,
     pub moves: Vec<Move>,
     /// Every key event and the window that got it.
@@ -98,6 +104,7 @@ impl FakeServer {
             effects: VecDeque::new(),
             after_keys: None,
             after_moves: None,
+            at: None,
             refuse_post: false,
             moves: Vec::new(),
             received: Vec::new(),
@@ -152,6 +159,7 @@ impl FakeServer {
                 self.set_key(APP, Some(SIBLING));
             }
             Happens::UserTypes => self.last_input = Some(self.now),
+            Happens::LeaseEnds => self.ended_at = Some(self.now),
         }
     }
 
@@ -181,6 +189,11 @@ impl FakeServer {
             }
             Effect::Ignored => true,
             Effect::Refused => false,
+            Effect::Late(ms) => {
+                let moves = Happens::AppFocuses(Some(target.window));
+                self.at = Some((self.now + ms, moves));
+                true
+            }
         }
     }
 }
@@ -219,7 +232,12 @@ impl KeyDesk for &mut FakeServer {
     }
 
     fn wait_focus_change(&mut self, _pid: u32, until_ms: u64) {
-        self.now = until_ms;
+        if let Some((at, what)) = self.at.take_if(|(at, _)| *at <= until_ms) {
+            self.now = at;
+            self.happens(what);
+        } else {
+            self.now = until_ms;
+        }
     }
 
     fn focus_record(&mut self, target: KeyTarget) -> bool {

@@ -147,6 +147,9 @@ fn move_key(desk: &mut impl KeyDesk, target: KeyTarget) -> BackendResult<()> {
                 let settled = desk.now_ms() + settle_ms;
                 desk.wait_focus_change(target.pid, settled);
                 refuse_active_user(desk, target)?;
+                if desk.is_interrupted() {
+                    break;
+                }
                 desk.key_window_records(target);
                 confirm_ms
             }
@@ -157,7 +160,7 @@ fn move_key(desk: &mut impl KeyDesk, target: KeyTarget) -> BackendResult<()> {
         };
         let proven = settled(desk, target.pid, confirm_ms, |desk| {
             match prove(desk, target) {
-                Err(refusal) if refusal == UNPROVEN => None,
+                Err(refusal) if refusal == UNPROVEN && !desk.is_interrupted() => None,
                 decided => Some(decided),
             }
         });
@@ -169,7 +172,8 @@ fn move_key(desk: &mut impl KeyDesk, target: KeyTarget) -> BackendResult<()> {
     Err(UNPROVEN)
 }
 
-/// Reads until `read` decides, again after each focus change of `pid`, for `within_ms`.
+/// Reads until `read` decides, again after each focus change of `pid`, for `within_ms`. The end of
+/// the lease does not shorten it: a hand-back is owed then too.
 pub(super) fn settled<D: KeyDesk, T>(
     desk: &mut D,
     pid: u32,
@@ -181,7 +185,7 @@ pub(super) fn settled<D: KeyDesk, T>(
         if let Some(decided) = read(desk) {
             return Some(decided);
         }
-        if desk.now_ms() >= until || desk.is_interrupted() {
+        if desk.now_ms() >= until {
             return None;
         }
         desk.wait_focus_change(pid, until);
