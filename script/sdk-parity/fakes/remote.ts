@@ -1,3 +1,4 @@
+import { engineState, MODELS, LEVELS } from "./thread-models"
 import type {
   RemoteSessionRow,
   RemoteThreadSurface,
@@ -33,6 +34,7 @@ const RPC_OPS: Readonly<Record<string, string>> = {
   close_session: "sessions.close",
   unload_session: "sessions.close",
   set_session_archived: "sessions.archive",
+  retire_session: "sessions.retire",
 }
 
 type Fn = (...args: never[]) => unknown
@@ -92,6 +94,16 @@ export function remotePort(recorder: Recorder): {
     const code = Reflect.get(Object(result), "code")
     return typeof code === "string" ? code : undefined
   }
+  const offered = (rpc: unknown): Record<string, unknown> | undefined => {
+    const type = Reflect.get(Object(rpc), "type")
+    if (type === "get_available_models") return { models: MODELS.map((model) => ({ ...model })) }
+    if (type === "get_available_thinking_levels") return { levels: [...LEVELS] }
+    return undefined
+  }
+  const reply = (rpc: unknown, data: Record<string, unknown>) => ({
+    kind: "ok" as const,
+    response: { type: "response", id: null, command: Reflect.get(Object(rpc), "type") ?? null, success: true, data },
+  })
   const rpcOp = (rpc: unknown): string => {
     const type = String(Reflect.get(Object(rpc), "type"))
     const op = RPC_OPS[type]
@@ -109,9 +121,25 @@ export function remotePort(recorder: Recorder): {
         const named = typeof key === "string" ? ops[key] : undefined
         if (typeof value !== "function" || named === undefined) return value
         return async (...args: never[]) => {
+          if (key === "sessionCommand") {
+            const catalog = offered(args[2])
+            if (catalog) return reply(args[2], catalog)
+          }
           const [op, recorded] = named(...args)
-          const code = refusalOf(recorder.record("remote", op, recorded).result)
-          return code === undefined ? await (value as Fn).apply(object, args) : refused(code)
+          const { result } = recorder.record("remote", op, recorded)
+          const code = refusalOf(result)
+          if (code !== undefined) return refused(code)
+          if (object === remote.client.sessions) {
+            if (key === "read") return { kind: "ok", value: { entries: [], next_before: null } }
+            if (key === "wait") return { kind: "ok", value: { outcome: "settled", status: "idle", waited_ms: 1 } }
+            if (key === "get")
+              return { kind: "ok", value: { thread: args[0], model: "fixture/model", reasoning: "low" } }
+          }
+          // A state the scenario states for the session's get_state is the device's answer (#14939's model switches).
+          const rpc: unknown = key === "sessionCommand" ? args[2] : undefined
+          if (Reflect.get(Object(rpc), "type") === "get_state" && typeof result === "object" && result !== null)
+            return reply(rpc, { isStreaming: false, ...engineState(result as Record<string, unknown>) })
+          return await (value as Fn).apply(object, args)
         }
       },
     })
@@ -131,7 +159,15 @@ export function remotePort(recorder: Recorder): {
         rpcOp(rpc),
         {
           thread: address(device, session),
-          ...(Reflect.get(rpc, "name") === undefined ? {} : { name: Reflect.get(rpc, "name") }),
+          ...(Reflect.get(rpc, "type") === "get_messages" ? { all: true } : {}),
+          ...(Reflect.get(rpc, "type") === "set_model"
+            ? { model: `${Reflect.get(rpc, "provider")}/${Reflect.get(rpc, "modelId")}` }
+            : {}),
+          ...Object.fromEntries(
+            ["name", "archived", "level", "scope", "provider", "modelId", "force", "graceful", "wait_ms"]
+              .filter((k) => Reflect.has(rpc, k))
+              .map((k) => [k, Reflect.get(rpc, k)]),
+          ),
         },
       ],
       read: (device: string, session: string) => ["sessions.read", { thread: address(device, session) }],
@@ -161,6 +197,14 @@ export function remotePort(recorder: Recorder): {
               "aliases.clear",
               { thread: input.session_id, alias: input.alias },
             ],
+            transfer: (input: { alias: string; to: { session_id: string }; expected_from?: string }) => [
+              "aliases.move",
+              {
+                thread: input.to.session_id,
+                alias: input.alias,
+                ...(input.expected_from === undefined ? {} : { from: input.expected_from }),
+              },
+            ],
             resolve: (alias: string) => ["aliases.resolve", { alias }],
             aliasesOf: (ids: readonly string[]) => ["aliases.resolve", { threads: ids }],
           },
@@ -173,7 +217,11 @@ export function remotePort(recorder: Recorder): {
         name,
         (first: unknown, second: unknown) => [
           `sessions.${name}`,
-          name === "resolve" ? { address: first, ...(second === undefined ? {} : { scope: second }) } : {},
+          name === "resolve"
+            ? { address: first, ...(second === undefined ? {} : { scope: second }) }
+            : typeof first === "string"
+              ? { thread: first.replace(/^b\//, "studio/") }
+              : {},
         ],
       ]),
     ),

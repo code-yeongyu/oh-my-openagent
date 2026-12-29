@@ -1,16 +1,29 @@
 #!/usr/bin/env node
-":" //; if [ "$OMO_RUNTIME" != node ]; then for b in "${BUN_INSTALL:-$HOME/.bun}/bin/bun" "$HOME/.bun/bin/bun"; do if [ -x "$b" ]; then exec "$b" "$0" "$@"; fi; done; if command -v bun >/dev/null 2>&1; then exec bun "$0" "$@"; fi; fi; if command -v node >/dev/null 2>&1; then exec node "$0" "$@"; fi; echo "omo: no JavaScript runtime found: put Node.js (>= 24) or Bun (>= 1.4) on PATH, or install the standalone omo: curl -fsSL https://get.omo.dev/install.sh | bash" >&2; exit 127
+":" //; if [ "$OMO_RUNTIME" != node ]; then for b in "${BUN_INSTALL:-$HOME/.bun}/bin/bun" "$HOME/.bun/bin/bun"; do if [ -x "$b" ]; then exec "$b" --config=/dev/null --no-env-file --tsconfig-override=/dev/null "$0" "$@"; fi; done; if command -v bun >/dev/null 2>&1; then exec bun --config=/dev/null --no-env-file --tsconfig-override=/dev/null "$0" "$@"; fi; fi; if command -v node >/dev/null 2>&1; then exec node "$0" "$@"; fi; echo "omo: no JavaScript runtime found: put Node.js (>= 24) or Bun (>= 1.4) on PATH, or install the standalone omo: curl -fsSL https://get.omo.dev/install.sh | bash" >&2; exit 127
 import "./lib/private-fds.js"
 import { fileURLToPath } from "node:url"
 import { ensureBunBinShim } from "./lib/bun-bin-shim.js"
 import { maybeReexecUnderBun } from "./lib/bun-runtime.js"
 import { runAttachTui, runLauncher } from "./lib/launcher.js"
-import { removeLegacyServiceCredentials } from "./lib/legacy-service-credentials.js"
+import { cleanupLegacyServiceCredentials } from "./lib/legacy-service-credentials.js"
 import { runRemoteAttachLaunch } from "./lib/remote-attach-launch.js"
+import { reportFatal, reportSetupFatal } from "./lib/fatal.js"
 import { runSetup } from "./lib/setup-import.js"
 import { hostHelp } from "./lib/host-help.js"
+import { applyOmoHomeFlag, OmoHomeFlagError } from "./lib/agent-dir.js"
 
 async function main() {
+  // #17049: first, so the launcher, the engine and everything they start resolve the omo home the caller chose.
+  try {
+    applyOmoHomeFlag()
+  } catch (error) {
+    if (!(error instanceof OmoHomeFlagError)) throw error
+    process.stderr.write(`omo: ${error.message}\n`)
+    process.exitCode = 2
+    return
+  }
+  // Run before help and any runtime handoff. Only the process that removes the file can give notice.
+  cleanupLegacyServiceCredentials(process.argv.slice(2))
   const help = hostHelp(process.argv.slice(2))
   if (help !== undefined) {
     console.log(help)
@@ -29,8 +42,6 @@ async function main() {
   ensureBunBinShim({ scriptPath })
   const reexeced = await maybeReexecUnderBun({ scriptPath })
   if (!reexeced) {
-    // The #10697 plaintext file goes before ANY command runs: several verbs return before runLauncher.
-    removeLegacyServiceCredentials()
     if (["login", "logout", "whoami"].includes(process.argv[2])) {
       const { runServiceAuthCommand } = await import("./lib/service-auth.generated.js")
       await runServiceAuthCommand(process.argv.slice(2))
@@ -48,14 +59,16 @@ async function main() {
         },
         runTui: runAttachTui,
         reportError: (error) => {
-          console.error(`omo: ${error.message}`)
-          process.exitCode = 1
+          process.exitCode = reportFatal(error)
         },
         exit: () => process.exit(),
       })
     } else if (process.argv[2] === "__device-service-bootstrap") {
       const { runDeviceServiceBootstrapCommand } = await import("./lib/service-auth.generated.js")
       await runDeviceServiceBootstrapCommand()
+    } else if (process.argv[2] === "remote" && process.argv[3] === "topic") {
+      const { runRemoteTopicCommand } = await import("./lib/service-auth.generated.js")
+      await runRemoteTopicCommand(process.argv.slice(2))
     } else if (process.argv[2] === "remote") {
       const { runRemoteCommand } = await import("./lib/service-auth.generated.js")
       await runRemoteCommand(process.argv.slice(2))
@@ -63,13 +76,10 @@ async function main() {
       const { runTelemetryCommand } = await import("./lib/telemetry-command.js")
       process.exitCode = runTelemetryCommand(process.argv.slice(3))
     } else if (process.argv[2] === "setup") {
-      // Setup reads other harnesses' credential files; its error text can quote them (#10983).
       try {
         await runSetup(process.argv.slice(3))
       } catch (error) {
-        const { describeReadFailure } = await import("./lib/read-failure.js")
-        console.error(`omo setup: ${describeReadFailure(error)}`)
-        process.exitCode = 1
+        process.exitCode = reportSetupFatal(error)
       }
     } else await runLauncher()
   }
@@ -78,6 +88,5 @@ async function main() {
 try {
   await main()
 } catch (error) {
-  console.error(`omo: ${error.message}`)
-  process.exitCode = 1
+  process.exitCode = reportFatal(error)
 }

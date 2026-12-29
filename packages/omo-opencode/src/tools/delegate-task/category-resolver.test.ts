@@ -7,7 +7,7 @@ import type { CategoryConfig } from "../../config/schema"
 import type { ExecutorContext } from "./executor-types"
 import * as connectedProvidersCache from "../../shared/connected-providers-cache"
 import { unsafeTestValue } from "../../../../../test-support/unsafe-test-value"
-import { DEEP_LOW_CATEGORY_PROMPT_APPEND, DEEP_LOW_CATEGORY_PROMPT_APPEND_GPT } from "./openai-categories"
+import { DEEP_CATEGORY_PROMPT_APPEND, DEEP_CATEGORY_PROMPT_APPEND_GPT } from "./openai-categories"
 
 const PROMPT_INPUT_SENTINEL = "PROMPT_INPUT_SENTINEL"
 const DESCRIPTION_INPUT_SENTINEL = "DESCRIPTION_INPUT_SENTINEL"
@@ -96,7 +96,7 @@ describe("resolveCategoryExecution", () => {
   test("uses category fallback_models for background/runtime fallback chain", async () => {
     //#given
     const args = {
-      category: "deep-low",
+      category: "deep",
       prompt: PROMPT_INPUT_SENTINEL,
       description: DESCRIPTION_INPUT_SENTINEL,
       run_in_background: false,
@@ -106,7 +106,7 @@ describe("resolveCategoryExecution", () => {
     }
     const executorCtx = createMockExecutorContext()
     executorCtx.userCategories = {
-      "deep-low": {
+      deep: {
         model: "quotio/claude-opus-4-7",
         fallback_models: ["quotio/kimi-k2.5", "openai/gpt-5.5(high)"],
       },
@@ -468,7 +468,7 @@ describe("resolveCategoryExecution", () => {
     })
     const agentsSpy = spyOn(connectedProvidersCache, "readConnectedProvidersCache").mockReturnValue(["openai"])
     const args = {
-      category: "deep-low",
+      category: "deep",
       prompt: PROMPT_INPUT_SENTINEL,
       description: DESCRIPTION_INPUT_SENTINEL,
       run_in_background: false,
@@ -478,7 +478,7 @@ describe("resolveCategoryExecution", () => {
     }
     const executorCtx = createMockExecutorContext()
     executorCtx.userCategories = {
-      "deep-low": {
+      deep: {
         fallback_models: [
           {
             model: "openai/gpt-4",
@@ -569,11 +569,11 @@ describe("resolveCategoryExecution", () => {
     expect(result.fallbackChain).toBeUndefined()
   })
 
-  test("routes gpt-5.5 family models to the deep-low GPT append", async () => {
+  test("routes gpt-5.5 family models to the deep GPT append", async () => {
     //#given - the shipped family appends anchor the routing decision;
     //#given the resolver under test must not be reused as its own oracle
     const args = {
-      category: "deep-low",
+      category: "deep",
       prompt: PROMPT_INPUT_SENTINEL,
       description: DESCRIPTION_INPUT_SENTINEL,
       run_in_background: false,
@@ -583,7 +583,7 @@ describe("resolveCategoryExecution", () => {
     }
     const executorCtx = createMockExecutorContext()
     executorCtx.userCategories = {
-      "deep-low": { model: "openai/gpt-5.5" },
+      deep: { model: "openai/gpt-5.5" },
     }
 
     //#when
@@ -591,14 +591,14 @@ describe("resolveCategoryExecution", () => {
 
     //#then - the GPT append is selected, not the generic one
     expect(result.error).toBeUndefined()
-    expect(result.categoryPromptAppend).toBe(DEEP_LOW_CATEGORY_PROMPT_APPEND_GPT)
-    expect(result.categoryPromptAppend).not.toBe(DEEP_LOW_CATEGORY_PROMPT_APPEND)
+    expect(result.categoryPromptAppend).toBe(DEEP_CATEGORY_PROMPT_APPEND_GPT)
+    expect(result.categoryPromptAppend).not.toBe(DEEP_CATEGORY_PROMPT_APPEND)
   })
 
-  test("routes gpt-5.6 family models to the same deep-low GPT append", async () => {
+  test("routes gpt-5.6 family models to the same deep GPT append", async () => {
     //#given - 5.6 belongs to the same routed family as 5.5
     const args = {
-      category: "deep-low",
+      category: "deep",
       prompt: PROMPT_INPUT_SENTINEL,
       description: DESCRIPTION_INPUT_SENTINEL,
       run_in_background: false,
@@ -608,7 +608,7 @@ describe("resolveCategoryExecution", () => {
     }
     const executorCtx = createMockExecutorContext()
     executorCtx.userCategories = {
-      "deep-low": { model: "openai/gpt-5.6-sol" },
+      deep: { model: "openai/gpt-5.6-sol" },
     }
 
     //#when
@@ -616,13 +616,13 @@ describe("resolveCategoryExecution", () => {
 
     //#then - family routing collapses 5.6 onto the same GPT append
     expect(result.error).toBeUndefined()
-    expect(result.categoryPromptAppend).toBe(DEEP_LOW_CATEGORY_PROMPT_APPEND_GPT)
+    expect(result.categoryPromptAppend).toBe(DEEP_CATEGORY_PROMPT_APPEND_GPT)
   })
 
-  test("routes non-family models to the generic deep-low append", async () => {
+  test("routes non-family models to the generic deep append", async () => {
     //#given
     const args = {
-      category: "deep-low",
+      category: "deep",
       prompt: PROMPT_INPUT_SENTINEL,
       description: DESCRIPTION_INPUT_SENTINEL,
       run_in_background: false,
@@ -632,7 +632,7 @@ describe("resolveCategoryExecution", () => {
     }
     const executorCtx = createMockExecutorContext()
     executorCtx.userCategories = {
-      "deep-low": { model: "openai/gpt-5.4" },
+      deep: { model: "openai/gpt-5.4" },
     }
 
     //#when
@@ -640,15 +640,15 @@ describe("resolveCategoryExecution", () => {
 
     //#then - the legacy append is selected, not the 5.5 family one
     expect(result.error).toBeUndefined()
-    expect(result.categoryPromptAppend).toBe(DEEP_LOW_CATEGORY_PROMPT_APPEND)
-    expect(result.categoryPromptAppend).not.toBe(DEEP_LOW_CATEGORY_PROMPT_APPEND_GPT)
+    expect(result.categoryPromptAppend).toBe(DEEP_CATEGORY_PROMPT_APPEND)
+    expect(result.categoryPromptAppend).not.toBe(DEEP_CATEGORY_PROMPT_APPEND_GPT)
   })
 
   test("appends user prompt_append after the gpt-5.5 family deep append", async () => {
     //#given
     const userPromptAppend = "USER_PROMPT_APPEND_SENTINEL"
     const args = {
-      category: "deep-low",
+      category: "deep",
       prompt: PROMPT_INPUT_SENTINEL,
       description: DESCRIPTION_INPUT_SENTINEL,
       run_in_background: false,
@@ -658,7 +658,7 @@ describe("resolveCategoryExecution", () => {
     }
     const executorCtx = createMockExecutorContext()
     executorCtx.userCategories = {
-      "deep-low": {
+      deep: {
         model: "openai/gpt-5.5",
         prompt_append: userPromptAppend,
       },
@@ -669,14 +669,14 @@ describe("resolveCategoryExecution", () => {
 
     //#then - the shipped family append carries the dynamic user payload
     expect(result.error).toBeUndefined()
-    expect(result.categoryPromptAppend).toBe(`${DEEP_LOW_CATEGORY_PROMPT_APPEND_GPT}\n\n${userPromptAppend}`)
+    expect(result.categoryPromptAppend).toBe(`${DEEP_CATEGORY_PROMPT_APPEND_GPT}\n\n${userPromptAppend}`)
   })
 
   test("appends user prompt_append after the legacy deep append", async () => {
     //#given
     const userPromptAppend = "USER_PROMPT_APPEND_SENTINEL"
     const args = {
-      category: "deep-low",
+      category: "deep",
       prompt: PROMPT_INPUT_SENTINEL,
       description: DESCRIPTION_INPUT_SENTINEL,
       run_in_background: false,
@@ -686,7 +686,7 @@ describe("resolveCategoryExecution", () => {
     }
     const executorCtx = createMockExecutorContext()
     executorCtx.userCategories = {
-      "deep-low": {
+      deep: {
         model: "openai/gpt-5.4",
         prompt_append: userPromptAppend,
       },
@@ -697,7 +697,7 @@ describe("resolveCategoryExecution", () => {
 
     //#then - the legacy family append carries the dynamic user payload
     expect(result.error).toBeUndefined()
-    expect(result.categoryPromptAppend).toBe(`${DEEP_LOW_CATEGORY_PROMPT_APPEND}\n\n${userPromptAppend}`)
+    expect(result.categoryPromptAppend).toBe(`${DEEP_CATEGORY_PROMPT_APPEND}\n\n${userPromptAppend}`)
   })
 
   test("applyCategoryParams propagates category tools config (issue #5182)", () => {

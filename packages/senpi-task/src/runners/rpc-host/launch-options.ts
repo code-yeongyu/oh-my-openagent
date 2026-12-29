@@ -61,6 +61,7 @@ export function daemonLaunchOptions(input: DaemonLaunchOptionsInput): DaemonLaun
       "--session-runtime",
       input.spec.core.session_runtime,
       ...input.spec.core.extensions.flatMap((path) => ["--extension", resolve(specDir, path)]),
+      ...(input.spec.core.no_extensions === true ? ["--no-extensions"] : []),
     ],
     env,
     policy: { coldStart: input.spec.tunables.coldStart, idleExitMs: input.idleExitMs },
@@ -70,7 +71,7 @@ export function daemonLaunchOptions(input: DaemonLaunchOptionsInput): DaemonLaun
 
 /**
  * omo's view of the host's `launch_profile.profile_id`: sha256 over the canonical JSON of the
- * resolved core (sorted absolute extension roots). The engine computes the same digest from its own
+ * resolved core (sorted absolute extension roots, plus `no_extensions` only when set). The engine computes the same digest from its own
  * argv; a client whose digest differs attaches with a profile warning instead of handing off.
  */
 function canonicalDir(dir: string): string {
@@ -90,6 +91,7 @@ export function daemonLaunchProfileId(spec: DaemonLaunchSpec, specPath: string):
   const core = {
     extensions: spec.core.extensions.map((path) => resolve(specDir, path)).sort(),
     multi_session: spec.core.multi_session,
+    ...(spec.core.no_extensions === true && { no_extensions: true }),
     session_runtime: spec.core.session_runtime,
   }
   return createHash("sha256").update(JSON.stringify(core)).digest("hex")

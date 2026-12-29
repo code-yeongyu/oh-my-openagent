@@ -1,20 +1,28 @@
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test"
 import { chmodSync, copyFileSync, existsSync } from "node:fs"
 import { join } from "node:path"
-import { ACCOUNT, createHarness, type Harness, isDarwin, userSearchList } from "./keychain-helper.test-support"
+import {
+  ACCOUNT,
+  HARNESS_SETUP_TIMEOUT_MS,
+  type Harness,
+  harnessLifecycle,
+  isDarwin,
+  userSearchList,
+} from "./keychain-helper.test-support"
 
 const STAGING = `${ACCOUNT}.staging`
 const OLD = `${ACCOUNT}.old`
 const request = (verb: string, extra: Record<string, string> = {}) => ({ v: 1, verb, account: ACCOUNT, ...extra })
 
 describe.skipIf(!isDarwin)("omo-keychain helper verbs on a throwaway keychain (#11262 design 2)", () => {
+  const lifecycle = harnessLifecycle()
   let harness: Harness
   let searchListBefore = ""
 
   beforeAll(async () => {
     searchListBefore = await userSearchList()
-    harness = await createHarness()
-  })
+    harness = await lifecycle.setup()
+  }, HARNESS_SETUP_TIMEOUT_MS)
 
   // Every test starts from an empty keychain: a test that fails midway must not leave an item behind for the next one.
   afterEach(async () => {
@@ -22,9 +30,8 @@ describe.skipIf(!isDarwin)("omo-keychain helper verbs on a throwaway keychain (#
   })
 
   afterAll(async () => {
-    const keychain = harness.keychain
-    await harness.dispose()
-    expect(existsSync(keychain)).toBe(false)
+    const disposed = await lifecycle.dispose()
+    expect(disposed !== undefined && existsSync(disposed.keychain)).toBe(false)
     expect(await userSearchList()).toBe(searchListBefore)
   })
 

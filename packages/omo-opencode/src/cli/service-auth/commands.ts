@@ -19,11 +19,11 @@ import { resolveMemoryRoot, syncPinDir } from "@oh-my-opencode/memory-core/sync-
 import { createSession, type DeviceServiceHandoff } from "@oh-my-opencode/account-core/session"
 import { retireSyncPinOnDiscard } from "@oh-my-opencode/account-core/sync-pin-retire"
 import { terminalText } from "@oh-my-opencode/account-core/terminal-text"
-import { dedicatedStoreState } from "@oh-my-opencode/account-core/keychain-helper/dedicated-store"
+import { signInKeychainState } from "@oh-my-opencode/account-core/keychain-helper/dedicated-store"
 
 // #13116 design 7: a sign-in kept in OmO's own keychain says so; the login keychain default adds no line.
 function noteDedicatedStore(): void {
-  if (process.platform === "darwin" && dedicatedStoreState() === "active")
+  if (process.platform === "darwin" && signInKeychainState() === "active")
     console.log("The sign-in is kept in OmO's own keychain on this Mac (omo account store status).")
 }
 
@@ -167,6 +167,12 @@ async function run(action: ServiceAuthAction, options: Options, hooks: ServiceAu
     if (auditUnavailable === true) console.error(AUDIT_UNAVAILABLE_NOTE)
     if (replacedDeviceId !== undefined)
       console.log(`This computer's earlier OmO device (id ${terminalText(replacedDeviceId)}) was signed out.`)
+    // omo#14471: the keys never reached this computer's device service. The hand-off already printed the cause and the
+    // step that clears it, so the sign-in does not report success.
+    if (deviceService?.notHanded?.() !== undefined) {
+      process.exitCode = 1
+      return
+    }
     const email = await session.accountEmail().catch(() => undefined)
     console.log(
       email === undefined
@@ -193,8 +199,6 @@ async function run(action: ServiceAuthAction, options: Options, hooks: ServiceAu
     process.removeListener("SIGTERM", cancel)
   }
 }
-
-export { SERVICE_ACCOUNTS_OPEN } from "@oh-my-opencode/account-core/accounts-gate"
 
 /** #13265: the forms of omo login that still refuse while accounts are closed hear a refusal that names the route. */
 export const CLOSED_LOGIN_MESSAGE =

@@ -98,6 +98,7 @@ test("login with an older device service running: hands off to the background en
       install: async () => ({ kind: "installed" as const, serviceRestarted: false }),
       uninstall: async () => ({ kind: "removed" as const, serviceRestarted: false }),
       status: async () => undefined,
+      retireLegacyAgent: async () => ({ kind: "absent" as const }),
     },
     linkDevice: async () => "linked" as const,
     optOut: optOutRecord().optOut,

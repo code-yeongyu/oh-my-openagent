@@ -37,7 +37,7 @@ type Roots = { readonly home: string; readonly agentDir: string }
 // scenario's "~/.omo/omo.jsonc" (#15784).
 const posix = (path: string): string => path.replaceAll("\\", "/")
 
-const namedIn =
+export const namedIn =
   (roots: Roots) =>
   (path: string): string =>
     path.startsWith(roots.agentDir)
@@ -95,12 +95,13 @@ export function configFilesPort(recorder: Recorder, roots: Roots): Required<Conf
   const directories = new Set<string>()
   let nextInode = 1000
   const seeded = (path: string): FakeEntry | undefined => {
-    if (!entries.has(path)) {
+    const key = posix(path)
+    if (!entries.has(key)) {
       const { result } = recorder.record("fs", "read", { path: named(path) })
       const marker = typeof result === "object" && result !== null ? (result as Record<string, unknown>) : {}
-      if (marker["directory"] === true) directories.add(path)
+      if (marker["directory"] === true) directories.add(key)
       entries.set(
-        path,
+        key,
         typeof result === "string"
           ? { kind: "file", bytes: new TextEncoder().encode(unnamed(result)), mode: 0o644, ino: "1" }
           : marker["symlink"] === true
@@ -108,10 +109,11 @@ export function configFilesPort(recorder: Recorder, roots: Roots): Required<Conf
             : undefined,
       )
     }
-    return entries.get(path)
+    return entries.get(key)
   }
   const isDirectory = (path: string): boolean =>
-    directories.has(path) || [...entries].some(([held, entry]) => entry !== undefined && held.startsWith(`${path}/`))
+    directories.has(posix(path)) ||
+    [...entries].some(([held, entry]) => entry !== undefined && held.startsWith(`${posix(path)}/`))
   const file = (path: string): Extract<FakeEntry, { kind: "file" }> => {
     const entry = seeded(path)
     if (entry?.kind !== "file") throw errno("ENOENT", named(path))
@@ -142,26 +144,27 @@ export function configFilesPort(recorder: Recorder, roots: Roots): Required<Conf
     },
     makeDirectory: (path) => {
       for (
-        let current = path;
+        let current = posix(path);
         current !== "/" && current !== ".";
         current = current.slice(0, current.lastIndexOf("/")) || "/"
       )
         directories.add(current)
     },
     setMode: () => undefined,
+    secure: async () => undefined,
     createDurably: (path, content, mode) => {
       if (seeded(path) !== undefined) throw errno("EEXIST", named(path))
       recorder.record("fs", "write", { path: written(path) })
       const bytes = typeof content === "string" ? new TextEncoder().encode(content) : content
-      entries.set(path, { kind: "file", bytes, mode: mode ?? 0o644, ino: String(nextInode++) })
+      entries.set(posix(path), { kind: "file", bytes, mode: mode ?? 0o644, ino: String(nextInode++) })
     },
     rename: (from, to) => {
       const entry = seeded(from)
       if (entry === undefined) throw errno("ENOENT", named(from))
       seeded(to)
       recorder.record("fs", "write", { path: written(to) })
-      entries.set(to, entry)
-      entries.set(from, undefined)
+      entries.set(posix(to), entry)
+      entries.set(posix(from), undefined)
     },
     remove: (path, options) => {
       if (seeded(path) === undefined) {
@@ -169,7 +172,7 @@ export function configFilesPort(recorder: Recorder, roots: Roots): Required<Conf
         throw errno("ENOENT", named(path))
       }
       recorder.record("fs", "remove", { path: written(path) })
-      entries.set(path, undefined)
+      entries.set(posix(path), undefined)
     },
     syncDirectory: () => undefined,
     lockSettings: async () => async () => undefined,

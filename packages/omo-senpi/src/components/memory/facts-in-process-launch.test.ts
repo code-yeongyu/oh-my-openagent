@@ -1,9 +1,11 @@
 import { describe, expect, test } from "bun:test"
 import type { CreateAgentSessionOptions } from "@code-yeongyu/senpi"
 import type { ChildSessionListener, CreateChildSession } from "@oh-my-opencode/senpi-task"
-import { mkdir, readFile } from "node:fs/promises"
+import { realpathSync } from "node:fs"
+import { mkdir, readFile, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 
+import { senpiBarrel } from "../../../../senpi-task/src/lazy/senpi-barrel"
 import { launchFactsInProcess } from "./facts-in-process-launch"
 import { FACTS_AGREEMENT_TOOL_NAME } from "./facts-agreement-tool"
 import { FACTS_RECORD_TOOL_NAME } from "./facts-record-tool"
@@ -63,8 +65,17 @@ function turnEvents(
 async function launchFactsChild(
   fallbacks: readonly ReflectionModelCandidate[],
   mode: LaunchMode = "completed",
-): Promise<{ readonly captured: readonly CreateAgentSessionOptions[]; readonly runDir: string }> {
+): Promise<{
+  readonly captured: readonly CreateAgentSessionOptions[]
+  readonly runDir: string
+  readonly childWork: string
+  readonly agentDir: string
+}> {
   const { root, identity, queue } = await fixture()
+  // Every folder of this home is saved as trusted, in the agent directory the child uses; a memory run ignores it.
+  const agentDir = join(root, ".omo", "agent")
+  await mkdir(agentDir, { recursive: true })
+  await writeFile(join(agentDir, "trust.json"), JSON.stringify({ [realpathSync.native(root)]: true }))
   const runId = "facts-chain"
   const runDir = join(root, runId)
   await mkdir(runDir)
@@ -99,6 +110,7 @@ async function launchFactsChild(
   const cancelled = await launchFactsInProcess({
     runId,
     runDir,
+    childWorkDir: identity.paths.childWork,
     payload: {
       version: 1,
       identity: identity.id,
@@ -110,7 +122,7 @@ async function launchFactsChild(
     resolution: { kind: "resolved", category: "quick", model: PRIMARY, fallbacks },
     modelRegistry: registry,
     options,
-    env: { HOME: root },
+    env: { HOME: root, OMO_CODING_AGENT_DIR: agentDir },
     configSources: [],
     batchId: "facts-chain-batch",
     queued: [],
@@ -118,7 +130,7 @@ async function launchFactsChild(
     deadlineMs: 10_000,
   })
   expect(cancelled).toBe(false)
-  return { captured, runDir }
+  return { captured, runDir, childWork: identity.paths.childWork, agentDir }
 }
 
 async function launchSessionOptions(
@@ -133,6 +145,23 @@ async function readOutcome(runDir: string): Promise<RunOutcome> {
 }
 
 describe("launchFactsInProcess quick chain", () => {
+  test("#given a facts run #when its child session is created #then it runs unpersisted from the identity's stable work dir (senpi#8850)", async () => {
+    const { captured, runDir, childWork } = await launchFactsChild([])
+
+    expect(captured[0]?.sessionManager?.isPersisted()).toBe(false)
+    expect(captured[0]?.sessionManager?.getCwd()).toBe(childWork)
+    expect(childWork).not.toBe(runDir)
+  })
+
+  test("#given a home whose folders are saved as trusted #when a facts child is created #then its folder is not trusted", async () => {
+    const { captured, childWork, agentDir } = await launchFactsChild([])
+
+    // The child looks in the directory that holds the decision, and that decision covers its folder.
+    expect(captured[0]?.agentDir).toBe(agentDir)
+    expect(new (senpiBarrel().ProjectTrustStore)(agentDir).get(childWork)).toBe(true)
+    expect(captured[0]?.settingsManager?.isProjectTrusted()).toBe(false)
+  })
+
   test("#given a quick fallback #when the facts child is created #then its runtime enables the remaining chain", async () => {
     const captured = await launchSessionOptions([{ model: FALLBACK }])
 
@@ -221,6 +250,7 @@ describe("launchFactsInProcess child grant", () => {
       await launchFactsInProcess({
         runId,
         runDir,
+        childWorkDir: identity.paths.childWork,
         payload: {
           version: 1,
           identity: identity.id,

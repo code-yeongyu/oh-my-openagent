@@ -9,8 +9,8 @@ import type { HelperPaths } from "./session.ts"
 
 const SOURCES = {
   recorder: ["wire.swift", "recorder.swift", "recorder-observers.swift", "recorder-samples.swift"],
-  typist: ["wire.swift", "typist.swift"],
-  planter: ["wire.swift", "planter.swift"],
+  typist: ["wire.swift", "console.swift", "typist.swift"],
+  planter: ["wire.swift", "console.swift", "planter.swift"],
 } as const
 
 async function run(command: readonly string[], what: string): Promise<void> {
@@ -26,6 +26,11 @@ async function compile(name: keyof typeof SOURCES, output: string): Promise<stri
     `swiftc for the ${name}`,
   )
   return output
+}
+
+// The typist's --console mode exits before AppKit starts, so it needs no app bundle.
+export function buildConsoleProbe(outDir: string): Promise<string> {
+  return compile("typist", join(outDir, "sentinel-console"))
 }
 
 async function bundle(

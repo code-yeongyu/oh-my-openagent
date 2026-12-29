@@ -60,7 +60,10 @@ export function ownerOf(file: string): string {
 }
 
 function trackedSources(): string[] {
-  const out = execFileSync("git", ["ls-files", "*.ts", "*.mts", "*.mjs", "*.js", "*.tsx"], { encoding: "utf8" })
+  const out = execFileSync("git", ["ls-files", "*.ts", "*.mts", "*.mjs", "*.js", "*.tsx"], {
+    encoding: "utf8",
+    maxBuffer: 64 * 1024 * 1024,
+  })
   return out
     .split("\n")
     .filter(

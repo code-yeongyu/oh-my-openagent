@@ -36,10 +36,14 @@
   },
   "types": "./src/index.ts",
   "scripts": {
-    "typecheck": "tsgo --noEmit -p tsconfig.json",
+    "typecheck": "bun check --no-script --all -p tsconfig.json",
     "test": "bun test src/*.test.ts src/**/*.test.ts"
   },
   "dependencies": {
     "@oh-my-opencode/mcp-stdio-core": "workspace:*"
+  },
+  "devDependencies": {
+    "typescript-language-server": "6.1.0",
+    "typescript-lsp-test-compiler": "npm:typescript@5.9.3"
   }
 }

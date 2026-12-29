@@ -130,7 +130,7 @@ describe("formatStatusTarget", () => {
     // given / when / then
     expect(
       formatStatusTarget({
-        category: "ultrabrain",
+        category: "unspecified-low",
         resolvedModel: {
           provider: "openai",
           model_id: "gpt-5.6-sol",
@@ -140,14 +140,14 @@ describe("formatStatusTarget", () => {
           source: "category",
         },
       }),
-    ).toBe("category:ultrabrain(openai/gpt-5.6-sol:xhigh)")
+    ).toBe("category:unspecified-low(openai/gpt-5.6-sol:xhigh)")
   })
 
   test("#given resolved model metadata with variant only #when formatted #then the variant is rendered", () => {
     // given / when / then
     expect(
       formatStatusTarget({
-        category: "ultrabrain",
+        category: "unspecified-low",
         resolvedModel: {
           provider: "openai",
           model_id: "gpt-5.6-sol",
@@ -156,14 +156,14 @@ describe("formatStatusTarget", () => {
           source: "category",
         },
       }),
-    ).toBe("category:ultrabrain(openai/gpt-5.6-sol:sol)")
+    ).toBe("category:unspecified-low(openai/gpt-5.6-sol:sol)")
   })
 
   test("#given resolved model metadata with reasoning effort only #when formatted #then the reasoning effort is rendered", () => {
     // given / when / then
     expect(
       formatStatusTarget({
-        category: "ultrabrain",
+        category: "unspecified-low",
         resolvedModel: {
           provider: "openai",
           model_id: "gpt-5.6-sol",
@@ -172,14 +172,14 @@ describe("formatStatusTarget", () => {
           source: "category",
         },
       }),
-    ).toBe("category:ultrabrain(openai/gpt-5.6-sol:xhigh)")
+    ).toBe("category:unspecified-low(openai/gpt-5.6-sol:xhigh)")
   })
 
   test("#given resolved model metadata without effort or variant #when formatted #then the model name is rendered without a suffix", () => {
     // given / when / then
     expect(
       formatStatusTarget({
-        category: "ultrabrain",
+        category: "unspecified-low",
         resolvedModel: {
           provider: "openai",
           model_id: "gpt-5.6-sol",
@@ -187,7 +187,7 @@ describe("formatStatusTarget", () => {
           source: "category",
         },
       }),
-    ).toBe("category:ultrabrain(openai/gpt-5.6-sol)")
+    ).toBe("category:unspecified-low(openai/gpt-5.6-sol)")
   })
   test("#given model metadata with terminal controls #when formatted #then every part is normalized", () => {
     // given / when / then
@@ -295,26 +295,26 @@ describe("composeStatusLine not-yet-started grammar", () => {
     // given / when
     const line = composeStatusLine({
       identity: "Audit renderers",
-      target: "category:deep-low(provider/model:medium)",
+      target: "category:deep(provider/model:medium)",
       stats: { runtime_ms: 41_000, turns: 0, tool_calls: 0, failed_turns: 0 },
       verb: "starting",
     })
 
     // then — a run that has not landed a turn claims neither motion nor spend
-    expect(line).toBe("Audit renderers · category:deep-low(provider/model:medium) · starting")
+    expect(line).toBe("Audit renderers · category:deep(provider/model:medium) · starting")
   })
 
   test("#given failed attempts without a successful turn #when composed #then the failed counter replaces the turn and cost tokens", () => {
     // given / when
     const line = composeStatusLine({
       identity: "Audit renderers",
-      target: "category:deep-low(provider/model:medium)",
+      target: "category:deep(provider/model:medium)",
       stats: { runtime_ms: 41_000, turns: 0, tool_calls: 0, failed_turns: 2 },
       verb: "retrying",
     })
 
     // then
-    expect(line).toBe("Audit renderers · category:deep-low(provider/model:medium) · failed 2 · retrying")
+    expect(line).toBe("Audit renderers · category:deep(provider/model:medium) · failed 2 · retrying")
   })
 
   test("#given a normal run #when composed #then the turn, tool, cost and tps tokens render exactly as today", () => {

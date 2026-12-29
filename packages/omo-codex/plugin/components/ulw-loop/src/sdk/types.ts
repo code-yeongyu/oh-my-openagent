@@ -102,8 +102,7 @@ type ResultFor<Operation extends UlwLoopOperation> = Operation extends "help"
 
 export type ToolkitResultFor<Operation extends UlwLoopOperation> = ResultFor<Operation>;
 export type ToolkitResponseFor<Operation extends UlwLoopOperation> =
-	| ToolkitSuccess<Operation, ResultFor<Operation>>
-	| ToolkitFailure<Operation>;
+	ToolkitSuccess<Operation, ResultFor<Operation>> | ToolkitFailure<Operation>;
 export type ToolkitOperationResponse = {
 	[Operation in UlwLoopOperation]: ToolkitResponseFor<Operation>;
 }[UlwLoopOperation];

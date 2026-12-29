@@ -31,6 +31,7 @@ export { createIdleReclaimerScheduler, defaultIdleReclaimerScheduler } from "./i
 
 const DEFAULT_ORPHAN_KILL_DELAY_MS = 5_000
 const DEFAULT_HOST_CLOSE_TIMEOUT_MS = 10_000
+const DEFAULT_FALLBACK_HANDOFF_CLOSE_GRACE_MS = 50_000
 
 export type LifecycleContext = {
   // Captures one startup generation; shutdown or its caller's abort permanently invalidates it.
@@ -65,6 +66,7 @@ export type LifecycleContext = {
   readonly hostRetry: HostSessionRetryPolicy
   readonly hostEndpoint: HostEndpointPort
   readonly hostCloseTimeoutMs: number
+  readonly fallbackHandoffCloseGraceMs: number
   readonly isolation: IsolationRuntime | undefined
   readonly isolationProbe: OwnerProbe | undefined
 }
@@ -119,6 +121,7 @@ export function resolveContext(deps: LifecycleDeps): LifecycleContext {
     hostRetry: deps.hostRetry ?? DEFAULT_HOST_SESSION_RETRY_POLICY,
     hostEndpoint: deps.hostEndpoint,
     hostCloseTimeoutMs: deps.hostCloseTimeoutMs ?? DEFAULT_HOST_CLOSE_TIMEOUT_MS,
+    fallbackHandoffCloseGraceMs: deps.fallbackHandoffCloseGraceMs ?? DEFAULT_FALLBACK_HANDOFF_CLOSE_GRACE_MS,
     isolation: deps.isolation,
     isolationProbe: deps.isolationProbe,
   }

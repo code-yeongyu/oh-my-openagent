@@ -1,3 +1,4 @@
+import { inheritedRuntimeArgs } from "@oh-my-opencode/utils/inherited-runtime-args"
 import { existsSync, readFileSync } from "node:fs"
 import { createRequire } from "node:module"
 import { basename, dirname, join, sep } from "node:path"
@@ -5,7 +6,12 @@ import { fileURLToPath } from "node:url"
 
 import type { RpcRunnerSpec } from "../types"
 import { rpcChildAncestry } from "../child-ancestry"
-import { engineAcceptsSpawnedBy } from "../engine-spawned-by"
+import {
+  engineAcceptsSpawnedBy,
+  engineRefusesProviderRequestsAt,
+  PROVIDER_REFUSAL_MIN_ENGINE_VERSION,
+} from "../engine-spawned-by"
+import { ancestryUnrecordedRefusal, engineCannotEnforceRefusal } from "../ancestry-refusal"
 import { asSenpiThinkingLevel } from "../../senpi/thinking-level"
 import { personaArgs } from "./persona-args"
 import {
@@ -66,7 +72,8 @@ export type RpcSpawnRuntime = {
   // When omitted or unreadable, the parity check is skipped (candidates are accepted). It is also the
   // launched engine's version when the child runs the compiled engine or the rpc-entry fallback.
   readonly engineVersion?: string
-  // Optional diagnostics for rejected PATH/sibling candidates. Defaults to a no-op.
+  // Diagnostics for rejected PATH/sibling candidates and a dropped --spawned-by. RpcProcessRunner routes them to
+  // its own onWarning, the adapter's notice sink; a direct caller that omits it gets none.
   readonly onWarning?: (message: string) => void
 }
 
@@ -85,7 +92,7 @@ export function resolveChildSessionDir(stateDir: string, taskId: string): string
  * the parent-only question tools, then ONLY the threaded `-e` extensions, then the
  * threaded `--model` so the separate process resolves the requested provider/modelId.
  */
-function isDagOwnedChild(spec: RpcRunnerSpec): boolean {
+export function isDagOwnedChild(spec: RpcRunnerSpec): boolean {
   if (basename(dirname(spec.state_dir)) !== "children" || basename(spec.state_dir) !== spec.task_id) return false
   const stateDir = dirname(dirname(spec.state_dir))
   const record = JSON.parse(readFileSync(join(stateDir, "tasks", `${spec.task_id}.json`), "utf8")) as unknown
@@ -94,13 +101,17 @@ function isDagOwnedChild(spec: RpcRunnerSpec): boolean {
   return typeof owner === "object" && owner !== null && "kind" in owner && owner.kind === "dag"
 }
 
+function resolveEffectiveExtensions(spec: RpcRunnerSpec): readonly string[] {
+  // The OMO launcher prepends its own extension before user/provider entries. DAG-owned tasks drop
+  // that first entry so neither the admission probe nor the detached child can boot another task
+  // engine, while provider extensions and every non-DAG extension list remain unchanged.
+  const extensions = spec.extensions ?? []
+  return isDagOwnedChild(spec) ? extensions.slice(1) : extensions
+}
+
 export function buildChildArgs(spec: RpcRunnerSpec): readonly string[] {
   const args: string[] = ["--no-extensions", "--no-ask-user"]
-  // The OMO launcher prepends its own extension before user/provider entries. DAG-owned tasks drop
-  // that first entry so the detached child cannot boot a task engine, while provider extensions
-  // and every non-DAG child's extension list remain unchanged.
-  const extensions = isDagOwnedChild(spec) ? (spec.extensions ?? []).slice(1) : (spec.extensions ?? [])
-  for (const entry of extensions) {
+  for (const entry of resolveEffectiveExtensions(spec)) {
     if (entry.length > 0) args.push("--extension", entry)
   }
   if (spec.model !== undefined && spec.model.length > 0) {
@@ -117,7 +128,7 @@ export function buildChildArgs(spec: RpcRunnerSpec): readonly string[] {
 
 export function buildModelCatalogArgs(spec: RpcRunnerSpec): readonly string[] {
   const args: string[] = ["--no-extensions"]
-  for (const entry of spec.extensions ?? []) {
+  for (const entry of resolveEffectiveExtensions(spec)) {
     if (entry.length > 0) args.push("--extension", entry)
   }
   args.push("--no-skills", "--no-prompt-templates", "--no-context-files", "--list-models")
@@ -226,8 +237,30 @@ export function buildRpcSpawn(spec: RpcSpawnSpec, runtime?: Partial<RpcSpawnRunt
   const spawnedBy = rpcChildAncestry(spec)
   // Only an engine that proves it accepts the flag receives it; an older one may refuse to boot on it.
   const { launcher, engineVersion } = resolveSenpiLaunchTarget(resolved)
-  const ancestryArgs =
-    engineAcceptsSpawnedBy(engineVersion) && spawnedBy !== undefined ? ["--spawned-by", JSON.stringify(spawnedBy)] : []
+  const accepts = engineAcceptsSpawnedBy(engineVersion)
+  const ancestryArgs = accepts && spawnedBy !== undefined ? ["--spawned-by", JSON.stringify(spawnedBy)] : []
+  // A Windows npm shim launches Node with the Senpi CLI as its first argument: name the CLI, whose version this is.
+  const target = () =>
+    launcher !== null ? (launcher.prefixArgs.at(-1) ?? launcher.command) : resolved.resolveRpcEntry()
+  if (spec.requireAncestry === true && ancestryArgs.length === 0) {
+    throw ancestryUnrecordedRefusal(
+      spawnedBy === undefined
+        ? "the child has no parent session to record"
+        : `${target()} (engine version ${engineVersion ?? "unknown"}) does not accept --spawned-by`,
+    )
+  }
+  // The launched engine, not this process's, decides whether the child can hold task.allowedProviders (omo#16617).
+  if (spec.requireAncestry === true && !engineRefusesProviderRequestsAt(engineVersion)) {
+    throw engineCannotEnforceRefusal(
+      `${target()} (engine version ${engineVersion ?? "unknown"}) predates senpi ${PROVIDER_REFUSAL_MIN_ENGINE_VERSION} and cannot refuse a provider request`,
+    )
+  }
+  // The host path logs its drop; this one names the launch target so a dropped ancestry is diagnosable (#11352).
+  if (!accepts && spawnedBy !== undefined) {
+    resolved.onWarning?.(
+      `senpi-task: launching ${target()} without --spawned-by: its engine version (${engineVersion ?? "unknown"}) does not accept it`,
+    )
+  }
   if (launcher !== null) {
     return {
       command: launcher.command,
@@ -238,7 +271,7 @@ export function buildRpcSpawn(spec: RpcSpawnSpec, runtime?: Partial<RpcSpawnRunt
   }
   return {
     command: resolved.execPath,
-    args: [resolved.resolveRpcEntry(), ...childArgs, ...ancestryArgs],
+    args: [...inheritedRuntimeArgs(), resolved.resolveRpcEntry(), ...childArgs, ...ancestryArgs],
     cwd: spec.cwd,
     env,
   }
@@ -259,5 +292,5 @@ export function buildRpcModelCatalogSpawn(spec: RpcSpawnSpec, runtime?: Partial<
     }
   }
   const cliEntry = join(dirname(resolved.resolveRpcEntry()), "cli.js")
-  return { command: resolved.execPath, args: [cliEntry, ...childArgs], cwd: spec.cwd, env }
+  return { command: resolved.execPath, args: [...inheritedRuntimeArgs(), cliEntry, ...childArgs], cwd: spec.cwd, env }
 }

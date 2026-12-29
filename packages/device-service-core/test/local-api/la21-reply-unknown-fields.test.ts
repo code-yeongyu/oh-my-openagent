@@ -64,6 +64,7 @@ const answers = {
   "delivery.pending": {},
   "delivery.drained": { kept: false },
   "peer.admitted": { admitted: true },
+  "machine.batch": { batch_id: COMMAND_ID },
 } satisfies { readonly [T in OmoSentRequestType]: ResponseData[T] } & { readonly [T in RequestType]?: ResponseData[T] }
 const answerRows = Object.entries(answers) as [RequestType, unknown][]
 const response = (data: unknown) => ({ id: "r1", type: "response", ok: true, data })

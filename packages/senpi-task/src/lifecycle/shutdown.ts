@@ -120,7 +120,7 @@ export async function suspendHandle(
   }
   if (handle.kind === "rpc")
     await bestEffort(handle.task_id, "terminate", () =>
-      withinTeardownBudget(context.teardownStepDeadline, target, "terminate", () => handle.terminate()),
+      withinTeardownBudget(context.teardownStepDeadline, target, "terminate", () => handle.terminate({ park: true })),
     )
   try {
     await withinTeardownBudget(context.teardownStepDeadline, target, "dispose", () => handle.dispose())

@@ -1,53 +1,23 @@
-# src/tools/background-task/ — Background Task Tool Wrappers
+# Background task tools
 
-**Generated:** 2026-05-15
+The `background_output` and `background_cancel` tools. Task state and execution belong to `BackgroundManager` in `src/features/background-agent/`; this directory only reads from it, cancels through it and formats results.
 
-## OVERVIEW
+`create-background-task.ts` is a third factory that launches a task. It is not registered. Agents launch background work through `task` or `call_omo_agent`.
 
-28 files. Tool-layer wrappers for `background_output` and `background_cancel`. Does NOT implement the background execution engine — that lives in `src/features/background-agent/`. This directory provides the LLM-facing tool interface.
+## `background_output`
 
-## THREE TOOLS
+- `task_id` is the background task ID (`bg_...`), not a session ID (`ses_...`). A session ID gets an error that points to `session_read`.
+- `block=true` waits for the task to finish. `timeout` is in milliseconds: 60000 by default, 600000 at most. On timeout it returns the latest status with a note.
+- `full_session=true` returns the session messages. `message_limit`, `since_message_id`, `from_end`, `include_thinking`, `include_tool_results` and `thinking_max_chars` apply only in that mode.
+- While a task is active, a full-session read always includes thinking and tool results.
+- Without `full_session`, a completed task returns only output that has not been read before. Use `full_session=true` to read it again.
 
-| Tool | Factory | Purpose |
-|------|---------|---------|
-| `background_output` | `createBackgroundOutput` | Get results from a running/completed background task |
-| `background_cancel` | `createBackgroundCancel` | Cancel running task(s) |
-| `createBackgroundTask` | internal | Shared factory used by both |
+## `background_cancel`
 
-## KEY FILES
+- Pass `taskId` or `all=true`. `all` cancels running and pending tasks of every descendant of the calling session.
+- Cancelling suppresses the completion notification.
 
-| File | Purpose |
-|------|---------|
-| `create-background-output.ts` | `background_output` tool: fetch task results by task_id |
-| `create-background-cancel.ts` | `background_cancel` tool: cancel by taskId or all=true |
-| `create-background-task.ts` | Shared tool factory with common params |
-| `clients.ts` | Client interfaces for background output and cancel |
-| `session-messages.ts` | Fetch session messages from OpenCode |
-| `full-session-format.ts` | Format full session output (messages, thinking blocks) |
-| `task-result-format.ts` | Format task result for LLM consumption |
-| `task-status-format.ts` | Format task status (running/completed/error) |
-| `message-dir.ts` | Temp directory for message exchange |
-| `truncate-text.ts` | Truncate large output to fit context |
-| `time-format.ts` | Human-readable duration formatting |
-| `delay.ts` | Polling delay utility |
-| `types.ts` | `BackgroundTaskOptions`, result/status types |
-| `constants.ts` | Timeout defaults, polling intervals |
+## Rules
 
-## BACKGROUND OUTPUT MODES
-
-```
-background_output(task_id, block=false)  → check current status/result
-background_output(task_id, block=true)   → wait until complete (timeout default: 120s)
-background_output(task_id, full_session=true) → return full session transcript
-background_output(task_id, message_limit=N) → last N messages only
-background_output(task_id, include_thinking=true) → include thinking blocks
-```
-
-## RELATIONSHIP TO BACKGROUND ENGINE
-
-```
-tools/background-task/  ← LLM tool interface
-features/background-agent/  ← execution engine (BackgroundManager)
-```
-
-`createBackgroundOutput` queries `BackgroundManager.getTask(task_id)` — it does not manage task state.
+- Wrap SDK calls made while formatting output in `withSdkCallTimeout` (5 s). A stuck `session.messages` call would otherwise hang the parent agent's tool call forever.
+- A missing `bg_...` ID is looked up a second time after 100 ms before the tool reports it as not found.

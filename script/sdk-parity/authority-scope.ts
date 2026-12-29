@@ -1,10 +1,10 @@
+import { CODE_REGISTRY } from "../../packages/omo-senpi/src/components/omo-sdk/contract/code-namespaces"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
+import { scenarioInputAccepts } from "../../packages/omo-senpi/test-support/scenario-input-accepts"
 
 import {
   GATED,
-  inputAccepts,
-  OMO_CODE_REGISTRY,
   PORT_OPERATIONS,
   ROOT_CALLS,
   SOURCE_CODES,
@@ -33,7 +33,6 @@ export const securityDesign = readFileSync(join(REPO_ROOT, "docs/reference/omo-s
 /** P1a's rows that carry a field this slice typed, with those fields. */
 const SHARED: Readonly<Record<string, readonly string[]>> = {
   "threads.send": ["author"],
-  "threads.sendAndFollow": ["author"],
   "threads.create": ["launch_spec", "prompt"],
   "threads.extensions.register": ["sessionCallable"],
   "daemon.ensure": ["launch_spec", "mcp_presenter_enforcement"],
@@ -63,10 +62,10 @@ export const sliceContract: Contract = {
   ports: PORT_OPERATIONS,
   sections: [],
   rootOptions: [],
-  registry: OMO_CODE_REGISTRY,
+  registry: CODE_REGISTRY,
   heldCodes: {},
   sourceCodes: SOURCE_CODES,
-  accepts: (call, input) => inputAccepts(call, input),
+  accepts: (call, input, exempt) => scenarioInputAccepts(call, input, exempt),
   ahead: TYPED_AHEAD_INPUTS,
 }
 export const sliceInputContract: Contract = { ...sliceContract, calls: fullCalls }

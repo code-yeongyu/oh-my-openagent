@@ -47,25 +47,12 @@ export function conflictingWindow(value: ThreadReadInput): ThreadToolResult | un
   )
 }
 
-/** A receipt read (delivery_id) has no messages, so a window field on it is refused rather than dropped (#15073). */
-export function receiptWindowRefusal(value: object): ThreadToolResult | undefined {
-  const field = (["limit", "from_start", "cursor", "wait_ms"] as const).find(
-    (name) => (value as Record<string, unknown>)[name] !== undefined,
-  )
-  if (field === undefined) return undefined
-  return failure(
-    "invalid_arguments",
-    `${field} shapes a transcript read, and delivery_id reads one delivery's receipt, which has no messages. Nothing was done.`,
-    `Read the receipt with thread and delivery_id only, or read the transcript without delivery_id.`,
-    { field, conflicts_with: "delivery_id" },
-  )
-}
-
 /** `wait_ms: 0` reads at once, and the answer's wait says no wait ran (#15073). */
 export const NOT_WAITED: ThreadWaitOutcome = { outcome: "not_waited", status: "wait_ms_zero", waited_ms: 0 }
 
 /** A `limit` over the ceiling reads the ceiling, and the answer says so (#15146). */
 export function withReduced(result: ThreadToolResult, value: ThreadReadInput): ThreadToolResult {
-  if (result.kind !== "ok" || value.limit === undefined || value.limit <= THREAD_TAIL_MAX_ITEMS) return result
+  if (result.kind !== "ok" || !("items" in result) || value.limit === undefined || value.limit <= THREAD_TAIL_MAX_ITEMS)
+    return result
   return { ...result, reduced: { limit: { requested: value.limit, used: THREAD_TAIL_MAX_ITEMS } } }
 }

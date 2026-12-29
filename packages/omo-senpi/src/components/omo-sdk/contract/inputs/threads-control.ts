@@ -6,20 +6,20 @@ import {
   ThreadHandoffParams,
   ThreadInterruptParams,
   ThreadRenameParams,
+  ThreadRestartParams,
+  ThreadRetractParams,
   ThreadSendParams,
   ThreadSetModelParams,
   ThreadSetReasoningParams,
   threadToolParamSchemas,
 } from "../../../thread/contracts/params"
-import { AliasName, Attachments, DeadlineMs, Thread } from "./thread-fields"
+import { Attachments, Thread } from "./thread-fields"
 import { Author, LaunchSpec, SessionCallable } from "./threads-authority"
 
 // The writing and control calls of first-party design 6.2, over the tool schemas themselves. The inputs that carry a
 // principal or a launch option (`author`, `launch_spec`, an extension's session-callable operations) are slice P1a-s's,
 // from inputs/threads-authority.ts.
 export const ThreadsSend = Type.Object({ ...ThreadSendParams.properties, attachments: Attachments, author: Author })
-
-export const ThreadsSendAndFollow = Type.Object({ ...ThreadsSend.properties, deadline_ms: DeadlineMs })
 
 /** The first message: the tool's string, or the object form of 6.2 (the remote module's `first`). */
 const FirstPrompt = Type.Optional(
@@ -48,10 +48,15 @@ export const ThreadsResume = Type.Object({
 
 export const ThreadsInterrupt = ThreadInterruptParams
 
+export const ThreadsRestart = ThreadRestartParams
+
+export const ThreadsRetract = ThreadRetractParams
+
 export const ThreadsClose = threadToolParamSchemas.thread_close
 
 export const ThreadsUnload = Type.Object({
   thread: Thread,
+  idempotency_key: ThreadInterruptParams.properties.idempotency_key,
   interrupt: Type.Optional(Type.Boolean()),
   force: Type.Optional(Type.Boolean()),
   clear_queue: Type.Optional(Type.Boolean()),
@@ -81,15 +86,6 @@ export const ThreadsSetModel = ThreadSetModelParams
 export const ThreadsSetReasoning = ThreadSetReasoningParams
 
 export const ThreadsRename = ThreadRenameParams
-
-export const ThreadsAliasesResolve = Type.Object({ alias: AliasName })
-
-export const ThreadsAliasesSet = Type.Object({
-  ...Type.Pick(ThreadRenameParams, ["thread"]).properties,
-  ...Type.Required(Type.Pick(ThreadRenameParams, ["alias"])).properties,
-})
-
-export const ThreadsAliasesClear = Type.Object({ thread: Type.String({ minLength: 1 }) })
 
 export const ThreadsArchive = threadToolParamSchemas.thread_archive
 

@@ -2,14 +2,15 @@
 // window was stamped when the enumeration started, so its answer arrived already expired: the next view enumerated
 // again, and a caller arriving while it ran started a second one. A send paid one enumeration per view.
 import { describe, expect, test } from "bun:test"
+import { EventEmitter } from "node:events"
 import { resolve } from "node:path"
 
-import {
-  createLiveThreadSurface,
-  HOST_ENDPOINTS_CACHE_TTL_MS,
-  HOST_ENDPOINTS_ENUMERATION_DEADLINE_MS,
-  type HostEndpointReport,
-} from "./live-surface"
+import { createLiveThreadSurface } from "./live-surface"
+import { createSurfaceDialer } from "./live-surface-dial"
+import { HOST_ENDPOINTS_CACHE_TTL_MS, HOST_ENDPOINTS_ENUMERATION_DEADLINE_MS } from "./live-surface-enumeration"
+import type { HostEndpointReport } from "./live-surface-host-status"
+import { createEndpointLister } from "./live-surface-listing"
+import { awaitWithinTestBudget } from "../../../../../test-support/test-deadline"
 
 const SLOW_ENUMERATION_MS = HOST_ENDPOINTS_CACHE_TTL_MS + 1_000
 
@@ -43,19 +44,6 @@ function slowHost(firstAnswer: readonly HostEndpointReport[] = []) {
       for (const done of pending.splice(0)) done()
     },
     enumerating: () => pending.length > 0,
-  }
-}
-
-/** Circuit breaker only: a call that waits on the stuck enumeration fails here instead of hanging the run. */
-async function within<T>(work: Promise<T>, label: string): Promise<T> {
-  let timer: ReturnType<typeof setTimeout> | undefined
-  const breaker = new Promise<never>((_, fail) => {
-    timer = setTimeout(() => fail(new Error(`waited 5s for ${label}, it never settled`)), 5_000)
-  })
-  try {
-    return await Promise.race([work, breaker])
-  } finally {
-    clearTimeout(timer)
   }
 }
 
@@ -122,7 +110,10 @@ describe("live thread surface endpoint cache", () => {
     try {
       // when
       host.advance(10 * 60_000)
-      const fresh = await within(host.surface.listView({ offline: true }), "a view behind a stuck enumeration")
+      const fresh = await awaitWithinTestBudget(
+        host.surface.listView({ offline: true }),
+        "a view behind a stuck enumeration",
+      )
 
       // then
       expect(host.calls()).toBe(2)
@@ -148,7 +139,7 @@ describe("live thread surface endpoint cache", () => {
       for (let turn = 0; turn < 20; turn++) await Promise.resolve()
       const sharedCalls = host.calls()
       host.advance(1)
-      await within(host.surface.listView({ offline: true }), "a view at the enumeration deadline")
+      await awaitWithinTestBudget(host.surface.listView({ offline: true }), "a view at the enumeration deadline")
 
       // then
       expect(sharedCalls).toBe(1)
@@ -170,7 +161,7 @@ describe("live thread surface endpoint cache", () => {
       await untilEnumerating(host)
       try {
         // when
-        const target = await within(
+        const target = await awaitWithinTestBudget(
           host.surface.listTarget("durable-13009", {
             kind,
             socket: "/tmp/omo-enum-cache-owner.sock",
@@ -263,7 +254,10 @@ describe("live thread surface endpoint cache", () => {
         // when
         const other = sharedHost(enumerations, "/tmp/omo-enum-shared-a")
         other.advance(HOST_ENDPOINTS_ENUMERATION_DEADLINE_MS)
-        await within(other.surface.listView({ offline: true }), "a second session behind a stuck shared enumeration")
+        await awaitWithinTestBudget(
+          other.surface.listView({ offline: true }),
+          "a second session behind a stuck shared enumeration",
+        )
 
         // then
         expect(other.counter.calls).toBe(1)
@@ -345,7 +339,10 @@ describe("live thread surface endpoint cache", () => {
       const old = surface.listView({ offline: true })
       for (let turn = 0; turn < 100 && calls === 0; turn++) await Promise.resolve()
       clock += HOST_ENDPOINTS_ENUMERATION_DEADLINE_MS
-      await within(surface.listView({ offline: true }), "the view that replaced the abandoned enumeration")
+      await awaitWithinTestBudget(
+        surface.listView({ offline: true }),
+        "the view that replaced the abandoned enumeration",
+      )
 
       // when
       releaseOld()
@@ -400,7 +397,7 @@ describe("live thread surface endpoint cache", () => {
       const old = waiting.listView({ offline: true })
       for (let turn = 0; turn < 100 && calls === 0; turn++) await Promise.resolve()
       clock += HOST_ENDPOINTS_ENUMERATION_DEADLINE_MS
-      await within(surfaceOf([]).listView({ offline: true }), "the other surface's newer enumeration")
+      await awaitWithinTestBudget(surfaceOf([]).listView({ offline: true }), "the other surface's newer enumeration")
 
       // when
       releaseOld()
@@ -473,16 +470,161 @@ describe("live thread surface endpoint cache", () => {
         )
 
       // when
-      await within(surfaceFor("/tmp/omo-enum-a", "/bin/true").listView({ offline: true }), "a view of agent dir a")
-      await within(
+      await awaitWithinTestBudget(
+        surfaceFor("/tmp/omo-enum-a", "/bin/true").listView({ offline: true }),
+        "a view of agent dir a",
+      )
+      await awaitWithinTestBudget(
         surfaceFor("/tmp/omo-enum-a", "/bin/false").listView({ offline: true }),
         "a second view of agent dir a",
       )
       const shared = enumerations.size
-      await within(surfaceFor("/tmp/omo-enum-b", "/bin/true").listView({ offline: true }), "a view of agent dir b")
+      await awaitWithinTestBudget(
+        surfaceFor("/tmp/omo-enum-b", "/bin/true").listView({ offline: true }),
+        "a view of agent dir b",
+      )
 
       // then
       expect([shared, enumerations.size]).toEqual([1, 2])
+    })
+
+    test("#given expired agent-dir enumerations in a shared map #when a fresh enumeration runs #then expired entries are swept instead of accumulating", async () => {
+      const enumerations = new Map<string, never>()
+      let clock = 1_000
+      const listDir = async (agentDir: string) => {
+        const surface = createLiveThreadSurface(
+          {} as never,
+          {
+            env: { SENPI_RPC_SOCKET: "/tmp/omo-enum-cache-missing.sock", OMO_CODING_AGENT_DIR: agentDir },
+            exists: () => false,
+            registry: async () => [],
+            now: () => clock,
+            monotonic: () => clock,
+            enumerations,
+            statusAll: async (): Promise<readonly HostEndpointReport[]> => [],
+          } as never,
+        )
+        await surface.listView({ offline: true })
+      }
+      for (let i = 0; i < 40; i++) await listDir(`/tmp/omo-enum-expired-${i}`)
+      expect(enumerations.size).toBe(40)
+
+      clock += HOST_ENDPOINTS_CACHE_TTL_MS + 1
+      await listDir("/tmp/omo-enum-fresh")
+      expect(enumerations.size).toBe(1)
+    })
+
+    test("#given a retired or dead TUI socket #when a later listing drops it and the path is later reused #then dialer caches prune retired sockets and re-probe the new TUI capabilities", async () => {
+      const legacy = "/tmp/omo-prune-legacy.sock"
+      const tuiSocket = "/tmp/t-0123456789abcdef.sock"
+      const secret = Buffer.alloc(32, 1)
+      let version = "1.0.0"
+      let commands: string[] = ["list_sessions", "get_protocol_info"]
+      let protocolProbes = 0
+      let active: readonly {
+        readonly socket: string
+        readonly paths: readonly string[]
+        readonly claimDirs: readonly string[]
+        readonly kind: "tui" | "rpc_host"
+        readonly verdict: Record<string, never>
+      }[] = [{ socket: tuiSocket, paths: [], claimDirs: [], kind: "tui", verdict: {} }]
+
+      const fakeConnect = () => {
+        const socket = new EventEmitter() as EventEmitter & {
+          write: (chunk: Uint8Array | string) => boolean
+          destroy: () => void
+          end: () => void
+        }
+        let buf = ""
+        let authed = false
+        socket.write = (chunk: Uint8Array | string) => {
+          if (!authed && chunk instanceof Uint8Array && chunk.byteLength === secret.byteLength) {
+            authed = true
+            return true
+          }
+          buf += typeof chunk === "string" ? chunk : Buffer.from(chunk).toString("utf8")
+          for (let nl = buf.indexOf("\n"); nl >= 0; nl = buf.indexOf("\n")) {
+            const line = buf.slice(0, nl)
+            buf = buf.slice(nl + 1)
+            if (!line.trim()) continue
+            const req = JSON.parse(line) as { id?: string; type: string }
+            if (req.type === "get_protocol_info") {
+              protocolProbes += 1
+              queueMicrotask(() =>
+                socket.emit(
+                  "data",
+                  Buffer.from(
+                    JSON.stringify({
+                      type: "response",
+                      id: req.id,
+                      command: req.type,
+                      success: true,
+                      data: { engineVersion: version, commands },
+                    }) + "\n",
+                  ),
+                ),
+              )
+            } else if (req.type === "list_sessions") {
+              queueMicrotask(() =>
+                socket.emit(
+                  "data",
+                  Buffer.from(
+                    JSON.stringify({
+                      type: "response",
+                      id: req.id,
+                      command: req.type,
+                      success: true,
+                      data: {
+                        sessions: [{ sessionId: "s-1", durableSessionId: "d-1", status: "idle", activity: "idle" }],
+                      },
+                    }) + "\n",
+                  ),
+                ),
+              )
+            }
+          }
+          return true
+        }
+        socket.destroy = () => undefined
+        socket.end = () => undefined
+        queueMicrotask(() => socket.emit("connect"))
+        return socket as never
+      }
+
+      const dialer = createSurfaceDialer({
+        connect: fakeConnect,
+        legacy,
+        env: {},
+        exists: (path) => path === tuiSocket,
+        platform: "linux",
+        readSecret: () => secret,
+        keyRoot: undefined,
+      })
+      const lister = createEndpointLister(dialer, async () => active, {
+        now: () => 1_000,
+        readSecret: () => secret,
+        reportTuiFailure: () => undefined,
+      })
+
+      dialer.kinds.set(resolve(tuiSocket), "tui")
+      const first = await lister.listView({ offline: true })
+      expect(first.sessions[0]).toMatchObject({ engine_version: "1.0.0" })
+      expect(protocolProbes).toBe(1)
+
+      // TUI socket retires and disappears from enumeration.
+      active = []
+      await lister.listView({ offline: true })
+      expect(dialer.kinds.has(resolve(tuiSocket))).toBe(false)
+      expect(dialer.tuiVersions.has(resolve(tuiSocket))).toBe(false)
+
+      // A newer TUI process reuses the socket path with updated version and commands.
+      version = "2.0.0"
+      commands = ["list_sessions", "get_protocol_info", "set_session_name"]
+      active = [{ socket: tuiSocket, paths: [], claimDirs: [], kind: "tui", verdict: {} }]
+      const second = await lister.listView({ offline: true })
+      expect(protocolProbes).toBe(2)
+      expect(second.sessions[0]).toMatchObject({ engine_version: "2.0.0" })
+      expect(second.sessions[0]?.controls).toContain("rename")
     })
   })
 })

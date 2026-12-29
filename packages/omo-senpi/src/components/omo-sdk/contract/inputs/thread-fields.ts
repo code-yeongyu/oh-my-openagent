@@ -43,5 +43,3 @@ export const Attachments = Type.Optional(
     { minItems: 1 },
   ),
 )
-
-export const AliasName = Type.String({ minLength: 1, maxLength: 64 })

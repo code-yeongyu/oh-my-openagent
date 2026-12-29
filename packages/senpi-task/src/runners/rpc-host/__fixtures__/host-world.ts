@@ -14,12 +14,11 @@ import { createRpcManagedRunner } from "../../../manager/runner"
 import type { ChildPlanner, StartResult } from "../../../manager/types"
 import type { TaskRecord } from "../../../state"
 import { createTaskRecordStore, type TaskRecordStore } from "../../../store"
-import { RpcHostRunner } from "../../rpc-host"
 import type { RpcRunnerSpec } from "../../types"
 import { closeHostSession } from "../close"
 import { HostSessionClient } from "../session-client"
+import { ClosingHostRunner } from "./closing-host-runner"
 import { startFakeHost, type FakeHost, type FakeHostOptions } from "./fake-host"
-import { FAKE_HOST_KEY_ROOT } from "./fake-host-key-root"
 import { listFakeHostSessions, probeFakeHost } from "./fake-host-probe"
 import { fakeCloseChannel, fakeFallbackRunner } from "./host-world-ports"
 import type { ManualRecoveryClock } from "./manual-recovery-clock"
@@ -104,15 +103,20 @@ export function hostSuiteSettings(overrides: Record<string, unknown> = {}): OmoT
 export async function startHostWorld(options: FakeHostOptions = {}): Promise<HostWorld> {
   const host = await startFakeHost({ transcripts: true, ...options })
   const projectDir = mkdtempSync(join(tmpdir(), "dh-world-"))
-  const parents: ParentSession[] = []
+  const parents: ConnectedParent[] = []
   let cleanedUp: Promise<void> | undefined
   const cleanup = (): Promise<void> => {
     cleanedUp ??= (async () => {
       // Detach every live child BEFORE the daemon goes away, so no late outcome writes into a
       // store directory this cleanup is about to delete.
       for (const parent of parents.splice(0)) {
+        // As in the session shutdown bridge, stop admissions before suspension releases a
+        // lane. Otherwise a queued sibling can create its transcript after this world is gone.
+        await parent.manager.settleLaunchesForShutdown?.(0)
         await parent.lifecycle.suspendOnSessionShutdown({ parentSessionId: parent.sessionId, reason: "suite_cleanup" })
         parent.lifecycle.dispose?.()
+        // A handle whose record a case parked itself is no longer among the residents suspended above.
+        await parent.closeHandles()
       }
       await host.stop()
       rmSync(projectDir, { recursive: true, force: true })
@@ -126,7 +130,13 @@ export async function startHostWorld(options: FakeHostOptions = {}): Promise<Hos
     host,
     projectDir,
     connect: (sessionId, parentOptions = {}) => {
-      const parent = connectParent({ sessionId, projectDir, socketPath: host.socketPath, options: parentOptions })
+      const parent = connectParent({
+        sessionId,
+        projectDir,
+        socketPath: host.socketPath,
+        keyRoot: host.keyRoot,
+        options: parentOptions,
+      })
       parents.push(parent)
       return parent
     },
@@ -139,15 +149,20 @@ export async function startHostWorld(options: FakeHostOptions = {}): Promise<Hos
   }
 }
 
+interface ConnectedParent extends ParentSession {
+  closeHandles(): Promise<void>
+}
+
 interface ConnectParentInput {
   readonly sessionId: string
   readonly projectDir: string
   readonly socketPath: string
+  readonly keyRoot: string
   readonly options: ParentOptions
 }
 
-function connectParent(input: ConnectParentInput): ParentSession {
-  const { sessionId, projectDir, socketPath } = input
+function connectParent(input: ConnectParentInput): ConnectedParent {
+  const { sessionId, projectDir, socketPath, keyRoot } = input
   const backing = createTaskRecordStore(ownedTaskState(projectDir))
   const recovery = input.options.liveRecovery?.attach(backing, sessionId)
   const store = recovery?.store ?? backing
@@ -155,7 +170,7 @@ function connectParent(input: ConnectParentInput): ParentSession {
   const warnings: string[] = []
   const waits: number[] = []
   const fallback = fakeFallbackRunner()
-  const runner = new RpcHostRunner({
+  const runner = new ClosingHostRunner({
     policy: "upgrade",
     agentDir: join(projectDir, "agent"),
     storeDir: store.stateDir,
@@ -181,7 +196,7 @@ function connectParent(input: ConnectParentInput): ParentSession {
       }),
     createClient: (socket) =>
       new HostSessionClient({
-        keyRoot: FAKE_HOST_KEY_ROOT,
+        keyRoot,
         socketPath: socket,
         ports: { probeProtocolInfo: () => probeFakeHost(socket) },
       }),
@@ -232,13 +247,14 @@ function connectParent(input: ConnectParentInput): ParentSession {
     ...(input.options.hostPid === undefined ? {} : { hostPid: input.options.hostPid }),
     hostSessionProbe:
       input.options.productionProbe === true
-        ? defaultHostSessionProbe(FAKE_HOST_KEY_ROOT)
+        ? defaultHostSessionProbe(keyRoot)
         : createHostSessionProbe({
             daemonReachable: async (socket) => (await probeFakeHost(socket)) !== undefined,
             liveSessionPaths: (socket) => listFakeHostSessions(socket, { includeWorkers: true }),
           }),
     hostSessionClose: async (request) => {
-      await closeHostSession(request, { createChannel: fakeCloseChannel })
+      const result = await closeHostSession(request, { createChannel: (socket) => fakeCloseChannel(socket, keyRoot) })
+      if (result !== "closed") throw new Error("The host did not confirm the session close")
     },
     hostRetry: {
       maxDrainAttempts: input.options.maxDrainAttempts ?? 3,
@@ -259,6 +275,7 @@ function connectParent(input: ConnectParentInput): ParentSession {
   const records = (): readonly TaskRecord[] =>
     store.list().records.filter((record) => record.parent_session_id === sessionId)
   return {
+    closeHandles: () => runner.closeHandles(),
     sessionId,
     store,
     manager,

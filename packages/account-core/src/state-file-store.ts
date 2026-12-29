@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto"
 import { constants, type Stats } from "node:fs"
 import { lstat, mkdir, open, readdir, rename, rm } from "node:fs/promises"
 import { join } from "node:path"
+import { omoHomeDir } from "@oh-my-opencode/utils/home-directory"
 import { accountHome } from "./account-home"
 import { withCredentialLock } from "./credential-lock"
 import type { SealedStore } from "./keystore"
@@ -27,7 +28,7 @@ export class StateFileRefused extends Error {
   }
 }
 
-export const stateFileDirectory = (home: string): string => join(home, ".omo", ACCOUNT_STATE_DIR)
+export const stateFileDirectory = (home: string): string => join(omoHomeDir(process.env, home), ACCOUNT_STATE_DIR)
 
 const errnoCode = (error: unknown): string | undefined =>
   typeof error === "object" && error !== null && "code" in error && typeof error.code === "string"

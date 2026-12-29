@@ -94,6 +94,8 @@ export type TaskLifecycle = {
   readonly pendingRevivals?: PendingRevivals
   // A cancel of a daemon-hosted child this process holds no handle for (omo#11765): its confirmed end, and its retry driver.
   hostSessionCancel?: HostSessionCancelPort
+  // Retire recovery before shutdown can park a child while waiting for in-flight launches.
+  stopRecovery?(): void
   // Stop the unref'd idle resident reclaimer when its owning session is disposed.
   dispose?(): void
   admitResident(parentSessionId: string): Promise<AdmissionResult>

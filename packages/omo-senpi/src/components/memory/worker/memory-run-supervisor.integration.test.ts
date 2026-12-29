@@ -1,12 +1,17 @@
 import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test"
 import { spawn, spawnSync, type ChildProcess } from "node:child_process"
 import { existsSync } from "node:fs"
-import { readFile, readdir } from "node:fs/promises"
+import { readFile, readdir, writeFile } from "node:fs/promises"
 import { dirname, join } from "node:path"
 import { rmEfaultTolerant } from "../teardown.test-support"
 import { windowsTreeKillArgs } from "../../../../../memory-core/src/concurrency/windows-process-tree.mjs"
 import { makeSupervisorRun } from "./supervisor-manifest.test-support"
-import { advanceTestClock, createTestClock, waitForFilesystemState } from "./supervisor-test-signals"
+import {
+  advanceTestClock,
+  createTestClock,
+  splitSupervisorClocks,
+  waitForFilesystemState,
+} from "./supervisor-test-signals"
 
 // Each case drives a real supervisor, bootstrap, and model child - three spawned bun processes
 // plus git work. The 5s default is a fast-machine assumption, not a budget those subprocesses
@@ -50,7 +55,7 @@ interface Outcome {
 
 const makeRun = (options: Parameters<typeof makeSupervisorRun>[1]) => makeSupervisorRun(roots, options)
 
-function launchSupervisor(runDir: string): ChildProcess {
+function launchSupervisor(runDir: string, bootstrapClock?: string): ChildProcess {
   const clockPath = join(runDir, "clock-events")
   const child = spawn(process.execPath, [supervisorPath, runDir], {
     windowsHide: true,
@@ -61,6 +66,8 @@ function launchSupervisor(runDir: string): ChildProcess {
           ...process.env,
           OMO_MEMORY_SUPERVISOR_ALLOW_TEST_SEAMS: "1",
           OMO_MEMORY_SUPERVISOR_CLOCK_PATH: clockPath,
+          OMO_MEMORY_SUPERVISOR_TASKKILL_RUN_DIR: runDir,
+          ...(bootstrapClock && splitSupervisorClocks(bootstrapClock)),
         }
       : process.env,
   })
@@ -290,7 +297,7 @@ describe("memory run supervisor", () => {
     expect(JSON.parse(await readFile(join(runDir, "ledger.json"), "utf8"))).toMatchObject({ childPid })
   }, 60_000)
 
-  test("#given a child that exits during termination grace #when the absolute deadline arrives #then timeout is recorded without escalation", async () => {
+  test("#given a child that exits during termination grace #when the absolute deadline arrives #then timeout preserves the child's exit status", async () => {
     // given
     const runDir = await makeRun({ mode: "graceful", hardDeadlineAt: 2_000, terminationGraceMs: 2_000 })
     await createTestClock(runDir, 1_000)
@@ -300,7 +307,8 @@ describe("memory run supervisor", () => {
     const exit = waitForExit(supervisor)
     await waitForPath(join(runDir, "child-started.json"))
     await advanceClock(runDir, 2_000)
-    if (process.platform === "win32") await advanceClock(runDir, 4_000)
+    if (process.platform !== "win32") await waitForPath(join(runDir, "child-exit.json"))
+    await advanceClock(runDir, 4_000)
     const outcome = await readOutcome(runDir)
     await exit
 
@@ -311,6 +319,71 @@ describe("memory run supervisor", () => {
       expect(existsSync(join(runDir, "child-terminated.json"))).toBe(true)
     }
   }, 60_000)
+
+  // win32 tree-kills the model at the deadline, so a child cannot hold its exit there.
+  for (const observer of ["both", "bootstrap", "supervisor"] as const) {
+    test.skipIf(process.platform === "win32")(
+      `#given the deadline fired (${observer}) #when the clock steps back before the child closes #then both records retain timedOut`,
+      async () => {
+        // given: in the split cases only one observer ever sees 2000.
+        const runDir = await makeRun({ mode: "held-exit", hardDeadlineAt: 2_000, terminationGraceMs: 60_000 })
+        const clock = await createTestClock(runDir, 1_000)
+        const bootstrapClock = observer === "both" ? clock : await createTestClock(join(runDir, "bootstrap"), 1_000)
+        const supervisor = launchSupervisor(runDir, observer === "both" ? undefined : bootstrapClock)
+        const exit = waitForExit(supervisor)
+        await waitForPath(join(runDir, "child-started.json"))
+        const { childPid } = await waitForLedgerChild(runDir)
+        processGroups.add(childPid)
+
+        // when: the model's receipt alone cannot distinguish the guard's TERM from the bootstrap's.
+        const activeClock = observer === "supervisor" ? clock : bootstrapClock
+        await advanceTestClock(activeClock, 2_000)
+        const bootstrapTerm = `posix-SIGTERM-${childPid}.json`
+        if (observer === "supervisor") {
+          await waitForFilesystemState(
+            runDir,
+            async () =>
+              (await readdir(runDir)).some((name) => name.startsWith("posix-SIGTERM-") && name !== bootstrapTerm) ||
+              undefined,
+            WAIT_MS,
+            "supervisor's group TERM",
+          )
+        } else await waitForPath(join(runDir, bootstrapTerm))
+        await advanceTestClock(activeClock, 1_500)
+        await writeFile(join(runDir, "release-exit"), "")
+        const outcome = await readOutcome(runDir)
+        expect(await exit).toEqual({ code: 0, signal: null })
+        processGroups.delete(childPid)
+
+        // then
+        expect(existsSync(join(runDir, "child-terminated.json"))).toBe(true)
+        expect(JSON.parse(await readFile(join(runDir, "child-exit.json"), "utf8"))).toMatchObject({
+          code: 0,
+          signal: null,
+          timedOut: true,
+        })
+        expect(outcome.childExit).toEqual({ code: 0, signal: null })
+        expect(outcome.timedOut).toBe(true)
+      },
+    )
+  }
+
+  test.skipIf(process.platform === "win32")(
+    "#given a group TERM before the deadline #when the model closes #then neither record reports timeout",
+    async () => {
+      const runDir = await makeRun({ mode: "graceful", hardDeadlineAt: 2_000 })
+      await createTestClock(runDir, 1_000)
+      const exit = waitForExit(launchSupervisor(runDir))
+      await waitForPath(join(runDir, "child-started.json"))
+      const { childPid } = await waitForLedgerChild(runDir)
+      processGroups.add(childPid)
+      signalGroup(childPid, "SIGTERM")
+      expect(await exit).toEqual({ code: 0, signal: null })
+      processGroups.delete(childPid)
+      expect(await readOutcome(runDir)).toMatchObject({ childExit: { code: 0, signal: null }, timedOut: false })
+      expect(JSON.parse(await readFile(join(runDir, "child-exit.json"), "utf8"))).toMatchObject({ timedOut: false })
+    },
+  )
 
   test("#given a child that ignores SIGTERM #when termination grace expires #then the process group is killed", async () => {
     // given

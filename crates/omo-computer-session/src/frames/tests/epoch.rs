@@ -1,8 +1,8 @@
 //! An epoch change supersedes every frame and expires every ref, for every reason and on
 //! every persona.
 
-use omo_computer_core::error::Reason;
 use omo_computer_backend_fake::Persona;
+use omo_computer_core::error::Reason;
 use omo_computer_core::frame::EpochReason;
 use serde_json::json;
 
@@ -32,12 +32,19 @@ fn epoch_changed_expires_frames_and_refs() {
         );
         let named = json!({"target": "101", "x": 10, "y": 10, "frameId": captured.frame_id});
         frame_refused(&mut session, &sink, named, "superseded");
+        // Resume the cell without refreshing the frame under test.
+        session
+            .observe(params(json!({"target":"101"})))
+            .expect("observe after named refusal");
         frame_refused(
             &mut session,
             &sink,
             json!({"target": "101", "x": 10, "y": 10}),
             "superseded",
         );
+        session
+            .observe(params(json!({"target":"101"})))
+            .expect("observe after implicit refusal");
         frame(&mut session, "101");
         click(&mut session, json!({"target": "101", "x": 10, "y": 10}))
             .expect("a new frame of the new epoch");

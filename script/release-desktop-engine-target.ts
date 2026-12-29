@@ -146,6 +146,23 @@ export function gitJobHelperTarget(target: string): EngineTrustHelperTarget {
   }
 }
 
+const MEMORY_FILE_HELPER = "omo-memory-file-helper"
+
+/** The memory-core file helper (omo#16293) ships beside the desktop engine on every host that has one. */
+export function memoryFileHelperTarget(target: string): EngineTrustHelperTarget {
+  const { host } = desktopEngineTarget(target)
+  if (host === null) return { target, available: false, host: null, asset: null, source: null, payload: null }
+  const binary = host.startsWith("win32-") ? `${MEMORY_FILE_HELPER}.exe` : MEMORY_FILE_HELPER
+  return {
+    target,
+    available: true,
+    host,
+    asset: `memory-file-helper-${host}/${binary}`,
+    source: `target/${desktopEngineRustTarget(host)}/release/${binary}`,
+    payload: `native/prebuilds/${host}/${binary}`,
+  }
+}
+
 function stageCompiledExecutable(
   what: string,
   target: string,
@@ -199,10 +216,20 @@ export function stageCompiledGitJobHelper(
   return stageCompiledExecutable("git job helper", target, gitJobHelperTarget(target), stageDir, sourceRoot)
 }
 
+/** Same fail-closed contract for the memory file helper. */
+export function stageCompiledMemoryFileHelper(
+  target: string,
+  stageDir: string,
+  sourceRoot: string = resolve(dirname(import.meta.dir)),
+): string | null {
+  return stageCompiledExecutable("memory file helper", target, memoryFileHelperTarget(target), stageDir, sourceRoot)
+}
+
 const RESOLVERS: Readonly<Record<string, (target: string) => unknown>> = {
   "--target": desktopEngineTarget,
   "--trust-helper-target": engineTrustHelperTarget,
   "--git-job-helper-target": gitJobHelperTarget,
+  "--memory-file-helper-target": memoryFileHelperTarget,
 }
 
 if (import.meta.main) {
@@ -210,7 +237,7 @@ if (import.meta.main) {
   const resolveTarget = flag === undefined ? undefined : RESOLVERS[flag]
   if (resolveTarget === undefined || target === undefined || extra !== undefined) {
     console.error(
-      "usage: bun script/release-desktop-engine-target.ts --target <platform> | --trust-helper-target <platform> | --git-job-helper-target <platform>",
+      "usage: bun script/release-desktop-engine-target.ts --target <platform> | --trust-helper-target <platform> | --git-job-helper-target <platform> | --memory-file-helper-target <platform>",
     )
     process.exitCode = 2
   } else {

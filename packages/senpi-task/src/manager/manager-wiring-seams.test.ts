@@ -54,6 +54,20 @@ describe("manager wiring seams (W1-V F3/F7)", () => {
     expect(manager.wasBackground(started.task_id)).toBe(true)
   })
 
+  test("#given a live handle reporting last-seen #when get and list read the record #then both project the same last_seen_at", async () => {
+    const { manager, inProcess } = makeManager()
+    const started = await manager.start(baseSpec({ run_in_background: true }))
+    if (started.kind !== "started") throw new Error("expected started")
+    await flush()
+    const fake = inProcess.handles.get(started.task_id)
+    if (fake === undefined) throw new Error("expected a fake handle")
+    const lastSeenMs = Date.parse("2024-12-03T14:59:00.000Z")
+    fake.handle.lastSeen = () => lastSeenMs
+
+    expect(manager.get(started.task_id)?.last_seen_at).toBe("2024-12-03T14:59:00.000Z")
+    expect(manager.list({ scope: "all" })[0]?.record.last_seen_at).toBe("2024-12-03T14:59:00.000Z")
+  })
+
   test("#given an admit gate that rejects #when starting #then start returns residency_denied and never launches", async () => {
     // given
     const admit = (): Promise<SpawnAdmission> => Promise.resolve({ kind: "rejected", message: "cap reached" })

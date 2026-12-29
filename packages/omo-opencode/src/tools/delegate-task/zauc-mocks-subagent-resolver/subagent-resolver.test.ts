@@ -219,7 +219,7 @@ describe("resolveSubagentExecution", () => {
     expect(result.agentToUse).toBe("")
     expect(result.error).toBeDefined()
     expect(result.error).not.toContain("(e.g., )")
-    expect(result.error).toContain("pick one of: quick, deep, ultrabrain")
+    expect(result.error).toContain("pick one of: quick, deep, visual-engineering, unspecified-low, unspecified-high")
   })
 
   test("blocks zero-width-prefixed direct Sisyphus-Junior requests", async () => {

@@ -124,7 +124,7 @@ async function resolveMode(deps: HostExecutionModeDeps): Promise<ExecutionMode> 
     capabilities: await sessionHostCapabilities(deps, resolution),
   })
   if (mode === "in-process")
-    deps.notices.add(unavailableNotice("capability", "the daemon does not advertise generation_handoff"))
+    deps.notices.add(unavailableNotice("capability", "the daemon must support session context and host handoff"))
   return mode
 }
 

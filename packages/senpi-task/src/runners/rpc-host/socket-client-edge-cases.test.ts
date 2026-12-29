@@ -359,6 +359,27 @@ test("#given a subscription between requests #then no stall probe runs, and the 
   expect(seen).toEqual([0, 1, 0])
 })
 
+test("#given 50 concurrent RPC socket calls #when all are in flight #then they share a single stall probe interval and clear it once idle", async () => {
+  const time = controlledTime()
+  const resolvers: (() => void)[] = []
+  let onAllArrived!: () => void
+  const allArrived = new Promise<void>((resolve) => {
+    onAllArrived = resolve
+  })
+  const { connect } = dialer((frame, socket) => {
+    resolvers.push(() => reply(socket, frame))
+    if (resolvers.length === 50) onAllArrived()
+  })
+  const calls = Array.from({ length: 50 }, () =>
+    withRpcSocket("endpoint", { timeoutMs: 10_000, readCommand: "get_messages", connect }, read),
+  )
+  await allArrived
+  expect(time.probes.size).toBe(1)
+  for (const resolve of resolvers.splice(0)) resolve()
+  await Promise.all(calls)
+  expect(time.probes.size).toBe(0)
+})
+
 test("#given connect throws #then the call rejects with that error and dials once", async () => {
   let dials = 0
   const call = withRpcSocket(
@@ -394,4 +415,33 @@ test("#given a secret #then it is written before the first request", async () =>
   await withRpcSocket("endpoint", { timeoutMs: 10_000, readCommand: "get_messages", secret, connect }, read)
   expect(Buffer.isBuffer(writes[0]) && Buffer.from(secret).equals(writes[0] as Buffer)).toBe(true)
   expect(typeof writes[1] === "string" && JSON.parse(writes[1]).type).toBe("get_messages")
+})
+
+test("#given a listener that throws on the first of several frames in one chunk #then the later frames wait for the next chunk and arrive before its own", async () => {
+  const { connect, sockets } = dialer((frame, socket) => reply(socket, frame))
+  const seen: unknown[] = []
+  const frame = (fields: RpcObject) => `${JSON.stringify(fields)}\n`
+  await withRpcSocket(
+    "endpoint",
+    {
+      timeoutMs: 10_000,
+      connect,
+      listen: {
+        frame: ({ n }) => {
+          seen.push(n)
+          if (n === 1) throw new Error("listener boom")
+        },
+        closed: () => undefined,
+      },
+    },
+    async () => {
+      const [socket] = sockets
+      expect(() => socket?.emit("data", Buffer.from(frame({ n: 1 }) + frame({ n: 2 }) + frame({ n: 3 })))).toThrow(
+        "listener boom",
+      )
+      expect(seen).toEqual([1])
+      socket?.emit("data", Buffer.from(frame({ n: 4 })))
+    },
+  )
+  expect(seen).toEqual([1, 2, 3, 4])
 })

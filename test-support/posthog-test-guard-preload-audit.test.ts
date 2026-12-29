@@ -77,8 +77,12 @@ function dependsOnPostHog(repoRoot: string, packageDir: string, manifest: Packag
 }
 
 function findUnguardedTestRunners(): string[] {
+  // A non-workspace runner's own bunfig cannot load the guard; the no-PostHog check below covers it instead.
   const unguarded = listFiles(repoRoot, "*bunfig*.toml").filter(
-    (path) => testPreloads(repoRoot, path) !== undefined && !isGuarded(repoRoot, path),
+    (path) =>
+      !NON_WORKSPACE_TEST_RUNNERS.includes(dirname(path)) &&
+      testPreloads(repoRoot, path) !== undefined &&
+      !isGuarded(repoRoot, path),
   )
   const workspaces = new Set(readJson(repoRoot, "package.json").workspaces ?? [])
   const unusedAllowlist = new Set(NON_WORKSPACE_TEST_RUNNERS)

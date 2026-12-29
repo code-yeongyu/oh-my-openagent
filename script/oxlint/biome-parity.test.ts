@@ -21,7 +21,7 @@ describe("rules ported to oxlint flag exactly what Biome 2.5.14 flags", () => {
 
 describe("oxlint configuration", () => {
   const oxlint = (args: string[]): unknown => {
-    const result = Bun.spawnSync([join(root, "node_modules/.bin/oxlint"), ...args], { cwd: root })
+    const result = Bun.spawnSync([process.execPath, "lint", "--no-script", ...args], { cwd: root })
     expect(result.exitCode).toBe(0)
     return JSON.parse(result.stdout.toString())
   }

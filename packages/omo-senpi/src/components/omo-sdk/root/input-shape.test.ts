@@ -162,10 +162,11 @@ describe("the root's input shape check", () => {
   const expectRefusedOrAsEmpty = async (sdk: ReturnType<typeof root>, key: RootCallKey, input: unknown) => {
     const outcome = await settle(sdk, key, input)
     expect([key, JSON.stringify(outcome).includes(SECRET)]).toEqual([key, false])
-    if (outcome.failure?.code === "invalid_arguments")
-      expect([key, outcome.failure.message, outcome.ports]).toEqual([key, invalidInput(key).message, []])
+    const boundaryRefused =
+      outcome.failure?.code === "invalid_arguments" && outcome.failure.message === invalidInput(key).message
+    if (boundaryRefused) expect(outcome.ports).toEqual([])
     else expect([key, outcome]).toEqual([key, await settle(sdk, key, {})])
-    return outcome.failure?.code === "invalid_arguments"
+    return boundaryRefused
   }
 
   for (const trap of TRAPS)

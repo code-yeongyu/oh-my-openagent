@@ -54,7 +54,7 @@ export function syncRow(row: Row): Row {
         generated,
       )
   }
-  return { ...row, input: { properties, required: row.input.required } }
+  return { ...row, input: { ...row.input, properties, required: row.input.required } }
 }
 
 if (import.meta.main) {

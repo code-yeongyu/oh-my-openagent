@@ -10,7 +10,7 @@ import {
   type PendingWorkEvidence,
   type UnfinishedOutcome,
 } from "../pending-async-work"
-import { agentEndOutcome } from "./turn-outcome"
+import { agentEndOutcome, turnLimitReset, type TurnLimitReset } from "./turn-outcome"
 import { retryDelayMs } from "./retry-delay"
 
 type AgentEndEvent = Extract<AgentSessionEvent, { readonly type: "agent_end" }>
@@ -138,6 +138,7 @@ const isUsageLimit = (outcome: RunnerOutcome): boolean =>
 
 export function createTurnSettlement(input: TurnSettlementInput): TurnSettlement {
   let held: RunnerOutcome | undefined
+  let reset: TurnLimitReset | undefined
   let confirmation: SettlementTimerHandle | undefined
   let unreadableProbes = 0
   // A usage-limit end was already seen since the last non-limit end: a later terminal usage-limit end means a wake,
@@ -167,8 +168,11 @@ export function createTurnSettlement(input: TurnSettlementInput): TurnSettlement
           maxUnreadable: maxUnreadableProbes,
           disposed: input.disposed,
         })
-  const endOutcome = (event: AgentEndEvent): RunnerOutcome =>
-    agentEndOutcome(event, input.baseline(), input.finalText(), input.abortedByUser())
+  const endOutcome = (event: AgentEndEvent): RunnerOutcome => {
+    const hint = reset
+    reset = undefined
+    return agentEndOutcome(event, input.baseline(), input.finalText(), input.abortedByUser(), hint)
+  }
 
   // A terminal error outcome with no live continuation must still end the turn: agent_idle is the
   // preferred edge, but a session that never emits it (and never starts a continuation) would
@@ -271,9 +275,33 @@ export function createTurnSettlement(input: TurnSettlementInput): TurnSettlement
       asyncWork?.activity()
       switch (event.type) {
         case "agent_start":
+          reset = undefined
           clearConfirmation()
           held = undefined
           retryWaitMs = 0
+          return
+        case "turn_start":
+          reset = undefined
+          return
+        case "message_end": {
+          // The engine can refuse a turn before its run starts, as when the context cannot be compacted: an error
+          // message then comes without `agent_end` (omo#9590). It is held like one until the session is really idle.
+          const { message } = event
+          if (held !== undefined || message.role !== "assistant" || message.stopReason !== "error") return
+          if (input.abortedByUser()) return
+          held = {
+            status: "error",
+            failure: {
+              kind: "child-turn-failed",
+              message: message.errorMessage ?? "the child's turn ended with an error",
+            },
+          }
+          unreadableProbes = 0
+          rearm()
+          return
+        }
+        case "turn_end":
+          reset = turnLimitReset(event.message)
           return
         case "auto_retry_start":
           if (held !== undefined && isUsageLimit(held)) {
@@ -288,7 +316,12 @@ export function createTurnSettlement(input: TurnSettlementInput): TurnSettlement
           if (event.willRetry !== false) {
             // On a spent account the engine can announce a retry it never starts (omo#9711): no agent_start and no
             // terminal end follow, so the announced end is held like a terminal one and the bound settles it.
-            if (!spent) return
+            if (!spent) {
+              // The retry carries the turn on, so the error its message left is not the end.
+              clearConfirmation()
+              held = undefined
+              return
+            }
             held = outcome
             limitSeen = true
             retryWaitMs = retryDelayMs(event, outcome.status === "error" ? outcome.failure.message : "")
@@ -317,6 +350,7 @@ export function createTurnSettlement(input: TurnSettlementInput): TurnSettlement
           return
         }
         case "agent_idle":
+          reset = undefined
           atIdle()
           return
         default:

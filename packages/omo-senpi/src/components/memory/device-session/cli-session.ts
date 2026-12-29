@@ -15,7 +15,7 @@ import {
   type Session,
 } from "@oh-my-opencode/account-core"
 import type { DeviceServiceHandoff } from "@oh-my-opencode/account-core/session"
-import { createOmoNativeProductConfig } from "../../telemetry/product-identity"
+import { OMO_SENPI_VERSION } from "../../telemetry/product-identity"
 import type { HeldCredentialRelay } from "./account-source"
 
 /**
@@ -25,12 +25,15 @@ import type { HeldCredentialRelay } from "./account-source"
 export function engineDeviceService(
   stateDir: string = deviceServiceStateDir(),
   connect: () => Promise<DeviceService> = () =>
-    connectDeviceService({ version: createOmoNativeProductConfig().packageVersion, stateDir, background: true }),
+    connectDeviceService({ version: OMO_SENPI_VERSION, stateDir, background: true }),
   log?: (line: string) => void,
 ): HeldCredentialRelay {
   return {
-    readopt: async (credential) =>
-      (await handDeviceKeys({ stateDir, connect, credential, when: "not_adopted", log })) !== "not_running",
+    readopt: async (credential) => {
+      // Handled means a running service took it; an unreachable endpoint is checked again on the next resolve.
+      const outcome = await handDeviceKeys({ stateDir, connect, credential, when: "not_adopted", log })
+      return outcome === "adopted" || outcome === "already_adopted"
+    },
     forget: async () => {
       await forgetDeviceService({ stateDir, connect, log })
     },

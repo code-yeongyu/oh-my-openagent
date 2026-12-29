@@ -127,7 +127,7 @@ class OtlpSender {
   #start(): Promise<void> {
     const every = this.#input.scheduleEvery ?? everyUnref
     this.#timers.push(
-      every(() => this.#flush(), this.#input.flushIntervalMs ?? 10_000),
+      every(() => this.#flush(() => this.#batches.nextCycle()), this.#input.flushIntervalMs ?? 10_000),
       every(() => this.#sweepTick(), this.#input.sweepIntervalMs ?? 60_000),
     )
     return Promise.resolve().then(() => this.#sweepTick())
@@ -221,8 +221,9 @@ class OtlpSender {
   }
 
   #reportDrops(): void {
+    // `cause`, not `reason`: the collector's field-name rule forbids the `reason` suffix
     this.#drops.drain((reason, count) =>
-      this.#emit("client_dropped", { "omo.dropped.count": count, "omo.dropped.reason": reason }),
+      this.#emit("client_dropped", { "omo.dropped.count": count, "omo.dropped.cause": reason }),
     )
   }
 
@@ -237,7 +238,7 @@ class OtlpSender {
     })
   }
 
-  async #flush(): Promise<void> {
+  async #flush(startCycle = () => this.#batches.newCycle()): Promise<void> {
     if (this.#stopped) return
     if (!this.#consent()) {
       this.#purge()
@@ -245,7 +246,7 @@ class OtlpSender {
     }
     await this.#started
     if (this.#stopped) return
-    this.#batches.newCycle()
+    startCycle()
     this.#reportDrops()
     this.#seal(this.#providers.logWriter)
     this.#seal(this.#providers.spanWriter)
@@ -258,6 +259,8 @@ class OtlpSender {
     // The cap is measured from this call: the deadline is armed before the flush runs, so the
     // flush's synchronous seal and claim work counts against the cap instead of delaying its start,
     // and it fires early enough to leave room for releasing the in-flight claim and closing files.
+    // These two delays must stay the first timers armed after shutdown() and in this order (flush
+    // deadline, then cap): otlp-spool-recovery.test.ts identifies them by arm position.
     const cap = this.#input.shutdownTimeoutMs ?? 2_000
     const flushEnds = delay(Math.max(0, cap - Math.min(SHUTDOWN_CLEANUP_RESERVE_MS, cap / 10)))
     const capEnds = delay(cap)

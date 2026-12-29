@@ -1,23 +1,35 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs"
 import { dirname } from "node:path"
 
-import type { RunCommand } from "../install.ts"
+import type { RunCommand } from "../run-command.ts"
+import type { DeviceServiceUnitNames } from "../instance-names.ts"
 import type { ServicePlatform } from "./service-table.ts"
 
-/** Where and how the cold-wake unit is installed: this user's home and uid, the command runner and a retry pause. */
+/**
+ * Where and how the cold-wake unit is installed: this user's home and uid, the command runner, a retry pause, and the
+ * device service instance whose units these are (deviceServiceUnitNames of its state dir, omo#16914).
+ */
 export type ColdWakeHost = {
   readonly platform: ServicePlatform
   readonly home: string
   readonly uid: number
   readonly run: RunCommand
   readonly pause: (milliseconds: number) => Promise<void>
+  readonly units: DeviceServiceUnitNames
 }
 
-/** `serviceRestarted`: the device service was restarted (or its job reloaded) because its table changed. */
+/**
+ * `serviceRestarted`: the device service was restarted (or its job reloaded) because its table changed.
+ * `service_replaced`: another writer reinstalled the device service during its restart, and its table no longer carries
+ * omo's change to the cold-wake entry (macOS).
+ * `other_home`: the session host unit `unit` is the omo home `omoHome`'s, so nothing was changed.
+ */
 export type ColdWakeOutcome =
   | { readonly kind: "installed" | "removed"; readonly serviceRestarted: boolean }
   | { readonly kind: "unsupported" }
   | { readonly kind: "service_not_installed" }
+  | { readonly kind: "service_replaced" }
+  | { readonly kind: "other_home"; readonly unit: string; readonly omoHome: string }
   | { readonly kind: "table_invalid"; readonly reason: string }
   | { readonly kind: "failed"; readonly step: string; readonly detail: string }
 

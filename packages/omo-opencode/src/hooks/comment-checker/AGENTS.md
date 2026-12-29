@@ -1,66 +1,32 @@
-# src/hooks/comment-checker/ (AI Slop Comment Blocker)
+# Comment checker hook
 
-**Generated:** 2026-07-17 (7d664b96b)
+Tool Guard hook that runs the external `comment-checker` binary on edited code and appends its findings to the tool output. The edit has already been written at that point: the hook asks the agent to fix comments, it does not block the edit.
 
-## OVERVIEW
+## Flow
 
-Tool Guard tier hook. Runs after `write`/`edit` tools to detect AI-generated comment patterns in code and block them before they land. Backed by the comment-checker binary downloaded from the pinned GitHub release on first use; no npm dependency or lifecycle-script trust is required.
+1. `tool.execute.before` stores the arguments of `write`, `edit` and `multiedit` by `callID` (`pending-calls.ts`, 60 s TTL).
+2. `tool.execute.after` skips output that looks like a tool failure, then takes the stored call. For `apply_patch` it reads the edits from the result metadata instead.
+3. `cli-runner.ts` runs the binary and appends its message to `output.output`.
 
-## WHAT IT BLOCKS
+## When the binary does not run
 
-AI slop comment smells:
-- Restating what code literally does (`// increment counter`)
-- Filler phrases (`// obviously`, `// clearly`, `// simply`)
-- Decorative separators without purpose
-- JSDoc on trivially-named functions
-- `// TODO:` without context
-- Comments contradicting surrounding code
+- `processWithCli` continues only if `newString` adds a comment line that `oldString` lacked. A `write` call (which has `content`) and a `multiedit` call (which has `edits`) have no `newString`, so they are recorded but never checked.
+- Each session is checked at most once per 30 s for `edit`. The window starts when the check runs, even if it finds nothing.
+- Only one check runs at a time. A call that arrives during another check is skipped, not queued.
+- `apply_patch` edits bypass the first two filters.
 
-See `@code-yeongyu/comment-checker` for the authoritative blocklist.
+## Binary
 
-## EXECUTION FLOW
+- The detection rules live in the binary, not in this repository.
+- Start a comment with `// @allow` to keep a legitimate one. Use it sparingly, because it bypasses the check.
+- Resolution order is in `cli.ts`: package or current cached binary, then `PATH`, then a download from the pinned GitHub release on first use (`downloader.ts`).
+- The pinned version is `COMMENT_CHECKER_RELEASE_VERSION` in `packages/comment-checker-core/src/release.ts`.
+- The cache slot is shared with OmO Native. A cached binary counts only if its recorded version matches the pin (#8850).
+- If no binary is available, the hook does nothing. `src/cli/doctor/checks/tools.ts` reports a missing binary.
 
-```
-tool.execute.before (write | edit | multiedit)
-  → register pending call (filePath + old/new strings) keyed by callID
-tool.execute.after (same callID, or apply_patch)
-  → take pending call (or extract apply_patch edits from metadata)
-  → resolve comment-checker CLI path (node_modules / PATH / cached download)
-  → run CLI on changed content, parse JSON findings (line ranges + category)
-  → if findings → inject tool-level error → agent must fix
-```
+## Config and debugging
 
-## KEY FILES
-
-| File | Purpose |
-|------|---------|
-| `hook.ts` | `createCommentCheckerHooks()`: main factory. `tool.execute.before` registers pending calls; `tool.execute.after` runs the CLI check. Accepts an optional `cliRunner` for dependency injection (defaults to `cli-runner.ts` exports) |
-| `cli-runner.ts` | CLI orchestration: resolve path, `processWithCli` / `processApplyPatchEditsWithCli`, per-session dedup, run lock |
-| `cli.ts` | Resolve `comment-checker` binary path (node_modules / PATH / cached download), spawn `runCommentChecker` |
-| `downloader.ts` | Own `COMMENT_CHECKER_VERSION`; download + cache the matching host-platform release (`getCachedBinaryPath`, `ensureCommentCheckerBinary`) |
-| `initialization-gate.ts` | `ensureCommentCheckerInitialization()`: run CLI init once |
-| `pending-calls.ts` | Pending-call registry between `tool.execute.before` and `after` (TTL cleanup) |
-| `types.ts` | `PendingCall` and config types |
-
-## CONFIG
-
-```jsonc
-// .omo/omo.jsonc
-{
-  "comment_checker": {
-    "enabled": true,      // default: true
-    "severity": "error"   // error blocks, warning notifies only
-  }
-}
-```
-
-Disable via `"disabled_hooks": ["comment-checker"]`.
-
-## BYPASS FOR LEGITIMATE COMMENTS
-
-Prefix with `// @allow` or mark file scope with `// comment-checker-disable-file` at top. Use sparingly; it defeats the purpose.
-
-## RELATED
-
-- Doctor check: `src/cli/doctor/checks/tools.ts` verifies `comment-checker` binary availability
-- Lazy initialization: first tool hook invocation downloads the binary if missing; unavailable downloads preserve graceful disabling for that process.
+- `comment_checker.custom_prompt` replaces the warning text; `{{comments}}` is the placeholder for the findings. It is the only option.
+- Disable the hook with `"disabled_hooks": ["comment-checker"]`.
+- `COMMENT_CHECKER_DEBUG=1` writes `comment-checker-debug.log` to the OS temp directory.
+- Tests inject a fake `cliRunner` as the second argument of `createCommentCheckerHooks`.

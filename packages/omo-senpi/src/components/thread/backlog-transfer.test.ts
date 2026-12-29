@@ -9,6 +9,7 @@ import type { OmoPrincipal } from "../omo-sdk/contract"
 import { threadsNamespace } from "../omo-sdk/root/threads"
 import { TARGET_MAX_MESSAGES } from "./gateway/constants"
 import { gatewayDatabasePath } from "./gateway/paths"
+import { receiptDigest } from "./gateway/receipt-storage-key"
 import { createGatewayStore, type GatewayStore } from "./gateway/store"
 import { createThreadSdk, type ThreadSdk } from "./sdk"
 import type { ThreadHost, ThreadHostSession } from "./tools"
@@ -160,7 +161,7 @@ function receiptRows(agentDir: string, operation: string) {
     true,
     (_db, prepare) =>
       prepare(
-        "SELECT idempotency_key, delivery_id, result FROM receipts WHERE operation = ? ORDER BY idempotency_key",
+        "SELECT hex(idempotency_key) AS idempotency_key, delivery_id, result FROM receipts WHERE operation = ? ORDER BY idempotency_key",
       ).all(operation) as { idempotency_key: string; delivery_id: string | null; result: string | null }[],
   )
 }
@@ -191,7 +192,14 @@ describe("thread SDK backlog: cancel or move the pending deliveries of an unload
     // Each send's idempotency key now names its moved line, so the sender's retry finds the line where it went.
     expect(
       receiptRows(agentDir, "deliver").map(({ idempotency_key, delivery_id }) => ({ idempotency_key, delivery_id })),
-    ).toEqual(pairs.map((pair, index) => ({ idempotency_key: `dur-old-k${index}`, delivery_id: pair.new_delivery_id })))
+    ).toEqual(
+      pairs
+        .map((pair, index) => ({
+          idempotency_key: receiptDigest("cli:501", "deliver", `dur-old-k${index}`).toString("hex").toUpperCase(),
+          delivery_id: pair.new_delivery_id,
+        }))
+        .sort((a, b) => a.idempotency_key.localeCompare(b.idempotency_key)),
+    )
     // The caller is a label kept with the recorded answer, never part of the answer itself.
     const [recorded] = receiptRows(agentDir, "backlog_transfer")
     expect(JSON.parse(recorded?.result ?? "null")).toMatchObject({ action: "move", caller: "takeover-script" })

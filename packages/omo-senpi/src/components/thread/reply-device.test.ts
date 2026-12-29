@@ -136,7 +136,7 @@ describe("#13037 A4.3.1: an approved reply resolves on the device its delivery c
                 deviceListFailed = true
                 return {
                   kind: "error",
-                  code: "host_unavailable",
+                  code: "device_unavailable",
                   message: "device.info failed",
                   next_action: "Retry.",
                 } as const
@@ -290,14 +290,14 @@ describe("#13037 A4.3.1: an approved reply resolves on the device its delivery c
     ["this device's service carries no wake, so it does not probe", {}, "wake_unavailable"],
     ["this device's service makes no single probe", { wakeFeature: true, noLookup: true }, "lookup_unavailable"],
   ] as const)(
-    "#given b's listing lacks the sender and %s #when the run replies by its id #then it is host_unavailable naming that reason and b, and nothing is sent",
+    "#given b's listing lacks the sender and %s #when the run replies by its id #then it is device_unavailable naming that reason and b, and nothing is sent",
     async (_case, service, reason) => {
       const { reply, admittedOn } = await consumed([{ id: "device:b/d-1", session_id: "dur-on-b" }], [C_SAME_ID], {
         service,
       })
       expect(await reply("dur-on-b")).toMatchObject({
         kind: "error",
-        error: { code: "host_unavailable", details: { reason, device: "b", thread: "dur-on-b" } },
+        error: { code: "device_unavailable", details: { reason, device: "b", thread: "dur-on-b" } },
       })
       expect(admittedOn()).toEqual([])
     },
@@ -336,7 +336,7 @@ describe("#13037 A4.3.1: an approved reply resolves on the device its delivery c
     expect(reachedLocally("dur-local")).toBe(false)
   })
 
-  test("#given a delivery from this device's own id and this device's id cannot be read #when the run replies #then it is host_unavailable naming why, and nothing is sent anywhere", async () => {
+  test("#given a delivery from this device's own id and this device's id cannot be read #when the run replies #then it is device_unavailable naming why, and nothing is sent anywhere", async () => {
     const { reply, admittedOn, prompts, reachedLocally } = await consumed(
       [{ id: "device:here/d-1", session_id: "dur-local", name: "local peer" }],
       [B_ROW],
@@ -344,7 +344,7 @@ describe("#13037 A4.3.1: an approved reply resolves on the device its delivery c
     )
     expect(await reply("dur-local")).toMatchObject({
       kind: "error",
-      error: { code: "host_unavailable", details: { reason: "device.info failed", devices: ["here"] } },
+      error: { code: "device_unavailable", details: { reason: "device.info failed", devices: ["here"] } },
     })
     expect([admittedOn(), prompts(), reachedLocally("dur-local")]).toEqual([[], 0, false])
   })
@@ -359,7 +359,7 @@ describe("#13037 A4.3.1: an approved reply resolves on the device its delivery c
     )
     expect(await reply("dur-local")).toMatchObject({
       kind: "error",
-      error: { code: "host_unavailable", details: { reason: "device.info failed", devices: ["here"] } },
+      error: { code: "device_unavailable", details: { reason: "device.info failed", devices: ["here"] } },
     })
     expect([admittedOn(), prompts(), reachedLocally("dur-local")]).toEqual([[], 0, false])
   })
@@ -461,11 +461,11 @@ describe("#13037 A4.3.1: an approved reply resolves on the device its delivery c
     expect(admittedOn()).toEqual(["b"])
   })
 
-  test("#given an unattested delivery whose sender is listed only on b #when the account listing cannot be read #then it is host_unavailable and nothing is sent", async () => {
+  test("#given an unattested delivery whose sender is listed only on b #when the account listing cannot be read #then it is device_unavailable and nothing is sent", async () => {
     const { reply, admittedOn } = await consumed([{ id: "rpc:local/d-1", session_id: "dur-on-b" }], [B_ROW], {
       listingReads: 0,
     })
-    expect(await reply("dur-on-b")).toMatchObject({ kind: "error", error: { code: "host_unavailable" } })
+    expect(await reply("dur-on-b")).toMatchObject({ kind: "error", error: { code: "device_unavailable" } })
     expect(admittedOn()).toEqual([])
   })
 

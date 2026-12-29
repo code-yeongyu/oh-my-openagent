@@ -8,6 +8,12 @@ const expectedTools = [
   "grep",
   "ls",
   "bash",
+  "x_search",
+  "web_search",
+  "webfetch",
+  "web_fetch",
+  "mcp_context7_resolve-library-id",
+  "mcp_context7_query-docs",
   "lsp_diagnostics",
   "lsp_goto_definition",
   "lsp_find_references",
@@ -22,7 +28,7 @@ const passingInput = {
   },
   childContexts: [
     {
-      prompt: "You are a codebase search specialist.\nOMO_CURATED_EXPLORE_E2E_20260719",
+      prompt: "Research without modifying files.\nOMO_CURATED_EXPLORE_E2E_20260719",
       tools: expectedTools,
     },
   ],
@@ -34,7 +40,7 @@ const passingInput = {
     { type: "tool_execution", payload: { tool: "write", is_error: true } },
   ],
   parentOutput:
-    'Target "nonexistent" not found. Available agents: explore, librarian, omo-native-code-reviewer, omo-native-gate-reviewer, omo-native-qa-executor, plan-consultant, plan-reviewer. Available categories: mockcat.',
+    'Subagent type "librarian" is not an available agent. Available agents: explore, omo-native-code-reviewer, omo-native-gate-reviewer, omo-native-qa-executor, plan-consultant, plan-reviewer. Available categories: mockcat.',
 }
 
 const passingChecks = {
@@ -44,6 +50,7 @@ const passingChecks = {
   explore_persona_prompt: "PASS",
   sentinel_prompt: "PASS",
   lsp_visible: "PASS",
+  web_visible: "PASS",
   mutation_tools_hidden: "PASS",
   lsp_invoked: "PASS",
   bash_read_succeeded: "PASS",
@@ -60,6 +67,14 @@ describe("analyzeCuratedAgentRun", () => {
 
     // then
     expect(result).toEqual({ result: "PASS", checks: passingChecks })
+  })
+
+  test.each(["web_search", "webfetch"])("#given %s allowed but hidden #then the live surface fails", (hidden) => {
+    const result = analyzeCuratedAgentRun({
+      ...passingInput,
+      childContexts: [{ ...passingInput.childContexts[0], tools: expectedTools.filter((tool) => tool !== hidden) }],
+    })
+    expect(result.checks.web_visible).toBe("FAIL")
   })
 
   test("#given mutating tools exposed to the child #when analyzed #then the allowlist probe fails", () => {

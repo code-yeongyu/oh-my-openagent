@@ -58,7 +58,7 @@ function options(directory: string): ThreadToolSurfaceOptions {
   }
 }
 
-test("#given mixed live and degraded rows with known and unknown activity #when thread list returns them #then freshness agrees with the bounded reader and the public order is known-newest, null-last, id-ascending", () => {
+test("#given mixed live and degraded rows with known and unknown activity #when thread list returns them #then freshness agrees with the bounded reader and the public order is known-newest, null-last, id-ascending", async () => {
   const directory = scratch()
   const deadSocket = join(directory, "t-dead.sock")
   const partial = `{"type":"message","timestamp":"2026-09-30T02:00:00.000Z","message":"partial`
@@ -112,7 +112,7 @@ test("#given mixed live and degraded rows with known and unknown activity #when 
     disk: [dead],
   }
 
-  const result = listThreads(options(directory), current, true)
+  const result = await listThreads(options(directory), current, true)
   if (result.kind === "error" || !("threads" in result)) throw new Error("thread list did not return rows")
 
   expect(result.threads.map((row) => [row.thread, row.updated_at, row.status])).toEqual([

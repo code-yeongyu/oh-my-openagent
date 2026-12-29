@@ -89,6 +89,7 @@ describe("createNodeGitExec hooksPath", () => {
           GIT_CONFIG_COUNT: "1",
           GIT_CONFIG_KEY_0: "core.hooksPath",
           GIT_CONFIG_VALUE_0: resolveHooksDir(cwd),
+          GIT_OPTIONAL_LOCKS: "0",
         },
       },
     ])
@@ -128,6 +129,7 @@ describe("createNodeGitExec hooksPath", () => {
         GIT_CONFIG_VALUE_0: "*",
         GIT_CONFIG_KEY_1: "core.hooksPath",
         GIT_CONFIG_VALUE_1: resolveHooksDir(cwd),
+        GIT_OPTIONAL_LOCKS: "0",
       },
     ])
   })

@@ -93,6 +93,36 @@ export function collectEnabledSkills(options: CollectDisabledSkillsOptions): rea
   return allowed
 }
 
+/**
+ * `task.allowedProviders` (omo#10378) across every loaded layer, or undefined when no scope sets it. An INTERSECTION,
+ * like `enabled_skills`: a project layer can only narrow what the user file allows. Fail closed: a scope that sets it
+ * to anything but a list of provider ids contributes an empty list, so a malformed value allows no provider instead
+ * of being pruned back to every provider.
+ */
+export function collectAllowedProviders(options: CollectDisabledSkillsOptions): readonly string[] | undefined {
+  let allowed: readonly string[] | undefined
+  for (const layer of options.layers) {
+    const config = toRecord(layer.config)
+    if (config === undefined) continue
+    const profile =
+      options.profile === undefined ? undefined : toRecord(toRecord(config["profiles"])?.[options.profile])
+    for (const scope of [
+      ...scopesOf(config, options.harness),
+      ...(profile === undefined ? [] : scopesOf(profile, options.harness)),
+    ]) {
+      const task = toRecord(scope?.["task"])
+      if (task === undefined || !("allowedProviders" in task)) continue
+      const value = task["allowedProviders"]
+      const names =
+        Array.isArray(value) && value.every((entry) => typeof entry === "string" && entry.trim() !== "")
+          ? value.map((entry: string) => entry.trim())
+          : []
+      allowed = allowed === undefined ? [...new Set(names)] : allowed.filter((name) => names.includes(name))
+    }
+  }
+  return allowed
+}
+
 function collectUnionedList(key: UnionedListKey, options: CollectDisabledSkillsOptions): readonly string[] {
   const names = new Set<string>()
   for (const layer of options.layers) {

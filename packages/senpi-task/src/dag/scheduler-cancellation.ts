@@ -24,7 +24,7 @@ export async function cancelRun(context: SchedulerContext, runId: DagRunId, reas
 
   context.cancellationStarted = true
   context.infrastructureRetries.cancelPendingTimers()
-  context.resolveCancellationRequested()
+  context.settlements.cancel()
   context.cancellationOperation = performCancellation(context, reason)
   return context.cancellationOperation
 }

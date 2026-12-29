@@ -127,6 +127,7 @@ describe("a process-runner child's own fallback chain (#9582)", () => {
     expect(commands.map((command) => command.type)).toEqual(["get_protocol_info", "set_retry_fallback", "prompt"])
     expect(commands[1]?.retryFallback).toEqual({
       modelFallback: true,
+      modelConfigFallback: true,
       fallbackChains: {
         "anthropic/claude-opus-5-5": ["openai/gpt-5.6-sol", "kimi-coding/kimi-k3"],
         "openai/gpt-5.6-sol": [],

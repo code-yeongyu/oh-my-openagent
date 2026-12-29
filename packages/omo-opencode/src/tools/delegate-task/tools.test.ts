@@ -45,7 +45,7 @@ const TEST_AVAILABLE_MODELS = new Set([
   "anthropic/claude-haiku-4-5",
   "google/gemini-3.1-pro",
   "google/gemini-3-flash",
-  "openai/gpt-6.2-astra",
+  "openai/gpt-6.3-astra",
   "openai/gpt-6.2-sol",
   "openai/gpt-6-luna-fast",
   "openai/gpt-5.6-sol",
@@ -160,7 +160,7 @@ describe("sisyphus-task", () => {
         anthropic: ["claude-opus-4-7", "claude-opus-4-8", "claude-sonnet-4-6", "claude-haiku-4-5"],
         google: ["gemini-3.1-pro", "gemini-3-flash"],
         "kimi-for-coding": ["k3.1-pro", "kimi-for-coding-highspeed"],
-        openai: ["gpt-6.2-astra", "gpt-6.2-sol", "gpt-5.6-sol", "gpt-5.5", "gpt-6-luna-fast", "gpt-5.5"],
+        openai: ["gpt-6.3-astra", "gpt-6.2-sol", "gpt-5.6-sol", "gpt-5.5", "gpt-6-luna-fast", "gpt-5.5"],
       },
       connected: ["anthropic", "google", "openai", "kimi-for-coding"],
       updatedAt: "2026-01-01T00:00:00.000Z",
@@ -181,41 +181,39 @@ describe("sisyphus-task", () => {
 
       // when / #then
       expect(category).toBeDefined()
-      expect(category.model).toBe("google/gemini-4-argon")
-      expect(category.variant).toBe("low")
-    })
-
-    test("ultrabrain category has model and variant config", () => {
-      // given
-      const category = DEFAULT_CATEGORIES["ultrabrain"]
-
-      // when / #then
-      expect(category).toBeDefined()
-      expect(category.model).toBe("openai/gpt-6.2-astra")
+      expect(category.model).toBe("anthropic/claude-fable-5-2")
       expect(category.variant).toBe("max")
     })
 
-    test("the deep lanes each carry their own model and variant config", () => {
+    test("quick category has model and variant config", () => {
       // given
-      const low = DEFAULT_CATEGORIES["deep-low"]
-      const high = DEFAULT_CATEGORIES["deep-high"]
+      const category = DEFAULT_CATEGORIES["quick"]
 
       // when / #then
-      expect(low).toBeDefined()
-      expect(low.model).toBe("openai/gpt-6.2-sol")
-      expect(low.variant).toBe("medium")
-      expect(high).toBeDefined()
-      expect(high.model).toBe("openai/gpt-6.2-astra")
-      expect(high.variant).toBe("high")
+      expect(category).toBeDefined()
+      expect(category.model).toBe("openai/gpt-6-luna-fast")
+      expect(category.variant).toBe("low")
     })
 
-    test("unspecified-high category uses Claude Opus 5.5 medium as primary", () => {
+    test("deep runs the latest Astra at medium and the split lanes are gone", () => {
+      // given
+      const deep = DEFAULT_CATEGORIES["deep"]
+
+      // when / #then
+      expect(deep).toBeDefined()
+      expect(deep.model).toBe("openai/gpt-6.3-astra")
+      expect(deep.variant).toBe("medium")
+      expect(DEFAULT_CATEGORIES["deep-low"]).toBeUndefined()
+      expect(DEFAULT_CATEGORIES["deep-high"]).toBeUndefined()
+    })
+
+    test("unspecified-high category uses Claude Opus 5.6 medium as primary", () => {
       // given
       const category = DEFAULT_CATEGORIES["unspecified-high"]
 
       // when / #then
       expect(category).toBeDefined()
-      expect(category.model).toBe("anthropic/claude-opus-5-5")
+      expect(category.model).toBe("anthropic/claude-opus-5-6")
       expect(category.variant).toBe("medium")
     })
   })
@@ -744,7 +742,7 @@ describe("sisyphus-task", () => {
           {
             description: "Test task",
             prompt: "Do something",
-            category: "ultrabrain",
+            category: "deep",
             run_in_background: true,
             load_skills: [],
           },
@@ -752,7 +750,7 @@ describe("sisyphus-task", () => {
         )
 
         // then proceeds without error - uses fallback chain
-        expect(result).not.toContain("[ERROR]")
+        expect(result).toContain("Background task launched")
       },
       { timeout: 10000 },
     )
@@ -891,10 +889,10 @@ describe("sisyphus-task", () => {
       expect(result).toBeNull()
     })
 
-    test("allows artistry to use its fallback chain when fable is missing", () => {
-      // given - artistry can fall back from fable to another capable model
-      const categoryName = "artistry"
-      const availableModels = new Set<string>(["anthropic/claude-opus-4-8"])
+    test("allows visual-engineering to use its fallback chain when Fable is missing", () => {
+      // given
+      const categoryName = "visual-engineering"
+      const availableModels = new Set<string>(["anthropic/claude-opus-5-6"])
 
       // when
       const result = resolveCategoryConfig(categoryName, {
@@ -907,9 +905,9 @@ describe("sisyphus-task", () => {
       expect(result?.model).toBe("anthropic/claude-fable-5-2")
     })
 
-    test("allows artistry when availability is empty", () => {
+    test("allows visual-engineering when availability is empty", () => {
       // given - empty availability should not disable fallback-capable categories
-      const categoryName = "artistry"
+      const categoryName = "visual-engineering"
       const availableModels = new Set<string>()
 
       // when
@@ -923,9 +921,9 @@ describe("sisyphus-task", () => {
       expect(result?.model).toBe("anthropic/claude-fable-5-2")
     })
 
-    test("returns null for deep-high when gpt-6.2-astra is not available and no user config overrides it", () => {
+    test("returns null for deep when gpt-6.3-astra is not available and no user config overrides it", () => {
       // #given
-      const categoryName = "deep-high"
+      const categoryName = "deep"
       const availableModels = new Set<string>(["anthropic/claude-opus-4-7"])
 
       // #when
@@ -938,61 +936,25 @@ describe("sisyphus-task", () => {
       expect(result).toBeNull()
     })
 
-    test.each([
-      ["openai/gpt-6.2-sol-fast"],
-      ["openai/gpt-6.1-sol"],
-      ["openai/gpt-6.1-sol-fast"],
-      ["openai/gpt-5.6-sol-fast"],
-      ["openai/gpt-5.6-sol"],
-    ])("gates deep-low closed on a Sol tier other than exact gpt-6.2-sol (%s)", (solId) => {
-      // #given: deep-low runs exactly gpt-6.2-sol (#14155); a Fast or older Sol tier never opens it
-      const availableModels = new Set<string>([solId])
+    test.each([["openai/gpt-6.2-sol"], ["openai/gpt-6-sol"], ["openai/gpt-6.3-astra-fast"]])(
+      "gates deep closed on a model other than exact gpt-6.3-astra (%s)",
+      (modelId: string) => {
+        // #given: deep runs exactly gpt-6.3-astra (#14155); Sol, a Fast tier or an older Astra never opens it
+        const availableModels = new Set<string>([modelId])
 
-      // #when
-      const result = resolveCategoryConfig("deep-low", {
-        systemDefaultModel: SYSTEM_DEFAULT_MODEL,
-        availableModels,
-      })
+        // #when
+        const result = resolveCategoryConfig("deep", { systemDefaultModel: SYSTEM_DEFAULT_MODEL, availableModels })
 
-      // #then
-      expect(result).toBeNull()
-    })
+        // #then
+        expect(result).toBeNull()
+      },
+    )
 
-    test("opens deep-low on exact gpt-6.2-sol while deep-high stays Astra-only", () => {
+    test("gates deep closed when only gpt-6-astra is present and opens it on gpt-6.3-astra", () => {
       // #given
-      const availableModels = new Set<string>(["openai/gpt-6.2-sol"])
-
-      // #when
-      const result = resolveCategoryConfig("deep-low", { systemDefaultModel: SYSTEM_DEFAULT_MODEL, availableModels })
-
-      // #then
-      const resolved = expectResolvedCategoryConfig(result)
-      expect(resolved.config.model).toBe("openai/gpt-6.2-sol")
-      expect(resolved.config.variant).toBe("medium")
-      expect(
-        resolveCategoryConfig("deep-high", { systemDefaultModel: SYSTEM_DEFAULT_MODEL, availableModels }),
-      ).toBeNull()
-    })
-
-    test("gates deep-low closed when the registry only carries GPT-6 Sol", () => {
-      // #given
-      const availableModels = new Set<string>(["openai/gpt-6-sol"])
-
-      // #when
-      const result = resolveCategoryConfig("deep-low", {
-        systemDefaultModel: SYSTEM_DEFAULT_MODEL,
-        availableModels,
-      })
-
-      // #then
-      expect(result).toBeNull()
-    })
-
-    test("gates deep-high closed when only gpt-6-astra is present and opens it on gpt-6.2-astra", () => {
-      // #given
-      const categoryName = "deep-high"
+      const categoryName = "deep"
       const olderOnly = new Set<string>(["openai/gpt-6-astra"])
-      const availableModels = new Set<string>(["openai/gpt-6.2-astra"])
+      const availableModels = new Set<string>(["openai/gpt-6.3-astra"])
 
       // #when
       const result = resolveCategoryConfig(categoryName, {
@@ -1005,8 +967,8 @@ describe("sisyphus-task", () => {
         resolveCategoryConfig(categoryName, { systemDefaultModel: SYSTEM_DEFAULT_MODEL, availableModels: olderOnly }),
       ).toBeNull()
       const resolved = expectResolvedCategoryConfig(result)
-      expect(resolved.config.model).toBe("openai/gpt-6.2-astra")
-      expect(resolved.config.variant).toBe("high")
+      expect(resolved.config.model).toBe("openai/gpt-6.3-astra")
+      expect(resolved.config.variant).toBe("medium")
     })
 
     test("bypasses requiresModel when explicit user config provided", () => {
@@ -1058,7 +1020,7 @@ describe("sisyphus-task", () => {
 
       // then
       const resolved = expectResolvedCategoryConfig(result)
-      expect(resolved.config.model).toBe("google/gemini-4-argon")
+      expect(resolved.config.model).toBe("anthropic/claude-fable-5-2")
       expect(resolved.promptAppend).toContain(CATEGORY_PROMPT_APPENDS["visual-engineering"])
     })
 
@@ -1144,7 +1106,7 @@ describe("sisyphus-task", () => {
 
       // then - category's built-in model wins over inheritedModel
       const resolved = expectResolvedCategoryConfig(result)
-      expect(resolved.config.model).toBe("google/gemini-4-argon")
+      expect(resolved.config.model).toBe("anthropic/claude-fable-5-2")
     })
 
     test("systemDefaultModel is used as fallback when custom category has no model", () => {
@@ -1194,7 +1156,7 @@ describe("sisyphus-task", () => {
 
       // then
       const resolved = expectResolvedCategoryConfig(result)
-      expect(resolved.config.model).toBe("google/gemini-4-argon")
+      expect(resolved.config.model).toBe("anthropic/claude-fable-5-2")
     })
   })
 
@@ -1232,7 +1194,7 @@ describe("sisyphus-task", () => {
         manager: mockManager,
         client: mockClient,
         userCategories: {
-          ultrabrain: { model: "openai/gpt-5.5", variant: "xhigh" },
+          deep: { model: "openai/gpt-5.5", variant: "xhigh" },
         },
         connectedProvidersOverride: TEST_CONNECTED_PROVIDERS,
         availableModelsOverride: createTestAvailableModels(),
@@ -1250,7 +1212,7 @@ describe("sisyphus-task", () => {
         {
           description: "Variant task",
           prompt: "Do something",
-          category: "ultrabrain",
+          category: "deep",
           run_in_background: true,
           load_skills: ["git-master"],
         },
@@ -1448,13 +1410,13 @@ describe("sisyphus-task", () => {
           {
             description: "Test task",
             prompt: "Do something",
-            category: "ultrabrain",
+            category: "deep",
             run_in_background: false,
           },
           toolContext,
         )
 
-        expect(promptBody).toBeDefined()
+        expect(promptBody.model).toEqual({ providerID: "openai", modelID: "gpt-6.3-astra" })
       },
       { timeout: 20000 },
     )
@@ -1491,7 +1453,7 @@ describe("sisyphus-task", () => {
           {
             description: "Test task",
             prompt: "Do something",
-            category: "ultrabrain",
+            category: "deep",
             run_in_background: false,
             load_skills: null,
           },
@@ -1546,7 +1508,7 @@ describe("sisyphus-task", () => {
           {
             description: "Test task",
             prompt: "Do something",
-            category: "ultrabrain",
+            category: "deep",
             run_in_background: false,
             load_skills: [],
           },
@@ -1554,7 +1516,7 @@ describe("sisyphus-task", () => {
         )
 
         // then - should proceed without system content from skills
-        expect(promptBody).toBeDefined()
+        expect(promptBody.model).toEqual({ providerID: "openai", modelID: "gpt-6.3-astra" })
       },
       { timeout: 20000 },
     )
@@ -2424,7 +2386,7 @@ describe("sisyphus-task", () => {
         },
         config: { get: async () => ({ data: { model: SYSTEM_DEFAULT_MODEL } }) },
         app: {
-          agents: async () => ({ data: [{ name: "ultrabrain", mode: "subagent" }] }),
+          agents: async () => ({ data: [{ name: "sisyphus-junior", mode: "subagent" }] }),
         },
       }
 
@@ -2445,7 +2407,7 @@ describe("sisyphus-task", () => {
         {
           description: "Sync error test",
           prompt: "Do something",
-          category: "ultrabrain",
+          category: "deep",
           run_in_background: false,
           load_skills: ["git-master"],
         },
@@ -2498,7 +2460,7 @@ describe("sisyphus-task", () => {
           },
           config: { get: async () => ({ data: { model: SYSTEM_DEFAULT_MODEL } }) },
           app: {
-            agents: async () => ({ data: [{ name: "ultrabrain", mode: "subagent" }] }),
+            agents: async () => ({ data: [{ name: "sisyphus-junior", mode: "subagent" }] }),
           },
         }
 
@@ -2519,7 +2481,7 @@ describe("sisyphus-task", () => {
           {
             description: "Sync accepted EOF test",
             prompt: "Do something",
-            category: "ultrabrain",
+            category: "deep",
             run_in_background: false,
             load_skills: ["git-master"],
           },
@@ -2566,7 +2528,7 @@ describe("sisyphus-task", () => {
           },
           config: { get: async () => ({ data: { model: SYSTEM_DEFAULT_MODEL } }) },
           app: {
-            agents: async () => ({ data: [{ name: "ultrabrain", mode: "subagent" }] }),
+            agents: async () => ({ data: [{ name: "sisyphus-junior", mode: "subagent" }] }),
           },
         }
 
@@ -2587,7 +2549,7 @@ describe("sisyphus-task", () => {
           {
             description: "Sync success test",
             prompt: "Do something",
-            category: "ultrabrain",
+            category: "deep",
             run_in_background: false,
             load_skills: ["git-master"],
           },
@@ -2624,7 +2586,7 @@ describe("sisyphus-task", () => {
         },
         config: { get: async () => ({ data: { model: SYSTEM_DEFAULT_MODEL } }) },
         app: {
-          agents: async () => ({ data: [{ name: "ultrabrain", mode: "subagent" }] }),
+          agents: async () => ({ data: [] }),
         },
       }
 
@@ -2645,7 +2607,7 @@ describe("sisyphus-task", () => {
         {
           description: "Agent not found test",
           prompt: "Do something",
-          category: "ultrabrain",
+          category: "deep",
           run_in_background: false,
           load_skills: ["git-master"],
         },
@@ -2975,7 +2937,6 @@ describe("sisyphus-task", () => {
           },
         }
 
-        // Use ultrabrain which uses gpt-5.5 (non-gemini)
         const tool = createDelegateTask({
           manager: mockManager,
           client: mockClient,
@@ -2988,12 +2949,12 @@ describe("sisyphus-task", () => {
           abort: new AbortController().signal,
         }
 
-        // when - using ultrabrain (gpt model) with run_in_background=false
+        // when - using deep (GPT) with run_in_background=false
         const result = await tool.execute(
           {
             description: "Test non-gemini sync",
             prompt: "Do something smart",
-            category: "ultrabrain",
+            category: "deep",
             run_in_background: false,
             load_skills: ["git-master"],
           },
@@ -3016,9 +2977,9 @@ describe("sisyphus-task", () => {
         let launchCalled = false
 
         const launchedTask = {
-          id: "task-artistry",
-          sessionId: "ses_artistry_gemini",
-          description: "Artistry gemini task",
+          id: "task-canvas",
+          sessionId: "ses_canvas_gemini",
+          description: "Canvas gemini task",
           agent: "sisyphus-junior",
           status: "running",
         }
@@ -3036,18 +2997,18 @@ describe("sisyphus-task", () => {
           model: { list: async () => [{ provider: "google", id: "gemini-3.1-pro" }] },
           session: {
             get: async () => ({ data: { directory: "/project" } }),
-            create: async () => ({ data: { id: "ses_artistry_gemini" } }),
+            create: async () => ({ data: { id: "ses_canvas_gemini" } }),
             prompt: async () => ({ data: {} }),
             promptAsync: async () => ({ data: {} }),
             messages: async () => ({
               data: [
                 {
                   info: { role: "assistant", time: { created: Date.now() } },
-                  parts: [{ type: "text", text: "artistry-forced-bg-result-sentinel" }],
+                  parts: [{ type: "text", text: "canvas-forced-bg-result-sentinel" }],
                 },
               ],
             }),
-            status: async () => ({ data: { ses_artistry_gemini: { type: "idle" } } }),
+            status: async () => ({ data: { ses_canvas_gemini: { type: "idle" } } }),
           },
         }
 
@@ -3069,7 +3030,7 @@ describe("sisyphus-task", () => {
         // when - user gemini category (gemini-3.1-pro with high variant)
         const result = await tool.execute(
           {
-            description: "Test artistry forced background",
+            description: "Test canvas forced background",
             prompt: "Do something artistic",
             category: "gemini-canvas",
             run_in_background: false,
@@ -3081,31 +3042,27 @@ describe("sisyphus-task", () => {
         // then - should launch as background BUT wait for and return actual result
         expect(launchCalled).toBe(true)
         expect(result).toContain("SUPERVISED TASK COMPLETED")
-        expect(result).toContain("artistry-forced-bg-result-sentinel")
+        expect(result).toContain("canvas-forced-bg-result-sentinel")
       },
       { timeout: 20000 },
     )
 
     test(
-      "writing category (kimi) with run_in_background=false should run sync when kimi provider is available",
+      "unspecified-high runs synchronously when it falls back to Kimi",
       async () => {
-        // given - writing uses kimi model which is no longer considered unstable
-        // Override provider cache to include kimi-for-coding provider
+        // given - only the Kimi rung is available
         providerModelsSpy.mockReturnValue({
           models: {
-            anthropic: ["claude-opus-4-7", "claude-sonnet-4-6", "claude-haiku-4-5"],
-            google: ["gemini-3.1-pro", "gemini-3-flash"],
-            openai: ["gpt-5.5", "gpt-5.5", "gpt-5.5"],
-            "kimi-for-coding": ["k3"],
+            "kimi-for-coding": ["k3.1-pro"],
           },
-          connected: ["anthropic", "google", "openai", "kimi-for-coding"],
+          connected: ["kimi-for-coding"],
           updatedAt: "2026-01-01T00:00:00.000Z",
         })
-        cacheSpy.mockReturnValue(["anthropic", "google", "openai", "kimi-for-coding"])
+        cacheSpy.mockReturnValue(["kimi-for-coding"])
 
         const { createDelegateTask } = require("./tools")
         let launchCalled = false
-        let promptCalled = false
+        let promptBody: CapturedPromptBody = {}
 
         const mockManager = {
           launch: async () => {
@@ -3114,8 +3071,8 @@ describe("sisyphus-task", () => {
           },
         }
 
-        const promptMock = async () => {
-          promptCalled = true
+        const promptMock = async (input: CapturedPromptInput) => {
+          promptBody = input.body
           return { data: {} }
         }
 
@@ -3124,13 +3081,13 @@ describe("sisyphus-task", () => {
           config: { get: async () => ({ data: { model: SYSTEM_DEFAULT_MODEL } }) },
           session: {
             get: async () => ({ data: { directory: "/project" } }),
-            create: async () => ({ data: { id: "ses_writing_kimi" } }),
+            create: async () => ({ data: { id: "ses_high_kimi" } }),
             prompt: promptMock,
             promptAsync: promptMock,
             messages: async () => ({
               data: [{ info: { role: "assistant" }, parts: [{ type: "text", text: "Writing result here" }] }],
             }),
-            status: async () => ({ data: { ses_writing_kimi: { type: "idle" } } }),
+            status: async () => ({ data: { ses_high_kimi: { type: "idle" } } }),
           },
         }
 
@@ -3146,12 +3103,12 @@ describe("sisyphus-task", () => {
           abort: new AbortController().signal,
         }
 
-        // when - writing category (kimi) with run_in_background=false
+        // when
         const result = await tool.execute(
           {
-            description: "Test writing sync",
+            description: "Test Kimi sync",
             prompt: "Write something",
-            category: "writing",
+            category: "unspecified-high",
             run_in_background: false,
             load_skills: ["git-master"],
           },
@@ -3160,7 +3117,7 @@ describe("sisyphus-task", () => {
 
         // then - should run sync, NOT forced to background (kimi is not unstable)
         expect(launchCalled).toBe(false)
-        expect(promptCalled).toBe(true)
+        expect(promptBody.model).toEqual({ providerID: "kimi-for-coding", modelID: "k3.1-pro" })
         expect(result).not.toContain("SUPERVISED TASK COMPLETED")
       },
       { timeout: 20000 },
@@ -3423,12 +3380,12 @@ describe("sisyphus-task", () => {
         abort: new AbortController().signal,
       }
 
-      // when - using ultrabrain category (default model is openai/gpt-5.5)
+      // when - using deep without a category override
       await tool.execute(
         {
           description: "Override precedence test",
           prompt: "Do something",
-          category: "ultrabrain",
+          category: "deep",
           run_in_background: true,
           load_skills: [],
         },
@@ -3475,7 +3432,7 @@ describe("sisyphus-task", () => {
         client: mockClient,
         sisyphusJuniorModel: "anthropic/claude-sonnet-4-6",
         userCategories: {
-          ultrabrain: { model: "openai/gpt-5.5" },
+          deep: { model: "openai/gpt-5.5" },
         },
         connectedProvidersOverride: TEST_CONNECTED_PROVIDERS,
         availableModelsOverride: createTestAvailableModels(),
@@ -3488,12 +3445,12 @@ describe("sisyphus-task", () => {
         abort: new AbortController().signal,
       }
 
-      // when - using ultrabrain category with explicit model override
+      // when - using deep with explicit model override
       await tool.execute(
         {
           description: "Category precedence test",
           prompt: "Do something",
-          category: "ultrabrain",
+          category: "deep",
           run_in_background: true,
           load_skills: [],
         },
@@ -3679,7 +3636,7 @@ describe("sisyphus-task", () => {
           {
             description: "Test browserProvider propagation",
             prompt: "Do something",
-            category: "ultrabrain",
+            category: "deep",
             run_in_background: false,
             load_skills: ["dev-browser"],
           },
@@ -3746,7 +3703,7 @@ describe("sisyphus-task", () => {
         {
           description: "Test missing browserProvider",
           prompt: "Do something",
-          category: "ultrabrain",
+          category: "deep",
           run_in_background: false,
           load_skills: ["custom-browser"],
         },
@@ -3834,11 +3791,11 @@ describe("sisyphus-task", () => {
       }
 
       // when: using short name in load_skills
-      const result = await tool.execute(
+      await tool.execute(
         {
           description: "Test short name resolution",
           prompt: "Do something",
-          category: "ultrabrain",
+          category: "deep",
           run_in_background: false,
           load_skills: ["systematic-debugging"],
         },
@@ -3974,9 +3931,9 @@ describe("sisyphus-task", () => {
 
       const availableCategories = [
         {
-          name: "writing",
-          description: "Documentation, prose, technical writing",
-          model: "kimi-for-coding/k3",
+          name: "deep",
+          description: "Trace a single change",
+          model: "openai/gpt-6.3-astra",
         },
       ]
       const availableSkills = [
@@ -4088,16 +4045,16 @@ describe("sisyphus-task", () => {
 
   describe("modelInfo detection via resolveCategoryConfig", () => {
     test("catalog model is used for category with catalog entry", () => {
-      // given - ultrabrain has catalog entry
-      const categoryName = "ultrabrain"
+      // given - deep has a catalog entry
+      const categoryName = "deep"
 
       // when
       const resolved = resolveCategoryConfig(categoryName, { systemDefaultModel: SYSTEM_DEFAULT_MODEL })
 
       // then - catalog model is used
       const category = expectResolvedCategoryConfig(resolved)
-      expect(category.config.model).toBe("openai/gpt-6.2-astra")
-      expect(category.config.variant).toBe("max")
+      expect(category.config.model).toBe("openai/gpt-6.3-astra")
+      expect(category.config.variant).toBe("medium")
     })
 
     test("default model is used for category with default entry", () => {
@@ -4114,23 +4071,23 @@ describe("sisyphus-task", () => {
     })
 
     test("category built-in model takes precedence over inheritedModel for builtin category", () => {
-      // given - builtin ultrabrain category with its own model, inherited model also provided
-      const categoryName = "ultrabrain"
+      // given - builtin deep category with its own model, inherited model also provided
+      const categoryName = "deep"
       const inheritedModel = "cliproxy/claude-opus-4-7"
 
       // when
       const resolved = resolveCategoryConfig(categoryName, { inheritedModel, systemDefaultModel: SYSTEM_DEFAULT_MODEL })
 
-      // then - category's built-in model wins (ultrabrain uses gpt-6.2-astra)
+      // then - category's built-in model wins
       const category = expectResolvedCategoryConfig(resolved)
       const actualModel = category.config.model
-      expect(actualModel).toBe("openai/gpt-6.2-astra")
+      expect(actualModel).toBe("openai/gpt-6.3-astra")
     })
 
     test("when user defines model - modelInfo should report user-defined regardless of inheritedModel", () => {
       // given
-      const categoryName = "ultrabrain"
-      const userCategories = { ultrabrain: { model: "my-provider/custom-model" } }
+      const categoryName = "deep"
+      const userCategories = { deep: { model: "my-provider/custom-model" } }
       const inheritedModel = "cliproxy/claude-opus-4-7"
 
       // when
@@ -4151,9 +4108,9 @@ describe("sisyphus-task", () => {
     test("detection logic: actualModel comparison correctly identifies source", () => {
       // given - This test verifies the fix for PR #770 bug
       // The bug was: checking `if (inheritedModel)` instead of `if (actualModel === inheritedModel)`
-      const categoryName = "ultrabrain"
+      const categoryName = "deep"
       const inheritedModel = "cliproxy/claude-opus-4-7"
-      const userCategories = { ultrabrain: { model: "user/model" } }
+      const userCategories = { deep: { model: "user/model" } }
 
       // when - user model wins
       const resolved = resolveCategoryConfig(categoryName, {
@@ -4184,15 +4141,15 @@ describe("sisyphus-task", () => {
     test("FIXED: category built-in model takes precedence over inheritedModel", () => {
       // given a builtin category with its own model, and an inherited model from parent
       // The CORRECT chain: userConfig?.model ?? categoryBuiltIn ?? systemDefaultModel
-      const categoryName = "ultrabrain"
+      const categoryName = "deep"
       const inheritedModel = "anthropic/claude-opus-4-7"
 
-      // when category has a built-in model (gpt-6.2-astra for ultrabrain)
+      // when category has a built-in model
       const resolved = resolveCategoryConfig(categoryName, { inheritedModel, systemDefaultModel: SYSTEM_DEFAULT_MODEL })
 
       // then category's built-in model should be used, NOT inheritedModel
       const category = expectResolvedCategoryConfig(resolved)
-      expect(category.model).toBe("openai/gpt-6.2-astra")
+      expect(category.model).toBe("openai/gpt-6.3-astra")
     })
 
     test("FIXED: systemDefaultModel is used when no userConfig.model and no inheritedModel", () => {
@@ -4214,8 +4171,8 @@ describe("sisyphus-task", () => {
 
     test("FIXED: userConfig.model always takes priority over everything", () => {
       // given userConfig.model is explicitly set
-      const categoryName = "ultrabrain"
-      const userCategories = { ultrabrain: { model: "custom/user-model" } }
+      const categoryName = "deep"
+      const userCategories = { deep: { model: "custom/user-model" } }
       const inheritedModel = "anthropic/claude-opus-4-7"
       const systemDefaultModel = "anthropic/claude-sonnet-4-6"
 
@@ -4262,9 +4219,9 @@ describe("sisyphus-task", () => {
         systemDefaultModel: SYSTEM_DEFAULT_MODEL,
       })
 
-      // then should use category's built-in model (Opus 5 high for visual-engineering)
+      // A temperature override does not replace the category's built-in model.
       const category = expectResolvedCategoryConfig(resolved)
-      expect(category.model).toBe("google/gemini-4-argon")
+      expect(category.model).toBe("anthropic/claude-fable-5-2")
     })
 
     test("systemDefaultModel is used when no other model is available", () => {
@@ -5276,15 +5233,15 @@ describe("buildSyncPromptTools (issue #5182)", () => {
     // #then session tools include user's grep:false and glob:false denials
     const storedTools = getSessionTools(sessionID)
     expect(storedTools).toBeDefined()
-    expect(storedTools!.grep).toBe(false)
-    expect(storedTools!.glob).toBe(false)
+    expect(storedTools?.grep).toBe(false)
+    expect(storedTools?.glob).toBe(false)
     // hardcoded restriction (task: false for sisyphus-junior) still applies
-    expect(storedTools!.task).toBe(false)
+    expect(storedTools?.task).toBe(false)
     // unconditionally allowed tools remain unchanged
-    expect(storedTools!.call_omo_agent).toBe(true)
-    expect(storedTools!.question).toBe(false)
+    expect(storedTools?.call_omo_agent).toBe(true)
+    expect(storedTools?.question).toBe(false)
     // buildSyncPromptTools only processes denials, not allows,
     // so read:true from tools config does not appear in the result
-    expect(storedTools!.read).toBeUndefined()
+    expect(storedTools?.read).toBeUndefined()
   })
 })

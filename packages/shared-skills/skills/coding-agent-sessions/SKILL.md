@@ -1,6 +1,6 @@
 ---
 name: coding-agent-sessions
-description: "Finds, reads, and reconstructs coding-agent sessions across Codex, Claude, OpenCode, OMO/Senpi, agy (Antigravity), omo-harness threads (agy, Claude Agent SDK, Codex app-server, omp, omo children) and 20 other local agent logs, through a typed TypeScript SDK. Use when asked to find or search past sessions, transcripts, or subagent runs, or to recover what an earlier session did."
+description: "Finds, reads, and reconstructs coding-agent sessions across Codex, Claude, OpenCode, OMO/Senpi, agy (Antigravity), omo-harness threads from the fap-drivers skill (agy, Claude Agent SDK, Codex app-server, omp, omo children) and 20 other local agent logs, through a typed TypeScript SDK. Use when asked to find or search past sessions, transcripts, or subagent runs, or to recover what an earlier session did."
 ---
 
 # Coding Agent Sessions
@@ -86,17 +86,17 @@ For broad, multi-month questions, split independent searches by keyword, repo/cw
 | OMO / Senpi / pi, oh-my-pi (`omp`), gajae-code (`gjc`) | `references/senpi.md` |
 | OpenCode / oh-my-openagent | `references/opencode.md` |
 | agy (Antigravity CLI) | `references/agy.md` |
-| omo-harness threads (any harness the omo-harness skill started) | `references/omo-harness.md` |
+| omo-harness threads (any harness the fap-drivers skill, formerly omo-harness, started) | `references/omo-harness.md` |
 | Everything else, or "any session" | `references/all-platforms.md` |
 
-Aliases: `cursor` → `cursor-cli`, `factory` → `droid`, `roo`/`roocode` → `roo-code`, `kilocode` → `kilo-code`, `kilo` → `kilo-cli`, `omp`/`ohmypi` → `oh-my-pi`, `gjc`/`gajae` → `gajae-code`, `antigravity` → `agy`, `harness` → `omo-harness`, `aside-browser` → `aside`. Pass one source per value; a comma-joined value is refused.
+Aliases: `cursor` → `cursor-cli`, `factory` → `droid`, `roo`/`roocode` → `roo-code`, `kilocode` → `kilo-code`, `kilo` → `kilo-cli`, `omp`/`ohmypi` → `oh-my-pi`, `gjc`/`gajae` → `gajae-code`, `antigravity` → `agy`, `harness`/`fap-drivers` → `omo-harness`, `aside-browser` → `aside`. Pass one source per value; a comma-joined value is refused.
 
 ## Troubleshooting
 
 | Problem | Fix |
 |---|---|
 | `unknown_source` | Call `cas.sources.list()` for the ids and aliases. |
-| A store lives somewhere else | Pass its folder in `root` (`CODEX_HOME`, `OPENCODE_HOME` and `OMO_HARNESS_STATE` are read too). |
+| A store lives somewhere else | Pass its folder in `root` (`CODEX_HOME`, `OPENCODE_HOME`, `FAP_DRIVERS_STATE` and `OMO_HARNESS_STATE` are read too). |
 | A harness child's own transcript | The `omo-harness` row's `links` names it; `sessions.get` on that id with that `source`. |
 | Search finds nothing in a long session | Prompts are searched, assistant text is not: read a slice with `transcript.read` and grep the raw `path`. |
 | Dates miss sessions | Times compare as UTC instants; a row without a parseable `created_at` is never dropped by a date filter. |

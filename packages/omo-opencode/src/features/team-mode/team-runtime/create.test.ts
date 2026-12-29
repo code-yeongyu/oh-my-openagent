@@ -49,7 +49,7 @@ function createSpec(memberCount: number, withWorktrees = false): TeamSpec {
     members: Array.from({ length: memberCount }, (_, index) => ({
       kind: "category",
       name: `member-${index + 1}`,
-      category: ["quick", "deep", "artistry"][index] ?? "deep",
+      category: ["quick", "deep", "visual-engineering"][index] ?? "deep",
       prompt: `prompt-${index + 1}`,
       backendType: "in-process",
       isActive: true,

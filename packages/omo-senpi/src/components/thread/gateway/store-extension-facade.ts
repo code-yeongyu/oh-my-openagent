@@ -5,7 +5,14 @@ import { awaitSessionRequest } from "./extension-session-await"
 import { AWAIT_REQUEST_ID } from "./extension-registrations"
 import { gatewayDatabasePath } from "./paths"
 import type { SessionCallReply, SessionCallRequest } from "./store-extension-session-ops"
-import type { HandOverResult, SetMetadataResult, ThreadChild, ThreadMetadata, ThreadOpener } from "./store-ledger-ops"
+import type {
+  HandOverRequest,
+  HandOverResult,
+  SetMetadataResult,
+  ThreadChild,
+  ThreadMetadata,
+  ThreadOpener,
+} from "./store-ledger-ops"
 import type {
   SessionCaller,
   StoreExtensionApi,
@@ -38,12 +45,7 @@ export type ExtensionFacade = StoreExtensionApi &
     readonly threadOpener: (created: string) => Promise<ThreadOpener | undefined>
     readonly threadOpeners: (created: readonly string[]) => Promise<Record<string, ThreadOpener>>
     readonly threadChildren: (creator: string) => Promise<readonly ThreadChild[]>
-    readonly handOverThread: (request: {
-      readonly created_durable_id: string
-      readonly from_durable_id: string
-      readonly to_durable_id: string
-      readonly to_device?: string
-    }) => Promise<HandOverResult>
+    readonly handOverThread: (request: Omit<HandOverRequest, "now">) => Promise<HandOverResult>
     readonly setThreadMetadata: (request: {
       readonly durable_id: string
       readonly value: unknown
@@ -145,7 +147,13 @@ export function createExtensionFacade(deps: FacadeDeps): ExtensionFacade {
     // No store yet means no declarations: answered without opening (and so creating) the store.
     sessionCallableOps: async () =>
       existsSync(gatewayDatabasePath(deps.agentDir)) ? await call("session_callable_ops") : [],
-    extensionSessionAwait: async <T>(name: string, op: string, args: unknown, caller: SessionCaller) => {
+    extensionSessionAwait: async <T>(
+      name: string,
+      op: string,
+      args: unknown,
+      caller: SessionCaller,
+      options: { readonly signal?: AbortSignal } = {},
+    ) => {
       const reply = await sessionRequest(name, op, "op", args, caller)
       const { result } = reply
       if (result.kind !== "ok" || reply.await === undefined) return result as StoreExtensionResult<T>
@@ -168,6 +176,7 @@ export function createExtensionFacade(deps: FacadeDeps): ExtensionFacade {
         timeoutMs: reply.await.timeout_ms,
         status: phase("status"),
         expire: phase("expire"),
+        ...(options.signal === undefined ? {} : { abort: options.signal }),
         ...(deps.onAwaitArmed === undefined ? {} : { onArmed: () => deps.onAwaitArmed?.(id) }),
       })) as StoreExtensionResult<T>
     },

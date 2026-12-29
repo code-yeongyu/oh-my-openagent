@@ -23,7 +23,7 @@ export function gitIn(options: RunOptions): Git {
       stdout: "pipe",
       stderr: "pipe",
     })
-    if (!allowedExitCodes.includes(result.exitCode))
+    if (result.exitCode === null || !allowedExitCodes.includes(result.exitCode))
       throw new InputError(`git ${args.join(" ")} failed (${result.exitCode}): ${result.stderr.toString().trim()}`)
     return result.stdout
       .toString()

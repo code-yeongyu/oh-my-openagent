@@ -14,6 +14,8 @@ export {
   forgetLockRecord,
 } from "./lock-worker-lifetime"
 
+const MIN_UNPARSEABLE_LOCK_AGE_MS = 5_000
+
 export type ObservedLockRecord = {
   readonly content: string
   readonly modifiedAtEpochMs: number
@@ -100,7 +102,10 @@ export async function readLockRecord(lockPath: string): Promise<ObservedLockReco
  */
 export async function isLockRecordStale(record: ObservedLockRecord, staleAfterMs: number): Promise<boolean> {
   const owner = parseLockOwner(record.content)
-  if (owner === null) return Date.now() - record.modifiedAtEpochMs > staleAfterMs
+  if (owner === null) {
+    const minimumAge = Math.max(staleAfterMs, MIN_UNPARSEABLE_LOCK_AGE_MS)
+    return Date.now() - record.modifiedAtEpochMs > minimumAge
+  }
 
   const liveness = getPidLiveness(owner.ownerPid)
   if (liveness === "dead") {

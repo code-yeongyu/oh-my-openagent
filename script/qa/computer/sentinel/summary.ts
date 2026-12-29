@@ -3,6 +3,7 @@
 // "happened at any moment between start and stop", never "restored by stop". A read that failed, a detector that
 // never armed or a sampler that stalled is a fault that makes the run invalid; it is never read as "none".
 
+import { describeLoss } from "./console.ts"
 import { type SentinelEvent, SIGNALS, type Signal } from "./events.ts"
 import { observerGapFaults } from "./observer-gaps.ts"
 import { samplerGapFault } from "./sampler-gap.ts"
@@ -59,6 +60,11 @@ export const AX_READ_ERRORS: Readonly<Record<string, "ok" | "fault">> = {
 // After a keystroke is posted it needs this long to reach the typist's field; a final field read is judged only
 // against the keystrokes this old, so a read that lands just after the next keystroke can never fake a disturbance.
 export const LANDING_MS = 400
+
+/** The recorder's answer to `final` when the field could not be read: it comes after the stop marker. */
+export function isFailedFinalRead(event: SentinelEvent): boolean {
+  return event.kind === "fault" && event.signal === "typing" && event.detail.startsWith("final field read")
+}
 
 export type DialogHit = { readonly branch: DialogBranch; readonly axReads: number | null }
 
@@ -129,7 +135,7 @@ export function summarize(events: readonly SentinelEvent[], options: { readonly 
         if (event.t <= from) armed.add(event.signal)
         break
       case "fault":
-        if (event.t <= until) faults.push(`${event.signal}: ${event.detail}`)
+        if (event.t <= until || isFailedFinalRead(event)) faults.push(`${event.signal}: ${event.detail}`)
         break
       case "tick":
       case "start":
@@ -197,6 +203,9 @@ export function summarize(events: readonly SentinelEvent[], options: { readonly 
         break
       case "leak":
         if (inWindow(event.t)) mark(event.what === "key" ? "typing" : "pointer", event.t)
+        break
+      case "console_lost":
+        faults.push(`console: ${describeLoss(event)}`)
         break
     }
   }

@@ -11,7 +11,7 @@ If you are tempted to pick echo or chi instead, see `libraries.md` — gin wins 
 ```go
 module github.com/your-org/myservice
 
-go 1.23
+go 1.26
 
 require (
     github.com/gin-gonic/gin v1.10.1

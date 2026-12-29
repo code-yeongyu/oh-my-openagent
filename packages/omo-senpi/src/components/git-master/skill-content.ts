@@ -6,7 +6,7 @@ import {
 
 import { buildGitMasterAttributionDirective } from "./directive"
 
-// Senpi's bash tool always runs bash (Git Bash on Windows), whatever the user's login shell is,
+// Senpi's bash tool always runs bash, on Windows too, whatever the user's login shell is,
 // so the line form must be the bash form; a csh/PowerShell form would be dropped by bash.
 const SENPI_COMMAND_SHELL = "unix"
 

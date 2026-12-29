@@ -42,6 +42,22 @@ test(
   GIT_TEST_TIMEOUT,
 )
 
+test("#given a peer edit while sync is stopped #when the same engine restarts #then its first cycle applies the edit", async () => {
+  const { a, b } = await started()
+  const startup = b.engine.nextCycle()
+  b.engine.start()
+  await awaitWithinTestBudget(startup, "initial sync")
+  await b.engine.stop()
+
+  await a.write("peer.md", "from a\n")
+  await a.engine.runCycle()
+  const restarted = b.engine.nextCycle()
+  b.engine.start()
+  await awaitWithinTestBudget(restarted, "sync after restart")
+
+  expect(await b.read("peer.md")).toBe("from a\n")
+})
+
 test(
   "an advertised head is a trigger only: it never moves the applied cursor",
   async () => {

@@ -84,10 +84,3 @@ describe("#given the CLA signing path", () => {
     expect(two.group).not.toBe(one.group)
   })
 })
-
-describe.each(["package-labels.yml"])("#given %s, which no longer runs per PR event", (file) => {
-  test("#then it declares no workflow concurrency, so nothing cancels its issue runs", () => {
-    const parsed: unknown = load(readFileSync(new URL(`../.github/workflows/${file}`, import.meta.url), "utf8"))
-    expect(isRecord(parsed) && parsed["concurrency"]).toBeFalsy()
-  })
-})

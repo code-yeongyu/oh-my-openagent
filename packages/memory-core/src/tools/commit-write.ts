@@ -61,12 +61,21 @@ type MaybeNoopOptions = Omit<CommitMemoryWriteOptions, "apply"> & {
   readonly apply: () => Promise<AppliedWrite | MemoryWriteNoop>
 }
 
-export function commitMemoryWrite(options: CommitMemoryWriteOptions): Promise<MemoryWriteCommit>
+export function commitMemoryWrite(
+  options: CommitMemoryWriteOptions & { readonly writer: "human-command" },
+): Promise<MemoryWriteCommit>
 export function commitMemoryWrite(options: MaybeNoopOptions): Promise<MemoryWriteCommit | MemoryWriteNoop>
 export async function commitMemoryWrite(options: MaybeNoopOptions): Promise<MemoryWriteCommit | MemoryWriteNoop> {
   const { repo, lock, reason, author, provenance, successLabel, noChangesMessage } = options
   const writer = options.writer ?? "memory-tool"
   const enter = options.onStage ?? (() => {})
+  const noChanges = (fallback: string, cause?: NoEffectiveChangesError): MemoryWriteNoop => {
+    const message = noChangesMessage ?? fallback
+    if (writer === "human-command") {
+      throw new MemoryToolError(message, cause === undefined ? undefined : { cause })
+    }
+    return { noop: true, message }
+  }
   enter("lock")
   return lock("memory-write", async () => {
     enter("check")
@@ -75,7 +84,7 @@ export async function commitMemoryWrite(options: MaybeNoopOptions): Promise<Memo
     const applied = await options.apply()
     if ("noop" in applied) return applied
     const paths = applied.affectedPaths
-    if (paths.length === 0) throw new MemoryToolError(noChangesMessage ?? "made no changes")
+    if (paths.length === 0) return noChanges("made no changes")
     const violation = writer === "memory-tool" ? await refuseAgreementsViolation(repo, paths) : undefined
     if (violation !== undefined) throw new MemoryToolError(violation)
     let result
@@ -89,7 +98,7 @@ export async function commitMemoryWrite(options: MaybeNoopOptions): Promise<Memo
       )
     } catch (error) {
       if (error instanceof NoEffectiveChangesError) {
-        throw new MemoryToolError(noChangesMessage ?? "made no effective changes", { cause: error })
+        return noChanges("made no effective changes", error)
       }
       if (error instanceof MemorySecretError) {
         await repo.restorePaths(paths)

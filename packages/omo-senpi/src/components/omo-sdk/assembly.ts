@@ -6,13 +6,13 @@ import { custodyRuntime } from "./root/custody-runtime-file"
 import type { InProcessSignIn } from "./root/account-sign-in"
 import type { OmoPrincipal } from "./contract"
 import { assembleRoot } from "./root/assemble"
-import { agentGates } from "./root/agent-gate"
+import { agentGates, connectorCreateGate } from "./root/agent-gate"
 import { agentMarkerSet } from "./terminal-check/agent-markers"
 import { boundaryRefusals } from "./root/authority"
 import { rootPrincipal } from "./root-principal"
 import { type CoreLoaders, LAUNCHER_NAMESPACES, type NamespaceServing } from "./root/members"
 import { rootStateDir, shippedNamespaces } from "./root/shipped"
-import { createOmoNativeProductConfig } from "../telemetry/product-identity"
+import { OMO_SENPI_VERSION } from "../telemetry/product-identity"
 import type { RuntimeFileLoaders } from "./root/runtime-file"
 import { threadsServing } from "./thread-assembly"
 
@@ -74,7 +74,7 @@ export function assembleOmoSdk(options: OmoSdkOptions, assembly: OmoSdkAssembly)
   // signed in through this root's own access (#15689); the surface itself is built in the thread runtime file.
   return assemble(options, assembly, ({ env, cwd, principal, access, stateDir }) => [
     threadsServing(options, env, cwd, principal, true, assembly, {
-      version: createOmoNativeProductConfig().packageVersion,
+      version: OMO_SENPI_VERSION,
       origin: access.origin,
       signedIn: access.signedIn,
       stateDir,
@@ -121,11 +121,13 @@ function assemble(options: OmoSdkOptions, assembly: OmoSdkAssembly, more: MoreSe
     stateDir,
     cwd,
     ...(options.home === undefined ? {} : { home: options.home }),
+    ...(options.agentDir === undefined ? {} : { agentDir: options.agentDir }),
     ...(ports.signInProcess === undefined ? {} : { signInProcess: ports.signInProcess }),
     ...(ports.deviceServiceStatus === undefined ? {} : { deviceServiceStatus: ports.deviceServiceStatus }),
     ...(ports.remoteTimers === undefined ? {} : { remoteTimers: ports.remoteTimers }),
     ...(ports.enroll === undefined ? {} : { enrollPorts: ports.enroll }),
     ...(assembly.loadEnrollRuntime === undefined ? {} : { loadEnrollRuntime: assembly.loadEnrollRuntime }),
+    ...(assembly.loadTopicsRuntime === undefined ? {} : { loadTopicsRuntime: assembly.loadTopicsRuntime }),
     ...(ports.onUnexpected === undefined ? {} : { onUnexpected: ports.onUnexpected }),
     principal,
     ...(assembly.signIn === undefined ? {} : { signIn: assembly.signIn }),
@@ -157,7 +159,11 @@ function assemble(options: OmoSdkOptions, assembly: OmoSdkAssembly, more: MoreSe
       principal,
     },
     boundaryRefusals(principal, originFacts(options)),
-    agentGates(markerEnv, { callerOrigin: callerOrigin(options, markerEnv) }),
+    connectorCreateGate(
+      principal,
+      ports.remote?.permissionPreset,
+      agentGates(markerEnv, { callerOrigin: callerOrigin(options, markerEnv) }),
+    ),
   )
   // The shipped serving placed the shipped API objects' own functions at these keys, so the tree is that surface too.
   return root as OmoSdk

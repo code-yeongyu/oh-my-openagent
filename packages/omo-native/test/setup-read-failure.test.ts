@@ -54,7 +54,8 @@ const SQLITE_TOKEN = "SYNTH-SQLITE"
 const WINDOW_TOKEN = "sk-test-SYNTHETIC-WINDOW-0123456789"
 const PAD = "x".repeat(4000)
 const LONG = `{"a":"${PAD}","apiKey":${WINDOW_TOKEN},"b":"${PAD}"}`
-const VALID_KEY = "sk-test-SYNTHETIC-VALID"
+// Imported as a real key: the product refuses fixed fixture markers (#16885), so each run draws its own.
+const VALID_KEY = `sk-${crypto.randomUUID()}`
 
 // CI and the release image install Node 24 beside Bun; a machine without node runs the Bun half.
 const runtimes: Array<[string, string]> = [

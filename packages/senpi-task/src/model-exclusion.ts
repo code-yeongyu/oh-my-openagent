@@ -1,4 +1,4 @@
-import { isExcludedModel } from "@oh-my-opencode/omo-config-core"
+import { isExcludedModel, isProviderAllowed } from "@oh-my-opencode/omo-config-core"
 
 import type { SenpiModelPort, SenpiModelRegistryPort } from "./category/types"
 
@@ -30,5 +30,29 @@ export function withoutExcludedModels<TModel extends SenpiModelPort>(
     },
     find: (provider, modelId) =>
       isExcludedModel(`${provider}/${modelId}`, patterns) ? undefined : registry.find(provider, modelId),
+  }
+}
+
+/**
+ * The registry as `task.allowedProviders` (omo#10378) leaves it for a task child: a model whose provider is not listed
+ * is neither available nor found, so every category and agent chain walk skips it like a model with no login. With no
+ * allowlist the registry is returned unchanged.
+ */
+export function withinAllowedProviders<TModel extends SenpiModelPort>(
+  registry: SenpiModelRegistryPort<TModel>,
+  allowed: readonly string[] | undefined,
+): SenpiModelRegistryPort<TModel> {
+  if (allowed === undefined) return registry
+  return {
+    getAvailable: () => {
+      const available = registry.getAvailable()
+      if (!Array.isArray(available)) return available
+      return available.filter((model) => {
+        const key = modelKey(model)
+        return key !== undefined && isProviderAllowed(key, allowed)
+      })
+    },
+    find: (provider, modelId) =>
+      isProviderAllowed(`${provider}/${modelId}`, allowed) ? registry.find(provider, modelId) : undefined,
   }
 }

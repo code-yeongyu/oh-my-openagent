@@ -23,7 +23,7 @@ Snapshot date: 2026-08-31. Total shim exports found: 229.
 | `@oh-my-opencode/hashline-core` | 10 |
 | `@oh-my-opencode/mcp-client-core` | 20 |
 | `@oh-my-opencode/model-core` | 6 |
-| `@oh-my-opencode/omo-codex` | 41 |
+| `@oh-my-opencode/omo-codex` | 42 |
 | `@oh-my-opencode/openclaw-core` | 22 |
 | `@oh-my-opencode/rules-engine` | 4 |
 | `@oh-my-opencode/skills-loader-core` | 30 |
@@ -73,6 +73,7 @@ Snapshot date: 2026-08-31. Total shim exports found: 229.
 | `packages/omo-opencode/src/cli/install-codex/index.ts` | `@oh-my-opencode/omo-codex` |
 | `packages/omo-opencode/src/cli/install-codex/install-codex.ts` | `@oh-my-opencode/omo-codex` |
 | `packages/omo-opencode/src/cli/install-codex/lazycodex-version-stamp.ts` | `@oh-my-opencode/omo-codex` |
+| `packages/omo-opencode/src/cli/install-codex/legacy-claude-install.ts` | `@oh-my-opencode/omo-codex` |
 | `packages/omo-opencode/src/cli/install-codex/link-cached-plugin-agents.ts` | `@oh-my-opencode/omo-codex` |
 | `packages/omo-opencode/src/cli/install-codex/lsp-daemon-reaper.ts` | `@oh-my-opencode/omo-codex` |
 | `packages/omo-opencode/src/cli/install-codex/toml-section-editor.ts` | `@oh-my-opencode/omo-codex` |
@@ -107,7 +108,6 @@ Snapshot date: 2026-08-31. Total shim exports found: 229.
 | `packages/omo-opencode/src/features/mcp-oauth/step-up.ts` | `@oh-my-opencode/mcp-client-core` |
 | `packages/omo-opencode/src/features/mcp-oauth/storage.ts` | `@oh-my-opencode/mcp-client-core` |
 | `packages/omo-opencode/src/features/opencode-runtime-skills/index.ts` | `@oh-my-opencode/skills-loader-core` |
-| `packages/omo-opencode/src/features/opencode-runtime-skills/runtime-skill-config.ts` | `@oh-my-opencode/skills-loader-core` |
 | `packages/omo-opencode/src/features/opencode-runtime-skills/skill-markdown.ts` | `@oh-my-opencode/skills-loader-core` |
 | `packages/omo-opencode/src/features/opencode-runtime-skills/source-server.ts` | `@oh-my-opencode/skills-loader-core` |
 | `packages/omo-opencode/src/features/opencode-skill-loader/allowed-tools-parser.ts` | `@oh-my-opencode/skills-loader-core` |

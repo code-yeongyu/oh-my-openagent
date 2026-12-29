@@ -2,6 +2,7 @@ import { realpathSync } from "node:fs"
 import { basename, dirname, join } from "node:path"
 
 import type { HostSessionIdentity, TaskRecord } from "../state"
+import { acceptsStopProof, stopOwnerKey } from "../state/run-fence"
 
 /**
  * What the lifecycle needs to know about a child that lives as a SESSION of the shared daemon, and
@@ -29,11 +30,18 @@ export function hostSessionResumePath(record: TaskRecord | null | undefined): st
  */
 export type HostSessionLiveness = "live" | "gone" | "unknown"
 
+export type HostSessionLivenessReport = {
+  readonly liveness: HostSessionLiveness
+  /** The daemon instanceId that answered the session listing on that same connection (#17632). */
+  readonly servingInstanceId?: string
+}
+
 export type HostSessionProbe = {
   daemonAlive(hostSession: HostSessionIdentity): Promise<boolean>
   /** True only for a session the daemon listed; a failed listing reads false. */
   sessionLive(hostSession: HostSessionIdentity): Promise<boolean>
-  sessionLiveness(hostSession: HostSessionIdentity): Promise<HostSessionLiveness>
+  sessionLiveness(hostSession: Pick<HostSessionIdentity, "socket" | "session_path">): Promise<HostSessionLiveness>
+  sessionLivenessWithHost?(hostSession: HostSessionIdentity): Promise<HostSessionLivenessReport>
   /** Refresh one recorded endpoint, or all snapshots when starting a reconcile/TTL pass. */
   refresh(socket?: string): void
 }
@@ -61,9 +69,18 @@ export type HostSessionProbePorts = {
   readonly daemonReachable: (socket: string) => Promise<boolean>
   /** `list_sessions { include_workers: true }`, answered once per pass and matched by session path. */
   readonly liveSessionPaths: (socket: string) => Promise<readonly string[]>
+  /** Optional same-connection listing carrying the answering daemon's instanceId (#17632). */
+  readonly liveSessionListing?: (
+    socket: string,
+  ) => Promise<{ readonly paths: readonly string[]; readonly instanceId?: string }>
 }
 
-type HostSnapshot = { readonly daemonAlive: boolean; readonly listed: boolean; readonly livePaths: ReadonlySet<string> }
+type HostSnapshot = {
+  readonly daemonAlive: boolean
+  readonly listed: boolean
+  readonly livePaths: ReadonlySet<string>
+  readonly servingInstanceId?: string
+}
 
 /**
  * ONE `probeHost` + ONE `list_sessions` per socket per pass - never per record. Every record in a
@@ -77,29 +94,49 @@ export function createHostSessionProbe(ports: HostSessionProbePorts): HostSessio
   const snapshot = (socket: string): Promise<HostSnapshot> => {
     const cached = passes.get(socket)
     if (cached !== undefined) return cached
-    const taken = Promise.all([
-      ports.daemonReachable(socket).catch(() => false),
-      ports.liveSessionPaths(socket).then(
-        (paths) => ({ listed: true, paths }),
-        () => ({ listed: false, paths: [] as readonly string[] }),
-      ),
-    ]).then(([daemonAlive, listing]) => ({
-      daemonAlive,
-      listed: listing.listed,
-      livePaths: new Set(listing.paths.map(canonicalSessionPath)),
-    }))
+    const list =
+      ports.liveSessionListing !== undefined
+        ? ports.liveSessionListing(socket).then(
+            ({ paths, instanceId }) => ({ listed: true, paths, instanceId }),
+            () => ({ listed: false, paths: [] as readonly string[], instanceId: undefined }),
+          )
+        : ports.liveSessionPaths(socket).then(
+            (paths) => ({ listed: true, paths, instanceId: undefined }),
+            () => ({ listed: false, paths: [] as readonly string[], instanceId: undefined }),
+          )
+    const taken = Promise.all([ports.daemonReachable(socket).catch(() => false), list]).then(
+      ([daemonAlive, listing]) => ({
+        daemonAlive,
+        listed: listing.listed,
+        livePaths: new Set(listing.paths.map(canonicalSessionPath)),
+        ...(listing.instanceId === undefined ? {} : { servingInstanceId: listing.instanceId }),
+      }),
+    )
     passes.set(socket, taken)
     return taken
+  }
+  const report = async (
+    hostSession: Pick<HostSessionIdentity, "socket" | "session_path">,
+  ): Promise<HostSessionLivenessReport> => {
+    const taken = await snapshot(hostSession.socket)
+    const liveness: HostSessionLiveness = !taken.listed
+      ? taken.daemonAlive
+        ? "unknown"
+        : "gone"
+      : taken.livePaths.has(canonicalSessionPath(hostSession.session_path))
+        ? "live"
+        : "gone"
+    return {
+      liveness,
+      ...(taken.servingInstanceId === undefined ? {} : { servingInstanceId: taken.servingInstanceId }),
+    }
   }
   return {
     daemonAlive: async (hostSession) => (await snapshot(hostSession.socket)).daemonAlive,
     sessionLive: async (hostSession) =>
       (await snapshot(hostSession.socket)).livePaths.has(canonicalSessionPath(hostSession.session_path)),
-    sessionLiveness: async (hostSession) => {
-      const taken = await snapshot(hostSession.socket)
-      if (!taken.listed) return taken.daemonAlive ? "unknown" : "gone"
-      return taken.livePaths.has(canonicalSessionPath(hostSession.session_path)) ? "live" : "gone"
-    },
+    sessionLiveness: async (hostSession) => (await report(hostSession)).liveness,
+    sessionLivenessWithHost: report,
     refresh: (socket) => {
       if (socket === undefined) passes.clear()
       else passes.delete(socket)
@@ -122,6 +159,8 @@ function canonicalSessionPath(path: string): string {
 }
 
 export type HostSessionCloseRequest = {
+  /** Recheck after every await: a shutdown or a new claim revokes this writer. */
+  readonly canSend?: () => boolean
   readonly hostSession: HostSessionIdentity
   readonly cwd?: string
 }
@@ -147,14 +186,23 @@ export type HostSessionEnd =
   | { readonly kind: "pending"; readonly settled: Promise<boolean> }
   | { readonly kind: "not_ended"; readonly reason: string }
 
+export function ownsPendingStop(record: TaskRecord, fresh: TaskRecord | null): boolean {
+  return fresh !== null && acceptsStopProof(fresh, stopOwnerKey(record))
+}
+
 /** What a cancel driver reports back to its steering owner: the confirmed end, and the one settlement of its stop. */
 export type HostSessionCancelSink = {
+  active(): boolean
   ended(): Promise<void>
   settle(): void
+  /** Optional in-flight handle close confirmation raced alongside every retry wait and pass (#17468). */
+  readonly pendingConfirm?: Promise<boolean>
 }
 
 export type HostSessionCancelPort = {
-  end(record: TaskRecord): Promise<HostSessionEnd>
+  /** Capture the parent generation once, before either an attached stop or an end pass can await. */
+  capture(parentSessionId: string): () => boolean
+  end(record: TaskRecord, active?: () => boolean): Promise<HostSessionEnd>
   drive(record: TaskRecord, sink: HostSessionCancelSink): void
 }
 

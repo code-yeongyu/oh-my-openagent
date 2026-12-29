@@ -3,6 +3,9 @@
 //! answers a typed refusal with nothing sent. The session calls `post_input` only from
 //! `mutate()`: it is the one side-effect sink.
 
+pub mod foreground;
+pub mod input_guard;
+pub mod launcher;
 mod refusal;
 mod refusing;
 mod settle_source;
@@ -13,7 +16,8 @@ pub use refusal::{BackendResult, Refusal};
 pub use refusing::{refusing_capabilities, unknown_session_state};
 pub use settle_source::{NotificationFingerprint, SettleSource, NO_NOTIFICATION_SURFACE};
 pub use sources::{
-    AxEventSource, BackendClock, EpochSource, NoAxEvents, NoEpochSource, Presence, StopListener,
+    AxEventSource, BackendClock, Colour, EpochSource, NoAxEvents, NoEpochSource, Presence,
+    StopListener,
 };
 pub use types::{
     AxEvent, AxSnapshot, CaptureOptions, Delivered, EpochChange, FrameBytes, InputEvent,
@@ -95,6 +99,15 @@ pub trait Backend: Send {
         Box::new(NoEpochSource)
     }
 
+    fn foreground(&mut self) -> Option<&mut dyn foreground::Foreground> {
+        None
+    }
+
+    /// Opens apps in the background; `None` (the default) reads [`launcher::LAUNCH_NEEDS_USER`].
+    fn launcher(&mut self) -> Option<&mut dyn launcher::AppLauncher> {
+        None
+    }
+
     /// The presence surface; `None` reads `ControlRequired{no_presence_surface}` (`COMPUTER_PRESENCE_UNAVAILABLE`).
     fn presence(&mut self) -> Option<Box<dyn Presence>> {
         None
@@ -144,6 +157,12 @@ pub trait Backend: Send {
         None
     }
 
+    /// The accessibility writes on the reader's elements; `None` (the default) reads
+    /// `AxUnsupported{perform_unsupported}`.
+    fn ax_actor(&mut self) -> Option<&mut dyn crate::ax::AxActor> {
+        None
+    }
+
     // --- Row 21: consent bound to code identity, and the host's consent view. ---
 
     /// The signed code identity of `pid`'s executable, read without prompting. `None` is
@@ -163,6 +182,14 @@ pub trait Backend: Send {
     /// The platform this backend drives (A-IS-62 rev 5, R70an): its OS's documented defaults
     /// apply. `None` (the default) is the host's OS; the fake answers its persona.
     fn platform(&self) -> Option<crate::report::Platform> {
+        None
+    }
+
+    /// The engine's own process chain in the world this backend drives, root first and the
+    /// engine last: the self set's baseline. `None` (the default) is the host's processes, the
+    /// engine's real pid and its ancestors; the fake answers its scenario's `self_set`, since
+    /// its windows carry scripted pids that a real pid can only collide with by chance.
+    fn self_chain(&self) -> Option<Vec<u32>> {
         None
     }
 
@@ -194,11 +221,43 @@ pub trait Backend: Send {
         None
     }
 
+    /// Whether the desktop requests a fade instead of pointer travel.
+    fn reduced_motion(&self) -> bool {
+        false
+    }
+
     /// The settle reads: observer events with a deadline, the busy predicate and the
     /// notification surface; `None` (the default) makes every settle read `unsupported`.
     fn settle_source(&mut self) -> Option<Box<dyn SettleSource>> {
         None
     }
+
+    fn window_route_facts(
+        &self,
+        _window: &str,
+        _points: &[crate::params::Point],
+    ) -> WindowRouteFacts {
+        WindowRouteFacts::default()
+    }
+
+    /// The last input hit a childless suspect viewport with no redraw or other change.
+    fn quiet_suspect(&self, _window: &str) -> bool {
+        false
+    }
+}
+
+/// Additional facts a backend can prove for this window and the requested points.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct WindowRouteFacts {
+    /// The desktop lets no client address a window it did not create (Wayland).
+    pub unaddressable: bool,
+    pub raises_window: bool,
+    pub opens_surface: bool,
+    pub cross_window: bool,
+    /// The backend can establish the exact key window as part of background delivery.
+    pub key_primeable: bool,
+    /// Confirmed within the app, even if another app is frontmost.
+    pub key_window: bool,
 }
 
 /// The accessibility half of a backend.

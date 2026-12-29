@@ -13,6 +13,11 @@ describe("ultrawork prompt variants", () => {
 
     // then
     expect(ultraworkVariantNames).toEqual(["planner", "gpt", "gemini", "glm", "default"])
+    for (const [name, variant] of Object.entries(ultraworkPromptVariants)) {
+      const path = `packages/prompts-core/prompts/ultrawork/${name}.md`
+      expect(variant.filePath).toBe(path)
+      expect(variant.content).toBe(readFileSync(path, "utf8"))
+    }
     expect(codexVariant.kind).toBe("bundled")
     expect(codexVariant.filePath).toBe(codexPromptPath)
     expect(codexVariant.content).toBe(readFileSync(codexPromptPath, "utf8"))

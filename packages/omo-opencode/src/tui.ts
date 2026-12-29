@@ -113,11 +113,7 @@ export function handleTuiPollError(
   error: unknown,
   reportPollError: (error: Error) => void = (pollError) => log("[tui-sidebar] polling failed", { error: pollError }),
 ): void {
-  if (error instanceof Error) {
-    reportPollError(error)
-    return
-  }
-  throw error
+  reportPollError(error instanceof Error ? error : new Error(String(error)))
 }
 
 const module: TuiPluginModule = {

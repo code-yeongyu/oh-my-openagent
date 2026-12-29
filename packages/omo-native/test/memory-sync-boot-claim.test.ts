@@ -16,7 +16,6 @@ import { readFrames, writeFrame } from "../../omo-senpi/src/components/memory/de
 const PACKAGE_ROOT = resolve(import.meta.dir, "..")
 const REPO_ROOT = resolve(PACKAGE_ROOT, "..", "..")
 const fixture = join(REPO_ROOT, "packages", "omo-senpi", "src", "components", "memory", "index-engine.fixture.ts")
-const BOOTSTRAP_DEADLINE_MS = 10_000
 const STEP_MS = 120_000
 
 type Frame = {
@@ -145,6 +144,10 @@ function launchHost(entry: Entry, table: string | undefined) {
   if (!(channel instanceof Duplex)) throw new Error("missing the memory-sync socket")
   const frames: Frame[] = []
   const bootstrapped = Promise.withResolvers<void>()
+  // The wait ends on an event, never on a wall clock (#16071): the frame, or the channel closing because every process
+  // that inherited fd 5 is gone. A loaded runner only makes the boot slower; STEP_MS stays the hang guard, as for every
+  // other step. A launch that never claims (no table) closes the channel itself in close(), so the rejection is handled.
+  bootstrapped.promise.catch(() => undefined)
   readFrames(
     channel,
     (packet) => {
@@ -157,7 +160,10 @@ function launchHost(entry: Entry, table: string | undefined) {
         writeFrame(channel, { id: frame.id, ok: false })
       }
     },
-    () => {},
+    () =>
+      bootstrapped.reject(
+        new Error(`the memory-sync channel closed before a bootstrap frame and no session was opened; ${log()}`),
+      ),
   )
   const log = () => `engine stderr: ${stderr.slice(-1500)}`
   let client: RpcClientLike | undefined
@@ -167,8 +173,8 @@ function launchHost(entry: Entry, table: string | undefined) {
     bootstrapped: () =>
       bounded(
         bootstrapped.promise,
-        BOOTSTRAP_DEADLINE_MS,
-        () => `no bootstrap frame within ${BOOTSTRAP_DEADLINE_MS / 1000}s and no session was opened; ${log()}`,
+        STEP_MS,
+        () => `no bootstrap frame within ${STEP_MS / 1000}s and no session was opened; ${log()}`,
       ),
     /** Opens the first session (the extension registration runs only now) and asks the fixture for its selection. */
     async selectionAfterSession(): Promise<unknown> {

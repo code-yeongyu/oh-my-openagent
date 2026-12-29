@@ -112,8 +112,12 @@ export function observeChildOwners(probe: DagRunHolderProbe, record: DagRunRecor
  * claim, the unheld cancel and the shutdown pause all ask this (#15125). The lease and the previous
  * holder are bare pids on the run record, with no start stamp, so a pid alone answers for them.
  */
+export function recordedLeaseHolder(record: Pick<LeasedRecord, "leaseHolderPid" | "previousLeaseHolderPid">) {
+  return record.leaseHolderPid ?? record.previousLeaseHolderPid
+}
+
 function runHolder(probe: DagRunHolderProbe, record: LeasedRecord): DagRunHolder | undefined {
-  const leased = record.leaseHolderPid ?? record.previousLeaseHolderPid
+  const leased = recordedLeaseHolder(record)
   return leased === undefined ? liveChildOwner(probe, record) : { pid: leased }
 }
 

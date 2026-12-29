@@ -534,7 +534,7 @@ describe("thread SDK: read reaches the account like the agent tools (#12833)", (
         state: () => "connected",
         here: "here",
         devices: () => [],
-        fail: { kind: "error", code: "host_unavailable", message: "device service down", next_action: "Retry." },
+        fail: { kind: "error", code: "device_unavailable", message: "device service down", next_action: "Retry." },
       }),
     }
     const { sdk, store } = fixture({ remote: down })
@@ -668,11 +668,11 @@ describe("thread SDK: every address form through the shared resolver (#14305)", 
     expect(await sdk.read({ thread: `here/${T.hereLive}` })).toMatchObject({ kind: "ok", thread: T.hereLive })
   })
 
-  test("#given device B missed the listing round #when locate names a thread only B holds #then it answers host_unavailable naming B, never not_found", async () => {
+  test("#given device B missed the listing round #when locate names a thread only B holds #then it answers device_unavailable naming B, never not_found", async () => {
     const { sdk } = sdkOn(twoDevices({ incomplete: true }))
     expect(await sdk.locate({ thread: NAMES.bLive })).toMatchObject({
       kind: "error",
-      error: { code: "host_unavailable", details: { reason: "listing_incomplete", devices: [B.id] } },
+      error: { code: "device_unavailable", details: { reason: "listing_incomplete", devices: [B.id] } },
     })
   })
 })
@@ -706,12 +706,12 @@ describe("thread SDK: takeover", () => {
   test("#given an endpoint that fails in transport #when released #then the failure is data, never a throw", async () => {
     const { sdk } = fixture({
       release: async () => {
-        throw new Error(`host_unavailable:${HOST_SOCKET}`)
+        throw new Error(`device_unavailable:${HOST_SOCKET}`)
       },
     })
     const located = await sdk.locate({ thread: "dur-host" })
     if (located.kind !== "ok") throw new Error("located")
-    expect(await sdk.release(located.thread, {})).toMatchObject({ success: false, error: "host_unavailable" })
+    expect(await sdk.release(located.thread, {})).toMatchObject({ success: false, error: "device_unavailable" })
   })
 })
 
@@ -723,6 +723,7 @@ describe("thread SDK: session controls (#13413)", () => {
 
   function controlled() {
     const calls: unknown[][] = []
+    let active = { provider: "openai", id: "gpt-6" }
     const opened: ThreadHostSession = {
       sessionId: "rpc-2",
       durableSessionId: "dur-new",
@@ -755,8 +756,10 @@ describe("thread SDK: session controls (#13413)", () => {
       ],
       setModel: async (...args) => {
         calls.push(["setModel", ...args])
-        return { provider: args[1], id: args[2] }
+        active = { provider: args[1], id: args[2] }
+        return active
       },
+      getState: async () => ({ isStreaming: false, model: active, thinkingLevel: "off", pendingModelSwitch: null }),
     }
     return { calls, controls, openSession }
   }
@@ -817,12 +820,17 @@ describe("thread SDK: session controls (#13413)", () => {
       kind: "ok",
       thread: "dur-host",
       model: { provider: "anthropic", id: "claude-opus" },
+      model_switch: "applied",
+      in_effect: { model: { provider: "anthropic", id: "claude-opus" }, thinking_level: "off" },
     })
     expect(await sdk.set_model({ thread: "host lane", model: "no-such-model" })).toMatchObject({
       kind: "error",
       error: { code: "model_not_found" },
     })
-    expect(calls).toEqual([["setModel", "rpc-1", "anthropic", "claude-opus", "dur-host"]])
+    // #14939: the switch carries its effect id, so a repeat is answered from the holder's effect ledger.
+    expect(calls).toEqual([
+      ["setModel", "rpc-1", "anthropic", "claude-opus", "dur-host", expect.stringMatching(/^set_model:[0-9a-f]{40}$/)],
+    ])
   })
 
   test("#given this device's host #when a script creates a named thread, then another under a taken name #then the first opens in the script's cwd and the second is name_conflict with nothing opened", async () => {
@@ -844,7 +852,7 @@ describe("thread SDK: session controls (#13413)", () => {
     ])
   })
 
-  test("#given this device's host never registers the new session with the gateway #when a script creates a thread with a first prompt #then the prompt is the script's own row, taken back, and the create fails host_unavailable (#14648)", async () => {
+  test("#given this device's host never registers the new session with the gateway #when a script creates a thread with a first prompt #then the prompt is the script's own row, taken back, and the create fails device_unavailable (#14648)", async () => {
     const { calls, controls, openSession } = controlled()
     // The host lists the session it opened, as a real one does once open_session answers.
     let listed: ThreadHostSession[] = []
@@ -867,7 +875,7 @@ describe("thread SDK: session controls (#13413)", () => {
     expect(created).toMatchObject({
       kind: "error",
       error: {
-        code: "host_unavailable",
+        code: "device_unavailable",
         details: { reason: "control_endpoint_unregistered", thread: "dur-new", delivery_id: expect.any(String) },
       },
     })
@@ -925,6 +933,8 @@ describe("thread SDK: session controls (#13413)", () => {
       thread: "dur-on-b",
       device: "b",
       model: { provider: "openai", id: "gpt-6" },
+      model_switch: "applied",
+      in_effect: { model: { provider: "openai", id: "gpt-6" }, thinking_level: "off" },
     })
     expect(await sdk.close({ thread: "lane-b2" })).toEqual({
       kind: "ok",

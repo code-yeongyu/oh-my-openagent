@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test"
 import { type Baseline, baselineProblems, PIN_PATH, sha256 } from "./baseline"
 import type { EffectEvidence } from "./conformance"
 import { candidateDigest, type GateInput, gateReport, renderReport } from "./gate"
-import { HEAD, input, liveGolden, original, rows, text, unresolved } from "./gate-fixture"
+import { HEAD, input, liveGolden, original, rows, text, beforeThreadReads as unresolved } from "./gate-fixture"
 import { presentationInput, train12 } from "./presentation-fixture"
 import type { Row } from "./schema"
 import { SCENARIOS } from "./scenarios"
@@ -248,11 +248,9 @@ describe("negative controls: the baseline (7.6)", () => {
   })
 
   test("#given an entry the merge base had cleared #then restoring it is refused", () => {
-    const cleared = { ...unresolved, entries: unresolved.entries.filter((entry) => entry.id !== "threads.archive") }
+    const cleared = { ...unresolved, entries: unresolved.entries.filter((entry) => entry.id !== "threads.get") }
     const restored = baselineProblems({ ...state(unresolved), atBase: { ...atBase, unresolved: cleared } })
-    expect(restored).toContainEqual(
-      expect.stringContaining("restores threads.archive, which the merge base had cleared"),
-    )
+    expect(restored).toContainEqual(expect.stringContaining("restores threads.get, which the merge base had cleared"))
   })
 
   test("#given the original and its pin edited together #then the pin read from the merge base refuses both", () => {
@@ -275,7 +273,15 @@ describe("the descriptor and its contract annotation (design 7.4 amendment 5, re
       )
       return change({ ...row, input: { ...row.input, properties } })
     })
-  const report = (head: readonly Row[]) => gateReport(input({ head: { ...input().head, rows: head } }))
+  // This control specifically exercises an unresolved row; whether the real read row has shipped is unrelated.
+  const pending = [...unresolved.entries, { id: "threads.read", gap: "fixture", slice: "fixture", issue: "fixture" }]
+  const report = (head: readonly Row[]) =>
+    gateReport(
+      input({
+        base: { ...input().base, unresolved: pending },
+        head: { ...input().head, rows: head, unresolved: pending },
+      }),
+    )
 
   test("#given existing fields typed and nothing else (a P1a transition) #then it is a candidate, not a failure", () => {
     const result = report(typed())

@@ -1,3 +1,4 @@
+import type { TaskRoute } from "../../manager/task-route"
 import type { OmoConfig } from "@oh-my-opencode/omo-config-core"
 
 import type { AgentDefinition, SkillInvocationState } from "../../agents"
@@ -142,6 +143,7 @@ export type TaskToolItemDetail = {
   readonly subagent_type?: string
   readonly model?: string
   readonly resolved_model?: ResolvedModelRecord
+  readonly route?: TaskRoute
   readonly status: string
   readonly error_message?: string
   readonly failure_kind?: TaskStartFailureKind | "isolation_unavailable"
@@ -164,6 +166,8 @@ export type TaskToolDetails = {
   readonly execution_mode?: string
   readonly model?: string
   readonly resolved_model?: ResolvedModelRecord
+  // The route the child was started on (omo#10378): provider, model, effort and gateway.
+  readonly route?: TaskRoute
   // The model the child actually started on, read from the child itself (#9722).
   readonly effective_model?: EffectiveModelRecord
   readonly fallback_attempts?: readonly ResolvedModelRecord[]

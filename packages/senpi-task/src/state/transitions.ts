@@ -1,5 +1,5 @@
 import type { ResidencyState, TaskRecord, TaskStatus, TaskTransition, TaskTransitionResult } from "./types"
-import { fenceRun } from "./run-fence"
+import { acceptsStopProof, fenceRun } from "./run-fence"
 
 const terminalStatuses = new Set<TaskStatus>(["completed", "error", "cancelled", "interrupted", "lost"])
 const residencyTransitionTypes = new Set<TaskTransition["type"]>([
@@ -143,6 +143,14 @@ export function transitionTaskRecord(record: TaskRecord, transition: TaskTransit
         run_epoch: record.notification.run_epoch,
       },
     }
+  }
+  if (
+    transition.type === "cancel" &&
+    transition.expected_stop_owner !== undefined &&
+    !acceptsStopProof(record, transition.expected_stop_owner)
+  ) {
+    // The store re-reads the record under lock. Do not log the session paths in the proof.
+    return { applied: false, record, audit: { type: "stop_owner_mismatch_ignored" } }
   }
   const nextStatus = transitionStatus(transition, record.status)
   const changesOnlyResidency = residencyTransitionTypes.has(transition.type)

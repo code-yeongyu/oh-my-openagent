@@ -377,6 +377,41 @@ describe("reflection and dream run reconciliation", () => {
   }, 30_000)
 
   test.each([
+    ["this machine under an earlier hostname (#11818)", "Mac-765", "machine-a", "machine-a", true],
+    ["another machine sharing this hostname (#11822)", "fixture-host", "machine-b", "machine-a", false],
+    ["a machine id this platform cannot read", "fixture-host", "machine-a", null, false],
+    ["a legacy record with no machine id on this hostname", "fixture-host", undefined, "lookup-fails", true],
+  ] as const)(
+    "#given an old pre-launch reservation owned by %s whose launcher is dead #when reconciled #then only this machine releases it",
+    async (_name, launcherHostname, launcherMachineId, current, released) => {
+      // given
+      const item = await fixture()
+      await rmEfaultTolerant(item.runDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })
+      const activePath = join(item.identity.paths.reflection, "active.lock")
+      const active = JSON.parse(await readFile(activePath, "utf8")) as Record<string, unknown>
+      await writeFile(activePath, JSON.stringify({ ...active, launcherHostname, launcherMachineId }))
+      const before = await item.store.readState()
+
+      // when
+      const results = await reconcileReflectionRuns({
+        identity: item.identity,
+        reservation: item.store,
+        hostname: () => "fixture-host",
+        machineId: async () => {
+          if (current === "lookup-fails") throw new Error("the launcher machine id was looked up")
+          return current
+        },
+        now: () => Date.parse("2026-08-10T00:01:01.001Z"),
+        getPidLiveness: () => "dead",
+      })
+
+      // then
+      expect(results).toEqual(released ? [{ runId: "run-orphan", outcome: "failed" }] : [])
+      expect(await item.store.readState()).toEqual(released ? {} : before)
+    },
+  )
+
+  test.each([
     ["final", true],
     ["final", false],
     ["abandoned", true],

@@ -84,7 +84,7 @@ export async function runMemoryTool(options: RunMemoryToolOptions): Promise<Memo
       author: params.author,
       ...(params.provenance === undefined ? {} : { provenance: params.provenance }),
       successLabel: `Memory ${params.command}`,
-      noChangesMessage: `${params.command} made no changes`,
+      noChangesMessage: `memory: ${params.command} made no changes`,
       ...(options.onStage === undefined ? {} : { onStage: options.onStage }),
       apply: async () => applyCommand(options, params),
     })

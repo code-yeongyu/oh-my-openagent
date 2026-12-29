@@ -48,6 +48,7 @@ import { createDagRunReservations } from "../../../../senpi-task/src/dag/run-acq
 import type { PausedChildRecoveryPort } from "../../../../senpi-task/src/dag/paused-child-recovery"
 import type { DagGuidanceDelivery } from "./dag-run-pause-source"
 import { ownerLiveness } from "../../../../senpi-task/src/dag/run-lease"
+import { liveRunChildren } from "../../../../senpi-task/src/dag/run-children-stop"
 
 const EVENT_PAGE_SIZE = 1000
 const TERMINAL_RUN_STATUSES = new Set(["completed", "failed", "cancelled"])
@@ -101,14 +102,16 @@ export interface DagRuntimeDeps {
 
 export function createDagRuntime(deps: DagRuntimeDeps): DagRuntime {
   const dagSettings = deps.engine.settings.dag
-  const baseStore = createDagFileStore({
-    project_dir: deps.engine.runtime.cwd(),
-    task: {
-      ...(deps.engine.settings.state_dir === undefined ? {} : { state_dir: deps.engine.settings.state_dir }),
-      ...(dagSettings === undefined ? {} : { dag: dagSettings }),
+  const baseStore = createDagFileStore(
+    {
+      project_dir: deps.engine.runtime.cwd(),
+      task: {
+        ...(deps.engine.settings.state_dir === undefined ? {} : { state_dir: deps.engine.settings.state_dir }),
+        ...(dagSettings === undefined ? {} : { dag: dagSettings }),
+      },
     },
-  })
-  scheduleDagRetentionSweep(baseStore, deps)
+    { hasLiveChildren: (record) => liveRunChildren(deps.engine.manager, record).length > 0 },
+  )
   const runListeners = new Map<DagRunId, Set<(event: DagRunEvent) => void>>()
   const deliveredSeq = new Map<DagRunId, number>()
   const schedulers = new Map<DagRunId, OwnedScheduler>()
@@ -545,6 +548,7 @@ export function createDagRuntime(deps: DagRuntimeDeps): DagRuntime {
       // consumers (omo-desktop) read a run missing-or-paused as "the dag finished". While recovery
       // runs the bridge is silent, which consumers treat as "no change" - dark beats lying.
       bridge.attach()
+      wakeSource.onAttached()
       syncActivitySubscriptions()
       statusUi.syncNow()
     },
@@ -577,6 +581,7 @@ export function createDagRuntime(deps: DagRuntimeDeps): DagRuntime {
       sessionRuns: (sessionId) => manager.list(sessionId).map((run) => run.runId),
     }),
     dispose() {
+      stopRetentionSweep()
       unregisterPauseSource?.()
       stopObservingSchedulers()
       stopFencingResumes()
@@ -590,6 +595,7 @@ export function createDagRuntime(deps: DagRuntimeDeps): DagRuntime {
       runListeners.clear()
     },
   }
+  const stopRetentionSweep = scheduleDagRetentionSweep(baseStore, deps)
   return runtime
 }
 

@@ -1,8 +1,4 @@
-import { join } from "node:path"
-
 import { loadPiTui } from "@oh-my-opencode/senpi-task"
-
-import { defaultCommentCheckerCacheDir } from "../components/comment-checker/resolver"
 
 import { createDagSdkRootProvisioning } from "./dag-sdk-root-provisioning"
 import { isOmoSenpiDisabledByEnv } from "./disable-env"
@@ -16,7 +12,7 @@ import { IdleInjectionCoordinator } from "./idle-injection-coordinator"
 import { deliverItems } from "./deliver-items"
 import { publishWakeQueueBaselineOnSessionStart, publishWakeQueueChildWork } from "./wake-queue-source"
 import {
-  createFirstPaintScheduler,
+  createFirstRequestScheduler,
   createStartupDeferral,
   type ExtensionPlacement,
   type StartupWorkScheduler,
@@ -24,8 +20,10 @@ import {
 import { installToolCaptureRegistry } from "./tool-capture-registry"
 import { createPrewarmDiagnostics } from "./prewarm-diagnostics"
 import { absentSenpiSeamsNotice, installRemoteWakeRefusal } from "./senpi-seams"
+import { onSharedContext, projectReplayContext } from "./context-text-transform"
 import type { ComponentContext, ComponentLogger, OmoSenpiComponent, SenpiExtensionAPI } from "./types"
 import { releaseHerdrAgentHint } from "./herdr-agent-hint"
+import { applyPythonBytecodeCacheDefault, prunePythonBytecodeCache } from "./python-bytecode-cache"
 
 export interface ComposeOmoSenpiExtensionOptions {
   logger?: ComponentLogger
@@ -108,15 +106,7 @@ export function composeOmoSenpiExtension(
 
   return async (pi: unknown): Promise<void> => {
     releaseHerdrAgentHint()
-    // Shell children inherit process.env: a bundled skill's Python must not write __pycache__ into a signed app (#11373),
-    // so bytecode goes to <user cache>/omo-senpi/pycache unless the user set either variable, even to an empty string.
-    if (process.env.PYTHONDONTWRITEBYTECODE === undefined) {
-      process.env.PYTHONPYCACHEPREFIX ??= join(
-        defaultCommentCheckerCacheDir(process.platform, process.env, "omo-senpi"),
-        "..",
-        "pycache",
-      )
-    }
+    const ownedPythonBytecodeCache = applyPythonBytecodeCacheDefault(process.env, process.platform)
     // Publish the dag eval sdk directory so JavaScript cells can import it from OMO_DAG_SDK_ROOT.
     provisionDagSdkRoot()
     provisionAgentToolkitSdkRoot()
@@ -150,6 +140,8 @@ export function composeOmoSenpiExtension(
       logger.info("omo-senpi disabled by flag")
       return
     }
+
+    onSharedContext(pi, projectReplayContext)
 
     const absentSeams = absentSenpiSeamsNotice(pi)
     if (absentSeams !== undefined) logger.warn(absentSeams)
@@ -192,7 +184,7 @@ export function composeOmoSenpiExtension(
     // A receipt error must not escape session_shutdown: later shutdown handlers (startup deferral) still run.
     pi.on("session_shutdown", () => {
       try {
-        idleCoordinator.retire()
+        return idleCoordinator.retire()
       } catch (error) {
         logger.warn("omo-senpi idle injection receipt failed on shutdown", {
           error: error instanceof Error ? error.message : String(error),
@@ -211,13 +203,17 @@ export function composeOmoSenpiExtension(
     const startupDeferral = createStartupDeferral({
       schedule:
         options.scheduleStartupWork ??
-        createFirstPaintScheduler({
+        createFirstRequestScheduler({
           on: (event, handler, registrationOptions) => pi.on(event, handler, registrationOptions),
           placement: options.placement?.() ?? "fused",
         }),
       onError: (label, error) => logger.warn("omo-senpi deferred startup work failed", { label, error }),
     })
     pi.on("session_shutdown", () => startupDeferral.retire())
+    if (ownedPythonBytecodeCache !== undefined)
+      startupDeferral.defer("python bytecode cache prune", async () => {
+        await prunePythonBytecodeCache(ownedPythonBytecodeCache)
+      })
 
     // Warm the pi-tui lazy boundary once for the whole extension, before any component registers.
     // Renderers across several components (fallback-architect notices, memory worker entries, task

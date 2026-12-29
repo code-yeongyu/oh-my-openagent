@@ -1,7 +1,12 @@
 import { DeviceSignInRefused } from "../device-flow"
 import { CredentialStoreError, KeychainLockedError } from "../keystore"
 import { AccountsUnreachable } from "../login-prelude"
-import { MachineAlreadySignedIn, MachineCredentialUnreadable } from "../machine-device"
+import {
+  HELD_RECOVERY,
+  MachineAlreadySignedIn,
+  MachineCredentialUnreadable,
+  MachineHeldByDeviceService,
+} from "../machine-device"
 import { ApiRefusal, type ListedDevice, RequestFailure } from "../protocol"
 
 // The refusals of account.signIn (security design 5.4): a closed set of codes with this module's own message and next
@@ -10,6 +15,7 @@ import { ApiRefusal, type ListedDevice, RequestFailure } from "../protocol"
 
 export type SignInRefusalCode =
   | "already_signed_in"
+  | "held_by_device_service"
   | "approval_expired"
   | "approval_denied"
   | "device_limit"
@@ -45,6 +51,13 @@ export const callbackRefusal = (error: unknown): SignInRefusal =>
 const view = (devices: readonly ListedDevice[]) => devices.map((device) => ({ id: device.id, name: device.name }))
 
 export function signInRefusal(error: unknown, limitDevices: readonly ListedDevice[] | undefined): SignInRefusal {
+  if (error instanceof MachineHeldByDeviceService)
+    return refusal(
+      "held_by_device_service",
+      "the device service holds this device but omo has no usable sign-in; no new device was registered",
+      HELD_RECOVERY,
+      error,
+    )
   if (error instanceof MachineAlreadySignedIn)
     return refusal("already_signed_in", "this machine already has an OmO sign-in", "use the existing sign-in", error)
   if (error instanceof KeychainLockedError)

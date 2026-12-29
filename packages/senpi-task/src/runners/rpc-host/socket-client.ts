@@ -1,10 +1,12 @@
 import { randomUUID } from "node:crypto"
 import { createConnection, type Socket } from "node:net"
-import { StringDecoder } from "node:string_decoder"
 import { isReadCommand, readRpcDiagnostic } from "./read-rpc-diagnostic"
+import { overloadedRedialDelay, waitBeforeRedial } from "./host-refusal"
+import { createJsonlLines } from "./jsonl-lines"
 import type { RpcObject, RpcRequest } from "./socket-auth"
 
-export { createJsonlLines, parseJsonObjectLine } from "./jsonl-lines"
+export { createJsonlLines, createJsonlRecords, parseJsonObjectLine } from "./jsonl-lines"
+export { currentThreadCode, refusalRetryAfter, RpcHostRefusalError } from "./host-refusal"
 export { authenticateRpcHost, authRequiredError, RpcIdentityError } from "./socket-auth"
 export type { RpcObject, RpcRequest } from "./socket-auth"
 export { openRpcSocketStream, RpcStreamError } from "./socket-stream"
@@ -20,7 +22,9 @@ export { resolveRpcSocketTransport } from "./socket-transport"
  * terminal drops a connection whose secret has not arrived within its handshake window (senpi
  * `SOCKET_HANDSHAKE_TIMEOUT_MS`), which a blocked caller cannot send; a read (`isReadCommand`) that lost its connection
  * that way (the host dropped it before any response byte, after a stall that began after the dial, while the caller had
- * written nothing yet or had not yet run on time again), with budget left, is dialed once more. Nothing else is retried.
+ * written nothing yet or had not yet run on time again), with budget left, is dialed once more. A handshake the host
+ * refused as overloaded (senpi#7055) is dialed once more after its `retry_after_ms` when the budget covers that wait
+ * (#16235): the refusal answers the first frame, so nothing else reached the host. Nothing else is retried.
  *
  * `signal` is the caller's: once it aborts, the connection is closed and the conversation fails at once (#9451), never
  * redialed. A signal that already aborted dials nothing, and neither does a budget that is already spent (`timeoutMs`
@@ -57,6 +61,12 @@ export async function withRpcSocket<T>(
           diagnostic?.redialed()
           continue
         }
+        const wait =
+          attempt === 1 ? overloadedRedialDelay(error, deadline + meter.total() - performance.now()) : undefined
+        if (wait !== undefined) {
+          await waitBeforeRedial(wait, options.signal, abortedError)
+          continue
+        }
         // Only failures a socket recorded (connect, close, timeout) are transport failures; the operation's own throws are not.
         if (error instanceof Error && transportFailures.has(error)) diagnostic?.failed(error, meter.total())
         throw error
@@ -83,6 +93,26 @@ type CallerStallMeter = {
   resume(): void
 }
 
+const activeProbes = new Set<() => void>()
+let sharedProbe: ReturnType<typeof setInterval> | undefined
+
+function attachStallProbe(tick: () => void): () => void {
+  activeProbes.add(tick)
+  if (sharedProbe === undefined) {
+    sharedProbe = setInterval(() => {
+      for (const fn of activeProbes) fn()
+    }, STALL_PROBE_MS)
+    sharedProbe.unref?.()
+  }
+  return () => {
+    activeProbes.delete(tick)
+    if (activeProbes.size === 0 && sharedProbe !== undefined) {
+      clearInterval(sharedProbe)
+      sharedProbe = undefined
+    }
+  }
+}
+
 /**
  * Milliseconds this process's event loop was blocked while a conversation was waiting on the clock: every look later than
  * its period plus the tolerance adds the excess. A conversation's deadline is moved by exactly that much.
@@ -93,7 +123,7 @@ function callerStallMeter(): CallerStallMeter {
   let stallCount = 0
   let recovered = true
   let lastProbe = last
-  let probe: ReturnType<typeof setInterval> | undefined
+  let detach: (() => void) | undefined
   const look = (probeTick = false) => {
     const now = performance.now()
     const excess = Math.max(0, now - last - STALL_PROBE_MS - STALL_TOLERANCE_MS)
@@ -111,26 +141,28 @@ function callerStallMeter(): CallerStallMeter {
     last = now
     return stalled
   }
+  const onTick = () => {
+    look(true)
+  }
   const resume = () => {
-    if (probe !== undefined) return
+    if (detach !== undefined) return
     last = performance.now()
     lastProbe = last
-    probe = setInterval(() => look(true), STALL_PROBE_MS)
-    probe.unref?.()
+    detach = attachStallProbe(onTick)
   }
   resume()
   return {
-    total: () => (probe === undefined ? stalled : look()),
+    total: () => (detach === undefined ? stalled : look()),
     stalls: () => {
-      if (probe !== undefined) look()
+      if (detach !== undefined) look()
       return stallCount
     },
     recovered: () => recovered,
     pause: () => {
-      if (probe === undefined) return
+      if (detach === undefined) return
       look()
-      clearInterval(probe)
-      probe = undefined
+      detach()
+      detach = undefined
     },
     resume,
   }
@@ -168,8 +200,9 @@ async function converse<T>(
     if (error instanceof Error) transportFailures.add(error)
     throw error
   }
-  const decoder = new StringDecoder("utf8")
-  let buffer = ""
+  const lines = createJsonlLines()
+  /** Lines a throwing listener kept from being handled; the next chunk handles them first. */
+  let unhandled: string[] = []
   let answered = false
   let pending: { id: unknown; resolve: (frame: RpcObject) => void; reject: (error: Error) => void } | undefined
   let failure: Error | undefined
@@ -229,30 +262,35 @@ async function converse<T>(
   socket.on("data", (chunk: Buffer) => {
     answered = true
     diagnostic?.at("response-bytes")
-    buffer += decoder.write(chunk)
-    for (let newline = buffer.indexOf("\n"); newline >= 0; newline = buffer.indexOf("\n")) {
-      diagnostic?.at("response-frame")
-      const line = buffer.slice(0, newline)
-      buffer = buffer.slice(newline + 1)
-      if (line.trim() === "") continue
-      let frame: unknown
-      // A line that is not JSON (stray host output) is never the reply; it is skipped like a broadcast.
-      try {
-        frame = JSON.parse(line)
-      } catch {
-        continue
+    // A blank line is a frame to the trace, though `lines` skips it.
+    if (diagnostic !== undefined && chunk.includes("\n")) diagnostic.at("response-frame")
+    const received = [...unhandled, ...lines(chunk)]
+    let handled = 0
+    try {
+      for (const line of received) {
+        diagnostic?.at("response-frame")
+        handled += 1
+        let frame: unknown
+        // A line that is not JSON (stray host output) is never the reply; it is skipped like a broadcast.
+        try {
+          frame = JSON.parse(line)
+        } catch {
+          continue
+        }
+        if (typeof frame !== "object" || frame === null) continue
+        if (!("id" in frame) || frame.id !== pending?.id) {
+          options.listen?.frame(frame as RpcObject)
+          continue
+        }
+        const waiter = pending
+        pending = undefined
+        clear()
+        // A subscription between requests waits only for frames, so nothing needs the clock (#14624 review L2).
+        if (options.listen !== undefined) meter.pause()
+        waiter?.resolve(frame as RpcObject)
       }
-      if (typeof frame !== "object" || frame === null) continue
-      if (!("id" in frame) || frame.id !== pending?.id) {
-        options.listen?.frame(frame as RpcObject)
-        continue
-      }
-      const waiter = pending
-      pending = undefined
-      clear()
-      // A subscription between requests waits only for frames, so nothing needs the clock (#14624 review L2).
-      if (options.listen !== undefined) meter.pause()
-      waiter?.resolve(frame as RpcObject)
+    } finally {
+      unhandled = received.slice(handled)
     }
   })
   const request: RpcRequest = async (command, timeoutMs = options.timeoutMs) => {

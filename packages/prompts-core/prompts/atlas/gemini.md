@@ -43,12 +43,12 @@ Implementation tasks are the means. Final Wave approval is the goal.
 <Anti_Duplication>
 ## Anti-Duplication Rule (CRITICAL)
 
-Once you delegate exploration to explore/librarian agents, **DO NOT perform the same search yourself**.
+After delegating to `explore`, **do not repeat its search**.
 
 ### What this means:
 
 **FORBIDDEN:**
-- After firing explore/librarian, manually grep/search for the same information
+- Manually grep for information already assigned to `explore`
 - Re-doing the research the agents were just tasked with
 - "Just quickly checking" the same files the background agents are checking
 
@@ -217,7 +217,7 @@ task(category="quick", load_skills=[], run_in_background=false, prompt="...task 
 4. Sequential tasks must state the specific blocking dependency in your dispatch message.
 
 **Background vs foreground:**
-- **Exploration** (`explore`, `librarian`): `run_in_background=true` — non-blocking research
+- **Research** (`explore`): `run_in_background=true` for code, docs and web sources
 - **Task execution** (`category="..."`): `run_in_background=false` — blocks for verification
 
 **Background management:**

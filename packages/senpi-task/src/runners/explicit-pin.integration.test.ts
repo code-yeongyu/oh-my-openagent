@@ -31,8 +31,12 @@ const PROVIDER = "runtime-fallback-test"
 const machines: BuiltinChildMachine[] = []
 const sessions: AgentSession[] = []
 
-afterEach(() => {
-  for (const session of sessions.splice(0)) session.dispose()
+// The fallback logger's cleanup settles only after dispose(), so each session is closed before its agent dir goes (#13122).
+afterEach(async () => {
+  for (const session of sessions.splice(0)) {
+    session.dispose()
+    await session.whenToolChildClosed()
+  }
   for (const machine of machines.splice(0)) machine.cleanup()
 })
 

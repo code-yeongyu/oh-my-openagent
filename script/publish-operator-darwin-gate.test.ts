@@ -5,6 +5,7 @@ import { spawnSync } from "node:child_process"
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { hermeticBashEnv, POSIX_WORKFLOW_ONLY } from "./fixtures/workflow-shell"
 import { desktopEngineLegs } from "./release-workflow-test-steps"
 
 /**
@@ -91,8 +92,7 @@ function gate(dispatch: Gate) {
         "o/r",
       ),
   )
-  const env = {
-    PATH: process.env.PATH ?? "",
+  const env = hermeticBashEnv(join(root, "tmp"), {
     GH_CALLS: join(root, "gh-calls"),
     GITHUB_STEP_SUMMARY: join(root, "summary.md"),
     OPERATOR_DARWIN_ARTIFACTS: dispatch.input ?? TAG,
@@ -103,7 +103,7 @@ function gate(dispatch: Gate) {
     REPOSITORY: "o/r",
     ROLES: dispatch.roles ?? "maintainer=maintain owner=admin writer=write",
     PERMISSION_API_DOWN: dispatch.apiDown ? "1" : "",
-  }
+  })
   const result = spawnSync("bash", [script], { env, encoding: "utf8" })
   const read = (file: string) => (existsSync(file) ? readFileSync(file, "utf8") : "")
   return {
@@ -114,7 +114,7 @@ function gate(dispatch: Gate) {
   }
 }
 
-describe("operator darwin gate (publish.yml gate-reuse)", () => {
+describe.skipIf(POSIX_WORKFLOW_ONLY)("operator darwin gate (publish.yml gate-reuse)", () => {
   test("an empty input is admitted without any permission lookup or summary", () => {
     const outcome = gate({ input: "", prepared: "" })
     expect(outcome).toMatchObject({ status: 0, ghCalls: "", summary: "" })
@@ -198,40 +198,44 @@ describe("operator darwin wiring", () => {
     )
   })
 
-  test("the desktop-engine matrix keeps both darwin legs only when the input is empty", () => {
+  test("desktop-engine builds no darwin leg in either mode: the darwin chain or operator-darwin supplies them", () => {
     const text = readFileSync(new URL("../.github/workflows/publish-platform.yml", import.meta.url), "utf8")
-    expect(desktopEngineLegs(text).map((leg) => leg.host)).toEqual([
-      "darwin-arm64",
-      "darwin-x64",
-      "linux-x64",
-      "linux-arm64",
-      "win32-x64",
-      "win32-arm64",
-    ])
-    expect(desktopEngineLegs(text, TAG).map((leg) => leg.host)).toEqual([
-      "linux-x64",
-      "linux-arm64",
-      "win32-x64",
-      "win32-arm64",
-    ])
+    const hosts = ["linux-x64", "linux-arm64", "win32-x64", "win32-arm64"]
+    expect(desktopEngineLegs(text).map((leg) => leg.host)).toEqual(hosts)
+    expect(desktopEngineLegs(text, TAG).map((leg) => leg.host)).toEqual(hosts)
   })
 
-  test("the hosted keychain-helper runs only without the input, and operator-darwin only with it", () => {
-    expect(job(platform, "keychain-helper").if).toContain("inputs.operator_darwin_artifacts == ''")
+  test("the darwin chain runs only without the input, and operator-darwin only with it", () => {
+    for (const name of [
+      "darwin-helpers",
+      "sign-capture-helpers",
+      "sign-keychain-helper",
+      "desktop-engine-darwin",
+      "sign-desktop-engine-darwin",
+      "sign-darwin",
+      "darwin-smoke",
+    ])
+      expect({ name, if: job(platform, name).if }).toEqual({
+        name,
+        if: expect.stringContaining("inputs.operator_darwin_artifacts == ''"),
+      })
     expect(job(platform, "operator-darwin").if).toContain("inputs.operator_darwin_artifacts != ''")
     expect(job(platform, "operator-darwin")["runs-on"]).toBe("ubuntu-24.04")
     // LOW-3 (#13945 review): the job is capped well below the 6 h default; each lookup inside it is bounded too.
     expect(job(platform, "operator-darwin")["timeout-minutes"]).toBe(30)
   })
 
-  test("build waits for the verified operator artifacts and leaves macOS only for the hosted mode", () => {
-    const build = job(platform, "build")
-    expect(build.needs).toEqual(expect.arrayContaining(["desktop-engine", "keychain-helper", "operator-darwin"]))
-    expect(build.if).toContain("inputs.operator_darwin_artifacts != '' && needs.operator-darwin.result == 'success'")
-    expect(build.if).toContain("inputs.operator_darwin_artifacts == '' && needs.keychain-helper.result == 'success'")
-    expect(build["runs-on"]).toContain(
-      "startsWith(matrix.platform, 'darwin-') && inputs.operator_darwin_artifacts == '' && 'macos-latest'",
+  test("build-darwin waits for the verified operator artifacts or the signed darwin chain, never a Mac", () => {
+    const build = job(platform, "build-darwin")
+    expect(build.needs).toEqual(
+      expect.arrayContaining(["sign-desktop-engine-darwin", "sign-keychain-helper", "operator-darwin"]),
     )
+    expect(build.if).toContain("inputs.operator_darwin_artifacts != '' && needs.operator-darwin.result == 'success'")
+    expect(build.if).toContain(
+      "inputs.operator_darwin_artifacts == '' && needs.sign-desktop-engine-darwin.result == 'success'",
+    )
+    expect(build["runs-on"]).toBe("instabox-large")
+    expect(job(platform, "build").needs).toEqual(["desktop-engine"])
   })
 
   test("#13964 L2: the pinned-verifier guard runs before any operator-supplied input is downloaded or read", () => {
@@ -272,27 +276,29 @@ describe("operator darwin wiring", () => {
       expect(verify?.run).toContain(flag)
   })
 
-  test("a darwin build leg with the input takes its release binary from the operator artifacts", () => {
-    const run = stepRun(platform, "build", "Check release assets").replaceAll("${{ matrix.platform }}", "darwin-x64")
-    const root = mkdtempSync(join(tmpdir(), "operator-darwin-assets-"))
-    scratch.push(root)
-    const output = join(root, "output")
-    const result = spawnSync(
-      "bash",
-      ["-c", `gh() { echo gh-called >&2; return 1; }\nbun() { echo bun-called >&2; return 1; }\n${run}`],
-      {
-        env: {
-          PATH: process.env.PATH ?? "",
-          GITHUB_OUTPUT: output,
-          OMO_AI_VERSION: "5.1.73",
-          VERSION: "5.1.73",
-          OPERATOR_DARWIN_ARTIFACTS: TAG,
+  test.skipIf(POSIX_WORKFLOW_ONLY)(
+    "a darwin build leg with the input takes its release binary from the operator artifacts",
+    () => {
+      const run = stepRun(platform, "build", "Check release assets").replaceAll("${{ matrix.platform }}", "darwin-x64")
+      const root = mkdtempSync(join(tmpdir(), "operator-darwin-assets-"))
+      scratch.push(root)
+      const output = join(root, "output")
+      const result = spawnSync(
+        "bash",
+        ["-c", `gh() { echo gh-called >&2; return 1; }\nbun() { echo bun-called >&2; return 1; }\n${run}`],
+        {
+          env: hermeticBashEnv(join(root, "tmp"), {
+            GITHUB_OUTPUT: output,
+            OMO_AI_VERSION: "5.1.73",
+            VERSION: "5.1.73",
+            OPERATOR_DARWIN_ARTIFACTS: TAG,
+          }),
+          encoding: "utf8",
         },
-        encoding: "utf8",
-      },
-    )
-    expect(result.status).toBe(0)
-    expect(readFileSync(output, "utf8")).toBe("binary_exists=true\n")
-    expect(result.stderr).not.toContain("called")
-  })
+      )
+      expect(result.status).toBe(0)
+      expect(readFileSync(output, "utf8")).toBe("binary_exists=true\n")
+      expect(result.stderr).not.toContain("called")
+    },
+  )
 })

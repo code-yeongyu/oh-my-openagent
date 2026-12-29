@@ -40,6 +40,7 @@ export class SyncEngine {
   readonly journal: SyncJournal
   cyclesRun = 0
   private loaded = false
+  private needsInitialPull = true
   /** The step the running cycle is in, named by its failure (#13635). */
   private stage: SyncStage = "load"
   private running: Promise<CycleReport> | null = null
@@ -121,6 +122,7 @@ export class SyncEngine {
 
   start(): void {
     this.stopped = false
+    this.needsInitialPull = true
     this.unsubscribe = this.deps.transport.subscribe({
       onAdvanced: (head) => {
         this.eventHead = Math.max(this.eventHead, head)
@@ -286,7 +288,6 @@ export class SyncEngine {
   private async cycle(): Promise<CycleReport> {
     const { deps, journal } = this
     this.stage = "load"
-    const wasLoaded = this.loaded
     if (!this.loaded) {
       // The account goes first: an undecided or unproven claim fails the cycle before the item store is read (#15425).
       await claimAccount(deps, journal)
@@ -337,9 +338,12 @@ export class SyncEngine {
       memories += done.memories
       if (this.gap !== null) this.gap.applied += done.memories
     }
-    // With the stream up and no head announced past the applied cursor there is nothing to pull: the push goes out at
-    // once, and a batch that landed unannounced still comes in through the append's stale_base (#14476).
-    await inbound(!(this.stream.up && wasLoaded && before.cycle === null && this.eventHead <= this.appliedMirror))
+    // A new subscription can miss edits made while stopped. Only its own first pull can enable the fast path (#14476).
+    const subscription = this.unsubscribe
+    await inbound(
+      this.needsInitialPull || !this.stream.up || before.cycle !== null || this.eventHead > this.appliedMirror,
+    )
+    if (this.unsubscribe === subscription && refused === 0) this.needsInitialPull = false
     const settleFirst = this.settleNext
     this.settleNext = false
     this.stage = "push"

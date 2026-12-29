@@ -1,6 +1,6 @@
 // @ts-check
 import { existsSync, readdirSync } from "node:fs"
-import { userHomeDir } from "./agent-dir.js"
+import { omoHomeDir, userHomeDir } from "./agent-dir.js"
 import { join, resolve } from "node:path"
 import { finding } from "./diagnostics-findings.js"
 
@@ -17,7 +17,7 @@ const MEMORY_REPO_DIRNAME = "repo"
 /** @param {Env} env */
 function memoryRoot(env, home = userHomeDir(), cwd = process.cwd()) {
   const override = env[MEMORY_ROOT_ENV_VAR]
-  if (override === undefined || override.trim() === "") return join(home, ".omo", "memory")
+  if (override === undefined || override.trim() === "") return join(omoHomeDir(env, home), "memory")
   return resolve(cwd, override)
 }
 

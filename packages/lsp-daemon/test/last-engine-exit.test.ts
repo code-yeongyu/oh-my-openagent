@@ -31,12 +31,27 @@ const [mode, file] = process.argv.slice(2);
 const client = await import(process.env.DAEMON_CLIENT);
 async function diagnose() {
 	const result = await client.callDiagnosticsViaDaemon(file, { context: client.currentRequestContext() });
-	const text = result.content.map((part) => part.text).join("\\n");
-	process.stdout.write(text.startsWith("LSP daemon ") ? "failed " + text.split("\\n")[0] + "\\n" : "served\\n");
+	const message = result.details?.diagnostics?.[0]?.diagnostic?.message;
+	process.stdout.write((result.isError ? "diagnostics failed" : message ?? "missing diagnostic") + "\\n");
 }
 await diagnose();
 if (mode === "hold") process.stdin.on("data", () => void diagnose());
 `;
+
+// npm puts Biome on PATH. Use the test home's server instead: this test measures lease lifetime, not the
+// startup of whichever language server happens to claim .ts on the machine (#17400).
+function configureDiagnostics(home: string) {
+	const server = fileURLToPath(new URL("../../lsp-core/src/lsp/fixtures/workspace-edit-server.mjs", import.meta.url));
+	const scenario = join(home, "scenario.json");
+	const command = [process.execPath, server, scenario, join(home, "events.jsonl")];
+	const range = { start: { line: 0, character: 0 }, end: { line: 0, character: 1 } };
+	const diagnostics = [{ message: "served", severity: 1, range }];
+	writeFileSync(scenario, JSON.stringify({ capabilities: { diagnosticProvider: {} }, diagnostics }));
+	const config = join(home, ".codex");
+	mkdirSync(config);
+	const lsp = { fixture: { command, extensions: [".ts"] } };
+	writeFileSync(join(config, "lsp-client.json"), JSON.stringify({ lsp }));
+}
 
 function setup() {
 	const root = mkdtempSync(join(tmpdir(), "lsp-last-engine-"));
@@ -45,6 +60,7 @@ function setup() {
 	const home = join(root, "home");
 	mkdirSync(home, { recursive: true });
 	mkdirSync(project, { recursive: true });
+	configureDiagnostics(home);
 	const file = join(project, "mod.ts");
 	writeFileSync(file, "export const value: number = 1;\n");
 	const engine = join(root, "engine.mjs");
@@ -83,15 +99,18 @@ function exited(child: ChildProcess): Promise<number | null> {
 }
 
 function nextLine(child: ChildProcess): Promise<string> {
-	return new Promise((resolve) => {
+	return new Promise((resolve, reject) => {
 		let buffered = "";
+		const onEnd = () => reject(new Error("engine closed stdout before answering"));
 		const onData = (chunk: Buffer): void => {
 			buffered += chunk.toString("utf8");
 			const newline = buffered.indexOf("\n");
 			if (newline < 0) return;
 			child.stdout?.off("data", onData);
+			child.stdout?.off("end", onEnd);
 			resolve(buffered.slice(0, newline));
 		};
+		child.stdout?.once("end", onEnd);
 		child.stdout?.on("data", onData);
 	});
 }

@@ -1,12 +1,11 @@
 /* 4.1 Hero */
 .hero {
   position: relative;
-  padding-block: var(--space-9) var(--space-8);
+  padding-block: clamp(var(--space-7), 6vw, var(--space-8)) var(--space-6);
   isolation: isolate;
   overflow-x: clip;
 }
 
-/* A static dot field behind the headline, fading out toward the window; no motion, one paint. */
 /* A static dot field behind the headline, fading toward the window; one paint, no motion. */
 .hero__bg {
   position: absolute;
@@ -31,7 +30,8 @@
   font-family: var(--font-sans);
   font-size: var(--text-display);
   font-weight: var(--weight-display);
-  line-height: 0.96;
+  line-height: 1.04;
+  overflow-wrap: anywhere;
   letter-spacing: var(--tracking-display);
   text-wrap: balance;
 }
@@ -51,7 +51,8 @@
 
 .hero__makers {
   margin: var(--space-4) 0 0;
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
+  text-wrap: balance;
   letter-spacing: 0.02em;
   color: var(--ink-soft);
 }
@@ -59,9 +60,28 @@
 .hero__makers a {
   color: var(--ink);
   text-underline-offset: 3px;
-  text-decoration-color: var(--line-strong);
+  text-decoration-line: underline;
+  text-decoration-color: var(--ink-soft);
 }
 
 .hero__makers a:hover {
   text-decoration-color: currentColor;
+}
+
+@media (max-width: 539px) {
+  .cta-row {
+    width: 100%;
+    max-width: 22rem;
+    margin-inline: auto;
+  }
+  .cta-row .btn {
+    width: 100%;
+    white-space: normal;
+    text-wrap: balance;
+    overflow-wrap: anywhere;
+    padding-block: var(--space-2);
+  }
+  .cta-row .arrow {
+    flex: none;
+  }
 }

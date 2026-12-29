@@ -12,8 +12,9 @@ import {
 } from "../bin/lib/setup-stream.js"
 
 const roots: string[] = []
-const SECRET_A = "SK-SENTINEL-STREAM-A"
-const SECRET_B = "SK-SENTINEL-STREAM-B"
+// Imported as a real key: the product refuses fixed fixture markers (#16885), so each run draws its own.
+const SECRET_A = `sk-a-${crypto.randomUUID()}`
+const SECRET_B = `sk-b-${crypto.randomUUID()}`
 
 afterEach(() => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true })

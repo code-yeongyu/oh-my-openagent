@@ -24,6 +24,7 @@ import { runTaskSend } from "../../tools/control/send"
 import type { ColdReviveTrace } from "./cold-revive-trace"
 import { NO_HOST_ENDPOINT } from "../host-session"
 import { ownedTaskState } from "../../store/__fixtures__/owned-task-state"
+import { processAgentDir } from "./process-agent-dir"
 
 // A source-graph Bun child started in a sandbox writes Bun's runtime transpiler cache into a cold
 // location. On Windows those writes block the child for seconds (measured: 13-14 s with ~2.4 s CPU, 2 of 20
@@ -66,10 +67,9 @@ export async function realColdRevive(
   const { ModelRegistry, ModelRuntime, SessionManager, createAgentSession } = await loadSenpiBarrel()
   trace?.mark("senpi_loaded")
   const root = mkdtempSync(join(tmpdir(), "omp-item9-real-"))
-  const agentDir = join(root, "agent")
+  const agentDir = processAgentDir("omp-item9-agent-")
   const childTmp = join(root, "child-tmp")
   mkdirSync(childTmp, { recursive: true })
-  mkdirSync(agentDir)
   const requestStarted = Promise.withResolvers<string>()
   const releaseResponse = Promise.withResolvers<void>()
   let calls = 0

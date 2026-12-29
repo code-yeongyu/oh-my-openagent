@@ -115,6 +115,16 @@ function selects(filter: string, path: string): boolean {
   return path === target || path.startsWith(`${target}/`)
 }
 
+// Builds and other tests remove directories while the tree is read. One that is gone holds no tests.
+function unlessGone<T>(read: () => T): T | undefined {
+  try {
+    return read()
+  } catch (error) {
+    if (error instanceof Error && "code" in error && error.code === "ENOENT") return undefined
+    throw error
+  }
+}
+
 export function discoverTestFiles(config: string, filters: readonly string[] = []): Set<string> {
   const parsed: unknown = Bun.TOML.parse(readFileSync(config, "utf8"))
   const test = isRecord(parsed) ? parsed["test"] : undefined
@@ -128,15 +138,15 @@ export function discoverTestFiles(config: string, filters: readonly string[] = [
   const ancestors = new Set([realpathSync(".")])
 
   function visit(dir: string): void {
-    for (const entry of readdirSync(dir || ".", { withFileTypes: true })) {
+    for (const entry of unlessGone(() => readdirSync(dir || ".", { withFileTypes: true })) ?? []) {
       const path = dir ? `${dir}/${entry.name}` : entry.name
       if (ignores.some((ignore) => ignore.match(path))) continue
       const kind = entry.isSymbolicLink() ? statSync(path, { throwIfNoEntry: false }) : entry
       if (kind?.isDirectory()) {
         // Bun skips dot directories, but still accepts a dot-prefixed test file.
         if (entry.name.startsWith(".") || entry.name.toLowerCase() === "node_modules") continue
-        const real = realpathSync(path)
-        if (ancestors.has(real)) continue
+        const real = unlessGone(() => realpathSync(path))
+        if (real === undefined || ancestors.has(real)) continue
         ancestors.add(real)
         visit(path)
         ancestors.delete(real)

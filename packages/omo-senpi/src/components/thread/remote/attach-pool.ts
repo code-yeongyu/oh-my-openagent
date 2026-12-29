@@ -46,7 +46,11 @@ export type AttachAddressed = (
   sessionId: string,
 ) => Promise<{ readonly attached: RemoteAttach; readonly key: string }>
 
-export type HeldAttach = { readonly session: PooledSession; readonly release: () => void }
+export type HeldAttach = {
+  readonly session: PooledSession
+  readonly release: () => void
+  readonly invalidate: () => void
+}
 
 // How long an attach nobody holds is kept: a send, then a read of the same session, reuse it (one round trip each, and
 // the held catalog), while a watch that stopped long ago no longer pins a remote stream. The catalog's own bound.
@@ -54,9 +58,10 @@ const ATTACH_IDLE_MS = CATALOG_MAX_AGE_MS
 
 type Entry = {
   readonly opened: Promise<PooledSession>
+  session?: PooledSession
   holders: number
   idle?: ReturnType<typeof setTimeout>
-  evicted?: true
+  detach?: true
 }
 
 /**
@@ -75,26 +80,37 @@ export function createAttachPool(
     const key = `${device}\u0000${sessionId}`
     let entry = entries.get(key)
     if (entry === undefined) {
+      let created: Entry
       const opened = svc()
         .then((connected) => attach(connected, device, sessionId))
         .then(
           ({ attached, key: attachedOn }) => {
             void attached.detached.then(() => {
-              if (entries.get(key)?.opened === opened) entries.delete(key)
+              const current = entries.get(key)
+              if (current?.opened === opened) {
+                clearTimeout(current.idle)
+                current.idle = undefined
+                entries.delete(key)
+              }
             })
-            return { attached, key: attachedOn, catalog: createCatalogHold(attached, now) }
+            const session: PooledSession = { attached, key: attachedOn, catalog: createCatalogHold(attached, now) }
+            created.session = session
+            if (created.detach && created.holders === 0) void attached.detach().catch(() => {})
+            return session
           },
           (error: unknown) => {
             if (entries.get(key)?.opened === opened) entries.delete(key)
             throw error
           },
         )
-      entry = { opened, holders: 0 }
+      created = { opened, holders: 0 }
+      entry = created
       entries.set(key, entry)
     }
     const held = entry
     held.holders += 1
     clearTimeout(held.idle)
+    held.idle = undefined
     let session: PooledSession
     try {
       session = await held.opened
@@ -105,14 +121,21 @@ export function createAttachPool(
     let released = false
     return {
       session,
+      // A late refusal from another holder of this generation must not retire its replacement.
+      invalidate: () => {
+        if (released || entries.get(key) !== held) return
+        entries.delete(key)
+        held.detach = true
+      },
       release: () => {
         if (released) return
         released = true
         held.holders -= 1
         if (held.holders > 0) return
-        if (held.evicted === true) return void session.attached.detach().catch(() => {})
+        if (held.detach) return void session.attached.detach().catch(() => {})
         if (entries.get(key) !== held) return
         held.idle = setTimeout(() => {
+          held.idle = undefined
           if (held.holders > 0 || entries.get(key) !== held) return
           entries.delete(key)
           void session.attached.detach().catch(() => {})
@@ -123,26 +146,21 @@ export function createAttachPool(
   }
   return {
     hold,
-    /**
-     * The other device no longer counts this attach (a command on it was refused attach_required): the next holder
-     * attaches again, and this one is detached once its last holder lets go.
-     */
-    evict: (device: string, sessionId: string) => {
-      const key = `${device}\u0000${sessionId}`
-      const entry = entries.get(key)
-      if (entry === undefined) return
-      entries.delete(key)
-      clearTimeout(entry.idle)
-      entry.evicted = true
-      if (entry.holders === 0)
-        void entry.opened.then(
-          (session) => session.attached.detach().catch(() => {}),
-          () => {},
-        )
-    },
-    clear: () => {
-      for (const entry of entries.values()) clearTimeout(entry.idle)
+    clear: (detach = false) => {
+      const dropped = [...entries.values()]
       entries.clear()
+      const detachAll = () => {
+        for (const e of dropped) {
+          e.detach = true
+          if (e.holders === 0) void e.session?.attached.detach().catch(() => {})
+        }
+      }
+      for (const e of dropped) {
+        clearTimeout(e.idle)
+        e.idle = undefined
+      }
+      if (detach) detachAll()
+      return { detach: detachAll }
     },
   }
 }

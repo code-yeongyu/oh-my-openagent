@@ -25,7 +25,7 @@ async function world(options: Parameters<typeof startFakeHost>[0] = {}) {
       socket: host.socketPath,
       cwd: "/tmp/parent-cwd",
       tempRoot,
-      agentDir: tempRoot,
+      agentDir: host.keyRoot,
       ports: { probeProtocolInfo: () => host.probeProtocolInfo() },
     })
   const of = (type: string) => host.commands.filter((command) => command.type === type)

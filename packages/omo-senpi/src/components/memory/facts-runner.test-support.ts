@@ -23,15 +23,39 @@ import type {
 } from "@oh-my-opencode/senpi-task"
 
 import { ModelRegistry, ModelRuntime } from "../../senpi-test-runtime"
-import { FactsExtractorRunner, type FactsExtractorRunnerOptions } from "./facts-runner"
+import {
+  FactsExtractorRunner as ProductionFactsExtractorRunner,
+  type FactsExtractorRunnerOptions,
+} from "./facts-runner"
 import { createFactsRecordTool } from "./facts-record-tool"
 import type { FactsRunLedger } from "./facts-runner-types"
 import { rmEfaultTolerant } from "./teardown.test-support"
 
+const runnersByRoot = new Map<string, Set<ProductionFactsExtractorRunner>>()
+
+/**
+ * The production runner, owned by the fixture whose root is its cwd: the fixture's teardown cancels
+ * and awaits every such runner before removing the root. A test that times out leaves its drain
+ * running; removing the root under it is what turned a slow Windows run into an ENOENT on
+ * final.json and a leaked omo-facts-runner-* dir (#13319).
+ */
+export class FactsExtractorRunner extends ProductionFactsExtractorRunner {
+  constructor(options: FactsExtractorRunnerOptions) {
+    super(options)
+    runnersByRoot.get(options.cwd)?.add(this)
+  }
+}
+
 export const AVAILABLE_MODEL: SenpiModelPort = { provider: "omo-mock", id: "mock-1" }
 export async function fixture(now?: () => Date, options: { readonly registerCleanup?: boolean } = {}) {
   const root = await mkdtemp(join(tmpdir(), "omo-facts-runner-"))
-  const cleanup = () => rmEfaultTolerant(root, { recursive: true, force: true })
+  const runners = new Set<ProductionFactsExtractorRunner>()
+  runnersByRoot.set(root, runners)
+  const cleanup = async () => {
+    runnersByRoot.delete(root)
+    await Promise.all([...runners].map((runner) => runner.cancelActive()))
+    await rmEfaultTolerant(root, { recursive: true, force: true })
+  }
   if (options.registerCleanup !== false) onTestFinished(cleanup)
   const identity: MemoryIdentity = {
     id: "facts-agent",
@@ -142,7 +166,7 @@ export function runnerOptions(
         inProcessAttempts += 1
         if (mode === "fail") throw new Error("facts child failed")
         if (mode === "timeout") return await new Promise<ChildHandle>(() => undefined)
-        const tool = createFactsRecordTool({ exchanges: [], extractionPath: join(spec.cwd, "extraction.jsonl") })
+        const tool = createFactsRecordTool({ exchanges: [], extractionPath: join(spec.sessionDir, "extraction.jsonl") })
         const payloadStart = spec.prompt.indexOf("\n\n")
         const payload = JSON.parse(spec.prompt.slice(payloadStart + 2)) as { readonly entries: readonly unknown[] }
         if (mode === "fact" || mode === "model-fallback") {
@@ -160,7 +184,7 @@ export function runnerOptions(
           })
         } else if (mode === "malformed") {
           await appendFile(
-            join(spec.cwd, "extraction.jsonl"),
+            join(spec.sessionDir, "extraction.jsonl"),
             '{"scope":"project","person":{"name":"Mina","aliases":[]},"text":"bad","date":"2026-08-10"}\n',
           )
         }

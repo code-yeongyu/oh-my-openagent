@@ -49,7 +49,7 @@ export async function runPendingSweep(options: PendingSweepOptions): Promise<voi
       const answer = await admission(device)
       if (answer === "admitted") wake = true
       if (answer !== "refused") continue
-      for (const row of await store.list({ target_durable_id: session.durable_id }))
+      for (const row of await store.list({ target_durable_id: session.durable_id, states: ["queued"] }))
         if (row.state === "queued" && row.ledger_id?.startsWith(`device:${device}/`) === true)
           await store.refuseQueued({ now: store.now(), delivery_id: row.delivery_id, reason: "sender_not_admitted" })
     }

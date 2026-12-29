@@ -218,6 +218,9 @@ export function engineSidecarSources(): SidecarSource[] {
     { from: join(dist, "modes", "interactive", "theme"), to: "theme", required: true },
     { from: join(dist, "modes", "interactive", "assets"), to: "assets", required: true },
     { from: join(dist, "core", "export-html"), to: "export-html", required: true },
+    // senpi ships the imagegen skill as a real file beside its binary (build-binaries.sh, senpi#7225), not through
+    // copy-binary-assets, so it is listed here by name: without it every run warns "bundled skill not found" (senpi#8545).
+    { from: join(dist, "core", "extensions", "builtin", "imagegen", "skill"), to: "skill", required: true },
     { from: join(senpiPackageDir, "docs"), to: "docs", required: true },
     { from: join(senpiPackageDir, "examples"), to: "examples", required: true },
     { from: join(senpiPackageDir, "vendor"), to: "vendor", required: true },

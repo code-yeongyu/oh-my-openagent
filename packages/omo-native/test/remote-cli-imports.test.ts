@@ -12,7 +12,6 @@ const NATIVE = join(import.meta.dir, "..")
 
 const OFFENDERS: readonly string[] = [
   // 4c-1 leaves these: `enable` and the session verbs still run on their own connection.
-  "remote-entry.ts -> ../account-core/src/keystore",
   "remote-entry.ts -> ./account-show",
   "remote-entry.ts -> ./bin/lib/agent-dir.js",
   "remote-entry.ts -> ./device-service-handoff",
@@ -25,7 +24,6 @@ const OFFENDERS: readonly string[] = [
   "remote-attach-presentation.ts -> ../omo-senpi/src/components/thread/remote/outcome",
   "remote-opt-out.ts -> ./bin/lib/agent-dir.js",
   "remote-permission-preset.ts -> ../omo-senpi/src/components/thread/contracts/permission-presets",
-  "remote-session-args.ts -> ../omo-senpi/src/components/thread/contracts/fields",
   // The bootstrap body the internal entry hands the service client (service.bootstrap runs it; design B4).
   "remote-bootstrap.ts -> ./package.json",
   // omo#15032 moves these onto the omo SDK's deviceService.* (remote/admin.ts would only re-export the same dependency).
@@ -33,12 +31,17 @@ const OFFENDERS: readonly string[] = [
   "remote-cold-wake.ts -> ../device-service-core/src/index.ts",
 ]
 
-// The display escaping helper and its omo-native mirror are dependency-free leaf modules, allowed like node:*.
-const DISPLAY_ESCAPE: ReadonlySet<string> = new Set(["./display-escape.js", "@oh-my-opencode/utils/escape-for-display"])
+// Dependency-free leaf modules, allowed like node:*.
+const LEAF_MODULES: ReadonlySet<string> = new Set([
+  "./display-escape.js",
+  "@oh-my-opencode/utils/escape-for-display",
+  "@oh-my-opencode/utils/inherited-runtime-args",
+])
 
 const allowed = (specifier: string): boolean =>
   specifier.startsWith("node:") ||
-  DISPLAY_ESCAPE.has(specifier) ||
+  LEAF_MODULES.has(specifier) ||
+  specifier === "./sdk.ts" ||
   /^\.\/(remote-[\w-]+|thread-[\w-]+\.js)$/.test(specifier) ||
   /^\.\.\/omo-senpi\/src\/components\/remote\/(index|types|admin)$/.test(specifier)
 
@@ -77,8 +80,13 @@ describe("omo remote / omo thread CLI imports (G2)", () => {
   test("#given the scanner #when a forbidden import is present #then it is reported", () => {
     const transpiler = new Bun.Transpiler({ loader: "ts" })
     const scanned = transpiler
-      .scanImports('import { x } from "../omo-senpi/src/components/thread/remote/remote-ops"\nexport const y = x')
+      .scanImports(
+        'import { createOmoSdk } from "./sdk.ts"\nimport { loadPluginConfigRuntime } from "./sdk-config-runtime.ts"\nimport { x } from "../omo-senpi/src/components/thread/remote/remote-ops"\nexport const y = [createOmoSdk, loadPluginConfigRuntime, x]',
+      )
       .map((entry) => entry.path)
-    expect(scanned.filter((path) => !allowed(path))).toEqual(["../omo-senpi/src/components/thread/remote/remote-ops"])
+    expect(scanned.filter((path) => !allowed(path))).toEqual([
+      "./sdk-config-runtime.ts",
+      "../omo-senpi/src/components/thread/remote/remote-ops",
+    ])
   })
 })

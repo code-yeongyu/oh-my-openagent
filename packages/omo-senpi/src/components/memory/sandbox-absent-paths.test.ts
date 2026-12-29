@@ -33,17 +33,15 @@ function unwrapTransformResult(result: ReflectionSpawnArgs | Promise<ReflectionS
 function fixture(): {
   readonly root: string
   readonly worktree: string
-  readonly gitCommonDir: string
   readonly payload: string
 } {
   const root = realpathSync.native(mkdtempSync(join(tmpdir(), "omo-sandbox-absent-")))
   roots.push(root)
   const worktree = join(root, "parent", "runtime", "worktree")
-  const gitCommonDir = join(root, "parent", ".git")
   const payload = join(root, "payload", "transcript.json")
-  for (const dir of [worktree, gitCommonDir, dirname(payload)]) mkdirSync(dir, { recursive: true })
+  for (const dir of [worktree, dirname(payload)]) mkdirSync(dir, { recursive: true })
   writeFileSync(payload, "payload")
-  return { root, worktree, gitCommonDir, payload }
+  return { root, worktree, payload }
 }
 
 function spawnArgs(worktree: string): ReflectionSpawnArgs {
@@ -66,6 +64,7 @@ function spawnArgs(worktree: string): ReflectionSpawnArgs {
       transcript: join(sessionDir, "transcript.json"),
       persona: join(sessionDir, "persona.md"),
       prompt: join(sessionDir, "prompt.md"),
+      commitMessage: join(sessionDir, "commit-message.txt"),
     },
   }
 }
@@ -102,7 +101,6 @@ describe("reflection sandbox with not-yet-created paths", () => {
     const transform = buildSandboxTransform({
       policy: "auto",
       worktreeDir: setup.worktree,
-      gitCommonDir: setup.gitCommonDir,
       payloadPaths: [setup.payload],
       runtimeWrites: [absentRuntimeWrite],
       command: "/bin/sh",
@@ -130,7 +128,6 @@ describe("reflection sandbox with not-yet-created paths", () => {
     const transform = buildSandboxTransform({
       policy: "auto",
       worktreeDir: setup.worktree,
-      gitCommonDir: setup.gitCommonDir,
       payloadPaths: [absentPayload],
       foreignRoots: [absentForeignRoot],
       command: "/bin/sh",
@@ -156,7 +153,6 @@ describe("reflection sandbox with not-yet-created paths", () => {
     const transform = buildSandboxTransform({
       policy: "auto",
       worktreeDir: setup.worktree,
-      gitCommonDir: setup.gitCommonDir,
       payloadPaths: [setup.payload],
       runtimeWrites: [absentRuntimeWrite],
       command: "/bin/sh",
@@ -183,7 +179,6 @@ describe("reflection sandbox with not-yet-created paths", () => {
       buildSandboxTransform({
         policy: "required",
         worktreeDir: setup.worktree,
-        gitCommonDir: setup.gitCommonDir,
         payloadPaths: [setup.payload],
         runtimeWrites: [absentRuntimeWrite],
         command: "/bin/sh",
@@ -207,7 +202,6 @@ describe("reflection sandbox with not-yet-created paths", () => {
     const transform = buildSandboxTransform({
       policy: "auto",
       worktreeDir: setup.worktree,
-      gitCommonDir: setup.gitCommonDir,
       payloadPaths: [setup.payload],
       runtimeWrites: [absentRuntimeWrite],
       command: "/bin/sh",
@@ -237,7 +231,6 @@ describe("reflection sandbox with not-yet-created paths", () => {
       const transform = buildSandboxTransform({
         policy: "auto",
         worktreeDir: setup.worktree,
-        gitCommonDir: setup.gitCommonDir,
         payloadPaths: [setup.payload],
         runtimeWrites: [absentRuntimeWrite],
         command: "/bin/sh",
@@ -273,7 +266,6 @@ describe("reflection sandbox with not-yet-created paths", () => {
       const transform = buildSandboxTransform({
         policy: "auto",
         worktreeDir: setup.worktree,
-        gitCommonDir: setup.gitCommonDir,
         payloadPaths: [setup.payload],
         runtimeWrites: [absentRuntimeWrite],
         command: "/bin/sh",
@@ -308,7 +300,6 @@ describe("reflection sandbox with not-yet-created paths", () => {
     const transform = buildSandboxTransform({
       policy: "required",
       worktreeDir: setup.worktree,
-      gitCommonDir: setup.gitCommonDir,
       payloadPaths: [setup.payload],
       runtimeWrites: [absentNested],
       command: "/bin/sh",
@@ -336,7 +327,6 @@ describe("reflection sandbox with not-yet-created paths", () => {
     buildSandboxTransform({
       policy: "off",
       worktreeDir: setup.worktree,
-      gitCommonDir: setup.gitCommonDir,
       payloadPaths: [setup.payload],
       runtimeWrites: [absentOff],
       command: "/bin/sh",
@@ -352,7 +342,6 @@ describe("reflection sandbox with not-yet-created paths", () => {
     buildSandboxTransform({
       policy: "auto",
       worktreeDir: setup.worktree,
-      gitCommonDir: setup.gitCommonDir,
       payloadPaths: [setup.payload],
       runtimeWrites: [absentMissing],
       command: "/bin/sh",
@@ -366,7 +355,6 @@ describe("reflection sandbox with not-yet-created paths", () => {
     buildSandboxTransform({
       policy: "auto",
       worktreeDir: setup.worktree,
-      gitCommonDir: setup.gitCommonDir,
       payloadPaths: [setup.payload],
       runtimeWrites: [absentUnusable],
       command: "/bin/sh",
@@ -392,7 +380,6 @@ describe("reflection sandbox with not-yet-created paths", () => {
     const transform = buildSandboxTransform({
       policy: "auto",
       worktreeDir: setup.worktree,
-      gitCommonDir: setup.gitCommonDir,
       payloadPaths: [setup.payload],
       runtimeWrites: [absentRuntimeWrite],
       command: "/bin/sh",

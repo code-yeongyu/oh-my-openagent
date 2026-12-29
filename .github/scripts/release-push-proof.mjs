@@ -24,6 +24,10 @@ export { ALLOWED_SKIPS, PLATFORM_ADVISORY, RELEASE_PROOF_CONTRACT }
 // The Actions runner adds these around a job's declared steps; nothing else is accepted.
 const SET_UP = "Set up job"
 const COMPLETE = "Complete job"
+// A runner with job-started and job-completed hooks reports each as a step of its own, right inside those two. InstaBox's
+// Linux runners have had them since 2026-12-26; on any other runner they stay unknown steps.
+const HOOK_STARTED = "Set up runner"
+const HOOK_COMPLETED = "Complete runner"
 const POST = "Post "
 // The Jobs API reports at most this many characters of a job name, ending a longer one with "...".
 const MAX_JOB_NAME = 100
@@ -106,7 +110,7 @@ function matrixRows(id, strategy) {
   return rows.length > 0 ? rows : unsupported(`job ${id} excludes every matrix combination`)
 }
 
-function jobName(id, base, row) {
+function jobName(id, base, row, caller = "") {
   let name
   if (base.includes("${{")) {
     if (row === null) unsupported(`job ${id} has an expression name without a matrix`)
@@ -117,7 +121,8 @@ function jobName(id, base, row) {
   } else {
     name = row === null ? base : `${base} (${Object.values(row).join(", ")})`
   }
-  return name.length > MAX_JOB_NAME ? `${name.slice(0, MAX_JOB_NAME - 3)}...` : name
+  // GitHub shortens the called job's own name; the caller's prefix comes on top.
+  return caller + (name.length > MAX_JOB_NAME ? `${name.slice(0, MAX_JOB_NAME - 3)}...` : name)
 }
 
 function stepName(id, step, index) {
@@ -142,7 +147,7 @@ function stepName(id, step, index) {
  * Returns Map<job name, { steps: string[], actions: Set<string> }>; actions are the steps that may report a post entry.
  * Throws on any construct whose reported names it cannot predict.
  */
-export function materializeWorkflow(workflow) {
+export function materializeWorkflow(workflow, caller = "") {
   if (!isMapping(workflow) || !isMapping(workflow.jobs)) unsupported("ci.yml has no jobs mapping")
   const jobs = new Map()
   for (const [id, job] of Object.entries(workflow.jobs)) {
@@ -156,7 +161,7 @@ export function materializeWorkflow(workflow) {
     const actions = new Set(steps.filter((_, index) => job.steps[index].uses !== undefined))
     const needs = job.needs === undefined ? [] : [job.needs].flat()
     for (const row of matrixRows(id, job.strategy)) {
-      const name = jobName(id, base, row)
+      const name = jobName(id, base, row, caller)
       if (jobs.has(name)) unsupported(`ci.yml reports job name ${name} twice`)
       jobs.set(name, { id, needs, steps, actions })
     }
@@ -180,7 +185,10 @@ function stepProblems(job, expected, actions, skippable, failable = new Set()) {
   if (names[0] !== SET_UP || names.at(-1) !== COMPLETE || steps.length < 2) {
     return [`job ${job.name} does not report runner setup and completion around its steps`]
   }
-  const body = steps.slice(1, -1)
+  const hooked = Array.isArray(job.labels) && job.labels.some((label) => String(label).startsWith("instabox-"))
+  const started = hooked && names[1] === HOOK_STARTED ? 1 : 0
+  const ended = hooked && steps.length > 2 + started && names.at(-2) === HOOK_COMPLETED ? 1 : 0
+  const body = steps.slice(1 + started, steps.length - 1 - ended)
   let mainEnd = body.length
   while (mainEnd > 0 && typeof body[mainEnd - 1]?.name === "string" && body[mainEnd - 1].name.startsWith(POST))
     mainEnd--
@@ -203,7 +211,8 @@ function stepProblems(job, expected, actions, skippable, failable = new Set()) {
     seenPosts.add(post.name)
   }
   let failedBefore = false
-  for (const step of [steps[0], ...main, ...posts, steps.at(-1)]) {
+  const hooks = [...(started ? [steps[1]] : []), ...(ended ? [steps.at(-2)] : [])]
+  for (const step of [steps[0], ...hooks, ...main, ...posts, steps.at(-1)]) {
     const completed = step?.status === "completed"
     const passed = completed && step.conclusion === "success"
     const allowedSkip =
@@ -232,6 +241,7 @@ export function verifyPushValidation(
   table = PLATFORM_ADVISORY,
   advisory = [],
   digest = workflowSha256,
+  caller = "",
 ) {
   let declared
   try {
@@ -263,9 +273,20 @@ export function verifyPushValidation(
   ) {
     return ["the Jobs API answer is not a list of job pages"]
   }
-  const jobs = pages.flatMap((page) => page.jobs)
+  let jobs = pages.flatMap((page) => page.jobs)
   if (jobs.length !== pages[0].total_count) {
     return [`the Jobs API listed ${jobs.length} of ${pages[0].total_count} jobs`]
+  }
+  // A ci-platform.yml run calls ci.yml (#10362), so the Jobs API reports each job as "<caller> / <job>", truncated after
+  // the prefix. Its jobs are ci.yml's own at the same SHA, judged against the same contract under their own names.
+  if (caller !== "") {
+    const own = [...declared.keys()]
+    const called = new Map([...materializeWorkflow(workflow, caller).keys()].map((name, index) => [name, own[index]]))
+    for (const job of jobs) {
+      if (!called.has(job?.name))
+        problems.push(`the platform run reports job ${job?.name}, which is not a ci.yml job it calls`)
+    }
+    jobs = jobs.filter((job) => called.has(job?.name)).map((job) => ({ ...job, name: called.get(job.name) }))
   }
   const byName = new Map()
   for (const job of jobs) {
@@ -303,7 +324,7 @@ export function verifyPushValidation(
 }
 
 async function main() {
-  const [id, attempt, sha] = process.argv.slice(2)
+  const [id, attempt, sha, caller = ""] = process.argv.slice(2)
   const chunks = []
   for await (const chunk of process.stdin) chunks.push(chunk)
   let problems
@@ -321,6 +342,7 @@ async function main() {
       PLATFORM_ADVISORY,
       advisory,
       judged.workflowSha256,
+      caller,
     )
   } catch (error) {
     problems = [`cannot read ci.yml and jobs: ${error instanceof Error ? error.message : String(error)}`]

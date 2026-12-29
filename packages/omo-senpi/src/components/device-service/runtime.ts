@@ -4,12 +4,13 @@
 
 import { isAbsolute } from "node:path"
 
+import { tidyWindowsSignIn } from "@oh-my-opencode/account-core"
 import { isOmoDeviceServiceEnabled, type OmoDeviceServiceConfigView } from "@oh-my-opencode/omo-config-core"
-import { OMO_SENPI_TASK_RPC_CHILD } from "@oh-my-opencode/senpi-task/rpc-spawn"
 
 import type { ComponentLogger } from "../../extension/types"
 import { loadSenpiOmoConfig } from "../config-resolution"
-import { isCi, type RegistrantStartOptions, startRegistrantAtStart } from "./registrant-start"
+import { type RegistrantStartOptions, startRegistrantAtStart } from "./registrant-start"
+import { skipsDeviceService } from "./start-eligibility"
 import { type BootstrapReport, runBootstrapWorker } from "./runner"
 
 export interface ProcessLatch {
@@ -22,6 +23,7 @@ export interface DeviceServiceRuntimeOptions extends RegistrantStartOptions {
   readonly env?: Readonly<Record<string, string | undefined>>
   readonly loadConfig?: (options: { readonly cwd: string }) => { readonly config: OmoDeviceServiceConfigView }
   readonly run?: (omoBin: string) => Promise<BootstrapReport | undefined>
+  readonly tidySignIn?: (api: string) => Promise<void>
 }
 
 type Notify = (message: string, type?: "info" | "warning" | "error") => void
@@ -68,14 +70,7 @@ export async function bootstrapAtStart(
   const omoBin = env.OMO_BIN
   const notify = notifierOf(eventCtx)
   const latch = options.latch ?? processLatch()
-  if (
-    latch.claimed ||
-    omoBin === undefined ||
-    !isAbsolute(omoBin) ||
-    isCi(env) ||
-    env[OMO_SENPI_TASK_RPC_CHILD] === "1" ||
-    notify === undefined
-  )
+  if (latch.claimed || omoBin === undefined || !isAbsolute(omoBin) || skipsDeviceService(env) || notify === undefined)
     return
   latch.claimed = true
   const cwd = isRecord(eventCtx) && typeof eventCtx.cwd === "string" ? eventCtx.cwd : process.cwd()
@@ -96,6 +91,20 @@ export async function bootstrapAtStart(
   else if ("notice" in report && !QUIET_STOPS.has(report.state)) notify(report.notice, "warning")
 }
 
+const DEFAULT_SERVICE_API = "https://api.omo.dev"
+
+/** Runs on every start, whatever the device service's settings are: it concerns the stored sign-in, not the service. */
+async function tidySignInAtStart(logger: ComponentLogger, options: DeviceServiceRuntimeOptions): Promise<void> {
+  try {
+    const env = options.env ?? process.env
+    await (options.tidySignIn ?? tidyWindowsSignIn)(env.OMO_SERVICE_API_URL ?? DEFAULT_SERVICE_API)
+  } catch (error) {
+    logger.warn("the stored sign-in could not be tidied up", {
+      error: error instanceof Error ? error.message : String(error),
+    })
+  }
+}
+
 /**
  * One qualifying session start: the TUI bootstrap (install, adopt, first register) for a tui session, and the
  * engine's long-lived agent dir registrant for a tui or rpc engine (#12379). The registrant starts first and never
@@ -106,6 +115,7 @@ export async function startAtSession(
   logger: ComponentLogger,
   options: DeviceServiceRuntimeOptions = {},
 ): Promise<void> {
+  void tidySignInAtStart(logger, options)
   startRegistrantAtStart(eventCtx, logger, {
     ...options,
     env: options.env ?? process.env,

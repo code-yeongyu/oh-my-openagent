@@ -2,7 +2,6 @@
 
 import { describe, test, expect } from "bun:test"
 import { createOracleAgent } from "./oracle"
-import { createLibrarianAgent } from "./librarian"
 import { createExploreAgent } from "./explore"
 import { createMomusAgent } from "./momus"
 import { createMetisAgent } from "./metis"
@@ -34,7 +33,6 @@ describe("read-only agent tool restrictions", () => {
     // given
     const restrictedAgentNames = [
       "explore",
-      "librarian",
       "oracle",
       "metis",
       "momus",
@@ -95,23 +93,8 @@ describe("read-only agent tool restrictions", () => {
     })
   })
 
-  describe("Librarian", () => {
-    test("denies all file-writing tools", () => {
-      // given
-      const agent = createLibrarianAgent(TEST_MODEL)
-
-      // when
-      const permission = agent.permission as Record<string, string>
-
-      // then
-      for (const tool of FILE_WRITE_TOOLS) {
-        expect(permission[tool]).toBe("deny")
-      }
-    })
-  })
-
   describe("Explore", () => {
-    test("denies all file-writing tools", () => {
+    test("denies file writes and recursive delegation", () => {
       // given
       const agent = createExploreAgent(TEST_MODEL)
 
@@ -119,7 +102,7 @@ describe("read-only agent tool restrictions", () => {
       const permission = agent.permission as Record<string, string>
 
       // then
-      for (const tool of FILE_WRITE_TOOLS) {
+      for (const tool of [...FILE_WRITE_TOOLS, "task", "call_omo_agent"]) {
         expect(permission[tool]).toBe("deny")
       }
     })

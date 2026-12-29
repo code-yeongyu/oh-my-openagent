@@ -14,7 +14,9 @@ export async function settleClosedIntake(
   closedAt: number | undefined,
   retiredAt?: number,
 ): Promise<readonly DeliveryRow[]> {
-  const queued = (await store.list({ target_durable_id: durableId })).filter((row) => row.state === "queued")
+  const queued = (await store.list({ target_durable_id: durableId, states: ["queued"] })).filter(
+    (row) => row.state === "queued",
+  )
   if (closedAt === undefined && retiredAt === undefined) return queued
   // A refusal that answers false lost to another path that already took the row out of `queued`: it is not queued.
   const remaining: DeliveryRow[] = []
@@ -35,7 +37,7 @@ export async function settleClosedIntake(
  */
 export async function withdrawQueued(store: GatewayStore, durableId: string): Promise<readonly string[]> {
   const withdrawn: string[] = []
-  for (const row of await store.list({ target_durable_id: durableId })) {
+  for (const row of await store.list({ target_durable_id: durableId, states: ["queued"] })) {
     if (row.state !== "queued") continue
     if (await store.refuseQueued({ now: store.now(), delivery_id: row.delivery_id, reason: "target_closed" }))
       withdrawn.push(row.delivery_id)

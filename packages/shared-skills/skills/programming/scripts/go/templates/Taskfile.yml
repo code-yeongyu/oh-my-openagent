@@ -16,7 +16,7 @@ tasks:
   lint:
     cmds:
       - golangci-lint run --timeout 5m ./...
-      - nilaway ./... || true
+      - nilaway -include-pkgs "$(go list -m)/..." ./... || true
 
   test:
     cmds:

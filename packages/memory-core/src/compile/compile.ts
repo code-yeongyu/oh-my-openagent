@@ -7,6 +7,7 @@ import { MEMORY_AUTHORITY_RULE } from "../provenance"
 import { redactSecretLikeMaterial } from "../sync/redact"
 import type { ExternalProjectionInput, ExternalProjectionStats } from "./external-projection"
 import { DEFAULT_EXTERNAL_PROJECTION_LIMITS, type ExternalProjectionLimits } from "./external-projection-limits"
+import { loadExternalProjectionRenderer } from "./external-projection-loader"
 import { renderSystemTree, type CompiledSystemFile } from "./render"
 
 const PERSONA_PATH = "system/persona.md"
@@ -58,6 +59,7 @@ export async function compileMemoryBlockWithReads(
   revision: string | null,
   options: CompileMemoryBlockOptions,
   asOfMs: number = Date.now(),
+  loadRenderer = loadExternalProjectionRenderer,
 ): Promise<{
   readonly block: string
   readonly degraded: readonly string[]
@@ -77,27 +79,19 @@ export async function compileMemoryBlockWithReads(
   const expiries = [persona, identity, agreements, ...systemFiles].flatMap((file) =>
     file?.expiresAtMs === undefined ? [] : [{ path: file.relativePath, expiresAtMs: file.expiresAtMs }],
   )
-  const live = (file: SystemFileRead | undefined) =>
-    file === undefined || isMemoryExpired(file.expiresAtMs, asOfMs) ? undefined : file
   const externalPaths = paths.filter(isExternalPath)
   const external = await projectionInput(repo, revision, externalPaths, options.projection)
   if (external.recencyUnavailable === true)
     reads.degraded.push(`commit times unavailable: ${external.recencyError ?? "unknown error"}`)
   // The listing renderer is a lazy sidecar in bundles that map `#memory-external-projection` (omo-senpi's omo.js).
+  const loaded = externalPaths.length === 0 ? undefined : await loadRenderer()
+  if (loaded && "unavailable" in loaded) reads.degraded.push(loaded.unavailable)
   const listing =
-    externalPaths.length === 0
-      ? ""
-      : (await import("#memory-external-projection")).renderExternalProjection(externalPaths, external)
-  const projection = renderProjection(
-    live(persona),
-    live(identity),
-    live(agreements),
-    systemFiles.filter((file) => live(file) !== undefined),
-    listing,
-  )
-  const metadata = renderMetadata(options)
+    loaded && "renderer" in loaded ? loaded.renderer.renderExternalProjection(externalPaths, external) : ""
+  const projection = renderProjection([persona, identity, agreements, ...systemFiles], asOfMs, listing)
+  const metadata = renderMetadata(options, revision === null ? undefined : repo.dir)
   return {
-    block: [projection, metadata].filter((part) => part.length > 0).join("\n\n"),
+    block: projection ? [REMINDER, projection, metadata].join("\n\n") : metadata,
     degraded: reads.degraded,
     expiries,
   }
@@ -111,7 +105,9 @@ export async function externalProjectionStatsAt(
 ): Promise<ExternalProjectionStats> {
   const externalPaths = (await repo.lsTree(revision)).filter(isExternalPath)
   const input = await projectionInput(repo, revision, externalPaths, limits)
-  return (await import("#memory-external-projection")).renderExternalProjectionStats(externalPaths, input)
+  const loaded = await loadExternalProjectionRenderer()
+  if ("unavailable" in loaded) throw new Error(loaded.unavailable)
+  return loaded.renderer.renderExternalProjectionStats(externalPaths, input)
 }
 
 async function projectionInput(
@@ -161,6 +157,10 @@ async function readSystemFile(
     reads.degraded.push(`${relativePath} unread: ${error instanceof Error ? error.message : String(error)}`)
     return undefined
   }
+  return parseSystemFile(relativePath, content)
+}
+
+function parseSystemFile(relativePath: string, content: string): SystemFileRead | undefined {
   try {
     const parsed = parseMemoryFile(content)
     const expiresAtMs = memoryExpiresAtMs(parsed.frontmatter)
@@ -175,18 +175,34 @@ async function readSystemFile(
   }
 }
 
+/** Only the sections contributed by system/, without the shared reminder, external listing or agent metadata. */
+export function measureSystemProjection(sources: readonly { path: string; content: string }[], asOfMs = Date.now()) {
+  const files = sources.map(({ path, content }) => parseSystemFile(path, content))
+  return {
+    totalBytes: Buffer.byteLength(renderProjection(files, asOfMs, "")),
+    hasPendingExpiry: files.some((file) => file?.expiresAtMs !== undefined && file.expiresAtMs > asOfMs),
+    // Standalone sizes include each file's wrappers. The combined projection shares them.
+    fileSizes: () =>
+      sources.map(({ path }, i) => ({ path, bytes: Buffer.byteLength(renderProjection([files[i]], asOfMs, "")) })),
+  }
+}
+
 function renderProjection(
-  persona: CompiledSystemFile | undefined,
-  identity: CompiledSystemFile | undefined,
-  agreements: CompiledSystemFile | undefined,
-  systemFiles: readonly CompiledSystemFile[],
+  files: readonly (SystemFileRead | undefined)[],
+  asOfMs: number,
   externalListing: string,
 ): string {
+  const live = files.filter(
+    (file): file is SystemFileRead => file !== undefined && !isMemoryExpired(file.expiresAtMs, asOfMs),
+  )
+  const persona = live.find((file) => file.relativePath === PERSONA_PATH)
+  const identity = live.find((file) => file.relativePath === IDENTITY_PATH)
+  const agreements = live.find((file) => file.relativePath === AGREEMENTS_PATH)
+  const systemFiles = live.filter((file) => isOtherSystemMarkdown(file.relativePath))
   const agreementsSection = agreements === undefined ? "" : renderAgreementsSection(agreements.body)
-  if (!persona && !identity && !agreementsSection && systemFiles.length === 0 && externalListing.length === 0) return ""
-  const lines = [REMINDER]
+  const sections: string[] = []
   if (persona || identity) {
-    lines.push("", "<self>")
+    const lines = ["<self>"]
     if (persona) {
       lines.push("<projection>$MEMORY_DIR/system/persona.md</projection>", persona.body.trimEnd())
     }
@@ -194,15 +210,17 @@ function renderProjection(
       lines.push("<projection>$MEMORY_DIR/system/identity.md</projection>", identity.body.trimEnd())
     }
     lines.push("</self>")
+    sections.push(lines.join("\n"))
   }
-  if (agreementsSection) lines.push("", agreementsSection)
+  if (agreementsSection) sections.push(agreementsSection)
   if (systemFiles.length > 0 || externalListing.length > 0) {
-    lines.push("", "<memory>")
+    const lines = ["<memory>"]
     if (systemFiles.length > 0) lines.push(renderSystemTree(systemFiles))
     if (externalListing.length > 0) lines.push(externalListing)
     lines.push("</memory>")
+    sections.push(lines.join("\n"))
   }
-  return lines.join("\n")
+  return sections.join("\n\n")
 }
 
 interface SystemFileRead extends CompiledSystemFile {
@@ -223,6 +241,12 @@ function isExternalPath(path: string): boolean {
   return !path.startsWith("system/") && !path.startsWith("skills/")
 }
 
-function renderMetadata(options: CompileMemoryBlockOptions): string {
-  return ["<memory_metadata>", `- AGENT_ID: ${options.agentId}`, "</memory_metadata>"].join("\n")
+/** Without a commit there is no note to open, and a one-shot run's directory is a throwaway: `memoryDir` is absent. */
+function renderMetadata(options: CompileMemoryBlockOptions, memoryDir: string | undefined): string {
+  return [
+    "<memory_metadata>",
+    `- AGENT_ID: ${options.agentId}`,
+    ...(memoryDir === undefined ? [] : [`- MEMORY_DIR: ${memoryDir} (not set in the shell; use this path)`]),
+    "</memory_metadata>",
+  ].join("\n")
 }

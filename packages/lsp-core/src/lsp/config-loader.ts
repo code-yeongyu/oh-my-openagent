@@ -188,7 +188,22 @@ function mergeInitialization(
 ): Record<string, unknown> | undefined {
   if (builtin === undefined) return entry
   if (entry === undefined) return builtin
-  return { ...builtin, ...entry }
+  return mergeOptions(builtin, entry)
+}
+
+/**
+ * The entry's keys win. Where both sides hold an option object, the two are merged in turn, so an
+ * entry that sets `tsserver.path` keeps the builtin `tsserver.useSyntaxServer` (#11762). An array,
+ * null or scalar replaces the builtin value whole. Keys are read and written as own entries only, so
+ * a `__proto__` key in a config file stays data.
+ */
+function mergeOptions(builtin: Record<string, unknown>, entry: Record<string, unknown>): Record<string, unknown> {
+  const merged = new Map(Object.entries(builtin))
+  for (const [key, value] of Object.entries(entry)) {
+    const inherited = merged.get(key)
+    merged.set(key, isRecord(inherited) && isRecord(value) ? mergeOptions(inherited, value) : value)
+  }
+  return Object.fromEntries(merged)
 }
 
 function createServer(input: {

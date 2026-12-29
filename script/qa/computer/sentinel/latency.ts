@@ -10,6 +10,11 @@ export type LatencyRecord = {
   readonly p99Ms: Readonly<Record<string, number>>
 }
 
+/** The planted actions of `actions` the record holds no latency for: their detectors missed every calibration plant. */
+export function unmeasured(record: LatencyRecord, actions: readonly string[]): string[] {
+  return actions.filter((action) => record.p99Ms[action] === undefined)
+}
+
 type Admission = { readonly ok: true } | { readonly ok: false; readonly reason: string }
 
 export function p99(samples: readonly number[]): number {

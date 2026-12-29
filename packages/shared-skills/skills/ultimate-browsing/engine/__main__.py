@@ -25,6 +25,7 @@ import json
 import sys
 
 from . import fetch
+from .url_masking import mask_url
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -48,16 +49,30 @@ def build_parser() -> argparse.ArgumentParser:
                         "receives cookies/auth headers). Off by default."))
     p.add_argument("--json", action="store_true",
                    help="Emit FetchResult as JSON to stdout (content omitted).")
+    p.add_argument("--json-content", action="store_true",
+                   help="Emit FetchResult JSON plus boundary-wrapped untrusted_text from one fetch.")
+    p.add_argument("--field", action="append", default=[], metavar="NAME=SELECTOR",
+                   help="Extract explicit raw-HTML field (og:*, meta:<name>, or jsonld.<path>); repeatable.")
     p.add_argument("--trace", action="store_true",
                    help="Print per-attempt trace to stderr.")
     return p
 
 
+def _parse_fields(items: list[str]) -> dict[str, str]:
+    parsed: dict[str, str] = {}
+    for item in items:
+        if "=" in item:
+            name, selector = item.split("=", 1)
+            if name and selector:
+                parsed[name] = selector
+    return parsed
+
+
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
+    fields = _parse_fields(args.field)
     try:
-        result = fetch(
-            args.url,
+        fetch_kwargs: dict = dict(
             success_selectors=args.selectors,
             device_class=args.device,
             timeout=args.timeout,
@@ -65,6 +80,9 @@ def main(argv: list[str] | None = None) -> int:
             enable_playwright=not args.no_playwright,
             allow_surrogate_proxy=args.allow_proxy,
         )
+        if fields:
+            fetch_kwargs["fields"] = fields
+        result = fetch(args.url, **fetch_kwargs)
     except Exception as e:
         print(f"engine fatal: {type(e).__name__}: {e}", file=sys.stderr)
         return 2
@@ -74,9 +92,11 @@ def main(argv: list[str] | None = None) -> int:
         for att in result.trace:
             d = att.to_dict()
             imp = d.get("impersonate") or "-"
-            ref = d.get("referer") or "-"
+            ref = mask_url(d.get("referer") or "") or "-"
+            url_masked = mask_url(d.get("url") or "")
             print(
                 f"[{d['phase']:<8}] {d['executor']:<18} "
+                f"url={url_masked} "
                 f"xform={d['url_transform']:<16} imp={imp:<14} ref={ref:<14} "
                 f"status={d['status']:>4} size={d['body_size']:>8} "
                 f"verdict={d['verdict']} {('err=' + d['error'][:60]) if d.get('error') else ''}",
@@ -97,12 +117,35 @@ def main(argv: list[str] | None = None) -> int:
         # Also print the full summary (which includes the hint) so caller sees it.
         print(result.summary, file=sys.stderr)
 
-    if args.json:
+    if args.field and not args.json and not args.json_content:
+        origin = mask_url(result.final_url)
+        print(json.dumps(
+            {
+                "fields": result.fields,
+                "missing": result.field_errors,
+                "evidence": result.field_evidence,
+                "source_url": origin,
+                "untrusted_content": True,
+                "content_origin": origin,
+            },
+            ensure_ascii=False,
+            indent=2,
+        ))
+    elif args.json or args.json_content:
         payload = result.to_dict()
+        if args.json_content:
+            payload["untrusted_text"] = result.to_untrusted_text()
         print(json.dumps(payload, ensure_ascii=False, indent=2))
     else:
-        # Default: HTML to stdout, status to stderr.
+        # Default: raw content to stdout, status to stderr.
         print(result.content, end="")
+        if result.prompt_injection_risk in ("medium", "high"):
+            signals = ",".join(result.prompt_injection_signals) or "none"
+            print(
+                f"\n[engine] prompt_injection_risk={result.prompt_injection_risk} "
+                f"signals={signals} origin={mask_url(result.final_url)}",
+                file=sys.stderr,
+            )
         print(f"\n[engine] ok={result.ok} verdict={result.verdict} "
               f"profile={result.profile_used} attempts={len(result.trace)} "
               f"provenance={result.provenance}"

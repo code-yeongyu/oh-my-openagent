@@ -31,6 +31,23 @@ export function extensionFailure(refusal: StoreExtensionRefusal): OmoFailure {
   }
 }
 
+export const EXTENSION_UNEXPECTED: OmoFailure = {
+  kind: "error",
+  error: {
+    code: "internal_error",
+    message: "The store extension operation failed unexpectedly.",
+    next_action: "Call it again; if it fails again, run omo doctor.",
+  },
+}
+
+export async function settledExtension<T>(run: () => Promise<T>): Promise<T | undefined> {
+  try {
+    return await run()
+  } catch {
+    return undefined
+  }
+}
+
 export function storeRefusal(failure: OmoFailure): StoreExtensionRefusal {
   const original = failure.error.details?.["code"]
   return {

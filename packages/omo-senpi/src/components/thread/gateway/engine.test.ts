@@ -1,9 +1,10 @@
 import { afterEach, describe, expect, test } from "bun:test"
 import { execFileSync } from "node:child_process"
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs"
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
+import { HERMETIC_GIT_CONFIG } from "../../../../../../test-hermetic-home"
 import { ROOT_LIFETIME_MS } from "./constants"
 import type { GatewayDeliverRequest } from "./engine"
 import { gatewayInboxDirectory } from "./paths"
@@ -90,19 +91,22 @@ describe("all_fifteen_delivery_state_cases", () => {
     target.runtime.phaseValue = "mid_turn"
     const retry = () => send(h, "A", "B", "one", { mode: "follow_up", idempotency_key: "one" })
     const id = okId(await retry())
-    h.clock.now += 86_400_000
+    // A live receiver holds its follow-up in order (#15871): each pass it runs keeps the row from expiring.
+    h.clock.now += 43_200_000
+    await target.drain.drain({ reason: "command" })
+    h.clock.now += 43_200_000
     expect(target.runtime.transcriptEntries(id)).toBe(0)
     expect(await retry()).toMatchObject({
       delivery_id: id,
-      delivery: { kind: "queued" },
-      outcome: { kind: "admitted" },
+      delivery: { kind: "follow_up" },
+      outcome: { kind: "pending" },
     })
     target.runtime.endTurn()
     await h.quiesce()
     expect(target.runtime.transcriptEntries(id)).toBe(1)
     expect(await retry()).toMatchObject({
       delivery_id: id,
-      delivery: { kind: "queued" },
+      delivery: { kind: "follow_up" },
       outcome: { kind: "applied" },
     })
     expect(target.runtime.enqueueCount(id)).toBe(1)
@@ -113,18 +117,19 @@ describe("all_fifteen_delivery_state_cases", () => {
     const h = open()
     h.session("A")
     const expected: Record<string, readonly [string, string | null]> = {
-      "idle/auto": ["started", "applied"],
+      "idle/auto": ["new_turn", "applied"],
       "idle/steer": ["error:not_steerable", "refused"],
-      "idle/follow_up": ["started", "applied"],
-      "mid_turn/auto": ["steered", "admitted"],
-      "mid_turn/steer": ["steered", "admitted"],
-      "mid_turn/follow_up": ["queued", "admitted"],
-      "waiting_question/auto": ["queued", "admitted"],
+      "idle/follow_up": ["new_turn", "applied"],
+      "mid_turn/auto": ["steer", "admitted"],
+      "mid_turn/steer": ["steer", "admitted"],
+      // A follow-up waits in the store for its own turn (#15871), so a busy target keeps it queued.
+      "mid_turn/follow_up": ["follow_up", "queued"],
+      "waiting_question/auto": ["follow_up", "admitted"],
       "waiting_question/steer": ["error:not_steerable", "refused"],
-      "waiting_question/follow_up": ["queued", "admitted"],
-      "compacting/auto": ["queued", "admitted"],
+      "waiting_question/follow_up": ["follow_up", "queued"],
+      "compacting/auto": ["follow_up", "admitted"],
       "compacting/steer": ["error:not_steerable", "refused"],
-      "compacting/follow_up": ["queued", "admitted"],
+      "compacting/follow_up": ["follow_up", "queued"],
       "offline/auto": ["queued_offline", "queued"],
       "offline/steer": ["error:turn_conflict", null],
       "offline/follow_up": ["queued_offline", "queued"],
@@ -159,7 +164,7 @@ describe("#13014: a local send to a session parked on a question names the wait,
       state: () => "connected",
       here: "here",
       devices: () => [],
-      fail: { kind: "error", code: "host_unavailable", message: "device service down", next_action: "Retry." },
+      fail: { kind: "error", code: "device_unavailable", message: "device service down", next_action: "Retry." },
     }),
   }
   test.each([
@@ -175,10 +180,12 @@ describe("#13014: a local send to a session parked on a question names the wait,
       const b = h.session("B")
       b.runtime.beginUserTurn()
       b.runtime.phaseValue = "waiting_question"
+      // The pass at the run's start recorded turn 1, so the follow-up is promised turn 2.
+      await h.quiesce()
       const result = await send(h, "A", "B", "after your question", { mode: "follow_up", idempotency_key: "k-wait" })
-      if (result.kind !== "ok" || result.delivery.kind !== "queued")
-        throw new Error(`expected queued, got ${JSON.stringify(result)}`)
-      expect(result.delivery).toEqual({ kind: "queued", queue_position: 1, waiting_on: waiting })
+      if (result.kind !== "ok" || result.delivery.kind !== "follow_up")
+        throw new Error(`expected follow_up, got ${JSON.stringify(result)}`)
+      expect(result.delivery).toEqual({ kind: "follow_up", queue_position: 1, waiting_on: waiting, turn_id: "2" })
       // A retry under the same idempotency key replays the completed receipt's stored answer, which names the same wait.
       const replay = await send(h, "A", "B", "after your question", { mode: "follow_up", idempotency_key: "k-wait" })
       expect(replay).toMatchObject({ kind: "ok", deduplicated: true, delivery: { waiting_on: waiting } })
@@ -190,7 +197,7 @@ describe("#13014: a local send to a session parked on a question names the wait,
     h.session("A")
     h.session("B").runtime.beginUserTurn()
     const result = await send(h, "A", "B", "later", { mode: "follow_up" })
-    expect(result).toMatchObject({ kind: "ok", delivery: { kind: "queued" } })
+    expect(result).toMatchObject({ kind: "ok", delivery: { kind: "follow_up" } })
     expect(result.kind === "ok" && "waiting_on" in result.delivery).toBe(false)
   })
 })
@@ -275,8 +282,8 @@ describe("wake_reached_no_drain", () => {
     h.session("A")
     const target = h.session("T")
     target.runtime.editorHold = "draft"
-    expect(summary(await send(h, "A", "T", "first"))).toBe("queued")
-    expect(summary(await send(h, "A", "T", "second"))).toBe("queued")
+    expect(summary(await send(h, "A", "T", "first"))).toBe("follow_up")
+    expect(summary(await send(h, "A", "T", "second"))).toBe("follow_up")
   })
 })
 
@@ -287,11 +294,12 @@ describe("repeated_wake_during_streaming", () => {
     const b = h.session("B")
     b.runtime.beginUserTurn()
     const result = await send(h, "A", "B", "M1", { mode: "follow_up" })
-    expect(summary(result)).toBe("queued")
+    expect(summary(result)).toBe("follow_up")
     const m1 = okId(result)
     for (let wake = 0; wake < 3; wake++) await b.drain.drain({ reason: "command" })
-    expect(await stateOf(h, m1)).toBe("admitted")
-    expect(b.runtime.enqueueCount(m1)).toBe(1)
+    // It waits in the store for its own turn (#15871): nothing reaches the running turn.
+    expect(await stateOf(h, m1)).toBe("queued")
+    expect(b.runtime.enqueueCount(m1)).toBe(0)
     b.runtime.endTurn()
     await h.quiesce()
     expect({
@@ -309,7 +317,7 @@ describe("repeated_wake_during_pending_steer", () => {
     const b = h.session("B")
     b.runtime.beginUserTurn()
     const result = await send(h, "A", "B", "M2", { mode: "steer", expected_turn_id: b.runtime.epoch })
-    expect(summary(result)).toBe("steered")
+    expect(summary(result)).toBe("steer")
     const m2 = okId(result)
     expect(b.runtime.listAdmittedDeliveries()).toEqual({ pending: [m2], emitted: [] })
     for (let wake = 0; wake < 3; wake++) await b.drain.drain({ reason: "command" })
@@ -355,9 +363,9 @@ describe("lost_ack_and_durable_recovery", () => {
     const first = await send(h, "A", "B", "hello", { idempotency_key: "k2", mode: "follow_up" })
     const id = okId(first)
     await b.drain.drain({ reason: "command" })
-    expect(await stateOf(h, id)).toBe("admitted")
+    expect(await stateOf(h, id)).toBe("queued")
     const held = await send(h, "A", "B", "hello", { idempotency_key: "k2", mode: "follow_up" })
-    expect(held).toMatchObject({ kind: "ok", deduplicated: true, outcome: { kind: "admitted" } })
+    expect(held).toMatchObject({ kind: "ok", deduplicated: true, outcome: { kind: "pending" } })
     b.runtime.endTurn()
     await h.quiesce()
     expect(await stateOf(h, id)).toBe("applied")
@@ -393,7 +401,7 @@ describe("lost_ack_and_durable_recovery", () => {
     await h.quiesce()
     const replayed = await retrying.deliver(request("admitted"))
     expect(replayed.kind === "ok" && { delivery: replayed.delivery.kind, deduplicated: replayed.deduplicated }).toEqual(
-      { delivery: "steered", deduplicated: true },
+      { delivery: "steer", deduplicated: true },
     )
 
     const stillUncertain = await retrying.deliver(request("unadmitted"))
@@ -636,7 +644,10 @@ describe("workspace_scope", () => {
     const h = open()
     const root = realpathSync(mkdtempSync(join(tmpdir(), "omo-gateway-scope-")))
     try {
-      const env = { ...process.env, HOME: root, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" }
+      // A real global config with the hermetic maintenance settings, not /dev/null: the inits and
+      // commits here must not race a detached auto-maintenance child (#15109).
+      writeFileSync(join(root, "gitconfig"), HERMETIC_GIT_CONFIG)
+      const env = { ...process.env, HOME: root, GIT_CONFIG_GLOBAL: join(root, "gitconfig"), GIT_CONFIG_NOSYSTEM: "1" }
       const repos = ["one", "two"].map((name) => {
         const repo = join(root, name)
         mkdirSync(repo)
@@ -646,7 +657,7 @@ describe("workspace_scope", () => {
       h.session("A", { cwd: repos[0] })
       h.session("B", { cwd: repos[1] })
       expect(summary(await send(h, "A", "B", "cross"))).toBe("error:scope_denied")
-      expect(summary(await send(h, "A", "B", "cross", { all_scope: true }))).toBe("started")
+      expect(summary(await send(h, "A", "B", "cross", { all_scope: true }))).toBe("new_turn")
     } finally {
       rmSync(root, { recursive: true, force: true })
     }
@@ -773,7 +784,7 @@ describe("held_target", () => {
     const target = h.session("T")
     target.runtime.sessionHolds = ["session_hold"]
     const result = await send(h, "A", "T", "are you there")
-    expect(result).toMatchObject({ kind: "ok", delivery: { kind: "queued", waiting_on: { kind: "hold" } } })
+    expect(result).toMatchObject({ kind: "ok", delivery: { kind: "follow_up", waiting_on: { kind: "hold" } } })
     expect(target.runtime.enqueueCalls).toEqual([])
   })
 })

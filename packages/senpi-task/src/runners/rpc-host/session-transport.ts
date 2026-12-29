@@ -6,12 +6,14 @@ import type {
   RpcTransportGoneError,
 } from "@code-yeongyu/senpi"
 
+import type { ChildScopedModel } from "../../child-model-scope"
 import { loadSenpiBarrel, senpiProbeHost, senpiRpcClient, type SenpiHostProtocolInfo } from "../../lazy/senpi-barrel"
 import type { SenpiThinkingLevel } from "../../senpi/thinking-level"
 import { designatedChainOf } from "../designated-fallback-profile"
 import { personaPolicy, type PersonaPolicy } from "../rpc/persona-args"
 import type { RpcEntriesResult, RpcPersona, RpcSwitchSessionResult } from "../types"
 import { HostUnavailableError, TASK_DAEMON_PROTOCOL_VERSION, TASK_DAEMON_REQUIRED_CAPABILITIES } from "./daemon"
+import type { MessageTextOptions } from "../message-text"
 import type { HostRunHoldClient } from "./task-parent-wire"
 
 /**
@@ -37,12 +39,12 @@ export interface HostRpcClient extends HostRunHoldClient {
   sendExtensionUIResponse(response: RpcExtensionUIResponse): Promise<void>
   prompt(
     message: string,
-    options?: { streamingBehavior?: "steer" | "followUp"; clientMessageId?: string },
+    options?: { streamingBehavior?: "steer" | "followUp"; clientMessageId?: string } & MessageTextOptions,
   ): Promise<HostPromptDisposition>
   steer(
     message: string,
     images?: undefined,
-    recovery?: { clientMessageId?: string },
+    recovery?: { clientMessageId?: string; whenIdle?: "start" },
   ): Promise<HostQueuedInputDisposition>
   followUp(
     message: string,
@@ -60,12 +62,15 @@ export interface HostRpcClient extends HostRunHoldClient {
     patch: Readonly<Record<string, string | number | boolean | null>>,
     sessionId?: string,
   ): Promise<void>
+  setScopedModels(models: ChildScopedModel[]): Promise<void>
 }
 
 /** A session's own fallback policy, held in memory by the host (senpi `retry_fallback_profile`). */
 export interface HostRetryFallbackProfile {
   readonly modelFallback: boolean
   readonly fallbackChains: Readonly<Record<string, readonly string[]>>
+  /** senpi `retry.modelConfigFallback`: a `400 unknown provider` hops to the next designated model (#10832). */
+  readonly modelConfigFallback?: boolean
 }
 
 /** The wire shape of `open_session`, in the engine's names. */
@@ -94,6 +99,8 @@ const SESSION_PERSONA_CAPABILITY = "session_persona"
 /** The immutable launch profile of one child session, in omo's names. */
 export interface HostSessionOpenInput {
   readonly spawnedBy?: NewSessionOptions["spawnedBy"]
+  /** omo.json task.allowedProviders is set: a host that cannot record `spawnedBy` never opens the child. Not sent. */
+  readonly requireSpawnedBy?: true
   readonly sessionPath: string
   readonly cwd: string
   readonly provider?: string
