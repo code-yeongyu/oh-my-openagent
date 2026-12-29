@@ -18,7 +18,8 @@ function instructionFileAbove(dir) {
   }
 }
 
-export function prepareCaseSandbox(run, omoConfig) {
+/** `omoConfig` is the project's omo.json; `ownConfig` the user's, for the keys that count only there. */
+export function prepareCaseSandbox(run, omoConfig, ownConfig) {
   const root = run.box.dir
   const leaking = instructionFileAbove(root)
   if (leaking !== undefined) {
@@ -56,4 +57,9 @@ export function prepareCaseSandbox(run, omoConfig) {
   // session, the two remote ones over the real network.
   mkdirSync(join(run.box.cwd, ".omo"), { recursive: true })
   writeFileSync(join(run.box.cwd, ".omo", "omo.json"), `${JSON.stringify(omoConfig, null, 2)}\n`)
+  if (ownConfig !== undefined) {
+    const home = join(run.env.HOME, ".omo")
+    mkdirSync(home, { recursive: true })
+    writeFileSync(join(home, "omo.json"), `${JSON.stringify(ownConfig, null, 2)}\n`)
+  }
 }

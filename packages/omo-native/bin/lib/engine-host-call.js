@@ -1,6 +1,7 @@
 import { spawnSync } from "node:child_process"
 import { senpiEnvironment } from "./engine-environment.js"
 import { preparedSenpi } from "./prepared-senpi.js"
+import { ownRuntimeArgs } from "./own-runtime.js"
 
 /**
  * One call into the engine's host CLI. It prints a single JSON line and exits, so the output is
@@ -9,7 +10,7 @@ import { preparedSenpi } from "./prepared-senpi.js"
  */
 export function engineHostCall(engineArgs, options) {
   const senpi = preparedSenpi()
-  const result = spawnSync(process.execPath, [senpi.cliPath, ...engineArgs], {
+  const result = spawnSync(process.execPath, [...ownRuntimeArgs(), senpi.cliPath, ...engineArgs], {
     encoding: "utf8",
     env: senpiEnvironment(senpi.packageRoot, options.env),
     windowsHide: true,

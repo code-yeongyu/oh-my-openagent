@@ -8,19 +8,18 @@ export type SubagentPromptInput = {
   readonly prompt: string
 }
 
-// Task envelope shape mirrors pi-task's buildSubagentPrompt: identity + ancestry lines,
-// then the agent/category instructions, then the task text.
+// Keep shared identity and instructions ahead of per-run ancestry and task text.
 export function buildSubagentPrompt(input: SubagentPromptInput): string {
-  const lines = [
-    `You are running as an omo senpi-task child${input.agentType ? ` "${input.agentType}"` : ""}.`,
+  const lines = [`You are running as an omo senpi-task child${input.agentType ? ` "${input.agentType}"` : ""}.`]
+  if (input.instructions && input.instructions.trim().length > 0) {
+    lines.push("", "Instructions:", input.instructions.trim(), "")
+  }
+  lines.push(
     `Task id: ${input.taskId}.`,
     `Parent session: ${input.parentSessionId}.`,
     `Root session: ${input.rootSessionId}.`,
     `Depth: ${input.depth}.`,
-  ]
-  if (input.instructions && input.instructions.trim().length > 0) {
-    lines.push("", "Instructions:", input.instructions.trim())
-  }
+  )
   lines.push("", "Task:", input.prompt)
   return lines.join("\n")
 }
