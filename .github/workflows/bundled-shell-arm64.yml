@@ -38,11 +38,11 @@ jobs:
     runs-on: windows-11-arm
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"
 
@@ -69,6 +69,7 @@ jobs:
           cargo build --release -p omo-engine-trust-helper --locked --target aarch64-pc-windows-msvc
           $env:RUSTFLAGS = "-C target-feature=+crt-static"
           cargo build --release -p omo-git-job-helper --locked --target aarch64-pc-windows-msvc
+          cargo build --release -p omo-memory-file-helper --locked --target aarch64-pc-windows-msvc
           $out = Join-Path $env:RUNNER_TEMP "bundled-shell-binary"
           bun script/build-omo-binary.ts --target windows-arm64 --omo-version 0.0.0-test --omo-ai-version 0.0.0-test --out-dir $out
           "OMO_SHELL_TEST_BINARY=$(Join-Path $out "omo-windows-arm64.exe")" >> $env:GITHUB_ENV

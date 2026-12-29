@@ -2,6 +2,7 @@
 //! two-session legs use two INDEPENDENT sessions on one shared RUNTIME root (R23).
 
 use omo_computer_core::error::Reason;
+use std::fs;
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
@@ -257,17 +258,79 @@ fn stop_is_exempt_from_consent_off_and_a_consent_off_hand_still_latches() {
 
 #[test]
 fn unbound_scope_name_refused_at_open() {
-    let backend = FakeBackend::new(scenario(&json!({ "consent": { "scope": ["NoSuchApp"] } })));
+    let sink = RecordingSink::default();
+    let backend = FakeBackend::with_parts(
+        scenario(&json!({ "consent": { "scope": ["NoSuchApp"] } })),
+        FakeClock::default(),
+        sink.clone(),
+    )
+    .with_stop_path(StopPathScript::Live);
     let mut s = Session::new(Box::new(backend));
     let refused = s.open(params(json!({}))).expect_err("no app binds");
     assert_eq!(
         (refused.code.wire(), refused.reason),
         ("InvalidTarget", Some(Reason::AppUnknown))
     );
+    let click = s
+        .click(params(json!({ "target": "1", "x": 5, "y": 5 })))
+        .expect_err("a refused open stays closed");
+    assert_eq!(click.refusal, crate::NOT_OPEN);
+    let capture = s
+        .capture(params(json!({ "target": "1" })))
+        .expect_err("a refused open stays closed");
+    assert_eq!(capture, crate::NOT_OPEN);
+    assert!(
+        sink.is_empty(),
+        "nothing reached the backend: {:?}",
+        sink.lines()
+    );
     let bound = FakeBackend::new(scenario(&json!({ "consent": { "scope": ["notes"] } })));
     let mut s = Session::new(Box::new(bound));
     assert!(s.open(params(json!({}))).is_ok());
     assert_eq!(s.consent().view().scope, Some(vec!["Notes".to_owned()]));
+}
+
+#[test]
+fn a_refused_token_mint_leaves_the_session_closed_until_an_open_succeeds() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let roots = Roots {
+        state: dir.path().join("state"),
+        runtime: dir.path().join("run"),
+    };
+    fs::create_dir_all(&roots.runtime).expect("runtime root");
+    fs::write(roots.runtime.join("leases"), b"blocked").expect("lease blocker");
+    let sink = RecordingSink::default();
+    let backend = FakeBackend::with_parts(scenario(&json!({})), FakeClock::default(), sink.clone())
+        .with_stop_path(StopPathScript::Live);
+    let mut s = Session::for_roots(Box::new(backend), &roots);
+    let refused = s
+        .open(params(json!({ "reportMode": "null" })))
+        .expect_err("the token mint fails");
+    assert_eq!(refused.code.wire(), "TransactionFailed");
+    let click = s
+        .click(params(json!({ "target": "1", "x": 5, "y": 5 })))
+        .expect_err("a refused open stays closed");
+    assert_eq!(click.refusal, crate::NOT_OPEN);
+    let capture = s
+        .capture(params(json!({ "target": "1" })))
+        .expect_err("a refused open stays closed");
+    assert_eq!(capture, crate::NOT_OPEN);
+    assert!(
+        sink.is_empty(),
+        "nothing reached the backend: {:?}",
+        sink.lines()
+    );
+    fs::remove_file(roots.runtime.join("leases")).expect("lease blocker removed");
+    assert!(
+        s.open(params(json!({ "reportMode": "null" }))).is_ok(),
+        "the next open succeeds"
+    );
+    s.stop_path_start(params(json!({})));
+    assert!(s.capture(params(json!({ "target": "1" }))).is_ok());
+    assert!(s
+        .click(params(json!({ "target": "1", "x": 5, "y": 5 })))
+        .is_ok());
+    assert!(!sink.is_empty(), "input reaches the backend once open");
 }
 
 #[test]

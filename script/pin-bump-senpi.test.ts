@@ -5,7 +5,8 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import {
   assertSenpiLockIntegrity,
-  assertSingleSenpiAiVersion,
+  assertPublishedIntegrity,
+  assertSingleSenpiVersion,
   installCommittedSenpi,
   isInstalledPathInsideRoot,
   updatePinManifestText,
@@ -108,6 +109,23 @@ describe("REG-016 atomic Senpi pin bump", () => {
     expect(after).toContain('"other": "^1"')
   })
 
+  // The repository's own manifests: a sibling the command does not know would keep its version here (#17712).
+  test("moves the engine and everything released with it in the real manifests, and nothing else", () => {
+    const root = join(import.meta.dir, "..")
+    const manifests = spawnSync("git", ["ls-files", "**/package.json", "package.json"], { cwd: root, encoding: "utf8" })
+      .stdout.trim()
+      .split("\n")
+      .map((path) => readFileSync(join(root, path), "utf8"))
+    const pin = JSON.parse(readFileSync(join(root, "package.json"), "utf8")).devDependencies["@code-yeongyu/senpi"]
+    const pinned = manifests.filter((text) => text.includes(pin))
+    expect(pinned.length).toBeGreaterThanOrEqual(5)
+    for (const before of pinned) {
+      const after = updatePinManifestText(before, "2099.1.1-1") ?? before
+      expect(after).not.toContain(pin)
+      expect(after.replaceAll("2099.1.1-1", pin)).toBe(before)
+    }
+  })
+
   test("an existing pin is distinct from an unrelated dependency or a range", () => {
     const pinned = '{"dependencies":{"@code-yeongyu/senpi":"2026.12.19-12"}}'
     expect(updatePinManifestText(pinned, "2026.12.19-12")).toBe(pinned)
@@ -198,11 +216,11 @@ describe("REG-016 atomic Senpi pin bump", () => {
       name: "pin-replay",
       workspaces: ["engine"],
       devDependencies: { "@code-yeongyu/senpi": version },
-      scripts: { "pin-bump:senpi": "node script/pin-bump-senpi.mjs", "build:senpi-plugin": "node build.mjs" },
+      scripts: { "pin-bump:senpi": "node script/pin-bump-senpi.mjs", "bundle-inputs:check": "node check.mjs" },
     }
     const pinned = JSON.stringify(manifest, null, 2) + "\n"
     writeFileSync(join(root, "package.json"), pinned)
-    // Only the expensive build and two recording endpoints are stand-ins. Bun installs this local workspace.
+    // Only the regeneration, its check and two recording endpoints are stand-ins. Bun installs this local workspace.
     const engine = join(root, "engine")
     mkdirSync(join(engine, "dist/bundle"), { recursive: true })
     writeFileSync(join(engine, "package.json"), JSON.stringify({ name: "@code-yeongyu/senpi", version }))
@@ -210,7 +228,8 @@ describe("REG-016 atomic Senpi pin bump", () => {
     rmSync(join(root, "node_modules"), { recursive: true })
     mkdirSync(join(scripts, "sdk-parity"))
     for (const path of [
-      join(root, "build.mjs"),
+      join(scripts, "regenerate-generated.ts"),
+      join(root, "check.mjs"),
       join(qa, "fused-equivalence-e2e.mjs"),
       join(scripts, "sdk-parity/scenario-run.ts"),
     ]) {
@@ -234,9 +253,10 @@ describe("REG-016 atomic Senpi pin bump", () => {
     })
     expect(replay.status, replay.stderr).toBe(0)
     expect(readFileSync(join(root, "steps"), "utf8").trim().split("\n")).toEqual([
-      "build.mjs",
+      "regenerate-generated.ts",
       "fused-equivalence-e2e.mjs",
       "scenario-run.ts",
+      "check.mjs",
     ])
     expect(readFileSync(join(root, "package.json"), "utf8")).toBe(pinned)
     expect(git("diff", "--name-only").stdout.trim()).toBe(
@@ -248,12 +268,31 @@ describe("REG-016 atomic Senpi pin bump", () => {
     })
     expect(replay.stderr).toContain("3 pass")
   })
+  test("fails closed when a sibling in bun.lock stayed behind or carries another hash than npm", async () => {
+    const { root } = fixture()
+    const entry = (key: string, name: string, version: string) =>
+      `    "${key}": ["@code-yeongyu/${name}@${version}", "", { "dependencies": { "ws": "8.21.0" } }, "sha512-${name}=="],\n`
+    const write = (tuiVersion: string) =>
+      writeFileSync(
+        join(root, "bun.lock"),
+        `${entry("@code-yeongyu/senpi", "senpi", "2026.12.20-12")}${entry("@earendil-works/pi-tui", "senpi-tui", tuiVersion)}`,
+      )
+    write("2026.12.20-11")
+    expect(() => assertSingleSenpiVersion(root, "2026.12.20-12")).toThrow("@code-yeongyu/senpi-tui@2026.12.20-11")
+
+    write("2026.12.20-12")
+    expect(() => assertSingleSenpiVersion(root, "2026.12.20-12")).not.toThrow()
+    const hash = (name: string) => `sha512-${name.replace("@code-yeongyu/", "")}==`
+    await assertPublishedIntegrity(root, async (name) => hash(name))
+    const stale = assertPublishedIntegrity(root, async (name) => (name.endsWith("-tui") ? "sha512-new==" : hash(name)))
+    expect(stale).rejects.toThrow("npm for @code-yeongyu/senpi-tui@2026.12.20-12")
+  })
   test("fails closed when bun.lock contains multiple senpi-ai versions", () => {
     const { root } = fixture()
     writeFileSync(
       join(root, "bun.lock"),
       '"@earendil-works/pi-ai": ["@code-yeongyu/senpi-ai@2026.12.20-11"],\n"other": ["@code-yeongyu/senpi-ai@2026.12.20-12"],',
     )
-    expect(() => assertSingleSenpiAiVersion(root, "2026.12.20-12")).toThrow(/mismatched/)
+    expect(() => assertSingleSenpiVersion(root, "2026.12.20-12")).toThrow(/mismatched/)
   })
 })

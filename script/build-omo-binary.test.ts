@@ -37,9 +37,11 @@ import {
   desktopEngineTarget,
   engineTrustHelperTarget,
   gitJobHelperTarget,
+  memoryFileHelperTarget,
   stageCompiledDesktopEngine,
   stageCompiledEngineTrustHelper,
   stageCompiledGitJobHelper,
+  stageCompiledMemoryFileHelper,
 } from "./release-desktop-engine-target"
 import { KEYCHAIN_HELPER_SOURCE, keychainHelperPayload } from "./release-keychain-helper-target"
 import * as binaryBuilder from "./build-omo-binary"
@@ -547,8 +549,9 @@ describe("sidecar parity set", () => {
     })
     expect(relPaths).toContain("native/prebuilds/darwin-arm64/senpi_pty.darwin-arm64.node")
     expect(relPaths).toContain("native/prebuilds/darwin-arm64/senpi_grep.darwin-arm64.node")
-    expect(relPaths.filter((path) => path.startsWith("native/prebuilds/"))).toHaveLength(4)
+    expect(relPaths.filter((path) => path.startsWith("native/prebuilds/"))).toHaveLength(5)
     expect(relPaths).toContain("native/prebuilds/darwin-arm64/senpi-desktop-engine")
+    expect(relPaths).toContain("native/prebuilds/darwin-arm64/omo-memory-file-helper")
     expect(relPaths).toContain("native/prebuilds/darwin-arm64/omo-engine-trust-helper")
   })
 
@@ -562,6 +565,7 @@ describe("sidecar parity set", () => {
 
     // then
     expect(relPaths.filter((relPath) => relPath.startsWith("native/prebuilds/"))).toEqual([
+      "native/prebuilds/linux-x64/omo-memory-file-helper",
       "native/prebuilds/linux-x64/senpi-desktop-engine",
     ])
     expect(relPaths).toContain("package.json")
@@ -702,6 +706,64 @@ describe("git job helper payload", () => {
       }
 
       expect(stage).toThrow(/missing required git job helper for windows-arm64:.*omo-git-job-helper\.exe/)
+      expect(existsSync(join(root, "stage", "plugin"))).toBe(false)
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+})
+
+// Release contract (omo#16293): the memory file helper ships wherever the desktop engine does, hashed in the runtime
+// manifest, and a missing one fails the build before the plugin build.
+describe("memory file helper payload", () => {
+  test("#given every release target #when expected paths are resolved #then each one with an engine promises the helper", () => {
+    for (const target of RELEASE_BINARY_TARGETS) {
+      const promised = resolveExpectedSidecarRelPaths(target).filter((relPath) =>
+        relPath.includes("memory-file-helper"),
+      )
+      const engine = desktopEngineTarget(target.target).payload
+      const expected = engine === null ? [] : [engine.replace("senpi-desktop-engine", "omo-memory-file-helper")]
+      expect(promised, target.target).toEqual(expected)
+    }
+  })
+
+  test("#given a staged helper #when the manifest is built #then it is an executable entry carrying the helper's sha256", async () => {
+    const root = makeTempDir("omo-memory-file-helper-manifest-")
+    try {
+      const helper = memoryFileHelperTarget("linux-arm64")
+      if (helper.source === null || helper.payload === null) throw new Error("available target expected")
+      stageParityFixture(root, [helper.source])
+      const bytes = readFileSync(join(root, helper.source))
+      const stageDir = join(root, "stage")
+
+      expect(stageCompiledMemoryFileHelper("linux-arm64", stageDir, root)).toBe(helper.payload)
+      const manifest = await buildRuntimeManifest(stageDir, { omoAiVersion: "1.2.3", enginePin: "2026.8.24" })
+
+      expect(manifest.entries.find((entry) => entry.relPath === helper.payload)).toEqual({
+        relPath: "native/prebuilds/linux-arm64/omo-memory-file-helper",
+        sha256: createHash("sha256").update(bytes).digest("hex"),
+        mode: 0o755,
+        size: bytes.byteLength,
+      })
+      expect(stageCompiledMemoryFileHelper("linux-arm64-musl", stageDir, root)).toBeNull()
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  test("#given a target whose helper was not built #when the payload is staged #then the build fails before the plugin build", () => {
+    const root = makeTempDir("omo-memory-file-helper-missing-")
+    try {
+      const target = RELEASE_BINARY_TARGETS.find((entry) => entry.target === "linux-x64")
+      const engine = desktopEngineTarget("linux-x64")
+      if (target === undefined || engine.source === null) throw new Error("linux-x64 target expected")
+      stageParityFixture(root, [engine.source])
+
+      const stage = (): void => {
+        stageSidecarPayload(target, join(root, "stage"), "1.0.0", undefined, root)
+      }
+
+      expect(stage).toThrow(/missing required memory file helper for linux-x64:.*omo-memory-file-helper/)
       expect(existsSync(join(root, "stage", "plugin"))).toBe(false)
     } finally {
       rmSync(root, { recursive: true, force: true })

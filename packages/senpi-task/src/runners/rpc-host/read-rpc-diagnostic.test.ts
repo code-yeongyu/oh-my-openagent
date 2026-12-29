@@ -103,12 +103,15 @@ test("an error thrown by the caller's own operation is not logged as a socket fa
   }
 })
 
-test("a partial response identifies a byte-stage deadline without logging response data", async () => {
+test.each([
+  ["a partial response", "private response fragment", "response-bytes"],
+  ["a blank line", "\n", "response-frame"],
+])("%s identifies its deadline stage without logging response data", async (_name, response, phase) => {
   const old = process.env.OMO_THREAD_READ_TRACE
   const log = spyOn(console, "error").mockImplementation(() => {})
   const socket = new Socket()
   const write = spyOn(socket, "write").mockImplementation(() => {
-    queueMicrotask(() => socket.emit("data", Buffer.from("private response fragment")))
+    queueMicrotask(() => socket.emit("data", Buffer.from(response)))
     return true
   })
   try {
@@ -128,7 +131,9 @@ test("a partial response identifies a byte-stage deadline without logging respon
     await expect(call).rejects.toThrow("thread RPC request timed out")
     expect(log.mock.calls).toHaveLength(1)
     expect(log.mock.calls[0]?.[0]).toMatch(
-      /^\[thread-read-rpc\] command=get_messages phase=response-bytes elapsed_ms=\d+ code=DEADLINE caller_stall_ms=\d+ attempts=1$/,
+      new RegExp(
+        `^\\[thread-read-rpc\\] command=get_messages phase=${phase} elapsed_ms=\\d+ code=DEADLINE caller_stall_ms=\\d+ attempts=1$`,
+      ),
     )
   } finally {
     write.mockRestore()

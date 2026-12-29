@@ -19,14 +19,6 @@ async function tempSession(prefix: string): Promise<{ readonly root: string; rea
   return { root, manager }
 }
 
-async function collectGarbage(): Promise<void> {
-  await new Promise((resolve) => setTimeout(resolve, 0))
-  Bun.gc(true)
-  Bun.gc(true)
-  await new Promise((resolve) => setTimeout(resolve, 0))
-  Bun.gc(true)
-}
-
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value)
 }
@@ -66,42 +58,28 @@ describe("session window bounds", () => {
   test("#given a resumed 230-entry session #when the watcher reads it and the materialized branch is dropped #then the window holds only bounded fields and entries older than its mention window are collectable", async () => {
     const root = await realpath(await mkdtemp(join(tmpdir(), "omo-session-window-gc-")))
     onTestFinished(() => rm(root, { recursive: true, force: true }))
-    const writer = SessionManager.create(root, join(root, "sessions"))
-    for (let index = 0; index < 115; index += 1) {
-      writer.appendMessage(userMessage(`question ${index}`))
-      writer.appendMessage(assistantMessage(`answer ${index}`))
-    }
-    const file = writer.getSessionFile()
-    if (file === undefined) throw new Error("expected a persisted session file")
-    writer.dispose()
-    const manager = SessionManager.open(file)
-    onTestFinished(() => manager.dispose())
-
-    const refs: { readonly id: string; readonly ref: WeakRef<object> }[] = []
-    const ids: string[] = []
-    let branchLength = 0
-    const proxy = new Proxy(manager, {
-      get(target, property) {
-        if (property === "getBranch") {
-          return async (...args: unknown[]) => {
-            const entries = await (target.getBranch as (...a: unknown[]) => Promise<unknown[]>).apply(target, args)
-            branchLength = entries.length
-            for (const entry of entries) {
-              if (entry === null || typeof entry !== "object") continue
-              const id = (entry as { id?: unknown }).id
-              if (typeof id === "string") ids.push(id)
-              refs.push({ id: typeof id === "string" ? id : "", ref: new WeakRef(entry) })
-            }
-            return entries
-          }
-        }
-        const value: unknown = Reflect.get(target, property, target)
-        return typeof value === "function" ? (value as (...a: unknown[]) => unknown).bind(target) : value
-      },
+    const child = Bun.spawn([process.execPath, join(import.meta.dir, "session-window-retention.fixture.ts"), root], {
+      env: process.env,
+      stdout: "pipe",
+      stderr: "pipe",
     })
-    const ctx = { sessionManager: proxy }
-    const window = await readSessionWindow(ctx)
-    if (window === undefined) throw new Error("expected a session window")
+    onTestFinished(async () => {
+      child.kill()
+      await child.exited
+    })
+    const [stdout, stderr, code] = await Promise.all([
+      new Response(child.stdout).text(),
+      new Response(child.stderr).text(),
+      child.exited,
+    ])
+    expect({ code, stderr }).toEqual({ code: 0, stderr: "" })
+    const { window, branchLength, ids, checked, alive } = JSON.parse(stdout) as {
+      readonly window: SessionWindow
+      readonly branchLength: number
+      readonly ids: readonly string[]
+      readonly checked: number
+      readonly alive: readonly string[]
+    }
 
     expect(branchLength).toBe(230)
     expect(Object.keys(window).sort()).toEqual([
@@ -126,9 +104,7 @@ describe("session window bounds", () => {
     expect(keptIds.has(ids[30] ?? "")).toBe(true)
     expect(JSON.stringify(sessionWindowOf(window.id, []).mentionWindow)).toBe("[]")
 
-    await collectGarbage()
-    const older = refs.slice(0, 30)
-    expect(older.filter((entry) => entry.ref.deref() !== undefined).map((entry) => entry.id)).toEqual([])
+    expect({ checked, alive }).toEqual({ checked: 30, alive: [] })
   })
 
   test("#given a read overtaken by an append #when the held entry reads resolve #then the answer is the present branch and a later read adds only the new entries", async () => {

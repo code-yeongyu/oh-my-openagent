@@ -24,7 +24,7 @@ const signEngine = sliceWorkflowSection(workflow, "  sign-desktop-engine-darwin:
 const compileMarker = "      - name: Build Darwin capture helpers\n"
 const signMarker = "      - name: Sign capture helpers\n"
 const verifyMarker = "      - name: Verify capture helper signatures\n"
-const engineMarker = "      - name: Build Darwin desktop engines and engine trust helpers\n"
+const engineMarker = "      - name: Build Darwin desktop engines and their helpers\n"
 const material = ["CSC_LINK", "CSC_KEY_PASSWORD", "APPLE_API_KEY", "APPLE_API_KEY_ID", "APPLE_API_ISSUER"] as const
 
 const tempRoots: string[] = []
@@ -78,7 +78,7 @@ describe("embedded macOS capture helper release workflow", () => {
     )
     expect(darwinEngine).toContain("    needs: sign-capture-helpers\n")
     expect(darwinEngine).toContain("EXPECTED: ${{ needs.sign-capture-helpers.outputs.sha256 }}")
-    const build = runBlock(darwinEngine, engineMarker, "      - name: Smoke the engines and engine trust helpers\n")
+    const build = runBlock(darwinEngine, engineMarker, "      - name: Smoke the engines and their helpers\n")
     expect(build).toContain(
       'SENPI_DESKTOP_CAPTURE_HELPER_SIGNED="${RUNNER_TEMP}/capture-helpers/capture-helper-${host}"',
     )
