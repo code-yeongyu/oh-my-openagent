@@ -2,7 +2,7 @@
 // Do not edit by hand; run `bun run --cwd packages/omo-computer-protocol generate`.
 
 /** sha256 of the schema file this module was generated from; the schema-drift test compares it. */
-export const SCHEMA_SHA256 = "ac667dcb1ffca57c0a24599bd4b7553afdb3218cbebb39899fd3755bf55449a6" as const
+export const SCHEMA_SHA256 = "42e11c70e5cbf563de6da6ac8befe44f159c693a1e2c91081ef3df0621a77f22" as const
 
 /** The wire protocol version `engine.hello` reports. */
 export const PROTOCOL_VERSION = "1" as const
@@ -409,6 +409,7 @@ export type ActionReport = {
 	paused?: Pause[]
 	session?: SessionState | null
 	target?: TargetLiveness | null
+	cellStop?: CellStop | null
 }
 
 export type AdvanceClockParams = {
@@ -633,6 +634,10 @@ export type CapturePolicyRow = {
 export type CaptureReply = LegacyFrame | Frame
 
 export type CaptureRoute = "skylight" | "sck_window" | "sck_display" | "wgc" | "print_window" | "composite" | "root_crop" | "screencast" | "screencast_crop" | "screenshot_portal"
+
+export type CellStop = {
+	generation?: number | null
+}
 
 export type ChainLink = {
 	role: ChainRole

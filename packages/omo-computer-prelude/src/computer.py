@@ -23,7 +23,7 @@ def _stops(report: object) -> bool:
     disposition = report.get("disposition")
     return (isinstance(effect, str) and effect in _NOT_HELD) or (
         isinstance(disposition, Mapping)
-        and disposition.get("delivery") == "delivery_uncertain"
+        and disposition.get("delivery") in ("delivery_uncertain", "unknown")
     )
 
 
@@ -142,6 +142,11 @@ class _Target(Generic[Result]):
     def type(self, text: str) -> Result:
         return self._call("type", text)
 
+    def press_key(self, chord: str) -> Result:
+        """Keys like "Return" or "cmd+l", to the window's focus. Return in an address field waits
+        for its page."""
+        return self._call("pressKey", chord)
+
     def batch(self, actions: Sequence[Action]) -> Result:
         target = "desktop" if self._window_id is None else self._window_id
         return _checked(
@@ -153,19 +158,28 @@ class _Accessibility(Generic[Result]):
     def __init__(self, send: Send[Result]) -> None:
         self._send: Send[Result] = send
 
-    def _read(self, method: str, ref: str) -> Result:
+    def _call(self, method: str, *args: str) -> Result:
         return _checked(
-            self._send({"action": "call", "chain": [{"method": method, "args": [ref]}]})
+            self._send({"action": "call", "chain": [{"method": method, "args": args}]})
         )
 
     def node(self, ref: str) -> Result:
-        return self._read("ax.node", ref)
+        return self._call("ax.node", ref)
 
     def children(self, ref: str) -> Result:
-        return self._read("ax.children", ref)
+        return self._call("ax.children", ref)
 
     def drill(self, ref: str) -> Result:
-        return self._read("ax.drill", ref)
+        return self._call("ax.drill", ref)
+
+    def perform_action(self, ref: str, name: str) -> Result:
+        """One of the element's own actions, as `node(ref)` lists them."""
+        return self._call("ax.perform", ref, name)
+
+    def set_value(self, ref: str, value: str) -> Result:
+        """The report's evidence says what the element shows afterwards; another value stops the
+        cell."""
+        return self._call("ax.setValue", ref, value)
 
 
 class App(_Target[Result]):

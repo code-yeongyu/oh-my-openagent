@@ -6,7 +6,8 @@ import type { createComputerPrelude } from "../../omo-computer-prelude/src/index
 import { KERNEL_SOURCE } from "../../omo-computer-prelude/src/index.ts"
 import type { createComputerTools } from "../../omo-computer-tool/src/index.ts"
 
-type Dispatch = (input: unknown) => ReturnType<ReturnType<typeof createComputerTools>["dispatch"]>
+type Receipt = Awaited<ReturnType<ReturnType<typeof createComputerTools>["dispatch"]>>
+type Dispatch = (input: unknown) => Promise<Receipt>
 type Computer = ReturnType<typeof createComputerPrelude>
 
 /** What the model's code can read from a failed call. Lists are sorted by neither side. */
@@ -19,6 +20,24 @@ const failed = (call: Promise<unknown>) =>
   call.then(() => {
     throw new Error("a refused call returned a value")
   }, failure)
+
+/** What a cell that stopped tells the model's code. */
+const stopped = (call: Promise<unknown>) =>
+  call.then(
+    () => {
+      throw new Error("a stopped cell returned a value")
+    },
+    (error: unknown) => {
+      const { code, stop, step, report, reports, observation } = Object(error)
+      return { code, stop, step, report, sent: reports.length, observation }
+    },
+  )
+
+/** Reads the window and finds elements in it by their label. */
+async function refs(window: ReturnType<Computer["window"]>) {
+  const tree: string = JSON.parse(JSON.stringify(await window.observe())).value.tree
+  return (label: string) => new RegExp(`"${label}" \\[ref=([^\\]]+)`).exec(tree)?.[1] ?? ""
+}
 
 const click = { action: "click", x: 10, y: 10 } as const
 const type = (text: string) => ({ action: "type", text }) as const
@@ -54,21 +73,70 @@ const cells = {
     const { generation } = await read({ settle: { quietMs: 50, timeoutMs: 700 } })
     return [await read({ since: generation }), await read({ query: "Italic" })]
   },
+  async mixed(computer: Computer) {
+    const window = computer.window("101")
+    const at = await refs(window)
+    const effects = []
+    for (const send of [
+      () => computer.ax.setValue(at("Amount"), "12"),
+      () => computer.ax.performAction(at("Save"), "press"),
+      () => window.pressKey("Return"),
+    ]) {
+      const { report } = JSON.parse(JSON.stringify(await send()))
+      effects.push([report.effect, report.disposition.delivery, report.evidence])
+    }
+    return effects
+  },
+  /** One batch of 14 steps, then each step after it on its own with every error caught. */
+  async fourteen(computer: Computer, bad: string) {
+    const window = computer.window("101")
+    const ref = (await refs(window))("Amount")
+    const steps = Array.from({ length: 14 }, (_, index) =>
+      index + 1 === Number(bad) ? ({ action: "set_value", ref, value: "9" } as const) : type(`${index + 1}`),
+    )
+    const outcome: unknown[] = [await stopped(window.batch(steps))]
+    for (let step = Number(bad) + 1; step <= 14; step += 1) outcome.push(await failed(window.type(`${step}`)))
+    return outcome
+  },
+  /** The same 14 steps as 14 calls, none of which lets an error end the cell. */
+  async fourteenCalls(computer: Computer, bad: string) {
+    const window = computer.window("101")
+    const ref = (await refs(window))("Amount")
+    const outcome = []
+    for (let step = 1; step <= 14; step += 1) {
+      const call = step === Number(bad) ? computer.ax.setValue(ref, "9") : window.type(`${step}`)
+      outcome.push(
+        await call.then(
+          () => "sent",
+          (error: unknown) => Object(error).code,
+        ),
+      )
+    }
+    return outcome
+  },
+  /** Input after an answer that never came, before and after a read of the window. */
+  async lost(computer: Computer) {
+    const window = computer.window("101")
+    const outcome = [await failed(window.batch([type("lost"), type("tail")])), await failed(window.type("again"))]
+    await window.observe()
+    await window.type("after a look")
+    return outcome
+  },
   cancelledInput: async (computer: Computer) => failed(computer.window("101").batch([type("first"), type("second")])),
   cancelledApp: async (computer: Computer) => failed(computer.getApp("Safari")),
 }
 export type CellName = keyof typeof cells
 
-async function inJavaScript(name: CellName, dispatch: Dispatch): Promise<unknown> {
+async function inJavaScript(name: CellName, dispatch: Dispatch, argument = ""): Promise<unknown> {
   const scope: { computer?: Computer } = {}
   const tool = { __eval_binding__: ({ input }: { input: unknown }) => dispatch(input) }
   new Function("tool", "globalThis", KERNEL_SOURCE.javascript)(tool, scope)
   if (!scope.computer) throw new Error("The kernel source installed no computer")
-  return cells[name](scope.computer)
+  return cells[name](scope.computer, argument)
 }
 
-async function inPython(name: CellName, dispatch: Dispatch): Promise<unknown> {
-  const child = spawn("python3", ["-B", join(import.meta.dirname, "fixtures/cell.py"), name], {
+async function inPython(name: CellName, dispatch: Dispatch, argument = ""): Promise<unknown> {
+  const child = spawn("python3", ["-B", join(import.meta.dirname, "fixtures/cell.py"), name, argument], {
     stdio: ["pipe", "pipe", "inherit"],
   })
   child.stdin.write(`${JSON.stringify(KERNEL_SOURCE.python)}\n`)

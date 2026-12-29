@@ -105,6 +105,7 @@ for effect, delivery in [
     ("suspected_noop", "delivered_unverified"),
     ("refused", "not_delivered"),
     ("unverifiable", "delivery_uncertain"),
+    ("unverifiable", "unknown"),
 ]:
     assert_report_stops(effect, delivery)
 
