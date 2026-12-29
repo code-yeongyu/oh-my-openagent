@@ -32,7 +32,7 @@ export type FallbackDriverOptions = {
   readonly expected: readonly ExpectedScenario[]
   readonly timeoutMs: number
   /** Test seam for signal zero only. Termination always uses the real process group. */
-  readonly probeLinuxGroup?: (target: number) => void
+  readonly probeGroup?: (target: number) => void
 }
 
 type DriverExit = {
@@ -142,7 +142,9 @@ function killTree(child: ChildProcess, startedAt: bigint): void {
 
 // Pipe EOF can precede the adopter reaping an orphan. Observe the original
 // detached group without signalling it again or starting a second grace period.
-async function waitForLinuxGroupExit(
+// A group whose processes have all ended but are not reaped yet still answers on
+// Linux; macOS answers EPERM for it, so EPERM there means "wait", never "gone".
+async function waitForGroupExit(
   pgid: number,
   deadline: number,
   probe: (target: number) => void = (target) => process.kill(target, 0),
@@ -151,8 +153,9 @@ async function waitForLinuxGroupExit(
     try {
       probe(-pgid)
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === "ESRCH") return
-      throw error
+      const code = (error as NodeJS.ErrnoException).code
+      if (code === "ESRCH") return
+      if (code !== "EPERM" || process.platform !== "darwin") throw error
     }
     const remaining = deadline - performance.now()
     if (remaining <= 0) throw new Error(`driver process group ${pgid} still present after cleanup`)
@@ -217,10 +220,10 @@ async function runDriver(
   } finally {
     for (const timer of timers) clearTimeout(timer)
     try {
-      if (process.platform === "linux" && child.pid !== undefined && child.pid > 1) {
+      if (process.platform !== "win32" && child.pid !== undefined && child.pid > 1) {
         const deadline = cleanupDeadline ?? performance.now() + CLOSE_AFTER_KILL_MS
         if (cleanupDeadline === undefined) killTree(child, startedAt)
-        await waitForLinuxGroupExit(child.pid, deadline, options.probeLinuxGroup)
+        await waitForGroupExit(child.pid, deadline, options.probeGroup)
       } else {
         killTree(child, startedAt)
       }

@@ -51,7 +51,7 @@ This is the only Kibitzer engine. Do not bring back the one-shot judge, its `rec
 
 ## Model choice
 
-- The child is pinned to `memory.recall.category` (default `quick`). A resolution from outside that category is refused, so an advisor never lands on an arbitrary expensive model (#9111).
+- The child is pinned to `memory.recall.category` (default `quick`). A resolution from outside that category is refused, so an advisor never lands on an arbitrary expensive model (#9111). One exception: when the default `quick` has no connected model and the user set none for it, the session's own model answers at low effort, and one notice names it.
 - Within the category the first connected candidate leads, even over an unconnected user pin (#9216). A candidate that refuses to start is skipped for the sidecar's life (#10536).
 - An empty availability list is a stale first-turn snapshot, not proof that nothing is connected.
 - A category that cannot serve a model is a configuration state. It appends one `omo-kibitzer:unavailable` warning per session, neither counts toward the failure streak nor resets it, and recovers when a provider connects.

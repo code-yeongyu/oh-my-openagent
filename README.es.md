@@ -47,7 +47,7 @@ omo
 
 En Windows, en PowerShell: `irm https://get.omo.dev/install.ps1 | iex`. El script instala el binario nativo de `omo` para tu sistema operativo y CPU en `~/.local/bin`, lo verifica contra las sumas de comprobación de la versión y recurre a GitHub Releases cuando el espejo no está disponible. Agrega `-s -- beta` (o una versión como `-s -- 5.1.1`) después de `bash` para elegir otro canal. El uso de CMD en Windows, cómo corregir tu `PATH`, la actualización y la desinstalación se explican en [omo.dev/docs/install](https://omo.dev/docs/install).
 
-¿Prefieres un gestor de paquetes? `bun add -g omo-ai` (o `npm i -g omo-ai`) instala el mismo OmO. El paquete es `omo-ai`; el paquete `omo` en npm no tiene relación y pertenece a otra persona.
+¿Lo instalaste con npm o Bun? El paquete `omo-ai` sigue en la versión 5.1.164. Ejecuta la línea de instalación de arriba para tener el OmO actual. El paquete `omo` en npm no tiene relación y pertenece a otra persona.
 
 Abre tu proyecto, ejecuta `omo` y describe la tarea. Esa es toda la configuración.
 
@@ -55,7 +55,7 @@ En una sesión, `/thinking <level>` define qué tanto piensa el modelo (`/thinki
 
 ¿Vienes de la edición de OpenCode o de LazyCodex? Ejecuta `omo setup` una vez. Transfiere tus claves de proveedor, proveedores personalizados, servidores MCP, skills y selecciones de modelos. Luego, `omo doctor` muestra qué categorías de tareas pueden ejecutar tus proveedores y qué quedó de la instalación anterior. La guía completa está en [Migración desde OpenCode](docs/guide/migrating-from-opencode.md).
 
-Para actualizar, vuelve a ejecutar la línea de instalación (una instalación mediante gestor de paquetes se actualiza con `omo update`). `rm ~/.local/bin/omo` elimina la instalación del binario; `bun remove -g omo-ai` (o `npm uninstall -g omo-ai`) elimina la instalación del paquete.
+Para actualizar, vuelve a ejecutar la línea de instalación. `rm ~/.local/bin/omo` elimina la instalación del binario; `bun remove -g omo-ai` (o `npm uninstall -g omo-ai`) elimina la instalación del paquete.
 
 ## Por qué OmO
 

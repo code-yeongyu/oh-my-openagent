@@ -1,0 +1,18 @@
+[package]
+name = "omo-memory-file-helper"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+# Changes files inside one folder and nowhere else, for memory-core (omo#16293). The library holds the operations, so the tests can run them in-process as well as through the program.
+[lib]
+name = "omo_memory_file_helper"
+path = "src/lib.rs"
+
+[[bin]]
+name = "omo-memory-file-helper"
+path = "src/main.rs"
+
+[dependencies]
+cap-std = { workspace = true }
+serde_json = { workspace = true }

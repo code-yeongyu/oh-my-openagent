@@ -3,6 +3,7 @@
 // plugin surface off.
 import { existsSync, mkdirSync, writeFileSync } from "node:fs"
 import { dirname, join } from "node:path"
+import { DELETED_CHILD_ENV } from "./task-host-e2e-sandbox.mjs"
 import { withTelemetryOptOut } from "./telemetry-opt-out-env.mjs"
 
 // The engine walks up from the case cwd for instruction files, so a sandbox placed under an operator's home (a TMPDIR
@@ -25,6 +26,8 @@ export function prepareCaseSandbox(run, omoConfig) {
       `EQ case sandbox ${root} sits under an instruction file (${leaking}); the engine would load it into the recorded prompt. Run from a root with no instruction file above it (e.g. TMPDIR=/tmp).`,
     )
   }
+  // Run from an omo session, these name that session's install, and its version would be recorded instead of the pin's.
+  for (const name of DELETED_CHILD_ENV) delete run.env[name]
   run.env.PATH = run.childPath
   // The CLI child gets its env from the senpi harness sandbox, which opts out of senpi's own telemetry (PI_TELEMETRY=0)
   // but not the plugin's. Off CI (no CI variable) and with a run root outside the OS temp dir, the plugin's consent gate

@@ -17,9 +17,12 @@
 //   context-reseed the provider reports 40k prompt tokens (60% of the 48k budget is 28.8k): the next
 //                  fresh candidate seeds a replacement child whose first message is the reseed envelope
 //                  carrying the delivered path, followed by the wake for the new candidate.
+//   session-model  only `omo-mock` is connected and the recall category keeps its builtin chain, as after a
+//                  first setup with a custom endpoint: the session's own model judges, the nudge reaches the
+//                  parent, and exactly ONE notice names that model.
 //   category-unavailable
-//                  only `omo-mock` is connected and the recall category keeps its builtin chain, so no
-//                  model inside the pinned category exists: every wake is refused. The refusals are a
+//                  only `omo-mock` is connected and the user pinned the recall category to a model of an
+//                  unconnected provider: every wake is refused. The refusals are a
 //                  permanent CONFIGURATION state, so the session gets exactly ONE
 //                  `omo-kibitzer:unavailable` notice, no `omo-kibitzer:gate` failure escalation however
 //                  many refusals pile up, and every wake record is non-diagnostic with the dead
@@ -100,6 +103,7 @@ export const SCENARIOS = [
   "happy",
   "provider-429",
   "context-reseed",
+  "session-model",
   "category-unavailable",
   "refused-pinned-model",
   "fast-alias-config",
@@ -116,9 +120,12 @@ const FAST_ALIAS = { provider: "omo-codex-mock", base: "luna", alias: "luna-fast
 /** The pinned model the refused-pinned-model provider refuses, and the builtin quick rung it falls back to. */
 const REFUSED_MODEL = "refused-1"
 const BUILTIN_RUNG = { provider: "deepseek", id: "deepseek-flash" }
-/** Scenario-specific omo config on top of the lane's defaults; `{}` categories kills the recall chain. */
+/** Scenario-specific omo config on top of the lane's defaults; `{}` categories leaves recall to the session's model. */
 const CONFIG = {
-  "category-unavailable": { categories: {} },
+  "session-model": { categories: {} },
+  "category-unavailable": {
+    categories: { quick: { description: "QA pin on an unconnected provider", models: ["openai/gpt-6-luna-fast"] } },
+  },
   "refused-pinned-model": {
     categories: {
       quick: { description: "QA pin outside the builtin quick chain", model: `omo-mock/${REFUSED_MODEL}` },
@@ -725,6 +732,45 @@ async function runContextReseed({ session, state, identity, router, facts, paren
   }
 }
 
+// ---- session-model -------------------------------------------------------------------------------------------
+
+async function runSessionModel({ session, state, identity, router, facts, parentTurns, record }) {
+  router.setParentSteps([
+    { type: "text", text: "Checking." },
+    { type: "text", text: "Done." },
+  ])
+  router.setSidecarSteps([nudgeStep(MEMORIES.rollout)])
+
+  await prompt(session, MEMORIES.rollout.prompt)
+  await waitForAccepted(identity, state, MEMORIES.rollout, { description: "session-model: accepted nudge" })
+  await prompt(session, MEMORIES.rollout.prompt)
+
+  const wake = wakeRecords(sidecarDirs(identity)[0].dir)[0]
+  record(
+    "session-model-judged",
+    wake?.status === "completed" && wake?.model === "omo-mock/mock-1",
+    `wake=${JSON.stringify({ status: wake?.status, model: wake?.model, reason: wake?.reason })}`,
+  )
+  const entries = readEntries(state.sessionFile)
+  record(
+    "nudge-reached-parent",
+    nudgedPaths(entries).join(",") === MEMORIES.rollout.path,
+    `paths=${nudgedPaths(entries).join(",")}`,
+  )
+  const notices = entries.filter(isUnavailable)
+  record(
+    "one-notice-names-the-model",
+    notices.length === 1 && notices[0].data.cause === "session_model" && notices[0].data.model === "omo-mock/mock-1",
+    `notices=${JSON.stringify(notices.map((entry) => entry.data))}`,
+  )
+  facts.result = {
+    wakeModel: wake?.model,
+    nudged: nudgedPaths(entries).length,
+    sidecarRequests: router.state.sidecar,
+    parentRequests: parentTurns(),
+  }
+}
+
 // ---- category-unavailable ------------------------------------------------------------------------------------
 
 async function runCategoryUnavailable({ session, state, identity, router, facts, parentTurns, record }) {
@@ -1134,6 +1180,7 @@ const RUNNERS = {
   happy: runHappy,
   "provider-429": runProvider429,
   "context-reseed": runContextReseed,
+  "session-model": runSessionModel,
   "category-unavailable": runCategoryUnavailable,
   "refused-pinned-model": runRefusedPinnedModel,
   "fast-alias-config": runFastAliasConfig,

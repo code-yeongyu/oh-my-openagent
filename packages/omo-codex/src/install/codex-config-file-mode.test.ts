@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, setSystemTime, spyOn, test } from "bun:test"
-import * as fsPromises from "node:fs/promises"
+import * as fs from "node:fs"
 import { chmod, lstat, mkdtemp, readdir, readFile, rm, stat, symlink, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -77,10 +77,10 @@ describe.skipIf(process.platform === "win32")("config.toml file mode", () => {
     const configPath = join(root, "config.toml")
     await writeFile(configPath, 'model = "gpt-5"\n', { mode: 0o600 })
     const created: number[] = []
-    const original = fsPromises.writeFile
-    const spy = spyOn(fsPromises, "writeFile").mockImplementation(async (path, data, options) => {
-      await original(path, data, options)
-      if (String(path).includes(".tmp-config.toml")) created.push(await modeOf(String(path)))
+    const original = fs.writeFileSync
+    const spy = spyOn(fs, "writeFileSync").mockImplementation((path, data, options) => {
+      original(path, data, options)
+      if (String(path).includes(".tmp-config.toml")) created.push(fs.statSync(String(path)).mode & 0o777)
     })
 
     try {
@@ -130,86 +130,56 @@ describe.skipIf(process.platform === "win32")("config.toml file mode", () => {
     expect(await modeOf(target)).toBe(0o600)
   })
 
-  test.each([
-    ["an existing file", true],
-    ["no file yet", false],
-  ])("#given %s #when the superuser updates it #then the owner is set before it takes its place", async (_, exists) => {
-    const root = await codexHome()
-    const configPath = join(root, "config.toml")
-    if (exists) await writeFile(configPath, 'model = "gpt-5"\n')
-    const { uid, gid } = await stat(exists ? configPath : root)
-    const owned: unknown[] = []
-    const getuid = spyOn(process, "getuid")
-    getuid.mockReturnValue(0)
-    const chown = spyOn(fsPromises, "lchown").mockImplementation(async (path, ...owner) => {
-      owned.push([String(path).startsWith(join(root, ".tmp-config.toml")), ...owner])
-    })
-
-    try {
-      await update(configPath)
-    } finally {
-      getuid.mockRestore()
-      chown.mockRestore()
-    }
-
-    expect(owned).toEqual([[true, uid, gid]])
-  })
-
-  test.each([
-    { nlink: 1, mode: 0o644, handedOver: true, backup: "handed over" },
-    { nlink: 1, mode: 0o600, handedOver: false, backup: "kept" },
-    { nlink: 2, mode: 0o644, handedOver: false, backup: "not touched" },
-  ])(
-    "#given the superuser's own file and backup, $nlink name(s), mode $mode #when the superuser updates #then the backup is $backup",
-    async ({ nlink, mode, handedOver, backup: outcome }) => {
-      const root = await codexHome()
-      const configPath = join(root, "config.toml")
-      const backup = join(root, "config.toml.backup-2026-12-01T10-11-12-345Z")
-      await writeFile(configPath, 'model = "gpt-5"\n')
-      await writeFile(backup, 'model = "gpt-5"\n')
-      const { uid, gid } = await stat(root)
-      const owners = new Map<string, unknown>()
-      const real = { stat: fsPromises.stat, lstat: fsPromises.lstat }
-      const asSuperuser = (method: "stat" | "lstat") =>
-        spyOn(fsPromises, method).mockImplementation(async (path) => {
-          const stats = await real[method](path)
-          return path === root
-            ? stats
-            : Object.assign(stats, { uid: 0, gid: 0, nlink, mode: (stats.mode & ~0o777) | mode })
-        })
-      const spies = [asSuperuser("stat"), asSuperuser("lstat"), spyOn(process, "getuid"), spyOn(fsPromises, "lchown")]
-      spies[2]?.mockReturnValue(0)
-      spies[3]?.mockImplementation(async (path, ...owner) => {
-        owners.set(String(path).includes(".tmp-") ? "config" : String(path), owner)
-      })
-
-      try {
-        await update(configPath)
-      } finally {
-        for (const spy of spies) spy.mockRestore()
-      }
-
-      const owner = handedOver ? [uid, gid] : [0, 0]
-      expect(owners.get("config")).toEqual(owner)
-      expect(owners.get(backup)).toEqual(outcome === "not touched" ? undefined : owner)
-    },
-  )
-
   test("#given an up-to-date file whose mode cannot be changed #when it is updated #then the update still succeeds", async () => {
     const configPath = join(await codexHome(), "config.toml")
     await update(configPath)
     await chmod(configPath, 0o644)
-    const refused = spyOn(fsPromises, "chmod").mockImplementation(async () => {
+    let refused = 0
+    const spy = spyOn(fs, "fchmodSync").mockImplementation(() => {
+      refused += 1
       throw Object.assign(new Error("EPERM"), { code: "EPERM" })
     })
 
     try {
       await update(configPath)
-      expect(refused).toHaveBeenCalledTimes(1)
+      expect(refused).toBe(1)
     } finally {
-      refused.mockRestore()
+      spy.mockRestore()
     }
   })
+
+  test.each(["openSync", "lstatSync"] as const)(
+    "#given a backup that another program replaces meanwhile (%s) #when the config is updated #then no other file's mode changes",
+    async (step) => {
+      const root = await codexHome()
+      const backup = join(root, "config.toml.backup-2026-12-01T10-11-12-345Z")
+      const outside = join(await codexHome(), "elsewhere.toml")
+      for (const path of [backup, outside]) {
+        await writeFile(path, 'model = "gpt-5"\n')
+        await chmod(path, 0o644)
+      }
+      const real: (...args: never[]) => unknown = fs[step]
+      let swapped = false
+      const spy = spyOn(fs, step).mockImplementation(((...args: never[]) => {
+        const result = real(...args)
+        if (String(args[0]) === backup && !swapped) {
+          swapped = true
+          fs.rmSync(backup)
+          fs.symlinkSync(outside, backup)
+        }
+        return result
+      }) as never)
+
+      try {
+        await update(join(root, "config.toml"))
+      } finally {
+        spy.mockRestore()
+      }
+
+      expect(swapped).toBe(true)
+      expect(await modeOf(outside)).toBe(0o644)
+    },
+  )
 
   test("#given backups of earlier clean-ups #when the config is updated #then only their mode changes, and nothing else beside them", async () => {
     const root = await codexHome()

@@ -328,7 +328,7 @@ describe("fallback driver failure evidence", () => {
     }
   })
 
-  test.skipIf(process.platform !== "linux")(
+  test.skipIf(process.platform === "win32")(
     "#given a driver group still visible after close #when its adopter reaps it #then success waits for group disappearance",
     async () => {
       const f = fixture()
@@ -338,8 +338,11 @@ describe("fallback driver failure evidence", () => {
         const source = `fs.writeFileSync("driver-pid",String(process.pid));${writeVerdict(passing)}`
         const probes: number[] = []
         const result = await f.run(source, {
-          probeLinuxGroup: (target) => {
+          probeGroup: (target) => {
             probes.push(target)
+            // What a group of ended, not yet reaped processes answers on each platform.
+            if (probes.length === 1 && process.platform === "darwin")
+              throw Object.assign(new Error("only ended processes are left"), { code: "EPERM" })
             if (probes.length === 1) return
             process.kill(target, 0)
           },
@@ -361,7 +364,7 @@ describe("fallback driver failure evidence", () => {
       try {
         const message = await failure(
           f.run(writeVerdict(passing), {
-            probeLinuxGroup: () => {
+            probeGroup: () => {
               throw Object.assign(new Error("group probe denied"), { code: "EPERM" })
             },
           }),

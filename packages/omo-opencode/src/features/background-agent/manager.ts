@@ -3226,9 +3226,13 @@ The task was re-queued on a fallback model after a retryable failure.
                 : 0) / 1000,
             ) + "s",
         })
-        task.status = "error"
-        task.error = errorMessage
-        task.completedAt = new Date()
+        if (task.currentAttemptID) {
+          finalizeAttempt(task, task.currentAttemptID, "error", errorMessage)
+        } else {
+          task.status = "error"
+          task.error = errorMessage
+          task.completedAt = new Date()
+        }
         if (!wasPending && task.rootSessionId) {
           this.unregisterRootDescendant(task.rootSessionId)
         }

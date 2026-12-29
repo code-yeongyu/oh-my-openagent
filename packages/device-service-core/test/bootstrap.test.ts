@@ -1,10 +1,15 @@
 import { afterEach, describe, expect, test } from "bun:test"
 import { generateKeyPairSync } from "node:crypto"
-import { chmodSync, mkdirSync, mkdtempSync, rmSync } from "node:fs"
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
-import { join } from "node:path"
+import { basename, join } from "node:path"
 import { bootstrapDeviceService, type BootstrapDependencies, forgetDeviceService } from "../src/bootstrap.ts"
-import { connectDeviceService, type DeviceCredential, type DeviceService } from "../src/index.ts"
+import {
+  connectDeviceService,
+  deviceServiceEndpointPath,
+  type DeviceCredential,
+  type DeviceService,
+} from "../src/index.ts"
 import type { AccountShowResult } from "../src/account-state.ts"
 import { writeToken } from "../src/local-api/access.ts"
 import { LocalApiError } from "../src/local-api/errors.ts"
@@ -357,9 +362,71 @@ describe("omo logout and the device service", () => {
     expect(owner.state.status.device).toBeNull()
   })
 
-  test("with no service on this device logout connects to nothing", async () => {
-    const { deps, calls } = harness(home())
-    expect(await forgetDeviceService({ stateDir: deps.stateDir, connect: deps.connect })).toBe("not_running")
-    expect(calls.connect).toBe(0)
+  /** A state dir a sign-in left behind, with the installed program recorded instead of run. */
+  const stopped = (files: readonly string[], versions: readonly string[] = [PIN]) => {
+    const stateDir = home()
+    mkdirSync(stateDir, { recursive: true, mode: 0o700 })
+    for (const file of files) writeFileSync(join(stateDir, file), "{}")
+    for (const version of versions) {
+      mkdirSync(join(stateDir, "bin", version), { recursive: true })
+      writeFileSync(join(stateDir, "bin", version, "omo-device-service"), "")
+    }
+    const { deps, calls } = harness(stateDir)
+    const lines: string[] = []
+    const runs: (readonly string[])[] = []
+    const logout = (answer = { exitCode: 0, output: "forgotten\n" }) =>
+      forgetDeviceService({
+        stateDir,
+        connect: deps.connect,
+        log: (line) => lines.push(line),
+        run: async (argv) => {
+          runs.push(argv)
+          return answer
+        },
+      })
+    return {
+      stateDir,
+      calls,
+      lines,
+      runs,
+      logout,
+      program: (v: string) => join(stateDir, "bin", v, "omo-device-service"),
+    }
+  }
+
+  test("a stopped service that holds no device is left alone, silently", async () => {
+    const s = stopped([])
+    expect(await s.logout()).toBe("not_running")
+    expect([s.calls.connect, s.runs, s.lines]).toEqual([0, [], []])
+  })
+
+  for (const file of ["device-identity.json", "device-identity.pending"])
+    test(`a stopped service with ${file} forgets through its newest program, silently (omo#17814)`, async () => {
+      const s = stopped([file], ["0.1.9", "0.1.57", "staging"])
+      expect(await s.logout()).toBe("forgotten")
+      expect(s.runs).toEqual([[s.program("0.1.57"), "forget", "--state-dir", s.stateDir]])
+      expect([s.calls.connect, s.lines]).toEqual([0, []])
+    })
+
+  test("a dead service that left its endpoint file forgets through its program, too", async () => {
+    const s = stopped(["device-identity.json", basename(deviceServiceEndpointPath(""))])
+    expect(await s.logout()).toBe("forgotten")
+    expect([s.calls.connect, s.runs.length]).toEqual([1, 1])
+  })
+
+  test("a program that refuses gives one line with its reason and the command to run", async () => {
+    const s = stopped(["device-identity.json"])
+    expect(await s.logout({ exitCode: 1, output: "forget_failed {service_unreachable}\n" })).toBe("not_running")
+    expect(s.lines).toHaveLength(1)
+    expect(s.lines[0]).toContain("forget_failed {service_unreachable}")
+    expect(s.lines[0]).toContain(`"${s.program(PIN)}" forget --state-dir "${s.stateDir}"`)
+  })
+
+  test("with no program installed the line names the file to delete", async () => {
+    const s = stopped(["device-identity.json"], [])
+    expect(await s.logout()).toBe("not_running")
+    expect(s.runs).toEqual([])
+    expect(s.lines).toHaveLength(1)
+    expect(s.lines[0]).toContain(JSON.stringify(join(s.stateDir, "device-identity.json")))
   })
 })
