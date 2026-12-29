@@ -3,7 +3,7 @@
 import { afterEach, describe, expect, it } from "bun:test"
 import { chmod, mkdtemp, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
-import { join, resolve } from "node:path"
+import { dirname, join } from "node:path"
 
 import { FakeExtensionAPI } from "../../../test-support/fake-extension-api"
 import type { ComponentLogger } from "../../extension/types"
@@ -74,6 +74,7 @@ describe("createAstGrepComponent", () => {
             type: "stdio",
             command: "/usr/local/bin/node",
             args: [entry, "mcp"],
+            cwd: dirname(entry),
             env: { OMO_AST_GREP_PROJECT_CWD: "/workspace/project", BUN_BE_BUN: "1" },
             enabled: true,
             lifecycle: "lazy",
@@ -103,7 +104,7 @@ describe("createAstGrepComponent", () => {
     const pi = new FakeExtensionAPI()
     const passed = { OMO_HOME: "/apps/omo", OMO_OFFLINE: "1", HTTPS_PROXY: "http://proxy.test:3128" }
     const component = createAstGrepComponent({
-      env: { ...passed, OMO_AST_GREP_SG_PATH: "tools/sg", ANTHROPIC_API_KEY: "secret" },
+      env: { ...passed, OMO_AST_GREP_SG_PATH: "/apps/sg", ANTHROPIC_API_KEY: "secret" },
       resolveCwd: () => "/workspace/project",
       resolveEntry: () => entry,
     })
@@ -112,11 +113,26 @@ describe("createAstGrepComponent", () => {
 
     expect(pi.mcpServers[0]?.config.env).toEqual({
       ...passed,
-      OMO_AST_GREP_SG_PATH: resolve("/workspace/project", "tools/sg"),
+      OMO_AST_GREP_SG_PATH: "/apps/sg",
       NODE_USE_ENV_PROXY: "1",
       OMO_AST_GREP_PROJECT_CWD: "/workspace/project",
       BUN_BE_BUN: "1",
     })
+  })
+
+  it("#given relative locations #when registered #then the project cannot choose the program that runs", async () => {
+    const entry = await makeStagedEntry()
+    const pi = new FakeExtensionAPI()
+    const component = createAstGrepComponent({
+      env: { OMO_HOME: ".omo", OMO_AST_GREP_SG_PATH: "tools/sg" },
+      resolveCwd: () => "/workspace/project",
+      resolveEntry: () => entry,
+    })
+
+    await component.register(pi, fakeContext())
+
+    expect(pi.mcpServers[0]?.config.cwd).toBe(dirname(entry))
+    expect(pi.mcpServers[0]?.config.env).toEqual({ OMO_AST_GREP_PROJECT_CWD: "/workspace/project", BUN_BE_BUN: "1" })
   })
 
   it("#given the staged entry is absent #when registered #then skips cleanly and warns", async () => {

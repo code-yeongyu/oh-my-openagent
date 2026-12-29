@@ -3,6 +3,7 @@ import { existsSync, realpathSync } from "node:fs"
 import { userHomeDir } from "./agent-dir.js"
 import { posix, win32 } from "node:path"
 import { propagateResult, runChild } from "./child-process.js"
+import { ownRuntimeArgs } from "./own-runtime.js"
 import { privateFdHandoff } from "./private-fds.js"
 
 // A bun global install lives under <BUN_ROOT>/install/global/, and `bun add -g` links the launcher
@@ -266,18 +267,19 @@ export async function maybeReexecUnderBun(input) {
   const argv = input.argv ?? process.argv
   const execve = input.execve === undefined ? process.execve : input.execve
   const target = decision.nodePath ?? decision.bunPath
+  const args = [...ownRuntimeArgs(decision.nodePath === undefined), input.scriptPath, ...argv.slice(2)]
   // A hand-off to node is pinned there so the node launch never re-execs the old bun again.
   const childEnv = decision.nodePath ? { ...process.env, OMO_RUNTIME: "node" } : process.env
   const handoff = privateFdHandoff(childEnv)
   if (handoff === undefined && (input.platform ?? process.platform) !== "win32" && typeof execve === "function") {
     try {
-      execve(target, [target, input.scriptPath, ...argv.slice(2)], childEnv)
+      execve(target, [target, ...args], childEnv)
       return true
     } catch {
       // Keep the same inherited environment and signal forwarding if replacement fails.
     }
   }
-  const result = await run(target, [input.scriptPath, ...argv.slice(2)], {
+  const result = await run(target, args, {
     stdio: "inherit",
     windowsHide: true,
     ...(handoff ?? (decision.nodePath ? { env: childEnv } : {})),

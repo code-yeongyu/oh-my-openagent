@@ -41,8 +41,7 @@ export async function formatLoadedCommand(command: CommandInfo, userMessage?: st
   }
 
   const commandDir = command.path ? dirname(command.path) : process.cwd()
-  const withFileReferences = await resolveFileReferencesInText(content, commandDir)
-  const resolvedContent = await resolveCommandsInText(withFileReferences)
+  const resolvedContent = await resolveCommandsInText(content, (part) => resolveFileReferencesInText(part, commandDir))
 
   let finalContent = resolvedContent.trim()
   if (userMessage) {
