@@ -86,6 +86,7 @@ export function resolveLatestVersion(env) {
   const timeout = parsePositiveInteger(env.LAZYCODEX_LATEST_VERSION_TIMEOUT_MS, DEFAULT_LATEST_VERSION_TIMEOUT_MS)
   const invocation = resolveSpawnInvocation("npm", ["view", "lazycodex-ai", "version", "--silent"])
   const result = spawnSync(invocation.command, invocation.args, {
+    cwd: resolveHome(env),
     encoding: "utf8",
     stdio: ["ignore", "pipe", "ignore"],
     timeout,
@@ -159,7 +160,7 @@ function resolveCodexHome(env) {
   return resolve(env.CODEX_HOME?.trim() || join(resolveHome(env), ".codex"))
 }
 
-function resolveHome(env) {
+export function resolveHome(env) {
   return env.HOME?.trim() || homedir()
 }
 

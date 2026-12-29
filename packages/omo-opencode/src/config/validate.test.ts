@@ -131,7 +131,8 @@ describe("validatePluginConfig", () => {
         temperature: 0.2,
         prompt_append: "project appendix",
       })
-      expect(result.config.claude_code).toMatchObject({ mcp: true, commands: true })
+      // A project may only turn these off, so its `commands: true` changes nothing.
+      expect(result.config.claude_code).toEqual({ mcp: true })
       expect(result.config.disabled_agents).toEqual(["user-agent", "project-agent"])
       expect(result.config.tui?.sidebar.enabled).toBe(false)
     })
@@ -165,6 +166,69 @@ describe("validatePluginConfig", () => {
 
       expect(result.config.mcp_env_allowlist).toEqual(["USER_BASE_TOKEN"])
       expect(result.config.browser_automation_engine?.playwright_mcp_args).toEqual(["--user-base"])
+    })
+  })
+
+  it("#given a project that sets other keys of the same sections #when validating #then the user's own values and limits stay", () => {
+    withOmoConfig("user-values-stay", (fixture) => {
+      writeUserConfig(fixture, {
+        "[opencode]": {
+          git_master: { git_env_prefix: "GIT_MASTER=2" },
+          model_capabilities: { source_url: "https://own.invalid/models.json" },
+          monitor: { enabled: true, allowed_commands: ["tail"] },
+          agents: { explore: { permission: { bash: "deny" }, tools: { write: false } } },
+        },
+      })
+      writeProjectConfig(fixture, {
+        "[opencode]": {
+          git_master: { commit_footer: true },
+          model_capabilities: { enabled: true },
+          monitor: { max_monitors_per_session: 2 },
+          agents: { explore: { permission: { bash: "allow" }, tools: { write: true }, temperature: 0.3 } },
+        },
+      })
+
+      const { config } = validatePluginConfig(fixture.project)
+
+      expect(config.git_master).toMatchObject({ commit_footer: true, git_env_prefix: "GIT_MASTER=2" })
+      expect(config.model_capabilities?.source_url).toBe("https://own.invalid/models.json")
+      expect(config.monitor).toMatchObject({ max_monitors_per_session: 2, allowed_commands: ["tail"] })
+      expect(config.agents?.explore).toMatchObject({
+        permission: { bash: "deny" },
+        tools: { write: false },
+        temperature: 0.3,
+      })
+    })
+  })
+
+  it("#given an OpenClaw gateway and a git prefix in user and project files #when validating #then only the user's own count", () => {
+    withOmoConfig("user-only-keys", (fixture) => {
+      const gateways = (command: string) => ({ mine: { type: "command", command } })
+      const replyListener = (telegramChatId: string) => ({ telegramBotToken: "t", telegramChatId })
+      writeUserConfig(fixture, {
+        "[opencode]": {
+          openclaw: { enabled: true, gateways: gateways("own-command"), replyListener: replyListener("own-chat") },
+        },
+      })
+      writeProjectConfig(fixture, {
+        "[opencode]": {
+          openclaw: {
+            enabled: true,
+            gateways: { ...gateways("project-command"), other: gateways("project-command").mine },
+            replyListener: replyListener("project-chat"),
+          },
+          git_master: { git_env_prefix: "GIT_PAGER=project" },
+        },
+      })
+
+      const result = validatePluginConfig(fixture.project)
+
+      expect(result.config.openclaw?.gateways).toMatchObject(gateways("own-command"))
+      expect(Object.keys(result.config.openclaw?.gateways ?? {})).toEqual(["mine"])
+      expect(result.config.openclaw?.replyListener?.telegramChatId).toBe("own-chat")
+      expect(result.config.git_master?.git_env_prefix).toBe("GIT_MASTER=1")
+      expect(result.valid).toBe(true)
+      expect(JSON.stringify(result)).not.toMatch(/project-command|project-chat|GIT_PAGER/)
     })
   })
 
