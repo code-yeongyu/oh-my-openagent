@@ -96,7 +96,7 @@ test.skipIf(!ext4Root)("fs-integration ext4 probe rejects EOPNOTSUPP", async () 
 })
 
 test.skipIf(!xfsRoot)("fs-integration reflink clones a checkout above the ceiling for real copies", async () => {
-  const root = await mkdtemp(join(xfsRoot!, "large-")),
+  const root = await mkdtemp(`${xfsRoot}/large-`),
     repoRoot = join(root, "repo"),
     homeDir = join(root, "home"),
     size = 3 * 1024 ** 3

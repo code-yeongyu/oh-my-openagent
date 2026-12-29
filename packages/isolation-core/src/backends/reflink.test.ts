@@ -25,11 +25,11 @@ import { runtime, type BackendRuntime } from "./runtime"
 /** Linux with a `cp` that copies on any filesystem. Like the real one, it stops at whatever it cannot read or write. */
 function linux(refuse: (call: number) => string | undefined = () => undefined) {
   const calls: string[][] = []
-  const run: BackendRuntime["run"] = async (argv, cwd) => {
+  const run: BackendRuntime["run"] = async (argv, cwd = "") => {
     const stderr = refuse(calls.push(argv))
     if (stderr) return { code: 1, stdout: "", stderr }
     const names = argv.slice(argv.indexOf("--") + 1)
-    const target = resolve(cwd!, names.pop()!)
+    const target = resolve(cwd, names.pop() ?? "")
     const into = await exists(target)
     for (const name of names) {
       const options = {
@@ -39,7 +39,7 @@ function linux(refuse: (call: number) => string | undefined = () => undefined) {
         errorOnExist: true,
         force: false,
       }
-      await cp(join(cwd!, name), into ? join(target, name) : target, options)
+      await cp(join(cwd, name), into ? join(target, name) : target, options)
     }
     return { code: 0, stdout: "", stderr: "" }
   }
