@@ -56,12 +56,29 @@ pub(super) struct FrontFocus {
 /// The focus as it was before the first move: what the hand-back owes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct Borrowed {
-    /// The key window of the target's application.
+    /// When the priming began.
+    pub since_ms: u64,
+    /// The target was the key window already and no other window had the focused element: nothing
+    /// is taken from its application.
+    pub was_key: bool,
+    /// The other window that was key in the target's application.
     pub key_window: Option<u32>,
     /// The application's front-most window.
     pub top_window: Option<u32>,
     pub front_pid: Option<u32>,
     pub front: Option<FrontFocus>,
+}
+
+/// Whether `target` is still there.
+///
+/// # Errors
+/// `WindowNotFound` when it is gone.
+pub(super) fn exists(desk: &mut impl KeyDesk, target: KeyTarget) -> BackendResult<()> {
+    if desk.window_exists(target) {
+        Ok(())
+    } else {
+        Err(GONE)
+    }
 }
 
 /// Whether `target` is its application's key window and holds its focused element, read now.
@@ -70,9 +87,7 @@ pub(super) struct Borrowed {
 /// `WindowNotFound` when the window is gone, `BackgroundUnavailable{key_route_unproven}` when
 /// another window has the focus or the application does not say.
 pub(super) fn prove(desk: &mut impl KeyDesk, target: KeyTarget) -> BackendResult<()> {
-    if !desk.window_exists(target) {
-        return Err(GONE);
-    }
+    exists(desk, target)?;
     match desk.focus(target.pid) {
         FocusRead::Focus(focus) if names(focus, target.window) => Ok(()),
         FocusRead::Focus(_) | FocusRead::Unreadable => Err(UNPROVEN),
@@ -125,6 +140,8 @@ fn borrow(desk: &mut impl KeyDesk, target: KeyTarget, focus: Focus) -> Borrowed 
         Some(FrontFocus { pid, window })
     });
     Borrowed {
+        since_ms: desk.now_ms(),
+        was_key: focus.window == Some(target.window) && focus.element_window.is_none(),
         key_window: focus.window.filter(|window| *window != target.window),
         top_window: desk.top_window(target.pid),
         front_pid,
@@ -147,6 +164,9 @@ fn move_key(desk: &mut impl KeyDesk, target: KeyTarget) -> BackendResult<()> {
                 let settled = desk.now_ms() + settle_ms;
                 desk.wait_focus_change(target.pid, settled);
                 refuse_active_user(desk, target)?;
+                if desk.is_interrupted() {
+                    break;
+                }
                 desk.key_window_records(target);
                 confirm_ms
             }
@@ -157,7 +177,7 @@ fn move_key(desk: &mut impl KeyDesk, target: KeyTarget) -> BackendResult<()> {
         };
         let proven = settled(desk, target.pid, confirm_ms, |desk| {
             match prove(desk, target) {
-                Err(refusal) if refusal == UNPROVEN => None,
+                Err(refusal) if refusal == UNPROVEN && !desk.is_interrupted() => None,
                 decided => Some(decided),
             }
         });
@@ -169,7 +189,8 @@ fn move_key(desk: &mut impl KeyDesk, target: KeyTarget) -> BackendResult<()> {
     Err(UNPROVEN)
 }
 
-/// Reads until `read` decides, again after each focus change of `pid`, for `within_ms`.
+/// Reads until `read` decides, again after each focus change of `pid`, for `within_ms`. The end of
+/// the lease does not shorten it: a hand-back is owed then too.
 pub(super) fn settled<D: KeyDesk, T>(
     desk: &mut D,
     pid: u32,
@@ -181,7 +202,7 @@ pub(super) fn settled<D: KeyDesk, T>(
         if let Some(decided) = read(desk) {
             return Some(decided);
         }
-        if desk.now_ms() >= until || desk.is_interrupted() {
+        if desk.now_ms() >= until {
             return None;
         }
         desk.wait_focus_change(pid, until);

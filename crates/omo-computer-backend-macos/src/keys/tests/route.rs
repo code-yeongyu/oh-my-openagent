@@ -127,8 +127,9 @@ fn a_release_never_follows_the_focus_into_another_window() {
     assert_eq!(route.key(TARGET, "n", false, TAG), Ok(WITHHELD));
     assert_eq!(route.key(TARGET, "cmd", false, TAG), Ok(WITHHELD));
     assert_eq!(route.restoration(), FocusRestoration::UserMovedOn);
+    assert_eq!(route.desk.typed_into(), [Some(WANTED)]);
     drop(route);
-    assert_eq!(server.typed_into(), [Some(WANTED)]);
+    assert_eq!(server.received.len(), 4, "only the drop, a stop, releases");
     assert_eq!(server.key_window(APP), Some(103));
 }
 
@@ -142,8 +143,8 @@ fn a_press_that_lost_the_keyboard_ends_the_stroke_instead_of_taking_it_again() {
     assert_eq!(route.key(TARGET, "s", true, TAG), Err(UNPROVEN));
     assert_eq!(route.desk.moves.len(), moves, "no second priming");
     assert_eq!(route.key(TARGET, "cmd", false, TAG), Ok(WITHHELD));
-    drop(route);
-    assert_eq!(server.received, [(Some(WANTED), event(55, true, COMMAND))]);
+    let pressed = [(Some(WANTED), event(55, true, COMMAND))];
+    assert_eq!(route.desk.received, pressed);
 }
 
 #[test]

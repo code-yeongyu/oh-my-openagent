@@ -1,6 +1,6 @@
 //! Keys for one window, as strokes. A stroke opens with the first press, holds the keyboard while
 //! any key is down, and hands it back after the last release, so a chord is primed once and never
-//! split between two windows.
+//! split between two windows. Only a stop releases wherever the focus is.
 
 use omo_computer_core::backend::{BackendResult, Delivered, Refusal};
 use omo_computer_core::error::EngineCode;
@@ -9,44 +9,43 @@ use omo_computer_core::report::FocusRestoration;
 
 use super::hand_back::hand_back;
 use super::keymap::{self, Key};
-use super::priming::{prime, prove, refuse_active_user, Borrowed, GONE};
+use super::priming::{exists, prime, prove, refuse_active_user, Borrowed, GONE, UNPROVEN};
 use super::seam::{KeyDesk, KeyEvent, KeyTarget};
 
 /// The system built no event, so nothing went out.
 const NOT_POSTED: Refusal = Refusal::bare(EngineCode::BackgroundUnavailable);
 
-/// What became of the release of one key.
+/// What became of the release of a key that is no longer down.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Release {
     Sent,
     /// The window is gone, and with it whatever it held.
     Gone,
-    /// It would have reached another window, or did not go out: the key may still be down.
-    Withheld,
 }
 
 struct Stroke {
     target: KeyTarget,
     tag: u64,
     borrowed: Option<Borrowed>,
-    held: Vec<Key>,
 }
 
-impl Stroke {
-    /// The event that moves `key`, with the modifiers held once it has moved.
-    fn event(&self, key: Key, down: bool) -> KeyEvent {
-        let held = self.held.iter().fold(0, |flags, key| flags | key.flag);
-        KeyEvent::moved(key, down, held, self.tag)
-    }
+/// A key that is down in `target`.
+struct Down {
+    target: KeyTarget,
+    tag: u64,
+    key: Key,
+    /// Its release did not go out, or its stroke is over. One that is not owed is held by the open
+    /// stroke.
+    owed: bool,
 }
 
 /// The background key route of one session. A caller that stops between two events of a chord
-/// must call [`KeyRoute::finish`]; dropping the route does it too.
+/// must call [`KeyRoute::finish`]; dropping the route is a stop, [`KeyRoute::release_all`].
 pub struct KeyRoute<D: KeyDesk> {
     pub(super) desk: D,
     stroke: Option<Stroke>,
-    /// Strokes that ended with keys nobody could release.
-    owed: Vec<Stroke>,
+    /// In the order of the presses, since the last press is released first.
+    down: Vec<Down>,
     restoration: FocusRestoration,
 }
 
@@ -55,7 +54,7 @@ impl<D: KeyDesk> KeyRoute<D> {
         Self {
             desk,
             stroke: None,
-            owed: Vec::new(),
+            down: Vec::new(),
             restoration: FocusRestoration::Untouched,
         }
     }
@@ -131,71 +130,99 @@ impl<D: KeyDesk> KeyRoute<D> {
         self.post(target, &KeyEvent::typed(character, tag))
     }
 
-    /// Ends the open stroke: releases what is held and hands the keyboard back.
+    /// Ends the open stroke: releases what is held and hands the keyboard back. A release that would
+    /// reach another window is withheld and stays owed.
     pub fn finish(&mut self) -> FocusRestoration {
-        if let Some(mut stroke) = self.stroke.take() {
-            self.let_go(&mut stroke);
-            if let Some(borrowed) = stroke.borrowed.take() {
-                self.restoration = hand_back(&mut self.desk, stroke.target, &borrowed);
+        if let Some(stroke) = self.stroke.take() {
+            while let Some(at) = self.down.iter().rposition(|down| !down.owed) {
+                // One that does not go out is owed from here on.
+                let _ = self.let_go(at, prove);
             }
-            if !stroke.held.is_empty() {
-                self.owed.push(stroke);
+            if let Some(borrowed) = &stroke.borrowed {
+                self.restoration = hand_back(&mut self.desk, stroke.target, borrowed);
             }
+            self.desk.stroke_ended();
         }
         self.restoration
     }
 
-    /// Ends the open stroke and tries every owed release again. `false` when a key may still be
-    /// down; it stays owed.
+    /// Releases every key that is down, for a stop, and ends the open stroke. The releases are
+    /// posted even when another window of the application has the keyboard now: so does a real
+    /// keyboard, whose release goes wherever the focus is, and a key that stays down is worse. A
+    /// window that is gone is owed nothing. `false` when a post failed; that key stays owed.
     pub fn release_all(&mut self) -> bool {
-        for mut stroke in std::mem::take(&mut self.owed) {
-            self.let_go(&mut stroke);
-            if !stroke.held.is_empty() {
-                self.owed.push(stroke);
-            }
+        for at in (0..self.down.len()).rev() {
+            // One that does not go out stays in the list, which is what is answered.
+            let _ = self.let_go(at, exists);
         }
         self.finish();
-        self.owed.is_empty()
+        self.down.is_empty()
     }
 
-    /// Releases the held keys of `stroke`, the last press first. What is withheld stays held.
-    fn let_go(&mut self, stroke: &mut Stroke) {
-        let mut withheld = Vec::new();
-        while let Some(key) = stroke.held.pop() {
-            if self.post_release(stroke, key) == Release::Withheld {
-                withheld.insert(0, key);
+    /// Releases the key at `at` once `check` allows it. One that stays down is owed from then on.
+    fn let_go(
+        &mut self,
+        at: usize,
+        check: fn(&mut D, KeyTarget) -> BackendResult<()>,
+    ) -> BackendResult<Release> {
+        let down = self.down.remove(at);
+        let released = match check(&mut self.desk, down.target) {
+            Err(GONE) => Ok(Release::Gone),
+            Err(refusal) => Err(refusal),
+            Ok(()) => {
+                let held = self.modifiers(down.target);
+                let up = KeyEvent::moved(down.key, false, held, down.tag);
+                if self.desk.post(down.target.pid, &[up]) {
+                    Ok(Release::Sent)
+                } else {
+                    Err(NOT_POSTED)
+                }
             }
+        };
+        if released.is_err() {
+            self.down.insert(at, Down { owed: true, ..down });
         }
-        stroke.held = withheld;
+        released
+    }
+
+    /// The flags of the modifiers that are down in `target`.
+    fn modifiers(&self, target: KeyTarget) -> u64 {
+        let there = self.down.iter().filter(|down| down.target == target);
+        there.fold(0, |flags, down| flags | down.key.flag)
     }
 
     fn press(&mut self, target: KeyTarget, key: Key, tag: u64) -> BackendResult<()> {
         self.ready(target, tag)?;
-        let Some(event) = self.stroke.as_ref().map(|stroke| stroke.event(key, true)) else {
-            return Err(NOT_POSTED);
-        };
-        self.post(target, &[event])?;
-        if let Some(stroke) = self.stroke.as_mut().filter(|s| !s.held.contains(&key)) {
-            stroke.held.push(key);
+        // Every key of a stroke carries the tag it was opened with.
+        let tag = self.stroke.as_ref().map_or(tag, |stroke| stroke.tag);
+        let held = self.modifiers(target);
+        self.post(target, &[KeyEvent::moved(key, true, held, tag)])?;
+        if self.held(target, key).is_none() {
+            self.down.push(Down {
+                target,
+                tag,
+                key,
+                owed: false,
+            });
         }
         Ok(())
     }
 
-    /// Opens a stroke on `target`, or proves again that the open one still holds the keyboard. A
-    /// refusal ends the stroke, and it is never primed a second time: focus that moved during a
-    /// stroke moved for a reason.
+    /// Where `key` is in the list when the open stroke holds it in `target`.
+    fn held(&self, target: KeyTarget, key: Key) -> Option<usize> {
+        let mut down = self.down.iter();
+        down.position(|down| !down.owed && down.target == target && down.key == key)
+    }
+
+    /// Opens a stroke on `target`, or proves again that the open one still holds the keyboard, and
+    /// pays the releases `target` is owed. A refusal ends the stroke, and it is never primed a
+    /// second time: focus that moved during a stroke moved for a reason.
     fn ready(&mut self, target: KeyTarget, tag: u64) -> BackendResult<()> {
         if self.stroke.as_ref().is_some_and(|s| s.target != target) {
             self.finish();
         }
-        let ready = if let Some(stroke) = &self.stroke {
-            let taken = stroke.borrowed.is_some();
-            let user = if taken {
-                refuse_active_user(&mut self.desk, target)
-            } else {
-                Ok(())
-            };
-            user.and_then(|()| prove(&mut self.desk, target))
+        let proven = if self.stroke.is_some() {
+            self.still_key(target)
         } else {
             let (primed, borrowed) = prime(&mut self.desk, target);
             self.restoration = FocusRestoration::Untouched;
@@ -203,14 +230,46 @@ impl<D: KeyDesk> KeyRoute<D> {
                 target,
                 tag,
                 borrowed,
-                held: Vec::new(),
             });
             primed
         };
+        // Last before the post: whatever was waited for above, the lease may have ended meanwhile.
+        let ready = proven.and_then(|()| self.pay(target)).and_then(|()| {
+            if self.desk.is_interrupted() {
+                Err(UNPROVEN)
+            } else {
+                Ok(())
+            }
+        });
         if ready.is_err() {
             self.finish();
         }
         ready
+    }
+
+    /// The open stroke still has the keyboard for `target`, and the user does not want it.
+    fn still_key(&mut self, target: KeyTarget) -> BackendResult<()> {
+        if self.stroke.as_ref().is_some_and(|s| s.borrowed.is_some()) {
+            refuse_active_user(&mut self.desk, target)?;
+        }
+        prove(&mut self.desk, target)
+    }
+
+    /// Posts the releases `target` is owed, now that it has the keyboard again: a new key must not
+    /// meet one that is still down.
+    fn pay(&mut self, target: KeyTarget) -> BackendResult<()> {
+        let mut paid = false;
+        let owed = |down: &Down| down.owed && down.target == target;
+        while let Some(at) = self.down.iter().rposition(owed) {
+            self.let_go(at, prove)?;
+            paid = true;
+        }
+        if paid {
+            // The application may have answered a release by moving its focus.
+            self.still_key(target)
+        } else {
+            Ok(())
+        }
     }
 
     fn post(&mut self, target: KeyTarget, events: &[KeyEvent]) -> BackendResult<()> {
@@ -223,45 +282,19 @@ impl<D: KeyDesk> KeyRoute<D> {
     }
 
     fn release(&mut self, target: KeyTarget, key: Key) -> bool {
-        let Some(mut stroke) = self.stroke.take_if(|stroke| stroke.target == target) else {
+        if self.stroke.as_ref().is_none_or(|s| s.target != target) {
             return false;
-        };
-        let held = stroke.held.iter().position(|held| *held == key);
-        let sent = held.is_some_and(|index| {
-            stroke.held.remove(index);
-            let release = self.post_release(&stroke, key);
-            if release == Release::Withheld {
-                self.owed.push(Stroke {
-                    target,
-                    tag: stroke.tag,
-                    borrowed: None,
-                    held: vec![key],
-                });
-            }
-            release == Release::Sent
-        });
-        self.stroke = Some(stroke);
+        }
+        let sent = self
+            .held(target, key)
+            .is_some_and(|at| self.let_go(at, prove) == Ok(Release::Sent));
         self.finish_unless_held();
         sent
     }
 
-    fn post_release(&mut self, stroke: &Stroke, key: Key) -> Release {
-        match prove(&mut self.desk, stroke.target) {
-            Err(GONE) => return Release::Gone,
-            Err(_) => return Release::Withheld,
-            Ok(()) => {}
-        }
-        let up = stroke.event(key, false);
-        if self.desk.post(stroke.target.pid, &[up]) {
-            Release::Sent
-        } else {
-            Release::Withheld
-        }
-    }
-
     /// Hands the keyboard back when no key is held any more.
     pub fn finish_unless_held(&mut self) {
-        if self.stroke.as_ref().is_some_and(|s| s.held.is_empty()) {
+        if self.down.iter().all(|down| down.owed) {
             self.finish();
         }
     }
