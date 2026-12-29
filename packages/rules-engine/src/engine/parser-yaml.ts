@@ -116,7 +116,7 @@ function parseMultilineArray(lines: readonly string[], lineIndex: number): Parse
       continue
     }
 
-    const arrayItem = lineWithoutComment.match(/^\s+-\s*(.*)$/)
+    const arrayItem = lineWithoutComment.match(/^\s*-\s*(.*)$/)
     if (arrayItem === null) break
 
     values.push(parseStringValue(arrayItem[1] ?? ""))

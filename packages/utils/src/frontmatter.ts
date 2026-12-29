@@ -146,7 +146,7 @@ function parseMultilineArray(
       consumed += 1
       continue
     }
-    const item = line.match(/^\s+-\s*(.*)$/)
+    const item = line.match(/^\s*-\s*(.*)$/)
     if (!item) break
     const value = parseString(item[1] ?? "")
     if (value) values.push(value)
