@@ -37,7 +37,7 @@ async function aliasOn(
  * The thread part of `<device>/<thread>` among that device's threads only (design section 3). This device: its own
  * book, workspace scope as for a bare address. Another device: its listing rows; a thread id is answered by the device
  * itself when no row lists it yet (a session opened a moment ago, #12709). A miss on a device that did not answer this
- * round is host_unavailable, never not_found.
+ * round is device_unavailable, never not_found.
  */
 export async function resolveOnDevice(
   ctx: ResolveContext,

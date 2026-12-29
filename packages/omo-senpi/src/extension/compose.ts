@@ -12,7 +12,7 @@ import { IdleInjectionCoordinator } from "./idle-injection-coordinator"
 import { deliverItems } from "./deliver-items"
 import { publishWakeQueueBaselineOnSessionStart, publishWakeQueueChildWork } from "./wake-queue-source"
 import {
-  createFirstPaintScheduler,
+  createFirstRequestScheduler,
   createStartupDeferral,
   type ExtensionPlacement,
   type StartupWorkScheduler,
@@ -20,6 +20,7 @@ import {
 import { installToolCaptureRegistry } from "./tool-capture-registry"
 import { createPrewarmDiagnostics } from "./prewarm-diagnostics"
 import { absentSenpiSeamsNotice, installRemoteWakeRefusal } from "./senpi-seams"
+import { onSharedContext, projectReplayContext } from "./context-text-transform"
 import type { ComponentContext, ComponentLogger, OmoSenpiComponent, SenpiExtensionAPI } from "./types"
 import { releaseHerdrAgentHint } from "./herdr-agent-hint"
 import { applyPythonBytecodeCacheDefault, prunePythonBytecodeCache } from "./python-bytecode-cache"
@@ -140,6 +141,8 @@ export function composeOmoSenpiExtension(
       return
     }
 
+    onSharedContext(pi, projectReplayContext)
+
     const absentSeams = absentSenpiSeamsNotice(pi)
     if (absentSeams !== undefined) logger.warn(absentSeams)
     installRemoteWakeRefusal(pi)
@@ -181,7 +184,7 @@ export function composeOmoSenpiExtension(
     // A receipt error must not escape session_shutdown: later shutdown handlers (startup deferral) still run.
     pi.on("session_shutdown", () => {
       try {
-        idleCoordinator.retire()
+        return idleCoordinator.retire()
       } catch (error) {
         logger.warn("omo-senpi idle injection receipt failed on shutdown", {
           error: error instanceof Error ? error.message : String(error),
@@ -200,7 +203,7 @@ export function composeOmoSenpiExtension(
     const startupDeferral = createStartupDeferral({
       schedule:
         options.scheduleStartupWork ??
-        createFirstPaintScheduler({
+        createFirstRequestScheduler({
           on: (event, handler, registrationOptions) => pi.on(event, handler, registrationOptions),
           placement: options.placement?.() ?? "fused",
         }),

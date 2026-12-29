@@ -87,6 +87,7 @@ export function createTaskStatusUi(deps: TaskStatusUiDeps): TaskStatusUi {
   const liveActivity = new Map<string, string>()
   const subscriptions = new Map<string, () => void>()
   let cachedRecords: readonly TaskRecord[] = []
+  let recordsDirty = false
   let pending: TimerHandle | undefined
   let liveRefresh: TimerHandle | undefined
   const reportedRenderFaults = new Set<string>()
@@ -120,6 +121,7 @@ export function createTaskStatusUi(deps: TaskStatusUiDeps): TaskStatusUi {
     const mode = deps.runtime.mode()
     if (mode !== undefined && mode !== "tui") return false
     cachedRecords = scopedRecords(deps.manager, deps.runtime.sessionId())
+    recordsDirty = false
     syncChildSubscriptions(cachedRecords)
     return true
   }
@@ -165,25 +167,42 @@ export function createTaskStatusUi(deps: TaskStatusUiDeps): TaskStatusUi {
   function scheduleSync(): void {
     // Store mutations happen synchronously before TaskManager starts the child. Attach here rather
     // than waiting for the debounced paint, otherwise a fast first tool_execution_start is lost.
-    const recordsRefreshed = refreshCachedRecords()
-    // A live row already has a bounded repaint. Reuse it instead of adding a second timer
-    // for child events or store mutations; the next tick reads the latest records, activity, and stats.
+    if (!refreshCachedRecords()) recordsDirty = true
+    schedulePaint(true)
+  }
+
+  function paintLatestRecords(): void {
+    if (recordsDirty) syncNow()
+    else renderCachedRecords()
+  }
+
+  function schedulePaint(restartDebounce: boolean): void {
+    // A live row already has a bounded repaint. Reuse it for child events or store mutations.
     if (liveRefresh !== undefined) return
-    if (pending !== undefined) timers.clear(pending)
+    if (pending !== undefined) {
+      if (!restartDebounce) return
+      timers.clear(pending)
+    }
     pending = timers.set(() => {
       pending = undefined
-      containRenderFault(() => {
-        if (recordsRefreshed) renderCachedRecords()
-        else syncNow()
-      })
+      containRenderFault(paintLatestRecords)
     }, debounceMs)
+  }
+
+  // Subscription sync runs synchronously on the records refreshCachedRecords just listed, so a
+  // persisted background flag on the record already answers for that record: reloading it through
+  // wasBackground would only repeat the store read list() just performed. A record without the
+  // flag still goes through wasBackground, preserving promotion (including a promotion another
+  // process persisted after this record was listed) and any in-memory-only background intent.
+  function recordIsBackground(record: TaskRecord): boolean {
+    return record.notify_on_terminal === true || deps.manager.wasBackground?.(record.task_id) === true
   }
 
   function syncChildSubscriptions(records: readonly TaskRecord[]): void {
     if (deps.manager.subscribeChild === undefined || deps.manager.wasBackground === undefined) return
     const activeBackgroundIds = new Set(
       records
-        .filter((record) => !isTerminal(record.status) && deps.manager.wasBackground?.(record.task_id) === true)
+        .filter((record) => !isTerminal(record.status) && recordIsBackground(record))
         .map((record) => record.task_id),
     )
     for (const [taskId, unsubscribe] of subscriptions) {
@@ -200,7 +219,10 @@ export function createTaskStatusUi(deps: TaskStatusUiDeps): TaskStatusUi {
           const activity = activityFromEvent(event)
           if (activity === undefined) return
           liveActivity.set(taskId, activity)
-          scheduleSync()
+          // This child is already subscribed. Coalesce its record refresh with the next paint
+          // instead of synchronously scanning the entire task store on every activity event.
+          recordsDirty = true
+          schedulePaint(false)
         }),
       )
     }
@@ -208,11 +230,17 @@ export function createTaskStatusUi(deps: TaskStatusUiDeps): TaskStatusUi {
 
   function scheduleLiveRefresh(): void {
     if (liveRefresh !== undefined) return
+    // A subscription can replay activity synchronously during a refresh. Its pending paint
+    // is superseded by the live frame; keep the dirty flag so that frame refreshes the records.
+    if (pending !== undefined) {
+      timers.clear(pending)
+      pending = undefined
+    }
     const handle = timers.set(() => {
       timers.clear(handle)
       if (liveRefresh !== handle) return
       liveRefresh = undefined
-      containRenderFault(renderCachedRecords)
+      containRenderFault(paintLatestRecords)
     }, delayToNextLoadingSpinnerFrame(now()))
     liveRefresh = handle
   }
@@ -234,6 +262,7 @@ export function createTaskStatusUi(deps: TaskStatusUiDeps): TaskStatusUi {
     subscriptions.clear()
     liveActivity.clear()
     cachedRecords = []
+    recordsDirty = false
   }
 
   return {

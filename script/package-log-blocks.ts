@@ -14,12 +14,105 @@
  */
 
 import { mergeNotes } from "./changelog-release-assembly.ts"
+import path from "node:path"
 
 const MARKER = /^<!-- changes-log: (\S+) -->$/
 // The root changes.md, or one plain package segment: no ".", "..", "%" escapes or other characters a URL resolver could reinterpret.
 const CHANGE_LOG = /^(?:changes\.md|packages\/(?!\.\.?\/)[A-Za-z0-9_][A-Za-z0-9._-]*\/changes\.md)$/
 const DATED_HEADING = /^## \d{4}-\d{2}-\d{2} (?:-|—) \S/
 const CONFLICT_MARKER = /^(?:<{7}|\|{7}|={7}|>{7})(?:\s|$)/m
+
+const MARKDOWN_SCHEME = /^[a-z][a-z0-9+.-]*:/i
+
+function rebaseDestination(destination: string, fromDir: string, toDir: string, repoRoot: string): string {
+  const match = /^(.*?)([?#].*)?$/.exec(destination)
+  const pathname = match?.[1] ?? destination
+  const suffix = match?.[2] ?? ""
+  if (pathname === "" || pathname.startsWith("#") || MARKDOWN_SCHEME.test(pathname) || pathname.startsWith("/"))
+    return destination
+  const resolved = path.posix.resolve(repoRoot, fromDir, pathname.replace(/\\/g, "/"))
+  const root = path.posix.resolve(repoRoot)
+  if (resolved !== root && !resolved.startsWith(`${root}/`))
+    throw new Error(`relative Markdown destination escapes repository: ${destination}`)
+  const rebased = path.posix.relative(path.posix.resolve(repoRoot, toDir), resolved) || "."
+  return `${rebased}${suffix}`
+}
+
+function transformMarkdownLine(line: string, fromDir: string, toDir: string, repoRoot: string): string {
+  let out = ""
+  let i = 0
+  while (i < line.length) {
+    if (line[i] === "`") {
+      const run = line.slice(i).match(/^`+/)?.[0] ?? "`"
+      const end = line.indexOf(run, i + run.length)
+      const stop = end < 0 ? line.length : end + run.length
+      out += line.slice(i, stop)
+      i = stop
+      continue
+    }
+    const close = line.indexOf("](", i)
+    if (close < 0) {
+      out += line.slice(i)
+      break
+    }
+    out += line.slice(i, close + 2)
+    let j = close + 2
+    while (/\s/.test(line[j] ?? "")) {
+      out += line[j]
+      j++
+    }
+    if (line[j] === "<") {
+      const end = line.indexOf(">", j + 1)
+      if (end < 0) {
+        out += line.slice(j)
+        break
+      }
+      out += `<${rebaseDestination(line.slice(j + 1, end), fromDir, toDir, repoRoot)}>`
+      i = end + 1
+    } else {
+      let depth = 0,
+        k = j
+      for (; k < line.length; k++) {
+        const c = line[k]
+        if (c === "\\") {
+          k++
+          continue
+        }
+        if (c === "(") depth++
+        else if (c === ")") {
+          if (depth === 0) break
+          depth--
+        } else if (/\s/.test(c) && depth === 0) break
+      }
+      out += rebaseDestination(line.slice(j, k), fromDir, toDir, repoRoot)
+      i = k
+    }
+  }
+  const ref = /^(\s{0,3}\[[^\]\n]+\]:\s*)(<[^>]*>|\S+)(.*)$/.exec(out)
+  if (ref) {
+    const raw = ref[2] ?? ""
+    const wrapped = raw.startsWith("<") && raw.endsWith(">")
+    const target = wrapped ? raw.slice(1, -1) : raw
+    out = `${ref[1]}${wrapped ? `<${rebaseDestination(target, fromDir, toDir, repoRoot)}>` : rebaseDestination(target, fromDir, toDir, repoRoot)}${ref[3] ?? ""}`
+  }
+  return out
+}
+
+export function rebaseMarkdownLinks(markdown: string, fromDir: string, toDir: string, repoRoot = "."): string {
+  const lines = markdown.replace(/\r\n/g, "\n").split("\n")
+  let fence: string | null = null
+  return lines
+    .map((line) => {
+      const fenceMatch = /^\s*(`{3,}|~{3,})/.exec(line)
+      if (fenceMatch) {
+        if (fence === null) fence = fenceMatch[1] ?? null
+        else if (line.trimStart().startsWith(fence)) fence = null
+        return line
+      }
+      return fence === null ? transformMarkdownLine(line, fromDir, toDir, repoRoot) : line
+    })
+    .join("\n")
+}
 
 export type Block = { readonly log: string; readonly body: string }
 export type SplitFragment = {
@@ -65,7 +158,11 @@ export function combineFragments(contents: readonly string[]): string {
     const split = splitFragment(content)
     if (split.reasons.length > 0) throw new Error(split.reasons.join("; "))
     if (split.preamble !== "") preambles.push(split.preamble)
-    for (const block of split.blocks) byLog.set(block.log, [...(byLog.get(block.log) ?? []), block.body])
+    for (const block of split.blocks) {
+      const outputDir = path.posix.dirname(block.log) === "." ? "." : path.posix.dirname(block.log)
+      const body = rebaseMarkdownLinks(block.body, "changes/unreleased", outputDir)
+      byLog.set(block.log, [...(byLog.get(block.log) ?? []), body])
+    }
   }
   const blocks = [...byLog].map(([log, bodies]) => `${markerLine(log)}\n${bodies.join("\n\n")}`)
   return `${[mergeNotes(preambles), ...blocks].filter((part) => part !== "").join("\n\n")}\n`
@@ -97,7 +194,11 @@ export function compileBlocks(
     const split = splitFragment(fragment.content)
     if (split.reasons.length > 0) throw new Error(`fragment #${fragment.pr}: ${split.reasons.join("; ")}`)
     if (split.blocks.length === 0) continue
-    for (const block of split.blocks) byLog.set(block.log, [...(byLog.get(block.log) ?? []), block.body])
+    for (const block of split.blocks) {
+      const outputDir = path.posix.dirname(block.log) === "." ? "." : path.posix.dirname(block.log)
+      const body = rebaseMarkdownLinks(block.body, "changes/unreleased", outputDir)
+      byLog.set(block.log, [...(byLog.get(block.log) ?? []), body])
+    }
     kept.set(fragment.pr, split.preamble === "" ? null : `${split.preamble}\n`)
   }
   const logs = new Map<string, string>()

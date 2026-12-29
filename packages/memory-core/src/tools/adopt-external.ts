@@ -1,4 +1,4 @@
-import { NoEffectiveChangesError, type GitCommitAuthor, type GitMemoryRepo } from "../git"
+import { NoEffectiveChangesError, StrandedWorktreeSwapError, type GitCommitAuthor, type GitMemoryRepo } from "../git"
 import type { MemoryWriteLock } from "./commit-write"
 import { MemoryToolError } from "./tool-errors"
 
@@ -31,7 +31,18 @@ function dirtyPaths(porcelain: string): string[] {
 export async function adoptExternalEdits(options: AdoptExternalOptions): Promise<AdoptExternalResult> {
   const { repo, author } = options
   return options.lock("memory-write", async () => {
-    const paths = dirtyPaths(await repo.status())
+    // An interrupted memory write's swap files are omo's own, not an external edit: committing them would
+    // commit the real note as deleted or renamed (#17563). Settle them first, and refuse while any is kept.
+    const porcelain = await repo.statusAfterSwapRecovery().catch((error: unknown) => {
+      if (!(error instanceof StrandedWorktreeSwapError)) throw error
+      throw new MemoryToolError(
+        `adopting the external edit was refused; the files are left as they are: ${error.message}`,
+        {
+          cause: error,
+        },
+      )
+    })
+    const paths = dirtyPaths(porcelain)
     if (paths.length === 0) return { status: "clean" }
     const message = [
       "chore(memory): adopt external edit",

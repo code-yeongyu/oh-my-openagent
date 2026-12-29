@@ -30,7 +30,7 @@ describe("the exit projection keyed by surface", () => {
   test("#given every surface #when the registry's codes and their closed reasons are walked #then each is decided by a rule or the refused list", () => {
     const undecided = surfaces.flatMap((surface) => {
       const decided = decidedCodes(surface)
-      return Object.entries(OMO_CODE_REGISTRY).flatMap(([code, entry]) => {
+      return Object.keys(OMO_CODE_REGISTRY).flatMap((code) => {
         if (!decided.has(code)) return [code]
         const reasons = CODE_REASONS[code as keyof typeof CODE_REASONS] ?? []
         if (surface.refused.codes.includes(code)) return []
@@ -135,13 +135,19 @@ test("#given the served rows #when their CLI entries are listed #then each has a
   expect([...new Set(withoutSurface(true))]).toEqual([])
 })
 
-test.each(["host session list", "host session abort", "host session close", "host session model"])(
-  "%s propagates a recorded engine status; unknown failures use the launcher fallback",
-  (route) => {
-    const proj = SURFACE_EXITS[route]
-    if (!proj) throw Error("missing host session exit surface")
-    expect(exitOf(proj, { kind: "ok" })).toBe(0)
-    expect(exitOf(proj, { kind: "error", error: { code: "internal_error", details: { status: 17 } } })).toBe(17)
-    expect(exitOf(proj, { kind: "error", error: { code: "internal_error", details: { status: 0 } } })).toBe(1)
-  },
-)
+test.each([
+  "host session list",
+  "host session abort",
+  "host session close",
+  "host session model",
+  "host session read",
+  "host session state",
+  "host session wait",
+  "host session unload",
+])("%s propagates a recorded engine status; unknown failures use the launcher fallback", (route) => {
+  const proj = SURFACE_EXITS[route]
+  if (!proj) throw Error("missing host session exit surface")
+  expect(exitOf(proj, { kind: "ok" })).toBe(0)
+  expect(exitOf(proj, { kind: "error", error: { code: "internal_error", details: { status: 17 } } })).toBe(17)
+  expect(exitOf(proj, { kind: "error", error: { code: "internal_error", details: { status: 0 } } })).toBe(1)
+})

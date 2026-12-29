@@ -160,3 +160,57 @@ describe("a usage-limit error settles within one confirmation interval (omo#9711
     expect(fixture.scheduler.pending()).toBe(1)
   })
 })
+
+describe("the RPC model limit clock belongs to one assistant turn (#17374)", () => {
+  const identity = { role: "assistant", provider: "gateway", model: "opus", timestamp: 123, stopReason: "error" }
+  const projected = "gateway/opus hit its usage limit"
+  const raw = "Usage limit reached. Your limit resets 9:35pm. Private detail."
+
+  function failure(input: {
+    raw?: string
+    final?: object
+    boundary?: "agent_start" | "turn_start" | "agent_idle"
+    aborted?: boolean
+  }) {
+    const { settlement, settled } = createFixture({ monitorLive: false })
+    settlement.observe({ type: "turn_end", message: { ...identity, errorMessage: input.raw ?? raw } } as never)
+    if (input.boundary) settlement.observe({ type: input.boundary } as never)
+    const errorCause = { type: "usage_limit", scope: "model" }
+    settlement.observe({
+      type: "agent_end",
+      willRetry: false,
+      aborted: input.aborted,
+      messages: [{ ...identity, errorMessage: projected, errorCause, ...input.final }],
+    } as never)
+    settlement.observe({ type: "agent_idle" } as never)
+    const [outcome] = settled
+    return outcome?.status === "error" ? outcome.failure.message : undefined
+  }
+
+  test("#given a matching model limit #when projected #then only the clock crosses the boundary", () => {
+    expect(failure({})).toBe(`${projected} (resets 9:35pm)`)
+    expect(failure({ raw: "Usage limit reached. Resets at 23:50." })).toBe(`${projected} (resets 23:50)`)
+    expect(failure({ raw: "Resets at 9pm." })).toBe(projected)
+    for (const errorMessage of [ACCOUNT_LIMIT, `${projected} (resets 7pm)`, "The account is out of credit."]) {
+      expect(failure({ final: { errorMessage } })).toBe(errorMessage)
+    }
+  })
+
+  test("#given a stale or unusable hint #when the turn ends #then the projection stands", () => {
+    for (const final of [
+      { provider: "other" },
+      { model: "other" },
+      { timestamp: 456 },
+      { errorCause: { type: "usage_limit", scope: "account" } },
+    ]) {
+      expect(failure({ final })).toBe(projected)
+    }
+    expect(failure({ aborted: true })).toBe(projected)
+    for (const boundary of ["agent_start", "turn_start", "agent_idle"] as const) {
+      expect(failure({ boundary })).toBe(projected)
+    }
+    for (const text of ["", "resets 29:85pm", "resets private detail", "resets 9:12pmX", "resets 3:20pm UTC"]) {
+      expect(failure({ raw: `Usage limit reached. ${text}` })).toBe(projected)
+    }
+  })
+})

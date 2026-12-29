@@ -4,21 +4,20 @@ import { readFileSync } from "node:fs"
 const workflow = readFileSync(new URL("../.github/workflows/publish-platform.yml", import.meta.url), "utf8")
 
 describe("standalone binary eval release gate", () => {
-  test("#given the platform release workflow #when darwin-arm64 is freshly built #then the compiled binary runs the eval smoke before upload", () => {
-    // given
-    const buildIndex = workflow.indexOf("      - name: Build release binary\n")
-    const evalIndex = workflow.indexOf("      - name: Smoke eval registration in fresh binary\n")
-    const uploadIndex = workflow.indexOf("      - name: Upload release binary artifact\n")
+  test("#given the platform release workflow #when darwin-arm64 is freshly built and signed #then the signed binary runs the eval smoke before publish", () => {
+    // given: darwin binaries are cross-compiled on Linux and signed on a hosted job (#16569); darwin-smoke runs them on a Mac.
+    const smoke = workflow.slice(workflow.indexOf("  darwin-smoke:\n"), workflow.indexOf("  publish:\n"))
+    const publish = workflow.slice(workflow.indexOf("  publish:\n"))
 
     // when
-    const evalStep = workflow.slice(evalIndex, uploadIndex)
+    const stepIndex = smoke.indexOf("      - name: Smoke the signed darwin-arm64 release binary\n")
+    const step = smoke.slice(stepIndex, smoke.indexOf("      - name: Write job summary\n", stepIndex))
 
     // then
-    expect(buildIndex).toBeGreaterThan(-1)
-    expect(evalIndex).toBeGreaterThan(buildIndex)
-    expect(uploadIndex).toBeGreaterThan(evalIndex)
-    expect(evalStep).toContain("matrix.platform == 'darwin-arm64'")
-    expect(evalStep).toContain("bun script/qa/omo-native-eval-smoke.mjs")
-    expect(evalStep).toContain(".omo/release-binaries/omo-darwin-arm64")
+    expect(smoke).toContain("    needs: [sign-darwin, sign-desktop-engine-darwin]\n")
+    expect(stepIndex).toBeGreaterThan(-1)
+    expect(step).toContain("BIN=.omo/release-binaries/omo-darwin-arm64")
+    expect(step).toContain('bun script/qa/omo-native-eval-smoke.mjs --binary "$BIN"')
+    expect(publish).toContain("    needs: [build, build-darwin, smoke-linux-arm64, darwin-smoke]\n")
   })
 })

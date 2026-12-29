@@ -367,6 +367,30 @@ const reap = (action: string, reason: string): StaleLockDecision =>
   ({ kind: "reap", action, runId: RUN, reason }) as StaleLockDecision
 const kept = (runId: string, reason: string): StaleLockDecision => ({ kind: "stuck", runId, reason })
 
+const priorFailure = {
+  [LEDGER]: ledger({ attempt: 2 }),
+  [OUTCOME]: JSON.stringify({
+    ...JSON.parse(VALID_OUTCOME),
+    childExit: { code: 1, signal: null },
+  }),
+  [join(RUN_DIR, "final.json")]: JSON.stringify({
+    version: 1,
+    runId: RUN,
+    outcome: "failed",
+    finishedAt: "2026-10-17T00:00:01.000Z",
+  }),
+}
+const SHADOWED = "an earlier run's final record shadows an expired attempt with no live processes"
+const retryStarted = new Date(REAPER_NOW - 5 * 60_000).toISOString()
+const sameReservation = {
+  [OUTCOME]: JSON.stringify({
+    ...JSON.parse(VALID_OUTCOME),
+    childExit: { code: 1, signal: null },
+    finishedAt: RESERVED_AT,
+  }),
+  [join(RUN_DIR, "final.json")]: JSON.stringify({ version: 1, runId: RUN, outcome: "failed", finishedAt: RESERVED_AT }),
+}
+
 export const REAPER_SCENARIOS: readonly ReaperScenario[] = [
   { name: "no lock", facts: stuckHolder({ files: { [LOCK]: undefined } }), expected: { kind: "none" } },
   { name: "a live launcher", facts: stuckHolder({ pids: { [LAUNCHER]: "alive" } }), expected: { kind: "none" } },
@@ -382,6 +406,78 @@ export const REAPER_SCENARIOS: readonly ReaperScenario[] = [
     rule: "finalize",
     facts: { ...deadHolder(), mtimes: {} },
     expected: { kind: "finalize", runId: RUN },
+  },
+  {
+    name: "a failed final from an older attempt shadows a newer expired ledger with no surviving processes",
+    rule: "shadowed-failure",
+    facts: stuckHolder({ files: priorFailure }),
+    expected: reap("release-shadowed", SHADOWED),
+  },
+  ...["timed_out", "merge_conflict", "merged", "no_changes"].map((outcome) => ({
+    name: `an older ${outcome} final shadows a newer expired ledger the same way a failed one does`,
+    facts: stuckHolder({
+      files: {
+        ...priorFailure,
+        [join(RUN_DIR, "final.json")]: JSON.stringify({
+          version: 1,
+          runId: RUN,
+          outcome,
+          finishedAt: "2026-10-17T00:00:01.000Z",
+        }),
+      },
+    }),
+    expected: reap("release-shadowed", SHADOWED),
+  })),
+  {
+    name: "an older numbered attempt failed during this reservation before the expired retry started",
+    facts: stuckHolder({ files: { ...sameReservation, [LEDGER]: ledger({ startedAt: retryStarted, attempt: 2 }) } }),
+    expected: reap("release-shadowed", SHADOWED),
+  },
+  {
+    name: "timestamps alone cannot prove a retry inside one reservation",
+    facts: stuckHolder({ files: { ...sameReservation, [LEDGER]: ledger({ startedAt: retryStarted, attempt: 1 }) } }),
+    expected: { kind: "finalize", runId: RUN },
+  },
+  {
+    name: "a newer outcome matching the ledger still needs session finalization",
+    facts: stuckHolder({
+      files: {
+        ...priorFailure,
+        [OUTCOME]: JSON.stringify({ ...JSON.parse(VALID_OUTCOME), attempt: 2, finishedAt: RESERVED_AT }),
+      },
+    }),
+    expected: { kind: "finalize", runId: RUN },
+  },
+  {
+    name: "another machine's failed attempt is not local even if its hostname matches",
+    facts: stuckHolder({
+      files: { ...priorFailure, [LOCK]: lock({ launcherMachineId: OTHER_MACHINE, reservedAt: RESERVED_AT }) },
+      machineId: MACHINE,
+    }),
+    expected: kept(RUN, `it is owned by host ${HOST}, which cannot be checked from here`),
+  },
+  {
+    name: "an old failure cannot release a later supervisor still within its launch window",
+    facts: stuckHolder({ files: { ...priorFailure, [LEDGER]: ledger({ attempt: 2, ...STILL_LAUNCHING }) } }),
+    expected: { kind: "finalize", runId: RUN },
+  },
+  {
+    name: "a later attempt with a live supervisor cannot be released on an old failure",
+    facts: stuckHolder({ files: priorFailure, pids: { [SUPERVISOR]: "alive" } }),
+    expected: { kind: "finalize", runId: RUN },
+  },
+  {
+    name: "a later attempt whose child cannot be checked stays reserved",
+    facts: stuckHolder({ files: priorFailure, pids: { [CHILD]: "unknown" } }),
+    expected: { kind: "finalize", runId: RUN },
+  },
+  {
+    name: "a live publication claimant blocks recovery of a shadowed attempt",
+    facts: stuckHolder({
+      files: { ...priorFailure, [CLAIM]: JSON.stringify({ claimantPid: CLAIMANT }) },
+      pids: { [CLAIMANT]: "alive" },
+    }),
+    expected: { kind: "none" },
   },
   {
     name: "a dead launcher still inside the launch window",

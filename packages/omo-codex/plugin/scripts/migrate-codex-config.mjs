@@ -1,8 +1,5 @@
 #!/usr/bin/env node
 
-import { mkdir, readFile, writeFile } from "node:fs/promises"
-import { dirname } from "node:path"
-
 import { isCliEntry } from "./entry-guard.mjs"
 import { FALLBACK_CATALOG, readModelCatalog } from "./migrate-codex-config/catalog.mjs"
 import { configPaths } from "./migrate-codex-config/config-paths.mjs"
@@ -18,6 +15,7 @@ import {
 } from "./migrate-codex-config/root-settings.mjs"
 import { readState, resolveStatePath, writeState } from "./migrate-codex-config/state.mjs"
 import { ensureSubagentConcurrencyLimit } from "./migrate-codex-config/subagent-limit-guard.mjs"
+import { ensureOwnerOnly, readConfig, writeConfig } from "./migrate-codex-config/write-config.mjs"
 
 export { readModelCatalog } from "./migrate-codex-config/catalog.mjs"
 
@@ -54,6 +52,8 @@ export async function migrateCodexConfig({
       managed: result.managed,
     }
   }
+  // The first path is the Codex home's own config; a project's config keeps the mode its project gave it.
+  ensureOwnerOnly(paths[0])
   await writeState(statePath, nextState)
   return { changed, modeChanged }
 }
@@ -68,7 +68,7 @@ export async function migrateConfigFile(
     requireSessionModel = false,
   } = {},
 ) {
-  const before = await readConfig(configPath)
+  const before = readConfig(configPath)
   const decision = shouldApplyCatalog(before, catalog, previousState)
 
   let config = before
@@ -105,10 +105,7 @@ export async function migrateConfigFile(
 
   const changed =
     reasoningApplied || multiAgentChanged || multiAgentModeChanged || context7PlaceholderChanged || subagentLimitChanged
-  if (changed) {
-    await mkdir(dirname(configPath), { recursive: true })
-    await writeFile(configPath, `${config.trimEnd()}\n`)
-  }
+  if (changed) writeConfig(configPath, `${config.trimEnd()}\n`)
 
   const written = decision.apply ? catalog.current : readRootSettings(config)
   const managed = decision.apply ? true : decision.managed
@@ -138,15 +135,6 @@ function matchesProfile(current, profile) {
 
 function isRecord(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value)
-}
-
-async function readConfig(configPath) {
-  try {
-    return await readFile(configPath, "utf8")
-  } catch (error) {
-    if (error instanceof Error && "code" in error && error.code === "ENOENT") return ""
-    throw error
-  }
 }
 
 if (isCliEntry(import.meta.url)) {

@@ -1,6 +1,6 @@
 // allow: SIZE_OK - hook injector tests share one transcript/session harness for duplicate-injection cases; this release adds narrow regressions and future growth should split by trigger route.
 
-import { describe, it, expect, beforeEach, afterEach, vi } from "bun:test"
+import { describe, it, expect, beforeEach, afterEach, spyOn, vi } from "bun:test"
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { tmpdir } from "node:os"
@@ -13,6 +13,7 @@ import {
   generatePartId,
   injectHookMessage,
 } from "./injector"
+import * as storage from "../../shared/opencode-storage-detection"
 import { getCompactionPartStorageDir } from "../../shared/compaction-marker"
 import { unsafeTestValue } from "../../../../../test-support/unsafe-test-value"
 
@@ -21,10 +22,10 @@ import { unsafeTestValue } from "../../../../../test-support/unsafe-test-value"
 const mockIsSqliteBackend = vi.fn()
 const tempDirs: string[] = []
 
-vi.mock("../../shared/opencode-storage-detection", () => ({
-  isSqliteBackend: mockIsSqliteBackend,
-  resetSqliteBackendCache: () => {},
-}))
+beforeEach(() => {
+  mockIsSqliteBackend.mockReturnValue(false)
+  spyOn(storage, "isSqliteBackend").mockImplementation(mockIsSqliteBackend)
+})
 
 //#endregion
 

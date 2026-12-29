@@ -355,7 +355,7 @@ test("one host missing the listing deadline cannot turn its claimed session inac
     const refusal = (await send.execute("send", args, undefined, undefined, undefined as never)).details.result
     expect(refusal).toMatchObject({
       kind: "error",
-      error: { code: "host_unavailable", details: { retry: true, reason: "host_not_answering" } },
+      error: { code: "device_unavailable", details: { retry: true, reason: "host_not_answering" } },
     })
     expect(await store.backlogs(["slow"])).toEqual(before)
     expect(wakes).toBe(0)

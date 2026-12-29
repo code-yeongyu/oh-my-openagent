@@ -89,6 +89,17 @@ describe("capabilities across releases", () => {
     expect([isDesktopCapabilities(capabilities), isDesktopCapabilities(newer)]).toEqual([true, true])
   })
 
+  it("accepts explicit lock states but rejects an invalid marker", () => {
+    const states = ["locked", "unlocked", "unknown", "invalid", false]
+    expect(states.map((screenLockState) => isDesktopCapabilities({ ...capabilities, screenLockState }))).toEqual([
+      true,
+      true,
+      true,
+      false,
+      false,
+    ])
+  })
+
   it("rejects mistyped interventionWatch or displayAsleep", () => {
     const wrong = [
       { ...capabilities, interventionWatch: true },

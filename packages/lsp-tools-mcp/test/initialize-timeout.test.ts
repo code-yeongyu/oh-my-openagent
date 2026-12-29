@@ -89,44 +89,52 @@ describe("LspClientConnection timeouts", () => {
 		rmSync(root, { recursive: true, force: true });
 	});
 
-	it("#given initialize response slower than the request timeout #when initialize runs #then it succeeds within the initialize timeout", {
-		timeout: 10_000,
-	}, async () => {
-		// given
-		const connection = new TestConnection(root, fakeServer(600), {
-			requestTimeoutMs: 150,
-			initializeTimeoutMs: 5_000,
-		});
-		connections.push(connection);
-		await connection.start();
+	it(
+		"#given initialize response slower than the request timeout #when initialize runs #then it succeeds within the initialize timeout",
+		{
+			timeout: 10_000,
+		},
+		async () => {
+			// given
+			const connection = new TestConnection(root, fakeServer(600), {
+				requestTimeoutMs: 150,
+				initializeTimeoutMs: 5_000,
+			});
+			connections.push(connection);
+			await connection.start();
 
-		// when / then
-		await expect(connection.initialize()).resolves.toBeUndefined();
-	});
+			// when / then
+			await expect(connection.initialize()).resolves.toBeUndefined();
+		},
+	);
 
-	it("#given an unanswered request after initialize #when the request runs #then it times out at the injected request timeout", {
-		timeout: 5_000,
-	}, async () => {
-		// given
-		const connection = new TestConnection(root, fakeServer(0), {
-			requestTimeoutMs: 150,
-			initializeTimeoutMs: 5_000,
-		});
-		connections.push(connection);
-		await connection.start();
-		await connection.initialize();
+	it(
+		"#given an unanswered request after initialize #when the request runs #then it times out at the injected request timeout",
+		{
+			timeout: 5_000,
+		},
+		async () => {
+			// given
+			const connection = new TestConnection(root, fakeServer(0), {
+				requestTimeoutMs: 150,
+				initializeTimeoutMs: 5_000,
+			});
+			connections.push(connection);
+			await connection.start();
+			await connection.initialize();
 
-		// when
-		const startedAt = Date.now();
-		const request = connection.request("textDocument/hover", {
-			textDocument: { uri: "file:///unanswered.fake" },
-			position: { line: 0, character: 0 },
-		});
+			// when
+			const startedAt = Date.now();
+			const request = connection.request("textDocument/hover", {
+				textDocument: { uri: "file:///unanswered.fake" },
+				position: { line: 0, character: 0 },
+			});
 
-		// then
-		await expect(request).rejects.toThrow(LspRequestTimeoutError);
-		expect(Date.now() - startedAt).toBeLessThan(2_000);
-	});
+			// then
+			await expect(request).rejects.toThrow(LspRequestTimeoutError);
+			expect(Date.now() - startedAt).toBeLessThan(2_000);
+		},
+	);
 
 	it("#given a server that requires initialized params #when initialize completes #then subsequent requests succeed", async () => {
 		// given

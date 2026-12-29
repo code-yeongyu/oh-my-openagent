@@ -15,14 +15,14 @@ import { type MalformedLineHandler, RpcProtocolClient } from "./rpc/protocol-cli
 import { type RpcSpawnDescriptor, buildRpcSpawn } from "./rpc/spawn"
 import { discardUnstartedRpcHandle } from "./rpc/start-cleanup"
 import { readProcessTreeCpuSeconds } from "../platform/process-tree-cpu"
+import { type StartupBounds, engineAcceptsFallbackChain, withDeadline, withStartupProgress } from "./rpc/startup-bounds"
+import { applyProcessModelScope } from "./rpc/model-scope"
 import { createTaskRecordStore } from "../store"
 import { InputUncertainError } from "./input-effects"
 import type { ChildDialogForwarder } from "./child-dialogs/forwarder"
 import { ChildParentLink, type ParentPermissionMode } from "./parent-link"
 
 const DEFAULT_HEARTBEAT_INTERVAL_MS = 10_000
-/** senpi capability: a single-session `--mode rpc` process accepts `set_retry_fallback` before its first turn. */
-const RETRY_FALLBACK_COMMAND_CAPABILITY = "retry_fallback_command"
 /** How long a child's start waits for the engine to answer its fallback chain before the start fails. */
 const DEFAULT_FALLBACK_CHAIN_DEADLINE_MS = 10_000
 // #13165: the engine's cold start (spawn until it answers get_protocol_info) is bounded by its CPU progress, not by
@@ -32,8 +32,6 @@ const DEFAULT_FALLBACK_CHAIN_DEADLINE_MS = 10_000
 const DEFAULT_STARTUP_STALL_MS = 10_000
 const DEFAULT_STARTUP_CPU_CAP_S = 120
 const DEFAULT_STARTUP_OUTER_BOUND_MS = 10 * 60_000
-const STARTUP_SAMPLE_MS = 250
-const STARTUP_PROGRESS_EPSILON_S = 0.02
 
 export type RpcProcessRunnerOptions = {
   readonly terminateChild?: CreateRpcChildHandleOptions["terminateChild"]
@@ -146,10 +144,11 @@ export class RpcProcessRunner {
       // the resumed session is switched in and before the first prompt.
       await this.applyFallbackChain(client, spec, child.pid)
       resume = spec.resumeSessionPath === undefined ? undefined : client.switchSession(spec.resumeSessionPath)
+      if (resume !== undefined) await resume
+      await applyProcessModelScope(client, spec)
       if (resume === undefined) {
         await handle.startInitialPrompt(spec.prompt)
       } else {
-        await resume
         await handle.reconcileInputs?.()
       }
     } catch (error) {
@@ -273,82 +272,6 @@ export class RpcProcessRunner {
       return { refused: `refused: ${error instanceof Error ? error.message : String(error)}` }
     }
   }
-}
-
-interface StartupBounds {
-  readonly stallMs: number
-  readonly cpuCapS: number
-  readonly outerBoundMs: number
-  readonly readCpuSeconds: (pid: number) => number | null
-}
-
-// Races the engine's first answer against its boot's progress. Resolves with the answer, or with a startup failure
-// that names the bound that ended the wait.
-async function withStartupProgress<T>(
-  work: Promise<T>,
-  pid: number | undefined,
-  bounds: StartupBounds,
-  expired: AbortController,
-): Promise<T | { readonly startup: string }> {
-  let sampler: ReturnType<typeof setInterval> | undefined
-  let outer: ReturnType<typeof setTimeout> | undefined
-  const bounded = new Promise<{ readonly startup: string }>((resolve) => {
-    const fail = (startup: string) => {
-      expired.abort()
-      resolve({ startup })
-    }
-    outer = setTimeout(
-      () => fail(`no answer within the ${bounds.outerBoundMs} ms startup outer bound`),
-      bounds.outerBoundMs,
-    )
-    if (pid === undefined) return
-    let lastCpu = -1
-    let lastAdvance = Date.now()
-    sampler = setInterval(() => {
-      const cpu = bounds.readCpuSeconds(pid)
-      if (cpu === null) return
-      if (cpu > bounds.cpuCapS) {
-        fail(
-          `the engine used ${cpu.toFixed(1)} s of CPU starting up without answering, over the ${bounds.cpuCapS} s cap`,
-        )
-      } else if (cpu >= lastCpu + STARTUP_PROGRESS_EPSILON_S) {
-        lastCpu = cpu
-        lastAdvance = Date.now()
-      } else if (Date.now() - lastAdvance >= bounds.stallMs) {
-        fail(`the engine made no CPU progress for ${Math.round((Date.now() - lastAdvance) / 1000)} s before answering`)
-      }
-    }, STARTUP_SAMPLE_MS)
-  })
-  try {
-    return await Promise.race([work, bounded])
-  } finally {
-    clearInterval(sampler)
-    clearTimeout(outer)
-  }
-}
-
-async function withDeadline<T>(work: Promise<T>, ms: number, expired: AbortController): Promise<T | "timeout"> {
-  let timer: ReturnType<typeof setTimeout> | undefined
-  const deadline = new Promise<"timeout">((resolve) => {
-    timer = setTimeout(() => {
-      expired.abort()
-      resolve("timeout")
-    }, ms)
-  })
-  try {
-    return await Promise.race([work, deadline])
-  } finally {
-    clearTimeout(timer)
-  }
-}
-
-async function engineAcceptsFallbackChain(client: RpcProtocolClient): Promise<boolean> {
-  const response = await client.send({ type: "get_protocol_info" })
-  if (!response.success || response.command !== "get_protocol_info") return false
-  const data: unknown = response.data
-  const capabilities: unknown =
-    typeof data === "object" && data !== null ? Reflect.get(data, "capabilities") : undefined
-  return Array.isArray(capabilities) && capabilities.includes(RETRY_FALLBACK_COMMAND_CAPABILITY)
 }
 
 const ANSI_ESCAPE = /\u001B\[[0-?]*[ -/]*[@-~]/g

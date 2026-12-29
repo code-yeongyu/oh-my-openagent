@@ -1,0 +1,83 @@
+name: PR CI cleanup
+
+# Cancels the unfinished pull_request CI runs of pull requests that are closed or merged (#17413). Without this they stay
+# pending in ci-pr-macos-slot-{1,2,3} for hours, pushing `queue: max` past its 100-job admission cap (zero-second
+# failures), holding back open pull requests and keeping stale Windows matrices queued in the hosted runner pool.
+#
+# GitHub blocks pull_request_target on public repositories by default, so a workflow on that event never starts and tells
+# nobody (#17700). Every trigger here runs the same full sweep: the close event makes it prompt, the schedule covers what
+# that event cannot (forks and Dependabot get a read-only token, a conflicting pull request starts no workflow).
+on:
+  pull_request:
+    types: [closed]
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+
+permissions:
+  actions: write
+  pull-requests: read
+
+concurrency:
+  group: pr-ci-cleanup
+  cancel-in-progress: false
+
+jobs:
+  cancel:
+    name: Cancel CI runs of closed PRs
+    if: >-
+      github.repository == 'code-yeongyu/oh-my-openagent' &&
+      (github.event_name != 'pull_request' ||
+      (github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]'))
+    runs-on: ubuntu-26.04
+    # A few API calls; the 10-minute floor covers runner start.
+    timeout-minutes: 10
+    steps:
+      - name: Cancel unfinished CI runs whose PR is not open
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          work="$(mktemp -d)"
+          trap 'rm -rf "$work"' EXIT
+
+          # Runs before pull requests: a run listed here had its pull request open already, so a pull request opened
+          # during the sweep is never taken for a closed one.
+          for status in queued in_progress pending waiting requested; do
+            gh api --paginate "repos/${REPO}/actions/workflows/ci.yml/runs?event=pull_request&status=${status}&per_page=100"
+          done >"$work/runs.json"
+          gh api --paginate "repos/${REPO}/pulls?state=open&per_page=100" >"$work/open.json"
+
+          # A run whose head repository is gone cannot be matched to a pull request and is left alone.
+          jq -r '.workflow_runs[] | select(.event == "pull_request" and .status != "completed" and .head_repository != null)
+            | [.id, .head_repository.full_name, .head_branch] | @tsv' "$work/runs.json" | sort -u >"$work/runs"
+          jq -r '.[] | select(.head.repo != null) | "\(.head.repo.full_name):\(.head.ref)"' "$work/open.json" >"$work/open"
+
+          cancelled=0
+          while IFS=$'\t' read -r run_id head_repo branch; do
+            if grep -Fxq -- "${head_repo}:${branch}" "$work/open"; then continue; fi
+            # The paged list can miss a pull request while others close, so ask for this head before cancelling.
+            still_open="$(gh api --method GET "repos/${REPO}/pulls" -f state=open -f head="${head_repo%%/*}:${branch}" | jq 'length')"
+            if [ "$still_open" -ne 0 ]; then continue; fi
+            if gh api --method POST "repos/${REPO}/actions/runs/${run_id}/cancel" >/dev/null 2>"$work/err"; then
+              echo "cancelled CI run ${run_id} (${head_repo}:${branch})"
+              cancelled=$((cancelled + 1))
+            elif grep -q 'HTTP 409' "$work/err"; then
+              echo "CI run ${run_id} already completed"
+            else
+              cat "$work/err" >&2
+              exit 1
+            fi
+          done <"$work/runs"
+          echo "cancelled ${cancelled} of $(wc -l <"$work/runs") unfinished pull_request CI runs"
+
+      - name: Write job summary
+        if: always()
+        env:
+          STATUS: ${{ job.status }}
+        run: |
+          {
+            echo "## PR CI cleanup: ${STATUS}"
+            echo "- Cancelled the unfinished pull_request CI runs whose PR is closed or merged; the step log lists them."
+          } >> "$GITHUB_STEP_SUMMARY"

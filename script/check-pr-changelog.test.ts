@@ -5,19 +5,22 @@ import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { removeTreeSync } from "../test-support/remove-tree"
+import { remainingTestTime } from "../test-support/test-deadline"
 
 const runner = fileURLToPath(new URL("./check-pr-changelog.ts", import.meta.url))
 const changelog = "# Changelog\n\n## [Unreleased]\n\n## [5.1.44] - 2026-10-23\n\nPublished.\n"
 
-// #16022: on a loaded Windows runner one fixture git call ran into the 30 s test deadline, Bun killed it, and the
-// killed git still held the scratch repository, so a bare rmSync failed with EBUSY and the dir leaked (#9766).
+// #16022, #17219: on a loaded Windows runner a fixed 10 s child timeout fires ETIMEDOUT (status: null) while the test
+// itself still has time, or a fixture git call runs into the 30 s test deadline so Bun kills it and leaves an open
+// handle (EBUSY / leaked dir, #9766).
 // - The repository is removed when the test finishes, pass, fail or timeout, with the bounded retry for a
 //   handle a just-exited process still holds (removeTreeSync).
 // - Git runs without the runner's system config (Git for Windows turns on autocrlf, fscache and the credential
 //   manager there), with the identity in the environment instead of two `git config` spawns, and no stdin.
-// - Each call has its own deadline under the test's, so a stuck call fails as that command with git's stderr
-//   instead of an anonymous test timeout.
-const GIT_CALL_TIMEOUT_MS = 15_000
+// - Every child (fixture git and the gate CLI) is bounded by the test's own remaining budget (leaving the last 10%
+//   for a named failure and teardown), never a fixed stopwatch (#16703, #17219). spawnSync takes a whole number of
+//   milliseconds, and 0 would mean no bound at all.
+const childBudget = () => Math.max(1, Math.floor(remainingTestTime()))
 const gitEnv = {
   ...process.env,
   GIT_MASTER: "1",
@@ -39,7 +42,7 @@ function fixture() {
         encoding: "utf8",
         env: gitEnv,
         stdio: ["ignore", "pipe", "pipe"],
-        timeout: GIT_CALL_TIMEOUT_MS,
+        timeout: childBudget(),
         windowsHide: true,
       }).trim()
     } catch (error) {
@@ -131,22 +134,15 @@ describe("changelog gate CLI", () => {
     git("commit", "-qm", "PR change")
 
     // when: the workflow's real entry point evaluates this PR
-    const result = spawnSync(process.execPath, [runner], {
-      cwd: root,
-      encoding: "utf8",
-      timeout: 10_000,
-      env: {
-        ...gitEnv,
-        CHANGELOG_GATE_BASE: base,
-        CHANGELOG_GATE_BASE_REF: "",
-        CHANGELOG_GATE_PR: "7",
-        CHANGELOG_GATE_BRANCH: "feature/fixture",
-        CHANGELOG_GATE_ACTOR: "contributor",
-        CHANGELOG_GATE_LABELS: JSON.stringify(labels),
-        CHANGELOG_GATE_RELEASE: "0",
-        CHANGELOG_GATE_TITLE: "",
-        CHANGELOG_GATE_BODY: "",
-      },
+    const result = runGate(root, {
+      CHANGELOG_GATE_BASE: base,
+      CHANGELOG_GATE_PR: "7",
+      CHANGELOG_GATE_BRANCH: "feature/fixture",
+      CHANGELOG_GATE_ACTOR: "contributor",
+      CHANGELOG_GATE_LABELS: JSON.stringify(labels),
+      CHANGELOG_GATE_RELEASE: "0",
+      CHANGELOG_GATE_TITLE: "",
+      CHANGELOG_GATE_BODY: "",
     })
 
     // then: the process exit and emitted verdict agree
@@ -380,10 +376,16 @@ describe("changelog gate on an auto-revert branch", () => {
 })
 
 function runGate(cwd: string, env: Record<string, string>) {
-  return spawnSync(process.execPath, [runner], {
+  const result = spawnSync(process.execPath, [runner], {
     cwd,
     encoding: "utf8",
-    timeout: 10_000,
+    stdio: ["ignore", "pipe", "pipe"],
+    timeout: childBudget(),
+    windowsHide: true,
     env: { ...gitEnv, CHANGELOG_GATE_BASE_REF: "", CHANGELOG_GATE_LABELS: "[]", ...env },
   })
+  if (result.error) throw result.error
+  if (result.status === null)
+    throw new Error(`check-pr-changelog exited without status (signal=${result.signal ?? "none"}): ${result.stderr}`)
+  return result
 }

@@ -6,12 +6,14 @@ import type {
   RpcTransportGoneError,
 } from "@code-yeongyu/senpi"
 
+import type { ChildScopedModel } from "../../child-model-scope"
 import { loadSenpiBarrel, senpiProbeHost, senpiRpcClient, type SenpiHostProtocolInfo } from "../../lazy/senpi-barrel"
 import type { SenpiThinkingLevel } from "../../senpi/thinking-level"
 import { designatedChainOf } from "../designated-fallback-profile"
 import { personaPolicy, type PersonaPolicy } from "../rpc/persona-args"
 import type { RpcEntriesResult, RpcPersona, RpcSwitchSessionResult } from "../types"
 import { HostUnavailableError, TASK_DAEMON_PROTOCOL_VERSION, TASK_DAEMON_REQUIRED_CAPABILITIES } from "./daemon"
+import type { MessageTextOptions } from "../message-text"
 import type { HostRunHoldClient } from "./task-parent-wire"
 
 /**
@@ -37,12 +39,12 @@ export interface HostRpcClient extends HostRunHoldClient {
   sendExtensionUIResponse(response: RpcExtensionUIResponse): Promise<void>
   prompt(
     message: string,
-    options?: { streamingBehavior?: "steer" | "followUp"; clientMessageId?: string },
+    options?: { streamingBehavior?: "steer" | "followUp"; clientMessageId?: string } & MessageTextOptions,
   ): Promise<HostPromptDisposition>
   steer(
     message: string,
     images?: undefined,
-    recovery?: { clientMessageId?: string },
+    recovery?: { clientMessageId?: string; whenIdle?: "start" },
   ): Promise<HostQueuedInputDisposition>
   followUp(
     message: string,
@@ -60,6 +62,7 @@ export interface HostRpcClient extends HostRunHoldClient {
     patch: Readonly<Record<string, string | number | boolean | null>>,
     sessionId?: string,
   ): Promise<void>
+  setScopedModels(models: ChildScopedModel[]): Promise<void>
 }
 
 /** A session's own fallback policy, held in memory by the host (senpi `retry_fallback_profile`). */

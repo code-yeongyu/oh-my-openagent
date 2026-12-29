@@ -1,5 +1,7 @@
 import { createConnection, type Socket } from "node:net"
-import { StringDecoder } from "node:string_decoder"
+
+import { createJsonlLines } from "@oh-my-opencode/senpi-task/rpc-socket-client"
+
 import type { ThreadSocketConnect } from "../thread/live-surface-wire"
 import { engineCode, nextActionFor, remoteFailure } from "./codes"
 import type { RemoteFailure } from "./types"
@@ -48,20 +50,15 @@ export const probing =
         return Reflect.apply(write, self, args)
       },
     })
-    const decoder = new StringDecoder("utf8")
-    let buffer = ""
+    const lines = createJsonlLines()
     socket.on("data", (chunk: Buffer) => {
-      buffer += decoder.write(chunk)
-      const end = buffer.lastIndexOf("\n")
-      if (end < 0) return
-      for (const frame of framesOf(buffer.slice(0, end))) {
+      for (const frame of lines(chunk).flatMap(framesOf)) {
         const error = field(frame, "errorCode") ?? field(frame, "error")
         const text = typeof error === "string" ? error : ""
         const success = field(frame, "success") === true
         if (probe.answer === undefined && ids.has(field(frame, "id"))) probe.answer = { success, error: text }
         if (probe.refused === undefined && !success && sessionFrames.has(field(frame, "id"))) probe.refused = text
       }
-      buffer = buffer.slice(end + 1)
     })
     return socket
   }
@@ -91,7 +88,7 @@ function engineRefusal(text: string, self: string): RemoteFailure {
 
 /**
  * A call on this device's operator endpoint that threw, judged by its probe: an engine refusal maps as on the relay
- * leg; nothing changing written is host_unavailable (nothing ran); a changing frame written with no answer, or answered
+ * leg; nothing changing written is device_unavailable (nothing ran); a changing frame written with no answer, or answered
  * and then lost, may have run, so it is unconfirmed and uncertain.
  */
 export function wireFailure(probe: WireProbe, error: unknown, self: string, what: string): RemoteFailure {
@@ -100,7 +97,7 @@ export function wireFailure(probe: WireProbe, error: unknown, self: string, what
   if (probe.refused !== undefined) return engineRefusal(probe.refused, self)
   if (!probe.sent)
     return remoteFailure(
-      "host_unavailable",
+      "device_unavailable",
       `This device's omo host could not be reached, so nothing ran there (${reason}).`,
       "Start omo on this device, then retry.",
       { details: { device: self, reason } },

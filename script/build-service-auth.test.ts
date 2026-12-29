@@ -70,4 +70,30 @@ describe("the native auth bundle has exactly one generator (#12603)", () => {
     expect(outputs.filter((path) => !path.startsWith(plugin)).map((path) => relative(root, path))).toEqual([])
     expect(outputs.map((path) => relative(root, path))).not.toContain(BUNDLE)
   })
+
+  test("#given launcher-commands #when bundled for service-auth #then no typebox module is in it", async () => {
+    const built = await Bun.build({
+      entrypoints: [join(root, "packages/omo-native/launcher-commands.ts")],
+      target: "node",
+      format: "esm",
+      external: ["@code-yeongyu/senpi"],
+      metafile: true,
+      plugins: [
+        {
+          name: "public-omo-sdk",
+          setup(build) {
+            build.onResolve({ filter: /sdk\.ts$/ }, (args) => {
+              if (join(args.resolveDir, args.path) === join(root, "packages/omo-native/sdk.ts")) {
+                return { path: "omo-ai/sdk", external: true }
+              }
+            })
+          },
+        },
+      ],
+    })
+    expect(built.success).toBe(true)
+    const inputs = Object.keys(built.metafile?.inputs ?? {})
+    expect(inputs.length).toBeGreaterThan(0)
+    expect(inputs.filter((path) => /(?:^|[/\\])typebox(?:[@/\\]|$)/.test(path))).toEqual([])
+  })
 })

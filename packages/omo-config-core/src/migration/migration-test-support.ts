@@ -57,6 +57,12 @@ export class MemoryMigrationFileSystem implements MigrationFileSystem {
     return true
   }
 
+  linkSync(existingPath: string, newPath: string): void {
+    if (this.files.has(this.key(newPath))) throw fileError("EEXIST", `Already exists ${this.key(newPath)}`)
+    this.files.set(this.key(newPath), this.readFileSync(existingPath, "utf-8"))
+    this.operations.push(`link:${this.key(existingPath)}:${this.key(newPath)}`)
+  }
+
   renameSync(oldPath: string, newPath: string): void {
     const content = this.readFileSync(oldPath, "utf-8")
     this.files.set(this.key(newPath), content)

@@ -31,13 +31,19 @@
         "src/{index,cli,main}.{js,cjs,mjs,jsx,ts,cts,mts,tsx}",
         "**/*.{test,spec}.{js,cjs,mjs,jsx,ts,cts,mts,tsx}",
         "**/*.test-d.ts",
+        "scripts/qa/computer-eval-e2e.mjs",
+        "scripts/qa/computer-eval-extension.ts",
         "scripts/qa/fused-equivalence-e2e.mjs",
+        // run by path as live QA drivers whose scenario modules are unit-tested by team-e2e-isolation.test.ts
+        "scripts/qa/isolation-e2e.mjs",
+        "scripts/qa/task-tui-e2e.mjs",
         // run by path as the bunshin-ts eval SDK's live QA driver (scripts/qa/AGENTS.md)
         "scripts/qa/bunshin-ts-eval-sdk-qa.mjs",
         // run by path as computer-use v2 row 9's live macOS capture-consent and SkyLight measurement
         "scripts/qa/capture-consent-probe-macos.mjs",
         // run by path from .github/workflows/desktop-bench.yml as computer-use v2 row 38's base-vs-head latency bench
         "scripts/qa/cu-eval/bench.mjs",
+        "src/components/builtin-mcps/runtime.ts",
         "src/components/claim-receipt/runtime.ts",
         "src/components/computer-use/runtime.ts",
         "src/components/device-service/runtime.ts",
@@ -52,6 +58,7 @@
         "src/components/memory/index-engine.fixture.ts",
         "src/components/memory/index-observer.fixture.ts",
         "src/components/memory/index-selection.fixture.ts",
+        "src/components/memory/session-window-retention.fixture.ts",
         "src/components/thread/caller-stall-host.fixture.ts",
         "src/components/memory/kibitzer/tools/test-support.ts",
         // the recover RPC harness (#15212): a test-support module, so knip's test plugin would leave its exports unchecked
@@ -146,10 +153,6 @@
         "scripts/qa/gateway-acceptance-trace.mjs",
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
         "scripts/qa/git-master-attribution-e2e.mjs",
-        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
-        "scripts/qa/isolation-e2e-scenarios.mjs",
-        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
-        "scripts/qa/isolation-e2e.mjs",
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
         "scripts/qa/kernel-tools-python-e2e.mjs",
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
@@ -355,10 +358,6 @@
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
         "scripts/qa/task-terminal-provider-error-qa.mjs",
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
-        "scripts/qa/task-tui-e2e.mjs",
-        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
-        "scripts/qa/task-tui-scenarios.mjs",
-        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
         "scripts/qa/team-delete-6413-qa.mjs",
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
         "scripts/qa/team-e2e-mock-provider.ts",
@@ -466,6 +465,8 @@
         "src/components/memory/worker/__fixtures__/supervisor-runtime-env.mjs",
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
         "src/components/memory/worker/__fixtures__/supervisor-slot-child.ts",
+        // spawned by path as the supervisor in supervisor-stderr-diagnostics.test.ts
+        "src/components/memory/worker/__fixtures__/supervisor-stderr-before-outcome.ts",
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
         "src/components/memory/worker/__fixtures__/supervisor-taskkill.ts",
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
@@ -482,6 +483,8 @@
         "src/components/thread/gateway/store-worker.ts",
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
         "src/components/thread/gateway/testing/extension-sdk-smoke.mjs",
+        // run as a child process by bundled-config-loader.test.ts, never imported
+        "src/extension/testing/bundled-config-loader-probe.ts",
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
         "src/extension/__fixtures__/cold-pi-tui-probe.ts",
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
@@ -511,6 +514,8 @@
   "preExistingExports": {
     // pre-existing at origin dev 4686e425b5: unused export(s) REASON, TARGET_TITLE, jsonLines, auditActions, sessionFiles, toolResults
     "packages/omo-senpi/scripts/qa/computer-control-live-macos-scenarios.mjs": ["sessionFiles"],
+    // Senpi loads this extension by path (senpi -e) in scripts/qa/computer-eval-e2e.mjs
+    "packages/omo-senpi/scripts/qa/computer-eval-extension.ts": ["default"],
     // pre-existing at origin dev 4686e425b5: unused export(s) EXPECTED_EXPLORE_TOOL_ALLOW, EXPLORE_PERSONA_SENTINEL, EXPLORE_TASK_SENTINEL, analyzeCuratedSandboxFiles
     "packages/omo-senpi/scripts/qa/curated-agents-e2e-analysis.mjs": ["EXPECTED_EXPLORE_TOOL_ALLOW", "EXPLORE_PERSONA_SENTINEL", "EXPLORE_TASK_SENTINEL", "analyzeCuratedSandboxFiles"],
     // pre-existing at origin dev 4686e425b5: unused export(s) registerFixture
@@ -540,7 +545,7 @@
     // pre-existing at origin dev 4686e425b5: unused export(s) daemonStatus, observeDaemon, parentArgv, readTaskRecords, psSnapshot, perChildRpcProcesses, globalModeRpcCount, childPids, socketInode, cleanupScenario
     "packages/omo-senpi/scripts/qa/task-host-e2e-process.mjs": ["daemonStatus", "observeDaemon", "parentArgv", "readTaskRecords", "psSnapshot", "perChildRpcProcesses", "globalModeRpcCount", "childPids", "socketInode", "cleanupScenario"],
     // pre-existing at origin dev 4686e425b5: unused export(s) DELETED_CHILD_ENV, CREDENTIAL_FILES, WATCHED_FILES, credentialDigest, realAgentDigests, changedRealAgentFiles, createRunRoot, writeOmoConfig, writeMockScript
-    "packages/omo-senpi/scripts/qa/task-host-e2e-sandbox.mjs": ["DELETED_CHILD_ENV", "CREDENTIAL_FILES", "WATCHED_FILES", "credentialDigest", "realAgentDigests", "changedRealAgentFiles", "createRunRoot", "writeOmoConfig", "writeMockScript"],
+    "packages/omo-senpi/scripts/qa/task-host-e2e-sandbox.mjs": ["CREDENTIAL_FILES", "WATCHED_FILES", "credentialDigest", "realAgentDigests", "changedRealAgentFiles", "createRunRoot", "writeOmoConfig", "writeMockScript"],
     // pre-existing at origin dev 4686e425b5: unused export(s) SECTIONS, REQUIRED_SAMPLES, CONTROL_ONLY_ROWS, nullCells
     "packages/omo-senpi/scripts/qa/task-host-e2e-shard-cost-eval.mjs": ["SECTIONS", "REQUIRED_SAMPLES", "CONTROL_ONLY_ROWS", "nullCells"],
     // pre-existing at origin dev 4686e425b5: unused export(s) STATUS_ALL_FIELDS, footprintMb, sampleEndpoint, totalOf, settle
@@ -571,8 +576,8 @@
     "packages/omo-senpi/scripts/qa/task-rpc-e2e-helpers.mjs": ["CREDENTIAL_FILES", "digestCredentialFiles", "childSessionJsonlExists", "analyzeRpcRouting", "analyzeSpawn", "eventsMentionSteerAck", "statusSnapshots", "recordRpcChildPids"],
     // pre-existing at origin dev 4686e425b5: unused export(s) runOne
     "packages/omo-senpi/scripts/qa/task-rpc-reconcile-batch.mjs": ["runOne"],
-    // pre-existing at origin dev 4686e425b5: unused export(s) toolResults, runtimeRootDir, taskEventText, buildMessage
-    "packages/omo-senpi/scripts/qa/team-e2e-support.mjs": ["toolResults", "runtimeRootDir", "taskEventText", "buildMessage"],
+    // pre-existing at origin dev 4686e425b5: unused export(s) toolResults, taskEventText, buildMessage
+    "packages/omo-senpi/scripts/qa/team-e2e-support.mjs": ["toolResults", "taskEventText", "buildMessage"],
     // pre-existing at origin dev 4686e425b5: unused export(s) TELEMETRY_OPT_OUT_ENV
     "packages/omo-senpi/scripts/qa/telemetry-opt-out-env.mjs": ["TELEMETRY_OPT_OUT_ENV"],
     // pre-existing at origin dev 4686e425b5: unused export(s) RUNTIME, RUNTIME_ENTRY
@@ -619,8 +624,8 @@
     "packages/omo-senpi/src/components/feedback/index.ts": ["FEEDBACK_UNAVAILABLE"],
     // pre-existing at origin dev 4686e425b5: unused export(s) FEEDBACK_RUNTIME_ARTIFACT, createFeedbackRuntimeLoader
     "packages/omo-senpi/src/components/feedback/runtime-loader.ts": ["FEEDBACK_RUNTIME_ARTIFACT", "createFeedbackRuntimeLoader"],
-    // pre-existing at origin dev 4686e425b5: unused export(s) FEEDBACK_REDACTOR_VERSION, FEEDBACK_IDEMPOTENCY_KEY
-    "packages/omo-senpi/src/components/feedback/submit.ts": ["FEEDBACK_REDACTOR_VERSION", "FEEDBACK_IDEMPOTENCY_KEY"],
+    // pre-existing at origin dev 4686e425b5: unused export(s) FEEDBACK_REDACTOR_VERSION
+    "packages/omo-senpi/src/components/feedback/submit.ts": ["FEEDBACK_REDACTOR_VERSION"],
     // pre-existing at origin dev 4686e425b5: unused export(s) DEFAULT_COMMIT_FOOTER
     "packages/omo-senpi/src/components/git-master/directive.ts": ["DEFAULT_COMMIT_FOOTER"],
     // pre-existing at origin dev 4686e425b5: unused export(s) AdvisorFakeExtensionAPI
@@ -669,8 +674,8 @@
     "packages/omo-senpi/src/components/memory/kibitzer/sidecar.test-support.ts": ["branchOf", "manualTimers"],
     // pre-existing at origin dev 4686e425b5: unused export(s) KIBITZER_REJECTED_AFTER_WAKES
     "packages/omo-senpi/src/components/memory/kibitzer/sidecar.ts": ["KIBITZER_REJECTED_AFTER_WAKES"],
-    // pre-existing at origin dev 4686e425b5: unused export(s) DEFAULT_KIBITZER_TOOL_CAPS, createSessionBranchSnapshot, HIDDEN_SESSION_CUSTOM_TYPES
-    "packages/omo-senpi/src/components/memory/kibitzer/tools/index.ts": ["DEFAULT_KIBITZER_TOOL_CAPS", "createSessionBranchSnapshot", "HIDDEN_SESSION_CUSTOM_TYPES"],
+    // pre-existing at origin dev 4686e425b5: unused export(s) DEFAULT_KIBITZER_TOOL_CAPS, HIDDEN_SESSION_CUSTOM_TYPES
+    "packages/omo-senpi/src/components/memory/kibitzer/tools/index.ts": ["DEFAULT_KIBITZER_TOOL_CAPS", "HIDDEN_SESSION_CUSTOM_TYPES"],
     // pre-existing at origin dev 4686e425b5: unused export(s) IDENTITY, AUTHOR
     "packages/omo-senpi/src/components/memory/kibitzer/tools/test-support.ts": ["IDENTITY", "AUTHOR"],
     // pre-existing at origin dev 4686e425b5: unused export(s) KIBITZER_TELEMETRY_OBSERVERS_KEY
@@ -703,8 +708,6 @@
     "packages/omo-senpi/src/components/memory/palace/template.ts": ["PALACE_DATA_ELEMENT_ID"],
     // pre-existing at origin dev 4686e425b5: unused export(s) PROJECT_MEMORY_RECALL_MAX_PROJECTS, formatProjectMemoryNudge
     "packages/omo-senpi/src/components/memory/project-memory-nudge.ts": ["PROJECT_MEMORY_RECALL_MAX_PROJECTS", "formatProjectMemoryNudge"],
-    // pre-existing at origin dev 4686e425b5: unused export(s) RECALL_TEXT_WINDOW, userText
-    "packages/omo-senpi/src/components/memory/recall-session-read.ts": ["RECALL_TEXT_WINDOW", "userText"],
     // pre-existing at origin dev 4686e425b5: unused export(s) ROLLOUTS_DESCRIPTION, ROLLOUTS_BODY
     "packages/omo-senpi/src/components/memory/recall-wiring.test-support.ts": ["ROLLOUTS_DESCRIPTION", "ROLLOUTS_BODY"],
     // pre-existing at origin dev 4686e425b5: unused export(s) DEFAULT_RECEIPTS_PORT
@@ -773,8 +776,8 @@
     "packages/omo-senpi/src/components/task/category-unavailable-warning.ts": ["categoryUnavailableText"],
     // pre-existing at origin dev 4686e425b5: unused export(s) admitAdapter
     "packages/omo-senpi/src/components/task/engine.ts": ["admitAdapter"],
-    // pre-existing at origin dev 4686e425b5: unused export(s) livenessDeliveryKeys, livenessDeliveryKeysFromSessionText, livenessContent
-    "packages/omo-senpi/src/components/task/member-liveness.ts": ["livenessDeliveryKeys", "livenessDeliveryKeysFromSessionText", "livenessContent"],
+    // pre-existing at origin dev 4686e425b5: unused export(s) livenessDeliveryKeys, livenessContent
+    "packages/omo-senpi/src/components/task/member-liveness.ts": ["livenessDeliveryKeys", "livenessContent"],
     // pre-existing at origin dev 4686e425b5: unused export(s) INHERITED_SHARD_OWNER, sessionShardIdentity
     "packages/omo-senpi/src/components/task/shard-routing.ts": ["INHERITED_SHARD_OWNER", "sessionShardIdentity"],
     // pre-existing at origin dev 4686e425b5: unused export(s) buildWidgetRows
@@ -864,8 +867,6 @@
     "packages/omo-senpi/src/components/x-search/tool.ts": ["X_SEARCH_TOOL_NAME", "X_SEARCH_MODEL_ENV", "X_SEARCH_TOOL_DESCRIPTION"],
     // pre-existing at origin dev 4686e425b5: unused export(s) agentToolkit, toolkitContextFromEnv, ULW_LOOP_MANIFEST, ULW_LOOP_OPERATIONS, SDK_VERSION
     "packages/omo-senpi/src/extension/agent-toolkit-sdk.ts": ["agentToolkit", "toolkitContextFromEnv", "ULW_LOOP_MANIFEST", "ULW_LOOP_OPERATIONS", "SDK_VERSION"],
-    // pre-existing at origin dev 4686e425b5: unused export(s) FIRST_PAINT_BACKSTOP_MS
-    "packages/omo-senpi/src/extension/startup-deferral.ts": ["FIRST_PAINT_BACKSTOP_MS"],
     // sdk.test.ts now imports this thread SDK entry (it was an unused file, #14067); readSessionFacts is read by
     // `omo host status --all` (omo-native bin/lib/host-status.js) through the built plugin/runtime/thread-sdk/sdk.js, and
     // processAccountId by `omo thread` (omo-native bin/lib/thread.js) the same way, for its cli:<account> principal (#15571)

@@ -1,4 +1,15 @@
-import * as yaml from "js-yaml"
+import { createRequire } from "node:module"
+import type * as YamlNS from "js-yaml"
+
+let cachedYaml: typeof YamlNS | undefined
+function loadYaml(): typeof YamlNS {
+  if (cachedYaml === undefined) {
+    cachedYaml = (
+      typeof require === "function" ? require("js-yaml") : createRequire(import.meta.url)("js-yaml")
+    ) as typeof YamlNS
+  }
+  return cachedYaml
+}
 
 export type FrontmatterMode = "default" | "rule"
 
@@ -45,6 +56,7 @@ export function parseFrontmatter<T = Record<string, unknown>>(
 
   try {
     // Use JSON_SCHEMA for security - prevents code execution via YAML tags
+    const yaml = loadYaml()
     const parsed = yaml.load(yamlContent, { schema: yaml.JSON_SCHEMA })
     const data = (parsed ?? {}) as T
     return { data, body, hadFrontmatter: true, parseError: false }

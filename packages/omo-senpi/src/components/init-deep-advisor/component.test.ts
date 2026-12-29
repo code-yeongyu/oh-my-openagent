@@ -47,7 +47,7 @@ describe("createInitDeepAdvisorComponent", () => {
           {
             message: {
               customType: "omo-init-deep-advisor:run",
-              content: expect.stringContaining("Read the init-deep skill at"),
+              content: expect.stringContaining("Read the built-in `init-deep` skill"),
               display: false,
             },
             options: { triggerTurn: true, deliverAs: "followUp" },
@@ -176,12 +176,13 @@ describe("createInitDeepAdvisorComponent", () => {
       {
         message: {
           customType: "omo-init-deep-advisor:run",
-          content: expect.stringContaining("Read the init-deep skill at"),
+          content: expect.stringContaining("`init-deep`"),
           display: false,
         },
         options: { triggerTurn: true, deliverAs: "followUp" },
       },
     ])
+    expect(pi.messages[0]?.message.content).not.toContain("SKILL.md")
   })
 
   for (const excluded of ["preview", "worker", "extension", "delivery", "headless"] as const) {

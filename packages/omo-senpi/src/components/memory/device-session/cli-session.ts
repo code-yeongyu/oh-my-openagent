@@ -29,8 +29,11 @@ export function engineDeviceService(
   log?: (line: string) => void,
 ): HeldCredentialRelay {
   return {
-    readopt: async (credential) =>
-      (await handDeviceKeys({ stateDir, connect, credential, when: "not_adopted", log })) !== "not_running",
+    readopt: async (credential) => {
+      // Handled means a running service took it; an unreachable endpoint is checked again on the next resolve.
+      const outcome = await handDeviceKeys({ stateDir, connect, credential, when: "not_adopted", log })
+      return outcome === "adopted" || outcome === "already_adopted"
+    },
     forget: async () => {
       await forgetDeviceService({ stateDir, connect, log })
     },

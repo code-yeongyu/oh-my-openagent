@@ -91,6 +91,8 @@ function scheduledRunners(file: string, github: Record<string, unknown>, fullMat
           run_tests: "true",
           linux_runner: ciModeRunner(file, github, "linux_runner"),
           macos_runner: ciModeRunner(file, github, "macos_runner"),
+          macos_15_runner: ciModeRunner(file, github, "macos_15_runner"),
+          windows_runner: ciModeRunner(file, github, "windows_runner"),
           light_runner: ciModeRunner(file, github, "light_runner"),
         },
       },
@@ -238,7 +240,15 @@ describe("#given the platform jobs that have no ubuntu leg (native binary parity
     ["senpi-tests-windows", "windows_matrix"],
   ])("#then %s is skipped outside heavy validation and its %s flag (#16737)", (name, flag) => {
     const condition = String(job("ci.yml", name)["if"])
-    expect(condition).toBe(`needs.ci-mode.outputs.run_heavy == 'true' && needs.ci-mode.outputs.${flag} == 'true'`)
+    if (name === "native-binary-parity") {
+      expect(condition).toContain("always()")
+      expect(condition).toContain("!cancelled()")
+      expect(condition).toContain("needs.ci-mode.outputs.run_heavy == 'true'")
+      expect(condition).toContain("needs.ci-mode.outputs.full_matrix == 'true'")
+      expect(condition).toContain("needs.macos-combined-3.result != 'cancelled'")
+    } else {
+      expect(condition).toBe(`needs.ci-mode.outputs.run_heavy == 'true' && needs.ci-mode.outputs.${flag} == 'true'`)
+    }
   })
 })
 
@@ -291,9 +301,7 @@ describe("#given the path-filtered workflows that also run macOS/Windows on dev 
   })
 })
 
-// #16412: every trusted event of this repository (a push, a dispatch, a pull request from one of its branches) runs the
-// Linux legs on InstaBox; a fork pull request, and a fork's own push runs, stay GitHub-hosted. Security contract: fork code
-// must never reach a dedicated runner. ci-runner-placement.test.ts holds every workflow to the same predicate.
+// Routine Linux checks always use pinned hosted Ubuntu; the release dispatch is tested separately.
 describe("#given the heavy Linux jobs routed by ci-mode's linux_runner", () => {
   const testLinux = (github: Record<string, unknown>) =>
     scheduledRunners("ci.yml", github, "false").filter((runner) => runner.startsWith("test-linux:"))
@@ -303,8 +311,8 @@ describe("#given the heavy Linux jobs routed by ci-mode's linux_runner", () => {
     ["a dev push", push],
     ["a master push", { ...push, ref: "refs/heads/master" }],
     ["a dispatch on dev", { ...push, event_name: "workflow_dispatch" }],
-  ])("#then %s runs them on InstaBox", (_name, github) => {
-    expect(new Set(testLinux(github))).toEqual(new Set(["test-linux: instabox-large"]))
+  ])("#then %s runs them on GitHub-hosted Ubuntu", (_name, github) => {
+    expect(new Set(testLinux(github))).toEqual(new Set(["test-linux: ubuntu-26.04"]))
   })
 
   test.each([
@@ -339,12 +347,15 @@ describe("#given the heavy Linux jobs routed by ci-mode's linux_runner", () => {
 
 describe("#given production Cloudflare Workers and R2 deploys", () => {
   const repositoryGuard = `github.repository == '${REPOSITORY}'`
+  // #16412: a Worker is built on hosted Ubuntu without the key; only the deploy, from the build's archive by sha256, holds it,
+  // on a hosted job. `inputs.dry_run` proves that path without the token and must keep the keyed job from running.
   const worker = {
     environment: "omo-production",
-    guard: repositoryGuard,
-    command: /^\s*bunx (wrangler|opennextjs-cloudflare) deploy\b/m,
+    guard: `${repositoryGuard} && inputs.dry_run != true`,
+    command: /^\s*bash \.github\/scripts\/cloudflare-worker-bundle\.sh deploy\b/m,
     credentials: { CLOUDFLARE_API_TOKEN: `\${{ secrets.CLOUDFLARE_API_TOKEN }}` },
     count: 1,
+    hosted: true,
   }
   // The R2 release-bucket key is a deploy credential: those jobs run on a literal hosted Ubuntu label (#16569).
   const channel = {
@@ -359,18 +370,12 @@ describe("#given production Cloudflare Workers and R2 deploys", () => {
     count: 1,
   }
   const deployJobs = [
-    ["web-deploy.yml", "deploy", { ...worker, guard: `${repositoryGuard} && github.ref != 'refs/heads/master'` }],
-    ["get-worker-deploy.yml", "deploy", worker],
     [
-      "cutover-target-deploy.yml",
+      "web-deploy.yml",
       "deploy",
-      {
-        ...worker,
-        environment: "cutover-target",
-        credentials: { CLOUDFLARE_API_TOKEN: `\${{ secrets.CF_DEST_API_TOKEN }}` },
-        count: 2,
-      },
+      { ...worker, guard: `${repositoryGuard} && github.ref != 'refs/heads/master' && inputs.dry_run != true` },
     ],
+    ["get-worker-deploy.yml", "deploy", worker],
     [
       "installer-mirror.yml",
       "mirror",
@@ -397,9 +402,39 @@ describe("#given production Cloudflare Workers and R2 deploys", () => {
     const label = definition["runs-on"]
     return typeof label === "string" && /^instabox-(small|medium|large)$/.test(label)
   }
+  // A keyed Worker deploy runs on a pinned hosted image and installs nothing from the repository.
+  const onMinimalHosted = (definition: Record<string, unknown>) => {
+    const label = definition["runs-on"]
+    const steps = Array.isArray(definition.steps) ? definition.steps.filter(isRecord) : []
+    return (
+      typeof label === "string" &&
+      /^ubuntu-\d+\.\d+$/.test(label) &&
+      steps.every(({ run }) => !/\b(?:bun|npm|pnpm|yarn)\s+(?:install|ci|i|run)\b/.test(String(run ?? "")))
+    )
+  }
+
+  // A reusable workflow must name the secrets it reads under on.workflow_call.secrets for its caller to pass them
+  // (#16794). Such a declaration holds names and `required`/`description` only, no value, so it is not a credential
+  // reference; anything else in it (an expression, a default) still counts.
+  const withoutSecretDeclarations = (globals: Record<string, unknown>) => {
+    const on = globals.on
+    if (!isRecord(on) || !isRecord(on.workflow_call) || !isRecord(on.workflow_call.secrets)) return globals
+    const { secrets, ...call } = on.workflow_call
+    const namesOnly = Object.values(secrets).every(
+      (entry) =>
+        isRecord(entry) &&
+        Object.entries(entry).every(
+          ([key, value]) =>
+            (key === "required" && typeof value === "boolean") ||
+            (key === "description" && typeof value === "string" && !value.includes("${{")),
+        ),
+    )
+    return namesOnly ? { ...globals, on: { ...on, workflow_call: call } } : globals
+  }
 
   for (const [file, name, policy] of deployJobs) {
-    const { jobs, ...globals } = workflow(file)
+    const { jobs, ...declared } = workflow(file)
+    const globals = withoutSecretDeclarations(declared)
     if (!isRecord(jobs)) throw new Error(`${file} must define jobs`)
     const definition = jobs[name]
     if (!isRecord(definition) || !Array.isArray(definition.steps) || !definition.steps.every(isRecord))
@@ -407,20 +442,19 @@ describe("#given production Cloudflare Workers and R2 deploys", () => {
     const steps: Record<string, unknown>[] = definition.steps
     const id = `${file} / ${name}`
 
-    test.skipIf(!("hosted" in policy))(`#then ${id} runs only on a literal hosted Ubuntu label`, () => {
-      expect(definition["runs-on"]).toMatch(/^ubuntu-\d+\.\d+$/)
+    test(`#then ${id} runs on a minimal pinned hosted image`, () => {
+      expect(policy.hosted).toBe(true)
+      expect(onMinimalHosted(definition)).toBe(true)
       expect(onDedicatedLinux(definition)).toBe(false)
-    })
-
-    test.skipIf("hosted" in policy)(`#then ${id} runs only on dedicated Linux`, () => {
-      expect(onDedicatedLinux(definition)).toBe(true)
       for (const label of [
-        "ubuntu-24.04",
+        "instabox-small",
         "ubuntu-latest",
-        `\${{ inputs.manual && 'instabox-large' || 'ubuntu-26.04' }}`,
-      ]) {
-        expect(onDedicatedLinux({ ...definition, "runs-on": label })).toBe(false)
-      }
+        `\${{ inputs.manual && 'instabox-large' || 'ubuntu-24.04' }}`,
+      ])
+        expect(onMinimalHosted({ ...definition, "runs-on": label })).toBe(false)
+      expect(onMinimalHosted({ ...definition, steps: [...steps, { run: "bun install --frozen-lockfile" }] })).toBe(
+        false,
+      )
     })
 
     test(`#then ${id} keeps its environment and repository guard`, () => {
@@ -459,8 +493,7 @@ describe("#given production Cloudflare Workers and R2 deploys", () => {
 
     test(`#then ${id} passes its tokens only through deploy step environments`, () => {
       const credentials = Object.entries(policy.credentials)
-      const deployKey =
-        /\b(?:CLOUDFLARE_API_TOKEN|CF_DEST_API_TOKEN|R2_(?:RELEASES_)?(?:ACCESS_KEY_ID|SECRET_ACCESS_KEY))\b/i
+      const deployKey = /\b(?:CLOUDFLARE_API_TOKEN|R2_(?:RELEASES_)?(?:ACCESS_KEY_ID|SECRET_ACCESS_KEY))\b/i
       // Other deploy jobs have their own cases. Hosted jobs like retag may have npm credentials, but never deploy keys.
       for (const [other, sibling] of Object.entries(jobs)) {
         if (!deployJobs.some(([path, job]) => path === file && job === other))
@@ -554,9 +587,47 @@ describe("#given ci.yml's runner routing for a release's own CI run", () => {
     ["a dev push", push],
     ["a master push", { ...push, ref: "refs/heads/master" }],
     ["a dispatch on dev", { ...push, event_name: "workflow_dispatch" }],
-  ])("#then %s schedules only InstaBox Linux, never InstaBox macOS", (_name, github) => {
+  ])("#then %s uses no dedicated runner by default", (_name, github) => {
     const runners = dedicated(github)
-    expect(runners.length).toBeGreaterThan(0)
-    expect(runners.filter((runner) => !/: instabox-(?:small|medium|large)$/.test(runner))).toEqual([])
+    expect(runners).toEqual([])
+  })
+})
+
+describe("single-platform PR parity rows", () => {
+  test.each(["macos-15", "windows-latest"])("#given only %s #then the other row only reports on Linux", (selected) => {
+    const parity = job("ci.yml", "native-binary-parity")
+    const outputs = {
+      macos_matrix: String(selected === "macos-15"),
+      windows_matrix: String(selected === "windows-latest"),
+      macos_selected: String(selected === "macos-15"),
+      windows_selected: String(selected === "windows-latest"),
+      macos_15_runner: "macos-15",
+      windows_runner: "windows-latest",
+      linux_runner: '"ubuntu-26.04"',
+    }
+    const needs = { "ci-mode": { outputs } }
+    for (const matrix of matrixLegs(parity, { github: pullRequest(), needs })) {
+      const label = evaluate(parity["runs-on"], { github: pullRequest(), needs, matrix })
+      expect(label).toBe(matrix["os"] === selected ? selected : "ubuntu-26.04")
+      const env = parity["env"]
+      if (!isRecord(env)) throw new Error("missing parity scope")
+      const scope = (full: boolean) => {
+        const input = {
+          ...outputs,
+          macos_matrix: String(full && selected === "macos-15"),
+          windows_matrix: String(full && selected === "windows-latest"),
+        }
+        return evaluate(env["FULL_SUITE"], { github: pullRequest(), needs: { "ci-mode": { outputs: input } }, matrix })
+      }
+      const steps = parity["steps"]
+      if (!Array.isArray(steps)) throw new Error("missing parity steps")
+      const build = steps.filter(isRecord).find((step) => step["name"] === "Build the desktop engine the binary embeds")
+      for (const full of [true, false]) {
+        const shouldBuild = full && matrix["os"] === selected
+        expect(scope(full)).toBe(shouldBuild)
+        const condition = String(build?.["if"]).replace("env.FULL_SUITE", "'" + String(scope(full)) + "'")
+        expect(evaluate(condition, { github: pullRequest(), needs, matrix })).toBe(shouldBuild)
+      }
+    }
   })
 })

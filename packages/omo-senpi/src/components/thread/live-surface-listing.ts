@@ -28,6 +28,31 @@ export type EndpointListing = {
   readonly failure?: unknown
 }
 
+// The host retains a wake handle for a parked file, not a runtime that can answer reads.
+async function parkedFiles(sessions: readonly ThreadHostSession[], socket: string): Promise<DiskSession[]> {
+  const disk: DiskSession[] = []
+  for (const session of sessions) {
+    if (!session.dormant || !session.sessionPath) continue
+    const { durableSessionId, createdAt, updatedAt } = session
+    if (durableSessionId && createdAt && updatedAt && Date.parse(createdAt) <= Date.parse(updatedAt)) {
+      disk.push({
+        durable_id: durableSessionId,
+        name: session.name ?? null,
+        cwd: session.cwd,
+        created_at: createdAt,
+        updated_at: updatedAt,
+        session_path: session.sessionPath,
+        source_host: socket,
+        ...(session.archived ? { archived: true } : {}),
+      })
+    } else {
+      const stored = await readDiskSessionAsync(session.sessionPath, socket)
+      if (stored && (!durableSessionId || stored.durable_id === durableSessionId)) disk.push(stored)
+    }
+  }
+  return disk
+}
+
 function isConnectRefusal(error: unknown): boolean {
   const code = record(error) ? error.code : undefined
   return code === "ENOENT" || code === "ECONNREFUSED"
@@ -40,7 +65,7 @@ export type EndpointListerInput = {
 }
 
 export function createEndpointLister(
-  { legacy, platform, exists, tuiVersions, learnTuiCommands, callFrame }: SurfaceDialer,
+  { legacy, platform, exists, tuiVersions, learnTuiCommands, forgetSocket, pruneSockets, callFrame }: SurfaceDialer,
   endpoints: () => Promise<readonly KnownEndpoint[]>,
   { now, readSecret, reportTuiFailure }: EndpointListerInput,
 ) {
@@ -54,6 +79,7 @@ export function createEndpointLister(
     error: unknown,
     reason: "live_unresponsive" | "dead" | "identity_unproven" | null,
   ): Promise<EndpointListing> => {
+    if (endpoint.kind === "tui" && reason === "dead") forgetSocket(endpoint.socket)
     if (endpoint.kind === "tui" && reason !== null && tuiFailures.get(endpoint.socket) !== reason) {
       tuiFailures.set(endpoint.socket, reason)
       const host = createHash("sha256").update(endpoint.socket).digest("hex").slice(0, 16)
@@ -136,23 +162,25 @@ export function createEndpointLister(
       const { sessions } = dataRecord(listed, "list_sessions") as { sessions: ThreadHostSession[] }
       const version = tui ? tuiVersions.get(resolve(endpoint.socket)) : hostVersion
       const controls = acceptedControls(endpoint.kind, commands)
-      const tagged = sessions.map((session) => ({
-        ...session,
-        row_evidence: engineEvidence(
-          rowHold || (tui && (session.activity === "running" || session.activity === "idle")),
-          session,
-          Reflect.get(session, "hold"),
-        ).row_evidence,
-        socket: endpoint.socket,
-        endpoint_kind: endpoint.kind,
-        controls,
-        ...(version === undefined ? {} : { engine_version: version }),
-        ...(tui && session.durableSessionId === undefined ? { durableSessionId: session.sessionId } : {}),
-      }))
+      const tagged = sessions
+        .filter((session) => !session.dormant)
+        .map((session) => ({
+          ...session,
+          row_evidence: engineEvidence(
+            rowHold || (tui && (session.activity === "running" || session.activity === "idle")),
+            session,
+            Reflect.get(session, "hold"),
+          ).row_evidence,
+          socket: endpoint.socket,
+          endpoint_kind: endpoint.kind,
+          controls,
+          ...(version === undefined ? {} : { engine_version: version }),
+          ...(tui && session.durableSessionId === undefined ? { durableSessionId: session.sessionId } : {}),
+        }))
       if (tui) tuiFailures.delete(endpoint.socket)
       lastListed.set(
         endpoint.socket,
-        tagged.flatMap((session) => (typeof session.sessionPath === "string" ? [session.sessionPath] : [])),
+        sessions.flatMap((session) => (typeof session.sessionPath === "string" ? [session.sessionPath] : [])),
       )
       return {
         host: {
@@ -164,19 +192,19 @@ export function createEndpointLister(
           legacy: endpoint.socket === legacy,
         },
         sessions: tagged,
-        disk: [],
+        disk: await parkedFiles(sessions, endpoint.socket),
       }
     } catch (error) {
       // A terminal or a host removes its socket when it exits, so an endpoint whose socket is gone has ended: it holds
-      // nothing (`dead`), never a host that did not answer. A host keeps its `host_unavailable:<socket>` error, which is
+      // nothing (`dead`), never a host that did not answer. A host keeps its `device_unavailable:<socket>` error, which is
       // the answer when nothing answers at all. A Windows pipe is no file, so only a terminal is judged by it there.
       if ((tui || platform !== "win32") && !exists(endpoint.socket))
         return degraded(endpoint, tui ? new Error("dead") : error, "dead")
       // A host that is gone and is judged by its dial instead (its Windows pipe record is gone, or nobody serves its
-      // pipe or socket file) holds nothing either: it keeps the same `host_unavailable:<socket>` answer, never the
+      // pipe or socket file) holds nothing either: it keeps the same `device_unavailable:<socket>` answer, never the
       // dialed address, and is `dead` unless the host's own verdict says otherwise.
       if (!tui && (isConnectRefusal(error) || error instanceof HostGone))
-        return degraded(endpoint, new Error(`host_unavailable:${endpoint.socket}`), endpoint.verdict.reason ?? "dead")
+        return degraded(endpoint, new Error(`device_unavailable:${endpoint.socket}`), endpoint.verdict.reason ?? "dead")
       if (isIdentityRefusal(error)) return degraded(endpoint, error, "identity_unproven")
       const timedOut = isHostTimeout(error)
       return degraded(
@@ -189,11 +217,18 @@ export function createEndpointLister(
 
   const listView = async (request: ThreadHostViewRequest = {}): Promise<ThreadHostView> => {
     const found = await endpoints()
-    const listed = await Promise.all(found.map((endpoint) => listEndpoint(endpoint)))
-    for (const socket of tuiFailures.keys())
-      if (!found.some((endpoint) => endpoint.socket === socket)) tuiFailures.delete(socket)
-    for (const socket of [...lastListed.keys()])
-      if (!found.some((endpoint) => endpoint.socket === socket)) lastListed.delete(socket)
+    const listed = await Promise.all(
+      found.map(async (endpoint) => {
+        const result = await listEndpoint(endpoint)
+        if (result.host.alive) request.onEndpoint?.(result.sessions)
+        return result
+      }),
+    )
+    const activeSockets = new Set(found.map((endpoint) => endpoint.socket))
+    const activeResolved = new Set(found.map((endpoint) => resolve(endpoint.socket)))
+    for (const socket of tuiFailures.keys()) if (!activeSockets.has(socket)) tuiFailures.delete(socket)
+    for (const socket of [...lastListed.keys()]) if (!activeSockets.has(socket)) lastListed.delete(socket)
+    pruneSockets(activeResolved)
     // Nothing answered: the same failure a single-endpoint client has always raised, legacy first -
     // unless the caller takes nothing live as the offline case (a send), which reads the disk instead.
     // A host refused for its identity is there and holds threads, so its refusal is that failure, never the legacy socket's

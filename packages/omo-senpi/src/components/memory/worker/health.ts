@@ -1,4 +1,4 @@
-import { readFile, readdir } from "@oh-my-opencode/memory-core/fs"
+import { readFile, readdir, stat } from "@oh-my-opencode/memory-core/fs"
 import { join } from "node:path"
 
 import type { ReflectionOutcome } from "@oh-my-opencode/memory-core"
@@ -51,7 +51,7 @@ export interface ReflectionHealth {
   readonly streakRuntimes?: readonly string[]
 }
 
-type HealthRecord = {
+export type HealthRecord = {
   readonly runId?: string
   readonly outcome: ReflectionOutcome
   readonly droppedCount: number
@@ -62,6 +62,43 @@ type HealthRecord = {
   readonly launcher?: ReflectionLauncher
 }
 
+type CachedRecord = { readonly version?: string; readonly record?: HealthRecord }
+
+/**
+ * Parsed records per completions directory. Retention keeps 30 days of them and status surfaces read them on every
+ * answer, so only a new or rewritten file is parsed. Writers replace the whole file, which changes its inode. A read is
+ * stored when it starts: a session start scans the directory from several places at once, and they share one parse.
+ */
+const recordsByDir = new Map<string, ReadonlyMap<string, Promise<CachedRecord>>>()
+
+/** Every readable completion record, unordered; none when the directory cannot be listed. */
+export async function readHealthRecords(completionsDir: string): Promise<HealthRecord[]> {
+  const names = (await readdir(completionsDir).catch(() => [])).filter((name) => name.endsWith(".json"))
+  return (await readCachedRecords(completionsDir, names)).flatMap(({ record }) => record ?? [])
+}
+
+/** The records in the order of `names`; a file this module cannot read as a record has none. */
+export async function readCachedRecords(
+  completionsDir: string,
+  names: readonly string[],
+): Promise<readonly CachedRecord[]> {
+  const known = recordsByDir.get(completionsDir)
+  const current = new Map(
+    names.map((name) => [name, readCachedRecord(join(completionsDir, name), known?.get(name))] as const),
+  )
+  recordsByDir.set(completionsDir, current)
+  return Promise.all(current.values())
+}
+
+async function readCachedRecord(path: string, earlier: Promise<CachedRecord> | undefined): Promise<CachedRecord> {
+  // Taken before the read: a record replaced in between is stored under the old version and read again next time.
+  const file = await stat(path, { bigint: true }).catch(() => undefined)
+  const version = file && `${file.ino}:${file.mtimeNs}:${file.ctimeNs}`
+  const known = await earlier
+  // A record that could not be read is never reused, so a passing read error does not hide it for good.
+  return known?.record && known.version === version ? known : { version, record: await readHealthRecord(path) }
+}
+
 export async function readReflectionHealth(
   completionsDir: string,
   options: {
@@ -70,18 +107,7 @@ export async function readReflectionHealth(
     readonly includeStreakRunIds?: boolean
   } = {},
 ): Promise<ReflectionHealth> {
-  let names: string[]
-  try {
-    names = (await readdir(completionsDir)).filter((name) => name.endsWith(".json"))
-  } catch {
-    return emptyHealth()
-  }
-
-  const records: HealthRecord[] = []
-  for (const name of names) {
-    const record = await readHealthRecord(join(completionsDir, name))
-    if (record !== undefined) records.push(record)
-  }
+  const records = await readHealthRecords(completionsDir)
   records.sort((left, right) => Date.parse(right.finishedAt) - Date.parse(left.finishedAt))
   const bounded = records.slice(0, Math.max(0, options.limit ?? 100))
   const counts = { merged: 0, no_changes: 0, failed: 0, timed_out: 0 }
@@ -194,17 +220,6 @@ async function readHealthRecord(path: string): Promise<HealthRecord | undefined>
     }
   } catch {
     return undefined
-  }
-}
-
-function emptyHealth(): ReflectionHealth {
-  return {
-    streak: 0,
-    allDroppedStreak: 0,
-    fingerprint: "",
-    counts: { merged: 0, no_changes: 0, failed: 0, timed_out: 0 },
-    pendingCount: 0,
-    recentFailureFingerprints: [],
   }
 }
 

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test"
-import { rmSync } from "node:fs"
+import { rmSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 
 import { daemonFindings, runDaemonCommand } from "../bin/lib/daemon.js"
@@ -82,6 +82,34 @@ function fixture() {
 }
 
 describe("omo daemon multi-endpoint status", () => {
+  test.each([0, 3])(
+    "#given a configured device store #when host status exits %i #then text and JSON report its byte size (#16241)",
+    (exitCode) => {
+      const { root, pluginRoot, agentDir, endpoints } = fixture()
+      writeFileSync(join(root, "service.db"), Buffer.alloc(8192))
+      const engine = scriptedEngine(() => ({
+        exitCode,
+        stdout: JSON.stringify({ endpoints: exitCode === 0 ? endpoints : [] }),
+      }))
+      const status = (args: string[]) => {
+        const stdout = capture()
+        const code = runDaemonCommand(["status", ...args], {
+          engine,
+          pluginRoot,
+          agentDir,
+          env: { OMO_DEVICE_SERVICE_STATE_DIR: root },
+          stdout,
+          stderr: capture(),
+          platform: "linux",
+        })
+        expect(code).toBe(exitCode)
+        return stdout.text()
+      }
+      expect(JSON.parse(status(["--json"])).device_service_db_bytes).toBe(8192)
+      expect(status([])).toContain("service.db: 8192 bytes")
+    },
+  )
+
   test.each([
     ["handover_pending", undefined, "hands over to sha256:bbbbbbbbbbbb when idle"],
     ["handover_blocked", "idle_wait_expired", "handover blocked (idle_wait_expired)"],

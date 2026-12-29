@@ -1,4 +1,4 @@
-import type { RefusalText } from "../refusal-texts"
+import type { GuidanceText, RefusalText } from "../refusal-texts"
 
 const UPDATE_HERE = "Update omo on this device and restart its host."
 const LIST_ALL_THEN_OPEN =
@@ -60,7 +60,7 @@ export const CONTROL_TEXTS = {
     next_action: "Ask the person at that terminal to send or clear it, then close the thread again.",
   },
   "control.close_host_draining": {
-    code: "host_unavailable",
+    code: "device_unavailable",
     message: "The host holding thread {thread} is shutting down and refused to close it.",
     next_action: "Retry once that host has restarted.",
   },
@@ -113,7 +113,7 @@ export const CONTROL_TEXTS = {
     next_action: THINKING_NEXT,
   },
   "control.thread_opening": {
-    code: "host_unavailable",
+    code: "device_unavailable",
     message: "Thread {thread} is opening on its host and cannot accept controls yet.",
     next_action: "Retry once the thread is open.",
   },
@@ -189,20 +189,29 @@ export const CONTROL_TEXTS = {
       "Call thread_list with all_scope (tool.thread_list({{ all_scope: true }}) in an eval cell) and fork a thread it lists.",
   },
   "control.relay_made_no_route": {
-    code: "host_unavailable",
+    code: "device_unavailable",
     message:
       "Device {device} made thread {thread}, but its route does not reach it ({reason}), and no command from this device can reach it to end it: it is left there with no live owner.",
     next_action: NO_ROUTE_NEXT,
   },
   "control.relay_made_no_route_worktree": {
-    code: "host_unavailable",
+    code: "device_unavailable",
     message: `Device {device} made thread {thread}, but its route does not reach it ({reason}), and no command from this device can reach it to end it: it is left there with no live owner.${WORKTREE_LEFT}`,
     next_action: NO_ROUTE_NEXT,
   },
   "control.relay_reopen_unreachable": {
     code: "not_resumable",
-    message: "Device {device} opened the thread's file, but the reopened session cannot be reached there ({reason}).",
-    next_action: LIST_ALL_THEN_OPEN,
+    message:
+      "Device {device} opened the thread's file and may still hold session {thread}, but the reopened session cannot be reached there ({reason}).",
+    next_action:
+      "Call thread_list with all_scope (tool.thread_list({ all_scope: true }) in an eval cell) to check whether the session is already live there before retrying; do not open it again if it is already listed.",
+  },
+  "control.relay_reopen_locate_unsupported": {
+    code: "unsupported",
+    message:
+      "Device {device} opened the thread's file and may still hold session {thread}, but its device service does not support locating reopened sessions ({reason}).",
+    next_action:
+      "Update omo on that device, or call thread_list with all_scope (tool.thread_list({ all_scope: true }) in an eval cell) to find the session if it is already listed; do not open it again while it may be held there.",
   },
   "control.relay_open_unnamed": {
     code: "internal_error",
@@ -226,4 +235,40 @@ export const CONTROL_TEXTS = {
     message: '"{address}" names more than one sender of this run\'s deliveries; none was picked.',
     next_action: "Send to the intended thread as a normal send, by its id.",
   },
-} as const satisfies Readonly<Record<`control.${string}`, RefusalText>>
+  "control.create_prompt_queued_next": {
+    guidance:
+      "The prompt is stored and runs when {thread} wakes: do not send it again. Check it with thread_read (tool.thread_read({{ thread }}) in an eval cell).",
+  },
+  "control.create_prompt_queued_next_on_device": {
+    guidance:
+      "The prompt is stored on device {device} and runs when {thread} wakes: do not send it again. Check it with thread_read (tool.thread_read({{ thread }}) in an eval cell).",
+  },
+  "control.create_alias_failed_after_prompt_taken": {
+    code: "alias_taken",
+    message: "{cause} Thread {thread} exists and its first prompt was already delivered{receipt}: {delivery}.",
+    next_action:
+      'Do not send the first prompt again. Once the cause above is fixed, set the alias in an eval cell with thread_rename: tool.thread_rename({{ thread: "{thread}", alias, all_scope: true }}). Choose another alias; the holder is named in details.',
+  },
+  "control.create_alias_failed_after_prompt_invalid": {
+    code: "invalid_arguments",
+    message: "{cause} Thread {thread} exists and its first prompt was already delivered{receipt}: {delivery}.",
+    next_action:
+      'Do not send the first prompt again. Once the cause above is fixed, set the alias in an eval cell with thread_rename: tool.thread_rename({{ thread: "{thread}", alias, all_scope: true }}). Use 1-64 visible characters that do not look like a session id.',
+  },
+  "control.create_alias_failed_after_prompt_not_found": {
+    code: "not_found",
+    message: "{cause} Thread {thread} exists and its first prompt was already delivered{receipt}: {delivery}.",
+    next_action:
+      'Do not send the first prompt again. Once the cause above is fixed, set the alias in an eval cell with thread_rename: tool.thread_rename({{ thread: "{thread}", alias, all_scope: true }}). Call thread_list (tool.thread_list() in an eval cell) to see the threads and their aliases.',
+  },
+  "control.create_alias_failed_after_prompt_unavailable": {
+    code: "device_unavailable",
+    message: "{cause} Thread {thread} exists and its first prompt was already delivered{receipt}: {delivery}.",
+    next_action:
+      'Do not send the first prompt again. Once the cause above is fixed, set the alias in an eval cell with thread_rename: tool.thread_rename({{ thread: "{thread}", alias, all_scope: true }}). Retry when the account service is reachable.',
+  },
+  "control.create_prompt_behind_cap": {
+    guidance:
+      "The prompt is recorded but {thread} paused its automatic turns ({reason} at {count}): it runs when a person sends it a message or resumes it. Do not send it again; check it with thread_read (tool.thread_read({{ thread }}) in an eval cell).",
+  },
+} as const satisfies Readonly<Record<`control.${string}`, RefusalText | GuidanceText>>

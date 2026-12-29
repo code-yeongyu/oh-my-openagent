@@ -122,13 +122,13 @@ function liveHostSurface(silent: ReturnType<typeof silentHost>) {
   return fixture
 }
 
-test("#given this device's thread host accepts connections and never answers #when thread_create runs #then it answers host_unavailable within the call's budget and opens nothing (#15636)", async () => {
+test("#given this device's thread host accepts connections and never answers #when thread_create runs #then it answers device_unavailable within the call's budget and opens nothing (#15636)", async () => {
   jest.useFakeTimers()
   const silent = silentHost()
   const { run } = liveHostSurface(silent)
   const { result, elapsedMs } = await onVirtualClock(silent, () => run("thread_create", { name: "x" }))
   expect({ result, withinBudget: elapsedMs <= TOOL_CALL_BUDGET_MS }).toMatchObject({
-    result: { kind: "error", error: { code: "host_unavailable" } },
+    result: { kind: "error", error: { code: "device_unavailable" } },
     withinBudget: true,
   })
   expect(silent.dialed.flatMap((socket) => socket.frames)).not.toContain("open_session")

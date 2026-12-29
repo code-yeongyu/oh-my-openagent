@@ -2,6 +2,7 @@ import { chmodSync, mkdirSync, rmSync, writeFileSync } from "node:fs"
 import { dirname, join, resolve } from "node:path"
 
 import { OMO_BRAND_LOGO } from "../../../omo-native/bin/lib/brand-logo.generated.js"
+import { AGENT_DIR_ENV_NAMES } from "../components/agent-home/resolve-agent-home"
 import { LAUNCHER_CMD_SHIM, LAUNCHER_HEADER, launcherCmdOwnership, launcherOwnership } from "./launcher-ownership"
 
 /**
@@ -66,8 +67,26 @@ export function renderLocalLauncher(options: LocalLauncherOptions): string {
   return `${LAUNCHER_HEADER}import { spawn } from "node:child_process"
 import { existsSync } from "node:fs"
 import { homedir } from "node:os"
-import { join } from "node:path"
+import { join, resolve } from "node:path"
 import { pathToFileURL } from "node:url"
+
+// This file can outlive the checkout. Mirror applyOmoHomeFlag in omo-native/bin/lib/agent-dir.js before dispatch.
+const flag = "--omo-home"
+for (let index = 2; index < process.argv.length && process.argv[index] !== "--";) {
+  const arg = process.argv[index]
+  const inline = arg.startsWith(flag + "=")
+  if (arg !== flag && !inline) {
+    index++
+    continue
+  }
+  const value = inline ? arg.slice(flag.length + 1) : process.argv[index + 1]
+  if (!value?.trim() || (!inline && value.startsWith("-"))) {
+    console.error("omo: --omo-home needs a directory: --omo-home <dir> or --omo-home=<dir>")
+    process.exit(2)
+  }
+  process.env.OMO_HOME = resolve(value)
+  process.argv.splice(index, inline ? 1 : 2)
+}
 
 const brand = ${JSON.stringify(brand)}
 const cli = process.env.OMO_SENPI_CLI_PATH ?? ${JSON.stringify(options.senpiCliPath)}
@@ -85,8 +104,10 @@ try {
 }
 // The same directory the published launcher pins, so a local install shares one state location
 // with the published one and with anything either of them spawns.
-const agentDir = process.env.OMO_CODING_AGENT_DIR ?? process.env.SENPI_CODING_AGENT_DIR
-  ?? process.env.PI_CODING_AGENT_DIR ?? join(homedir(), ".omo", "agent")
+const pin = ${JSON.stringify(AGENT_DIR_ENV_NAMES)}.map(name => process.env[name]?.trim()).find(Boolean)
+const home = process.env.HOME || process.env.USERPROFILE || homedir()
+const agentDir = pin ? resolve(pin)
+  : join(process.env.OMO_HOME?.trim() ? resolve(process.env.OMO_HOME.trim()) : join(home, ".omo"), "agent")
 const env = {
   ...process.env,
   // The plugin this launcher prepends with --extension is the engine's own, never a user flag (#14465).

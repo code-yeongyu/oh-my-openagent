@@ -12,7 +12,6 @@ import type {
   FollowOpts,
   FollowOutcome,
   JsonObject,
-  Opts,
   PendingRequest,
   R,
   RemoteFailure,
@@ -170,7 +169,7 @@ const snapshotLease = (snapshot: SnapshotBody): Lease | undefined =>
   newer(leaseOf(isObject(snapshot.state) ? snapshot.state["lifecycle"] : undefined), newestLease(snapshot.entries))
 
 /** The run lease a record carries: a `session_lifecycle` record, or an appended `session-lifecycle` entry. */
-const recordLease = (record: JsonObject): Lease | undefined =>
+const recordLease = (record: Readonly<Record<string, unknown>>): Lease | undefined =>
   record["type"] === "session_lifecycle"
     ? leaseOf(record["lifecycle"])
     : record["type"] === "entry_appended"
@@ -538,7 +537,7 @@ const RUN_OVER: ReadonlySet<string> = new Set(["waiting_children", "waiting_back
 const runOver = (lease: Lease): boolean => RUN_OVER.has(lease.state)
 
 /** A record's client message ids: the one it carries, and every input of its turn when it names several. */
-const clientIdsOf = (record: JsonObject): readonly string[] => {
+const clientIdsOf = (record: Readonly<Record<string, unknown>>): readonly string[] => {
   const list = record["clientMessages"]
   const listed = Array.isArray(list)
     ? list.flatMap((input) => {
@@ -558,7 +557,7 @@ const clientIdsOf = (record: JsonObject): readonly string[] => {
  * attach replays. It ends at an agent_end that carries the id, or when another input's turn takes over (a queued input
  * is answered inside the same run, whose agent_end then names only the last input).
  */
-class SendTurn {
+export class SendTurn {
   readonly #id: string
   #seen = false
 
@@ -573,7 +572,7 @@ class SendTurn {
    * send's turn with no record of its own saying so: an agent_end or agent_settled without this id, an idle status, a
    * run lease neither running nor waiting on a person); or none of these.
    */
-  classify(record: JsonObject): "ours" | "end" | "over" | "ran_out" | "other" {
+  classify(record: Readonly<Record<string, unknown>>): "ours" | "end" | "over" | "ran_out" | "other" {
     const ids = clientIdsOf(record)
     const type = record["type"]
     if (ids.includes(this.#id)) {
@@ -648,7 +647,7 @@ const settledReceipt = async (from: FollowOpts["from"]): Promise<Outcome<SendRec
 
 const attachEnded = (): RemoteFailure =>
   remoteFailure(
-    "host_unavailable",
+    "device_unavailable",
     "The session's attach ended before its turn did.",
     "Call sessions.get for the session's state, then sessions.follow again.",
   )

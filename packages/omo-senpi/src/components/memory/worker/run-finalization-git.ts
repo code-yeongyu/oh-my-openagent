@@ -21,6 +21,8 @@ import {
 } from "@oh-my-opencode/memory-core"
 
 import { estimateSystemTokens } from "../commands/tokens"
+import { committedSystemProjection, isSystemMarkdown } from "../status"
+import { commitReflectionChildEdits } from "./child-edits-commit"
 import { childFailureCause } from "./failure-detail"
 import { readRunJson, readRunTextTail, updateRunLedger, type RunOutcome } from "./run-artifacts"
 import { holdIntegration, type IntegrationHold } from "./run-integration-hold"
@@ -59,8 +61,22 @@ export async function resolveFinalizationDecision(
   const worktree = worktreeFromLedger(context.identity, ledger)
   let validated = validatedFromLedger(ledger)
   if (validated === undefined && existsSync(worktree.dir)) {
+    const committed = await commitReflectionChildEdits(worktree, {
+      runDir,
+      agentId: context.identity.id,
+      kind: ledger.kind === "dream" ? "dream" : "reflection",
+      targetDoc: ledger.targetDoc,
+    })
+    if (committed.status === "failed") {
+      const decision = { outcome: "failed" as const, reason: "completion_validation", detail: committed.detail }
+      await checkpointDecision(ledgerPath, decision)
+      await cleanupAndRecord(context, ledger, runDir)
+      return decision
+    }
     await preflightReflectionDescriptions(worktree, ledger.baseSha, worktree.exec, context.warn)
-    const validation = await validateCompletion(worktree, ledger.baseSha, worktree.exec)
+    const validation = await validateCompletion(worktree, ledger.baseSha, worktree.exec, {
+      kind: ledger.kind,
+    })
     const dropped = "dropped" in validation ? (validation.dropped ?? []) : []
     const drop = dropMetadata(dropped)
     if (validation.status === "valid") {
@@ -270,9 +286,10 @@ async function validateSystemBudget(
   if (ledger.systemTokenTarget === undefined) return {}
   if (ledger.kind !== "dream") {
     if (changedPaths === undefined || !changedPaths.some(isSystemMarkdown)) return {}
-    const estimate = await estimateSystemTokens(context.identity.paths.repo)
+    const asOfMs = context.now()
+    const estimate = await estimateSystemTokens(context.identity.paths.repo, asOfMs)
     if (estimate.totalTokens < ledger.systemTokenTarget) return {}
-    const base = await systemTokensAt(worktree.exec, context.identity.paths.repo, ledger.baseSha)
+    const base = Math.ceil((await committedSystemProjection(worktree.parent, ledger.baseSha, asOfMs)).totalBytes / 4)
     if (estimate.totalTokens <= base) return {}
     return {
       reason: "budget_not_met",
@@ -292,26 +309,6 @@ async function validateSystemBudget(
   return {
     detail: `Committed system/ estimate is ${validation.totalTokens} tokens; dream target is below ${validation.targetTokens} tokens`,
   }
-}
-
-function isSystemMarkdown(path: string): boolean {
-  return path.startsWith("system/") && path.endsWith(".md")
-}
-
-/** The same per-file `ceil(bytes / 4)` rule as `estimateSystemTokens`, read from a commit's tree. */
-async function systemTokensAt(
-  exec: ReturnType<typeof worktreeFromLedger>["exec"],
-  repoDir: string,
-  sha: string,
-): Promise<number> {
-  const listed = await exec.run(["ls-tree", "-r", "-l", sha, "--", "system"], { cwd: repoDir, timeoutMs: 30_000 })
-  if (listed.code !== 0) throw new Error(`git ls-tree ${sha} failed: ${listed.stderr.trim()}`)
-  let tokens = 0
-  for (const line of listed.stdout.split("\n")) {
-    const match = /^\d+ blob [0-9a-f]+ +(\d+)\t(.+)$/.exec(line)
-    if (match?.[1] !== undefined && match[2]?.endsWith(".md") === true) tokens += Math.ceil(Number(match[1]) / 4)
-  }
-  return tokens
 }
 
 /**

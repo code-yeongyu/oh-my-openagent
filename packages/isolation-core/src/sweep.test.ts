@@ -2,14 +2,15 @@ import { expect, test } from "bun:test"
 import { access, mkdir, symlink, writeFile } from "node:fs/promises"
 import { hostname } from "node:os"
 import { join } from "node:path"
+import { markIsolationSaved } from "./ensure"
 import { sweepStaleIsolations } from "./sweep"
 import { backend, fixture } from "./test-fixture"
 
-test("sweep stops dead backends, retains live/foreign/unknown/retained and skips symlinks", async () => {
+test("sweep stops dead backends whose work is saved, keeps every other clone and skips symlinks", async () => {
   const { root, repoRoot } = await fixture()
   const sweepRoot = join(root, "wt")
   await mkdir(sweepRoot)
-  const kinds = ["dead", "live", "foreign", "unknown", "retained"] as const
+  const kinds = ["dead", "live", "foreign", "unknown", "retained", "unsaved"] as const
   for (const [i, kind] of kinds.entries()) {
     const name = `t${String(i).padStart(10, "0")}${kind === "retained" ? ".retained-1-x" : ""}`
     const base = join(sweepRoot, name)
@@ -24,6 +25,7 @@ test("sweep stops dead backends, retains live/foreign/unknown/retained and skips
       }),
     )
     await writeFile(join(base, ".omo-isolation-backend.json"), JSON.stringify({ backend: "rcopy" }))
+    if (kind !== "unsaved") await markIsolationSaved(base)
   }
   await symlink(repoRoot, join(sweepRoot, "t9999999999"), "dir")
   const stopped: string[] = []
@@ -40,7 +42,7 @@ test("sweep stops dead backends, retains live/foreign/unknown/retained and skips
   })
   expect(result.reclaimed).toEqual([join(sweepRoot, "t0000000000")])
   expect(stopped).toEqual([join(sweepRoot, "t0000000000/m")])
-  expect(result.kept).toHaveLength(4)
+  expect(result.kept).toHaveLength(5)
   expect(result.skipped).toEqual([{ path: join(sweepRoot, "t9999999999"), reason: "not a directory" }])
   await access(repoRoot)
 })
@@ -58,6 +60,7 @@ test("sweep keeps dead trees when backend teardown fails", async () => {
     }),
   )
   await writeFile(join(base, ".omo-isolation-backend.json"), JSON.stringify({ backend: "rcopy" }))
+  await markIsolationSaved(base)
   const result = await sweepStaleIsolations([root], {
     probe: { pidAlive: () => "dead" },
     backends: [

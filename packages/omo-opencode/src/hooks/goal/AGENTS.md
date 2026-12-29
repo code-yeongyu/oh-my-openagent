@@ -1,56 +1,36 @@
-# src/hooks/goal/ -- Persistent Per-Session Goal
+# Goal hook
 
-**Generated:** 2026-07-17
+A goal is one persistent objective per session. While its status is `active`, each `session.idle` injects a continuation prompt that requires a completion audit before the goal may be marked complete. The hook and its tools exist only when `goal.enabled` is true (default false).
 
-## OVERVIEW
+## Entry points
 
-15 files (8 impl + 7 tests). The `goal` Session Tier hook (event-based). Replaces the user-facing `ralph-loop` wiring (PR #6184 "goal-replaces-ralph"): `ralphLoop` was removed from `HookNameSchema` and `create-session-hooks.ts`, and `ralph_loop` is now a deprecated config passthrough. The `ralph-loop/` dir + `createRalphLoopHook` factory remain for migration only.
+- `/goal` as a native command: `src/plugin/command-execute-before.ts`.
+- `/goal` as chat text, and the automatic goal from `default_mode.goal`: `src/plugin/chat-message/loop-commands.ts`.
+- `skill(name="goal")`: `src/plugin/tool-execute-before.ts`.
+- `create_goal`, `update_goal` and `get_goal`: `tools.ts`, registered in `src/plugin/tool-registry-core-tools.ts` with a second controller. The two controllers share state only through the goal file, so do not cache goals in memory.
 
-A goal is a per-session persistent objective. While `status: active`, each `session.idle` re-injects a continuation prompt that drives the agent toward the objective and forbids marking complete without a completion audit. The continuation prompt surfaces `tokensUsed` / `timeUsedSeconds` from the goal record.
+## State
 
-Opt-in: requires `goal.enabled: true` (config) AND the `goal` hook enabled. Wired in [`create-session-hooks.ts`](../../plugin/hooks/create-session-hooks.ts); event dispatched via `event-hook-dispatcher.ts`; tools registered in `tool-registry-core-tools.ts`; `/goal` command parsed in `command-execute-before.ts` and `chat-message/loop-commands.ts`.
+- The goal file is `.omo/goal/{encodeURIComponent(sessionID)}.json`, written atomically. A missing or unparsable file reads as no goal.
+- Every mutation also writes `.omo/ulw-loop/{sessionID}/goals.json`, which the TUI sidebar reads (`src/features/tui-sidebar/loop-reader.ts`). Keep that shape in step with its schema.
+- `session.deleted` and `/stop-continuation` clear the goal.
+- The objective is limited to 2000 characters. `prompt.ts` XML-escapes it inside `<untrusted_objective>` because it is user data, not instructions.
 
-## KEY FILES
+## Continuation
 
-| File | Purpose |
-|------|---------|
-| `index.ts` | `createGoalHook(ctx, options) -> GoalHook`. `event` handler for `session.idle` (continuation), `session.error` (abort detection) and `session.deleted` (clear). Re-entry guarded by `inFlightContinuations` Set |
-| `controller.ts` | `createGoalController({projectDir})`. CRUD: set/get/pause/resume/clear/markComplete + `accountUsage` (token/time accrual, controller-only) + `updateTui`. Writes TUI mirror |
-| `store.ts` | File persistence. Atomic write (tmp + rename). `readGoal` returns null on ENOENT or parse/schema failure. `STORE_VERSION = 1` |
-| `types.ts` | Zod schemas: `GoalSchema`, `GoalStatusSchema` (`active|paused|complete`), `GoalFileSchema` (v1), tool snapshot/response schemas |
-| `prompt.ts` | `buildContinuationPrompt` / `buildResumePrompt`. Objective wrapped in `<untrusted_objective>` (XML-escaped). Enforces completion audit before `update_goal status:complete` |
-| `tools.ts` | `createGoalTools` -> `create_goal`, `update_goal`, `get_goal` ToolDefinitions. `session_id` optional (defaults to current session) |
-| `validation.ts` | `validateObjective`: trim, non-empty, max 2000 chars. `InvalidObjectiveError` |
-| `command-arguments.ts` | `parseGoalCommand` -> `show | clear | setStatus(active|paused) | setObjective` |
+The dispatch goes through `dispatchInternalPrompt` with `queueBehavior: "defer"`. It is skipped when:
 
-## STATE
+- an abort was seen on `session.error` within `ABORT_WINDOW_MS`;
+- the last assistant message was aborted, a question tool is unanswered, or the latest assistant turn still blocks internal prompts;
+- the transcript could not be fetched, or a continuation for the session is already in flight.
 
-- Primary: `.omo/goal/{encodeURIComponent(sessionID)}.json` (atomic).
-- TUI mirror: `.omo/ulw-loop/{sessionID}/goals.json` (`TuiLoopSnapshot` v1), rewritten on every mutation.
-- `session.deleted` clears the goal file.
+The transcript checks are shared with `todo-continuation-enforcer` in `../shared/idle-continuation-guards.ts`. Add new ones there so the two hooks do not drift apart (#12976).
 
-## INTERFACE
+A skip leaves the goal `active`, so the user's next turn resumes it. Do not persist a status change on abort: OpenCode V1 cannot tell a user abort from one the plugin started.
 
-```typescript
-interface GoalHook {
-  setGoal(sessionID, objective): Goal
-  getGoal(sessionID): Goal | null
-  pauseGoal(sessionID): Goal | null
-  resumeGoal(sessionID): Goal | null
-  clearGoal(sessionID): boolean
-  markComplete(sessionID): Goal | null
-  event(input): Promise<void>   // session.idle + session.deleted
-}
-```
+## Not implemented
 
-## CONTINUATION DISPATCH
+- Nothing calls `accountUsage`, so `tokensUsed` and `timeUsedSeconds` stay 0 in the prompt and in the tool output.
+- There is no iteration cap. `goal.default_max_iterations` and `goal.auto_start` are accepted by the schema but not used by the hook.
 
-`session.idle` -> skip guards -> `buildContinuationPrompt(goal)` -> `dispatchInternalPrompt` (async gate, `settleMs: 150`, `queueBehavior: "defer"`, source `goal:idle-continuation`). Dispatch failures log via `console.warn` only; the prompt may still be accepted by another route. `inFlightContinuations` prevents re-entrant dispatches per session.
-
-Skip guards (#12976) are the ones `todo-continuation-enforcer` uses, shared through `../shared/idle-continuation-guards.ts`: an abort seen on `session.error` within `ABORT_WINDOW_MS`, then the transcript checks (last assistant message aborted, unanswered question tool, latest assistant turn still blocking an internal prompt). A failed `session.messages` fetch also skips. Each skip logs `[goal] Skipped idle continuation` with a `reason`. The goal stays `active`; the user's next turn resumes continuation. OpenCode V1 cannot tell a user abort from a plugin-initiated one, so an abort never persists a status change here (Senpi's goal engine blocks only on `abortSource: "user"`).
-
-## NOTES
-
-- `default_mode.goal: true` auto-creates a goal from the first main-session message (`chat-message/loop-commands.ts`).
-- `accountUsage` accrues only while `status === active`; paused goals keep their accumulated totals.
-- Ralph Loop behavioral parity preserved via `default_max_iterations` (default 100).
+Legacy `ralph_loop` config is migrated to `goal` in `src/config/validate.ts`.

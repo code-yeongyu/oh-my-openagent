@@ -1,9 +1,36 @@
 import { expect, test } from "bun:test"
-import { spawn } from "node:child_process"
+import { execFile, spawn } from "node:child_process"
 import { once } from "node:events"
+import { mkdtempSync, readdirSync, rmSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { fileURLToPath } from "node:url"
+import { promisify } from "node:util"
+
+import { testBudgetSignal } from "../../../../test-support/test-deadline"
 
 import { pidAlive, survivingRecordedChildren } from "./task-rpc-e2e-helpers.mjs"
 import { readProcessStartMs } from "./task-rpc-process-start.mjs"
+
+test("#given an empty workspace #when the RPC driver tests its credential fingerprints #then it passes and leaves no fixtures (#17259)", async () => {
+  // given
+  const dir = mkdtempSync(join(tmpdir(), "rpc-qa-"))
+  const driver = fileURLToPath(new URL("./task-rpc-e2e.mjs", import.meta.url))
+  try {
+    // when
+    const { stdout } = await promisify(execFile)("node", [driver, "--self-test"], {
+      cwd: dir,
+      env: { ...process.env, TMPDIR: dir, TMP: dir, TEMP: dir },
+      signal: testBudgetSignal("the task RPC self-test"),
+    })
+
+    // then
+    expect(stdout.trim()).toBe("SELF-TEST OK")
+    expect(readdirSync(dir)).toEqual([])
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
 
 async function withLiveProcess(run) {
   const child = spawn(process.execPath, ["-e", "setInterval(() => {}, 1 << 30)"], {

@@ -18,6 +18,12 @@ on:
       dry_run:
         type: boolean
         default: false
+    # Passed by name from publish.yml: a called job does not read its environment's secrets (#16794).
+    secrets:
+      R2_RELEASES_ACCESS_KEY_ID:
+        required: true
+      R2_RELEASES_SECRET_ACCESS_KEY:
+        required: true
   workflow_dispatch:
     inputs:
       tag:
@@ -76,7 +82,7 @@ jobs:
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
-          bun-version: "1.4.4"
+          bun-version: "1.5.0"
 
       - name: Mirror and verify
         id: mirror
@@ -139,7 +145,7 @@ jobs:
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
-          bun-version: "1.4.4"
+          bun-version: "1.5.0"
 
       - name: Channel ${{ inputs.op }} channels/${{ inputs.channel }}
         env:

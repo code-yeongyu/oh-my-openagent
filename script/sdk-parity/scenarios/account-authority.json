@@ -314,6 +314,26 @@
       ]
     },
     {
+      "id": "account.signIn/authority-refused-held-by-device-service",
+      "row": "account.signIn",
+      "kind": "refusal",
+      "refusal": "held_by_device_service",
+      "input": {
+        "method": "device_code",
+        "onUserCode": "$callback"
+      },
+      "expect": [
+        {
+          "port": "session",
+          "op": "sign_in",
+          "result": {
+            "event": "refused",
+            "code": "held_by_device_service"
+          }
+        }
+      ]
+    },
+    {
       "id": "account.signIn/authority-refused-device-limit",
       "row": "account.signIn",
       "kind": "refusal",

@@ -34,8 +34,10 @@ const TASK_EVENTS = [
   "session_before_reload",
   "session_resumed",
   "session_before_switch",
+  "session_switch_failed",
   "session_before_compact",
   "session_compact",
+  "session_compact_failed",
   "session_shutdown",
   "model_select",
   "before_agent_start",
@@ -253,8 +255,8 @@ describe("omo-senpi task component wiring", () => {
     // host pre-warm's session_start (revival) plus its default `intent` edge (message_update);
     // the pre-warm registers nothing on win32, where task children never use a host
     const prewarmEvents = process.platform === "win32" ? [] : ["session_start", "message_update"]
-    // child-parent wiring's wakes for the parent's approval mode (#12853)
-    const parentModeWakeEvents = ["session_start", "turn_start"]
+    // Child-parent wiring follows the parent's approval mode until the session retires.
+    const parentPermissionEvents = ["session_start", "turn_start", "session_shutdown"]
     expect(pi.handlers.map((handler) => handler.event).sort()).toEqual(
       [
         "before_provider_request",
@@ -266,7 +268,7 @@ describe("omo-senpi task component wiring", () => {
         "session_shutdown",
         "session_start",
         ...prewarmEvents,
-        ...parentModeWakeEvents,
+        ...parentPermissionEvents,
       ].sort(),
     )
   })
@@ -606,6 +608,41 @@ describe("omo-senpi task component wiring", () => {
     await replayPi.dispatch("agent_end", {}, liveContext)
 
     expect(store.load(terminal.task_id)?.notification.liveness_notified_epoch).toBe(0)
+  })
+
+  it("#given a session still recovering #when a switch is refused #then the recovery runs to its end", async () => {
+    // given
+    const cwd = tempProject()
+    const pi = new FakeExtensionAPI()
+    const base = composeTaskEngine({ pi, omoConfig: loadOmoConfig({ cwd }).config, cwd, sharedParentTools: () => [] })
+    const reconciling = Promise.withResolvers<{ outcomes: [] }>()
+    const polled = Promise.withResolvers<string>()
+    const engine: TaskEngine = {
+      ...base,
+      lifecycle: { ...base.lifecycle, reconcileOnSessionStart: () => reconciling.promise },
+    }
+    const transitions = createSessionTransitionBridge({ runtime: engine.runtime, notifier: engine.notifier })
+    wireEventBridge(pi, ctxFor(pi, createLogger()), engine, noopStatusUi, transitions, {
+      reconcileTeamMailbox: () => Promise.resolve(),
+      leadPollers: {
+        tick: () => {
+          polled.resolve("polled")
+          return Promise.resolve()
+        },
+        shutdown: () => undefined,
+      },
+      resumptionChannels: noopResumptionChannels,
+    })
+    const host = { sessionManager: { getSessionId: () => "session-a" } }
+    await pi.dispatch("session_start", {}, host)
+
+    // when
+    await pi.dispatch("session_before_switch", { reason: "new" }, host)
+    await pi.dispatch("session_switch_failed", { reason: "new", cancelled: true }, host)
+    reconciling.resolve({ outcomes: [] })
+
+    // then
+    expect(await polled.promise).toBe("polled")
   })
 
   it("#given a captured ui #when session_before_switch fires #then the ui bridge is cleared", async () => {

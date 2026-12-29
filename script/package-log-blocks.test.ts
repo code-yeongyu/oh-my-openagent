@@ -3,7 +3,14 @@ import { execFileSync } from "node:child_process"
 import { mkdtempSync, rmSync, writeFileSync, mkdirSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { blockFromPrepend, compileBlocks, markerLine, prependToLog, splitFragment } from "./package-log-blocks.ts"
+import {
+  blockFromPrepend,
+  compileBlocks,
+  markerLine,
+  prependToLog,
+  rebaseMarkdownLinks,
+  splitFragment,
+} from "./package-log-blocks.ts"
 
 const LOG = "packages/omo-senpi/changes.md"
 const OTHER = "packages/senpi-task/changes.md"
@@ -71,6 +78,23 @@ describe("compileBlocks", () => {
 
   test("a log without a title line gets the entries at its very top", () => {
     expect(prependToLog("first paragraph\n", ["## 2026-10-20 - new"])).toBe("## 2026-10-20 - new\n\nfirst paragraph\n")
+  })
+
+  test("rebases local links from a fragment to each output directory while preserving external and code text", () => {
+    const source =
+      "[root](../../docs/reference/omo-home.md#x) ![img](./image.png?raw=1) [ext](https://example.com/a)\n\n[ref]: ../../docs/reference/omo-home.md\n`[code](../../ignore.md)`\n```md\n[code-fence](../../ignore.md)\n```"
+    expect(rebaseMarkdownLinks(source, "changes/unreleased", ".")).toContain("[root](docs/reference/omo-home.md#x)")
+    expect(rebaseMarkdownLinks(source, "changes/unreleased", "packages/omo-senpi")).toContain(
+      "[root](../../docs/reference/omo-home.md#x)",
+    )
+    expect(rebaseMarkdownLinks(source, "changes/unreleased", ".")).toContain("[ext](https://example.com/a)")
+    expect(rebaseMarkdownLinks(source, "changes/unreleased", ".")).toContain("`[code](../../ignore.md)`")
+  })
+
+  test("rejects a relative link that escapes the repository", () => {
+    expect(() => rebaseMarkdownLinks("[bad](../../../outside.md)", "changes/unreleased", ".")).toThrow(
+      "escapes repository",
+    )
   })
 })
 

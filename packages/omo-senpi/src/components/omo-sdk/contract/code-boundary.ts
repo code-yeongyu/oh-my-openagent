@@ -22,7 +22,7 @@ export const BOUNDARY_CODES = {
   foreign_live_owner: {
     next_action: "Call threads.locate; the thread is live under another owner, so act through that owner.",
   },
-  host_unavailable: {
+  device_unavailable: {
     next_action: "Call deviceService.status or daemon.status to see why, then retry.",
   },
   idempotency_conflict: {

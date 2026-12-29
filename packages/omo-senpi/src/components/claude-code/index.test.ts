@@ -26,6 +26,7 @@ async function harness(options: {
   claudeOnPath?: string
   packageDirEnv?: boolean
   onLoadAcquire?: () => unknown
+  gateFetch?: Promise<void>
 }) {
   const runtimeDir = temp()
   const bytes = await new Bun.Archive({ "package/claude": "#!/bin/sh\n" }, { compress: "gzip" }).bytes()
@@ -59,6 +60,7 @@ async function harness(options: {
         }),
     fetch: (async (input: string | URL | Request) => {
       requests.push(String(input))
+      await options.gateFetch
       return new Response(bytes, { headers: { "content-length": String(bytes.byteLength) } })
     }) as typeof globalThis.fetch,
   })
@@ -80,7 +82,15 @@ async function harness(options: {
     handlers.get("before_agent_start")?.(payload, { model: { provider }, ui })
   const input = (provider: string) =>
     handlers.get("input")?.({ type: "input", text: "hi" }, { model: { provider }, ui })
-  return { env, requests, notices, statuses, turn, input, handlers, runtimeDir }
+  const progress: string[] = []
+  const loginStart = (provider: string, signal: AbortSignal = new AbortController().signal) =>
+    handlers.get("provider_login_start")?.({
+      type: "provider_login_start",
+      provider,
+      signal,
+      progress: (message: string) => progress.push(message),
+    })
+  return { env, requests, notices, statuses, progress, turn, input, loginStart, handlers, runtimeDir }
 }
 
 describe("claude-code component", () => {
@@ -159,6 +169,41 @@ describe("claude-code component", () => {
     await h.turn("openai")
     expect(h.requests).toEqual([])
     expect(h.env.CLAUDE_CODE_EXECUTABLE).toBeUndefined()
+  })
+
+  test("#given a machine without claude #when a Claude sign-in starts (provider_login_start) #then the pinned executable is acquired before the login runs, with progress", async () => {
+    const h = await harness({ pin: true })
+    await h.loginStart("anthropic-subscription")
+    expect(h.env.CLAUDE_CODE_EXECUTABLE).toBe(
+      join(h.runtimeDir, "claude-code", "@anthropic-ai+claude-agent-sdk-darwin-arm64", "0.3.284", "claude"),
+    )
+    expect(h.requests).toHaveLength(1)
+    expect(h.progress.some((line) => /^Downloading Claude Code 2\.1\.284: \d+% of \d+ MB$/.test(line))).toBe(true)
+    await h.turn("anthropic-subscription")
+    expect(h.requests).toHaveLength(1)
+  })
+
+  test("#given a sign-in for another provider #when it starts #then nothing is downloaded", async () => {
+    const h = await harness({ pin: true })
+    await h.loginStart("chatgpt-subscription")
+    expect(h.requests).toEqual([])
+    expect(h.env.CLAUDE_CODE_EXECUTABLE).toBeUndefined()
+  })
+
+  test("#given a download in flight #when the sign-in is cancelled #then the login stops waiting and the shared download still finishes for the next caller", async () => {
+    let release = () => {}
+    const h = await harness({ pin: true, gateFetch: new Promise<void>((resolve) => (release = resolve)) })
+    const controller = new AbortController()
+    const waiting = h.loginStart("anthropic-subscription", controller.signal)
+    controller.abort()
+    await waiting
+    expect(h.env.CLAUDE_CODE_EXECUTABLE).toBeUndefined()
+    release()
+    await h.loginStart("anthropic-subscription")
+    expect(h.requests).toHaveLength(1)
+    expect(h.env.CLAUDE_CODE_EXECUTABLE).toBe(
+      join(h.runtimeDir, "claude-code", "@anthropic-ai+claude-agent-sdk-darwin-arm64", "0.3.284", "claude"),
+    )
   })
 
   test("#given an npm install without a pin #when registered #then the component stays out of the way", async () => {

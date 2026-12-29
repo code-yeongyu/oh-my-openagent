@@ -44,6 +44,8 @@ const needs = {
   "ci-mode": {
     outputs: {
       macos_runner: "macos-latest",
+      macos_15_runner: "macos-15",
+      windows_runner: "windows-latest",
       linux_runner: '"ubuntu-26.04"',
       run_heavy: "true",
       full_matrix: "true",
@@ -74,8 +76,8 @@ function macosLegs(): { name: string; job: Job; matrix: Record<string, unknown> 
 }
 
 // github.job is empty when GitHub evaluates a job-level concurrency group, so the group is rendered without it.
-function groupOf(job: Job, github: object, matrix: Record<string, unknown>): string {
-  return interpolate(field(field(job, "concurrency"), "group"), { github, needs, matrix })
+function groupOf(job: Job, github: object, matrix: Record<string, unknown>, context: object = needs): string {
+  return interpolate(field(field(job, "concurrency"), "group"), { github, needs: context, matrix })
 }
 
 describe("pull-request macOS slots", () => {
@@ -100,6 +102,17 @@ describe("pull-request macOS slots", () => {
 
   test("#given the slot groups #then none cancels a leg, so a pull request's verdict stays complete", () => {
     for (const { job } of macosLegs()) expect(field(field(job, "concurrency"), "cancel-in-progress")).not.toBe(true)
+  })
+
+  test("#given a trusted pull request whose macOS legs OMO_MACOS_RUNNER switched #then none holds a hosted slot (#16742)", () => {
+    const switched = {
+      "ci-mode": {
+        outputs: { ...needs["ci-mode"].outputs, macos_runner: "instabox-macos", macos_15_runner: "instabox-macos" },
+      },
+    }
+    const groups = macosLegs().map(({ job, matrix }) => groupOf(job, pullRequest, matrix, switched))
+    expect(groups.some((group) => group.startsWith("ci-pr-macos-slot"))).toBe(false)
+    expect(new Set(groups).size).toBe(groups.length)
   })
 
   test("#given the Windows parity leg on a pull request #then it is not held by a macOS slot", () => {

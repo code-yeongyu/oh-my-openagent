@@ -44,7 +44,7 @@ export function localReadFailure(error: unknown) {
             ? "unknown_session"
             : "host_read_failed"
   return threadToolFailure(
-    "host_unavailable",
+    "device_unavailable",
     "The thread host could not answer the transcript read.",
     "Check thread_list (tool.thread_list() in an eval cell) and retry when the host is ready.",
     { reason },

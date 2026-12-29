@@ -7,9 +7,8 @@ import { isSkillMarkdownSourcePath, materializeFrontendRefs } from "./scripts/ma
 import {
   brandStems,
   designpowersThirdPartyRelativePaths,
-  tasteSkillArtifactFiles,
+  tasteSkillFiles,
   thirdPartyRelativePaths,
-  uiUxDbScripts,
   upstreamsRoot,
 } from "./scripts/frontend-refs-manifest.mjs"
 
@@ -35,15 +34,16 @@ describe("materialize-frontend-refs", () => {
     }
   })
 
-  test("reproduces every brand design file and the ui-ux-db scripts", () => {
+  test("reproduces every brand design file and taste-skill file without ui-ux-db", () => {
     if (result.skipped) return
-    // then the 69 brand files exist alongside the ui-ux-db scripts
+    // then all 152 brand/style files and both taste-skill v2.6.0 files exist
     for (const brand of brandStems as string[]) {
       expect(existsSync(join(materializeRoot, "references", "design", `${brand}.md`))).toBe(true)
     }
-    for (const script of uiUxDbScripts as string[]) {
-      expect(existsSync(join(materializeRoot, "references", "ui-ux-db", "scripts", script))).toBe(true)
+    for (const fileName of Object.keys(tasteSkillFiles)) {
+      expect(existsSync(join(materializeRoot, "references", "design", fileName))).toBe(true)
     }
+    expect(existsSync(join(materializeRoot, "references", "ui-ux-db"))).toBe(false)
   })
 
   test("materializes the designpowers reference corpus", () => {
@@ -89,13 +89,12 @@ describe("materialize-frontend-refs", () => {
     expect(isSkillMarkdownSourcePath("skills/design-review/reference.md")).toBe(false)
   })
 
-  test("materializes every taste-skill artifact byte-identical to its upstream source", () => {
+  test("materializes every taste-skill file byte-identical to its upstream source", () => {
     if (result.skipped) return
-    // given the non-SKILL.md taste-skill artifacts (the stitch worked-example DESIGN.md)
-    for (const [fileName, source] of Object.entries(tasteSkillArtifactFiles)) {
+    // given the taste-skill v2.6.0 skill files (taste-skill + taste-copywriting)
+    for (const [fileName, source] of Object.entries(tasteSkillFiles)) {
       const upstream = readFileSync(join(upstreamsRoot, "taste-skill", source), "utf8")
       const materialized = readFileSync(join(materializeRoot, "references", "design", fileName), "utf8")
-      // then the artifact ships verbatim - no frontmatter normalization applies to non-SKILL.md sources
       expect(materialized).toBe(upstream)
     }
   })

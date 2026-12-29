@@ -1,10 +1,17 @@
 import { MINE_WITHOUT_SESSION } from "../failures"
+import { callMutation } from "../../../call-budget/call-deadline"
+import type { Static } from "typebox"
+import type { ThreadsUnload } from "../../../omo-sdk/contract/inputs/threads-control"
+import { unloadAnswer } from "../../control/close-ladder"
+import { unacted } from "../../control/unacted"
+import { failure, routingId, sessionPort, targetSession } from "../../tools/internals"
 import { threadToolFailure } from "../../errors"
 import { notLiveAnswer } from "../../control/not-live"
 import {
   type ThreadCloseInput,
   type ThreadInterruptInput,
   type ThreadRenameInput,
+  type ThreadRestartInput,
   type ThreadRetractInput,
   type ThreadSetModelInput,
   type ThreadSetReasoningInput,
@@ -17,9 +24,11 @@ import { locateControl } from "../../control/locate"
 import { interruptThread, modelSwitchEffectId, setThinkingLevelOn } from "../../control/operations"
 import { setModelOn } from "../../control/set-model-lazy"
 import { renameThread } from "../../control/rename"
+import { restartThread } from "../../control/restart"
 import { retractThread } from "../../control/retract"
 import { resolveCallerDurableId } from "../resolution"
 import { type ThreadHostView, type ThreadToolSurfaceOptions, UNKNOWN_CALLER } from "../../tools/ports"
+import { hostView } from "../../tools/internals"
 import type { SessionExecution } from "./execution"
 import type { Operator, SessionInvocation } from "./operations"
 export function sessionControls({ execute, options }: SessionExecution, operator?: Operator) {
@@ -29,6 +38,29 @@ export function sessionControls({ execute, options }: SessionExecution, operator
   const senderOf = (callerId: string): string | undefined =>
     operator !== undefined ? `cli:${operator.uid}` : callerId === UNKNOWN_CALLER ? undefined : `session:${callerId}`
   return {
+    unload: (args: Static<typeof ThreadsUnload>, call: SessionInvocation) =>
+      execute(
+        "thread_unload",
+        call.id,
+        args,
+        call.callerId,
+        async (current, value, _key, callerId) => {
+          const { thread, idempotency_key: _receipt, ...flags } = value
+          const live = await locateControl(options, current, thread, undefined, callerId)
+          if (live.kind === "error") return live.result
+          const held = live.kind === "control" && !live.row && targetSession(current, live.control.thread_id)
+          if (!held || live.kind !== "control")
+            return unacted(failure("not_found", "No local host holds this session.", "Unload on its host device."))
+          const unload = sessionPort(options, held).unloadSession
+          if (!unload || held.endpoint_kind === "tui")
+            return unacted(failure("unsupported", "This endpoint cannot unload sessions.", "Use a session host."))
+          if (!flags.interrupt && (await live.control.running()))
+            return unacted(failure("turn_active", "The session is running.", "Wait for idle or use interrupt."))
+          const id = live.control.thread_id
+          return unloadAnswer(id, await callMutation(unload, routingId(held), id, flags))
+        },
+        call.signal,
+      ),
     interrupt: (args: ThreadInterruptInput, call: SessionInvocation) =>
       execute(
         "thread_interrupt",
@@ -41,6 +73,17 @@ export function sessionControls({ execute, options }: SessionExecution, operator
           if (located.kind === "ended") return notLiveAnswer("control", located)
           return await interruptThread(located.control, value.turn_id)
         },
+        call.signal,
+      ),
+    // #15901: moves the thread onto the engine installed on its device, keeping its id, transcript and held messages.
+    restart: (args: ThreadRestartInput, call: SessionInvocation) =>
+      execute(
+        "thread_restart",
+        call.id,
+        args,
+        call.callerId,
+        async (current, value, operationId, callerId) =>
+          restartThread(options, current, value, { callerId, operationId, view: () => hostView(options) }),
         call.signal,
       ),
     // FAP thread_retract (#15871): withdraws a queued follow-up, by the turn id its send was promised, before it starts.

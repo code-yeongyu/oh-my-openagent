@@ -4,7 +4,7 @@ import { isTaskSystemEnabled } from "../shared"
 
 type AgentWithPermission = { permission?: Record<string, unknown> }
 
-const TASK_DENIED_SUBAGENT_KEYS = ["librarian", "explore", "oracle", "multimodal-looker", "metis", "momus"] as const
+const TASK_DENIED_SUBAGENT_KEYS = ["explore", "oracle", "multimodal-looker", "metis", "momus"] as const
 
 function getConfigQuestionPermission(): string | null {
   const configContent = process.env.OPENCODE_CONFIG_CONTENT
@@ -72,9 +72,9 @@ export function applyToolConfig(params: {
     denyTaskForAgent(params.agentResult, agentKey, params.pluginConfig)
   }
 
-  const librarian = agentByKey(params.agentResult, "librarian", params.pluginConfig)
-  if (librarian) {
-    librarian.permission = { ...librarian.permission, "grep_app_*": "allow" }
+  const explore = agentByKey(params.agentResult, "explore", params.pluginConfig)
+  if (explore) {
+    explore.permission = { "grep_app_*": "allow", ...explore.permission }
   }
   const looker = agentByKey(params.agentResult, "multimodal-looker", params.pluginConfig)
   if (looker) {

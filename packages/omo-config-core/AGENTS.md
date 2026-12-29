@@ -1,79 +1,54 @@
-# omo-config-core - Harness-Neutral omo.json Config Core
+# omo-config-core
 
-**Generated:** 2026-07-07
+`@oh-my-opencode/omo-config-core` is the config surface for every omo harness: the `omo.json` Zod schema, the layered loader, the model catalog resolver, the comment-preserving writer and the legacy-config migration engine. `packages/omo-opencode`, `packages/omo-senpi`, `packages/senpi-task`, `packages/omo-native` and `packages/omo-codex` all read config through it.
 
-## OVERVIEW
+- All IO goes through injected filesystem ports. Do not import a harness or an adapter; `script/shared-core-extraction-guard.test.ts` enforces this.
+- The package keeps no workspace dependencies, only `jsonc-parser` and `zod`. Small helpers that also exist in `packages/utils` are local copies on purpose.
 
-Harness-neutral primitives for the `omo.json` config surface: a Zod v4 schema tree, a walked multi-layer loader with VSCode-style view resolution (shared base -> `[harness]` block -> `profiles.<P>` -> `profiles.<P>.[harness]`), a shared model catalog resolver, a comment-preserving atomic writer, and a lock+journal legacy-config migration engine. Pure logic with all IO injected through filesystem ports. No OpenCode, Codex, Senpi, Pi, or adapter imports (guarded by `script/shared-core-extraction-guard.test.ts`). Package: `@oh-my-opencode/omo-config-core` (private, `sideEffects: false`). This is THE config surface for every omo harness: `packages/omo-opencode` resolves its plugin config through it, `packages/omo-senpi` loads task/config-watch settings plus startup migration through it, and `packages/omo-codex`'s config loader reads through it.
-
-## ANATOMY
+## Where to look
 
 | Path | Purpose |
 |------|---------|
-| `src/index.ts` | Barrel re-exporting `./schema`, `./loader`, `./models`, `./writer`, `./migration`. |
-| `src/schema/config.ts` | Root `OmoConfigSchema` + `OmoConfigLayerSchema` (`.strict()`; `$schema`, `categories`, `agents`, `git_master`, `task`, `teams`, `models`, `side_panel`, `[opencode]`/`[senpi]`/`[codex]` blocks, `profiles`, `_migrations`, `legacy_migrations`). `OmoConfig` type. |
-| `src/schema/harness.ts` | `HARNESS_IDS` (`codex`/`opencode`/`omo`), `OMO_CONFIG_HARNESS_IDS` (`opencode`/`senpi`/`codex`), `OmoHarnessIdSchema`. |
-| `src/schema/model-catalog.ts` | `OmoModelCatalogSchema` / `*Layer` variants: record of short name to `{ model, variant?, reasoningEffort? }`. |
-| `src/schema/category.ts` | `OmoCategoryConfigSchema` / `OmoCategoriesConfigSchema`. Keeps the OpenCode camelCase keys (`maxTokens`, `reasoningEffort`, `textVerbosity`) verbatim for parity. |
-| `src/schema/git-master.ts` | `OmoGitMasterSettingsSchema` (`commit_footer` bool\|string default `false`, `include_co_authored_by` sisyphus-dev-ai co-author trailer default `true`) + `resolveOmoGitMasterSettings` for commit attribution in the Senpi harness. |
-| `src/schema/side-panel.ts` | `OmoSidePanelSettingsSchema` (`enabled` bool default `false`, `width` columns-or-percent default `"26%"`, `min_columns` default `120`, `usage_poll_seconds` (retired: still accepted, ignored since #10553; the engine polls), per-section `sections` switches) + `resolveOmoSidePanelSettings` for the Senpi side panel. |
-| `src/schema/agent.ts` | `OmoAgentDefSchema` / `OmoAgentsConfigSchema` (`execution_mode`, `max_depth`, `allowed_subagents`, ...). |
-| `src/schema/task.ts` | `OmoTaskSettingsSchema` + nested `OmoTaskNotificationSchema`, `OmoTaskWaitSchema`, `OmoTaskTeamSettingsSchema`, all with defaults. |
-| `src/schema/team.ts` | `OmoTeamSpecSchema` (discriminated `category` / `subagent_type` members) + `OmoTeamsConfigSchema`; `*Layer` partial variants for per-file overrides. |
-| `src/schema/fallback-models.ts` | `OmoFallbackModelsSchema` union (string, string[], object[], mixed[]) + `OmoThinkingConfigSchema`. |
-| `src/loader/loader.ts` | `loadOmoConfig(options)` - reads each layer, JSONC-parses, validates the layer, merges, resolves the harness/profile view, then validates the merged config with defaults applied once at the end. |
-| `src/loader/paths.ts` | `resolveOmoConfigPaths` (user layer + walked project layers), plus `resolveUserOmoConfigPath` / `resolveHomeDir`. |
-| `src/loader/resolution.ts` | `resolveOmoConfigView` (base -> `[harness]` -> `profiles.<P>` -> `profiles.<P>.[harness]` fold, control keys stripped) + `resolveOmoProfileName` (`OMO_PROFILE` > `OCX_PROFILE` > `OPENCODE_CONFIG_DIR` tail `profiles/<name>` > none). |
-| `src/loader/merge.ts` | `mergeOmoConfigRecords` - recursive deep merge with prototype-pollution key sanitization. |
-| `src/loader/types.ts` | `LoadOmoConfigOptions/Result`, `OmoConfigDiagnostic`, `OmoConfigSource`, the injectable `OmoConfigReadFileSystem` port, and `DEFAULT_READ_FILE_SYSTEM`. |
-| `src/models/model-reference-resolution.ts` (+ `model-catalog-cycles.ts`) | `resolveModelReferences` - expands `models` catalog keys referenced by agent/category `model` strings, fills unset tuning (site tuning wins), and reports `model_catalog_cycle` diagnostics (`findModelCatalogCycles`). |
-| `src/migration/` | Lock+journal transaction engine (`batch.ts`, `engine.ts`): owner-aware lease lock (`lock.ts`), journal recovery before predicates (`recovery.ts`, `predicate.ts`), per-(target, migration-id) `_migrations` markers, no-clobber merge with `skipped:` diagnostics (`merge.ts`), comment-preserving atomic target writes (`commit.ts`), and journaled resumable backups. |
-| `src/writer/writer.ts` | `updateOmoConfig(options)` - edits applied through `surgical-edit.ts` `applyOmoConfigEdit`, timestamped backup, atomic temp-then-rename write. |
-| `src/writer/surgical-edit.ts` | `applyOmoConfigEdit(content, edit)`: inserts and removes members by hand in the file's own indentation and trailing-comma style; replacing a value uses jsonc-parser `modify`, which rewrites only that value; a member that shares its line falls back to `modify` (#9777). |
-| `src/writer/types.ts` | `OmoConfigEdit`, `UpdateOmoConfigOptions/Result`, the injectable `OmoConfigWriteFileSystem` port, and the typed `OmoConfigWriteError`. |
+| `src/schema/config.ts` | `OmoConfigSchema` (merged config) and `OmoConfigLayerSchema` (one file). Each settings section has its own file beside it. |
+| `src/schema/harness.ts` | Harness ids and the legacy alias. |
+| `src/loader/paths.ts`, `loader.ts`, `resolution.ts` | Layer discovery, load and merge, harness and profile view. |
+| `src/loader/layer-validation.ts`, `prune-invalid-leaves.ts` | Dropping only the invalid part of a layer. |
+| `src/loader/diagnostic-lines.ts` | The doctor lines both editions print. |
+| `src/models/` | `models` catalog references, denylist and provider allowlist. |
+| `src/writer/` | `updateOmoConfig` and `applyOmoConfigEdit`. |
+| `src/migration/` | Lock and journal transaction engine for legacy files. |
 
-## PUBLIC API (`src/index.ts` barrel)
+## Changing the schema
 
-| Module | Key exports |
-|--------|-------------|
-| `schema/` | `OmoConfigSchema`, `OmoConfigLayerSchema`, `OmoCategoryConfigSchema`, `OmoAgentDefSchema`, `OmoTaskSettingsSchema`, `OmoTeamSpecSchema`, `OmoFallbackModelsSchema`, `OmoModelCatalogSchema`, `OmoHarnessIdSchema`, `HARNESS_IDS`, `OMO_CONFIG_HARNESS_IDS`; types `OmoConfig`, `OmoCategoryConfig`, `OmoAgentDef`, `OmoTaskSettings`, `OmoTeamSpec`, ... |
-| `loader/` | `loadOmoConfig`, `resolveOmoConfigPaths`, `resolveOmoConfigView`, `resolveOmoProfileName`, `resolveUserOmoConfigPath`, `resolveHomeDir`; types `LoadOmoConfigResult`, `OmoConfigDiagnostic`, `OmoConfigSource`, `OmoConfigReadFileSystem` |
-| `models/` | `resolveModelReferences`; types `OmoModelReferenceDiagnostic`, `ResolveModelReferencesResult` |
-| `writer/` | `updateOmoConfig`, `OmoConfigWriteError`, `DEFAULT_WRITE_FILE_SYSTEM`; types `OmoConfigEdit`, `UpdateOmoConfigOptions`, `UpdateOmoConfigResult` |
-| `migration/` | `runMigration`, `runMigrations`, journal/lock/predicate/recovery primitives; types `MigrationRunResult`, `RunMigrationOptions`, `MigrationFileSystem`, `MigrationBoundary` |
+- A new key usually needs both schemas: the full one with defaults, and the partial `*Layer` one without. A default in a layer schema would override a value set in a lower layer.
+- Both root schemas are strict, so a key missing from them is stripped as unknown. Add it to the profile and harness-block shapes too if it can be set there.
+- The harness blocks are `[opencode]`, `[native]` and `[codex]`. `[senpi]` is the accepted legacy spelling of `[native]`: the loader renames it and reports `deprecated-keys`. Write `[native]` in new code and docs.
+- Retired category names are renamed the same way (`legacy-category-names.ts`), so an old file keeps working even when the migration could not rewrite it.
+- Category keys must match `packages/omo-opencode/src/config/schema/categories.ts`, camelCase names included. `tests/omo-config-category-drift.test.ts` fails otherwise, so change both sides together.
+- Never edit or commit `assets/omo.schema.json`; only the release writes it (#13256), so the published file describes the last release. `bun run build:omo-schema` writes a local copy to `dist/omo.schema.json`.
 
-### Layer precedence (`resolveOmoConfigPaths` + `loadOmoConfig`)
+## Loading
 
-`resolveOmoConfigPaths` returns the user layer first, then project layers farthest-first (`paths.ts:98`). `loadOmoConfig` folds each layer onto the accumulator in order, so the last-merged layer wins: **nearest project `.omo/omo.jsonc` beats a farther ancestor, and any loaded project layer beats the user layer**. Missing or unparseable layers become `diagnostics` and are skipped; a layer with unrecognized keys still loads with those keys stripped plus one `unknown-keys` diagnostic listing their dotted paths, and every other invalid value is pruned on its own (`loader/layer-validation.ts` + `loader/prune-invalid-leaves.ts`: the smallest failing subtree per zod issue path, re-validated in bounded passes) with one `invalid-value` diagnostic per dropped key. Only a root that is not an object, a prototype-tamper hit, an exhausted prune bound, or a file with nothing valid left drops the whole layer with a `validation` diagnostic. The accumulator starts from `DEFAULT_RAW_CONFIG` (task defaults parsed from the schema). The merged document then resolves through `resolveOmoConfigView` (shared base -> `[harness]` -> `profiles.<P>` -> `profiles.<P>.[harness]`, control keys stripped) before the final `OmoConfigSchema` parse applies defaults once. If the merged result fails final validation the failing merged values are pruned the same way (`invalid-value` diagnostics at `(merged omo config)`); only when that cannot settle does the loader return the all-default config plus a `validation` diagnostic rather than throwing. `omoConfigDiagnosticLines` (`loader/diagnostic-lines.ts`) renders these diagnostics as the doctor lines both doctors print.
+- Layers merge in this order, later wins: the user layer, then project layers from the farthest ancestor to the nearest.
+- The merged document then resolves shared base, `[harness]`, `profiles.<P>`, `profiles.<P>.[harness]`. Defaults apply once, after that.
+- Objects deep-merge; scalars and arrays replace. Two keys differ: `exclude_models` is a union across layers, and `task.allowedProviders` can only narrow. A malformed allowlist allows nothing.
+- The profile comes from the caller, else `OMO_PROFILE`, `OCX_PROFILE`, or an `OPENCODE_CONFIG_DIR` ending in `profiles/<name>`.
+- The user layer is `~/.omo/omo.jsonc`, else `omo.json`. `OMO_HOME` moves it, and an engine running with `contextFiles.agentDirOnly` reads its own agent directory instead. There is no XDG or `%APPDATA%` location, and `legacy-user-config-purge.test.ts` fails if one returns.
+- Project layers are `<dir>/.omo/omo.jsonc`, else `omo.json`, from `cwd` upward. The walk stops at the home directory, so the user layer is never also read as a project layer.
+- Bad config never throws. An unknown key is stripped, an invalid value is pruned on its own, and each yields a diagnostic. A whole layer is dropped only when its root is not an object, it tries to set prototype keys, or nothing valid can be kept.
 
-### Filename resolution (`paths.ts`)
+## Safety rules
 
-- User dir: `~/.omo` on every platform; prefers `omo.jsonc`, falls back to `omo.json` (`paths.ts:29`). There is no `$XDG_CONFIG_HOME` / `%APPDATA%` / `~/.config/omo` branch, and `legacy-user-config-purge.test.ts` fails the suite if one returns.
-- Project layers: `<dir>/.omo/omo.jsonc` (then `omo.json`) walked from `cwd` up to `$HOME`, skipping `$HOME` itself so the `~/.omo` user layer is not also counted as a project layer (`paths.ts:76`).
-- Symlinked project `.omo` dirs and symlinked project config files are refused as a load source (`paths.ts:57`).
-
-### Merge safety (`merge.ts`)
-
-Recursively deep-merges plain objects; scalars and arrays replace. `__proto__`, `prototype`, and `constructor` keys are dropped via `isUnsafeObjectKey` on both the merge key and every nested value (`merge.ts:9`, `merge.ts:22`).
-
-### Writer guarantees (`writer.ts`)
-
-`updateOmoConfig` refuses symlinked target paths and symlinked project `.omo` dirs (`writer.ts:83`, `writer.ts:94`), rejects a target whose existing content is not valid JSONC (`writer.ts:109`), writes a `.bak.<timestamp>` backup of any existing file with exclusive-create collision retries (`writer.ts:36`), applies each `OmoConfigEdit` through jsonc-parser so comments and trailing commas survive, then writes atomically via a unique temp file plus `rename` (`writer.ts:66`). Every failure surfaces as a typed `OmoConfigWriteError` carrying `operation` (`"backup" | "parse" | "read" | "write"`) and the underlying cause (`types.ts:67`).
-
-## DEPENDENCIES & CONSUMERS
-
-- **Depends on:** `@oh-my-opencode/utils` (`parseJsoncSafe`, `isPlainObject`, `isUnsafeObjectKey`), `jsonc-parser`, `zod`.
-- **Consumed by:** `packages/senpi-task` (schema types re-used by the task/team config surface), `packages/omo-senpi` (`components/config-resolution` wraps `loadOmoConfig` + `resolveModelReferences`; `components/config-startup` runs the migration engine at startup; `components/task` consumes the resolved config), `packages/omo-opencode` (`plugin-config/omo-config-chain.ts` builds the per-layer OpenCode views and the user-only protected view; `startup-migration.ts` drives the engine; `config-migration/` supplies OpenCode-side discovery + transform), and `packages/omo-codex` (`plugin/shared/src/config-loader.ts` + `config-migration.ts` for the `config.jsonc` group).
+- Symlinked project `.omo` directories and config files are refused, for reading and for writing.
+- `__proto__`, `prototype` and `constructor` keys are dropped at every depth of a merge.
+- The writer rejects a target that is not valid JSONC, backs up an existing file first, and writes through a temporary file and a rename. Every failure is an `OmoConfigWriteError` that names the operation.
+- Edit files only through `applyOmoConfigEdit`, which keeps the user's comments, indentation and trailing commas (#9777).
+- The migration engine takes an owner-aware lock, recovers an interrupted journal before it evaluates any predicate, and never overwrites a value the target already has. `_migrations` marks finished migrations per target.
 
 ## QA
 
 ```sh
 bun check --no-script --all -p packages/omo-config-core/tsconfig.json
 bun test packages/omo-config-core
+bun test tests/omo-config-category-drift.test.ts   # after a category schema change
 ```
-
-Co-located `*.test.ts` cover the schema (`src/schema/config-schema.test.ts`), the loader precedence and diagnostics (`src/loader/loader.test.ts`), the deep-merge and pollution guard (`src/loader/merge.test.ts`), and the writer plus its symlink/atomicity security path (`src/writer/writer.test.ts`, `src/writer/writer-security.test.ts`). Parent: [`packages/AGENTS.md`](../AGENTS.md).
-
-## GENERATED SCHEMA
-
-The checked-in generated JSON artifact at `assets/omo.schema.json` is written only by the release (#13256): its stamp runs [`script/build-schema.ts`](../../script/build-schema.ts) `assets`, so a PR that changes this package's schema leaves the file alone (`bun run build:omo-schema` writes a local copy to `dist/omo.schema.json`). Its `$id` and editor URL are `https://raw.githubusercontent.com/code-yeongyu/oh-my-openagent/dev/assets/omo.schema.json`, and the file at that URL describes the last release, not the tip of `dev`. This package owns the schema source; the generated JSON artifact remains an ownership-boundary surface outside this package. Category-schema field parity with `packages/omo-opencode/src/config/schema/categories.ts` is pinned by the repo-root guard `tests/omo-config-category-drift.test.ts` (compares the inner `OmoCategoryConfigObjectSchema` shape, since the canonical export wraps a legacy-key preprocessor); schema changes must update both sides or that test fails.

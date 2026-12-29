@@ -8,7 +8,9 @@ import { isUserFacingPath, shippingPolicy } from "./changelog-shipping-policy.mj
 // The changelog gate's definition of a shipped path (#10841 keeps it unchanged under fragments), checked against
 // this repository's real tracked tree and manifests.
 const root = fileURLToPath(new URL("..", import.meta.url))
-const tracked = execFileSync("git", ["-C", root, "ls-files", "-z"], { encoding: "utf8" }).split("\0").filter(Boolean)
+const tracked = execFileSync("git", ["-C", root, "ls-files", "-z"], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 })
+  .split("\0")
+  .filter(Boolean)
 const policy = shippingPolicy(tracked, (path) => readFileSync(join(root, path), "utf8"))
 const manifestPolicy = (manifest: Record<string, unknown>) =>
   shippingPolicy(["package.json"], () => JSON.stringify(manifest))

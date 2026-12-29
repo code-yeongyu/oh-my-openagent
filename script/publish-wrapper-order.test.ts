@@ -49,6 +49,18 @@ describe("oh-my-openagent wrapper publish order", () => {
     expect(job[publish]?.if).toBe(job[wait]?.if)
   })
 
+  test("#given publish-wrapper #when the payload is staged #then it is read as the verified tarball after the wait, never through npm pack", () => {
+    const job = steps("publish-wrapper")
+    const wait = job.findIndex((step) => runs(step, 'node script/wait-registry-versions.mjs "oh-my-opencode@$VERSION"'))
+    const fetch = job.findIndex((step) =>
+      runs(step, 'node script/fetch-registry-tarball.mjs "oh-my-opencode@$VERSION"'),
+    )
+    const shape = job.findIndex((step) => runs(step, "node script/verify-openagent-wrapper.mjs"))
+    expect(fetch).toBeGreaterThan(wait)
+    expect(shape).toBeGreaterThanOrEqual(fetch)
+    expect(job.filter((step) => runs(step, "npm pack"))).toEqual([])
+  })
+
   test("#given registry-wait #when its graph is read #then it reads the wrapper back after publish-wrapper", () => {
     expect(upstreamOf(workflow, "registry-wait").has("publish-wrapper")).toBe(true)
   })

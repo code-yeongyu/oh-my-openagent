@@ -1,6 +1,7 @@
 import { spawn } from "node:child_process"
 import { writeSync } from "@oh-my-opencode/memory-core/fs"
 import { join } from "node:path"
+import { supervisorDeadline } from "./supervisor-deadline"
 import {
   CHILD_EXIT_FILENAME,
   readRunJson,
@@ -37,21 +38,53 @@ function writeBootstrapStatus(status: SupervisorChildExit): void {
 export async function runChildBootstrap(runDir: string, entry: string): Promise<void> {
   if (!(await readRelease())) return
   const manifest = await readRunJson<RunLaunchManifest>(join(runDir, "launch.json"))
+  const deadline = supervisorDeadline(runDir, manifest)
   const platform = getSupervisorRuntimePlatform()
   let finishGuard: (() => void) | undefined
   if (platform === "posix") {
     // No model exists yet and the guard may not even be reading commands. Only the
     // detached bootstrap can enforce this deadline without relying on the handshake.
-    const cancelStartup = scheduleSupervisorDeadline(manifest.hardDeadlineAt, () =>
-      signalOwnSupervisorGroup(process.pid, "SIGKILL"),
-    )
+    const stopStartup = () => {
+      try {
+        deadline.record()
+      } finally {
+        signalOwnSupervisorGroup(process.pid, "SIGKILL")
+      }
+    }
+    const cancelStartup = scheduleSupervisorDeadline(manifest.hardDeadlineAt, stopStartup)
     try {
       finishGuard = await (await import("./supervisor-group-guard")).startGroupGuard(entry)
-      if (readSupervisorClockNow() >= manifest.hardDeadlineAt) signalOwnSupervisorGroup(process.pid, "SIGKILL")
+      if (readSupervisorClockNow() >= manifest.hardDeadlineAt || deadline.fired()) stopStartup()
     } finally {
       cancelStartup()
     }
   }
+  // TerminateProcess on the model alone leaves its descendants alive. Kill the model's whole tree
+  // so a terminated reflection cannot keep working after its worktree is reaped.
+  let treeKill: Promise<boolean> | undefined
+  const killModelTree = () => {
+    treeKill ??= terminateSupervisorWin32Tree(child.pid)
+  }
+  let graceKill: ReturnType<typeof setTimeout> | undefined
+  // The grace runs on a monotonic timer from the moment the deadline fired, so a clock that
+  // steps back during termination cannot postpone the forced kill.
+  const armGraceKill = () => {
+    graceKill ??= setTimeout(() => {
+      if (platform === "win32") taskkillTree(process.pid)
+      else signalOwnSupervisorGroup(process.pid, "SIGKILL")
+    }, manifest.terminationGraceMs)
+  }
+  const cancelKill = () => clearTimeout(graceKill)
+  // A plain TERM is not a timeout. A TERM backed by the supervisor's deadline must keep
+  // its grace bound even if the supervisor dies and this clock never sees the crossing.
+  const cascadeGraceful = () => {
+    if (platform === "win32" || process.platform === "win32") killModelTree()
+    else if (deadline.fired()) armGraceKill()
+  }
+  // Before the model starts: a deadline TERM that comes first would end this bootstrap by default, and the guard would
+  // then kill the model without its grace (#18013).
+  process.on("SIGTERM", cascadeGraceful)
+  process.on("SIGINT", cascadeGraceful)
   const child = spawn(manifest.command, [...manifest.args], {
     cwd: manifest.cwd,
     env: manifest.env,
@@ -65,38 +98,22 @@ export async function runChildBootstrap(runDir: string, entry: string): Promise<
     windowsHide: true,
   })
   writeBootstrapStatus({ code: child.pid ?? null, signal: "MODEL_PID" })
-  // TerminateProcess on the model alone leaves its descendants alive. Kill the model's whole tree
-  // so a terminated reflection cannot keep working after its worktree is reaped.
-  let treeKill: Promise<boolean> | undefined
-  const killModelTree = () => {
-    treeKill ??= terminateSupervisorWin32Tree(child.pid)
-  }
-  const cascadeGraceful = () => {
-    if (platform === "win32" || process.platform === "win32") killModelTree()
-  }
-  process.on("SIGTERM", cascadeGraceful)
-  process.on("SIGINT", cascadeGraceful)
-  let deadlineFired = false
-  let graceKill: ReturnType<typeof setTimeout> | undefined
-  // The grace runs on a monotonic timer from the moment the deadline fired, so a clock that
-  // steps back during termination cannot postpone the forced kill.
-  const armGraceKill = () => {
-    graceKill ??= setTimeout(() => {
-      if (platform === "win32") taskkillTree(process.pid)
-      else signalOwnSupervisorGroup(process.pid, "SIGKILL")
-    }, manifest.terminationGraceMs)
-  }
-  const cancelKill = () => clearTimeout(graceKill)
   const cancelTerm = scheduleSupervisorDeadline(manifest.hardDeadlineAt, () => {
-    deadlineFired = true
     armGraceKill()
     if (platform === "win32") {
       // A bare child.kill() only terminates the model CLI; its agent/tool descendants survive and
       // keep writing after the supervisor publishes timed_out. taskkill /T /F on the model kills
       // the entire tree at the deadline, while this bootstrap stays alive to record child-exit.
-      recordSupervisorGracefulDeadline(child.pid)
-      killModelTree()
-    } else signalOwnSupervisorGroup(process.pid, "SIGTERM")
+      try {
+        deadline.record()
+      } finally {
+        recordSupervisorGracefulDeadline(child.pid)
+        killModelTree()
+      }
+    } else {
+      deadline.record()
+      signalOwnSupervisorGroup(process.pid, "SIGTERM")
+    }
   })
   const status = await new Promise<SupervisorChildExit>((resolve) => {
     let settled = false
@@ -119,7 +136,8 @@ export async function runChildBootstrap(runDir: string, entry: string): Promise<
     process.exitCode = 1
     return
   }
-  const timedOut = deadlineFired || reachedDeadline(readSupervisorClockNow(), manifest.hardDeadlineAt)
+  const timedOut = deadline.fired() || reachedDeadline(readSupervisorClockNow(), manifest.hardDeadlineAt)
+  if (timedOut) deadline.record()
   if (platform === "win32") cancelKill()
   // Durable before it is reported: a supervisor that dies after this point loses the pipe message,
   // and recovery may only trust a tip whose child is recorded as having finished cleanly in time.

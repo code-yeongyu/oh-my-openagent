@@ -61,7 +61,7 @@ describe("thread_close on this device's host: the session ends for every client 
 
   test.each([
     ["a reason the ladder does not know", "attached", "unsupported"],
-    ["a draining host", "host_draining", "host_unavailable"],
+    ["a draining host", "host_draining", "device_unavailable"],
   ] as const)(
     "#given unload_session refused with %s #when it is closed #then the refusal is typed %s naming the reason, as on another device",
     async (_label, reason, code) => {

@@ -3,7 +3,6 @@ import { mkdir, readFile, rm, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import test from "node:test"
 
-import { readAggregateHookManifests } from "./aggregate-plugin-fixture.mjs"
 import {
   PROBE_ARGS,
   PROBE_INPUT,
@@ -111,19 +110,12 @@ for (const endings of ["lf", "crlf"]) {
   )
 }
 
-// Each parallel Bash call fires the git-bash PreToolUse hook, so a turn starts several dispatchers at once, and each
-// must finish inside that hook's timeout. Measured per host shell; the numbers go to the test log.
+// Each parallel Bash call fires the git-bash PreToolUse hook, so a turn starts several dispatchers at once. The
+// contract is that every one of them dispatches its own payload exactly once: none dropped, none duplicated, none
+// handed another hook's stdin. Wall-clock time is reported, not asserted: a shared hosted runner's PowerShell startup
+// alone varies past the hook's timeout (#16745), so a latency bound here measures the runner, not the dispatcher.
+// A hung dispatcher is bounded by the CI job's own timeout-minutes.
 const BURST_SIZE = 15
-
-async function preToolUseTimeoutMs() {
-  for (const manifest of await readAggregateHookManifests()) {
-    if (!manifest.source.endsWith("pre-tool-use-recommending-git-bash-mcp.json")) continue
-    const timeout = manifest.hooks.hooks.PreToolUse[0].hooks[0].timeout
-    assert.equal(typeof timeout, "number")
-    return timeout * 1000
-  }
-  throw new Error("pre-tool-use-recommending-git-bash-mcp.json not found")
-}
 
 const summary = (values) => {
   const sorted = [...values].sort((a, b) => a - b)
@@ -132,23 +124,33 @@ const summary = (values) => {
 
 for (const shell of Object.keys(SHELLS)) {
   test(
-    `#given ${BURST_SIZE} hooks started at once through ${shell} #when they run #then each finishes inside the PreToolUse timeout`,
+    `#given ${BURST_SIZE} hooks started at once through ${shell} #when they run #then each dispatches its own payload exactly once`,
     windowsOnly,
     async (t) => {
-      const budget = await preToolUseTimeoutMs()
       const { parent, pluginRoot } = await pluginRootNamed("omo dispatch R&D x")
       try {
         const line = await hookLine(pluginRoot)
-        const runs = await Promise.all(
-          Array.from({ length: BURST_SIZE }, () => runHookLine({ line, shell, cwd: parent, env: NODE_ENV() })),
+        const inputs = Array.from({ length: BURST_SIZE }, (_, burst) =>
+          JSON.stringify({ hook_event_name: "PreToolUse", burst }),
         )
-        for (const run of runs) assert.equal(run.status, 7, `stdout: ${run.stdout}\nstderr: ${run.stderr}`)
+        const runs = await Promise.all(
+          inputs.map((input) => runHookLine({ line, shell, cwd: parent, env: NODE_ENV(), input })),
+        )
         const { median, max } = summary(runs.map((run) => run.ms))
-        const over = runs.filter((run) => run.ms >= budget).length
-        const measured = `HOOK_BURST shell=${shell} n=${BURST_SIZE} median_ms=${median} max_ms=${max} budget_ms=${budget} over=${over}`
+        const measured = `HOOK_BURST shell=${shell} n=${BURST_SIZE} median_ms=${median} max_ms=${max}`
         t.diagnostic(measured)
         console.log(measured)
-        assert.equal(over, 0, measured)
+        runs.forEach((run, index) => {
+          const detail = `hook ${index}: status ${run.status}\nstdout: ${run.stdout}\nstderr: ${run.stderr}`
+          assert.equal(run.status, 7, detail)
+          const reports = run.stdout.trim().split(/\r?\n/)
+          assert.equal(reports.length, 1, detail)
+          assert.deepEqual(
+            JSON.parse(reports[0]),
+            { node: process.execPath, args: PROBE_ARGS, input: inputs[index] },
+            detail,
+          )
+        })
       } finally {
         await rm(parent, { recursive: true, force: true })
       }

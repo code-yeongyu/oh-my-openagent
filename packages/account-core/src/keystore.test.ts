@@ -7,6 +7,7 @@ import {
   CredentialStoreError,
   credentialId,
   InvalidCredentialState,
+  KeychainDeleteRefusedError,
   KeychainLockedError,
   type SecretApi,
 } from "./keystore"
@@ -88,6 +89,44 @@ describe("OS credential storage", () => {
         expect(String(error)).not.toContain(grant.refreshToken)
       }
     }
+  })
+
+  // Bun.secrets rejects a refused macOS delete with its own code and the OSStatus at the end of the message.
+  const refusedDelete = (code: string, status: number): SecretApi => ({
+    get: async () => null,
+    set: async () => {},
+    delete: async () => {
+      throw Object.assign(new Error(`The operation was refused. (code: ${status})`), { code })
+    },
+  })
+
+  test.each([
+    ["ERR_SECRETS_AUTH_FAILED", -25293],
+    ["ERR_SECRETS_USER_CANCELED", -128],
+    ["ERR_SECRETS_ACCESS_DENIED", -61],
+  ] as const)(
+    "#given an unlocked macOS Keychain that refuses the delete with %s #when the sign-in is cleared #then it fails as a delete refusal carrying OSStatus %d, never the unlock advice",
+    async (code, status) => {
+      const store = createCredentialStore("https://api.omo.dev", {
+        platform: "darwin",
+        secrets: refusedDelete(code, status),
+      })
+      const failure = await store.clear().catch((error: unknown) => error)
+      expect(failure).toBeInstanceOf(KeychainDeleteRefusedError)
+      expect(failure).not.toBeInstanceOf(KeychainLockedError)
+      expect((failure as KeychainDeleteRefusedError).osStatus).toBe(status)
+      expect(String(failure)).not.toContain("Unlock")
+    },
+  )
+
+  test("#given a locked macOS Keychain refusing the delete with -25308 #when the sign-in is cleared #then it stays the locked outcome", async () => {
+    const store = createCredentialStore("https://api.omo.dev", {
+      platform: "darwin",
+      secrets: refusedDelete("ERR_SECRETS_INTERACTION_NOT_ALLOWED", -25308),
+    })
+    const failure = await store.clear().catch((error: unknown) => error)
+    expect(failure).toBeInstanceOf(KeychainLockedError)
+    expect(failure).not.toBeInstanceOf(KeychainDeleteRefusedError)
   })
 
   test.each(["darwin", "win32"] as const)(

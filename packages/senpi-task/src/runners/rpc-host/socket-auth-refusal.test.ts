@@ -89,6 +89,19 @@ const dial = (socket: string, root: string, timeoutMs = 2_000) =>
   withRpcSocket(socket, { timeoutMs }, (request) => authenticateRpcHost(request, socket, root))
 
 describe.skipIf(process.platform === "win32")("authenticateRpcHost on a refused challenge (#16235)", () => {
+  test("#given a predecessor record #when the internal hop is busy #then the refusal keeps its retry delay", async () => {
+    const { root, socket } = sceneWithPredecessorRecord()
+    const reply = {
+      success: false,
+      errorCode: "host_busy",
+      errorData: { reason: "internal_connection_busy", retry_after_ms: 250 },
+    }
+    await expect(authenticateRpcHost(async () => reply, socket, root)).rejects.toMatchObject({
+      code: "host_busy",
+      retryAfterMs: 250,
+    })
+  })
+
   test("#given an overloaded refusal and a record naming the endpoint #then it is a refusal, not an identity failure", async () => {
     const { root, socket } = sceneWithPredecessorRecord()
     const request = async () => overloaded(1500)

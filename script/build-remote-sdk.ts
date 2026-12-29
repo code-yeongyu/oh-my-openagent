@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url"
 
 // omo-ai's SDK subpaths, `omo-ai/remote` (omo#13413) and `omo-ai/sdk` (#15641): each entry bundled for node plus its
 // declaration tree. TypeScript 7 has no
-// JS compiler API, so no d.ts bundler runs here: tsgo emits the tree each public surface (its `*-api.ts`) reaches,
+// JS compiler API, so no d.ts bundler runs here: tsc emits the tree each public surface (its `*-api.ts`) reaches,
 // with every workspace package's exports mapped to their sources so the files it reaches are emitted too. Every specifier
 // is then rewritten to the emitted file it names, with the `.js` a node ESM consumer needs, and a tree that still
 // imports anything but `node:` built-ins (an npm dependency, the engine) is refused: the published types must resolve
@@ -32,7 +32,14 @@ export const OUTPUTS: readonly SdkOutput[] = [
     // query/limit, set_model reasoning, create all_scope and their schema text the remote SDK carries; bun 1.4.5)
     // 384,354 with #16252 (#15812), measured: dev 319f9ab0ef at 392,040 -> 382,306 (-9,734; the thread refusal templates
     // load from the thread client sidecar omo-ai ships instead of shipping here) + 2 KB margin; bun 1.4.5
-    ceiling: 384_354,
+    // 387,129 with #16547 (#15901), measured: dev 051cf00cf7 at 383,440 -> 385,081 (+1,641; the threads.restart call, its
+    // input checks and refusal shapes, and the in-use reading the remote SDK carries) + 2 KB margin; bun 1.4.5
+    // 269,822 after extracting zero-dep thread contract constants: dev 80f7e45b43 at 386,561 -> 267,774 (-118,787 B,
+    // dropping all 676 unused typebox modules) + 2 KB margin; bun 1.4.5
+    // 274,131 with the local-API client re-vendored at omo-relay-daemon dbc3ff78 (the desktop's pin), measured: dev
+    // 44cc283ba7 at 269,799 -> 272,083 (+2,284; hosted.sessions, the hand_link approval families and the session filter
+    // the vendored client now carries) + 2 KB margin; bun 1.4.4
+    ceiling: 274_131,
   } /* train 19: 586,705 + #15519 +940 + #14490 +2,210 + #15735 +54 + 78 B from #15794/#15725/dev (LEAD tolerance <100 B) */,
   // 1,256,607 at train 18 (#15762 f40497b4b6), measured: +8,261 B all train-brought, mostly #15762 enrollment grant and
   // device invite (enrollment-grant.ts +1,682, invite-sign-in.ts +1,324, codes.ts +1,041); #15737 adds 0 B to it.
@@ -173,7 +180,7 @@ export async function emitDeclarations(entries: readonly string[]): Promise<Map<
           moduleResolution: "bundler",
           target: "esnext",
           resolveJsonModule: true,
-          // Without it tsgo realpaths workspace links concurrently and, depending on which resolution wins, treats part of
+          // Without it tsc realpaths workspace links concurrently and, depending on which resolution wins, treats part of
           // device-service-core as an external library and skips its declarations: a different tree on every run.
           preserveSymlinks: true,
           types: ["bun-types"],
@@ -185,17 +192,17 @@ export async function emitDeclarations(entries: readonly string[]): Promise<Map<
         files: entries,
       }),
     )
-    const tsgo = Bun.spawn([join(root, "node_modules", ".bin", "tsgo"), "-p", config], {
+    const tsc = Bun.spawn([join(root, "node_modules", ".bin", "tsc"), "-p", config], {
       cwd: root,
       stdout: "pipe",
       stderr: "pipe",
     })
     const [stdout, stderr, code] = await Promise.all([
-      new Response(tsgo.stdout).text(),
-      new Response(tsgo.stderr).text(),
-      tsgo.exited,
+      new Response(tsc.stdout).text(),
+      new Response(tsc.stderr).text(),
+      tsc.exited,
     ])
-    if (code !== 0) throw new Error(`tsgo declaration emit failed (${code}):\n${stdout}${stderr}`)
+    if (code !== 0) throw new Error(`tsc declaration emit failed (${code}):\n${stdout}${stderr}`)
     return new Map(walk(out).map((file) => [relative(out, file), relink(out, file, readFileSync(file, "utf8"), core)]))
   } finally {
     rmSync(scratch, { recursive: true, force: true })

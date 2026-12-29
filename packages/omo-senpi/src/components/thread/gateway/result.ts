@@ -1,4 +1,5 @@
-import { threadToolFailure, type ThreadErrorCode } from "../errors"
+import { threadToolFailure } from "../errors"
+import type { ThreadOperationErrorCode as OperationCode } from "../operation-errors"
 import type { GatewayEndpointKind } from "./adapter"
 import type { DeliveryRow, DeliveryWait, GatewayDeliveryResult } from "./types"
 
@@ -7,7 +8,7 @@ export const NOT_STEERABLE_NEXT = "Send with delivery auto or follow_up; a steer
 export const TURN_CONFLICT_NEXT =
   "Read the target again and retry with its current turn id, or send with delivery auto."
 
-export const REFUSAL_CODES: Readonly<Record<string, { readonly code: ThreadErrorCode; readonly next: string }>> = {
+export const REFUSAL_CODES: Readonly<Record<string, { readonly code: OperationCode; readonly next: string }>> = {
   not_steerable: { code: "not_steerable", next: NOT_STEERABLE_NEXT },
   turn_conflict: { code: "turn_conflict", next: TURN_CONFLICT_NEXT },
   expired: {

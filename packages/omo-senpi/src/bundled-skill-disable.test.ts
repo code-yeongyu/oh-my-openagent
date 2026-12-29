@@ -57,6 +57,7 @@ async function resolveNativeSkillNames(cwd: string): Promise<readonly string[]> 
 describe("bundled skill disable on the Native surface", () => {
   const savedHome = process.env.HOME
   const savedUserProfile = process.env.USERPROFILE
+  const savedCwd = process.cwd()
   let home: string
   let cwd: string
 
@@ -65,9 +66,12 @@ describe("bundled skill disable on the Native surface", () => {
     cwd = mkdtempSync(join(tmpdir(), "omo-skill-disable-cwd-"))
     process.env.HOME = home
     process.env.USERPROFILE = home
+    // The startup config migration walks up from process.cwd(), not pi.cwd: from the checkout it reaches the real home.
+    process.chdir(cwd)
   })
 
   afterEach(() => {
+    process.chdir(savedCwd)
     process.env.HOME = savedHome
     process.env.USERPROFILE = savedUserProfile
     rmSync(home, { recursive: true, force: true })

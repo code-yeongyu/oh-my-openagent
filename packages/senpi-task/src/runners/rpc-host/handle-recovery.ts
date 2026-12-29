@@ -29,6 +29,7 @@ export interface HandleRecoveryHost {
   port(): HostSessionPort
   identity(): HostSessionIdentity
   alive(): boolean
+  detached(): boolean
   turnSettled(): boolean
   adopt(next: HostSessionReattached): void
   turnResumed(): void
@@ -40,9 +41,10 @@ export interface HandleRecoveryHost {
   continuationFailed(error: unknown): void
   /** A stop (cancel) was asked for while the transport was down: it runs before anything else. */
   stopRequested(): boolean
+  readonly stopSignal: Promise<void>
   endOnHost(client: HostSessionPort): Promise<void>
   /** The child stopped from this side without reaching its host (the bound ran out under a stop). */
-  stopUnreached(): void
+  stopUnreached(reason?: string): void
   /** A recovery ended, by any path; `adopted` says whether it left the child on a recovered port. */
   recoveryEnded(adopted: boolean): void
 }
@@ -90,9 +92,17 @@ export function createHandleRecovery(host: HandleRecoveryHost): HandleRecovery {
     }
   }
 
-  const endLate = (answer: ReattachAnswer): void => {
+  // A detached parent no longer owns a session it rejoined. Release just the connection.
+  // A fresh reopen, in contrast, started a child that this recovery must still end (#17202).
+  const endLate = async (answer: ReattachAnswer): Promise<void> => {
     if (answer === undefined || "refused" in answer) return
-    void host.endOnHost(answer.client)
+    if (answer.attached && host.detached()) {
+      await answer.client.detach().catch((error: unknown) => {
+        log("senpi-task late recovery detach failed", { taskId: host.taskId, error: String(error) })
+      })
+      return
+    }
+    await host.endOnHost(answer.client)
   }
 
   // The runner's reattach, raced against the bound. A connection that arrives after the child stopped
@@ -100,15 +110,15 @@ export function createHandleRecovery(host: HandleRecoveryHost): HandleRecovery {
   const boundedReattach =
     (reattach: HostSessionReattach, bound: RecoveryBound): HostSessionReattach =>
     async (lost) => {
-      const attempt = reattach(lost, bound.isExpired)
+      const attempt = reattach(lost, () => bound.isExpired() || host.detached())
       const winner = await Promise.race([attempt, bound.expired])
       if (winner === "expired" || bound.isExpired()) {
         void attempt.then(endLate, () => undefined)
-        if (host.stopRequested()) host.stopUnreached()
+        if (host.stopRequested() && !host.detached()) host.stopUnreached()
         return undefined
       }
       if (host.stopRequested() && winner !== undefined && !("refused" in winner)) {
-        await host.endOnHost(winner.client)
+        await endLate(winner)
         return undefined
       }
       return winner
@@ -134,6 +144,8 @@ export function createHandleRecovery(host: HandleRecoveryHost): HandleRecovery {
         onReattachOutcome: (info) => host.events?.onReattachOutcome?.(info),
         session: () => ({ socket: host.port().socketPath, ...host.identity() }),
         alive: () => host.alive() && !host.stopRequested(),
+        stopped: host.stopSignal,
+        discard: endLate,
         turnInFlight: () => !host.turnSettled() && deliveries === 0,
         adopt: (next) => {
           adopted = true

@@ -86,6 +86,132 @@
     }
   },
   {
+    "inventory": "legacy",
+    "id": "sdk release | here live",
+    "before": {
+      "success": false,
+      "error": "internal_error",
+      "errorData": {
+        "hint": "Thread operation failed: not used by locate"
+      }
+    },
+    "after": {
+      "success": false,
+      "error": "internal_error",
+      "errorData": {
+        "hint": "The thread operation failed unexpectedly."
+      }
+    }
+  },
+  {
+    "inventory": "legacy",
+    "id": "sdk release | another live here",
+    "before": {
+      "success": false,
+      "error": "internal_error",
+      "errorData": {
+        "hint": "Thread operation failed: not used by locate"
+      }
+    },
+    "after": {
+      "success": false,
+      "error": "internal_error",
+      "errorData": {
+        "hint": "The thread operation failed unexpectedly."
+      }
+    }
+  },
+  {
+    "inventory": "legacy",
+    "id": "sdk release | b live",
+    "before": {
+      "success": false,
+      "error": "internal_error",
+      "errorData": {
+        "hint": "Thread operation failed: not used by locate"
+      }
+    },
+    "after": {
+      "success": false,
+      "error": "internal_error",
+      "errorData": {
+        "hint": "The thread operation failed unexpectedly."
+      }
+    }
+  },
+  {
+    "inventory": "legacy",
+    "id": "sdk release | missing",
+    "before": {
+      "success": false,
+      "error": "internal_error",
+      "errorData": {
+        "hint": "Thread operation failed: not used by locate"
+      }
+    },
+    "after": {
+      "success": false,
+      "error": "internal_error",
+      "errorData": {
+        "hint": "The thread operation failed unexpectedly."
+      }
+    }
+  },
+  {
+    "inventory": "legacy",
+    "id": "sdk release | name two threads share",
+    "before": {
+      "success": false,
+      "error": "internal_error",
+      "errorData": {
+        "hint": "Thread operation failed: not used by locate"
+      }
+    },
+    "after": {
+      "success": false,
+      "error": "internal_error",
+      "errorData": {
+        "hint": "The thread operation failed unexpectedly."
+      }
+    }
+  },
+  {
+    "inventory": "legacy",
+    "id": "sdk release | ended here",
+    "before": {
+      "success": false,
+      "error": "internal_error",
+      "errorData": {
+        "hint": "Thread operation failed: not used by locate"
+      }
+    },
+    "after": {
+      "success": false,
+      "error": "internal_error",
+      "errorData": {
+        "hint": "The thread operation failed unexpectedly."
+      }
+    }
+  },
+  {
+    "inventory": "legacy",
+    "id": "sdk release | ended on b",
+    "before": {
+      "success": false,
+      "error": "internal_error",
+      "errorData": {
+        "hint": "Thread operation failed: not used by locate"
+      }
+    },
+    "after": {
+      "success": false,
+      "error": "internal_error",
+      "errorData": {
+        "hint": "The thread operation failed unexpectedly."
+      }
+    }
+  },
+  {
     "inventory": "address",
     "id": "handoff fuzzy | exact prefix twin",
     "before": {

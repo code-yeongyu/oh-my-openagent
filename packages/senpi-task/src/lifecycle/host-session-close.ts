@@ -26,13 +26,20 @@ export async function closeHostSession(
   hostSession: HostSessionIdentity,
   cwd: string | undefined,
   timeoutMs: number = context.hostCloseTimeoutMs,
+  guard?: { active(): boolean; canSend(): boolean },
 ): Promise<HostSessionCloseOutcome> {
   const close = context.hostSessionClose
   if (close === undefined) return { kind: "refused" }
-  const settled = close({ hostSession, ...(cwd === undefined ? {} : { cwd }) }).then(
+  const settled = close({
+    hostSession,
+    ...(cwd === undefined ? {} : { cwd }),
+    ...(guard === undefined ? {} : { canSend: guard.canSend }),
+  }).then(
     () => {
-      // The daemon confirmed the close; failing to record that must not turn it into a refusal.
+      if (guard?.active() === false) return false
+      // An ACK can still settle the old run. Never write it to the replacement's event stream.
       try {
+        if (guard?.canSend() === false) return true
         context.store.appendEvent(taskId, {
           type: "host_session_closed",
           payload: { session_path: hostSession.session_path, socket: hostSession.socket, via: "close_session" },

@@ -17,6 +17,11 @@ import type { ManagedStartSpec } from "./types"
 // task.allowedProviders read at that request; a persisted fallback chain is cut to the listed providers.
 
 const ALLOWED = ["opencodex"]
+// The parent's live registry the planner hands an in-process child; under the list the child is scoped to its listed
+// models, and a list matching none of them refuses the start (omo#16712).
+const PARENT_REGISTRY = {
+  getAvailable: () => [{ provider: "opencodex", id: "glm-5.3" }],
+} as unknown as ChildSpec["modelRegistry"]
 
 function spec(overrides: Partial<ManagedStartSpec> = {}): ManagedStartSpec {
   return {
@@ -55,6 +60,7 @@ async function childLoaderHandlers(
       cwd: dir,
       sessionDir: join(dir, "sessions"),
       agentDir: join(dir, "agent"),
+      modelRegistry: PARENT_REGISTRY,
       prompt: "work",
       depth: 1,
       parentSessionId: "parent",
@@ -183,6 +189,7 @@ describe("in-process child compaction under the gate", () => {
         cwd: dir,
         sessionDir: join(dir, "sessions"),
         agentDir: join(dir, "agent"),
+        modelRegistry: PARENT_REGISTRY,
         prompt: "work",
         depth: 1,
         parentSessionId: "parent",

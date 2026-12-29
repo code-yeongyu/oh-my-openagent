@@ -263,7 +263,7 @@ export const SDK_RUNTIME_FILES = [
     // 456,347 dev-brought since 4dd5a371 (5.1.91's source), measured at dev 3436c16724 by building at each merge: #14701 +24, #16086 +412, #16090 (#15073) +1,178 (signIn was 454,733 under the 454,766 ceiling)
     ceiling: 456_347,
     staticSet: "omo-sdk-sign-in-static-modules.json",
-    packages: ["typebox", "zod"],
+    packages: ["zod"],
   },
 ]
 
@@ -284,7 +284,15 @@ export const sdkRuntimeOutputPaths = (root, table = SDK_RUNTIME_FILES) =>
 export const SDK_RUNTIME_CHUNKS = {
   name: "chunks",
   // 742,115 measured at this change's build (bun 1.4.4): the 32 chunks of the split build of dev's seven files.
-  ceiling: 742_115,
+  // 744,841 with #16547 (#15901), measured: dev fbb8d90f01's 32 chunks at 741,197 -> 742,793 (+1,596: the in-use reading
+  // and engine-state reader the threads and signIn files share) + 2 KB margin; bun 1.4.5
+  // 748,303 with #16991, measured (bun 1.4.4): dev f4fa2f855c's committed chunks at 744,790 -> 746,255 (+1,465: the
+  // refused-delete store error and the exit-11 projection the account files share) + 2 KB margin.
+  // 751,753 with #17136 (#13858), measured (bun 1.4.5): dev 8f14ca70ae's committed chunks at 748,098 -> 749,705
+  // (+1,607: held_by_device_service code and Session.forgetUncertainLocal shared by account & signIn) + 2 KB margin.
+  // 755,795 with #17285, measured (bun 1.4.4): the local-api re-vendor at relayd dbc3ff78 takes the chunks to 753,747
+  // (approval-families, validate-hand-link-approvals and vocabulary-listing shared by every runtime file) + 2 KB margin.
+  ceiling: 755_795,
   staticSet: "omo-sdk-chunks-static-modules.json",
 }
 

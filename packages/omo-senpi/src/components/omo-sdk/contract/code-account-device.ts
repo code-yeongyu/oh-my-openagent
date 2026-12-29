@@ -8,6 +8,10 @@ export const ACCOUNT_DEVICE_CODES = {
   already_signed_in: {
     next_action: "This device is signed in; call account.whoami, or account.signOut before signing in again.",
   },
+  held_by_device_service: {
+    next_action:
+      "This computer's device service holds the device; sign in from the OmO desktop app to share it, never forget it here.",
+  },
   device_limit: {
     next_action:
       "The account is at its device limit; revoke one listed in details (devices.revoke), then sign in again.",

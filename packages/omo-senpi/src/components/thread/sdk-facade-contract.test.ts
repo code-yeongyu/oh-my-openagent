@@ -90,6 +90,7 @@ describe("thread SDK facade: the shipped contract", () => {
       "registerStoreExtension",
       "release",
       "rename",
+      "restart",
       "resume",
       "retract",
       "send",

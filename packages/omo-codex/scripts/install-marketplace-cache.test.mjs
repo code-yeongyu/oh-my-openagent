@@ -120,7 +120,7 @@ test("#given local marketplace #when installing #then copies versioned plugins a
   assert.match(config, /\[marketplaces\.debug-marketplace\]/)
   assert.match(config, /\[plugins\."alpha@debug-marketplace"\]\nenabled = true/)
   assert.match(config, /\[agents\.explorer\]\nconfig_file = "\.\/agents\/explorer\.toml"/)
-  assert.match(config, /\[agents\.librarian\]\nconfig_file = "\.\/agents\/librarian\.toml"/)
+  assert.doesNotMatch(config, /\[agents\.librarian\]/)
   assert.match(config, /\[agents\.plan\]\nconfig_file = "\.\/agents\/plan\.toml"/)
   assert.doesNotMatch(config, /stale@debug-marketplace/)
 })

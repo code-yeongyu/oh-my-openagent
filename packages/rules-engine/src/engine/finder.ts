@@ -10,7 +10,7 @@ import {
   USER_HOME_SINGLE_FILES,
 } from "./constants.js"
 import { type RuleDiscoveryCache, scanRuleFilesCached, singleFileInfoCached } from "./finder-cache.js"
-import { getWalkDirectories, toRelativePath } from "./finder-paths.js"
+import { getWalkDirectories, toRelativePath, userHomeRuleDirectory } from "./finder-paths.js"
 import {
   toProjectRuleSource,
   toProjectSingleFileSource,
@@ -203,7 +203,7 @@ function findUserHomeCandidates(
       continue
     }
 
-    const ruleDirectory = join(homeDirectory, ruleSubdir)
+    const ruleDirectory = userHomeRuleDirectory(homeDirectory, ruleSubdir)
     for (const scannedFile of scanRuleFilesCached(ruleDirectory, cache)) {
       candidates.push({
         path: scannedFile.path,

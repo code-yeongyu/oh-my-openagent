@@ -19,7 +19,7 @@ Is this a frontend?
 └─ Vite (regardless of framework). Bun for the package manager.
 
 Is this a library to publish to npm?
-└─ tsdown (or unbuild). Targets Node 20+. Use pnpm for monorepo workspaces.
+└─ tsdown. Targets Node 22.12+. Use pnpm for monorepo workspaces.
 ```
 
 ## Bun is the default runtime
@@ -96,7 +96,7 @@ bun run dev
 **Strongly prefer oxlint + oxfmt for new TS/JS projects**, including the local `no-em-dash-copy` and `require-suppression-reason` plugin. Keep ESLint, Prettier, or Biome only when the repository already uses them.
 
 ```bash
-bun add --dev oxlint@1.89.0 oxfmt@0.74.0 oxlint-tsgolint@7.0.2005
+bun add --dev oxlint@1.98.0 oxfmt@0.83.0 oxlint-tsgolint@7.1.2000
 ```
 
 Copy `.oxlintrc.json`, `.oxfmtrc.json`, and the plain-JS plugin with its license from [oxc-lint.md](oxc-lint.md), or run the scaffold. The reference explains product-source scoping and verified strict rules. Use `oxlint --type-aware --deny-warnings` where the companion/runtime/project supports it, plus `oxfmt --check` and `tsc --noEmit`. On unsupported targets use syntax lint and keep the compiler gate; do not claim type-aware checks ran.
@@ -150,7 +150,7 @@ NEVER Jest for a new project. Jest's CommonJS-first design fights every modern N
 mkdir my-api && cd my-api
 bun init -y
 bun add hono hono-openapi @scalar/hono-api-reference @hono/swagger-ui zod
-bun add --dev oxlint@1.89.0 oxfmt@0.74.0 oxlint-tsgolint@7.0.2005 typescript
+bun add --dev oxlint@1.98.0 oxfmt@0.83.0 oxlint-tsgolint@7.1.2000 typescript@^7.1.2
 # Copy the configs and plugin from oxc-lint.md, including the plugin LICENSE.
 ```
 

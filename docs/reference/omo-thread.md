@@ -26,7 +26,7 @@ uses the existing durable queued-offline path. A target no registration publishe
 keeps legacy discovery.
 Listing, name ambiguity and fuzzy matching still use broad discovery. No TTL or setting changes.
 
-During a local engine handoff, a thread can be listed as `opening` before its successor can attach it. It stays visible with no available controls. A close during this state returns `host_unavailable` with reason `session_opening`; retry once it lists as idle or running. An evicted thread remains inactive.
+During a local engine handoff, a thread can be listed as `opening` before its successor can attach it. It stays visible with no available controls. A close during this state returns `device_unavailable` with reason `session_opening`; retry once it lists as idle or running. An evicted thread remains inactive.
 
 ```bash
 omo thread list [--all-scope] [--state opening|running|idle|held|unknown|inactive|archived[,...]] [--json]
@@ -37,6 +37,8 @@ omo thread read <target> [--limit <items>] [--max-bytes <n>] [--cursor <c>] [--j
 `list` and `read` can return a `liveness` value from the holder. A paused session reports `kind: "held"` with `hold: { kind, key, since?, queue_depth }`. The engine calls the count `queueDepth`; omo and the relay call it `queue_depth`. A host that did not answer reports `kind: "unknown"`, its opaque host identifier and the reason, rather than claiming that its sessions stopped. A cached or older row that cannot establish liveness retains its legacy state with `verification: "unverified"`. It is not proof that a session is running or stopped. Per-device `host_counts` reports `answered` and `unanswered`, or `null` if the device did not supply counts. A host whose socket is gone has exited: it holds nothing, so its sessions are `inactive` and it is in neither count.
 
 A session keeps the engine it started on across `omo update`. When a thread on this device runs an older engine than the one installed here, its `list` row and a `send` answer carry `engine_outdated: { engine_version, installed_version }`; the send still delivers, and its `engine_outdated.next_action` names both versions and the restart that moves the thread onto the installed engine. Versions compare as senpi CalVer: a mixed or unknown version scheme, or another device's row, makes no claim.
+
+`omo thread restart <thread> [--interrupt] [--json]`, `threads.restart({ thread, interrupt? })` and `thread_restart({ thread, interrupt? })` move a live thread onto the newest engine installed on its device, keeping its id, its transcript and the messages held for it, which it reads once after it starts again. A thread mid-turn is refused `turn_active` (`details.reason: "busy"`) unless `interrupt` stops the turn first. A thread an interactive terminal runs is refused `unsupported` (`details.reason: "terminal_held"`, naming the terminal): quit omo there and start it again. A thread on this device that already runs the installed engine answers `restarted: false`. The answer names the engine read back after the reopen; if the host that reopened it still runs an older engine (it could not be handed over to the installed build), the answer is `not_applied` and the thread keeps running there.
 
 `omo thread resume <thread> [--json]`, `threads.resume({ thread })` and `thread_create({ thread, resume: true })` resume an interrupted run on the holding device. A successful answer says the hold was lifted, whether a turn started, and how many distinct peer deliveries the pre-resume listing saw (`held_deliveries`, or `null` if unknown). It does **not** confirm delivery: [senpi #7588](https://github.com/code-yeongyu/senpi/issues/7588) tracks earlier held messages missing from the resumed turn. A person's Stop must be released by that person; a parent hold must be released by its owning run. An `unattended` hold beside the interrupted run (nobody was attached when it stopped) is lifted with it: the engine's resume lifts every hold except a parent's. A resume asks under its own permission, `thread_resume`: neither a `thread_send` rule nor the reply allowance a consumed delivery grants covers it. A remote resume is refused with `guard_support_unproven`: the relay does not yet require capabilities on the receiving host at dispatch ([#15274](https://github.com/code-yeongyu/oh-my-openagent/issues/15274)). The omo SDK root's `threads.resume` honours `signal` and `deadline_ms`: a stop before the resume request reaches the holder answers `cancelled` or `timeout` and changes nothing; a stop after it answers `idempotency_uncertain`, because the resume may have landed.
 
@@ -49,7 +51,7 @@ it, or `offline`; this device's row carries `dropped`, the inactive or archived 
 threads read `inactive` with an `error_note` naming the failure, `live_unresponsive` for a timeout, until it answers again; the command fails instead when
 none answered) and
 `remote_unavailable` when other devices could not be listed, and `aliases_unavailable` when a thread listed without an
-alias may still hold one: `sign_in` or `host_unavailable` when the account's aliases could not be read, `not_asked` when
+alias may still hold one: `sign_in` or `device_unavailable` when the account's aliases could not be read, `not_asked` when
 the account's other devices cannot be reached from here: this device's device service is not connected, or it answered
 that the account's plan has no relay (a Free plan). Aliases are only read while other devices can be reached.
 
@@ -82,12 +84,14 @@ names the `device` that answered, with no local `message_seq` or `endpoint_kind`
 (principal `cli:<uid>`) never is, so it answers `caller_context_missing` here. Without
 `--all-scope` only sessions in the current directory's workspace resolve (the
 same rule the agent tools apply); an id outside it is `scope_denied`. `--idempotency-key` on a
-mutation replays the first result instead of acting twice (`deduplicated: true`); reusing a key
-with other arguments is `idempotency_conflict`.
+mutation replays the first result instead of acting twice (`deduplicated: true`). A repeated
+`send` to another device also reports this flag when the device supplied no usable delivery ID.
+In that case the replay returns `outcome.kind: "outcome_unavailable"` and omits `delivery_id`.
+Reusing a key with other arguments is `idempotency_conflict`.
 
 ## Sending
 
-A `send` delivers as `cli:<uid>`. `--mode auto` (the default) steers a running turn:
+A local `send` delivers as `cli:<uid>`. `--mode auto` (the default) steers a running turn:
 the message enters the turn in flight, as typing into its terminal does, with that running turn as
 its expected turn (`delivery.kind: "steer"`, `effective_mode: "steer"`). On an idle session it
 starts a turn (`effective_mode: "start"`, and `effective=start` in the delivery header the receiver reads). The result's
@@ -103,7 +107,7 @@ missing epoch is `invalid_arguments`, a changed one `turn_conflict`. A target wi
 `delivery.kind: "queued_offline"`: the row is durable and the session takes it when it runs again,
 exactly once. That holds whether its terminal exited, was killed or is stopped, and when no endpoint
 of the agent dir is running at all: for a send, nothing live is the offline case, never
-`host_unavailable`. A session no endpoint lists is still found by its durable id (the session file
+`device_unavailable`. A session no endpoint lists is still found by its durable id (the session file
 the engine names after it under `<agent dir>/sessions/`) or by its `/name` (the session files of the
 current workspace, or of every workspace with `--all-scope`), so any process can address it, not
 only one that saw it running. An unknown target is `not_found`; a name two sessions share is
@@ -135,7 +139,7 @@ Every send is checked against fixed budgets, which no setting raises:
 
 | Guard | Limit | Answer |
 | --- | --- | --- |
-| Message size | 1 MiB for `send` | `message_too_large` |
+| Message size | 32 KiB (32,768 UTF-8 bytes) across thread tools, SDK and CLI (`send`, `create` prompt, `handoff`); 1 MiB independent gateway engine safety bound | `message_too_large` |
 | Backlog of one target | 128 undelivered follow-up/auto messages or 1 MiB; steers have their own 16 / 256 KiB; an expired message no longer counts, also while the target is not running | `queue_full` (details: held count, how many the session holds vs the gateway, oldest age, reason, `target_running`, and `frees_at`: when the oldest queued message expires and frees a slot) |
 | One sender to one target (the loop guard) | bursts of 8, then one every 5 s | `pair_loop_guard` with `burst`, `window_ms` and `retry_after_ms` |
 | One causal chain (a message and the messages it caused) | no count limit; each delivery records its hop | - |
@@ -331,7 +335,7 @@ every other subcommand prints the full result.
 | Subcommand | `--json` on success |
 | --- | --- |
 | `list` | `[{thread, name, state: opening\|running\|idle\|inactive\|archived, model?: {provider, id}, status: live\|resumable (deprecated: resumable exactly when no engine holds the thread), machine?, cwd, created_at, updated_at: <ISO 8601 string>\|null, link, surface?: tui\|desktop\|child\|daemon, as_of?, controls?, error_note?, device?, alias?}]`; `--state` (repeatable or comma-separated) picks the states listed, and the default lists every state except `archived`; a thread its engine closed stays listed `inactive` from its session file (the newest 200 files in scope); `thread` is the address `read` and `send` take back. Live and degraded rows use the same bounded final-record policy, so `updated_at` is null rather than an older timestamp when the final complete valid entry's timestamp cannot be proved. After live and degraded rows are combined, the public list sorts known `updated_at` newest first, then unknown activity last, with `thread` ascending for ties. Routing ids, socket and session-file paths are not shown (#14044) |
-| `send` | `{kind:"ok", thread, delivery_id, message_seq, delivery: {kind: follow_up\|queued_offline\|new_turn\|steer, ...}, effective_mode: start\|steer\|follow_up (the requested mode while it waits for a receiver), endpoint_kind: rpc_host\|tui\|null, deduplicated}` |
+| `send` | `{kind:"ok", thread, delivery: {kind: follow_up\|queued_offline\|new_turn\|steer, ...}, deduplicated, effective_mode?: start\|steer\|follow_up, outcome?}`. Local sends include `delivery_id` and `message_seq`. The first local result also names the `endpoint_kind: rpc_host\|tui\|null`. While a delivery waits for a receiver, `effective_mode` can be the requested mode, including `auto`. Sends to another device name the `device`. They include `delivery_id` only when the device supplies a valid ID. |
 | `read` | `{kind:"ok", thread, link, items: [{seq, role: user\|assistant\|tool\|system, content}], truncated, next_cursor?, source, source_incomplete?, error_note?}` |
 
 A failure is `{kind:"error", error: {code, message, next_action, details?}}`; the code is one of
@@ -346,7 +350,7 @@ The failures the CLI answers itself use the same shape: a usage error is `invali
 | 0 | done |
 | 1 | the gateway refused (read `error.code`: `not_found`, `scope_denied`, `unsupported` with `details.reason` `sender_not_allowed`, `turn_conflict`, `loop_detected`, ...) |
 | 2 | usage: unknown subcommand or option, a wrong number of arguments, a non-integer where a number goes, a `--mode` other than `auto`/`steer`/`follow_up`, an empty or whitespace-only `send` text (the SDK is not loaded) |
-| 3 | `host_unavailable`: no endpoint answered where one was needed: `list`, `read` of a live session; or, with the account's devices, an address this device does not hold that a device which did not answer may hold (`details.reason` `listing_incomplete` or `device_unanswered`). A `send` to a session this device holds, or knows from its session file, never answers it (it queues offline). Also `device_service_unavailable` (no device service answers, to reach another device through) and `signed_out` (this device is not signed in) |
+| 3 | `device_unavailable`: no endpoint answered where one was needed: `list`, `read` of a live session; or, with the account's devices, an address this device does not hold that a device which did not answer may hold (`details.reason` `listing_incomplete` or `device_unanswered`). A `send` to a session this device holds, or knows from its session file, never answers it (it queues offline). Also `device_service_unavailable` (no device service answers, to reach another device through) and `signed_out` (this device is not signed in) |
 | 4 | the CLI cannot run here: win32 (no unix sockets), or a runtime without `node:sqlite`. A gateway answer with code `unsupported` exits 1 |
 | 5 | `internal_error`, also when the plugin's thread SDK cannot be loaded (a broken install; with `--json` still one JSON error) |
 
@@ -378,6 +382,7 @@ The SDK also controls threads, with the same arguments and results as the agent 
 | --- | --- | --- |
 | `create` | `thread_create` | `{ thread?, device?, alias?, name?, cwd?, worktree?, fork_from?, skills?, model?, reasoning?, permission_preset?, prompt?, delivery?, idempotency_key? }` |
 | `interrupt` | `thread_interrupt` | `{ thread, turn_id?, all_scope? }` |
+| `restart` | `thread_restart` | `{ thread, interrupt?, all_scope?, idempotency_key? }` |
 | `close` | `thread_close` | `{ thread?, all_scope?, idempotency_key?, force?, graceful?, wait_ms? }` |
 | `rename` | `thread_rename` | `{ thread?, name?, alias?, all_scope?, idempotency_key? }` |
 | `set_model` | `thread_set_model` | `{ thread, model, provider?, all_scope?, idempotency_key? }` |

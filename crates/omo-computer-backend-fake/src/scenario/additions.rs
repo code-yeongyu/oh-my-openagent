@@ -30,11 +30,40 @@ pub struct BusyMark {
 }
 
 /// The user presses the stop chord at fake-clock time `t_ms` after backend creation. The press
-/// fires when the fake's observer wait moves the clock past it (a settle or busy wait).
+/// fires when an observer or backend clock wait reaches it.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct StopPress {
     pub t_ms: u64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TapKind {
+    Escape,
+    Key,
+    Pointer,
+}
+
+impl TapKind {
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Escape => "escape",
+            Self::Key => "key",
+            Self::Pointer => "pointer",
+        }
+    }
+}
+
+/// The user, or another process that sets a source tag, sends one input at `t_ms`.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TapInput {
+    pub t_ms: u64,
+    pub kind: TapKind,
+    #[serde(default)]
+    pub tag: Option<u64>,
 }
 
 /// One notification the notification surface lists from fake-clock time `t_ms` on.

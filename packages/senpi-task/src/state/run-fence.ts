@@ -19,6 +19,31 @@ export function fenceRun(record: TaskRecord, refEpoch: number): RunFence {
   return refEpoch >= record.run_start_epoch ? "live" : "superseded"
 }
 
+// Unlike a user handle, an answer from a host is not transferable across a reattach,
+// a new residency claim, or a different route within the same run (#17202).
+export function stopOwnerKey(record: TaskRecord): string {
+  const session = record.host_session
+  return JSON.stringify([
+    record.task_id,
+    record.notification.run_epoch,
+    record.residency_claim,
+    record.host_pid,
+    record.runner_kind,
+    session?.socket,
+    session?.instance_id,
+    session?.routing_id,
+    session?.session_path,
+  ])
+}
+
+export function acceptsStopProof(record: TaskRecord, owner: string): boolean {
+  return (
+    (record.status === "running" || record.status === "paused") &&
+    record.killed !== true &&
+    stopOwnerKey(record) === owner
+  )
+}
+
 /**
  * The epoch the next run, or the next in-run move, takes: one above every epoch this record ever issued, including one a
  * rollback took back. Epochs therefore never repeat for a task, and a ref names at most one run for its whole life.

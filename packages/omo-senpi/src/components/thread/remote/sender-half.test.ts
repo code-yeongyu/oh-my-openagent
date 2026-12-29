@@ -159,13 +159,13 @@ describe("#13037 the sender half reaches a session on another device that is not
 
     // omo#14270: the answer also names the devices that answered "not held", this one included, so a miss on the device
     // that really keeps the file is visible instead of reading as "wait for c".
-    test("#given no device holds it and one online device that lists the feature did not answer #then it is host_unavailable naming that device and the devices that answered", async () => {
+    test("#given no device holds it and one online device that lists the feature did not answer #then it is device_unavailable naming that device and the devices that answered", async () => {
       const a = account({ rows: [B_ROW, C_ROW], silent: ["c"] })
       const { run } = fixture.surface(a.remote)
       const result = await run("thread_send", { thread: GONE, message: "hi" })
       expect(result).toMatchObject({
         kind: "error",
-        error: { code: "host_unavailable", details: { thread: GONE, devices: ["c"], answered: ["here", "b"] } },
+        error: { code: "device_unavailable", details: { thread: GONE, devices: ["c"], answered: ["here", "b"] } },
       })
       expect((result as { error: { message: string } }).error.message).toContain("here, b")
       nothingSent(a)
@@ -236,7 +236,7 @@ describe("#13037 the sender half reaches a session on another device that is not
   // the wake. With the single probe on and the wake off, a probe-built row would go down the live path instead.
   describe("lookup on with wake off: no probe builds an ended row", () => {
     // #14280: with no probe, b cannot be asked whether it still holds the sender, so the answer says so, never not_found.
-    test("#given a reply to a sender on b that b no longer lists #when the run replies by id #then it is host_unavailable (wake_unavailable) naming b, with no probe and nothing sent", async () => {
+    test("#given a reply to a sender on b that b no longer lists #when the run replies by id #then it is device_unavailable (wake_unavailable) naming b, with no probe and nothing sent", async () => {
       const a = account({ rows: [B_ROW], ended: { b: { [GONE]: "rk-gone" } }, noWake: true })
       const { run } = fixture.surface(a.remote, {
         callerReplyTargets: () => [GONE],
@@ -244,7 +244,7 @@ describe("#13037 the sender half reaches a session on another device that is not
       })
       expect(await run("thread_send", { thread: GONE, message: "reply" })).toMatchObject({
         kind: "error",
-        error: { code: "host_unavailable", details: { device: "b", reason: "wake_unavailable" } },
+        error: { code: "device_unavailable", details: { device: "b", reason: "wake_unavailable" } },
       })
       expect({ lookups: a.lookups, sent: a.sent }).toEqual({ lookups: [], sent: [] })
     })
@@ -417,7 +417,7 @@ describe("#13037 the sender half reaches a session on another device that is not
     })
 
     test.each([
-      ["wake_unavailable", "host_unavailable"],
+      ["wake_unavailable", "device_unavailable"],
       ["session_gone", "not_found"],
       ["ambiguous_session", "ambiguous_target"],
       ["overloaded", "overloaded"],
@@ -668,7 +668,7 @@ describe("#13037 the sender half reaches a session on another device that is not
 
     test("unchanged: #given the device service refuses the wake with a machine code #then that code keeps its own mapping", async () => {
       const error = await serviceRefusalOf("host_detached")
-      expect([error.code, error.details?.reason]).toEqual(["host_unavailable", "host_detached"])
+      expect([error.code, error.details?.reason]).toEqual(["device_unavailable", "host_detached"])
     })
   })
 })

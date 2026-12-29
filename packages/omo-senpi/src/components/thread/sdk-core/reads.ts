@@ -36,7 +36,7 @@ import { narrowListing } from "../tools/list-narrowing"
 import { withEngineOutdated } from "../tools/engine-outdated"
 import { type ThreadCoreContext } from "./context"
 import { type LocatedThread } from "./located-types"
-import { type Failure, guarded } from "./failures"
+import { type Failure } from "./failures"
 import { isReadCursor } from "../../../../../omo-native/bin/lib/thread-read-cursor.js"
 import { workspaceDirectories } from "../addressing"
 import { listDiskSessions } from "../disk-list"
@@ -105,13 +105,13 @@ export async function listInView(
 export function createReads(context: ThreadCoreContext) {
   const { options, surface, view } = context
   const list = (request: CoreListRequest = {}) =>
-    guarded(
+    context.guard(
       async () =>
         unknownKeys(request, [...LIST_KEYS, "workspace", "device", "project", "name", "archived"]) ??
         listInView(context.controls, await view(), request),
     )
   const read = (request: CoreReadRequest): Promise<ThreadToolResult> =>
-    guarded(
+    context.guard(
       async () =>
         unknownKeys(request, READ_KEYS) ??
         (request.cursor !== undefined && !isReadCursor(request.cursor) ? invalidReadCursor() : undefined) ??
@@ -156,7 +156,7 @@ async function readLocated(
   callerId: string,
   signal?: AbortSignal,
 ): Promise<ThreadToolResult> {
-  const located = await locateControl(options, current, value.thread, value.all_scope, callerId)
+  const located = await locateControl(options, current, value.thread, value.all_scope, callerId, "read")
   if (located.kind === "error") return located.result
   const proof = readProof(options, current, located)
   if (located.kind === "ended" && located.row !== undefined && options.remote !== undefined) {

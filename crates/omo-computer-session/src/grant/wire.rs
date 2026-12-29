@@ -56,6 +56,11 @@ impl Session {
                 self.display_resume();
                 Value::Null
             }),
+            Method::PresenceCursorTrace => typed(params).and_then(|p| {
+                self.cursor_trace(p)
+                    .map(|trace| json!(trace))
+                    .map_err(HostCallError::Refused)
+            }),
             Method::PreviewSubscribe => typed::<EmptyParams>(params).map(|_| {
                 self.preview_subscribe();
                 Value::Null

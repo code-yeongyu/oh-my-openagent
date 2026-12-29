@@ -42,15 +42,23 @@ const described = (doc: Doc = {}): JsonSchema => ({
   ...(doc.secret === true ? { writeOnly: true } : {}),
 });
 
+/** The inclusive bounds a number or integer takes: emitted as `minimum` and `maximum`, and checked. */
+export type Bounds = { readonly minimum?: number; readonly maximum?: number };
+
+const bounded = ({ minimum, maximum }: Bounds = {}): JsonSchema => ({
+  ...(minimum === undefined ? {} : { minimum }),
+  ...(maximum === undefined ? {} : { maximum }),
+});
+
 const make = <T>(json: JsonSchema): Schema<T> => ({ json, optional: false });
 
 export const s = {
   string: (doc?: Doc): Schema<string> =>
     make({ type: "string", ...described(doc) }),
-  number: (doc?: Doc): Schema<number> =>
-    make({ type: "number", ...described(doc) }),
-  integer: (doc?: Doc): Schema<number> =>
-    make({ type: "integer", ...described(doc) }),
+  number: (doc?: Doc & Bounds): Schema<number> =>
+    make({ type: "number", ...bounded(doc), ...described(doc) }),
+  integer: (doc?: Doc & Bounds): Schema<number> =>
+    make({ type: "integer", ...bounded(doc), ...described(doc) }),
   boolean: (doc?: Doc): Schema<boolean> =>
     make({ type: "boolean", ...described(doc) }),
   unknown: (doc?: Doc): Schema<unknown> => make(described(doc)),
@@ -147,6 +155,21 @@ const walk = (
   if ("const" in here && here["const"] !== value) {
     return [`${path}: expected ${JSON.stringify(here["const"])}`];
   }
+  const { minimum, maximum } = here;
+  if (
+    typeof value === "number" &&
+    typeof minimum === "number" &&
+    value < minimum
+  ) {
+    return [`${path}: expected at least ${minimum}`];
+  }
+  if (
+    typeof value === "number" &&
+    typeof maximum === "number" &&
+    value > maximum
+  ) {
+    return [`${path}: expected at most ${maximum}`];
+  }
   const anyOf = [...listOf(here["anyOf"]), ...listOf(here["oneOf"])].filter(
     isObject,
   );
@@ -175,16 +198,61 @@ const walk = (
     )
     .map((name) => `${path}.${name}: required`);
   const extra = here["additionalProperties"];
+  const known = Object.keys(properties);
+  let unknown = false;
   const fields = Object.entries(value).flatMap(([name, field]) => {
     const declared = properties[name];
     if (isObject(declared))
       return field === undefined
         ? []
         : walk(declared, field, `${path}.${name}`, root);
-    if (extra === false) return [`${path}.${name}: not a known field`];
+    if (extra === false) {
+      unknown = true;
+      const near = closest(name, known);
+      return [
+        `${path}.${name}: not a known field${near === undefined ? "" : ` (did you mean ${near}?)`}`,
+      ];
+    }
     return isObject(extra) ? walk(extra, field, `${path}.${name}`, root) : [];
   });
-  return [...all, ...missing, ...fields];
+  const accepted = unknown
+    ? [`${path}: known fields are ${known.join(", ") || "none"}`]
+    : [];
+  return [...all, ...missing, ...fields, ...accepted];
+};
+
+const distance = (a: string, b: string): number => {
+  let row = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    const next = [i];
+    for (let j = 1; j <= b.length; j++)
+      next[j] = Math.min(
+        (row[j] ?? 0) + 1,
+        (next[j - 1] ?? 0) + 1,
+        (row[j - 1] ?? 0) + (a[i - 1] === b[j - 1] ? 0 : 1),
+      );
+    row = next;
+  }
+  return row[b.length] ?? 0;
+};
+
+/** The known field a mistyped name most likely meant: a near spelling or one name inside the other. */
+const closest = (
+  name: string,
+  known: readonly string[],
+): string | undefined => {
+  const lower = name.toLowerCase();
+  const scored = known
+    .map((each) => {
+      const other = each.toLowerCase();
+      const contains =
+        Math.min(lower.length, other.length) >= 3 &&
+        (other.includes(lower) || lower.includes(other));
+      return { each, score: contains ? 0 : distance(lower, other) };
+    })
+    .filter(({ score }) => score <= 2)
+    .sort((a, b) => a.score - b.score);
+  return scored[0]?.each;
 };
 
 /** What is wrong with `value` against `schema`; empty when it fits. `$ref`s resolve in `root`. */

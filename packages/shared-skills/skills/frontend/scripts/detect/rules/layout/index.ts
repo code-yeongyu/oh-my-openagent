@@ -6,6 +6,7 @@ import { crampedPadding } from "./cramped-padding"
 import { edgeFlushCards } from "./edge-flush-cards"
 import { firstViewportColumnOverflow } from "./first-viewport-column-overflow"
 import { headingRhythm } from "./heading-rhythm"
+import { hoverLayoutShift } from "./hover-layout-shift"
 import { monotonousSpacing } from "./monotonous-spacing"
 import { nestedCards } from "./nested-cards"
 import { straggler } from "./straggler"
@@ -25,6 +26,7 @@ export const LAYOUT_RULES: readonly Rule[] = [
   textOverflow,
   clippedOverflowContainer,
   headingRhythm,
+  hoverLayoutShift,
   straggler,
   unbalancedHeading,
   contentHiddenAtRest,

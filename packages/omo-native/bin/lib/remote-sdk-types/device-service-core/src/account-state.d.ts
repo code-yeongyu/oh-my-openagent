@@ -13,6 +13,14 @@ export type AccountState = {
 } | {
     readonly kind: "signed_out";
 } | {
+    readonly kind: "device_service_unavailable";
+} | {
+    readonly kind: "held_by_device_service";
+    readonly device: {
+        readonly id: string;
+        readonly name: string;
+    };
+} | {
     readonly kind: "keychain_locked";
 } | {
     readonly kind: "store_unavailable";

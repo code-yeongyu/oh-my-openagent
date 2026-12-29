@@ -1,9 +1,10 @@
 import { type ChildProcess, spawn } from "node:child_process"
-import { copyFileSync, mkdirSync, rmSync, writeFileSync } from "node:fs"
+import { copyFileSync, mkdirSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { Transform } from "node:stream"
 import { fileURLToPath } from "node:url"
 
+import { removeTree } from "../../../../../test-support/remove-tree"
 import { RpcHostRunner } from "../../runners/rpc-host"
 import { HostSessionClient } from "../../runners/rpc-host/session-client"
 import { shortSocketDir } from "../../runners/rpc-host/short-socket-dir.test-support"
@@ -35,6 +36,7 @@ export type EngineInput = {
 export type EngineRunner = {
   readonly runner: ManagedRunner
   readonly calls: readonly ProviderCall[]
+  readonly contexts: readonly string[]
   stop(): Promise<void>
 }
 
@@ -78,6 +80,7 @@ export async function startEngineRunner(kind: EngineRunnerKind, input: EngineInp
     return {
       runner: engine.runner,
       calls: providers.calls,
+      contexts: providers.contexts,
       stop: async () => {
         await engine.stop()
         await providers.stop()
@@ -89,7 +92,7 @@ export async function startEngineRunner(kind: EngineRunnerKind, input: EngineInp
   }
 }
 
-type Engine = Omit<EngineRunner, "calls">
+type Engine = Omit<EngineRunner, "calls" | "contexts">
 
 function processEngine(env: Readonly<Record<string, string>>, hiddenCapabilities: readonly string[]): Engine {
   const children: ChildProcess[] = []
@@ -203,7 +206,7 @@ export async function startSocketHost(
   )
   const stop = async () => {
     await stopChild(host)
-    rmSync(socketDir, { recursive: true, force: true })
+    await removeTree(socketDir)
   }
   try {
     await hostListening(host)

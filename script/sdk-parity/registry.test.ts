@@ -100,6 +100,7 @@ describe("SDK parity registry (#14947)", () => {
       "thread_list",
       "thread_read",
       "thread_rename",
+      "thread_restart",
       "thread_retract",
       "thread_send",
       "thread_set_model",

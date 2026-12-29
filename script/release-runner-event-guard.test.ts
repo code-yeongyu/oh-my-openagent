@@ -82,12 +82,15 @@ describe("dedicated release runners (#16569)", () => {
     expect(canRequestOidc(platform, platform.jobs.publish)).toBe(true)
   })
 
-  test("#then only the release build and production Cloudflare jobs ask for them", () => {
+  test("#then only the release build and signing canary jobs ask for them", () => {
     expect(dedicated.map(({ file, job }) => `${file}/${job}`).sort()).toEqual([
-      "cutover-target-deploy.yml/deploy",
-      "get-worker-deploy.yml/deploy",
+      "macos-signing-canary.yml/verify-macos",
       "publish-platform.yml/build",
-      "web-deploy.yml/deploy",
+      "publish-platform.yml/build-darwin",
+      "publish-platform.yml/darwin-helpers",
+      "publish-platform.yml/darwin-smoke",
+      "publish-platform.yml/desktop-engine-darwin",
+      "publish-platform.yml/instabox-start-watch",
     ])
   })
 
@@ -96,6 +99,8 @@ describe("dedicated release runners (#16569)", () => {
       const on = triggers(workflows.find((entry) => entry.name === file)?.workflow.on)
       for (const [event, filter] of Object.entries(on)) {
         if (event === "workflow_call" && REUSABLE.includes(file)) continue
+        // A schedule runs only the default branch's file, never a pull request's (#16412).
+        if (event === "schedule" && file === "refresh-model-capabilities.yml") continue
         if (event === "push" && ["get-worker-deploy.yml", "web-deploy.yml"].includes(file)) {
           const branches = z
             .object({ branches: z.array(z.string()), tags: z.never().optional() })
@@ -133,9 +138,10 @@ describe("dedicated release runners (#16569)", () => {
     if (!("workflow_run" in triggers(publish.on))) return
     for (const [name, job] of Object.entries(publish.jobs)) {
       const needs = job.needs === undefined ? [] : typeof job.needs === "string" ? [job.needs] : job.needs
-      if (name === "beta-from-green-dev") {
+      if (name === "beta-pick" || name === "beta-from-green-dev") {
         expect(asksForDedicated(job)).toBe(false)
-        expect(job.if ?? "").toContain("github.event.workflow_run.event == 'push'")
+        if (name === "beta-pick") expect(job.if ?? "").toContain("github.event.workflow_run.event == 'push'")
+        else expect(needs).toEqual(["beta-pick"])
         continue
       }
       if (needs.length === 0)

@@ -12,14 +12,20 @@ export type SenderFacts = {
 }
 
 /** Who is sending, as every delivery names it: one principal, one causal node, one actor, whatever the transport. */
+/** The gateway principal a sender's deliveries and receipts are keyed by. */
+export function senderPrincipal(sender: GatewaySender): string {
+  if (sender.kind === "session") return `session:${sender.durable_id}`
+  return sender.kind === "person" ? `person:${sender.uid}` : `cli:${sender.uid}`
+}
+
 export function senderFacts(sender: GatewaySender, resolved: Provenance): SenderFacts {
   const sessionLabel = sender.kind === "session" ? sender.name?.trim() : undefined
   const provenance = { ...resolved, ...(sessionLabel ? { session: sessionLabel } : {}) }
   if (sender.kind === "session") {
     return {
       provenance,
-      principal: `session:${sender.durable_id}`,
-      rate_principal: `session:${sender.durable_id}`,
+      principal: senderPrincipal(sender),
+      rate_principal: senderPrincipal(sender),
       node: sender.durable_id,
       turn: sender.turn_id ?? null,
       cause: sender.cause_delivery_id ?? null,
@@ -29,7 +35,7 @@ export function senderFacts(sender: GatewaySender, resolved: Provenance): Sender
   }
   if (sender.kind === "person") {
     // A person's own input carries no envelope; these facts only key its receipt and name the actor in a refusal.
-    const principal = `person:${sender.uid}`
+    const principal = senderPrincipal(sender)
     return {
       provenance,
       principal,
@@ -49,7 +55,7 @@ export function senderFacts(sender: GatewaySender, resolved: Provenance): Sender
       }),
     }
   }
-  const principal = `cli:${sender.uid}`
+  const principal = senderPrincipal(sender)
   return {
     provenance,
     principal,

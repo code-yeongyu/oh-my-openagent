@@ -10,8 +10,18 @@ export const ENGINE_MODELS: Readonly<Record<string, readonly string[]>> = {
 
 export type HttpProviders = {
   readonly calls: readonly ProviderCall[]
+  /** What each request gave the model to read, serialized, in the order of `calls`. */
+  readonly contexts: readonly string[]
   readonly modelsJson: string
+  /** Resolves when the held model's first request arrives; that request is answered only after `release()`. */
+  readonly held: Promise<void>
+  release(): void
   stop(): Promise<void>
+}
+
+export type HttpProviderOptions = {
+  /** `provider/model` whose first request waits for `release()`, keeping that turn in flight. */
+  readonly holdModel?: string
 }
 
 const ERRORS = {
@@ -26,6 +36,8 @@ const ERRORS = {
     type: "invalid_request_error",
   },
   auth: { status: 401, message: "Unauthorized - invalid api key", type: "authentication_error" },
+  missing: { status: 401, message: "model_not_found: the model is not served", type: "model_not_found" },
+  missingUnavailable: { status: 503, message: "model_not_found: the model is not served", type: "model_not_found" },
   unknownProvider: { status: 400, message: "unknown provider for model gpt-5.6-sol", type: "invalid_request_error" },
 } as const
 
@@ -36,9 +48,16 @@ const ERRORS = {
  * model's script and recorded with the tool results its context carried. A tool step calls one of the
  * engine's own builtin tools. Anthropic requests are recorded and refused: no script ever needs one.
  */
-export function startHttpProviders(scripts: Readonly<Record<string, readonly Step[]>>): HttpProviders {
+export function startHttpProviders(
+  scripts: Readonly<Record<string, readonly Step[]>>,
+  options: HttpProviderOptions = {},
+): HttpProviders {
   const remaining = new Map(Object.entries(scripts).map(([model, steps]) => [model, [...steps]]))
   const calls: ProviderCall[] = []
+  const contexts: string[] = []
+  const held = Promise.withResolvers<void>()
+  const released = Promise.withResolvers<void>()
+  let holding = options.holdModel
   const server = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
@@ -49,6 +68,12 @@ export function startHttpProviders(scripts: Readonly<Record<string, readonly Ste
         typeof body === "object" && body !== null && "model" in body && typeof body.model === "string" ? body.model : ""
       const key = `${provider}/${model}`
       calls.push({ model: key, toolResults: toolResults(body) })
+      contexts.push(JSON.stringify(body))
+      if (key === holding) {
+        holding = undefined
+        held.resolve()
+        await released.promise
+      }
       if (provider === "anthropic")
         return Response.json({ type: "error", error: { type: "api_error", message: "unscripted" } }, { status: 500 })
       return respond(key, remaining.get(key)?.shift() ?? "complete")
@@ -63,8 +88,14 @@ export function startHttpProviders(scripts: Readonly<Record<string, readonly Ste
   )
   return {
     calls,
+    contexts,
     modelsJson: JSON.stringify({ providers }, null, 2),
-    stop: () => server.stop(true),
+    held: held.promise,
+    release: () => released.resolve(),
+    stop: () => {
+      released.resolve()
+      return server.stop(true)
+    },
   }
 }
 
@@ -77,6 +108,11 @@ function toolResults(body: unknown): number {
 }
 
 function respond(model: string, step: Step): Response {
+  if (typeof step !== "string" && "quotaMessage" in step)
+    return Response.json(
+      { error: { message: step.quotaMessage, type: ERRORS.quota.type } },
+      { status: ERRORS.quota.status },
+    )
   if (typeof step !== "string" && "partialTool" in step)
     throw new Error(`${model}: an engine world scripts no partial tool steps`)
   if (step === "weekly" || step === "silent") throw new Error(`${model}: an engine world scripts no ${step} steps`)
@@ -86,7 +122,8 @@ function respond(model: string, step: Step): Response {
   }
   const chunk = (delta: object, finish: string | null) =>
     `data: ${JSON.stringify({ id: "chain", object: "chat.completion.chunk", created: 1, model, choices: [{ index: 0, delta, finish_reason: finish }] })}\n\n`
-  const usage = `data: ${JSON.stringify({ id: "chain", object: "chat.completion.chunk", created: 1, model, choices: [], usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 } })}\n\n`
+  const prompt = typeof step === "string" ? 1 : (step.contextTokens ?? 1)
+  const usage = `data: ${JSON.stringify({ id: "chain", object: "chat.completion.chunk", created: 1, model, choices: [], usage: { prompt_tokens: prompt, completion_tokens: 1, total_tokens: prompt + 1 } })}\n\n`
   const body =
     typeof step === "string"
       ? `${chunk({ content: `${model} completed` }, null)}${chunk({}, "stop")}`

@@ -83,8 +83,8 @@ fn platform_base() -> io::Result<PathBuf> {
 }
 
 /// `$XDG_RUNTIME_DIR` when it is an absolute path, else `/run/user/<uid>`
-/// when that directory exists.
-#[cfg(any(test, all(unix, not(target_os = "macos"))))]
+/// when that directory exists. Unix path rules: tests cover it on every Unix.
+#[cfg(all(unix, any(test, not(target_os = "macos"))))]
 fn linux_base(xdg: Option<std::ffi::OsString>, uid: u32, is_dir: impl Fn(&Path) -> bool) -> io::Result<PathBuf> {
     if let Some(xdg) = xdg.map(PathBuf::from).filter(|dir| dir.is_absolute()) {
         return Ok(xdg);

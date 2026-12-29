@@ -15,6 +15,18 @@ use crate::scenario::NotificationPost;
 use crate::state::FakeState;
 use crate::timeline::{self, LoadingState};
 
+// A clock-only wait must deliver stop presses without consuming observer events.
+impl BackendClock for crate::FakeBackend {
+    fn now_ms(&self) -> u64 {
+        self.clock.now_ms()
+    }
+
+    fn wait_ms(&self, ms: u64) {
+        let mut state = self.lock();
+        fire_stop_presses(&mut state, self.clock.advance(ms));
+    }
+}
+
 impl BackendClock for FakeClock {
     fn now_ms(&self) -> u64 {
         Self::now_ms(self)

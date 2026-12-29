@@ -367,18 +367,16 @@ describe("sessions.send and sessions.read", () => {
     expect(header).toContain("sender_session=dur-caller")
   })
 
-  // #13004, the second case carried from omo-native remote-session-verbs.test.ts (#13414 4c-2): a service that names no
-  // device for this one still delivers, and its envelope names no device rather than a wrong one.
-  test("#given a device service that names no device for this one #when a session client sends #then it delivers and its envelope names no device", async () => {
+  // A service that names no device for this one is not signed in, and refuses the listing every send starts with.
+  test("#given a device service that is not signed in #when a session client sends #then nothing is delivered and it says why", async () => {
     const base = world()
     const owner = await startOwner({ ...base, service_version: "0.1.30", status: { ...base.status, device: null } })
-    const sent = (type: string) => owner.state.commands.filter((rpc) => rpc["type"] === type)
     const session = clientOn(owner.stateDir, fakeClock(), { kind: "session", id: "dur-caller" })
-    expect(await valueOf(session.sessions.send(LIVE, { text: "hello" }))).toMatchObject({ lane: "started" })
-    const [admitted] = sent("admit_external_message")
-    const header = /\[OMO_GATEWAY ([^\]]*)\]/.exec(String(admitted?.["text"]))?.[1]?.split(" ") ?? []
-    expect(header).toContain("sender_session=dur-caller")
-    expect(header.filter((field) => field.startsWith("device"))).toEqual([])
+    expect(failureOf(await session.sessions.send(LIVE, { text: "hello" }))).toMatchObject({
+      code: "device_unavailable",
+      message: expect.stringContaining("not signed in"),
+    })
+    expect(owner.state.commands.filter((rpc) => rpc["type"] === "admit_external_message")).toEqual([])
   })
 
   // #14941 review LOW: the receipt keeps what the peer's engine said the message waits on, not only an approval.
@@ -584,7 +582,7 @@ describe("durable-id addressing", () => {
       })
   })
 
-  test("#given a device that did not answer the listing round #when a member addresses a session part no row lists #then an online device answers host_unavailable listing_incomplete naming it, an offline one today's not_found", async () => {
+  test("#given a device that did not answer the listing round #when a member addresses a session part no row lists #then an online device answers device_unavailable listing_incomplete naming it, an offline one today's not_found", async () => {
     const base = world()
     const owner = await startOwner({
       ...base,
@@ -592,7 +590,7 @@ describe("durable-id addressing", () => {
     })
     const client = clientOn(owner.stateDir, fakeClock())
     expect(failureOf(await client.sessions.get(handleOf(PEER, "review")))).toMatchObject({
-      code: "host_unavailable",
+      code: "device_unavailable",
       details: { reason: "listing_incomplete", devices: [PEER] },
     })
     expect(failureOf(await client.sessions.get(handleOf(OFFLINE_PEER, "review")))).toMatchObject({
@@ -999,14 +997,14 @@ describe("an open on this device", () => {
     })
   })
 
-  test("#given no operator endpoint answers on this device #when sessions.open runs #then host_unavailable, certain, and the key stays free (#13787 L1)", async () => {
+  test("#given no operator endpoint answers on this device #when sessions.open runs #then device_unavailable, certain, and the key stays free (#13787 L1)", async () => {
     await withContractHost({}, async (host) => {
       // The endpoint is missing for the first open, then up: the retry under the same key reaches it.
       let socket = join(host.root, "absent.sock")
       const { client } = await localClient(host, selfWorld(), undefined, () => socket)
       const request = { device: SELF, workspace: host.root, idempotency_key: "local-2" }
       const failure = failureOf(await client.sessions.open(request))
-      expect(failure).toMatchObject({ code: "host_unavailable", details: { device: SELF } })
+      expect(failure).toMatchObject({ code: "device_unavailable", details: { device: SELF } })
       expect(failure.uncertain).toBeUndefined()
       expect(opensOn(host)).toEqual([])
       socket = host.socket

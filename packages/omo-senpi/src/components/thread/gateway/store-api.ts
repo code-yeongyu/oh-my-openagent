@@ -107,6 +107,7 @@ export type GatewayStore = ExtensionFacade & {
   readonly list: (filter?: {
     readonly target_durable_id?: string
     readonly root_id?: string
+    readonly states?: readonly DeliveryRow["state"][]
   }) => Promise<readonly DeliveryRow[]>
   readonly isReferenced: (durableId: string) => Promise<boolean>
   /** Whether any delivery is claimed, and the targets holding a claim past its TTL (#14558), at most a batch. */

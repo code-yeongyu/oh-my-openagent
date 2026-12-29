@@ -4,7 +4,7 @@ import { isModelId, type RoutingKey, shownModel, shownVersion } from "./allowlis
 import { ENGINE_BEHAVIOURS, fallbackChainFor } from "./engine"
 import type { EngineView, ModelSwaps, PolicyFinding } from "./types"
 
-const CURATED_AGENTS: readonly string[] = ["explore", "librarian", "plan-consultant", "plan-reviewer"]
+const CURATED_AGENTS: readonly string[] = ["explore", "plan-consultant", "plan-reviewer"]
 const CURATED_AGENT_KEYS: readonly RoutingKey[] = ["model", "models"]
 const DEEP_CATEGORIES = ["deep"] as const
 const UNSPECIFIED_CATEGORIES = ["unspecified-low", "unspecified-high"] as const

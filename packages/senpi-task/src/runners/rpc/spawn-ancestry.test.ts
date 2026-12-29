@@ -11,6 +11,8 @@ import { buildRpcSpawn } from "./spawn"
 
 const PINNED = "2026.10.25-2"
 const OLDER = "2026.10.24-3"
+// The first engine that refuses a request a provider handler throws on (senpi#8465), which task.allowedProviders needs.
+const ENFORCING = "2026.12.16-9"
 const ANCESTRY = { parentSessionId: "nested-parent", rootSessionId: "tree-root", taskId: "worker-task" }
 
 const spec = {
@@ -186,6 +188,53 @@ test("the process runner's default spawn reports a dropped ancestry to the runne
   expect(warnings.filter((message) => message.includes("--spawned-by"))).toEqual([expect.stringContaining(engine)])
 })
 
+type DemandRow = {
+  readonly engine: string
+  readonly running: string | undefined
+  readonly bin?: string | "no-manifest"
+  readonly host: string
+  // The refusal a launch demanding ancestry gets on that engine, or undefined when it starts.
+  readonly refusal: "DelegationRefusedAncestryUnrecorded" | "DelegationRefusedEngineCannotEnforce" | undefined
+}
+
+// With task.allowedProviders set the launched engine must both record the child's ancestry (omo#10378) and refuse a
+// provider request outside the list (senpi#8465, omo#16617). Either gap refuses the launch.
+const demandRows: readonly DemandRow[] = [
+  {
+    engine: "an engine that records ancestry and refuses requests",
+    running: ENFORCING,
+    host: ENFORCING,
+    refusal: undefined,
+  },
+  {
+    engine: "an engine that records ancestry but predates senpi#8465",
+    running: PINNED,
+    host: PINNED,
+    refusal: "DelegationRefusedEngineCannotEnforce",
+  },
+  { engine: "an older engine", running: OLDER, host: OLDER, refusal: "DelegationRefusedAncestryUnrecorded" },
+  {
+    engine: "a custom SENPI_BIN that enforces, launched from an older running engine",
+    running: OLDER,
+    bin: ENFORCING,
+    host: ENFORCING,
+    refusal: undefined,
+  },
+  {
+    engine: "an older SENPI_BIN launched from a running engine that enforces",
+    running: ENFORCING,
+    bin: PINNED,
+    host: PINNED,
+    refusal: "DelegationRefusedEngineCannotEnforce",
+  },
+  {
+    engine: "an unreadable running version",
+    running: undefined,
+    host: "dev-build",
+    refusal: "DelegationRefusedAncestryUnrecorded",
+  },
+]
+
 // omo#10378: with task.allowedProviders set, a child's provider gate keys on its spawn ancestry, so a launch that would
 // drop it is refused instead of starting a child the allowlist cannot hold.
 function ancestryRefusal(run: () => unknown): string | undefined {
@@ -198,8 +247,8 @@ function ancestryRefusal(run: () => unknown): string | undefined {
   }
 }
 
-test.each(rows)(
-  "CLI spawn demanding ancestry on $engine is refused exactly when the launched engine would drop it",
+test.each(demandRows)(
+  "CLI spawn demanding ancestry on $engine is refused exactly when the launched engine cannot hold the list",
   (row) => {
     // given a child whose launch demands its ancestry
     const bin = row.bin === undefined ? undefined : senpiBin(row.bin)
@@ -220,9 +269,9 @@ test.each(rows)(
       )
     // when the child descriptor is built
     const refused = ancestryRefusal(build)
-    // then an engine that would drop the flag gets no launch, and one that accepts it gets the flag
-    expect(refused).toBe(row.accepts ? undefined : "DelegationRefusedAncestryUnrecorded")
-    if (row.accepts) expect(build().args.filter((arg) => arg === "--spawned-by")).toHaveLength(1)
+    // then an engine that would drop the flag or send an unlisted request gets no launch; one that holds both gets the flag
+    expect(refused).toBe(row.refusal)
+    if (row.refusal === undefined) expect(build().args.filter((arg) => arg === "--spawned-by")).toHaveLength(1)
   },
 )
 
@@ -241,7 +290,7 @@ test("CLI spawn demanding ancestry with no parent to record is refused", () => {
           platform: "linux",
           parentEnv: {},
           resolveRpcEntry: () => "/synthetic/rpc-entry.js",
-          engineVersion: PINNED,
+          engineVersion: ENFORCING,
         },
       ),
     ),
@@ -275,8 +324,8 @@ test("the process runner refuses a launch demanding ancestry before anything spa
   expect(spawned).toEqual([])
 })
 
-test.each(rows)(
-  "host open_session demanding spawnedBy on $engine opens only when the host engine accepts it",
+test.each(demandRows)(
+  "host open_session demanding spawnedBy on $engine opens only when the host engine can hold the list",
   async (row) => {
     // given a daemon reporting the engine version it runs
     const host = await harness.fakeHost({ engineVersion: row.host })
@@ -287,8 +336,9 @@ test.each(rows)(
       spawnedBy: ANCESTRY,
       requireSpawnedBy: true,
     })
-    // then a host that would drop it is refused as a fallback-allowed capability gap and nothing is opened there
-    if (row.accepts) {
+    // then a host that would drop it or send an unlisted request is refused as a fallback-allowed capability gap and
+    // nothing is opened there
+    if (row.refusal === undefined) {
       await opened
       const open = host.commands.find((command) => command.type === "open_session")
       expect(open?.payload.spawnedBy).toEqual(ANCESTRY)
@@ -304,8 +354,8 @@ test.each(rows)(
 )
 
 test("host open_session demanding spawnedBy with no ancestry to record is refused", async () => {
-  // given a host that accepts spawnedBy
-  const host = await harness.fakeHost({ engineVersion: PINNED })
+  // given a host that accepts spawnedBy and refuses unlisted requests
+  const host = await harness.fakeHost({ engineVersion: ENFORCING })
   const client = harness.hostClient(host)
   // when a child with no ancestry demands it
   const error = await client

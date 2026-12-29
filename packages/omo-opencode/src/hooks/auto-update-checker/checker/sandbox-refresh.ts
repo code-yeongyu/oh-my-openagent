@@ -3,13 +3,17 @@ import { getOpenCodeCacheDir } from "../../../shared/data-path"
 import {
   acquirePluginSandboxLease,
   describeUnappliedPluginSandboxRefresh,
+  getActivePluginSandboxEntryDir,
+  getPluginSandboxSpecForDir,
   hasOtherLivePluginSandboxLease,
   isPluginSandboxDir,
   isPluginSandboxMarkedStale,
+  isPluginSandboxSymlink,
   markPluginSandboxStale,
   releasePluginSandboxLease,
   removePluginSandbox,
 } from "../../../shared/opencode-plugin-sandbox"
+import { pruneRetiredPluginSandboxes } from "../../../shared/opencode-plugin-sandbox-generations"
 import { findModuleHostingWorkspace } from "./module-hosting-workspace"
 
 /**
@@ -62,31 +66,48 @@ export function getLoadedPluginSandboxDir(moduleUrl: string, cacheDir: string = 
 }
 
 function refreshMarkedSandbox(sandboxDir: string, cacheDir: string, pid: number): void {
+  const spec = getPluginSandboxSpecForDir(sandboxDir, cacheDir)
+  const entryDir = spec ? (getActivePluginSandboxEntryDir(sandboxDir, cacheDir) ?? sandboxDir) : sandboxDir
   try {
     releasePluginSandboxLease(sandboxDir, pid)
-    if (!isPluginSandboxMarkedStale(sandboxDir)) return
-    if (hasOtherLivePluginSandboxLease(sandboxDir, pid)) {
-      markPluginSandboxStale(sandboxDir, cacheDir, "another OpenCode window was still open", pid)
+    if (spec) {
+      pruneRetiredPluginSandboxes(cacheDir, spec, { releasingPid: pid })
+    }
+    if (!isPluginSandboxMarkedStale(entryDir)) return
+    if (isPluginSandboxSymlink(entryDir)) {
+      const removed = removePluginSandbox(entryDir, cacheDir)
+      if (spec) {
+        pruneRetiredPluginSandboxes(cacheDir, spec, { releasingPid: pid })
+      }
       log(
-        `[auto-update-checker] Another OpenCode process still runs from ${sandboxDir}; the last one to exit refreshes it`,
+        removed
+          ? `[auto-update-checker] Removed stale OpenCode plugin sandbox link on exit: ${entryDir}`
+          : `[auto-update-checker] OpenCode plugin sandbox already gone: ${entryDir}`,
       )
       return
     }
-    const removed = removePluginSandbox(sandboxDir, cacheDir)
+    if (hasOtherLivePluginSandboxLease(entryDir, pid)) {
+      markPluginSandboxStale(entryDir, cacheDir, "another OpenCode window was still open", pid)
+      log(
+        `[auto-update-checker] Another OpenCode process still runs from ${entryDir}; the last one to exit refreshes it`,
+      )
+      return
+    }
+    const removed = removePluginSandbox(entryDir, cacheDir)
     log(
       removed
-        ? `[auto-update-checker] Removed stale OpenCode plugin sandbox on exit: ${sandboxDir}`
-        : `[auto-update-checker] OpenCode plugin sandbox already gone: ${sandboxDir}`,
+        ? `[auto-update-checker] Removed stale OpenCode plugin sandbox on exit: ${entryDir}`
+        : `[auto-update-checker] OpenCode plugin sandbox already gone: ${entryDir}`,
     )
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
-    log(`[auto-update-checker] Failed to remove OpenCode plugin sandbox ${sandboxDir}: ${message}`)
+    log(`[auto-update-checker] Failed to remove OpenCode plugin sandbox ${entryDir}: ${message}`)
     // The removal is atomic, so the sandbox and its marker are intact; record
     // why, and the next start reports it instead of repeating "restart".
     try {
-      markPluginSandboxStale(sandboxDir, cacheDir, `could not remove it: ${message}`, pid)
+      markPluginSandboxStale(entryDir, cacheDir, `could not remove it: ${message}`, pid)
     } catch (markError) {
-      log(`[auto-update-checker] Could not record the failed refresh of ${sandboxDir}:`, markError)
+      log(`[auto-update-checker] Could not record the failed refresh of ${entryDir}:`, markError)
     }
   }
 }
@@ -134,16 +155,17 @@ export function scheduleOpenCodeSandboxRefreshOnExit(sandboxDir: string, deps: S
   }
 
   const pid = deps.pid ?? process.pid
+  const entryDir = getActivePluginSandboxEntryDir(sandboxDir, cacheDir) ?? sandboxDir
   let unapplied: string | null
   try {
-    unapplied = describeUnappliedPluginSandboxRefresh(sandboxDir, pid)
-    markPluginSandboxStale(sandboxDir, cacheDir, "", pid)
+    unapplied = describeUnappliedPluginSandboxRefresh(entryDir, pid)
+    markPluginSandboxStale(entryDir, cacheDir, "", pid)
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
-    log(`[auto-update-checker] Could not request a refresh of OpenCode plugin sandbox ${sandboxDir}: ${message}`)
+    log(`[auto-update-checker] Could not request a refresh of OpenCode plugin sandbox ${entryDir}: ${message}`)
     return `could not request it: ${message}`
   }
   trackPluginSandbox(sandboxDir, { ...deps, cacheDir })
-  log(`[auto-update-checker] Scheduled OpenCode plugin sandbox refresh on exit: ${sandboxDir}`)
+  log(`[auto-update-checker] Scheduled OpenCode plugin sandbox refresh on exit: ${entryDir}`)
   return unapplied
 }

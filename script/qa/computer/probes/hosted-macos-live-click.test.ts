@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import { fakeProbe } from "./hosted-macos-live-click-fixture.ts"
+import { PROBE_EVENT_TAG } from "./hosted-macos-live-questions.ts"
 
 // The q3 decision rule, asserted as behaviour: CONFIRMS only when a pid-routed click toggles the DEFAULT checkbox
 // (with the precondition that delivery needed), a first-mouse-only toggle is its own finding and never a pass, and
@@ -207,5 +208,45 @@ describe("q3 pid-routed click against the default checkbox (three-leg instrument
     const answer = await measure()
     expect(answer.verdict).toBe("UNMEASURED")
     expect(answer.evidence).toContain("received no event")
+  })
+
+  test("run 50759284509: app-level wn=0 monitor lines are not window delivery, so pid refusal is proven", async () => {
+    const { measure } = fakeProbe({
+      doubleToggles: false,
+      activatedToggles: false,
+      firstMouseToggles: false,
+      defaultAfterFirstMouse: false,
+      pidToggles: false,
+      activationWorks: true,
+      windowActive: true,
+      eventsArrive: true,
+      pidAppOnly: true,
+      axPressToggles: true,
+    })
+    const answer = await measure()
+    expect(answer.verdict).toBe("CONTRADICTS")
+    expect(answer.evidence).toContain("never reached the window")
+    expect(answer.evidence).toContain('window saw ["app1 wn=0 tag=0","app2 wn=0 tag=0"] (no window receipt)')
+  })
+
+  test("only window-level sendEvent receipts with wn != 0 and the probe tag count as pid delivery", async () => {
+    const base = {
+      doubleToggles: false,
+      activatedToggles: false,
+      firstMouseToggles: false,
+      defaultAfterFirstMouse: false,
+      pidToggles: false,
+      activationWorks: true,
+      windowActive: true,
+      eventsArrive: true,
+      axPressToggles: true,
+    }
+    const delivered = await fakeProbe(base).measure()
+    expect(delivered.verdict).toBe("UNMEASURED")
+    expect(delivered.evidence).toContain("pid-routed events reached the window")
+    expect(delivered.evidence).toContain(`wn=7 tag=${PROBE_EVENT_TAG}`)
+    const prologue = await fakeProbe({ ...base, pidWindowTag: PROBE_EVENT_TAG + 1 }).measure()
+    expect(prologue.verdict).toBe("CONTRADICTS")
+    expect(prologue.evidence).toContain("never reached the window")
   })
 })

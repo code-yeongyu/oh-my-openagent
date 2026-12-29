@@ -3,8 +3,10 @@ import { mkdir, mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { z } from "zod"
+import { runProcessTree } from "../../../test-support/process-tree"
+import { remainingTestTime, testBudgetSignal } from "../../../test-support/test-deadline"
 import { CASES } from "./contracts"
-import { REPO, run } from "./runtime"
+import { REPO } from "./runtime"
 
 const digest = "a".repeat(64)
 const timings = {
@@ -80,6 +82,7 @@ for (const scenario of [
 ] as const) {
   test(`compares through the CLI when receipts are ${scenario}`, async () => {
     // given
+    const startedAt = performance.now()
     const root = await mkdtemp(join(tmpdir(), "dependency-compare-test-"))
     try {
       const baseline = join(root, "baseline")
@@ -108,24 +111,34 @@ for (const scenario of [
         }
       }
       // when
-      const result = await run(
-        [
-          process.execPath,
-          join(REPO, "script/qa/dependency-audit-compare.ts"),
-          "--baseline",
-          baseline,
-          "--post",
-          post,
-          "--gate",
-          "p1",
-        ],
-        { cwd: root, env: { PATH: process.env.PATH ?? "" }, timeoutMs: 10000 },
+      // A separate 10 s timer can kill a slow startup (#16828). Charge setup and CLI to the same test budget.
+      const childStartedAt = performance.now()
+      const setupMs = Math.round(childStartedAt - startedAt)
+      const budgetMs = Math.floor(remainingTestTime())
+      if (budgetMs <= 0) throw new Error(`No test budget left after ${setupMs} ms preparing ${scenario} receipts`)
+      const result = await runProcessTree(
+        process.execPath,
+        [join(REPO, "script/qa/dependency-audit-compare.ts"), "--baseline", baseline, "--post", post, "--gate", "p1"],
+        { cwd: root, env: { PATH: process.env.PATH ?? "" }, deadline: testBudgetSignal("the compare CLI to exit") },
       )
       // then
+      const childMs = Math.round(performance.now() - childStartedAt)
+      const { status, signal, timedOut, released } = result
+      const diagnostic = JSON.stringify({ scenario, setupMs, budgetMs, childMs, status, signal, timedOut, released })
+      if (process.platform === "win32") console.info("dependency-audit compare:", diagnostic)
       const expectedPass = scenario === "valid" || scenario === "other-target"
-      expect(result.exitCode).toBe(expectedPass ? 0 : 1)
-      if (scenario !== "missing-case")
+      expect({ status, signal, timedOut, released }, diagnostic).toEqual({
+        status: expectedPass ? 0 : 1,
+        signal: null,
+        timedOut: false,
+        released: true,
+      })
+      if (scenario === "missing-case") {
+        const error = z.object({ error: z.string().min(1), message: z.string() }).parse(JSON.parse(result.stderr))
+        expect(error.message).toContain("photon.json")
+      } else {
         expect(z.object({ pass: z.boolean() }).parse(JSON.parse(result.stdout)).pass).toBe(expectedPass)
+      }
     } finally {
       await rm(root, { recursive: true, force: true })
     }

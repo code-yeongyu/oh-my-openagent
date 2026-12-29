@@ -22,6 +22,8 @@ export interface ExpressionContext {
   readonly needs?: unknown
   readonly matrix?: unknown
   readonly steps?: unknown
+  /** Repository variables (vars.NAME); unset ones read as empty, as on GitHub. */
+  readonly vars?: unknown
 }
 
 const functions = {
@@ -38,7 +40,7 @@ const functions = {
 export function evaluate(expression: unknown, context: ExpressionContext): unknown {
   const text = String(expression).trim()
   const body = /^\$\{\{\s*([\s\S]+?)\s*\}\}$/.exec(text)?.[1] ?? text
-  const names = ["github", "needs", "matrix", "steps", "inputs", ...Object.keys(functions)]
+  const names = ["github", "needs", "matrix", "steps", "inputs", "vars", ...Object.keys(functions)]
   const run = new Function(...names, `return (${toJavaScript(body)})`)
   return run(
     context.github,
@@ -46,6 +48,7 @@ export function evaluate(expression: unknown, context: ExpressionContext): unkno
     context.matrix ?? {},
     context.steps ?? {},
     {},
+    new Proxy((context.vars ?? {}) as object, { get: (target, key) => Reflect.get(target, key) ?? "" }),
     ...Object.values(functions),
   )
 }

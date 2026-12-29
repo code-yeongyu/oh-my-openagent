@@ -38,6 +38,32 @@ function layout(root: string): void {
 }
 
 describe("endpoint registry reader (endpoint.json, layout 2)", () => {
+  test.skipIf(process.platform === "win32")(
+    "only missing TUI sockets with a dead registered process leave the probe set",
+    async () => {
+      const root = agentDir()
+      layout(root)
+      const plant = (n: number, pid: number, kind = "tui") => {
+        const socket = join(root, `t-${n.toString(16).padStart(16, "0")}.sock`)
+        writeEndpoint(root, dirName(socket), {
+          "endpoint.json": { socket, endpoint_kind: kind },
+          "host.pid": { instance_id: "terminal" },
+          "generations/terminal/host.pid": { pid, instance_id: "terminal", socket },
+        })
+        return socket
+      }
+      const dead = 2_147_483_647
+      for (let i = 0; i < 31; i++) plant(i, dead)
+      const alive = plant(31, process.pid)
+      const present = plant(32, dead)
+      writeFileSync(present, "")
+      const unknown = plant(33, -1)
+      const host = plant(34, dead, "rpc_host")
+      const listed = await listRegistryEndpoints(root)
+      expect(listed.map((entry) => entry.socket).sort()).toEqual([alive, present, unknown, host].sort())
+    },
+  )
+
   test("#given a tui record, a legacy record without registry_version, a settings-only host and a foreign record #when listed #then kinds, identities and versions follow the on-disk format", async () => {
     // given
     const root = agentDir()

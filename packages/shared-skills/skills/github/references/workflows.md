@@ -12,13 +12,13 @@ How current GitHub Actions files are written, the action versions they pin, and 
 
 ## Current pins
 
-Each row is the action's latest release on 2026-11-26 and the SHA the newest files use.
+Each row is the action's latest release, checked on 2026-12-21, and the SHA the newest files use.
 
 | Action | Pin |
 |---|---|
 | actions/checkout | `actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1` |
 | oven-sh/setup-bun | `oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0` |
-| actions/setup-node | `actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0` |
+| actions/setup-node | `actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0` |
 | actions/cache (also `/restore`, `/save`) | `actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0` |
 | actions/upload-artifact | `actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2` |
 | actions/download-artifact | `actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2` |
@@ -93,7 +93,7 @@ jobs:
 | `timeout-minutes` | on every job | a hung runner otherwise burns six hours |
 | Runner | a named image (`ubuntu-24.04`) in the newer files; the newest are on `ubuntu-26.04` | `-latest` moves under you |
 | Matrix | only when the artifact ships on more than one OS (a tool that runs on a laptop takes ubuntu and macOS), with `fail-fast: false` | a service that runs on Linux needs no Windows leg |
-| Bun | `bun-version-file: package.json`, or an exact `bun-version: "1.4.5"` | `latest` makes setup-bun call the API, which fails under token contention |
+| Bun | `bun-version-file: package.json`, or an exact `bun-version: "1.5.0"` | `latest` makes setup-bun call the API, which fails under token contention |
 | Install | `bun install --frozen-lockfile` | CI never resolves fresh |
 | The gate | one script (`bun run verify`, `bun run check`) | the same command passes locally and in CI |
 | Job `name:` | short and stable (`Check`, `Web e2e`) | it is the required-check context |

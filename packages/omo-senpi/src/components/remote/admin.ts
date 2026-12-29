@@ -9,6 +9,7 @@ export {
   ColdWakeUnitError,
   DEVICE_SERVICE_VERSION,
   deviceServiceHost,
+  deviceServiceUnitNames,
   installColdWake,
   installDeviceService,
   readColdWake,
@@ -21,7 +22,7 @@ export {
 export {
   type PendingDeviceServiceUpdate,
   readPendingDeviceServiceUpdate,
-  WINDOWS_RELAY_TASK_ENABLE_COMMAND,
+  windowsRelayTaskEnableCommand,
   type WindowsTaskState,
 } from "@oh-my-opencode/device-service-core/service-diagnostics"
 export { queryWindowsRelayTask } from "@oh-my-opencode/device-service-core/windows-task-query"

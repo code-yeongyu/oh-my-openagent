@@ -1,10 +1,11 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
 import type { ToolDefinition } from "@code-yeongyu/senpi"
 import { Type } from "typebox"
 
+import { removeTree } from "../../../../../test-support/remove-tree"
 import { loadSenpiBarrel } from "../../lazy/senpi-barrel"
 import { InProcessRunner } from "../../runners/in-process"
 import { createInProcessManagedRunner } from "../runner"
@@ -21,6 +22,8 @@ export type RunnerKind = "in-process" | EngineRunnerKind
 export type ModelChainWorld = {
   readonly settingsPath: string
   readonly calls: readonly ProviderCall[]
+  /** What each request gave the model to read, serialized. */
+  readonly contexts: readonly string[]
   toolRuns(): number
   /** How many times a child started by `runner()` was aborted before `dispose()`. */
   aborts(): number
@@ -64,6 +67,7 @@ export async function createModelChainWorld(
   const modelRegistry = new ModelRegistry(modelRuntime)
   const remaining = new Map(Object.entries(scripts).map(([model, steps]) => [model, [...steps]]))
   const calls: ProviderCall[] = []
+  const contexts: string[] = []
   const handles = new Set<ManagedChildHandle>()
   let toolRuns = 0
   let aborts = 0
@@ -89,6 +93,7 @@ export async function createModelChainWorld(
             model: key,
             toolResults: context.messages.filter((message) => message.role === "toolResult").length,
           })
+          contexts.push(JSON.stringify(context.messages))
           const step = remaining.get(key)?.shift() ?? "complete"
           return answer(provider, model.id, step)
         },
@@ -111,6 +116,9 @@ export async function createModelChainWorld(
     settingsPath,
     get calls(): readonly ProviderCall[] {
       return [...calls, ...engines.flatMap((engine) => engine.calls)]
+    },
+    get contexts(): readonly string[] {
+      return [...contexts, ...engines.flatMap((engine) => engine.contexts)]
     },
     toolRuns: () => toolRuns,
     aborts: () => aborts,
@@ -166,7 +174,10 @@ export async function createModelChainWorld(
         )
         for (const engine of engines.splice(0)) await engine.stop()
       } finally {
-        rmSync(root, { recursive: true, force: true })
+        // Windows can still list a file the stopped engine just closed, and Bun's recursive rm then reports success
+        // but leaves the root (#11806 class), which the end-of-run check found long after this case passed (#16736).
+        // The verified remover retries until the root is gone, or fails this case by name.
+        await removeTree(root)
       }
     },
   }

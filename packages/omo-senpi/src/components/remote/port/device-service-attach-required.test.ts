@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import type { DeviceService } from "@oh-my-opencode/device-service-core/device-service"
+import { LocalApiError, type DeviceService } from "@oh-my-opencode/device-service-core/device-service"
 import { closingPorts } from "../../thread/remote/testing/closing-ports"
 
 // #14358: the other device refuses a command engine_capability_missing with receipt.reason attach_required when it lists
@@ -40,6 +40,7 @@ function service(answers: ReadonlyArray<ReadonlyArray<object>>, direct?: object)
         command: async () => {
           const answer = answers[index]?.[seen.commands] ?? APPLIED
           seen.commands += 1
+          if (answer instanceof Error) throw answer
           return answer
         },
       }
@@ -54,6 +55,37 @@ function service(answers: ReadonlyArray<ReadonlyArray<object>>, direct?: object)
   const port = sessionsPort({ version: "0.0.0-test", connect: async () => ({ conn, owned: true }) })
   return { port, attaches, directs }
 }
+
+describe("a listed session survives replacement of its host (#16767)", () => {
+  const stale = new LocalApiError("not_attached", "attach first")
+  const entries = { type: "get_entries", sessionId: "s1" }
+
+  test("a pooled handle refused after rehost is replaced before reading the transcript", async () => {
+    const { port, attaches } = service([[APPLIED, stale], [APPLIED]])
+    await port.sessionCommand("b", "s1", GET_STATE)
+    expect(await port.sessionCommand("b", "s1", entries)).toMatchObject({ kind: "ok" })
+    expect(attaches.map((a) => a.commands)).toEqual([2, 1])
+    expect(attaches[0]?.detached).toBe(true)
+  })
+
+  test("a second refusal is final and leaves no rejected handle for the next read", async () => {
+    const { port, attaches } = service([[stale], [stale], [APPLIED]])
+    expect(await port.sessionCommand("b", "s1", entries)).toEqual({ kind: "refused", reason: "not_attached" })
+    expect(attaches.map((a) => a.commands)).toEqual([1, 1])
+    expect(attaches.map((a) => a.detached)).toEqual([true, true])
+    expect(await port.sessionCommand("b", "s1", entries)).toMatchObject({ kind: "ok" })
+  })
+
+  test("a mutation is not replayed on attachment loss", async () => {
+    const { port, attaches } = service([[stale]])
+    expect(await port.sessionCommand("b", "s1", { type: "set_model", sessionId: "s1" })).toEqual({
+      kind: "refused",
+      reason: "not_attached",
+    })
+    expect(attaches.map((a) => a.commands)).toEqual([1])
+    expect(attaches[0]?.detached).toBe(true)
+  })
+})
 
 describe("device-service port: a command refused attach_required is sent again once on a fresh attach (#14358)", () => {
   test("#given b refuses the first attach's command attach_required #when a command is sent #then the port attaches again, sends it once more and answers b's reply, and the stale attach is detached", async () => {

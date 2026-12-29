@@ -130,7 +130,7 @@ describe("formatStatusTarget", () => {
     // given / when / then
     expect(
       formatStatusTarget({
-        category: "ultrabrain",
+        category: "unspecified-low",
         resolvedModel: {
           provider: "openai",
           model_id: "gpt-5.6-sol",
@@ -140,14 +140,14 @@ describe("formatStatusTarget", () => {
           source: "category",
         },
       }),
-    ).toBe("category:ultrabrain(openai/gpt-5.6-sol:xhigh)")
+    ).toBe("category:unspecified-low(openai/gpt-5.6-sol:xhigh)")
   })
 
   test("#given resolved model metadata with variant only #when formatted #then the variant is rendered", () => {
     // given / when / then
     expect(
       formatStatusTarget({
-        category: "ultrabrain",
+        category: "unspecified-low",
         resolvedModel: {
           provider: "openai",
           model_id: "gpt-5.6-sol",
@@ -156,14 +156,14 @@ describe("formatStatusTarget", () => {
           source: "category",
         },
       }),
-    ).toBe("category:ultrabrain(openai/gpt-5.6-sol:sol)")
+    ).toBe("category:unspecified-low(openai/gpt-5.6-sol:sol)")
   })
 
   test("#given resolved model metadata with reasoning effort only #when formatted #then the reasoning effort is rendered", () => {
     // given / when / then
     expect(
       formatStatusTarget({
-        category: "ultrabrain",
+        category: "unspecified-low",
         resolvedModel: {
           provider: "openai",
           model_id: "gpt-5.6-sol",
@@ -172,14 +172,14 @@ describe("formatStatusTarget", () => {
           source: "category",
         },
       }),
-    ).toBe("category:ultrabrain(openai/gpt-5.6-sol:xhigh)")
+    ).toBe("category:unspecified-low(openai/gpt-5.6-sol:xhigh)")
   })
 
   test("#given resolved model metadata without effort or variant #when formatted #then the model name is rendered without a suffix", () => {
     // given / when / then
     expect(
       formatStatusTarget({
-        category: "ultrabrain",
+        category: "unspecified-low",
         resolvedModel: {
           provider: "openai",
           model_id: "gpt-5.6-sol",
@@ -187,7 +187,7 @@ describe("formatStatusTarget", () => {
           source: "category",
         },
       }),
-    ).toBe("category:ultrabrain(openai/gpt-5.6-sol)")
+    ).toBe("category:unspecified-low(openai/gpt-5.6-sol)")
   })
   test("#given model metadata with terminal controls #when formatted #then every part is normalized", () => {
     // given / when / then

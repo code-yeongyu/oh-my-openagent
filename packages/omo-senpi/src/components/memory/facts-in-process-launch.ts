@@ -1,4 +1,4 @@
-import { chmod, writeFile } from "@oh-my-opencode/memory-core/fs"
+import { chmod, mkdir, writeFile } from "@oh-my-opencode/memory-core/fs"
 import {
   getProcessStartIdentity,
   loadFactsPersona,
@@ -31,6 +31,8 @@ type ResolvedChildModel = NonNullable<StartChildInput["model"]>
 type FactsInProcessLaunchInput = {
   readonly runId: string
   readonly runDir: string
+  /** The identity's stable child work dir (`MemoryIdentityPaths.childWork`), used as the child's cwd. */
+  readonly childWorkDir: string
   /** A conversation batch, or text that is already the extractor's input (onboarding's session digests). */
   readonly payload: FactsPayload | string
   readonly oversized?: boolean
@@ -142,6 +144,7 @@ async function launchCandidate(
     ...(input.options.createRunner === undefined ? {} : { createRunner: input.options.createRunner }),
     ...(createSession === undefined ? {} : { createSession }),
     setup: async () => {
+      await mkdir(input.childWorkDir, { recursive: true })
       await chmod(payloadPath, 0o600).catch((error: unknown) => {
         if (!(error instanceof Error) || !("code" in error) || error.code !== "ENOENT") throw error
       })
@@ -208,8 +211,11 @@ function buildStart(
     agreementTool === undefined ? [FACTS_RECORD_TOOL_NAME] : [FACTS_RECORD_TOOL_NAME, FACTS_AGREEMENT_TOOL_NAME]
   return {
     taskId: `facts-${input.runId}`,
-    cwd: input.runDir,
+    // One stable, pre-created cwd and no persisted session: a background run leaves no session record or new
+    // folder-trust decision in any harness (senpi#8850). Run artifacts still live in runDir.
+    cwd: input.childWorkDir,
     sessionDir: input.runDir,
+    ephemeralSession: true,
     agentDir: resolveAgentHome({ env: input.env }),
     modelRegistry: childRegistry,
     model,

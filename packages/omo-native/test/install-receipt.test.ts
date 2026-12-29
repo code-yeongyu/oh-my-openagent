@@ -53,6 +53,7 @@ function fixture() {
   utimesSync(launcher, REPLACED_AT, REPLACED_AT)
   return {
     home,
+    omoHome: join(home, ".omo"),
     launcher,
     sidecar: join(dirname(launcher), SIDECAR_RECEIPT_NAME),
     homeReceipt: join(home, ".omo", "install.json"),
@@ -66,6 +67,7 @@ const OWNER_HOME = "/home/owner"
 const OWNER_BIN = `${OWNER_HOME}/.local/bin`
 const OWNER = {
   home: OWNER_HOME,
+  omoHome: `${OWNER_HOME}/.omo`,
   launcher: `${OWNER_BIN}/omo`,
   sidecar: `${OWNER_BIN}/${SIDECAR_RECEIPT_NAME}`,
   homeReceipt: `${OWNER_HOME}/.omo/install.json`,
@@ -101,7 +103,7 @@ describe("install receipt reconciliation at launcher start", () => {
     writeFileSync(f.homeReceipt, stale)
 
     // when
-    reconcileInstallReceipts({ launcher: f.launcher, version: "5.1.92", asset: "omo-linux-x64", home: f.home })
+    reconcileInstallReceipts({ launcher: f.launcher, version: "5.1.92", asset: "omo-linux-x64", omoHome: f.omoHome })
 
     // then
     const expected = {
@@ -127,7 +129,12 @@ describe("install receipt reconciliation at launcher start", () => {
     writeFileSync(f.sidecar, legacyReceipt(f.launcher))
 
     // when
-    reconcileInstallReceipts({ launcher: f.launcher, version: "5.2.0-beta.3", asset: "omo-linux-x64", home: f.home })
+    reconcileInstallReceipts({
+      launcher: f.launcher,
+      version: "5.2.0-beta.3",
+      asset: "omo-linux-x64",
+      omoHome: f.omoHome,
+    })
 
     // then
     expect(read(f.sidecar)).toMatchObject({ version: "5.2.0-beta.3", channel: "beta" })
@@ -140,7 +147,7 @@ describe("install receipt reconciliation at launcher start", () => {
     writeFileSync(f.homeReceipt, other)
 
     // when
-    reconcileInstallReceipts({ launcher: f.launcher, version: "5.1.92", asset: "omo-linux-x64", home: f.home })
+    reconcileInstallReceipts({ launcher: f.launcher, version: "5.1.92", asset: "omo-linux-x64", omoHome: f.omoHome })
 
     // then
     expect(readFileSync(f.homeReceipt, "utf8")).toBe(other)
@@ -153,7 +160,7 @@ describe("install receipt reconciliation at launcher start", () => {
     writeFileSync(f.sidecar, legacyReceipt(f.launcher, { version: "5.1.92", channel: "pinned" }))
 
     // when
-    reconcileInstallReceipts({ launcher: f.launcher, version: "5.1.92", asset: "omo-linux-x64", home: f.home })
+    reconcileInstallReceipts({ launcher: f.launcher, version: "5.1.92", asset: "omo-linux-x64", omoHome: f.omoHome })
 
     // then
     expect(read(f.sidecar)).toEqual({
@@ -178,7 +185,7 @@ describe("install receipt reconciliation at launcher start", () => {
       launcher: OWNER.launcher,
       version: "5.1.92",
       asset: "omo-linux-x64",
-      home: OWNER.home,
+      omoHome: OWNER.omoHome,
       platform: "linux",
       io: memory.io,
     })
@@ -201,7 +208,7 @@ describe("install receipt reconciliation at launcher start", () => {
       launcher,
       version: "5.1.92",
       asset: "omo-windows-x64.exe",
-      home: "C:\\Users\\Owner",
+      omoHome: "C:\\Users\\Owner\\.omo",
       platform: "win32",
       io: memory.io,
     })
@@ -228,7 +235,7 @@ describe("install receipt reconciliation at launcher start", () => {
         launcher: f.launcher,
         version: "5.1.92",
         asset: "omo-linux-x64",
-        home: f.home,
+        omoHome: f.omoHome,
         report: (line) => reported.push(line),
       })
 
@@ -249,7 +256,7 @@ describe("install receipt reconciliation at launcher start", () => {
       launcher: OWNER.launcher,
       version: "5.1.92",
       asset: "omo-linux-x64",
-      home: OWNER.home,
+      omoHome: OWNER.omoHome,
       platform: "linux",
       io: memory.io,
       report: (line) => reported.push(line),
@@ -285,7 +292,7 @@ describe("install receipt reconciliation at launcher start", () => {
       expect(read(f.sidecar)).toMatchObject({ schema: 1, version: "5.1.84", binPath: f.launcher })
 
       // when
-      reconcileInstallReceipts({ launcher: f.launcher, version: "5.1.92", asset: "omo-linux-x64", home: f.home })
+      reconcileInstallReceipts({ launcher: f.launcher, version: "5.1.92", asset: "omo-linux-x64", omoHome: f.omoHome })
 
       // then
       for (const receipt of [f.sidecar, f.homeReceipt]) {

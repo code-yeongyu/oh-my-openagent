@@ -146,7 +146,7 @@ describe("omo SDK devices.list through the remote module", () => {
     const error = errorOf(await listing)
 
     expect(error.code).toBe("device_service_unavailable")
-    expect(error.details).toMatchObject({ code: "host_unavailable" })
+    expect(error.details).toMatchObject({ code: "device_unavailable" })
   })
 
   // A root built with an environment reaches the device service that environment names, never the process's own home:

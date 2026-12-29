@@ -467,7 +467,7 @@
     // pre-existing at origin dev 4686e425b5: unused export(s) getSidecarPath
     "packages/omo-opencode/src/shared/migration.ts": ["getSidecarPath"],
     // pre-existing at origin dev 4686e425b5: unused export(s) readModelCapabilitiesCache, hasModelCapabilitiesCache, writeModelCapabilitiesCache
-    "packages/omo-opencode/src/shared/model-capabilities-cache.ts": ["readModelCapabilitiesCache", "hasModelCapabilitiesCache", "writeModelCapabilitiesCache"],
+    "packages/omo-opencode/src/shared/model-capabilities-cache.ts": ["hasModelCapabilitiesCache", "writeModelCapabilitiesCache"],
     // pre-existing at origin dev 4686e425b5: unused export(s) resetSqliteBackendCache
     "packages/omo-opencode/src/shared/opencode-storage-detection.ts": ["resetSqliteBackendCache"],
     // pre-existing at origin dev 4686e425b5: unused export(s) __setOsProviderForTesting, createPluginPostHog

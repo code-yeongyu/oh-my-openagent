@@ -25,6 +25,18 @@ project-original code, despite being heavily modified since import.
   the provenance/trust result contract, the `bias_check.py` no-site-name CI gate,
   module split of the fetch chain, and the Python test suite under
   `engine/tests/`.
+- Selective upstream cherry-picks from `fivetaku/insane-search` (`v0.16.1..v0.19.1`,
+  ported site-agnostically without regressing any KEEP invariant):
+  - `v0.16.1`: URL credential masking (`engine/url_masking.py`) at output boundaries
+    (`content_origin`, `final_url`, `--trace`, `source_url` headers).
+  - `v0.16.3` / `v0.19.0`: untrusted-content prompt-injection envelope
+    (`engine/content_safety.py`, `untrusted_content: true`, masked `content_origin`,
+    `--json-content`, and R8 prompt-injection defense rules in `SKILL.md` /
+    `references/insane-search/README.md`).
+  - `v0.17.0`: X long-form post / X Article `api.fxtwitter.com` conditional
+    fallback guidance in `references/insane-search/twitter.md`.
+  - `v0.18.1`: deterministic raw-HTML `--field NAME=SELECTOR` extraction
+    (`engine/field_extract.py`: `og:*`, `meta:<name>`, `jsonld.<path>`).
 - No upstream `LICENSE` file was included in the vendored snapshot, so this
   repository has no upstream license text to reproduce here. Do not infer
   project-original licensing from that absence; treat `engine/**` as
@@ -55,7 +67,8 @@ separately; this skill includes none of their source.
 ## 3. Agent-Reach — external project, referenced only
 
 Tier 1.5 points to the external **Agent-Reach** project:
-https://github.com/Panniantong/Agent-Reach
+https://github.com/Panniantong/Agent-Reach (reference note aligned with `v1.6.2`:
+shortlink SSRF/local-file fix, dedicated browser `playwright<1.65`, OpenCLI `2.0.3`).
 
 No local copy of Agent-Reach is included in this skill: no code, no documentation,
 and no per-platform command reference. `SKILL.md` only tells the agent to read and

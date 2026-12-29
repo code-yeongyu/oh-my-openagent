@@ -8,6 +8,63 @@ import { removeTreeSync } from "./test-support/remove-tree"
 import { removeAbandonedRunRoots, removeRunRootAside } from "./test-temp-root"
 
 describe("test temp root teardown", () => {
+  test.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
+    "an unreadable leftover keeps its name in the leak report and gets removed aside",
+    () => {
+      const script = `
+        import { chmodSync, existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+        import { join } from "node:path";
+        const previous = process.env.TMPDIR;
+        const { runTestTempRootTeardown } = await import(${JSON.stringify(join(import.meta.dir, "test-temp-root.ts"))});
+        const root = process.env.TMPDIR;
+        const entry = "world-unreadable";
+        mkdirSync(join(root, entry));
+        writeFileSync(join(root, entry, "child"), "");
+        chmodSync(join(root, entry), 0o400);
+        try {
+          try { runTestTempRootTeardown(); } catch (error) { console.log(error.message); }
+          if (existsSync(root) || process.env.TMPDIR !== previous) throw new Error("teardown incomplete");
+        } finally {
+          for (const dir of [root, root + ".removing"]) {
+            if (existsSync(join(dir, entry))) chmodSync(join(dir, entry), 0o700);
+            rmSync(dir, { recursive: true, force: true });
+          }
+        }
+      `
+      const result = spawnSync(process.execPath, ["-e", script], { encoding: "utf8" })
+      expect(result.error).toBeUndefined()
+      expect(result.status).toBe(0)
+      expect(result.stdout).toContain("#9766")
+      expect(result.stdout).toContain("world-unreadable")
+      expect(result.stdout).toContain("EACCES")
+    },
+  )
+
+  test("a failed leak scan still restores the temp environment and removes the root", () => {
+    const script = `
+      import { existsSync, rmSync, writeFileSync } from "node:fs";
+      const names = ["TMPDIR", "TEMP", "TMP"];
+      const previous = names.map(name => process.env[name]);
+      const { runTestTempRootTeardown } = await import(${JSON.stringify(join(import.meta.dir, "test-temp-root.ts"))});
+      const root = process.env.TEMP;
+      try {
+        rmSync(root, { recursive: true });
+        writeFileSync(root, "not a directory");
+        let failure;
+        try { runTestTempRootTeardown(); } catch (error) { failure = error; }
+        if (!failure) throw new Error("the scan failure was swallowed");
+        if (existsSync(root)) throw new Error("failed scan left the run root behind");
+        if (names.some((name, i) => process.env[name] !== previous[i])) throw new Error("temp environment not restored");
+      } finally {
+        rmSync(root, { recursive: true, force: true });
+      }
+    `
+    const result = spawnSync(process.execPath, ["-e", script], { encoding: "utf8" })
+    expect(result.error).toBeUndefined()
+    expect(result.stderr).toBe("")
+    expect(result.status).toBe(0)
+  })
+
   test("#given a removed run root #when another child starts #then temp variables point to the original live directories", () => {
     const script = `
       import { existsSync } from "node:fs";

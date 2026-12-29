@@ -1,55 +1,38 @@
-# src/hooks/claude-code-hooks/ (Claude Code Compatibility)
+# Claude Code hooks compatibility
 
-**Generated:** 2026-07-17 (7d664b96b)
+Runs the hooks declared in Claude Code `settings.json` files on OpenCode events.
 
-## OVERVIEW
+## Event mapping
 
-~5.9k LOC across 39 `.ts` files (incl. `handlers/` subdir). Claude Code `settings.json` compatibility layer. Parses CC hooks config and maps CC hook events (PreToolUse, PostToolUse, Stop, Notification, PreCompact, Session*) to OpenCode event handlers.
+| Claude Code hook | OpenCode event | Files |
+|---------|---------------|-------|
+| `PreToolUse` | `tool.execute.before` | `pre-tool-use.ts`, `handlers/tool-execute-before-handler.ts` |
+| `PostToolUse` | `tool.execute.after` | `post-tool-use.ts`, `handlers/tool-execute-after-handler.ts` |
+| `UserPromptSubmit` | `chat.message` | `user-prompt-submit.ts`, `handlers/chat-message-handler.ts` |
+| `Stop` | `event` (`session.idle`) | `stop.ts`, `handlers/session-event-handler.ts` |
+| `PreCompact` | `experimental.session.compacting` | `pre-compact.ts`, `handlers/pre-compact-handler.ts` |
 
-## WHAT IT DOES
+The config parser also accepts `Notification`, `SessionStart`, `SessionEnd`, `SubagentStart`, `SubagentStop`, `PostToolUseFailure` and `PermissionRequest`, but nothing here executes them.
 
-1. Parses Claude Code `settings.json` hooks config (PreToolUse, PostToolUse, Stop, Notification, PreCompact, SessionStart/End, Subagent*, etc.) from `.claude/settings.json` and `.claude/settings.local.json` (`config.ts`)
-2. Maps CC hook events to OpenCode event handlers (`claude-code-hooks-hook.ts`)
-3. Dispatches CC hook commands (shell via zsh, or HTTP) and reads PermissionDecision / stop / suppress output (`dispatch-hook.ts`, `execute-http-hook.ts`)
-4. Loads plugin extended config (`opencode-cc-plugin.json`) from plural OpenCode config dirs + project, merging `disabledHooks` (`config-loader.ts`)
+## Configuration
 
-## CC → OPENCODE HOOK MAPPING
-
-| CC Hook | OpenCode Event |
-|---------|---------------|
-| PreToolUse | tool.execute.before |
-| PostToolUse | tool.execute.after |
-| Notification | event (session.idle) |
-| Stop | event (session.idle) |
-
-## PERMISSIONS & DISABLED HOOKS
-
-- PreToolUse hooks return a `PermissionDecision` (`allow` / `deny` / `ask`); legacy `approve` / `block` are mapped. `permission_mode` (`default` / `plan` / `acceptEdits` / `bypassPermissions`) is forwarded to CC hooks.
-- `disabledHooks` in `opencode-cc-plugin.json` disables specific hook commands by regex per event type. `config-loader.ts` `isHookCommandDisabled()` checks a command against the configured patterns.
+- Hook definitions are concatenated, not overridden, from the user Claude config directory's `settings.json`, then the project's `.claude/settings.json` and `.claude/settings.local.json`, then plugin hooks (`config.ts`).
+- `disabledHooks` comes from `opencode-cc-plugin.json` in every OpenCode config directory and in the project's `.opencode/` (`config-loader.ts`). Project settings win over user settings, and a later list replaces an earlier one for the same event.
+- `disabledHooks` patterns are regular expressions matched against the hook identifier: the text after the last `/` in the command, or the full URL for an HTTP hook.
+- Both loaders cache for 30 s and use `process.cwd()` in the key.
 
 ```json
-{
-  "disabledHooks": {
-    "PreToolUse": ["bash-forever", "^dangerous-"],
-    "PostToolUse": ["telemetry"]
-  }
-}
+{ "disabledHooks": { "PreToolUse": ["bash-forever", "^dangerous-"] } }
 ```
 
-## PLUGIN CONFIG LOADING
+## Behavior to preserve
 
-`config-loader.ts` loads `opencode-cc-plugin.json` from every OpenCode config dir returned by `getOpenCodeConfigDirs({ binary: "opencode" })` (plural), plus the project-local `.opencode/opencode-cc-plugin.json`. User dirs are merged in reverse order so later (custom) dirs override earlier (default) ones; project config overrides all. Only `disabledHooks` is merged. Result is cached 30s (`CONFIG_CACHE_TTL_MS`); the cache key includes `process.cwd()` and the joined user paths.
+- `PreToolUse` decisions are `allow`, `deny` or `ask`; legacy `approve` and `block` map to `allow` and `deny`. Exit code 2 means deny and exit code 1 means ask. The first deny or ask ends the chain.
+- A `Stop` hook's block is ignored when the session ended with an error or was interrupted.
+- Command hooks run through zsh on macOS and Linux, with bash as the fallback (`plugin-config.ts`, `dispatch-hook.ts`).
 
-## FILES
+## Security rules
 
-| File | Purpose |
-|------|---------|
-| `claude-code-hooks-hook.ts` | `createClaudeCodeHooksHook()`: main factory, maps OpenCode events to CC handlers |
-| `config.ts` | Parse CC `settings.json` hooks config from `.claude/` (matchers + hook actions) |
-| `config-loader.ts` | Load `opencode-cc-plugin.json` (plural config dirs + project), merge `disabledHooks`, cache; `isHookCommandDisabled()` |
-| `dispatch-hook.ts` | `dispatchHook()`: run a CC hook command (shell via zsh, or HTTP) |
-| `execute-http-hook.ts` | Execute HTTP-type CC hooks |
-| `plugin-config.ts` | `DEFAULT_CONFIG` (forceZsh, zshPath) |
-| `pre-tool-use.ts` / `post-tool-use.ts` / `stop.ts` / `user-prompt-submit.ts` / `pre-compact.ts` | Per-event CC hook handlers |
-| `handlers/` | OpenCode event handlers (tool-execute-before/after, chat-message, pre-compact, session-event) |
-| `types.ts` | CC type definitions |
+- HTTP hooks must use HTTPS. Plain HTTP is allowed only for localhost. Redirects are not followed, so a hook cannot be moved to another origin or protocol (`execute-http-hook.ts`).
+- HTTP headers expand only the variables listed in the hook's `allowedEnvVars`. Any other variable expands to an empty string.
+- Plugin-supplied hooks are limited to the MCP environment allowlist (`applyMcpEnvAllowlist` in `config.ts`). For command hooks this scrubs the child environment.

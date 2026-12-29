@@ -2,6 +2,7 @@ import type { SessionOps } from "../../omo-sdk/contract/results/authority"
 import { lazyThreadSession } from "../../omo-sdk/session-entry"
 import type { OmoSdkRoot } from "../../omo-sdk/contract"
 import { storeRefusal } from "../../omo-sdk/root/extension-codes"
+import { createLazyValue, type LazyValue, type StartupDeferralHost } from "../../../extension/startup-deferral"
 /**
  * The session tools of store extensions: one tool per session-callable op
  * declared in the store (`extension_registrations`), named `ext_<extension>_<toolName>`. A tool resolves the
@@ -13,6 +14,7 @@ import { storeRefusal } from "../../omo-sdk/root/extension-codes"
 import type { AgentToolResult } from "@code-yeongyu/senpi"
 import { escapeForDisplay } from "@oh-my-opencode/utils/escape-for-display"
 
+import { errorReason } from "../error-reason"
 import type { StoreExtensionResult } from "../gateway/store"
 import type { OutsideSend } from "../subsession-notice"
 import type { AnyTool } from "./internals"
@@ -71,6 +73,10 @@ export async function buildExtensionTools(
   originate?: OriginateNotice,
   log: (line: string) => void = () => undefined,
 ): Promise<AnyTool[]> {
+  // The store lists the declared session tools without loading a module. Only a declaration needs the thread client
+  // sidecar (the session channel it wraps), so a store with none never loads the 805 kB sidecar at the first paint,
+  // at the first input or at a turn: the thread client loads on the first thread or relay use instead.
+  if ((await options.store.sessionCallableOps()).length === 0) return []
   const session = lazyThreadSession(options)
   const bind = async (ectx?: unknown) =>
     (await session.get()).forTool({ callerId: runtimeIdOf(options, ectx) }, async (result, caller) => {
@@ -78,7 +84,7 @@ export async function buildExtensionTools(
       if (outside !== undefined && originate !== undefined)
         await originate(outside).catch((error: unknown) =>
           log(
-            `thread gateway: the sub-session notice of delivery ${escapeForDisplay(outside.delivery_id)} stopped: ${error instanceof Error ? error.message : String(error)}`,
+            `thread gateway: the sub-session notice of delivery ${escapeForDisplay(outside.delivery_id)} stopped: ${errorReason(error)}`,
           ),
         )
     }).extensions
@@ -89,7 +95,11 @@ export async function buildExtensionTools(
 
 export type ExtensionToolHost = {
   registerTool(tool: Record<string, unknown>): void
-  on?(event: string, handler: (event: unknown, ctx?: unknown) => unknown): void
+  on?(
+    event: string,
+    handler: (event: unknown, ctx?: unknown) => unknown,
+    options?: { readonly previewSafe?: boolean },
+  ): void
   /** senpi's tool registry for the session (builtins and every extension's tools). */
   getAllTools?(): readonly { readonly name: string }[]
 }
@@ -101,12 +111,19 @@ export type ExtensionToolHost = {
  * compose the same name (rows written past `register()`) register neither: each such name is skipped
  * and logged once per process. A wake hint that could not be written after a committed call is
  * logged once; the connector's backstop covers it.
+ *
+ * Reading the declarations asks the store (no module load) and loads the thread client sidecar only when one is
+ * declared, so a terminal does it after first paint without reading the sidecar in a plain session. A prompt, a turn
+ * or a prompt-cache preview that comes first starts the read and waits for it, so every turn has the tools; a read
+ * whose session has ended or been replaced registers and logs nothing. Other modes answer clients that may list the
+ * tools as soon as the session is open, so they keep waiting at `session_start`.
  */
 export function registerExtensionTools(
   pi: ExtensionToolHost & Required<Pick<ExtensionToolHost, "on">>,
   options: ThreadToolSurfaceOptions,
   log: (line: string) => void,
   originate?: OriginateNotice,
+  defer?: StartupDeferralHost["deferStartupWork"],
 ): void {
   options.store.onEvent((event) => {
     if (event.kind === "extension_error" && event.phase === "after_commit")
@@ -121,27 +138,44 @@ export function registerExtensionTools(
     reported.add(name)
     log(`thread gateway: extension session tool ${escapeForDisplay(name)} was not registered: ${why}`)
   }
-  pi.on("session_start", () => {
-    return buildExtensionTools(options, originate, log).then(
-      (tools) => {
-        if (tools.length === 0) return
-        const present = new Set((pi.getAllTools?.() ?? []).map((tool) => tool.name))
-        const counts = new Map<string, number>()
-        for (const tool of tools) counts.set(tool.name, (counts.get(tool.name) ?? 0) + 1)
-        for (const tool of tools) {
-          if ((counts.get(tool.name) ?? 0) > 1) skip(tool.name, "more than one extension declares it")
-          else if (present.has(tool.name) && !mine.has(tool.name))
-            skip(tool.name, "the session already has a tool by that name")
-          else {
-            mine.add(tool.name)
-            pi.registerTool({ ...tool })
-          }
-        }
-      },
-      (error: unknown) =>
-        log(
-          `thread gateway: extension session tools were not registered: ${error instanceof Error ? error.message : String(error)}`,
-        ),
+  const register = (tools: readonly AnyTool[]): void => {
+    const names = tools.map((tool) => tool.name)
+    for (const tool of tools) {
+      const { name } = tool
+      if (names.indexOf(name) !== names.lastIndexOf(name)) skip(name, "more than one extension declares it")
+      else if (!mine.has(name) && pi.getAllTools?.().some((present) => present.name === name))
+        skip(name, "the session already has a tool by that name")
+      else {
+        mine.add(name)
+        pi.registerTool({ ...tool })
+      }
+    }
+  }
+  let current: LazyValue<Promise<void>> | undefined
+  const declaredTools = () => current?.get()
+  pi.on("session_start", (_event, ctx) => {
+    const read: LazyValue<Promise<void>> = createLazyValue(() =>
+      buildExtensionTools(options, originate, log)
+        .then(
+          (tools) => () => register(tools),
+          (error: unknown) => () =>
+            log(`thread gateway: extension session tools were not registered: ${errorReason(error)}`),
+        )
+        .then((report) => {
+          if (current === read) report()
+        }),
     )
+    current = read
+    if (defer === undefined || Reflect.get(Object(ctx), "mode") !== "tui") return declaredTools()
+    defer("extension session tools", declaredTools)
+    return undefined
+  })
+  if (defer !== undefined) {
+    // `input` comes before the turn's system prompt is read; `before_agent_start` covers turns no input started.
+    pi.on("input", declaredTools)
+    pi.on("before_agent_start", declaredTools, { previewSafe: true })
+  }
+  pi.on("session_shutdown", () => {
+    current = undefined
   })
 }

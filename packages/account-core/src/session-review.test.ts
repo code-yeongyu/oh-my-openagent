@@ -36,9 +36,11 @@ for (const mode of [
   "invalid-json",
   "invalid-grant-shape",
 ]) {
-  test(`refresh retains keys without replaying a possibly consumed legacy token after ${mode}`, async () => {
+  test(`without authenticated recovery, refresh retains keys and never replays after ${mode}`, async () => {
     let requests = 0
-    const api = fakeApi(() => {
+    const keys: (string | null)[] = []
+    const api = fakeApi((request) => {
+      keys.push(request.headers.get("idempotency-key"))
       requests++
       if (mode === "500-terminal-code") return refusal("unauthorized", undefined, 500)
       if (mode === "500" || mode === "502") return refusal("internal", undefined, Number(mode))
@@ -52,7 +54,8 @@ for (const mode of [
     if (mode === "lost-response" || mode === "timeout") {
       const fetcher = spyOn(globalThis, "fetch").mockImplementation(
         Object.assign(
-          async () => {
+          async (_input: unknown, init?: RequestInit) => {
+            keys.push(new Headers(init?.headers).get("idempotency-key"))
             sent++
             throw mode === "timeout"
               ? new DOMException("synthetic timeout", "TimeoutError")
@@ -72,6 +75,8 @@ for (const mode of [
       createSession({ beforeKeysDiscarded: async () => undefined, api, store, home, now }).accessToken(),
     ).rejects.toThrow()
     expect(requests + sent).toBe(1)
+    expect(keys[0]).toMatch(/^[A-Za-z0-9_-]{43}$/)
+    expect(await store.read()).toMatchObject({ refreshAttempt: { idempotencyKey: keys[0], state: "exhausted" } })
   })
 }
 
@@ -112,8 +117,15 @@ test("failed rotated-token persistence retains the pre-send uncertainty marker",
   ).rejects.toThrow()
   expect(await base.read()).toMatchObject({ ...expired, refreshState: "uncertain" })
   await expect(
-    createSession({ beforeKeysDiscarded: async () => undefined, api, store: base, home, now }).accessToken(),
-  ).rejects.toThrow()
+    createSession({
+      beforeKeysDiscarded: async () => undefined,
+      api,
+      store: base,
+      home,
+      now,
+      recoveryClock: async () => null,
+    }).accessToken(),
+  ).rejects.toMatchObject({ code: "refresh_recovery_expired", deviceRevoked: false })
   expect(requests).toBe(1)
 })
 

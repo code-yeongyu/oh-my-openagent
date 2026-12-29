@@ -6,6 +6,7 @@ import {
   ThreadHandoffParams,
   ThreadInterruptParams,
   ThreadRenameParams,
+  ThreadRestartParams,
   ThreadRetractParams,
   ThreadSendParams,
   ThreadSetModelParams,
@@ -47,12 +48,15 @@ export const ThreadsResume = Type.Object({
 
 export const ThreadsInterrupt = ThreadInterruptParams
 
+export const ThreadsRestart = ThreadRestartParams
+
 export const ThreadsRetract = ThreadRetractParams
 
 export const ThreadsClose = threadToolParamSchemas.thread_close
 
 export const ThreadsUnload = Type.Object({
   thread: Thread,
+  idempotency_key: ThreadInterruptParams.properties.idempotency_key,
   interrupt: Type.Optional(Type.Boolean()),
   force: Type.Optional(Type.Boolean()),
   clear_queue: Type.Optional(Type.Boolean()),

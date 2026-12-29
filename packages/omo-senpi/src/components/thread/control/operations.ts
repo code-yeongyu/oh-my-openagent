@@ -85,7 +85,9 @@ export async function dropHeldOnClose(
   const invalid = closeOptionsFailure(options)
   if (invalid !== undefined) return invalid
   if (located.device !== undefined) return []
-  const held = (await store.list({ target_durable_id: located.thread_id })).filter((row) => row.state === "queued")
+  const held = (await store.list({ target_durable_id: located.thread_id, states: ["queued"] })).filter(
+    (row) => row.state === "queued",
+  )
   if (held.length === 0) return []
   if (options.force !== true && options.graceful !== true)
     return failure(

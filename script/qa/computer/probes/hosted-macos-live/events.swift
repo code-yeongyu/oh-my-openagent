@@ -35,37 +35,64 @@ func skyLightPostToPid() -> (@convention(c) (pid_t, CGEvent) -> Void)? {
   return unsafeBitCast(symbol, to: Post.self)
 }
 
-func postGlobalClick(at point: CGPoint) {
-  let source = CGEventSource(stateID: .hidSystemState)
-  for type in [CGEventType.mouseMoved, .leftMouseDown, .leftMouseUp] {
-    guard let event = CGEvent(mouseEventSource: source, mouseType: type, mouseCursorPosition: point, mouseButton: .left)
-    else { fail("click: CGEvent creation failed") }
-    if type != .mouseMoved { event.setIntegerValueField(.mouseEventClickState, value: 1) }
-    event.post(tap: .cghidEventTap)
-    usleep(type == .mouseMoved ? 150_000 : 80_000)
+/// Non-zero provenance tag on every synthetic event this probe creates; PROBE_EVENT_TAG in
+/// hosted-macos-live-questions.ts. Hardware input carries tag 0, so the fixture can tell them apart.
+let probeEventTag: Int64 = 7_302_511
+
+/// Top-left screen origin of a window, the reference point production subtracts to stamp its window-local location.
+func windowOrigin(_ windowNumber: Int64) -> CGPoint? {
+  guard windowNumber > 0,
+    let list = CGWindowListCopyWindowInfo([.optionAll], kCGNullWindowID) as? [[String: Any]],
+    let record = list.first(where: { ($0[kCGWindowNumber as String] as? NSNumber)?.int64Value == windowNumber }),
+    let bounds = record[kCGWindowBounds as String] as? [String: Any],
+    let x = (bounds["X"] as? NSNumber)?.doubleValue,
+    let y = (bounds["Y"] as? NSNumber)?.doubleValue
+  else { return nil }
+  return CGPoint(x: x, y: y)
+}
+
+/// The shipped background click recipe (#16635): window-stamped fields, window-local location, and the hover-and-tap
+/// prologue before the real press and release. The prologue carries tag + 1 so the driver tells it apart from the
+/// click; each route posts once through its own entry point.
+func postStampedClick(pid: pid_t, windowNumber: Int64, at point: CGPoint, route: String) {
+  let skyLight = route == "sl" ? skyLightPostToPid() : nil
+  if route == "sl" && skyLight == nil { fail("click: SLEventPostToPid did not resolve", code: 3) }
+  guard let origin = windowOrigin(windowNumber) else {
+    fail("click: window \(windowNumber) bounds did not resolve", code: 3)
+  }
+  let local = CGPoint(x: point.x - origin.x, y: point.y - origin.y)
+  let group = Int64(Date().timeIntervalSince1970 * 1_000_000) & 0x7fff_ffff
+  let atPoint = Stamp(pid: pid, window: windowNumber, local: local, group: group)
+  let atTap = Stamp(pid: pid, window: windowNumber, local: CGPoint(x: -1, y: -1), group: group)
+  let source = CGEventSource(stateID: .combinedSessionState)
+  let send = { (event: CGEvent) in
+    if let skyLight { skyLight(pid, event) } else { event.postToPid(pid) }
+  }
+  let hover = makeMouse(source, .mouseMoved, point, tag: probeEventTag + 1)
+  stamp(hover, atPoint, phase: 2, clickState: 0)
+  send(hover)
+  usleep(15_000)
+  for (type, phase) in [(CGEventType.leftMouseDown, Int64(1)), (CGEventType.leftMouseUp, Int64(2))] {
+    let tap = makeMouse(source, type, CGPoint(x: -1, y: -1), tag: probeEventTag + 1)
+    stamp(tap, atTap, phase: phase, clickState: 1)
+    send(tap)
+    usleep(1_000)
+  }
+  usleep(100_000)
+  for type in [CGEventType.leftMouseDown, CGEventType.leftMouseUp] {
+    let event = makeMouse(source, type, point, tag: probeEventTag)
+    stamp(event, atPoint, phase: 3, clickState: 1)
+    send(event)
+    usleep(1_000)
   }
 }
 
 func postMouse(pid: pid_t, windowNumber: Int64, at point: CGPoint, route: String) {
-  let skyLight = route == "sl" ? skyLightPostToPid() : nil
-  if route == "sl" && skyLight == nil { fail("click: SLEventPostToPid did not resolve", code: 3) }
   if route == "hid" {
-    postGlobalClick(at: point)
+    postTaggedGlobalClick(at: point, tag: probeEventTag)
     return
   }
-  for type in [CGEventType.leftMouseDown, .leftMouseUp] {
-    guard let event = CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: point, mouseButton: .left)
-    else { fail("click: CGEvent creation failed") }
-    event.setIntegerValueField(.mouseEventClickState, value: 1)
-    if let underPointer = CGEventField(rawValue: 91) { event.setIntegerValueField(underPointer, value: windowNumber) }
-    if let canHandle = CGEventField(rawValue: 92) { event.setIntegerValueField(canHandle, value: windowNumber) }
-    if let skyLight {
-      skyLight(pid, event)
-    } else {
-      event.postToPid(pid)
-    }
-    usleep(40_000)
-  }
+  postStampedClick(pid: pid, windowNumber: windowNumber, at: point, route: route)
 }
 
 func spawnDisclaimed(_ path: String, _ rest: [String]) -> Never {

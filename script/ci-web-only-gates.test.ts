@@ -4,8 +4,10 @@
 // merges green and turns the next dev push red. This pins the CI contract between the classifier, the typecheck job
 // and the root package scripts.
 import { describe, expect, test } from "bun:test"
+import { spawnSync } from "node:child_process"
 import { readFileSync } from "node:fs"
 import { load } from "js-yaml"
+import { evaluate } from "../test-support/github-expression"
 import { type CiMode, classifyCiMode } from "./ci-fast-path.mjs"
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -71,6 +73,114 @@ describe("web-only pull request gates", () => {
     const reached = new Set<string>()
     const commands = runs.flatMap((run) => expandScripts(run, scripts, reached))
     for (const gate of ["check:copy", "fmt:check", "knip:check"]) expect(reached).toContain(gate)
-    expect(commands.some((command) => /\boxlint\b.*\bpackages\/web\b/.test(command))).toBe(true)
+    expect(commands.some((command) => /\bbun lint --no-script\b.*\bpackages\/web\b/.test(command))).toBe(true)
+  })
+})
+
+// #16739: a web-only pull request runs no root test job, so the root tests that read docs/** or packages/web/** run in
+// web-doc-tests; a pull request that runs the root tests runs web-doc-guard, which keeps that selection complete. The
+// required Linux test contexts fail with either job. Evaluated with the workflow's own expressions.
+type WorkflowJob = { if?: string; steps?: { name?: string; if?: string; run?: string; env?: Record<string, string> }[] }
+const workflowJobs = (
+  load(readFileSync(new URL("../.github/workflows/ci.yml", import.meta.url), "utf8")) as {
+    jobs: Record<string, WorkflowJob>
+  }
+).jobs
+
+function ciModeOutputs(mode: CiMode): Record<string, string> {
+  return {
+    web_only: String(mode.webOnly),
+    run_heavy: String(mode.runHeavy),
+    run_tests: String(mode.runTests),
+    full_matrix: String(mode.fullMatrix),
+    macos_matrix: String(mode.macosMatrix),
+    windows_matrix: String(mode.windowsMatrix),
+    web_doc_tests: String(mode.webDocTests),
+    linux_runner: '"ubuntu-26.04"',
+  }
+}
+
+function context(mode: CiMode, eventName: string) {
+  return { github: { event_name: eventName }, needs: { "ci-mode": { outputs: ciModeOutputs(mode) } } }
+}
+
+function jobRuns(id: string, mode: CiMode, eventName = "pull_request"): boolean {
+  const condition = workflowJobs[id]?.if
+  return condition === undefined || Boolean(evaluate(condition, context(mode, eventName)))
+}
+
+const classify = (eventName: string, changedPaths: string[], ref = "") =>
+  classifyCiMode({ eventName, ref, headCommitMessage: "x", changedPaths, diffAvailable: true, mergeParentCount: 1 })
+const docsOnlyPullRequest = classify("pull_request", [
+  "docs/reference/remote-sessions.md",
+  "packages/web/messages/en.json",
+])
+const runtimePullRequest = classify("pull_request", ["packages/omo-native/src/cli.ts"])
+const docsOnlyDevPush = classify("push", ["docs/guide/overview.md"], "refs/heads/dev")
+
+describe("web-only pull request root tests (#16739)", () => {
+  test("#given a web dependency PR #then the required platform jobs run rather than reporting missing tests", () => {
+    const mode = classify("pull_request", ["packages/web/bun.lock", "packages/web/package.json"])
+
+    expect(mode).toMatchObject({ webOnly: true, fullMatrix: true, runHeavy: true, runTests: true, webDocTests: false })
+    for (const id of ["test-linux", "test-windows-1", "macos-combined-1", "web-doc-guard"]) {
+      expect(workflowJobs[id]?.if).toBeDefined()
+      expect(jobRuns(id, mode)).toBe(true)
+    }
+    expect(jobRuns("web-doc-tests", mode)).toBe(false)
+  })
+
+  test("#given a docs-only pull request #then web-doc-tests runs the selected root tests and every heavy leg stays skipped", () => {
+    expect(docsOnlyPullRequest).toMatchObject({ webOnly: true, runHeavy: false, runTests: false, webDocTests: true })
+    expect(jobRuns("web-doc-tests", docsOnlyPullRequest)).toBe(true)
+    const runs = (workflowJobs["web-doc-tests"]?.steps ?? []).map((step) => step.run ?? "")
+    expect(runs).toContain("bun script/ci-web-doc-tests.ts")
+
+    const heavy = Object.entries(workflowJobs)
+      .filter(([, job]) => /outputs\.run_(?:heavy|tests)\b/.test(job.if ?? ""))
+      .map(([id]) => id)
+    expect(heavy).toContain("test-linux")
+    expect(heavy.filter((id) => jobRuns(id, docsOnlyPullRequest))).toEqual([])
+  })
+
+  test.each([
+    ["a runtime pull request", runtimePullRequest, "pull_request"],
+    ["a docs-only dev push", docsOnlyDevPush, "push"],
+  ])("#given %s #then web-doc-tests is skipped", (_name, mode, eventName) => {
+    expect(mode.webDocTests).toBe(false)
+    expect(jobRuns("web-doc-tests", mode, eventName)).toBe(false)
+  })
+
+  test("#given a pull request that runs the root tests #then web-doc-guard runs, and nothing else runs it", () => {
+    expect(jobRuns("web-doc-guard", runtimePullRequest)).toBe(true)
+    expect(jobRuns("web-doc-guard", docsOnlyPullRequest)).toBe(false)
+    expect(jobRuns("web-doc-guard", docsOnlyDevPush, "push")).toBe(false)
+    const runs = (workflowJobs["web-doc-guard"]?.steps ?? []).map((step) => step.run ?? "")
+    expect(runs).toContain('bun script/ci-web-doc-guard.ts check "$BASE_SHA"')
+  })
+
+  describe.skipIf(process.platform === "win32").each([
+    ["web-doc-tests", "WEB_DOC_TESTS_RESULT", docsOnlyPullRequest],
+    ["web-doc-guard", "WEB_DOC_GUARD_RESULT", runtimePullRequest],
+  ])("#given the required Linux test contexts and %s", (_job, resultVariable, mode) => {
+    const gate = workflowJobs["linux-test-status"]?.steps?.find((step) => step.env?.[resultVariable] !== undefined)
+    const judge = (result: string) =>
+      spawnSync("bash", ["-c", gate?.run ?? "exit 0"], {
+        env: { ...process.env, [resultVariable]: result },
+        encoding: "utf8",
+      }).status
+
+    test("#when the pull request that runs it is judged #then the gate applies", () => {
+      expect(gate?.if).toBeDefined()
+      expect(evaluate(gate?.if, context(mode, "pull_request"))).toBe(true)
+    })
+
+    test.each(["failure", "skipped", "cancelled", ""])("#when it ended %p #then the contexts fail", (result) => {
+      expect(judge(result)).not.toBe(0)
+    })
+
+    test("#when it succeeded #then the contexts pass", () => {
+      expect(judge("success")).toBe(0)
+    })
   })
 })

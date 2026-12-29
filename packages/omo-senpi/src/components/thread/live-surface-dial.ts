@@ -25,11 +25,11 @@ export function engineVersionOf(protocol: unknown): string | undefined {
 
 /**
  * `dialFor` found nothing to dial: the host's socket file (POSIX) or its pipe record, `<socket>.secret` (Windows), is
- * gone, and a host removes it when it exits. It answers `host_unavailable:<socket>` as any unavailable host does.
+ * gone, and a host removes it when it exits. It answers `device_unavailable:<socket>` as any unavailable host does.
  */
 export class HostGone extends Error {
   constructor(socket: string) {
-    super(`host_unavailable:${socket}`)
+    super(`device_unavailable:${socket}`)
   }
 }
 
@@ -77,11 +77,11 @@ export function createSurfaceDialer({ connect, legacy, env, exists, platform, re
     let dial = connect
     let secret: Uint8Array | undefined
     if (tui) {
-      if (!exists(socket)) throw new Error(`host_unavailable:${socket}`)
+      if (!exists(socket)) throw new Error(`device_unavailable:${socket}`)
       try {
         secret = readSecret(socket)
       } catch {
-        throw new Error(`host_unavailable:${socket}`)
+        throw new Error(`device_unavailable:${socket}`)
       }
     } else {
       const transport = await resolveRpcSocketTransport(socket, platform)
@@ -89,7 +89,7 @@ export function createSurfaceDialer({ connect, legacy, env, exists, platform, re
       // but could not be read whole (another process holds it, or the host is still writing it) does not prove that:
       // the host did not answer this time, and the call may be retried.
       if (transport === undefined)
-        throw exists(`${socket}.secret`) ? new Error(`host_unavailable:${socket}`) : new HostGone(socket)
+        throw exists(`${socket}.secret`) ? new Error(`device_unavailable:${socket}`) : new HostGone(socket)
       if (platform !== "win32" && !exists(socket)) throw new HostGone(socket)
       secret = transport.secret
       if (transport.address !== socket) dial = () => connect(transport.address)
@@ -133,5 +133,34 @@ export function createSurfaceDialer({ connect, legacy, env, exists, platform, re
   const call = <T>(type: string, data: Record<string, unknown> = {}, durableSessionId?: string): Promise<T> =>
     callOn<T>(legacy, type, data, undefined, durableSessionId)
 
-  return { legacy, platform, exists, kinds, tuiVersions, learnTuiCommands, keyRoot, dialFor, callFrame, callOn, call }
+  const legacyResolved = resolve(legacy)
+  const forgetSocket = (socket: string): void => {
+    const resolved = resolve(socket)
+    tuiCommands.delete(resolved)
+    tuiVersions.delete(resolved)
+  }
+  const pruneSockets = (activeResolved: ReadonlySet<string>): void => {
+    for (const socket of kinds.keys())
+      if (socket !== legacyResolved && !activeResolved.has(socket)) kinds.delete(socket)
+    for (const socket of tuiCommands.keys())
+      if (socket !== legacyResolved && !activeResolved.has(socket)) tuiCommands.delete(socket)
+    for (const socket of tuiVersions.keys())
+      if (socket !== legacyResolved && !activeResolved.has(socket)) tuiVersions.delete(socket)
+  }
+
+  return {
+    legacy,
+    platform,
+    exists,
+    kinds,
+    tuiVersions,
+    learnTuiCommands,
+    forgetSocket,
+    pruneSockets,
+    keyRoot,
+    dialFor,
+    callFrame,
+    callOn,
+    call,
+  }
 }

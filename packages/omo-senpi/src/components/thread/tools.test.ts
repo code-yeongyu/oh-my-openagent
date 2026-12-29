@@ -199,6 +199,7 @@ describe("thread tool registration", () => {
       "thread_read",
       "thread_send",
       "thread_interrupt",
+      "thread_restart",
       "thread_retract",
       "thread_close",
       "thread_handoff",
@@ -997,11 +998,11 @@ describe("thread session controls", () => {
     f.host = {
       ...f.host,
       listSessions: async () => {
-        throw new Error("host_unavailable:/missing.sock")
+        throw new Error("device_unavailable:/missing.sock")
       },
     }
     const failed = await list("call-failed")
-    expect(failed.details.result).toMatchObject({ kind: "error", error: { code: "host_unavailable" } })
+    expect(failed.details.result).toMatchObject({ kind: "error", error: { code: "device_unavailable" } })
     expect(failed.isError).toBe(true)
   })
 })
@@ -1506,8 +1507,10 @@ describe("receipts stored before one field named a session (#14044 4a)", () => {
     const parsed = parseThreadParams(threadToolParamSchemas[operation], args)
     if (parsed.kind !== "ok") throw new Error(`invalid ${operation} args`)
     const scope = { principal: "session:caller", operation, idempotency_key: String(args["idempotency_key"]) }
-    expect(await f.store.toolReceiptBegin({ ...scope, now: Date.now(), args_hash: hashArgs(parsed.value) })).toEqual({
+    const now = Date.now()
+    expect(await f.store.toolReceiptBegin({ ...scope, now, args_hash: hashArgs(parsed.value) })).toEqual({
       kind: "accepted",
+      expires_at: now + GATEWAY_RECEIPT_RETENTION_MS,
     })
     await f.store.toolReceiptSettle({ ...scope, now: Date.now(), result: result as ThreadToolResult })
   }
@@ -1564,6 +1567,15 @@ describe("receipts stored before one field named a session (#14044 4a)", () => {
       rename: await run("thread_rename", renamed, "caller"),
       read: await run("thread_read", ambiguous, "caller"),
     }
+    // A keyed read records only its outcome code and a repeat runs the read again (#14951 ruling e): the stored list and
+    // read are never answered, each repeat answers what the same read answers now.
+    const now = {
+      list: await run("thread_list", { idempotency_key: "list-now" }, "caller"),
+      read: await run("thread_read", { thread: "twin", idempotency_key: "read-now" }, "caller"),
+    }
+    // The fixture's listing stamps created_at at each read, so two reads differ there only.
+    const unstamped = (answer: unknown): unknown =>
+      JSON.parse(JSON.stringify(answer), (key, value: unknown) => (key === "created_at" ? undefined : value))
 
     // then: the whole result, in the shape a current call answers
     const row = {
@@ -1577,7 +1589,9 @@ describe("receipts stored before one field named a session (#14044 4a)", () => {
       surface: "daemon",
       state: "idle",
     }
-    const candidates = oldCandidates.map(({ id, ...rest }) => ({ thread: id, ...rest }))
+    expect(JSON.stringify([replayed.list, replayed.read])).not.toContain("/tmp/thread-tools-test.sock")
+    expect(JSON.stringify(replayed.read)).not.toContain("Two threads are named twin.")
+    expect(unstamped(replayed.list)).toStrictEqual(unstamped(now.list))
     expect(replayed).toStrictEqual({
       create: {
         kind: "ok",
@@ -1586,17 +1600,9 @@ describe("receipts stored before one field named a session (#14044 4a)", () => {
         deduplicated: true,
         prompt: { delivery: { kind: "new_turn", turn_id: "1" }, deduplicated: false },
       },
-      list: { kind: "ok", threads: [row], scope: "workspace" },
+      list: replayed.list,
       rename: { kind: "ok", thread: "dur-peer", name: "Renamed" },
-      read: {
-        kind: "error",
-        error: {
-          code: "ambiguous_target",
-          message: "Two threads are named twin.",
-          next_action: "Pass one thread.",
-          details: { candidates },
-        },
-      },
+      read: now.read,
     } as unknown as typeof replayed)
     expect(f.setSessionName).not.toHaveBeenCalled()
     expect(f.prompt).not.toHaveBeenCalled()
@@ -1657,13 +1663,88 @@ describe("receipts stored before one field named a session (#14044 4a)", () => {
     const run = runner(f, "caller")
     const replayed: string[] = []
     for (const receipt of receipts) replayed.push(JSON.stringify(await run(receipt.operation, receipt.args, "caller")))
+    // A keyed list or read runs again on a repeat (#14951 ruling e): it answers what the same read answers now.
+    // The fixture's listing stamps created_at at each read, so two reads differ there only.
+    const unstamped = (answer: string): string =>
+      JSON.stringify(JSON.parse(answer, (key, value: unknown) => (key === "created_at" ? undefined : value)))
+    const rerun = async (operation: ThreadToolName, args: Record<string, unknown>) =>
+      unstamped(JSON.stringify(await run(operation, { ...args, idempotency_key: `${operation}-now` }, "caller")))
 
     // then
-    expect(replayed).toEqual(
-      receipts.map(({ operation, result }) =>
-        JSON.stringify(operation === "thread_create" ? { ...result, deduplicated: true } : result),
+    const rereads = (operation: ThreadToolName | undefined) =>
+      operation === "thread_list" || operation === "thread_read"
+    expect(replayed.map((answer, index) => (rereads(receipts[index]?.operation) ? unstamped(answer) : answer))).toEqual(
+      await Promise.all(
+        receipts.map(async ({ operation, args, result }) =>
+          rereads(operation)
+            ? await rerun(operation, args)
+            : JSON.stringify(operation === "thread_create" ? { ...result, deduplicated: true } : result),
+        ),
       ),
     )
+    expect(f.setSessionName).not.toHaveBeenCalled()
+  })
+
+  test("#given receipts a build before #16510 completed with the retired unavailable code #when the same keys are retried #then each replays device_unavailable in every code field and runs nothing", async () => {
+    // given: the retired spelling, built so the emitter scan in device-unavailable-code.test.ts does not match this file
+    const retired = ["host", "unavailable"].join("_")
+    const f = fixture()
+    const refusal = (message: string) => ({ code: retired, message, next_action: "Retry when the host runs." })
+    const closed = { thread: "peer", idempotency_key: "close-before-16510" }
+    const created = { name: "made", idempotency_key: "create-before-16510" }
+    const row = {
+      thread: "dur-made",
+      name: "made",
+      status: "live",
+      cwd: "/w",
+      created_at: "2026-12-01T00:00:00.000Z",
+      updated_at: null,
+      link: "[made](omo-thread://v1/dur-made)",
+      surface: "daemon",
+      state: "idle",
+    }
+    await stored(f, "thread_close", closed, {
+      kind: "error",
+      error: { ...refusal("The thread host is unavailable."), details: { reason: "host_not_answering" } },
+    })
+    await stored(f, "thread_create", created, {
+      kind: "ok",
+      ...row,
+      deduplicated: false,
+      prompt: { error: refusal("The prompt was not delivered.") },
+      warnings: [refusal("The alias was not claimed.")],
+      local_name_unavailable: retired,
+    })
+
+    // when
+    const run = runner(f, "caller")
+    const replayed = {
+      close: await run("thread_close", closed, "caller"),
+      create: await run("thread_create", created, "caller"),
+    }
+
+    // then: the stored answers, with the public code where the retired one was stored
+    const current = (message: string) => ({ ...refusal(message), code: "device_unavailable" })
+    expect(replayed).toStrictEqual({
+      close: {
+        kind: "error",
+        error: {
+          code: "device_unavailable",
+          message: "The first call under this idempotency key was refused with device_unavailable.",
+          next_action: "Retry with a new idempotency_key after addressing the refusal.",
+          details: { reason: "host_not_answering" },
+        },
+      },
+      create: {
+        kind: "ok",
+        ...row,
+        deduplicated: true,
+        prompt: { error: current("The prompt was not delivered.") },
+        warnings: [current("The alias was not claimed.")],
+        local_name_unavailable: "device_unavailable",
+      },
+    } as unknown as typeof replayed)
+    expect(f.prompt).not.toHaveBeenCalled()
     expect(f.setSessionName).not.toHaveBeenCalled()
   })
 })

@@ -99,12 +99,14 @@ export function world(input: {
     const existing = started.get(socket)
     if (existing !== undefined) return existing
     mkdirSync(dirname(socket), { recursive: true })
-    const host = startFakeHost({ socketPath: socket, ...(input.warm === undefined ? {} : { warm: input.warm }) }).then(
-      (fake) => {
-        hosts.push(fake)
-        return fake
-      },
-    )
+    const host = startFakeHost({
+      socketPath: socket,
+      keyRoot: agentDir,
+      ...(input.warm === undefined ? {} : { warm: input.warm }),
+    }).then((fake) => {
+      hosts.push(fake)
+      return fake
+    })
     started.set(socket, host)
     return host
   }

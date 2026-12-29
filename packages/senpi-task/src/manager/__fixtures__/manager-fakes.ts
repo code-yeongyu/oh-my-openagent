@@ -9,7 +9,7 @@ import { OmoTaskSettingsSchema, type OmoTaskSettings } from "@oh-my-opencode/omo
 import type { RunnerOutcome } from "../../runners/in-process/child-handle"
 import type { SuspensionReason } from "../../state"
 import type { ManagedChildEvent, ManagedChildListener } from "../child-handle"
-import type { StartResult, TaskManager } from "../types"
+import type { StartResult, TaskManager, TaskManagerOptions } from "../types"
 import { createTaskRecordStore } from "../../store"
 import type { TaskRecordStore } from "../../store"
 import type { ManagedChildHandle } from "../child-handle"
@@ -183,6 +183,7 @@ export function makeManager(
     store?: TaskRecordStore
     config?: OmoTaskSettings
     planner?: ChildPlanner
+    modelCatalog?: TaskManagerOptions["modelCatalog"]
     inProcess?: FakeRunner
     process?: ManagedRunner
     admit?: AdmitResident
@@ -202,6 +203,7 @@ export function makeManager(
     config: options.config ?? settings({ default_concurrency: 5, max_depth: 1 }),
     cwd: project,
     ...(options.admit !== undefined && { admit: options.admit }),
+    ...(options.modelCatalog !== undefined && { modelCatalog: options.modelCatalog }),
     ...(options.executionModeGate !== undefined && { executionModeGate: options.executionModeGate }),
     ...(options.destruction !== undefined && { destruction: options.destruction }),
     ...(options.resolveRouteGateway !== undefined && { resolveRouteGateway: options.resolveRouteGateway }),

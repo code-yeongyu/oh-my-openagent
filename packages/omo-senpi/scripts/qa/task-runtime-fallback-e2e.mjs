@@ -443,6 +443,10 @@ async function runScenario(scenario, runner, outDir, onProgress) {
     writeFileSync(join(scenarioOutDir, "stderr.log"), runResult?.stderr ?? "")
     writeFileSync(join(scenarioOutDir, "task.json"), `${JSON.stringify(artifacts.task ?? {}, null, 2)}\n`)
     writeFileSync(join(scenarioOutDir, "task.jsonl.log"), artifacts.log)
+    // Senpi writes the stack of a crash it reports on stderr ("Details: ...senpi-debug.log") into the sandbox,
+    // which is removed below; keep it so a nonzero exit names its cause (#17070).
+    const debugLog = join(sandbox.agentDir, "senpi-debug.log")
+    if (existsSync(debugLog)) writeFileSync(join(scenarioOutDir, "debug.log"), readFileSync(debugLog, "utf8"))
     processes = await stopSandboxProcesses(sandbox)
     rmSync(sandbox.root, { recursive: true, force: true })
     cleanup = existsSync(sandbox.root) || processes.survivors.length > 0 ? "FAIL" : "PASS"

@@ -1,6 +1,6 @@
 // The vendored local-API client imports these from `@sisyphuslabs/relay-spec/proto` (rewritten to this file, PIN.json
 // importRewrites). The whole relay-proto package (cbor-x and thousands of lines) is not needed for them, so each is
-// ported here verbatim from sisyphuslabs/omo-relay-spec@139d0f83a6a4127b1afae3bc8d5e25c2eb9a0ca3, the commit
+// ported here verbatim from sisyphuslabs/omo-relay-spec@9452c07953678c1476f3ec0e4e5c67e8a17d16cb, the commit
 // omo-relay-daemon pins in vendor/relay-spec/PIN.json at the commit PIN.json names. Refresh this file with the vendor.
 
 // packages/relay-proto/src/errors.ts
@@ -82,7 +82,7 @@ const safeKey = (key: string, detail: string): string =>
 export const STREAM_INLINE_MAX = 12_000;
 export const validateStreamSessionKey = (v: unknown): string => sessionKeyOf(v);
 
-// packages/relay-proto/src/relay-roster.ts
+// packages/relay-proto/src/roster-device-id.ts
 export const validRosterDeviceId = (value: unknown): value is string =>
   typeof value === "string" && value.length > 0 && value.length <= 64 && value.isWellFormed();
 

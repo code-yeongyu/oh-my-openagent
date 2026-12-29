@@ -41,6 +41,7 @@ function harness() {
   const changes = new Set<() => void>()
   const lifecycle = new Map<string, () => void>()
   let preset = "full-access"
+  let permissionReads = 0
   const origins = createForegroundDialogOrigins()
   const wiring = createChildParentWiring({
     pi: {
@@ -58,7 +59,10 @@ function harness() {
       on: (event, handler) => {
         lifecycle.set(event, () => void handler({ type: event }))
       },
-      getPermissionPreset: () => preset,
+      getPermissionPreset: () => {
+        permissionReads += 1
+        return preset
+      },
       sessionDialog: recordingUi("session", raised),
     },
     runtime: {
@@ -81,10 +85,30 @@ function harness() {
     },
     emit: (event: string) => lifecycle.get(event)?.(),
     busListeners: () => changes.size,
+    permissionReads: () => permissionReads,
   }
 }
 
 describe("createChildParentWiring", () => {
+  test("#given a child following its parent #when the parent shuts down #then no later read touches the retired session", () => {
+    // given
+    const { wiring, change, emit, permissionReads } = harness()
+    const handed: string[] = []
+    const unfollow = wiring.parentPermission.onChange((preset) => handed.push(preset))
+    expect(wiring.parentPermission.current()).toBe("full-access")
+
+    // when
+    emit("session_shutdown")
+    change("read-only")
+
+    // then
+    expect(wiring.parentPermission.current()).toBeUndefined()
+    expect(wiring.parentPermission.isRetired?.()).toBe(true)
+    expect(permissionReads()).toBe(1)
+    expect(handed).toEqual([])
+    unfollow()
+  })
+
   test("#given a background child #when it asks #then every attached answerer gets the prompt through sessionDialog", async () => {
     // given
     const { raised, wiring } = harness()

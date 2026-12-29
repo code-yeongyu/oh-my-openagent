@@ -28,8 +28,8 @@ function columnTypes(db: Database, table: string): Record<string, string> {
   )
 }
 
-test("#given the schema #when the turn-reservation step is looked up #then it is the last step and adds exactly its two INTEGER columns", () => {
-  expect(V20_STEP).toBe(GATEWAY_MIGRATIONS.length - 1)
+test("#given the schema #when the turn-reservation step is looked up #then it is step v20 and adds exactly its two INTEGER columns", () => {
+  expect(V20_STEP).toBe(19)
   expect(GATEWAY_MIGRATIONS[V20_STEP]).toEqual(
     TURN_RESERVATION_COLUMNS.map(([table, column]) => `ALTER TABLE ${table} ADD COLUMN ${column} INTEGER`),
   )

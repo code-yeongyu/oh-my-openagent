@@ -88,7 +88,9 @@ describe("local omo launcher", () => {
         expect(source).toContain("OMO_PLUGIN_ROOT")
         expect(source).toContain("OMO_CODING_AGENT_DIR")
         expect(source).toContain("SENPI_CODING_AGENT_DIR")
-        expect(source).toContain('join(homedir(), ".omo", "agent")')
+        expect(source).toContain(
+          'join(process.env.OMO_HOME?.trim() ? resolve(process.env.OMO_HOME.trim()) : join(home, ".omo"), "agent")',
+        )
       })
 
       test("#then a prerelease build stays on the beta channel", () => {

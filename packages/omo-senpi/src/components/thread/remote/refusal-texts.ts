@@ -86,7 +86,7 @@ export const RELAY_TEXTS = {
     next_action: "Wait for a person to use that session.",
   },
   "relay.wake_no_process": {
-    code: "host_unavailable",
+    code: "device_unavailable",
     message: "No omo process on device {device} can take the message now.",
     next_action: "Start omo once on that device, then retry.",
   },

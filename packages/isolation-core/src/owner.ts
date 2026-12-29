@@ -2,9 +2,13 @@ import { randomUUID } from "node:crypto"
 import { readFile, rename, stat, writeFile } from "node:fs/promises"
 import { hostname } from "node:os"
 import { basename, join } from "node:path"
+import { exists } from "./git/command"
 import { getProcessStartIdentity } from "./process-identity"
 
 export const OWNER_FILE = ".omo-isolation-owner.json"
+export const RETAINED_FILE = ".omo-isolation-retained.json"
+/** Written into a clone once nothing in it is unique any more; see `markIsolationSaved`. */
+export const SAVED_FILE = ".omo-isolation-saved.json"
 export type OwnerStatus = "alive" | "dead" | "unknown"
 export type OwnerLiveness = "live" | "dead" | "reclaimable" | "foreign" | "retained" | "creating" | "unknown"
 export interface OwnerProbe {
@@ -101,9 +105,43 @@ function isOwnerMarker(value: unknown): value is OwnerMarker {
   }
 }
 
+/** Who a clone is stamped for; undefined when it has no readable, well-formed marker. */
+export async function readOwnerId(
+  baseDir: string,
+): Promise<{ readonly id: string; readonly hostname: string } | undefined> {
+  try {
+    const marker: unknown = JSON.parse(await readFile(join(baseDir, OWNER_FILE), "utf8"))
+    return isOwnerMarker(marker) ? { id: marker.id, hostname: marker.hostname } : undefined
+  } catch (error) {
+    if (error instanceof SyntaxError) return undefined
+    if (error instanceof Error && "code" in error && (error.code === "ENOENT" || error.code === "ENOTDIR"))
+      return undefined
+    throw error
+  }
+}
+
+/**
+ * Whether the child stamped on a clone has ended. One without a process or session of its own ran inside its host, and
+ * `runsHere` answers for the host `hostPid`, the caller's own process.
+ */
+export async function childMayRun(
+  baseDir: string,
+  probe: OwnerProbe,
+  here: { readonly hostPid: number; readonly runsHere: boolean },
+): Promise<boolean> {
+  if (!["live", "unknown"].includes(await readOwnerLiveness(baseDir, probe))) return false
+  const marker: unknown = JSON.parse(await readFile(join(baseDir, OWNER_FILE), "utf8"))
+  if (!isOwnerMarker(marker)) return true
+  const { child, host } = marker
+  if (child?.kind === "process") return (await probe.pidAlive(child.pid, child.start_identity)) !== "dead"
+  if (child !== undefined) return (await probe.hostSessionAlive?.(child.socket, child.session_path)) !== "dead"
+  return host.pid === here.hostPid ? here.runsHere : (await probe.pidAlive(host.pid, host.start_identity)) !== "dead"
+}
+
 export async function readOwnerLiveness(baseDir: string, probe: OwnerProbe, now = Date.now()): Promise<OwnerLiveness> {
   const name = basename(baseDir)
-  if (name.includes(".retained-")) return "retained"
+  // The marker is written before the rename, so a copy whose rename failed is kept too.
+  if (name.includes(".retained-") || (await exists(join(baseDir, RETAINED_FILE)))) return "retained"
   let marker: unknown
   try {
     marker = JSON.parse(await readFile(join(baseDir, OWNER_FILE), "utf8"))

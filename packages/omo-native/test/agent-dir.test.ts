@@ -11,11 +11,13 @@ import {
   writeFileSync,
 } from "node:fs"
 import { tmpdir } from "node:os"
-import { dirname, join } from "node:path"
+import { dirname, join, resolve } from "node:path"
 import {
   ADOPTION_MARKER,
   adoptLegacyFlatState,
+  applyOmoHomeFlag,
   canonicalAgentDir,
+  OmoHomeFlagError,
   ensureAgentDir,
   legacyFlatAgentDir,
 } from "../bin/lib/agent-dir.js"
@@ -57,6 +59,59 @@ describe("omo agent directory", () => {
         const home = createHome()
         expect(canonicalAgentDir({}, home)).toBe(join(home, ".omo", "agent"))
       })
+    })
+  })
+
+  describe("#given OMO_HOME (#17049)", () => {
+    describe("#when the agent directory is resolved", () => {
+      test("#then it is <OMO_HOME>/agent and an explicit agent-dir override still wins", () => {
+        const home = createHome()
+        const omoHome = join(home, "app-omo")
+        expect(canonicalAgentDir({ OMO_HOME: omoHome }, home)).toBe(join(omoHome, "agent"))
+        expect(canonicalAgentDir({ OMO_HOME: omoHome, OMO_CODING_AGENT_DIR: join(home, "x") }, home)).toBe(
+          join(home, "x"),
+        )
+      })
+    })
+    describe("#when the launcher adopts legacy flat state", () => {
+      test("#then it reads only the OMO_HOME flat dir and never the user's ~/.omo", () => {
+        const home = createHome()
+        const omoHome = join(home, "app-omo")
+        write(join(home, ".omo", "settings.json"), FLAT_SETTINGS)
+        const result = adoptLegacyFlatState({ OMO_HOME: omoHome }, home)
+        expect(result.adopted).toBe(false)
+        expect(existsSync(join(omoHome, "agent", "settings.json"))).toBe(false)
+      })
+    })
+  })
+
+  describe("#given --omo-home on the command line (#17049)", () => {
+    test("#then every spelling before -- is removed and the last one is exported as an absolute OMO_HOME", () => {
+      const argv = ["node", "omo", "--omo-home", "first", "-p", "hi", "--omo-home=/app/omo", "--", "--omo-home", "kept"]
+      const env: Record<string, string | undefined> = {}
+      applyOmoHomeFlag(argv, env)
+      expect(argv).toEqual(["node", "omo", "-p", "hi", "--", "--omo-home", "kept"])
+      expect(env["OMO_HOME"]).toBe(resolve("/app/omo"))
+    })
+
+    test("#then a flag without a directory refuses instead of falling back to the user's omo home", () => {
+      for (const argv of [
+        ["node", "omo", "--omo-home"],
+        ["node", "omo", "--omo-home="],
+        ["node", "omo", "--omo-home", "-p"],
+      ]) {
+        const env: Record<string, string | undefined> = {}
+        expect(() => applyOmoHomeFlag(argv, env)).toThrow(OmoHomeFlagError)
+        expect(env["OMO_HOME"]).toBeUndefined()
+      }
+    })
+
+    test("#then a command line without the flag leaves argv and OMO_HOME alone", () => {
+      const argv = ["node", "omo", "-p", "hi"]
+      const env: Record<string, string | undefined> = { OMO_HOME: "/set/by/env" }
+      applyOmoHomeFlag(argv, env)
+      expect(argv).toEqual(["node", "omo", "-p", "hi"])
+      expect(env["OMO_HOME"]).toBe("/set/by/env")
     })
   })
 
@@ -117,6 +172,28 @@ describe("omo agent directory", () => {
         expect(second.adopted).toBe(false)
         expect(readJson(join(canonical, "settings.json"))).toEqual({ favoriteModels: [] })
       })
+
+      test.each(["{ not json", "null", "[]"])(
+        "#then invalid settings (%s) wait for repair without blocking other files",
+        (invalid) => {
+          const home = createHome()
+          const env = { OMO_HOME: join(home, "profile") }
+          const flat = join(env.OMO_HOME, "settings.json")
+          const canonical = join(env.OMO_HOME, "agent")
+          write(flat, invalid)
+          write(join(env.OMO_HOME, "models.json"), "{}")
+
+          expect(adoptLegacyFlatState(env, home).copied).toEqual(["models.json"])
+          expect(readFileSync(flat, "utf8")).toBe(invalid)
+          expect(existsSync(join(canonical, "settings.json"))).toBe(false)
+          expect(existsSync(join(canonical, ADOPTION_MARKER))).toBe(false)
+
+          write(flat, FLAT_SETTINGS)
+          expect(adoptLegacyFlatState(env, home).copied).toEqual(["settings.json"])
+          expect(readFileSync(join(canonical, "settings.json"), "utf8")).toBe(FLAT_SETTINGS)
+          expect(existsSync(join(canonical, ADOPTION_MARKER))).toBe(true)
+        },
+      )
     })
   })
 

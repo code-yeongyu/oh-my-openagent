@@ -3,10 +3,10 @@
 // route, once per shard. The binary enters the engine's own route module instead. The imports stay
 // literal exported subpaths: bun only traces literal import() arguments into the compiled binary.
 
+import { INTERNAL_SUPERVISOR_FLAG } from "./bin/lib/mode-flags.js"
 import { launchOptions } from "./compile-args"
 
-/** Must equal the engine's `INTERNAL_SUPERVISOR_ROUTE_FLAG` (`modes/rpc/supervisor-route.ts`). */
-export const INTERNAL_SUPERVISOR_FLAG = "--internal-rpc-host-supervisor"
+export { INTERNAL_SUPERVISOR_FLAG }
 
 export function isInternalSupervisorLaunch(args: readonly string[]): boolean {
   return launchOptions(args).includes(INTERNAL_SUPERVISOR_FLAG)

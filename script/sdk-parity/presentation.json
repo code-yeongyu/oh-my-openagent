@@ -29,6 +29,36 @@
         }
       ],
       "reason": "#14684: omo remote open requires the target project (it refuses without one), so the usage line shows --project as required; the other verbs, the layout and the exit codes are unchanged."
+    },
+    {
+      "verb": "remote send",
+      "scenarios": [
+        "native-remote-help",
+        "native-remote-unknown",
+        "native-remote-open-no-device"
+      ],
+      "changes": [
+        {
+          "before": "  send <session> <text|-> [--steer|--follow-up] [--no-wait]",
+          "after": "  send <session> <text|-> [--steer|--follow-up] [--no-wait] [--timeout S]"
+        }
+      ],
+      "reason": "Document the already-implemented --timeout flag on omo remote send in usage text; command behaviour and exit codes are unchanged."
+    },
+    {
+      "verb": "remote close",
+      "scenarios": [
+        "native-remote-help",
+        "native-remote-unknown",
+        "native-remote-open-no-device"
+      ],
+      "changes": [
+        {
+          "before": "  close <session> [--force]                end the session; --force also drops messages it has not read",
+          "after": "  close <session> [--force|--graceful [--wait-ms MS]] end the session; --force drops unread, --graceful drains"
+        }
+      ],
+      "reason": "Document the already-implemented --graceful and --wait-ms flags on omo remote close in usage text; command behaviour and exit codes are unchanged."
     }
   ]
 }

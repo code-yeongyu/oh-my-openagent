@@ -2,9 +2,7 @@
 // module-private in the single-file contracts.ts and nothing outside it ever named them.
 export {
   THREAD_MESSAGE_MAX_BYTES,
-  THREAD_READ_DEFAULT_BYTES,
   THREAD_READ_MAX_BYTES,
-  THREAD_TAIL_DEFAULT_ITEMS,
   THREAD_TAIL_MAX_ITEMS,
   ThreadDeliveryMode,
   DEFAULT_THREAD_DELIVERY,

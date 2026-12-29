@@ -21,6 +21,16 @@ function describeStopPath(status: StopPathStatus): string {
   return `stopPath=${status.stopPath} suspended=${status.suspended}${reason}`
 }
 
+function describeScreenLock({ screenLockState, screenLocked, backend, capturePermission }: DesktopCapabilities) {
+  if (screenLockState !== undefined) {
+    return screenLockState === (screenLocked ? "locked" : "unlocked") ? screenLocked : "unknown"
+  }
+  if (backend === "unavailable" || (backend === "quartz" && capturePermission === "denied" && !screenLocked)) {
+    return "unknown"
+  }
+  return screenLocked
+}
+
 function describeCapabilities(capabilities: DesktopCapabilities | undefined): string {
   if (capabilities === undefined) return "stopPath=n/a focusGuard=n/a (engine not started)"
   const stopReason = capabilities.stopReason ? ` stopReason=${capabilities.stopReason}` : ""
@@ -33,7 +43,7 @@ function describeCapabilities(capabilities: DesktopCapabilities | undefined): st
     `axPermission=${capabilities.axPermission}`,
     `backgroundWindowInput=${capabilities.backgroundWindowInput}`,
     `cursorOverlay=${capabilities.cursorOverlay}`,
-    `screenLocked=${capabilities.screenLocked}`,
+    `screenLocked=${describeScreenLock(capabilities)}`,
   ].join(" ")
 }
 

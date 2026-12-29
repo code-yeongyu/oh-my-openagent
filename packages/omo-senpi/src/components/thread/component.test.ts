@@ -4,6 +4,7 @@ import { spawn } from "node:child_process"
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { FakeExtensionAPI } from "../../../test-support/fake-extension-api"
 import { createThreadComponent } from "./component"
 import { createGatewayEngine, resolveFromEntries, type GatewayAddressEntry } from "./gateway/engine"
 import { gatewayDatabasePath, gatewayInboxDirectory, gatewayRootDirectory } from "./gateway/paths"
@@ -143,6 +144,16 @@ describe("thread component control endpoint registration", () => {
       "session_start",
       "tool_call",
     ])
+  })
+
+  test("#given a host that can defer startup work #when the component registers #then a prompt and a turn can wait for the extension session tools", () => {
+    const f = eventApi()
+    createThreadComponent({
+      host: host(),
+      stateDirectory: "/tmp/thread-test-state",
+      agentDir: () => "/tmp/thread-test-agent",
+    }).register(f.pi as never, { ...context([]), deferStartupWork() {} } as never)
+    expect([...f.handlers.keys()]).toEqual(expect.arrayContaining(["input", "before_agent_start"]))
   })
 
   test("#given an engine with pi.session #when session_start fires #then the header is persisted before the endpoint registers on this session's inbox, and shutdown disposes it", async () => {
@@ -288,7 +299,7 @@ describe("K8: a run woken from another device continues that chain's hop on its 
 })
 
 describe("thread component steer into a session waiting on a question", () => {
-  test("#given a running session blocked on an ask_user question that waits for its answer #when a steer for its turn arrives #then it is refused not_steerable and never reaches the runtime; a question that does not wait blocks nothing, and once the blocking question ends the next steer is steered", async () => {
+  test("#given a running session blocked on an ask_user question that waits for its answer #when a steer for its turn arrives #then it is refused not_steerable and never reaches the runtime; a question that does not wait blocks nothing, and once the blocking question ends the next steer is steered; a compaction that was stopped holds nothing back either", async () => {
     const agentDir = mkdtempSync(join(tmpdir(), "thr-component-question-"))
     const store = createGatewayStore({ agentDir })
     const socket = "/tmp/t-0123456789abcdef.sock"
@@ -409,6 +420,18 @@ describe("thread component steer into a session waiting on a question", () => {
       await settle("ask-3", "ask_user_question")
 
       expect(await steer("after the questions ended")).toEqual({
+        sender: "steer",
+        state: "admitted",
+        reason: null,
+        reached: true,
+      })
+
+      // A compaction that was stopped or failed ends with session_compact_failed alone.
+      await f.dispatch("session_before_compact", ctx)
+      const during = await steer("while the session compacts")
+      expect(during.reached).toBe(false)
+      await f.dispatch("session_compact_failed", ctx, { aborted: true })
+      expect(await steer("after the compaction was stopped")).toEqual({
         sender: "steer",
         state: "admitted",
         reason: null,
@@ -549,6 +572,59 @@ describe("thread component startup and shutdown touch no store they do not need"
     }
   })
 
+  test.each([
+    { mode: "print", hosted: false, reachable: false },
+    { mode: "json", hosted: false, reachable: false },
+    { mode: "rpc", hosted: false, reachable: false },
+    { mode: "rpc", hosted: true, reachable: true },
+    { mode: "tui", hosted: false, reachable: true },
+  ])(
+    "#given %o #when an unused session closes during startup #then only reachable sessions persist a header and register",
+    async ({ mode, hosted, reachable }) => {
+      const agentDir = mkdtempSync(join(tmpdir(), "thr-component-mode-"))
+      try {
+        const path = join(agentDir, "unused.jsonl")
+        const socket = join(agentDir, "host.sock")
+        const calls: string[] = []
+        const pi = Object.assign(new FakeExtensionAPI(), {
+          sessionContext: hosted ? { host_socket: socket } : {},
+          session: {
+            persistHeaderNow: async () => {
+              writeFileSync(path, '{"type":"session","id":"unused"}\n', { flag: "wx" })
+            },
+            registerControlEndpoint: async () => {
+              calls.push(existsSync(path) ? "registered" : "missing header")
+              return {
+                status: "registered",
+                socket,
+                dispose: async () => {
+                  calls.push("disposed")
+                },
+              }
+            },
+            admissionGate: () => ({ can_admit: true, editor_revision: 0, turn_epoch: 0 }),
+            admitExternalMessage: () => ({ kind: "started", turn_epoch: 1 }),
+            listAdmittedDeliveries: () => ({ pending: [], emitted: [] }),
+          },
+        })
+        const warnings: string[] = []
+        await createThreadComponent({
+          host: host(),
+          stateDirectory: join(agentDir, "state"),
+          agentDir: () => agentDir,
+        }).register(pi, context(warnings))
+        const ctx = { mode, sessionManager: { getSessionId: () => "unused", getSessionFile: () => path } }
+        await pi.dispatch("session_start", {}, ctx)
+        await pi.dispatch("session_shutdown", {}, ctx)
+        expect(existsSync(path)).toBe(reachable)
+        expect(calls).toEqual(reachable ? ["registered", "disposed"] : [])
+        expect(warnings).toEqual([])
+      } finally {
+        rmSync(agentDir, { recursive: true, force: true })
+      }
+    },
+  )
+
   test("#given a terminal senpi cannot register (Windows answers unsupported_platform) #when session_start runs and the session shuts down #then no gateway database, no inbox and no incarnation row exist, and nothing is logged", async () => {
     const agentDir = mkdtempSync(join(tmpdir(), "thr-component-unsupported-"))
     try {
@@ -675,6 +751,7 @@ const THREAD_TOOLS = [
   "thread_read",
   "thread_send",
   "thread_interrupt",
+  "thread_restart",
   "thread_retract",
   "thread_close",
   "thread_handoff",

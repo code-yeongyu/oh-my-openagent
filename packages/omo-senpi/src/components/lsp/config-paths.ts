@@ -1,6 +1,8 @@
 import { existsSync } from "node:fs"
 import { join } from "node:path"
 
+import { omoHomeDir } from "@oh-my-opencode/utils/home-directory"
+
 // senpi's brand-dir migration moves `~/.pi/*` and a project's `.pi/*` into `.omo/` (#8370), so the
 // branded directory is read first and `.pi` stays a read-only fallback for trees not yet migrated.
 const CONFIG_DIRS = [".omo", ".pi"] as const
@@ -21,7 +23,9 @@ export function lspInstallDecisionsPath(home: string, exists: Exists = existsSyn
   return firstExistingOrBranded(home, INSTALL_DECISIONS_FILE, exists)
 }
 
-function firstExistingOrBranded(root: string, file: string, exists: Exists): string {
-  const candidates = CONFIG_DIRS.map((dir) => join(root, dir, file))
-  return candidates.find((path) => exists(path)) ?? join(root, CONFIG_DIRS[0], file)
+// A user file: the omo home (OMO_HOME relocates it, #17049) first, then the home's read-only `.pi` fallback.
+function firstExistingOrBranded(home: string, file: string, exists: Exists): string {
+  const branded = join(omoHomeDir(process.env, home), file)
+  const fallback = join(home, ".pi", file)
+  return exists(branded) || !exists(fallback) ? branded : fallback
 }

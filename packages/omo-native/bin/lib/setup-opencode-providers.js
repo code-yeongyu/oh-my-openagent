@@ -7,7 +7,7 @@
 import { existsSync, readFileSync } from "node:fs"
 import { userHomeDir } from "./agent-dir.js"
 import { join } from "node:path"
-import { literalConfigValue } from "./auth-store.js"
+import { isFixtureCredential, literalConfigValue } from "./auth-store.js"
 import {
   convertPlaceholders,
   opencodeConfigSources,
@@ -79,6 +79,14 @@ function readOpencodeAuth(home, env, notices) {
 // one env var `env` names - a list of several names never yields a key.
 function convertKey(id, entry, opencodeAuth, notices) {
   const kind = entry.catalog === true ? "catalog provider" : "custom provider"
+  const found = findKey(id, entry, opencodeAuth, notices, kind)
+  if (found === undefined || !isFixtureCredential(found.key)) return found
+  // A test fixture's placeholder is never carried, whatever store it was found in (#16885).
+  notices.push(`NOTICE opencode: ${kind} ${id} key is a test fixture placeholder; its key was not imported`)
+  return undefined
+}
+
+function findKey(id, entry, opencodeAuth, notices, kind) {
   const inline = text(entry.options?.apiKey)
   if (inline !== undefined) {
     const key = configValue(inline)

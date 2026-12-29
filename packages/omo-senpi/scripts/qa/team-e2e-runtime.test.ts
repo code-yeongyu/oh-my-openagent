@@ -351,7 +351,7 @@ describe("team e2e process cleanup", () => {
 
   it("#given invalid root pids #when process-tree termination is requested #then every platform fails closed without side effects", async () => {
     // given
-    const invalidPids = [0, -1, Number.NaN, Number.POSITIVE_INFINITY, 1.5, Number.MAX_SAFE_INTEGER + 1]
+    const invalidPids = [0, 1, -1, Number.NaN, Number.POSITIVE_INFINITY, 1.5, Number.MAX_SAFE_INTEGER + 1]
     const probes: number[] = []
     const windowsCalls: number[] = []
     const posixCalls: number[] = []
@@ -375,7 +375,7 @@ describe("team e2e process cleanup", () => {
         pid,
         platform: "win32",
         status: null,
-        error: "pid must be a positive safe integer",
+        error: "pid must be a safe integer above 1",
       })
       expect(
         await runtime.terminateProcessTree(pid, {
@@ -393,7 +393,7 @@ describe("team e2e process cleanup", () => {
         pid,
         platform: "linux",
         status: null,
-        error: "pid must be a positive safe integer",
+        error: "pid must be a safe integer above 1",
       })
     }
     expect(probes).toEqual([])

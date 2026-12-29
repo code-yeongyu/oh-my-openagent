@@ -35,6 +35,7 @@ describe("#given a newly scaffolded TypeScript project", () => {
       "package.json",
       "tsconfig.json",
       "src/index.ts",
+      "src/index.test.ts",
       ".gitignore",
       "lint/oxlint-plugin/index.js",
       "lint/oxlint-plugin/no-em-dash-copy.js",

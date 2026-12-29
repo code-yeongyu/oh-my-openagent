@@ -1,5 +1,6 @@
 import { existsSync, realpathSync } from "node:fs"
 import { isAbsolute, join, relative, resolve, sep } from "node:path"
+import { omoHomeDir } from "@oh-my-opencode/utils/home-directory"
 import type { OmoConfig } from "@oh-my-opencode/omo-config-core"
 
 import { AGENT_DIR_ENV_NAMES, AGENT_HOME_SENTINEL } from "../agent-home"
@@ -212,7 +213,7 @@ function readAgentDefinition(
 type RootMapper = (root: string) => string | undefined
 
 function isAllowed(target: string, roots: PromptAppendRoots, mapRoot: RootMapper): boolean {
-  const home = [join(roots.homeDir, ".omo"), join(roots.homeDir, ".senpi")]
+  const home = [omoHomeDir(roots.env ?? process.env, roots.homeDir), join(roots.homeDir, ".senpi")]
   const allowed = roots.scope === "user" ? [roots.projectDir, ...home] : [roots.projectDir]
   const inside = (root: string): boolean => {
     const mapped = mapRoot(root)
@@ -237,9 +238,9 @@ function isEngineState(
     const value = env[name]?.trim()
     return value ? [resolve(value)] : []
   })
-  const stores = [...configured, join(roots.homeDir, ".omo", "agent"), join(roots.homeDir, ".senpi", "agent")]
+  const stores = [...configured, join(omoHomeDir(env, roots.homeDir), "agent"), join(roots.homeDir, ".senpi", "agent")]
   if (stores.some(inside)) return true
-  const flat = join(roots.homeDir, ".omo")
+  const flat = omoHomeDir(env, roots.homeDir)
   if (!existsSync(join(flat, AGENT_HOME_SENTINEL))) return false
   if (inside(join(flat, "sessions"))) return true
   const mappedFlat = mapRoot(flat)

@@ -361,6 +361,30 @@ describe("codex doctor checks", () => {
     expect(stampIssue?.fix).toContain("npx lazycodex-ai install")
   })
 
+  test.each([
+    [
+      "hooks of an old lazycodex install",
+      (home: string) => JSON.stringify({ hooks: { Stop: [{ hooks: [{ command: `node ${home}/omo/stop.js` }] }] } }),
+      "An old lazycodex install still runs hooks in Claude Code",
+    ],
+    ["settings that do not parse", () => "{", "Claude Code settings could not be checked for old lazycodex hooks"],
+  ])("#given Claude Code has %s #when checking Codex doctor #then it warns", async (_name, settings, title) => {
+    const { codexHome, binDir } = await createInstalledCodexHome()
+    const claudeHome = join(codexHome, "..", ".claude")
+    await mkdir(join(claudeHome, "omo"), { recursive: true })
+    await writeFile(join(claudeHome, "omo", "lazycodex-install.json"), JSON.stringify({ packageName: "lazycodex-ai" }))
+    await writeFile(join(claudeHome, "settings.json"), settings(claudeHome))
+
+    const result = await checkCodex({
+      codexHome,
+      claudeHome,
+      binDir,
+      detectCodexInstallation: async () => ({ found: true, source: "cli", path: "/usr/local/bin/codex" }),
+    })
+
+    expect(result.issues.find((issue) => issue.title === title)?.severity).toBe("warning")
+  })
+
   test("#given malformed lazycodex install snapshot #when gathering Codex summary #then does not crash", async () => {
     // given
     const { codexHome, binDir, pluginRoot } = await createInstalledCodexHome()

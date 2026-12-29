@@ -24,7 +24,7 @@ const captures: Readonly<Record<CaseName, (runtime: Runtime) => Promise<object>>
   skills: captureSkills,
   "bytes-targets": captureTargetBytes,
 }
-export async function capture(args: readonly string[]): Promise<void> {
+async function capture(args: readonly string[]): Promise<void> {
   const options = parseCaptureArgs(args)
   const results = []
   for (const name of options.case === undefined ? CASES : [options.case]) {

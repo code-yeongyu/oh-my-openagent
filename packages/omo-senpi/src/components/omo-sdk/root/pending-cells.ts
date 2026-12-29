@@ -15,13 +15,6 @@ export type PendingCell = {
 
 export const PENDING_CELLS: readonly PendingCell[] = [
   {
-    call: "threads.messages",
-    principal: "person",
-    served_by: "omo host session read --messages (engine host-session-command)",
-    owner: "T1b",
-  },
-  { call: "threads.messages", principal: "script", served_by: "omo host session read --messages --json", owner: "T1b" },
-  {
     call: "threads.release",
     principal: "person",
     served_by: "the same OS user (security design 3): createThreadSdk.release (thread/sdk.ts:508)",

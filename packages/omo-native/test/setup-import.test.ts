@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test"
-import { createHash } from "node:crypto"
+import { createHash, randomUUID } from "node:crypto"
 import { spawnSync } from "node:child_process"
 import {
   chmodSync,
@@ -15,6 +15,7 @@ import {
 import { tmpdir } from "node:os"
 import { dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
+import { FixtureCredentialError, readAuthStore, writeAuthStore } from "../bin/lib/auth-store.js"
 import { teardownRoots, withDatabase } from "./teardown.test-support"
 
 function sqlLiteral(value: string | null): string {
@@ -44,17 +45,12 @@ const SOURCE_ROOT = resolve(fileURLToPath(new URL("..", import.meta.url)))
 const TTY_DRIVER = resolve(fileURLToPath(new URL("tty-driver.py", import.meta.url)))
 const roots: string[] = []
 const transcripts: string[] = []
-const secrets = [
-  "SK-SENTINEL-DO-NOT-LOG-1",
-  "SK-SENTINEL-DO-NOT-LOG-2",
-  "SK-SENTINEL-DO-NOT-LOG-3",
-  "SK-SENTINEL-DO-NOT-LOG-4",
-  "SK-SENTINEL-DO-NOT-LOG-5",
-  "SK-SENTINEL-DO-NOT-LOG-6",
-  "SK-SENTINEL-DO-NOT-LOG-7",
-  "SK-SENTINEL-DO-NOT-LOG-8",
-  "SK-SENTINEL-DO-NOT-LOG-9",
-]
+// Keys these tests import must be importable, and the product refuses fixed fixture markers (#16885): each run draws
+// its own, and the transcripts must never show one.
+const secrets = Array.from({ length: 9 }, (_, index) => `sk-${index}-${randomUUID()}`)
+// A known fixture marker shape, which no store may ever receive.
+const MARKER = "SK-SENTINEL-DO-NOT-LOG-16885"
+secrets.push(MARKER)
 
 // The engine's own config-value resolver: every api_key the engine reads from auth.json goes through it.
 const { resolveConfigValue } = await import("@code-yeongyu/senpi")
@@ -121,9 +117,14 @@ function run(item: Fixture, args: string[], ttyInput?: string) {
     USERPROFILE: item.home,
     SENPI_CODING_AGENT_DIR: item.agentDir,
     XDG_DATA_HOME: item.xdg,
+    // The opencode config the child reads is the fixture's own: an inherited OPENCODE_CONFIG or config dir would import
+    // an unrelated outer file (#16885).
+    XDG_CONFIG_HOME: join(item.home, ".config"),
   }
   delete env.OMO_CODING_AGENT_DIR
   delete env.PI_CODING_AGENT_DIR
+  delete env.OPENCODE_CONFIG
+  delete env.OPENCODE_CONFIG_DIR
   // spawnSync only returns after the child exited and was reaped, so teardown never races a live
   // child; a surfaced spawn error must fail here instead of being read as empty output.
   const result =
@@ -438,6 +439,81 @@ describe("omo setup credential inheritance", () => {
     expect(result.stdout).toContain('"models": {')
     expect(result.stdout).toContain("<custom-baseUrl-provider>/<model-id>")
     expect(existsSync(join(item.agentDir, "models.json"))).toBe(false)
+  })
+})
+
+// A placeholder a test wrote is never a credential: a run that reads a fixture's store (a hand-run launcher pointed at a
+// fixture's XDG dir, an inherited override) must not carry it into a real auth.json (#16885). The control keys are
+// random per run, so they have no shape a later run could leak either.
+describe("fixture credential markers (#16885)", () => {
+  test("#given an opencode store mixing fixture markers with a real key #when accepted #then only the real key is written", () => {
+    const item = fixture()
+    const control = `sk-${randomUUID()}`
+    write(
+      join(item.xdg, "opencode", "auth.json"),
+      JSON.stringify({
+        google: { type: "api", key: MARKER },
+        openai: { type: "api", key: control },
+        anthropic: { type: "api", key: "sk-test-SYNTHETIC-16885" },
+      }),
+    )
+
+    const result = run(item, ["setup", "--yes"])
+
+    expect(result.status).toBe(0)
+    expect(auth(item)).toEqual({ openai: { type: "api_key", key: control } })
+    expect(result.stdout).toContain("imported: 1")
+  })
+
+  test.skipIf(!SQLITE_AVAILABLE)(
+    "#given a database whose only key is a fixture marker #when accepted #then auth.json is neither backed up nor rewritten",
+    async () => {
+      const item = fixture()
+      const original = `{"openai":{"type":"api_key","key":"sk-${randomUUID()}"}}\n`
+      write(join(item.agentDir, "auth.json"), original)
+      await database(join(item.home, ".omp", "agent", "agent.db"), 7, [["google", "api_key", MARKER, null]])
+      const files = readdirSync(item.agentDir)
+
+      const result = run(item, ["setup", "--yes"])
+
+      expect(result.status).toBe(0)
+      expect(readFileSync(join(item.agentDir, "auth.json"), "utf8")).toBe(original)
+      expect(readdirSync(item.agentDir)).toEqual(files)
+    },
+  )
+
+  test("#given an opencode custom provider whose apiKey is a fixture marker #when accepted #then the provider carries no key", () => {
+    const item = fixture()
+    write(
+      join(item.home, ".config", "opencode", "opencode.json"),
+      JSON.stringify({
+        provider: {
+          "fixture-gateway": {
+            npm: "@ai-sdk/openai-compatible",
+            options: { baseURL: "https://gateway.invalid/v1", apiKey: MARKER },
+            models: { "fixture-model": {} },
+          },
+        },
+      }),
+    )
+
+    const result = run(item, ["setup", "--yes"])
+
+    expect(result.status).toBe(0)
+    expect(existsSync(join(item.agentDir, "auth.json"))).toBe(false)
+  })
+
+  test("#given a writer handed a fixture marker #when it writes #then it refuses before touching the store", () => {
+    const item = fixture()
+    const path = join(item.agentDir, "auth.json")
+    const original = `{"openai":{"type":"api_key","key":"sk-${randomUUID()}"}}\n`
+    write(path, original)
+
+    expect(() => writeAuthStore(path, readAuthStore(path), [{ provider: "google", key: MARKER }])).toThrow(
+      FixtureCredentialError,
+    )
+    expect(readFileSync(path, "utf8")).toBe(original)
+    expect(readdirSync(item.agentDir)).toEqual(["auth.json"])
   })
 })
 

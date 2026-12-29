@@ -10,6 +10,7 @@ use omo_computer_core::listing::Rect;
 use crate::capture::helper::{
     FilterKind, FrameSource, HelperFrame, HelperReply, HelperRequest, ShotTarget,
 };
+use crate::capture::placement::{ManagedDisplay, SpaceFault, SpaceReader};
 use crate::capture::seam::{CaptureHelper, CaptureOs, SkylightCapture};
 use crate::capture::types::{AxWindowFacts, CaptureFault, CgWindow, DisplayRecord, RawFrame};
 
@@ -49,6 +50,7 @@ pub struct FakeHelper {
     pub requests: Vec<HelperRequest>,
     /// Display stills echo no exclusions (the helper could not remove them).
     pub drop_exclusions: bool,
+    pub omit_exclusion: Option<u32>,
     /// Stills come back marked as stream frames.
     pub stills_from_stream: bool,
     pub frame: Option<(u32, u32)>,
@@ -105,7 +107,11 @@ impl CaptureHelper for FakeHelper {
                 });
                 let mut frame = Self::reply(*id, source, filter, png(w, h, 255));
                 if !self.drop_exclusions {
-                    frame.reply.excluded.clone_from(exclude);
+                    frame.reply.excluded = exclude
+                        .iter()
+                        .copied()
+                        .filter(|number| Some(*number) != self.omit_exclusion)
+                        .collect();
                 }
                 frame
             }
@@ -120,18 +126,28 @@ impl CaptureHelper for FakeHelper {
     }
 }
 
+/// The SkyLight fake: one pixel repeated, or a fault.
 pub struct FakeSkylight {
     pub calls: u32,
-    pub alpha: u8,
+    pub answer: Result<[u8; 4], CaptureFault>,
+}
+
+impl FakeSkylight {
+    pub const OPAQUE: Self = Self::answering(Ok([10, 20, 30, 255]));
+    pub const TRANSPARENT: Self = Self::answering(Ok([0, 0, 0, 0]));
+
+    pub const fn answering(answer: Result<[u8; 4], CaptureFault>) -> Self {
+        Self { calls: 0, answer }
+    }
 }
 
 impl SkylightCapture for FakeSkylight {
     fn capture_window(&mut self, _number: u32) -> Result<RawFrame, CaptureFault> {
         self.calls += 1;
-        Ok(RawFrame {
+        self.answer.map(|pixel| RawFrame {
             width: 4,
             height: 2,
-            rgba: [10, 20, 30, self.alpha].repeat(8),
+            rgba: pixel.repeat(8),
         })
     }
 }
@@ -144,10 +160,16 @@ pub struct FakeOs {
     pub start_reads: BTreeMap<u32, u32>,
     pub ax: BTreeMap<u32, AxWindowFacts>,
     pub frontmost: Option<u32>,
-    pub spaces: BTreeMap<u32, String>,
+    /// Unscripted windows and displays read as a missing SkyLight symbol.
+    pub spaces: BTreeMap<u32, Vec<u64>>,
+    pub managed: Option<Vec<ManagedDisplay>>,
+    /// What the displays read after the next window's memberships: the person changes Space.
+    pub switch: Option<Vec<ManagedDisplay>>,
     pub displays: Vec<DisplayRecord>,
     pub skylight: Option<FakeSkylight>,
     pub helper: FakeHelper,
+    pub children: Vec<u32>,
+    pub replacement: Option<Vec<u32>>,
 }
 
 impl FakeOs {
@@ -168,6 +190,20 @@ impl FakeOs {
             }],
             ..Self::default()
         }
+    }
+}
+
+impl SpaceReader for FakeOs {
+    fn window_spaces(&mut self, number: u32) -> Result<Vec<u64>, SpaceFault> {
+        if let Some(displays) = self.switch.take() {
+            self.managed = Some(displays);
+        }
+        let ids = self.spaces.get(&number).cloned();
+        ids.ok_or(SpaceFault::SymbolMissing)
+    }
+
+    fn managed_displays(&mut self) -> Result<Vec<ManagedDisplay>, SpaceFault> {
+        self.managed.clone().ok_or(SpaceFault::SymbolMissing)
     }
 }
 
@@ -193,10 +229,6 @@ impl CaptureOs for FakeOs {
         self.ax.get(&window.number).cloned()
     }
 
-    fn space_of(&mut self, number: u32) -> Option<String> {
-        self.spaces.get(&number).cloned()
-    }
-
     fn displays(&mut self) -> Result<Vec<DisplayRecord>, Refusal> {
         Ok(self.displays.clone())
     }
@@ -205,6 +237,15 @@ impl CaptureOs for FakeOs {
         self.skylight
             .as_mut()
             .map(|s| s as &mut dyn SkylightCapture)
+    }
+
+    fn helper_pids(&mut self) -> Result<std::collections::BTreeSet<u32>, Refusal> {
+        if self.helper.requests.len() == 1 {
+            if let Some(children) = self.replacement.take() {
+                self.children = children;
+            }
+        }
+        Ok(self.children.iter().copied().collect())
     }
 
     fn helper(&mut self) -> Result<&mut dyn CaptureHelper, CaptureFault> {

@@ -188,15 +188,6 @@ export function generateModelConfig(config: InstallConfig): GeneratedOmoConfig {
   const categories: Record<string, CategoryConfig> = {}
 
   for (const [role, req] of Object.entries(CLI_AGENT_MODEL_REQUIREMENTS)) {
-    if (role === "librarian") {
-      const resolved = resolveModelFromChain(req.fallbackChain, avail)
-      if (resolved) {
-        const agentConfig = toCompatibleModelConfig(resolved.model, { variant: resolved.variant })
-        agents[role] = attachFallbackModels(agentConfig, req.fallbackChain, avail)
-      }
-      continue
-    }
-
     if (role === "explore") {
       let agentConfig: AgentConfig
       if (avail.native.openai) {

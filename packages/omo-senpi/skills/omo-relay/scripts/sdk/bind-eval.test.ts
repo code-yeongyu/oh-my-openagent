@@ -28,17 +28,27 @@ function tools(answers: {
 }
 
 describe("threadPortFromTools", () => {
-  test("#given a list answer #when listed #then rows keep thread, name and machine and the call passes options through", async () => {
+  test("#given a list answer #when listed #then rows keep thread, name, machine and device and the call passes options through", async () => {
     // given
     const fake = tools({
-      list: { kind: "ok", threads: [{ thread: "t-1", name: "one", machine: "device-b", link: "x" }], scope: "all" },
+      list: {
+        kind: "ok",
+        threads: [
+          { thread: "t-1", name: "one", machine: "device-a", link: "x" },
+          { thread: "t-2", name: "two", machine: "device-b", device: "dev-b-id", link: "y" },
+        ],
+        scope: "all",
+      },
     })
 
     // when
     const answer = await threadPortFromTools(fake).list({ all_scope: true })
 
     // then
-    expect(answer.kind === "ok" ? answer.threads : []).toEqual([{ thread: "t-1", name: "one", machine: "device-b" }])
+    expect(answer.kind === "ok" ? answer.threads : []).toEqual([
+      { thread: "t-1", name: "one", machine: "device-a" },
+      { thread: "t-2", name: "two", machine: "device-b", device: "dev-b-id" },
+    ])
     expect(fake.calls).toEqual([["list", { all_scope: true }]])
   })
 
@@ -50,6 +60,22 @@ describe("threadPortFromTools", () => {
     const answer = await threadPortFromTools(tools({ send: { kind: "error", error } })).send("t-x", "hi", {
       all_scope: true,
     })
+
+    // then
+    expect(answer).toEqual({ kind: "error", error })
+  })
+
+  test("#given a tool error with details #when returned #then details is preserved unchanged", async () => {
+    // given
+    const error = {
+      code: "device_unavailable",
+      message: "device did not answer",
+      next_action: "retry with <device>/<thread>",
+      details: { reason: "device_unanswered", device: "device-b" },
+    }
+
+    // when
+    const answer = await threadPortFromTools(tools({ send: { kind: "error", error } })).send("t-x", "hi")
 
     // then
     expect(answer).toEqual({ kind: "error", error })

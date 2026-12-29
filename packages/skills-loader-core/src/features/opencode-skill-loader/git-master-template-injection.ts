@@ -1,5 +1,5 @@
 import type { GitMasterConfig } from "../../types"
-import { assertValidGitEnvPrefix } from "../../config/git-env-prefix"
+import { assertValidGitEnvPrefix } from "../../config/git-env-prefix-validation"
 import { detectShellType, buildEnvPrefix, type ShellType } from "../../shared/shell-env"
 
 const FRONTMATTER_PATTERN = /^---\r?\n[\s\S]*?\r?\n---\r?\n/

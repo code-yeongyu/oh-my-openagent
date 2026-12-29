@@ -131,6 +131,23 @@ test("lost-answer recovery across restart preserves the complete immutable attem
   expect(eligibleAttempt(original, origin, initial.owner, initial.refreshToken, w.reading())).toMatchObject(original)
 })
 
+// #16992: terms_not_accepted is a definitive refusal of this transmission; the token was not consumed, so the record is
+// left exactly as it was before the send and the next refresh after the Terms are accepted rotates normally.
+test("a terms_not_accepted refusal leaves the record as it was and a retry after acceptance rotates", async () => {
+  const w = world()
+  let accepted = false
+  const rotate = (current: OwnedCredential, attempt: RefreshAttempt) => {
+    if (!accepted) throw new ApiRefusal("terms_not_accepted", 403)
+    return w.rotate(current, attempt)
+  }
+  await expect(w.refresh({ rotate })).rejects.toMatchObject({ code: "terms_not_accepted", status: 403 })
+  expect(w.current()).toEqual(initial)
+  accepted = true
+  const successor = await w.refresh({ rotate })
+  expect(successor.owner.generation).toBe(8)
+  expect(successor.refreshAttempt).toBeUndefined()
+})
+
 test.each([
   "missing",
   "malformed",

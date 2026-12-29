@@ -1,4 +1,5 @@
 import type { MigrationSourceDescriptor, MigrationTransform } from "@oh-my-opencode/omo-config-core"
+import { omoHomeDir } from "@oh-my-opencode/utils/home-directory"
 
 import { discoverLegacyConfigGroups, CONFIG_JSONC_MIGRATION_ID, OPENCODE_CONFIG_MIGRATION_ID } from "./discovery"
 import { canonicalPath, discoveryFileSystem, hostPathOperations, pathKey, projectDirectories } from "./discovery-paths"
@@ -6,7 +7,7 @@ import { mergeRecords } from "./record-values"
 import { transformConfigJsoncSources } from "./transform-config-jsonc"
 import { transformOpenCodeSources } from "./transform-opencode"
 import { REASONING_UNIFICATION_MIGRATION_ID, transformReasoningUnification } from "./reasoning-unification"
-import { CATEGORY_DEEP_MERGE_MIGRATION_ID, transformCategoryDeepMerge } from "./category-deep-merge"
+import { CATEGORY_RETIREMENT_MIGRATION_ID, transformCategoryDeepMerge } from "./category-deep-merge"
 import { HARNESS_NATIVE_RENAME_MIGRATION_ID, transformHarnessNativeRename } from "./harness-native-rename"
 import {
   hasLegacySubscriptionProviderIds,
@@ -55,7 +56,10 @@ function descriptors(
 ): readonly MigrationSourceDescriptor[] {
   const homeDir = canonicalPath(options.homeDir, options)
   const pathOperations = hostPathOperations(options)
-  const userBackupRoot = pathOperations.join(homeDir, ".omo", `migration-backup-${timestamp}-opencode-config`)
+  const userBackupRoot = pathOperations.join(
+    omoHomeDir(process.env, homeDir, pathOperations),
+    `migration-backup-${timestamp}-opencode-config`,
+  )
   return sources.map((source) => ({
     backupPath:
       source.projectRoot === undefined
@@ -140,7 +144,7 @@ function categoryDeepMergePlan(targetPath: string): LegacyConfigMigrationPlan {
   const inspect = (sources: Parameters<MigrationTransform>[0]): ConfigMigrationTransformResult =>
     transformCategoryDeepMerge(sources[0]?.value)
   return {
-    id: CATEGORY_DEEP_MERGE_MIGRATION_ID,
+    id: CATEGORY_RETIREMENT_MIGRATION_ID,
     inspect,
     mode: "replace-target",
     shouldRun: hasLegacyCategoryNames,
@@ -195,7 +199,7 @@ export function createLegacyConfigMigrationPlans(
   const timestamp = backupTimestamp(options.backupTimestamp)
   const [openCodeGroup, configJsoncGroup] = discoverLegacyConfigGroups(options)
   const pathOperations = hostPathOperations(options)
-  const userTargetPath = pathOperations.join(options.homeDir, ".omo", "omo.jsonc")
+  const userTargetPath = pathOperations.join(omoHomeDir(process.env, options.homeDir, pathOperations), "omo.jsonc")
   const userSources = openCodeGroup.sources.filter((source) => source.projectRoot === undefined)
   const projectSources = new Map<string, DiscoveredLegacyConfigSource[]>()
   for (const source of openCodeGroup.sources) {
@@ -239,7 +243,7 @@ export function createLegacyConfigMigrationPlans(
     if (targetPath === undefined) return
     reasoningTargets.set(pathKey(targetPath, options), targetPath)
   }
-  addReasoningTarget(existingOmoConfigPath(options.pathOperations.join(options.homeDir, ".omo"), options))
+  addReasoningTarget(existingOmoConfigPath(omoHomeDir(process.env, options.homeDir, options.pathOperations), options))
   for (const projectRoot of projectDirectories(options)) {
     addReasoningTarget(existingOmoConfigPath(options.pathOperations.join(projectRoot, ".omo"), options))
   }

@@ -1,4 +1,5 @@
 import { join } from "node:path"
+import { omoHomeDir } from "@oh-my-opencode/utils/home-directory"
 
 import {
   loadOmoConfig,
@@ -36,7 +37,7 @@ export function loadOmoAgentOverlays(options: Required<LoadAgentsOptions>): OmoA
     projectDir: options.projectDir,
     homeDir: options.homeDir,
     layers: loaded.layers,
-    fallbackPath: join(options.homeDir, ".omo", "omo.jsonc"),
+    fallbackPath: join(omoHomeDir(env, options.homeDir), "omo.jsonc"),
     env,
   })
   for (const { path, message } of resolvedAppends.diagnostics)

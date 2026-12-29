@@ -20,8 +20,6 @@
 // The helper opens it with SecKeychainOpen, which never adds it to the search list, and never changes the search list
 // or the default keychain. Every check refuses by name; nothing is repaired and nothing falls back to the login keychain.
 
-#define ROOT_SUFFIX "/Library/Application Support/OmO/credential-keychain"
-
 const char *dedicated_root_override = NULL;
 
 // This user's home from the password database. Test builds read HOME instead, so tests run in a throwaway home.
@@ -37,7 +35,7 @@ static const char *account_home(void) {
 static bool root_under(const char *home, char *out, size_t size) {
   if (dedicated_root_override != NULL) return (size_t)snprintf(out, size, "%s", dedicated_root_override) < size;
   if (home == NULL || home[0] != '/') return false;
-  return (size_t)snprintf(out, size, "%s%s", home, ROOT_SUFFIX) < size;
+  return (size_t)snprintf(out, size, "%s%s", home, DEDICATED_ROOT_SUFFIX) < size;
 }
 
 // A request that names the store is served only when HOME is this user's home (r2 finding 7, delta L1).
@@ -149,8 +147,10 @@ bool dedicated_active(void) {
 #endif
   if (!root_under(home, root, sizeof root) || !dedicated_join(marker, sizeof marker, root, DEDICATED_ACTIVE_NAME))
     return false;
+  // Only "no such file" means inactive. A marker this user cannot check (a store folder it may not search) counts as
+  // active, so a request naming no store is refused and never writes a second sign-in to the login keychain (#17315).
   struct stat info;
-  return lstat(marker, &info) == 0;
+  return lstat(marker, &info) == 0 || errno != ENOENT;
 }
 
 // `store-activate` / `store-deactivate`: the marker is published by one rename and withdrawn by one unlink.

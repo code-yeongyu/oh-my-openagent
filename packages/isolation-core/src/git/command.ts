@@ -1,5 +1,6 @@
 import { spawn, type ChildProcess } from "node:child_process"
 import type { Readable } from "node:stream"
+import { existsSync } from "node:fs"
 import { lstat } from "node:fs/promises"
 import { IsolationUnavailableError } from "../backend"
 
@@ -100,6 +101,13 @@ async function killTree(child: ChildProcess): Promise<void> {
   })
 }
 
+/** The system answers ENOENT for a missing program and for a missing working folder alike. */
+function spawnFailure(error: unknown, args: readonly string[], cwd: string): unknown {
+  if (!(error instanceof Error && "code" in error && error.code === "ENOENT")) return error
+  if (!existsSync(cwd)) return new GitCommandError(args, cwd, 128, `the folder ${cwd} does not exist`)
+  return new IsolationUnavailableError("git not on PATH")
+}
+
 /** Drain both pipes concurrently; reject before retaining output beyond the budget. */
 export async function runGit(
   args: string[],
@@ -121,9 +129,7 @@ export async function runGit(
       child.stdin.end(typeof options.input === "string" ? options.input : new Uint8Array(options.input))
     }
   } catch (error) {
-    if (error instanceof Error && "code" in error && error.code === "ENOENT")
-      throw new IsolationUnavailableError("git not on PATH")
-    throw error
+    throw spawnFailure(error, args, options.cwd)
   }
   // A child that dies mid-write must surface as a failure, not an EPIPE crash.
   child.stdin?.on("error", () => {
@@ -163,9 +169,7 @@ export async function runGit(
     // Node reports a missing executable through the async "error" event, so the
     // spawn try/catch above cannot see it; classify it here.
     child.once("error", (error) => {
-      if ((error as NodeJS.ErrnoException).code === "ENOENT")
-        return reject(new IsolationUnavailableError("git not on PATH"))
-      reject(error)
+      reject(spawnFailure(error, args, options.cwd))
     })
     // "close" waits for every stdio pipe to close, and git's "!" alias shells
     // inherit them. When git itself dies first — a kill of git alone (win32

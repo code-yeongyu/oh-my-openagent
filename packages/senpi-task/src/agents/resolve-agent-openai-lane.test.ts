@@ -33,7 +33,6 @@ function expectResolved(
 
 const CURATED_GPT_CASES = [
   { agent: "explore", modelId: "gpt-6-luna-fast" },
-  { agent: "librarian", modelId: "gpt-6-luna-fast" },
   { agent: "plan-reviewer", modelId: "gpt-6.3-astra" },
 ] as const
 

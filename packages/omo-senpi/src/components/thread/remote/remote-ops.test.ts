@@ -751,7 +751,7 @@ describe("remoteReady: no device service is not set up, a failing one is an outa
       state: () => "connected",
       here: "a",
       devices: () => [],
-      fail: { kind: "error", code: "host_unavailable", message: "closed", next_action: "Retry." },
+      fail: { kind: "error", code: "device_unavailable", message: "closed", next_action: "Retry." },
     })
     const ready = await remoteReady({
       sessions: {} as RemoteThreadSurface["sessions"],

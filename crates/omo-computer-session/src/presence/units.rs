@@ -36,6 +36,19 @@ impl PixelPoint {
     }
 }
 
+/// Inclusive limits for the rendered hotspot, in backing pixels.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PixelRect {
+    pub min: PixelPoint,
+    pub max: PixelPoint,
+}
+
+impl PixelRect {
+    pub(super) fn contains(self, point: PixelPoint) -> bool {
+        (self.min.x..=self.max.x).contains(&point.x) && (self.min.y..=self.max.y).contains(&point.y)
+    }
+}
+
 /// A display value that is not a finite number above zero.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum InvalidDisplay {
@@ -81,6 +94,11 @@ impl Scale {
     #[must_use]
     pub fn to_points(self, length: Pixels) -> Points {
         Points(length.0 / self.0)
+    }
+
+    #[must_use]
+    pub fn to_pixels(self, length: Points) -> Pixels {
+        Pixels(length.0 * self.0)
     }
 }
 

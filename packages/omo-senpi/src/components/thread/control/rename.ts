@@ -46,7 +46,14 @@ export async function renameThread(
   if (refusedName !== undefined) return refusedName
   let localAlias: LocalAliasReason | undefined
   if (value.alias !== undefined) {
-    const refused = await renameAlias(options.remote, thread.thread_id, thread.device, value.alias, key)
+    const refused = await renameAlias(
+      options.remote,
+      thread.thread_id,
+      thread.device,
+      value.alias,
+      key,
+      value.move_alias === true,
+    )
     if (refused !== undefined && "local" in refused) {
       // No account holds the alias and nothing changed (#13104): it becomes the thread's name unless one was given.
       localAlias = refused.local

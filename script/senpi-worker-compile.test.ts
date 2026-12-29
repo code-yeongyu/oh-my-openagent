@@ -4,8 +4,7 @@ import { createHash } from "node:crypto"
 import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
-import { BYTECODE_COMPILE_ARGS } from "./build-omo-binary"
-import { senpiWorkerCompileArgs } from "./senpi-worker-compile"
+import { RELEASE_COMPILE_ARGS, senpiWorkerCompileArgs } from "./senpi-worker-compile"
 import { removeTreeSync } from "../test-support/remove-tree"
 
 const IS_WINDOWS = process.platform === "win32"
@@ -104,7 +103,7 @@ process.exit(0);`,
       // when: use the same args as the release builder, then remove the entire source.
       const built = spawnSync(
         process.execPath,
-        ["build", "--compile", ...BYTECODE_COMPILE_ARGS, entry, ...senpiWorkerCompileArgs(root), "--outfile", binary],
+        ["build", "--compile", ...RELEASE_COMPILE_ARGS, entry, ...senpiWorkerCompileArgs(root), "--outfile", binary],
         { cwd: root, encoding: "utf8", timeout: COMPILE_TIMEOUT_MS },
       )
       expect(built.status, formatSpawnFailure("bun build --compile", built)).toBe(0)
@@ -127,6 +126,18 @@ process.exit(0);`,
       // then
       expect(result.status, formatSpawnFailure("relocated binary", result)).toBe(0)
       expect(result.stdout.trim()).toBe("two-workers-ready judge-ok path-identity-ok")
+
+      // The LSP daemon runs a sidecar with the relocated executable as its interpreter.
+      const helper = join(relocated, "helper.mjs")
+      writeFileSync(helper, 'console.log("helper-ready")')
+      const interpreted = spawnSync(moved, [helper], {
+        cwd: relocated,
+        env: { ...process.env, BUN_BE_BUN: "1" },
+        encoding: "utf8",
+        timeout: RUN_TIMEOUT_MS,
+      })
+      expect(interpreted.status, formatSpawnFailure("relocated helper", interpreted)).toBe(0)
+      expect(interpreted.stdout.trim()).toBe("helper-ready")
     } finally {
       // Windows keeps a just-executed image locked briefly after the process exits; allow the same
       // bounded release window the isolation-core fixtures use for this EBUSY family.

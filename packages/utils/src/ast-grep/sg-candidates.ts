@@ -1,4 +1,4 @@
-import { userHomeDir } from "../home-directory"
+import { omoHomeDir, userHomeDir } from "../home-directory"
 import { join } from "node:path"
 
 import { AST_GREP_BIN_DIR_ENV_KEY } from "./install-script"
@@ -42,7 +42,7 @@ function omoRuntimeCandidates(options: {
   if (options.runtimeDir !== undefined) paths.push(join(options.runtimeDir, binaryName))
   const codexHome = nonEmptyValue(options.env["CODEX_HOME"])
   if (codexHome !== null) paths.push(join(codexHome, "runtime", "ast-grep", slug, binaryName))
-  paths.push(join(options.homeDir, ".omo", "runtime", "ast-grep", slug, binaryName))
+  paths.push(join(omoHomeDir(options.env, options.homeDir), "runtime", "ast-grep", slug, binaryName))
   return paths.map((path) => candidate("omo-runtime", path))
 }
 

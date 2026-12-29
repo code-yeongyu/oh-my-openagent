@@ -6,12 +6,13 @@ import type { ExitRule, SurfaceExits } from "."
 // failure). Every registered code a surface does not rule exits 1, so a
 // code the registry gains later is decided as the verb prints it instead of falling outside the surface.
 
-/** `omo account show`: 2 invalid input, 7 keychain locked, 9 store unavailable. */
+/** `omo account show`: 2 invalid input, 7 keychain locked, 9 store unavailable, 11 delete refused. */
 const ACCOUNT_SHOW: readonly ExitRule[] = [
   { code: "invalid_arguments", exit: 2 },
   { code: "credential_store_locked", exit: 7 },
   { code: "credential_store_unavailable", details: { reason: "unreadable_credential" }, exit: 1 },
   { code: "credential_store_unavailable", details: { reason: "keychain_unavailable" }, exit: 8 },
+  { code: "credential_store_unavailable", details: { reason: "delete_refused" }, exit: 11 },
   { code: "credential_store_unavailable", exit: 9 },
 ]
 
@@ -19,20 +20,22 @@ const ACCOUNT_SHOW: readonly ExitRule[] = [
 const ACCOUNT_SIGN_IN: readonly ExitRule[] = [
   { code: "invalid_arguments", exit: 2 },
   { code: "already_signed_in", exit: 3 },
+  { code: "held_by_device_service", exit: 3 },
   { code: "machine_exists", exit: 3 },
 ]
 
-/** `omo account forget`: 3 another device named, 2 invalid input, 1 unreadable credential, 7 locked, 9 store unavailable. */
+/** `omo account forget`: 3 another device named, 2 invalid input, 1 unreadable credential, 7 locked, 9 store unavailable, 11 delete refused. */
 const ACCOUNT_FORGET: readonly ExitRule[] = [
   { code: "invalid_arguments", details: { reason: "other_device" }, exit: 3 },
   { code: "invalid_arguments", exit: 2 },
   { code: "credential_store_locked", exit: 7 },
   { code: "credential_store_unavailable", details: { reason: "unreadable_credential" }, exit: 1 },
   { code: "credential_store_unavailable", details: { reason: "keychain_unavailable" }, exit: 8 },
+  { code: "credential_store_unavailable", details: { reason: "delete_refused" }, exit: 11 },
   { code: "credential_store_unavailable", exit: 9 },
 ]
 
-/** `omo account store`: 2 not macOS, 9 helper missing, 1 the switch refused, 7 locked. */
+/** `omo account store`: 2 not macOS, 9 helper missing, 1 the switch refused, 7 locked, 11 delete refused. */
 const ACCOUNT_STORE: readonly ExitRule[] = [
   { code: "unsupported", details: { reason: "macos_only" }, exit: 2 },
   { code: "credential_store_unavailable", details: { reason: "helper_unavailable" }, exit: 9 },
@@ -40,12 +43,17 @@ const ACCOUNT_STORE: readonly ExitRule[] = [
   { code: "invalid_arguments", exit: 2 },
   { code: "credential_store_locked", exit: 7 },
   { code: "credential_store_unavailable", details: { reason: "keychain_unavailable" }, exit: 8 },
+  { code: "credential_store_unavailable", details: { reason: "delete_refused" }, exit: 11 },
   { code: "credential_store_unavailable", exit: 9 },
   { code: "unsupported", exit: 1 },
 ]
 
-/** `omo account devices revoke`: 1 no such device or a name mismatch, 2 invalid input, 4 signed out, 5 ended, 7 locked, 9 store unavailable. */
+/**
+ * `omo account devices revoke`: 1 no such device or a name mismatch, 2 invalid input, 4 signed out, 5 ended, 7 locked,
+ * 9 store unavailable, 12 the account has not accepted the current Terms.
+ */
 const ACCOUNT_DEVICES_REVOKE: readonly ExitRule[] = [
+  { code: "service_refused", details: { code: "terms_not_accepted" }, exit: 12 },
   { code: "confirmation_mismatch", exit: 1 },
   { code: "invalid_arguments", exit: 2 },
   { code: "signed_out", exit: 4 },

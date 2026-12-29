@@ -411,6 +411,23 @@ describe("InProcessRunner", () => {
     expect(captured?.resourceLoader?.getExtensions().extensions).toHaveLength(0)
   })
 
+  test("#given an ephemeral background child #when the session is constructed #then it keeps no transcript (senpi#8850)", async () => {
+    let captured: CreateAgentSessionOptions | undefined
+    const fake = createFakeSession()
+    const runner = new InProcessRunner({
+      createSession: async (options) => {
+        captured = options
+        return fake.session
+      },
+    })
+
+    const handle = await runner.start(baseSpec({ ephemeralSession: true }))
+    fake.resolvePrompt()
+    await handle.waitForIdle()
+
+    expect(captured?.sessionManager?.isPersisted()).toBe(false)
+  })
+
   test("#given a completed child #when the runner finishes #then it never disposes and dispose stays idempotent", async () => {
     const fake = createFakeSession()
     const runner = new InProcessRunner({ createSession: async () => fake.session })

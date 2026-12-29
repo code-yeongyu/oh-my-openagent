@@ -48,6 +48,19 @@ const ACCOUNT_SCOPED_LIMIT =
 // that wording proves nothing about scope.
 const ENGINE_ACCOUNT_REWRITE = /\baccount usage limit has been reached\b/i
 
+// The route does not serve the configured model id (#11355): the OpenAI-compatible `model_not_found` code and OpenAI's
+// "The model `<id>` does not exist" prose, a gateway's "unknown provider for model", Anthropic's not_found_error whose
+// message names the model ("model: <id>"; any other not_found_error is not one), and Google's "models/<id> is not found".
+// The same shapes as senpi's matcher (senpi#4283). The answer is about that one model, like a usage limit scoped to it,
+// so the next entry of the record's own chain takes over (a same-provider sibling included); it wins over every other
+// class, a 401 in the same answer included.
+const MODEL_NOT_FOUND =
+  /\bmodel_not_found\b|\bunknown provider for model\b|\bthe model\s+[`'"]?[\w.:/-]+[`'"]?\s+does not exist\b|\bnot_found_error\b[^}]{0,120}?\bmodel:\s*[\w.:/-]|\bmodels\/[\w.:-]+ is not found\b/i
+
+export function isModelNotFound(message: string): boolean {
+  return MODEL_NOT_FOUND.test(message)
+}
+
 export type UsageLimitScope = "model" | "account" | "ambiguous"
 
 export function usageLimitScope(message: string): UsageLimitScope | undefined {
@@ -92,7 +105,7 @@ function modelIdOf(record: TaskRecord): string | undefined {
  */
 export function terminalFailureMessage(record: TaskRecord | null | undefined, failureMessage: string): string {
   const provider = record == null ? undefined : providerOf(record)
-  if (provider === undefined || record == null) return failureMessage
+  if (provider === undefined || record == null || isModelNotFound(failureMessage)) return failureMessage
   if (isCredentialFailure(failureMessage, modelIdOf(record))) {
     const missing = !CREDENTIAL_REJECTED.test(failureMessage) && isMissingCredential(failureMessage, modelIdOf(record))
     const cause = missing
@@ -140,6 +153,7 @@ export function runtimeFallbackCandidates(
   const all = record.fallback_models ?? []
   const known = all.filter((model) => limits?.familySpent(model.provider, model.model_id) === true)
   const fallbacks = all.filter((model) => !known.includes(model))
+  if (isModelNotFound(failureMessage)) return { remaining: fallbacks, skipped: known }
   const provider = providerOf(record)
   if (provider !== undefined && isCredentialFailure(failureMessage, modelIdOf(record))) {
     return {

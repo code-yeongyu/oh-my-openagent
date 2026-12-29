@@ -4,6 +4,7 @@ import type {
   ReflectionOutcome,
   ReflectionParkTransition,
   ReflectionReservationLockOptions,
+  ReflectionReservationStore,
   ReflectionTranscriptState,
   ReservedRun,
 } from "@oh-my-opencode/memory-core"
@@ -63,13 +64,10 @@ export interface ReflectionRunner {
 export interface SenpiSubprocessRunnerOptions {
   readonly identity: MemoryIdentity
   readonly memoryRoot?: string
-  readonly reservation: ReflectionReservationPort
+  readonly reservation: ReflectionReservationPort & Pick<ReflectionReservationStore, "releaseFailedLaunch">
   readonly logger?: ComponentLogger
   readonly resolveModelRegistry: () => SenpiModelRegistryPort<SenpiModelPort> | undefined
   readonly resolveSessionModel?: () => ReflectionSessionModel | undefined
-  readonly resolveParentContextTokens?: () => number | undefined
-  readonly resolveParentSessionFile?: () => string | undefined
-  readonly resolveParentCacheReusable?: () => boolean
   readonly loadConfig?: (options?: { readonly cwd?: string }) => SenpiOmoConfigResult
   readonly cwd?: string
   readonly env?: NodeJS.ProcessEnv

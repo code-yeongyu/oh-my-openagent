@@ -140,8 +140,7 @@ export function openAttach(
 ): Promise<RemoteAttach> {
   // Events of the new attach can arrive before its handle is known, so they wait here until the response names it.
   const early: AttachEvent[] = []
-  // omo#11999: the replay buffer for a listener that subscribes between the snapshot and detach is bounded; the
-  // oldest records drop, the newest always replay.
+  // Late listeners need the latest snapshot to identify the attach. Count it toward the limit and evict older records.
   const ATTACH_HISTORY_MAX = 512
   const history: RemoteAttachEvent[] = []
   const listeners = new Set<(event: RemoteAttachEvent) => void>()
@@ -192,7 +191,7 @@ export function openAttach(
       resolveSnapshot(remote.snapshot)
     }
     history.push(remote)
-    if (history.length > ATTACH_HISTORY_MAX) history.splice(0, history.length - ATTACH_HISTORY_MAX)
+    if (history.length > ATTACH_HISTORY_MAX) history.splice(history[0]?.kind === "snapshot" ? 1 : 0, 1)
     for (const listener of [...listeners]) {
       try {
         listener(remote)
@@ -285,16 +284,22 @@ export function openAttach(
                 reject(error)
               })
           }),
-        read: (options = {}) =>
-          withDeadline(
+        read: (options = {}) => {
+          const controller = new AbortController()
+          return withDeadline(
             client.read(attach, {
               ...(options.before === undefined ? {} : { before_entry_id: options.before }),
               ...(options.tail === undefined ? {} : { tail: options.tail }),
+              signal: controller.signal,
             }),
             timers,
             ATTACH_READ_WAIT_MS,
-            () => new LocalApiError("request_timeout", "session read timed out"),
-          ),
+            () => {
+              controller.abort()
+              return new LocalApiError("request_timeout", "session read timed out")
+            },
+          )
+        },
         // The local side ends whatever the service answers: a refused or timed-out detach still rejects, so the caller
         // knows the remote attachment may live on, but this attach no longer holds the connection's subscription.
         detach: async () => {

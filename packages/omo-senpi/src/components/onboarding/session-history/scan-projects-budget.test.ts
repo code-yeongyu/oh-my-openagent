@@ -258,6 +258,96 @@ describe("session-history scanProjects budgets (parity with desktop discovery an
     ])
   })
 
+  for (const precedingRecords of [999, 1_000]) {
+    it(`#given ${precedingRecords} records before a split UTF-8 cwd #when scanned #then counts records across chunks`, async () => {
+      // given
+      const claudeHomePath = await temp.make("claude-home-")
+      const codexHomePath = await temp.make("codex-home-")
+      const workspace = await temp.make("workspace-🚀-")
+      const prefix = "{}\n".repeat(precedingRecords)
+      const record = encodeRecord({ padding: "", cwd: workspace })
+      // Leave only the first byte of the four-byte character in the second 8 KiB read.
+      const padding = "x".repeat(16 * 1024 - 1 - byteLength(prefix + record.slice(0, record.indexOf("🚀"))))
+      await writeTranscript({
+        filePath: join(claudeHomePath, "projects", "p", "session.jsonl"),
+        contents: `${prefix}${encodeRecord({ padding, cwd: workspace })}\r\n{}\n`,
+        mtimeMs: Date.parse("2026-01-01T00:00:00.000Z"),
+      })
+
+      // when
+      const result = await runScan({ claudeHomePath, codexHomePath })
+
+      // then
+      expect(result.candidates.map((candidate) => candidate.path)).toEqual(precedingRecords === 999 ? [workspace] : [])
+      expect(result.truncated).toBe(precedingRecords === 999 ? undefined : true)
+    })
+  }
+
+  it("#given an incomplete record at the byte cap #when its prefix is valid JSON #then ignores the prefix", async () => {
+    // given
+    const claudeHomePath = await temp.make("claude-home-")
+    const codexHomePath = await temp.make("codex-home-")
+    const workspace = await temp.make("workspace-")
+    const record = encodeRecord({ cwd: workspace })
+    await writeTranscript({
+      filePath: join(claudeHomePath, "projects", "p", "session.jsonl"),
+      contents: " ".repeat(1024 * 1024 - byteLength(record)) + record + "x\n",
+      mtimeMs: Date.parse("2026-01-01T00:00:00.000Z"),
+    })
+
+    // when
+    const result = await runScan({ claudeHomePath, codexHomePath })
+
+    // then
+    expect(result.candidates).toEqual([])
+    expect(result.truncated).toBe(true)
+  })
+
+  it("#given concurrent scans #when one read fails mid-record #then both files close and the other scan succeeds", async () => {
+    // given
+    const claudeHomePath = await temp.make("claude-home-")
+    const codexHomePath = await temp.make("codex-home-")
+    const workspace = await temp.make("workspace-")
+    await writeTranscript({
+      filePath: join(claudeHomePath, "projects", "p", "session.jsonl"),
+      contents: " ".repeat(8 * 1024) + encodeRecord({ cwd: workspace }),
+      mtimeMs: Date.parse("2026-01-01T00:00:00.000Z"),
+    })
+    const closed: Array<boolean> = []
+    const scan = (fail: boolean) =>
+      runScan({
+        claudeHomePath,
+        codexHomePath,
+        fs: {
+          ...nodeSessionHistoryFs,
+          async open(path) {
+            const file = await nodeSessionHistoryFs.open(path)
+            let reads = 0
+            return {
+              ...file,
+              async read(size) {
+                reads += 1
+                if (fail && reads === 2) throw new Error("interrupted metadata read")
+                return file.read(size)
+              },
+              async close() {
+                await file.close()
+                closed.push(fail)
+              },
+            }
+          },
+        },
+      })
+
+    // when
+    const [failed, successful] = await Promise.all([scan(true), scan(false)])
+
+    // then
+    expect(failed.candidates).toEqual([])
+    expect(successful.candidates.map((candidate) => candidate.path)).toEqual([workspace])
+    expect(closed.toSorted()).toEqual([false, true])
+  })
+
   it("#given a record ending exactly at the chunk boundary #when scanned #then reads it", async () => {
     // given
     const claudeHomePath = await temp.make("claude-home-")

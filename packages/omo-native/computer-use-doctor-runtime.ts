@@ -1,4 +1,4 @@
-import { userHomeDir } from "../utils/src/home-directory"
+import { omoHomeDir, userHomeDir } from "../utils/src/home-directory"
 import { dirname, join, resolve } from "node:path"
 import { loadOmoConfig, type OmoConfigEnv } from "@oh-my-opencode/omo-config-core"
 import {
@@ -124,8 +124,8 @@ export async function computerUseDoctorReport(input: ComputerUseDoctorInput): Pr
             version: input.version,
             host,
             allowDownload: false,
-            cacheDir: join(home, ".omo", "cache", "senpi-desktop-engine"),
-            installDir: join(home, ".omo", "engines", "senpi-desktop-engine"),
+            cacheDir: join(omoHomeDir(input.env, home), "cache", "senpi-desktop-engine"),
+            installDir: join(omoHomeDir(input.env, home), "engines", "senpi-desktop-engine"),
             locatorOptions,
           },
           probe,

@@ -1,5 +1,6 @@
-import { describe, expect, test } from "bun:test"
+import { describe, expect, onTestFinished, spyOn, test } from "bun:test"
 import { existsSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs"
+import * as fs from "node:fs/promises"
 import { dirname } from "node:path"
 
 import { temporaryHome } from "../test-support"
@@ -183,6 +184,29 @@ describe("the custody log's lock", () => {
     expect([existsSync(lock), existsSync(`${lock}.break`)]).toEqual([false, false])
   })
 
+  // Refusals stop at 100 so a waiter that never counts a retry answers "held" here instead of spinning forever.
+  test("#given a dead holder's lock that cannot be removed #then the wait ends at its patience and the lock stays", async () => {
+    const { log, lock } = lockAt(await temporaryHome(), {
+      pid: await deadPid(),
+      start: null,
+      scope: await processScope(),
+    })
+    const unlink = fs.unlink
+    let refused = 0
+    const spy = spyOn(fs, "unlink").mockImplementation(async (path) => {
+      if (path !== lock || refused >= 100) return unlink(path)
+      refused++
+      throw Object.assign(new Error("EPERM: operation not permitted, unlink"), { code: "EPERM" })
+    })
+    onTestFinished(() => spy.mockRestore())
+    const answer = await held(log, 50)
+    expect({ answer, locked: existsSync(lock), tried: refused > 0 }).toEqual({
+      answer: undefined,
+      locked: true,
+      tried: true,
+    })
+  })
+
   test("#given twenty waiters over one dead holder's lock, ten rounds #then every acquisition is distinct and exclusive", async () => {
     for (let round = 0; round < 10; round++) {
       expect({ round, ...(await contend(1)) }).toEqual({
@@ -217,6 +241,25 @@ describe("the custody log's lock", () => {
     }
     expect(await withCustodyLock(log, async () => "held", wait(200, 2000), clock)).toBe("held")
     expect(now).toBeGreaterThanOrEqual(600)
+  })
+
+  // #16623: on a loaded Windows runner the whole process stalled for over a second while twenty callers waited, and each
+  // waiter, waking past its patience on the wall clock, gave up without looking at the lock again: their `started`
+  // records went unwritten. A stall is not the holder staying; only the waiter's own retries count toward its patience.
+  test("#given a holder that stays while this process stalls past the patience #then the waiter looks again and gets the lock once it is released", async () => {
+    const { log, lock } = lockAt(await temporaryHome(), await self())
+    let now = 0
+    let sleeps = 0
+    const clock = {
+      now: () => now,
+      sleep: async (ms: number) => {
+        // The first sleep is the stall; the holder, stalled with it, releases one retry later.
+        sleeps++
+        now += sleeps === 1 ? 2500 : ms
+        if (sleeps === 2) rmSync(lock, { force: true })
+      },
+    }
+    expect(await withCustodyLock(log, async () => "held", wait(2000, 6000), clock)).toBe("held")
   })
 
   test("#given the lock held by a live process #when a sign-out runs #then it writes no record and says the audit was unavailable", async () => {

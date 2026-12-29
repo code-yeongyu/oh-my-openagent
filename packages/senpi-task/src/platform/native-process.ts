@@ -77,6 +77,7 @@ function darwinPidInfo(pid: number, flavor: number, size: number): DataView | nu
 const PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
 type Kernel32 = {
   readonly OpenProcess: (access: number, inherit: number, pid: number) => unknown
+  readonly TerminateProcess: (handle: unknown, code: number) => number
   readonly GetProcessTimes: (handle: unknown, ...times: BigUint64Array[]) => number
   readonly CloseHandle: (handle: unknown) => number
   readonly CreateToolhelp32Snapshot: (flags: number, pid: number) => unknown
@@ -91,6 +92,7 @@ function loadKernel32(): Kernel32 | null {
     kernel32 =
       (loadFfi()?.dlopen("kernel32.dll", {
         OpenProcess: { args: ["u32", "i32", "u32"], returns: "ptr" },
+        TerminateProcess: { args: ["ptr", "u32"], returns: "i32" },
         GetProcessTimes: { args: ["ptr", "ptr", "ptr", "ptr", "ptr"], returns: "i32" },
         CloseHandle: { args: ["ptr"], returns: "i32" },
         CreateToolhelp32Snapshot: { args: ["u32", "u32"], returns: "ptr" },
@@ -101,6 +103,44 @@ function loadKernel32(): Kernel32 | null {
     kernel32 = null
   }
   return kernel32
+}
+
+// Keep the original process object across EOF. The creation time of a
+// newly observed direct child must fall within this parent's lifetime.
+export function observeWindowsExit(pid: number, expected: bigint) {
+  const api = loadKernel32()
+  if (!api) return undefined
+  const handle = api.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid)
+  if (!handle) return undefined
+  const created = new BigUint64Array(1)
+  const exit = new BigUint64Array(1)
+  const times = () => api.GetProcessTimes(handle, created, exit, new BigUint64Array(1), new BigUint64Array(1))
+  if (!times() || created[0] !== expected) {
+    api.CloseHandle(handle)
+    return undefined
+  }
+  return {
+    afterExit: () => (times() ? exit[0] : undefined),
+    close: () => api.CloseHandle(handle),
+  }
+}
+
+// Check and act on the same kernel object. A PID recheck followed by a
+// separate taskkill would still leave a window for reuse.
+export function endWindowsDescendant(pid: number, expected: bigint): void {
+  const api = loadKernel32()
+  if (!api || process.platform !== "win32" || pid <= 0 || pid === process.pid) return
+  const PROCESS_TERMINATE = 0x0001
+  const handle = api.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_TERMINATE, 0, pid)
+  if (!handle) return
+  try {
+    const created = new BigUint64Array(1)
+    if (!api.GetProcessTimes(handle, created, new BigUint64Array(1), new BigUint64Array(1), new BigUint64Array(1)))
+      return
+    if (created[0] === expected) api.TerminateProcess(handle, 1)
+  } finally {
+    api.CloseHandle(handle)
+  }
 }
 
 /** FILETIME values in 100 ns units: creation, exit, kernel and user time. */

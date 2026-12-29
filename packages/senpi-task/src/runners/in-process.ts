@@ -17,6 +17,7 @@ import {
 import { discardUnstartedChildSession } from "./in-process/child-session-shutdown"
 import {
   buildChildSessionOptions,
+  createChildSessionManager,
   requireChildSessionDir,
   resolveMemberScopedToolNames,
 } from "./in-process/child-options"
@@ -29,7 +30,7 @@ import { assertPinnedModelHonoured } from "./in-process/pin-check"
 import { assertUsableSessionFile } from "./in-process/session-file-guard"
 import { sessionTailReconciliation } from "../manager/interrupted-turn"
 import { RunnerError } from "./in-process/runner-error"
-import type { ChildRetryOverride } from "./in-process/runtime-fallback-settings"
+import type { ChildProjectTrust, ChildRetryOverride } from "./in-process/runtime-fallback-settings"
 import { buildSubagentPrompt } from "./in-process/subagent-prompt"
 
 export type {
@@ -42,7 +43,7 @@ export type {
   RunnerFailure,
   RunnerOutcome,
 } from "./in-process/child-handle"
-export type { ChildRetryOverride } from "./in-process/runtime-fallback-settings"
+export type { ChildProjectTrust, ChildRetryOverride } from "./in-process/runtime-fallback-settings"
 export {
   childVisibleToolNames,
   filterSharedParentTools,
@@ -75,10 +76,14 @@ export type ChildSpec = {
   // reconcile's newestSessionPath discovers both modes identically. REQUIRED - a missing dir is a
   // typed session-create-failed, never a silent inMemory/default-dir fallback.
   readonly sessionDir: string
+  /**
+   * A background child that keeps no transcript (senpi#8850): it runs on an in-memory session, so senpi tells
+   * subprocess-backed providers to persist no session record of their own either. Such a child is never revived.
+   */
+  readonly ephemeralSession?: boolean
   readonly agentDir?: string
-  // The parent session's project-trust decision. The child's settings include the project layer
-  // only when the parent trusted it; unknown means untrusted.
-  readonly projectTrusted?: boolean
+  // The parent session's project-trust decision for the child's folder; unknown means untrusted.
+  readonly projectTrusted?: ChildProjectTrust
   readonly authStorage?: CreateAgentSessionOptions["authStorage"]
   readonly modelRegistry?: CreateAgentSessionOptions["modelRegistry"]
   readonly modelRuntime?: CreateAgentSessionOptions["modelRuntime"]
@@ -96,7 +101,7 @@ export type ChildSpec = {
   readonly retry?: ChildRetryOverride
   readonly toolAllowlist?: readonly string[]
   // Denylist mapped onto senpi's real deny field `excludeTools` (`tools:` is the allowlist and does
-  // NOT deny). Sourced from record.tool_deny (the agent definition's disallowedTools).
+  // NOT deny). Sourced from record.tool_deny (the agent's disallowedTools or the category's `false` tools).
   readonly toolDenylist?: readonly string[]
   // Ordinary task children match process mode's nested task/workpool surface. DAG/workpool/member
   // children leave this false and retain the stricter orchestration exclusion.
@@ -143,7 +148,7 @@ export type ChildSpec = {
   readonly completion?: ChildCompletionPolicy
 }
 
-export type { CreateChildSession } from "./in-process/create-child-session"
+export { defaultCreateChildSession, type CreateChildSession } from "./in-process/create-child-session"
 
 export type InProcessRunnerOptions = {
   // The parent extension's registered ToolDefinitions (same-process, same execute closures). The
@@ -232,9 +237,9 @@ export class InProcessRunner {
       const { SessionManager } = await loadSenpiBarrel()
       const options = buildChildSessionOptions({
         spec,
-        sessionManager: SessionManager.create(
-          spec.cwd,
-          requireChildSessionDir(spec),
+        sessionManager: createChildSessionManager(
+          SessionManager,
+          spec,
           spec.ownApprovalMode !== undefined
             ? {}
             : {

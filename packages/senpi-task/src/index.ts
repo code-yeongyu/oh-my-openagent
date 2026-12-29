@@ -131,6 +131,8 @@ export {
 } from "./progress"
 export { createMinimalSenpiResourceLoader } from "./senpi/minimal-resource-loader"
 export type { MinimalSenpiResourceLoaderOptions } from "./senpi/minimal-resource-loader"
+export { recheckAfterCatalogRefresh, refreshableModelCatalog } from "./senpi/catalog-refresh"
+export type { CatalogRecheckInput, RefreshableModelCatalog } from "./senpi/catalog-refresh"
 export { readSettingsDefaultRoute, resolveExplicitTaskPin, splitModelDecorators } from "./senpi/explicit-pin"
 export type {
   ExplicitPinFailure,
@@ -173,6 +175,7 @@ export {
   resolveAvailableCategoryNames,
   resolveCategory,
 } from "./category"
+export { childModelScope, type ChildScopedModel } from "./child-model-scope"
 export { withoutExcludedFallbacks, withoutExcludedSelectors } from "./manager/exclude-fallbacks"
 export { withinAllowedProviders, withoutExcludedModels } from "./model-exclusion"
 export {
@@ -201,6 +204,7 @@ export {
   childStructuralToolNames,
   childVisibleToolNames,
   createChildResourceLoader,
+  defaultCreateChildSession,
   filterSharedParentTools,
   isTaskOrTeamFamilyTool,
   mergeChildCustomTools,
@@ -212,6 +216,7 @@ export type {
   ChildSession,
   ChildSessionEvent,
   ChildSessionListener,
+  ChildProjectTrust,
   ChildSpec,
   CreateChildSession,
   DepthPolicy,
@@ -287,7 +292,6 @@ export {
   terminateRpcChild,
 } from "./runners"
 export { resolveInheritedExtensionList, selectPackageExtensionPaths } from "./runners/rpc/parent-extensions"
-export { createHostGenerationView } from "./runners/rpc-host/generation-view"
 export type { InheritedExtensions } from "./runners/rpc/parent-extensions"
 export type {
   ChildEventListener,
@@ -430,11 +434,13 @@ export type { NoticeLine, NoticeSpec, NoticeTheme, NoticeTone } from "./notice-b
 // omo-task.js/omo-member.js blobs to the pi-tui barrel.
 export { loadPiTui } from "./lazy/pi-tui"
 export { recoveryPresentation } from "./state/recovery-presentation"
+export { resolvedReasoningFields } from "./state/resolved-reasoning"
 export {
   buildCompletionDetails,
   buildCompletionMessage,
   completionMessageLines,
   createCompletionNotifier,
+  retryDelay,
   ASTRA_DAG_RUN_VERIFICATION_DIRECTIVE,
   ASTRA_DAG_VERIFICATION_DIRECTIVE,
   DAG_VERIFICATION_DIRECTIVE,
@@ -461,6 +467,7 @@ export type {
 } from "./completion"
 export {
   AgentLimitReached,
+  composeHostTaskLifecycle,
   createTaskLifecycle,
   getLifecycleDetachedRevivalRollback,
   getLifecycleReattachPorts,
@@ -475,6 +482,8 @@ export type {
   DestroyCause,
   DetachedRevivalRollbackResult,
   HostEndpointPort,
+  HostTaskLifecycleComposition,
+  HostTaskLifecycleCompositionInput,
   LifecycleDeps,
   LifecycleReattachPorts,
   ProcessSignaller,

@@ -2,6 +2,10 @@
 // First: the guards resolve this machine's own device-service dir and credential store before installHermeticHome()
 // replaces HOME and installs the hermetic in-memory store.
 import "./test-support/real-account-test-guard.preload"
+// Second: skill/agent/command discovery reads the developer's real HOME, the engine's agent dir falls back to
+// os.homedir(), and a product module may capture a home-derived path while it is imported. The per-process temp home
+// (test-hermetic-home.ts) is installed before any product module below is evaluated (#16885).
+import "./test-support/hermetic-home.preload"
 import { afterEach, beforeEach, mock, setDefaultTimeout } from "bun:test"
 import { rmSync } from "node:fs"
 import { join } from "node:path"
@@ -17,7 +21,6 @@ import { installModuleMockLifecycle } from "./packages/omo-opencode/src/testing/
 import { ensureVendoredLspDaemonBuilt } from "./script/ensure-vendored-lsp-daemon"
 import { installEnvironmentIntegrityCheck } from "./test-support/environment-integrity"
 import { installPostHogTestGuard } from "./test-support/posthog-test-guard"
-import { installHermeticHome } from "./test-hermetic-home"
 import { memoryGitEnvironment } from "./packages/memory-core/src/git/exec-environment"
 import { resetTestDeadline } from "./test-support/test-deadline"
 
@@ -46,9 +49,6 @@ await import("./packages/omo-senpi/test-support/refusal-texts.preload")
 // runs get this value; a file that needs more still sets its own budget.
 setDefaultTimeout(process.platform === "win32" ? 30_000 : 20_000)
 
-// Skill/agent/command discovery reads the developer's real HOME, and the engine's agent dir falls
-// back to os.homedir(). Both point at one per-process temp home; see test-hermetic-home.ts.
-installHermeticHome()
 delete process.env.OPENCODE_SERVER_PASSWORD
 // An agent-launched shell exports senpi's OSC 7577 resume token. The compiled entry's first import is senpi's resume
 // startup, which re-execs the running image in the same pid when it sees the token: in a test process that replaces the
@@ -75,6 +75,7 @@ process.env.OMO_TEST_RUN = "1"
 let isGlobalMockCleanup = false
 const { restoreModuleMocks } = installModuleMockLifecycle(mock, {
   shouldPreserveActiveMocksOnRestore: () => isGlobalMockCleanup,
+  restoreKeepsModuleMocks: true,
   registerGlobalRestore: true,
 })
 let environmentSnapshot: NodeJS.ProcessEnv = { ...process.env }

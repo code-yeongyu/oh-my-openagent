@@ -1,36 +1,25 @@
-# delegate-core — Delegate Model Selection + Retry Guidance (Core)
+# delegate-core - Delegate Model Selection and Retry Guidance (Core)
 
-**Generated:** 2026-08-24 / f3642fcda
+Two pure functions for the `task`/delegate tool, with no state or IO and every dependency injected:
 
-## OVERVIEW
+- `resolveModelForDelegateTask` (`src/model-selection.ts`) picks the model for a category or agent delegation.
+- `detectDelegateTaskError` (`src/retry-patterns.ts`) and `buildRetryGuidance` (`src/retry-guidance.ts`) recognize a failed `task()` call by its error text and build the corrective hint. Changing an error message in a task tool can break a pattern here.
 
-Two harness-neutral primitives for the `task`/delegate tool: (1) resolve which model a category/agent delegation should run on, with a multi-step fallback chain; (2) detect common `task()` invocation errors and build corrective retry guidance. Purely functional — zero state, zero IO, all deps injected. Package: `@oh-my-opencode/delegate-core`.
+Consumers: `omo-opencode` (`src/tools/delegate-task/`, `src/hooks/delegate-task-retry/`), `senpi-task` (category and agent resolution) and `omo-senpi` (`src/components/model-profile/`). Codex does not use it.
 
-## PUBLIC API (`src/index.ts` barrel)
+## Resolution order
 
-| Module | Key exports |
-|--------|-------------|
-| `model-selection.ts` | `resolveModelForDelegateTask(input, deps)`; types `DelegateFallbackEntry`, `DelegateModelResolutionInput/Result/Deps` |
-| `retry-patterns.ts` | `detectDelegateTaskError(output)`, `DELEGATE_TASK_ERROR_PATTERNS` (9 entries) |
-| `retry-guidance.ts` | `buildRetryGuidance(errorInfo)` — fix hint + available options + example call |
-
-### Resolution order (`resolveModelForDelegateTask`)
-
-1. user model override (promote first reachable `userFallbackModels` if unreachable) → 2. **skip sentinel** if caches cold (`{skipped: true}`) → 3. category default model (user-set returned as-is, else fuzzy-matched) → 4. user `fallback_models` array → 5. hardcoded `fallbackChain` (per-entry providers, exact-then-fuzzy) → 6. system default → 7. `undefined`.
-
-### Recognized error patterns (9)
-
-`missing_run_in_background`, `missing_load_skills`, `mutual_exclusion`, `missing_category_or_agent`, `unknown_category`, `empty_agent`, `unknown_agent`, `primary_agent`, `unknown_skills`.
-
-## DEPENDENCIES & CONSUMERS
-
-- **Depends on:** `@oh-my-opencode/model-core` (`fuzzyMatchModel`, `normalizeModel`, `parseModelString`, `parseVariantFromModelID`, `transformModelForProvider`).
-- **Consumed by** (no Codex consumer): `packages/omo-opencode` (`src/tools/delegate-task/model-selection.ts` wires cache + logger deps; `hooks/delegate-task-retry/{patterns,guidance}.ts` re-export retry behavior) and `packages/senpi-task` (category resolver, category/agent fallback chains, `manager/types.ts`, `model-chain.ts` import `resolveModelForDelegateTask` + `DelegateFallbackEntry`). `packages/omo-senpi` declares the dep and uses the fallback-entry type in tests only.
+1. The user's model override. If it is unreachable, the first reachable `userFallbackModels` entry.
+2. `{ skipped: true }` when no model or provider cache exists yet.
+3. The category default: returned as is when the user configured it, otherwise matched against the available models.
+4. The user's `fallback_models`.
+5. The `fallbackChain`, rung by rung, on the providers each rung lists.
+6. The system default, then `undefined`.
 
 ## NOTES
 
-- **Cold-cache `skipped` sentinel:** when `availableModels` AND `connectedProviders` caches are both empty, resolution defers — caller waits for the model cache rather than picking wrong.
-- **`-high` models** are matched on their base model exactly, never fuzzy-downgraded to a non-high variant.
+- **Cold-cache `skipped` sentinel:** the caller must wait for the model cache instead of picking a model.
+- **`-high` category defaults** are never downgraded: when only the base model matches, the `-high` id is returned.
 - **Variant propagation:** a matched `DelegateFallbackEntry`'s variant flows through to the result.
-- **Fallback-chain provider shaping:** each entry's model passes through `transformModelForProvider` before exact matching, so provider-prefixed IDs (e.g. Vercel `openai/gpt-5.6-sol`) resolve on the owning entry. A rung resolves only on the providers it lists (#9146): a gateway re-publishing the model (`openrouter/anthropic/claude-opus-5.5`) or any other unlisted provider is never selected. `allowUnlistedProviders: true` opts back into cross-provider fuzzy matching for callers whose rungs are the user's own selection (the omo-senpi `model_profile` matcher); that step skips providers holding a later dedicated rung for the same model, so the earlier variant is kept.
-- Parent: [`packages/AGENTS.md`](../AGENTS.md).
+- **Fallback-chain provider shaping:** each entry's model passes through `transformModelForProvider` before exact matching, so provider-prefixed IDs (e.g. Vercel `openai/gpt-5.6-sol`) resolve on the owning entry. A rung resolves only on the providers it lists (#9146): a gateway re-publishing the model (`openrouter/anthropic/claude-opus-5.6`) or any other unlisted provider is never selected. `allowUnlistedProviders: true` opts back into cross-provider fuzzy matching for callers whose rungs are the user's own selection (the omo-senpi `model_profile` matcher); that step skips providers holding a later dedicated rung for the same model, so the earlier variant is kept.
+- **Family rungs follow new releases (#16240):** a builtin rung or category default that names the latest member of a family resolves to the newest member its provider lists. Pass `literalRungs: true` for chains built from the user's own selection, which must stay on the exact model named.

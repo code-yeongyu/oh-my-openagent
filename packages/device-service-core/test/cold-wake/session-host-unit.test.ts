@@ -6,24 +6,35 @@ import { join } from "node:path"
 import {
   ColdWakeUnitError,
   launchdSessionHostPlist,
-  SESSION_HOST_LAUNCHD_LABEL,
-  SESSION_HOST_SYSTEMD_UNIT,
   SessionHostLaunch,
   systemdSessionHostUnit,
 } from "../../src/cold-wake/session-host-unit.ts"
+import { deviceServiceUnitNames } from "../../src/instance-names.ts"
 
 // omo#13594: the unit files are a platform contract. The unit is always on beside the device service, which also starts it
-// by these fixed names for a cold wake, and it runs exactly the omo binary with `daemon run --pinned` for the registered
+// by these names for a cold wake (the default instance's fixed ones, another instance's suffixed, omo#16914), and it runs exactly the omo binary with `daemon run --pinned` for the registered
 // agent dir, nothing a caller can widen.
 
 const AGENT_DIR = "/home/u/.omo/agent"
 
 describe("the cold-wake unit names", () => {
-  test("are fixed and pass the device service's table rules (a .service unit, a label not starting with -)", () => {
-    expect(SESSION_HOST_SYSTEMD_UNIT).toBe("omo-session-host.service")
-    expect(SESSION_HOST_LAUNCHD_LABEL).toBe("ai.omo.session-host")
-    expect(SESSION_HOST_SYSTEMD_UNIT).toMatch(/^[A-Za-z0-9][A-Za-z0-9@._-]{0,119}\.service$/)
-    expect(SESSION_HOST_LAUNCHD_LABEL).toMatch(/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/)
+  const home = { platform: "linux" as const, env: {}, home: "/home/u" }
+  const fixed = deviceServiceUnitNames("/home/u/.omo/device-service", home)
+  const instance = deviceServiceUnitNames("/srv/omo-instances/a/device-service", home)
+
+  test("are the default instance's fixed names", () => {
+    expect([fixed.sessionHostSystemdUnit, fixed.sessionHostLaunchdLabel]).toEqual([
+      "omo-session-host.service",
+      "ai.omo.session-host",
+    ])
+  })
+
+  test.each([
+    ["the default instance", fixed],
+    ["another instance", instance],
+  ])("of %s pass the device service's table rules (a .service unit, a label not starting with -)", (_, units) => {
+    expect(units.sessionHostSystemdUnit).toMatch(/^[A-Za-z0-9][A-Za-z0-9@._-]{0,119}\.service$/)
+    expect(units.sessionHostLaunchdLabel).toMatch(/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/)
   })
 })
 
@@ -154,7 +165,7 @@ describe("the launchd LaunchAgent", () => {
       agentDir: "/Users/u/.omo/agent",
       path: "/opt/homebrew/bin:/usr/bin",
     })
-    expect(launchdSessionHostPlist(launch)).toBe(`<?xml version="1.0" encoding="UTF-8"?>
+    expect(launchdSessionHostPlist(launch, "ai.omo.session-host")).toBe(`<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
@@ -187,7 +198,7 @@ describe("the launchd LaunchAgent", () => {
 
   test("escapes XML in every value", () => {
     const launch = SessionHostLaunch.from({ omoBin: "/a&b/<omo>", execPath: "/a&b/<omo>", agentDir: '/d/"q"' })
-    const plist = launchdSessionHostPlist(launch)
+    const plist = launchdSessionHostPlist(launch, "ai.omo.session-host")
     expect(plist).toContain("<string>/a&amp;b/&lt;omo&gt;</string>")
     expect(plist).toContain("<string>/d/&quot;q&quot;</string>")
   })

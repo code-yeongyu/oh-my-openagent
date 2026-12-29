@@ -72,13 +72,18 @@ function verify(merge: string): number {
   }
 }
 
-/** The release stamp a landing merges as its second parent: a commit whose diff from its own pin is a stamp. */
+/**
+ * The release stamp a landing merges as its second parent: a commit whose diff from its own pin is a stamp and moves the
+ * release version. The version bump, not a schema write, is what makes it a stamp: a release whose schema source did not
+ * change since the last one leaves the schemas alone, and its landing still keeps them (v5.1.111, #16746). An empty or
+ * prose-only diff passes stampRefusals but moves no version.
+ */
 function landedStamp(head: string): string | undefined {
   const [, , stamp, ...extra] = git(["rev-list", "--parents", "-n", "1", head]).trim().split(" ")
   if (stamp === undefined || extra.length > 0) return undefined
   const pin = git(["rev-parse", `${stamp}^1`]).trim()
-  const wroteSchemas = git(["diff", "--name-only", pin, stamp, "--", ...RELEASE_SCHEMA_FILES]).trim() !== ""
-  return wroteSchemas && stampRefusals(pin, stamp).length === 0 ? stamp : undefined
+  const version = (commit: string): unknown => JSON.parse(git(["show", `${commit}:package.json`])).version
+  return version(pin) !== version(stamp) && stampRefusals(pin, stamp).length === 0 ? stamp : undefined
 }
 
 const [merge] = process.argv.slice(2)

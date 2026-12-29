@@ -14,8 +14,9 @@ import { type NamedProcess, processScope, processStart, processState } from "./p
 // - when it was written in another scope, or its holder's scope or start identity could not be read (unknown), and it is
 //   older than FOREIGN_SCOPE_BREAK_AGE_MS (a hold lasts milliseconds), or
 // - when it names no holder (a crash inside the take) and is older than HOLDERLESS_BREAK_AGE_MS.
-// A live holder in this scope is never broken. A wait ends PATIENCE_MS after the holder last changed and never later than
-// WAIT_CAP_MS: a holder that stays costs one patience, a queue that keeps moving is not starved.
+// A live holder in this scope is never broken. A wait ends after PATIENCE_MS of its own retries with the holder unchanged,
+// and never later than WAIT_CAP_MS on the clock: a holder that stays costs one patience, a queue that keeps moving is not
+// starved, and a stall of this whole process (a loaded Windows runner, #16623) is not counted as the holder staying.
 
 const PATIENCE_MS = 2000
 const WAIT_CAP_MS = 6000
@@ -46,7 +47,12 @@ function holderOf(text: string): NamedProcess | undefined {
 }
 
 const readHolder = (path: string) => readFile(path, "utf8").catch(() => undefined)
-const drop = (path: string) => unlink(path).catch(() => undefined)
+/** Whether `path` is gone: removed here, or already absent. */
+const drop = (path: string) =>
+  unlink(path).then(
+    () => true,
+    (error: NodeJS.ErrnoException) => error.code === "ENOENT",
+  )
 
 async function breakable(path: string, text: string | undefined): Promise<boolean> {
   if (text === undefined) return false
@@ -74,8 +80,8 @@ async function breakIfBreakable(lockPath: string, seen: string | undefined): Pro
   }
   try {
     if (!(await breakable(lockPath, await readHolder(lockPath)))) return false
-    await drop(lockPath)
-    return true
+    // A lock that cannot be removed is still held: the waiter counts a retry instead of starting over.
+    return await drop(lockPath)
   } finally {
     await drop(breakPath)
   }
@@ -114,7 +120,9 @@ export async function withCustodyLock<T>(
   const t = clock?.now ?? Date.now
   const started = t()
   let holder: string | undefined
-  let changed = started
+  // Patience is the time this waiter spent retrying, RETRY_MS per retry; the clock bounds only the whole wait.
+  let retried = 0
+  let changed = 0
   for (;;) {
     let seen = await readHolder(lockPath)
     // Another waiter won the free lock and, when its hold is short, released it before this read: the lock is absent
@@ -129,13 +137,13 @@ export async function withCustodyLock<T>(
       })
     }
     if (await breakIfBreakable(lockPath, seen)) continue
-    const now = t()
     if (moved || seen !== holder) {
       holder = seen
-      changed = now
+      changed = retried
     }
-    if (now - changed >= wait.patienceMs || now - started >= wait.capMs) return undefined
+    if (retried - changed >= wait.patienceMs || t() - started >= wait.capMs) return undefined
     await (clock?.sleep ?? delay)(RETRY_MS)
+    retried += RETRY_MS
   }
   try {
     return await action()

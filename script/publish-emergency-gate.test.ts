@@ -100,7 +100,7 @@ describe("emergency wiring", () => {
   })
 
   test("publishes the emergency stamp from hotfix/v<version> and passes the admission to the child", () => {
-    expect(step("prepare-release-state", "Scan the emergency delta for secrets").if).toContain(
+    expect(step("generate-release-state", "Scan the emergency delta for secrets").if).toContain(
       "steps.emergency.outputs.source_sha != ''",
     )
     const dispatch =

@@ -1,3 +1,4 @@
+import { RecallCorpusCache } from "@oh-my-opencode/memory-core"
 import { describe, expect, test } from "bun:test"
 
 import { MEMORY_EXPANSION_BOUNDS } from "./memory"
@@ -227,6 +228,42 @@ describe("memory tool search with query expansion", () => {
         expansion_fallback: expect.any(String),
         results: [{ path: "notes/deploy.md" }],
       })
+    }
+  })
+
+  test("#given note text whose file went away #when the tool searches or reads #then it loads the notes again and answers", async () => {
+    const root = await tempRoot()
+    const repo = await memoryRepo()
+    await commitMemory(
+      repo,
+      "notes/deploy.md",
+      "Deploy with bun build before tagging a release.",
+      "Release deploy steps",
+    )
+    for (const args of [
+      { operation: "search", query: "deploy" },
+      { operation: "read", path: "notes/deploy.md" },
+    ]) {
+      const cache = new RecallCorpusCache()
+      const load = cache.loadForRanking.bind(cache)
+      let loads = 0
+      cache.loadForRanking = async (from) => {
+        const corpus = await load(from)
+        loads += 1
+        if (loads > 1) return corpus
+        const lost = {
+          path: "notes/deploy.md",
+          description: "Release deploy steps",
+          get body(): string {
+            throw Object.assign(new Error("gone"), { name: "RecallTextLostError" })
+          },
+        }
+        return { ...corpus, documents: [lost] }
+      }
+      const h = harness({ workspaceRoot: root, repo, cache })
+
+      expect(textOf(await h.call("memory", args))).toContain("before tagging a release")
+      expect(loads).toBe(2)
     }
   })
 })

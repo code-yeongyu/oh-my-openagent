@@ -1,6 +1,6 @@
 import { describe, expect, spyOn, test } from "bun:test"
 import { OmoConfigSchema, OmoTaskSettingsSchema } from "@oh-my-opencode/omo-config-core"
-import { mapOmoConfigAgents, RpcProcessRunner } from "@oh-my-opencode/senpi-task"
+import { mapOmoConfigAgents, RpcProcessRunner, type ChildModelRegistry } from "@oh-my-opencode/senpi-task"
 
 import { buildRespawnRunner } from "./engine-runners"
 import { createTaskChildPlanner } from "./planner"
@@ -90,8 +90,11 @@ describe("task.allowedProviders on a revived process child", () => {
       return Promise.reject(stopped)
     })
     try {
+      // The revived child is scoped to the parent registry's listed models (omo#16712), so the runtime carries one.
+      const runtime = new TaskRuntimeContext("/project")
+      runtime.captureFrom({ modelRegistry: registry as unknown as ChildModelRegistry })
       const runner = buildRespawnRunner({
-        runtime: new TaskRuntimeContext("/project"),
+        runtime,
         sharedParentTools: () => [],
         settings: OmoTaskSettingsSchema.parse({ process_runner: "child-process" }),
         platform: "darwin",

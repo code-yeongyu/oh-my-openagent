@@ -14,6 +14,6 @@ type SendAnswer = { readonly kind: "error"; readonly error: ThreadToolFailure } 
 export const undispatched = (result: SendAnswer): boolean =>
   result.kind === "error" &&
   (result.error.code === "overloaded" ||
-    result.error.code === "host_unavailable" ||
+    result.error.code === "device_unavailable" ||
     result.error.code === "not_resumable") &&
   UNDISPATCHED.has(String(result.error.details?.["reason"]))
