@@ -46,11 +46,11 @@ export class OverlayfsBackend implements IsolationBackend {
     await this.mount(lower, ctx.baseDir)
     await markStarted(ctx.baseDir, this.kind, { lower })
   }
-  private async unmount(merged: string) {
+  private async unmount(merged: string, ...how: string[]) {
     if (!(await this.io.mounted(merged))) return
     let message = ""
     for (let attempt = 0; attempt < 3; attempt++) {
-      const result = await this.io.run(["fusermount3", "-u", merged])
+      const result = await this.io.run(["fusermount3", "-u", ...how, merged])
       if (!result.code) return
       message = result.stderr
     }
@@ -73,7 +73,9 @@ export class OverlayfsBackend implements IsolationBackend {
     }
   }
   async stop(merged: string) {
-    await this.unmount(merged)
+    // Detached, as a process the child left in it (the kernel of its eval tool) keeps the mount busy. That process keeps
+    // its view, and the mount ends with it. The folder is no mount from here on, so nothing is deleted through it.
+    await this.unmount(merged, "-z")
     await rm(dirname(merged), { recursive: true, force: true })
   }
 }

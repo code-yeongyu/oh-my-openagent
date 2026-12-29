@@ -82,6 +82,42 @@ test.skipIf(!btrfsRoot || !overlay)("fs-integration overlayfs publication and te
   roundtrip(btrfsRoot!, "overlayfs"),
 )
 
+test.skipIf(!ext4Root || !overlay)(
+  "fs-integration overlayfs teardown while a process still works in the clone",
+  async () => {
+    const base = await mkdtemp(join(ext4Root!, "overlay-busy-")),
+      lower = join(base, "repo"),
+      homeDir = join(base, "home")
+    await mkdir(lower)
+    await mkdir(homeDir)
+    await writeFile(join(lower, "file"), "source")
+    const options = { repoRoot: lower, homeDir, id: "busy", preferred: "overlayfs" as const }
+    const handle = await ensureIsolation({ ...options, backends: [new OverlayfsBackend()] })
+    // Like the kernel of a child's eval tool: it works in the clone, and may write there after the work was collected.
+    const script = "echo ready; read go; echo late > file; echo new > late; echo written; read stop"
+    const child = Bun.spawn(["sh", "-c", script], { cwd: handle.mergedDir, stdin: "pipe", stdout: "pipe" })
+    const said = child.stdout.getReader()
+    const next = async () => new TextDecoder().decode((await said.read()).value).trim()
+    expect(await next()).toBe("ready")
+    try {
+      await cleanupIsolation(handle)
+      expect(child.exitCode).toBeNull()
+      expect(await runtime.mounted(handle.mergedDir)).toBe(false)
+      child.stdin.write("go\n")
+      await child.stdin.flush()
+      expect(await next()).toMatch(/written|^$/)
+      // What it writes now reaches neither the source nor the place of the clone.
+      expect(await readdir(lower)).toEqual(["file"])
+      expect(await readFile(join(lower, "file"), "utf8")).toBe("source")
+      await expect(access(handle.baseDir)).rejects.toThrow()
+    } finally {
+      child.kill()
+      await child.exited
+      await rm(base, { recursive: true, force: true })
+    }
+  },
+)
+
 test.skipIf(!ext4Root)("fs-integration ext4 probe rejects EOPNOTSUPP", async () => {
   const lower = await mkdtemp(join(ext4Root!, "reflink-unsupported-"))
   try {
