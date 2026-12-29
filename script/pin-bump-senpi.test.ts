@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, test } from "bun:test"
 import { spawnSync } from "node:child_process"
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
-import { join } from "node:path"
+import { dirname, join } from "node:path"
 import {
   assertSenpiLockIntegrity,
   assertPublishedIntegrity,
@@ -209,33 +209,59 @@ describe("REG-016 atomic Senpi pin bump", () => {
     expect(green.status).toBe(0)
     expect(`${green.stdout}${green.stderr}`).toContain("3 pass")
   })
-  test("the bot can re-record a stale build when the PR already updated every pin", () => {
+  test("the bot can re-record from a clean artifact tree when the PR already updated every pin", () => {
     const { root, scripts, qa, golden } = fixture()
     const version = "2026.12.19-13"
     const manifest = {
       name: "pin-replay",
       workspaces: ["engine"],
       devDependencies: { "@code-yeongyu/senpi": version },
-      scripts: { "pin-bump:senpi": "node script/pin-bump-senpi.mjs", "bundle-inputs:check": "node check.mjs" },
+      scripts: {
+        "pin-bump:senpi": "node script/pin-bump-senpi.mjs",
+        "build:senpi-plugin": "node build.mjs",
+        "bundle-inputs": "node trace.mjs",
+        "bundle-inputs:check": "node trace.mjs --check",
+      },
     }
     const pinned = JSON.stringify(manifest, null, 2) + "\n"
     writeFileSync(join(root, "package.json"), pinned)
-    // Only the regeneration, its check and two recording endpoints are stand-ins. Bun installs this local workspace.
+    // Build, trace, and recording stand-ins exercise the CLI wiring. Bun installs the real local workspace.
     const engine = join(root, "engine")
     mkdirSync(join(engine, "dist/bundle"), { recursive: true })
     writeFileSync(join(engine, "package.json"), JSON.stringify({ name: "@code-yeongyu/senpi", version }))
     writeFileSync(join(engine, "dist/bundle/runtime-manifest.json"), '{"buildId":"installed"}\n')
     rmSync(join(root, "node_modules"), { recursive: true })
     mkdirSync(join(scripts, "sdk-parity"))
-    for (const path of [
-      join(scripts, "regenerate-generated.ts"),
-      join(root, "check.mjs"),
-      join(qa, "fused-equivalence-e2e.mjs"),
-      join(scripts, "sdk-parity/scenario-run.ts"),
+    const temporary = join(root, "tmp")
+    mkdirSync(temporary)
+    const defaultTrace = join(temporary, "omo-bundle-inputs.json")
+    writeFileSync(defaultTrace, "unrelated trace")
+    for (const [path, body] of [
+      [join(scripts, "regenerate-generated.ts"), ""],
+      [
+        join(root, "build.mjs"),
+        `writeFileSync("plugin", readFileSync("node_modules/@code-yeongyu/senpi/dist/bundle/runtime-manifest.json"))`,
+      ],
+      [
+        join(qa, "fused-equivalence-e2e.mjs"),
+        `assert.equal(JSON.parse(readFileSync("plugin", "utf8")).buildId, "installed")`,
+      ],
+      [join(scripts, "sdk-parity/scenario-run.ts"), ""],
+      [
+        join(root, "trace.mjs"),
+        `const [flag, output] = process.argv.slice(2)
+assert.equal(flag, "--output")
+writeFileSync(output, readFileSync("plugin"))
+writeFileSync("trace-path", output)`,
+      ],
     ]) {
       writeFileSync(
         path,
-        `import { appendFileSync } from "node:fs"; import { basename } from "node:path"; appendFileSync("steps", basename(import.meta.filename) + "\\n")`,
+        `import assert from "node:assert/strict"
+import { appendFileSync, readFileSync, writeFileSync } from "node:fs"
+import { basename } from "node:path"
+${body}
+appendFileSync("steps", basename(import.meta.filename) + "\\n")`,
       )
     }
     const git = (...args: string[]) => spawnSync("git", args, { cwd: root, encoding: "utf8" })
@@ -249,15 +275,23 @@ describe("REG-016 atomic Senpi pin bump", () => {
         SENPI_EQ_LSP_DIR: root,
         SENPI_EQ_EVIDENCE_DIR: root,
         BUN_CONFIG_REGISTRY: "http://127.0.0.1:1",
+        TMPDIR: temporary,
+        TMP: temporary,
+        TEMP: temporary,
       },
     })
     expect(replay.status, replay.stderr).toBe(0)
     expect(readFileSync(join(root, "steps"), "utf8").trim().split("\n")).toEqual([
       "regenerate-generated.ts",
+      "build.mjs",
       "fused-equivalence-e2e.mjs",
       "scenario-run.ts",
-      "check.mjs",
+      "trace.mjs",
     ])
+    const tracePath = readFileSync(join(root, "trace-path"), "utf8")
+    expect(dirname(dirname(tracePath))).toBe(temporary)
+    expect(existsSync(dirname(tracePath))).toBe(false)
+    expect(readFileSync(defaultTrace, "utf8")).toBe("unrelated trace")
     expect(readFileSync(join(root, "package.json"), "utf8")).toBe(pinned)
     expect(git("diff", "--name-only").stdout.trim()).toBe(
       "packages/omo-senpi/scripts/qa/fused-equivalence-golden/runtime-build.json",
