@@ -234,19 +234,6 @@ impl Consent {
         self.admit_app(app)
     }
 
-    /// Consent for a window-targeted read: the denied-app table and the scope refuse it exactly
-    /// as an exec (a desktop or display read is not app-scoped). A stop and a changed binary only
-    /// keep input out: after either, looking is how the agent learns what became of the window.
-    ///
-    /// # Errors
-    /// `app_scope` or `denied_app`, with nothing returned.
-    pub fn admit_read(&self, app: Option<&AppTarget>) -> Result<(), Denial> {
-        app.map_or(Ok(()), |app| {
-            self.refuse_denied(app)?;
-            self.refuse_outside_scope(app)
-        })
-    }
-
     fn admit_app(&self, app: Option<&AppTarget>) -> Result<Admission, Denial> {
         let Some(app) = app else {
             return Ok(Admission { binding: None });

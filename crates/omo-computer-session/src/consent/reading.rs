@@ -3,10 +3,25 @@
 
 use omo_computer_core::backend::{Refusal, WindowFilter};
 
-use super::AppTarget;
+use super::{AppTarget, Consent, Denial};
 use crate::grant::is_global_target;
 use crate::liveness::WINDOW_NOT_FOUND;
 use crate::Session;
+
+impl Consent {
+    /// Consent for a window-targeted read: the denied-app table and the scope refuse it exactly
+    /// as an exec (a desktop or display read is not app-scoped). A stop and a changed binary only
+    /// keep input out: after either, looking is how the agent learns what became of the window.
+    ///
+    /// # Errors
+    /// `app_scope` or `denied_app`, with nothing returned.
+    pub fn admit_read(&self, app: Option<&AppTarget>) -> Result<(), Denial> {
+        app.map_or(Ok(()), |app| {
+            self.refuse_denied(app)?;
+            self.refuse_outside_scope(app)
+        })
+    }
+}
 
 impl Session {
     /// Starts a request: what the host allows is read again, so an earlier answer never stands for it.
