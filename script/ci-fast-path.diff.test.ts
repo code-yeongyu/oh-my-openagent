@@ -37,10 +37,24 @@ test("hosted ci-mode sees a platform branch even when Git attributes mark the fi
   expect(hostedMode(dir, head, ["module.ts"])).toMatchObject({ macosMatrix: true, windowsMatrix: true })
 })
 
-test("hosted ci-mode probes the checkout when a listed file yields no diff", () => {
+test("hosted ci-mode selects both platforms when a listed file yields no diff", () => {
   const { dir, head } = repoWithChange("other.ts")
   writeFileSync(join(dir, "module.ts"), branch)
   expect(hostedMode(dir, head, ["module.ts"])).toMatchObject({ macosMatrix: true, windowsMatrix: true })
+})
+
+test.each([
+  { metadata: { bin: { cli: "cli.js" } }, macos: false, windows: false },
+  { metadata: { os: "darwin" }, macos: true, windows: false },
+  { metadata: { cpu: ["arm64"] }, macos: true, windows: true },
+])("hosted ci-mode follows a newly added Bun package with $metadata", ({ metadata, macos, windows }) => {
+  // given a new lockfile with Bun's trailing commas
+  const lock = `{"packages":{"tool":["tool@1","",${JSON.stringify(metadata)},"sha512-x"],},}\n`
+  const { dir, head } = repoWithChange("bun.lock", lock)
+  // when the hosted command reads the literal file from Git
+  const mode = hostedMode(dir, head, ["bun.lock"])
+  // then only affected platforms run
+  expect(mode).toMatchObject({ runTests: true, macosMatrix: macos, windowsMatrix: windows })
 })
 
 test("hosted ci-mode runs both platforms when git lists no changed paths", () => {
