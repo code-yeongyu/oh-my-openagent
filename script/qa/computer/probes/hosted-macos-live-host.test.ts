@@ -17,8 +17,10 @@ function answer(name: string, report: unknown) {
 describe("a probe helper call", () => {
   test("that refused to post because the console was lost ends the probe instead of being graded", () => {
     const facts = { readable: true, onConsole: false, loginDone: true, screenLocked: false }
-    expect(answer("lost", { kind: "console_lost", input: "pointer", console: facts })).toThrow(
-      "console lost before a pointer post: its login session does not hold the console; no further input is posted",
+    expect(
+      answer("lost", { kind: "console_lost", input: "pointer", console: facts, mayBeDown: ["left mouse button"] }),
+    ).toThrow(
+      "console lost before a pointer post: its login session does not hold the console; may still be down: left mouse button; no further input is posted",
     )
   })
 

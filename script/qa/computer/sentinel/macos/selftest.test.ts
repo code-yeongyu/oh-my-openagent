@@ -5,6 +5,7 @@ import { join } from "node:path"
 
 import { PLANT_NOUN } from "../selftest-judge.ts"
 import { Helper } from "./helper.ts"
+import { type DisplayPower, restingDisplay } from "./hidden-space.ts"
 import { runSelfTest } from "./selftest.ts"
 import type { MacSession } from "./session.ts"
 
@@ -28,9 +29,9 @@ for await (const line of console) {
   if (command === "type") emit({ kind: "typed", index: 0, char: "a" })
   if (command === "start") {
     emit({ kind: "start" })
-    emit({ kind: "console_lost", input: "key", console: facts(false) })
+    emit({ kind: "console_lost", input: "key", console: facts(false), mayBeDown: [] })
   }
-  if (command === "hover-top") emit({ kind: "console_lost", input: "pointer", console: facts(false) })
+  if (command === "hover-top") emit({ kind: "console_lost", input: "pointer", console: facts(false), mayBeDown: [] })
 }
 `
 
@@ -52,7 +53,13 @@ const DEAF = `exec 0<&-
 echo '{"ctl":"console","console":{"readable":true,"onConsole":false,"loginDone":true,"screenLocked":false}}'
 exec sleep 60`
 
-async function selfTest(held: "held" | "lost" | "deaf", setUpSpaces: (session: MacSession) => Promise<string>) {
+const AWAKE: DisplayPower = { sleep: async () => {}, wake: async () => {} }
+
+async function selfTest(
+  held: "held" | "lost" | "deaf",
+  setUpSpaces: (session: MacSession) => Promise<string>,
+  display = AWAKE,
+) {
   const journal = join(dir, `${crypto.randomUUID()}.log`)
   appendFileSync(journal, "")
   const fake = (role: string): string => {
@@ -78,6 +85,7 @@ async function selfTest(held: "held" | "lost" | "deaf", setUpSpaces: (session: M
       calibrationTrials: 1,
       latencyFile: join(dir, "latency.json"),
       setUpSpaces,
+      display,
     })
     const lines = log.mock.calls.map((call) => call.join(" "))
     return { outcome, lines, journal: readFileSync(journal, "utf8").trim().split("\n") }
@@ -151,6 +159,38 @@ describe.skipIf(process.platform === "win32")("the self-test and the console", (
       "sentinel: console lost before a pointer post: its login session does not hold the console; no further input is posted",
     ])
     expect(journal.filter((line) => line.startsWith("typist"))).toEqual(["typist --console"])
+  })
+
+  test("a display still going to sleep when the console is lost is awake again before the run ends", async () => {
+    const asleep = Promise.withResolvers<void>()
+    const power: string[] = []
+    const resting = restingDisplay({
+      sleep: () => asleep.promise.then(() => void power.push("asleep")),
+      wake: async () => {
+        power.push("waking")
+        await new Promise((resolve) => setImmediate(resolve))
+        power.push("awake")
+      },
+    })
+    const display = {
+      sleep: resting.sleep,
+      wake: () => {
+        const woken = resting.wake()
+        asleep.resolve()
+        return woken
+      },
+    }
+    const { outcome } = await selfTest(
+      "held",
+      async (session) => {
+        void display.sleep()
+        session.planter?.send("hover-top")
+        return new Promise<string>(() => {})
+      },
+      display,
+    )
+    expect(outcome.exitCode).toBe(2)
+    expect(power).toEqual(["asleep", "waking", "awake"])
   })
 
   test("a setup step that ends after the console was lost starts no further helper", async () => {

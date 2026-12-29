@@ -1,6 +1,14 @@
-import { type ConsoleFacts, ConsoleLostError, isConsoleFacts, OffConsoleError, offConsoleCause } from "../console.ts"
+import {
+  type ConsoleFacts,
+  type ConsoleLoss,
+  ConsoleLostError,
+  isConsoleFacts,
+  OffConsoleError,
+  offConsoleCause,
+} from "../console.ts"
 import type { DesktopSnapshot } from "../observation.ts"
 import { isFailedFinalRead, LANDING_MS, parseEvents, type SentinelEvent } from "../summary.ts"
+import { Act } from "./act.ts"
 import { type ControlLine, Helper } from "./helper.ts"
 
 // A recording session on a macOS QA desktop: the typist (the synthetic user), the recorder watching it, and for the
@@ -19,8 +27,11 @@ type SessionOptions = {
   readonly helpers: HelperPaths
   readonly targetPids: readonly number[]
   readonly withPlanter: boolean
-  readonly beforeTypist?: (session: MacSession) => Promise<void>
+  /** May answer how to take its change of the desktop back; that is done when the session then fails to open. */
+  readonly beforeTypist?: (session: MacSession) => Promise<WayBack | undefined>
 }
+
+export type WayBack = () => Promise<void>
 
 /** Whether the synthetic user types through a segment. A foreground lease ends at the user's first key. */
 type User = "typing" | "idle"
@@ -54,8 +65,10 @@ export class MacSession {
   private readonly protocolFaults: string[] = []
   private readonly eventWaiters = new Set<(event: SentinelEvent) => void>()
   private readonly helpers: Helper[] = []
+  private readonly acts: Act[] = []
   private readonly consoleLoss = Promise.withResolvers<never>()
   private lost: ConsoleLostError | undefined
+  private wayBack: WayBack | undefined
   recorder: Helper | undefined
   typist: Helper | undefined
   planter: Helper | undefined
@@ -73,15 +86,21 @@ export class MacSession {
     return Promise.race([this.consoleLoss.promise, work])
   }
 
+  /** The first loss ends the session: a helper that still could post is sent no further command. */
+  private lose(loss: ConsoleLoss): ConsoleLostError {
+    this.lost ??= new ConsoleLostError(loss)
+    for (const helper of this.helpers) helper.refuse(this.lost)
+    for (const act of this.acts) act.kill()
+    this.consoleLoss.reject(this.lost)
+    return this.lost
+  }
+
   private record = (line: string): void => {
     const parsed = parseEvents(line)
     this.protocolFaults.push(...parsed.faults)
     for (const event of parsed.events) {
       this.events.push(event)
-      if (event.kind === "console_lost" && this.lost === undefined) {
-        this.lost = new ConsoleLostError(event)
-        this.consoleLoss.reject(this.lost)
-      }
+      if (event.kind === "console_lost") this.lose(event)
       for (const waiter of [...this.eventWaiters]) waiter(event)
     }
   }
@@ -100,6 +119,7 @@ export class MacSession {
       await session.untilConsoleLost(session.launch(options))
       return session
     } catch (error) {
+      await session.wayBack?.().catch((stuck: unknown) => stuck !== error && console.error(stuck))
       throw await session.closeAfter(error)
     }
   }
@@ -114,7 +134,7 @@ export class MacSession {
       this.idle = idle
       this.idlePid = numberField(idleHello, "pid")
     }
-    await options.beforeTypist?.(this)
+    this.wayBack = await options.beforeTypist?.(this)
     const [typist, hello] = await this.start("typist", [options.helpers.typist])
     if (hello.frontmost !== true) throw new Error("typist could not become the frontmost app; no synthetic user")
     this.typist = typist
@@ -130,14 +150,20 @@ export class MacSession {
     return isConsoleFacts(line.console) ? line.console : undefined
   }
 
+  /** Runs a command and answers its exit code. A lost console kills it, and closing the session waits for its end. */
+  async run(command: readonly string[], env: Readonly<Record<string, string>>): Promise<number> {
+    if (this.lost !== undefined) throw this.lost
+    const act = new Act(command, env)
+    this.acts.push(act)
+    return this.untilConsoleLost(act.ended)
+  }
+
   /** Asked right before a process other than a helper posts `input`. A miss ends the session like a helper's own. */
   async holdConsole(input: string): Promise<void> {
     const facts = await this.consoleFacts()
     if (offConsoleCause(facts) === undefined) return
     const unread = { readable: false, onConsole: false, loginDone: false, screenLocked: false }
-    this.lost ??= new ConsoleLostError({ input, console: facts ?? unread })
-    this.consoleLoss.reject(this.lost)
-    throw this.lost
+    throw this.lose({ input, console: facts ?? unread, mayBeDown: [] })
   }
 
   nextEvent(match: (event: SentinelEvent) => boolean, timeoutMs: number, what: string): Promise<SentinelEvent> {
@@ -189,6 +215,7 @@ export class MacSession {
     const started = this.nextEvent((event) => event.kind === "start", MARKER_MS, "recorder start marker")
     recorder.send("start")
     const start = await started
+    if (this.lost !== undefined) throw this.lost
     await act()
     await Bun.sleep(windowMs)
 
@@ -240,6 +267,8 @@ export class MacSession {
   }
 
   private async stopHelpers(): Promise<{ failures: string[]; procs: string }> {
+    for (const act of this.acts) act.kill()
+    await Promise.allSettled(this.acts.map((act) => act.ended))
     const failures: string[] = []
     const stop = async (helper: Helper): Promise<void> => {
       try {
