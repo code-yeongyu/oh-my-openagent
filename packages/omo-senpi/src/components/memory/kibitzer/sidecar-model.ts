@@ -3,13 +3,15 @@
 // The sidecar is pinned to one category (`memory.recall.category`, default `quick`): an advisor
 // that reads a live transcript must never land on an arbitrary, possibly frontier-priced model, so
 // the beyond-category ladder the reflection worker tolerates is refused here - the category's own
-// chain is the only fallback ladder, carried into the child where the engine rotates rungs. The
+// chain is the only fallback ladder, carried into the child where the engine rotates rungs. One
+// model outside it is not arbitrary: the one the user chose for this session. It answers when the
+// default category has no connected model and the user configured none for it, and says so once. The
 // ChildSpec is the normative tool registry: exactly the five read-only closures, bare envelopes
 // (the seed IS the first user message), and turn completion (a silent turn is a finished turn).
 
 import { describe } from "./describe-error"
 import { loadKibitzerPersona, PERSONA_ASSET_FILENAMES } from "@oh-my-opencode/memory-core"
-import type { OmoConfig } from "@oh-my-opencode/omo-config-core"
+import { isExcludedModel, type OmoConfig } from "@oh-my-opencode/omo-config-core"
 
 import type { ComponentLogger } from "../../../extension/types"
 import {
@@ -22,11 +24,13 @@ import {
   type SenpiModelPort,
   type SenpiModelRegistryPort,
 } from "@oh-my-opencode/senpi-task"
+import { parseAvailableModels } from "@oh-my-opencode/senpi-task/category-resolver"
 
 import { childModelChainSpec, type ChildModelChainSpec } from "../memory-child-model-chain"
 import {
   resolveReflectionModel,
   type ReflectionModelCandidate,
+  type ReflectionSessionModel,
   type ReflectionThinkingLevel,
 } from "../worker/resolve-model"
 import type { KibitzerSidecarChildInput } from "./sidecar"
@@ -50,6 +54,8 @@ export type KibitzerSidecarModelResolution =
       readonly thinking?: ReflectionThinkingLevel
       readonly fallbacks: readonly ReflectionModelCandidate[]
       readonly chain: ChildModelChainSpec
+      /** Present when the session's own model answers because the category has none. */
+      readonly sessionModelFor?: Pick<KibitzerWakeConfiguration, "category" | "missingProviders">
     }
   | {
       readonly kind: "unavailable"
@@ -65,9 +71,41 @@ export interface KibitzerSidecarModelInput {
   readonly config: OmoConfig
   /** The parent's registry, captured synchronously at a hook; absent means no honest answer exists. */
   readonly registry: SenpiModelRegistryPort<SenpiModelPort> | undefined
+  /** The model the user is working with, captured at the same hook. */
+  readonly sessionModel?: ReflectionSessionModel | undefined
 }
 
 export function resolveKibitzerSidecarModel(input: KibitzerSidecarModelInput): KibitzerSidecarModelResolution {
+  const resolution = resolveInCategory(input)
+  if (resolution.kind === "resolved" || resolution.cause === "registry_snapshot_unavailable") return resolution
+  const model = sessionModelFor(resolution.category, input)
+  if (model === undefined) return resolution
+  const { category, missingProviders } = resolution
+  return {
+    kind: "resolved",
+    category,
+    model,
+    thinking: "low",
+    fallbacks: [],
+    chain: childModelChainSpec({ model, fallbacks: [] }),
+    sessionModelFor: { category, ...(missingProviders === undefined ? {} : { missingProviders }) },
+  }
+}
+
+/** The session's model, if it is connected and the user decided nothing about the default category. */
+function sessionModelFor(category: string, input: KibitzerSidecarModelInput): string | undefined {
+  const { config, registry, sessionModel } = input
+  const own = config.categories?.[category]
+  if (category !== KIBITZER_SIDECAR_DEFAULT_CATEGORY || sessionModel === undefined) return undefined
+  if (own?.model !== undefined || own?.models !== undefined || own?.disable === true) return undefined
+  const model = `${sessionModel.provider}/${sessionModel.id}`
+  if (isExcludedModel(model, config.exclude_models)) return undefined
+  return registry !== undefined && parseAvailableModels(registry.getAvailable()).models.includes(model)
+    ? model
+    : undefined
+}
+
+function resolveInCategory(input: KibitzerSidecarModelInput): KibitzerSidecarModelResolution {
   const category = input.category ?? KIBITZER_SIDECAR_DEFAULT_CATEGORY
   if (input.registry === undefined) return { kind: "unavailable", category, cause: "registry_snapshot_unavailable" }
   const resolution = resolveReflectionModel(category, input.config, input.registry)
@@ -165,6 +203,11 @@ export function buildKibitzerSidecarSpec(input: KibitzerSidecarSpecInput): Child
   }
 }
 
+/** The recall category that had no model, and the session's model that answers for it. */
+export interface KibitzerSessionModelNotice extends Pick<KibitzerWakeConfiguration, "category" | "missingProviders"> {
+  readonly model: string
+}
+
 export type KibitzerSidecarStartCode =
   KibitzerSidecarModelUnavailableCause | "persona_unavailable" | "runtime_unavailable" | "session_create_failed"
 
@@ -214,6 +257,10 @@ export interface KibitzerSidecarChildStarterOptions {
   readonly loadConfig: () => OmoConfig
   /** The newest registry snapshot the hooks captured; read at start time, never cached here. */
   readonly modelRegistry: () => ChildModelRegistry | undefined
+  /** The newest model of the parent session the hooks captured. */
+  readonly sessionModel?: () => ReflectionSessionModel | undefined
+  /** Told when a child runs on the session's own model because the recall category has none. */
+  readonly onSessionModel?: (notice: KibitzerSessionModelNotice) => void
   /** The parent session's project-trust decision, captured from the live hook ctx; omitted when unknown. */
   readonly projectTrusted?: () => boolean | undefined
   /** QA seam; production reads the primed persona asset. */
@@ -249,6 +296,7 @@ export function createKibitzerSidecarChildStarter(
       ...(options.category === undefined ? {} : { category: options.category }),
       config: options.loadConfig(),
       registry,
+      sessionModel: options.sessionModel?.(),
     })
     if (resolution.kind === "unavailable") {
       throw new KibitzerSidecarStartError(
@@ -303,7 +351,10 @@ export function createKibitzerSidecarChildStarter(
         prompt: input.prompt,
       })
       try {
-        return await runner.start(spec)
+        const child = await runner.start(spec)
+        if (resolution.sessionModelFor !== undefined)
+          options.onSessionModel?.({ ...resolution.sessionModelFor, model: candidate.model })
+        return child
       } catch (error) {
         lastError = error
         if (runtime?.isModelUnavailableStart(error) !== true) break

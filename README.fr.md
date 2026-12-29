@@ -47,7 +47,7 @@ omo
 
 Sous Windows, dans PowerShell : `irm https://get.omo.dev/install.ps1 | iex`. Le script installe le binaire natif `omo` adapté à votre OS et votre CPU dans `~/.local/bin`, le vérifie par rapport aux sommes de contrôle de la release et bascule sur GitHub Releases si le miroir est injoignable. Ajoutez `-s -- beta` (ou une version comme `-s -- 5.1.1`) après `bash` pour choisir un autre canal. Windows CMD, la configuration du `PATH`, la mise à jour et la désinstallation sont détaillés sur [omo.dev/docs/install](https://omo.dev/docs/install).
 
-Vous préférez un gestionnaire de paquets ? `bun add -g omo-ai` (ou `npm i -g omo-ai`) installe le même OmO. Le paquet s'appelle `omo-ai` ; le paquet `omo` sur npm n'a aucun rapport et appartient à quelqu'un d'autre.
+Installé avec npm ou Bun ? Le paquet `omo-ai` en est encore à la version 5.1.164. Lancez la commande d'installation ci-dessus pour obtenir l'OmO actuel. Le paquet `omo` sur npm n'a aucun rapport et appartient à quelqu'un d'autre.
 
 Ouvrez votre projet, lancez `omo`, décrivez la tâche. C'est tout pour la configuration.
 
@@ -55,7 +55,7 @@ Dans une session, `/thinking <level>` définit le niveau de réflexion du modèl
 
 Vous venez de l'édition OpenCode ou de LazyCodex ? Lancez `omo setup` une fois. Cette commande transfère vos clés de fournisseurs, vos fournisseurs personnalisés, vos serveurs MCP, vos skills et vos choix de modèles. `omo doctor` indique ensuite quelles catégories de tâches vos fournisseurs peuvent exécuter et ce qu'il reste de l'ancienne installation. Le guide complet se trouve dans [Migrer depuis OpenCode](docs/guide/migrating-from-opencode.md).
 
-Pour mettre à jour, relancez la commande d'installation (une installation via gestionnaire de paquets se met à jour avec `omo update`). `rm ~/.local/bin/omo` supprime l'installation binaire ; `bun remove -g omo-ai` (ou `npm uninstall -g omo-ai`) supprime l'installation par paquet.
+Pour mettre à jour, relancez la commande d'installation. `rm ~/.local/bin/omo` supprime l'installation binaire ; `bun remove -g omo-ai` (ou `npm uninstall -g omo-ai`) supprime l'installation par paquet.
 
 ## Pourquoi OmO
 

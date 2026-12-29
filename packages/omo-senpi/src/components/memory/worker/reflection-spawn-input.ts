@@ -1,7 +1,13 @@
 import { dirname, join } from "node:path"
 
 import type { OmoConfig } from "@oh-my-opencode/omo-config-core"
-import type { MemoryIdentity, ReflectionWorktree, ReservedRun } from "@oh-my-opencode/memory-core"
+import {
+  isUnreadableReflectionParkState,
+  type MemoryIdentity,
+  readReflectionParkFile,
+  type ReflectionWorktree,
+  type ReservedRun,
+} from "@oh-my-opencode/memory-core"
 
 import { prepareReflectionSpawn } from "./spawn"
 import { MEMORY_PRESSURE_SOFT_RATIO } from "../status"
@@ -25,8 +31,21 @@ type ReflectionSpawnInput = {
   readonly senpiPrefixArgs?: readonly string[]
 }
 
-export function prepareReflectionCandidateSpawn(input: ReflectionSpawnInput) {
+/** The last failure's detail when the memory checks refused that run; a success since then has cleared it. */
+async function previousRefusal(reflectionDir: string): Promise<string | undefined> {
+  try {
+    const { lastFailure } = await readReflectionParkFile(reflectionDir)
+    return lastFailure?.reason === "completion_validation" ? lastFailure.detail : undefined
+  } catch (error) {
+    // An unreadable park file never blocks a run; the doctor reports it.
+    if (isUnreadableReflectionParkState(error)) return undefined
+    throw error
+  }
+}
+
+export async function prepareReflectionCandidateSpawn(input: ReflectionSpawnInput) {
   const systemTokenBudget = input.config.memory?.compile_warn_tokens ?? 30_000
+  const refusal = await previousRefusal(input.identity.paths.reflection)
   return prepareReflectionSpawn({
     run: input.run,
     worktree: input.worktree,
@@ -57,6 +76,7 @@ export function prepareReflectionCandidateSpawn(input: ReflectionSpawnInput) {
         input.config.memory?.people.max_entry_chars ??
         200,
     },
+    ...(refusal === undefined ? {} : { previousRefusal: refusal }),
     systemTokenBudget,
     systemTokenTarget: Math.floor(MEMORY_PRESSURE_SOFT_RATIO * systemTokenBudget),
     senpiCommand: input.senpiCommand,

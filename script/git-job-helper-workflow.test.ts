@@ -25,7 +25,7 @@ const parity = sliceWorkflowSection(
   "      - name: Compare the binary with the npm launcher\n",
 )
 const buildMarker = "      - name: Build git job helper\n"
-const afterBuildMarker = "      - name: Build engine trust helper\n"
+const afterBuildMarker = "      - name: Build memory file helper\n"
 const resolveMarker = "      - name: Resolve git job helper availability\n"
 const stageMarker = "      - name: Stage git job helper for compiled payload\n"
 const afterStageMarker = "      - name: Stage engine trust helper for compiled payload\n"

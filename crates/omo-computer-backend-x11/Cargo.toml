@@ -14,4 +14,9 @@ omo-computer-backend-atspi = { path = "../omo-computer-backend-atspi" }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 image.workspace = true
-x11rb = { workspace = true, features = ["composite", "damage", "xfixes"] }
+serde_json.workspace = true
+x11rb = { workspace = true, features = ["composite", "damage", "res", "xfixes"] }
+
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+omo-computer-session = { path = "../omo-computer-session" }
+serde.workspace = true

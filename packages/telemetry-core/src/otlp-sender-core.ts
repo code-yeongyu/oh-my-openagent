@@ -127,7 +127,7 @@ class OtlpSender {
   #start(): Promise<void> {
     const every = this.#input.scheduleEvery ?? everyUnref
     this.#timers.push(
-      every(() => this.#flush(), this.#input.flushIntervalMs ?? 10_000),
+      every(() => this.#flush(() => this.#batches.nextCycle()), this.#input.flushIntervalMs ?? 10_000),
       every(() => this.#sweepTick(), this.#input.sweepIntervalMs ?? 60_000),
     )
     return Promise.resolve().then(() => this.#sweepTick())
@@ -221,8 +221,9 @@ class OtlpSender {
   }
 
   #reportDrops(): void {
+    // `cause`, not `reason`: the collector's field-name rule forbids the `reason` suffix
     this.#drops.drain((reason, count) =>
-      this.#emit("client_dropped", { "omo.dropped.count": count, "omo.dropped.reason": reason }),
+      this.#emit("client_dropped", { "omo.dropped.count": count, "omo.dropped.cause": reason }),
     )
   }
 
@@ -237,7 +238,7 @@ class OtlpSender {
     })
   }
 
-  async #flush(): Promise<void> {
+  async #flush(startCycle = () => this.#batches.newCycle()): Promise<void> {
     if (this.#stopped) return
     if (!this.#consent()) {
       this.#purge()
@@ -245,7 +246,7 @@ class OtlpSender {
     }
     await this.#started
     if (this.#stopped) return
-    this.#batches.newCycle()
+    startCycle()
     this.#reportDrops()
     this.#seal(this.#providers.logWriter)
     this.#seal(this.#providers.spanWriter)

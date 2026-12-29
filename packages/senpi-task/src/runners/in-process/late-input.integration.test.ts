@@ -146,6 +146,30 @@ describe("input that reaches the engine's queue after the run it was sent to", (
     expect(late.requests()).toBe(1)
   })
 
+  test.each(["abort", "dispose"] as const)(
+    "#given a message held by an input handler that hangs #when the child gets %s #then its sender is told at once that it was not read",
+    async (end) => {
+      // given
+      const late = await childSentDuringRun("steer", "one more thing")
+      const refusal = late.accepted.then(
+        () => "accepted",
+        (error: Error) => `${error.name}: ${error.message}`,
+      )
+
+      // when
+      const ended = Promise.resolve(late.child[end]())
+
+      // then
+      expect(await within(refusal, "answer to the sender while the handler hangs")).toBe(
+        "AbortError: The task was stopped before it read this message.",
+      )
+      late.release()
+      await within(ended, end)
+      await late.child.dispose()
+      expect(late.requests()).toBe(1)
+    },
+  )
+
   test("#given a message still on its way into the engine #when the child is aborted first #then the message starts no turn", async () => {
     // given
     const late = await childSentDuringRun("steer", "one more thing")

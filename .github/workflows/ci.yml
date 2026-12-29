@@ -60,9 +60,9 @@ jobs:
     runs-on: ${{ github.repository == 'code-yeongyu/oh-my-openagent' && github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/release-ci/') && 'instabox-medium' || 'ubuntu-26.04' }}
     timeout-minutes: 11
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"
 
@@ -137,7 +137,7 @@ jobs:
       # Full history for the base diff and merge-base, but no historical file contents: a full clone (~1 GB) took 65 s
       # (median of 12 runs, 2026-12-14) on the serial path every other job waits on. The diff reads trees; the few
       # blobs a step reads at an old commit (the temp-leak list at the merge base) are fetched on demand (#16412).
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           filter: blob:none
@@ -188,7 +188,7 @@ jobs:
       # branch's caches) decides from that copy without an API call. A re-run (run_attempt > 1) is hosted anyway.
       - name: Restore the InstaBox macOS spend ledger
         if: vars.OMO_MACOS_RUNNER == 'instabox-macos' && github.run_attempt == '1'
-        uses: actions/cache/restore@v6
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/macos-ledger.json
           key: ci-macos-ledger-${{ github.run_id }}
@@ -205,7 +205,7 @@ jobs:
 
       - name: Save the InstaBox macOS spend ledger
         if: steps.macos_cap.outcome == 'success' && github.event_name == 'push' && github.ref == 'refs/heads/dev'
-        uses: actions/cache/save@v6
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/macos-ledger.json
           key: ci-macos-ledger-${{ github.run_id }}
@@ -214,7 +214,7 @@ jobs:
       - name: Select shard timing snapshot
         id: shard-timings
         if: steps.classify.outputs.run_heavy == 'true'
-        uses: actions/cache/restore@v6
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/ci-test-timings.json
           key: ci-test-timings-${{ github.run_id }}
@@ -328,9 +328,9 @@ jobs:
       matrix:
         part: [a, b]
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"
 
@@ -413,11 +413,12 @@ jobs:
           $toolchain = [regex]::Match((Get-Content -Raw rust-toolchain.toml), 'channel *= *"(.*)"').Groups[1].Value
           rustup toolchain install $toolchain --profile minimal
           rustup target add x86_64-pc-windows-msvc --toolchain $toolchain
-          # The same three calls as native-binary-parity: the binary embeds these executables and does not build without them.
+          # The same four calls as native-binary-parity: the binary embeds these executables and does not build without them.
           cargo build --release -p senpi-desktop-engine --locked --target x86_64-pc-windows-msvc
           cargo build --release -p omo-engine-trust-helper --locked --target x86_64-pc-windows-msvc
           $env:RUSTFLAGS = "-C target-feature=+crt-static"
           cargo build --release -p omo-git-job-helper --locked --target x86_64-pc-windows-msvc
+          cargo build --release -p omo-memory-file-helper --locked --target x86_64-pc-windows-msvc
           $out = Join-Path $env:RUNNER_TEMP "bundled-shell-binary"
           bun script/build-omo-binary.ts --target windows-x64 --omo-version 0.0.0-test --omo-ai-version 0.0.0-test --out-dir $out
           "OMO_SHELL_TEST_BINARY=$(Join-Path $out "omo-windows-x64.exe")" >> $env:GITHUB_ENV
@@ -492,7 +493,7 @@ jobs:
 
       # The coverage record, apart from the per-attempt telemetry: a re-run of one failed part overwrites only its own.
       - name: Upload Windows shard record
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: windows-shard-record-root-2${{ matrix.part }}
           path: ${{ runner.temp }}/windows-root-test-telemetry/*.timings.json
@@ -538,8 +539,8 @@ jobs:
           - os: windows-latest
             shard: "2/2"
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
@@ -548,7 +549,7 @@ jobs:
           bun-version: "1.5.0"
       - name: Download Windows shard 2 records
         if: needs.test-windows-2.result == 'success'
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: windows-shard-record-root-2*
           path: ${{ runner.temp }}/windows-shard-records
@@ -582,9 +583,9 @@ jobs:
       matrix:
         part: [omo-opencode, memory-core, remainder-1, remainder-2]
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"
 
@@ -592,7 +593,7 @@ jobs:
         with:
           bun-version: "1.5.0"
 
-      - uses: actions/cache@v6
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.bun/install/cache
           key: ${{ runner.os }}-bun-1.5.0-${{ hashFiles('bun.lock') }}
@@ -661,7 +662,7 @@ jobs:
       - name: Restore selected shard timing snapshot
         id: shard-timings
         if: startsWith(matrix.part, 'remainder-') && needs.ci-mode.outputs.shard_timings_key != ''
-        uses: actions/cache/restore@v6
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/ci-test-timings.json
           key: ${{ needs.ci-mode.outputs.shard_timings_key }}
@@ -686,7 +687,7 @@ jobs:
 
       - name: Upload root shard record
         if: startsWith(matrix.part, 'remainder-')
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ci-shard-root-${{ matrix.part }}
           path: .omo/ci-shard-record.json
@@ -722,8 +723,8 @@ jobs:
           - os: ubuntu-latest
             shard: "2/2"
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
@@ -732,7 +733,7 @@ jobs:
           bun-version: "1.5.0"
       - name: Download root shard records
         if: needs.test-linux.result == 'success'
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: ci-shard-root-*
           path: ${{ runner.temp }}/ci-shard-records
@@ -798,7 +799,7 @@ jobs:
       contents: read
       actions: write
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           sparse-checkout: |
             .github/scripts/instabox-start-watch.mjs
@@ -873,16 +874,16 @@ jobs:
       shard2b: ${{ steps.root-tests-posix-2b.outcome }}
       codex: ${{ steps.codex-platform-tests.outcome }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 2
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version: "1.5.0"
-      - uses: actions/cache@v6
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.bun/install/cache
           key: ${{ runner.os }}-bun-1.5.0-${{ hashFiles('bun.lock') }}
@@ -970,14 +971,14 @@ jobs:
       shard1b: ${{ steps.root-tests-posix-1b.outcome }}
       shard2a: ${{ steps.root-tests-posix-2a.outcome }}
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version: "1.5.0"
-      - uses: actions/cache@v6
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.bun/install/cache
           key: ${{ runner.os }}-bun-1.5.0-${{ hashFiles('bun.lock') }}
@@ -1040,14 +1041,14 @@ jobs:
     outputs:
       senpi: ${{ steps.senpi-tests-posix.outcome }}
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version: "1.5.0"
-      - uses: actions/cache@v6
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.bun/install/cache
           key: ${{ runner.os }}-bun-1.5.0-${{ hashFiles('bun.lock') }}
@@ -1103,8 +1104,8 @@ jobs:
           - os: macos-latest
             shard: "1/2"
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"
       - name: Write job summary
@@ -1129,8 +1130,8 @@ jobs:
           - os: macos-latest
             shard: "2/2"
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"
       - name: Write job summary
@@ -1155,8 +1156,8 @@ jobs:
           - os: macos-latest
             suite: platform
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"
       - name: Write job summary
@@ -1179,8 +1180,8 @@ jobs:
       matrix:
         os: [macos-latest]
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"
       - name: Write job summary
@@ -1210,9 +1211,9 @@ jobs:
       matrix:
         part: [a, b]
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"
 
@@ -1278,7 +1279,7 @@ jobs:
 
       # The coverage record, apart from the per-attempt telemetry: a re-run of one failed part overwrites only its own.
       - name: Upload Windows shard record
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: windows-shard-record-root-1${{ matrix.part }}
           path: ${{ runner.temp }}/windows-root-test-telemetry/*.timings.json
@@ -1359,8 +1360,8 @@ jobs:
           - os: windows-latest
             shard: "1/2"
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
@@ -1369,7 +1370,7 @@ jobs:
           bun-version: "1.5.0"
       - name: Download Windows shard 1 records
         if: needs.test-windows-1.result == 'success'
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: windows-shard-record-root-1*
           path: ${{ runner.temp }}/windows-shard-records
@@ -1395,9 +1396,9 @@ jobs:
     # Lint (copy, format, oxlint) and knip cover packages/web, so they run on every event, web-only pull requests
     # included; only the full type check follows run_heavy (#16318).
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"
 
@@ -1405,7 +1406,7 @@ jobs:
         with:
           bun-version: "1.5.0"
 
-      - uses: actions/cache@v6
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.bun/install/cache
           key: ${{ runner.os }}-bun-1.5.0-${{ hashFiles('bun.lock') }}
@@ -1472,9 +1473,9 @@ jobs:
     runs-on: ${{ fromJSON(needs.ci-mode.outputs.linux_runner) }}
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"
 
@@ -1482,7 +1483,7 @@ jobs:
         with:
           bun-version: "1.5.0"
 
-      - uses: actions/cache@v6
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.bun/install/cache
           key: ${{ runner.os }}-bun-1.5.0-${{ hashFiles('bun.lock') }}
@@ -1517,11 +1518,11 @@ jobs:
     runs-on: ${{ fromJSON(needs.ci-mode.outputs.linux_runner) }}
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"
 
@@ -1535,7 +1536,7 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: bun script/ci-web-doc-guard.ts list "$BASE_SHA"
 
-      - uses: actions/cache@v6
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         if: steps.candidates.outputs.candidates != '0'
         with:
           path: ~/.bun/install/cache
@@ -1579,9 +1580,9 @@ jobs:
           - os: windows-latest
             suite: platform
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         if: (matrix.os == 'ubuntu-latest' && needs.ci-mode.outputs.run_heavy == 'true') || (matrix.os != 'ubuntu-latest' && needs.ci-mode.outputs.run_heavy == 'true' && needs.ci-mode.outputs.windows_matrix == 'true')
         with:
           node-version: "24"
@@ -1591,7 +1592,7 @@ jobs:
         with:
           bun-version: "1.5.0"
 
-      - uses: actions/cache@v6
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         if: (matrix.os == 'ubuntu-latest' && needs.ci-mode.outputs.run_heavy == 'true') || (matrix.os != 'ubuntu-latest' && needs.ci-mode.outputs.run_heavy == 'true' && needs.ci-mode.outputs.windows_matrix == 'true')
         with:
           path: ~/.bun/install/cache
@@ -1686,9 +1687,9 @@ jobs:
       matrix:
         part: [one, two, three]
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"
 
@@ -1696,7 +1697,7 @@ jobs:
         with:
           bun-version: "1.5.0"
 
-      - uses: actions/cache@v6
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.bun/install/cache
           key: ${{ runner.os }}-bun-1.5.0-${{ hashFiles('bun.lock') }}
@@ -1778,7 +1779,7 @@ jobs:
 
       # The coverage record, apart from the per-attempt telemetry: a re-run of one failed part overwrites only its own.
       - name: Upload Windows shard record
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: windows-shard-record-senpi-${{ matrix.part }}
           path: ${{ runner.temp }}/windows-senpi-compatibility-telemetry/*.timings.json
@@ -1822,8 +1823,8 @@ jobs:
       matrix:
         os: [windows-latest]
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
@@ -1832,7 +1833,7 @@ jobs:
           bun-version: "1.5.0"
       - name: Download Windows Senpi records
         if: needs.senpi-tests-windows.result == 'success'
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: windows-shard-record-senpi-*
           path: ${{ runner.temp }}/windows-shard-records
@@ -1858,9 +1859,9 @@ jobs:
     runs-on: ${{ fromJSON(needs.ci-mode.outputs.linux_runner) }}
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"
 
@@ -1868,7 +1869,7 @@ jobs:
         with:
           bun-version: "1.5.0"
 
-      - uses: actions/cache@v6
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.bun/install/cache
           key: ${{ runner.os }}-bun-1.5.0-${{ hashFiles('bun.lock') }}
@@ -1912,9 +1913,9 @@ jobs:
     runs-on: ${{ fromJSON(needs.ci-mode.outputs.linux_runner) }}
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"
 
@@ -1922,7 +1923,7 @@ jobs:
         with:
           bun-version: "1.5.0"
 
-      - uses: actions/cache@v6
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.bun/install/cache
           key: ${{ runner.os }}-bun-1.5.0-${{ hashFiles('bun.lock') }}
@@ -1950,9 +1951,9 @@ jobs:
     runs-on: ${{ fromJSON(needs.ci-mode.outputs.linux_runner) }}
     timeout-minutes: 12
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"
 
@@ -1960,7 +1961,7 @@ jobs:
         with:
           bun-version: "1.5.0"
 
-      - uses: actions/cache@v6
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.bun/install/cache
           key: ${{ runner.os }}-bun-1.5.0-${{ hashFiles('bun.lock') }}
@@ -2014,9 +2015,9 @@ jobs:
       matrix:
         part: [one, two]
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"
 
@@ -2024,7 +2025,7 @@ jobs:
         with:
           bun-version: "1.5.0"
 
-      - uses: actions/cache@v6
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.bun/install/cache
           key: ${{ runner.os }}-bun-1.5.0-${{ hashFiles('bun.lock') }}
@@ -2038,7 +2039,7 @@ jobs:
       - name: Restore selected shard timing snapshot
         id: shard-timings
         if: needs.ci-mode.outputs.shard_timings_key != ''
-        uses: actions/cache/restore@v6
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/ci-test-timings.json
           key: ${{ needs.ci-mode.outputs.shard_timings_key }}
@@ -2055,7 +2056,7 @@ jobs:
         run: bash .github/scripts/ci-senpi-posix.sh "${{ matrix.part }}"
 
       - name: Upload Senpi shard record
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ci-shard-senpi-${{ matrix.part }}
           path: .omo/ci-shard-record.json
@@ -2087,8 +2088,8 @@ jobs:
       matrix:
         os: [ubuntu-latest]
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
@@ -2097,7 +2098,7 @@ jobs:
           bun-version: "1.5.0"
       - name: Download Senpi shard records
         if: needs.senpi-tests-linux.result == 'success'
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: ci-shard-senpi-*
           path: ${{ runner.temp }}/ci-shard-records
@@ -2123,19 +2124,19 @@ jobs:
     runs-on: ${{ github.repository == 'code-yeongyu/oh-my-openagent' && github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/release-ci/') && 'instabox-small' || 'ubuntu-26.04' }}
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version: "1.5.0"
       - name: Download both groups' shard records
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: ci-shard-*
           path: ${{ runner.temp }}/ci-shard-records
       - name: Verify and merge shard timings
         run: bun script/ci-shard-coverage.ts merge "$RUNNER_TEMP/ci-shard-records" "$RUNNER_TEMP/ci-test-timings.json"
       - name: Save shard timing snapshot
-        uses: actions/cache/save@v6
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/ci-test-timings.json
           key: ci-test-timings-${{ github.run_id }}
@@ -2160,7 +2161,7 @@ jobs:
     timeout-minutes: 10
     continue-on-error: true
     steps:
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         if: needs.ci-mode.outputs.run_heavy == 'true'
         with:
           node-version: "24"
@@ -2199,7 +2200,7 @@ jobs:
             echo "::warning::lazycodex-ai doctor dry-run output changed: $npx_doctor_output"
           fi
 
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: needs.ci-mode.outputs.run_heavy == 'true'
 
       - name: Install published payloads into an isolated CODEX_HOME
@@ -2251,7 +2252,7 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
           # The merge ref and its two parents: verify-release-written-schemas.ts diffs the PR and builds at its head.
@@ -2262,7 +2263,7 @@ jobs:
         with:
           bun-version: "1.5.0"
 
-      - uses: actions/cache@v6
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         if: needs.ci-mode.outputs.run_heavy == 'true'
         with:
           path: ~/.bun/install/cache
@@ -2326,9 +2327,9 @@ jobs:
     runs-on: ${{ fromJSON(needs.ci-mode.outputs.linux_runner) }}
     timeout-minutes: 11
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         if: needs.ci-mode.outputs.run_heavy == 'true'
         with:
           node-version: "24"
@@ -2338,7 +2339,7 @@ jobs:
         with:
           bun-version: "1.5.0"
 
-      - uses: actions/cache@v6
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         if: needs.ci-mode.outputs.run_heavy == 'true'
         with:
           path: ~/.bun/install/cache
@@ -2441,9 +2442,9 @@ jobs:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         if: needs.ci-mode.outputs.run_heavy == 'true'
         with:
           node-version: "24"
@@ -2453,7 +2454,7 @@ jobs:
         with:
           bun-version: "1.5.0"
 
-      - uses: actions/cache@v6
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         if: needs.ci-mode.outputs.run_heavy == 'true'
         with:
           path: ~/.bun/install/cache
@@ -2478,7 +2479,10 @@ jobs:
           # It stages the git job helper on Windows only (omo#10391); its own call, static CRT as released.
           if [[ "${{ matrix.target }}" == windows-* ]]; then
             RUSTFLAGS="-C target-feature=+crt-static" cargo build --release -p omo-git-job-helper --locked --target ${{ matrix.rust-target }}
+            export RUSTFLAGS="-C target-feature=+crt-static"
           fi
+          # The memory file helper ships on every target (omo#16293), on Windows with a static CRT as released.
+          cargo build --release -p omo-memory-file-helper --locked --target ${{ matrix.rust-target }}
 
       # build-omo-binary embeds the keychain helper into darwin binaries (#11262); the release lane
       # signs it, this parity leg embeds an unsigned build.
@@ -2510,7 +2514,7 @@ jobs:
 
       - name: Upload parity runs
         if: failure() && needs.ci-mode.outputs.run_heavy == 'true'
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: native-binary-parity-runs-${{ matrix.target }}
           path: .omo/parity-evidence
@@ -2545,7 +2549,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
 

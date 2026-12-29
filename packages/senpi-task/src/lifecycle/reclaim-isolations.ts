@@ -17,7 +17,8 @@ export async function reclaimIsolations(context: LifecycleContext): Promise<void
     try {
       // A child that could not be stopped may still write, and what is captured now would not be all of its work. A
       // later start captures it.
-      if (await runtime.mayStillWrite(record.isolation.base_dir, probe)) continue
+      const here = { hostPid: context.hostPid, runsHere: context.registry.get(record.task_id) !== undefined }
+      if (await runtime.mayStillWrite(record.isolation.base_dir, probe, here)) continue
       await salvageCrashedIsolation({ runtime, stateDir: context.store.stateDir, mutate: context.store.mutate }, record)
     } catch (error) {
       log("senpi-task isolation crash salvage failed", { taskId: record.task_id, error: String(error) })

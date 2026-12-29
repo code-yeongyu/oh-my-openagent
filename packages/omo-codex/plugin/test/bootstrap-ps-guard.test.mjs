@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { spawnSync } from "node:child_process"
 import { existsSync } from "node:fs"
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { delimiter, dirname, join } from "node:path"
 import test from "node:test"
@@ -184,14 +184,34 @@ const GIT_BASH_CASES = [
   { name: "Git in Program Files (x86)", files: [PROGRAM_FILES_X86], found: PROGRAM_FILES_X86 },
   { name: "the System32 launcher on PATH", where: join("windows", "system32", "bash.exe"), found: null },
   { name: "the WindowsApps launcher on PATH", where: join("microsoft", "windowsapps", "bash.exe"), found: null },
-  // The hook saves a bash found through PATH in the user environment, which on Windows is the real one.
-  { name: "Git Bash on PATH", where: ON_PATH, found: ON_PATH, skip: WINDOWS && "writes the real user environment" },
+  { name: "Git Bash on PATH", where: ON_PATH, found: ON_PATH, saved: ON_PATH },
+  { name: "Git Bash on PATH and a saved one", where: ON_PATH, found: ON_PATH, saved: OVERRIDE },
 ]
+// The hook saves a bash found through PATH in the user environment. [Environment] is replaced before the script is
+// loaded, so on Windows the real one is neither read nor written.
+const RUN_WITH_FAKE_USER_ENVIRONMENT = `
+class UserEnvironment {
+  static [string] $File
+  static [string] GetEnvironmentVariable([string] $Name, [string] $Target) {
+    if (-not [System.IO.File]::Exists([UserEnvironment]::File)) { return $null }
+    return [System.IO.File]::ReadAllText([UserEnvironment]::File)
+  }
+  static [void] SetEnvironmentVariable([string] $Name, [string] $Value, [string] $Target) {
+    [System.IO.File]::WriteAllText([UserEnvironment]::File, "$Target $Name=$Value")
+  }
+}
+[UserEnvironment]::File = $args[1]
+[psobject].Assembly.GetType("System.Management.Automation.TypeAccelerators")::Add("Environment", [UserEnvironment])
+& $args[0]
+exit $LASTEXITCODE
+`
 
-for (const { name, files = [], override, where, found, skip = false } of GIT_BASH_CASES) {
+for (const { name, files = [], override, where, found, saved } of GIT_BASH_CASES) {
   const title = `#given no Node and ${name} #when bootstrap.ps1 runs #then it resolves ${found ?? "no Git Bash"}`
-  test(title, { skip: POWERSHELL === undefined ? "pwsh is not installed" : skip }, async () => {
-    const host = await mkdtemp(join(tmpdir(), "omo-bootstrap-ps-"))
+  test(title, { skip: POWERSHELL === undefined && !process.env.CI && "pwsh is not installed" }, async () => {
+    assert.ok(POWERSHELL, "CI must run these cases, and pwsh is not on PATH")
+    // where.exe answers with long names, and the temp folder of a Windows runner has a short one (RUNNER~1).
+    const host = await realpath(await mkdtemp(join(tmpdir(), "omo-bootstrap-ps-")))
     try {
       for (const file of where === undefined ? files : [where]) {
         await mkdir(dirname(join(host, file)), { recursive: true })
@@ -202,7 +222,13 @@ for (const { name, files = [], override, where, found, skip = false } of GIT_BAS
         await writeFile(join(host, "where.exe"), `#!/bin/sh\n${answer}\n`, { mode: 0o755 })
       }
 
-      const args = ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", join(root, BOOTSTRAP_SCRIPT_RELATIVE_PATH)]
+      const userEnvironment = join(host, "user-environment")
+      const savedLine = (file) => `User OMO_CODEX_GIT_BASH_PATH=${join(host, file)}`
+      if (saved !== undefined && saved !== found) await writeFile(userEnvironment, savedLine(saved))
+      const runner = join(host, "run.ps1")
+      await writeFile(runner, RUN_WITH_FAKE_USER_ENVIRONMENT)
+      const script = join(root, BOOTSTRAP_SCRIPT_RELATIVE_PATH)
+      const args = ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", runner, script, userEnvironment]
       const run = spawnSync(POWERSHELL, args, {
         // where.exe on Windows searches the working directory first.
         cwd: host,
@@ -232,11 +258,53 @@ for (const { name, files = [], override, where, found, skip = false } of GIT_BAS
       const resolved = /git bash resolved at (.+) source=/.exec(log)?.[1] ?? null
       assert.equal(resolved, found === null ? null : join(host, found), log)
       assert.equal(log.includes("component=git_bash reason=not-found"), found === null, log)
+      const stored = existsSync(userEnvironment) ? await readFile(userEnvironment, "utf8") : null
+      assert.equal(stored, saved === undefined ? null : savedLine(saved), log)
     } finally {
       await rm(host, { recursive: true, force: true })
     }
   })
 }
+
+test(
+  "#given a module path of the person's own #when bootstrap.ps1 starts the node hook #then the hook gets that path",
+  { skip: POWERSHELL === undefined && !process.env.CI && "pwsh is not installed" },
+  async () => {
+    assert.ok(POWERSHELL, "CI must run this case, and pwsh is not on PATH")
+    // given
+    const host = await mkdtemp(join(tmpdir(), "omo-bootstrap-ps-"))
+    try {
+      const own = join(host, "own-modules")
+      const seen = join(host, "seen")
+      const hook = join(host, "components", "bootstrap", "dist", "cli.js")
+      await mkdir(dirname(hook), { recursive: true })
+      await writeFile(hook, `require("node:fs").writeFileSync(${JSON.stringify(seen)}, process.env.PSModulePath ?? "")`)
+
+      // when
+      const script = join(root, BOOTSTRAP_SCRIPT_RELATIVE_PATH)
+      const run = spawnSync(POWERSHELL, ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script], {
+        cwd: host,
+        encoding: "utf8",
+        timeout: 60_000,
+        windowsHide: true,
+        env: {
+          ...process.env,
+          CODEX_HOME: host,
+          PLUGIN_ROOT: host,
+          PLUGIN_DATA: host,
+          NODE_REPL_NODE_PATH: process.execPath,
+          PSModulePath: own,
+        },
+      })
+
+      // then
+      assert.equal(run.status, 0, `${run.error}\n${run.stderr}`)
+      assert.ok((await readFile(seen, "utf8")).split(delimiter).includes(own))
+    } finally {
+      await rm(host, { recursive: true, force: true })
+    }
+  },
+)
 
 test("#given the aggregate and bootstrap component hook manifests #when commandWindows entries are read #then the bootstrap SessionStart hook launches bootstrap.ps1", async () => {
   const aggregateHooks = await readAggregateHookManifests()

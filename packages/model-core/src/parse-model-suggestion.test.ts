@@ -61,6 +61,16 @@ describe("parseModelSuggestion", () => {
     })
   })
 
+  it("keeps the dots inside a model id and drops the sentence period", () => {
+    const error = "Model not found: openai/gpt-6.2-sol. Did you mean: gpt-6.3-astra?"
+
+    expect(parseModelSuggestion(error)).toEqual({
+      providerID: "openai",
+      modelID: "gpt-6.2-sol",
+      suggestion: "gpt-6.3-astra",
+    })
+  })
+
   it("returns null for unrelated errors", () => {
     expect(parseModelSuggestion(new Error("Connection timeout"))).toBeNull()
     expect(parseModelSuggestion(null)).toBeNull()

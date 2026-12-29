@@ -73,7 +73,9 @@ test("a disk with no room for the bundled shell still starts omo, and the shell 
 
   try {
     // when, then: the first start and the next one
-    for (const written of [["package.json", ".provisioned", "omo", SIDECAR_RECEIPT_NAME, "bash.exe"], ["bash.exe"]]) {
+    const executable = process.platform === "win32" ? ["omo", "omo.verified"] : ["omo"]
+    const first = ["package.json", ".provisioned", ...executable, SIDECAR_RECEIPT_NAME, "bash.exe"]
+    for (const written of [first, ["bash.exe"]]) {
       await start()
 
       expect(disk.attempted.splice(0)).toEqual(written)

@@ -416,3 +416,32 @@ test("#given a secret #then it is written before the first request", async () =>
   expect(Buffer.isBuffer(writes[0]) && Buffer.from(secret).equals(writes[0] as Buffer)).toBe(true)
   expect(typeof writes[1] === "string" && JSON.parse(writes[1]).type).toBe("get_messages")
 })
+
+test("#given a listener that throws on the first of several frames in one chunk #then the later frames wait for the next chunk and arrive before its own", async () => {
+  const { connect, sockets } = dialer((frame, socket) => reply(socket, frame))
+  const seen: unknown[] = []
+  const frame = (fields: RpcObject) => `${JSON.stringify(fields)}\n`
+  await withRpcSocket(
+    "endpoint",
+    {
+      timeoutMs: 10_000,
+      connect,
+      listen: {
+        frame: ({ n }) => {
+          seen.push(n)
+          if (n === 1) throw new Error("listener boom")
+        },
+        closed: () => undefined,
+      },
+    },
+    async () => {
+      const [socket] = sockets
+      expect(() => socket?.emit("data", Buffer.from(frame({ n: 1 }) + frame({ n: 2 }) + frame({ n: 3 })))).toThrow(
+        "listener boom",
+      )
+      expect(seen).toEqual([1])
+      socket?.emit("data", Buffer.from(frame({ n: 4 })))
+    },
+  )
+  expect(seen).toEqual([1, 2, 3, 4])
+})

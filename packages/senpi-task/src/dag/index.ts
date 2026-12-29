@@ -140,6 +140,7 @@ export type { DagExecutionModeSources } from "./execution-mode"
 export { applyDagSchedulerEvent, createDagScheduler } from "./scheduler"
 export type { DagNodeSpawnPolicy, DagNodeSpawnPolicyVerdict, DagScheduler, DagSchedulerOptions } from "./scheduler"
 
+export { readDagNodeActivityAt } from "./node-activity"
 export { persistDagNodeResult, readDagNodeResult } from "./results"
 export type {
   DagNodeResultArtifact,
