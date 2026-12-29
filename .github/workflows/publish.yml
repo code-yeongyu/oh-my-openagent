@@ -723,8 +723,7 @@ jobs:
             echo "CI run ${owned} is bound to ${sha} and ${PREPARED_RELEASE_SHA} by release attempt ${bound}'s receipt."
           }
 
-          # Unpinned releases can also use the release-state PR's CI at the prepared SHA.
-          # Pinned releases require a push and proof that its heavy validation actually ran.
+          # Pinned releases require proof that heavy validation actually ran at the source SHA.
           # The pinned source also counts the one run pin-ci dispatched for it (#15094), by run id, never any other dispatch:
           # the parent release's own (exact ref), or in the tagged child the parent's, carried as source_ci_run and checked
           # again here (dispatched by this repository's workflow token, at the source, on a release-ci ref for it).
@@ -1345,9 +1344,8 @@ jobs:
         with:
           bun-version: "1.5.0"
 
-      # build-extension.mjs derives its --external list from the runner's builtinModules;
-      # the senpi-compatibility freshness check runs it on node 24, so this job must too, or
-      # the stamped bundle is byte-divergent and rejected as stale (#8329).
+      # Legacy pinned stamps rebuild Senpi outputs with build-extension.mjs, which derives its --external list from the
+      # runner's builtinModules. Keep Node 24 here so those historical tagged workflows reproduce their prior bytes.
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"
@@ -1382,6 +1380,7 @@ jobs:
         # prepare-release-state, which pushes the stamp this job hands it.
         env:
           SOURCE_SHA: ${{ inputs.source_sha || steps.emergency.outputs.source_sha }}
+          EMERGENCY_BASE_SHA: ${{ needs.gate-reuse.outputs.emergency_base_sha }}
           VERSION: ${{ needs.release-metadata.outputs.version }}
           OMO_AI_VERSION: ${{ needs.release-metadata.outputs.omo_ai_version }}
           PREPARED_RELEASE_SHA: ${{ inputs.prepared_release_sha }}
@@ -1412,6 +1411,8 @@ jobs:
           retry_git "Fetch ${BASE_REF} and tags" git fetch origin "${BASE_REF}" --tags
 
           BASE_HEAD="$(git rev-parse "origin/${BASE_REF}")"
+          RELEASE_STATE_BASE_SHA="${EMERGENCY_BASE_SHA:-${SOURCE_SHA:-$BASE_HEAD}}"
+          export RELEASE_STATE_BASE_SHA
 
           if [ "${LAZYCODEX_ONLY:-}" = "true" ]; then
             # A LazyCodex-only release publishes the base head as-is: no omo manifest is stamped and no
@@ -1500,22 +1501,24 @@ jobs:
           # log blocks into changes.md and packages/*/changes.md, and deleted the fragments; stage all of it.
           git add CHANGELOG.md changes changes.md packages/*/changes.md
 
-          # Versions, lockfiles and every committed bundle that embeds a version: the dispatch commit's stamp procedure,
-          # which the release-state reconciler repeats on the base branch (#15513).
-          stamp_procedure="$(mktemp "$RUNNER_TEMP/release-state-stamp.XXXXXXXXXX")"
+          # The dispatch commit's stamp procedure is also used by the release-state reconciler (#15513).
+          # Current sources build Senpi and Codex for packaging after the stamp; a historical pin may still track them.
+          path_tools="$(mktemp -d "$RUNNER_TEMP/release-path-tools.XXXXXXXXXX")"
+          path_tools="$(cd "$path_tools" && pwd -P)"
+          trap 'rm -rf "$path_tools"' EXIT
+          stamp_procedure="$path_tools/release-state-stamp.sh"
           git show "${GITHUB_SHA}:.github/scripts/release-state-stamp.sh" > "$stamp_procedure"
+          git show "${GITHUB_SHA}:script/release-state-paths.mjs" > "$path_tools/release-state-paths.mjs"
           # shellcheck source=/dev/null
           source "$stamp_procedure"
           apply_release_stamp
 
           git config --global user.email "code.yeon.gyu@gmail.com"
           git config --global user.name "YeonGyu-Kim"
-          # A historical pin may predate the path checker. Use the dispatch workflow's
-          # checker without staging it in the stamp or changing the published tree.
-          git restore --source="$GITHUB_SHA" --worktree -- script/release-state-paths.mjs
-          # The stamp may change only RELEASE_STATE_PATHS: gate-reuse proves an unpinned release's macOS/Windows by its
-          # base's push run only for a stamp inside that list (--check-stamp), so a stamp outside it must stop here.
-          git diff --cached --no-renames --name-only -z | node script/release-state-paths.mjs --check
+          # Use dispatch policy without modifying the selected source checkout. The original base determines whether
+          # the stamp may refresh legacy outputs; the later pin proof independently checks the exact committed delta.
+          git diff --cached --no-renames --name-only -z |
+            node "$path_tools/release-state-paths.mjs" --check "$RELEASE_STATE_BASE_SHA"
           git diff --cached --quiet || GIT_COMMITTER_DATE="$stamp_time" git commit -m "release: v${VERSION}"
 
           echo "stamp_sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
@@ -2301,7 +2304,8 @@ jobs:
       # every artifact in the published `files` payload. The npm publish steps run with
       # --ignore-scripts, so they do NOT re-run prepublishOnly/prepack/prepare at pack time.
       # If these explicit builds are ever removed or reordered, the publishes would ship a
-      # stale or empty dist. Keep them before every publish.
+      # stale or empty dist. Keep them before every publish. The root build graph materializes Senpi
+      # outputs from the stamped source instead of depending on release-state Git changes.
       - name: Build main package
         if: >-
           steps.check.outputs.skip != 'true' ||

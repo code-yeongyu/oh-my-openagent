@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import { checkPrChangelog, isUserFacingPath } from "./changelog-gate-rules.ts"
+import { GATE_CONFIG } from "./changelog-gate.config.ts"
 
 const POLICY = {
   releaseBranchPattern: /^release\//,
@@ -387,6 +388,22 @@ describe("release identity and consumption", () => {
       checkPrChangelog({ ...release, modifiedFiles: ["CHANGELOG.md", "apps/api/package.json"] }, POLICY).pass,
     ).toBe(false)
     expect(checkPrChangelog({ ...base, modifiedFiles: ["apps/api/package.json"] }, policy).pass).toBe(false)
+  })
+
+  test.each([
+    "packages/omo-senpi/plugin/extensions/omo.js",
+    "packages/omo-senpi/plugin/runtime/omo-sdk/account.js",
+    "packages/omo-codex/scripts/install-dist/install-local.mjs",
+  ])("the release config retains legacy stamp output %s", (path) => {
+    const result = checkPrChangelog(
+      {
+        ...releaseBase,
+        deletedFiles: ["changes/unreleased/7.md"],
+        modifiedFiles: ["CHANGELOG.md", path],
+      },
+      { ...GATE_CONFIG, releaseActors: ["release-bot[bot]"], isUserFacing: () => true },
+    )
+    expect(result).toEqual({ pass: true, reason: "release PR consumed the fragments" })
   })
 
   test("a global or sticky artifact pattern matches every path the same way", () => {

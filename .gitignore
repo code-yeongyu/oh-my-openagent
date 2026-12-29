@@ -15,6 +15,7 @@ dist/
 packages/oh-my-openagent-wrapper/oh-my-opencode.schema.json
 .vitest/
 packages/omo-codex/plugin/skills/
+/packages/omo-codex/scripts/install-dist/
 
 # Platform binaries (built, not committed)
 packages/*/bin/oh-my-opencode

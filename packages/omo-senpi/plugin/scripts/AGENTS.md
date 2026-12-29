@@ -7,12 +7,13 @@ Build, stage and sync pipeline for the `@code-yeongyu/omo-senpi` Pi package. Han
 | Script | Role |
 |--------|------|
 | `build-extension.mjs` | CLI and public exports of the bundle build. The logic is in the `build-extension-*.mjs` modules: `core` (what is built), `locations` (entry and output paths), `outputs` (output resolution), `settings` (externals and loader aliases), `asset-sources` (staged files), `entry` (one bundle), `sdk` (`plugin/runtime/omo-sdk/`). |
-| `check-extension-current.mjs`, `check-tracked-outputs.mjs` | `--check`: rebuild into a temporary root, compare every output byte for byte, and require each one to be tracked and not ignored. |
+| `check-extension-current.mjs`, `check-generated-output-inventory.mjs` | `--check`: rebuild into a temporary root, compare every output byte for byte, and validate that canonical outputs are covered by the regenerable-artifact inventory. |
 | `runtime-files.mjs` | One row per `plugin/runtime/omo-sdk/` file: entry, output, import name, byte ceiling and kept-module list. |
 | `build-artifact.mjs` | Minification, build markers and portable paths. |
 | `build-daemon-launch-spec.mjs` | Writes `plugin/daemon-launch-spec.json`. Its paths are relative; never interpolate the cwd, hostname or environment. |
 | `build-stamp.mjs` | Writes the ignored `plugin/.build-stamp`, which the local launcher compares with HEAD to warn about a stale build (#13232). |
-| `bundle-inputs.mjs` | Traces every repository file the committed bundles depend on into `bundle-inputs.json`. |
+| `bundle-inputs.mjs`, `bundle-inputs-trace.mjs` | Trace inputs after a fresh build and write the manifest outside Git. |
+| `build-install.mjs` | Bundles `src/install/cli-local.ts` into the ignored `plugin/scripts/install.mjs`; `--check` compares it with a scratch build. |
 | `embed-directive.mjs` | Embeds the two ultrawork directives into `src/components/ultrawork/generated-directive.ts`. |
 | `persona-artifacts.mjs` | Stages the memory personas. The names are literal here and `build-extension.test.mjs` locks them to the memory-core manifest. |
 | `sync-skills.mjs` | Fills `plugin/skills/`; see [Skill sync](#skill-sync). |
@@ -30,13 +31,13 @@ A lazily loaded bundle must be declared in all of these places, or it is missing
 5. `src/bundle-purity.test.ts`.
 6. The table in `plugin/AGENTS.md`.
 
-Then rebuild, commit the outputs and run `bun run bundle-inputs`.
+Then rebuild with `bun run build:senpi-plugin`, run the affected checks, and leave the generated outputs out of Git.
 
 A new file under `plugin/runtime/omo-sdk/` needs one row in `runtime-files.mjs`, the matching `imports` entries and its `omo-sdk-<name>-static-modules.json` list. The build, freshness check, installer and ceilings read that table.
 
 ## Bundle inputs
 
-- `bun run bundle-inputs:check` runs in CI. When it reports a stale map, build and then run `bun run bundle-inputs`.
+- After a fresh build, run `bun run bundle-inputs --output <path>` to retain trace evidence. The default location is temporary; CI uploads the trace, not a Git blob. Use `bun run bundle-inputs:check --output <path>` to compare against saved evidence.
 - Never add the trace to `build`, `prepare`, `build:senpi-plugin:stage` or a test chain. `bun install` runs `prepare`, and the trace there hung Windows installs. The script refuses to run in an install lifecycle and on Windows; regenerate the portable map on Linux or macOS (#11100).
 - The trace sees file reads, directory listings, module loads and bundler inputs. It does not see existence probes or failed resolutions, so a new file that shadows a resolved path is not in the map.
 
@@ -48,7 +49,7 @@ A new file under `plugin/runtime/omo-sdk/` needs one row in `runtime-files.mjs`,
 
 ## Rules
 
-- Never edit a generated output, and never bypass a missing, stale, untracked or `--check` failure. Fix the source and rebuild.
+- Never edit a generated output, and never bypass a missing, stale, undeclared or `--check` failure. Fix the source and rebuild.
 - Never widen `SENPI_LOADER_ALIASES` (`build-extension-settings.mjs`) without the matching change in Senpi's `loader.ts` and in `src/bundle-purity.test.ts`.
 - Never let foreign harness tokens (`multi_agent`, `spawn_agent`, `update_plan`, codex references) into synced skills or the embedded directives.
 - Install paths write settings atomically with a backup, and never modify an artifact in place.
@@ -66,6 +67,6 @@ node packages/omo-senpi/plugin/scripts/build-extension.mjs [--check]
 node packages/omo-senpi/plugin/scripts/build-install.mjs [--check]
 node packages/omo-senpi/plugin/scripts/sync-skills.mjs
 node packages/omo-senpi/plugin/scripts/embed-directive.mjs [--check]
-bun run build:senpi-plugin                      # everything, including the staged runtimes
+bun run build:senpi-plugin                      # build the plugin and its staged dependencies
 bun test packages/omo-senpi/plugin/scripts/
 ```

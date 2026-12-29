@@ -285,10 +285,10 @@ describe("ci-mode platform-sensitive pull requests", () => {
 
   // A bundle changed without its mapped source, and a deleted file with no diff to read, fail open (#16737).
   test.each([
-    { name: "a generated bundle without its source", path: "packages/omo-senpi/plugin/extensions/omo.js" },
+    { name: "a generated bundle without its source", path: "packages/omo-native/bin/lib/service-auth.generated.js" },
     {
-      name: "the Codex installer bundle without its source",
-      path: "packages/omo-codex/scripts/install-dist/install-local.mjs",
+      name: "a tracked telemetry schema without its source",
+      path: "packages/omo-senpi/src/components/telemetry/telemetry-schema.json",
     },
     { name: "a deleted file with no diff", path: "packages/utils/src/removed.ts" },
   ])("#given $name #then every OS runs", ({ path }) => {
@@ -300,6 +300,17 @@ describe("ci-mode platform-sensitive pull requests", () => {
     })
     expect(mode).toMatchObject({ macosMatrix: true, windowsMatrix: true })
   })
+
+  test.each(["packages/omo-senpi/plugin/runtime/dag/sdk.js", "packages/omo-senpi/plugin/runtime/other/worker.js"])(
+    "#given scoped build-output deletions beside an authored edit to %s #then both platforms run",
+    (path) => {
+      const mode = classifyCiMode({
+        ...pullRequest,
+        changedPaths: ["packages/omo-senpi/plugin/runtime/omo-sdk/sdk.js", path],
+      })
+      expect(mode).toMatchObject({ macosMatrix: true, windowsMatrix: true })
+    },
+  )
 
   // A unified diff of one file whose single hunk carries `body` (lines already prefixed with "+", "-" or " ").
   const hunk = (path: string, body: readonly string[], start = 10) =>

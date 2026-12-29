@@ -101,6 +101,16 @@ describe("npm payload required paths", () => {
     expect(findMissingPayloadPaths(required, required)).toEqual([])
   })
 
+  test("#given a packed Codex installer entry without its generated bundle #when checked #then it reports the missing bundle", () => {
+    // given
+    const required = requiredCodexInstallPaths()
+    const bundle = "packages/omo-codex/scripts/install-dist/install-local.mjs"
+    const packed = required.filter((path) => path !== bundle)
+
+    // when / then
+    expect(findMissingPayloadPaths(packed, required)).toEqual([bundle])
+  })
+
   test("#given both published payloads #when their files lists are read #then each covers every required Codex install path", () => {
     // given
     const required = requiredCodexInstallPaths()

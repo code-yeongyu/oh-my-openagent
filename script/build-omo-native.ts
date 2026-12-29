@@ -94,51 +94,41 @@ function parseArgs(argv: readonly string[]): BuildOptions {
   return { outputDir, checkOnly }
 }
 
-// The native staging chain (build:senpi-plugin:native) consumes prebuilt package
-// artifacts instead of rebuilding them, unlike build:senpi-plugin which always
-// runs build:lsp-daemon and build:ast-grep-mcp first. Callers such as the
-// publish-platform workflow install with --ignore-scripts, so the root prepare
-// build never produced these inputs there; build any missing one through the
-// same root scripts the full chain uses.
-const PREBUILT_NATIVE_INPUTS = [
-  { artifactPath: join("packages", "lsp-daemon", "dist"), buildScript: "build:lsp-daemon" },
-  { artifactPath: join("packages", "ast-grep-mcp", "dist", "cli.js"), buildScript: "build:ast-grep-mcp" },
+// Native staging consumes runtime artifacts from the worktree, where ignored
+// outputs can survive a source revision change. Rebuild each input through the
+// same root recipes before copying it into a package or binary payload.
+const NATIVE_INPUT_BUILD_SCRIPTS = [
+  { buildScript: "build:lsp-daemon" },
+  { buildScript: "build:ast-grep-mcp" },
   // The browser skill's bundled omowright runtime is gitignored and produced only by
   // build:materialize-frontend (stage-omowright-runtime.mjs). runSenpiPluginBuild passes
-  // OMO_SKIP_MATERIALIZE=1 to the native chain, which skips that staging, so without this input a
-  // fresh checkout ships the binary payload's browser skill with no runtime and loadOmowright()
-  // always fails (issue #9661). Stage it up front like the other prebuilt inputs.
-  {
-    artifactPath: join("packages", "shared-skills", "skills", "browser", "runtime", "omowright", "index.js"),
-    buildScript: "build:materialize-frontend",
-  },
+  // OMO_SKIP_MATERIALIZE=1 to the native chain, which skips that staging. Materialize it before
+  // packaging so both fresh checkouts and reused worktrees ship the browser runtime.
+  { buildScript: "build:materialize-frontend" },
 ] as const
 
 export interface PrebuiltInputDependencies {
-  readonly artifactExists: (absolutePath: string) => boolean
   readonly runRootScript: (script: string) => { readonly error?: Error | undefined; readonly status: number | null }
 }
 
 const defaultPrebuiltInputDependencies: PrebuiltInputDependencies = {
-  artifactExists: existsSync,
   runRootScript: (script) => spawnSync("bun", ["run", script], { cwd: repoRoot, stdio: "inherit" }),
 }
 
-export function ensurePrebuiltNativeInputs(
+export function buildNativeInputs(
   dependencies: PrebuiltInputDependencies = defaultPrebuiltInputDependencies,
 ): void {
-  for (const input of PREBUILT_NATIVE_INPUTS) {
-    if (dependencies.artifactExists(join(repoRoot, input.artifactPath))) continue
-    const result = dependencies.runRootScript(input.buildScript)
+  for (const script of NATIVE_INPUT_BUILD_SCRIPTS) {
+    const result = dependencies.runRootScript(script.buildScript)
     if (result.error !== undefined) throw result.error
     if (result.status !== 0) {
-      throw new Error(`${input.buildScript} failed with exit code ${result.status ?? 1}`)
+      throw new Error(`${script.buildScript} failed with exit code ${result.status ?? 1}`)
     }
   }
 }
 
 function runSenpiPluginBuild(outputDir: string): void {
-  ensurePrebuiltNativeInputs()
+  buildNativeInputs()
   const buildRoot = mkdtempSync(join(tmpdir(), "omo-native-build-"))
   const lspSource = join(buildRoot, "lsp-daemon", "dist")
   const astSource = join(buildRoot, "ast-grep-mcp", "cli.js")

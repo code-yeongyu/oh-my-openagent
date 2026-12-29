@@ -11,10 +11,10 @@ Bun/TypeScript automation, run mostly through root `package.json` scripts. Plura
 | `build-omo-binary.ts` | Compiled omo release binaries with embedded sidecars. `release-desktop-engine-fixture.json` declares which targets ship `senpi-desktop-engine`; a missing promised engine fails the build. |
 | `build-omob.ts` | `bun run omob`, the maintainer dev binary. It rebuilds the desktop engine only when `crates/`, `Cargo.*` or `rust-toolchain.toml` change. |
 | `build-omo-native.ts` | Stages the `omo-ai` payload |
-| `build-codex-install.ts` | Bundles the Codex installer into `packages/omo-codex/scripts/install-dist/` with a source digest marker. Commit the output; `codex-install-bundle-freshness.test.ts` compares the git index copy with its sources. |
+| `build-codex-install.ts` | Bundles the Codex installer into `packages/omo-codex/scripts/install-dist/` with a source digest marker. Do not commit the output; build it before installer tests and shipped-artifact audits. |
 | `build-schema.ts`, `build-omo-schema.ts`, `build-help-schemas.ts` | See `assets/AGENTS.md`. Only the release runs `build-schema.ts assets` (#13256). |
 | `build-model-capabilities.ts` | Refreshes `packages/omo-opencode/src/generated/model-capabilities.generated.json` from models.dev. It cannot be reproduced from the repository, so a shape test guards it, not a regenerate-and-compare (#16749). |
-| `regenerate-generated.ts` | Runs every producer mapped in `ci-platform-bundles.mjs` and fails when a committed output differs. CI runs it on `dev` pushes and on PRs that are not web or docs only, so commit regenerated artifacts with their source. |
+| `regenerate-generated.ts` | Runs every producer mapped in `ci-platform-bundles.mjs` and fails when a committed output differs. CI runs it on `dev` pushes and on PRs that are not web or docs only, so commit regenerated artifacts that are still tracked with their source. For build-only outputs, commit the inputs and build before running the artifact checks. |
 | `update-frontend-upstreams.mjs` | Bumps the shared-skills submodules and rewrites the ATTRIBUTION pins; `--check` verifies them |
 | `install-codex-dev.ts` | `bun run install:codex-dev` replaces the Codex Light install in the real `~/.codex` with this checkout. It is for dogfooding, not QA; QA uses the isolated `CODEX_HOME` flow. |
 
@@ -58,7 +58,8 @@ Repository-wide audits that fail on changes made elsewhere:
 | `home-directory-guard.test.ts`, `omo-home-guard.test.ts` | Production code resolves home paths through `userHomeDir()` and `omoHomeDir()` |
 | `latest-model-ids-audit.test.ts` | The current model of a family is spelled only in `packages/model-core/src/latest-models.ts` |
 | `tracked-evidence-paths-audit.test.ts` | No QA evidence is tracked |
-| `agent-command-string-audit.test.ts` | Unsafe agent command strings need a categorized entry in `agent-command-string-audit.allowlist.json` |
+| `codex-install-bundle-freshness.test.ts` | Validates the built Codex installer against its recorded source and body digests, using filesystem bytes rather than a Git blob |
+| `agent-command-string-audit.test.ts` | Unsafe agent command strings in tracked files and built artifacts need a categorized entry in `agent-command-string-audit.allowlist.json` |
 | `agent-env.test.ts`, `agent-harness-wiring.test.ts` | The dev-environment scripts and harness wiring files agree |
 | `test-environment-isolation.test.ts` | The test preload strips host credentials and restores the environment between files |
 

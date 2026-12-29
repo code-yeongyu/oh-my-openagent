@@ -4,6 +4,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
+import { RELEASE_SCHEMA_FILES } from "./release-state-paths.mjs"
 
 const verifier = fileURLToPath(new URL("./verify-release-stamp-tree.mjs", import.meta.url))
 const repo = mkdtempSync(join(tmpdir(), "exact-release-tree-"))
@@ -16,16 +17,20 @@ const write = (name: string, text: string) => {
   writeFileSync(path, text)
 }
 const extension = "packages/omo-senpi/plugin/extensions/demo.js"
+const nativeArtifact = "packages/omo-native/bin/lib/service-auth.generated.js"
 // The release-written config schema (#13256): the fixture generator writes it from schema-source.txt, which the pin
 // already changed after its last release, so the pin's committed copy is stale and the stamp must refresh it.
-const schema = "assets/omo.schema.json"
+const [schema] = RELEASE_SCHEMA_FILES
 // The omo-sdk chunks are named for the build stamp, which digests the version, so a release renames them (#16497).
 const chunkDir = "packages/omo-senpi/plugin/runtime/omo-sdk"
+const sdkStamp = `${chunkDir}/stamp.json`
 const chunk = (version: string) => `${chunkDir}/chunk-demo-${`v${version.replaceAll(".", "_")}`.padEnd(16, "x")}.js`
 // The traced bundle-inputs map names those chunks, so a release rewrites it too; the fixture generator writes the
 // chunk listing, and its --check mode refuses a missing or different map, as bundle-inputs.mjs does.
 const bundleInputs = "packages/omo-senpi/bundle-inputs.json"
 const bundleInputsMap = (version: string) => `${JSON.stringify([chunk(version)])}\n`
+const codexArtifact = "packages/omo-codex/scripts/install-dist/install-local.mjs"
+const schemaPolicy = "script/release-written-schemas.ts"
 const fragment = "changes/unreleased/1.md"
 const adapters = [
   "packages/omo-senpi/package.json",
@@ -61,8 +66,11 @@ beforeAll(() => {
     `import {readFileSync,writeFileSync,unlinkSync} from 'node:fs';
     writeFileSync('CHANGELOG.md',readFileSync('${fragment}')); unlinkSync('${fragment}');`,
   )
+  write(nativeArtifact, "1.0.0\n")
   write(extension, "1.0.0")
   write(chunk("1.0.0"), "1.0.0")
+  write(sdkStamp, bundleInputsMap("1.0.0"))
+  write(codexArtifact, "1.0.0\n")
   write(bundleInputs, bundleInputsMap("1.0.0"))
   write(
     "packages/omo-senpi/plugin/scripts/bundle-inputs.mjs",
@@ -85,23 +93,38 @@ beforeAll(() => {
       fs.writeFileSync('${extension}',v);
       for(const old of chunks()) fs.rmSync(old);
       fs.writeFileSync(chunk(v),v);
+      fs.writeFileSync('${sdkStamp}',JSON.stringify([chunk(v)])+'\\n');
     }`,
   )
   write("schema-source.txt", "since the last release\n")
-  write(schema, "last release\n")
+  for (const path of RELEASE_SCHEMA_FILES) write(path, "last release\n")
+  write(schemaPolicy, "export {}")
   write(
     "script/build-schema.ts",
     `import fs from 'node:fs';
     const dir=process.argv[2]??'dist';fs.mkdirSync(dir,{recursive:true});
-    fs.writeFileSync(dir+'/omo.schema.json',fs.readFileSync('schema-source.txt'));`,
+    for(const name of ['omo.schema.json','oh-my-opencode.schema.json'])
+      fs.writeFileSync(dir+'/'+name,fs.readFileSync('schema-source.txt'));`,
   )
-  write("script/build-service-auth.ts", "export {}")
+  write(
+    "script/build-service-auth.ts",
+    `import { readFileSync, writeFileSync } from "node:fs";
+    const version = JSON.parse(readFileSync("packages/omo-native/package.json", "utf8")).version;
+    writeFileSync("${nativeArtifact}", version + "\\n");`,
+  )
   write("script/build-remote-sdk.ts", "export {}")
-  write("script/build-codex-install.ts", "export {}")
+  write(
+    "script/build-codex-install.ts",
+    `import fs from 'node:fs';
+    fs.writeFileSync('${codexArtifact}',JSON.parse(fs.readFileSync('package.json')).version+'\\n');`,
+  )
   write("packages/omo-senpi/plugin/scripts/build-install.mjs", "export {}")
   write(
     "script/codex-install-bundle-freshness.test.ts",
-    `import {test,expect} from 'bun:test';test('fixture installed',()=>expect(Bun.file('package.json').size).toBeGreaterThan(0))`,
+    `import {test,expect} from 'bun:test';
+    import {execFileSync} from 'node:child_process';
+    test('tracked fixture Codex artifact',async()=>expect(execFileSync('git',['show',':${codexArtifact}'],{encoding:'utf8'}))
+      .toBe((await Bun.file('package.json').json()).version+'\\n'));`,
   )
   execFileSync("bun", ["install", "--ignore-scripts"], { cwd: repo, env })
   git("add", "-A")
@@ -115,6 +138,9 @@ afterAll(() => {
 
 test.each([
   "valid",
+  "migrated",
+  "dist-only-schema",
+  "stale-codex-artifact",
   "partial-version",
   "unchanged-platform",
   "forged-runtime",
@@ -129,42 +155,72 @@ test.each([
 ] as const)("the exact stamp tree is verified for %s", (variant) => {
   git("checkout", "-q", "--detach", "--force", pin)
   git("clean", "-fdq")
+  const migrated = variant === "migrated"
+  if (migrated) {
+    git("rm", extension, codexArtifact, bundleInputs, sdkStamp, chunk("1.0.0"))
+    write("script/regenerable-dev-artifacts.mjs", "export {}")
+    for (const script of [
+      "packages/omo-senpi/plugin/scripts/build-extension.mjs",
+      "packages/omo-senpi/plugin/scripts/build-install.mjs",
+      "script/build-codex-install.ts",
+      "script/codex-install-bundle-freshness.test.ts",
+    ]) write(script, "throw new Error('the migrated pin does not verify tracked generated artifacts')\n")
+  }
+  if (variant === "dist-only-schema") {
+    git("rm", schemaPolicy)
+    write("script/build-schema.ts", "throw new Error('the historical generator must not be asked to write assets')\n")
+  }
+  if (migrated || variant === "dist-only-schema") {
+    git("add", "-A")
+    git("commit", "-qm", `${variant} pin`)
+  }
+  const basis = git("rev-parse", "HEAD")
   write("package.json", packageJson("1.0.1"))
   if (variant !== "partial-version") {
     write("packages/omo-native/package.json", '{"version":"1.0.1"}')
     for (const path of adapters) {
       if (variant !== "unchanged-platform" || !path.includes("oh-my-opencode-linux")) write(path, '{"version":"1.0.1"}')
     }
-    write(extension, variant === "forged-runtime" ? "stale" : "1.0.1")
-    if (variant !== "kept-old-chunk") rmSync(join(repo, chunk("1.0.0")))
-    if (variant !== "dropped-new-chunk") write(chunk("1.0.1"), "1.0.1")
-    if (variant !== "stale-bundle-inputs") write(bundleInputs, bundleInputsMap("1.0.1"))
+    write(nativeArtifact, variant === "forged-runtime" ? "stale\n" : "1.0.1\n")
+    if (!migrated) {
+      write(extension, "1.0.1")
+      write(codexArtifact, variant === "stale-codex-artifact" ? "stale\n" : "1.0.1\n")
+      if (variant !== "kept-old-chunk") rmSync(join(repo, chunk("1.0.0")))
+      if (variant !== "dropped-new-chunk") write(chunk("1.0.1"), "1.0.1")
+      write(sdkStamp, bundleInputsMap("1.0.1"))
+      if (variant !== "stale-bundle-inputs") write(bundleInputs, bundleInputsMap("1.0.1"))
+    }
   }
   write("CHANGELOG.md", variant === "edited-notes" ? "unexpected\n" : "expected release entry\n")
   if (variant !== "retained-fragment") rmSync(join(repo, fragment))
-  if (variant === "extra-runtime") write("packages/omo-senpi/plugin/extensions/unbuilt.js", "not built")
+  if (variant === "extra-runtime") write("packages/omo-native/bin/lib/remote-sdk.generated.js", "not built")
   if (variant === "extra-source") write("src/unrelated.ts", "export {}")
-  if (variant !== "stale-schema") write(schema, "since the last release\n")
+  if (variant !== "dist-only-schema") {
+    for (const path of RELEASE_SCHEMA_FILES)
+      if (variant !== "stale-schema" || path !== schema) write(path, "since the last release\n")
+  }
   git("add", "-A")
   git("commit", "-qm", variant)
-  const result = spawnSync("node", [verifier, pin, git("rev-parse", "HEAD"), "1.0.1", "1.0.1"], {
+  const result = spawnSync("node", [verifier, basis, git("rev-parse", "HEAD"), "1.0.1", "1.0.1"], {
     cwd: repo,
     env,
     encoding: "utf8",
   })
-  expect(result.status, result.stderr).toBe(variant === "valid" ? 0 : 1)
+  expect(result.status, result.stderr).toBe(["valid", "migrated", "dist-only-schema"].includes(variant) ? 0 : 1)
   if (variant === "edited-notes" || variant === "retained-fragment")
     expect(result.stderr).toContain("release notes differ")
   if (variant === "extra-runtime")
     expect(result.stderr).toContain(
-      "generated bytes differ from stamp: packages/omo-senpi/plugin/extensions/unbuilt.js",
+      "generated bytes differ from stamp: packages/omo-native/bin/lib/remote-sdk.generated.js",
     )
   if (variant === "kept-old-chunk")
     expect(result.stderr).toContain(`generated bytes differ from stamp: ${chunk("1.0.0")}`)
   if (variant === "dropped-new-chunk") expect(result.stderr).toContain("untracked generator outputs")
   if (variant === "stale-bundle-inputs")
     expect(result.stderr).toContain(`generated bytes differ from stamp: ${bundleInputs}`)
-  if (variant === "forged-runtime") expect(result.stderr).toContain(`generated bytes differ from stamp: ${extension}`)
+  if (variant === "forged-runtime")
+    expect(result.stderr).toContain(`generated bytes differ from stamp: ${nativeArtifact}`)
+  if (variant === "stale-codex-artifact") expect(result.stderr).toContain("tracked fixture Codex artifact")
   if (variant === "extra-source") expect(result.stderr).toContain("outside RELEASE_STATE_PATHS")
   if (variant === "stale-schema") expect(result.stderr).toContain(`generated bytes differ from stamp: ${schema}`)
   if (variant === "partial-version") {
@@ -173,7 +229,7 @@ test.each([
   }
   if (variant === "unchanged-platform")
     expect(result.stderr).toContain("packages/oh-my-opencode-linux-x64/package.json: expected release version")
-})
+}, 20_000)
 
 test("both parent dispatch and direct child tagging require successful exact-stamp verification for a pin", () => {
   const { jobs } = Bun.YAML.parse(

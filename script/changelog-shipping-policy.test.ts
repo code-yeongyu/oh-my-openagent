@@ -26,8 +26,8 @@ describe("shipped path classifier", () => {
     "packages/omo-native/bin/lib/daemon-operations.js",
     "packages/omo-senpi/plugin/runtime/dag/sdk.js",
     "packages/omo-senpi/plugin/package.json",
-    "packages/omo-senpi/plugin/daemon-launch-spec.json",
-    "packages/omo-senpi/plugin/scripts/install.mjs",
+    "packages/omo-senpi/plugin/scripts/build-daemon-launch-spec.mjs",
+    "packages/omo-senpi/plugin/scripts/build-install.mjs",
     "packages/omo-opencode/src/testing/create-plugin-module.ts",
     "packages/omo-senpi/skills/onboarding/SKILL.md",
     "packages/shared-skills/skills/ulw-research/SKILL.md",
@@ -55,8 +55,6 @@ describe("shipped path classifier", () => {
     "packages/omo-opencode/src/features/team-mode/test-support/async-test-helpers.ts",
     "crates/senpi-desktop-backend-macos/src/ax/menus/live_tests.rs",
     "crates/senpi-desktop-backend-macos/src/ax/menus/tests.rs",
-    "packages/omo-senpi/plugin/extensions/omo.js",
-    "packages/omo-codex/scripts/install-dist/install-local.mjs",
     "docs/reference/omo-ai-publishing.md",
     "README.md",
     "AGENTS.md",
@@ -69,6 +67,15 @@ describe("shipped path classifier", () => {
   ])("does not require a note for %s", (path) => {
     expect(tracked).toContain(path)
     expect(isUserFacingPath(path, policy)).toBe(false)
+  })
+  test.each([
+    ["packages/omo-senpi/plugin/daemon-launch-spec.json", true],
+    ["packages/omo-senpi/plugin/scripts/install.mjs", true],
+    ["packages/omo-senpi/plugin/extensions/omo.js", false],
+    ["packages/omo-codex/scripts/install-dist/install-local.mjs", false],
+  ] as const)("keeps %s untracked and preserves its historical changelog classification", (path, shipped) => {
+    expect(tracked).not.toContain(path)
+    expect(isUserFacingPath(path, policy)).toBe(shipped)
   })
   test("uses manifest glob, bin and negative entries", () => {
     const packagePolicy = manifestPolicy({

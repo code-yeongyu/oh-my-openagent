@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { spawnSync } from "node:child_process"
-import { mkdir, mkdtemp, readFile, rm } from "node:fs/promises"
+import { chmod, mkdir, mkdtemp, readFile, rm, stat } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { fileURLToPath, pathToFileURL } from "node:url"
@@ -10,10 +10,10 @@ const pluginRoot = dirname(scriptDir)
 const packageRoot = dirname(pluginRoot)
 const repoRoot = join(packageRoot, "..", "..")
 const entryPath = join(packageRoot, "src", "install", "cli-local.ts")
-const outputPath =
-  process.env.OMO_SENPI_PLUGIN_OUTPUT === undefined
-    ? join(pluginRoot, "scripts", "install.mjs")
-    : join(process.env.OMO_SENPI_PLUGIN_OUTPUT, "scripts", "install.mjs")
+const stagedPluginRoot = process.env.OMO_SENPI_PLUGIN_OUTPUT
+const outputPath = join(stagedPluginRoot ?? pluginRoot, "scripts", "install.mjs")
+// Preserve the direct plugin's interpreter-only mode and the separately staged Native payload's executable mode.
+const installMode = stagedPluginRoot === undefined ? 0o644 : 0o755
 
 export async function buildInstallCli(options = {}) {
   const output = options.outputPath ?? outputPath
@@ -46,29 +46,38 @@ export async function buildInstallCli(options = {}) {
   )
   if (result.error !== undefined) throw result.error
   if (result.status !== 0) process.exit(result.status ?? 1)
+  if (process.platform !== "win32") await chmod(output, installMode)
   return { output }
 }
 
 /**
- * True when the committed installer matches a fresh build of its source. The installer embeds the
+ * True when the on-disk installer matches a fresh build of its source. The installer embeds the
  * required-artifact list, so a stale copy demands files the plugin no longer ships and refuses to
  * install; nothing else in CI reads this artifact, which is why it needs its own gate.
  */
 export async function checkInstallCliCurrent(options = {}) {
-  const committed = options.outputPath ?? outputPath
+  const installed = options.outputPath ?? outputPath
   const tempRoot = await mkdtemp(join(tmpdir(), "omo-senpi-install-check-"))
   try {
     const { output } = await buildInstallCli({ outputPath: join(tempRoot, "scripts", "install.mjs") })
     const [current, fresh] = await Promise.all([
-      readFile(committed, "utf8").catch(() => undefined),
+      readFile(installed, "utf8").catch(() => undefined),
       readFile(output, "utf8"),
     ])
-    if (current === undefined) return { current: false, reason: `missing installer: ${committed}` }
+    if (current === undefined) return { current: false, reason: `missing installer: ${installed}` }
     if (current !== fresh)
       return {
         current: false,
-        reason: `stale installer: ${committed} differs from a fresh build of src/install/cli-local.ts`,
+        reason: `stale installer: ${installed} differs from a fresh build of src/install/cli-local.ts`,
       }
+    if (process.platform !== "win32") {
+      const mode = (await stat(installed)).mode & 0o7777
+      if (mode !== installMode)
+        return {
+          current: false,
+          reason: `wrong installer mode: ${installed} has ${mode.toString(8)}, expected ${installMode.toString(8)}`,
+        }
+    }
     return { current: true }
   } finally {
     await rm(tempRoot, { recursive: true, force: true })

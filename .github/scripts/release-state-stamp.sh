@@ -9,9 +9,41 @@ install_release_dependencies() {
   bun install --frozen-lockfile --ignore-scripts
 }
 
-# Writes the release versions into every manifest a release stamps, refreshes both lockfiles, rebuilds every committed
-# bundle that embeds a version, regenerates the committed config schemas (#13256), and stages exactly those files. The release notes are not written here: only the stamp
-# on the release source assembles them.
+# Stage release outputs from the checkout being stamped. For emergency releases, the policy basis is the original tag:
+# the prepared source already carries current release tooling even if its tracked bundles still belong to the old policy.
+stage_release_outputs() {
+  local stamp_base="${RELEASE_STATE_BASE_SHA:-HEAD}"
+  # These Native bundles embed the omo-ai version.
+  bun script/build-service-auth.ts
+  bun script/build-remote-sdk.ts
+  git add -u packages/omo-native/bin/lib
+
+  # Only the release writes the committed config schemas (#13256). Older pins have a dist-only generator.
+  if git cat-file -e "${stamp_base}:script/release-written-schemas.ts" 2>/dev/null; then
+    bun script/build-schema.ts assets
+    git add assets/omo.schema.json assets/oh-my-opencode.schema.json
+  fi
+
+  # Migrated sources build Senpi and Codex artifacts for packaging, never as release-state changes.
+  if ! git cat-file -e "${stamp_base}:script/regenerable-dev-artifacts.mjs" 2>/dev/null; then
+    echo "Legacy release base ${stamp_base}: rebuilding tracked Senpi and Codex outputs for the release tag."
+    node packages/omo-senpi/plugin/scripts/build-extension.mjs
+    bun run build:codex-install
+    git add -f packages/omo-senpi/plugin/extensions
+    git add -u packages/omo-senpi/plugin/runtime
+    # A version bump renames SDK chunks. Stage both sides before tracing: its extension check requires the new index.
+    if git cat-file -e "${stamp_base}:packages/omo-senpi/plugin/runtime/omo-sdk/stamp.json" 2>/dev/null; then
+      git add packages/omo-senpi/plugin/runtime/omo-sdk
+    fi
+    git add packages/omo-codex/scripts/install-dist/install-local.mjs
+    if git cat-file -e "${stamp_base}:packages/omo-senpi/bundle-inputs.json" 2>/dev/null; then
+      node packages/omo-senpi/plugin/scripts/bundle-inputs.mjs
+      git add packages/omo-senpi/bundle-inputs.json
+    fi
+  fi
+}
+
+# Stamp manifests and generated release outputs. The source stamp assembles the release notes separately.
 apply_release_stamp() {
   local previous_root previous_native lock_helper
   previous_root="$(jq -r .version package.json)"
@@ -45,41 +77,6 @@ apply_release_stamp() {
   mv bun.lock.stamped bun.lock
   rm -rf "$(dirname "$lock_helper")"
 
-  # The version bump restamps OMO_SENPI_PACKAGE_VERSION inside the committed Senpi
-  # bundles; rebuild them so the release commit passes bundle-freshness CI.
-  node packages/omo-senpi/plugin/scripts/build-extension.mjs
-  # The committed Codex installer bundle embeds packages/omo-codex/package.json, and its
-  # freshness marker digests that file; rebuild it too or codex-install-bundle-freshness
-  # rejects the release commit as stale (v5.0.0-beta.83 release-state PR).
-  bun run build:codex-install
-  # The committed service-auth bundle inlines packages/omo-native/package.json's version;
-  # rebuild it too or script/build-service-auth.test.ts rejects the release commit as stale (#12046).
-  bun script/build-service-auth.ts
-  # The committed Remote SDK bundle embeds the same version; rebuild it too or verify-exact-pinned-stamp's
-  # `build-remote-sdk.ts --check` rejects the stamp as stale (v5.1.85 publish run 46141759988).
-  bun script/build-remote-sdk.ts
-  # The committed config schemas the documented raw URL serves describe the release (#13256): this stamp is their only
-  # writer, so pull requests never regenerate them. A landing on a newer base restores the published stamp's bytes
-  # afterwards (publish.yml land-release-state), so they never describe unreleased config from that base.
-  bun script/build-schema.ts assets
-
   git add package.json packages/omo-native/package.json packages/oh-my-opencode-*/package.json packages/oh-my-openagent-wrapper/package.json packages/omo-senpi/package.json packages/omo-senpi/plugin/package.json packages/omo-codex/package.json packages/omo-codex/plugin/package.json packages/omo-codex/plugin/package-lock.json packages/omo-codex/plugin/.codex-plugin/plugin.json packages/omo-codex/plugin/components/*/package.json packages/omo-codex/plugin/hooks/*.json packages/omo-codex/plugin/components/*/hooks/hooks.json bun.lock
-  # build-extension.mjs also rewrites the committed bundles under plugin/runtime (the
-  # agent-toolkit SDK, the rollback migrator); commit every tracked one it touched or the
-  # freshness check rejects the release commit as stale-output (#8329, v5.1.1). `-u` stages
-  # only tracked files, so gitignored staged runtimes (lsp-daemon, ast-grep-mcp) stay out.
-  git add -f packages/omo-senpi/plugin/extensions
-  git add -u packages/omo-senpi/plugin/runtime
-  # The omo-sdk runtime chunks are named for the build stamp (#15857), so a version bump renames every chunk: `-u`
-  # stages the old ones' deletion, this stages the new ones (#16465). A plain add still skips gitignored files.
-  git add packages/omo-senpi/plugin/runtime/omo-sdk
-  git add packages/omo-codex/scripts/install-dist/install-local.mjs
-  git add -u packages/omo-native/bin/lib
-  git add assets/omo.schema.json assets/oh-my-opencode.schema.json
-  # The committed bundle-inputs map lists the omo-sdk chunks by name, and the bump renamed them; retrace it after the
-  # builds above or the release-state PR fails bundle-inputs:check as stale (v5.1.102 release-state PR #16464). The
-  # trace runs `build-extension --check`, which requires every output in the git index (#9568), so it runs only after
-  # the renamed chunks are staged (5.1.106 run 48666763738 traced first and refused the new chunk as untracked).
-  node packages/omo-senpi/plugin/scripts/bundle-inputs.mjs
-  git add packages/omo-senpi/bundle-inputs.json
+  stage_release_outputs
 }

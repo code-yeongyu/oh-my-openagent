@@ -2,30 +2,26 @@
 // with one of its mapped sources selects no OS leg by itself, because those sources are classified on their own paths
 // and a freshness check that runs unscoped on every non-web pull request fails a bundle that differs from them. A
 // bundle changed without any mapped source, and a generated file no producer here maps, runs every OS.
-import { readFileSync } from "node:fs"
-import { join } from "node:path"
+import { isRegenerableDevArtifact } from "./release-state-paths.mjs"
 
-const generatedPath =
-  /(?:^|\/)(?:dist|install-dist)\/|\.generated\.[^/]+$|^packages\/omo-senpi\/plugin\/(?:extensions|runtime)\//
-const senpiPluginArtifact =
-  /^packages\/omo-senpi\/plugin\/(?:extensions|runtime)\/|^packages\/omo-senpi\/plugin\/(?:daemon-launch-spec\.json|scripts\/install\.mjs|telemetry-schema[^/]*\.json)$|^packages\/omo-senpi\/bundle-inputs\.json$/
+const generatedPath = /(?:^|\/)(?:dist|install-dist)\/|\.generated\.[^/]+$/
+const senpiRuntime = /^packages\/omo-senpi\/plugin\/runtime\//
+const senpiTelemetrySchema =
+  /^packages\/omo-senpi\/(?:plugin|src\/components\/telemetry)\/telemetry-schema(?:\.omo-cloud)?\.json$/
 const anyPackageSource = /^packages\/(?!web\/)[^/]+\/.+\.(?:[cm]?[jt]sx?|json)$/
 
-// sources: "bundle-inputs" reads packages/omo-senpi/bundle-inputs.json (traced from the bundle recipe); otherwise the
-// producer script and the paths its entry reaches. The build-node producers bundle an entry across the workspace
-// graph (38 packages form one import cycle), so their sources are every workspace package source.
+// The build-node producers bundle an entry across the workspace graph (38 packages form one import cycle), so their
+// sources are every workspace package source.
 const BUNDLES = [
   {
-    bundle: senpiPluginArtifact,
-    producer: "packages/omo-senpi/plugin/scripts/build-extension.mjs, build-install.mjs, bundle-inputs.mjs",
-    sources: "bundle-inputs",
-    check: "ci.yml senpi-bundle-check: build-extension.mjs --check, build-install.mjs --check, bundle-inputs:check",
-    // bundle-inputs reads the staged extension outputs, so they are staged before it runs.
-    regenerate: [
-      "sh",
-      "-c",
-      "bun run build:senpi-plugin && git add -A packages/omo-senpi/plugin && bun run bundle-inputs",
+    bundle: senpiTelemetrySchema,
+    producer: "packages/omo-senpi/scripts/telemetry-schema-artifact.ts",
+    sources: [
+      /^packages\/omo-senpi\/(?:scripts\/telemetry-schema-artifact\.ts$|src\/components\/telemetry\/)/,
+      /^script\/telemetry-schema-block\.mjs$/,
     ],
+    check: "packages/omo-senpi/scripts/telemetry-schema-artifact.ts --check",
+    regenerate: ["bun", "packages/omo-senpi/scripts/telemetry-schema-artifact.ts"],
   },
   {
     bundle: /^packages\/omo-native\/bin\/lib\/(?:omo-sdk|remote-sdk)\.generated\.(?:js|d\.ts)$/,
@@ -65,13 +61,6 @@ const BUNDLES = [
     sources: [/^script\/build-brand-logo\.ts$/, /^\.github\/assets\/omo-icon-light\.svg$/],
     check: "ci.yml senpi-bundle-check: bun run brand-logo:check",
     regenerate: ["bun", "script/build-brand-logo.ts"],
-  },
-  {
-    bundle: /^packages\/omo-codex\/scripts\/install-dist\//,
-    producer: "script/build-codex-install.ts (from packages/omo-codex/src/install)",
-    sources: [/^script\/build-codex-install\.ts$/, /^packages\/omo-codex\/src\/install\//],
-    check: "script/codex-install-bundle-freshness.test.ts (test-linux)",
-    regenerate: ["bun", "script/build-codex-install.ts"],
   },
   {
     bundle: /^script\/sdk-parity\/goldens\.json$/,
@@ -156,41 +145,32 @@ export const GENERATED_PRODUCERS = BUNDLES.map(({ bundle, producer, regenerate, 
  * producer maps it.
  */
 export function generatedProducer(path) {
+  if (isRegenerableDevArtifact(path)) return null
   const producer = GENERATED_PRODUCERS.find(({ outputs }) => outputs.some((output) => output.test(path)))
   if (producer !== undefined) return producer
   return isGeneratedPath(path) ? undefined : null
 }
 
 function isGeneratedPath(path) {
-  return generatedPath.test(path) || senpiPluginArtifact.test(path)
+  return generatedPath.test(path) || senpiTelemetrySchema.test(path)
 }
 
-let bundleInputs
-function readBundleInputs(repoRoot) {
-  if (bundleInputs !== undefined) return bundleInputs
-  try {
-    const parsed = JSON.parse(readFileSync(join(repoRoot, "packages/omo-senpi/bundle-inputs.json"), "utf8"))
-    bundleInputs = { files: new Set(parsed.files ?? []), directories: parsed.directories ?? [] }
-  } catch {
-    bundleInputs = { files: new Set(), directories: [] }
-  }
-  return bundleInputs
-}
-
-function isSourceOf(entry, path, repoRoot) {
-  if (isGeneratedPath(path)) return false
-  if (entry.sources !== "bundle-inputs") return entry.sources.some((pattern) => pattern.test(path))
-  const inputs = readBundleInputs(repoRoot)
-  return inputs.files.has(path) || inputs.directories.some((directory) => path.startsWith(`${directory}/`))
+function isSourceOf(entry, path) {
+  if (isGeneratedPath(path) || isRegenerableDevArtifact(path)) return false
+  return entry.sources.some((pattern) => pattern.test(path))
 }
 
 /**
- * How a generated path is decided: `follows` when a mapped source changed with it, `orphan` when none did, `unmapped`
- * when no producer here maps it, undefined when it is not generated.
+ * `follows` for build-only output or a bundle with a mapped source change, `orphan` for a bundle without one, and
+ * `unmapped` for generated or shipped runtime paths that need conservative platform coverage.
  */
-export function bundleVerdict(path, changedPaths, repoRoot) {
+export function bundleVerdict(path, changedPaths) {
+  // The dev tracking gate rejects additions of build-only outputs. Their cutover deletions do not select an OS.
+  if (isRegenerableDevArtifact(path)) return "follows"
+  // The remaining runtime includes the authored DAG SDK. Keep both platforms without claiming a generator owns it.
+  if (senpiRuntime.test(path)) return "unmapped"
   if (!isGeneratedPath(path)) return undefined
   const entry = BUNDLES.find(({ bundle }) => bundle.test(path))
   if (entry === undefined) return "unmapped"
-  return changedPaths.some((other) => isSourceOf(entry, other, repoRoot)) ? "follows" : "orphan"
+  return changedPaths.some((other) => isSourceOf(entry, other)) ? "follows" : "orphan"
 }

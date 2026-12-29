@@ -29,6 +29,22 @@ describe("every committed generated artifact has a producer (N-Whys: stale gener
 })
 
 describe("regenerateGenerated", () => {
+  test("#given the committed-artifact regeneration plan #then it owns tracked telemetry but no cutover outputs", () => {
+    const tracked = "packages/omo-senpi/plugin/telemetry-schema.json"
+    const buildOnly = [
+      "packages/omo-senpi/plugin/extensions/omo.js",
+      "packages/omo-senpi/bundle-inputs.json",
+      "packages/omo-codex/scripts/install-dist/install-local.mjs",
+    ]
+    const recipesFor = (path: string) =>
+      GENERATED_PRODUCERS.filter(
+        (producer) => producer.regenerate !== undefined && producer.outputs.some((output) => output.test(path)),
+      )
+
+    expect(recipesFor(tracked)).toHaveLength(1)
+    expect(buildOnly.flatMap(recipesFor)).toEqual([])
+  })
+
   function fixtureRepo(): string {
     const root = mkdtempSync(join(tmpdir(), "regenerate-generated-"))
     const git = (...args: string[]) => execFileSync("git", args, { cwd: root, stdio: "pipe" })

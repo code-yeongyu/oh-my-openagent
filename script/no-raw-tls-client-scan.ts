@@ -4,6 +4,7 @@ import path from "node:path"
 import { findRawTlsClients, normalizeCallText } from "./no-raw-tls-client"
 import type { AllowlistEntry, RawTlsHit, ScanItem, ScanVerdict } from "./no-raw-tls-client"
 import { evaluateBundlePins } from "./no-raw-tls-client-bundle-pins"
+import { isRegenerableDevArtifact, listBuiltDevArtifacts } from "./regenerable-dev-artifacts.mjs"
 
 export { findRawTlsClients, normalizeCallText } from "./no-raw-tls-client"
 export type { AllowlistEntry, RawTlsHit, ScanItem, ScanVerdict } from "./no-raw-tls-client"
@@ -143,7 +144,7 @@ export const THIRD_PARTY_EXCLUDED_BUNDLES: string[] = []
 const BUILD_GATED_PLUGIN_ROOTS: readonly string[] = ["packages/omo-native/plugin"]
 
 export function isKnownBuiltRuntime(relativePath: string): boolean {
-  return KNOWN_BUILT_RUNTIMES.includes(relativePath)
+  return KNOWN_BUILT_RUNTIMES.includes(relativePath) || isRegenerableDevArtifact(relativePath)
 }
 
 export type BuiltRuntimeProbeVerdict = { scanned: string[]; failures: string[] }
@@ -263,35 +264,24 @@ export function shippedRootEntries(): string[] {
   return [...roots].sort()
 }
 
-function isUnderRoots(relativePath: string, roots: string[]): boolean {
+export function isUnderRoots(relativePath: string, roots: readonly string[]): boolean {
   return roots.some((entry) => relativePath === entry || relativePath.startsWith(entry + "/"))
 }
 
-// Tracked files only (review O1): install and build output (node_modules,
-// dist, gitignored bundles) never enter the scan, so the verdict cannot
-// depend on whether a build ran. The omowright built runtimes are the one
-// deliberate exception: they are probed and scanned when present, and in
-// CI the probe also fails when a known runtime is missing or a staged
-// runtime file is unlisted (review B4).
-// `builtRoots` scopes the built runtimes to the plugin trees one job built: a job that builds only omo-native
-// (omo-ai-payload-check, #12242) requires and scans only that tree's runtimes; the tracked-file scan is unchanged.
+// Scan tracked source and the declared shipped build outputs, never arbitrary node_modules or dist.
+// `builtRoots` scopes untracked outputs to the trees one job built (#12242); tracked-file coverage is unchanged.
 export function collectShippedSourceFiles(builtRoots?: readonly string[]): string[] {
   const roots = shippedRootEntries()
-  const files = listTrackedFiles().filter(
+  const inBuildScope = (file: string) => builtRoots === undefined || isUnderRoots(file, builtRoots)
+  const built = listBuiltDevArtifacts(WORKSPACE_ROOT).filter(inBuildScope)
+  const files = [...listTrackedFiles(), ...built].filter(
     (file) => isScannedSourceFile(file) && !THIRD_PARTY_EXCLUDED_BUNDLES.includes(file) && isUnderRoots(file, roots),
   )
-  const known =
-    builtRoots === undefined
-      ? KNOWN_BUILT_RUNTIMES
-      : KNOWN_BUILT_RUNTIMES.filter((runtime) => isUnderRoots(runtime, [...builtRoots]))
   const probe = evaluateBuiltRuntimeProbe({
-    known,
+    known: KNOWN_BUILT_RUNTIMES.filter(inBuildScope),
     present: (runtime) => readSourceFile(path.join(WORKSPACE_ROOT, runtime)) !== null,
     treeExists: (root) => existsSync(path.join(WORKSPACE_ROOT, root)),
-    discovered:
-      builtRoots === undefined
-        ? discoverPluginBuiltRuntimes()
-        : discoverPluginBuiltRuntimes().filter((runtime) => isUnderRoots(runtime, [...builtRoots])),
+    discovered: discoverPluginBuiltRuntimes().filter(inBuildScope),
     ci: process.env.CI,
   })
   if (probe.failures.length > 0) {

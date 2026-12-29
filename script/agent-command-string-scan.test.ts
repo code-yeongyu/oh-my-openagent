@@ -39,6 +39,22 @@ describe("agent command string scan", () => {
         "packages/new/thing.ts: omo ulw-loop",
       ])
     })
+
+    test("#given an untracked generated runtime #when scanning the shipped artifact #then its legacy command is seen", () => {
+      const root = mkdtempSync(join(tmpdir(), "agent-command-scan-"))
+      try {
+        const directory = "packages/omo-senpi/plugin/extensions"
+        const bundle = `${directory}/omo.js`
+        mkdirSync(join(root, directory), { recursive: true })
+        writeFileSync(join(root, bundle), 'export const command = "omo doctor"\n')
+        writeFileSync(join(root, directory, "..", "ignored.js"), 'export const command = "omo run"\n')
+        expect(Bun.spawnSync(["git", "init", "-q"], { cwd: root }).exitCode).toBe(0)
+
+        expect(collectHits(root)).toEqual([`${bundle}: omo doctor`])
+      } finally {
+        rmSync(root, { recursive: true, force: true })
+      }
+    })
   })
 
   describe("#given a release tree where the stamp folds changes/unreleased fragments into CHANGELOG.md", () => {
@@ -115,7 +131,7 @@ describe("agent command string scan", () => {
     })
   })
 
-  describe("#given the omo-sdk build's content-hashed shared chunks", () => {
+  describe("#given the omo-sdk build's untracked content-hashed shared chunks", () => {
     test("#when an SDK edit moves a hit into a chunk with a new hash #then the hit keeps one stable key, so the allowlist does not churn", () => {
       const root = mkdtempSync(join(tmpdir(), "agent-command-scan-"))
       const dir = "packages/omo-senpi/plugin/runtime/omo-sdk"
@@ -125,13 +141,10 @@ describe("agent command string scan", () => {
         writeFileSync(join(root, dir, "chunk-ah96wh9z-dX84b7qM9_aM_2Pv.js"), 'spawn("/usr/local/bin/omo")\n')
         writeFileSync(join(root, dir, "chunk-ry1jnhe5-dX84b7qM9_aM_2Pv.js"), 'spawn("/opt/bin/omo")\n')
         git("init", "-q")
-        git("add", ".")
         const before = collectHits(root)
 
         rmSync(join(root, dir, "chunk-ry1jnhe5-dX84b7qM9_aM_2Pv.js"))
         writeFileSync(join(root, dir, "chunk-0k3f9q2z-Zq81cN0aVx7LmT4e.js"), 'spawn("/opt/bin/omo")\n')
-        git("add", "-A")
-
         expect(before).toEqual([`${dir}/chunk-*.js: /bin/omo x2`])
         expect(collectHits(root)).toEqual(before)
       } finally {

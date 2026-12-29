@@ -1,5 +1,5 @@
 {
-  "workflowSha256": "bbe1a9d06a9b3da41f77bbdb6d50cf6c4d71265b9ed0000118cd7a8e9b8ecf2d",
+  "workflowSha256": "5a2546ec3db642d49eed77407994b6852e0cfd5cf46c9d0a185ce5a6aba2395e",
   "jobs": {
     "Lint ratchet": [
       "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
@@ -12,6 +12,7 @@
     ],
     "ci-mode": [
       "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+      "Reject tracked regenerable development artifacts",
       "Classify CI mode",
       "Restore the InstaBox macOS spend ledger",
       "Check the InstaBox macOS spend cap",
@@ -379,7 +380,9 @@
       "Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6",
       "Run actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9",
       "Install dependencies",
-      "Verify committed Senpi plugin bundle is current",
+      "Build fresh Senpi and Codex runtime artifacts",
+      "Verify generated Senpi artifacts and trace build inputs",
+      "Upload bundle input trace evidence",
       "Write job summary"
     ],
     "generated-artifacts": [
@@ -517,6 +520,13 @@
     ]
   },
   "allowedSkips": [
+    {
+      "job": "ci-mode",
+      "steps": [
+        "Reject tracked regenerable development artifacts"
+      ],
+      "reason": "The development-tree policy runs on dev pushes, dev pull requests and direct dev dispatches. Release candidate runs can validate a historical pin or hotfix with tracked legacy outputs."
+    },
     {
       "job": "block-master-pr",
       "reason": "Guards pull requests that target master; push runs skip it."

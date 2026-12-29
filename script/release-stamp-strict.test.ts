@@ -40,7 +40,8 @@ const pin: Record<string, string> = {
   "package.json": manifest("5.1.81"),
   "packages/omo-native/package.json": native("5.1.81"),
   "bun.lock": lock("5.1.81", "1.2.3"),
-  "packages/omo-senpi/plugin/extensions/omo.js": bundle("SRC81", "BODY", 'export const v = "5.1.81"'),
+  "packages/omo-native/bin/lib/service-auth.generated.js": bundle("SRC81", "BODY", 'export const v = "5.1.81"'),
+  "packages/omo-senpi/plugin/extensions/omo.js": bundle("SENPI81", "BODY", 'export const v = "5.1.81"'),
   "CHANGELOG.md": "# old\n",
 }
 const stamp: Record<string, string> = {
@@ -48,7 +49,7 @@ const stamp: Record<string, string> = {
   "package.json": manifest("5.1.82"),
   "packages/omo-native/package.json": native("5.1.82"),
   "bun.lock": lock("5.1.82", "1.2.3"),
-  "packages/omo-senpi/plugin/extensions/omo.js": bundle("SRC82", "BODY82", 'export const v = "5.1.82"'),
+  "packages/omo-native/bin/lib/service-auth.generated.js": bundle("SRC82", "BODY82", 'export const v = "5.1.82"'),
   "CHANGELOG.md": "# 5.1.82\n\nanything at all\n",
 }
 
@@ -83,6 +84,15 @@ test("#given a stamp that changes only versions, a bundle's marker digests and p
   expect(run.stdout).toBe("STRICT_STAMP_OK\n")
 })
 
+test("#given a legacy pin's tracked Senpi output is refreshed #then the strict stamp still admits it", () => {
+  const path = "packages/omo-senpi/plugin/extensions/omo.js"
+  const run = judge("legacy-artifact", {
+    [path]: bundle("SENPI82", "BODY82", 'export const v = "5.1.82"'),
+  })
+  expect(run.stderr).toBe("")
+  expect(run.status).toBe(0)
+})
+
 // #13256: the release regenerates the two committed config schemas from the pin's source, so their content moves by more
 // than a version. No code reads them, and the release-state PR's build job compares them with a fresh generator run.
 test("#given a stamp that rewrites the release-written config schemas #then it is still a stamp", () => {
@@ -99,6 +109,15 @@ test("#given a stamp that adds a schema beside the release-written ones #then it
   const run = judge("schema-extra", { "assets/extra.schema.json": "{}\n" })
   expect(run.status).toBe(1)
   expect(run.stderr).toContain("assets/extra.schema.json")
+})
+
+test("#given a legacy stamp adds a renamed SDK chunk #then the strict version-only proof requires independent CI", () => {
+  const sdk = "packages/omo-senpi/plugin/runtime/omo-sdk"
+  const path = `${sdk}/chunk-1m5d8ve9-ST04AJBD7SK_LJh5.js`
+  const run = judge("new-legacy-chunk", { [path]: "new chunk\n" }, { [`${sdk}/stamp.json`]: "{}\n" })
+  expect(run.status).toBe(1)
+  expect(run.stderr).toContain(`${path}: added, a stamp only edits files`)
+  expect(run.stdout).toBe("")
 })
 
 test("#given the checker is run through a symlinked path #then it still judges and prints its sentinel", () => {
@@ -171,13 +190,18 @@ test.each([
   ["an external dependency bump in bun.lock", "bun.lock", lock("5.1.82", "1.2.4")],
   [
     "a bundle whose marker changed its tag",
-    "packages/omo-senpi/plugin/extensions/omo.js",
+    "packages/omo-native/bin/lib/service-auth.generated.js",
     `// other:SRC82:BODY82\nexport const v = "5.1.82"\n`,
   ],
   [
     "a bundle whose code changed beyond the version",
-    "packages/omo-senpi/plugin/extensions/omo.js",
+    "packages/omo-native/bin/lib/service-auth.generated.js",
     bundle("SRC82", "BODY82", 'export const v = "5.1.82"; run()'),
+  ],
+  [
+    "a newly added regenerable Senpi output",
+    "packages/omo-senpi/plugin/extensions/new.js",
+    bundle("SRC82", "BODY82", 'export const v = "5.1.82"'),
   ],
   ["a source file", "packages/omo-native/src/cli.ts", "export {}\n"],
 ] as const)("#given %s #then it is refused and the path is named", (_name, path, text) => {

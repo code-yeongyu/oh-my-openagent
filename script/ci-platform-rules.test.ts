@@ -2,8 +2,10 @@
 
 import { describe, expect, test } from "bun:test"
 import { createHash } from "node:crypto"
-import { fileURLToPath } from "node:url"
-import { parseCodexInstallerArtifact } from "./build-codex-install"
+import { mkdtempSync, rmSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { buildCodexInstaller, parseCodexInstallerArtifact } from "./build-codex-install"
 import { classifyCiMode } from "./ci-fast-path.mjs"
 import { platformsOfChange } from "./ci-platform-rules.mjs"
 
@@ -17,7 +19,6 @@ function added(content?: string) {
           .map((line) => "+" + line),
       )
 }
-const repositoryRoot = fileURLToPath(new URL("..", import.meta.url))
 
 function legs(paths: readonly string[], files: Record<string, string> = {}, diffs: Record<string, string> = {}) {
   const { macos, windows } = platformsOfChange(
@@ -49,13 +50,12 @@ const every = { macos: true, windows: true }
 const linuxOnly = { macos: false, windows: false }
 
 describe("R1: the Linux legs are not scoped", () => {
-  test("#given a diff that changes only a mapped bundle and its source #then the Linux tests still run", () => {
-    const mode = pullRequest(
-      ["packages/omo-codex/src/install/run.ts", "packages/omo-codex/scripts/install-dist/install-local.mjs"],
-      {
-        "packages/omo-codex/src/install/run.ts": "export const a = 1\n",
-      },
-    )
+  test("#given the build-only outputs are removed from Git #then they still run Linux tests but select no other OS", () => {
+    const mode = pullRequest([
+      "packages/omo-senpi/bundle-inputs.json",
+      "packages/omo-senpi/plugin/extensions/omo.js",
+      "packages/omo-codex/scripts/install-dist/install-local.mjs",
+    ])
     expect(mode).toMatchObject({ runHeavy: true, runTests: true, macosMatrix: false, windowsMatrix: false })
   })
 })
@@ -162,8 +162,7 @@ describe("R2/R3: global inputs run every OS and unrecognized paths keep Linux co
 
 describe("R4: bundles follow their mapped sources", () => {
   test.each([
-    ["packages/omo-senpi/plugin/extensions/omo.js", "packages/omo-senpi/src/components/ast-grep/index.ts"],
-    ["packages/omo-codex/scripts/install-dist/install-local.mjs", "packages/omo-codex/src/install/run.ts"],
+    ["packages/omo-senpi/plugin/telemetry-schema.json", "packages/omo-senpi/src/components/telemetry/event-schemas.ts"],
     ["packages/omo-native/bin/lib/service-auth.generated.js", "packages/omo-native/launcher-commands.ts"],
     ["packages/omo-native/bin/lib/brand-logo.generated.js", "script/build-brand-logo.ts"],
   ])("#given %s changed with its source %s #then the bundle selects no OS by itself", (bundle, source) => {
@@ -177,33 +176,36 @@ describe("R4: bundles follow their mapped sources", () => {
   })
 
   test.each([
-    "packages/omo-senpi/plugin/extensions/omo.js",
-    "packages/omo-codex/scripts/install-dist/install-local.mjs",
+    "packages/omo-senpi/plugin/telemetry-schema.omo-cloud.json",
     "packages/omo-native/bin/lib/reflection-lock.generated.js",
     "packages/omo-native/bin/lib/brand-logo.generated.js",
   ])("#given %s changed without any mapped source #then every OS runs", (bundle) => {
     expect(legs([bundle, "README.md"])).toEqual(every)
   })
 
-  test.each([
-    "packages/senpi-desktop-protocol/src/engine-schema.generated.ts",
-    "packages/some-new-package/dist/index.js",
-  ])("#given the generated file %s that no producer maps #then every OS runs", (path) => {
-    expect(legs([path, "packages/utils/src/a.ts"], { "packages/utils/src/a.ts": "export const a = 1\n" })).toEqual(
-      every,
-    )
-  })
+  test.each(["packages/some-new-package/src/engine-schema.generated.ts", "packages/some-new-package/dist/index.js"])(
+    "#given the generated file %s that no producer maps #then every OS runs",
+    (path) => {
+      expect(legs([path, "packages/utils/src/a.ts"], { "packages/utils/src/a.ts": "export const a = 1\n" })).toEqual(
+        every,
+      )
+    },
+  )
 
-  test("#given a hand-edited installer bundle with no source change #then every OS runs and its freshness check fails", async () => {
-    const path = "packages/omo-codex/scripts/install-dist/install-local.mjs"
-    const tracked = await Bun.file(`${repositoryRoot}${path}`).text()
-    const edited = `${tracked}\nexport const handEdited = true\n`
-    const artifact = parseCodexInstallerArtifact(edited)
-    const bodyDigest = createHash("sha256")
-      .update(artifact?.body ?? "")
-      .digest("hex")
-    expect(artifact?.bodyDigest).not.toBe(bodyDigest)
-    expect(legs([path])).toEqual(every)
+  test("#given a built installer whose body is edited #then its recorded body digest no longer matches", async () => {
+    const root = mkdtempSync(join(tmpdir(), "ci-platform-codex-installer-"))
+    try {
+      const path = await buildCodexInstaller({ outputPath: join(root, "install-local.mjs") })
+      const built = await Bun.file(path).text()
+      const artifact = parseCodexInstallerArtifact(`${built}\nexport const handEdited = true\n`)
+      expect(artifact).toBeDefined()
+      const bodyDigest = createHash("sha256")
+        .update(artifact?.body ?? "")
+        .digest("hex")
+      expect(artifact?.bodyDigest).not.toBe(bodyDigest)
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
   })
 })
 

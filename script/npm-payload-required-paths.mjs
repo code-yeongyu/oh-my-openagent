@@ -66,7 +66,12 @@ export function requiredFileDependencyPaths(repoRoot = REPO_ROOT) {
 // shipped that path while oh-my-openagent@5.0.0-beta.43 did not, so the second payload died at
 // `npm run sync:skills` with ENOENT while passing this verifier.
 export function requiredCodexInstallPaths(repoRoot = REPO_ROOT) {
-  return [portable(canonicalUltraworkDirectiveRelativePath), ...requiredFileDependencyPaths(repoRoot)]
+  return [
+    "packages/omo-codex/scripts/install-local.mjs",
+    "packages/omo-codex/scripts/install-dist/install-local.mjs",
+    portable(canonicalUltraworkDirectiveRelativePath),
+    ...requiredFileDependencyPaths(repoRoot),
+  ]
 }
 
 export function findMissingPayloadPaths(packedPaths, requiredPaths) {

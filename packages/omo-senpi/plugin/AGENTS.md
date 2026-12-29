@@ -4,15 +4,19 @@ The Pi package `@code-yeongyu/omo-senpi`. Only local-path installs are supported
 
 ## Layout
 
+The built `extensions/` tree, generated runtime sidecars, installer and daemon
+launch spec are reproduced locally by `bun run build:senpi-plugin`. Do not stage
+them with source changes. The handwritten `runtime/dag/` remains tracked.
+
 | Path | Purpose |
 |------|---------|
 | `plugin/package.json` | Pi manifest. `pi.extensions` loads `extensions/omo.js`; `imports` maps every lazy sidecar to its bundle. |
-| `plugin/extensions/` | Generated, tracked, minified bundles, plus the persona texts, wasm files and worker entries they load from beside themselves. |
-| `plugin/runtime/` | `dag/` is hand-written. `omo-sdk/`, `thread-sdk/`, `agent-toolkit-sdk/`, `bunshin-ts/` and `rollback-migrate.js` are generated and tracked. `lsp-daemon/`, `ast-grep-mcp/` and `agent-toolkit/` are staged and not tracked. |
+| `plugin/extensions/` | Generated, ignored minified bundles, plus the persona texts, wasm files and worker entries they load from beside themselves. |
+| `plugin/runtime/` | `dag/` is hand-written. `omo-sdk/`, `thread-sdk/`, `agent-toolkit-sdk/`, `bunshin-ts/` and `rollback-migrate.js` are generated and ignored. `lsp-daemon/`, `ast-grep-mcp/` and `agent-toolkit/` are staged and not tracked. |
 | `plugin/skills/` | Generated and ignored. The source pools are described in `plugin/scripts/AGENTS.md`. |
 | `plugin/skills-conditional/` | Generated and ignored. Holds the `x-search` skill. |
-| `plugin/daemon-launch-spec.json` | Generated and tracked: the one launch profile for every daemon host. |
-| `plugin/scripts/` | Build, stage and sync scripts. Own AGENTS.md. |
+| `plugin/daemon-launch-spec.json` | Generated and ignored: the one launch profile for every daemon host. |
+| `plugin/scripts/` | Hand-written build, stage and sync scripts, plus the generated and ignored local installer (`install.mjs`). Own AGENTS.md. |
 
 ## Manifest rules
 
@@ -22,6 +26,7 @@ The Pi package `@code-yeongyu/omo-senpi`. Only local-path installs are supported
 
 ## Generated files
 
+- Build inputs are versioned; the plugin artifacts are not. Build from the root with `bun run build:senpi-plugin` before installing or checking a source checkout. The packaged plugin includes the built outputs.
 - Never hand-edit `plugin/extensions/`, `plugin/skills/`, `plugin/skills-conditional/` or a generated or staged directory under `plugin/runtime/`. Change the source and rebuild.
 - Treat the bundles as opaque, and ignore LSP diagnostics on them. A `// omo:<fingerprint>` marker ties each bundle to its sources.
 - For a stale or wrong bundle, run `node packages/omo-senpi/plugin/scripts/build-extension.mjs --check` and fix the source.

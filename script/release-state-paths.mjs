@@ -4,6 +4,24 @@ import { execFileSync } from "node:child_process"
 import { readFileSync } from "node:fs"
 import { pathToFileURL } from "node:url"
 
+// Keep the canonical inventory here: publish copies this checker out of the dispatch tree as a standalone file.
+export const REGENERABLE_DEV_ARTIFACTS = [
+  "packages/omo-codex/scripts/install-dist/",
+  "packages/omo-senpi/bundle-inputs.json",
+  "packages/omo-senpi/plugin/daemon-launch-spec.json",
+  "packages/omo-senpi/plugin/extensions/",
+  "packages/omo-senpi/plugin/runtime/agent-toolkit-sdk/",
+  "packages/omo-senpi/plugin/runtime/bunshin-ts/",
+  "packages/omo-senpi/plugin/runtime/omo-sdk/",
+  "packages/omo-senpi/plugin/runtime/rollback-migrate.js",
+  "packages/omo-senpi/plugin/runtime/thread-sdk/",
+  "packages/omo-senpi/plugin/scripts/install.mjs",
+]
+
+export function isRegenerableDevArtifact(path) {
+  return REGENERABLE_DEV_ARTIFACTS.some((entry) => (entry.endsWith("/") ? path.startsWith(entry) : path === entry))
+}
+
 // What publish.yml's prepare-release-state may change when it stamps a release. The release cut refuses a stamp that
 // touches anything else (`--check`), ci-fast-path.mjs keeps a release-state pull request on Linux only when its whole
 // diff is inside these lists, and `--check-stamp` proves a diff is a stamp by content, so the three cannot drift apart.
@@ -29,34 +47,28 @@ const VERSION_STAMPED_PATHS = [
   /^packages\/omo-codex\/plugin\/components\/[^/]+\/hooks\/hooks\.json$/,
 ]
 
-// Generated code that runs on macOS and Windows: only the outputs a required Linux job rebuilds and compares, so a
-// stale or hand-edited copy fails there. extensions/*.js|mjs and these runtime files: senpi-compatibility (ubuntu-latest)
-// "Verify committed Senpi plugin bundle is current" (build-extension.mjs --check). runtime/dag/ is not compared there.
-// install-local.mjs: script/codex-install-bundle-freshness.test.ts. service-auth.generated.js:
+// Native generated code that runs on macOS and Windows: only outputs a required Linux job rebuilds and compares.
+// service-auth.generated.js:
 // script/build-service-auth.test.ts "the native auth bundle matches its source" (test, ubuntu-latest). remote-sdk.generated.js
 // and omo-sdk.generated.js: script/build-remote-sdk.test.ts "every bundle and its declarations match their source" (test,
 // ubuntu-latest); their declaration trees carry no version, so a stamp never changes them.
-// The SDK root's lazily loaded runtime files (runtime/omo-sdk/<row>.js, slice P1c #15031) are rows of
-// plugin/scripts/runtime-files.mjs; this file stays self-contained (publish.yml runs a copy of it alone), so
-// release-state-paths.test.ts proves every row's output is admitted here.
 const LINUX_VERIFIED_GENERATED_PATHS = [
+  /^packages\/omo-native\/bin\/lib\/service-auth\.generated\.js$/,
+  /^packages\/omo-native\/bin\/lib\/(?:remote|omo)-sdk\.generated\.js$/,
+]
+
+const LEGACY_SDK_STAMP = "packages/omo-senpi/plugin/runtime/omo-sdk/stamp.json"
+const LEGACY_SDK_CHUNK = /^packages\/omo-senpi\/plugin\/runtime\/omo-sdk\/chunk-[a-z0-9]+-[A-Za-z0-9_-]{16}\.js$/
+
+// Only outputs covered by the legacy Linux checks, not the entire regenerable inventory.
+const LEGACY_GENERATED_PATHS = [
   /^packages\/omo-senpi\/plugin\/extensions\/[^/]+\.m?js$/,
   /^packages\/omo-senpi\/plugin\/runtime\/(?:agent-toolkit-sdk|bunshin-ts|omo-sdk|thread-sdk)\/sdk\.js$/,
   /^packages\/omo-senpi\/plugin\/runtime\/omo-sdk\/(?:threads|config|account|sign-in)\.js$/,
   /^packages\/omo-senpi\/plugin\/runtime\/omo-sdk\/(?:enroll|custody|topics)\.js$/,
-  // The build stamp those files carry, written beside them for omo-ai/sdk's script root (#15737); build-extension --check.
-  /^packages\/omo-senpi\/plugin\/runtime\/omo-sdk\/stamp\.json$/,
-  // The chunks those files share (#15857), named for the bundler's content hash and the build stamp. A release stamp
-  // gives every chunk a new name, so the stamp deletes the old chunks (listed only by the base's stamp.json) and adds
-  // the new ones: the name's exact form is admitted, nothing else; build-extension --check compares each listed chunk.
-  /^packages\/omo-senpi\/plugin\/runtime\/omo-sdk\/chunk-[a-z0-9]+-[A-Za-z0-9_-]{16}\.js$/,
   /^packages\/omo-senpi\/plugin\/runtime\/rollback-migrate\.js$/,
-  // The traced bundle-inputs map names those chunks, so a stamp rewrites it; senpi-compatibility (ubuntu-latest)
-  // "bun run bundle-inputs:check" retraces it and compares.
   /^packages\/omo-senpi\/bundle-inputs\.json$/,
   /^packages\/omo-codex\/scripts\/install-dist\/install-local\.mjs$/,
-  /^packages\/omo-native\/bin\/lib\/service-auth\.generated\.js$/,
-  /^packages\/omo-native\/bin\/lib\/(?:remote|omo)-sdk\.generated\.js$/,
 ]
 
 // The committed config schemas the documented raw URL serves (#13256): only the release writes them (the stamp runs
@@ -70,10 +82,11 @@ const matches = (patterns, path) => patterns.some((pattern) => pattern.test(path
 export const isReleaseSchemaPath = (path) => RELEASE_SCHEMA_FILES.includes(path)
 
 export function isReleaseStatePath(path) {
+  if (isRegenerableDevArtifact(path)) return false
   return (
     matches(PROSE_PATHS, path) ||
     matches(VERSION_STAMPED_PATHS, path) ||
-    matches(LINUX_VERIFIED_GENERATED_PATHS, path) ||
+    isGeneratedReleasePath(path) ||
     isReleaseSchemaPath(path)
   )
 }
@@ -207,6 +220,20 @@ const blobAt = (blobs, spec) => {
   if (text === undefined) throw new Error(`git cat-file ${spec}: missing`)
   return text
 }
+
+// A pre-policy pin refreshes the verified artifacts it already tracks. Its SDK chunks are the exception: their
+// names carry the version-dependent build stamp (#15857), so exact verification replays additions and deletions.
+export function legacyReleaseArtifactPaths(pin, candidates = [], run = git) {
+  const entries = treeAt(pin, run)
+  if (entries.has("script/regenerable-dev-artifacts.mjs")) return new Set()
+  const paths = new Set([...entries.keys()].filter((path) => matches(LEGACY_GENERATED_PATHS, path)))
+  if (entries.has(LEGACY_SDK_STAMP)) {
+    paths.add(LEGACY_SDK_STAMP)
+    for (const path of [...entries.keys(), ...candidates]) if (LEGACY_SDK_CHUNK.test(path)) paths.add(path)
+  }
+  return paths
+}
+
 const versionIn = (blobs, spec) => JSON.parse(blobAt(blobs, spec)).version
 
 // The release metadata, not the stamp's own manifests, specifies what will
@@ -287,6 +314,7 @@ function stampedLock(original, { rootVersion, rootStamp, nativeVersion, nativeSt
 // source file moved into a listed path still shows its deletion.
 export function stampRefusals(base, head) {
   const changes = changesBetween(base, head)
+  const legacyArtifacts = legacyReleaseArtifactPaths(base, changes.map(({ path }) => path))
   const nativeManifest = "packages/omo-native/package.json"
   const stamped = changes
     .filter(({ status, path }) => status === "M" && isVersionStampedPath(path))
@@ -300,7 +328,10 @@ export function stampRefusals(base, head) {
   const nativeStamp = versionIn(blobs, `${head}:${nativeManifest}`)
   const refusals = []
   for (const { status, path } of changes) {
-    if (!isReleaseStatePath(path)) refusals.push(`${path}: outside RELEASE_STATE_PATHS`)
+    if (legacyArtifacts.has(path)) {
+      if (status !== "M" && !(LEGACY_SDK_CHUNK.test(path) && (status === "A" || status === "D")))
+        refusals.push(`${path}: ${status}, a legacy stamp only refreshes existing artifacts except for SDK chunk rotation`)
+    } else if (!isReleaseStatePath(path)) refusals.push(`${path}: outside RELEASE_STATE_PATHS`)
     else if (!matches(VERSION_STAMPED_PATHS, path)) continue
     else if (status !== "M") refusals.push(`${path}: ${status === "A" ? "added" : "deleted"}, a stamp only edits it`)
     else {
@@ -333,11 +364,12 @@ if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.a
   const [mode, base, head] = process.argv.slice(2)
   let refusals
   if (mode === "--select-regenerated") {
-    // The stamp paths a landing on a newer base rewrites with the stamp procedure instead of merging (#15513): every
-    // listed path except the release notes. NUL-separated paths in and out.
-    const regenerated = readFileSync(0, "utf8")
-      .split("\0")
-      .filter((path) => path.length > 0 && isReleaseStatePath(path) && !isReleaseNotesPath(path))
+    // NUL-separated paths in and out.
+    const paths = readFileSync(0, "utf8").split("\0").filter(Boolean)
+    const legacyArtifacts = base ? legacyReleaseArtifactPaths(base, paths) : new Set()
+    const regenerated = paths.filter(
+      (path) => (isReleaseStatePath(path) || legacyArtifacts.has(path)) && !isReleaseNotesPath(path),
+    )
     process.stdout.write(regenerated.map((path) => `${path}\0`).join(""))
     process.exit(0)
   }
@@ -352,10 +384,11 @@ if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.a
     process.exit(0)
   }
   if (mode === "--check") {
-    // NUL-separated paths on stdin (git diff --no-renames --name-only -z).
-    refusals = readFileSync(0, "utf8")
-      .split("\0")
-      .filter((path) => path.length > 0 && !isReleaseStatePath(path))
+    // NUL-separated paths on stdin. Legacy pins may also rotate their SDK chunks.
+    const paths = readFileSync(0, "utf8").split("\0").filter(Boolean)
+    const legacyArtifacts = base ? legacyReleaseArtifactPaths(base, paths) : new Set()
+    refusals = paths
+      .filter((path) => !isReleaseStatePath(path) && !legacyArtifacts.has(path))
       .map((path) => `${path}: outside RELEASE_STATE_PATHS`)
   } else if (mode === "--check-versions" && base !== undefined && head !== undefined) {
     refusals = versionRefusals(base, head, process.argv[5], process.argv[6])
@@ -363,7 +396,7 @@ if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.a
     refusals = stampRefusals(base, head)
   } else {
     throw new Error(
-      "usage: release-state-paths.mjs --check < paths | --select-regenerated < paths | --check-stamp <pin> <stamp> | --check-versions <pin> <stamp> <version> <native-version>",
+      "usage: release-state-paths.mjs --check [legacy-base] < paths | --select-regenerated [legacy-pin] < paths | --check-stamp <pin> <stamp> | --check-versions <pin> <stamp> <version> <native-version>",
     )
   }
   if (refusals.length > 0) {

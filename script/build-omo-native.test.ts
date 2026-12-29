@@ -13,7 +13,7 @@ import { PERSONA_ASSET_FILES } from "@oh-my-opencode/memory-core/personas"
 
 import {
   buildCategoryCoverageRuntime,
-  ensurePrebuiltNativeInputs,
+  buildNativeInputs,
   NATIVE_REQUIRED_ARTIFACTS,
   PAYLOAD_DIRECTORIES,
   PAYLOAD_FILES,
@@ -36,101 +36,46 @@ describe("runtime persona coverage", () => {
 })
 
 function recordingDependencies(input: {
-  readonly existing: readonly string[]
   readonly scriptStatus?: number
   readonly scriptError?: Error
-}): { readonly dependencies: PrebuiltInputDependencies; readonly probed: string[]; readonly built: string[] } {
-  const probed: string[] = []
+}): { readonly dependencies: PrebuiltInputDependencies; readonly built: string[] } {
   const built: string[] = []
   const dependencies: PrebuiltInputDependencies = {
-    artifactExists: (absolutePath) => {
-      probed.push(absolutePath)
-      return input.existing.some((suffix) => absolutePath.endsWith(suffix.split("/").join(sep)))
-    },
     runRootScript: (script) => {
       built.push(script)
       return { error: input.scriptError, status: input.scriptStatus ?? 0 }
     },
   }
-  return { dependencies, probed, built }
+  return { dependencies, built }
 }
 
-describe("ensurePrebuiltNativeInputs", () => {
-  const omowrightRuntime = ["packages", "shared-skills", "skills", "browser", "runtime", "omowright", "index.js"].join(
-    sep,
-  )
-
-  test("#given every prebuilt artifact present #when ensuring #then no root build script runs", () => {
+describe("buildNativeInputs", () => {
+  test("#given native inputs may come from another source revision #when ensuring #then every producer rebuilds them", () => {
     // given
-    const { dependencies, probed, built } = recordingDependencies({
-      existing: ["packages/lsp-daemon/dist", "packages/ast-grep-mcp/dist/cli.js", omowrightRuntime],
-    })
+    const { dependencies, built } = recordingDependencies({})
 
     // when
-    ensurePrebuiltNativeInputs(dependencies)
-
-    // then
-    expect(built).toEqual([])
-    expect(probed.some((path) => path.endsWith(["packages", "lsp-daemon", "dist"].join(sep)))).toBe(true)
-    expect(probed.some((path) => path.endsWith(["packages", "ast-grep-mcp", "dist", "cli.js"].join(sep)))).toBe(true)
-    expect(probed.some((path) => path.endsWith(omowrightRuntime))).toBe(true)
-  })
-
-  test("#given no prebuilt artifacts #when ensuring #then each input builds via its root script in order", () => {
-    // given
-    const { dependencies, built } = recordingDependencies({ existing: [] })
-
-    // when
-    ensurePrebuiltNativeInputs(dependencies)
+    buildNativeInputs(dependencies)
 
     // then
     expect(built).toEqual(["build:lsp-daemon", "build:ast-grep-mcp", "build:materialize-frontend"])
   })
 
-  test("#given only the daemon dist missing #when ensuring #then only build:lsp-daemon runs", () => {
-    // given
-    const { dependencies, built } = recordingDependencies({
-      existing: ["packages/ast-grep-mcp/dist/cli.js", omowrightRuntime],
-    })
-
-    // when
-    ensurePrebuiltNativeInputs(dependencies)
-
-    // then
-    expect(built).toEqual(["build:lsp-daemon"])
-  })
-
-  // Regression (issue #9661): the binary release pipeline runs the native staging chain with
-  // OMO_SKIP_MATERIALIZE=1, so stage-omowright-runtime.mjs never ran and the published binary's
-  // browser skill had no runtime. Only the omowright runtime missing must trigger its staging.
-  test("#given only the omowright runtime missing #when ensuring #then only build:materialize-frontend runs", () => {
-    // given
-    const { dependencies, built } = recordingDependencies({
-      existing: ["packages/lsp-daemon/dist", "packages/ast-grep-mcp/dist/cli.js"],
-    })
-
-    // when
-    ensurePrebuiltNativeInputs(dependencies)
-
-    // then
-    expect(built).toEqual(["build:materialize-frontend"])
-  })
-
   test("#given a root build script exits nonzero #when ensuring #then the exit code surfaces", () => {
     // given
-    const { dependencies } = recordingDependencies({ existing: [], scriptStatus: 7 })
+    const { dependencies } = recordingDependencies({ scriptStatus: 7 })
 
     // when / then
-    expect(() => ensurePrebuiltNativeInputs(dependencies)).toThrow("build:lsp-daemon failed with exit code 7")
+    expect(() => buildNativeInputs(dependencies)).toThrow("build:lsp-daemon failed with exit code 7")
   })
 
   test("#given the spawn itself errors #when ensuring #then the error propagates", () => {
     // given
     const spawnError = new Error("spawn bun ENOENT")
-    const { dependencies } = recordingDependencies({ existing: [], scriptError: spawnError })
+    const { dependencies } = recordingDependencies({ scriptError: spawnError })
 
     // when / then
-    expect(() => ensurePrebuiltNativeInputs(dependencies)).toThrow("spawn bun ENOENT")
+    expect(() => buildNativeInputs(dependencies)).toThrow("spawn bun ENOENT")
   })
 })
 

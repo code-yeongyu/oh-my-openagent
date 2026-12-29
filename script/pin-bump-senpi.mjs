@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 /**
  * The single Senpi pin-bump transaction. It updates the engine and the packages released with it in every workspace
- * manifest, refreshes bun.lock against npm, regenerates the committed bundles, records runtime-build.json from Senpi's own runtime manifest, re-records
- * the EQ/sdk goldens, and runs the freshness gate before a caller pushes the branch.
+ * manifest, refreshes bun.lock against npm, regenerates tracked artifacts, builds the Senpi plugin, and records
+ * runtime-build.json and the EQ/sdk goldens. It verifies freshness before a caller pushes the branch.
  * REG-016: never split the pin, runtime id, and golden updates into separate PRs.
  */
 import { execFileSync } from "node:child_process"
@@ -167,9 +167,10 @@ async function pinBump(root, version) {
     rmSync(cache, { recursive: true, force: true })
   }
   run("bun", ["script/regenerate-generated.ts", "--write"], root)
-  // Re-run against the committed lockfile immediately before reading runtime-build.json. The
-  // first install may have reused a stale tree; this one is forced and version-checked.
+  // The first install may have reused a stale tree; this one is forced and version-checked.
   installCommittedSenpi(root, version)
+  // EQ needs the staged plugin and its runtimes, which the tracked-artifact ratchet no longer builds.
+  run("bun", ["run", "build:senpi-plugin"], root)
   const record = writeRuntimeBuildGolden(root, version)
   run(
     "node",
@@ -191,7 +192,13 @@ async function pinBump(root, version) {
   )
   run("bun", ["script/sdk-parity/scenario-run.ts", "--out", "script/sdk-parity/goldens.json"], root)
   run("bun", ["test", "packages/omo-senpi/scripts/qa/fused-equivalence-golden-freshness.test.mjs"], root)
-  run("bun", ["run", "bundle-inputs:check"], root)
+  const traceDir = mkdtempSync(join(tmpdir(), "senpi-pin-bundle-inputs-"))
+  try {
+    // Tracing itself checks the Senpi extension and installer and builds the Codex installer in scratch space.
+    run("bun", ["run", "bundle-inputs", "--output", join(traceDir, "bundle-inputs.json")], root)
+  } finally {
+    rmSync(traceDir, { recursive: true, force: true })
+  }
   return { manifests, ...record }
 }
 

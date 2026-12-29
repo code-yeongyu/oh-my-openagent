@@ -2,6 +2,7 @@
 
 import { existsSync, readFileSync, statSync } from "node:fs"
 import { resolve } from "node:path"
+import { listBuiltDevArtifacts } from "./regenerable-dev-artifacts.mjs"
 
 export const AGENT_COMMAND_RE = /\bomo (ulw-loop|boulder)\b/g
 export const HUMAN_COMMAND_RE = /\bomo (install|uninstall|cleanup|doctor|run|get-local-version|version|mcp)\b/g
@@ -39,7 +40,7 @@ export function isExcluded(filePath: string): boolean {
 }
 
 /**
- * Occurrence fingerprint for one tracked file.
+ * Occurrence fingerprint for one audited file.
  *
  * Deliberately line-number-free: a release version stamp or a doc edit shifts every line below it, and a
  * line-pinned fingerprint turns that shift into a red release gate. The count keeps the audit sensitive to
@@ -78,9 +79,7 @@ export function trackedSourceFiles(workspaceRoot: string): string[] {
   if (result.exitCode !== 0) {
     throw new Error(`git ls-files failed: ${result.stderr.toString("utf8")}`)
   }
-  return result.stdout
-    .toString("utf8")
-    .split("\0")
+  return [...new Set([...result.stdout.toString("utf8").split("\0"), ...listBuiltDevArtifacts(workspaceRoot)])]
     .filter((filePath) => {
       if (!filePath || isExcluded(filePath)) {
         return false

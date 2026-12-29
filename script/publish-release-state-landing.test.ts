@@ -3,7 +3,7 @@
 import { afterEach, describe, expect, test } from "bun:test"
 import { spawnSync } from "node:child_process"
 import { createHash } from "node:crypto"
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
@@ -14,6 +14,7 @@ import {
   runWorkflowBashAsync,
   writeHermeticGitConfig,
 } from "./fixtures/workflow-shell"
+import { RELEASE_SCHEMA_FILES } from "./release-state-paths.mjs"
 
 /**
  * Release contract (#15513, #14818): a pinned release stamps the pin, but its release-state PR merges into a `dev` that
@@ -36,12 +37,15 @@ const MANIFESTS = [
   "packages/omo-codex/plugin/.codex-plugin/plugin.json",
 ]
 const NATIVE = "packages/omo-native/package.json"
-const INPUT = "packages/omo-senpi/src/input.ts"
-const BUNDLE = "packages/omo-senpi/plugin/extensions/omo.js"
+const INPUT = "packages/omo-native/src/input.ts"
+const BUNDLE = "packages/omo-native/bin/lib/service-auth.generated.js"
+const RETIRED_BUNDLE = "packages/omo-senpi/plugin/extensions/omo.js"
 const bundle = (input: string, version: string) => `bundle(${input})@${version}\n`
 // omo-sdk chunks are named for their content (#15857), so dev and the stamp each rename the pin's chunk (#16495).
 // The shared body keeps the renames similar enough for git's rename detection to pair them.
 const CHUNK_DIR = "packages/omo-senpi/plugin/runtime/omo-sdk"
+const SDK_STAMP = `${CHUNK_DIR}/stamp.json`
+const POLICY = "script/regenerable-dev-artifacts.mjs"
 const CHUNK_SHARED = Array.from({ length: 30 }, (_, line) => `shared runtime line ${line}\n`).join("")
 const chunkBody = (input: string, version: string) => `${CHUNK_SHARED}${bundle(input, version)}`
 const chunkPath = (input: string, version: string) => {
@@ -58,13 +62,19 @@ apply_release_stamp() {
   for m in ${MANIFESTS.join(" ")}; do printf '{"version":"%s"}\\n' "$VERSION" > "$m"; done
   printf '{"version":"%s"}\\n' "$OMO_AI_VERSION" > ${NATIVE}
   printf 'bundle(%s)@%s\\n' "$(cat ${INPUT})" "$VERSION" > ${BUNDLE}
-  rm -f ${CHUNK_DIR}/chunk-*.js
-  body="$(mktemp)"
-  printf '%s' '${CHUNK_SHARED}' > "$body"
-  printf 'bundle(%s)@%s\\n' "$(cat ${INPUT})" "$VERSION" >> "$body"
-  chunk="chunk-$(git hash-object "$body" | cut -c1-8)-AAAAAAAAAAAAAAAA.js"
-  mv "$body" "${CHUNK_DIR}/$chunk"
-  git add -A ${MANIFESTS.join(" ")} ${NATIVE} ${BUNDLE} ${CHUNK_DIR}
+  if ! git cat-file -e "\${RELEASE_STATE_BASE_SHA:-HEAD}:${POLICY}" 2>/dev/null; then
+    rm -f ${CHUNK_DIR}/chunk-*.js
+    body="$(mktemp)"
+    printf '%s' '${CHUNK_SHARED}' > "$body"
+    printf 'bundle(%s)@%s\\n' "$(cat ${INPUT})" "$VERSION" >> "$body"
+    chunk="chunk-$(git hash-object "$body" | cut -c1-8)-AAAAAAAAAAAAAAAA.js"
+    mv "$body" "${CHUNK_DIR}/$chunk"
+    git add -A ${CHUNK_DIR}
+  fi
+  for schema in ${RELEASE_SCHEMA_FILES.join(" ")}; do
+    printf 'schema(%s)\\n' "$(cat ${INPUT})" > "$schema"
+  done
+  git add -A ${MANIFESTS.join(" ")} ${NATIVE} ${BUNDLE} ${RELEASE_SCHEMA_FILES.join(" ")}
 }
 `
 
@@ -144,20 +154,20 @@ function createFixture(): Fixture {
     [...MANIFESTS, NATIVE].map((path) => fastImportFile(path, '{"version":"1.0.0"}\n')).join("") +
     fastImportFile(INPUT, "input-a") +
     fastImportFile(BUNDLE, bundle("input-a", "1.0.0")) +
+    fastImportFile(RETIRED_BUNDLE, "legacy bundle\n") +
+    fastImportFile(SDK_STAMP, "{}\n") +
     fastImportFile(chunkPath("input-a", "1.0.0"), chunkBody("input-a", "1.0.0")) +
+    RELEASE_SCHEMA_FILES.map((path) => fastImportFile(path, "schema(before cut)\n")).join("") +
     fastImportFile("CHANGELOG.md", "# Changelog\n\n## [Unreleased]\n") +
     fastImportFile("changes/unreleased/1.md", "A fix. (#1)\n")
-  const dispatchFiles =
-    fastImportFile(".github/scripts/release-state-stamp.sh", FIXTURE_STAMP_SH) +
-    fastImportFile(
-      "script/release-state-paths.mjs",
-      readFileSync(new URL("./release-state-paths.mjs", import.meta.url), "utf8"),
-    )
+  const dispatchFiles = fastImportFile(".github/scripts/release-state-stamp.sh", FIXTURE_STAMP_SH)
   const stampFiles =
     [...MANIFESTS, NATIVE].map((path) => fastImportFile(path, '{"version":"1.1.0"}\n')).join("") +
     fastImportFile(BUNDLE, bundle("input-a", "1.1.0")) +
+    fastImportFile(RETIRED_BUNDLE, "legacy bundle pinned at release\n") +
     `D ${chunkPath("input-a", "1.0.0")}\n` +
     fastImportFile(chunkPath("input-a", "1.1.0"), chunkBody("input-a", "1.1.0")) +
+    RELEASE_SCHEMA_FILES.map((path) => fastImportFile(path, "schema(input-a)\n")).join("") +
     fastImportFile(
       "CHANGELOG.md",
       "# Changelog\n\n## [Unreleased]\n\n## [1.1.0] - 2026-12-19\n\nA fix. (#1) ([#1](https://github.com/code-yeongyu/oh-my-openagent/pull/1))\n\n",
@@ -187,11 +197,18 @@ function createFixture(): Fixture {
   return { root, tmp: caseTmp, gitConfig, seed, work, pin, stamp, dispatch }
 }
 
-function landBundleInputOnDev(fixture: Fixture, input: string): string {
+function landBundleInputOnDev(fixture: Fixture, input: string, migrated = false): string {
   put(fixture.seed, INPUT, input)
   put(fixture.seed, BUNDLE, bundle(input, "1.0.0"))
-  rmSync(join(fixture.seed, CHUNK_DIR), { recursive: true, force: true })
-  put(fixture.seed, chunkPath(input, "1.0.0"), chunkBody(input, "1.0.0"))
+  const g = (...args: string[]) => git(fixture.seed, fixture.gitConfig, fixture.tmp, args)
+  g("rm", "-qr", "--ignore-unmatch", CHUNK_DIR)
+  if (migrated) {
+    g("rm", "-q", "--ignore-unmatch", RETIRED_BUNDLE)
+    put(fixture.seed, POLICY, "export {}\n")
+  } else {
+    put(fixture.seed, SDK_STAMP, "{}\n")
+    put(fixture.seed, chunkPath(input, "1.0.0"), chunkBody(input, "1.0.0"))
+  }
   const head = commitAll(fixture.seed, fixture.gitConfig, fixture.tmp, `feat: ${input}`)
   git(fixture.seed, fixture.gitConfig, fixture.tmp, ["push", "-q", "origin", "dev"])
   return head
@@ -224,6 +241,7 @@ async function runLanding(
     OMO_AI_VERSION: JSON.parse(g("show", `${fixture.stamp}:${NATIVE}`)).version,
     GITHUB_SHA: fixture.dispatch,
     GITHUB_OUTPUT: outputFile,
+    RELEASE_STATE_BASE_SHA: fixture.pin,
   })
   const outputs = Object.fromEntries(
     readFileSync(outputFile, "utf8")
@@ -239,6 +257,7 @@ function mergeReleasePr(fixture: Fixture): {
   conflicted: boolean
   bundle: string
   chunks: readonly string[]
+  retiredPresent: boolean
   merge: string
 } {
   const head = git(fixture.work, fixture.gitConfig, fixture.tmp, ["rev-parse", "HEAD"])
@@ -252,18 +271,22 @@ function mergeReleasePr(fixture: Fixture): {
   })
   const conflicted = merged.status !== 0
   if (conflicted) git(fixture.seed, fixture.gitConfig, fixture.tmp, ["merge", "--abort"])
+  const sdk = join(fixture.seed, CHUNK_DIR)
   return {
     conflicted,
     bundle: readFileSync(join(fixture.seed, BUNDLE), "utf8"),
-    chunks: readdirSync(join(fixture.seed, CHUNK_DIR)).map((name) => `${CHUNK_DIR}/${name}`),
+    retiredPresent: existsSync(join(fixture.seed, RETIRED_BUNDLE)),
+    chunks: existsSync(sdk)
+      ? readdirSync(sdk).filter((name) => name.startsWith("chunk-")).map((name) => `${CHUNK_DIR}/${name}`)
+      : [],
     merge: git(fixture.seed, fixture.gitConfig, fixture.tmp, ["rev-parse", "HEAD"]),
   }
 }
 
 describe.skipIf(POSIX_WORKFLOW_ONLY)("publish.yml pinned release-state landing (#15513)", () => {
-  test("#given a bundle input landed on dev after the pin #when the release-state PR merges #then dev gets fresh bundles and the stamp stays the published source", async () => {
+  test("#given a Native input landed on dev after the pin #when the release-state PR merges #then Native output refreshes and legacy Senpi output stays deleted", async () => {
     const fixture = createFixture()
-    const devHead = landBundleInputOnDev(fixture, "input-b")
+    const devHead = landBundleInputOnDev(fixture, "input-b", true)
 
     const landing = await runLanding(fixture)
     expect(landing.status, landing.output).toBe(0)
@@ -271,7 +294,10 @@ describe.skipIf(POSIX_WORKFLOW_ONLY)("publish.yml pinned release-state landing (
 
     expect(pr.conflicted).toBe(false)
     expect(pr.bundle).toBe(bundle("input-b", "1.1.0"))
-    expect(pr.chunks).toEqual([chunkPath("input-b", "1.1.0")])
+    expect(pr.retiredPresent).toBe(false)
+    expect(pr.chunks).toEqual([])
+    for (const path of RELEASE_SCHEMA_FILES)
+      expect(readFileSync(join(fixture.seed, path), "utf8")).toBe("schema(input-a)\n")
     const head = git(fixture.work, fixture.gitConfig, fixture.tmp, ["rev-parse", "HEAD"])
     expect(git(fixture.work, fixture.gitConfig, fixture.tmp, ["rev-parse", `${head}^1`])).toBe(devHead)
     expect(git(fixture.work, fixture.gitConfig, fixture.tmp, ["rev-parse", `${head}^2`])).toBe(fixture.stamp)

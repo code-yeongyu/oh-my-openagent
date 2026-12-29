@@ -1,5 +1,12 @@
 import { CHANGELOG_PATHSPECS } from "./release-state-landing.ts"
-import { changesBetween, commitAt, isReleaseStatePath, readBlobs, treeAt } from "./release-state-paths.mjs"
+import {
+  changesBetween,
+  commitAt,
+  isReleaseStatePath,
+  legacyReleaseArtifactPaths,
+  readBlobs,
+  treeAt,
+} from "./release-state-paths.mjs"
 import {
   type Cut,
   type Notes,
@@ -90,7 +97,10 @@ function replayStart(git: Git, pin: string, stamp: string, tag: string, base: st
 }
 
 function requireReleasePaths(git: Git, from: string, to: string) {
-  const unexpected = changesBetween(from, to, (args) => git(...args)).find(({ path }) => !isReleaseStatePath(path))
+  const run = (args: readonly string[]) => git(...args)
+  const changes = changesBetween(from, to, run)
+  const legacyArtifacts = legacyReleaseArtifactPaths(from, changes.map(({ path }) => path), run)
+  const unexpected = changes.find(({ path }) => !isReleaseStatePath(path) && !legacyArtifacts.has(path))
   if (unexpected) throw new Error(`non-release file: ${unexpected.path}`)
 }
 

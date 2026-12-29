@@ -9,7 +9,7 @@ import { pathToFileURL } from "node:url"
 import * as bundleInputs from "./bundle-inputs.mjs"
 import { spawnTimeout } from "../../test-support/spawn-timeout"
 
-const { BUNDLE_INPUTS_PATH, mapFromTrace, renderBundleInputs } = bundleInputs
+const { BUNDLE_INPUTS_PATH, mapFromTrace, parseCliArgs, renderBundleInputs } = bundleInputs
 const repoRoot = join(import.meta.dir, "..", "..", "..", "..")
 const tracer = join(import.meta.dir, "bundle-inputs-trace.mjs")
 
@@ -103,6 +103,33 @@ describe("mapFromTrace", () => {
 
   test("a module load the runtime could not trace fails the trace instead of under-reporting", () => {
     expect(() => mapFromTrace([row("missing-module-hooks", "/repo/a.ts -> ./b.ts")], deps)).toThrow("module hooks")
+  })
+})
+
+describe("bundle-inputs CLI options", () => {
+  test("defaults to an ephemeral output outside the repository", () => {
+    expect(parseCliArgs([])).toEqual({
+      check: false,
+      output: join(tmpdir(), "omo-bundle-inputs.json"),
+    })
+  })
+
+  test("supports writing traced inputs to an external evidence path", () => {
+    expect(parseCliArgs(["--output", "/tmp/omo-bundle-inputs.json"])).toEqual({
+      check: false,
+      output: "/tmp/omo-bundle-inputs.json",
+    })
+  })
+
+  test("keeps check mode for an explicitly selected evidence path", () => {
+    expect(parseCliArgs(["--check", "--output", "/tmp/omo-bundle-inputs.json"])).toEqual({
+      check: true,
+      output: "/tmp/omo-bundle-inputs.json",
+    })
+  })
+
+  test("rejects unsupported arguments instead of silently writing the checkout map", () => {
+    expect(parseCliArgs(["--out", "/tmp/omo-bundle-inputs.json"])).toBeUndefined()
   })
 })
 
@@ -385,26 +412,23 @@ describe("script/build-codex-install.ts", () => {
   })
 })
 
-describe("the committed map", () => {
-  const committed = JSON.parse(readFileSync(join(import.meta.dir, "..", "..", "..", "..", BUNDLE_INPUTS_PATH), "utf8"))
-
-  test("is rendered in canonical form", () => {
-    expect(readFileSync(join(import.meta.dir, "..", "..", "..", "..", BUNDLE_INPUTS_PATH), "utf8")).toBe(
-      renderBundleInputs(committed),
+describe("renderBundleInputs", () => {
+  test("serializes a traced input map as canonical evidence without reading a checkout copy", () => {
+    const map = mapFromTrace(
+      [
+        row("bundle", "/repo/packages/omo-senpi/src/extension/bundled-index.ts"),
+        row("read", "/repo/packages/omo-senpi/plugin/scripts/build-artifact.mjs"),
+      ],
+      deps,
     )
-  })
 
-  // The bundle marker hashes the build scripts next to the sources (build-artifact.mjs digestBuildSources),
-  // so a comment-only edit to either changes every header: both must be inputs.
-  // guards: the trace sees the header-digest reads, so the merge gate counts a build-script edit as a bundle change.
-  test("covers the files every bundle header hashes", () => {
-    for (const path of [
-      "packages/omo-senpi/plugin/scripts/build-artifact.mjs",
-      "packages/omo-senpi/plugin/scripts/build-extension-core.mjs",
-      "packages/omo-senpi/src/extension/bundled-index.ts",
-      "packages/omo-senpi/src/install/cli-local.ts",
-      "script/build-codex-install.ts",
-    ])
-      expect(committed.files).toContain(path)
+    const rendered = renderBundleInputs(map)
+    const parsed = JSON.parse(rendered)
+
+    expect(parsed.version).toBe(1)
+    expect(parsed.files).toContain("packages/omo-senpi/plugin/scripts/build-artifact.mjs")
+    expect(parsed.files).toContain("packages/omo-senpi/src/extension/bundled-index.ts")
+    expect(parsed.directories).toEqual([])
+    expect(rendered.endsWith("\n")).toBe(true)
   })
 })

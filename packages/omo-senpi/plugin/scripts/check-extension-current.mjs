@@ -3,7 +3,7 @@ import { tmpdir } from "node:os"
 import { basename, dirname, join, relative } from "node:path"
 
 import { buildExtension, extensionBuildPaths, resolveOutputs, sdkRuntimeStampPath } from "./build-extension-core.mjs"
-import { checkTrackedOutputs } from "./check-tracked-outputs.mjs"
+import { checkGeneratedOutputInventory } from "./check-generated-output-inventory.mjs"
 import { SDK_RUNTIME_CHUNK_FILE, sdkRuntimeChunkPaths } from "./runtime-files.mjs"
 
 /**
@@ -15,8 +15,8 @@ import { SDK_RUNTIME_CHUNK_FILE, sdkRuntimeChunkPaths } from "./runtime-files.mj
  *
  * The checked set is the build's own (#9568): every file the reproduction wrote is compared with its current
  * counterpart, located through the same `resolveOutputs` table the build writes with, so an output the build gains is
- * checked without being listed here. When the outputs are the canonical plugin tree, each one must also be tracked by
- * git and not ignored, so an output that exists only in a local build fails here instead of at the release commit.
+ * checked without being listed here. Outputs in the canonical plugin tree must also be declared in the
+ * regenerable-artifact inventory, which the release and scanners use to find build outputs outside Git.
  */
 export async function checkExtensionCurrent(options = {}) {
   const current = resolveOutputs(options)
@@ -33,11 +33,11 @@ export async function checkExtensionCurrent(options = {}) {
     const stray = await strayChunk(current, reproduction)
     if (stray !== undefined) return { ok: false, reason: "stale-output", output: stray }
     if (isCanonical(current)) {
-      const untracked = checkTrackedOutputs(
+      const undeclared = checkGeneratedOutputInventory(
         extensionBuildPaths.repoRoot,
         pairs.map(([path]) => path),
       )
-      if (untracked !== undefined) return untracked
+      if (undeclared !== undefined) return undeclared
     }
     return { ok: true, ...current }
   } finally {
@@ -94,6 +94,7 @@ function outputPathsOf(outputs) {
 }
 
 function isCanonical(outputs) {
+  if (outputs.output !== join(extensionBuildPaths.pluginRoot, "extensions", "omo.js")) return false
   const canonical = outputPathsOf(resolveOutputs({}))
   return [...outputPathsOf(outputs)].every(([key, path]) => canonical.get(key) === path)
 }

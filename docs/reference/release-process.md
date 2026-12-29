@@ -19,6 +19,12 @@ The `/publish` command accepts `patch`, `minor`, `major`, or an explicit semanti
 
 For the `omo-ai` package (OmO Native), see the [omo-ai publishing runbook](./omo-ai-publishing.md): the version-derived channel (stable on `latest`, prereleases on `beta`), the Trusted Publisher merge gate, and the release checklist.
 
+## Build outputs from a source checkout
+
+Generated Senpi plugin files and the Codex installer are packaging outputs, not release-state changes. Run `bun run build` before testing those surfaces from a source checkout; the root build graph materializes them from the checked-out sources.
+
+The release stamp normally changes package versions, lockfiles, release notes, release-written config schemas, and the separately maintained Native generated outputs. A pin from before the artifact policy can still refresh its tracked legacy Senpi and Codex outputs so its historical CI and tagged child can verify the release. The reconciler builds the landing from current `dev`, so it does not restore outputs removed from `dev`. Emergency releases follow the same rule, using their selected base tag for the stamp.
+
 ## Releasing a green commit
 
 Every release is pinned: `source_sha` is required, LazyCodex-only releases included (they publish the pin itself, unstamped); only the emergency route takes none. The pin is proven by a completed full `ci.yml` run at that exact commit, which `pin-ci` dispatches; no release proves its platforms through another commit's dev push run (#16412).
@@ -93,7 +99,7 @@ gh workflow run publish.yml --repo code-yeongyu/oh-my-openagent --ref dev -f bum
 What the run does:
 
 1. `gate-reuse` admits it: the actor and triggering actor hold admin or maintain, the reason and incident are set, the base tag (default: npm `latest` of `omo-ai`) is published, and every PR is merged into `dev` with its merge commit on `dev`. It refuses `source_sha`, `lazycodex_only` and operator darwin artifacts alongside. `pin-ci` and the CI wait do not run.
-2. `prepare-release-state` builds the source on `hotfix/v<version>`: the base tag, each merge commit cherry-picked in merge order (`-m 1`), and the release tooling (`publish.yml`, `publish-platform.yml`, `installer-mirror.yml`, `.github/scripts/`, `script/release-*`) from the dispatch commit, all through `script/release-emergency.mjs`. A conflict only in files the stamp regenerates (committed bundles, lockfiles) takes the pick's side; the stamp rebuilds them. The workflow's own stamp procedure stamps it, gitleaks scans `base..HEAD`, and the stamp is pushed. No release-state PR is opened and nothing waits for `dev` before the publish.
+2. `prepare-release-state` builds the source on `hotfix/v<version>`: the base tag, each merge commit cherry-picked in merge order (`-m 1`), and the release tooling (`publish.yml`, `publish-platform.yml`, `installer-mirror.yml`, `.github/scripts/`, `script/release-*`) from the dispatch commit, all through `script/release-emergency.mjs`. A conflict in a generated artifact restores the base bytes (or keeps the deletion if the base has no file); the stamp rebuilds Native outputs and refreshes Senpi/Codex outputs only when the selected base predates the artifact policy. Lockfile conflicts keep the picked dependency changes, then the stamp applies its version-only text update. The workflow's own stamp procedure stamps it, gitleaks scans `base..HEAD`, and the stamp is pushed. No release-state PR is opened and nothing waits for `dev` before the publish.
 3. The tagged child repeats the admission and proves its tree is exactly the base, the picks, the release tooling and a release stamp (`release-emergency.mjs check-delta`). Then `publish-platform` (builds, per-platform smoke, signing and notarization), `publish-main`, `publish-wrapper`, the GitHub release, `registry-wait`, `post-publish-verify` and the installer mirror run as for every release.
 4. After the release, without gating it: `land-release-state` wakes the same reconciler as a pinned release (it checks the original picks on `dev`), and `emergency-verify` runs the full `ci.yml` matrix on `hotfix/v<version>`. Either one files an issue when it fails.
 

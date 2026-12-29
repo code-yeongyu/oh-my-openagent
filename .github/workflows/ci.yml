@@ -147,6 +147,14 @@ jobs:
           fetch-depth: 0
           filter: blob:none
 
+      # Release CI can validate a historical pin or a hotfix that still carries tracked legacy outputs.
+      - name: Reject tracked regenerable development artifacts
+        if: |
+          (github.event_name == 'pull_request' && github.base_ref == 'dev') ||
+          (github.event_name == 'push' && github.ref == 'refs/heads/dev') ||
+          (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev')
+        run: node script/regenerable-dev-artifacts.mjs
+
       - name: Classify CI mode
         id: classify
         shell: bash
@@ -608,8 +616,8 @@ jobs:
           path: ~/.bun/install/cache
           key: ${{ runner.os }}-bun-1.5.0-${{ hashFiles('bun.lock') }}
 
-      # The full install runs the root `prepare` (`bun run build`), whose `build:lsp-daemon` step already runs
-      # `npm ci && npm run build` in packages/lsp-daemon, so its node_modules and dist exist before the tests.
+      # The root prepare build produces the Senpi outputs the audits scan and the Codex installer and runtime files
+      # the package-layout tests inspect, as well as the vendored LSP daemon's node_modules and dist.
       - name: Install dependencies
         if: matrix.part != 'memory-core'
         run: bun install --frozen-lockfile
@@ -1892,36 +1900,48 @@ jobs:
       - name: Install dependencies
         run: bun install --frozen-lockfile --ignore-scripts
 
-      # Linux only: digestBuildSources hashes repo-relative paths (build-extension.mjs:140,143),
-      # which are backslash-separated on Windows, so the source digest is platform-dependent and
-      # a committed artifact can never match on every OS. One platform is enough to catch drift.
-      - name: Verify committed Senpi plugin bundle is current
+      - name: Build fresh Senpi and Codex runtime artifacts
+        run: |
+          set -euo pipefail
+          node packages/omo-senpi/plugin/scripts/stage-x-search-skill.mjs
+          node packages/omo-senpi/plugin/scripts/embed-directive.mjs --check
+          node packages/omo-senpi/plugin/scripts/build-extension.mjs
+          node packages/omo-senpi/plugin/scripts/build-daemon-launch-spec.mjs
+          node packages/omo-senpi/plugin/scripts/build-install.mjs
+          bun run build:codex-install
+
+      - name: Verify generated Senpi artifacts and trace build inputs
         shell: bash
         run: |
           set -euo pipefail
           node packages/omo-senpi/plugin/scripts/build-extension.mjs --check
-          # The installer embeds the required-artifact list, so a stale copy demands files the
-          # plugin no longer ships and refuses to install. Nothing else in CI reads it.
           node packages/omo-senpi/plugin/scripts/build-install.mjs --check
-          # The merge gate reads this map at the base tip to tell whether a PR can change a committed
-          # bundle; it is traced from the three generators above, so a stale map is a red build.
-          bun run bundle-inputs:check
-          # Every launcher's SENPI_BRAND logo comes from this generated module; it must match the icon asset.
           bun run brand-logo:check
+          node packages/omo-senpi/plugin/scripts/bundle-inputs.mjs --output "$RUNNER_TEMP/omo-bundle-inputs.json"
+
+      - name: Upload bundle input trace evidence
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: senpi-bundle-inputs-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/omo-bundle-inputs.json
+          if-no-files-found: error
+          overwrite: false
 
       - name: Write job summary
         if: always()
         shell: bash
         env:
-          JOB_SUMMARY_TITLE: Senpi committed bundle check (ubuntu-latest)
+          JOB_SUMMARY_TITLE: Senpi generated bundle check (ubuntu-latest)
           JOB_SUMMARY_STATUS: ${{ job.status }}
           JOB_SUMMARY_DETAILS: |
-            - Checks the committed Senpi extension bundle, installer, bundle-input map and brand logo against their sources.
-          JOB_SUMMARY_NEXT: Rebuild the stale artifact the first failing check names and commit it; `senpi-compatibility (ubuntu-latest)` reports this job's result.
+            - Rejects tracked regenerable outputs, builds fresh Senpi and Codex artifacts, then checks the Senpi bundle, installer and brand.
+            - Traces bundle inputs to a temporary file and retains the trace as CI evidence.
+            - Root runtime audit jobs include their generated artifacts in the scans.
+          JOB_SUMMARY_NEXT: Inspect the first failing build or artifact audit; `senpi-compatibility (ubuntu-latest)` reports this job's result.
         run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
 
-  # Every committed generated artifact and golden, regenerated from its producer (script/ci-platform-bundles.mjs)
-  # and compared with what is committed: a stale one fails here by name with the command that fixes it.
+  # Every committed generated artifact and golden is compared with its producer (script/ci-platform-bundles.mjs).
+  # Untracked Senpi and Codex packaging outputs are built and checked in senpi-bundle-check instead.
   generated-artifacts:
     needs: [ci-mode]
     if: needs.ci-mode.outputs.run_heavy == 'true'

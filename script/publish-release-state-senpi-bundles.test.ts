@@ -5,12 +5,14 @@ import { spawnSync } from "node:child_process"
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join, relative, sep } from "node:path"
-import { pathToFileURL } from "node:url"
+import { fileURLToPath, pathToFileURL } from "node:url"
 import { POSIX_WORKFLOW_ONLY } from "./fixtures/workflow-shell"
+import { RELEASE_SCHEMA_FILES } from "./release-state-paths.mjs"
 
 const repoRoot = join(import.meta.dir, "..")
+const procedure = fileURLToPath(new URL("../.github/scripts/release-state-stamp.sh", import.meta.url))
 const buildCore: unknown = await import(
-  pathToFileURL(join(repoRoot, "packages/omo-senpi/plugin/scripts/build-extension-core.mjs")).href
+  pathToFileURL(join(repoRoot, "packages/omo-senpi/plugin/scripts/build-extension-outputs.mjs")).href
 )
 
 function bundleOutputs(): string[] {
@@ -19,105 +21,118 @@ function bundleOutputs(): string[] {
     buildCore === null ||
     !("resolveOutputs" in buildCore) ||
     typeof buildCore.resolveOutputs !== "function"
-  ) {
-    throw new Error("build-extension-core.mjs no longer exports resolveOutputs")
-  }
+  ) throw new Error("Senpi build no longer exports resolveOutputs")
   const outputs: unknown = buildCore.resolveOutputs({})
   if (typeof outputs !== "object" || outputs === null) throw new Error("resolveOutputs returned no output map")
   return Object.values(outputs)
     .filter((path): path is string => typeof path === "string")
     .map((path) => relative(repoRoot, path).split(sep).join("/"))
 }
-// The stamp procedure both the stamp on the release source and the pinned landing (#15513) run.
-const stampProcedure = readFileSync(join(repoRoot, ".github", "scripts", "release-state-stamp.sh"), "utf8")
-  .split("\n")
-  .map((line) => line.trim())
-const senpiStaging = stampProcedure.filter((line) =>
-  /^git add .*packages\/omo-senpi\/plugin\/(extensions|runtime)/.test(line),
-)
 
 const git = (cwd: string, ...args: string[]) => {
   const result = spawnSync("git", args, { cwd, encoding: "utf8" })
   if (result.status !== 0) throw new Error(`git ${args.join(" ")}: ${result.stderr}`)
-  return result.stdout
+  return result.stdout.trim()
 }
 
-describe.skipIf(POSIX_WORKFLOW_ONLY)("release-state staging of the committed Senpi bundles", () => {
-  test("stages every bundle build-extension.mjs rewrites, and no gitignored staged runtime", () => {
-    const outputs = bundleOutputs()
-    // #16465: the omo-sdk chunks are named for the build stamp, so a version bump renames every one: the stamp must
-    // stage the old chunk's deletion and the new chunk's addition.
-    const oldChunk = "packages/omo-senpi/plugin/runtime/omo-sdk/chunk-062nfk8x-QkFqwr-b5FxdPU-9.js"
-    const newChunk = "packages/omo-senpi/plugin/runtime/omo-sdk/chunk-062nfk8x-PO2Ft8t7bcaMXp5P.js"
-    const root = mkdtempSync(join(tmpdir(), "omo-release-state-"))
-    try {
-      git(root, "init", "-q")
-      writeFileSync(join(root, ".gitignore"), "packages/omo-senpi/plugin/runtime/lsp-daemon/\n")
-      for (const path of [...outputs, oldChunk]) {
-        mkdirSync(join(root, dirname(path)), { recursive: true })
-        writeFileSync(join(root, path), "before\n")
+const nativeOutputs = [
+  "packages/omo-native/bin/lib/service-auth.generated.js",
+  "packages/omo-native/bin/lib/remote-sdk.generated.js",
+  "packages/omo-native/bin/lib/omo-sdk.generated.js",
+]
+const codex = "packages/omo-codex/scripts/install-dist/install-local.mjs"
+const trace = "packages/omo-senpi/bundle-inputs.json"
+const sdk = "packages/omo-senpi/plugin/runtime/omo-sdk"
+const oldChunk = `${sdk}/chunk-062nfk8x-QkFqwr-b5FxdPU-9.js`
+const newChunk = `${sdk}/chunk-062nfk8x-PO2Ft8t7bcaMXp5P.js`
+const ignoredRuntime = "packages/omo-senpi/plugin/runtime/lsp-daemon/dist/cli.js"
+
+describe.skipIf(POSIX_WORKFLOW_ONLY)("release-state stamping of generated artifacts", () => {
+  // #16465 and #9568: the historical trace compares the real index, not just files in the checkout.
+  test.each(["legacy", "migrated", "dist-only"] as const)(
+    "stages only the outputs required by the %s policy basis",
+    (mode) => {
+      const root = mkdtempSync(join(tmpdir(), "omo-release-state-"))
+      try {
+        const write = (path: string, text: string) => {
+          mkdirSync(join(root, dirname(path)), { recursive: true })
+          writeFileSync(join(root, path), text)
+        }
+        git(root, "init", "-q")
+        write(".gitignore", "packages/omo-senpi/plugin/runtime/lsp-daemon/\n")
+        const senpiOutputs = [...new Set([...bundleOutputs(), `${sdk}/stamp.json`])]
+        for (const path of [...nativeOutputs, ...senpiOutputs, codex, trace, oldChunk, ...RELEASE_SCHEMA_FILES])
+          write(path, "before\n")
+        if (mode !== "dist-only") write("script/release-written-schemas.ts", "export {}\n")
+        if (mode === "migrated") write("script/regenerable-dev-artifacts.mjs", "export {}\n")
+        git(root, "add", "-A")
+        git(root, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "-m", "base")
+        const basis = git(root, "rev-parse", "HEAD")
+        // Emergency preparation may overlay current tooling without changing the selected base's artifact mode.
+        write("script/regenerable-dev-artifacts.mjs", "export {}\n")
+        if (mode === "migrated") {
+          for (const path of [...senpiOutputs, codex, trace]) write(path, "unrelated built bytes\n")
+        }
+        const result = spawnSync("bash", ["-euo", "pipefail", "-c", `
+          source "$1"
+          bun() {
+            case "$*" in
+              "script/build-service-auth.ts") printf 'version 2\\n' > "${nativeOutputs[0]}" ;;
+              "script/build-remote-sdk.ts")
+                for path in ${nativeOutputs.slice(1).join(" ")}; do printf 'version 2\\n' > "$path"; done ;;
+              "script/build-schema.ts assets")
+                [ "$MODE" != dist-only ]
+                for path in ${RELEASE_SCHEMA_FILES.join(" ")}; do printf 'release schema\\n' > "$path"; done ;;
+              "run build:codex-install")
+                [ "$MODE" != migrated ]
+                printf 'codex version 2\\n' > "${codex}" ;;
+              *) return 2 ;;
+            esac
+          }
+          node() {
+            [ "$MODE" != migrated ]
+            case "$*" in
+              "packages/omo-senpi/plugin/scripts/build-extension.mjs")
+                for path in ${senpiOutputs.join(" ")}; do printf 'senpi version 2\\n' > "$path"; done
+                rm "${oldChunk}"
+                printf 'new chunk\\n' > "${newChunk}"
+                mkdir -p "${dirname(ignoredRuntime)}"
+                printf 'ignored staging output\\n' > "${ignoredRuntime}" ;;
+              "packages/omo-senpi/plugin/scripts/bundle-inputs.mjs")
+                git diff --cached --quiet -- "${newChunk}" && return 2
+                [ "$(git show ":${newChunk}")" = 'new chunk' ]
+                ! git cat-file -e ":${oldChunk}" 2>/dev/null
+                [ "$(git show ":${codex}")" = 'codex version 2' ]
+                [ "$(git show ":${nativeOutputs[1]}")" = 'version 2' ]
+                printf '%s\\n' "${newChunk}" > "${trace}" ;;
+              *) return 2 ;;
+            esac
+          }
+          stage_release_outputs
+        `, "bash", procedure], {
+          cwd: root,
+          encoding: "utf8",
+          env: { ...process.env, MODE: mode, RELEASE_STATE_BASE_SHA: basis },
+        })
+        expect(result.status, result.stderr).toBe(0)
+        const expected = [
+          ...nativeOutputs,
+          ...(mode === "dist-only" ? [] : RELEASE_SCHEMA_FILES),
+          ...(mode === "migrated" ? [] : [...senpiOutputs, codex, trace, oldChunk, newChunk]),
+        ]
+        expect(git(root, "diff", "--cached", "--no-renames", "--name-only").split("\n").sort()).toEqual(expected.sort())
+        if (mode !== "migrated") expect(git(root, "show", `:${trace}`)).toBe(newChunk)
+      } finally {
+        rmSync(root, { recursive: true, force: true })
       }
-      git(root, "add", "-A")
-      git(root, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "-m", "base")
-      for (const path of outputs) writeFileSync(join(root, path), "after version stamp\n")
-      rmSync(join(root, oldChunk))
-      writeFileSync(join(root, newChunk), "after version stamp\n")
-      const ignoredRuntime = "packages/omo-senpi/plugin/runtime/lsp-daemon/dist/cli.js"
-      mkdirSync(join(root, dirname(ignoredRuntime)), { recursive: true })
-      writeFileSync(join(root, ignoredRuntime), "staged runtime\n")
+    },
+  )
+})
 
-      const result = spawnSync("bash", ["-e", "-c", senpiStaging.join("\n")], { cwd: root, encoding: "utf8" })
-
-      expect(result.status, result.stderr).toBe(0)
-      const staged = git(root, "diff", "--cached", "--name-only").trim().split("\n")
-      expect(staged.sort()).toEqual([...outputs, oldChunk, newChunk].sort())
-    } finally {
-      rmSync(root, { recursive: true, force: true })
-    }
-  })
-
-  // Release contract (#16464): the traced bundle-inputs map names the omo-sdk chunks a bump renames, so the stamp must
-  // retrace it after every bundle build it reads and stage it, or the release-state PR fails bundle-inputs:check. The
-  // trace runs `build-extension --check`, which requires every output in the git index (#9568), so it also follows the
-  // staging of the renamed chunks (5.1.106 run 48666763738).
-  test("retraces the bundle-inputs map after the bundle builds and the chunk staging, and stages it", () => {
-    const at = (pattern: RegExp) => stampProcedure.findIndex((line) => pattern.test(line))
-    const trace = at(/^node packages\/omo-senpi\/plugin\/scripts\/bundle-inputs\.mjs$/)
-    expect(trace).toBeGreaterThan(at(/^node packages\/omo-senpi\/plugin\/scripts\/build-extension\.mjs$/))
-    expect(trace).toBeGreaterThan(at(/^bun run build:codex-install$/))
-    expect(trace).toBeGreaterThan(at(/^bun script\/build-remote-sdk\.ts$/))
-    expect(trace).toBeGreaterThan(at(/^git add packages\/omo-senpi\/plugin\/runtime\/omo-sdk$/))
-    expect(trace).toBeGreaterThan(at(/^git add -f packages\/omo-senpi\/plugin\/extensions$/))
-    expect(at(/^git add packages\/omo-senpi\/bundle-inputs\.json$/)).toBeGreaterThan(trace)
-  })
-
-  // Release contract (#12046): the service-auth bundle inlines packages/omo-native/package.json's
-  // version, so the release commit must rebuild it after the bump and stage it, or the release-state
-  // PR fails build-service-auth.test.ts as stale.
-  test("rebuilds the service-auth bundle after the version bump and stages it", () => {
-    const bundle = "packages/omo-native/bin/lib/service-auth.generated.js"
-    const lines = stampProcedure
-    const bump = lines.findIndex((line) => line.includes("packages/omo-native/package.json > tmp.json"))
-    const build = lines.findIndex((line) => /^bun (run )?script\/build-service-auth\.ts\b/.test(line))
-    expect(bump).toBeGreaterThanOrEqual(0)
-    expect(build).toBeGreaterThan(bump)
-
-    const root = mkdtempSync(join(tmpdir(), "omo-release-state-"))
-    try {
-      git(root, "init", "-q")
-      mkdirSync(join(root, dirname(bundle)), { recursive: true })
-      writeFileSync(join(root, bundle), "version 1\n")
-      git(root, "add", "-A")
-      git(root, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "-m", "base")
-      writeFileSync(join(root, bundle), "version 2\n")
-      const staging = lines.filter((line) => /^git add\b/.test(line) && line.includes("packages/omo-native/bin"))
-
-      const result = spawnSync("bash", ["-e", "-c", staging.join("\n")], { cwd: root, encoding: "utf8" })
-
-      expect(result.status, result.stderr).toBe(0)
-      expect(git(root, "diff", "--cached", "--name-only").trim()).toBe(bundle)
-    } finally {
-      rmSync(root, { recursive: true, force: true })
-    }
-  })
+// #12046: the staged service-auth bundle uses the version written by the stamp, not the previous checkout version.
+test("stages generated outputs after the native manifest version bump", () => {
+  const apply = readFileSync(procedure, "utf8").split("apply_release_stamp() {")[1] ?? ""
+  const bump = apply.indexOf("packages/omo-native/package.json > tmp.json")
+  expect(bump).toBeGreaterThanOrEqual(0)
+  expect(apply.indexOf("\n  stage_release_outputs\n")).toBeGreaterThan(bump)
 })

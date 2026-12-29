@@ -91,7 +91,7 @@ describe("no raw TLS client calls in shipped source (CVE-2026-48618, Bun 1.4.2)"
     expect(isScannedSourceFile("packages/memory-core/src/types.d.ts")).toBe(false)
   })
 
-  test("#given the scan #when collected #then only tracked files under shipped roots are scanned", () => {
+  test("#given the scan #when collected #then only tracked sources and known shipped builds are scanned", () => {
     const tracked = new Set(listTrackedFiles())
     const files = collectShippedSourceFiles()
     for (const file of files) {
@@ -106,6 +106,10 @@ describe("no raw TLS client calls in shipped source (CVE-2026-48618, Bun 1.4.2)"
       "packages/omo-codex/scripts/check-model-catalog-parity.mjs",
     ]) {
       expect(collected.has(shipped), "shipped file not scanned: " + shipped).toBe(true)
+    }
+    const bundle = "packages/omo-senpi/plugin/extensions/omo.js"
+    if (process.env.CI !== undefined || readSourceFile(path.join(WORKSPACE_ROOT, bundle)) !== null) {
+      expect(collected.has(bundle), "built Senpi extension not scanned: " + bundle).toBe(true)
     }
   })
 
@@ -280,6 +284,18 @@ describe("no raw TLS client calls in shipped source (CVE-2026-48618, Bun 1.4.2)"
       expect(checkShippedTree(corpus, files, [gone]).stale).toEqual([
         "a/clean.ts: expected tls.connect(options) x1, found x0",
       ])
+    })
+
+    test("#given a CI job that built only Senpi #then omitted pins are stale only for that build's outputs", () => {
+      const senpi = "packages/omo-senpi/plugin/extensions/omo.js"
+      const codex = "packages/omo-codex/scripts/install-dist/install-local.mjs"
+      const result = checkShippedTree(
+        corpus,
+        files,
+        [{ ...pinned, bundles: [codex, senpi] }, moduleAccess(pinned.file)],
+        { ci: "true", builtRoots: ["packages/omo-senpi/plugin"] },
+      )
+      expect(result.stale).toEqual([`${senpi}: listed by the entry for ${pinned.file} but no longer scanned`])
     })
   })
 })

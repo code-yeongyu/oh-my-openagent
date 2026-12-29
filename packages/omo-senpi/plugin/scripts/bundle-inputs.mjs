@@ -1,11 +1,12 @@
 #!/usr/bin/env node
-// Writes packages/omo-senpi/bundle-inputs.json: every repo file the generators of the committed bundles read.
+// Writes a manifest of every repo file the bundle generators read.
 // The list is TRACED from the recipe, never hand-kept: the three generator checks below run under
 // bundle-inputs-trace.mjs, which records each file read, directory listed, module loaded and bundler input.
-// The merge gate reads the map at the base tip to tell whether a PR can change a generated artifact;
-// `--check` (CI) re-traces and fails when the committed map differs. A `directories` entry is recursive: any file
-// added anywhere below it is an input. Run only explicitly: `bun run bundle-inputs` (write) and `bun run bundle-inputs:check`
-// (CI). Never part of build:senpi-plugin:stage, `build`, `prepare` or a test chain: `bun install` runs `prepare`, and the trace
+// CI can retain the map outside the checkout as build evidence; the bundle guard treats Git copies as optional
+// impact evidence and runs conservatively when they are absent. `--check` compares against the selected output.
+// A `directories` entry is recursive: any file added anywhere below it is an input. Run only explicitly:
+// `bun run bundle-inputs` writes a temporary manifest by default; pass `--output` to retain evidence.
+// Never part of build:senpi-plugin:stage, `build`, `prepare` or a test chain: `bun install` runs `prepare`, and the trace
 // there hung every Windows install for the whole job timeout. Under an install lifecycle, and on Windows, where the recipe
 // stalls (#11100), it refuses before any recipe step; a step past RECIPE_STEP_TIMEOUT_MS fails the trace naming itself.
 import { spawnSync } from "node:child_process"
@@ -20,12 +21,12 @@ const tracer = join(scriptDir, "bundle-inputs-trace.mjs")
 
 export const BUNDLE_INPUTS_PATH = "packages/omo-senpi/bundle-inputs.json"
 
-// The generators of the committed artifacts (GENERATED_BUNDLES): the omo-senpi extensions, runtimes and
-// staged assets, the omo-senpi installer, and the Codex installer. Each runs in its non-writing form.
+// The Senpi extension and installer checks read fresh in-tree build outputs and reproduce them in scratch space.
+// The Codex installer builds directly into scratch space. No step writes to the checkout.
 // `bundles: true` marks a step that runs the bundler: it must record at least one `bundle` row (checkStepRows),
 // so a bundler call the trace failed to recognise fails the trace instead of dropping its source list.
 // The staged LSP daemon and ast-grep runtimes (plugin/runtime/lsp-daemon, plugin/runtime/ast-grep-mcp) and the staged x-search
-// skill (plugin/skills-conditional) are gitignored output, so they are not inputs of anything committed; their --check steps are
+// skill (plugin/skills-conditional) are separate staged outputs; their --check steps are
 // pointed at a missing local copy (OMO_LSP_DAEMON_DIST, OMO_AST_GREP_MCP_ENTRY, OMO_X_SEARCH_SKILL_TARGET) so every host traces
 // the same reads, staged locally or not.
 export const RECIPE = [
@@ -218,20 +219,42 @@ export function traceRefusal({ lifecycle, platform }) {
   return undefined
 }
 
+export function parseCliArgs(argv) {
+  let check = false
+  let output = join(tmpdir(), "omo-bundle-inputs.json")
+  for (let index = 0; index < argv.length; index++) {
+    if (argv[index] === "--check") {
+      check = true
+    } else if (argv[index] === "--output" && argv[index + 1] !== undefined) {
+      output = argv[++index]
+    } else {
+      return undefined
+    }
+  }
+  return { check, output }
+}
+
 if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const refusal = traceRefusal({ lifecycle: process.env.npm_lifecycle_event, platform: process.platform })
   if (refusal !== undefined) {
     console.error(refusal)
     process.exit(1)
   }
-  const output = join(repoRoot, BUNDLE_INPUTS_PATH)
+  const args = parseCliArgs(process.argv.slice(2))
+  if (args === undefined) {
+    console.error(
+      `usage: node ${BUNDLE_INPUTS_PATH.replace("bundle-inputs.json", "plugin/scripts/bundle-inputs.mjs")} [--check] [--output <path>]`,
+    )
+    process.exit(2)
+  }
+  const output = nodePath.resolve(repoRoot, args.output)
   try {
     const rendered = renderBundleInputs(traceBundleInputs())
-    if (process.argv.includes("--check")) {
-      const committed = existsSync(output) ? readFileSync(output, "utf8") : undefined
-      if (committed !== rendered) {
+    if (args.check) {
+      const saved = existsSync(output) ? readFileSync(output, "utf8") : undefined
+      if (saved !== rendered) {
         const want = JSON.parse(rendered)
-        const have = committed === undefined ? { files: [], directories: [] } : JSON.parse(committed)
+        const have = saved === undefined ? { files: [], directories: [] } : JSON.parse(saved)
         const added = [...want.files, ...want.directories].filter(
           (p) => !have.files.includes(p) && !have.directories.includes(p),
         )
@@ -239,16 +262,16 @@ if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.a
           (p) => !want.files.includes(p) && !want.directories.includes(p),
         )
         console.error(
-          `${BUNDLE_INPUTS_PATH} is not current (${committed === undefined ? "missing" : `+${added.length} -${removed.length}`}): run bun run bundle-inputs`,
+          `${output} is not current (${saved === undefined ? "missing" : `+${added.length} -${removed.length}`}): run bun run bundle-inputs --output ${output}`,
         )
         for (const p of added.slice(0, 20)) console.error(`  + ${p}`)
         for (const p of removed.slice(0, 20)) console.error(`  - ${p}`)
         process.exit(1)
       }
-      console.log(`${BUNDLE_INPUTS_PATH} is current`)
+      console.log(`${output} is current`)
     } else {
       writeFileSync(output, rendered)
-      console.log(`Wrote ${BUNDLE_INPUTS_PATH}`)
+      console.log(`Wrote ${output}`)
     }
   } catch (error) {
     console.error(error instanceof Error ? error.message : error)

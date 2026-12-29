@@ -52,9 +52,11 @@ export function verifyLanding({ base, stamp, proof, version, native }: Stamp, la
   verifyProjection(git, base, landing, proof.expected)
   if (proof.older) return refuse(olderLandingRefusals(base, landing, proof))
   refuse([...stampRefusals(base, landing), ...versionRefusals(base, landing, version, native)])
-  const schema = (commit: string, path: string) => JSON.stringify(treeAt(commit).get(path))
-  if (RELEASE_SCHEMA_FILES.some((path) => schema(stamp, path) !== schema(landing, path)))
-    git("diff", "--quiet", stamp, landing, "--", ...RELEASE_SCHEMA_FILES)
+  for (const path of RELEASE_SCHEMA_FILES) {
+    const expected = treeAt(stamp).get(path) ?? treeAt(base).get(path)
+    if (JSON.stringify(treeAt(landing).get(path)) !== JSON.stringify(expected))
+      throw new Error(`landing does not preserve release schema bytes: ${path}`)
+  }
 }
 
 // One git writes every text. The texts pass through files outside the checkout, so no checkout filter touches them.
@@ -101,13 +103,16 @@ export function generateLanding(input: Stamp): string {
       "bash",
       ["-euo", "pipefail", "-c", `${procedure}\ninstall_release_dependencies\napply_release_stamp`],
       {
-        env: { ...process.env, VERSION: version, OMO_AI_VERSION: native },
+        env: { ...process.env, RELEASE_STATE_BASE_SHA: base, VERSION: version, OMO_AI_VERSION: native },
         stdio: "inherit",
       },
     )
     // The schemas describe the published cut, not unreleased changes on dev (#13256).
     const schemas = RELEASE_SCHEMA_FILES.filter((path) => treeAt(stamp).has(path))
     if (schemas.length) git("restore", "--staged", `--source=${stamp}`, "--", ...schemas)
+    // A genuinely old stamp may predate one of the schema assets altogether.
+    const baseSchemas = RELEASE_SCHEMA_FILES.filter((path) => !treeAt(stamp).has(path) && treeAt(base).has(path))
+    if (baseSchemas.length) git("restore", "--staged", `--source=${base}`, "--", ...baseSchemas)
   }
   stageNotes(proof)
   const tree = git("write-tree").trim()
