@@ -317,6 +317,22 @@ describe("release job permissions and caches", () => {
     })
   })
 
+  test("#then every npm package install in a release job disables lifecycle scripts", () => {
+    const installs: string[] = []
+    for (const [file, workflow] of releaseWorkflows) {
+      for (const [name, job] of Object.entries(workflow.jobs)) {
+        for (const step of releaseSteps.parse(job.steps ?? [])) {
+          for (const { bare } of commandsOf(step.run ?? "")) {
+            if (!/^npm\s(?:.*\s)?ci(?:\s|$)/.test(bare)) continue
+            installs.push(file + "/" + name)
+            expect(bare.split(/\s+/), file + "/" + name).toContain("--ignore-scripts")
+          }
+        }
+      }
+    }
+    expect(installs.sort()).toEqual(["publish.yml/publish-main", "publish.yml/release-build"])
+  })
+
   test("#then every npm upload with a publishing identity disables lifecycle scripts", () => {
     const uploads: string[] = []
     for (const [file, workflow] of releaseWorkflows) {
