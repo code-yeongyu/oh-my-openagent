@@ -1278,6 +1278,7 @@
     "packages/omo-senpi/src/components/init-deep-advisor/runtime.ts",
     "packages/omo-senpi/src/components/init-deep-advisor/state.ts",
     "packages/omo-senpi/src/components/js-kernel-guard/index.ts",
+    "packages/omo-senpi/src/components/js-kernel-guard/no-eval-guidance.ts",
     "packages/omo-senpi/src/components/js-kernel-guard/prelude.ts",
     "packages/omo-senpi/src/components/lsp/adapter/descriptors.ts",
     "packages/omo-senpi/src/components/lsp/adapter/language-mappings.ts",
