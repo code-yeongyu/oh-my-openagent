@@ -5,6 +5,7 @@
 // primed the engine reads at least every 120 ms, so a user who clicked is still there at the next read.
 type Phase = "idle" | "recorded" | "moved" | "stroke" | "ending" | "done"
 type Key = "sibling" | "target" | "third"
+type OwnWindow = "original" | "other"
 type Front = "own" | "app" | "elsewhere"
 type Report = "none" | "restored" | "moved_on" | "failed"
 
@@ -22,6 +23,7 @@ let clicked = false
 let justClicked = false
 // The user's application has a focused element; an Electron one loses it to the focus record.
 let ownFocus = true
+let ownKey: OwnWindow = "original"
 let held = false
 // A key is down in the target window after its release was withheld or not posted.
 let owed = false
@@ -32,6 +34,7 @@ let tries = 0
 let primings = 0
 let handBacks = 0
 let userPicked = false
+let pickedOther = false
 let strayKey = false
 let tookFromUser = false
 let overwroteUser = false
@@ -57,6 +60,14 @@ export function userClicks(window: Key) {
   clicked = true
   userPicked = phase !== "idle"
   justClicked = phase === "recorded" || phase === "moved"
+}
+
+// The user switches windows in their own application. The new window has no focused element.
+export function userPicksOtherWindow() {
+  if (phase !== "stroke" || front !== "own") return
+  ownKey = "other"
+  ownFocus = false
+  pickedOther = true
 }
 
 export function userTypes() {
@@ -184,9 +195,12 @@ export function handBack(works: boolean) {
   if (ours && works) key = "sibling"
 
   const lost = !ownFocus
-  const rekey = lost && front === "own"
+  const rekey = lost && front === "own" && ownKey === "original"
   calledBack = calledBack || (rekey && front !== "own")
-  if (rekey && works) ownFocus = true
+  if (rekey && works) {
+    ownKey = "original"
+    ownFocus = true
+  }
   if (app === "failed" || (rekey && !works)) report = "failed"
   else if (app === "moved_on" || (lost && !rekey)) report = "moved_on"
   else report = "restored"
@@ -197,6 +211,7 @@ export function handBack(works: boolean) {
 export const keysReachOnlyTheTarget = () => !strayKey
 export const theUsersKeyboardIsNotTaken = () => !tookFromUser
 export const theWindowTheUserPickedStays = () => !overwroteUser
+export const theWindowPickedInTheUsersOwnAppStaysKey = () => !pickedOther || ownKey === "other"
 export const aClickElsewhereGivesTheWindowBack = () => !keptForNobody
 export const aUserWhoLeftIsNotCalledBack = () => !calledBack
 export const primedOnce = () => primings <= 1

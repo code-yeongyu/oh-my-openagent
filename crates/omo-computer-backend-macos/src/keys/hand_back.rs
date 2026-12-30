@@ -93,12 +93,15 @@ fn front_app(desk: &mut impl KeyDesk, target: KeyTarget, borrowed: &Borrowed) ->
         return FocusRestoration::Untouched;
     };
     // An application that does not answer is not known to have lost anything.
-    let has_focus = match desk.focus(front.pid) {
-        FocusRead::Focus(focus) => focus.element_window.is_some(),
-        FocusRead::Unreadable => true,
+    let FocusRead::Focus(focus) = desk.focus(front.pid) else {
+        return FocusRestoration::Untouched;
     };
+    let has_focus = focus.element_window.is_some();
     if has_focus {
         return FocusRestoration::Untouched;
+    }
+    if focus.window.is_some_and(|window| window != front.window) {
+        return FocusRestoration::UserMovedOn;
     }
     if !should_rekey(front.pid, Some(target.pid), has_focus, desk.front_pid()) {
         return FocusRestoration::UserMovedOn;
