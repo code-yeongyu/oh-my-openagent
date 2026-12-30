@@ -123,3 +123,14 @@ test("#given construction-time listeners #when compaction, reduced context, or o
     expect(f.counts().disposed).toBe(true)
   }
 })
+
+test("#given a refused record_fact awaiting its one correction #when it is recorded #then success is refused only while pending (#18238)", async () => {
+  const f = await fixture()
+  expect(f.guard.succeeded()).toBe(true)
+  f.guard.noteCorrectionRefused()
+  expect(f.guard.succeeded()).toBe(false)
+  expect(f.counts().aborts).toBe(0)
+  f.guard.noteCorrectionRecorded()
+  expect(f.guard.succeeded()).toBe(true)
+  expect(f.failures).toEqual([])
+})

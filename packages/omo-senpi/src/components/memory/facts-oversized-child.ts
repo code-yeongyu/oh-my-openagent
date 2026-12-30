@@ -18,6 +18,8 @@ export function createOversizedFactsGuard(input: {
 }) {
   let failed = false
   let installed = false
+  // A refused record_fact the child may still correct once (#18238); finishing with it pending is a failure.
+  let correctionPending = false
   let session: GuardedSession | undefined
   const fail = (reason: string): void => {
     if (failed) return
@@ -88,5 +90,15 @@ export function createOversizedFactsGuard(input: {
     installed = true
     return child
   }
-  return { createSession, fail, succeeded: () => installed && !failed }
+  return {
+    createSession,
+    fail,
+    noteCorrectionRefused: () => {
+      correctionPending = true
+    },
+    noteCorrectionRecorded: () => {
+      correctionPending = false
+    },
+    succeeded: () => installed && !failed && !correctionPending,
+  }
 }

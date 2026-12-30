@@ -63,6 +63,15 @@ type FactsRecordToolInput = {
   readonly maxCalls?: number
   readonly onCall?: () => void
   readonly onFailure?: (reason: string) => void
+  /**
+   * One source-preserving correction for a validation refusal (#18238): the first refused call is reported
+   * here instead of `onFailure`, and only a recorded fact with the same text, date and source clears it.
+   * Any further refusal, or finishing with the correction still pending, stays a failure.
+   */
+  readonly correction?: {
+    readonly onRefused: (reason: string) => void
+    readonly onCorrected: () => void
+  }
   readonly state?: { readonly cancelled: boolean }
 }
 
@@ -75,6 +84,10 @@ export function createFactsRecordTool(input: FactsRecordToolInput): FactsRecordT
   // A model that resends a call the validator already refused will resend it until the deadline
   // (#10918). The second identical refusal ends the run instead; the facts recorded so far commit.
   const refused = new Set<string>()
+  // The one correction an oversized run may make (#18238), keyed by the refused fact's text, date and source
+  // so only fixing its scope or person clears it; `correctionUsed` keeps it to one per run.
+  let pendingCorrection: string | undefined
+  let correctionUsed = false
   const reject = (reason: string): FactsRecordToolResult => {
     input.onFailure?.(reason)
     return errorResult(reason)
@@ -110,6 +123,10 @@ export function createFactsRecordTool(input: FactsRecordToolInput): FactsRecordT
         bytes += lineBytes
         const recordNumber = count
         await appendFile(input.extractionPath, line, "utf8")
+        if (pendingCorrection !== undefined && pendingCorrection === correctionKey(params)) {
+          pendingCorrection = undefined
+          input.correction?.onCorrected()
+        }
         return {
           content: [{ type: "text", text: `Fact recorded (${recordNumber}).` }],
           details: undefined,
@@ -120,6 +137,21 @@ export function createFactsRecordTool(input: FactsRecordToolInput): FactsRecordT
         const call = canonicalCall(params)
         if (!refused.has(call)) {
           refused.add(call)
+          if (input.correction !== undefined && !correctionUsed && correctable(params)) {
+            correctionUsed = true
+            pendingCorrection = correctionKey(params)
+            input.correction.onRefused(reason)
+            return errorResult(
+              `${reason}. Fix this call, keeping its text, date and source; the same call will not be accepted`,
+            )
+          }
+          if (input.correction !== undefined) {
+            ended = true
+            return {
+              ...reject(`${reason}. This run allows one correction, so the facts run ends here`),
+              terminate: true,
+            }
+          }
           return reject(`${reason}. Fix this call or skip this fact; the same call will not be accepted`)
         }
         ended = true
@@ -162,6 +194,26 @@ function errorResult(reason: string): FactsRecordToolResult {
     details: undefined,
     isError: true,
   }
+}
+
+/** A refusal a correction can fix without changing the fact itself: its text and date already parse (#18238). */
+function correctable(params: FactsRecordParams): boolean {
+  return (
+    typeof params.text === "string" &&
+    params.text.trim().length > 0 &&
+    typeof params.date === "string" &&
+    /^\d{4}-\d{2}-\d{2}$/.test(params.date)
+  )
+}
+
+/** What a correction must preserve: the fact's text, date and source, never its scope or person (#18238). */
+function correctionKey(params: FactsRecordParams): string {
+  return canonicalCall({
+    text: params.text,
+    date: params.date,
+    source: params.source ?? "inferred",
+    user_quote: params.user_quote ?? "",
+  })
 }
 
 /** A call's arguments with every object's keys sorted, so a resend that only reorders keys is the same call (#10929). */
