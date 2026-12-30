@@ -63,13 +63,15 @@ export async function cleanupTeamRunResources(args: {
     }
   }
 
-  // Only what creation made (#11072), and all members together: a parent goes once its last member directory is gone.
-  try {
-    const { removed, kept } = await removeMemberWorktrees(args.resources)
-    cleanupReport.removedWorktrees.push(...removed)
-    cleanupReport.keptWorktrees.push(...kept)
-  } catch (cleanupError) {
-    cleanupReport.errors.push(`worktrees: ${normalizeError(cleanupError).message}`)
+  // One member at a time, so that a failure neither hides what happened to the others nor stops them.
+  for (const resource of [...args.resources].reverse()) {
+    try {
+      const { removed, kept } = await removeMemberWorktrees([resource])
+      cleanupReport.removedWorktrees.push(...removed)
+      cleanupReport.keptWorktrees.push(...kept)
+    } catch (cleanupError) {
+      cleanupReport.errors.push(`worktree ${resource.worktreePath}: ${normalizeError(cleanupError).message}`)
+    }
   }
 
   if (args.createdLayout && args.tmuxMgr) {

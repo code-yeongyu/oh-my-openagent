@@ -1,4 +1,4 @@
-import { rm, rmdir } from "node:fs/promises"
+import { lstat, rm, rmdir } from "node:fs/promises"
 import path from "node:path"
 
 export interface MemberWorktree {
@@ -7,21 +7,32 @@ export interface MemberWorktree {
   readonly worktreeCreated?: string
 }
 
-/** Windows can spell the directory `mkdir` made differently from the path it was asked for. */
-const isSame = (a: string, b: string): boolean =>
-  path.relative(path.toNamespacedPath(a), path.toNamespacedPath(b)) === ""
+/** `path.resolve` removes "..", but the system follows a link first, so such a path can name another directory. */
+const isPlainAbsolute = (value: string): boolean => path.isAbsolute(value) && !value.split(/[\\/]/).includes("..")
 
-/** The member's own directory and the parents made with it. Empty when the record does not hold together. */
+/** Windows can spell the directory `mkdir` made differently from the path it was asked for. Letter case has to match. */
+const spelling = (value: string): string => path.toNamespacedPath(path.resolve(value))
+
+/** The member's own directory and the parents made with it, or nothing when the record does not hold together. */
 function madeDirectories(own: string, top: string): string[] {
-  const hasDots = [own, top].some((value) => value.split(/[\\/]/).includes(".."))
-  if (hasDots || !path.isAbsolute(own) || !path.isAbsolute(top)) return []
-  const directories = [own]
-  for (let current = own; !isSame(current, top); directories.push(current)) {
-    const parent = path.dirname(current)
-    if (parent === current) return []
-    current = parent
+  const directories: string[] = []
+  for (let current = path.resolve(own); ; current = path.dirname(current)) {
+    directories.push(current)
+    if (spelling(current) === spelling(top)) return directories
+    if (current === path.dirname(current)) return []
   }
-  return directories
+}
+
+/** Whether none of them was replaced by a link, behind which other directories lie. */
+async function areDirectories(directories: readonly string[]): Promise<boolean> {
+  for (const directory of directories) {
+    const stats = await lstat(directory).catch((error: unknown) => {
+      if (codeOf(error) === "ENOENT") return undefined
+      throw error
+    })
+    if (stats !== undefined && !stats.isDirectory()) return false
+  }
+  return true
 }
 
 /**
@@ -38,18 +49,23 @@ export async function removeMemberWorktrees(
   const parents = new Set<string>()
   for (const { worktreePath, worktreeCreated } of members) {
     if (!worktreePath || !worktreeCreated) continue
-    if (path.isAbsolute(worktreeCreated) && isSame(worktreePath, worktreeCreated)) {
+    const isPlain = isPlainAbsolute(worktreePath) && isPlainAbsolute(worktreeCreated)
+    // A record from before is trusted only when both paths are the same text; `rm` then runs on it as it always did.
+    if (worktreePath === worktreeCreated || (isPlain && spelling(worktreePath) === spelling(worktreeCreated))) {
+      if (!path.isAbsolute(worktreeCreated)) {
+        kept.push(worktreePath)
+        continue
+      }
       await rm(worktreeCreated, { recursive: true, force: true })
       removed.push(worktreePath)
       continue
     }
-    const [own, ...above] = madeDirectories(worktreePath, worktreeCreated)
-    if (own === undefined) {
+    const [own, ...above] = isPlain ? madeDirectories(worktreePath, worktreeCreated) : []
+    if (own === undefined || !(await areDirectories([own, ...above])) || !(await removeEmpty(own))) {
       kept.push(worktreePath)
       continue
     }
-    if (await removeEmpty(own)) removed.push(own)
-    else kept.push(own)
+    removed.push(worktreePath)
     for (const parent of above) parents.add(parent)
   }
   for (const parent of [...parents].sort((a, b) => b.length - a.length)) await removeEmpty(parent)
@@ -62,9 +78,11 @@ async function removeEmpty(directory: string): Promise<boolean> {
     await rmdir(directory)
     return true
   } catch (error) {
-    const code = error instanceof Error && "code" in error ? String(error.code) : ""
+    const code = codeOf(error)
     if (code === "ENOENT") return true
     if (["ENOTEMPTY", "ENOTDIR", "EEXIST", "EPERM", "EACCES", "EBUSY"].includes(code)) return false
     throw error
   }
 }
+
+const codeOf = (error: unknown): string => (error instanceof Error && "code" in error ? String(error.code) : "")
