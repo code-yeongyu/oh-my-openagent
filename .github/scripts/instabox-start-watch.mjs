@@ -173,8 +173,44 @@ export async function github(
   throw new Error(`GitHub ${init.method ?? "GET"} ${path}: retry budget exhausted`)
 }
 
+// A release queues one harmless probe alongside its selector. Only the selector schedules work.
+// Use first-step time, even if the selector itself spent more than three minutes queued on GitHub.
+export async function releasePool({ inherited = "", now, sleep, listJobs, writeOutput, writeSummary }) {
+  if (!["", "hosted", "instabox"].includes(inherited)) throw new Error("Invalid release pool")
+  let pool = inherited || "hosted"
+  let reason = "inherited from publish"
+  let deadline = now() + 180_000
+  while (!inherited) {
+    let jobs
+    try {
+      jobs = await listJobs()
+    } catch {
+      reason = "could not read the probe status"
+      break
+    }
+    const probe = jobs.find((job) => job.name === "release-probe")
+    if (probe) {
+      deadline = Math.min(deadline, Date.parse(probe.created_at) + 180_000)
+      if (hasStarted(probe) && Date.parse(probe.steps[0].started_at) <= deadline) {
+        pool = "instabox"
+        reason = "probe started within three minutes"
+        break
+      }
+    }
+    const remaining = deadline - now()
+    if (!(remaining > 0) || probe?.status === "completed") {
+      reason = "no probe start within three minutes"
+      break
+    }
+    await sleep(Math.min(5000, remaining))
+  }
+  writeOutput(`pool=${pool}`)
+  for (const size of ["small", "large"])
+    writeOutput(`${size}=${pool === "instabox" ? "instabox-" + size : "ubuntu-24.04"}`)
+  writeSummary(`Release Linux pool: **${pool}** (${reason}).`)
+}
+
 async function main() {
-  const { mode, expect, labels } = parseArgs(process.argv.slice(2))
   const { GITHUB_REPOSITORY: repo, GITHUB_RUN_ID: run, GITHUB_RUN_ATTEMPT: attempt = "1" } = process.env
   const listJobs = async () => {
     const jobs = []
@@ -184,11 +220,7 @@ async function main() {
       if (body.jobs.length < 100) return jobs
     }
   }
-  process.exitCode = await watch({
-    mode,
-    expect,
-    labels,
-    self: process.env.RUNNER_NAME,
+  const effects = {
     now: () => Date.now(),
     sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
     listJobs,
@@ -198,7 +230,12 @@ async function main() {
     writeSummary: (markdown) => {
       if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${markdown}\n`)
     },
-  })
+  }
+  if (process.argv[2] === "--release-pool") {
+    await releasePool({ ...effects, inherited: process.env.RELEASE_POOL })
+    return
+  }
+  process.exitCode = await watch({ ...effects, ...parseArgs(process.argv.slice(2)), self: process.env.RUNNER_NAME })
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) await main()

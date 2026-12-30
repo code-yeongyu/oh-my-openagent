@@ -10,6 +10,7 @@ import {
   INSTABOX_MACOS_LABEL,
   INSTABOX_START_TIMEOUT_MINUTES,
   judgeStarts,
+  releasePool,
   parseArgs,
   watch,
   github,
@@ -322,9 +323,9 @@ describe("publish-platform.yml wiring (#16569)", () => {
   const jobs = z.object({ jobs: z.record(z.string(), Job.passthrough()) }).parse(load(text)).jobs
   const watcher = jobs["instabox-start-watch"]
 
-  test("#then a watcher on the dedicated Linux runner fails the release when a darwin leg does not start", () => {
-    expect(watcher?.["runs-on"]).toBe("instabox-small")
-    expect(watcher?.needs).toBeUndefined()
+  test("#then a watcher on the selected Linux runner fails the release when a darwin leg does not start", () => {
+    expect(watcher?.["runs-on"]).toBe(`\${{ needs.release-pool.outputs.small }}`)
+    expect(watcher?.needs).toEqual(["release-pool"])
     expect(watcher?.if ?? "").toContain("inputs.operator_darwin_artifacts == ''")
     expect(watcher?.permissions).toEqual({ contents: "read", actions: "write" })
     const run = (watcher?.steps ?? []).map((step) => step.run ?? "").join("\n")
@@ -339,5 +340,59 @@ describe("publish-platform.yml wiring (#16569)", () => {
     expect(JSON.stringify(jobs)).not.toMatch(/"runner":"instabox-macos"/)
     const run = (watcher?.steps ?? []).map((step) => step.run ?? "").join("\n")
     expect(run).toContain(`--expect=${macosJobs.length}`)
+  })
+})
+
+describe("release Linux pool", () => {
+  async function choose(start: number, selector = T0, inherited = "") {
+    let clock = selector
+    let reads = 0
+    const outputs: string[] = []
+    const summaries: string[] = []
+    await releasePool({
+      inherited,
+      now: () => clock,
+      sleep: async (ms: number) => {
+        clock += ms
+      },
+      listJobs: async () => {
+        reads++
+        if (Number.isNaN(start)) throw new Error("jobs unavailable")
+        const probe = queued("release-probe", T0, "instabox-small")
+        if (clock < start) return [{ ...probe, started_at: at(T0) }]
+        return [{ ...probe, runner_name: "probe", steps: [{ started_at: at(start) }] }]
+      },
+      writeOutput: (line: string) => outputs.push(line),
+      writeSummary: (line: string) => summaries.push(line),
+    })
+    expect(summaries).toHaveLength(1)
+    expect(summaries[0]).toContain(outputs[0].slice(5))
+    return { reads, outputs, clock }
+  }
+
+  test("#when no runner arrives #then the selector emits one hosted route at three minutes", async () => {
+    const result = await choose(Infinity)
+    expect(result.clock).toBe(T0 + 3 * MINUTE)
+    expect(result.outputs).toEqual(["pool=hosted", "small=ubuntu-24.04", "large=ubuntu-24.04"])
+  })
+
+  test("#when both pools answer late #then the first step time determines admission", async () => {
+    for (const offset of [-1, 0, 1]) {
+      const result = await choose(T0 + 3 * MINUTE + offset, T0 + 20 * MINUTE)
+      expect(result.reads).toBe(1)
+      expect(result.outputs[0]).toBe(offset > 0 ? "pool=hosted" : "pool=instabox")
+    }
+  })
+
+  test("#when the reusable workflow inherits a pool #then it makes no second decision", async () => {
+    const result = await choose(Infinity, T0, "instabox")
+    expect(result.reads).toBe(0)
+    expect(result.outputs).toEqual(["pool=instabox", "small=instabox-small", "large=instabox-large"])
+    expect((await choose(T0, T0, "hosted")).outputs[0]).toBe("pool=hosted")
+    await expect(choose(T0, T0, "untrusted")).rejects.toThrow("Invalid release pool")
+  })
+
+  test("#when the jobs API fails #then no release job is left waiting on it", async () => {
+    expect((await choose(NaN)).outputs[0]).toBe("pool=hosted")
   })
 })
