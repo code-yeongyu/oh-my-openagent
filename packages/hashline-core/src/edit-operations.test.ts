@@ -3,6 +3,7 @@ import { applyHashlineEdits, applyHashlineEditsWithReport } from "./edit-operati
 import {
   applyAppend,
   applyInsertAfter,
+  applyInsertBefore,
   applyPrepend,
   applyReplaceLines,
   applySetLine,
@@ -174,6 +175,19 @@ describe("hashline edit operations", () => {
 
     //#then
     expect(result).toEqual(["line 1", "inserted", "line 2"])
+  })
+
+  it("keeps an inserted line that differs from the anchor only in indentation", () => {
+    //#given
+    const lines = ["function a() {", "  if (x) {", "    b()", "  }", "a()"]
+
+    //#when
+    const appended = applyInsertAfter(lines, anchorFor(lines, 4), ["}", "function c() {}"])
+    const prepended = applyInsertBefore(lines, anchorFor(lines, 4), ["    c()", "}"])
+
+    //#then
+    expect(appended).toEqual(["function a() {", "  if (x) {", "    b()", "  }", "}", "function c() {}", "a()"])
+    expect(prepended).toEqual(["function a() {", "  if (x) {", "    b()", "    c()", "}", "  }", "a()"])
   })
 
   it("throws when insert_after payload only repeats anchor line", () => {
