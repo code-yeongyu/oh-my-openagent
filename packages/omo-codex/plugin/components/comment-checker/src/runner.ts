@@ -2,7 +2,7 @@ import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { createRequire } from "node:module";
 
-import { findCommentCheckerPackageBinary } from "@oh-my-opencode/comment-checker-core";
+import { resolveCodexCommentChecker } from "../../../shared/src/comment-checker-binary.ts";
 
 import type { CommentCheckerHookInput } from "./core.js";
 
@@ -86,12 +86,7 @@ export async function runCommentChecker(
 }
 
 export function resolveCommentCheckerBinary(): string | undefined {
-	const binaryName = process.platform === "win32" ? "comment-checker.exe" : "comment-checker";
-	const fromPackageApi = resolvePackageApiBinary();
-	if (fromPackageApi) return fromPackageApi;
-	const fromPackage = resolvePackageBinary(binaryName);
-	if (fromPackage) return fromPackage;
-	return undefined;
+	return resolvePackageApiBinary() ?? resolveCodexCommentChecker(import.meta.url, process.env["PLUGIN_DATA"]);
 }
 
 function resolvePackageApiBinary(): string | undefined {
@@ -101,16 +96,6 @@ function resolvePackageApiBinary(): string | undefined {
 		if (!isCommentCheckerPackage(packageExports)) return undefined;
 		const binaryPath = packageExports.getBinaryPath();
 		return existsSync(binaryPath) ? binaryPath : undefined;
-	} catch {
-		return undefined;
-	}
-}
-
-function resolvePackageBinary(binaryName: string): string | undefined {
-	try {
-		const require = createRequire(import.meta.url);
-		const packageJsonPath = require.resolve(`${commentCheckerPackageName()}/package.json`);
-		return findCommentCheckerPackageBinary({ packageJsonPath, binaryName, existsSync }) ?? undefined;
 	} catch {
 		return undefined;
 	}

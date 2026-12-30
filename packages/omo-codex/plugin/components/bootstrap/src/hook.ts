@@ -4,6 +4,7 @@ import type { Readable } from "node:stream"
 import { fileURLToPath } from "node:url"
 
 import { DEFAULT_LOCK_STALE_MS } from "../../../scripts/auto-update-state.mjs"
+import { needsCommentChecker } from "./comment-checker.ts"
 import { resolveBootstrapLockPath, resolveBootstrapStatePath } from "./environment.ts"
 import { readBootstrapState, readPluginVersion } from "./worker.ts"
 
@@ -50,7 +51,9 @@ export async function executeSessionStartHook(options: SessionStartHookOptions):
   if (pluginVersion === undefined) return { action: "skip-version-unresolved", exitCode: 0 }
 
   const state = await readBootstrapState(resolveBootstrapStatePath(pluginData))
-  if (state.completedForVersion === pluginVersion) return { action: "skip-completed", exitCode: 0 }
+  if (state.completedForVersion === pluginVersion && !needsCommentChecker(pluginRoot, pluginData, state)) {
+    return { action: "skip-completed", exitCode: 0 }
+  }
 
   if (await isLockFresh(resolveBootstrapLockPath(pluginData), now)) return { action: "skip-locked", exitCode: 0 }
 

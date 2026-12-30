@@ -2,9 +2,10 @@
 
 Finishes setup for installs that did not go through the npx installer. On each `SessionStart` the hook checks whether this plugin version is already set up; if not, it starts a detached worker and tells the user to restart when it completes.
 
-The worker takes both the bootstrap and auto-update locks, re-checks completion under the locks, then runs two steps:
+The worker takes both the bootstrap and auto-update locks and re-checks completion under the locks. It runs these steps:
 
 - `setup` (`src/setup.ts`): Git Bash check, agent TOML linking, `config.toml` blocks with hook trust hashes, `git_bash` MCP env, component bins and the `omo-agent-toolkit` wrapper.
+- `comment-checker` (`src/comment-checker.ts`): Reuse the installed checker or provision the pinned release for the host platform under `PLUGIN_DATA`. If setup already completed on this version and the checker has not been provisioned or attempted, run just this step.
 - `sg` (`src/provision.ts`): the pinned ast-grep binary under `<CODEX_HOME>/runtime/ast-grep/`. It is skipped when a binary already resolves, unless `OMO_BOOTSTRAP_FORCE_PROVISION=1`. A binary that fails its version probe is deleted.
 
 ## Where to look
