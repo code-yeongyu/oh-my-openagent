@@ -12,7 +12,7 @@ import { describe, finalResult } from "./facts-run-storage"
 import type {
   FactsExtractorRunnerOptions,
   FactsFinalRecord,
-  FactsLaunchResult,
+  FactsLaunchAttempt,
   FactsRunLedger,
 } from "./facts-runner-types"
 import type { FactsTerminalWrites } from "./facts-terminal-writes"
@@ -41,16 +41,16 @@ export function createFactsRunMaintenance(
     }
   }
 
-  async function finalize(runDir: string, repo: GitMemoryRepo): Promise<FactsLaunchResult> {
+  async function finalize(runDir: string, repo: GitMemoryRepo): Promise<FactsLaunchAttempt> {
     const ledger = await readRunJson<FactsRunLedger>(join(runDir, "ledger.json"))
     const record = await createLockRecord("facts-finalize", { runId: ledger.runId })
-    const result = await withLock<FactsLaunchResult>(
+    const result = await withLock<FactsLaunchAttempt>(
       runFinalizationLockPath(options.identity.paths.locks, ledger.runId),
       record,
       async () => {
         const finalPath = join(runDir, "final.json")
-        if (existsSync(finalPath)) return finalResult(await readRunJson<FactsFinalRecord>(finalPath))
-        if (existsSync(join(runDir, "abandoned.json"))) return { status: "failed", runId: ledger.runId }
+        if (existsSync(finalPath)) return { result: finalResult(await readRunJson<FactsFinalRecord>(finalPath)) }
+        if (existsSync(join(runDir, "abandoned.json"))) return { result: { status: "failed", runId: ledger.runId } }
         return finalizeClaimedFactsRun({
           runDir,
           repo,

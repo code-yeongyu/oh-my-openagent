@@ -129,31 +129,32 @@ export async function runStep(input: {
     await writeRunJsonAtomic(join(runDir, "ledger.json"), { version: 1, runId, kind: "facts" })
     let cancelled: boolean
     try {
-      cancelled = await launchFactsInProcess({
-        runId,
-        runDir,
-        // A one-shot onboarding step owns no memory identity; its scratch dir is the stable dir for its single run.
-        childWorkDir: runDir,
-        payload: input.payload,
-        resolution: { kind: "resolved", category: "quick", model: input.model.model, fallbacks: [] },
-        modelRegistry: input.model.modelRegistry,
-        options: {
-          ...(input.model.createRunner === undefined ? {} : { createRunner: input.model.createRunner }),
-          ...(input.model.createSession === undefined ? {} : { createSession: input.model.createSession }),
-          ...(input.model.logger === undefined ? {} : { logger: input.model.logger }),
-        },
-        env: input.model.env,
-        configSources: [],
-        batchId: runId,
-        queued: [],
-        launchedAt: Date.now(),
-        deadlineMs: input.deadlineMs,
-        recordLimits: { maxCalls: input.maxCalls, onCall: input.onCall },
-        onState: (state) => {
-          children.add(state)
-          if (state.cancel !== undefined) input.control.attach(input.projects, () => state.cancel?.())
-        },
-      })
+      cancelled =
+        (await launchFactsInProcess({
+          runId,
+          runDir,
+          // A one-shot onboarding step owns no memory identity; its scratch dir is the stable dir for its single run.
+          childWorkDir: runDir,
+          payload: input.payload,
+          resolution: { kind: "resolved", category: "quick", model: input.model.model, fallbacks: [] },
+          modelRegistry: input.model.modelRegistry,
+          options: {
+            ...(input.model.createRunner === undefined ? {} : { createRunner: input.model.createRunner }),
+            ...(input.model.createSession === undefined ? {} : { createSession: input.model.createSession }),
+            ...(input.model.logger === undefined ? {} : { logger: input.model.logger }),
+          },
+          env: input.model.env,
+          configSources: [],
+          batchId: runId,
+          queued: [],
+          launchedAt: Date.now(),
+          deadlineMs: input.deadlineMs,
+          recordLimits: { maxCalls: input.maxCalls, onCall: input.onCall },
+          onState: (state) => {
+            children.add(state)
+            if (state.cancel !== undefined) input.control.attach(input.projects, () => state.cancel?.())
+          },
+        })) === "cancelled"
     } catch (error) {
       // A provider's error text can quote the request or a key fragment; the reason keeps the kind only (#15358).
       return { status: "failed", reason: `the model call could not start: ${describeReadFailure(error)}`, records: [] }

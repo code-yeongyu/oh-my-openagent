@@ -27,12 +27,13 @@ const SOURCE = `Old preference: tabs.\n${'context é🌍\\"\n'.repeat(12_000)}\n
 type Mode = "success" | "compaction_start" | "resume_context_reduced" | "length" | "bytes" | "hang" | "create-failed"
 
 function childFactory(
-  mode: Mode,
+  modes: Mode | readonly Mode[],
   captured: CreateAgentSessionOptions[],
   prompts: string[],
   started: () => void = () => undefined,
 ): CreateChildSession {
   return async (options) => {
+    const mode = Array.isArray(modes) ? (modes[captured.length] ?? "success") : modes
     captured.push(options)
     if (mode === "create-failed") throw new Error("construction crash")
     const listeners = new Set<ChildSessionListener>()
@@ -85,7 +86,7 @@ function childFactory(
   }
 }
 
-async function setup(mode: Mode = "success", started?: () => void) {
+async function setup(mode: Mode | readonly Mode[] = "success", started?: () => void) {
   const f = await fixture()
   await f.queue.markConsumed(await f.queue.listPending())
   await enqueue(f.queue, f.identity, "large", "last", SOURCE)
@@ -130,6 +131,32 @@ test("#given ordinary work and two eligible oversized entries #when draining #th
   }
   expect(await f.queue.listPending()).toHaveLength(0)
   expect((await new FactsFailureStore({ identityPaths: f.identity.paths }).readFailures()).entries).toHaveLength(0)
+}, 30_000)
+
+test("#given two oversized heads with smaller successors and a local guard rejection on the first #when draining #then one extra selection launches the other oversized head, not the failed successor (#18239)", async () => {
+  // given: no ordinary head fits (both heads are oversized), so the first launch is one
+  // admitted oversized entry and its guard rejection is local to that conversation.
+  const f = await setup(["compaction_start", "success"])
+  await enqueue(f.queue, f.identity, "large", "large-small", "small successor of the failed head")
+  await enqueue(f.queue, f.identity, "large-two", "last-two", SOURCE)
+  await enqueue(f.queue, f.identity, "large-two", "large-two-small", "small successor of the other head")
+
+  // when
+  const result = await new FactsExtractorRunner(f.options).launchPending()
+
+  // then: the original failure is reported, exactly one extra launch ran, and it carried the
+  // other conversation's oversized head - never the failed conversation's smaller successor.
+  expect(result.status).toBe("failed")
+  expect(f.prompts).toHaveLength(2)
+  const launched = (await runLedgers(f.identity)).map((ledger) => ledger.queued[0]?.conversationId)
+  expect(new Set(launched)).toEqual(new Set(["large", "large-two"]))
+  const failures = (await new FactsFailureStore({ identityPaths: f.identity.paths }).readFailures()).entries
+  expect(failures).toHaveLength(1)
+  expect(failures[0]?.conversationId).toBe(launched[0])
+  const pending = await f.queue.listPending()
+  expect(pending.map((entry) => entry.range.end_message_id).sort()).toEqual(
+    ["large-small", "large-two-small", failures[0]?.end_message_id].sort(),
+  )
 }, 30_000)
 
 test("#given a first-prompt guard failure or constructor crash #when the child settles #then original queue and watermarks survive with no smaller fallback", async () => {

@@ -8,6 +8,7 @@ import {
   FactsQueue,
   GitMemoryRepo,
   buildDefaultSeedFiles,
+  factsSelectionKey,
   selectCappedFactsBatch,
   selectLaunchable,
   type FactsFailureReason,
@@ -29,7 +30,9 @@ import { readRunJson } from "./worker/run-artifacts"
 
 export type { FactsExtractorRunnerOptions, FactsLaunchResult } from "./facts-runner-types"
 import type {
+  FactsDrainConstraint,
   FactsExtractorRunnerOptions,
+  FactsLaunchAttempt,
   FactsLaunchResult,
   FactsModelSelection,
   FactsRunLedger,
@@ -80,7 +83,13 @@ export class FactsExtractorRunner {
     // drain launch, finalize and write into a runtime tree its owner had already released (#13319).
     const abort = new AbortController()
     const owned = signal === undefined ? abort.signal : AbortSignal.any([signal, abort.signal])
-    const operation = drainFactsLaunches(() => this.launchPendingOnce(captured, owned), owned)
+    // #18239: the backlog eligible when this drain started bounds its one extra selection after
+    // a local rejection; work enqueued mid-drain waits for the next trigger as before.
+    const drain: { originalKeys?: ReadonlySet<string> } = {}
+    const operation = drainFactsLaunches(
+      (constraint) => this.launchPendingOnce(captured, owned, drain, constraint),
+      owned,
+    )
     this.activeLaunch = operation
     this.activeAbort = abort
     try {
@@ -129,23 +138,39 @@ export class FactsExtractorRunner {
 
   private async launchPendingOnce(
     modelSelection: FactsModelSelection,
-    signal?: AbortSignal,
-  ): Promise<FactsLaunchResult> {
+    signal: AbortSignal | undefined,
+    drain: { originalKeys?: ReadonlySet<string> },
+    constraint?: FactsDrainConstraint,
+  ): Promise<FactsLaunchAttempt> {
     const isAborted = (): boolean => signal?.aborted === true
-    if (isAborted()) return { status: "skipped" }
-    if (await this.maintenance.reconcile()) return { status: "active" }
-    const pending = await this.queue.listPending()
-    if (isAborted()) return { status: "skipped" }
-    if (pending.length === 0) return { status: "empty" }
+    if (isAborted()) return { result: { status: "skipped" } }
+    if (await this.maintenance.reconcile()) return { result: { status: "active" } }
+    const listed = await this.queue.listPending()
+    if (isAborted()) return { result: { status: "skipped" } }
+    // The extra selection (#18239) sees only the original eligible backlog, minus every
+    // conversation the rejected batch belonged to; eligibility is rechecked below as usual.
+    const pending =
+      constraint === undefined
+        ? listed
+        : listed.filter(
+            (entry) =>
+              drain.originalKeys?.has(factsSelectionKey(entry.conversationId, entry.range.end_message_id)) === true &&
+              !constraint.excludeConversationIds.includes(entry.conversationId),
+          )
+    if (pending.length === 0) return { result: { status: "empty" } }
     const ledger = await readLaunchableFailures(this.failureReader, (message, fields) =>
       this.options.logger?.warn(message, fields),
     )
-    if (!ledger.ok || isAborted()) return { status: "skipped" }
+    if (!ledger.ok || isAborted()) return { result: { status: "skipped" } }
     const selection = selectLaunchable(pending, ledger.failures, this.now())
-    if (selection.selected.length === 0) return { status: "empty" }
+    if (constraint === undefined && drain.originalKeys === undefined)
+      drain.originalKeys = new Set(
+        selection.selected.map((entry) => factsSelectionKey(entry.conversationId, entry.range.end_message_id)),
+      )
+    if (selection.selected.length === 0) return { result: { status: "empty" } }
     const claimId = randomUUID()
     const entries = await this.queue.claim(selection.selected, claimId)
-    if (entries.length === 0) return { status: "active" }
+    if (entries.length === 0) return { result: { status: "active" } }
     const releaseClaim = async (): Promise<void> => this.queue.releaseClaim(entries, claimId)
     const loaded = this.options.loadConfig()
     const deadlineMs = this.options.deadlineMs ?? FACTS_DEADLINE_MS
@@ -166,7 +191,7 @@ export class FactsExtractorRunner {
       const cause = resolution.kind === "category_unavailable" ? resolution.cause : resolution.source
       this.options.logger?.warn("facts extraction skipped: no usable user-selected model", { cause })
       await releaseClaim()
-      return { status: "skipped" }
+      return { result: { status: "skipped" } }
     }
 
     let repo: GitMemoryRepo
@@ -209,7 +234,7 @@ export class FactsExtractorRunner {
     })
     if (envelopeRefused) {
       await releaseClaim()
-      return { status: "skipped" }
+      return { result: { status: "skipped" } }
     }
     const batch: readonly FactsQueueEntry[] = capped.selected.length > 0 ? capped.selected : admitted.slice(0, 1)
     if (batch.length === 0) {
@@ -218,7 +243,7 @@ export class FactsExtractorRunner {
         oversized: capped.oversized.length,
       })
       await releaseClaim()
-      return { status: "empty" }
+      return { result: { status: "empty" } }
     }
     await this.queue.releaseClaim(
       entries.filter((entry) => !batch.includes(entry)),
@@ -228,7 +253,7 @@ export class FactsExtractorRunner {
     const launchedAt = this.now().getTime()
     if (isAborted()) {
       await this.queue.releaseClaim(batch, claimId)
-      return { status: "skipped" }
+      return { result: { status: "skipped" } }
     }
     let runDir: string | undefined
     try {
@@ -249,16 +274,17 @@ export class FactsExtractorRunner {
     }
     if (runDir === undefined) {
       await this.queue.releaseClaim(batch, claimId)
-      return { status: "active" }
+      return { result: { status: "active" } }
     }
     const runId = basename(runDir)
     const payload: FactsPayload = { ...envelope, entries: batch }
     if (isAborted()) {
       await this.queue.releaseClaim(batch, claimId)
-      return { status: "skipped" }
+      return { result: { status: "skipped" } }
     }
+    let launchOutcome: Awaited<ReturnType<typeof launchFactsInProcess>> = "settled"
     try {
-      const cancelled = await launchFactsInProcess({
+      launchOutcome = await launchFactsInProcess({
         runId,
         runDir,
         childWorkDir: this.options.identity.paths.childWork,
@@ -280,9 +306,9 @@ export class FactsExtractorRunner {
           if (isAborted()) state.cancel?.()
         },
       })
-      if (cancelled) {
+      if (launchOutcome === "cancelled") {
         try {
-          return await this.abandonCancelledRun(runDir, runId)
+          return { result: await this.abandonCancelledRun(runDir, runId) }
         } finally {
           await this.queue.releaseClaim(batch, claimId)
         }
@@ -301,12 +327,25 @@ export class FactsExtractorRunner {
       } finally {
         await this.queue.releaseClaim(batch, claimId)
       }
-      return { status: "failed", runId }
+      return { result: { status: "failed", runId } }
     } finally {
       if (isAborted()) await this.queue.releaseClaim(batch, claimId)
     }
     try {
-      return await this.maintenance.finalize(runDir, repo)
+      const attempt = await this.maintenance.finalize(runDir, repo)
+      // The guard's local rejection (#18239) is only classified once finalize has persisted the
+      // failure; the claim release in `finally` still runs before the drain can act on it, and a
+      // failed release throws past the drain instead of earning the extra selection.
+      if (
+        attempt.result.status === "failed" &&
+        attempt.localRejectionConversationIds === undefined &&
+        launchOutcome === "local_rejection"
+      )
+        return {
+          ...attempt,
+          localRejectionConversationIds: [...new Set(batch.map((entry) => entry.conversationId))],
+        }
+      return attempt
     } finally {
       await this.queue.releaseClaim(batch, claimId)
     }

@@ -17,11 +17,16 @@ export function createOversizedFactsGuard(input: {
   readonly onFailure: (reason: string) => void
 }) {
   let failed = false
+  // #18239: whether the refusal is local to this entry (its records, budget, or context) or a
+  // shared condition (the guards cannot be enforced, the pinned model changed) other work would
+  // hit too. Only a local refusal may earn the drain its one extra selection.
+  let failureKind: "local" | "shared" | undefined
   let installed = false
   let session: GuardedSession | undefined
-  const fail = (reason: string): void => {
+  const fail = (reason: string, kind: "local" | "shared" = "local"): void => {
     if (failed) return
     failed = true
+    failureKind = kind
     input.onFailure(reason)
     session?.abortCompaction()
     void session?.abort().catch((error: unknown) => {
@@ -37,7 +42,7 @@ export function createOversizedFactsGuard(input: {
       typeof candidate.setAutoCompactionEnabled !== "function"
     ) {
       child.dispose()
-      fail("facts child cannot enforce the oversized-input guards")
+      fail("facts child cannot enforce the oversized-input guards", "shared")
       throw new Error("facts child cannot enforce the oversized-input guards")
     }
     session = child as GuardedSession
@@ -54,7 +59,12 @@ export function createOversizedFactsGuard(input: {
         requests >= FACTS_REQUEST_LIMIT ||
         !factsContextFits(context, model)
       ) {
-        fail("facts child exceeded its model, request, or complete-context budget")
+        const modelChanged =
+          model.provider !== input.model.provider ||
+          model.id !== input.model.id ||
+          model.contextWindow < input.model.contextWindow ||
+          model.maxTokens < input.model.maxTokens
+        fail("facts child exceeded its model, request, or complete-context budget", modelChanged ? "shared" : "local")
         throw new Error("facts child exceeded its model, request, or complete-context budget")
       }
       requests += 1
@@ -88,5 +98,5 @@ export function createOversizedFactsGuard(input: {
     installed = true
     return child
   }
-  return { createSession, fail, succeeded: () => installed && !failed }
+  return { createSession, fail, succeeded: () => installed && !failed, failureKind: () => failureKind }
 }
