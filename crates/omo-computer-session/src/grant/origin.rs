@@ -8,7 +8,7 @@ use omo_computer_core::report::FocusRestoration as Status;
 use omo_computer_safety::gate::verdicts::LeaseRefusal;
 
 use super::state::holder_detail;
-use super::Control;
+use super::{Control, Restoration};
 use crate::consent::AppTarget;
 use crate::lease::SlotRefusal;
 use crate::mutate::{Refused, TRANSACTION_FAILED};
@@ -21,7 +21,7 @@ pub(crate) struct Lease {
     pub epoch: u64,
     /// The app of the last call under the lease: what Escape stops.
     pub app: Option<AppTarget>,
-    pub guard_end: Option<LeaseEnd>,
+    pub guard_end: Option<crate::presence::LeaseEnd>,
     original: Origin,
     expected: Origin,
     last_report: u64,
@@ -45,12 +45,6 @@ impl Lease {
     pub(super) fn expected(&self) -> &Origin {
         &self.expected
     }
-}
-
-#[derive(Default)]
-pub(crate) struct Restoration {
-    pub focus: Option<Status>,
-    pub space: Option<Status>,
 }
 
 impl Control {
@@ -102,27 +96,29 @@ impl Control {
     }
 
     /// Ends the lease for `asked`, unless the user's input ended it already.
-    pub(super) fn finish_lease(&mut self, backend: &mut dyn Backend, asked: LeaseEnd) {
+    pub(super) fn finish_lease(
+        &mut self,
+        backend: &mut dyn Backend,
+        asked: crate::presence::LeaseEnd,
+    ) {
         let mut why = asked;
         self.preview.discard_pending();
         if let Some(lease) = self.lease.take() {
             let (app, seen) = (lease.app.clone(), lease.guard_end);
-            self.restoration = lease.restore(backend);
+            self.restoration = lease.restore(backend).after(&self.restoration);
             let end = self.last_word(asked, seen);
             if end != asked {
                 // The running call hears of it too, or it would take the lease again.
                 self.interrupted = Some(end);
                 why = end;
             }
-            if why == LeaseEnd::Escape {
-                self.consent.stop_foreground(app.as_ref());
-            }
+            self.close_approval(why, app.as_ref());
             self.presence.end(why);
             self.slot.release(&self.token);
         }
         // `display.release` parks the display whatever the user pressed meanwhile.
         let cause = match asked {
-            LeaseEnd::DisplayRelease => asked,
+            crate::presence::LeaseEnd::DisplayRelease => asked,
             _ => why,
         };
         self.lease_hook.lease_ended(backend, cause);
@@ -219,6 +215,7 @@ impl Lease {
         let Some(surface) = backend.foreground() else {
             return self.failed();
         };
+        surface.release_held();
         let Ok(observed) = surface.origin() else {
             return self.failed();
         };

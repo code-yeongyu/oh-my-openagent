@@ -29,6 +29,7 @@
         "stopped",
         "escaped",
         "takeover",
+        "cancelled",
         "idle",
         "deadline",
         "guard_blind"
