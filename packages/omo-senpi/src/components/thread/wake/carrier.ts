@@ -11,6 +11,7 @@ import { resolveWakeTarget, type WakeSessionKind } from "./session-target"
 import { ledgerDevice } from "../delivery-ledger"
 import type { HostEnsure } from "./host-ensure"
 import { heldByThisStandaloneProcess } from "./session-holder"
+import { holdKindsBlockWake } from "../gateway/session-wait-types"
 
 /** A person's wait that arose after admission is closed after this long with only the carrier attached (A3.2.6). */
 const PERSON_WAIT_CLOSE_MS = 30 * 60_000
@@ -252,11 +253,17 @@ export function createCarrier(options: CarrierOptions): Carrier {
     const state = await entry.connection.request({ type: "get_state", sessionId: entry.sessionId })
     const view = readEngineState(dataOf(state))
     if (view.held) {
-      await quietRelease(entry)
-      await recordHeld(durableId, renewed.row.session_file, view)
-      await store.woken.end(fence)
-      forget(entry)
-      return { kind: "held" }
+      // A hold that the engine releases when a delivery is admitted (unattended, closing, host-drain) does not block wake.
+      // If another hold kind exists, refuse with held.
+      if (holdKindsBlockWake(view.holdKinds)) {
+        await quietRelease(entry)
+        await recordHeld(durableId, renewed.row.session_file, view)
+        await store.woken.end(fence)
+        forget(entry)
+        return { kind: "held" }
+      }
+      // Non-blocking hold: the hold stays in the engine until a delivery runs and releases it.
+      // Don't end the fence - let the code fall through to clear sessionWait, countWake, setState "open", wake.
     }
     if (view.waitingForPerson) {
       const recorded = await store.woken.recordWaiting(fence)
@@ -464,13 +471,32 @@ export function createCarrier(options: CarrierOptions): Carrier {
       return { kind: "busy", code: "wake_in_progress" }
     }
     if (opened.view.held) {
-      if (opened.attached) await releaseOwn(entry)
-      else await quietRelease(entry)
-      await recordHeld(durableId, sessionPath, opened.view)
-      await store.woken.end(fence)
-      forget(entry)
-      return { kind: "held" }
+      // A hold that the engine releases when a delivery is admitted (unattended, closing, host-drain) does not block wake.
+      // In that case, don't refuse to open - let the queued message run and lift the hold.
+      if (holdKindsBlockWake(opened.view.holdKinds)) {
+        if (opened.attached) await releaseOwn(entry)
+        else await quietRelease(entry)
+        await recordHeld(durableId, sessionPath, opened.view)
+        await store.woken.end(fence)
+        forget(entry)
+        return { kind: "held" }
+      }
+      // Non-blocking hold: let the wake proceed to open and run. The hold stays in the engine
+      // until the queued delivery runs and releases it. Fall through to the existing path.
     }
+    // Existing fall-through path:
+    await store.sessionWait.clear({ durable_id: durableId })
+    await store.woken.countWake({ durable_id: durableId, human_input_revision: opened.view.humanInputRevision })
+    const lifted = await store.woken.setState({ ...fence, state: "open" })
+    if (lifted.kind === "lost_lease") {
+      await releaseOwn(entry)
+      forget(entry)
+      return { kind: "busy", code: "wake_in_progress" }
+    }
+    await entry.connection.request({ type: "wake", sessionId: opened.sessionId }).catch(() => undefined)
+    forget(entry)
+    return { kind: "open", session_id: opened.sessionId, generation: entry.generation }
+
     if (opened.view.waitingForPerson) {
       await recordPersonWait(durableId, sessionPath, opened.view)
       await releaseOwn(entry)

@@ -643,14 +643,19 @@ describe("the held rule (A3.2.8)", () => {
     expect(await store.woken.list()).toEqual([])
   })
 
-  test("#given a session a host restart stamped and still holds #when it is woken #then the carrier releases only its own attachment and deletes the row", async () => {
-    const { fake, store, carrier, path } = await setup()
+  test("#given a session a host restart stamped and held with only unattended #when it is woken #then the carrier opens it for a queued delivery to run (#17692 defect a)", async () => {
+    const { fake, store, carrier, path, intakeRow } = await setup()
     fake.setSnapshot(path("s1"), HOST_STAMPED)
     fake.session(path("s1")).others = 1
-    expect(await carrier.wake("s1")).toEqual({ kind: "held" })
-    expect(sent(fake, "release_attachment")).toHaveLength(1)
-    expect(sent(fake, "close_session")).toEqual([])
-    expect(await store.woken.list()).toEqual([])
+    // Queue a peer message from another device
+    await intakeRow("s1", "d-queued")
+    expect(await carrier.wake("s1")).toMatchObject({ kind: "open" })
+    // After wake opens the session, there's no held state (it was cleared for the wake)
+    expect(await store.sessionWait.read({ durable_id: "s1" })).toBeNull()
+    // The woken row state is "open" (set by finishOpening)
+    expect(await store.woken.list()).toMatchObject([{ durable_id: "s1", state: "open" }])
+    // The session is being carried, so send to it sees waiting_on: wake
+    expect(sent(fake, "wake")).toHaveLength(1)
   })
 
   test("#given four held sessions woken in turn #when a fifth is woken #then it still opens: a held session holds no place", async () => {

@@ -14,7 +14,7 @@ export type SessionWaitState = {
  * Holds the engine itself releases when a delivery is admitted: a host restart stamps `unattended` on the sessions it
  * restores, and a delivery to such a session lifts it. A stored held state made only of these keeps nothing waiting.
  */
-const RELEASED_BY_DELIVERY: ReadonlySet<string> = new Set(["unattended"])
+const RELEASED_BY_DELIVERY: ReadonlySet<string> = new Set(["unattended", "closing", "host-drain"])
 
 /**
  * Whether a stored state keeps a delivery from the session: a person's wait, or a hold that a delivery does not release.
