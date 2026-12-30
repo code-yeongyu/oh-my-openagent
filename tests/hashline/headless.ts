@@ -5,7 +5,7 @@ import { isStepCount, streamText, type ModelMessage } from "ai"
 import { tool } from "ai"
 import { createOpenAICompatible } from "@ai-sdk/openai-compatible"
 import { z } from "zod"
-import { formatHashLines } from "../../packages/omo-opencode/src/tools/hashline-edit/hash-computation"
+import { formatHashLines } from "../../packages/hashline-core/src/hash-computation"
 import { normalizeHashlineEdits } from "../../packages/omo-opencode/src/tools/hashline-edit/normalize-edits"
 import { applyHashlineEditsWithReport } from "../../packages/omo-opencode/src/tools/hashline-edit/edit-operations"
 import {
