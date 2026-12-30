@@ -603,7 +603,7 @@
       "id": "daemon.stopAll",
       "kind": "capability",
       "sdk": "daemon.stopAll",
-      "today": "no",
+      "today": "yes",
       "slices": [
         "C1a"
       ],
@@ -618,6 +618,9 @@
           "deadline_ms": {
             "type": "integer",
             "minimum": 1
+          },
+          "force": {
+            "type": "boolean"
           }
         },
         "required": []
@@ -633,22 +636,7 @@
           "flags": {
             "--all": "when",
             "--drain": "drain=true",
-            "--wait": "wait=true",
-            "--timeout": "deadline_ms"
-          },
-          "positionals": {},
-          "values": []
-        },
-        {
-          "edition": "native",
-          "via": "launcher",
-          "route": [
-            "daemon",
-            "stop"
-          ],
-          "flags": {
-            "--all": "when",
-            "--force": "when",
+            "--force": "force=true",
             "--wait": "wait=true",
             "--timeout": "deadline_ms",
             "--json": "render"
@@ -664,8 +652,23 @@
       },
       "projection": {},
       "scenarios": {
-        "effect": [],
-        "refusal": []
+        "effect": [
+          "daemon.stopAll/request-not-awaited",
+          "daemon.stopAll/drain",
+          "daemon.stopAll/force-generations",
+          "daemon.stopAll/wait-until-drained",
+          "daemon.stopAll/wait-polls-within-deadline"
+        ],
+        "refusal": [
+          "daemon.stopAll/deadline-passes-still-live",
+          "daemon.stopAll/stop-refused",
+          "daemon.stopAll/zero-deadline",
+          "daemon.stopAll/cancelled",
+          "daemon.stopAll/no-force-with-drain",
+          "daemon.stopAll/host-change-refuses-connector",
+          "daemon.stopAll/host-change-refuses-session",
+          "daemon.stopAll/host-change-refuses-service"
+        ]
       },
       "modules": []
     },
@@ -781,10 +784,10 @@
         "daemon.stopAll"
       ],
       "cells": [
-        "`daemon.stopAll({ drain?, wait?, deadline_ms? })`",
-        "`omo daemon stop --all [--drain] [--wait [--timeout]]`; confirmed CLI hard stop: `omo daemon stop --all --force [--wait [--timeout]] [--json]`",
+        "`daemon.stopAll({ drain?, wait?, deadline_ms?, force? })`",
+        "`omo daemon stop --all [--drain] [--wait [--timeout]]`; `omo daemon stop --all --force [--wait [--timeout]] [--json]`",
         "none",
-        "**no**",
+        "**yes**",
         "Same reason",
         "C1a"
       ]

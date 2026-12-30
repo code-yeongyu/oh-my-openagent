@@ -11,7 +11,7 @@ const daemon = {
   status: ["[--include-workers] [--json]", "report who is serving and which sessions exist"],
   stop: [
     "[--drain] [--all [--force]] [--wait] [--timeout <seconds>] [--json]",
-    "end the daemon; --all --force can interrupt other clients' work across all local host endpoints",
+    "end the daemon; --all --force [--wait] interrupts other clients' work across hosts, not terminals (also on Windows)",
   ],
   handoff: ["[--no-upgrade] [--json]", "hand the socket to this build, keeping live sessions"],
   gc: [
@@ -53,10 +53,8 @@ export const daemonUsage = [
   "  --no-upgrade      never hand off, even from an older build",
   "  --pinned          with run, the host it starts never idle-exits (the always-on session host unit)",
   "  --include-workers include subagent sessions in status",
-  "  --all             apply stop to discovered hosts in this agent directory, not terminals",
-  "  --force           with stop --all, confirm stopping even busy generations; unproven owners stay",
-  "  --wait            with stop --all, wait for generations and claims to end",
-  "  Windows: status --include-workers and stop --all --force [--wait]. Clients can restart work.",
+  "  --all             apply stop to every discovered endpoint",
+  "  --wait            with stop --drain --all, wait for generations and claims to end",
 ].join("\n")
 
 export function hostHelp(args) {
@@ -78,7 +76,8 @@ export function hostHelp(args) {
           ]
         : [
             `usage: omo daemon stop ${daemon.stop[0]}`,
-            "Windows: omo daemon stop --all --force [--wait] [--json] confirms a hard stop across this agent directory.",
+            "Windows, macOS and Linux: omo daemon stop --all --force [--wait] [--json] confirms a hard stop across this agent directory.",
+            "First list all hosts with omo daemon status --include-workers. Only verified generations are stopped.",
             "Without --wait, signalled does not mean exited. Terminal endpoints are never targeted.",
             "On POSIX, --drain lets work finish and cannot be combined with --force.",
           ]

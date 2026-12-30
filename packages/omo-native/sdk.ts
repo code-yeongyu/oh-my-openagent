@@ -4,6 +4,7 @@ import { assembleScriptOmoSdk } from "../omo-senpi/src/components/omo-sdk/assemb
 import { publicOptions } from "../omo-senpi/src/components/omo-sdk/public-options.ts"
 import type { OmoSdk, PublicOmoSdkOptions } from "../omo-senpi/src/components/omo-sdk/options.ts"
 import { installCore } from "./bin/lib/sdk-install.js"
+import { loadDaemonCore } from "./bin/lib/sdk-daemon-entry.js"
 import { type RuntimeFileExports, runtimeFileAccess } from "../omo-senpi/src/components/omo-sdk/root/runtime-file.ts"
 import type { InProcessSignIn } from "../omo-senpi/src/components/omo-sdk/root/account-sign-in.ts"
 import {
@@ -50,6 +51,7 @@ export function createOmoSdk(options: PublicOmoSdkOptions = {}): OmoSdk {
       : {}),
     markerEnv: process.env,
     cores: {
+      daemon: loadDaemonCore,
       install: async (context) => installCore(context),
       sync: async (context) => (await import("./sdk-sync-core")).deviceSyncCore(context),
     },

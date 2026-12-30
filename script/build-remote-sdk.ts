@@ -75,6 +75,8 @@ export const OUTPUTS: readonly SdkOutput[] = [
       // setup stream and its engine coverage never reach the root (#14960).
       "*/install-calls.js",
       "*/install-setup-calls.js",
+      // The stopAll loader opens the sibling host module only on a daemon call.
+      "*/sdk-daemon.js",
     ],
     define: { OMO_SDK_SCRIPT_BUNDLE: "true" },
   },

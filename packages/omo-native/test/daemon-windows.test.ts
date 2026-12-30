@@ -31,6 +31,7 @@ async function run(
     throw new Error("unexpected engine command")
   },
   inventory = reply({ endpoints: rows }),
+  platform: NodeJS.Platform = "win32",
 ) {
   const stdout = capture()
   const stderr = capture()
@@ -38,7 +39,7 @@ async function run(
   const engine = scriptedEngine((args, call) => (call === 1 ? inventory : answer(args)))
   const code = await runDaemonCommand(argv, {
     engine,
-    platform: "win32",
+    platform,
     agentDir: "C:\\isolated\\agent",
     pluginRoot: "C:\\missing",
     env: {},
@@ -50,6 +51,31 @@ async function run(
     },
   })
   return { code, calls: engine.calls.map((c) => c.args), out: stdout.text(), err: stderr.text() }
+}
+
+for (const platform of ["win32", "linux", "darwin"] as const) {
+  test(`#given ${platform} #when explicitly forcing #then report target and protected hosts`, async () => {
+    const rows = [terminal, host, stale, unknown]
+    const r = await run([...force, "--json"], rows, () => reply(stopped([old, current])), undefined, platform)
+    expect(r.code).toBe(3)
+    expect(r.calls.slice(1)).toEqual([["host", "stop", "--json", "--socket", one, "--all", "--force"]])
+    expect(JSON.parse(r.out).endpoints).toMatchObject([
+      { socket: terminal.socket, state: "terminal" },
+      { socket: one, state: "signalled", stopped: [old, current] },
+      { socket: stale.socket, state: "stale" },
+      { socket: unknown.socket, state: "unproven" },
+    ])
+    const drain = await run(
+      ["stop", "--all", "--drain"],
+      [host],
+      () => reply({ action: "refuse", reason: "sessions_live" }, 3),
+      undefined,
+      platform,
+    )
+    expect(drain.code).toBe(platform === "win32" ? 2 : 3)
+    expect(drain.calls.filter((args) => args[1] === "stop")).toHaveLength(platform === "win32" ? 0 : 1)
+    expect(drain.calls.flat()).not.toContain("--force")
+  })
 }
 
 describe("Windows daemon inventory and confirmed hard stop", () => {

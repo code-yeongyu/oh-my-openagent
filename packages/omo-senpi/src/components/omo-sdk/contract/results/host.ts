@@ -23,14 +23,7 @@ export type DaemonRun = { readonly ensure: HostReply; readonly warm: WarmAnswer 
 export type DaemonEnsure = HostReply
 export type DaemonStatus = { readonly endpoints: readonly JsonObject[]; readonly aggregate: JsonObject }
 export type DaemonStop = HostReply
-export type DaemonStopAll = {
-  readonly endpoints: readonly {
-    readonly socket: string
-    readonly outcome: "requested" | "drained" | "already_drained" | "refused" | "timeout"
-    readonly polls?: number
-    readonly summary?: string
-  }[]
-}
+export type { DaemonStopAll } from "../../daemon-types"
 export type DaemonHandoff = { readonly endpoints: readonly { readonly socket: string; readonly action: string }[] }
 export type DaemonGc = {
   readonly removed: readonly JsonObject[]

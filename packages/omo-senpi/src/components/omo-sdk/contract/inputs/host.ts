@@ -111,6 +111,7 @@ export const DaemonStopAll = Type.Object({
   drain: Type.Optional(Type.Boolean()),
   wait: Type.Optional(Type.Boolean()),
   deadline_ms: Type.Optional(Count),
+  force: Type.Optional(Type.Boolean()),
 })
 export const DaemonHandoff = Type.Object({
   policy: Policy,

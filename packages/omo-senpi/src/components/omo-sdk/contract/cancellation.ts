@@ -56,6 +56,7 @@ const HONOURED = new Set<string>([
   "deviceService.bootstrap",
   "deviceService.topics.send",
   "deviceService.topics.subscribe",
+  "daemon.stopAll",
   "sync.status",
   "sync.disable",
   "sync.approve",

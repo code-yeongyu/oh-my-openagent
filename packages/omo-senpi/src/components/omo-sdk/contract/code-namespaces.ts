@@ -19,7 +19,7 @@ export const CODE_NAMESPACES: { readonly [Code in keyof typeof OMO_CODE_REGISTRY
   backup_mismatch: ["config"],
   backup_missing: ["config"],
   caller_context_missing: THREADS_ONLY,
-  cancelled: ["deviceService", "devices", "install", "sync", "threads"],
+  cancelled: ["daemon", "deviceService", "devices", "install", "sync", "threads"],
   chain_count_limit: THREADS_ONLY,
   changed_since_edit: ["config"],
   conflict: ["sync"],

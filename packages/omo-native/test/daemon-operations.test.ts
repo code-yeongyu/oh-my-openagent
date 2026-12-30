@@ -57,14 +57,14 @@ function fixture() {
   return { ...result, host, liveTui, deadTui, endpoints: [host, liveTui, deadTui] }
 }
 
-function run(
+async function run(
   f: ReturnType<typeof fixture>,
   args: readonly string[],
   engine: ReturnType<typeof scriptedEngine>,
   pauses: number[] = [],
 ) {
   const stdout = capture()
-  const exitCode = runDaemonCommand([...args], {
+  const exitCode = await runDaemonCommand([...args], {
     engine,
     pluginRoot: f.pluginRoot,
     agentDir: f.agentDir,
@@ -83,15 +83,15 @@ const touchesTerminal = (calls: readonly { args: readonly string[] }[]) =>
   calls.some((call) => call.args.some((arg) => arg.includes("/tui/")))
 
 describe("omo daemon lifecycle over a mixed fixture", () => {
-  test("#given a host and two terminals #when status runs #then all three are listed, terminals as tui rows, and only the host counts as a live host", () => {
+  test("#given a host and two terminals #when status runs #then all three are listed, terminals as tui rows, and only the host counts as a live host", async () => {
     const f = fixture()
     const engine = scriptedEngine(() => ({ exitCode: 0, stdout: JSON.stringify({ endpoints: f.endpoints }) }))
-    const text = run(f, ["status"], engine).stdout
+    const text = (await run(f, ["status"], engine)).stdout
     expect(text).toContain("thread i-aaaaaaaaaaaaaaaa: running pid 11")
     expect(text).toContain("tui my-tui pid 21 cwd /work/repo\n")
     expect(text).toContain("tui gone-tui pid 31 cwd /work/repo: not responding (dead;")
     expect(text).toContain("hosts: 1 live (0 shards, 1 threads) · 1 terminal(s) · 2 session(s)")
-    const json = JSON.parse(run(f, ["status", "--json"], engine).stdout)
+    const json = JSON.parse((await run(f, ["status", "--json"], engine)).stdout)
     expect(json.endpoints.map((row: { endpoint_kind: string }) => row.endpoint_kind)).toEqual([
       "rpc_host",
       "tui",
@@ -107,7 +107,7 @@ describe("omo daemon lifecycle over a mixed fixture", () => {
         ? { exitCode: 0, stdout: JSON.stringify({ endpoints: f.endpoints }) }
         : { exitCode: 0, stdout: JSON.stringify({ action: "reuse", pid: 11 }) },
     )
-    const result = run(f, ["handoff"], engine)
+    const result = await run(f, ["handoff"], engine)
     expect(await result.exitCode).toBe(0)
     expect(engine.calls.filter((call) => !statusAll(call.args)).map((call) => call.args.slice(0, 5))).toEqual([
       ["host", "ensure", "--json", "--socket", f.host.socket],
@@ -117,7 +117,7 @@ describe("omo daemon lifecycle over a mixed fixture", () => {
     expect(result.stdout).toContain(`${f.deadTui.socket}: skipped (tui endpoint, owned by its terminal)`)
   })
 
-  test("#given a host and a live terminal holding a claim #when stop --drain --all --wait runs #then only the host is stopped and awaited, and the wait ends on its drained status without pausing", () => {
+  test("#given a host and a live terminal holding a claim #when stop --drain --all --wait runs #then only the host is stopped and awaited, and the wait ends on its drained status without pausing", async () => {
     const f = fixture()
     let stopped = false
     const engine = scriptedEngine((args) => {
@@ -134,7 +134,7 @@ describe("omo daemon lifecycle over a mixed fixture", () => {
       return { exitCode: 0, stdout: JSON.stringify(drained) }
     })
     const pauses: number[] = []
-    const result = run(f, ["stop", "--drain", "--all", "--wait"], engine, pauses)
+    const result = await run(f, ["stop", "--drain", "--all", "--wait"], engine, pauses)
     expect(result.exitCode).toBe(0)
     expect(result.stdout).toContain(`${f.host.socket}: drained (1 polls)`)
     expect(engine.calls.filter((call) => call.args[1] === "stop").map((call) => call.args)).toEqual([
@@ -144,13 +144,13 @@ describe("omo daemon lifecycle over a mixed fixture", () => {
     expect(pauses).toEqual([])
   })
 
-  test("#given a dead and a live terminal #when gc runs #then the engine's evidence verdict is reported as-is with the plain gc command", () => {
+  test("#given a dead and a live terminal #when gc runs #then the engine's evidence verdict is reported as-is with the plain gc command", async () => {
     const f = fixture()
     const engine = scriptedEngine(() => ({
       exitCode: 0,
       stdout: JSON.stringify({ removed: [{ socket: f.deadTui.socket }], kept: [{ socket: f.liveTui.socket }] }),
     }))
-    const result = run(f, ["gc", "--json"], engine)
+    const result = await run(f, ["gc", "--json"], engine)
     expect(engine.calls.map((call) => call.args)).toEqual([["host", "gc", "--json"]])
     expect(JSON.parse(result.stdout)).toMatchObject({
       removed: [{ socket: f.deadTui.socket }],

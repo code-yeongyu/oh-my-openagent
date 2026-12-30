@@ -156,6 +156,7 @@ function assemble(options: OmoSdkOptions, assembly: OmoSdkAssembly, more: MoreSe
       env,
       cwd,
       ...(options.home === undefined ? {} : { home: options.home }),
+      ...(options.agentDir === undefined ? {} : { agentDir: options.agentDir }),
       principal,
     },
     boundaryRefusals(principal, originFacts(options)),

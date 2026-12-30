@@ -1,6 +1,20 @@
 {
   "rows": [
     {
+      "verb": "daemon stop",
+      "scenarios": [
+        "native-daemon-help",
+        "native-daemon-attach-retired"
+      ],
+      "changes": [
+        {
+          "before": "  stop      end the daemon; --drain lets in-flight work finish first",
+          "after": "  stop      end the daemon; --all --force [--wait] interrupts other clients' work across hosts, not terminals (also on Windows)"
+        }
+      ],
+      "reason": "#18157: the shared usage line warns that an explicit stop can interrupt other clients. Neither invocation runs a host or changes its exit code."
+    },
+    {
       "verb": "remote send",
       "scenarios": [
         "native-remote-help",

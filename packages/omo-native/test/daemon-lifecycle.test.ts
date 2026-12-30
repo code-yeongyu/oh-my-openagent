@@ -124,7 +124,7 @@ describe("omo daemon endpoint lifecycle", () => {
     expect(stdout.text()).toContain(`${daemonSocket}: refuse; product plugin: absent`)
   })
 
-  test("#given four owned endpoints #when stop --all runs without wait #then each endpoint gets one stop request", () => {
+  test("#given four owned endpoints #when stop --all runs without wait #then each endpoint gets one stop request", async () => {
     const { pluginRoot, agentDir, endpoints } = fixture()
     const engine = scriptedEngine((args) =>
       args.includes("--all")
@@ -133,7 +133,7 @@ describe("omo daemon endpoint lifecycle", () => {
     )
     const stdout = capture()
 
-    const exitCode = runDaemonCommand(["stop", "--all"], {
+    const exitCode = await runDaemonCommand(["stop", "--all"], {
       engine,
       pluginRoot,
       agentDir,
@@ -187,7 +187,7 @@ describe("omo daemon endpoint lifecycle", () => {
     expect(existsSync(keptMeta)).toBe(true)
   })
 
-  test("#given a draining endpoint that releases on the third poll #when stop waits #then completion ignores reachability", () => {
+  test("#given a draining endpoint that releases on the third poll #when stop waits #then completion ignores reachability", async () => {
     const { pluginRoot, agentDir } = fixture()
     const socket = join(agentDir, "rpc", "shards", "p-aaaaaaaaaaaaaaaa.sock")
     const initial = endpoint(socket, {
@@ -222,7 +222,7 @@ describe("omo daemon endpoint lifecycle", () => {
     const stdout = capture()
     let clock = 0
 
-    const exitCode = runDaemonCommand(["stop", "--drain", "--all", "--wait", "--timeout", "5"], {
+    const exitCode = await runDaemonCommand(["stop", "--drain", "--all", "--wait", "--timeout", "5"], {
       engine,
       pluginRoot,
       agentDir,
@@ -241,7 +241,7 @@ describe("omo daemon endpoint lifecycle", () => {
     expect(stdout.text()).toContain("drained (3 polls)")
   })
 
-  test("#given an endpoint that never releases #when the drain wait times out #then it exits three with ownership evidence", () => {
+  test("#given an endpoint that never releases #when the drain wait times out #then it exits three with ownership evidence", async () => {
     const { pluginRoot, agentDir } = fixture()
     const live = endpoint(join(agentDir, "rpc", "shards", "p-aaaaaaaaaaaaaaaa.sock"), {
       pid: 2,
@@ -257,7 +257,7 @@ describe("omo daemon endpoint lifecycle", () => {
     let clock = 0
     const stdout = capture()
 
-    const exitCode = runDaemonCommand(["stop", "--drain", "--all", "--wait", "--timeout", "1"], {
+    const exitCode = await runDaemonCommand(["stop", "--drain", "--all", "--wait", "--timeout", "1"], {
       engine,
       pluginRoot,
       agentDir,

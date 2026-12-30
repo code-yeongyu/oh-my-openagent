@@ -67,6 +67,12 @@ both `--all` and `--force`:
 omo daemon stop --all --force --wait
 ```
 
+The same explicit `--all --force` works on macOS and Linux. A refused drain
+never escalates to a forced stop. The SDK equivalent is
+`daemon.stopAll({ force: true, wait: true })`. Its `kind: "ok"` answer lists
+the endpoints in `value.endpoints`. On a partial failure, inspect
+`error.partial.endpoints` for signalled, exited and untouched hosts.
+
 The engine checks the registered identity and process start time for each
 generation at each endpoint. It skips unproven generations. Terminal endpoints
 and unrelated applications are not targets. Without `--wait`, `signalled` does

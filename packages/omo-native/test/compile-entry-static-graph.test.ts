@@ -15,6 +15,8 @@ const LOADED_BY_THEIR_BRANCH = [
   "omo-native/account-cli.ts",
   "omo-native/bin/lib/daemon.js",
   "omo-native/bin/lib/daemon-force-stop.js",
+  "omo-native/bin/lib/sdk-daemon.js",
+  "omo-native/bin/lib/daemon-stop-port.js",
   "omo-native/bin/lib/doctor.js",
   "omo-native/bin/lib/setup-detect.js",
   "omo-native/bin/lib/setup-import.js",

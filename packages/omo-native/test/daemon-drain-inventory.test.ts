@@ -16,7 +16,7 @@ function inventory(exitCode: number, ...endpoints: unknown[]) {
   return { exitCode, stdout: JSON.stringify({ endpoints }) }
 }
 
-function stopAll(status: EngineResult, wait = true) {
+async function stopAll(status: EngineResult, wait = true) {
   const { root, pluginRoot, agentDir } = workspace()
   roots.push(root)
   const stdout = capture()
@@ -29,7 +29,7 @@ function stopAll(status: EngineResult, wait = true) {
     }
     return { exitCode: 0, stdout: JSON.stringify({ action: "drained" }) }
   })
-  const exitCode = runDaemonCommand(["stop", "--drain", "--all", ...(wait ? ["--wait"] : [])], {
+  const exitCode = await runDaemonCommand(["stop", "--drain", "--all", ...(wait ? ["--wait"] : [])], {
     engine,
     agentDir,
     pluginRoot,
@@ -59,8 +59,8 @@ describe("omo daemon stop --all --wait inventory", () => {
     ["empty socket", inventory(0, { ...host, socket: "" })],
     ["invalid generation", inventory(3, { ...dead, generations: [null] })],
   ] as const) {
-    test(`#given ${reason} #when stop waits #then refuse before sending any stop`, () => {
-      const result = stopAll(status)
+    test(`#given ${reason} #when stop waits #then refuse before sending any stop`, async () => {
+      const result = await stopAll(status)
       expect(result.exitCode).toBe(3)
       expect(result.error).toContain("inventory")
       expect(result.calls).toHaveLength(1)
@@ -72,16 +72,16 @@ describe("omo daemon stop --all --wait inventory", () => {
     ["a live generation", { ...dead, generations: [{ alive: true }] }],
     ["a reachable host", { ...dead, reachable: true }],
   ] as const) {
-    test(`#given ${reason} without a socket #when stop waits #then refuse before stopping another host`, () => {
-      const result = stopAll(inventory(0, host, row))
+    test(`#given ${reason} without a socket #when stop waits #then refuse before stopping another host`, async () => {
+      const result = await stopAll(inventory(0, host, row))
       expect(result.exitCode).toBe(3)
       expect(result.error).toContain("socket")
       expect(result.calls).toHaveLength(1)
     })
   }
 
-  test("#given a dead socketless row and a terminal #when an unreachable host refuses #then wait only for that host", () => {
-    const result = stopAll(inventory(3, dead, { endpoint_kind: "tui" }, { ...host, reachable: false }))
+  test("#given a dead socketless row and a terminal #when an unreachable host refuses #then wait only for that host", async () => {
+    const result = await stopAll(inventory(3, dead, { endpoint_kind: "tui" }, { ...host, reachable: false }))
     expect(result.exitCode).toBe(0)
     expect(result.output).toContain("rpc.sock: drained (1 polls)")
     expect(result.calls.filter((args) => args[1] === "stop")).toEqual([
@@ -89,14 +89,14 @@ describe("omo daemon stop --all --wait inventory", () => {
     ])
   })
 
-  test("#given no endpoints #when status exits three #then no stop is needed", () => {
-    const result = stopAll(inventory(3))
+  test("#given no endpoints #when status exits three #then no stop is needed", async () => {
+    const result = await stopAll(inventory(3))
     expect(result.exitCode).toBe(0)
     expect(result.calls).toHaveLength(1)
   })
 
-  test("#given a pre-all engine #when not waiting #then preserve the single-daemon stop", () => {
-    const result = stopAll({ exitCode: 2 }, false)
+  test("#given a pre-all engine #when not waiting #then preserve the single-daemon stop", async () => {
+    const result = await stopAll({ exitCode: 2 }, false)
     expect(result.exitCode).toBe(0)
     expect(result.calls.at(-1)).toEqual(["host", "stop", "--json", "--drain"])
   })

@@ -603,6 +603,62 @@
       ]
     },
     {
+      "id": "daemon.stopAll/cancelled",
+      "row": "daemon.stopAll",
+      "kind": "refusal",
+      "refusal": "cancelled",
+      "input": {},
+      "abort": { "after_ms": 0 },
+      "expect": [
+        { "port": "host", "op": "status", "count": 0 },
+        { "port": "host", "op": "stop", "count": 0 }
+      ]
+    },
+    {
+      "id": "daemon.stopAll/no-force-with-drain",
+      "row": "daemon.stopAll",
+      "kind": "refusal",
+      "refusal": "invalid_arguments",
+      "input": { "drain": true, "force": true },
+      "expect": [
+        { "port": "host", "op": "status", "count": 0 },
+        { "port": "host", "op": "stop", "count": 0 }
+      ]
+    },
+    {
+      "id": "daemon.stopAll/force-generations",
+      "row": "daemon.stopAll",
+      "kind": "effect",
+      "input": { "force": true },
+      "expect": [
+        {
+          "port": "host",
+          "op": "status",
+          "args": { "all": true, "include_workers": true },
+          "result": {
+            "endpoints": [
+              {
+                "socket": "/agent/rpc/rpc.sock",
+                "reachable": true,
+                "instanceId": "a",
+                "pid": 42,
+                "processStartTime": "start",
+                "generations": [{ "pid": 42, "instanceId": "a", "alive": true, "current": true }]
+              },
+              { "socket": "/agent/rpc/tui.sock", "endpoint_kind": "tui" }
+            ]
+          }
+        },
+        {
+          "port": "host",
+          "op": "stop",
+          "args": { "socket": "/agent/rpc/rpc.sock", "all": true, "force": true },
+          "result": { "action": "stopped_all", "stopped": [{ "pid": 42, "instanceId": "a" }], "unproven": [] }
+        },
+        { "port": "host", "op": "stop", "args": { "socket": "/agent/rpc/tui.sock" }, "count": 0 }
+      ]
+    },
+    {
       "id": "daemon.stopAll/request-not-awaited",
       "row": "daemon.stopAll",
       "kind": "effect",
@@ -807,6 +863,7 @@
       "row": "daemon.stopAll",
       "kind": "refusal",
       "refusal": "timeout",
+      "given": [{ "port": "clock", "state": { "oversleep_ms": 800 } }],
       "input": {
         "wait": true,
         "deadline_ms": 1000

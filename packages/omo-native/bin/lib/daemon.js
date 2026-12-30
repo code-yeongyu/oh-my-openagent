@@ -272,7 +272,18 @@ export function runDaemonCommand(args, options) {
   }
   if (subcommand === "stop" && args.includes("--all")) {
     const timeoutSeconds = readTimeoutSeconds(args)
-    const outcome = runStopAll({
+    return runStopAll({
+      legacy: () => engine.run(buildArgs("stop", args, {}), { env: hostCommandEnvironment(env, agentDir, config) }),
+      renderLegacy: (answer) => {
+        const parsed = parseEngineLine(answer.stdout ?? "")
+        if (answer.stderr) stderr.write(answer.stderr)
+        if (args.includes("--json") && answer.stdout) stdout.write(answer.stdout.trim() + "\n")
+        else {
+          const profile = parsed?.productPlugin ? `; product plugin: ${parsed.productPlugin}` : ""
+          stdout.write(`${summarize("stop", parsed, answer.exitCode)}${profile}\n`)
+        }
+        return answer.exitCode
+      },
       engine,
       agentDir,
       env,
@@ -284,7 +295,6 @@ export function runDaemonCommand(args, options) {
       now: options.now ?? Date.now,
       pause: options.pause ?? blockingPause,
     })
-    if (outcome !== undefined) return outcome
   }
   const policy = resolvePolicy(args, config)
   const engineArgs = buildArgs(subcommand, args, { pluginRoot, policy })
