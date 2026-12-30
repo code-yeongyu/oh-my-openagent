@@ -2211,6 +2211,9 @@ jobs:
     permissions:
       contents: read
       id-token: write
+    # For every npm install in this job, also those inside "bun run build".
+    env:
+      npm_config_ignore_scripts: "true"
     # post-publish-verify runs the published-package probes in a job that cannot block the release, so the
     # lazycodex publish decision has to cross the job boundary as an output.
     outputs:
@@ -2336,7 +2339,7 @@ jobs:
           # release commit already stamped them).
           node packages/omo-codex/plugin/scripts/sync-version.mjs
           node packages/omo-codex/plugin/scripts/sync-hook-status-messages.mjs
-          npm --prefix packages/omo-codex/plugin ci
+          npm --prefix packages/omo-codex/plugin ci --ignore-scripts
           bun run --cwd packages/omo-codex/plugin build
 
       # Payload containment gate: publishes below run with --ignore-scripts, so this is the
@@ -2767,7 +2770,8 @@ jobs:
       needs.preflight-trust.result == 'success' &&
       needs.release-metadata.result == 'success' &&
       needs.prepare-release-state.result == 'success' &&
-      needs.tag-prepared-source.result == 'success'
+      needs.tag-prepared-source.result == 'success' &&
+      needs.verify-release-notes.result == 'success'
     # Pass through draft release access, start-watch cancellation and npm provenance to their respective jobs.
     permissions:
       contents: write
@@ -2866,7 +2870,7 @@ jobs:
           mv tmp.json packages/omo-codex/plugin/package.json
           node packages/omo-codex/plugin/scripts/sync-version.mjs
           node packages/omo-codex/plugin/scripts/sync-hook-status-messages.mjs
-          npm --prefix packages/omo-codex/plugin ci
+          npm --prefix packages/omo-codex/plugin ci --ignore-scripts
           bun run build:git-bash-mcp
           bun run build:lsp-tools-mcp
           bun run build:lsp-daemon

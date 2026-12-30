@@ -60,7 +60,7 @@ on:
         required: true
         type: string
       dry_run:
-        description: "Build and smoke-test every platform package; skip the npm publish"
+        description: "A direct run never publishes, whatever this says; publish.yml publishes"
         required: false
         type: boolean
         default: false
@@ -1803,9 +1803,11 @@ jobs:
 
   publish:
     needs: [build, build-darwin, smoke-linux-arm64, darwin-smoke]
-    # A dispatch with dry_run proves the build on its runners without publishing anything; a workflow_call has no
-    # dry_run input, so publish.yml's call always publishes.
-    if: always() && !cancelled() && github.repository == 'code-yeongyu/oh-my-openagent' && !inputs.dry_run
+    # Only publish.yml publishes, with the release commit it prepared. A direct dispatch has no such input: with or
+    # without dry_run it builds and smoke-tests every package and publishes nothing.
+    if: >-
+      always() && !cancelled() && github.repository == 'code-yeongyu/oh-my-openagent' &&
+      !inputs.dry_run && inputs.prepared_release_sha != ''
     # Pin until this release/deploy path is proven on Ubuntu 26.04: #9946.
     runs-on: ubuntu-24.04
     timeout-minutes: 30
