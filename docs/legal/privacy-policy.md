@@ -4,7 +4,7 @@ Last updated: November 30, 2026
 
 This notice explains what the oh-my-openagent project ("OmO") collects from your computer through telemetry and through feedback reports you choose to send, why, who receives it, and what you can do about it. It covers the OmO Native CLI (`omo-senpi`), OmO Desktop, the OpenCode plugin (`oh-my-opencode`), and the Codex adapter (`omo-codex`, published as `lazycodex-ai`). It does not cover GitHub or npm, which host the repository and packages under their own privacy policies, or the model providers you configure yourself, which receive your prompts directly from your computer under their own terms.
 
-This is a notice, not a contract. The [Terms of Service](./terms-of-service.md) are a separate document.
+This is a notice, not a contract. The [Terms of Service](https://omo.dev/terms) are a separate document.
 
 ## 1. Who is responsible
 
@@ -199,4 +199,4 @@ We update this document before telemetry sends a new kind of data, is used for a
 - [Telemetry guide](../guide/telemetry.md)
 - [Telemetry reference](../reference/senpi-telemetry.md) (generated, test-pinned schema)
 - [Codex telemetry reference](../reference/codex-telemetry.md)
-- [Terms of Service](./terms-of-service.md)
+- [Terms of Service](https://omo.dev/terms)
