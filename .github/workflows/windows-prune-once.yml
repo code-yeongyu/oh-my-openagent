@@ -1,0 +1,25 @@
+name: Windows runtime prune (one time)
+on: { push: { branches: [qa/windows-prune] } }
+permissions:
+  contents: read
+jobs:
+  prune:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with: { fetch-depth: 0, persist-credentials: false }
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with: { bun-version: "1.5.0" }
+      - run: bun install --frozen-lockfile --ignore-scripts
+      - name: Red on dev's code, green on the new code
+        shell: bash
+        env: { NO_COLOR: "1" }
+        run: |
+          set -uo pipefail
+          src=packages/omo-native/runtime-prune.ts; spec=./packages/omo-native/test/runtime-prune.test.ts
+          git restore --source=c5e91502165b0d5e709a733ad23c0254b8238253 -- "$src"
+          bun test "$spec" > old.log 2>&1 && { cat old.log; echo "PRUNE the old code passes"; exit 1; }
+          grep -E '^\(fail|^ *[0-9]+ (pass|fail)' old.log | sed 's/^/PRUNE OLD /'
+          git restore --source=HEAD -- "$src"
+          bun test "$spec" > new.log 2>&1; rc=$?; grep -E '^\((pass|fail)\).*running|^ *[0-9]+ (pass|fail|skip)' new.log | sed 's/^/PRUNE NEW /'; [ $rc = 0 ] || cat new.log; exit $rc
