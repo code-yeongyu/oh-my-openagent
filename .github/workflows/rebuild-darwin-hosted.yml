@@ -25,6 +25,17 @@ jobs:
     outputs:
       version: ${{ steps.tag.outputs.version }}
     steps:
+      - &hosted
+        name: Require a GitHub-hosted runner
+        shell: bash
+        env:
+          RUNNER_KIND: ${{ runner.environment }}
+        run: |
+          if [[ "$RUNNER_KIND" != github-hosted ]]; then
+            echo "::error::Expected a GitHub-hosted runner, got '$RUNNER_KIND'"
+            exit 1
+          fi
+
       - &checkout
         id: checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -70,6 +81,7 @@ jobs:
     outputs:
       sha256: ${{ steps.pack.outputs.sha256 }}
     steps:
+      - *hosted
       - *checkout
       - &bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
@@ -119,6 +131,7 @@ jobs:
     outputs:
       sha256: ${{ steps.pack.outputs.sha256 }}
     steps:
+      - *hosted
       - &sign-checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -194,6 +207,7 @@ jobs:
     outputs:
       sha256: ${{ steps.pack.outputs.sha256 }}
     steps:
+      - *hosted
       - *checkout
       - *bun
       - *check-xcode
@@ -249,6 +263,7 @@ jobs:
     outputs:
       sha256: ${{ steps.pack.outputs.sha256 }}
     steps:
+      - *hosted
       - *sign-checkout
       - *bun
       - *rcodesign
@@ -297,6 +312,7 @@ jobs:
     outputs:
       sha256: ${{ steps.digest.outputs.sha256 }}
     steps:
+      - *hosted
       - *checkout
       - *bun
       - *install
@@ -357,6 +373,7 @@ jobs:
       id-token: write
       attestations: write
     steps:
+      - *hosted
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: omo-darwin-arm64

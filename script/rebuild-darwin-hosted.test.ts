@@ -62,6 +62,20 @@ describe("#given the hosted Darwin rebuild", () => {
     }
   })
 
+  test("#then every job stops at its first step unless its runner is GitHub-hosted", () => {
+    const [first] = jobs.validate.steps
+    expect(first.env).toEqual({ RUNNER_KIND: "${{ runner.environment }}" })
+    for (const [name, job] of Object.entries(jobs)) expect(job.steps[0], name).toEqual(first)
+    for (const [kind, status] of [
+      ["github-hosted", 0],
+      ["self-hosted", 1],
+      ["", 1],
+    ] as const) {
+      const run = spawnSync("bash", ["-e", "-c", first.run ?? ""], { env: { ...process.env, RUNNER_KIND: kind } })
+      expect(run.status, kind).toBe(status)
+    }
+  })
+
   test("#when dispatched #then only a numeric tag matching both package versions at the dispatch commit passes", () => {
     const root = mkdtempSync(join(tmpdir(), "darwin-tag-"))
     try {
@@ -101,7 +115,7 @@ describe("#given the hosted Darwin rebuild", () => {
     const { build, attest } = jobs
     expect(build.outputs).toMatchObject({ sha256: "${{ steps.digest.outputs.sha256 }}" })
     expect(attest.needs).toContain("build")
-    const [download, check, provenance] = attest.steps
+    const [, download, check, provenance] = attest.steps
     expect(download.with).toEqual({ name: "omo-darwin-arm64", path: "program" })
     expect(check).toMatchObject({ id: "checked", env: { EXPECTED: "${{ needs.build.outputs.sha256 }}" } })
     expect(provenance.uses).toStartWith("actions/attest-build-provenance@")
