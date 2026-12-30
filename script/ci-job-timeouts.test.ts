@@ -22,8 +22,8 @@ const DIR = new URL("../.github/workflows/", import.meta.url)
 const MAX_MINUTES = 360
 const INSTABOX_START_ALLOWANCE = 8
 const INSTABOX_FLOOR = INSTABOX_START_ALLOWANCE + 2
-// A literal InstaBox label, or a runner chosen at run time (a ci-mode output) that can resolve to one.
-const INSTABOX_PLACEMENT = /instabox|outputs\.\w*runner/
+// Include jobs whose runner comes from ci-mode or the release pool selector.
+const INSTABOX_PLACEMENT = /instabox|outputs\.\w*runner|needs\.release-pool\.outputs\./
 
 const GIT_STALL_ENV: Readonly<Record<string, string>> = {
   GIT_HTTP_LOW_SPEED_LIMIT: "1000",
@@ -127,15 +127,19 @@ describe("hung-job bounds (#16412)", () => {
     expect(missingStallEnv("run: bun install\nrun: npm publish x.tgz", { env: full })).toEqual(
       Object.keys(NPM_STALL_ENV),
     )
-    const trusted = "${{ github.repository == 'o/r' && 'instabox-small' || 'ubuntu-26.04' }}"
+    const trusted = `\${{ github.repository == 'o/r' && 'instabox-small' || 'ubuntu-26.04' }}`
     expect(shortInstaboxJobs("x.yml", { jobs: { a: { "runs-on": trusted, "timeout-minutes": 3 } } })).toEqual([
       "x.yml/a=3",
     ])
-    const chosen = "${{ fromJSON(needs.ci-mode.outputs.linux_runner) }}"
+    const chosen = `\${{ fromJSON(needs.ci-mode.outputs.linux_runner) }}`
     expect(shortInstaboxJobs("x.yml", { jobs: { a: { "runs-on": chosen, "timeout-minutes": 9 } } })).toEqual([
       "x.yml/a=9",
     ])
-    const matrix = { "runs-on": "${{ matrix.runner }}", strategy: { matrix: { runner: ["instabox-large"] } } }
+    const pool = `\${{ needs.release-pool.outputs.large }}`
+    expect(shortInstaboxJobs("x.yml", { jobs: { a: { "runs-on": pool, "timeout-minutes": 9 } } })).toEqual([
+      "x.yml/a=9",
+    ])
+    const matrix = { "runs-on": `\${{ matrix.runner }}`, strategy: { matrix: { runner: ["instabox-large"] } } }
     expect(shortInstaboxJobs("x.yml", { jobs: { a: { ...matrix, "timeout-minutes": 4 } } })).toEqual(["x.yml/a=4"])
     expect(shortInstaboxJobs("x.yml", { jobs: { a: { "runs-on": chosen, "timeout-minutes": 10 } } })).toEqual([])
     expect(shortInstaboxJobs("x.yml", { jobs: { a: { "runs-on": "ubuntu-24.04", "timeout-minutes": 3 } } })).toEqual([])

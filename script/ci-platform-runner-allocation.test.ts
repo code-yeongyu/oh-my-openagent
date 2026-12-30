@@ -19,9 +19,13 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value)
 }
 
+const parsedWorkflows = new Map<string, Workflow>()
 function workflow(file: string): Workflow {
+  const cached = parsedWorkflows.get(file)
+  if (cached) return cached
   const parsed: unknown = load(readFileSync(new URL(file, workflowsDir), "utf8"))
   if (!isRecord(parsed)) throw new Error(`${file} must parse as an object`)
+  parsedWorkflows.set(file, parsed)
   return parsed
 }
 
@@ -117,15 +121,34 @@ function scheduledRunners(file: string, github: Record<string, unknown>, fullMat
 const nonLinux = (runners: string[]) =>
   runners.filter((runner) => !/: (?:ubuntu-|instabox-(?:small|medium|large)$)/.test(runner))
 
-function pullRequestWorkflows(): string[] {
+function workflowsFor(matches: (trigger: string) => boolean): string[] {
   return readdirSync(workflowsDir)
     .filter((file) => /\.ya?ml$/.test(file))
     .filter((file) => {
       const parsed = workflow(file)
       const triggers = parsed["on"] ?? parsed["true"]
       const events = isRecord(triggers) ? Object.keys(triggers) : [triggers].flat().map(String)
-      return events.includes("pull_request") || events.includes("pull_request_target")
+      return events.some(matches)
     })
+}
+
+const pullRequestWorkflows = () =>
+  workflowsFor((trigger) => trigger === "pull_request" || trigger === "pull_request_target")
+
+// Reusable workflows inherit the caller's event. A new intermediate workflow must not
+// give a PR or issue event a route to a release runner (#18204).
+function publicEventWorkflows() {
+  const reachable = new Set(workflowsFor((trigger) => /^(?:pull_request|issue)/.test(trigger)))
+  for (const file of reachable) {
+    for (const job of Object.values(jobs(file))) {
+      if (!isRecord(job) || typeof job["uses"] !== "string") continue
+      const called = /^(?:\.|code-yeongyu\/oh-my-openagent)\/\.github\/workflows\/([^@]+)(?:@.*)?$/i.exec(
+        job["uses"],
+      )?.[1]
+      if (called) reachable.add(called)
+    }
+  }
+  return reachable
 }
 
 const REPOSITORY = "code-yeongyu/oh-my-openagent"
@@ -148,9 +171,11 @@ describe("#given every workflow a pull request triggers", () => {
   test.each([
     ["no label", []],
     ["the former opt-in label", ["ci:full-matrix"]],
-  ])("#then a pull request with %s schedules no macOS or Windows runner", (_name, labels) => {
+  ])("#then a Linux-only pull request with %s schedules only hosted Ubuntu", (_name, labels) => {
     const scheduled = pullRequestWorkflows().flatMap((file) =>
-      nonLinux(scheduledRunners(file, pullRequest(labels), "false")).map((runner) => `${file} ${runner}`),
+      scheduledRunners(file, pullRequest(labels), "false")
+        .filter((runner) => !/: ubuntu-/.test(runner))
+        .map((runner) => `${file} ${runner}`),
     )
     expect(scheduled).toEqual([])
   })
@@ -337,10 +362,12 @@ describe("#given the heavy Linux jobs routed by ci-mode's linux_runner", () => {
     expect(offenders).toEqual([])
   })
 
+  const publicPaths = publicEventWorkflows()
   test.each(["publish.yml", "publish-platform.yml"])(
     "#then %s never runs for a pull request, so fork code cannot reach InstaBox",
     (file) => {
       expect(pullRequestWorkflows()).not.toContain(file)
+      expect(publicPaths.has(file)).toBe(false)
     },
   )
 })
@@ -553,6 +580,14 @@ describe("#given ci.yml's runner routing for a release's own CI run", () => {
   }
   const dedicated = (github: Record<string, unknown>) =>
     scheduledRunners("ci.yml", github, "true").filter((runner) => /instabox|self-hosted/.test(runner))
+
+  test("#given the release selected hosted Linux #then no Linux job can queue on InstaBox", () => {
+    const fallback = { ...releaseDispatch, event: { inputs: { hosted_linux: "true" } } }
+    const runners = scheduledRunners("ci.yml", fallback, "true")
+    expect(runners).toContain("ci-mode: ubuntu-26.04")
+    expect(runners).toContain("test-linux: ubuntu-26.04")
+    expect(dedicated(fallback).filter((label) => !label.endsWith(": instabox-macos"))).toEqual([])
+  })
 
   test("#then the release run's Linux and macOS jobs leave the hosted pool and Windows stays hosted", () => {
     const runners = scheduledRunners("ci.yml", releaseDispatch, "true")

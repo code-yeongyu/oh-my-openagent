@@ -12,7 +12,8 @@ import { TRUSTED_EVENT } from "./ci-trusted-runner"
  */
 
 // Release CI routes both Linux and macOS through ci-mode outputs, including inside matrix expressions.
-const DEDICATED = /instabox|blacksmith|self-hosted|needs\.ci-mode\.outputs\.(?:linux|macos)_runner/i
+const DEDICATED =
+  /instabox|blacksmith|self-hosted|needs\.release-pool\.outputs\.|needs\.ci-mode\.outputs\.(?:linux|macos)_runner/i
 const REUSABLE = ["publish-platform.yml", "installer-mirror.yml"]
 
 const Permissions = z.union([z.enum(["read-all", "write-all"]), z.record(z.string(), z.string())]).optional()
@@ -49,6 +50,15 @@ function canRequestOidc(workflow: z.infer<typeof Workflow>, job: z.infer<typeof 
   return permissions === "write-all" || (typeof permissions === "object" && permissions["id-token"] === "write")
 }
 
+function expectNoReleaseCredentials(workflow: z.infer<typeof Workflow>, job: string) {
+  const definition = workflow.jobs[job]
+  const permissions = definition.permissions ?? workflow.permissions
+  expect(permissions, job).toBeDefined()
+  expect(permissions, job).not.toBe("write-all")
+  if (typeof permissions === "object") expect(permissions.contents, job).not.toBe("write")
+  expect(JSON.stringify([workflow.env, definition]), job).not.toMatch(/\bsecrets\s*(?:\[|\.(?!GITHUB_TOKEN\b))/i)
+}
+
 const allDedicated = workflows.flatMap(({ name, workflow }) =>
   Object.entries(workflow.jobs)
     .filter(([, job]) => asksForDedicated(job))
@@ -75,14 +85,36 @@ describe("dedicated release runners (#16569)", () => {
     })
   }
 
-  test("#then the hosted npm publisher retains OIDC for provenance", () => {
-    const platform = workflows.find(({ name }) => name === "publish-platform.yml")?.workflow
-    if (!platform) throw new Error("publish-platform.yml is missing")
-    expect(platform.jobs.publish["runs-on"]).toMatch(/^ubuntu-/)
-    expect(canRequestOidc(platform, platform.jobs.publish)).toBe(true)
+  test.each([
+    ["publish-platform.yml", "publish"],
+    ["publish.yml", "publish-main"],
+    ["publish.yml", "publish-wrapper"],
+  ])("#then %s/%s retains hosted OIDC for provenance", (file, name) => {
+    const workflow = workflows.find((entry) => entry.name === file)?.workflow
+    if (!workflow) throw new Error(file + " missing")
+    expect(workflow.jobs[name]["runs-on"]).toMatch(/^ubuntu-/)
+    expect(canRequestOidc(workflow, workflow.jobs[name])).toBe(true)
   })
 
-  test("#then only the release build and signing canary jobs ask for them", () => {
+  test("#then no dedicated release job can push to this repository or load a release secret", () => {
+    for (const { file, job, workflow } of allDedicated) {
+      if (!["publish.yml", "publish-platform.yml"].includes(file)) continue
+      expectNoReleaseCredentials(workflow, job)
+    }
+  })
+
+  test.each([
+    ["publish-platform.yml", "verify-platform-upload"],
+    ["publish.yml", "dry-verify"],
+  ])("#then %s/%s checks the handoff on hosted Ubuntu without a publishing identity", (file, name) => {
+    const workflow = workflows.find((entry) => entry.name === file)?.workflow
+    if (!workflow) throw new Error(file + " missing")
+    expect(workflow.jobs[name]["runs-on"]).toBe("ubuntu-24.04")
+    expect(canRequestOidc(workflow, workflow.jobs[name])).toBe(false)
+    expectNoReleaseCredentials(workflow, name)
+  })
+
+  test("#then only keyless release work and the signing canary ask for dedicated runners", () => {
     expect(dedicated.map(({ file, job }) => `${file}/${job}`).sort()).toEqual([
       "macos-signing-canary.yml/verify-macos",
       "publish-platform.yml/build",
@@ -91,6 +123,21 @@ describe("dedicated release runners (#16569)", () => {
       "publish-platform.yml/darwin-smoke",
       "publish-platform.yml/desktop-engine-darwin",
       "publish-platform.yml/instabox-start-watch",
+      "publish-platform.yml/pack-platform",
+      "publish-platform.yml/release-pool",
+      "publish-platform.yml/release-probe",
+      "publish.yml/dry-pack",
+      "publish.yml/gate-reuse",
+      "publish.yml/generate-release-state",
+      "publish.yml/omo-ai-readiness",
+      "publish.yml/pack-main",
+      "publish.yml/pack-wrapper",
+      "publish.yml/post-publish-verify",
+      "publish.yml/registry-wait",
+      "publish.yml/release-build",
+      "publish.yml/release-metadata",
+      "publish.yml/release-probe",
+      "publish.yml/verify-exact-pinned-stamp",
     ])
   })
 
@@ -99,6 +146,13 @@ describe("dedicated release runners (#16569)", () => {
       const on = triggers(workflows.find((entry) => entry.name === file)?.workflow.on)
       for (const [event, filter] of Object.entries(on)) {
         if (event === "workflow_call" && REUSABLE.includes(file)) continue
+        // The hosted beta selector shares publish.yml with the dispatched release. The
+        // placement test evaluates every dedicated job against the selector events.
+        if (file === "publish.yml" && ["schedule", "workflow_run"].includes(event)) {
+          for (const entry of dedicated.filter((entry) => entry.file === file))
+            expect(entry.workflow.jobs[entry.job].if).toContain("github.event_name == 'workflow_dispatch'")
+          continue
+        }
         // A schedule runs only the default branch's file, never a pull request's (#16412).
         if (event === "schedule" && file === "refresh-model-capabilities.yml") continue
         if (event === "push" && ["get-worker-deploy.yml", "web-deploy.yml"].includes(file)) {
