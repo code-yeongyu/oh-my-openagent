@@ -2033,7 +2033,6 @@
         "src/components/computer-use/index.ts": ["exports"],
         // pre-existing at origin dev 4686e425b5: unused export(s) toComputerSettingsInput
         "src/components/computer-use/settings.ts": ["exports"],
-        // pre-existing at origin dev 4686e425b5: unused export(s) OPENCODE_ROUTING_NOTICE_MIGRATION_ID
         "src/components/config-startup/opencode-routing-notice.ts": ["exports"],
         // pre-existing at origin dev 4686e425b5: unused export(s) PLAN9_FILE_SYSTEM_TYPE, OMO_CONFIG_FILE_FILTER_GLOBS, OMO_CONFIG_DIRECTORY_FILTER_GLOBS
         "src/components/config-watch/paths.ts": ["exports"],

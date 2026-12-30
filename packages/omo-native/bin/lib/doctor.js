@@ -64,7 +64,7 @@ export async function printDoctorReap(args, ports = {}) {
 export async function printDoctorReport(ports = {}) {
   const result = await run({}, ports)
   if (result.kind === "error") {
-    console.log(`FAIL ${result.error.message}`)
+    console.log(renderFindings([{ level: "fail", message: result.error.message }]).join("\n"))
     return 1
   }
   console.log(renderFindings(result.value.findings).join("\n"))

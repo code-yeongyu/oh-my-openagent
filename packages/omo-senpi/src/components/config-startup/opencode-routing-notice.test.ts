@@ -7,7 +7,10 @@ import { parse } from "jsonc-parser"
 
 import type { SenpiOmoConfigResult } from "../config-resolution"
 
-import { notificationMessages, runSenpiStartupMigration } from "./index"
+import { FakeExtensionAPI } from "../../../test-support/fake-extension-api"
+import { createConfigStartupComponent, notificationMessages, runSenpiStartupMigration } from "./index"
+import { mayReportOpenCodeRouting } from "./opencode-routing-gate"
+import { createOpenCodeRoutingNoticePlan } from "./opencode-routing-notice"
 
 const NOTICE_MIGRATION_ID = "2026-09-opencode-routing-notice"
 const EMPTY_CONFIG: SenpiOmoConfigResult = { config: {}, diagnostics: [], layers: [], sources: [] }
@@ -29,10 +32,18 @@ function tempHome(omoJsonc?: string): string {
 }
 
 function start(home: string) {
+  const environment = { HOME: home, XDG_CONFIG_HOME: join(home, ".config") }
+  // The same check as at a real start, so every case below also proves that it lets the notice through.
+  const reports = mayReportOpenCodeRouting({
+    environment,
+    homeDir: home,
+    targetPath: join(home, ".omo", "omo.jsonc"),
+  })
   const migration = runSenpiStartupMigration({
+    ...(reports ? { createRoutingNoticePlan: createOpenCodeRoutingNoticePlan } : {}),
     cwd: join(home, "project"),
     env: { HOME: home },
-    environment: { HOME: home, XDG_CONFIG_HOME: join(home, ".config") },
+    environment,
     homeDir: home,
   })
   return { migration, notices: notificationMessages(migration, EMPTY_CONFIG).map((notice) => notice.message) }
@@ -151,5 +162,63 @@ describe("OpenCode edition model settings at Native startup", () => {
     // then
     expect(omoText(home)).toBe(original)
     expect(notices).toEqual([])
+  })
+})
+
+describe("loading the OpenCode routing notice at a real start", () => {
+  async function register(home: string, load: () => Promise<typeof createOpenCodeRoutingNoticePlan>) {
+    const warnings: string[] = []
+    const seen: boolean[] = []
+    await createConfigStartupComponent({
+      argv: [],
+      environment: { HOME: home, XDG_CONFIG_HOME: join(home, ".config") },
+      loadConfig: () => EMPTY_CONFIG,
+      loadRoutingNoticePlan: load,
+      resolveCwd: () => home,
+      runMigration: ({ createRoutingNoticePlan }) => {
+        seen.push(createRoutingNoticePlan !== undefined)
+        return { journalResumed: false, migratedFrom: [], results: [] }
+      },
+    }).register(new FakeExtensionAPI(), {
+      config: { getFlag: () => undefined },
+      logger: { info() {}, warn: (message) => warnings.push(message), error: (message) => warnings.push(message) },
+    })
+    return { seen, warnings }
+  }
+
+  test("#given no trace of OpenCode #when Native starts #then the notice is never loaded", async () => {
+    let loads = 0
+    const { seen, warnings } = await register(tempHome("{}"), async () => {
+      loads++
+      return createOpenCodeRoutingNoticePlan
+    })
+    expect([loads, seen, warnings]).toEqual([0, [false], []])
+  })
+
+  test("#given an OpenCode config folder #when Native starts #then the migration gets the notice", async () => {
+    const home = tempHome("{}")
+    mkdirSync(join(home, ".config", "opencode"), { recursive: true })
+    expect(await register(home, async () => createOpenCodeRoutingNoticePlan)).toEqual({ seen: [true], warnings: [] })
+  })
+
+  test("#given the notice was already shown #when Native starts #then it is not loaded again", async () => {
+    const home = tempHome(JSON.stringify({ _migrations: [NOTICE_MIGRATION_ID] }))
+    mkdirSync(join(home, ".config", "opencode"), { recursive: true })
+    expect((await register(home, async () => createOpenCodeRoutingNoticePlan)).seen).toEqual([false])
+  })
+
+  test("#given only a migration backup of the OpenCode config #when Native starts #then the migration gets the notice", async () => {
+    const home = tempHome("{}")
+    mkdirSync(join(home, ".omo", "migration-backup-20260901-opencode-config"), { recursive: true })
+    expect((await register(home, async () => createOpenCodeRoutingNoticePlan)).seen).toEqual([true])
+  })
+
+  test("#given the notice cannot load #when Native starts #then the migration still runs and a warning is logged", async () => {
+    const home = tempHome('{ "[opencode]": {} }')
+    const { seen, warnings } = await register(home, async () => {
+      throw new Error("missing file")
+    })
+    expect(seen).toEqual([false])
+    expect(warnings).toHaveLength(1)
   })
 })

@@ -17,3 +17,10 @@ export function missingMemoryCapabilities(pi: SenpiExtensionAPI): MissingMemoryC
 export function hasMemoryCapabilities(pi: SenpiExtensionAPI): pi is MemoryExtensionAPI {
   return missingMemoryCapabilities(pi).length === 0
 }
+
+/** The session's active tools; none when the host does not tell. */
+export function activeToolNames(pi: SenpiExtensionAPI): readonly string[] {
+  const getActiveTools: unknown = Reflect.get(pi, "getActiveTools")
+  const names: unknown = typeof getActiveTools === "function" ? getActiveTools.call(pi) : []
+  return Array.isArray(names) ? names.filter((name): name is string => typeof name === "string") : []
+}
