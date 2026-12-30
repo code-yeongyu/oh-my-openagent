@@ -1,4 +1,4 @@
-import { rm, rmdir } from "node:fs/promises"
+import { lstat, rm, rmdir } from "node:fs/promises"
 import path from "node:path"
 
 export interface MemberWorktree {
@@ -7,48 +7,60 @@ export interface MemberWorktree {
   readonly worktreeCreated?: string
 }
 
-const isInside = (parent: string, child: string): boolean => {
-  const relative = path.relative(parent, child)
-  return relative !== "" && !relative.startsWith("..") && !path.isAbsolute(relative)
+/**
+ * The directories team creation made for this member, from its own up to `worktreeCreated`. Empty when it made none, and
+ * when the record cannot be trusted: a path that is not absolute, or two paths that do not belong together.
+ */
+function createdDirectories({ worktreePath, worktreeCreated }: MemberWorktree): string[] {
+  if (worktreePath === undefined || worktreeCreated === undefined) return []
+  if (!path.isAbsolute(worktreePath) || !path.isAbsolute(worktreeCreated)) return []
+  const top = path.resolve(worktreeCreated)
+  const directories: string[] = []
+  for (let current = path.resolve(worktreePath); ; current = path.dirname(current)) {
+    directories.push(current)
+    if (current === top) return directories
+    if (current === path.dirname(current)) return []
+  }
 }
 
-/** The created parents of the member's own directory, the innermost first. */
-function createdParents({ worktreePath, worktreeCreated }: Required<MemberWorktree>): string[] {
-  const parents: string[] = []
-  let current = path.dirname(worktreePath)
-  while (current === worktreeCreated || isInside(worktreeCreated, current)) {
-    parents.push(current)
-    current = path.dirname(current)
+/** Whether every one of them is still a directory of its own. Through a link the removal would reach somebody else's files. */
+async function areRealDirectories(directories: readonly string[]): Promise<boolean> {
+  for (const directory of directories) {
+    try {
+      if (!(await lstat(directory)).isDirectory()) return false
+    } catch (error) {
+      if (codeOf(error) !== "ENOENT") throw error
+    }
   }
-  return parents
+  return true
 }
 
 /**
  * Removes the directories team creation made for these members, and nothing else: a `worktreePath` that already
  * existed belongs to the user (#11072), and a created parent can hold another team's work by now, so parents go only
- * while they are empty (#18263). Returns the members' own directories that were removed.
+ * while they are empty (#18263). Whatever is in doubt stays. Returns the members' own directories that were removed.
  */
 export async function removeMemberWorktrees(members: readonly MemberWorktree[]): Promise<string[]> {
-  const created = members.filter(
-    (member): member is Required<MemberWorktree> =>
-      member.worktreePath !== undefined &&
-      member.worktreeCreated !== undefined &&
-      (member.worktreePath === member.worktreeCreated || isInside(member.worktreeCreated, member.worktreePath)),
-  )
-  const own = [...new Set(created.map((member) => member.worktreePath))]
-  for (const directory of own) await rm(directory, { recursive: true, force: true })
-
-  const parents = [...new Set(created.flatMap(createdParents))].sort((a, b) => b.length - a.length)
-  for (const parent of parents) await removeIfEmpty(parent)
-  return own
+  const own = new Set<string>()
+  const parents = new Set<string>()
+  for (const member of members) {
+    const [directory, ...above] = createdDirectories(member)
+    if (directory === undefined || !(await areRealDirectories([directory, ...above]))) continue
+    await rm(directory, { recursive: true, force: true })
+    own.add(directory)
+    for (const parent of above) parents.add(parent)
+  }
+  for (const parent of [...parents].sort((a, b) => b.length - a.length)) await removeIfEmpty(parent)
+  return [...own]
 }
 
 async function removeIfEmpty(directory: string): Promise<void> {
   try {
     await rmdir(directory)
   } catch (error) {
-    const code = error instanceof Error && "code" in error ? error.code : undefined
     // Windows and some file systems report a directory that is not empty as EEXIST, EPERM or EACCES.
-    if (!["ENOENT", "ENOTEMPTY", "EEXIST", "EPERM", "EACCES"].includes(String(code))) throw error
+    if (!["ENOENT", "ENOTEMPTY", "ENOTDIR", "EEXIST", "EPERM", "EACCES"].includes(codeOf(error))) throw error
   }
 }
+
+const codeOf = (error: unknown): string => (error instanceof Error && "code" in error ? String(error.code) : "")

@@ -60,15 +60,13 @@ export async function cleanupTeamRunResources(args: {
         cleanupReport.errors.push(`cancel ${resource.taskId}: ${normalizeError(cancelError).message}`)
       }
     }
+  }
 
-    // Only what creation made: a worktreePath that already existed is the user's, never ours to remove (#11072).
-    if (resource.worktreeCreated) {
-      try {
-        cleanupReport.removedWorktrees.push(...(await removeMemberWorktrees([resource])))
-      } catch (cleanupError) {
-        cleanupReport.errors.push(`worktree ${resource.worktreeCreated}: ${normalizeError(cleanupError).message}`)
-      }
-    }
+  // Only what creation made (#11072), and all members together: a parent goes once its last member directory is gone.
+  try {
+    cleanupReport.removedWorktrees.push(...(await removeMemberWorktrees(args.resources)))
+  } catch (cleanupError) {
+    cleanupReport.errors.push(`worktrees: ${normalizeError(cleanupError).message}`)
   }
 
   if (args.createdLayout && args.tmuxMgr) {

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test"
 import { existsSync } from "node:fs"
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises"
+import { mkdir, mkdtemp, rename, rm, symlink, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import path from "node:path"
 
@@ -47,5 +47,39 @@ describe("removeMemberWorktrees", () => {
 
     expect(existsSync(path.join(root, "wt"))).toBe(false)
     expect(existsSync(root)).toBe(true)
+  })
+
+  test("#given the created parent was replaced by a link #when the team goes #then nothing behind the link is touched", async () => {
+    const mine = await member("wt", "a")
+    await rename(path.join(root, "wt"), path.join(root, "moved"))
+    await mkdir(path.join(root, "elsewhere", "a"), { recursive: true })
+    await writeFile(path.join(root, "elsewhere", "a", "note.txt"), "foreign")
+    await symlink(path.join(root, "elsewhere"), path.join(root, "wt"), "junction")
+
+    expect(await removeMemberWorktrees([mine])).toEqual([])
+
+    expect(existsSync(path.join(root, "elsewhere", "a", "note.txt"))).toBe(true)
+  })
+
+  test("#given a record that cannot be right #when the team goes #then nothing is removed", async () => {
+    const { worktreePath } = await member("kept")
+    const relative = path.relative(process.cwd(), worktreePath)
+
+    for (const record of [
+      { worktreePath, worktreeCreated: "" },
+      { worktreePath: relative, worktreeCreated: relative },
+      { worktreePath: "a", worktreeCreated: "." },
+      { worktreePath, worktreeCreated: path.join(root, "other") },
+      { worktreePath, worktreeCreated: path.join(worktreePath, "inner") },
+    ])
+      expect(await removeMemberWorktrees([record])).toEqual([])
+
+    expect(existsSync(worktreePath)).toBe(true)
+  })
+
+  test("#given a directory whose name begins with two dots #when the team goes #then it is removed like any other", async () => {
+    await removeMemberWorktrees([await member("wt", "..cache")])
+
+    expect(existsSync(path.join(root, "wt"))).toBe(false)
   })
 })
