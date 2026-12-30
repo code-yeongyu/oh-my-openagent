@@ -119,8 +119,9 @@ test("only the user can open some apps", async () => {
   expect(await delivered()).toEqual([])
 })
 
-test("a call cancelled while the engine serves it keeps the receipt of the launch and nothing else", async () => {
-  const { sdk, root, sent, delivered, audited } = await session()
+test("a call cancelled while its answer is on the way keeps the receipt of the launch and nothing else", async () => {
+  const held = { heldUntilCancel: "apps.get", cancelGraceMs: 30_000 }
+  const { sdk, root, sent, delivered, audited } = await session(held)
   const controller = new AbortController()
   const call = sdk.chain("get", [getApp("Safari")], controller.signal)
   controller.abort()
