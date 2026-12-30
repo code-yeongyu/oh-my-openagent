@@ -4,7 +4,7 @@ import { mkdir, mkdtemp, rename, rm, symlink, writeFile } from "node:fs/promises
 import { tmpdir } from "node:os"
 import path from "node:path"
 
-import { removeMemberWorktrees } from "./member-worktrees"
+import { makeMemberWorktree, removeMemberWorktrees } from "./member-worktrees"
 
 describe("removeMemberWorktrees", () => {
   let root: string
@@ -13,11 +13,7 @@ describe("removeMemberWorktrees", () => {
   })
   afterEach(() => rm(root, { recursive: true, force: true }))
 
-  const member = async (...segments: string[]) => {
-    const worktreePath = path.join(root, ...segments)
-    const worktreeCreated = await mkdir(worktreePath, { recursive: true })
-    return { worktreePath, ...(worktreeCreated === undefined ? {} : { worktreeCreated }) }
-  }
+  const member = (...segments: string[]) => makeMemberWorktree(path.join(root, ...segments))
 
   test("#given another team's directory under the parent the first team made #when the first team goes #then the other's file stays", async () => {
     const first = await member("wt", "a")

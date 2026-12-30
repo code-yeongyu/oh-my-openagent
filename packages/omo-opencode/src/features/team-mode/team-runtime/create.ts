@@ -1,6 +1,8 @@
 import { access, mkdir } from "node:fs/promises"
 import path from "node:path"
 
+import { makeMemberWorktree } from "@oh-my-opencode/team-core/team-state-store/member-worktrees"
+
 import type { TeamModeConfig } from "../../../config/schema/team-mode"
 import { QUESTION_DENIED_SESSION_PERMISSION } from "../../../shared/question-denied-session-permission"
 import type { ExecutorContext } from "../../../tools/delegate-task/executor-types"
@@ -89,17 +91,6 @@ async function findExistingRuntime(
 }
 
 /** `created` is the topmost directory this call made, or undefined when the path already existed (#11072). */
-async function createMemberWorktree(
-  memberWorktreePath: string,
-  projectRoot: string,
-): Promise<{ path: string; created?: string }> {
-  const absolutePath = path.isAbsolute(memberWorktreePath)
-    ? memberWorktreePath
-    : path.resolve(projectRoot, memberWorktreePath)
-  const created = await mkdir(absolutePath, { recursive: true })
-  return created === undefined ? { path: absolutePath } : { path: absolutePath, created }
-}
-
 async function waitForTaskSessionId(
   bgMgr: BackgroundManager,
   task: BackgroundTask,
@@ -217,9 +208,7 @@ export async function createTeamRun(
 
           try {
             if (member.worktreePath) {
-              const worktree = await createMemberWorktree(member.worktreePath, ctx.directory)
-              resource.worktreePath = worktree.path
-              if (worktree.created !== undefined) resource.worktreeCreated = worktree.created
+              Object.assign(resource, await makeMemberWorktree(path.resolve(ctx.directory, member.worktreePath)))
             }
             if (reusesCallerLeadSession && member.name === spec.leadAgentId) {
               if (resource.worktreePath) {

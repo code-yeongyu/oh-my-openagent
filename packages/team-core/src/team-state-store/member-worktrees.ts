@@ -1,10 +1,35 @@
-import { lstat, rm, rmdir } from "node:fs/promises"
+import { lstat, mkdir, rm, rmdir } from "node:fs/promises"
 import path from "node:path"
 
 export interface MemberWorktree {
   readonly worktreePath?: string
-  /** The topmost directory `mkdir` made for `worktreePath`; absent when the path already existed. */
+  /** The topmost directory made for `worktreePath`; absent when the path already existed. */
   readonly worktreeCreated?: string
+}
+
+/**
+ * Makes a member's directory and says what had to be made. The topmost one is worked out here and not taken from
+ * `mkdir`: on Windows its answer can spell the same directory differently, and removal compares the two paths.
+ */
+export async function makeMemberWorktree(absolutePath: string): Promise<MemberWorktree & { worktreePath: string }> {
+  const worktreePath = path.resolve(absolutePath)
+  let missing: string | undefined
+  for (let current = worktreePath; !(await exists(current)); current = path.dirname(current)) {
+    missing = current
+    if (current === path.dirname(current)) break
+  }
+  const made = await mkdir(worktreePath, { recursive: true })
+  return made === undefined || missing === undefined ? { worktreePath } : { worktreePath, worktreeCreated: missing }
+}
+
+async function exists(directory: string): Promise<boolean> {
+  try {
+    await lstat(directory)
+    return true
+  } catch (error) {
+    if (codeOf(error) === "ENOENT") return false
+    throw error
+  }
 }
 
 /**

@@ -12,6 +12,7 @@ import type { TeamSessionContext } from "../session-client"
 import { getInboxDir, resolveBaseDir } from "../team-registry/paths"
 import type { TeamSpec } from "../types"
 import { resumeAllTeams } from "./resume"
+import { makeMemberWorktree } from "./member-worktrees"
 import { createRuntimeState, loadRuntimeState, saveRuntimeState, transitionRuntimeState } from "./store"
 
 async function createTemporaryBaseDir(): Promise<string> {
@@ -141,7 +142,7 @@ describe("resumeAllTeams", () => {
     const config = createConfig(baseDir)
     const runtimeState = await createRuntimeState(createSpec(), "ses_lead", "user", config)
     const worktreePath = path.join(baseDir, "worktrees", runtimeState.teamRunId, "worker")
-    const worktreeCreated = await mkdir(worktreePath, { recursive: true })
+    const { worktreeCreated } = await makeMemberWorktree(worktreePath)
     await saveRuntimeState(
       {
         ...runtimeState,
@@ -638,7 +639,7 @@ describe("resumeAllTeams", () => {
       config,
     )
     const worktreePath = path.join(baseDir, "worktrees", runtimeState.teamRunId, "worker")
-    const worktreeCreated = await mkdir(worktreePath, { recursive: true })
+    const { worktreeCreated } = await makeMemberWorktree(worktreePath)
     await saveRuntimeState(
       {
         ...(await loadRuntimeState(runtimeState.teamRunId, config)),
