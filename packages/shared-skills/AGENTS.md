@@ -20,7 +20,6 @@ Hand-written skills shared by the OpenCode, Codex and Senpi editions. Each skill
 ## Skills with their own runtime
 
 - `browser`: `stage-omowright-runtime.mjs` bundles the root `omowright` devDependency into the gitignored `skills/browser/runtime/omowright/` at build and prepack time; `--check` tests freshness. Every other skill that needs a browser routes through `skills/browser/scripts/omowright.mjs`.
-- `ultimate-browsing`: `engine/` is a pinned, locally changed snapshot of an upstream Python project. Read [its version policy](skills/ultimate-browsing/engine/AGENTS.md#upstream-baseline-and-version-policy) before you change or re-import it.
 - [`ast-grep`](skills/ast-grep/AGENTS.md), [`coding-agent-sessions`](skills/coding-agent-sessions/AGENTS.md), [`ulw-research`](skills/ulw-research/AGENTS.md) and [`visual-qa`](skills/visual-qa/AGENTS.md) have their own guides. `github` is a TypeScript SDK with vendored parts guarded by `github-skill-vendor-manifest.test.ts`.
 
 ## Third-party frontend references (DMCA-safe)

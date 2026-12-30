@@ -756,6 +756,24 @@
       "description": "A leased Windows call sends only input its guard knows, checks before each half of a click, ends at an Escape or a lost presence surface, records the Escape whenever it came, and leaves nothing pressed"
     },
     {
+      "id": "child-identity",
+      "spec": "specs/tla/child-identity.tla.ts",
+      "watch": [
+        "packages/senpi-task/src/lifecycle/child-identity.ts",
+        "packages/senpi-task/src/lifecycle/destroy.ts",
+        "packages/senpi-task/src/lifecycle/reconcile-terminal.ts",
+        "packages/senpi-task/src/lifecycle/revive-rollback.ts",
+        "packages/senpi-task/src/lifecycle/fallback-closing-child.ts",
+        "packages/senpi-task/src/lifecycle/ttl.ts",
+        "packages/senpi-task/src/lifecycle/reconcile.ts",
+        "packages/senpi-task/src/runners/rpc/terminate.ts",
+        "packages/senpi-task/src/platform/native-process.ts",
+        "packages/senpi-task/src/lifecycle/child-identity-round4.test.ts",
+        "packages/senpi-task/src/lifecycle/child-identity-round4-stop.test.ts"
+      ],
+      "description": "New child records keep a start identity and Linux boot id; old records keep dev signalling; a stop reports only after exit or limit; a group ignores a foreign live root"
+    },
+    {
       "id": "sync-resume",
       "spec": "specs/tla/sync-resume.tla.ts",
       "watch": [

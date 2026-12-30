@@ -11,6 +11,7 @@ import { releaseDeletedTaskName } from "../manager/names"
 import type { ExpungeOwner } from "../store"
 import { claimantAlive, TERMINAL_STATUSES, type LifecycleContext } from "./context"
 import { destroyResidentTask } from "./destroy"
+import { childState } from "./child-identity"
 import { attemptInFlight, holdAttempt } from "./expunge-attempts"
 import { endClosingFallbackChild } from "./fallback-closing-child"
 import { isHostSessionRecord } from "./host-session"
@@ -261,11 +262,15 @@ async function endExpiredChild(context: LifecycleContext, record: TaskRecord): P
     const end = await endHostSessionChild(context, record)
     return end.kind === "pending" ? { pending: end.settled } : end.kind === "ended"
   }
-  const orphanPid = record.execution_mode === "process" ? record.pid : undefined
-  if (orphanPid !== undefined && context.signaller.isAlive(orphanPid)) {
-    await destroyResidentTask(context, record.task_id, "ttl", { pid: orphanPid })
+  const child = record.execution_mode === "process" ? record : undefined
+  if (child?.pid === undefined) return true
+  if (child.child_start !== undefined) {
+    const state = childState(context, child)
+    if (state !== "ours") return state === "ended"
   }
-  return true
+  if (!context.signaller.isAlive(child.pid)) return true
+  await destroyResidentTask(context, record.task_id, "ttl", child)
+  return child.child_start === undefined || childState(context, child) === "ended"
 }
 
 function shouldRetain(context: LifecycleContext, record: TaskRecord, cutoff: number, expiringQueue = false): boolean {
@@ -282,7 +287,9 @@ function shouldRetain(context: LifecycleContext, record: TaskRecord, cutoff: num
   if (!expiringQueue && hasUndeliveredTerminalNotification(record)) return true
   if (record.status === "lost" && record.execution_mode === "process") {
     // The lost-record pid-dead proof rule: breadcrumbs are kept until the process is proven dead.
-    return record.pid === undefined || context.signaller.isAlive(record.pid)
+    if (record.pid === undefined) return true
+    if (record.child_start !== undefined) return childState(context, record) !== "ended"
+    return context.signaller.isAlive(record.pid)
   }
   return false
 }
