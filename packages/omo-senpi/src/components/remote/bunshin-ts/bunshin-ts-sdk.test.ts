@@ -12,6 +12,7 @@ import {
   RelayTransportError,
   SDK_VERSION,
 } from "./bunshin-ts-sdk"
+import { startFakeDeviceService } from "../../../../scripts/qa/bunshin-ts-fake-service"
 import { typedHub } from "./bunshin-ts-typed-machine"
 import {
   CapabilityUnavailableError,
@@ -43,6 +44,21 @@ describe("bunshin-ts eval SDK entry", () => {
       (error: unknown) => error,
     )
     expect(refused).toBeInstanceOf(BunshinSessionError)
+  })
+
+  it("#given a client from the public connect #when its machine calls run #then each reaches the real client", async () => {
+    const service = await startFakeDeviceService()
+    const client = await connect({ transport: createRelayTransport({ stateDir: service.stateDir }) })
+    try {
+      const aliases = (await client.listMachines()).map((machine) => machine.alias)
+      expect(aliases).toContain("builder")
+      expect((await client.getMachine("builder")).alias).toBe("builder")
+      expect((await client.findMachine({ tag: "builder" })).alias).toBe("builder")
+      expect(Array.isArray(await client.listTools("builder"))).toBe(true)
+    } finally {
+      await client.close()
+      await service.stop()
+    }
   })
 
   it("#given the re-vendored relay transport #when created through the SDK entry #then retryUnreachableMs is accepted and no artifact surface is left", () => {
