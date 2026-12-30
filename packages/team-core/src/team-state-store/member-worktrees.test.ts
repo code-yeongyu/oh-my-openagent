@@ -78,4 +78,24 @@ describe("removeMemberWorktrees", () => {
 
     expect(existsSync(path.join(root, "wt"))).toBe(false)
   })
+
+  test("#given an older record that goes through a link and back #when the team goes #then the project it seems to name stays", async () => {
+    await mkdir(path.join(root, "real", "sub"), { recursive: true })
+    await symlink(path.join(root, "real", "sub"), path.join(root, "alias"), "junction")
+    await mkdir(path.join(root, "project"))
+    await writeFile(path.join(root, "project", "note.txt"), "foreign")
+    const recorded = [root, "alias", "..", "project"].join(path.sep)
+
+    expect(await removeMemberWorktrees([{ worktreePath: recorded, worktreeCreated: recorded }])).toEqual([])
+
+    expect(existsSync(path.join(root, "project", "note.txt"))).toBe(true)
+  })
+
+  test("#given two teams that make the same parent at once #when both have their directories #then only one of them made it", async () => {
+    const made = await Promise.all(["a", "b", "c", "d"].map((name) => member("wt", name)))
+
+    const top = path.join(root, "wt")
+    expect(made.filter((one) => one.worktreeCreated === top)).toHaveLength(1)
+    expect(made.every((one) => one.worktreeCreated === top || one.worktreeCreated === one.worktreePath)).toBe(true)
+  })
 })

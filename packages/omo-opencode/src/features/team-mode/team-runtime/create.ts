@@ -208,7 +208,14 @@ export async function createTeamRun(
 
           try {
             if (member.worktreePath) {
-              Object.assign(resource, await makeMemberWorktree(path.resolve(ctx.directory, member.worktreePath)))
+              Object.assign(
+                resource,
+                await makeMemberWorktree(
+                  path.isAbsolute(member.worktreePath)
+                    ? member.worktreePath
+                    : path.resolve(ctx.directory, member.worktreePath),
+                ),
+              )
             }
             if (reusesCallerLeadSession && member.name === spec.leadAgentId) {
               if (resource.worktreePath) {
