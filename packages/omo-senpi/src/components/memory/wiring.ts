@@ -1,3 +1,4 @@
+import { activeToolNames } from "./capabilities"
 import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
 
 import {
@@ -332,6 +333,8 @@ export function createMemoryWiring(options: MemoryWiringOptions): MemoryWiring {
       const kibitzer = createKibitzerComposition({
         env: options.env,
         cwd: options.cwd,
+        activeTools: () => activeToolNames(pi),
+        permissionPreset: () => pi.getPermissionPreset?.(),
         loadConfig: options.loadConfig,
         resolveContext: (sessionId) => (userActivity.hasInput(sessionId) ? resolveContext(sessionId) : undefined),
         recall: recallWiring,

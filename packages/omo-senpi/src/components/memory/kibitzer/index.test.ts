@@ -1,7 +1,8 @@
-import { describe, expect, test } from "bun:test"
+import { describe, expect, onTestFinished, test } from "bun:test"
 import { existsSync } from "node:fs"
-import { readFile } from "node:fs/promises"
-import { join } from "node:path"
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises"
+import { tmpdir } from "node:os"
+import { dirname, join } from "node:path"
 import { acquireRecallWakeLease, RecallLedger, RecallWakeBusyError } from "@oh-my-opencode/memory-core"
 import type { ChildSpec, RunnerOutcome } from "@oh-my-opencode/senpi-task"
 import type { MemoryIdentityContext } from "../context"
@@ -14,6 +15,7 @@ import { GATE_ENTRY_TYPE, NUDGED_ENTRY_TYPE } from "./notice"
 import { kibitzerSidecarOwnerLockPath, kibitzerWakesFile, type KibitzerWakeRecord } from "./observe"
 import { KIBITZER_SIDECAR_TOOL_NAMES } from "./sidecar-prompt"
 import { withinMs } from "./sidecar.test-support"
+import { sessionOf } from "./tools/test-support"
 
 const K8S = "reference/kubernetes-rollouts.md"
 const HELM = "reference/helm-values.md"
@@ -117,6 +119,99 @@ describe("createKibitzerComposition", () => {
     }
     expect(f.pi.entries.filter((entry) => entry.customType === GATE_ENTRY_TYPE)).toEqual([])
     expect(f.warnings).toEqual([])
+  })
+
+  test.each([
+    ["with tools of its own and no file access", { activeTools: ["dori_link", "memory"] }],
+    ["whose user is asked for every file", { permissionPreset: "ask" }],
+    ["with a preset omo does not know", { permissionPreset: "something-new" }],
+    ["without a permission system", { permissionPreset: undefined }],
+    ["with a policy of its own", { session: { grants: new Set(["skills"]) } }],
+    ["on an engine that tells nothing about it", { session: undefined }],
+    ["that names no working directory", { directories: () => ({ agentDir: "/agent" }) }],
+    ["that names no agent directory", { directories: (root: string) => ({ cwd: root }) }],
+    ["that does not say where its transcripts are", { hidesSessionDir: true }],
+    ["that works in another directory", { directories: () => ({ agentDir: "/agent", cwd: "/elsewhere" }) }],
+  ])(
+    "#given a session %s #when its sidecar starts #then it has no file tools, and memory and nudge stay",
+    async (_name, session) => {
+      const f = await harness({}, { categories: { quick: { model: "omo-mock/mock-1" } }, ...session })
+      f.script(SESSION_A, [K8S])
+      const started = f.nextChild()
+      await f.dispatch("before_agent_start", prompt("how do we handle kubernetes rollouts"), SESSION_A, 1)
+      const child = await started
+      child.settle(completed)
+      await f.composition.whenIdle()
+
+      const [spec] = f.specs
+      expect(spec?.toolAllowlist).toEqual(["session_entries", "memory", "nudge"])
+      expect(spec?.memberScopedTools?.map((tool) => tool.name)).toEqual(["session_entries", "memory", "nudge"])
+      expect(child.input.prompt).toContain('<tool name="memory"')
+      expect(child.input.prompt).not.toMatch(/<tool name="(read|grep)"/)
+    },
+  )
+
+  test("#given planted text in another identity's memory and outside the workspace #when the sidecar reads, searches and asks its memory #then none of it comes out anywhere", async () => {
+    const f = await harness(
+      { recall: { ...memorySettings().recall, tool_budget: 50 } },
+      { categories: { quick: { model: "omo-mock/mock-1" } } },
+    )
+    const outside = await mkdtemp(join(tmpdir(), "omo-kibitzer-outside-"))
+    onTestFinished(() => rm(outside, { recursive: true, force: true }))
+    const foreign = "memory/agents/somebody-else/repo/notes/private.md"
+    for (const [path, text] of [
+      [join(f.root, foreign), "PLANTED_FOREIGN"],
+      [join(outside, "private.md"), "PLANTED_OUTSIDE"],
+      [join(f.root, "src/open.md"), "PLAIN_TEXT"],
+    ] as const) {
+      await mkdir(dirname(path), { recursive: true })
+      await writeFile(path, text)
+    }
+    await symlink(outside, join(f.root, "src/link"), "junction")
+    f.script(SESSION_A, [K8S])
+    const started = f.nextChild()
+    await f.dispatch("before_agent_start", prompt("how do we handle kubernetes rollouts"), SESSION_A, 1)
+    const child = await started
+
+    const paths = [
+      foreign,
+      join(f.root, foreign),
+      "src/link/private.md",
+      join(outside, "private.md"),
+      "../private.md",
+      ".",
+      "src",
+    ]
+    const calls: (readonly [string, Record<string, unknown>])[] = [
+      ["read", { path: "src/open.md" }],
+      ["grep", { pattern: "PL" }],
+      ...paths.flatMap((path) => [["read", { path }] as const, ["grep", { pattern: "PLANTED", path }] as const]),
+      ["memory", { operation: "search", query: "PLANTED private" }],
+      ["memory", { operation: "read", path: `../../somebody-else/repo/notes/private.md` }],
+    ]
+    const outputs: string[] = []
+    for (const [name, params] of calls) {
+      const tool = child.input.tools.find((entry) => entry.name === name)
+      if (tool === undefined) throw new Error(`no ${name} tool`)
+      outputs.push(
+        JSON.stringify(
+          await tool.execute(
+            `call-${outputs.length}`,
+            params as never,
+            undefined,
+            undefined,
+            sessionOf(child.input.tools),
+          ),
+        ),
+      )
+    }
+    child.settle(completed)
+    await f.composition.whenIdle()
+
+    expect(outputs[0]).toContain("PLAIN_TEXT")
+    expect(outputs[1]).toContain("PLAIN_TEXT")
+    const everything = JSON.stringify([outputs, child.input.prompt, f.pi.entries, f.pi.messages, f.warnings])
+    expect(everything).not.toMatch(/PLANTED_(FOREIGN|OUTSIDE)/)
   })
 
   test("#given a session whose only provider serves no recall category #when its hooks fire #then its own model judges and one notice says so", async () => {
