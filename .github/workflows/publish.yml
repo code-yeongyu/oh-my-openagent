@@ -120,7 +120,8 @@ on:
 
 # Stable and beta builds still serialize on their ref (#13149). Only the trigger and sweep select a pin.
 # Give selectors one pending slot of their own: replacing a waiting release happens BEFORE any job can skip (#16694).
-concurrency: ${{ github.workflow }}-${{ github.event_name == 'workflow_dispatch' && github.ref || 'beta-select' }}
+# Dry runs must not evict a waiting release on the same ref or a pending cut-to-tag writer.
+concurrency: ${{ github.workflow }}-${{ inputs.dry_run && 'dry-' || '' }}${{ github.event_name == 'workflow_dispatch' && github.ref || 'beta-select' }}
 
 permissions:
   contents: write
@@ -1890,7 +1891,7 @@ jobs:
     # Pin until this release/deploy path is proven on Ubuntu 26.04: #9935.
     runs-on: ubuntu-24.04
     concurrency:
-      group: publish-cut-to-tag
+      group: ${{ inputs.dry_run && 'publish-dry-cut-to-tag' || 'publish-cut-to-tag' }}
       cancel-in-progress: false
     needs: [generate-release-state, release-metadata]
     if: >-

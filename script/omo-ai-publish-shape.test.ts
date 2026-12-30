@@ -28,6 +28,7 @@ interface Step {
 }
 
 interface Job {
+  concurrency?: { group: string; "cancel-in-progress": boolean }
   needs?: string[]
   if?: string
   uses?: string
@@ -336,12 +337,12 @@ describe("beta follows latest on a stable release (#12987)", () => {
   test("#given a pending stable release #when a trigger and a sweep arrive #then only beta selectors compete for the same pending slot (#16694)", () => {
     const group = workflow.concurrency
     if (typeof group !== "string") throw new Error("expected workflow-wide concurrency")
-    const key = (event: string, channel: string, ref = "refs/heads/dev") => {
+    const key = (event: string, channel: string, ref = "refs/heads/dev", dry_run = false, template = group) => {
       const context = JSON.parse(
-        JSON.stringify({ github: { workflow: "publish", event_name: event, ref }, inputs: { channel } }),
+        JSON.stringify({ github: { workflow: "publish", event_name: event, ref }, inputs: { channel, dry_run } }),
         data.reviver,
       )
-      return group.replace(/\$\{\{([^}]+)\}\}/g, (_, expression: string) => {
+      return template.replace(/\$\{\{([^}]+)\}\}/g, (_, expression: string) => {
         const { tokens } = new Lexer(expression).lex()
         const tree = new Parser(tokens, ["github", "inputs"], []).parse()
         return new Evaluator(tree, context).evaluate().coerceString()
@@ -361,6 +362,21 @@ describe("beta follows latest on a stable release (#12987)", () => {
     pending.set(key("schedule", ""), "sweep")
     pending.set(key("workflow_run", ""), "B2")
     expect([...pending.values()]).toEqual(["stable", "B2"])
+
+    // A dry dispatch competes neither for a real ref nor for the stamp writer's pending slot.
+    for (const ref of ["refs/heads/dev", "refs/heads/feature", "refs/tags/v5.1.160"]) {
+      expect(key("workflow_dispatch", "beta", ref)).toBe("publish-" + ref)
+      expect(key("workflow_dispatch", "beta", ref, true)).toBe("publish-dry-" + ref)
+    }
+    const stamp = job("prepare-release-state").concurrency
+    expect(stamp?.["cancel-in-progress"]).toBe(false)
+    expect(key("workflow_dispatch", "stable", undefined, false, stamp?.group)).toBe("publish-cut-to-tag")
+    expect(key("workflow_dispatch", "stable", undefined, true, stamp?.group)).toBe("publish-dry-cut-to-tag")
+    expect(job("dispatch-provenance-safe-publish").concurrency?.group).toBe("publish-cut-to-tag")
+    expect(job("dispatch-provenance-safe-publish").if).toContain("inputs.dry_run != true")
+    for (const name of ["release-probe", "release-pool", "dry-pack", "dry-verify"]) {
+      expect(job(name).concurrency).toBeUndefined()
+    }
   })
 
   test.skipIf(POSIX_WORKFLOW_ONLY).each([
