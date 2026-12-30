@@ -8,6 +8,7 @@ import {
 } from "../state"
 import { withDroppedSteeringNotice } from "../state/queued-steering"
 import { nowIso, reconciliationActive, type LifecycleContext } from "./context"
+import { stopRecordedChild } from "./child-identity"
 import { destroyResidentTask } from "./destroy"
 import type { ReconcileDeferredReason, ReconcileOutcome } from "./types"
 
@@ -25,23 +26,27 @@ export function deferred(taskId: string, reason: ReconcileDeferredReason): Recon
   return { task_id: taskId, kind: "deferred", reason }
 }
 
-export async function terminateOldRpc(context: LifecycleContext, record: TaskRecord): Promise<boolean> {
+export async function terminateClaimedChild(
+  context: LifecycleContext,
+  record: TaskRecord,
+  wait: () => Promise<void>,
+): Promise<boolean> {
   const pid = record.pid
-  if (pid === undefined || !context.signaller.isAlive(pid)) return true
-  context.signaller.signal(pid, "SIGTERM")
-  context.store.appendEvent(record.task_id, { type: "reconcile_terminated", payload: { pid, signal: "SIGTERM" } })
-  await context.hostRetry.wait(context.orphanKillDelayMs)
-  const fresh = context.store.load(record.task_id)
-  if (
-    !reconciliationActive(context) ||
-    (context.reconcileActive !== undefined && (fresh === null || !holdsClaim(context, fresh, record)))
-  )
-    return false
-  if (context.signaller.isAlive(pid)) {
-    context.signaller.signal(pid, "SIGKILL")
-    context.store.appendEvent(record.task_id, { type: "reconcile_terminated", payload: { pid, signal: "SIGKILL" } })
-  }
-  return !context.signaller.isAlive(pid)
+  if (pid === undefined) return true
+  let stillOwned = true
+  const outcome = await stopRecordedChild(context, record, {
+    wait: async () => {
+      await wait()
+      const fresh = context.store.load(record.task_id)
+      stillOwned =
+        reconciliationActive(context) &&
+        (context.reconcileActive === undefined || (fresh !== null && holdsClaim(context, fresh, record)))
+    },
+    onSignal: (signal) =>
+      context.store.appendEvent(record.task_id, { type: "reconcile_terminated", payload: { pid, signal } }),
+    canKill: () => stillOwned,
+  })
+  return stillOwned && outcome === "ended"
 }
 
 export function rollbackOrDeferred(

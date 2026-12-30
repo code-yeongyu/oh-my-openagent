@@ -91,7 +91,10 @@ export class RefusedStops {
   // A retired refused run: its claim is over, so the child is ended.
   async #retire(taskId: string, handle: ManagedChildHandle): Promise<void> {
     const destruction = this.#ports.destruction
-    if (destruction !== undefined) return destruction.destroyResidentTask(taskId, "cancel")
+    if (destruction !== undefined) {
+      await destruction.destroyResidentTask(taskId, "cancel")
+      return
+    }
     this.#ports.forget(taskId)
     await discardManagedHandle(handle)
   }
