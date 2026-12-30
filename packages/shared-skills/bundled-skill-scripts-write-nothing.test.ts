@@ -13,8 +13,8 @@ import { createSkillSourceCopyFilter } from "./skill-source-filter.mjs"
 // directory, which would hide the defect. Script entries run WITHOUT -B (an agent may drop the flag),
 // so each must set sys.dont_write_bytecode itself; `python -m` entries run with -B as documented,
 // because the interpreter compiles the package before any of its code can set the flag. Test
-// modules are not skill entries and are left out. Only entries that load sibling code can write
-// bytecode, so those are the ones run, and each must exit 0: a script that stops before its sibling
+// modules are not skill entries and are left out. Run entries that load sibling code plus a standalone CLI to keep the
+// probe live even when no package ships. Each must exit 0: a script that stops before its sibling
 // import (an old interpreter, a crash) would otherwise pass without proving anything.
 
 const skillsRoot = join(import.meta.dir, "skills")
@@ -127,7 +127,7 @@ function pythonEntries(root: string, relativePath = relative): PythonEntry[] {
     const skillDir = join(root, key.split("/")[0] ?? "")
     const asModule = moduleEntry(path, tree, root, relativePath)
     if (asModule) found.push(asModule)
-    else if (loadsSiblingCode(path, tree, root, relativePath))
+    else if (key === "ast-grep/scripts/ast_grep_helper.py" || loadsSiblingCode(path, tree, root, relativePath))
       found.push({ cwd: skillDir, argv: [relativePath(skillDir, path).replaceAll("\\", "/"), "--help"] })
   }
   return found
@@ -189,7 +189,7 @@ describe("bundled skill scripts", () => {
     // given
     const before = listTree(shippedRoot)
     const entries = pythonEntries(shippedRoot)
-    expect(entries.map((entry) => entry.argv.join(" "))).toContain("-B -m engine --help")
+    expect(entries.map((entry) => entry.argv.join(" "))).toContain("scripts/ast_grep_helper.py --help")
 
     // when
     const exits = await Promise.all(

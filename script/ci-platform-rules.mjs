@@ -99,16 +99,20 @@ function decidePath(path, changedPaths, readLock, readChangedDiff) {
     for (const os of ["macos", "windows"]) if (signals[os]) result[os] ??= `${signals[os]} at ${location}`
     if (result.macos && result.windows) break
   }
-  return sawLine ? result : both("file diff unavailable")
+  return sawLine ? { ...result, scoped: code } : both("file diff unavailable")
 }
 
-export function platformsOfChange(changedPaths, readChangedFile, readChangedDiff) {
+export function platformsOfChange(changedPaths, readChangedFile, readChangedDiff, collect) {
   const reasons = {}
   const readLock = lockReader(readChangedFile)
   for (const path of changedPaths) {
     const decided = decidePath(path, changedPaths, readLock, readChangedDiff)
-    for (const os of ["macos", "windows"]) if (decided[os] && !reasons[os]) reasons[os] = `${path} (${decided[os]})`
-    if (reasons.macos && reasons.windows) break
+    for (const os of ["macos", "windows"]) {
+      if (!decided[os]) continue
+      reasons[os] ??= path + " (" + decided[os] + ")"
+      collect?.(os, decided.scoped ? path : null)
+    }
+    if (!collect && reasons.macos && reasons.windows) break
   }
   return { macos: Boolean(reasons.macos), windows: Boolean(reasons.windows), reasons }
 }

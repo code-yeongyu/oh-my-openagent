@@ -10,6 +10,7 @@ import {
   thirdPartyRelativePaths,
 } from "../../shared-skills/scripts/frontend-refs-manifest.mjs"
 import { FakeExtensionAPI } from "../test-support/fake-extension-api"
+import { testTempCwd } from "../test-support/temp-dir"
 import extension from "./extension/index"
 import {
   DefaultResourceLoader,
@@ -167,6 +168,7 @@ function registeredTool(record: Record<string, unknown>): RegisteredTool {
 describe("eval-only tools in model-facing text", () => {
   test("#given the registered eval-only tools #when shipped guidelines, descriptions and skills name one #then they name its eval form", async () => {
     // given
+    testTempCwd("eval-only-mentions-cwd-")
     const pi = new FakeExtensionAPI()
     await extension(pi)
     const tools = pi.tools.map(registeredTool)

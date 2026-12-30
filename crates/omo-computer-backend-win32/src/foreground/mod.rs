@@ -11,6 +11,7 @@ pub mod entry;
 pub mod input;
 pub mod keys;
 pub mod lease;
+mod order;
 pub mod spaces;
 pub mod text;
 

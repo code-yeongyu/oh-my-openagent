@@ -1,7 +1,7 @@
 import { type ChildProcess, spawn } from "node:child_process"
 
 import type { TerminateOptions } from "../types"
-import { endWindowsDescendant, readProcessStartTime } from "../../platform/native-process"
+import { endWindowsDescendant, readProcessStartIdentity, readProcessStartTime } from "../../platform/native-process"
 import { captureParkTree } from "./park-descendants"
 
 const DEFAULT_SIGKILL_DELAY_MS = 5_000
@@ -25,20 +25,41 @@ export async function terminateRpcChild(child: ChildProcess, options?: Terminate
   await terminatePosixProcessGroup(child, pid, options?.sigkillDelayMs ?? DEFAULT_SIGKILL_DELAY_MS)
 }
 
+const knownRootStarts = new WeakMap<ChildProcess, string>()
+
+export function rememberRpcChildRootStart(child: ChildProcess): void {
+  const start = child.pid === undefined ? null : readProcessStartIdentity(child.pid)
+  if (start !== null) knownRootStarts.set(child, start)
+}
+
 async function terminatePosixProcessGroup(child: ChildProcess, pid: number, delay: number): Promise<void> {
+  const rootGone = hasExited(child)
   if (!processGroupExists(pid)) {
-    await terminateDirectChild(child, delay)
+    if (!rootGone) await terminateDirectChild(child, delay)
     return
   }
-  const exited = childExit(child)
-  signalProcessGroup(pid, "SIGTERM")
-  await waitForExitOrDelay(exited, delay)
-  if (processGroupExists(pid)) {
-    signalProcessGroup(pid, "SIGKILL")
+  let captured = knownRootStarts.get(child)
+  if (rootGone && captured === undefined) {
+    signalProcessGroup(pid, "SIGTERM")
+    if (processGroupExists(pid)) signalProcessGroup(pid, "SIGKILL")
     await waitForCondition(() => processGroupExists(pid), PROCESS_EXIT_OBSERVATION_TIMEOUT_MS)
     return
   }
-  await exited
+  const actual = readProcessStartIdentity(pid)
+  if (captured === undefined) {
+    if (actual === null) return terminateDirectChild(child, delay)
+    captured = actual
+    knownRootStarts.set(child, captured)
+  } else if (actual !== null && actual !== captured) return
+  const exited = rootGone ? undefined : childExit(child)
+  signalProcessGroup(pid, "SIGTERM")
+  if (exited === undefined) await waitForCondition(() => processGroupExists(pid), delay)
+  else await waitForExitOrDelay(exited, delay)
+  if (processGroupExists(pid)) {
+    signalProcessGroup(pid, "SIGKILL")
+    await waitForCondition(() => processGroupExists(pid), PROCESS_EXIT_OBSERVATION_TIMEOUT_MS)
+  }
+  if (exited !== undefined) await exited
 }
 
 async function terminateDirectChild(child: ChildProcess, delay: number): Promise<void> {
@@ -219,7 +240,7 @@ function processGroupExists(pid: number): boolean {
     process.kill(-pid, 0)
     return true
   } catch (error) {
-    return !isNoSuchProcess(error)
+    return !isGroupEnded(error)
   }
 }
 
@@ -227,10 +248,19 @@ function signalProcessGroup(pid: number, signal: NodeJS.Signals): void {
   try {
     process.kill(-pid, signal)
   } catch (error) {
-    if (!isNoSuchProcess(error)) {
+    if (!isGroupEnded(error)) {
       throw error
     }
   }
+}
+
+// macOS answers EPERM, not success as Linux does, for a group in which only ended processes are left that
+// their parent has not collected yet: no member can take a signal any more.
+function isGroupEnded(error: unknown): boolean {
+  return (
+    isNoSuchProcess(error) ||
+    (process.platform === "darwin" && error instanceof Error && "code" in error && error.code === "EPERM")
+  )
 }
 
 function isNoSuchProcess(error: unknown): boolean {
