@@ -21,10 +21,6 @@ release_npm_publish() {
     # Only pending packages were packed. A failed-job rerun can also reuse an artifact
     # packed before an earlier upload landed.
     [ -f "./$upload_name-$upload_version.tgz" ] || return 0
-    if release_npm_on_registry; then
-      echo "$upload_name@$upload_version already published"
-      return 0
-    fi
     set -- --ignore-scripts --access public --provenance --tag "$tag" "./$upload_name-$upload_version.tgz"
   fi
   local delays="${RELEASE_NPM_PUBLISH_RETRY_DELAYS-15 45 120}" log status=1 delay tries=0 tlog=false
@@ -33,6 +29,16 @@ release_npm_publish() {
     if [ "$delay" != 0 ]; then
       echo "::warning::The Sigstore transparency log refused the provenance entry; publishing again in ${delay}s"
       sleep "$delay"
+    fi
+    if [ -n "${upload_name:-}" ]; then
+      local code
+      code=$(curl -sS --max-time 30 -H 'Cache-Control: no-cache' -o /dev/null -w '%{http_code}' \
+        "https://registry.npmjs.org/$upload_name/$upload_version") || code=000
+      case "$code" in
+        200) echo "$upload_name@$upload_version already published"; rm -f "$log"; return 0 ;;
+        404) ;;
+        *) echo "::error::Registry lookup failed for $upload_name@$upload_version (HTTP $code)"; rm -f "$log"; return 1 ;;
+      esac
     fi
     tries=$((tries + 1))
     tlog=false
@@ -63,10 +69,14 @@ release_pack() {
   local dest="$RUNNER_TEMP/npm-upload" file="$1-$2.tgz"
   mkdir -p "$dest"
   npm pack --ignore-scripts --workspaces=false --pack-destination "$dest"
-  tar -xOf "$dest/$file" package/package.json | node -e '
+  release_identity "$dest/$file" "$1" "$2"
+}
+
+release_identity() {
+  tar -xOf "$1" package/package.json | node -e '
     const pkg = JSON.parse(require("node:fs").readFileSync(0, "utf8"))
     if (pkg.name !== process.argv[1] || pkg.version !== process.argv[2]) throw Error("Unexpected package identity")
-  ' "$1" "$2"
+  ' "$2" "$3"
 }
 
 # Including the pinned helper gives even an all-published rerun a nonempty manifest.
@@ -126,6 +136,7 @@ release_verify() (
     [[ "$tag" =~ ^[a-z][a-z0-9-]*$ && "$upload_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]] || exit 1
     file="$upload_name-$upload_version.tgz"
     if [ -f "$file" ]; then
+      release_identity "$file" "$upload_name" "$upload_version"
       count=$((count + 1))
     fi
   done
@@ -140,7 +151,42 @@ release_verify() (
 release_prepare_upload() {
   release_verify
   cd upload
+  # The final hosted check compares npm's dist.integrity with the bytes about to be uploaded.
+  if [ -n "${GITHUB_OUTPUT:-}" ]; then
+    node -e '
+      const fs = require("node:fs")
+      const { createHash } = require("node:crypto")
+      const records = fs.readdirSync(".").filter(f => f.endsWith(".tgz")).map(file => {
+        const [, name, version] = /^(.+?)-(\d+\.\d+\.\d+(?:-[A-Za-z0-9.]+)?)\.tgz$/.exec(file)
+        const integrity = "sha512-" + createHash("sha512").update(fs.readFileSync(file)).digest("base64")
+        return { name, version, integrity }
+      })
+      console.log("integrity=" + JSON.stringify(records))
+    ' >> "$GITHUB_OUTPUT"
+  fi
   export NPM_CONFIG_PROVENANCE=true
   node -e 'const [major,minor,patch]=process.argv[1].split(".").map(Number)
     if (!(major>11 || (major===11 && (minor>5 || (minor===5 && patch>=1))))) throw Error("npm trusted publishing requires npm >=11.5.1")' "$(npm --version)"
+}
+
+# A single exact-version read per package, after registry propagation.
+release_readback() {
+  node --input-type=module -e '
+    const batches = [process.env.MAIN_INTEGRITY, process.env.WRAPPER_INTEGRITY, process.env.PLATFORM_INTEGRITY]
+    const entries = batches.flatMap(batch => {
+      const records = JSON.parse(batch)
+      if (!Array.isArray(records)) throw Error("Missing integrity records")
+      return records
+    })
+    await Promise.all(entries.map(async ({ name, version, integrity }) => {
+      const spec = name + "@" + version
+      const response = await fetch("https://registry.npmjs.org/" + encodeURIComponent(name) + "/" + encodeURIComponent(version),
+        { cache: "no-store", redirect: "error", signal: AbortSignal.timeout(30000) })
+      if (!response.ok) throw Error(spec + " registry HTTP " + response.status)
+      const pkg = await response.json()
+      if (pkg.name !== name || pkg.version !== version || !integrity?.startsWith("sha512-") || pkg.dist?.integrity !== integrity)
+        throw Error(spec + " registry integrity mismatch")
+      console.log(spec + " integrity verified")
+    }))
+  '
 }

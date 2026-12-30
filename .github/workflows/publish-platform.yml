@@ -3,6 +3,10 @@ run-name: "platform packages ${{ inputs.version }}"
 
 on:
   workflow_call:
+    outputs:
+      integrity:
+        description: Packed npm integrity records for the caller's final registry check
+        value: ${{ jobs.publish.outputs.integrity }}
     inputs:
       release_pool:
         required: false
@@ -1972,6 +1976,8 @@ jobs:
           echo "Only smoked payloads enter the SHA-256 manifest. Check any missing platform in the pack log." >> "$GITHUB_STEP_SUMMARY"
 
   publish:
+    outputs:
+      integrity: ${{ steps.upload.outputs.integrity }}
     needs: [pack-platform, darwin-smoke]
     if: >-
       always() && !cancelled() &&
@@ -1995,6 +2001,7 @@ jobs:
           name: npm-platform-upload
           path: ./upload
       - name: Publish oh-my-opencode platform packages
+        id: upload
         env: &platform-upload-env
           MANIFEST: ${{ needs.pack-platform.outputs.manifest }}
           DIST_TAG: ${{ inputs.dist_tag }}
@@ -2002,7 +2009,7 @@ jobs:
           UPLOAD_GROUP: platform
         run: |
           set -euo pipefail
-          echo 'f1db86730e9e6137c390f5e289f1fc000531ded91d21cf51e500daf860323fea  upload/release-npm-publish.sh' | sha256sum -c -
+          echo 'd5280ed02b98e0bb8e892ccce962246b53c4999d612af17e71fef5d2253b65a7  upload/release-npm-publish.sh' | sha256sum -c -
           source 'upload/release-npm-publish.sh'
           release_prepare_upload
           for name in $(release_packages); do
@@ -2019,12 +2026,44 @@ jobs:
             echo "Check the checksum and npm provenance logs for the failed package."
           } >> "$GITHUB_STEP_SUMMARY"
 
+  # A direct dispatch has no parent registry wait. The reusable path returns its records to publish.yml.
+  standalone-ready:
+    needs: [release-pool, publish]
+    if: >-
+      !cancelled() && github.repository == 'code-yeongyu/oh-my-openagent' &&
+      github.event_name == 'workflow_dispatch' && inputs.release_pool == '' &&
+      !inputs.dry_run && needs.publish.result == 'success'
+    runs-on: ${{ needs.release-pool.outputs.small }}
+    permissions:
+      contents: read
+    timeout-minutes: 105
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: script/wait-registry-versions.mjs
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - name: Wait for standalone uploads
+        env:
+          PLATFORM_INTEGRITY: ${{ needs.publish.outputs.integrity }}
+          REGISTRY_WAIT_BUDGET_SECONDS: "5400"
+        run: |
+          set -euo pipefail
+          specs=$(jq -r '.[] | .name + "@" + .version' <<< "$PLATFORM_INTEGRITY")
+          if [ -n "$specs" ]; then
+            mapfile -t packages <<< "$specs"
+            node script/wait-registry-versions.mjs "${packages[@]}"
+          fi
+      - name: Write job summary
+        if: always()
+        run: echo "Standalone platform registry readiness (${{ job.status }})" >> "$GITHUB_STEP_SUMMARY"
+
   verify-platform-upload:
-    needs: [pack-platform, darwin-smoke]
+    needs: [pack-platform, darwin-smoke, standalone-ready, publish]
     if: >-
       always() && !cancelled() &&
       github.repository == 'code-yeongyu/oh-my-openagent' &&
-      github.event_name == 'workflow_dispatch' && inputs.dry_run &&
+      github.event_name == 'workflow_dispatch' && (inputs.dry_run || needs.standalone-ready.result == 'success') &&
       (needs.pack-platform.result == 'success' || needs.pack-platform.outputs.manifest != '')
     permissions:
       contents: read
@@ -2037,13 +2076,23 @@ jobs:
         env: *platform-upload-env
         run: |
           set -euo pipefail
-          echo 'f1db86730e9e6137c390f5e289f1fc000531ded91d21cf51e500daf860323fea  upload/release-npm-publish.sh' | sha256sum -c -
+          echo 'd5280ed02b98e0bb8e892ccce962246b53c4999d612af17e71fef5d2253b65a7  upload/release-npm-publish.sh' | sha256sum -c -
           source 'upload/release-npm-publish.sh'
           release_verify
+      - name: Check standalone npm integrity
+        if: inputs.dry_run != true
+        env:
+          MAIN_INTEGRITY: '[]'
+          WRAPPER_INTEGRITY: '[]'
+          PLATFORM_INTEGRITY: ${{ needs.publish.outputs.integrity }}
+        run: |
+          set -euo pipefail
+          source 'upload/release-npm-publish.sh'
+          release_readback
       - name: Write job summary
         if: always()
         run: |
-          echo "## Platform upload dry run (${{ job.status }})" >> "$GITHUB_STEP_SUMMARY"
+          echo "## Platform upload verification (${{ job.status }})" >> "$GITHUB_STEP_SUMMARY"
           echo "Verified the platform handoff without a publishing identity." >> "$GITHUB_STEP_SUMMARY"
 
   # =============================================================================

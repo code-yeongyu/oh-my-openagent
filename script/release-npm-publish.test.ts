@@ -6,6 +6,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
+import { evaluate } from "../test-support/github-expression"
 import { removeTreeSync } from "../test-support/remove-tree"
 import { hermeticBashEnv, POSIX_WORKFLOW_ONLY, runWorkflowBash } from "./fixtures/workflow-shell"
 
@@ -103,10 +104,12 @@ describe.skipIf(POSIX_WORKFLOW_ONLY)("release_npm_publish", () => {
 })
 
 type ReleaseJob = {
+  "runs-on": string
+  outputs?: Record<string, string>
   if?: string
   needs?: string[]
   permissions: Record<string, string>
-  steps: { uses?: string; run?: string; env?: Record<string, string> }[]
+  steps: { id?: string; if?: string; uses?: string; run?: string; env?: Record<string, string> }[]
 }
 
 const jobs = (Bun.YAML.parse(workflow) as { jobs: Record<string, ReleaseJob> }).jobs
@@ -147,6 +150,51 @@ describe("release npm handoffs", () => {
     },
   )
 
+  test("#then every upload group reaches one hosted integrity check after registry propagation", () => {
+    const platform = Bun.YAML.parse(
+      readFileSync(new URL("../.github/workflows/publish-platform.yml", import.meta.url), "utf8"),
+    ) as {
+      jobs: Record<string, ReleaseJob>
+      on: { workflow_call: { outputs: { integrity: { value: string } } } }
+    }
+    expect(platform.on.workflow_call.outputs.integrity.value).toBe(`\${{ jobs.publish.outputs.integrity }}`)
+    for (const uploader of [jobs["publish-main"], jobs["publish-wrapper"], platform.jobs.publish]) {
+      expect(uploader.outputs?.integrity).toBe(`\${{ steps.upload.outputs.integrity }}`)
+      expect(uploader.steps.find((step) => step.id === "upload")?.run).toContain("release_prepare_upload")
+    }
+    for (const [channel, name] of [
+      ["beta", "beta-alert"],
+      ["stable", "land-release-state"],
+    ]) {
+      const job = jobs[name]
+      const step = job.steps.find((candidate) => candidate.id === "readback")
+      expect(job["runs-on"]).toBe("ubuntu-24.04")
+      expect(job.needs).toEqual(
+        expect.arrayContaining(["registry-wait", "publish-main", "publish-wrapper", "publish-platform"]),
+      )
+      expect(step?.run).toContain(digest)
+      expect(step?.run).toContain("release_readback")
+      const needs = {
+        "registry-wait": { result: "success" },
+        "publish-main": { outputs: { integrity: "main" } },
+        "publish-wrapper": { outputs: { integrity: "wrapper" } },
+        "publish-platform": { outputs: { integrity: "platform" } },
+      }
+      const context = { github: { job: name }, inputs: { channel }, needs }
+      expect(evaluate(step?.if, context)).toBe(true)
+      expect(evaluate(step?.env?.MAIN_INTEGRITY, context)).toBe("main")
+      expect(evaluate(step?.env?.PLATFORM_INTEGRITY, context)).toBe("platform")
+      expect(evaluate(step?.env?.WRAPPER_INTEGRITY, context)).toBe("wrapper")
+      expect(evaluate(step?.env?.PLATFORM_INTEGRITY, { ...context, inputs: { skip_platform: true } })).toBe("[]")
+      if (name === "land-release-state")
+        expect(evaluate(step?.if, { ...context, inputs: { channel: "beta" } })).toBe(false)
+    }
+    expect(platform.jobs["verify-platform-upload"].needs).toContain("standalone-ready")
+    expect(platform.jobs["verify-platform-upload"].steps.some((step) => step.run?.includes("release_readback"))).toBe(
+      true,
+    )
+  })
+
   test("#then the branch rehearsal cannot start the release or request a publishing token", () => {
     for (const key of ["pin-ci", "gate-reuse", "release-metadata"])
       expect(jobs[key].if).toContain(
@@ -161,7 +209,7 @@ describe("release npm handoffs", () => {
   })
 })
 
-function transfer(group: string, mutation = "", existing = "") {
+function transfer(group: string, mutation = "", existing = "", beforeManifest = "", readback = "") {
   const root = mkdtempSync(join(tmpdir(), "release-transfer-"))
   roots.push(root)
   const step = join(root, "step.sh")
@@ -183,12 +231,24 @@ npm() {
 }
 source "${script}"
 mkdir "$RUNNER_TEMP/npm-upload"
-for file in $FIXTURES; do echo fixture > "$RUNNER_TEMP/npm-upload/$file"; done
+mkdir package
+for file in $FIXTURES; do
+  name=\${file%%-[0-9]*}
+  version=$VERSION
+  if [ "$name" = omo-ai ]; then version=$OMO_AI_VERSION; fi
+  printf '{"name":"%s","version":"%s"}' "$name" "$version" > package/package.json
+  tar -czf "$RUNNER_TEMP/npm-upload/$file" package/package.json
+done
+curl() {
+  if [ "$EXISTING" != "" ] && [[ "$*" == *"/\${EXISTING/@//}" ]]; then echo 200; else echo 404; fi
+}
+${beforeManifest}
 release_manifest
 MANIFEST=$(cut -d= -f2- "$GITHUB_OUTPUT")
 mv "$RUNNER_TEMP/npm-upload" upload
 ${mutation}
 ${body}
+${readback}
 `,
   )
   const result = runWorkflowBash(root, step, {
@@ -233,6 +293,50 @@ describe.skipIf(POSIX_WORKFLOW_ONLY)("packed release groups", () => {
       prefix + "latest ./oh-my-openagent-1.2.3.tgz",
     ])
     expect(transfer("main", "", "oh-my-opencode@1.2.3").calls).toEqual(main.calls.slice(1))
+  })
+
+  test.each([
+    { name: "other", version: "1.2.3-0.beta.1" },
+    { name: "omo-ai", version: "9.9.9" },
+  ])("#given the final packed manifest has wrong identity %j #then no earlier package uploads", (pkg) => {
+    const change = `echo '${JSON.stringify(pkg)}' > package/package.json
+tar -czf "$RUNNER_TEMP/npm-upload/omo-ai-1.2.3-0.beta.1.tgz" package/package.json`
+    const result = transfer("main", "", "", change)
+    expect(result.status).not.toBe(0)
+    expect(result.stderr).toContain("Unexpected package identity")
+    expect(result.calls).toEqual([])
+  })
+
+  test("#then an inconclusive registry lookup prevents the upload", () => {
+    const result = transfer("main", "curl() { echo 503; }")
+    expect(result.status).not.toBe(0)
+    expect(result.calls).toEqual([])
+  })
+
+  test.each([false, true])("#then readback checks every tarball once, mismatch=%s", (mismatch) => {
+    const verify = `
+export MAIN_INTEGRITY=$(sed -n 's/^integrity=//p' "$GITHUB_OUTPUT")
+export WRAPPER_INTEGRITY='[]' PLATFORM_INTEGRITY='[]'
+cat > mock.cjs <<'JS'
+const fs = require('node:fs')
+const calls = new Set()
+global.fetch = async (url, options) => {
+  if (calls.has(url) || options.cache !== "no-store") throw Error("unexpected request")
+  calls.add(url)
+  const [,name,version] = new URL(url).pathname.split("/")
+  const bytes = fs.readFileSync(name + "-" + version + ".tgz")
+  if (${mismatch} && name === "omo-ai") bytes[0] ^= 1
+  const integrity = "sha512-" + require("node:crypto").createHash("sha512").update(bytes).digest("base64")
+  return { ok: true, json: () => ({ name, version, dist: { integrity } }) }
+}
+process.on("exit", () => { if (calls.size !== 3) process.exitCode = 1 })
+JS
+NODE_OPTIONS="--require=./mock.cjs" release_readback`
+    const result = transfer("main", "", "", "", verify)
+    if (mismatch) {
+      expect(result.status).not.toBe(0)
+      expect(result.stderr).toContain("registry integrity mismatch")
+    } else expect(result.status, result.stderr).toBe(0)
   })
 
   test.each([

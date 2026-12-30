@@ -125,6 +125,7 @@ describe("dedicated release runners (#16569)", () => {
       "publish-platform.yml/instabox-start-watch",
       "publish-platform.yml/release-pool",
       "publish-platform.yml/release-probe",
+      "publish-platform.yml/standalone-ready",
       "publish.yml/gate-reuse",
       "publish.yml/omo-ai-readiness",
       "publish.yml/platform-ready",

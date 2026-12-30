@@ -158,6 +158,15 @@ function setup(
   cpSync(input.artifact, join(work, "upload"), { recursive: true })
   writeFileSync(join(root, "outcomes"), `${outcomes.join("\n")}\n`)
   writeFileSync(join(root, "calls"), "")
+  writeFileSync(
+    join(bin, "curl"),
+    `#!/usr/bin/env bash
+[[ "$*" == *"Cache-Control: no-cache"* && "$*" == *"/oh-my-opencode-${PLATFORM}/${VERSION}" ]] || exit 1
+echo lookup >> "${root}/lookups"
+if [ "${registryHasVersion}" = true ] && [ -s "${root}/calls" ]; then echo 200; else echo 404; fi
+`,
+    { mode: 0o755 },
+  )
   const npm = join(bin, "npm")
   writeFileSync(
     npm,
@@ -203,7 +212,7 @@ esac
       },
     )
   const calls = () => readFileSync(join(root, "calls"), "utf8").trim().split("\n").filter(Boolean)
-  return { publish, calls }
+  return { publish, calls, lookups: () => readFileSync(join(root, "lookups"), "utf8").trim().split("\n") }
 }
 
 const SIGNED = `publish --ignore-scripts --access public --provenance --tag latest ./oh-my-opencode-${PLATFORM}-${VERSION}.tgz | provenance=true`
@@ -223,9 +232,10 @@ describe("platform publish step", () => {
   test.skipIf(POSIX_WORKFLOW_ONLY)(
     "#given a transparency-log 500 then success #when the step runs #then it publishes once more, signed, and exits 0",
     () => {
-      const { publish, calls } = setup(["tlog500", "ok"])
+      const { publish, calls, lookups } = setup(["tlog500", "ok"])
       expect(publish("").status).toBe(0)
       expect(calls()).toEqual([SIGNED, SIGNED])
+      expect(lookups()).toHaveLength(2)
     },
   )
 

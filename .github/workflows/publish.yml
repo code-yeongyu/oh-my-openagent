@@ -263,7 +263,7 @@ jobs:
             (
               cd "$group"
               key=${group^^}
-              echo 'f1db86730e9e6137c390f5e289f1fc000531ded91d21cf51e500daf860323fea  upload/release-npm-publish.sh' | sha256sum -c -
+              echo 'd5280ed02b98e0bb8e892ccce962246b53c4999d612af17e71fef5d2253b65a7  upload/release-npm-publish.sh' | sha256sum -c -
               source 'upload/release-npm-publish.sh'
               MANIFEST="${!key}" UPLOAD_GROUP="$group" release_verify
             )
@@ -2764,6 +2764,7 @@ jobs:
       inputs.prepared_release_sha != '' &&
       needs.release-metadata.result == 'success'
     outputs:
+      integrity: ${{ steps.upload.outputs.integrity }}
       lazycodex_publish_skipped: ${{ needs.pack-main.outputs.lazycodex_publish_skipped }}
     steps:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -2777,6 +2778,7 @@ jobs:
           path: ./upload
 
       - name: Upload main packages
+        id: upload
         env:
           UPLOAD_GROUP: main
           MANIFEST: ${{ needs.pack-main.outputs.manifest }}
@@ -2789,7 +2791,7 @@ jobs:
           PUBLISH_LAZYCODEX: ${{ inputs.publish_lazycodex }}
         run: |
           set -euo pipefail
-          echo 'f1db86730e9e6137c390f5e289f1fc000531ded91d21cf51e500daf860323fea  upload/release-npm-publish.sh' | sha256sum -c -
+          echo 'd5280ed02b98e0bb8e892ccce962246b53c4999d612af17e71fef5d2253b65a7  upload/release-npm-publish.sh' | sha256sum -c -
           source 'upload/release-npm-publish.sh'
           release_prepare_upload
           release_npm_publish --packed oh-my-opencode "$VERSION" "${DIST_TAG:-latest}"
@@ -2855,6 +2857,8 @@ jobs:
         run: echo "Payload registry and schema check (${{ job.status }})" >> "$GITHUB_STEP_SUMMARY"
 
   publish-wrapper:
+    outputs:
+      integrity: ${{ steps.upload.outputs.integrity }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -2879,6 +2883,7 @@ jobs:
           path: ./upload
 
       - name: Upload wrapper
+        id: upload
         env:
           UPLOAD_GROUP: wrapper
           MANIFEST: ${{ needs.pack-main.outputs.wrapper_manifest }}
@@ -2886,7 +2891,7 @@ jobs:
           DIST_TAG: ${{ needs.release-metadata.outputs.dist_tag }}
         run: |
           set -euo pipefail
-          echo 'f1db86730e9e6137c390f5e289f1fc000531ded91d21cf51e500daf860323fea  upload/release-npm-publish.sh' | sha256sum -c -
+          echo 'd5280ed02b98e0bb8e892ccce962246b53c4999d612af17e71fef5d2253b65a7  upload/release-npm-publish.sh' | sha256sum -c -
           source 'upload/release-npm-publish.sh'
           release_prepare_upload
           release_npm_publish --packed oh-my-openagent "$VERSION" "${DIST_TAG:-latest}"
@@ -3674,7 +3679,7 @@ jobs:
     timeout-minutes: 105
     needs: [release-pool, release-metadata, prepare-release-state, publish-main, publish-wrapper]
     # A pure registry read that needs only the publish jobs, so it runs beside the release job instead of after it.
-    # Only release-announce waits on it: the GitHub release, post-publish-verify and the installer channel do not, so a
+    # Announcement and final integrity checks wait on it. The release and installer channel do not, so a
     # slow wrapper package on npm (#15400) no longer holds back get.omo.dev.
     if: >-
       needs.release-pool.result == 'success' &&
@@ -3740,7 +3745,7 @@ jobs:
           JOB_SUMMARY_STATUS: ${{ job.status }}
           JOB_SUMMARY_DETAILS: |
             - Reads every main and platform package of this release back from the registry at its exact version.
-            - Runs beside the release job and post-publish-verify; only the release announcement waits for it.
+            - Runs beside the release job and post-publish-verify; the announcement and final integrity check wait for it.
           JOB_SUMMARY_NEXT: Check the named package on npm; the publish already succeeded, so this is registry propagation.
         run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
 
@@ -4267,19 +4272,43 @@ jobs:
 
   # A release only wakes the reconciler. Never race another cut or a dev push for a landing branch (#17304).
   land-release-state:
-    needs: [release-metadata, release]
+    needs: [release-metadata, release, publish-main, publish-wrapper, publish-platform, registry-wait]
     if: >-
       always() &&
       github.repository == 'code-yeongyu/oh-my-openagent' &&
       inputs.prepared_release_sha != '' &&
-      inputs.lazycodex_only != true &&
+      (inputs.lazycodex_only != true || inputs.channel != 'beta') &&
+      inputs.dry_run != true &&
       needs.release.result == 'success'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
       actions: write
     steps:
+      - &download-readback
+        name: Download the hosted verification helper
+        if: &readback-condition >-
+          !cancelled() && needs.registry-wait.result == 'success' &&
+          (github.job == 'beta-alert' || inputs.channel != 'beta')
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ inputs.lazycodex_only && 'npm-main' || 'npm-wrapper' }}
+          path: ./readback
+      - &readback
+        name: Check npm integrity against the uploaded tarballs
+        id: readback
+        if: *readback-condition
+        env:
+          MAIN_INTEGRITY: ${{ needs.publish-main.outputs.integrity }}
+          WRAPPER_INTEGRITY: ${{ inputs.lazycodex_only && '[]' || needs.publish-wrapper.outputs.integrity }}
+          PLATFORM_INTEGRITY: ${{ (inputs.skip_platform || inputs.lazycodex_only) && '[]' || needs.publish-platform.outputs.integrity }}
+        run: |
+          set -euo pipefail
+          echo 'd5280ed02b98e0bb8e892ccce962246b53c4999d612af17e71fef5d2253b65a7  readback/release-npm-publish.sh' | sha256sum -c -
+          source 'readback/release-npm-publish.sh'
+          release_readback
       - name: Wake the release-state reconciler
+        if: inputs.lazycodex_only != true && (inputs.channel == 'beta' || steps.readback.outcome == 'success')
         id: wake
         env:
           GH_TOKEN: ${{ github.token }}
@@ -4288,7 +4317,7 @@ jobs:
         if: always()
         env:
           STATUS: ${{ job.status }}
-        run: echo "## Release-state reconciliation requested on dev — $STATUS" >> "$GITHUB_STEP_SUMMARY"
+        run: echo "## Release-state and npm checks ($STATUS)" >> "$GITHUB_STEP_SUMMARY"
 
   # Cancellation marks even an unstarted landing cancelled. The parent dispatches the child with the version
   # after pushing the tag, so the child can still report it if release-metadata was cancelled (#16720).
@@ -4547,7 +4576,7 @@ jobs:
   # #16984: a parent reports only when it failed or was cancelled before dispatch-provenance-safe-publish handed off to
   # its child; once that job succeeded, the child owns the outcome.
   beta-alert:
-    needs: [release-metadata, prepare-release-state, dispatch-provenance-safe-publish, release, publish-wrapper, post-publish-verify, installer-mirror-assets, installer-mirror, installer-mirror-beta]
+    needs: [registry-wait, publish-main, publish-platform, release-metadata, prepare-release-state, dispatch-provenance-safe-publish, release, publish-wrapper, post-publish-verify, installer-mirror-assets, installer-mirror, installer-mirror-beta]
     if: >-
       always() && github.event_name == 'workflow_dispatch' && inputs.channel == 'beta' && inputs.dry_run != true &&
       (inputs.prepared_release_sha != '' || ((failure() || cancelled()) && needs.dispatch-provenance-safe-publish.result != 'success'))
@@ -4561,6 +4590,9 @@ jobs:
       # beta-release status behind; the job's 5-minute timeout bounds these always() steps.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: always()
+
+      - *download-readback
+      - *readback
 
       # Status functions only work in if:, so the cancellation reaches the decision through this output.
       - name: Note a cancelled run
@@ -4580,7 +4612,7 @@ jobs:
           VERSION: ${{ needs.release-metadata.outputs.version }}
           RELEASE_RESULT: ${{ needs.release.result }}
           WRAPPER_RESULT: ${{ needs.publish-wrapper.result }}
-          VERIFY_RESULT: ${{ needs.post-publish-verify.result }}
+          VERIFY_RESULT: ${{ needs.post-publish-verify.result == 'success' && steps.readback.outcome != 'success' && 'failure' || needs.post-publish-verify.result }}
           ASSETS_RESULT: ${{ needs.installer-mirror-assets.result }}
           INSTALLER_RESULT: ${{ needs.installer-mirror.result }}
           CHANNEL_RESULT: ${{ needs.installer-mirror-beta.result }}

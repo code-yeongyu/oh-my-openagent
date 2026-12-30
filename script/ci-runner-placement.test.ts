@@ -505,6 +505,7 @@ const HOSTED_ALLOWED: Readonly<Record<string, string>> = {
   "publish-platform.yml/build-darwin ubuntu-24.04": RELEASE_FALLBACK,
   "publish-platform.yml/instabox-start-watch ubuntu-24.04": RELEASE_FALLBACK,
   "publish-platform.yml/pack-platform ubuntu-24.04": RELEASE_PACK,
+  "publish-platform.yml/standalone-ready ubuntu-24.04": RELEASE_FALLBACK,
   "publish-platform.yml/release-pool ubuntu-24.04": RELEASE_SELECTOR,
   "publish-platform.yml/verify-platform-upload ubuntu-24.04": RELEASE_DRY_RUN,
   "publish-platform.yml/desktop-engine ubuntu-22.04": PINNED_UBUNTU_2204,
