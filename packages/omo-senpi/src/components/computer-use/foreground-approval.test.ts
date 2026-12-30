@@ -392,6 +392,22 @@ describe("a message the user writes while the call they stopped is still ending"
     expect(user.told).toHaveLength(2)
   })
 
+  test("an engine that died with the screen may have taken the user's Escape with it: no new one asks before they write", async () => {
+    const user = subject()
+    user.refuses({ code: "COMPUTER_ENGINE_EXITED", disposition: { delivery: "delivery_uncertain", retry: "unsafe" } })
+    await user.answered(true)
+    user.exit()
+    user.refuses(undefined)
+    expect(await user.call()).toMatchObject({ failure: { code: "COMPUTER_NOT_ALLOWED", reason: "engine_lost" } })
+    // Work in a window goes on once the new engine has looked.
+    await user.call(look)
+    expect(await user.call(type("1"))).not.toHaveProperty("failure")
+    expect(user.asked).toHaveLength(1)
+    await user.runtime.userMessage()
+    await user.answered(true)
+    expect(user.asked).toHaveLength(2)
+  })
+
   test("is told as well when the user took the screen back without Escape", async () => {
     const user = subject()
     user.refuses({ code: "UserIntervened", reason: null })

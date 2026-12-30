@@ -1,7 +1,10 @@
 import { cancelled, NOT_SENT } from "@oh-my-opencode/omo-computer-sdk"
 
-/** How the user stopped the agent. The first ends with a message of theirs, the second only with `/computer on`. */
-export type Stop = "user_stopped" | "stop_key"
+/**
+ * Why nothing goes on without the user. The first two end with a message of theirs, the third only with `/computer on`.
+ * An engine that was lost while it had the screen may have taken the user's stop with it.
+ */
+export type Stop = "user_stopped" | "engine_lost" | "stop_key"
 /** Why the user's answer is a no: they said it, or gave no answer, or they stopped the agent. */
 export type Refusal = "declined" | Stop
 export type Answer = "approved" | Refusal
@@ -36,7 +39,8 @@ export class RunQuestion {
 
   get #stop(): Stop | undefined {
     if (this.#stops.has("stop_key")) return "stop_key"
-    return this.#stops.has("user_stopped") ? "user_stopped" : undefined
+    if (this.#stops.has("user_stopped")) return "user_stopped"
+    return this.#stops.has("engine_lost") ? "engine_lost" : undefined
   }
 
   /** The answer of this run, asked for when there is none. A caller that gives up rejects as cancelled. */
@@ -92,6 +96,7 @@ export class RunQuestion {
   /** The user wrote: what they refused may be asked again. What they approved stays, and so does the stop key. */
   reopen(): void {
     this.#stops.delete("user_stopped")
+    this.#stops.delete("engine_lost")
     if (!this.isApproved) this.#answer = undefined
   }
 }

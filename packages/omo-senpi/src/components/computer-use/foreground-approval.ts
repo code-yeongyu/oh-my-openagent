@@ -5,6 +5,7 @@ import type { UserQuestion } from "./confirm-question"
 import { quotedName } from "./foreign-name"
 import { ComputerNotAllowed } from "./run-approvals"
 import { RunQuestion, type Stop } from "./run-question"
+import { type CallReceipt, screenStopOf } from "./user-stop"
 
 type Engine = Pick<ChildEngine, "appInFront" | "grantForeground">
 
@@ -80,6 +81,12 @@ export class ForegroundApproval {
   stop(why: Stop): void {
     this.end()
     this.#question.stop(why)
+  }
+
+  /** The answer to an approved call: some end the use of the screen. */
+  see(receipt: CallReceipt): void {
+    const why = screenStopOf(receipt)
+    if (why !== undefined) this.stop(why)
   }
 
   liftStop(): void {

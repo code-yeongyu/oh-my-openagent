@@ -28,7 +28,7 @@ import { RunApprovals } from "./run-approvals"
 import type { Stop } from "./run-question"
 import { watchForStop } from "./stop-watch"
 import { UserRequests } from "./user-requests"
-import { type CallReceipt, explained, RefusalNotices, stopOf, tookScreenBack } from "./user-stop"
+import { type CallReceipt, explained, RefusalNotices, stopOf } from "./user-stop"
 
 /** What one binding call may return, less the bridge's own envelope: it refuses more, and the receipt with it. */
 const MAX_RESULT_BYTES = 1024 * 1024 - 4096
@@ -261,7 +261,7 @@ export function createComputerEvalRuntime(
         usedForeground = mayUseForeground(receipt)
         const stop = stopOf(receipt)
         if (stop !== undefined) stopAll(stop)
-        else if (needs.foreground && tookScreenBack(receipt)) screen.stop("user_stopped")
+        else if (needs.foreground) screen.see(receipt)
         return answered(receipt)
       } catch (error) {
         const receipt = failedReceipt(error)
