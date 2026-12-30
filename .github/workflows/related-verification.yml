@@ -1,0 +1,181 @@
+name: Related test verification
+on:
+  pull_request:
+    types: [opened]
+    branches: [qa/related-18218-base]
+permissions:
+  contents: read
+
+env:
+  # actions/cache gives up on a stalled cache segment after this many minutes and the job continues without the cache.
+  # The default (10) outlasts the 3-4 minute budgets of typecheck and build: a release-ci build on InstaBox timed out
+  # in a stalled restore (run 49234943935) while every other restore that day took 0-41 s (#16412).
+  SEGMENT_DOWNLOAD_TIMEOUT_MINS: "1"
+  # A stalled download fails within a minute and the caller's retry runs, instead of holding the job until its
+  # timeout: git (actions/checkout, the shared-skill submodules) and npm otherwise wait on a dead connection for
+  # 10 minutes or more (dev push run 49275308210, #16412). script/ci-job-timeouts.test.ts requires these keys.
+  GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+  GIT_HTTP_LOW_SPEED_TIME: "60"
+  npm_config_fetch_timeout: "60000"
+  npm_config_fetch_retries: "3"
+
+jobs:
+  ci-mode:
+    if: github.event.pull_request.draft && github.event.pull_request.head.repo.full_name == github.repository && github.actor == 'doribot-ai'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      generated_release_push: ${{ steps.classify.outputs.generated_release_push }}
+      web_only: ${{ steps.classify.outputs.web_only }}
+      run_heavy: ${{ steps.classify.outputs.run_heavy }}
+      full_matrix: ${{ steps.classify.outputs.full_matrix }}
+      # The selected flags include related tests. The matrix flags start the complete suites.
+      macos_selected: ${{ steps.classify.outputs.macos_selected }}
+      windows_selected: ${{ steps.classify.outputs.windows_selected }}
+      macos_tests: ${{ steps.classify.outputs.macos_tests }}
+      windows_tests: ${{ steps.classify.outputs.windows_tests }}
+      # The OS legs separately (#16737): a pull request runs macOS only for a change that can behave differently there,
+      # and Windows only for one that can behave differently there (script/ci-platform-rules.mjs). Every push and
+      # dispatch that runs the full matrix sets both.
+      macos_matrix: ${{ steps.classify.outputs.macos_matrix }}
+      windows_matrix: ${{ steps.classify.outputs.windows_matrix }}
+      runtime_touching: ${{ steps.classify.outputs.runtime_touching }}
+      run_tests: ${{ steps.classify.outputs.run_tests }}
+      web_doc_tests: ${{ steps.classify.outputs.web_doc_tests }}
+    steps:
+      # Full history for the base diff and merge-base, but no historical file contents: a full clone (~1 GB) took 65 s
+      # (median of 12 runs, 2026-12-14) on the serial path every other job waits on. The diff reads trees; the few
+      # blobs a step reads at an old commit (the temp-leak list at the merge base) are fetched on demand (#16412).
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          filter: blob:none
+
+      - name: Classify CI mode
+        id: classify
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+          HEAD_COMMIT_MESSAGE: ${{ github.event.head_commit.message || '' }}
+          PLATFORM_RUN: "false"
+        run: |
+          set -euo pipefail
+
+          PATHS_FILE="$RUNNER_TEMP/ci-changed-paths"
+          DIFF_AVAILABLE=true
+          if [ -z "$BASE_SHA" ] ||
+             [ "$BASE_SHA" = "0000000000000000000000000000000000000000" ] ||
+             ! git cat-file -e "${BASE_SHA}^{commit}" 2>/dev/null ||
+             ! git diff --name-only -z "$BASE_SHA" "$GITHUB_SHA" > "$PATHS_FILE"; then
+            DIFF_AVAILABLE=false
+            : > "$PATHS_FILE"
+          fi
+
+          MERGE_PARENTS="$(git show -s --format=%P "$GITHUB_SHA" | wc -w)"
+          MODE_JSON="$(node script/ci-fast-path.mjs \
+            --related-tests true \
+            --event "$GITHUB_EVENT_NAME" \
+            --ref "$GITHUB_REF" \
+            --platform-run "$PLATFORM_RUN" \
+            --message "$HEAD_COMMIT_MESSAGE" \
+            --diff-available "$DIFF_AVAILABLE" \
+            --merge-parents "$MERGE_PARENTS" \
+            < "$PATHS_FILE")"
+
+          jq -r '"generated_release_push=\(.generatedReleasePush)"' <<< "$MODE_JSON" >> "$GITHUB_OUTPUT"
+          jq -r '"web_only=\(.webOnly)"' <<< "$MODE_JSON" >> "$GITHUB_OUTPUT"
+          jq -r '"run_heavy=\(.runHeavy)"' <<< "$MODE_JSON" >> "$GITHUB_OUTPUT"
+          jq -r '"full_matrix=\(.fullMatrix)"' <<< "$MODE_JSON" >> "$GITHUB_OUTPUT"
+          jq -r '"macos_selected=\(.macosMatrix)"' <<< "$MODE_JSON" >> "$GITHUB_OUTPUT"
+          jq -r '"macos_matrix=\(.macosMatrix and (.platformTests.macos == null))"' <<< "$MODE_JSON" >> "$GITHUB_OUTPUT"
+          jq -r '"macos_tests=\(.platformTests.macos|tojson)"' <<< "$MODE_JSON" >> "$GITHUB_OUTPUT"
+          jq -r '"windows_selected=\(.windowsMatrix)"' <<< "$MODE_JSON" >> "$GITHUB_OUTPUT"
+          jq -r '"windows_matrix=\(.windowsMatrix and (.platformTests.windows == null))"' <<< "$MODE_JSON" >> "$GITHUB_OUTPUT"
+          jq -r '"windows_tests=\(.platformTests.windows|tojson)"' <<< "$MODE_JSON" >> "$GITHUB_OUTPUT"
+          jq -r '"run_tests=\(.runTests)"' <<< "$MODE_JSON" >> "$GITHUB_OUTPUT"
+          jq -r '"runtime_touching=\(.runtimeTouching)"' <<< "$MODE_JSON" >> "$GITHUB_OUTPUT"
+          jq -r '"web_doc_tests=\(.webDocTests)"' <<< "$MODE_JSON" >> "$GITHUB_OUTPUT"
+          jq . <<< "$MODE_JSON"
+
+      - name: Assert both plans select only the changed test
+        shell: bash
+        env:
+          MAC: ${{ steps.classify.outputs.macos_tests }}
+          WIN: ${{ steps.classify.outputs.windows_tests }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          expected=$(git diff --name-only "$BASE" HEAD | jq -Rsc 'split("\n")[:-1]')
+          [[ "$MAC" == "$expected" && "$WIN" == "$expected" ]]
+          echo "$expected" >> "$GITHUB_STEP_SUMMARY"
+
+  native-binary-parity:
+    needs: ci-mode
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-15
+            target: darwin-arm64
+            rust-target: aarch64-apple-darwin
+            binary: omo-darwin-arm64
+            compare-npm: true
+          - os: windows-latest
+            target: windows-x64
+            rust-target: x86_64-pc-windows-msvc
+            binary: omo-windows-x64.exe
+            compare-npm: false
+    env:
+      PLATFORM_TESTS: ${{ needs.ci-mode.outputs[matrix.os == 'macos-15' && 'macos_tests' || 'windows_tests'] }}
+      FULL_SUITE: ${{ matrix.os == 'macos-15' && needs.ci-mode.outputs.macos_matrix == 'true' || matrix.os == 'windows-latest' && needs.ci-mode.outputs.windows_matrix == 'true' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: runner.os != 'Linux'
+        with:
+          node-version: "24"
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        if: runner.os != 'Linux'
+        with:
+          bun-version: "1.5.0"
+
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: runner.os != 'Linux'
+        with:
+          path: ~/.bun/install/cache
+          key: ${{ runner.os }}-bun-1.5.0-${{ hashFiles('bun.lock') }}
+
+      - name: Install dependencies
+        if: runner.os != 'Linux'
+        # Root prepare builds the plugin payloads used by tests outside their packages too.
+        run: bun install --frozen-lockfile
+
+      - name: Check platform scope
+        shell: bash
+        run: |
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            [[ "$GITHUB_EVENT_NAME" == pull_request && "$FULL_SUITE" == false && "$PLATFORM_TESTS" == null ]]
+          elif [[ "$FULL_SUITE" == true ]]; then
+            [[ "$PLATFORM_TESTS" == null ]]
+          else
+            [[ "$GITHUB_EVENT_NAME" == pull_request && "$FULL_SUITE" == false && -n "$PLATFORM_TESTS" && "$PLATFORM_TESTS" != null ]]
+            bun run script/remove-stale-self-package-tests.ts
+          fi
+
+      # Use the default shell (PowerShell on Windows) so native tar handles drive letters as in the full shards.
+      - name: Run related PR tests
+        if: runner.os != 'Linux' && env.FULL_SUITE == 'false'
+        env:
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
+        run: node script/ci-fast-path.mjs run-related
+
+      - name: Verify related test execution
+        shell: bash
+        run: |
+          [[ "$FULL_SUITE" == false && "$PLATFORM_TESTS" != null ]]
+          test -f packages/omo-senpi/plugin/skills/ast-grep/SKILL.md
+          echo "$RUNNER_OS passed $PLATFORM_TESTS" >> "$GITHUB_STEP_SUMMARY"
