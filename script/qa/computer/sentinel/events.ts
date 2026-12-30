@@ -1,7 +1,7 @@
 // The wire format between the native recorder/typist and the driver: one JSON object per line, `t` in milliseconds
 // on the host's monotonic uptime clock shared by every helper process.
 
-import { type ConsoleFacts, isConsoleFacts } from "./console.ts"
+import { type ConsoleLoss, isConsoleFacts, isMayBeDown } from "./console.ts"
 
 export const SIGNALS = [
   "key_focus",
@@ -72,7 +72,7 @@ export type SentinelEvent = { readonly t: number } & (
     }
   | { readonly kind: "leak"; readonly what: "key" | "mouse" }
   // A helper refused to post `input` because its login session did not hold the console; it posts nothing afterwards.
-  | { readonly kind: "console_lost"; readonly input: string; readonly console: ConsoleFacts }
+  | ({ readonly kind: "console_lost" } & ConsoleLoss)
 )
 
 type Check = (value: unknown) => boolean
@@ -133,7 +133,7 @@ const SHAPES: Readonly<Record<SentinelEvent["kind"], Readonly<Record<string, Che
   },
   observer_late: { origin: oneOf("arm", "launch", "activation"), pid: num, attempts: num, regular: bool, since: num },
   leak: { what: oneOf("key", "mouse") },
-  console_lost: { input: str, console: isConsoleFacts },
+  console_lost: { input: str, console: isConsoleFacts, mayBeDown: isMayBeDown },
 }
 
 const isKind = (kind: unknown): kind is SentinelEvent["kind"] => typeof kind === "string" && Object.hasOwn(SHAPES, kind)

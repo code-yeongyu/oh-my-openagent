@@ -10,6 +10,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 
 import { buildHelpers } from "./macos/build.ts"
+import { restingDisplay } from "./macos/hidden-space.ts"
 import { runSelfTest } from "./macos/selftest.ts"
 import { receiptsOf } from "./macos/session.ts"
 import { ensureSecondSpace } from "./macos/spaces.ts"
@@ -89,6 +90,7 @@ async function main(argv: readonly string[]): Promise<number> {
       windowMs: cli.windowMs,
       calibrationTrials: cli.calibrationTrials,
       setUpSpaces: ensureSecondSpace,
+      display: restingDisplay(),
       latencyFile: cli.latencyFile ?? join(runDir, "latency-macos.json"),
       ...(cli.drop === undefined ? {} : { drop: cli.drop }),
     })

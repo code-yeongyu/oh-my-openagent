@@ -37,20 +37,29 @@ struct ConsoleState {
 /// gets the console back.
 enum ConsoleInput {
   private static var lost = false
+  // Pressed by this process and not released by it. Off the console a release is refused too: it would reach the other
+  // session. So the refusal names what may still be down here.
+  private static var pressed: [String] = []
 
   static func allowed(_ input: String) -> Bool {
     if lost { return false }
     let state = ConsoleState.current()
     if state.mayPost { return true }
     lost = true
-    emit(["kind": "console_lost", "input": input, "console": state.fields])
+    emit(["kind": "console_lost", "input": input, "console": state.fields, "mayBeDown": pressed])
     return false
   }
 
+  /// `down` says whether the event presses (true) or releases (false) its key or button; a pointer move does neither.
   @discardableResult
-  static func post(_ event: CGEvent?, _ input: String) -> Bool {
+  static func post(_ event: CGEvent?, _ input: String, down: Bool? = nil) -> Bool {
     guard allowed(input) else { return false }
-    event?.post(tap: .cghidEventTap)
+    guard let event else { return true }
+    event.post(tap: .cghidEventTap)
+    guard let down else { return true }
+    let name = input == "key" ? "key \(event.getIntegerValueField(.keyboardEventKeycode))" : "left mouse button"
+    pressed.removeAll { $0 == name }
+    if down { pressed.append(name) }
     return true
   }
 
