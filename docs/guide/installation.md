@@ -1017,7 +1017,7 @@ The main plugin can also opt out through config:
 }
 ```
 
-See [Privacy Policy](../legal/privacy-policy.md) and [Terms of Service](../legal/terms-of-service.md).
+See [Privacy Policy](../legal/privacy-policy.md) and [Terms of Service](https://omo.dev/terms).
 
 ## Uninstall
 
