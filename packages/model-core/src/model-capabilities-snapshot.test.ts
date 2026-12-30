@@ -4,6 +4,7 @@ import {
   buildModelCapabilitiesSnapshotFromModelsDev,
   fetchModelCapabilitiesSnapshot,
 } from "./model-capabilities-snapshot"
+import { getModelCapabilities } from "./model-capabilities"
 
 describe("model-capabilities-snapshot", () => {
   test("builds a normalized snapshot from models.dev provider data", () => {
@@ -113,5 +114,33 @@ describe("model-capabilities-snapshot", () => {
 
     expect(snapshot.sourceUrl).toBe(sourceUrl)
     expect(snapshot.models["gpt-5.4"]?.limit?.output).toBe(128_000)
+  })
+  test("#given two providers listing one model id with different limits #when each provider is looked up #then it gets its own entry and an unknown provider keeps the bare fallback", () => {
+    // given
+    const snapshot = buildModelCapabilitiesSnapshotFromModelsDev({
+      "provider-a": {
+        models: { "shared-model": { id: "shared-model", limit: { context: 128_000, output: 8_000 } } },
+      },
+      "provider-b": {
+        models: { "shared-model": { id: "shared-model", limit: { context: 1_000_000, output: 64_000 } } },
+      },
+    })
+
+    // when
+    const a = getModelCapabilities({ providerID: "provider-a", modelID: "shared-model", bundledSnapshot: snapshot })
+    const b = getModelCapabilities({ providerID: "provider-b", modelID: "shared-model", bundledSnapshot: snapshot })
+    const unknown = getModelCapabilities({
+      providerID: "provider-c",
+      modelID: "shared-model",
+      bundledSnapshot: snapshot,
+    })
+
+    // then
+    expect(a.contextWindow).toBe(128_000)
+    expect(a.maxOutputTokens).toBe(8_000)
+    expect(b.contextWindow).toBe(1_000_000)
+    expect(b.maxOutputTokens).toBe(64_000)
+    expect(unknown.contextWindow).toBe(snapshot.models["shared-model"]?.limit?.context)
+    expect(snapshot.models["provider-a/shared-model"]?.limit?.context).toBe(128_000)
   })
 })

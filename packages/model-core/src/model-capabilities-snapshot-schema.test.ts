@@ -25,7 +25,10 @@ function unknownKeys(record: Record<string, unknown>, allowed: ReadonlySet<strin
 function entryIssues(key: string, entry: unknown): string[] {
   if (!isRecord(entry)) return [`${key}: entry is not an object`]
   const issues = unknownKeys(entry, ENTRY_FIELDS).map((field) => `${key}: unknown field ${field}`)
-  if (typeof entry.id !== "string" || entry.id.toLowerCase() !== key) issues.push(`${key}: key is not id.toLowerCase()`)
+  // A key is the bare id, or a provider-qualified `<provider>/<id>` for a provider whose entry
+  // differs from the bare one (#17939); either way it ends with the lowercased id.
+  if (typeof entry.id !== "string" || (entry.id.toLowerCase() !== key && !key.endsWith(`/${entry.id.toLowerCase()}`)))
+    issues.push(`${key}: key is not id.toLowerCase()`)
   if ("family" in entry && (typeof entry.family !== "string" || entry.family === ""))
     issues.push(`${key}: family is not a non-empty string`)
   for (const field of BOOLEAN_FIELDS)
