@@ -21,29 +21,36 @@ has_ticket() {
 
 started="$(date +%s)"
 waited() { echo $(( $(date +%s) - started )); }
-for file in "$@"; do
-  ticket=missing
-  attempt=1
-  while :; do
+files=("$@")
+declare -a ticket attempts
+for index in "${!files[@]}"; do
+  ticket[$index]=missing
+  attempts[$index]=1
+done
+while ((${#files[@]})); do
+  for index in "${!files[@]}"; do
+    file="${files[$index]}"
     accepted=true
     assessment="$(spctl --assess -vvv --type open --context context:primary-signature "$file" 2>&1)" || accepted=false
     echo "$assessment"
     if [ "$accepted" = true ] && grep -qxF "source=Notarized Developer ID" <<<"$assessment"; then
-      echo "Gatekeeper accepts ${file} as notarized (attempt ${attempt})"
-      break
+      echo "Gatekeeper accepts ${file} as notarized (attempt ${attempts[$index]})"
+      unset 'files[index]' 'ticket[index]' 'attempts[index]'
+      continue
     fi
     if [ "$accepted" = false ] && grep -qxF "source=Unnotarized Developer ID" <<<"$assessment"; then
-      if [ "$ticket" = missing ] && has_ticket "$file"; then ticket=issued; fi
+      if [ "${ticket[$index]}" = missing ] && has_ticket "$file"; then ticket[$index]=issued; fi
       seconds="$(waited)"
       if [ "$seconds" -lt "${GATEKEEPER_TIMEOUT_SECONDS:-600}" ] \
-        && { [ "$ticket" = issued ] || [ "$seconds" -lt "${GATEKEEPER_TICKET_SECONDS:-0}" ]; }; then
-        echo "Gatekeeper has not seen the notarization ticket for ${file} yet (attempt ${attempt}, ticket ${ticket}); asking again" >&2
-        attempt=$((attempt + 1))
-        sleep "${GATEKEEPER_POLL_SECONDS:-20}"
+        && { [ "${ticket[$index]}" = issued ] || [ "$seconds" -lt "${GATEKEEPER_TICKET_SECONDS:-0}" ]; }; then
+        echo "Gatekeeper has not seen the notarization ticket for ${file} yet (attempt ${attempts[$index]}, ticket ${ticket[$index]}); asking again" >&2
+        attempts[$index]=$((attempts[$index] + 1))
         continue
       fi
     fi
-    echo "::error::Gatekeeper does not accept ${file} as notarized Developer ID (attempt ${attempt}, ticket ${ticket})" >&2
+    echo "::error::Gatekeeper does not accept ${file} as notarized Developer ID (attempt ${attempts[$index]}, ticket ${ticket[$index]})" >&2
     exit 1
   done
+  ((${#files[@]})) || break
+  sleep "${GATEKEEPER_POLL_SECONDS:-20}"
 done

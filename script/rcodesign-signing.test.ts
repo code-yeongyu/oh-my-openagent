@@ -280,7 +280,7 @@ describe("macos-signing-canary.yml", () => {
       names.indexOf("Check signatures, requirement and Gatekeeper on macOS"),
     )
     const check = verify.steps.find((step) => step.name === "Check signatures, requirement and Gatekeeper on macOS")
-    expect(check?.run).toContain('bash .github/scripts/await-gatekeeper.sh "$file"')
+    expect(check?.run).toContain('bash .github/scripts/await-gatekeeper.sh "${files[@]}"')
     expect(check?.run).toContain("keychain-helper-release.ts verify")
   })
 })

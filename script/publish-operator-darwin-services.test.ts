@@ -1,6 +1,10 @@
 /// <reference types="bun-types" />
 
 import { describe, expect, test } from "bun:test"
+import { spawnSync } from "node:child_process"
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 import { roleLookup, TICKET_URL, ticketLookup } from "../.github/workflows/operator-darwin-services.ts"
 
 /**
@@ -23,6 +27,38 @@ const outcome = (promise: Promise<unknown>) =>
     (value) => `RESOLVED ${String(value)}`,
     (error: Error) => `${error.constructor.name}: ${error.message}`,
   )
+
+const runTicketProgram = (hash: string, mode: string) => {
+  const root = mkdtempSync(join(tmpdir(), "notarization-ticket-program-"))
+  const preload = join(root, "preload.mjs")
+  const marker = join(root, "fetch-called")
+  writeFileSync(
+    preload,
+    `globalThis.fetch = async () => {
+  await Bun.write(${JSON.stringify(marker)}, "called")
+  const mode = process.env.TICKET_MODE
+  if (mode === "broken") return new Response("<html>", { status: 200 })
+  if (mode === "not-found") return new Response(JSON.stringify({ records: [{ recordName: "2/2/${CDHASH}", serverErrorCode: "NOT_FOUND" }] }), { status: 200 })
+  if (mode === "missing") return new Response(JSON.stringify({ records: [{ recordName: "2/2/${CDHASH}", fields: {} }] }), { status: 200 })
+  return new Response(JSON.stringify({ records: [{ recordName: "2/2/${CDHASH}", fields: { signedTicket: { value: "AAAA" } } }] }), { status: 200 })
+}
+`,
+  )
+  const result = spawnSync(
+    "bun",
+    ["--preload", preload, ".github/scripts/notarization-ticket.ts", hash],
+    { cwd: join(import.meta.dir, ".."), env: { ...process.env, TICKET_MODE: mode }, encoding: "utf8" },
+  )
+  const fetched = (() => {
+    try {
+      return readFileSync(marker, "utf8")
+    } catch {
+      return ""
+    }
+  })()
+  rmSync(root, { recursive: true, force: true })
+  return { status: result.status, fetched, stderr: result.stderr }
+}
 
 describe("Apple notarization ticket lookup", () => {
   test("asks for 2/2/<cdhash> and accepts a signed ticket for that record", async () => {
@@ -84,6 +120,23 @@ describe("Apple notarization ticket lookup", () => {
       expect(await outcome(ticketLookup(fetcher(reply))(CDHASH))).toBe(`Refusal: ${reason}`)
     })
   }
+})
+
+describe("notarization-ticket.ts program boundary", () => {
+  test("uses the real Bun program and accepts only a signed ticket record", () => {
+    expect(runTicketProgram(CDHASH, "ticket").status).toBe(0)
+    expect(runTicketProgram(CDHASH, "not-found").status).toBe(1)
+    expect(runTicketProgram(CDHASH, "missing").status).toBe(1)
+    expect(runTicketProgram(CDHASH, "broken").status).not.toBe(0)
+  })
+
+  test("rejects malformed hashes before calling fetch", () => {
+    for (const hash of ["", "1".repeat(39), CDHASH.toUpperCase()]) {
+      const result = runTicketProgram(hash, "ticket")
+      expect(result.status).not.toBe(0)
+      expect(result.fetched).toBe("")
+    }
+  })
 })
 
 describe("Apple notarization ticket lookup bound", () => {

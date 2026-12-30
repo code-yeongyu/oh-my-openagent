@@ -148,7 +148,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          sparse-checkout: .github/scripts/shipped-runner-guard.mjs
+          sparse-checkout: |
+            .github/scripts/shipped-runner-guard.mjs
+            .github/scripts/read-release-jobs.mjs
           sparse-checkout-cone-mode: false
       - name: Check release runner assignments
         env:
@@ -160,10 +162,10 @@ jobs:
           run="repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
           prior=()
           if (( GITHUB_RUN_ATTEMPT > 1 )); then
-            gh api --paginate --slurp "$run/jobs?filter=all&per_page=100" > "$RUNNER_TEMP/attempts.json"
+            node .github/scripts/read-release-jobs.mjs "$run/jobs?filter=all&per_page=100" > "$RUNNER_TEMP/attempts.json"
             prior=("$RUNNER_TEMP/attempts.json")
           fi
-          gh api --paginate --slurp "$run/attempts/$GITHUB_RUN_ATTEMPT/jobs?per_page=100" |
+          node .github/scripts/read-release-jobs.mjs "$run/attempts/$GITHUB_RUN_ATTEMPT/jobs?per_page=100" |
             node .github/scripts/shipped-runner-guard.mjs main "${prior[@]}"
       - name: Write job summary
         if: always()

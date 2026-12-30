@@ -117,6 +117,7 @@ jobs:
           persist-credentials: false
           sparse-checkout: |
             .github/scripts/shipped-runner-guard.mjs
+            .github/scripts/read-release-jobs.mjs
             .github/scripts/release-artifacts.mjs
           sparse-checkout-cone-mode: false
       - name: Check release runner assignments
@@ -128,10 +129,10 @@ jobs:
           run="repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
           prior=()
           if (( GITHUB_RUN_ATTEMPT > 1 )); then
-            gh api --paginate --slurp "$run/jobs?filter=all&per_page=100" > "$RUNNER_TEMP/attempts.json"
+            node .github/scripts/read-release-jobs.mjs "$run/jobs?filter=all&per_page=100" > "$RUNNER_TEMP/attempts.json"
             prior=("$RUNNER_TEMP/attempts.json")
           fi
-          gh api --paginate --slurp "$run/attempts/$GITHUB_RUN_ATTEMPT/jobs?per_page=100" |
+          node .github/scripts/read-release-jobs.mjs "$run/attempts/$GITHUB_RUN_ATTEMPT/jobs?per_page=100" |
             node .github/scripts/shipped-runner-guard.mjs platform "${prior[@]}"
       - name: Collect release asset IDs and digests
         id: assets
@@ -2221,12 +2222,18 @@ jobs:
         run: |
           set -euo pipefail
           shopt -s nullglob
+          files=()
           for file in .omo/release-binaries/omo-darwin-* .omo/desktop-engine-assets/senpi-desktop-engine-*; do
             codesign --verify --strict --verbose=2 "$file"
             codesign -dv --verbose=2 "$file" 2>&1 | grep -E '^(Identifier|TeamIdentifier|Timestamp|Runtime Version)='
-            # The notarization ticket can reach Gatekeeper minutes after the signing job.
-            if [ "${MACOS_SIGNING_REQUIRED:-}" = true ]; then bash .github/scripts/await-gatekeeper.sh "$file"; fi
+            files+=("$file")
           done
+          # The notarization ticket can reach Gatekeeper minutes after the signing job.
+          if [ "${MACOS_SIGNING_REQUIRED:-}" != true ] || ((${#files[@]} == 0)); then
+            echo "::error::No signed Darwin files were available for Gatekeeper verification" >&2
+            exit 1
+          fi
+          bash .github/scripts/await-gatekeeper.sh "${files[@]}"
         env:
           MACOS_SIGNING_REQUIRED: "true"
 

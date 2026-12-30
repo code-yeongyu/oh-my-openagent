@@ -62,9 +62,15 @@ function jobs(pages) {
     if (!Array.isArray(page.jobs)) throw Error("Missing jobs")
     return page.jobs
   })
-  if (!read.length || pages.some((page) => page.total_count !== read.length))
-    throw Error("Incomplete job list: read " + read.length + " of " + pages.map((page) => page.total_count).join(", "))
-  return read
+  const unique = new Map()
+  for (const job of read) {
+    if (!Number.isSafeInteger(job.id) || job.id <= 0)
+      throw Error("Unreadable job list: every job needs a positive integer id")
+    unique.set(job.id, job)
+  }
+  if (!unique.size || pages.some((page) => page.total_count !== unique.size))
+    throw Error("Incomplete job list: read " + unique.size + " of " + pages.map((page) => page.total_count).join(", "))
+  return [...unique.values()]
 }
 
 function key(job) {
@@ -73,6 +79,8 @@ function key(job) {
 
 function check(job, previous) {
   const name = key(job)
+  if (/^(build|build-darwin|desktop-engine) \(.+\)$/.test(name) && !matrix.includes(name))
+    throw Error("Unknown platform matrix row " + name)
   if (!shipped.has(name) || job.conclusion === "skipped" || job.status === "queued" || job.status === "waiting") return
   if (
     job.run_id !== run ||

@@ -210,6 +210,24 @@ describe("Gatekeeper check after notarization", () => {
     }
   })
 
+  posixBashTest("asks all files first and repeats only the file still open", () => {
+    const { root, env, binary } = notarySandbox([], [NOT_YET, NOTARIZED, NOTARIZED], [TICKET])
+    const second = join(root, "omo-darwin-x64")
+    writeFileSync(second, "binary-x64")
+    try {
+      const result = spawnSync("bash", [join(root, ".github", "scripts", "await-gatekeeper.sh"), binary, second], {
+        cwd: root,
+        env: { ...env, GATEKEEPER_POLL_SECONDS: "0" },
+        encoding: "utf8",
+      })
+      expect(result.status, result.stderr).toBe(0)
+      expect(spctlCalls(root)).toBe(3)
+      expect(result.stdout.match(/Gatekeeper accepts/g)).toHaveLength(2)
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
   posixBashTest("fails when the ticket never arrives within the window", () => {
     // given - a clock that advances one second per `date +%s` read, so the window is counted in polls, not in
     // wall-clock time: a 1 s real window with a 0.2 s poll held one poll or several depending on where the
@@ -252,6 +270,21 @@ if [ "$1" = "+%s" ]; then now=$(cat "${clock}"); echo $((now + 1)) > "${clock}";
 
 // The release checks its signed files on another Mac, minutes after the signing job (run 52735590950).
 describe("await-gatekeeper.sh on its own", () => {
+  posixBashTest("fails when no signed file is supplied", () => {
+    const { root, env } = sandbox()
+    try {
+      const result = spawnSync("bash", [join(root, ".github", "scripts", "await-gatekeeper.sh")], {
+        cwd: root,
+        env,
+        encoding: "utf8",
+      })
+      expect(result.status).toBe(1)
+      expect(result.stderr).toContain("needs a signed file")
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
   function run(spctlAnswers: readonly string[], ticketAnswers: readonly string[], more: NodeJS.ProcessEnv = {}, stopped = false) {
     const { root, env, binary } = notarySandbox([], spctlAnswers, ticketAnswers)
     if (stopped) {
@@ -279,6 +312,8 @@ describe("await-gatekeeper.sh on its own", () => {
     ["Apple has no ticket", [NOT_YET, NOTARIZED], [NO_TICKET], {}],
     ["codesign fails although it prints a hash", [NOT_YET, NOTARIZED], [TICKET], { CODESIGN_EXIT: "1" }],
     ["Gatekeeper gives any other answer", ["3 source=no usable signature", NOTARIZED], [TICKET], {}],
+    ["Gatekeeper exits successfully but says the ticket is not visible", ["0 source=Unnotarized Developer ID", NOTARIZED], [TICKET], {}],
+    ["Gatekeeper gives an inexact unnotarized source", ["3 source=Unnotarized Developer ID (other)", NOTARIZED], [TICKET], {}],
     ["spctl says notarized but does not end with 0", ["3 source=Notarized Developer ID", NOTARIZED], [TICKET], {}],
     ["the source only begins like the good one", ["0 source=Notarized Developer ID (other)", NOTARIZED], [TICKET], {}],
   ] as const)
@@ -295,6 +330,31 @@ describe("await-gatekeeper.sh on its own", () => {
     expect(result.status).toBe(1)
     expect(result.asked).toBe(1)
     expect(run([NOT_YET, NOTARIZED], [TICKET], { GATEKEEPER_TIMEOUT_SECONDS: "30", LOOKUP_SECONDS: "29" }, true).status).toBe(0)
+  })
+
+  posixBashTest("shares one timeout clock across files and includes each ticket lookup", () => {
+    const { root, env, binary } = notarySandbox([], [NOT_YET, NOTARIZED, NOT_YET, NOTARIZED], [TICKET])
+    const second = join(root, "omo-darwin-x64")
+    writeFileSync(second, "binary-x64")
+    writeFileSync(join(root, "clock"), "1000\n")
+    writeFileSync(
+      join(root, "bin", "date"),
+      `#!/usr/bin/env bash
+if [ "$1" = "+%s" ]; then now=$(cat "${join(root, "clock")}"); echo $((now + 1)) > "${join(root, "clock")}"; echo "$now"; else exec /bin/date "$@"; fi
+`,
+    )
+    chmodSync(join(root, "bin", "date"), 0o755)
+    try {
+      const result = spawnSync("bash", [join(root, ".github", "scripts", "await-gatekeeper.sh"), binary, second], {
+        cwd: root,
+        env: { ...env, GATEKEEPER_TIMEOUT_SECONDS: "4", GATEKEEPER_POLL_SECONDS: "0", LOOKUP_SECONDS: "2" },
+        encoding: "utf8",
+      })
+      expect(result.status).toBe(1)
+      expect(spctlCalls(root)).toBe(3)
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
   })
 
   posixBashTest("fails when the window is over", () => {
