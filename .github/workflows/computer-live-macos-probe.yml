@@ -1,56 +1,38 @@
-# On this branch only, never for dev: the stop key over and over, a rehearsal of the one-Escape check, and its programs.
+# On this branch only, never for dev: the folder a person gets, marked as downloaded, run with its one line.
 name: Computer live macOS probe
 on:
   workflow_dispatch:
 permissions:
   contents: read
+  actions: read
 jobs:
-  stop:
-    name: stop key (${{ matrix.os }})
+  person:
+    name: one line (${{ matrix.os }})
     strategy:
       fail-fast: false
       matrix:
         os: [macos-15, macos-26]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 40
-    env:
-      OMO_COMPUTER_QA_SESSION: "1"
-      CARGO_INCREMENTAL: "0"
-      MACOSX_DEPLOYMENT_TARGET: "14.0"
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Build the programs
-        shell: bash
-        run: |
-          set -euo pipefail
-          test "$RUNNER_ENVIRONMENT" = github-hosted
-          mkdir -p kit
-          cargo build --release --locked -p omo-computer-backend-macos --example input_guard_live
-          cp target/release/examples/input_guard_live kit/
-          xcrun swiftc -parse-as-library -target arm64-apple-macos14.0 -o kit/fixture script/qa/computer/probes/hosted-macos-guard-fixture.swift
-          xcrun clang -fobjc-arc -O2 -mmacosx-version-min=14.0 -framework AppKit -framework QuartzCore \
-            crates/omo-computer-backend-macos/native/omo-computer-presence-helper.m -o kit/omo-computer-presence-helper
-          for f in kit/*; do echo "$f $(otool -l "$f" | awk '/minos/ {print $2; exit}')"; done
-          git rev-parse HEAD > kit/SHA
-          (cd kit && shasum -a 256 fixture input_guard_live omo-computer-presence-helper SHA > SHA256SUMS)
-      - name: Stop key 10 times, one Escape 10 times
-        shell: bash
-        run: |
-          cd kit; sw_vers
-          for n in $(seq 10); do echo "ROUND $n"; caffeinate -di ./input_guard_live stop-chord ./fixture 2>&1 || true; done | tee ../stop.log
-          for n in $(seq 10); do caffeinate -di ./input_guard_live escape-once-posted ./fixture 10 2>&1 || true; done | tee ../escape.log
-          caffeinate -di ./input_guard_live escape-once ./fixture 5 2>&1 | tee ../nobody.log || true
-          echo "== counts"; cat ../stop.log ../escape.log | awk -F'\t' '$1=="ROW" {n[$2" "$4]++} END {for (k in n) print "COUNT", n[k], k}' | sort -k3
-          ! grep -hE $'^ROW\t[^\t]*\t[^\t]*\tFAIL' ../stop.log ../escape.log
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always()
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: escape-kit-${{ matrix.os }}
-          path: |
-            kit
-            stop.log
-            escape.log
-            nobody.log
-          retention-days: 14
+          name: escape-kit-macos-26
+          path: kitdl
+          run-id: 52680985066
+          github-token: ${{ github.token }}
+      - name: Run it as a person would
+        shell: bash
+        run: |
+          set -uo pipefail
+          D="$HOME/Downloads/escape-check"; mkdir -p "$D"; cp kitdl/kit/* qa-run/run.sh "$D/"; chmod 644 "$D"/*
+          for f in "$D"/*; do xattr -w com.apple.quarantine "0083;66000000;Safari;11111111-2222-3333-4444-555555555555" "$f"; done
+          xattr -l "$D/input_guard_live"; ls -la "$D"
+          s=$(date +%s); caffeinate -di bash ~/Downloads/escape-check/run.sh 2>&1 | tee one.log; echo "exit=$? seconds=$(( $(date +%s) - s ))"
+          grep -q "^ASK" one.log && grep -q "NOT RUN.*no key press" one.log && echo "PERSON nobody pressed: ok"
+          # and once with a key that a program sends while it asks
+          (caffeinate -di bash ~/Downloads/escape-check/run.sh > two.log 2>&1 & p=$!; for i in $(seq 100); do grep -q "^ASK" two.log && break; sleep 0.1; done; sleep 1; osascript -e 'tell application "System Events" to key code 53' 2>&1; wait $p; cat two.log)
+          grep "^ROW" two.log | sed 's/^/PERSON sent key: /'
