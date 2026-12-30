@@ -1,6 +1,6 @@
-import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test"
-import { chmod, mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises"
-import { realpathSync } from "node:fs"
+import { afterAll, afterEach, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test"
+import { chmod, mkdir, mkdtemp, readdir, readFile, writeFile } from "node:fs/promises"
+import { existsSync, realpathSync, statSync } from "node:fs"
 import { createRequire } from "node:module"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
@@ -17,12 +17,65 @@ import { prepareReflectionSpawn } from "./spawn-payload"
 // parent commits what the child left, and the completion gate decides what lands.
 setDefaultTimeout(60_000)
 
-const ENGINE = join(
+const INSTALLED_ENGINE = join(
   dirname(createRequire(import.meta.url).resolve("@code-yeongyu/senpi/package.json")),
   "dist",
   "bundle",
   "cli.js",
 )
+
+async function engineEnvironment(root: string) {
+  const [home, agentDir] = [join(root, "home"), join(root, "agent")]
+  await Promise.all([mkdir(home), mkdir(agentDir)])
+  return {
+    PATH: process.env.PATH,
+    SystemRoot: process.env.SystemRoot,
+    HOME: home,
+    USERPROFILE: home,
+    TMPDIR: root,
+    TEMP: root,
+    TMP: root,
+    PI_OFFLINE: "1",
+    PI_TELEMETRY: "0",
+    OMO_CODING_AGENT_DIR: agentDir,
+    SENPI_CODING_AGENT_DIR: agentDir,
+    PI_CODING_AGENT_DIR: agentDir,
+  }
+}
+
+let sharedRoot: string | undefined
+let engine: string
+
+beforeAll(async () => {
+  // Senpi can place the snapshot beside the install when the agent is on another volume.
+  const parent = statSync(tmpdir()).dev === statSync(INSTALLED_ENGINE).dev ? tmpdir() : process.cwd()
+  sharedRoot = await mkdtemp(join(parent, "keeps-notes-runtime-"))
+  const env = await engineEnvironment(sharedRoot)
+  // Root --help and --version exit before snapshot creation. Package help builds it without opening a session.
+  const child = Bun.spawn([process.execPath, INSTALLED_ENGINE, "list", "--help"], {
+    cwd: sharedRoot,
+    env,
+    stdin: "ignore",
+    stdout: "ignore",
+    stderr: "pipe",
+  })
+  const [code, stderr] = await Promise.all([child.exited, new Response(child.stderr).text()])
+  if (code !== 0) throw new Error(`Senpi runtime preparation exited with ${code}: ${stderr}`)
+
+  // Senpi can silently fall back to the install. Require one published snapshot and launch its CLI directly:
+  // the engine claims it in place, even with a fresh agent directory for every case.
+  const runtime = join(env.SENPI_CODING_AGENT_DIR, "runtime")
+  const snapshots = (await readdir(runtime)).filter(
+    (name) => !name.startsWith(".") && existsSync(join(runtime, name, "runtime-snapshot.json")),
+  )
+  if (snapshots.length !== 1) throw new Error(`Expected one Senpi runtime snapshot, found ${snapshots.length}`)
+  engine = join(runtime, snapshots[0], "dist", "bundle", "cli.js")
+})
+
+afterAll(async () => {
+  if (sharedRoot) await rmEfaultTolerant(sharedRoot, { recursive: true, force: true })
+})
+
 const undo: (() => unknown)[] = []
 afterEach(async () => {
   for (const step of undo.splice(0).reverse()) await step()
@@ -64,12 +117,11 @@ async function reflect(
     classifyRequest: undefined,
   })
   undo.push(() => server.close())
-  const [home, agentDir] = [join(root, "home"), join(root, "agent")]
-  await Promise.all([mkdir(home), mkdir(agentDir)])
-  await writeFile(join(home, "private.txt"), "PRIVATE_MARKER")
+  const env = await engineEnvironment(root)
+  await writeFile(join(env.HOME, "private.txt"), "PRIVATE_MARKER")
   const model = { id: "mock-1", input: ["text"], contextWindow: 200_000, maxTokens: 8_000 }
   await writeFile(
-    join(agentDir, "models.json"),
+    join(env.SENPI_CODING_AGENT_DIR, "models.json"),
     JSON.stringify({
       providers: {
         "omo-mock": {
@@ -93,22 +145,9 @@ async function reflect(
     reflectionSessionsDir: join(root, "sessions"),
     category: "quick",
     model: "omo-mock/mock-1",
-    env: {
-      PATH: process.env.PATH,
-      SystemRoot: process.env.SystemRoot,
-      HOME: home,
-      USERPROFILE: home,
-      TMPDIR: root,
-      TEMP: root,
-      TMP: root,
-      PI_OFFLINE: "1",
-      PI_TELEMETRY: "0",
-      OMO_CODING_AGENT_DIR: agentDir,
-      SENPI_CODING_AGENT_DIR: agentDir,
-      PI_CODING_AGENT_DIR: agentDir,
-    },
+    env,
     senpiCommand: process.execPath,
-    senpiPrefixArgs: [ENGINE],
+    senpiPrefixArgs: [engine],
     mergePolicy: "auto",
     skillsUsageSource: join(root, "skills.json"),
     memoryUsageSource: join(root, "usage.json"),

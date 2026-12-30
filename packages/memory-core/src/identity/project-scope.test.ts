@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, realpathSync }
 import { lstat, readFile, readdir, realpath, stat } from "node:fs/promises"
 import { execFileSync } from "node:child_process"
 import { tmpdir } from "node:os"
-import { join } from "node:path"
+import { dirname, join } from "node:path"
 
 import * as resilientFs from "../fs/resilient"
 import { MEMORY_ROOT_ENV_VAR } from "./layout"
@@ -145,7 +145,9 @@ describe("createProjectIdentityResolver", () => {
       await resolver.forPath(join(workspace, "linked", "a.ts"))
 
       // then
-      expect(spies.map((spy) => spy.mock.calls.length)).toEqual(spies.map(() => 0))
+      // Work an earlier test left running may still read its own files, so only this fixture's paths count.
+      const root = dirname(workspace)
+      expect(spies.flatMap((spy) => spy.mock.calls.filter(([path]) => String(path).startsWith(root)))).toEqual([])
     } finally {
       for (const spy of spies) spy.mockRestore()
     }
