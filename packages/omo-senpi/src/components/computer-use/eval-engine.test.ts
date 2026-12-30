@@ -8,6 +8,7 @@ import {
 } from "@oh-my-opencode/omo-computer-sdk"
 import { resolveComputerSettings } from "@oh-my-opencode/senpi-desktop-tool"
 
+import { UNASKED } from "./eval-binding.test-support"
 import { createComputerEvalRuntime } from "./eval-engine"
 
 const displays = { action: "call", chain: [{ method: "displays" }] }
@@ -40,6 +41,7 @@ function engines() {
     }
     ends.push(end)
     return {
+      ...UNASKED,
       backend: "child",
       pid,
       exited: exited.promise,
@@ -173,6 +175,7 @@ describe("computer eval engine", () => {
       const exited = Promise.withResolvers<undefined>()
       const first = sent.length === 0
       return {
+        ...UNASKED,
         backend: "child",
         pid: 1,
         exited: exited.promise,

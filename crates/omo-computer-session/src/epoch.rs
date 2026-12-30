@@ -45,10 +45,10 @@ impl Session {
         // frames still go stale through newer captures, the window basis and its size.
         while let Ok(Some(change)) = source.next_change() {
             let reason = EpochReason::from_wire(&change.reason).unwrap_or_else(|| {
-                eprintln!(
+                omo_computer_core::log::line(format_args!(
                     "omo-computer-engine: warn unknown epoch reason {:?} read as display",
                     change.reason
-                );
+                ));
                 EpochReason::Display
             });
             self.change_epoch(reason);

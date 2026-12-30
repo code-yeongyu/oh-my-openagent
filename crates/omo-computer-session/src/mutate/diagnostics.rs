@@ -7,8 +7,8 @@ use serde_json::Value;
 use super::Funnel;
 
 impl Funnel {
-    pub(super) fn warn(&mut self, line: String) {
-        eprintln!("omo-computer-engine: warn {line}");
+    pub(crate) fn warn(&mut self, line: String) {
+        omo_computer_core::log::line(format_args!("omo-computer-engine: warn {line}"));
         #[cfg(test)]
         self.warned.push(line);
     }

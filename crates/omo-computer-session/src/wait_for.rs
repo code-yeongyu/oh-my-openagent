@@ -71,6 +71,7 @@ impl Session {
         else {
             unreachable!("read_wait_for always reads a waitFor");
         };
+        self.admit_window_wait(&target)?;
         let timeout_ms = timeout_ms.unwrap_or(self.settle.regime.numbers().cap_ms);
         let mut settled = None;
         let mut notification = None;
@@ -145,6 +146,7 @@ impl Session {
             // The session-state sampler that would feed it is row 22's.
             WaitSpec::Session(_) => WaitOutcome::Unsupported,
         };
+        self.refuse_cancelled()?;
         let mut observation = if target_gone {
             self.nothing_observed(&target)
         } else {
@@ -202,6 +204,9 @@ impl Session {
     }
 
     fn observe_now(&mut self, target: &str) -> Result<Observation, Unresolved> {
+        // The user may have changed their mind while it waited.
+        self.follow_host();
+        self.admit_window_read(target)?;
         let reader = self.backend.ax_reader().ok_or(NO_READER)?;
         observe(&mut self.refs, reader, &Request::of(target))
     }

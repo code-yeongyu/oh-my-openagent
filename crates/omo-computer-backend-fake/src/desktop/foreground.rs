@@ -4,6 +4,7 @@ use omo_computer_core::error::EngineCode;
 
 use crate::backend::FakeBackend;
 use crate::state::FakeState;
+use crate::typing::STALL_LIMIT;
 
 fn sample(state: &FakeState) -> Origin {
     let front = state.windows.iter().find(|w| w.focused);
@@ -51,6 +52,10 @@ impl Foreground for FakeBackend {
             state.scenario.foreground.enter_delay_ms.remove(0)
         };
         self.clock.advance(delay);
+        if state.scenario.foreground.enter_stalls {
+            self.sink.record("enter stalled".to_owned());
+            self.cancel.wait(STALL_LIMIT);
+        }
         let script = &state.scenario.foreground;
         if !script.spaces.is_empty() && space.is_none() {
             return Err(Refusal::bare(EngineCode::SpaceUnsupported));
@@ -78,6 +83,11 @@ impl Foreground for FakeBackend {
 
     fn restore(&mut self, observed: &Origin, desired: &Origin) -> BackendResult<Origin> {
         let mut state = self.lock();
+        self.clock
+            .advance(state.scenario.foreground.restore_delay_ms);
+        if state.scenario.foreground.restore_fails {
+            return Err(Refusal::bare(EngineCode::SpaceUnsupported));
+        }
         let current = sample(&state);
         if current.front_window == observed.front_window
             && desired.front_window != observed.front_window
