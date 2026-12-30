@@ -106,11 +106,32 @@ function mergeSnapshotEntries(
   }
 }
 
+// Field order in a merged bare entry follows whichever provider wrote a field first, so entries
+// are compared by content, not by serialization.
+function sameSnapshotEntry(left: unknown, right: unknown): boolean {
+  if (left === right) return true
+  if (Array.isArray(left) || Array.isArray(right)) {
+    return (
+      Array.isArray(left) &&
+      Array.isArray(right) &&
+      left.length === right.length &&
+      left.every((item, index) => sameSnapshotEntry(item, right[index]))
+    )
+  }
+  if (!isRecord(left) || !isRecord(right)) return false
+  const leftKeys = Object.keys(left)
+  return (
+    leftKeys.length === Object.keys(right).length &&
+    leftKeys.every((key) => key in right && sameSnapshotEntry(left[key], right[key]))
+  )
+}
+
 export function buildModelCapabilitiesSnapshotFromModelsDev(raw: unknown): ModelCapabilitiesSnapshot {
   const models: Record<string, ModelCapabilitiesSnapshotEntry> = {}
   const providers = isRecord(raw) ? raw : {}
+  const providerEntries: { readonly providerID: string; readonly entry: ModelCapabilitiesSnapshotEntry }[] = []
 
-  for (const providerValue of Object.values(providers)) {
+  for (const [providerKey, providerValue] of Object.entries(providers)) {
     if (!isRecord(providerValue)) {
       continue
     }
@@ -119,6 +140,7 @@ export function buildModelCapabilitiesSnapshotFromModelsDev(raw: unknown): Model
     if (!isRecord(providerModels)) {
       continue
     }
+    const providerID = readString(providerValue.id) ?? providerKey
 
     for (const [rawModelID, rawModel] of Object.entries(providerModels)) {
       const normalizedEntry = normalizeSnapshotEntry(rawModelID, rawModel)
@@ -126,11 +148,23 @@ export function buildModelCapabilitiesSnapshotFromModelsDev(raw: unknown): Model
         continue
       }
 
+      providerEntries.push({ providerID, entry: normalizedEntry })
       models[normalizedEntry.id.toLowerCase()] = mergeSnapshotEntries(
         models[normalizedEntry.id.toLowerCase()],
         normalizedEntry,
       )
     }
+  }
+
+  // A model's limits belong to its provider's entry. The bare id stays as the fallback for a
+  // lookup with no provider match, and a provider-qualified entry is carried exactly where the
+  // bare entry would answer differently for that provider, so a same-named model from another
+  // provider cannot lend it a context size or settings. Qualified entries are written after the
+  // bare ones so they also win a key a slash-carrying model id would otherwise claim.
+  for (const { providerID, entry } of providerEntries) {
+    const bareEntry = models[entry.id.toLowerCase()]
+    if (bareEntry !== undefined && sameSnapshotEntry(bareEntry, entry)) continue
+    models[`${providerID.toLowerCase()}/${entry.id.toLowerCase()}`] = entry
   }
 
   return {

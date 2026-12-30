@@ -91,16 +91,12 @@ function findSnapshotEntry(
   modelIDs: readonly string[],
 ) {
   if (!snapshot) return undefined
-  const normalizedProviderID = providerID.trim()
+  const normalizedProviderID = providerID.trim().toLowerCase()
   const providerSpecificCandidates: string[] = []
   const generalCandidates: string[] = []
   for (const modelID of modelIDs) {
     const strippedModelID = stripSameProviderPrefix(providerID, modelID)
-    const unqualifiedModelID = strippedModelID ?? (modelID.includes("/") ? undefined : modelID)
-    if (!unqualifiedModelID) {
-      generalCandidates.push(...buildLookupCandidates(providerID, modelID))
-      continue
-    }
+    const unqualifiedModelID = strippedModelID ?? modelID
     const bareModelID = parseVariantFromModelID(unqualifiedModelID, { allowMaxSuffix: true }).modelID
     if (normalizedProviderID) {
       providerSpecificCandidates.push(
@@ -114,7 +110,7 @@ function findSnapshotEntry(
   for (const candidate of [...providerSpecificCandidates, ...generalCandidates]) {
     if (seen.has(candidate)) continue
     seen.add(candidate)
-    const entry = snapshot.models[candidate]
+    const entry = snapshot.models[candidate.toLowerCase()]
     if (entry) return entry
   }
   return undefined
