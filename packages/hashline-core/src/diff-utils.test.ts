@@ -1,7 +1,7 @@
 /// <reference types="bun-types" />
 import { describe, expect, it } from "bun:test"
 import { parsePatch } from "diff"
-import { generateUnifiedDiff } from "./diff-utils"
+import { countLineDiffs, generateUnifiedDiff } from "./diff-utils"
 
 function createNumberedLines(totalLineCount: number): string {
   return Array.from({ length: totalLineCount }, (_, index) => `line ${index + 1}`).join("\n")
@@ -145,5 +145,103 @@ describe("generateUnifiedDiff", () => {
     expect(diff).toContain("--- sample.txt")
     expect(diff).toContain("+++ sample.txt")
     expect(diff).toContain("+first line")
+  })
+})
+
+describe("countLineDiffs", () => {
+  it("counts a swapped pair of lines as one addition and one deletion", () => {
+    //#given
+    const oldContent = "a\nb\n"
+    const newContent = "b\na\n"
+
+    //#when
+    const counts = countLineDiffs(oldContent, newContent)
+
+    //#then
+    expect(counts).toEqual({ additions: 1, deletions: 1 })
+  })
+
+  it("counts a moved line as one addition and one deletion", () => {
+    //#given
+    const oldContent = "a\nb\nc\n"
+    const newContent = "c\na\nb\n"
+
+    //#when
+    const counts = countLineDiffs(oldContent, newContent)
+
+    //#then
+    expect(counts).toEqual({ additions: 1, deletions: 1 })
+  })
+
+  it("counts reordered repeated lines by position, not by totals", () => {
+    //#given
+    const oldContent = "x\ny\nx\n"
+    const newContent = "x\nx\ny\n"
+
+    //#when
+    const counts = countLineDiffs(oldContent, newContent)
+
+    //#then
+    expect(counts).toEqual({ additions: 1, deletions: 1 })
+  })
+
+  it("counts an inserted line as an addition only", () => {
+    //#given
+    const oldContent = "a\nb\n"
+    const newContent = "a\nx\nb\n"
+
+    //#when
+    const counts = countLineDiffs(oldContent, newContent)
+
+    //#then
+    expect(counts).toEqual({ additions: 1, deletions: 0 })
+  })
+
+  it("counts a deleted line as a deletion only", () => {
+    //#given
+    const oldContent = "a\nx\nb\n"
+    const newContent = "a\nb\n"
+
+    //#when
+    const counts = countLineDiffs(oldContent, newContent)
+
+    //#then
+    expect(counts).toEqual({ additions: 0, deletions: 1 })
+  })
+
+  it("counts identical content as no change", () => {
+    //#given
+    const oldContent = "same\n"
+    const newContent = "same\n"
+
+    //#when
+    const counts = countLineDiffs(oldContent, newContent)
+
+    //#then
+    expect(counts).toEqual({ additions: 0, deletions: 0 })
+  })
+
+  it("counts content added to an empty file as additions only", () => {
+    //#given
+    const oldContent = ""
+    const newContent = "first line\nsecond line"
+
+    //#when
+    const counts = countLineDiffs(oldContent, newContent)
+
+    //#then
+    expect(counts).toEqual({ additions: 2, deletions: 0 })
+  })
+
+  it("counts a trailing newline added to the last line as a changed line", () => {
+    //#given
+    const oldContent = "a"
+    const newContent = "a\n"
+
+    //#when
+    const counts = countLineDiffs(oldContent, newContent)
+
+    //#then
+    expect(counts).toEqual({ additions: 1, deletions: 1 })
   })
 })

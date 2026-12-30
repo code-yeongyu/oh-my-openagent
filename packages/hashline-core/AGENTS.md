@@ -17,6 +17,6 @@ The engine behind the Hashline edit tool. It tags each line as `LINE#HASH|conten
 - Lines with a letter or digit hash with seed `0`. Lines without one (blank or punctuation only) use the line number as the seed, so identical separators at different positions get different hashes.
 - Validation accepts both `computeLineHash` (trailing whitespace trimmed) and `computeLegacyLineHash` (all whitespace removed), so older references still validate.
 - `normalizeHashlineEdits` accepts only the `op`/`pos`/`end`/`lines` form and rejects any other op.
-- `diff` is the only npm dependency, used by `generateUnifiedDiff`.
+- `diff` is the only npm dependency, used by `diff-utils.ts`.
 
 Test with `bun test packages/hashline-core/src/`.
