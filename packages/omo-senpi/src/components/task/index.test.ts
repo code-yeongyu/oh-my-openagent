@@ -267,6 +267,8 @@ describe("omo-senpi task component wiring", () => {
         "session_start",
         "session_shutdown",
         "session_start",
+        // the subagent lifecycle emitter's cleanup (unsubscribe + edge-map reset) on shutdown
+        "session_shutdown",
         ...prewarmEvents,
         ...parentPermissionEvents,
       ].sort(),

@@ -2038,6 +2038,7 @@
     "packages/omo-senpi/src/components/task/store-status-edge.ts",
     "packages/omo-senpi/src/components/task/subagent-cost-feed.ts",
     "packages/omo-senpi/src/components/task/subagent-cost-ledger.ts",
+    "packages/omo-senpi/src/components/task/subagent-lifecycle-events.ts",
     "packages/omo-senpi/src/components/task/surface.ts",
     "packages/omo-senpi/src/components/task/task-rpc-bridge.ts",
     "packages/omo-senpi/src/components/task/task-rpc-codec.ts",

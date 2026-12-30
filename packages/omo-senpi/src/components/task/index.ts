@@ -51,6 +51,7 @@ import { createSessionTransitionBridge } from "./session-transition-bridge"
 import { createSkillInvocationTracker, type SkillInvocationTracker } from "./skill-invocation-tracker"
 import { wireSessionStartProcessSweep } from "./process-sweep"
 import { createTaskStatusUi } from "./status-ui"
+import { createSubagentLifecycleEventEmitter } from "./subagent-lifecycle-events"
 import { missingTaskCapabilities } from "./surface"
 import { createTaskSkillLoader } from "./task-skill-loader"
 import { registerWorkpoolTool } from "./workpool-tool"
@@ -231,15 +232,25 @@ export function createTaskComponent(options: TaskComponentOptions = {}): OmoSenp
         settings: engine.settings,
         logger: ctx.logger,
       })
-      engine.onStoreMutation((change) => {
+      const subagentLifecycleEvents = createSubagentLifecycleEventEmitter({
+        events: pi.events,
+        sessionId: () => engine.runtime.sessionId(),
+        logger: ctx.logger,
+      })
+      const forgetSubagentLifecycleEvents = engine.onStoreMutation((change) => {
         statusUi.observeRecord(change)
         statusUi.scheduleSync()
+        subagentLifecycleEvents.observe(change)
         dagRuntime.sync()
         void resumptionChannels.emitIfChanged().catch((error: unknown) => {
           ctx.logger.warn("omo-senpi task resumption-channel emission failed", {
             error: error instanceof Error ? error.message : String(error),
           })
         })
+      })
+      pi.on("session_shutdown", () => {
+        forgetSubagentLifecycleEvents()
+        subagentLifecycleEvents.dispose()
       })
       const transitions = createSessionTransitionBridge({ runtime: engine.runtime, notifier: engine.notifier })
 
