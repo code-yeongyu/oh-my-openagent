@@ -484,14 +484,8 @@ describe("release Linux pool", () => {
       }
       const ctx = { github, inputs, needs, matrix: { platform: "linux-x64" } }
       expect(evaluate(jobs["release-pool"].if, ctx)).toBe(false)
-      for (const name of ["instabox-start-watch", "build", "pack-platform"])
+      for (const name of ["instabox-start-watch", "pack-platform"])
         expect(evaluate(jobs[name].if, ctx)).toBe(pool !== "untrusted")
-      if (pool !== "untrusted") {
-        for (const name of ["build", "build-darwin"]) {
-          const size = "large"
-          expect(evaluate(jobs[name]["runs-on"], ctx)).toBe(pool === "instabox" ? "instabox-" + size : "ubuntu-24.04")
-        }
-      }
     }
   })
 

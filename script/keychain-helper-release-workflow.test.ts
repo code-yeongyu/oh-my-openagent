@@ -57,7 +57,6 @@ describe("keychain helper release workflows (#11262)", () => {
       "github.repository == 'code-yeongyu/oh-my-openagent' && inputs.operator_darwin_artifacts == ''",
     )
     expect(workflow.jobs["build-darwin"]?.needs).toEqual([
-      "release-pool",
       "sign-desktop-engine-darwin",
       "sign-keychain-helper",
       "sign-darwin-addons",

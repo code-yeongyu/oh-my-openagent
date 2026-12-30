@@ -373,6 +373,7 @@ describe("release job permissions and caches", () => {
       }
     }
     expect(recipients.sort()).toEqual([
+      "publish-platform.yml/attest-darwin",
       "publish-platform.yml/publish",
       "publish.yml/preflight-trust",
       "publish.yml/promote",
@@ -436,7 +437,7 @@ describe("release job permissions and caches", () => {
         "publish-wrapper": upload,
         "verify-release-notes": read,
         "release-notes": read,
-        "publish-platform": { ...refs, "id-token": "write" },
+        "publish-platform": { ...refs, attestations: "write", "id-token": "write" },
         "release-build": read,
         release: { contents: "write" },
         "release-announce": read,
@@ -518,6 +519,8 @@ describe("release job permissions and caches", () => {
         "darwin-smoke": read,
         publish: upload,
         "smoke-linux-arm64": read,
+        "attest-darwin": { ...read, attestations: "write", "id-token": "write" },
+        "sign-darwin-addons": read,
       },
       "installer-mirror.yml": { mirror: read, "channel-maintenance": read },
       "release-announce.yml": { announce: read },

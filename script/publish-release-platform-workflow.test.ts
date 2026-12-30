@@ -50,7 +50,16 @@ describe("release and platform publish workflows", () => {
           z.string(),
           z
             .object({
-              strategy: z.object({ matrix: z.object({ platform: z.array(z.string()) }).partial() }).partial(),
+              strategy: z
+                .object({
+                  matrix: z
+                    .object({
+                      platform: z.array(z.string()),
+                      include: z.array(z.object({ platform: z.string().optional() })),
+                    })
+                    .partial(),
+                })
+                .partial(),
               steps: z.array(z.object({ env: z.object({ PLATFORMS: z.string().optional() }).optional() })),
             })
             .partial(),
@@ -58,7 +67,12 @@ describe("release and platform publish workflows", () => {
       })
       .parse(load(publishPlatformWorkflow)).jobs
     const platformsOf = (...names: string[]) =>
-      names.flatMap((name) => platformJobs[name]?.strategy?.matrix?.platform ?? []).sort()
+      names
+        .flatMap((name) => {
+          const matrix = platformJobs[name]?.strategy?.matrix
+          return matrix?.platform ?? matrix?.include?.flatMap((leg) => leg.platform ?? []) ?? []
+        })
+        .sort()
     const packLists =
       platformJobs["pack-platform"]?.steps?.flatMap((step) => step.env?.PLATFORMS?.split(/\s+/) ?? []) ?? []
     const upload = spawnSync("bash", ["-e", "-c", "source .github/scripts/release-npm-publish.sh; release_packages"], {
@@ -145,8 +159,8 @@ describe("release binary asset lane in the platform publish workflow", () => {
         jobs: z.object({
           "desktop-engine": z.object({ steps: stepsSchema }),
           build: z.object({
-            // The darwin legs are build-darwin (#16569), which shares these steps; the non-Darwin build waits for the engines and runner choice.
-            needs: z.tuple([z.literal("release-pool"), z.literal("desktop-engine")]),
+            // The darwin legs are build-darwin (#16569), which shares these steps; the non-Darwin build waits for the engines.
+            needs: z.tuple([z.literal("desktop-engine")]),
             steps: stepsSchema,
           }),
         }),

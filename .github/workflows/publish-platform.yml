@@ -1219,7 +1219,7 @@ jobs:
       contents: read
     # windows-arm64 is cross-compiled like the darwin legs (bun --compile --target=bun-windows-arm64; prebuilds come from
     # npm pack) and has no runner that can exec it. The x64 Windows legs exec their binary, so they run on Windows.
-    runs-on: ${{ (matrix.platform == 'windows-x64' || matrix.platform == 'windows-x64-baseline') && 'windows-latest' || 'ubuntu-24.04' }}
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 90
     env:
       ENGINE_RECORDS: ${{ toJSON(needs.desktop-engine.outputs) }}
@@ -1249,7 +1249,16 @@ jobs:
       fail-fast: false
       max-parallel: 9
       matrix:
-        platform: [linux-x64, linux-x64-baseline, linux-arm64, linux-x64-musl, linux-x64-musl-baseline, linux-arm64-musl, windows-x64, windows-x64-baseline, windows-arm64]
+        include:
+          - { platform: linux-x64, runner: ubuntu-24.04 }
+          - { platform: linux-x64-baseline, runner: ubuntu-24.04 }
+          - { platform: linux-arm64, runner: ubuntu-24.04 }
+          - { platform: linux-x64-musl, runner: ubuntu-24.04 }
+          - { platform: linux-x64-musl-baseline, runner: ubuntu-24.04 }
+          - { platform: linux-arm64-musl, runner: ubuntu-24.04 }
+          - { platform: windows-x64, runner: windows-latest }
+          - { platform: windows-x64-baseline, runner: windows-latest }
+          - { platform: windows-arm64, runner: ubuntu-24.04 }
     steps: &build-steps
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

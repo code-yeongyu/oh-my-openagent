@@ -231,7 +231,6 @@ describe("operator darwin wiring", () => {
     const build = job(platform, "build-darwin")
     expect(build.needs).toEqual(
       expect.arrayContaining([
-        "release-pool",
         "sign-desktop-engine-darwin",
         "sign-keychain-helper",
         "sign-darwin-addons",
@@ -243,7 +242,7 @@ describe("operator darwin wiring", () => {
       "inputs.operator_darwin_artifacts == '' && needs.sign-desktop-engine-darwin.result == 'success'",
     )
     expect(build["runs-on"]).toBe("ubuntu-24.04")
-    expect(job(platform, "build").needs).toEqual(["release-pool", "desktop-engine"])
+    expect(job(platform, "build").needs).toEqual(["desktop-engine"])
   })
 
   test("#13964 L2: the pinned-verifier guard runs before any operator-supplied input is downloaded or read", () => {

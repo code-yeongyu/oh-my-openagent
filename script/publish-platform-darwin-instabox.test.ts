@@ -182,7 +182,10 @@ describe("publish-platform darwin chain (#16569)", () => {
     expect(needsOf(entry).sort()).toEqual(producers.sort())
     for (const name of producers) {
       expect(job(name).permissions).toEqual({ contents: "read" })
-      for (const field of Object.keys(job(name).outputs ?? {}))
+      // The digests of the programs themselves. Artifact ids and npm payload digests belong to other hand-overs.
+      const digests = Object.keys(job(name).outputs ?? {}).filter((key) => !/^(asset-|payload-|keychain_)/.test(key))
+      expect(digests, name).not.toEqual([])
+      for (const field of digests)
         expect(Object.values(entry.steps[check].env ?? {})).toContain("${{ needs." + name + ".outputs." + field + " }}")
     }
     for (const name of SIGN_JOBS) expect(job(name).steps.some((step) => step.uses === action)).toBe(false)
@@ -246,10 +249,9 @@ describe("publish-platform darwin chain (#16569)", () => {
     expect(darwin.steps).toEqual(build.steps)
     expect(darwin["runs-on"]).toBe("ubuntu-24.04")
     expect(darwin.strategy?.matrix?.platform).toEqual(["darwin-arm64", "darwin-x64", "darwin-x64-baseline"])
-    expect(JSON.stringify(build.strategy?.matrix?.platform)).not.toContain("darwin-")
+    expect(JSON.stringify(build.strategy)).not.toContain("darwin-")
     expect(needsOf(darwin).sort()).toEqual([
       "operator-darwin",
-      "release-pool",
       "sign-darwin-addons",
       "sign-desktop-engine-darwin",
       "sign-keychain-helper",
