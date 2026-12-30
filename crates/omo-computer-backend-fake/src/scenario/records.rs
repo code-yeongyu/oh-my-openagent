@@ -42,6 +42,9 @@ pub struct FakeWindow {
     pub elevated: Option<bool>,
     #[serde(default)]
     pub placement: Placement,
+    /// The app keeps this window and draws it nowhere.
+    #[serde(default)]
+    pub hidden: bool,
 }
 
 impl FakeWindow {

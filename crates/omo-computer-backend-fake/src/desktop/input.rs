@@ -23,6 +23,17 @@ fn event_line(event: &InputEvent) -> String {
     }
 }
 
+/// What a press holds down, as the sink names it.
+fn held_label(event: &InputEvent) -> Option<(String, bool)> {
+    match event {
+        InputEvent::Key { key, down } => Some((format!("key {}", quoted(key)), *down)),
+        InputEvent::Button { button, down } => {
+            Some((format!("button {button:?}").to_lowercase(), *down))
+        }
+        InputEvent::PointerMove(_) | InputEvent::Scroll { .. } | InputEvent::Text(_) => None,
+    }
+}
+
 fn tap_kind(event: &InputEvent) -> TapKind {
     match event {
         InputEvent::Key { key, .. } if key.eq_ignore_ascii_case("escape") => TapKind::Escape,
@@ -40,16 +51,6 @@ impl FakeBackend {
         route: &Route,
     ) -> BackendResult<Delivered> {
         self.call(FakeMethod::of_input(&input.event), |state, _| {
-            match &input.event {
-                InputEvent::PointerMove(point) => state.cursor = Some(*point),
-                InputEvent::Key { key, down: true } => {
-                    state.held.insert(key.clone());
-                }
-                InputEvent::Key { key, down: false } => {
-                    state.held.remove(key);
-                }
-                _ => {}
-            }
             // A background input reaches only a listed, live address: a window by its id, a
             // process by the pid of one of its live windows (review L1 of #13788).
             let addressed = match route {
@@ -67,6 +68,26 @@ impl FakeBackend {
                     EngineCode::BackgroundUnavailable,
                     Reason::TargetUnknown,
                 ));
+            }
+            let refused = state.scenario.background_wheel_refused;
+            if refused
+                && matches!(input.event, InputEvent::Scroll { .. })
+                && *route != Route::ForegroundHid
+            {
+                return Err(Refusal::new(
+                    EngineCode::BackgroundUnavailable,
+                    Reason::PointerHw,
+                ));
+            }
+            match &input.event {
+                InputEvent::PointerMove(point) => state.cursor = Some(*point),
+                InputEvent::Key { key, down: true } => {
+                    state.held.insert(key.clone());
+                }
+                InputEvent::Key { key, down: false } => {
+                    state.held.remove(key);
+                }
+                _ => {}
             }
             state.last_input_window = match route {
                 Route::BackgroundWindow { window } => Some(window.clone()),
@@ -95,6 +116,11 @@ impl FakeBackend {
                 input.tag,
                 event_line(&input.event)
             ));
+            match held_label(&input.event) {
+                Some((label, true)) => drop(state.engine_down.insert(label)),
+                Some((label, false)) => drop(state.engine_down.remove(&label)),
+                None => {}
+            }
             state.load_on_return(&input.event, address, self.clock.now_ms());
             Ok(Delivered { count: 1, of: 1 })
         })

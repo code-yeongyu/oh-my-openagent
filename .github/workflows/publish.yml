@@ -122,10 +122,7 @@ on:
 # Give selectors one pending slot of their own: replacing a waiting release happens BEFORE any job can skip (#16694).
 concurrency: ${{ github.workflow }}-${{ github.event_name == 'workflow_dispatch' && github.ref || 'beta-select' }}
 
-permissions:
-  contents: write
-  id-token: write
-  actions: write
+permissions: {}
 
 env:
   # A stalled git transfer fails within a minute and the caller's retry runs, instead of holding the job until its
@@ -1101,6 +1098,9 @@ jobs:
     # Pin until this release/deploy path is proven on Ubuntu 26.04: #9934.
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read
     outputs:
       version: ${{ steps.version.outputs.version }}
       dist_tag: ${{ steps.version.outputs.dist_tag }}
@@ -1153,6 +1153,7 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version: "1.5.0"
+          no-cache: true
 
       - name: Log and guard the shipped Senpi pin
         env:
@@ -1344,6 +1345,7 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: "1.5.0"
+          no-cache: true
 
       # build-extension.mjs derives its --external list from the runner's builtinModules;
       # the senpi-compatibility freshness check runs it on node 24, so this job must too, or
@@ -1351,6 +1353,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"
+          package-manager-cache: false
 
       # #15779: the emergency source the stamp below runs on: the base tag, the picked merge commits and the dispatch
       # commit's release tooling (script/release-emergency.mjs build, loaded from the dispatch commit). It reaches the stamp
@@ -1856,9 +1859,11 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"
+          package-manager-cache: false
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: "1.5.0"
+          no-cache: true
       - name: Reproduce release bytes on the exact stamp
         id: verify
         env:
@@ -2203,6 +2208,12 @@ jobs:
     # Pin until this release/deploy path is proven on Ubuntu 26.04: #9937.
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write
+    # For every npm install in this job, also those inside "bun run build".
+    env:
+      npm_config_ignore_scripts: "true"
     # post-publish-verify runs the published-package probes in a job that cannot block the release, so the
     # lazycodex publish decision has to cross the job boundary as an output.
     outputs:
@@ -2230,10 +2241,12 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: "1.5.0"
+          no-cache: true
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"
+          package-manager-cache: false
           registry-url: "https://registry.npmjs.org"
 
       - name: Upgrade npm for trusted publishing (>=11.5.1)
@@ -2326,7 +2339,7 @@ jobs:
           # release commit already stamped them).
           node packages/omo-codex/plugin/scripts/sync-version.mjs
           node packages/omo-codex/plugin/scripts/sync-hook-status-messages.mjs
-          npm --prefix packages/omo-codex/plugin ci
+          npm --prefix packages/omo-codex/plugin ci --ignore-scripts
           bun run --cwd packages/omo-codex/plugin build
 
       # Payload containment gate: publishes below run with --ignore-scripts, so this is the
@@ -2533,6 +2546,9 @@ jobs:
     # publish-main or the GitHub release, installer channel and omo-ai checks that follow it. One 90-minute deadline
     # inside the job timeout, as in registry-wait, plus the 10-minute payload tarball budget of the stage step.
     timeout-minutes: 115
+    permissions:
+      contents: read
+      id-token: write
     needs: [release-metadata, prepare-release-state, publish-main]
     if: >-
       always() &&
@@ -2549,6 +2565,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"
+          package-manager-cache: false
           registry-url: "https://registry.npmjs.org"
 
       - name: Upgrade npm for trusted publishing (>=11.5.1)
@@ -2630,6 +2647,8 @@ jobs:
     # Pin until this release/deploy path is proven on Ubuntu 26.04: #9938.
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    permissions:
+      contents: read
     needs: [release-metadata, prepare-release-state]
     # A LazyCodex-only release creates no omo GitHub release, so it has no CHANGELOG section to verify. A dry run pushes
     # no stamp, so it has no release_sha to check out (the checkout would fall back to the dispatch commit, which never
@@ -2648,6 +2667,7 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: "1.5.0"
+          no-cache: true
       # Fail before the platform builds rather than after them: the release body is extracted
       # from this commit's CHANGELOG section, so a source prepared without one can never publish.
       - name: Verify the release notes exist on the prepared source
@@ -2698,6 +2718,7 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: "1.5.0"
+          no-cache: true
 
       - name: Render the release notes
         env:
@@ -2749,7 +2770,13 @@ jobs:
       needs.preflight-trust.result == 'success' &&
       needs.release-metadata.result == 'success' &&
       needs.prepare-release-state.result == 'success' &&
-      needs.tag-prepared-source.result == 'success'
+      needs.tag-prepared-source.result == 'success' &&
+      needs.verify-release-notes.result == 'success'
+    # Pass through draft release access, start-watch cancellation and npm provenance to their respective jobs.
+    permissions:
+      contents: write
+      actions: write
+      id-token: write
     uses: ./.github/workflows/publish-platform.yml
     with:
       version: ${{ needs.release-metadata.outputs.version }}
@@ -2802,6 +2829,7 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: "1.5.0"
+          no-cache: true
 
       - name: Install dependencies
         run: bun install --frozen-lockfile --ignore-scripts
@@ -2842,7 +2870,7 @@ jobs:
           mv tmp.json packages/omo-codex/plugin/package.json
           node packages/omo-codex/plugin/scripts/sync-version.mjs
           node packages/omo-codex/plugin/scripts/sync-hook-status-messages.mjs
-          npm --prefix packages/omo-codex/plugin ci
+          npm --prefix packages/omo-codex/plugin ci --ignore-scripts
           bun run build:git-bash-mcp
           bun run build:lsp-tools-mcp
           bun run build:lsp-daemon
@@ -2944,6 +2972,8 @@ jobs:
     # Pin until this release/deploy path is proven on Ubuntu 26.04: #9939.
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    permissions:
+      contents: write
     needs: [release-metadata, prepare-release-state, publish-main, publish-platform, gate-reuse, release-build]
     outputs:
       created: ${{ steps.github-release.outputs.created }}
@@ -2969,6 +2999,7 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: "1.5.0"
+          no-cache: true
 
       - name: Download the release hand-off
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -3328,6 +3359,8 @@ jobs:
       inputs.lazycodex_only != true &&
       inputs.skip_platform != true &&
       needs.release.result == 'success'
+    permissions:
+      contents: read
     uses: ./.github/workflows/installer-mirror.yml
     with:
       tag: v${{ needs.release-metadata.outputs.version }}
@@ -3353,6 +3386,8 @@ jobs:
       needs.release.result == 'success' &&
       needs.installer-mirror-assets.result == 'success' &&
       needs.post-publish-verify.result == 'success'
+    permissions:
+      contents: read
     uses: ./.github/workflows/installer-mirror.yml
     with:
       tag: v${{ needs.release-metadata.outputs.version }}
@@ -3379,6 +3414,8 @@ jobs:
       needs.installer-mirror-assets.result == 'success' &&
       needs.post-publish-verify.result == 'success' &&
       needs.release-metadata.outputs.omo_ai_dist_tag == 'latest'
+    permissions:
+      contents: read
     uses: ./.github/workflows/installer-mirror.yml
     with:
       tag: v${{ needs.release-metadata.outputs.version }}
@@ -3396,6 +3433,8 @@ jobs:
     # The wait below gives each package its own 90-minute budget and waits for all of them concurrently, so it
     # ends within 90 minutes plus one 15 s probe; the margin covers checkout and setup.
     timeout-minutes: 105
+    permissions:
+      contents: read
     needs: [release-metadata, prepare-release-state, publish-main, publish-wrapper]
     # A pure registry read that needs only the publish jobs, so it runs beside the release job instead of after it.
     # Only release-announce waits on it: the GitHub release, post-publish-verify and the installer channel do not, so a
@@ -3414,6 +3453,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"
+          package-manager-cache: false
           registry-url: "https://registry.npmjs.org"
 
       - name: Wait for every published package on the registry
@@ -3472,6 +3512,8 @@ jobs:
     # The readiness loop below is 360 x (15 s sleep + two npm views + a curl HEAD); bound the job so a stuck
     # probe can't hold a runner for GitHub's 6 h default (#9492).
     timeout-minutes: 150
+    permissions:
+      contents: read
     needs: [release-metadata, prepare-release-state, publish-main, release]
     if: >-
       always() &&
@@ -3493,6 +3535,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"
+          package-manager-cache: false
           registry-url: "https://registry.npmjs.org"
 
       - name: Wait for omo-ai registry readiness
@@ -3644,6 +3687,8 @@ jobs:
     # The LazyCodex smoke below polls for lazycodex-ai itself; bound the job so a stuck probe can't hold a runner for
     # GitHub's 6 h default (#9492). It holds no key: move-omo-ai-beta, which it needs, waits for omo-ai and writes beta.
     timeout-minutes: 150
+    permissions:
+      contents: read
     # It does not need registry-wait: move-omo-ai-beta waits for omo-ai itself, and the LazyCodex smoke
     # polls for lazycodex-ai itself, so the installer channel that follows it no longer waits on the two wrapper
     # packages, which alone hit npm's ~55-minute processing step (#15400).
@@ -3668,6 +3713,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"
+          package-manager-cache: false
           registry-url: "https://registry.npmjs.org"
 
       - name: Guard omo-ai dist-tags
@@ -4106,6 +4152,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"
+          package-manager-cache: false
           registry-url: "https://registry.npmjs.org"
 
       - name: Refuse a dry-run promotion
@@ -4176,6 +4223,8 @@ jobs:
   promote-installer:
     needs: [promote]
     if: inputs.promote_version != ''
+    permissions:
+      contents: read
     uses: ./.github/workflows/installer-mirror.yml
     with:
       tag: v${{ inputs.promote_version }}

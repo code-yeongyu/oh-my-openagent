@@ -8,7 +8,7 @@ export const SHIPPED_SKILLS: ReadonlyArray<{ readonly name: string; readonly blu
   { name: "ulw-research", blurb: "thousands of sources, claim graph, cited report" },
   { name: "data-scientist", blurb: "DuckDB, Polars, charts from raw files" },
   { name: "git", blurb: "commits, worktrees, base sync, history" },
-  { name: "ultimate-browsing", blurb: "JS pages, logins, screenshots" },
+  { name: "ultimate-browsing", blurb: "hard-to-fetch pages, archives, transcripts" },
   { name: "browser", blurb: "a real browser, driven from code" },
   { name: "visual-qa", blurb: "HIG checklist, light and dark, phone and desktop" },
   { name: "ast-grep", blurb: "structural search and codemods" },

@@ -9,6 +9,7 @@ use crate::backend::FakeBackend;
 use crate::method::FakeMethod;
 use crate::scenario::{FocusRecordKind, FocusRecordOutcome, FrameAxis};
 use crate::sink::quoted;
+use crate::state::StopLoss;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ClipboardRead {
@@ -70,12 +71,7 @@ impl FakeBackend {
     /// A scripted fault of `clipboard_read`.
     pub fn clipboard_read(&mut self) -> BackendResult<ClipboardRead> {
         self.call(FakeMethod::ClipboardRead, |state, _| {
-            let concealed = state
-                .scenario
-                .clipboard
-                .as_ref()
-                .is_some_and(|clip| clip.concealed);
-            Ok(if concealed {
+            Ok(if state.clipboard_concealed {
                 ClipboardRead::Concealed
             } else {
                 ClipboardRead::Text(state.clipboard.clone())
@@ -88,6 +84,7 @@ impl FakeBackend {
     pub fn clipboard_write(&mut self, text: &str) -> BackendResult<()> {
         self.call(FakeMethod::ClipboardWrite, |state, _| {
             state.clipboard = Some(text.to_owned());
+            state.clipboard_concealed = false;
             self.sink
                 .record(format!("clipboard_write text={}", quoted(text)));
             Ok(())
@@ -169,6 +166,16 @@ impl FakeBackend {
     /// The user presses the stop chord: the live listener's next poll reports it.
     pub fn press_stop_chord(&self) {
         self.lock().stop_pressed = true;
+    }
+
+    /// The stop listener is lost once `after` more units went out: its next `polls` polls and arms
+    /// answer `refusal`.
+    pub fn lose_stop_listener(&self, after: u32, polls: u32, refusal: Refusal) {
+        self.lock().stop_loss = Some(StopLoss {
+            after,
+            polls,
+            refusal,
+        });
     }
 
     /// Sends a preview frame to the subscriber; returns whether one is subscribed.

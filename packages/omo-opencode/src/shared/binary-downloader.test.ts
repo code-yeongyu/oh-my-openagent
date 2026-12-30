@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
-import { extractTarGz } from "./binary-downloader"
+import { downloadArchive, extractTarGz } from "./binary-downloader"
 
 const tempRoots: string[] = []
 afterEach(() => {
@@ -27,6 +27,27 @@ function makeDest(): string {
   mkdirSync(join(dest, "out"), { recursive: true })
   return dest
 }
+
+describe("downloadArchive", () => {
+  test("#given a pinned checksum #when the server sends other bytes #then nothing is written", async () => {
+    const root = mkdtempSync(join(tmpdir(), "omo-download-archive-"))
+    const server = Bun.serve({ port: 0, fetch: () => new Response("archive") })
+    try {
+      const url = "http://127.0.0.1:" + server.port + "/tool.tar.gz"
+      const sha256 = new Bun.CryptoHasher("sha256").update("archive").digest("hex")
+      const good = join(root, "good.tar.gz")
+      const other = join(root, "other.tar.gz")
+
+      await downloadArchive(url, good, sha256)
+      expect(await Bun.file(good).text()).toBe("archive")
+      await expect(downloadArchive(url, other, "0".repeat(64))).rejects.toThrow("checksum mismatch for other.tar.gz")
+      expect(existsSync(other)).toBe(false)
+    } finally {
+      server.stop(true)
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+})
 
 describe.skipIf(process.platform === "win32")("extractTarGz", () => {
   test("#given an archive with a non-ASCII entry name on a UTF-8 locale machine #when it is listed and extracted #then the entry is validated under its real name and lands on disk", async () => {

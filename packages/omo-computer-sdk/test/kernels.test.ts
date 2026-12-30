@@ -98,6 +98,16 @@ test("since, query and settle reach the engine", async () => {
   ])
 })
 
+test("a cell waits for a quiet window in place of a fixed time", async () => {
+  const { outcome } = await both("waited", {
+    extra: { ax_notification_timeline: [{ t_ms: 900, window: "101", kind: "AXValueChanged" }] },
+  })
+  expect(outcome).toMatchObject([{ outcome: "settled", quietMs: 300 }, 1])
+  // The change at 900 ms starts the quiet time again.
+  const [{ waitedMs }] = JSON.parse(JSON.stringify(outcome))
+  expect(waitedMs).toBeGreaterThanOrEqual(300)
+})
+
 test.each(
   kernels.flatMap(([language, run]) => [
     { language, run, cell: "cancelledInput", held: '"first"', effect: "text first" } as const,
@@ -110,7 +120,7 @@ test.each(
     backend: "child",
     request(step, signal) {
       const reply = subject.engine.request(step, signal)
-      // The request is on its way and the engine cannot have answered it.
+      // The request is on its way and its answer is held back until this.
       if (JSON.stringify(step).includes(held)) controller.abort()
       return reply
     },

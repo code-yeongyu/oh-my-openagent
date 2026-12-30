@@ -7,13 +7,39 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [5.1.205] - 2026-12-30
+
+**The next computer-use engine notices when macOS gives an app's process ID to another app.** The new app gets its own accessibility observer, so waiting for its window no longer runs to the limit. No desktop is registered yet, so no command uses this. ([#18178](https://github.com/code-yeongyu/oh-my-openagent/pull/18178))
+
+**When a computer-use lease ends, the user's last input counts.** An Escape pressed in the last moment is recorded as the user's stop, on macOS and Windows. On macOS a key that was kept from the apps stays kept until it comes up, for two seconds at most, and a click of the user during the change of windows leaves him where he clicked. These backends are not registered yet, so no command uses this. ([#18015](https://github.com/code-yeongyu/oh-my-openagent/pull/18015))
+
+The `computer` helpers of eval cells have a skill that explains app handles, reads, placement, busy windows, the foreground lease and what to do when a cell stops. It is not registered yet, so the `computer` tool and its skill stay the default. ([#17909](https://github.com/code-yeongyu/oh-my-openagent/pull/17909))
+
+Computer use in eval cells can set a value, use an element's own action and press keys, and it stops a cell at the first step whose effect is not proven. The eval binding is not registered yet, so the `computer` tool stays the default. ([#17907](https://github.com/code-yeongyu/oh-my-openagent/pull/17907))
+
+### Changed
+
+- The `browser` skill solves CAPTCHAs with the same `createCaptcha` calls in the signed-in browser and in a browser it launches: it looks at the challenge, presses a checkbox or tile, and drags a slider. Asking a person is the last resort. Bundles omowright 0.6.0 ([#18198](https://github.com/code-yeongyu/oh-my-openagent/pull/18198)).
+- A failed answer that already contains a tool call isn't sent again by itself, because the call may have run already; OmO says what failed (senpi 2026.12.29-5, code-yeongyu/senpi#9991). ([#18185](https://github.com/code-yeongyu/oh-my-openagent/pull/18185))
+- A decision about a project holds in every open OmO session (senpi 2026.12.29-5, code-yeongyu/senpi#10057). ([#18185](https://github.com/code-yeongyu/oh-my-openagent/pull/18185))
+
+### Fixed
+
+- The `browser` skill has an agent try a CAPTCHA itself in the signed-in browser, including checkboxes and sliders inside a widget's frame, and asks a person only after two different approaches fail ([#18191](https://github.com/code-yeongyu/oh-my-openagent/pull/18191)).
+- The hashline `edit` tool refuses a call in which two edits touch the same lines: a one-line replace inside a replaced range, two replaces of one line, or an insert inside a replaced range. It used to apply them one after the other, so the second one overwrote lines the call never named and the tool still answered `Updated`. ([#18188](https://github.com/code-yeongyu/oh-my-openagent/pull/18188))
+- When OmO is killed or crashes while an eval cell runs in the background, the session says so the next time you open it (senpi 2026.12.29-5, code-yeongyu/senpi#10055). ([#18185](https://github.com/code-yeongyu/oh-my-openagent/pull/18185))
+- Long sessions that ended in the middle of an answer open in seconds instead of minutes (senpi 2026.12.29-5, code-yeongyu/senpi#10028). ([#18185](https://github.com/code-yeongyu/oh-my-openagent/pull/18185))
+- Windows with Git Bash: long commands run whole instead of being cut without an error (senpi 2026.12.29-5, code-yeongyu/senpi#9822). ([#18185](https://github.com/code-yeongyu/oh-my-openagent/pull/18185))
+- The TypeScript no-excuse check no longer waits for a compiler that outlives it: it starts the compiler with its own stdio and connects over the API pipe, so its caller gets the answer even when the compiler keeps running after `close()` ([#18151](https://github.com/code-yeongyu/oh-my-openagent/pull/18151), fixes [#18089](https://github.com/code-yeongyu/oh-my-openagent/issues/18089)).
+- CI submodule downloads on Windows now stop after the same two minutes as on Linux and macOS, ending the whole process tree before retrying ([#18150](https://github.com/code-yeongyu/oh-my-openagent/pull/18150), fixes [#18126](https://github.com/code-yeongyu/oh-my-openagent/issues/18126)).
+
 ## [5.1.203] - 2026-12-29
 
 ### Changed
 
 - Full access decides about tool calls only; trusting a project is a separate decision (`/trust` or `--approve`) (senpi 2026.12.29-3). (#18172) ([#18172](https://github.com/code-yeongyu/oh-my-openagent/pull/18172))
 - The remote SDK leaves two decisions to the device itself: whether to trust a project, and changes to a project's trust or settings. Make them on that device, in its terminal or its desktop app. An answer sent with `command` must name a question that is open there. (#18172) ([#18172](https://github.com/code-yeongyu/oh-my-openagent/pull/18172))
-- A task that runs inside the session's own process but in another folder, such as an isolated copy, follows the project trust you saved for that folder, or for a folder above it. Without one, that folder's hooks, MCP servers, packages and program settings don't start. A decision you saved for a subfolder keeps counting there. Tasks in the session's own folder are unchanged. (#18172) ([#18172](https://github.com/code-yeongyu/oh-my-openagent/pull/18172))
+- A task that runs inside the session's own process but in another folder, such as an isolated copy, follows the project trust you saved for that folder, or for a folder above it. A decision you saved for a subfolder keeps counting there. Tasks in the session's own folder are unchanged. (#18172) ([#18172](https://github.com/code-yeongyu/oh-my-openagent/pull/18172))
 
 ### Fixed
 

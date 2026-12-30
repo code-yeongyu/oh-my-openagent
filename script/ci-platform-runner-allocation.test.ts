@@ -631,3 +631,17 @@ describe("single-platform PR parity rows", () => {
     }
   })
 })
+
+test("related PR tests run after prepare and use the native Windows shell and temp directory", () => {
+  const parity = job("ci.yml", "native-binary-parity")
+  const steps = parity["steps"]
+  if (!Array.isArray(steps)) throw new Error("missing parity steps")
+  const runs = steps.filter(isRecord)
+  const install = runs.findIndex((step) => step["run"] === "bun install --frozen-lockfile")
+  const related = runs.findIndex((step) => step["run"] === "node script/ci-fast-path.mjs run-related")
+  expect(install).toBeGreaterThanOrEqual(0)
+  expect(related).toBeGreaterThan(install)
+  expect(parity["defaults"]).toBeUndefined()
+  expect(runs[related]?.["shell"]).toBeUndefined()
+  expect(runs[related]?.["env"]).toEqual({ TEMP: "${{ runner.temp }}", TMP: "${{ runner.temp }}" })
+})

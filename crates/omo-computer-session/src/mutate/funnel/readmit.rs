@@ -51,7 +51,17 @@ impl Session {
                 }
                 Ok((plan, epoch))
             }
-            Err(refused) => Err(Box::new(gate_refused(refused, &plan))),
+            Err(refused) => {
+                // The approval goes with a lease that ended during this call. Why it ended is the
+                // answer, not the approval that is missing now.
+                let ended = self.funnel.control.guard_refusal(plan.foreground);
+                Err(Box::new(
+                    match ended.filter(|_| refused.gate == Gate::Lease) {
+                        Some(refusal) => ("Lease".to_owned(), refusal.into()),
+                        None => gate_refused(refused, &plan),
+                    },
+                ))
+            }
         }
     }
 }

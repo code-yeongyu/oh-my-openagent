@@ -108,7 +108,9 @@ pub const fn within_takeover_window(last_input_ms: u64, now_ms: u64) -> bool {
 mod backend_default_tests {
     use std::cell::Cell;
 
-    use crate::backend::{Backend, BackendResult, Delivered, InputEvent, Refusal, Route, TaggedInput};
+    use crate::backend::{
+        Backend, BackendResult, Delivered, InputEvent, Refusal, Route, TaggedInput,
+    };
     use crate::error::EngineCode;
 
     use super::TextDelivery;
@@ -144,7 +146,14 @@ mod backend_default_tests {
             asked.set(asked.get() + 1);
             true
         };
-        let delivery = bare.post_text("hello", Route::BackgroundWindow { window: "101".to_owned() }, 7, &mut interrupt);
+        let delivery = bare.post_text(
+            "hello",
+            Route::BackgroundWindow {
+                window: "101".to_owned(),
+            },
+            7,
+            &mut interrupt,
+        );
         assert_eq!(
             delivery,
             TextDelivery {
@@ -164,9 +173,19 @@ mod backend_default_tests {
             refuse: true,
             ..Bare::default()
         };
-        let delivery = bare.post_text("hi", Route::BackgroundWindow { window: "101".to_owned() }, 7, &mut |_| false);
+        let delivery = bare.post_text(
+            "hi",
+            Route::BackgroundWindow {
+                window: "101".to_owned(),
+            },
+            7,
+            &mut |_| false,
+        );
         assert_eq!((delivery.sent, delivery.of), (0, 2));
-        assert_eq!(delivery.refusal, Some(Refusal::bare(EngineCode::InputFailed)));
+        assert_eq!(
+            delivery.refusal,
+            Some(Refusal::bare(EngineCode::InputFailed))
+        );
     }
 }
 
@@ -213,7 +232,9 @@ mod tests {
         for member in ["paused", "session", "target"] {
             assert!(value.get(member).is_none(), "{member}: {value}");
         }
-        assert!(report.paused().is_empty() && report.session().is_none() && report.target().is_none());
+        assert!(
+            report.paused().is_empty() && report.session().is_none() && report.target().is_none()
+        );
     }
 
     #[test]
@@ -234,8 +255,14 @@ mod tests {
         };
         let report = crate::report::ActionReport::new(context(), parts).expect("valid");
         let value = serde_json::to_value(&report).expect("json");
-        assert_eq!(value["paused"], json!([{"reason": "screen_locked", "ms": 5000}]));
-        assert_eq!(value["target"], json!({"state": "exited", "pid": 9, "signal": 9}));
+        assert_eq!(
+            value["paused"],
+            json!([{"reason": "screen_locked", "ms": 5000}])
+        );
+        assert_eq!(
+            value["target"],
+            json!({"state": "exited", "pid": 9, "signal": 9})
+        );
         assert_eq!(value["session"]["screenLocked"], json!("unknown"));
         let parsed: crate::report::ActionReport =
             serde_json::from_value(value).expect("the wire parse keeps the members");
