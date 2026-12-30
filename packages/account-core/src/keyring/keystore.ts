@@ -41,6 +41,8 @@ function defaultRun(argv: readonly string[], input?: string): Promise<SecretComm
       }
       resolve({ code: 0, stdout: String(stdout), stderr: String(stderr) })
     })
+    // A backend that ends before reading the secret breaks the pipe; its exit code classifies the failure (#18163).
+    child.stdin?.on("error", () => {})
     child.stdin?.end(input ?? "")
   })
 }

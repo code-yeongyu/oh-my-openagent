@@ -50,4 +50,24 @@ describe("launcherSignInProcess", () => {
     // then
     expect(await settled).toEqual({ code: null })
   })
+
+  // #18163: a child that ends before reading its input must settle with its exit code, not crash omo with EPIPE.
+  test("#given a child that exits before reading stdin #when the input is larger than the pipe buffer #then the run resolves with the exit code", async () => {
+    // given
+    const omo = launcher("process.exit(3)")
+    const run = launcherSignInProcess(omo)
+    if (run === undefined) throw new Error("an absolute launcher path must give a sign-in process")
+
+    // when
+    const settled = run({
+      args: ["account", "sign-in", "--stdin"],
+      stdin: "x".repeat(1024 * 1024),
+      env: { PATH: process.env["PATH"] },
+      onLine: () => undefined,
+      signal: new AbortController().signal,
+    })
+
+    // then
+    expect(await settled).toEqual({ code: 3 })
+  })
 })
