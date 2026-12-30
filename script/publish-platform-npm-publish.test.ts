@@ -1,37 +1,37 @@
 import { afterEach, describe, expect, test } from "bun:test"
 import { spawnSync } from "node:child_process"
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { z } from "zod"
 import { POSIX_WORKFLOW_ONLY } from "./fixtures/workflow-shell"
 
 // Runs the publish job's own publish step exactly as shipped (it sources release_npm_publish) against a fake npm.
 // #16572: a transparency-log 5xx is retried within a bound, a 409 keeps its fresh-signature retry, nothing is
 // published without provenance, and any other error fails at once.
 
-interface WorkflowStep {
-  readonly name?: string
-  readonly uses?: string
-  readonly with?: Record<string, unknown>
-  readonly run?: string
-  readonly "continue-on-error"?: unknown
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null
-}
-
-function publishSteps(): WorkflowStep[] {
-  const parsed: unknown = Bun.YAML.parse(
-    readFileSync(new URL("../.github/workflows/publish-platform.yml", import.meta.url), "utf8"),
-  )
-  const jobs = isRecord(parsed) ? parsed.jobs : undefined
-  const publish = isRecord(jobs) ? jobs.publish : undefined
-  return isRecord(publish) && Array.isArray(publish.steps) ? publish.steps.filter(isRecord) : []
-}
+const stepSchema = z.object({
+  name: z.string().optional(),
+  env: z.record(z.string(), z.string()).optional(),
+  uses: z.string().optional(),
+  with: z.record(z.string(), z.unknown()).optional(),
+  run: z.string().optional(),
+  "continue-on-error": z.unknown().optional(),
+})
+const publishJob = z
+  .object({
+    jobs: z.object({
+      publish: z.object({
+        strategy: z.object({ matrix: z.object({ platform: z.array(z.string()) }) }),
+        steps: z.array(stepSchema),
+      }),
+    }),
+  })
+  .parse(Bun.YAML.parse(readFileSync(new URL("../.github/workflows/publish-platform.yml", import.meta.url), "utf8")))
+  .jobs.publish
 
 function stepRun(name: string): string {
-  const step = publishSteps().find((candidate) => candidate.name === name)
+  const step = publishJob.steps.find((candidate) => candidate.name === name)
   if (step === undefined || typeof step.run !== "string")
     throw new Error(`publish job has no runnable step named ${name}`)
   return step.run
@@ -54,19 +54,24 @@ afterEach(() => {
 })
 
 const PLATFORM = "linux-x64-musl-baseline"
-const forPlatform = (text: string) => text.replaceAll("${{ matrix.platform }}", PLATFORM)
+const matrixPlatform = `\${{ matrix.platform }}`
+const publishName = "Publish oh-my-opencode-" + matrixPlatform
 
 // The publish job's workspace as its own steps build it on a fresh runner (#16572 review): actions/checkout delivers
 // exactly its sparse paths at this commit, actions/download-artifact delivers the binary archive, plain shell setup
 // steps run as written. Steps that call GitHub or the registry and setup-node are not modelled.
-function buildJobWorkspace(work: string): void {
-  const steps = publishSteps()
-  const publishIndex = steps.findIndex((step) => step.name === "Publish oh-my-opencode-${{ matrix.platform }}")
+function buildJobWorkspace(work: string, platform = PLATFORM): void {
+  const render = (text: string) => text.replaceAll(matrixPlatform, platform)
+  const steps = publishJob.steps
+  const publishIndex = steps.findIndex((step) => step.name === publishName)
   if (publishIndex < 0) throw new Error("publish job has no platform publish step")
   for (const step of steps.slice(0, publishIndex)) {
     const uses = step.uses ?? ""
     if (uses.startsWith("actions/checkout")) {
-      const sparse = String(step.with?.["sparse-checkout"] ?? "")
+      expect(step.with?.ref).toBe(`\${{ inputs.prepared_release_sha || github.sha }}`)
+      expect(step.with?.["persist-credentials"]).toBe(false)
+      expect(step.with?.["sparse-checkout-cone-mode"]).toBe(false)
+      const sparse = render(String(step.with?.["sparse-checkout"] ?? ""))
         .split("\n")
         .map((line) => line.trim())
         .filter(Boolean)
@@ -80,19 +85,24 @@ function buildJobWorkspace(work: string): void {
     } else if (uses.startsWith("actions/download-artifact")) {
       const payload = mkdtempSync(join(tmpdir(), "npm-publish-payload-"))
       roots.push(payload)
-      spawnSync("mkdir", ["-p", join(payload, "bin")])
-      writeFileSync(join(payload, "bin", "omo"), "#!/bin/sh\n")
-      writeFileSync(
-        join(payload, "package.json"),
-        JSON.stringify({ name: `oh-my-opencode-${PLATFORM}`, version: "9.9.9" }),
+      const destination = join(work, String(step.with?.path ?? "."))
+      mkdirSync(destination, { recursive: true })
+      mkdirSync(join(payload, "bin"))
+      writeFileSync(join(payload, "bin", "oh-my-opencode.js"), "#!/bin/sh\n")
+      writeFileSync(join(payload, "package.json"), JSON.stringify({ name: "archive-only", version: "0.0.1" }))
+      writeFileSync(join(payload, "extra"), "outside bin")
+      const windows = platform.startsWith("windows-")
+      const archive = join(destination, `binary-${platform}.${windows ? "zip" : "tar.gz"}`)
+      const result = spawnSync(
+        windows ? "zip" : "tar",
+        [...(windows ? ["-qr"] : ["-czf"]), archive, "bin/", "package.json", "extra"],
+        { cwd: payload, encoding: "utf8" },
       )
-      const tar = spawnSync("tar", ["-czf", join(work, `binary-${PLATFORM}.tar.gz`), "-C", payload, "."], {
-        encoding: "utf8",
-      })
-      if (tar.status !== 0) throw new Error(`artifact archive failed: ${tar.stderr}`)
+      if (result.status !== 0) throw new Error(`artifact archive failed: ${result.stderr}`)
     } else if (step.name === "Extract artifact" && typeof step.run === "string") {
-      const extract = spawnSync("bash", ["-eo", "pipefail", "-c", forPlatform(step.run)], {
+      const extract = spawnSync("bash", ["-eo", "pipefail", "-c", render(step.run)], {
         cwd: work,
+        env: { ...process.env, VERSION: "9.9.9", PLATFORM: platform },
         encoding: "utf8",
       })
       if (extract.status !== 0) throw new Error(`Extract artifact failed: ${extract.stderr}`)
@@ -125,7 +135,7 @@ esac
 `,
   )
   chmodSync(npm, 0o755)
-  const run = forPlatform(stepRun("Publish oh-my-opencode-${{ matrix.platform }}"))
+  const run = stepRun(publishName).replaceAll(matrixPlatform, PLATFORM)
   const publish = (distTag: string) =>
     spawnSync("bash", ["-eo", "pipefail", "-c", run], {
       cwd: work,
@@ -142,9 +152,48 @@ esac
   return { publish, calls }
 }
 
-const SIGNED = "publish --access public --loglevel verbose --provenance --tag latest | provenance=true"
+const SIGNED = "publish --ignore-scripts --access public --loglevel verbose --provenance --tag latest | provenance=true"
 
 describe("platform publish step", () => {
+  test("#then all twelve platform packages ship bin without pack or publish hooks", () => {
+    const platforms = publishJob.strategy.matrix.platform
+    expect(platforms).toHaveLength(12)
+    expect(new Set(platforms).size).toBe(12)
+    for (const platform of platforms) {
+      const manifest = JSON.parse(
+        readFileSync(new URL(`../packages/oh-my-opencode-${platform}/package.json`, import.meta.url), "utf8"),
+      )
+      expect(manifest.name).toBe("oh-my-opencode-" + platform)
+      expect(manifest.files).toEqual(["bin"])
+      expect(
+        Object.keys(manifest.scripts ?? {}).filter((name) =>
+          /^(?:prepublishOnly|(?:pre|post)?(?:pack|prepare|publish))$/.test(name),
+        ),
+      ).toEqual([])
+    }
+  })
+  describe.skipIf(POSIX_WORKFLOW_ONLY)("assemble the npm package", () => {
+    test.each([PLATFORM, "windows-arm64"])(
+      "#given a %s archive #then only bin comes from it and the release checkout supplies the manifest",
+      (platform) => {
+        const work = mkdtempSync(join(tmpdir(), "publish-manifest-"))
+        roots.push(work)
+        buildJobWorkspace(work, platform)
+        const dir = join("packages", "oh-my-opencode-" + platform)
+        const expected = JSON.parse(readFileSync(join(workspace, dir, "package.json"), "utf8"))
+        expect(JSON.parse(readFileSync(join(work, dir, "package.json"), "utf8"))).toEqual({
+          ...expected,
+          version: "9.9.9",
+        })
+        expect(readFileSync(join(work, dir, "bin", "oh-my-opencode.js"), "utf8")).toBe("#!/bin/sh\n")
+        expect(existsSync(join(work, dir, "extra"))).toBe(false)
+        expect(publishJob.steps.find((step) => step.name === "Extract artifact")?.env?.VERSION).toBe(
+          `\${{ steps.validate.outputs.version }}`,
+        )
+      },
+    )
+  })
+
   test.skipIf(POSIX_WORKFLOW_ONLY)(
     "#given npm publishes #when the step runs #then it publishes once with provenance and the dist tag",
     () => {
@@ -210,20 +259,18 @@ describe("platform publish step", () => {
   )
 
   test("#given the platform publish step #when the workflow is read #then it may not continue on error and publishes only through release_npm_publish", () => {
-    const step = publishSteps().find((candidate) => candidate.name === "Publish oh-my-opencode-${{ matrix.platform }}")
+    const step = publishJob.steps.find((candidate) => candidate.name === publishName)
     expect(step?.["continue-on-error"]).toBeUndefined()
     expect(step?.run).toContain("release_npm_publish ")
     expect(step?.run).not.toMatch(/\bnpm publish\b/)
     expect(step?.run).not.toContain("provenance=false")
-    expect(publishSteps().some((candidate) => candidate.name === "Write npm publish helper")).toBe(false)
+    expect(publishJob.steps.some((candidate) => candidate.name === "Write npm publish helper")).toBe(false)
   })
 
   // Release contract: the oh-my-openagent wrapper resolves its binary through the oh-my-opencode payload, so the
   // oh-my-openagent-<platform> family gets no new versions (old versions stay published).
   test("#given the publish job #when the workflow is read #then only the oh-my-opencode platform family is published", () => {
-    const names = publishSteps().map((step) => step.name)
-    expect(names.filter((name) => typeof name === "string" && name.startsWith("Publish "))).toEqual([
-      "Publish oh-my-opencode-${{ matrix.platform }}",
-    ])
+    const names = publishJob.steps.map((step) => step.name)
+    expect(names.filter((name) => typeof name === "string" && name.startsWith("Publish "))).toEqual([publishName])
   })
 })

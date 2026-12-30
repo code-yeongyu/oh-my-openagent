@@ -43,6 +43,10 @@ impl FakeBackend {
     }
 
     pub(super) fn scripted_stop_listener(&self) -> BackendResult<Box<dyn StopListener>> {
+        let fault = self.lock().stop_fault();
+        if let Some(fault) = fault {
+            return Err(fault);
+        }
         match self.stop_path {
             StopPathScript::None => Err(Refusal::new(
                 EngineCode::StopPathUnavailable,
@@ -81,6 +85,13 @@ impl FakeBackend {
 
     pub(super) fn scripted_presence(&self) -> Option<Box<dyn Presence>> {
         let available = self.lock().scenario.presence_surface.unwrap_or(true);
-        available.then(|| Box::new(FakePresence::new(self.sink.clone())) as Box<dyn Presence>)
+        available.then(|| {
+            let shared = std::sync::Arc::clone(&self.shared);
+            Box::new(FakePresence::new(
+                shared,
+                self.clock.clone(),
+                self.sink.clone(),
+            )) as Box<dyn Presence>
+        })
     }
 }

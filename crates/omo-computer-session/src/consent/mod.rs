@@ -5,9 +5,12 @@
 
 mod admission;
 mod denied;
+mod file;
 mod identity;
 mod memory;
+mod reading;
 mod scope;
+mod seal;
 mod tier;
 mod view;
 
@@ -16,6 +19,7 @@ mod tests;
 
 pub use admission::{EvalAdmission, EvalOperation, EvalRequest};
 pub use denied::{denied_app_seeds, is_denied_app};
+pub use file::{ConsentFile, ConsentSource};
 pub use identity::{Binding, BoundIdentity, IdentityChanged, IDENTITY_UNAVAILABLE};
 pub use memory::{Memory, Part};
 pub use scope::{bind_scope, UNBOUND_SCOPE};
@@ -55,10 +59,6 @@ impl AppTarget {
             app_key: window.app_key.clone(),
             bound: BoundIdentity::new(backend.executable_path(pid), backend.code_identity(pid)),
         }
-    }
-
-    fn key(&self) -> String {
-        self.bound.memory_key(&self.app_key)
     }
 }
 
@@ -127,6 +127,16 @@ impl Consent {
         &self.view
     }
 
+    /// The user decided anew. What was approved or denied in this session stays, except an approval
+    /// the user may have taken back.
+    pub(crate) fn change_view(&mut self, view: ConsentView, is_narrower: bool) {
+        self.revision += 1;
+        if is_narrower {
+            self.approvals.clear();
+        }
+        self.view = view;
+    }
+
     #[must_use]
     pub const fn revision(&self) -> u64 {
         self.revision
@@ -140,20 +150,18 @@ impl Consent {
     /// The host's prompt for `part` was denied (on `app`, for the app-scope and per-app parts).
     pub fn record_denial(&mut self, part: Part, app: Option<&AppTarget>) {
         self.revision += 1;
-        self.memory
-            .deny(part, &app.map(AppTarget::key).unwrap_or_default());
+        self.memory.deny(part, app);
     }
 
     #[must_use]
     pub fn is_denied(&self, part: Part, app: Option<&AppTarget>) -> bool {
-        self.memory
-            .is_denied(part, &app.map(AppTarget::key).unwrap_or_default())
+        self.memory.is_denied(part, app)
     }
 
     /// The presence surface's "Stop computer use in <app>".
     pub fn stop_app(&mut self, app: &AppTarget) {
         self.revision += 1;
-        self.memory.stop_app(&app.key());
+        self.memory.stop_app(app);
     }
 
     /// Escape during a foreground lease: `app` is stopped, or every foreground call when the
@@ -178,7 +186,7 @@ impl Consent {
         self.is_foreground_stopped()
             || app.map_or_else(
                 || self.memory.has_stopped_app(),
-                |app| self.memory.is_stopped(&app.key()),
+                |app| self.memory.is_stopped(app),
             )
     }
 
@@ -226,19 +234,20 @@ impl Consent {
         self.admit_app(app)
     }
 
-    /// Consent for a window-targeted read: the denied-app table and the scope refuse it exactly
-    /// as an exec (a desktop or display read is not app-scoped).
-    ///
-    /// # Errors
-    /// `app_scope`, `denied_app` or `user_stopped`, with nothing returned.
-    pub fn admit_read(&self, app: Option<&AppTarget>) -> Result<Admission, Denial> {
-        self.admit_app(app)
-    }
-
     fn admit_app(&self, app: Option<&AppTarget>) -> Result<Admission, Denial> {
         let Some(app) = app else {
             return Ok(Admission { binding: None });
         };
+        self.refuse_denied(app)?;
+        if self.memory.is_stopped(app) {
+            return Err(Denial::on(ConsentRefusal::UserStopped, app));
+        }
+        let binding = self.check_identity(app)?;
+        self.refuse_outside_scope(app)?;
+        Ok(Admission { binding })
+    }
+
+    fn refuse_denied(&self, app: &AppTarget) -> Result<(), Denial> {
         if is_denied_app(self.os, &app.app_key) && self.view.approved(&app.app_key).is_none() {
             return Err(Denial::on(ConsentRefusal::DeniedApp, app));
         }
@@ -251,10 +260,10 @@ impl Consent {
         {
             return Err(Denial::on(ConsentRefusal::DeniedApp, app));
         }
-        if self.memory.is_stopped(&app.key()) {
-            return Err(Denial::on(ConsentRefusal::UserStopped, app));
-        }
-        let binding = self.check_identity(app)?;
+        Ok(())
+    }
+
+    fn refuse_outside_scope(&self, app: &AppTarget) -> Result<(), Denial> {
         if let Some(scope) = &self.view.scope {
             if !scope
                 .iter()
@@ -271,7 +280,7 @@ impl Consent {
                 ));
             }
         }
-        Ok(Admission { binding })
+        Ok(())
     }
 
     fn check_identity(&self, app: &AppTarget) -> Result<Option<Binding>, Denial> {

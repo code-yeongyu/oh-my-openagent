@@ -1,16 +1,17 @@
 //! The long-lived handles the fake hands out: epoch source, presence, stop listener and the
 //! observer-event source. Each shares the backend's state; none reads the host.
 
+use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use omo_computer_core::backend::{
-    AxEvent, AxEventSource, BackendResult, EpochChange, EpochSource, Presence, Refusal,
-    StopListener,
+    AxEvent, AxEventSource, BackendResult, Colour, EpochChange, EpochSource, Holds, Presence,
+    Refusal, StopListener, PRESENCE_UNAVAILABLE,
 };
 
 use omo_computer_core::error::{EngineCode, Reason};
 
-use crate::backend::StopPathScript;
+use crate::backend::{FakeBackend, StopPathScript};
 use crate::clock::FakeClock;
 use crate::sink::RecordingSink;
 use crate::state::FakeState;
@@ -38,17 +39,47 @@ impl EpochSource for FakeEpochSource {
 
 /// Showing and hiding the overlay are side effects: each is one sink line.
 pub struct FakePresence {
+    shared: Arc<Mutex<FakeState>>,
+    clock: FakeClock,
     sink: RecordingSink,
+    colour: Option<Colour>,
 }
 
 impl FakePresence {
-    pub const fn new(sink: RecordingSink) -> Self {
-        Self { sink }
+    pub const fn new(shared: Arc<Mutex<FakeState>>, clock: FakeClock, sink: RecordingSink) -> Self {
+        Self {
+            shared,
+            clock,
+            sink,
+            colour: None,
+        }
     }
 }
 
 impl Presence for FakePresence {
+    fn set_colour(&mut self, colour: Colour) {
+        self.colour = Some(colour);
+    }
+
+    fn is_up(&mut self) -> bool {
+        let state = lock(&self.shared);
+        state
+            .presence_lost_at
+            .is_none_or(|at| state.elapsed(&self.clock) < at)
+    }
+
     fn show(&mut self) -> BackendResult<()> {
+        let mut state = lock(&self.shared);
+        if let Some(ms) = state.presence_hangs_ms.take() {
+            drop(state);
+            self.clock.advance(ms);
+            return Err(PRESENCE_UNAVAILABLE);
+        }
+        state.presence_colour = self.colour;
+        state.presence_lost_at = state
+            .presence_lost_at
+            .filter(|at| state.elapsed(&self.clock) < *at);
+        drop(state);
         self.sink.record("presence show".to_owned());
         Ok(())
     }
@@ -56,6 +87,45 @@ impl Presence for FakePresence {
     fn hide(&mut self) -> BackendResult<()> {
         self.sink.record("presence hide".to_owned());
         Ok(())
+    }
+}
+
+impl FakeBackend {
+    /// The shown surface goes away by itself once the scenario ran `t_ms`; a later show brings it back.
+    pub fn lose_presence_at(&self, t_ms: u64) {
+        lock(&self.shared).presence_lost_at = Some(t_ms);
+    }
+
+    /// The next show waits `ms` for a surface that does not answer, and then gives up.
+    pub fn hang_presence(&self, ms: u64) {
+        lock(&self.shared).presence_hangs_ms = Some(ms);
+    }
+
+    /// The colour the surface had when it was last shown.
+    #[must_use]
+    pub fn presence_colour(&self) -> Option<Colour> {
+        lock(&self.shared).presence_colour
+    }
+}
+
+/// The keys and buttons the engine pressed on the fake. Releasing one is a sink line of its own.
+pub struct FakeHolds {
+    shared: Arc<Mutex<FakeState>>,
+    sink: RecordingSink,
+}
+
+impl FakeHolds {
+    pub const fn new(shared: Arc<Mutex<FakeState>>, sink: RecordingSink) -> Self {
+        Self { shared, sink }
+    }
+}
+
+impl Holds for FakeHolds {
+    fn release(&mut self, done: Sender<()>) {
+        for label in std::mem::take(&mut lock(&self.shared).engine_down) {
+            self.sink.record(format!("released {label}"));
+        }
+        let _ = done.send(());
     }
 }
 
@@ -103,6 +173,9 @@ impl StopListener for FakeStopListener {
             return Err(Refusal::new(EngineCode::StopPathUnavailable, Reason::Deaf));
         }
         let mut state = lock(&self.shared);
+        if let Some(fault) = state.stop_fault() {
+            return Err(fault);
+        }
         state.stop_polls += 1;
         deliver_presses(&mut state);
         Ok(self.queue.swap(false, std::sync::atomic::Ordering::SeqCst))
