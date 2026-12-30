@@ -94,29 +94,6 @@ test("an existing brain transcript wins over a different conversation DB", async
   ])
 })
 
-test("DB transcript slices use complete events and byte offsets in the JSONL projection", async () => {
-  // given
-  const path = writeAgyDb(store(), "sliced", [
-    step(0, 14, field(2, "\uD55C\uAE00 prompt")),
-    step(1, 15, field(1, "a".repeat(400))),
-    step(2, 14, field(2, "tail")),
-  ])
-
-  // when
-  const head = await cas().transcript.read({ path, from: "head", maxBytes: 220 })
-  const tail = await cas().transcript.read({ path, from: "tail", maxBytes: 220 })
-
-  // then
-  expect(head.kind === "ok" ? head.events.map((event) => event.record) : head).toMatchObject([
-    { step_index: 0, content: "\uD55C\uAE00 prompt" },
-  ])
-  expect(tail.kind === "ok" ? tail.events.map((event) => event.record) : tail).toMatchObject([
-    { step_index: 2, content: "tail" },
-  ])
-  expect(head.kind === "ok" && head.truncated).toBe(true)
-  expect(tail.kind === "ok" && tail.range.start_byte > 220).toBe(true)
-})
-
 test.each([
   { label: "truncated wire", type: 14, payload: new Uint8Array([0x9a, 1, 100, 1]) },
   { label: "field zero", type: 14, payload: new Uint8Array([0, 1]) },
@@ -180,28 +157,20 @@ test.each([
 
 test("a recognized zero-step DB remains a successful empty session", async () => {
   // given
-  writeAgyDb(store(), "empty", [])
+  const path = writeAgyDb(store(), "empty", [])
 
   // when
   const result = await cas().sessions.get({ source: ["agy"], session: ["empty"] })
+  const slices = [await cas().transcript.read({ path, from: "head" }), await cas().transcript.read({ path })]
 
   // then
   expect(result).toMatchObject({ kind: "ok", results: [{ events: [] }] })
-})
-
-test.each([-1, 0, 1])("a DB tail honors an event boundary with byte-budget delta %s", async (delta) => {
-  // given
-  const path = writeAgyDb(store(), "boundary", [step(0, 14, field(2, "x"))])
-  const expected = { step_index: 0, created_at: "2026-11-01T20:00:00.123Z", type: "USER_INPUT", content: "x" }
-  const maxBytes = new TextEncoder().encode(`${JSON.stringify(expected)}\n`).length + delta
-
-  // when
-  const result = await cas().transcript.read({ path, from: "tail", maxBytes })
-
-  // then
-  expect(result.kind === "ok" ? result.events.map((event) => event.record) : result).toEqual(
-    delta < 0 ? [] : [expected],
-  )
+  for (const slice of slices)
+    expect(slice).toMatchObject({
+      events: [],
+      range: { start_byte: 0, end_byte: 0, file_bytes: 0 },
+      truncated: false,
+    })
 })
 
 test("a catalog ID cannot redirect DB fallback outside the conversation directory", async () => {

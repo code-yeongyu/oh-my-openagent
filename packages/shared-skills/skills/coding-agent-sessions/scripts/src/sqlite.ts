@@ -20,7 +20,17 @@ import { pathToFileURL } from "node:url"
 export type SqlValue = string | number | bigint | boolean | Uint8Array | null
 export type SqlRow = { readonly [column: string]: SqlValue }
 
-export type ReadDb = { all(sql: string, params?: readonly SQLQueryBindings[]): readonly SqlRow[] }
+export type ReadDb = {
+  all(sql: string, params?: readonly SQLQueryBindings[]): readonly SqlRow[]
+  /** Rows loaded one at a time: leaving the loop early leaves the rest of the store unread. */
+  each(sql: string): Iterable<SqlRow>
+}
+
+// Finalized on exit: an open statement would keep a private copy's file in use while its folder is removed.
+function* eachRow(db: Database, sql: string): Generator<SqlRow> {
+  using statement = db.prepare<SqlRow, []>(sql)
+  yield* statement.iterate()
+}
 
 function coldWal(path: string): boolean {
   if (existsSync(`${path}-shm`)) return false
@@ -73,7 +83,10 @@ export function withReadDb<T>(path: string, read: (db: ReadDb) => T): T | undefi
       : new Database(target, { readonly: true })
     db.run("PRAGMA query_only = 1")
     const open = db
-    const result = read({ all: (sql, params = []) => open.query<SqlRow, SQLQueryBindings[]>(sql).all(...params) })
+    const result = read({
+      all: (sql, params = []) => open.query<SqlRow, SQLQueryBindings[]>(sql).all(...params),
+      each: (sql) => eachRow(open, sql),
+    })
     return snapshot !== undefined && snapshot !== snapshotState(source) ? undefined : result
   } catch (error) {
     if (error instanceof Error) return undefined

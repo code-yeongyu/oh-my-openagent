@@ -4,7 +4,9 @@ import { basename, dirname } from "node:path"
 import { type JsonMap, parseJson } from "../json.ts"
 import { Proto, ProtobufError } from "../protobuf.ts"
 import { fail, type OpError } from "../results.ts"
-import { cellBytes, cellInt, type SqlRow, withReadDb } from "../sqlite.ts"
+import { cellBytes, cellInt, type ReadDb, type SqlRow, withReadDb } from "../sqlite.ts"
+
+const STEPS_SQL = "select idx, step_type, step_payload from steps order by idx"
 
 export function isAgyDbPath(path: string): boolean {
   return basename(dirname(path)) === "conversations" && path.endsWith(".db")
@@ -104,13 +106,53 @@ function decodeStep(row: SqlRow): JsonMap {
 }
 
 /** Unsupported or malformed stores return a refusal, never an empty success or a guessed transcript. */
-export function readAgyDb(path: string): readonly JsonMap[] | OpError {
+function readSteps<T>(path: string, read: (db: ReadDb) => T): T | OpError {
   return (
-    withReadDb(path, (db) => db.all("select idx, step_type, step_payload from steps order by idx").map(decodeStep)) ??
+    withReadDb(path, read) ??
     fail(
       "transcript_unavailable",
       "unsupported or malformed agy conversation database",
       "Use the brain JSONL transcript when available; this DB layout is not recognized.",
     )
   )
+}
+
+export function readAgyDb(path: string): readonly JsonMap[] | OpError {
+  return readSteps(path, (db) => db.all(STEPS_SQL).map(decodeStep))
+}
+
+type StepSlice = {
+  readonly range: { readonly start_byte: number; readonly end_byte: number; readonly file_bytes: number | null }
+  readonly events: readonly { readonly byte: number; readonly record: JsonMap }[]
+  readonly truncated: boolean
+}
+
+/**
+ * The first or last whole steps whose JSON lines fit in `maxBytes`. Decoding stops at the first step that does not
+ * fit, so the projection's size is known only when every step fits: a cut tail counts its offsets back from the end.
+ */
+export function sliceAgyDb(path: string, from: "head" | "tail", maxBytes: number): StepSlice | OpError {
+  return readSteps(path, (db) => {
+    const steps: { readonly byte: number; readonly record: JsonMap }[] = []
+    let used = 0
+    let truncated = false
+    for (const row of db.each(from === "head" ? STEPS_SQL : `${STEPS_SQL} desc`)) {
+      const record = decodeStep(row)
+      const length = Buffer.byteLength(JSON.stringify(record)) + 1
+      if (used + length > maxBytes) {
+        truncated = true
+        break
+      }
+      steps.push({ byte: from === "head" ? used : -(used + length), record })
+      used += length
+    }
+    const size = truncated ? null : used
+    if (from === "head") return { range: { start_byte: 0, end_byte: used, file_bytes: size }, events: steps, truncated }
+    const end = size ?? 0
+    return {
+      range: { start_byte: end - used, end_byte: end, file_bytes: size },
+      events: steps.reverse().map(({ byte, record }) => ({ byte: end + byte, record })),
+      truncated,
+    }
+  })
 }
