@@ -1,8 +1,9 @@
 import { expect, test } from "bun:test"
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { spawnSync } from "node:child_process"
 import { join } from "node:path"
+import { z } from "zod"
 
 const hosted = {
   run_id: 123,
@@ -49,8 +50,11 @@ function guard(names: string[], changes: Record<string, unknown> = {}, operator 
     encoding: "utf8",
     env: { ...process.env, GITHUB_RUN_ID: "123", GITHUB_RUN_ATTEMPT: "2", OPERATOR_DARWIN: operator ? "verified" : "" },
     input: JSON.stringify([
-      { jobs: [{ ...hosted, ...dedicated, name: "publish-platform / darwin-smoke" }, ...jobs.slice(1)] },
-      { jobs: jobs.slice(0, 1) },
+      {
+        total_count: jobs.length + 1,
+        jobs: [{ ...hosted, ...dedicated, name: "publish-platform / darwin-smoke" }, ...jobs.slice(1)],
+      },
+      { total_count: jobs.length + 1, jobs: jobs.slice(0, 1) },
     ]),
   })
 }
@@ -69,6 +73,7 @@ test("#given the full platform matrix across two pages #then only hosted produce
   ])
     expect(guard(full, changes).status).toBe(1)
   expect(guard(full.slice(1)).status).toBe(1)
+  expect(guard(full, { name: "publish-platform / build (linux-arm64, windows-latest)" }).status).toBe(1)
   expect(guard([...full, "pack-platform"].reverse(), dedicated).status).toBe(1)
 })
 
@@ -79,14 +84,13 @@ test("#given failed-job retries #then only a missing job with a successful hoste
   try {
     const prior = join(root, "prior")
     const run = (jobs: unknown[], history: unknown[]) => {
-      writeFileSync(prior, JSON.stringify([{ jobs: history }]))
+      writeFileSync(prior, JSON.stringify([{ total_count: history.length, jobs: history }]))
       return spawnSync("node", [join(import.meta.dir, "../.github/scripts/shipped-runner-guard.mjs"), "main", prior], {
         encoding: "utf8",
         env: { ...process.env, GITHUB_RUN_ID: "123", GITHUB_RUN_ATTEMPT: "2", NOTES_RESULT: "success" },
-        input: JSON.stringify([{ jobs: [current, ...jobs] }]),
+        input: JSON.stringify([{ total_count: jobs.length + 1, jobs: [current, ...jobs] }]),
       }).status
     }
-    expect(run([], [])).toBe(1)
     expect(run([], [producer])).toBe(0)
     expect(run([], [{ ...producer, ...dedicated }])).toBe(1)
     expect(run([], [{ ...producer, conclusion: "failure" }])).toBe(1)
@@ -101,6 +105,51 @@ test("#given failed-job retries #then only a missing job with a successful hoste
         [],
       ),
     ).toBe(1)
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test("#given the platform workflow #then every matrix row has the name the guard expects", () => {
+  const read = (path: string) => readFileSync(join(import.meta.dir, "..", path), "utf8")
+  const { jobs } = z
+    .object({
+      jobs: z.record(
+        z.string(),
+        z.object({ strategy: z.object({ matrix: z.record(z.string(), z.array(z.unknown())) }).optional() }),
+      ),
+    })
+    .parse(Bun.YAML.parse(read(".github/workflows/publish-platform.yml")))
+  const rows = ["build", "build-darwin", "desktop-engine"].flatMap((name) => {
+    const { include, platform } = jobs[name]?.strategy?.matrix ?? {}
+    const values = (include ?? platform ?? []).map((row) => (typeof row === "string" ? [row] : Object.values(Object(row))))
+    return values.map((row) => name + " (" + row.join(", ") + ")")
+  })
+  expect(rows.sort()).toEqual([...producers].sort())
+  for (const row of rows) expect(read(".github/scripts/shipped-runner-guard.mjs")).toContain(JSON.stringify(row))
+})
+
+test("#given an empty or cut-off job list on a repeated run #then the older results do not fill the gap", () => {
+  const root = mkdtempSync(join(tmpdir(), "shipped-runners-"))
+  const all = producers.concat(signers).map((name) => ({ ...hosted, name: "publish-platform / " + name, run_attempt: 1 }))
+  const run = (current: unknown, history: unknown) => {
+    const prior = join(root, "prior")
+    writeFileSync(prior, JSON.stringify(history))
+    return spawnSync("node", [join(import.meta.dir, "../.github/scripts/shipped-runner-guard.mjs"), "platform", prior], {
+      encoding: "utf8",
+      env: { ...process.env, GITHUB_RUN_ID: "123", GITHUB_RUN_ATTEMPT: "2", OPERATOR_DARWIN: "" },
+      input: JSON.stringify(current),
+    }).status
+  }
+  try {
+    const guardJob = { ...hosted, name: "publish-platform / shipped-runner-guard", status: "in_progress", conclusion: null }
+    const complete = [{ total_count: all.length, jobs: all }]
+    expect(run([{ total_count: 1, jobs: [guardJob] }], complete)).toBe(0)
+    expect(run([], complete)).toBe(1)
+    expect(run([{ total_count: 0, jobs: [] }], complete)).toBe(1)
+    const hundred = Array.from({ length: 100 }, (_, i) => ({ ...guardJob, name: i ? "other " + i : guardJob.name }))
+    expect(run([{ total_count: 101, jobs: hundred }], complete)).toBe(1)
+    expect(run([{ total_count: 1, jobs: [guardJob] }], [{ total_count: all.length + 1, jobs: all }])).toBe(1)
   } finally {
     rmSync(root, { recursive: true, force: true })
   }

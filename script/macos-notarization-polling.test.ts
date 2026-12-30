@@ -13,11 +13,11 @@ const signingMaterial = ["CSC_LINK", "CSC_KEY_PASSWORD", "APPLE_API_KEY", "APPLE
 const bashRuns = process.platform !== "win32" && spawnSync("bash", ["-c", "exit 0"]).status === 0
 const posixBashTest = test.skipIf(process.platform === "win32" || !bashRuns)
 
-const NOTARIZED = "accepted source=Notarized Developer ID"
-const NOT_YET = "rejected source=Unnotarized Developer ID"
+const NOTARIZED = "0 source=Notarized Developer ID"
+const NOT_YET = "3 source=Unnotarized Developer ID"
 const CDHASH = "6e41c30d3ce63a9635ec3463cd8790101d9caabd"
-const TICKET = `{"records":[{"recordName":"2/2/${CDHASH}","created":{"timestamp":1798630944481}}]}`
-const NO_TICKET = `{"records":[{"recordName":"2/2/${CDHASH}","serverErrorCode":"NOT_FOUND"}]}`
+const TICKET = "0"
+const NO_TICKET = "1"
 
 /** A repo-shaped sandbox with the signing script, a stub bin dir, and no signing material in the environment. */
 function sandbox(): { root: string; env: NodeJS.ProcessEnv } {
@@ -57,7 +57,7 @@ exit 0
     join(bin, "codesign"),
     `#!/bin/bash
 if [ "$1" = -dv ]; then echo "flags=0x10000(runtime) TeamIdentifier=TEAM123456" >&2; fi
-if [ "$1" = -dvvv ]; then echo "CDHash=${CDHASH}" >&2; fi
+if [ "$1" = -dvvv ]; then echo "CDHash=${CDHASH}" >&2; exit "${"$"}{CODESIGN_EXIT:-0}"; fi
 exit 0
 `,
   )
@@ -81,7 +81,7 @@ esac
 echo call >> "${root}/spctl-calls"
 line=$(head -n 1 "${assessments}")
 [ "$(wc -l < "${assessments}")" -gt 1 ] && sed -i.bak 1d "${assessments}"
-echo "$line"
+echo "file: assessed"; echo "${"$"}{line#* }"; exit "${"$"}{line%% *}"
 `,
   )
   writeFileSync(
@@ -93,17 +93,18 @@ touch "\${@: -1}"
   )
   const tickets = join(root, "ticket-answers")
   writeFileSync(tickets, `${ticketAnswers.join("\n")}\n`)
+  // Stands in for notarization-ticket.ts, whose reading of Apple's answer publish-operator-darwin-services.test.ts covers.
   writeFileSync(
-    join(bin, "curl"),
+    join(bin, "bun"),
     `#!/bin/bash
-echo "$*" >> "${root}/ticket-calls"
+[ "$3" = "${CDHASH}" ] || exit 1
+[ -z "${"$"}{LOOKUP_SECONDS:-}" ] || echo $(( $(cat "${root}/clock") + LOOKUP_SECONDS )) > "${root}/clock"
 line=$(head -n 1 "${tickets}")
 [ "$(wc -l < "${tickets}")" -gt 1 ] && sed -i.bak 1d "${tickets}"
-[ "$line" = DOWN ] && exit 22
-echo "$line"
+exit "$line"
 `,
   )
-  for (const tool of ["security", "codesign", "xcrun", "spctl", "ditto", "curl"]) chmodSync(join(bin, tool), 0o755)
+  for (const tool of ["security", "codesign", "xcrun", "spctl", "ditto", "bun"]) chmodSync(join(bin, tool), 0o755)
   const binary = join(root, "omo-darwin-arm64")
   writeFileSync(binary, "binary")
   const material = {
@@ -237,7 +238,7 @@ if [ "$1" = "+%s" ]; then now=$(cat "${clock}"); echo $((now + 1)) > "${clock}";
   })
 
   posixBashTest("fails on the first check for any other Gatekeeper answer", () => {
-    const { root, env, binary } = notarySandbox(["Accepted"], ["rejected source=no usable signature", NOTARIZED])
+    const { root, env, binary } = notarySandbox(["Accepted"], ["3 source=no usable signature", NOTARIZED])
     try {
       const result = runSigning(root, env, binary)
       expect(result.status).toBe(1)
@@ -251,8 +252,13 @@ if [ "$1" = "+%s" ]; then now=$(cat "${clock}"); echo $((now + 1)) > "${clock}";
 
 // The release checks its signed files on another Mac, minutes after the signing job (run 52735590950).
 describe("await-gatekeeper.sh on its own", () => {
-  function run(spctlAnswers: readonly string[], ticketAnswers: readonly string[], more: NodeJS.ProcessEnv = {}) {
+  function run(spctlAnswers: readonly string[], ticketAnswers: readonly string[], more: NodeJS.ProcessEnv = {}, stopped = false) {
     const { root, env, binary } = notarySandbox([], spctlAnswers, ticketAnswers)
+    if (stopped) {
+      writeFileSync(join(root, "clock"), "1000\n")
+      writeFileSync(join(root, "bin", "date"), `#!/bin/bash\ncat "${root}/clock"\n`)
+      chmodSync(join(root, "bin", "date"), 0o755)
+    }
     try {
       const script = join(root, ".github", "scripts", "await-gatekeeper.sh")
       const result = spawnSync("bash", [script, binary], { cwd: root, env: { ...env, ...more }, encoding: "utf8" })
@@ -269,18 +275,27 @@ describe("await-gatekeeper.sh on its own", () => {
     expect(result.stdout).toContain("(attempt 3)")
   })
 
-  for (const [name, spctlAnswers, ticketAnswers] of [
-    ["Apple has no ticket", [NOT_YET, NOTARIZED], [NO_TICKET]],
-    ["the ticket is for another file", [NOT_YET, NOTARIZED], [TICKET.replace(CDHASH, "0".repeat(40))]],
-    ["the ticket service doesn't answer", [NOT_YET, NOTARIZED], ["DOWN"]],
-    ["Gatekeeper gives any other answer", ["rejected source=no usable signature", NOTARIZED], [TICKET]],
+  for (const [name, spctlAnswers, ticketAnswers, more] of [
+    ["Apple has no ticket", [NOT_YET, NOTARIZED], [NO_TICKET], {}],
+    ["codesign fails although it prints a hash", [NOT_YET, NOTARIZED], [TICKET], { CODESIGN_EXIT: "1" }],
+    ["Gatekeeper gives any other answer", ["3 source=no usable signature", NOTARIZED], [TICKET], {}],
+    ["spctl says notarized but does not end with 0", ["3 source=Notarized Developer ID", NOTARIZED], [TICKET], {}],
+    ["the source only begins like the good one", ["0 source=Notarized Developer ID (other)", NOTARIZED], [TICKET], {}],
   ] as const)
     posixBashTest(`fails at once when ${name}`, () => {
-      const result = run(spctlAnswers, ticketAnswers)
+      const result = run(spctlAnswers, ticketAnswers, more)
       expect(result.status).toBe(1)
       expect(result.asked).toBe(1)
       expect(result.stderr).toContain("Gatekeeper does not accept")
     })
+
+  posixBashTest("looks at the clock after the lookup, not before it", () => {
+    // The clock moves only through the lookup, which takes longer than the whole window.
+    const result = run([NOT_YET, NOTARIZED], [TICKET], { GATEKEEPER_TIMEOUT_SECONDS: "30", LOOKUP_SECONDS: "31" }, true)
+    expect(result.status).toBe(1)
+    expect(result.asked).toBe(1)
+    expect(run([NOT_YET, NOTARIZED], [TICKET], { GATEKEEPER_TIMEOUT_SECONDS: "30", LOOKUP_SECONDS: "29" }, true).status).toBe(0)
+  })
 
   posixBashTest("fails when the window is over", () => {
     const result = run([NOT_YET], [TICKET], { GATEKEEPER_TIMEOUT_SECONDS: "0" })

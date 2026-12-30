@@ -1,18 +1,24 @@
 import { readFileSync } from "node:fs"
 
-const platforms = [
-  "linux-x64",
-  "linux-x64-baseline",
-  "linux-arm64",
-  "linux-x64-musl",
-  "linux-x64-musl-baseline",
-  "linux-arm64-musl",
-  "windows-x64",
-  "windows-x64-baseline",
-  "windows-arm64",
+// Every matrix row by the full name GitHub gives it: all values of the row, so a row on another runner is another name.
+const matrix = [
+  "build (linux-x64, ubuntu-24.04)",
+  "build (linux-x64-baseline, ubuntu-24.04)",
+  "build (linux-arm64, ubuntu-24.04)",
+  "build (linux-x64-musl, ubuntu-24.04)",
+  "build (linux-x64-musl-baseline, ubuntu-24.04)",
+  "build (linux-arm64-musl, ubuntu-24.04)",
+  "build (windows-x64, windows-latest)",
+  "build (windows-x64-baseline, windows-latest)",
+  "build (windows-arm64, ubuntu-24.04)",
+  "build-darwin (darwin-arm64)",
+  "build-darwin (darwin-x64)",
+  "build-darwin (darwin-x64-baseline)",
+  "desktop-engine (linux-x64, ubuntu-22.04, x86_64-unknown-linux-gnu, senpi-desktop-engine)",
+  "desktop-engine (linux-arm64, ubuntu-22.04-arm, aarch64-unknown-linux-gnu, senpi-desktop-engine)",
+  "desktop-engine (win32-x64, windows-latest, x86_64-pc-windows-msvc, senpi-desktop-engine.exe)",
+  "desktop-engine (win32-arm64, windows-11-arm, aarch64-pc-windows-msvc, senpi-desktop-engine.exe)",
 ]
-const darwin = ["darwin-arm64", "darwin-x64", "darwin-x64-baseline"]
-const engines = ["win32-x64", "win32-arm64", "linux-x64", "linux-arm64"]
 const signers = [
   "darwin-helpers",
   "desktop-engine-darwin",
@@ -26,9 +32,7 @@ const mode = process.argv[2]
 const attempt = Number(process.env.GITHUB_RUN_ATTEMPT)
 const run = Number(process.env.GITHUB_RUN_ID)
 const producers = new Set([
-  ...platforms.map((target) => "build (" + target + ")"),
-  ...darwin.map((target) => "build-darwin (" + target + ")"),
-  ...engines.map((host) => "desktop-engine (" + host + ")"),
+  ...matrix,
   ...(process.env.OPERATOR_DARWIN ? ["operator-darwin"] : signers),
 ])
 const required = new Set(mode === "platform" ? producers : ["shipped-runner-guard"])
@@ -51,20 +55,20 @@ const shipped = new Set([
   "attest-darwin",
 ])
 
+// GitHub says on every page how many jobs there are. An empty or cut-off list must never pass for a complete one.
 function jobs(pages) {
   if (!Array.isArray(pages)) throw Error("Expected jobs pages")
-  return pages.flatMap((page) => {
+  const read = pages.flatMap((page) => {
     if (!Array.isArray(page.jobs)) throw Error("Missing jobs")
     return page.jobs
   })
+  if (!read.length || pages.some((page) => page.total_count !== read.length))
+    throw Error("Incomplete job list: read " + read.length + " of " + pages.map((page) => page.total_count).join(", "))
+  return read
 }
 
 function key(job) {
-  return job.name
-    .split(" / ")
-    .at(-1)
-    // GitHub names a matrix job by every value of its row; the first one is the target.
-    .replace(/^(build|desktop-engine) \(([^,]+), .+\)$/, "$1 ($2)")
+  return job.name.split(" / ").at(-1)
 }
 
 function check(job, previous) {

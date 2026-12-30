@@ -37,6 +37,13 @@ describe("Apple notarization ticket lookup", () => {
     expect(seen).toEqual([`${TICKET_URL} ${JSON.stringify({ records: [{ recordName: `2/2/${CDHASH}` }] })}`])
   })
 
+  test("reports a record without a signed ticket as false", async () => {
+    for (const fields of [{}, { signedTicket: {} }, { signedTicket: { value: "" } }]) {
+      const lookup = ticketLookup(fetcher({ body: { records: [{ recordName: `2/2/${CDHASH}`, fields }] } }))
+      expect(await outcome(lookup(CDHASH))).toBe("RESOLVED false")
+    }
+  })
+
   test("reports a missing ticket as false, which the verifier refuses", async () => {
     const lookup = ticketLookup(
       fetcher({ body: { records: [{ recordName: `2/2/${CDHASH}`, serverErrorCode: "NOT_FOUND" }] } }),
