@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test"
 import { cleanupProjects as cleanupManagers } from "../manager/__fixtures__/manager-fakes"
 import { cleanupProjects } from "./__fixtures__/lifecycle-fakes"
-import { bounded, liveParentFixture } from "./__fixtures__/live-parent-fakes"
+import { bounded, CHILD_PID, liveParentFixture } from "./__fixtures__/live-parent-fakes"
 
 const fixtures: ReturnType<typeof liveParentFixture>[] = []
 function fixture(mode?: Parameters<typeof liveParentFixture>[0]) {
@@ -45,7 +45,7 @@ describe("live-parent suspended child recovery (#9350)", () => {
       expect((await bounded(terminal)).status).toBe("error")
       expect(f.messages[0]?.content).not.toContain("may still be running")
       if (mode === "child-process") {
-        expect(f.signals).toEqual([42424])
+        expect(f.signals).toEqual([CHILD_PID])
         expect(f.alivePids.size).toBe(0)
       }
       const next = await f.start()

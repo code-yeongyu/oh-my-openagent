@@ -19,6 +19,7 @@ import { parseRunStats } from "./run-stats-parse"
 import {
   parseOptionalAwaitingInput,
   parseOptionalCancelRequest,
+  parseOptionalChildIdentity,
   parseOptionalClosingChild,
   parseOptionalReviveDeliveryUncertainty,
   parseOptionalStartQueued,
@@ -60,6 +61,7 @@ export function parseTaskRecord(value: unknown, path: string, warnings?: string[
   const toolAllow = readOptionalStringArray(value, "tool_allow")
   const toolDeny = readOptionalStringArray(value, "tool_deny")
   const pid = readOptionalNumber(value, "pid")
+  const childIdentity = parseOptionalChildIdentity(value)
   const hostPid = readOptionalNumber(value, "host_pid")
   const hostClaim = parseOptionalHostClaim(value)
   const childSessionId = readOptionalString(value, "child_session_id")
@@ -168,6 +170,7 @@ export function parseTaskRecord(value: unknown, path: string, warnings?: string[
     ...(owner === undefined ? {} : { owner }),
     ...(pendingSteering !== undefined && pendingSteering.length > 0 ? { pending_steering: pendingSteering } : {}),
     ...(pid === undefined ? {} : { pid }),
+    ...childIdentity,
     ...(hostPid === undefined ? {} : { host_pid: hostPid }),
     ...(hostClaim === undefined ? {} : { host_claim: hostClaim }),
     ...(childSessionId === undefined ? {} : { child_session_id: childSessionId }),

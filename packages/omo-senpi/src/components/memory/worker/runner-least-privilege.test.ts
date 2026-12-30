@@ -63,7 +63,7 @@ describe("reflection child least privilege (#16172)", () => {
     })
   })
 
-  test("#given a child that only edits files and leaves a commit message #when the run finalizes #then the parent commits those edits, deletes emptied files, and merges", async () => {
+  test("#given a child that only edits files and leaves a commit message #when the run finalizes #then the parent commits those edits and merges", async () => {
     // given
     const harness = await createRunnerHarness({ childMode: "edit" })
     roots.push(harness.root)

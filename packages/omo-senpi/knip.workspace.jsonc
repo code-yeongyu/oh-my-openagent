@@ -31,6 +31,8 @@
         "src/{index,cli,main}.{js,cjs,mjs,jsx,ts,cts,mts,tsx}",
         "**/*.{test,spec}.{js,cjs,mjs,jsx,ts,cts,mts,tsx}",
         "**/*.test-d.ts",
+        "scripts/qa/computer-eval-e2e.mjs",
+        "scripts/qa/computer-eval-extension.ts",
         "scripts/qa/fused-equivalence-e2e.mjs",
         // run by path as live QA drivers whose scenario modules are unit-tested by team-e2e-isolation.test.ts
         "scripts/qa/isolation-e2e.mjs",
@@ -41,6 +43,7 @@
         "scripts/qa/capture-consent-probe-macos.mjs",
         // run by path from .github/workflows/desktop-bench.yml as computer-use v2 row 38's base-vs-head latency bench
         "scripts/qa/cu-eval/bench.mjs",
+        "src/components/builtin-mcps/runtime.ts",
         "src/components/claim-receipt/runtime.ts",
         "src/components/computer-use/runtime.ts",
         "src/components/device-service/runtime.ts",
@@ -55,6 +58,7 @@
         "src/components/memory/index-engine.fixture.ts",
         "src/components/memory/index-observer.fixture.ts",
         "src/components/memory/index-selection.fixture.ts",
+        "src/components/memory/session-window-retention.fixture.ts",
         "src/components/thread/caller-stall-host.fixture.ts",
         "src/components/memory/kibitzer/tools/test-support.ts",
         // the recover RPC harness (#15212): a test-support module, so knip's test plugin would leave its exports unchecked
@@ -461,6 +465,8 @@
         "src/components/memory/worker/__fixtures__/supervisor-runtime-env.mjs",
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
         "src/components/memory/worker/__fixtures__/supervisor-slot-child.ts",
+        // spawned by path as the supervisor in supervisor-stderr-diagnostics.test.ts
+        "src/components/memory/worker/__fixtures__/supervisor-stderr-before-outcome.ts",
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
         "src/components/memory/worker/__fixtures__/supervisor-taskkill.ts",
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
@@ -508,6 +514,8 @@
   "preExistingExports": {
     // pre-existing at origin dev 4686e425b5: unused export(s) REASON, TARGET_TITLE, jsonLines, auditActions, sessionFiles, toolResults
     "packages/omo-senpi/scripts/qa/computer-control-live-macos-scenarios.mjs": ["sessionFiles"],
+    // Senpi loads this extension by path (senpi -e) in scripts/qa/computer-eval-e2e.mjs
+    "packages/omo-senpi/scripts/qa/computer-eval-extension.ts": ["default"],
     // pre-existing at origin dev 4686e425b5: unused export(s) EXPECTED_EXPLORE_TOOL_ALLOW, EXPLORE_PERSONA_SENTINEL, EXPLORE_TASK_SENTINEL, analyzeCuratedSandboxFiles
     "packages/omo-senpi/scripts/qa/curated-agents-e2e-analysis.mjs": ["EXPECTED_EXPLORE_TOOL_ALLOW", "EXPLORE_PERSONA_SENTINEL", "EXPLORE_TASK_SENTINEL", "analyzeCuratedSandboxFiles"],
     // pre-existing at origin dev 4686e425b5: unused export(s) registerFixture
@@ -537,7 +545,7 @@
     // pre-existing at origin dev 4686e425b5: unused export(s) daemonStatus, observeDaemon, parentArgv, readTaskRecords, psSnapshot, perChildRpcProcesses, globalModeRpcCount, childPids, socketInode, cleanupScenario
     "packages/omo-senpi/scripts/qa/task-host-e2e-process.mjs": ["daemonStatus", "observeDaemon", "parentArgv", "readTaskRecords", "psSnapshot", "perChildRpcProcesses", "globalModeRpcCount", "childPids", "socketInode", "cleanupScenario"],
     // pre-existing at origin dev 4686e425b5: unused export(s) DELETED_CHILD_ENV, CREDENTIAL_FILES, WATCHED_FILES, credentialDigest, realAgentDigests, changedRealAgentFiles, createRunRoot, writeOmoConfig, writeMockScript
-    "packages/omo-senpi/scripts/qa/task-host-e2e-sandbox.mjs": ["DELETED_CHILD_ENV", "CREDENTIAL_FILES", "WATCHED_FILES", "credentialDigest", "realAgentDigests", "changedRealAgentFiles", "createRunRoot", "writeOmoConfig", "writeMockScript"],
+    "packages/omo-senpi/scripts/qa/task-host-e2e-sandbox.mjs": ["CREDENTIAL_FILES", "WATCHED_FILES", "credentialDigest", "realAgentDigests", "changedRealAgentFiles", "createRunRoot", "writeOmoConfig", "writeMockScript"],
     // pre-existing at origin dev 4686e425b5: unused export(s) SECTIONS, REQUIRED_SAMPLES, CONTROL_ONLY_ROWS, nullCells
     "packages/omo-senpi/scripts/qa/task-host-e2e-shard-cost-eval.mjs": ["SECTIONS", "REQUIRED_SAMPLES", "CONTROL_ONLY_ROWS", "nullCells"],
     // pre-existing at origin dev 4686e425b5: unused export(s) STATUS_ALL_FIELDS, footprintMb, sampleEndpoint, totalOf, settle
@@ -596,8 +604,6 @@
     "packages/omo-senpi/src/components/computer-use/index.ts": ["COMPUTER_USE_COMPONENT_NAME"],
     // pre-existing at origin dev 4686e425b5: unused export(s) toComputerSettingsInput
     "packages/omo-senpi/src/components/computer-use/settings.ts": ["toComputerSettingsInput"],
-    // pre-existing at origin dev 4686e425b5: unused export(s) OPENCODE_ROUTING_NOTICE_MIGRATION_ID
-    "packages/omo-senpi/src/components/config-startup/opencode-routing-notice.ts": ["OPENCODE_ROUTING_NOTICE_MIGRATION_ID"],
     // pre-existing at origin dev 4686e425b5: unused export(s) PLAN9_FILE_SYSTEM_TYPE, OMO_CONFIG_FILE_FILTER_GLOBS, OMO_CONFIG_DIRECTORY_FILTER_GLOBS
     "packages/omo-senpi/src/components/config-watch/paths.ts": ["PLAN9_FILE_SYSTEM_TYPE", "OMO_CONFIG_FILE_FILTER_GLOBS", "OMO_CONFIG_DIRECTORY_FILTER_GLOBS"],
     // pre-existing at origin dev 4686e425b5: unused export(s) MERGED_OMO_CONFIG_DIAGNOSTIC_PATH
@@ -666,8 +672,8 @@
     "packages/omo-senpi/src/components/memory/kibitzer/sidecar.test-support.ts": ["branchOf", "manualTimers"],
     // pre-existing at origin dev 4686e425b5: unused export(s) KIBITZER_REJECTED_AFTER_WAKES
     "packages/omo-senpi/src/components/memory/kibitzer/sidecar.ts": ["KIBITZER_REJECTED_AFTER_WAKES"],
-    // pre-existing at origin dev 4686e425b5: unused export(s) DEFAULT_KIBITZER_TOOL_CAPS, createSessionBranchSnapshot, HIDDEN_SESSION_CUSTOM_TYPES
-    "packages/omo-senpi/src/components/memory/kibitzer/tools/index.ts": ["DEFAULT_KIBITZER_TOOL_CAPS", "createSessionBranchSnapshot", "HIDDEN_SESSION_CUSTOM_TYPES"],
+    // pre-existing at origin dev 4686e425b5: unused export(s) DEFAULT_KIBITZER_TOOL_CAPS, HIDDEN_SESSION_CUSTOM_TYPES
+    "packages/omo-senpi/src/components/memory/kibitzer/tools/index.ts": ["DEFAULT_KIBITZER_TOOL_CAPS", "HIDDEN_SESSION_CUSTOM_TYPES"],
     // pre-existing at origin dev 4686e425b5: unused export(s) IDENTITY, AUTHOR
     "packages/omo-senpi/src/components/memory/kibitzer/tools/test-support.ts": ["IDENTITY", "AUTHOR"],
     // pre-existing at origin dev 4686e425b5: unused export(s) KIBITZER_TELEMETRY_OBSERVERS_KEY
@@ -700,8 +706,6 @@
     "packages/omo-senpi/src/components/memory/palace/template.ts": ["PALACE_DATA_ELEMENT_ID"],
     // pre-existing at origin dev 4686e425b5: unused export(s) PROJECT_MEMORY_RECALL_MAX_PROJECTS, formatProjectMemoryNudge
     "packages/omo-senpi/src/components/memory/project-memory-nudge.ts": ["PROJECT_MEMORY_RECALL_MAX_PROJECTS", "formatProjectMemoryNudge"],
-    // pre-existing at origin dev 4686e425b5: unused export(s) RECALL_TEXT_WINDOW, userText
-    "packages/omo-senpi/src/components/memory/recall-session-read.ts": ["RECALL_TEXT_WINDOW", "userText"],
     // pre-existing at origin dev 4686e425b5: unused export(s) ROLLOUTS_DESCRIPTION, ROLLOUTS_BODY
     "packages/omo-senpi/src/components/memory/recall-wiring.test-support.ts": ["ROLLOUTS_DESCRIPTION", "ROLLOUTS_BODY"],
     // pre-existing at origin dev 4686e425b5: unused export(s) DEFAULT_RECEIPTS_PORT
@@ -861,8 +865,6 @@
     "packages/omo-senpi/src/components/x-search/tool.ts": ["X_SEARCH_TOOL_NAME", "X_SEARCH_MODEL_ENV", "X_SEARCH_TOOL_DESCRIPTION"],
     // pre-existing at origin dev 4686e425b5: unused export(s) agentToolkit, toolkitContextFromEnv, ULW_LOOP_MANIFEST, ULW_LOOP_OPERATIONS, SDK_VERSION
     "packages/omo-senpi/src/extension/agent-toolkit-sdk.ts": ["agentToolkit", "toolkitContextFromEnv", "ULW_LOOP_MANIFEST", "ULW_LOOP_OPERATIONS", "SDK_VERSION"],
-    // pre-existing at origin dev 4686e425b5: unused export(s) FIRST_PAINT_BACKSTOP_MS
-    "packages/omo-senpi/src/extension/startup-deferral.ts": ["FIRST_PAINT_BACKSTOP_MS"],
     // sdk.test.ts now imports this thread SDK entry (it was an unused file, #14067); readSessionFacts is read by
     // `omo host status --all` (omo-native bin/lib/host-status.js) through the built plugin/runtime/thread-sdk/sdk.js, and
     // processAccountId by `omo thread` (omo-native bin/lib/thread.js) the same way, for its cli:<account> principal (#15571)

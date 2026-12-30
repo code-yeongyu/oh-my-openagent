@@ -1,3 +1,36 @@
+## 2026-12-29 - An in-process child's project trust follows its own folder (#18172)
+
+`createParentRegistrySessionContext` asks for the trust with the child's folder, and `TaskRuntimeContext.projectTrustFor` hands the session's yes to the same real folder only. For any other folder the answer is `"saved"`: `createRuntimeFallbackSettings` reads the saved decision and takes only a yes for one, on every supported engine. An unknown decision stays no trust.
+
+## 2026-12-28 - Keep shared instructions ahead of per-task metadata (#18111)
+
+The in-process runner now places nonblank instructions directly after the agent identity. Task ID, parent and root sessions, depth and the request follow. Bare prompts and resume behavior are unchanged.
+
+## 2026-12-27 - A refused follow-up does not settle a running turn (#18034)
+
+`createInputDelivery` remembers that the child accepted a turn, or was found at one after a restart. Until that turn
+settles, a refused follow-up is the sender's error alone; a refused first prompt or wake-up still fails the run (#18001).
+
+## 2026-12-27 - A held message is rejected when its task is aborted (#18024)
+
+The promise of a message that an input handler still holds is rejected on abort and dispose (AbortError), not only when the handler returns.
+
+## 2026-12-25 - Refusals and fallback events keep a model's tag (#17920)
+
+`model-refusals.ts` and `runtime-fallback-event.ts` read a selector with `splitModelDecorators`, like the rest of the package. Their own cut at the last colon took a tag for a level (#17742).
+
+## 2026-12-26 - Let the child's session decide whether a message joins a run or starts one (#18006)
+
+Both RPC runners send a steer with `whenIdle: "start"` and keep a settled outcome until the new run's `agent_start`, so the finished record reopens. The in-process handle sends a message to a child that may be running through `prompt()` with `streamingBehavior`, because `steer()` and `followUp()` leave it on an idle session when the run ends first. A turn's outcome is read once the messages sent during it have settled; an abort does not wait for them. A message that starts with `/` goes out as a prompt with the options of `runners/message-text.ts`, so it is read as text.
+
+## 2026-12-24 - One place decides a child's reasoning level (#17844)
+
+First start, rebuild and fallback hop take the level from `state/resolved-reasoning.ts`: `reasoning`, else
+`reasoning_effort`, else `variant`. `ManagedStartSpec` has `reasoning`, and `variant` counts only without it (#17843).
+A hop to a model without a level keeps the running one, as before and as the engine does; `inheritReasoning` now puts it
+on the record, too. The engine reports its own hop without a level, so the record takes the one from `model_changed` just before, else from the
+chain.
+
 ## 2026-12-24 - An isolated task takes no message once it ends (#17835)
 
 `sendToTask` answers `admission_refused` with `isolated_not_revivable` for an isolated task that has ended, or whose

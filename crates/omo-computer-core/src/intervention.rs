@@ -197,6 +197,7 @@ mod tests {
             paused: Vec::new(),
             session: None,
             target: None,
+            cell_stop: None,
             settle: None,
         }
     }

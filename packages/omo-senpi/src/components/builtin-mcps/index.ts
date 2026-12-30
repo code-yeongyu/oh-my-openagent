@@ -1,69 +1,17 @@
 import type { ComponentContext, OmoSenpiComponent, SenpiExtensionAPI } from "../../extension/types"
+import type { BuiltinMcpsComponentOptions } from "./component"
 
-export interface BuiltinMcpsComponentOptions {
-  readonly env?: Record<string, string | undefined>
-}
+export type { BuiltinMcpsComponentOptions } from "./component"
 
-const BUILTIN_MCPS_COMPONENT_NAME = "builtin-mcps"
-const CONTEXT7_SERVER_NAME = "context7"
-const CONTEXT7_URL = "https://mcp.context7.com/mcp"
-const CONTEXT7_API_KEY_ENV = "CONTEXT7_API_KEY"
-const GREP_APP_SERVER_NAME = "grep_app"
-const GREP_APP_URL = "https://mcp.grep.app"
-// Both servers are used in well under 1% of sessions while their schemas cost ~1.7K prompt tokens
-// per request; search exposure keeps them out of the resident tool list until called by name.
-const DEFERRED_EXPOSURE = "search"
-
+// The component and its seed-catalog loader ship as the `#omo-builtin-mcps-runtime` sidecar so omo.js stays under its
+// bundle budget; compose awaits register, so the declarations are in place before startup work runs.
 export function createBuiltinMcpsComponent(options: BuiltinMcpsComponentOptions = {}): OmoSenpiComponent {
-  const env = options.env ?? process.env
-
+  let inner: Promise<OmoSenpiComponent> | undefined
   return {
-    name: BUILTIN_MCPS_COMPONENT_NAME,
-    register(pi: SenpiExtensionAPI, ctx: ComponentContext): void {
-      if (typeof pi.registerMcpServer !== "function") {
-        ctx.logger.info("omo-senpi builtin-mcps skipped: senpi ExtensionAPI does not expose registerMcpServer", {
-          component: BUILTIN_MCPS_COMPONENT_NAME,
-        })
-        return
-      }
-
-      pi.registerMcpServer(CONTEXT7_SERVER_NAME, createContext7Declaration(env))
-      pi.registerMcpServer(GREP_APP_SERVER_NAME, {
-        type: "http",
-        url: GREP_APP_URL,
-        enabled: true,
-        auth: false,
-        lifecycle: "lazy",
-        exposure: DEFERRED_EXPOSURE,
-      })
+    name: "builtin-mcps",
+    async register(pi: SenpiExtensionAPI, ctx: ComponentContext): Promise<void> {
+      inner ??= import("#omo-builtin-mcps-runtime").then((runtime) => runtime.createBuiltinMcpsComponent(options))
+      await (await inner).register(pi, ctx)
     },
   }
-}
-
-function createContext7Declaration(env: Record<string, string | undefined>): Record<string, unknown> {
-  // The key stays in the environment: senpi reads `bearerTokenEnv` at connect time, so a literal
-  // Authorization header would only copy the secret into config dumps, diagnostics, and logs.
-  const authenticated = hasContext7ApiKey(env[CONTEXT7_API_KEY_ENV])
-
-  return {
-    type: "http",
-    url: CONTEXT7_URL,
-    enabled: true,
-    ...(authenticated ? { auth: "bearer", bearerTokenEnv: CONTEXT7_API_KEY_ENV } : { auth: false }),
-    lifecycle: "lazy",
-    exposure: DEFERRED_EXPOSURE,
-  }
-}
-
-// Mirrors the OpenCode edition's placeholder normalization (packages/omo-opencode/src/mcp/context7.ts):
-// copied `.env` templates carry `<YOUR_API_KEY>`-style values, and sending one as a bearer token turns
-// the anonymous-but-working server into an authentication failure.
-function hasContext7ApiKey(value: string | undefined): boolean {
-  if (value === undefined) return false
-  const normalized = value
-    .trim()
-    .toLowerCase()
-    .replace(/[<>"'`]/g, "")
-    .replace(/[\s_-]+/g, " ")
-  return normalized.length > 0 && normalized !== "your api key"
 }

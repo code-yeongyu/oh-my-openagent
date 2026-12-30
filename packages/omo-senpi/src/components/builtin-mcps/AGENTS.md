@@ -9,6 +9,8 @@ Registers the two remote MCP servers the OpenCode edition injects at runtime (`p
 
 Both are declared `enabled: true`, `lifecycle: "lazy"` and `exposure: "search"`. Nothing connects until a tool call needs it, and the tool schemas stay out of the resident tool list. Keep the search exposure: few sessions use these servers, and their schemas would cost prompt tokens on every request.
 
+Each declaration also carries a `seedCatalog` from `seed-catalogs.generated.json`: the live 200 `tools/list` result of the server, projected to the engine's seed fields (`name`, `description`, `inputSchema`, `outputSchema`, `annotations`; live `title` and `_meta` are refused by the seed schema). The build copies that file beside `omo.js` as `extensions/mcp-seed-catalogs.json`; the bundled extension reads the sidecar, the source tree reads the capture. A missing, unreadable or foreign sidecar (unknown fields or wrong field types, which the engine's seed schema refuses) leaves both servers declared without `seedCatalog` and logs one warning. The engine serves these tools from the seed with zero connections at launch, prewarm and session open, and connects on the first tool call. Refresh by hand with `bun script/refresh-mcp-seed-catalogs.ts` (one round per server, no API key, never a future `fetchedAt`); `bun script/check-mcp-seed-catalogs.ts` is the release drift check.
+
 ## Rules
 
 - Senpi's MCP schema is `type: "http"` (not OpenCode's `"remote"`) and expresses auth as `auth: "bearer" | "oauth" | false`. Never put a literal token in `headers`: senpi resolves `bearerTokenEnv` at connect time, so the key stays in the environment instead of being copied into config dumps, diagnostics, and logs.

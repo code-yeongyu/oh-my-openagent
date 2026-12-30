@@ -54,6 +54,16 @@ impl BackendFeed<'_> {
         &mut *self.backend
     }
 
+    /// The next event the source already holds, without a wait. [`Feed::wait_event`] answers none once
+    /// its deadline is here, so it cannot empty the queue.
+    ///
+    /// # Errors
+    /// The source can no longer be read.
+    pub(crate) fn queued(&mut self) -> BackendResult<Option<AxEvent>> {
+        let now = self.now_ms();
+        self.source.wait_event(now)
+    }
+
     /// # Errors
     /// The backend has no notification surface.
     pub(crate) fn notifications(&mut self) -> BackendResult<Vec<NotificationFingerprint>> {
@@ -67,6 +77,11 @@ impl Feed for BackendFeed<'_> {
     }
 
     fn wait_event(&mut self, until_ms: u64) -> BackendResult<Option<AxEvent>> {
+        // A source may serve its queue before it looks at the clock. A wait that reads the window on
+        // each event would then never end while events keep coming.
+        if self.now_ms() >= until_ms {
+            return Ok(None);
+        }
         loop {
             let step = if self.control.is_guarded() {
                 until_ms.min(self.now_ms().saturating_add(GUARD_POLL_MS))

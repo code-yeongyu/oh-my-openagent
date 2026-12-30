@@ -62,20 +62,25 @@ export interface StartupDeferralOptions {
 // `setTimeout(..., 0)` is NOT enough on its own: `session_start` is dispatched from inside the
 // engine's `interactiveMode.init`, and that phase awaits I/O, so a zero-delay macrotask fires while
 // init is still running and stays billed to it - measured as a 0 ms improvement where a scheduler
-// that never fired saved 34 ms. `createFirstPaintScheduler` is what production uses.
+// that never fired saved 34 ms. `createFirstRequestScheduler` is what production uses.
 const scheduleOnNextTick: StartupWorkScheduler = (run) => {
   const timer = setTimeout(run, 0)
   return () => clearTimeout(timer)
 }
 
-// Host edges that cannot happen before the TUI is up: the user typing, or a turn starting (print
-// mode and `--message` runs, which never paint, reach the second one straight after startup).
-const FIRST_PAINT_EVENTS = ["input", "before_agent_start"] as const
+// before_provider_request is the last event before the answer; it runs before the HTTP request is created, so the
+// gate opens one macrotask later. after_provider_response would wait for the answer. One quiet backstop plus one
+// hard ceiling keep submitted inputs from holding the gate shut.
+const FIRST_REQUEST_EDGE = "before_provider_request" as const
 
-// Backstop for a session that paints and then sits idle: comfortably past the measured
-// `interactiveMode.init` window (66-100 ms warm, 270-450 ms cold on the profiling host) while still
-// early enough that a short session runs the work it would otherwise lose.
-export const FIRST_PAINT_BACKSTOP_MS = 750
+// Quiet wait for a session in which nobody submitted anything: comfortably past the measured interactiveMode.init
+// window (66-100 ms warm, 270-450 ms cold on the profiling host) while still early enough that a session that paints
+// and then sits idle runs the work it would otherwise lose.
+const FIRST_PAINT_BACKSTOP_MS = 750
+
+// Hard ceiling from the first queued work: an `input` edge only restarts the quiet wait, so a stream of submitted
+// inputs with no request leaving must still open the gate within this bound.
+const FIRST_REQUEST_MAX_WAIT_MS = 5_000
 
 /**
  * Where this extension generation runs: a fused session (loop and tools in one process, today's only placement)
@@ -83,67 +88,98 @@ export const FIRST_PAINT_BACKSTOP_MS = 750
  */
 export type ExtensionPlacement = "fused" | "hand"
 
-export interface FirstPaintSchedulerOptions {
+export interface FirstRequestSchedulerOptions {
   readonly on: (
     event: string,
     handler: (payload?: unknown) => void,
     options?: { previewSafe?: boolean; runs?: "brain" },
   ) => void
   readonly backstopMs?: number
+  readonly maxWaitMs?: number
   readonly placement?: ExtensionPlacement
 }
 
+interface Waiting {
+  readonly run: () => void
+}
+
 /**
- * Runs queued work on the FIRST of: a post-paint host edge, or the backstop timer. Both are one-way:
- * once the gate opens, later work is scheduled on the next tick, because by then the paint is past.
+ * Runs queued work after the first provider request has left (or on a quiet backstop, or the hard ceiling).
+ * `before_provider_request` is followed by a next-macrotask hand-off so the request is not held behind the
+ * deferred modules; the gate opens once and later work is scheduled on the next tick. `input` only restarts
+ * the quiet wait, bounded by `FIRST_REQUEST_MAX_WAIT_MS`.
  */
-export function createFirstPaintScheduler(options: FirstPaintSchedulerOptions): StartupWorkScheduler {
-  // A hand never paints: waiting for an edge it cannot see would only hold the work until the backstop.
+export function createFirstRequestScheduler(options: FirstRequestSchedulerOptions): StartupWorkScheduler {
+  // A hand never paints and has no loop to answer: waiting for an edge it cannot see would only hold the work.
   if (options.placement === "hand") return scheduleOnNextTick
-  const waiting = new Set<{ readonly run: () => void; readonly timer: ReturnType<typeof setTimeout> }>()
+  const backstopMs = options.backstopMs ?? FIRST_PAINT_BACKSTOP_MS
+  const maxWaitMs = options.maxWaitMs ?? FIRST_REQUEST_MAX_WAIT_MS
+  const waiting = new Set<Waiting>()
   let opened = false
+  let quietTimer: ReturnType<typeof setTimeout> | undefined
+  let hardTimer: ReturnType<typeof setTimeout> | undefined
+  let requestTimer: ReturnType<typeof setTimeout> | undefined
+
+  const clearTimers = (): void => {
+    if (quietTimer !== undefined) clearTimeout(quietTimer)
+    if (hardTimer !== undefined) clearTimeout(hardTimer)
+    if (requestTimer !== undefined) clearTimeout(requestTimer)
+    quietTimer = undefined
+    hardTimer = undefined
+    requestTimer = undefined
+  }
+
+  // The single owner of opening: every edge and timer funnels here, clearing all timers and running each queued item
+  // exactly once. Later work then takes `scheduleOnNextTick`.
   const open = (): void => {
     if (opened) return
     opened = true
+    clearTimers()
     const pending = [...waiting]
     waiting.clear()
-    for (const entry of pending) {
-      clearTimeout(entry.timer)
-      entry.run()
-    }
+    for (const entry of pending) entry.run()
   }
-  const openOnPaint = (payload?: unknown): void => {
-    if (isPreview(payload)) return
-    open()
+
+  // A submitted input restarts the quiet wait instead of opening the gate; the hard ceiling is armed once and never
+  // restarted by input, so repeated inputs cannot hold the gate shut past `maxWaitMs`.
+  const armQuietWait = (): void => {
+    if (opened || waiting.size === 0) return
+    if (quietTimer !== undefined) clearTimeout(quietTimer)
+    quietTimer = setTimeout(open, backstopMs)
   }
-  for (const event of FIRST_PAINT_EVENTS) {
-    // The edges are loop events: declared for the brain, so the hand's generation of a split session never registers them.
-    options.on(
-      event,
-      openOnPaint,
-      event === "before_agent_start" ? { previewSafe: true, runs: "brain" } : { runs: "brain" },
-    )
+
+  const armHardLimit = (): void => {
+    if (opened || waiting.size === 0 || hardTimer !== undefined) return
+    hardTimer = setTimeout(open, maxWaitMs)
   }
+
+  // `before_provider_request` runs inside the provider call's payload hook, before the HTTP request is issued. Hand
+  // the open to the next macrotask so the engine's await continuation can create the request first.
+  const requestLeft = (): void => {
+    if (opened || requestTimer !== undefined) return
+    requestTimer = setTimeout(() => {
+      requestTimer = undefined
+      open()
+    }, 0)
+  }
+
+  // The edges are loop events: declared for the brain, so the hand's generation of a split session never registers them.
+  options.on(FIRST_REQUEST_EDGE, requestLeft, { runs: "brain" })
+  options.on("input", armQuietWait, { runs: "brain" })
 
   return (run) => {
     if (opened) return scheduleOnNextTick(run)
-    const entry = {
-      run,
-      timer: setTimeout(() => {
-        waiting.delete(entry)
-        run()
-      }, options.backstopMs ?? FIRST_PAINT_BACKSTOP_MS),
-    }
+    const entry: Waiting = { run }
     waiting.add(entry)
+    if (waiting.size === 1) {
+      armQuietWait()
+      armHardLimit()
+    }
     return () => {
       waiting.delete(entry)
-      clearTimeout(entry.timer)
+      if (waiting.size === 0 && !opened) clearTimers()
     }
   }
-}
-
-function isPreview(value: unknown): boolean {
-  return typeof value === "object" && value !== null && "preview" in value && value.preview === true
 }
 
 export function createStartupDeferral(options: StartupDeferralOptions = {}): StartupDeferral {

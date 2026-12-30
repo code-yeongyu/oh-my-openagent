@@ -3,11 +3,12 @@ import { mkdirSync, mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
+import { ClosingHostRunner } from "./rpc-host/__fixtures__/closing-host-runner"
 import { startFakeHost, type FakeHost, type FakeHostOptions } from "./rpc-host/__fixtures__/fake-host"
 import type { EnsuredTaskDaemon } from "./rpc-host/daemon"
 import type { ShardResolution } from "./rpc-host/shard-socket"
 import { HostSessionClient } from "./rpc-host/session-client"
-import { RpcHostRunner, type HostSessionChannel, type RpcHostRunnerOptions } from "./rpc-host"
+import type { HostSessionChannel, RpcHostRunner, RpcHostRunnerOptions } from "./rpc-host"
 import type { ChildExitOutcome, RpcChildHandle, RpcRunnerSpec } from "./types"
 
 /** The child every suite in this file starts: a plain (non-member, non-DAG) process child. */
@@ -69,13 +70,19 @@ export interface HostRunnerHarness {
 }
 
 /**
- * Per-suite registry of fake hosts and the session clients the runner opened through them, so a
- * case never leaks a connection into the next one and two checkouts can run the suite at once
- * (every fake host owns its own mkdtemp socket dir).
+ * Per-suite registry of fake hosts, runners and the session clients they opened, so a case never leaks a connection or
+ * a running heartbeat into the next one and two checkouts can run the suite at once (every fake host owns its own
+ * mkdtemp socket dir).
  */
 export function hostRunnerHarness(): HostRunnerHarness {
   const hosts: FakeHost[] = []
   const clients: HostSessionClient[] = []
+  const runners: ClosingHostRunner[] = []
+  const runnerWith = (options: RpcHostRunnerOptions): RpcHostRunner => {
+    const runner = new ClosingHostRunner(options)
+    runners.push(runner)
+    return runner
+  }
   const agentDir = join(tmpdir(), `dh-30-agent-${process.pid}-${Math.random().toString(36).slice(2)}`)
   const baseOptions = {
     policy: "upgrade",
@@ -92,7 +99,7 @@ export function hostRunnerHarness(): HostRunnerHarness {
       return host
     },
     runnerOver: (host, overrides = {}) =>
-      new RpcHostRunner({
+      runnerWith({
         ...baseOptions,
         ...testRouting(host.socketPath, ensureDir(agentDir)),
         probeHost: () => host.probeProtocolInfo(),
@@ -109,12 +116,13 @@ export function hostRunnerHarness(): HostRunnerHarness {
         ...overrides,
       }),
     runnerWithout: (overrides) =>
-      new RpcHostRunner({
+      runnerWith({
         ...baseOptions,
         ...testRouting("/tmp/dh-30-unreached.sock", ensureDir(agentDir)),
         ...overrides,
       }),
     release: async () => {
+      for (const runner of runners.splice(0)) await runner.closeHandles()
       for (const client of clients.splice(0)) await client.detach()
       for (const host of hosts.splice(0)) await host.stop()
       rmSync(agentDir, { recursive: true, force: true })

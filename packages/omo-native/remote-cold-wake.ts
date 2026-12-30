@@ -10,11 +10,13 @@ import {
   installedSessionHostRuntimeVersions,
   LEGACY_PRIMARY_HOST_LABEL,
   type LegacyAgentOutcome,
+  ownOmoHome,
   readColdWake,
   refreshColdWake,
   retireLegacyPrimaryHost,
   runCommand,
   SERVICE_API_URL_ENV,
+  servedOmoHome,
   SessionHostLaunch,
   uninstallColdWake,
   type UnitState,
@@ -88,7 +90,10 @@ function deviceColdWake(options: ColdWakeOptions) {
   const instance =
     host.units.instanceId === undefined
       ? {}
-      : { stateDir: instanceStateDir(host.platform, env, options.home), serviceApiUrl: env[SERVICE_API_URL_ENV] }
+      : {
+          stateDir: instanceStateDir(host.platform, env, options.home),
+          serviceApiUrl: env[SERVICE_API_URL_ENV],
+        }
   const launchOf = (): SessionHostLaunch | ColdWakeOutcome => {
     try {
       return SessionHostLaunch.from({
@@ -98,6 +103,7 @@ function deviceColdWake(options: ColdWakeOptions) {
         path: env.PATH,
         preferredRuntime: env.SENPI_RUNTIME,
         ...instance,
+        omoHome: ownOmoHome(env, options.home),
       })
     } catch (error) {
       if (error instanceof ColdWakeUnitError) return { kind: "failed", step: "unit", detail: error.message }
@@ -153,6 +159,8 @@ function coldWakeNotice(outcome: ColdWakeOutcome): string | undefined {
       return `Cold wake is not set up: the device service's OMO_RELAYD_SERVICES table cannot be read (${outcome.reason}). Fix or remove it, then run omo remote bootstrap.`
     case "service_replaced":
       return "Cold wake is not in the state omo set: OmO Desktop reinstalled the device service while omo restarted it, and the reinstalled service's OMO_RELAYD_SERVICES table does not carry omo's change to the cold-wake entry. omo's own session host part is done. Quit or update OmO Desktop so it stops reinstalling the device service, then run omo remote bootstrap again."
+    case "other_home":
+      return `Remote sessions of this omo home are not set up: the session host unit ${outcome.unit} belongs to the omo home ${outcome.omoHome}, and two omo homes cannot share it yet.`
     case "failed":
       return `Cold wake could not be set up (${outcome.step}: ${outcome.detail}). Messages to this device's sessions need a running omo until it is.`
   }
@@ -182,6 +190,7 @@ export async function refreshColdWakeAtLaunch(
       runtime: options.runtime,
       isOlder: options.isOlder,
       agentDir: options.agentDir,
+      omoHome: servedOmoHome(options.agentDir, options.env ?? process.env, options.home),
     })
     const notice = outcome === undefined ? undefined : coldWakeNotice(outcome)
     if (notice !== undefined) error(notice)
@@ -227,8 +236,9 @@ export async function applyColdWake(
   error: (line: string) => void,
 ): Promise<ColdWakeOutcome> {
   const outcome = await (enabled ? coldWake.install() : coldWake.uninstall())
-  // Removing finds nothing to remove when the device service is not installed: that is not worth a notice.
-  const notice = !enabled && outcome.kind === "service_not_installed" ? undefined : coldWakeNotice(outcome)
+  // Without a device service, or with another omo home's unit, this one has nothing to remove: not worth a notice.
+  const nothingToRemove = outcome.kind === "service_not_installed" || outcome.kind === "other_home"
+  const notice = !enabled && nothingToRemove ? undefined : coldWakeNotice(outcome)
   if (notice !== undefined) error(notice)
   return outcome
 }

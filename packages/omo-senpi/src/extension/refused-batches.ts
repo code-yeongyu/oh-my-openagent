@@ -13,6 +13,8 @@ type Take = Parameters<RefusedBatchKeeper["take"]>
 type RefusedBatch = Take[0] & {
   readonly report: Take[2]
   attempts: number
+  /** A re-send is out: the engine holds the batch and has not answered yet. */
+  sending: boolean
   error: unknown
   cancelRetry: () => void
 }
@@ -46,9 +48,10 @@ const isCleared = (error: unknown): boolean => error instanceof Error && error.n
  * items under that ticket would be refused, and another ticket would be one more copy. That is what filled conversations
  * at a usage limit (#17834).
  *
- * At a usage limit the engine queues the batch and delivers it itself, with the next turn or when the session is opened
- * again, so a session that ends then has delivered it as far as omo is concerned. Any other refusal counts as lost: a
- * notice that comes twice is better than one that never comes.
+ * The engine queues a batch whose turn it refused and delivers it itself, with the next turn or when the session is opened
+ * again. So a batch counts as delivered when the session ends at a usage limit, or while a re-send has no answer yet
+ * (#17884). Any other refusal counts as lost: a notice that comes twice is better than one that never comes.
+ * One loss is left: a batch counted as delivered at the end of a session is gone if the queue is cleared after reopening it.
  */
 export function createRefusedBatches(
   pi: Pick<SenpiExtensionAPI, "lifecycle">,
@@ -68,7 +71,7 @@ export function createRefusedBatches(
 
   function giveUp(refused: RefusedBatch): void {
     refused.cancelRetry()
-    if (engineKeeps(refused.error)) return deliver(refused, undefined)
+    if (refused.sending || engineKeeps(refused.error)) return deliver(refused, undefined)
     waiting.delete(refused)
     try {
       refused.ticket.abandon()
@@ -79,8 +82,9 @@ export function createRefusedBatches(
   }
 
   function refuse(refused: RefusedBatch, error: unknown): void {
-    // Newly queued by the engine: only a send that waits on the queued message hears that it was cleared.
-    const queuedNow = engineKeeps(error) && (refused.attempts === 0 || !engineKeeps(refused.error))
+    // The engine may have queued it, whatever the error: only a send that waits on the queued message hears that it was
+    // cleared, and tells us at the session's end that the engine still holds it.
+    const queuedNow = !isCleared(error) && (refused.attempts === 0 || isCleared(refused.error))
     refused.error = error
     const meaning = readRefusal(error)
     if (meaning === "delivered") return deliver(refused, undefined)
@@ -93,6 +97,7 @@ export function createRefusedBatches(
 
   // A re-send that joins a message the engine still holds answers when that message is written, which may be much later.
   function sendAgain(refused: RefusedBatch): void {
+    refused.sending = true
     void Promise.resolve()
       .then(refused.send)
       .then(
@@ -100,6 +105,7 @@ export function createRefusedBatches(
           if (waiting.has(refused)) deliver(refused, result)
         },
         (error: unknown) => {
+          refused.sending = false
           if (waiting.has(refused)) refuse(refused, error)
           // After a reload the engine still holds what this runtime handed over; cleared there, it is owed again.
           else if (retired && isCleared(error)) refused.report(failItems(refused.injections, error))
@@ -110,7 +116,7 @@ export function createRefusedBatches(
   return {
     openTicket: () => openWakeTicket(pi),
     take: (batch, error, report) =>
-      refuse({ ...batch, report, attempts: 0, error, cancelRetry: () => undefined }, error),
+      refuse({ ...batch, report, attempts: 0, sending: false, error, cancelRetry: () => undefined }, error),
     async retire() {
       retired = true
       if (waiting.size === 0) return

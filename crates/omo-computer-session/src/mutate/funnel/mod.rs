@@ -14,6 +14,7 @@ mod landing;
 mod last_pass;
 mod lock;
 mod readmit;
+pub(crate) use readmit::gate_refused;
 mod refusal;
 mod send;
 
@@ -37,6 +38,10 @@ struct Admitted<'a> {
     pausing: Option<u64>,
     route: Route,
     escalation: Option<omo_computer_core::report::Escalation>,
+    /// The page as it was before a Return in the address field.
+    page: Option<super::page::Before>,
+    /// The send had to wait for the target's loading indicator.
+    waited: bool,
 }
 
 /// One call's result and whether it reached the backend send stage.
@@ -52,10 +57,6 @@ impl Attempted {
             result: Err(refused),
             sent: false,
         }
-    }
-
-    fn after_send(result: Result<ExecReply, Refused>) -> Self {
-        Self { result, sent: true }
     }
 }
 

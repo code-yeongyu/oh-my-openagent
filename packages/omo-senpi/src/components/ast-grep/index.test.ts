@@ -3,7 +3,7 @@
 import { afterEach, describe, expect, it } from "bun:test"
 import { chmod, mkdtemp, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
-import { join } from "node:path"
+import { dirname, join } from "node:path"
 
 import { FakeExtensionAPI } from "../../../test-support/fake-extension-api"
 import type { ComponentLogger } from "../../extension/types"
@@ -74,6 +74,7 @@ describe("createAstGrepComponent", () => {
             type: "stdio",
             command: "/usr/local/bin/node",
             args: [entry, "mcp"],
+            cwd: dirname(entry),
             env: { OMO_AST_GREP_PROJECT_CWD: "/workspace/project", BUN_BE_BUN: "1" },
             enabled: true,
             lifecycle: "lazy",

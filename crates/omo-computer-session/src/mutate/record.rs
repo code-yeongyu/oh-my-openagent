@@ -24,12 +24,13 @@ pub(super) fn target_name(target: &TargetRef<'_>) -> String {
     match target {
         TargetRef::Desktop => "desktop".to_owned(),
         TargetRef::Window(id) => format!("window:{id}"),
+        TargetRef::App(app) => format!("app:{}", app.key),
     }
 }
 
 pub(super) fn target_id<'a>(target: &TargetRef<'a>) -> Option<&'a str> {
     match target {
-        TargetRef::Desktop => None,
+        TargetRef::Desktop | TargetRef::App(_) => None,
         TargetRef::Window(id) => Some(id),
     }
 }

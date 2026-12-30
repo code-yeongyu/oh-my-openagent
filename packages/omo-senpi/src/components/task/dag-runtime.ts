@@ -548,6 +548,7 @@ export function createDagRuntime(deps: DagRuntimeDeps): DagRuntime {
       // consumers (omo-desktop) read a run missing-or-paused as "the dag finished". While recovery
       // runs the bridge is silent, which consumers treat as "no change" - dark beats lying.
       bridge.attach()
+      wakeSource.onAttached()
       syncActivitySubscriptions()
       statusUi.syncNow()
     },

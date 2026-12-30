@@ -2,14 +2,18 @@
 //   bun script/qa/computer/sentinel/sentinel.ts --self-test --os macos [--sabotage drop-detector=<signal>]
 //       [--window-ms <n>] [--calibration-trials <n>] [--latency-file <path>]
 // Scenarios run under the sentinel through `withSentinel` (with-sentinel.ts). The driver only runs in a disposable QA
-// desktop session (OMO_COMPUTER_QA_SESSION=1), never in a person's session.
+// desktop session (OMO_COMPUTER_QA_SESSION=1), never in a person's session, and only while that session holds the
+// console: off it the self-test exits 2 without posting, and a console lost midway ends the run at once, also with 2.
 
 import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
 import { buildHelpers } from "./macos/build.ts"
+import { restingDisplay } from "./macos/hidden-space.ts"
 import { runSelfTest } from "./macos/selftest.ts"
+import { receiptsOf } from "./macos/session.ts"
+import { ensureSecondSpace } from "./macos/spaces.ts"
 import { SIGNALS, type Signal } from "./summary.ts"
 
 const USAGE =
@@ -78,27 +82,33 @@ async function main(argv: readonly string[]): Promise<number> {
   }
   const runDir = mkdtempSync(join(tmpdir(), "omo-sentinel-"))
   let receipts: readonly string[] = []
+  let exitCode = 1
   try {
     const helpers = await buildHelpers(runDir)
     const outcome = await runSelfTest({
       helpers,
       windowMs: cli.windowMs,
       calibrationTrials: cli.calibrationTrials,
+      setUpSpaces: ensureSecondSpace,
+      display: restingDisplay(),
       latencyFile: cli.latencyFile ?? join(runDir, "latency-macos.json"),
       ...(cli.drop === undefined ? {} : { drop: cli.drop }),
     })
     receipts = outcome.receipts
-    return outcome.exitCode
+    exitCode = outcome.exitCode
   } catch (error) {
-    if (error instanceof Error && "receipts" in error && Array.isArray(error.receipts))
-      receipts = error.receipts.map(String)
+    receipts = receiptsOf(error)
     console.error(`sentinel: ${error instanceof Error ? error.message : String(error)}`)
-    return 1
-  } finally {
-    rmSync(runDir, { recursive: true, force: true })
-    for (const receipt of receipts) console.log(receipt)
-    console.log(`dir REMOVED ${runDir}`)
   }
+  for (const receipt of receipts) console.log(receipt)
+  try {
+    rmSync(runDir, { recursive: true, force: true })
+    console.log(`dir REMOVED ${runDir}`)
+  } catch (error) {
+    console.log(`dir NOT REMOVED ${runDir}: ${error instanceof Error ? error.message : String(error)}`)
+    if (exitCode === 0) exitCode = 1
+  }
+  return exitCode
 }
 
 if (import.meta.main) process.exit(await main(process.argv.slice(2)))

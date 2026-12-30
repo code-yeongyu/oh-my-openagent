@@ -204,6 +204,7 @@ export {
   childStructuralToolNames,
   childVisibleToolNames,
   createChildResourceLoader,
+  defaultCreateChildSession,
   filterSharedParentTools,
   isTaskOrTeamFamilyTool,
   mergeChildCustomTools,
@@ -215,6 +216,7 @@ export type {
   ChildSession,
   ChildSessionEvent,
   ChildSessionListener,
+  ChildProjectTrust,
   ChildSpec,
   CreateChildSession,
   DepthPolicy,
@@ -432,6 +434,7 @@ export type { NoticeLine, NoticeSpec, NoticeTheme, NoticeTone } from "./notice-b
 // omo-task.js/omo-member.js blobs to the pi-tui barrel.
 export { loadPiTui } from "./lazy/pi-tui"
 export { recoveryPresentation } from "./state/recovery-presentation"
+export { resolvedReasoningFields } from "./state/resolved-reasoning"
 export {
   buildCompletionDetails,
   buildCompletionMessage,

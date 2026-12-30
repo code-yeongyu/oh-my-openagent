@@ -14,8 +14,7 @@ import {
 import { rmEfaultTolerant } from "../../teardown.test-support"
 import { createWakeToolBudget, type WakeToolBudget } from "./budget"
 import { createKibitzerSidecarTools, type AnyKibitzerSidecarTool, type KibitzerSidecarToolsInput } from "./index"
-import type { KibitzerToolResult } from "./result"
-import { createSessionBranchSnapshot } from "./session-read"
+import type { KibitzerToolResult, SidecarToolContext } from "./result"
 
 export const IDENTITY = "agent-kibitzer-tools-test"
 export const AUTHOR: GitCommitAuthor = { agentId: IDENTITY, authorName: "Kibitzer Tools Test Agent" }
@@ -74,6 +73,18 @@ export async function commitLegacyMemory(repo: GitMemoryRepo, path: string, body
   }
 }
 
+/** A session without rules: it runs a tool of `tools` as asked. */
+export function sessionOf(tools: readonly AnyKibitzerSidecarTool[]): SidecarToolContext {
+  return {
+    executeTool: async (name, args) => {
+      const tool = tools.find((candidate) => candidate.name === name)
+      if (tool === undefined) throw new Error(`no tool named ${name}`)
+      const result = await tool.execute(`nested-${name}`, args as never)
+      return { result, isError: result.isError === true } as never
+    },
+  }
+}
+
 export interface Harness {
   readonly tools: readonly AnyKibitzerSidecarTool[]
   readonly searchedPaths: ReadonlySet<string>
@@ -81,7 +92,7 @@ export interface Harness {
   readonly accepted: RecallNudge[]
   readonly offered: Set<string>
   readonly surfaced: Set<string>
-  readonly snapshot: ReturnType<typeof createSessionBranchSnapshot>
+  readonly session: SessionSourceHarness
   call(name: string, params: Record<string, unknown>): Promise<KibitzerToolResult>
 }
 
@@ -93,6 +104,8 @@ export interface HarnessOptions {
   readonly maxItems?: number
   readonly caps?: KibitzerSidecarToolsInput["caps"]
   readonly queryExpansion?: boolean
+  readonly fileAccess?: () => boolean
+  readonly mayRead?: (canonicalPath: string) => boolean
 }
 
 export function harness(options: HarnessOptions): Harness {
@@ -100,12 +113,14 @@ export function harness(options: HarnessOptions): Harness {
   const accepted: RecallNudge[] = []
   const offered = new Set<string>()
   const surfaced = new Set<string>()
-  const snapshot = createSessionBranchSnapshot()
+  const session = sessionSourceHarness()
   const cache = options.cache ?? new RecallCorpusCache()
   caches.add(cache)
   const created = createKibitzerSidecarTools({
     workspaceRoot: options.workspaceRoot,
-    session: snapshot,
+    fileAccess: options.fileAccess ?? (() => true),
+    mayRead: options.mayRead ?? (() => true),
+    session,
     memory: {
       repo: options.repo,
       cache,
@@ -122,11 +137,11 @@ export function harness(options: HarnessOptions): Harness {
     accepted,
     offered,
     surfaced,
-    snapshot,
+    session,
     async call(name, params) {
       const tool = created.tools.find((candidate) => candidate.name === name)
       if (tool === undefined) throw new Error(`no tool named ${name}`)
-      return tool.execute(`call-${name}`, params as never)
+      return tool.execute(`call-${name}`, params as never, undefined, undefined, sessionOf(created.tools))
     },
   }
 }
@@ -171,6 +186,17 @@ export function customMessage(customType: string, id: string, text: string): Rec
   }
 }
 
-export function sessionContext(entries: readonly unknown[]): Record<string, unknown> {
-  return { sessionManager: { getSessionId: () => "parent-session", getBranch: async () => entries } }
+export interface SessionSourceHarness {
+  entries(): readonly unknown[]
+  set(entries: readonly unknown[]): void
+}
+
+function sessionSourceHarness(entries: readonly unknown[] = []): SessionSourceHarness {
+  let current: readonly unknown[] = entries
+  return {
+    entries: () => current,
+    set: (next) => {
+      current = [...next]
+    },
+  }
 }

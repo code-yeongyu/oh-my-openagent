@@ -55,6 +55,11 @@ impl Session {
                     && out.refusal.code
                         == omo_computer_core::error::EngineCode::BackgroundUnavailable
                     && out.refusal != super::super::route::UNADDRESSED_BACKGROUND
+                    && self
+                        .funnel
+                        .control
+                        .no_lease_here(self.backend.as_mut())
+                        .is_none()
                 {
                     out.detail = Some(Box::new(
                         serde_json::json!({"nextCall":"computer.control.acquire({ reason })"}),
@@ -131,6 +136,8 @@ impl Session {
             pausing,
             route,
             escalation,
+            page: None,
+            waited: waited_ms > 0,
         };
         Ok((plan, admitted))
     }
