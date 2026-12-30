@@ -4,8 +4,8 @@
  },
  "platform": "linux-x64",
  "runtimes": {
-  "harness": "node@26.15.1",
-  "child": "bun@1.5.0 @code-yeongyu/senpi@2026.12.29-3 (pinned)"
+  "harness": "node@24.22.0",
+  "child": "bun@1.5.0 @code-yeongyu/senpi@2026.12.29-5 (pinned)"
  },
  "hashes": {
   "driver": "sha256:366d58ae8641938c6b65029026b71288cf6fdb4e465796e143427b3f326d91ef",

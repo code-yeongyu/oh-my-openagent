@@ -15,7 +15,7 @@ const pr = await client.pr.view({ repo: "owner/name", number: 123 })
 Object.keys(surface.ops) // every group; Object.keys(surface.ops.pr) lists one group's operations
 ```
 
-The tables below hold the operations used most and the trap in each. **THEY ARE NOT THE WHOLE LIST.** When no row fits, list the group before reaching for `api.rest` or `gh`.
+The tables below hold the operations used most and the trap in each. **THEY ARE NOT THE WHOLE LIST.** When no row fits, list the group before reaching for `api.rest` or `gh`. Report a missing or broken operation as an issue on `code-yeongyu/oh-my-openagent`.
 
 ## Rules
 
