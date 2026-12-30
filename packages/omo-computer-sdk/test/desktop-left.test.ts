@@ -9,17 +9,21 @@ afterEach(async () => {
   for (const cleanup of cleanups.splice(0)) await cleanup()
 })
 
-async function rogue(mode: string) {
+async function rogue(mode: string, onTold: () => void = () => {}) {
   const told: string[] = []
   const fixture = join(import.meta.dirname, "fixtures/rogue-engine.mjs")
   const engine = await launchEngine({
     command: process.execPath,
     args: [fixture, mode],
-    onDesktopLeft: (message) => told.push(message),
+    onDesktopLeft: (message) => {
+      told.push(message)
+      onTold()
+    },
     cancelGraceMs: mode === "keeps-desktop" ? 1 : 30_000,
   })
   cleanups.push(() => engine.close())
-  const type = (text: string) => engine.request({ method: "typeText", params: { target: "1", text } })
+  const type = (text: string, signal?: AbortSignal) =>
+    engine.request({ method: "typeText", params: { target: "1", text } }, signal)
   return { engine, told, type }
 }
 
@@ -80,6 +84,15 @@ test("a release asked for behind a later input is another one", async () => {
   const later = type("unknown")
   await Promise.all([first, later, engine.releaseDesktop()])
   await expect(type("revokes")).resolves.toMatchObject({ note: "2" })
+})
+
+test("a call cancelled inside the word to the user keeps its answer, and the one behind it is still sent", async () => {
+  const cell = new AbortController()
+  const { engine, type } = await rogue("", () => cell.abort())
+  const answered = type("not-back", cell.signal)
+  const waiting = type("background")
+  await expect(answered).rejects.toMatchObject({ code: "Cancelled" })
+  await expect(waiting).resolves.toMatchObject({ route: "background_window" })
 })
 
 test("a key that stays down is told once, however many answers repeat it", async () => {
