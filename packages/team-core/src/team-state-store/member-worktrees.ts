@@ -28,10 +28,13 @@ function madeDirectories(own: string, top: string): string[] {
  * Removes what team creation made for these members. A directory goes with its contents only when it is exactly the one
  * that was made. When parents were made with it, somebody else can work in them by now (#18263), so then only empty
  * directories go and the rest stays for the user. A path that already existed is never removed (#11072).
- * Returns the members' own directories that are gone.
+ * `kept` names the members' directories that were made but are still there, so that nobody takes them for removed.
  */
-export async function removeMemberWorktrees(members: readonly MemberWorktree[]): Promise<string[]> {
+export async function removeMemberWorktrees(
+  members: readonly MemberWorktree[],
+): Promise<{ removed: string[]; kept: string[] }> {
   const removed: string[] = []
+  const kept: string[] = []
   const parents = new Set<string>()
   for (const { worktreePath, worktreeCreated } of members) {
     if (!worktreePath || !worktreeCreated) continue
@@ -41,12 +44,16 @@ export async function removeMemberWorktrees(members: readonly MemberWorktree[]):
       continue
     }
     const [own, ...above] = madeDirectories(worktreePath, worktreeCreated)
-    if (own === undefined) continue
+    if (own === undefined) {
+      kept.push(worktreePath)
+      continue
+    }
     if (await removeEmpty(own)) removed.push(own)
+    else kept.push(own)
     for (const parent of above) parents.add(parent)
   }
   for (const parent of [...parents].sort((a, b) => b.length - a.length)) await removeEmpty(parent)
-  return removed
+  return { removed, kept }
 }
 
 /** `rmdir` refuses a directory that is not empty, and a link. */

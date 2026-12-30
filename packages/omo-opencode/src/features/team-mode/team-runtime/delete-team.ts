@@ -14,6 +14,13 @@ import type { RuntimeState } from "../types"
 import { DELETABLE_MEMBER_STATUSES } from "./shutdown-helpers"
 import { unregisterTeamRunForSessionCleanup } from "./session-team-run-registry"
 
+export type DeleteTeamResult = {
+  removedWorktrees: string[]
+  /** Member directories that team creation made and that still hold files; the user removes them. */
+  keptWorktrees: string[]
+  removedLayout: boolean
+}
+
 export type DeleteTeamDeps = {
   canVisualize: typeof canVisualize
   removeTeamLayout: typeof removeTeamLayout
@@ -70,7 +77,7 @@ export async function deleteTeam(
   bgMgr?: DeleteTeamBackgroundManager,
   options?: { force?: boolean },
   deps: DeleteTeamDeps = defaultDeleteTeamDeps,
-): Promise<{ removedWorktrees: string[]; removedLayout: boolean }> {
+): Promise<DeleteTeamResult> {
   const runtimeState = await loadRuntimeState(teamRunId, config)
   const nonLeadMembers = runtimeState.members.filter((member) => member.agentType !== "leader")
 
@@ -116,7 +123,7 @@ async function deleteTeamResources(
   tmuxMgr?: TmuxSessionManager,
   options?: { force?: boolean },
   deps: DeleteTeamDeps = defaultDeleteTeamDeps,
-): Promise<{ removedWorktrees: string[]; removedLayout: boolean }> {
+): Promise<DeleteTeamResult> {
   if (options?.force === true) {
     await transitionRuntimeState(
       teamRunId,
@@ -183,7 +190,8 @@ async function deleteTeamResources(
   }
 
   // Only directories team creation made; a member worktreePath that already existed is left alone (#11072).
-  const removedWorktrees = await removeMemberWorktrees(runtimeState.members)
+  const worktrees = await removeMemberWorktrees(runtimeState.members)
+  if (worktrees.kept.length > 0) deps.log("team delete kept member directories", { teamRunId, kept: worktrees.kept })
 
   if (runtimeState.status !== "deleted") {
     await transitionRuntimeState(
@@ -202,5 +210,5 @@ async function deleteTeamResources(
   const activeTeams = await listActiveTeams(config)
   sweepStaleTeamSessions(new Set(activeTeams.map((team) => team.teamRunId))).catch(ignoreStaleTeamSessionSweepFailure)
 
-  return { removedWorktrees, removedLayout }
+  return { removedWorktrees: worktrees.removed, keptWorktrees: worktrees.kept, removedLayout }
 }

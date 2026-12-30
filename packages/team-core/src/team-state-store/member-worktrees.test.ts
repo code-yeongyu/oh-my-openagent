@@ -23,7 +23,7 @@ describe("removeMemberWorktrees", () => {
     await member("wt", "b")
     await writeFile(at("wt", "b", "uncommitted.txt"), "work")
 
-    expect(await removeMemberWorktrees([first])).toEqual([at("wt", "a")])
+    expect(await removeMemberWorktrees([first])).toEqual({ removed: [at("wt", "a")], kept: [] })
 
     expect(existsSync(at("wt", "a"))).toBe(false)
     expect(existsSync(at("wt", "b", "uncommitted.txt"))).toBe(true)
@@ -33,16 +33,16 @@ describe("removeMemberWorktrees", () => {
     const only = await member("a")
     await writeFile(at("a", "scratch.txt"), "scratch")
 
-    expect(await removeMemberWorktrees([only])).toEqual([at("a")])
+    expect(await removeMemberWorktrees([only])).toEqual({ removed: [at("a")], kept: [] })
 
     expect(existsSync(at("a"))).toBe(false)
   })
 
-  test("#given files in a directory made together with its parent #when the team goes #then they stay", async () => {
+  test("#given files in a directory made together with its parent #when the team goes #then they stay and the directory is named", async () => {
     const nested = await member("wt", "a")
     await writeFile(at("wt", "a", "result.txt"), "result")
 
-    expect(await removeMemberWorktrees([nested])).toEqual([])
+    expect(await removeMemberWorktrees([nested])).toEqual({ removed: [], kept: [at("wt", "a")] })
 
     expect(existsSync(at("wt", "a", "result.txt"))).toBe(true)
   })
@@ -50,7 +50,7 @@ describe("removeMemberWorktrees", () => {
   test("#given a directory that existed before the team #when the team goes #then it stays", async () => {
     await mkdir(at("mine"))
 
-    expect(await removeMemberWorktrees([await member("mine")])).toEqual([])
+    expect(await removeMemberWorktrees([await member("mine")])).toEqual({ removed: [], kept: [] })
 
     expect(existsSync(at("mine"))).toBe(true)
   })
@@ -86,7 +86,7 @@ describe("removeMemberWorktrees", () => {
       at("kept", "inner", "below"),
       [root, "kept", "..", "kept"].join(path.sep),
     ])
-      expect(await removeMemberWorktrees([{ worktreePath, worktreeCreated }])).toEqual([])
+      expect((await removeMemberWorktrees([{ worktreePath, worktreeCreated }])).removed).toEqual([])
 
     expect(existsSync(worktreePath)).toBe(true)
   })

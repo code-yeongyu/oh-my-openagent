@@ -44,6 +44,7 @@ export async function cleanupTeamRunResources(args: {
     cancelledTaskIds: [],
     removedLayout: false,
     removedWorktrees: [],
+    keptWorktrees: [],
     errors: [],
   }
 
@@ -64,7 +65,9 @@ export async function cleanupTeamRunResources(args: {
 
   // Only what creation made (#11072), and all members together: a parent goes once its last member directory is gone.
   try {
-    cleanupReport.removedWorktrees.push(...(await removeMemberWorktrees(args.resources)))
+    const { removed, kept } = await removeMemberWorktrees(args.resources)
+    cleanupReport.removedWorktrees.push(...removed)
+    cleanupReport.keptWorktrees.push(...kept)
   } catch (cleanupError) {
     cleanupReport.errors.push(`worktrees: ${normalizeError(cleanupError).message}`)
   }

@@ -1,6 +1,6 @@
 import type { TeamModeConfig } from "../config"
 import type { RuntimeState } from "../types"
-import { removeMemberWorktrees } from "./member-worktrees"
+import { removeRecoveredWorktrees } from "./runtime-cleanup"
 import { transitionRuntimeState } from "./store"
 
 export function isCreatingStateStuck(runtimeState: RuntimeState, now: number, creatingTimeoutMs: number): boolean {
@@ -16,5 +16,5 @@ export async function markStuckCreatingTeamFailed(runtimeState: RuntimeState, co
     }),
     config,
   )
-  await removeMemberWorktrees(runtimeState.members)
+  await removeRecoveredWorktrees(runtimeState)
 }
