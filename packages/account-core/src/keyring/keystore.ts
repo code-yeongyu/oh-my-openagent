@@ -41,6 +41,8 @@ function defaultRun(argv: readonly string[], input?: string): Promise<SecretComm
       }
       resolve({ code: 0, stdout: String(stdout), stderr: String(stderr) })
     })
+    // A tool that ends before it reads its input breaks the pipe; its exit code is the answer.
+    child.stdin?.on("error", () => {})
     child.stdin?.end(input ?? "")
   })
 }

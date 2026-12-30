@@ -30,6 +30,8 @@ export function launcherSignInProcess(
         env: { ...env },
         windowsHide: true,
       })
+      // An omo that ends before it reads its input breaks the pipe. Its exit code says so; unhandled, it ends this process.
+      child.stdin.on("error", () => {})
       child.stdin.end(`${stdin}\n`)
       createInterface({ input: child.stdout }).on("line", onLine)
       let forceKill: ReturnType<typeof setTimeout> | undefined
