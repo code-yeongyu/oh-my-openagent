@@ -23,9 +23,6 @@ export function runRelated(files, { run, read, dir }) {
     const suite = /(?:from\s*|import\s*\(|require\s*\()["']node:test["']/.test(read(file)) ? nodeTests : bunTests
     suite.push(file)
   }
-  if (files.some((path) => path.startsWith("packages/omo-senpi/"))) run("bun", ["run", "build:senpi-plugin"])
-  if (files.some((path) => path.startsWith("packages/omo-codex/")))
-    run("bash", [".github/scripts/ci-codex-platform-build.sh"])
   if (bunTests.length) {
     const timings = join(dir, "timings.json")
     const junit = join(dir, "result.xml")
