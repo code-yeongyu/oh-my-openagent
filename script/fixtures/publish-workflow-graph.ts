@@ -103,7 +103,6 @@ const RUNNER_ACTIONS = /^(?:actions\/(?:checkout|setup-node|download-artifact|up
 const PUBLISH_FORMS: readonly RegExp[] = [
   /\b(?:npm|pnpm|bun|yarn)\s+(?:npm\s+)?publish\b/,
   /\brelease_npm_publish\b/,
-  /\brelease_upload\b/,
   /\bnpm\s+dist-tag\s+(?:add|rm)\b/,
   /\.github\/scripts\/npm-dist-tag-move\.sh\b/,
   /\bgh\s+release\s+(?:create|upload|edit|delete)\b/,

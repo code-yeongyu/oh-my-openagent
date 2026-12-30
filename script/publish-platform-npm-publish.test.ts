@@ -3,6 +3,7 @@ import { spawnSync } from "node:child_process"
 import { chmodSync, copyFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { fileURLToPath } from "node:url"
 import { hermeticBashEnv, POSIX_WORKFLOW_ONLY } from "./fixtures/workflow-shell"
 
 // Runs the publish job's own publish step exactly as shipped (it sources release_npm_publish) against a fake npm.
@@ -47,7 +48,7 @@ const TLOG_500 = [
   "npm error code TLOG_CREATE_ENTRY_ERROR",
   "npm error error creating tlog entry - (500) unexpected result from transparency log",
 ].join("\n")
-const workspace = new URL("..", import.meta.url).pathname
+const workspace = fileURLToPath(new URL("..", import.meta.url))
 
 const roots: string[] = []
 afterEach(() => {
@@ -307,9 +308,10 @@ describe("platform publish step", () => {
   test("#given the platform publish step #when the workflow is read #then it may not continue on error and publishes only through release_npm_publish", () => {
     const step = publishSteps().find((candidate) => candidate.name === PUBLISH)
     expect(step?.["continue-on-error"]).toBeUndefined()
-    expect(step?.run).toContain("release_upload")
+    expect(step?.run).toContain("release_npm_publish ")
+    expect(step?.run).toContain("release_prepare_upload")
     expect(readFileSync(join(workspace, helper), "utf8")).toContain(
-      "release_npm_publish --ignore-scripts --access public --provenance",
+      "set -- --ignore-scripts --access public --provenance",
     )
     expect(step?.env?.UPLOAD_GROUP).toBe("platform")
     expect(step?.env?.MANIFEST).toBe(`\${{ needs.pack-platform.outputs.manifest }}`)

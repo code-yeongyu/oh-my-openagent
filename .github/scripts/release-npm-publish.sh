@@ -16,6 +16,17 @@ release_npm_on_registry() {
 }
 
 release_npm_publish() {
+  if [ "$1" = --packed ]; then
+    local upload_name=$2 upload_version=$3 tag=$4
+    # Only pending packages were packed. A failed-job rerun can also reuse an artifact
+    # packed before an earlier upload landed.
+    [ -f "./$upload_name-$upload_version.tgz" ] || return 0
+    if release_npm_on_registry; then
+      echo "$upload_name@$upload_version already published"
+      return 0
+    fi
+    set -- --ignore-scripts --access public --provenance --tag "$tag" "./$upload_name-$upload_version.tgz"
+  fi
   local delays="${RELEASE_NPM_PUBLISH_RETRY_DELAYS-15 45 120}" log status=1 delay tries=0 tlog=false
   log="$(mktemp)"
   for delay in 0 $delays; do
@@ -93,7 +104,7 @@ release_packages() {
   esac
 }
 
-release_transfer() (
+release_verify() (
   set -euo pipefail
   cd upload
   local names upload_name upload_version tag file count=0
@@ -105,7 +116,6 @@ release_transfer() (
   for file in "${files[@]}"; do
     [[ -f "$file" && ! -L "$file" ]] || exit 1
   done
-  local pending=()
   for upload_name in $names; do
     upload_version=$VERSION
     tag=${DIST_TAG:-latest}
@@ -116,7 +126,6 @@ release_transfer() (
     [[ "$tag" =~ ^[a-z][a-z0-9-]*$ && "$upload_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]] || exit 1
     file="$upload_name-$upload_version.tgz"
     if [ -f "$file" ]; then
-      pending+=("$upload_name $upload_version $tag")
       count=$((count + 1))
     fi
   done
@@ -125,22 +134,13 @@ release_transfer() (
     exit 1
   fi
   echo "Verified $count package(s) in $UPLOAD_GROUP"
-  [ "$1" = publish ] || exit 0
-  [ "$count" -gt 0 ] || exit 0
+)
+
+# Complete verification for the entire batch before handing any tarball to npm.
+release_prepare_upload() {
+  release_verify
+  cd upload
   export NPM_CONFIG_PROVENANCE=true
   node -e 'const [major,minor,patch]=process.argv[1].split(".").map(Number)
     if (!(major>11 || (major===11 && (minor>5 || (minor===5 && patch>=1))))) throw Error("npm trusted publishing requires npm >=11.5.1")' "$(npm --version)"
-  local item
-  for item in "${pending[@]}"; do
-    read -r upload_name upload_version tag <<< "$item"
-    # A failed-job rerun can reuse an artifact packed before the first partial upload.
-    if release_npm_on_registry; then
-      echo "$upload_name@$upload_version already published"
-      continue
-    fi
-    release_npm_publish --ignore-scripts --access public --provenance --tag "$tag" "./$upload_name-$upload_version.tgz"
-  done
-)
-
-release_verify() { release_transfer verify; }
-release_upload() { release_transfer publish; }
+}

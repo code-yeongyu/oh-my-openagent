@@ -21,7 +21,7 @@ type Step = NonNullable<Workflow["jobs"][string]["steps"]>[number] & {
 const steps = (job: string): Step[] => [...(workflow.jobs[job]?.steps ?? [])]
 const runs = (step: Step, command: string) => (step.run ?? "").includes(command)
 const isWrapperPublish = (step: Step) =>
-  (step.env?.UPLOAD_GROUP === "wrapper" && runs(step, "release_upload")) ||
+  (step.env?.UPLOAD_GROUP === "wrapper" && runs(step, "release_npm_publish --packed oh-my-openagent")) ||
   ((runs(step, "npm publish") || runs(step, "release_npm_publish")) &&
     step["working-directory"] === "packages/oh-my-openagent-wrapper")
 
@@ -37,7 +37,9 @@ describe("oh-my-openagent wrapper publish order", () => {
 
   test("#given publish-wrapper #when its graph is read #then it waits for the job that publishes oh-my-opencode", () => {
     const payloadPublisher = Object.keys(workflow.jobs).find((job) =>
-      steps(job).some((step) => step.env?.UPLOAD_GROUP === "main" && runs(step, "release_upload")),
+      steps(job).some(
+        (step) => step.env?.UPLOAD_GROUP === "main" && runs(step, "release_npm_publish --packed oh-my-opencode"),
+      ),
     )
     expect(payloadPublisher).toBe("publish-main")
     expect(upstreamOf(workflow, "publish-wrapper").has("publish-main")).toBe(true)

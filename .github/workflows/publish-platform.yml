@@ -1979,9 +1979,12 @@ jobs:
           UPLOAD_GROUP: platform
         run: |
           set -euo pipefail
-          echo '88fe9a1f506ef1cf38d51f6e6b67a683df61a9d4760aae9df0e358fff780e76e  upload/release-npm-publish.sh' | sha256sum -c -
+          echo 'f1db86730e9e6137c390f5e289f1fc000531ded91d21cf51e500daf860323fea  upload/release-npm-publish.sh' | sha256sum -c -
           source 'upload/release-npm-publish.sh'
-          release_upload
+          release_prepare_upload
+          for name in $(release_packages); do
+            release_npm_publish --packed "$name" "$VERSION" "${DIST_TAG:-latest}"
+          done
       - name: Write job summary
         if: always()
         env:
@@ -2011,7 +2014,7 @@ jobs:
         env: *platform-upload-env
         run: |
           set -euo pipefail
-          echo '88fe9a1f506ef1cf38d51f6e6b67a683df61a9d4760aae9df0e358fff780e76e  upload/release-npm-publish.sh' | sha256sum -c -
+          echo 'f1db86730e9e6137c390f5e289f1fc000531ded91d21cf51e500daf860323fea  upload/release-npm-publish.sh' | sha256sum -c -
           source 'upload/release-npm-publish.sh'
           release_verify
       - name: Write job summary

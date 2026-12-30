@@ -5,6 +5,7 @@ import { createHash } from "node:crypto"
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { fileURLToPath } from "node:url"
 import { removeTreeSync } from "../test-support/remove-tree"
 import { hermeticBashEnv, POSIX_WORKFLOW_ONLY, runWorkflowBash } from "./fixtures/workflow-shell"
 
@@ -13,7 +14,7 @@ import { hermeticBashEnv, POSIX_WORKFLOW_ONLY, runWorkflowBash } from "./fixture
  * transparency-log failure with provenance kept and fails every other error at once (5.1.106, run 48747608358).
  */
 
-const script = new URL("../.github/scripts/release-npm-publish.sh", import.meta.url).pathname
+const script = fileURLToPath(new URL("../.github/scripts/release-npm-publish.sh", import.meta.url))
 const workflow = readFileSync(new URL("../.github/workflows/publish.yml", import.meta.url), "utf8")
 
 const TLOG_500 =
@@ -63,8 +64,8 @@ describe("publish.yml npm publish steps", () => {
   test("#then every npm publish in publish.yml goes through release_npm_publish", () => {
     const direct = workflow.split("\n").filter((line) => /^\s+(run: )?npm publish\b/.test(line))
     expect(direct).toEqual([])
-    expect(workflow.match(/release_upload$/gm)).toHaveLength(2)
-    expect(readFileSync(script, "utf8")).toContain("release_npm_publish --ignore-scripts --access public --provenance")
+    expect(workflow.match(/release_npm_publish /g)?.length ?? 0).toBeGreaterThanOrEqual(4)
+    expect(readFileSync(script, "utf8")).toContain("set -- --ignore-scripts --access public --provenance")
   })
 })
 
@@ -129,7 +130,14 @@ describe("release npm handoffs", () => {
         "set -euo pipefail",
         "echo '" + digest + "  upload/release-npm-publish.sh' | sha256sum -c -",
         "source 'upload/release-npm-publish.sh'",
-        "release_upload",
+        "release_prepare_upload",
+        ...(group === "main"
+          ? [
+              `release_npm_publish --packed oh-my-opencode "$VERSION" "\${DIST_TAG:-latest}"`,
+              `release_npm_publish --packed lazycodex-ai "$VERSION" "\${DIST_TAG:-latest}"`,
+              'release_npm_publish --packed omo-ai "$OMO_AI_VERSION" "$OMO_AI_DIST_TAG"',
+            ]
+          : [`release_npm_publish --packed oh-my-openagent "$VERSION" "\${DIST_TAG:-latest}"`]),
       ])
     },
   )
@@ -141,7 +149,7 @@ describe("release npm handoffs", () => {
       )
     for (const key of ["dry-pack", "dry-verify"]) {
       expect(jobs[key].permissions).toEqual({ contents: "read" })
-      expect(JSON.stringify(jobs[key])).not.toMatch(/secrets\.|release_upload|npm publish|git push|gh release/)
+      expect(JSON.stringify(jobs[key])).not.toMatch(/secrets\.|release_npm_publish|npm publish|git push|gh release/)
     }
     expect(jobs["dry-verify"].needs).toEqual(["dry-pack"])
     expect(JSON.stringify(jobs["dry-verify"])).toContain(digest)
